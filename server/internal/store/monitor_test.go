@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -78,7 +79,8 @@ func TestMonitorGrantsExact(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer owner.Close(ctx)
-	if _, err := owner.Exec(ctx, `GRANT SELECT (public_key, last_address) ON computers TO `+store.MonitorGroup); err != nil {
+	if _, err := owner.Exec(ctx, `GRANT SELECT (public_key, last_address) ON computers TO `+store.MonitorGroup+`;
+		GRANT DELETE, TRUNCATE ON computers TO `+store.MonitorGroup+`; GRANT DELETE ON companies TO `+store.MonitorGroup); err != nil {
 		t.Fatal(err)
 	}
 	errs := make(chan error, 4)
@@ -90,15 +92,60 @@ func TestMonitorGrantsExact(t *testing.T) {
 			t.Fatalf("migrating together: %v", err)
 		}
 	}
-	var key, address, contact bool
+	var key, address, contact, change bool
 	if err := owner.QueryRow(ctx, `SELECT has_column_privilege($1, 'computers', 'public_key', 'SELECT'),
 	                                      has_column_privilege($1, 'computers', 'last_address', 'SELECT'),
-	                                      has_column_privilege($1, 'computers', 'last_contact', 'SELECT')`,
-		store.MonitorGroup).Scan(&key, &address, &contact); err != nil {
+	                                      has_column_privilege($1, 'computers', 'last_contact', 'SELECT'),
+	                                      has_table_privilege($1, 'computers', 'DELETE, TRUNCATE') OR
+	                                      has_table_privilege($1, 'companies', 'DELETE')`,
+		store.MonitorGroup).Scan(&key, &address, &contact, &change); err != nil {
 		t.Fatal(err)
 	}
-	if key || address || !contact {
-		t.Errorf("after the migrations: the key %v, the address %v, the last contact %v", key, address, contact)
+	if key || address || !contact || change {
+		t.Errorf("after the migrations: the key %v, the address %v, the last contact %v, changes %v", key, address, contact, change)
+	}
+}
+
+// A Grafana taken over can't hold the migrations back: the lock they take is on a table it can't touch.
+func TestMonitorCantHoldMigrations(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	admin, err := pgx.Connect(ctx, storetest.AdminURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(ctx)
+	name := "wm_test_grafana_" + strings.ToLower(rand.Text()[:12])
+	pw := rand.Text()
+	u, _ := url.Parse(d.URL)
+	if _, err := admin.Exec(ctx, `CREATE ROLE `+name+` LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '`+pw+`' IN ROLE `+store.MonitorGroup+`;
+		GRANT CONNECT ON DATABASE `+strings.TrimPrefix(u.Path, "/")+` TO `+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Exec(context.Background(), `DROP OWNED BY `+name+`; DROP ROLE IF EXISTS `+name) })
+	u.User = url.UserPassword(name, pw)
+	g, err := pgx.Connect(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close(ctx)
+	// Everything it may try: a lock of every kind it can take, held in an open transaction
+	tx, err := g.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('wmanager_monitor grants'))`)
+	if _, err := tx.Exec(ctx, `SELECT id, name FROM companies; SELECT id, last_contact FROM computers`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Exec(ctx, `LOCK TABLE goose_db_version IN ACCESS SHARE MODE`); err == nil {
+		t.Error("Grafana's role locked the migrations' table")
+	}
+	short, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := store.Migrate(short, d.OwnerURL); err != nil {
+		t.Fatalf("migrating while Grafana's role holds what it can: %v", err)
 	}
 }
 
@@ -117,5 +164,30 @@ func TestRefusesServerRoleInMonitorGroup(t *testing.T) {
 	}
 	if _, err := store.Open(ctx, d.URL); err == nil || !strings.Contains(err.Error(), store.MonitorGroup) {
 		t.Fatalf("a server role in %s: %v", store.MonitorGroup, err)
+	}
+}
+
+// A migration waiting too long for a lock ends with an error that says what to do, not never.
+func TestMigrateLockWait(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	defer store.SetMigrateLockWait("1s")()
+	owner, err := pgx.Connect(ctx, d.OwnerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(ctx)
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `LOCK TABLE goose_db_version IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := store.Migrate(short, d.OwnerURL); err == nil || !strings.Contains(err.Error(), "stop Grafana") {
+		t.Fatalf("a migration held back: %v", err)
 	}
 }

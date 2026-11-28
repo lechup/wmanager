@@ -87,10 +87,12 @@ The database has these roles, the first two made at PostgreSQL's first start (`p
 - `wmanager_grafana`, in the group `wmanager_monitor`, is Grafana's (made at each start by `postgres/roles.sh`, so a
   kit set up before gets it too): it reads the computers' names, ids, when they enrolled and their last contact, and
   the companies' names; no key, address, account, statement, secret or audit entry. The migrations grant it that
-  when the group is there, and nothing more: a column granted by hand is taken back. It has 5 connections at most
-  and 256 MB of temporary files, which only a superuser can change. That is all PostgreSQL can limit: a Grafana
-  taken over can still load the database with queries (as it could load the host it runs on), but it changes
-  nothing and reads no other data (only the statistics every role sees, such as how many rows a table has). Its password is set only when it doesn't sign in with it.
+  when the group is there, and nothing more: a column or a right granted by hand is taken back. It has 5
+  connections at most and 256 MB of temporary files, which only a superuser can change. That is all PostgreSQL can
+  limit: a Grafana taken over can still load the database with queries (as it could load the host it runs on), but
+  it changes nothing and reads no other data (only the statistics every role sees, such as how many rows a table
+  has). A migration waits a minute at most for a table that a session holds open, then ends with an error that
+  says to stop Grafana and start again. Its password is set only when it doesn't sign in with it.
 
 Only the server's database (`wmanager`) is open to these roles; `postgres` and `template1` are for the superuser
 alone.

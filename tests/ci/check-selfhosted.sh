@@ -264,7 +264,10 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
         [[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] && break
         sleep 1
     done
-    [[ $(sql_value 'SELECT count(*) AS n FROM computers') == 0 ]] &&
+    # 0 computers here; the policy that shows them to Grafana's role is there (without it, 0 rows too)
+    [[ $(sql_value 'SELECT count(*) AS n FROM computers') == 0 &&
+       $(docker compose -p "$project" exec -T postgres psql -tA -U postgres -d wmanager -c \
+           "SELECT count(*) FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor'") == 1 ]] &&
         ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql_value 'SELECT count(*) FROM computers')"
 else
     fail "restore: $(cat restore.txt)"
