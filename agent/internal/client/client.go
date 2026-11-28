@@ -32,21 +32,28 @@ type Signer interface {
 	SignDigest(digest []byte) ([]byte, error)
 }
 
+// Timeout is the longest a request may take, its answer read: a poll waits up to 50 seconds on the server, and a
+// server that takes a request and never answers (a peer stuck behind a proxy) mustn't hold the agent for ever.
+const Timeout = 90 * time.Second
+
 // Client talks to one server as one computer.
 type Client struct {
 	Server string // https://host[:port], as serveraddr.Normalize writes it
 	Key    Signer
-	HTTP   *http.Client     // http.DefaultClient when nil
+	HTTP   *http.Client     // New makes it: Timeout, no redirect followed
 	Now    func() time.Time // time.Now when nil
 }
 
-// New is a client of the server (its address normalized) with the computer's key.
+// New is a client of the server (its address normalized) with the computer's key. It follows no redirect: one
+// would send the token, or a signed request, to another address (perhaps not https).
 func New(server string, key Signer) (*Client, error) {
 	s, err := serveraddr.Normalize(server)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Server: s, Key: key}, nil
+	hc := &http.Client{Timeout: Timeout, Transport: http.DefaultTransport.(*http.Transport).Clone(),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{Server: s, Key: key, HTTP: hc}, nil
 }
 
 // Error is the server's refusal.
@@ -65,7 +72,8 @@ func (e *Error) Error() string {
 	}
 	s := fmt.Sprintf("the server answered %d: %q", e.Status, msg)
 	if e.ClockOff != 0 {
-		s += fmt.Sprintf(" (this computer's clock is %s off the server's)", e.ClockOff.Round(time.Second))
+		// To the minute: the Date header says the server's time to the second only
+		s += fmt.Sprintf(" (this computer's clock is %s off the server's)", e.ClockOff.Round(time.Minute))
 	}
 	return s
 }
@@ -84,13 +92,6 @@ func (c *Client) now() time.Time {
 		return c.Now()
 	}
 	return time.Now()
-}
-
-func (c *Client) http() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
-	}
-	return http.DefaultClient
 }
 
 // SPKI is the computer's public key in its PKIX form, which its id is the hash of.
@@ -210,8 +211,10 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 		}
 		req.Header.Set("Authorization", agentproto.Authorization(id, at, sig))
 	}
-	sent := c.now()
-	resp, err := c.http().Do(req)
+	if c.HTTP == nil {
+		return errors.New("client: made without New")
+	}
+	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
 	}
@@ -232,7 +235,7 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 		}
 		ce := &Error{Status: resp.StatusCode, Message: e.Error}
 		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
-			if off := sent.Sub(t); off.Abs() > time.Minute {
+			if off := c.now().Sub(t); off.Abs() > time.Minute {
 				ce.ClockOff = off
 			}
 		}

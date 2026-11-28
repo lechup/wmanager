@@ -1670,7 +1670,6 @@ func TestPollsEndAtShutdown(t *testing.T) {
 // failures limited per address as enrollments' are.
 func TestAgentCompany(t *testing.T) {
 	e := setup(t)
-	e.panel.PublicURL = "https://wm.example.com"
 	owner := e.browser()
 	owner.enroll("owner@example.com")
 	owner.get("/admin")
@@ -1679,6 +1678,10 @@ func TestAgentCompany(t *testing.T) {
 	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
 	ctx := context.Background()
 	token, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 1, e.clock.now())
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token}); code != http.StatusServiceUnavailable {
+		t.Fatalf("without WMANAGER_PUBLIC_URL: %d", code)
+	}
+	e.panel.PublicURL = "https://wm.example.com"
 	code, out := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": strings.ToLower(token)})
 	if code != http.StatusOK || !strings.Contains(string(out), `"company":"`+acme+`"`) || !strings.Contains(string(out), `"name":"Acme"`) ||
 		!strings.Contains(string(out), `"lists":[]`) {
@@ -1687,12 +1690,13 @@ func TestAgentCompany(t *testing.T) {
 	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token, "more": 1}); code != http.StatusBadRequest {
 		t.Fatalf("a field more: %d", code)
 	}
-	// Used up, then a wrong one: refused alike
+	// Used up, it still answers (the installer run again after its answer was lost: enrolling takes it from that
+	// computer); ended, or wrong, it doesn't
 	pc := newAgent(t, e)
 	if code, _ := pc.enroll(token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
 		t.Fatal("enroll")
 	}
-	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token}); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token}); code != http.StatusOK {
 		t.Fatalf("a used-up token: %d", code)
 	}
 	ended, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 5, e.clock.now())

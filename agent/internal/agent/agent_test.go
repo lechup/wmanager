@@ -8,9 +8,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,7 +124,7 @@ func newClient(t *testing.T, srv *servertest.Server, key client.Signer) *client.
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.HTTP = srv.Client
+	c.HTTP.Transport = srv.Client.Transport // trusts the test server's certificate
 	return c
 }
 
@@ -149,7 +151,7 @@ func enrolled(t *testing.T, co *company) *Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Client.HTTP = co.srv.Client
+	a.Client.HTTP.Transport = co.srv.Client.Transport
 	return a
 }
 
@@ -203,10 +205,10 @@ func TestEnrollAndPoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Client.HTTP = srv.Client
+	a.Client.HTTP.Transport = srv.Client.Transport
 	// Nothing new: the poll waits the server's time, and answers with nothing
 	start := time.Now()
-	if err := a.Step(ctx); err != nil || time.Since(start) < servertest.PollFor/2 {
+	if took, err := a.Step(ctx); err != nil || took || time.Since(start) < servertest.PollFor/2 {
 		t.Fatalf("a poll with nothing new: %v after %v", err, time.Since(start))
 	}
 	if srv.LastContact(id.Computer).IsZero() {
@@ -215,7 +217,7 @@ func TestEnrollAndPoll(t *testing.T) {
 
 	// A state kept while the poll waits wakes it
 	done := make(chan error, 1)
-	go func() { done <- a.Step(ctx) }()
+	go func() { _, err := a.Step(ctx); done <- err }()
 	time.Sleep(300 * time.Millisecond)
 	start = time.Now()
 	srv.SubmitState(acme.admin, acme.id, acme.state(t, 1, srv.URL, nil))
@@ -225,7 +227,7 @@ func TestEnrollAndPoll(t *testing.T) {
 	// The next admin list, and a state after it
 	acme.next(t, "Bob")
 	srv.SubmitState(acme.admin, acme.id, acme.state(t, 2, srv.URL, nil))
-	if err := a.Step(ctx); err != nil || len(a.Held.Lists) != 2 || a.Held.Serial != 2 {
+	if took, err := a.Step(ctx); err != nil || !took || len(a.Held.Lists) != 2 || a.Held.Serial != 2 {
 		t.Fatalf("a list and a state: %v, %d lists, serial %d", err, len(a.Held.Lists), a.Held.Serial)
 	}
 
@@ -247,7 +249,7 @@ func TestRefuses(t *testing.T) {
 	stranger, _ := softkey.New(verify.ES256)
 	globex := newCompany(t, srv, "Globex")
 	good := acme.state(t, 3, srv.URL, nil)
-	if err := a.take(&client.News{State: &good}); err != nil || a.Held.Serial != 3 {
+	if _, err := a.take(&client.News{State: &good}); err != nil || a.Held.Serial != 3 {
 		t.Fatalf("a good state: %v", err)
 	}
 	for name, n := range map[string]*client.News{
@@ -259,14 +261,14 @@ func TestRefuses(t *testing.T) {
 		"another company's admin list":                  {Lists: globex.lists},
 		"the first admin list again":                    {Lists: acme.lists[:1]},
 	} {
-		err := a.take(n)
+		_, err := a.take(n)
 		if !errors.Is(err, ErrRefused) || a.Held.Serial != 3 || len(a.Held.Lists) != 1 {
 			t.Errorf("%s: %v (serial %d, %d lists)", name, err, a.Held.Serial, len(a.Held.Lists))
 		}
 	}
 	// A good state with a list that doesn't check: the state is still taken
 	next := acme.state(t, 5, srv.URL, nil)
-	if err := a.take(&client.News{Lists: globex.lists, State: &next}); !errors.Is(err, ErrRefused) || a.Held.Serial != 5 {
+	if _, err := a.take(&client.News{Lists: globex.lists, State: &next}); !errors.Is(err, ErrRefused) || a.Held.Serial != 5 {
 		t.Fatalf("a bad list with a good state: %v, serial %d", err, a.Held.Serial)
 	}
 	b, err := Load(a.Dir, a.Client.Key)
@@ -290,7 +292,7 @@ func TestRemoved(t *testing.T) {
 	acme := newCompany(t, srv, "Acme")
 	a := enrolled(t, acme)
 	srv.RemoveComputer(acme.admin, acme.id, a.Identity.Computer)
-	if err := a.Step(context.Background()); client.Status(err) != http.StatusUnauthorized {
+	if _, err := a.Step(context.Background()); client.Status(err) != http.StatusUnauthorized {
 		t.Fatalf("a removed computer's poll: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -307,12 +309,151 @@ func TestClockOff(t *testing.T) {
 	acme := newCompany(t, srv, "Acme")
 	a := enrolled(t, acme)
 	a.Client.Now = func() time.Time { return time.Now().Add(-time.Hour) }
-	err := a.Step(context.Background())
+	_, err := a.Step(context.Background())
 	var ce *client.Error
 	if !errors.As(err, &ce) || ce.Status != http.StatusUnauthorized || ce.ClockOff > -59*time.Minute || ce.ClockOff < -61*time.Minute {
 		t.Fatalf("a clock an hour behind: %v", err)
 	}
 	if !strings.Contains(err.Error(), "clock is -1h0m0s off") {
 		t.Errorf("the message: %v", err)
+	}
+}
+
+// replace keeps the next admin list, signed by the administrator's key, with another administrator in its place:
+// the next statements are signed by the new one's key.
+func (c *company) replace(t *testing.T, name string) {
+	t.Helper()
+	cur, err := verify.ParseAdmins(c.lists[len(c.lists)-1].Statement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := softkey.New(verify.ES256)
+	h := c.lists[len(c.lists)-1].Hash()
+	c.sign(t, verify.Admins{Format: verify.Format, Type: verify.TypeAdmins, SignedAt: c.srv.Now().Truncate(time.Second),
+		Company: c.chainID, Sequence: cur.Sequence + 1, Previous: hex.EncodeToString(h[:]),
+		Administrators: []verify.Administrator{{Name: name, Keys: []verify.Key{k.ListKey()}}}})
+	c.key = k
+}
+
+// An administrator replaced after the state was signed: the state stays the computer's (it starts again with it),
+// and only the new administrator's states are taken after it.
+func TestAdminReplaced(t *testing.T) {
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	anna := acme.key
+	srv.SubmitState(acme.admin, acme.id, acme.state(t, 1, srv.URL, nil))
+	if _, err := a.Step(context.Background()); err != nil || a.Held.Serial != 1 {
+		t.Fatalf("the first state: %v", err)
+	}
+	// The list without Anna comes alone (a poll between the list and the state, or a server holding the state back)
+	acme.replace(t, "Bob")
+	if took, err := a.Step(context.Background()); err != nil || !took || len(a.Held.Lists) != 2 || a.Held.StateLists != 1 {
+		t.Fatalf("the list without Anna: %v, %d lists, state taken with %d", err, len(a.Held.Lists), a.Held.StateLists)
+	}
+	b, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatalf("started again after the list without Anna: %v", err)
+	}
+	b.Client.HTTP.Transport = srv.Client.Transport
+	if _, err := b.take(&client.News{State: ptr(acme.state(t, 2, srv.URL, anna))}); !errors.Is(err, ErrRefused) || b.Held.Serial != 1 {
+		t.Fatalf("a state of Anna's after the list without her: %v", err)
+	}
+	if _, err := b.take(&client.News{State: ptr(acme.state(t, 2, srv.URL, nil))}); err != nil || b.Held.Serial != 2 || b.Held.StateLists != 2 {
+		t.Fatalf("Bob's state: %v", err)
+	}
+	if _, err := Load(a.Dir, a.Client.Key); err != nil {
+		t.Fatalf("started again with Bob's state: %v", err)
+	}
+}
+
+// A server that answers at once with nothing is asked once every WaitEmpty, not again and again.
+func TestEmptyAnswersWait(t *testing.T) {
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	var polls atomic.Int32
+	fake := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"lists":[],"state":null,"time":"2026-11-28T10:00:00Z"}`))
+	}))
+	defer fake.Close()
+	a.Client.Server, a.Client.HTTP.Transport = fake.URL, fake.Client().Transport
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	a.Run(ctx)
+	if n := polls.Load(); n < 1 || n > 2 {
+		t.Fatalf("%d polls in 1.5 seconds", n)
+	}
+}
+
+// A redirect isn't followed: it would send the token, or a signed request, elsewhere.
+func TestNoRedirect(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	fake := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer fake.Close()
+	c, err := client.New(fake.URL, newKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTP.Transport = fake.Client().Transport
+	if _, err := Discover(context.Background(), c, "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"); client.Status(err) != http.StatusTemporaryRedirect || elsewhere.Load() != 0 {
+		t.Fatalf("a redirect: %v, %d requests elsewhere", err, elsewhere.Load())
+	}
+}
+
+// What can't be written isn't held: the chain stays as written, and the same news is taken once it can be.
+func TestTakeUnwritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a read-only folder")
+	}
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	acme.next(t, "Bob")
+	news := &client.News{Lists: acme.lists[1:]}
+	os.Chmod(a.Dir, 0o500)
+	defer os.Chmod(a.Dir, 0o700)
+	if _, err := a.take(news); err == nil || len(a.Chain().Signed) != 1 || len(a.Held.Lists) != 1 {
+		t.Fatalf("not written: %v, %d lists in the chain", err, len(a.Chain().Signed))
+	}
+	os.Chmod(a.Dir, 0o700)
+	if took, err := a.take(news); err != nil || !took || len(a.Chain().Signed) != 2 {
+		t.Fatalf("written then: %v", err)
+	}
+}
+
+// The installer run again after the enrollment's answer was lost (the same key, its folder empty): the used-up token
+// still shows the company and enrolls that computer again, and no other.
+func TestEnrollAgain(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	key := newKey(t)
+	c := newClient(t, srv, key)
+	token := srv.EnrollmentToken(acme.admin, acme.id, 1)
+	o, _ := Discover(ctx, c, token)
+	chain, _ := o.Check(acme.fingerprint())
+	first, err := Enroll(ctx, t.TempDir(), c, o, chain, token, "OFFICE-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err = Discover(ctx, c, token)
+	if err != nil {
+		t.Fatalf("the used-up token, the installer run again: %v", err)
+	}
+	chain, _ = o.Check(acme.fingerprint())
+	again, err := Enroll(ctx, t.TempDir(), c, o, chain, token, "OFFICE-03")
+	if err != nil || again.Computer != first.Computer {
+		t.Fatalf("enrolled again: %v", err)
+	}
+	other := newClient(t, srv, newKey(t))
+	if _, err := Enroll(ctx, t.TempDir(), other, o, chain, token, "OFFICE-04"); client.Status(err) != http.StatusUnauthorized {
+		t.Fatalf("another computer with the used-up token: %v", err)
 	}
 }

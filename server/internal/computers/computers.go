@@ -283,14 +283,15 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 
 var errEnrolledMeanwhile = errors.New("computers: enrolled meanwhile")
 
-// TokenCompany is the company a valid enrollment token (with uses left, not expired) enrolls in, with its name as
-// the server keeps it: what the installer shows, with the company's admin chain, before the person at the computer
-// types the fingerprint and enrolls it.
+// TokenCompany is the company an enrollment token enrolls in, with its name as the server keeps it: what the
+// installer shows, with the company's admin chain, before the person at the computer types the fingerprint and
+// enrolls it. The token must not have expired (nor been ended); a used-up one still answers, as Enroll still takes
+// it from the computer it enrolled: an installer run again after its answer was lost.
 func TokenCompany(ctx context.Context, s *store.Store, token string, now time.Time) (id, name string, err error) {
 	th := TokenHash(token)
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT c.id, c.name FROM enrollment_tokens t JOIN companies c ON c.id = t.company_id
-		                         WHERE t.token_hash = $1 AND t.uses_left > 0 AND t.expires_at > $2`, th[:], now).Scan(&id, &name)
+		                         WHERE t.token_hash = $1 AND t.expires_at > $2`, th[:], now).Scan(&id, &name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrToken
 		}

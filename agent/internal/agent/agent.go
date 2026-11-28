@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
@@ -40,6 +42,10 @@ type Held struct {
 	State *verify.Signed  `json:"state,omitempty"` // the newest state
 	// Serial is the newest state's: an older or equal one is never taken again.
 	Serial int64 `json:"serial"`
+	// StateLists is how many admin lists the chain had when the state was taken: it was checked against the newest
+	// of them, and is checked against it again when the agent starts. A later list may drop the key that signed it;
+	// the state stays what the computer holds until a newer one comes, which the newest list must have signed.
+	StateLists int `json:"state_lists,omitzero"`
 	// Checked is when news was last checked and taken.
 	Checked time.Time `json:"checked,omitzero"`
 }
@@ -119,6 +125,7 @@ type Agent struct {
 	Client   *client.Client
 	Log      *slog.Logger
 
+	mu    sync.Mutex // one Step at a time
 	chain *verify.Chain
 }
 
@@ -146,7 +153,14 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 		return nil, fmt.Errorf("%s holds another company's chain", HeldFile)
 	}
 	if a.Held.State != nil {
-		st, err := a.checkState(chain, *a.Held.State, 0)
+		if a.Held.StateLists < 1 || a.Held.StateLists > len(a.Held.Lists) {
+			return nil, fmt.Errorf("%s: the state was taken with %d admin lists, of %d", HeldFile, a.Held.StateLists, len(a.Held.Lists))
+		}
+		then, err := verify.VerifyChain(verify.Fingerprint(a.Held.Lists[0].Hash()), a.Held.Lists[:a.Held.StateLists])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", HeldFile, err)
+		}
+		st, err := a.checkState(then, *a.Held.State, 0)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", HeldFile, err)
 		}
@@ -182,58 +196,68 @@ func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, serial int64) (
 	return st, nil
 }
 
-// Step asks for news once (waiting up to the server's poll time) and takes what checks. It returns ErrRefused,
-// wrapped with the reason, when the server sent something that didn't: the rest of the answer is still taken
-// when it checks on its own.
-func (a *Agent) Step(ctx context.Context) error {
+// Step asks for news once (waiting up to the server's poll time) and takes what checks, saying whether it took
+// anything. It returns ErrRefused, wrapped with the reason, when the server sent something that didn't: the rest of
+// the answer is still taken when it checks on its own.
+func (a *Agent) Step(ctx context.Context) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), a.Held.Serial)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return a.take(n)
 }
 
-// take takes the news that checks, and keeps it.
-func (a *Agent) take(n *client.News) error {
+// take takes the news that checks, and keeps it: the chain and what is held change only once it is written.
+func (a *Agent) take(n *client.News) (bool, error) {
 	var refused []error
+	chain := &verify.Chain{Company: a.chain.Company, Lists: slices.Clone(a.chain.Lists), Signed: slices.Clone(a.chain.Signed)}
+	held := a.Held
 	changed := false
 	for _, s := range n.Lists {
-		if err := a.chain.Extend(s); err != nil {
-			refused = append(refused, fmt.Errorf("admin list %d: %w", len(a.chain.Signed)+1, err))
+		if err := chain.Extend(s); err != nil {
+			refused = append(refused, fmt.Errorf("admin list %d: %w", len(chain.Signed)+1, err))
 			break // the lists after it can't extend the chain either
 		}
-		a.Log.Info("admin list taken", "sequence", len(a.chain.Signed))
 		changed = true
 	}
-	held := a.Held
-	held.Lists = a.chain.Signed
+	held.Lists = chain.Signed
 	if n.State != nil {
-		st, err := a.checkState(a.chain, *n.State, held.Serial)
+		st, err := a.checkState(chain, *n.State, held.Serial)
 		if err != nil {
 			refused = append(refused, fmt.Errorf("state: %w", err))
 		} else {
 			s := *n.State
-			held.State, held.Serial = &s, st.Serial
-			a.Log.Info("state taken", "serial", st.Serial)
+			held.State, held.Serial, held.StateLists = &s, st.Serial, len(chain.Signed)
 			changed = true
 		}
 	}
 	if changed {
 		held.Checked = time.Now().UTC()
 		if err := write(a.Dir, HeldFile, &held); err != nil {
-			return err
+			return false, err
 		}
+		if len(held.Lists) > len(a.Held.Lists) {
+			a.Log.Info("admin lists taken", "from", len(a.Held.Lists)+1, "to", len(held.Lists))
+		}
+		if held.Serial != a.Held.Serial {
+			a.Log.Info("state taken", "serial", held.Serial)
+		}
+		a.chain, a.Held = chain, held
 	}
-	a.Held = held
 	if len(refused) > 0 {
-		return fmt.Errorf("%w: %w", ErrRefused, errors.Join(refused...))
+		return changed, fmt.Errorf("%w: %w", ErrRefused, errors.Join(refused...))
 	}
-	return nil
+	return changed, nil
 }
 
 // How long Run waits after a failure: a refused answer would come again at once, a server down or overloaded
 // shouldn't be asked again and again.
 var (
+	// WaitEmpty is the least time between polls that bring nothing: a server that answers at once with nothing
+	// (one misconfigured, or hacked) isn't asked again and again.
+	WaitEmpty   = 10 * time.Second
 	WaitRefused = time.Minute
 	WaitFirst   = 5 * time.Second
 	WaitMost    = 5 * time.Minute
@@ -261,12 +285,16 @@ func sleep(ctx context.Context, d time.Duration) {
 func (a *Agent) Run(ctx context.Context) error {
 	fails := 0
 	for ctx.Err() == nil {
-		err := a.Step(ctx)
+		start := time.Now()
+		took, err := a.Step(ctx)
 		var wait time.Duration
 		switch {
-		case err == nil:
+		case err == nil && (took || time.Since(start) >= WaitEmpty):
 			fails = 0
 			continue
+		case err == nil:
+			fails = 0
+			wait = WaitEmpty
 		case ctx.Err() != nil:
 			return nil
 		case errors.Is(err, ErrRefused):

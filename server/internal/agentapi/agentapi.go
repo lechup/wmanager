@@ -153,6 +153,10 @@ func (a *API) company(w http.ResponseWriter, r *http.Request) {
 		a.failErr(w, r, auth.ErrTooMany)
 		return
 	}
+	if a.server() == "" {
+		fail(w, http.StatusServiceUnavailable, "enrolling needs WMANAGER_PUBLIC_URL")
+		return
+	}
 	id, name, err := computers.TokenCompany(r.Context(), a.Store, in.Token, a.Auth.Now())
 	if err != nil {
 		if errors.Is(err, computers.ErrToken) {
