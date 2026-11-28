@@ -23,13 +23,13 @@ First the installer asks which company the token enrolls in:
 
 ```
 POST /api/agent/v1/company
-{"token": "..."}
+{"token": "...", "public_key": "<SPKI, base64>"}
 ```
 
-The answer, for a token that hasn't expired or been ended, is
-`{"company": "<the server's id of it>", "name": "<its name on the server>", "lists": [<its admin lists>]}`; a used-up
-one still answers, since enrolling still takes it from the computer it enrolled (an installer run again after its
-answer was lost). Failures count as failed enrollments do. The installer shows the name and the server, asks for the fingerprint written down
+The answer, for a token that hasn't expired or been ended and has uses left, is
+`{"company": "<the server's id of it>", "name": "<its name on the server>", "lists": [<its admin lists>]}`. A used-up
+one answers only the computer it enrolled (by its public key), which enrolling still takes it from: an installer run
+again after its answer was lost. Failures count as failed enrollments do. The installer shows the name and the server, asks for the fingerprint written down
 when the company was made, and checks the lists against it before it asks for the computer's name and enrolls. The
 name is only the server's word; the fingerprint is what counts, so a server that isn't the company's can't pass
 for it.
@@ -106,8 +106,9 @@ again from the next poll.
 
 The rest it refuses and logs, and keeps what it held; it asks again a minute later, since the server would send the
 same at once. A poll that brings nothing before 10 seconds is followed by a wait of 10 seconds, so a server that
-answers at once with nothing isn't asked again and again. A request takes 90 seconds at most, and no redirect is
-followed (it would send the token or a signed request elsewhere). A server it can't reach it asks again after 5 seconds, twice as long each time up to 5 minutes. A 401
+answers at once with nothing isn't asked again and again. A request waits 80 seconds at most for its answer to begin,
+and 60 seconds at most for each next part of it (a state of several MB on a slow line comes slowly, but comes). No
+redirect is followed: it would send the token or a signed request elsewhere. A server it can't reach it asks again after 5 seconds, twice as long each time up to 5 minutes. A 401
 (the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
 waits 5 minutes. Each wait is a half to one and a half of its time, so that a room of computers doesn't ask at
 once.

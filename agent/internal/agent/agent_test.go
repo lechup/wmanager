@@ -453,7 +453,47 @@ func TestEnrollAgain(t *testing.T) {
 		t.Fatalf("enrolled again: %v", err)
 	}
 	other := newClient(t, srv, newKey(t))
+	if _, err := Discover(ctx, other, token); client.Status(err) != http.StatusUnauthorized {
+		t.Fatalf("another computer asking with the used-up token: %v", err)
+	}
 	if _, err := Enroll(ctx, t.TempDir(), other, o, chain, token, "OFFICE-04"); client.Status(err) != http.StatusUnauthorized {
-		t.Fatalf("another computer with the used-up token: %v", err)
+		t.Fatalf("another computer enrolling with the used-up token: %v", err)
+	}
+}
+
+// An answer that stops coming ends the request; one that comes slowly, but comes, doesn't.
+func TestStalledAnswer(t *testing.T) {
+	old := client.StallTimeout
+	client.StallTimeout = 300 * time.Millisecond
+	defer func() { client.StallTimeout = old }()
+	release := make(chan struct{})
+	var stops atomic.Bool
+	fake := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		body := `{"company":"x","name":"Acme","lists":[]}`
+		for i := range body {
+			w.Write([]byte{body[i]})
+			w.(http.Flusher).Flush()
+			if stops.Load() && i == 10 {
+				<-release // stops in the middle
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	defer fake.Close()
+	defer close(release) // before the server closes: it waits for the handler
+	c, err := client.New(fake.URL, newKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTP.Transport = fake.Client().Transport
+	if _, err := Discover(context.Background(), c, "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"); err != nil {
+		t.Fatalf("a slow answer: %v", err)
+	}
+	stops.Store(true)
+	start := time.Now()
+	if _, err := Discover(context.Background(), c, "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"); err == nil || time.Since(start) > 3*time.Second {
+		t.Fatalf("an answer that stops: %v after %v", err, time.Since(start))
 	}
 }

@@ -1696,8 +1696,15 @@ func TestAgentCompany(t *testing.T) {
 	if code, _ := pc.enroll(token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
 		t.Fatal("enroll")
 	}
-	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token}); code != http.StatusOK {
-		t.Fatalf("a used-up token: %d", code)
+	spki, _ := x509.MarshalPKIXPublicKey(&pc.key.PublicKey)
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token, "public_key": spki}); code != http.StatusOK {
+		t.Fatalf("a used-up token, from the computer it enrolled: %d", code)
+	}
+	otherKey, _ := x509.MarshalPKIXPublicKey(&newAgent(t, e).key.PublicKey)
+	for _, k := range [][]byte{nil, otherKey} {
+		if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token, "public_key": k}); code != http.StatusUnauthorized {
+			t.Fatalf("a used-up token, from another computer: %d", code)
+		}
 	}
 	ended, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 5, e.clock.now())
 	ts, _ := computers.Tokens(ctx, e.panel.Store, me, acme, e.clock.now())

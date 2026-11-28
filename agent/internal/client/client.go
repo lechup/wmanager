@@ -32,9 +32,14 @@ type Signer interface {
 	SignDigest(digest []byte) ([]byte, error)
 }
 
-// Timeout is the longest a request may take, its answer read: a poll waits up to 50 seconds on the server, and a
-// server that takes a request and never answers (a peer stuck behind a proxy) mustn't hold the agent for ever.
-const Timeout = 90 * time.Second
+// How long a request may wait: for the answer to begin (a poll waits up to 50 seconds on the server), and between
+// two parts of it once it has begun (a state of several MB comes slowly on a slow line, but comes). A server that
+// takes a request and never answers, or stops in the middle (a peer stuck behind a proxy), mustn't hold the agent
+// for ever.
+var (
+	AnswerTimeout = 80 * time.Second
+	StallTimeout  = 60 * time.Second
+)
 
 // Client talks to one server as one computer.
 type Client struct {
@@ -51,8 +56,9 @@ func New(server string, key Signer) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	hc := &http.Client{Timeout: Timeout, Transport: http.DefaultTransport.(*http.Transport).Clone(),
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = AnswerTimeout
+	hc := &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Client{Server: s, Key: key, HTTP: hc}, nil
 }
 
@@ -116,12 +122,18 @@ type Company struct {
 	Lists []verify.Signed `json:"lists"`
 }
 
-// Company asks which company the token enrolls in, with its admin lists.
+// Company asks which company the token enrolls in, with its admin lists. The computer's public key goes with it: a
+// used-up token answers only the computer it enrolled.
 func (c *Client) Company(ctx context.Context, token string) (*Company, error) {
+	spki, err := c.SPKI()
+	if err != nil {
+		return nil, err
+	}
 	var out Company
 	if err := c.call(ctx, http.MethodPost, "company", struct {
-		Token string `json:"token"`
-	}{token}, false, &out); err != nil {
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"`
+	}{token, spki}, false, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -191,6 +203,11 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 		}
 		body = b
 	}
+	// The answer is ended when it stops coming for StallTimeout
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stall := time.AfterFunc(AnswerTimeout+StallTimeout, cancel)
+	defer stall.Stop()
 	req, err := http.NewRequestWithContext(ctx, method, c.Server+agentproto.Prefix+path, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -219,7 +236,8 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer+1))
+	stall.Reset(StallTimeout)
+	raw, err := io.ReadAll(io.LimitReader(&progress{r: resp.Body, stall: stall}, MaxAnswer+1))
 	if err != nil {
 		return err
 	}
@@ -245,4 +263,18 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 		return fmt.Errorf("the server's answer is not what this call gives: %w", err)
 	}
 	return nil
+}
+
+// progress reads an answer, putting its stall timer off each time a part comes.
+type progress struct {
+	r     io.Reader
+	stall *time.Timer
+}
+
+func (p *progress) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.stall.Reset(StallTimeout)
+	}
+	return n, err
 }

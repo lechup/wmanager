@@ -63,6 +63,8 @@ var (
 	ErrCompany     = errors.New("the server enrolled the computer in another company than the token's")
 	// ErrRefused is news that didn't check: the agent keeps what it held.
 	ErrRefused = errors.New("refused what the server sent")
+	// ErrKeep is news that checked but couldn't be written: it is taken again from the next poll.
+	ErrKeep = errors.New("couldn't keep what was taken")
 )
 
 // Offer is what an enrollment token enrolls in, as the server says it.
@@ -236,7 +238,7 @@ func (a *Agent) take(n *client.News) (bool, error) {
 	if changed {
 		held.Checked = time.Now().UTC()
 		if err := write(a.Dir, HeldFile, &held); err != nil {
-			return false, err
+			return false, fmt.Errorf("%w: %w", ErrKeep, err)
 		}
 		if len(held.Lists) > len(a.Held.Lists) {
 			a.Log.Info("admin lists taken", "from", len(a.Held.Lists)+1, "to", len(held.Lists))
@@ -300,6 +302,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		case errors.Is(err, ErrRefused):
 			a.Log.Error("refused what the server sent; keeping what was held", "err", err)
 			wait = WaitRefused
+		case errors.Is(err, ErrKeep):
+			wait = afterFailure(fails)
+			fails++
+			a.Log.Error("couldn't write the agent's folder; trying again", "err", err, "in", wait.Round(time.Second))
 		case client.Status(err) == http.StatusUnauthorized:
 			a.Log.Error("the server doesn't take this computer's requests: removed, or its clock is off", "err", err)
 			wait = WaitUnknown

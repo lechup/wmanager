@@ -137,7 +137,8 @@ func (a *API) server() string {
 // person at the computer to check against the fingerprint before enrolling it. Failures count as enrollments' do.
 func (a *API) company(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Token string `json:"token"`
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"` // the computer's: a used-up token answers the computer it enrolled
 	}
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -157,7 +158,7 @@ func (a *API) company(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "enrolling needs WMANAGER_PUBLIC_URL")
 		return
 	}
-	id, name, err := computers.TokenCompany(r.Context(), a.Store, in.Token, a.Auth.Now())
+	id, name, err := computers.TokenCompany(r.Context(), a.Store, in.Token, in.PublicKey, a.Auth.Now())
 	if err != nil {
 		if errors.Is(err, computers.ErrToken) {
 			a.failedTry(addr)
