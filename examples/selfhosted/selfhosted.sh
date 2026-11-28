@@ -83,8 +83,10 @@ add_secrets() {
 
 cmd_init() {
     for c in docker openssl python3; do command -v "$c" >/dev/null || die "$c not found"; done
-    [[ -f ../grafana/wmanager-dashboard.json && -f ../grafana/wmanager-server-dashboard.json ]] ||
-        die "../grafana/wmanager-dashboard.json not found: keep this folder next to examples/grafana"
+    local f
+    for f in wmanager-dashboard.json wmanager-server-dashboard.json wmanager-server-alerts.yaml wmanager-alerts.yaml; do
+        [[ -f ../grafana/$f ]] || die "../grafana/$f not found: keep this folder next to examples/grafana"
+    done
     mkdir -p caddy/sources sources grafana/provisioning/datasources grafana/provisioning/alerting grafana/dashboards
     touch caddy/push-users caddy/read-users "$tenants"
     cp ../grafana/wmanager-dashboard.json grafana/dashboards/

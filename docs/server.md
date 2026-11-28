@@ -78,7 +78,7 @@ and Caddy, Loki and Grafana share `logs`. `data`, `monitor` and `heads` have no 
 Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
 share the limits per address: use an A record only, or give Docker's networks IPv6.
 
-The database has two roles, made at PostgreSQL's first start (`postgres/init.sh`):
+The database has these roles, the first two made at PostgreSQL's first start (`postgres/init.sh`):
 
 - `wmanager_owner` owns the tables; the migrations run as it, in their own container. The server's container never
   gets its password.
@@ -87,8 +87,13 @@ The database has two roles, made at PostgreSQL's first start (`postgres/init.sh`
 - `wmanager_grafana`, in the group `wmanager_monitor`, is Grafana's (made at each start by `postgres/roles.sh`, so a
   kit set up before gets it too): it reads the computers' names, ids, when they enrolled and their last contact, and
   the companies' names; no key, address, account, statement, secret or audit entry. The migrations grant it that
-  when the group is there. It has 5 connections at most and queries of 30 seconds, so even a Grafana taken over
-  can't keep the server from its database.
+  when the group is there, and nothing more: a column granted by hand is taken back. It has 5 connections at most
+  and 256 MB of temporary files, which only a superuser can change. That is all PostgreSQL can limit: a Grafana
+  taken over can still load the database with queries (as it could load the host it runs on), but it changes
+  nothing and reads no other data (only the statistics every role sees, such as how many rows a table has). Its password is set only when it doesn't sign in with it.
+
+Only the server's database (`wmanager`) is open to these roles; `postgres` and `template1` are for the superuser
+alone.
 
 Their passwords are in `secrets/`, a folder only you can open, given to the containers as Docker secrets (files
 readable by the containers' own users, which the folder keeps everyone else from); nothing secret is on a command

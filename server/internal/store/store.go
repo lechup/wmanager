@@ -30,16 +30,31 @@ const RuntimeGroup = "wmanager_runtime"
 const MonitorGroup = "wmanager_monitor"
 
 // monitorGrants gives MonitorGroup what Grafana's panel of computers that are off reads, when the role is there. It
-// runs after every migration, as the owner of the tables, so a kit that makes the role later still gets them.
+// runs after every migration, as the owner of the tables, so a kit that makes the role later still gets them. It
+// changes the grants only when they differ from these (a column more is taken back too), under a lock: two servers
+// migrating at the same start don't write them together.
 const monitorGrants = `DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + MonitorGroup + `')
-       AND EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'computers') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + MonitorGroup + `')
+       OR NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'computers') THEN
+        RETURN;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('wmanager_monitor grants'));
+    IF (SELECT coalesce(array_agg(column_name::text ORDER BY column_name::text), '{}') FROM information_schema.column_privileges
+        WHERE grantee = '` + MonitorGroup + `' AND table_schema = current_schema() AND table_name = 'computers')
+       IS DISTINCT FROM ARRAY['company_id', 'enrolled_at', 'id', 'last_contact', 'name'] THEN
+        REVOKE ALL ON computers FROM ` + MonitorGroup + `;
         GRANT SELECT (id, company_id, name, enrolled_at, last_contact) ON computers TO ` + MonitorGroup + `;
+    END IF;
+    IF (SELECT coalesce(array_agg(column_name::text ORDER BY column_name::text), '{}') FROM information_schema.column_privileges
+        WHERE grantee = '` + MonitorGroup + `' AND table_schema = current_schema() AND table_name = 'companies')
+       IS DISTINCT FROM ARRAY['id', 'name'] THEN
+        REVOKE ALL ON companies FROM ` + MonitorGroup + `;
         GRANT SELECT (id, name) ON companies TO ` + MonitorGroup + `;
-        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor') THEN
-            CREATE POLICY computers_monitor ON computers FOR SELECT TO ` + MonitorGroup + ` USING (true);
-        END IF;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'computers'
+                   AND policyname = 'computers_monitor') THEN
+        CREATE POLICY computers_monitor ON computers FOR SELECT TO ` + MonitorGroup + ` USING (true);
     END IF;
 END $$`
 
@@ -106,6 +121,16 @@ func (s *Store) check(ctx context.Context) error {
 	}
 	if !member {
 		return errors.New("store: the server's database role is not in " + RuntimeGroup)
+	}
+	// Grafana's group sees every company's computers: the server's role in it would too.
+	var monitor bool
+	if err := s.Pool.QueryRow(ctx, `SELECT coalesce(bool_or(pg_has_role(current_user, oid, 'MEMBER')), false)
+	                                FROM pg_roles WHERE rolname = $1`, MonitorGroup).Scan(&monitor); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if monitor {
+		return errors.New("store: the server's database role is in " + MonitorGroup + ", Grafana's; give the server " +
+			"a role of its own in " + RuntimeGroup + " only")
 	}
 	// Owning the tables, or being in the role that owns them, would let the server's role turn row-level security
 	// and the append-only triggers off.

@@ -39,7 +39,7 @@ export PANEL_PORT_SUFFIX=":$https_port" WMANAGER_LOKI_HEAD_EVERY=3s
 LOKI_DOMAIN=loki.localhost GRAFANA_DOMAIN=grafana.localhost PANEL_DOMAIN=panel.localhost ACME_EMAIL=ci@example.test \
     ./selfhosted.sh init
 [[ $(stat -c %a secrets) == 700 ]] || { echo "ERROR: secrets/ can be opened by others" >&2; exit 1; }
-for f in postgres-password owner-password server-password database-url migrate-database-url; do
+for f in postgres-password owner-password server-password database-url migrate-database-url grafana-db-password; do
     [[ -s secrets/$f && $(stat -c %a "secrets/$f") == 444 ]] || { echo "ERROR: secrets/$f missing or not 444" >&2; exit 1; }
     grep -qF "$(cat "secrets/$f")" .env && { echo "ERROR: secrets/$f is in .env" >&2; exit 1; }
 done
@@ -144,12 +144,28 @@ sql() {   # <SQL>: the answer of Grafana's data source of wmanager-server's data
     g -X POST "https://grafana.localhost:$https_port/api/ds/query" --data \
         "{\"from\":\"now-1h\",\"to\":\"now\",\"queries\":[{\"refId\":\"A\",\"datasource\":{\"uid\":\"pg-wmanager-server\"},\"format\":\"table\",\"rawQuery\":true,\"rawSql\":\"$1\"}]}"
 }
+sql_value() {   # <SQL>: the first value of its answer, or "error: ..." (also for no answer at all)
+    sql "$1" | python3 -c '
+import json, sys
+try:
+    a = json.load(sys.stdin)["results"]["A"]
+    print("error: " + a["error"] if a.get("error") else a["frames"][0]["data"]["values"][0][0])
+except Exception as e:
+    print("error: no answer (%s)" % e)'
+}
 [[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] &&
     ok "Grafana reaches wmanager-server's database with its own role" || fail "the database's data source: $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health")"
-[[ $(sql 'SELECT count(*) AS n FROM computers c JOIN companies co ON co.id = c.company_id WHERE coalesce(c.last_contact, c.enrolled_at) < now()') != *'"error"'* ]] &&
-    ok "Grafana reads the computers' last contact" || fail "the computers' query: $(sql 'SELECT count(*) FROM computers')"
-[[ $(sql 'SELECT public_key FROM computers') == *'permission denied'* && $(sql 'SELECT email FROM accounts') == *'permission denied'* ]] &&
-    ok "Grafana's role reads no key and no account" || fail "Grafana's role reads too much: $(sql 'SELECT email FROM accounts')"
+# No computer has enrolled here: 0 of them, through the join of the dashboard and the rule
+[[ $(sql_value 'SELECT count(*) AS n FROM computers c JOIN companies co ON co.id = c.company_id WHERE coalesce(c.last_contact, c.enrolled_at) < now()') == 0 ]] &&
+    ok "Grafana reads the computers' last contact" || fail "the computers' query: $(sql_value 'SELECT count(*) FROM computers')"
+[[ $(sql_value 'SELECT public_key FROM computers') == *'permission denied'* && $(sql_value 'SELECT email FROM accounts') == *'permission denied'* &&
+   $(sql_value 'SELECT last_address FROM computers') == *'permission denied'* && $(sql_value 'SELECT count(*) FROM secrets') == *'permission denied'* ]] &&
+    ok "Grafana's role reads no key, address, account or secret" || fail "Grafana's role reads too much: $(sql_value 'SELECT email FROM accounts')"
+# Its role's limits: only the server's database, and temporary files it can't raise
+[[ $(docker compose -p "$project" exec -T postgres psql -tA -U postgres -d wmanager -c \
+        "SELECT has_database_privilege('wmanager_grafana', 'postgres', 'CONNECT'), has_database_privilege('wmanager_grafana', 'template1', 'CONNECT')") == 'f|f' &&
+   $(sql_value "SET temp_file_limit = '100GB'") == *'permission denied'* ]] &&
+    ok "Grafana's role opens no other database and keeps its limit on temporary files" || fail "Grafana's role's limits: $(sql_value "SET temp_file_limit = '100GB'")"
 [[ $(g -o /dev/null -w '%{http_code}' "https://grafana.localhost:$https_port/api/dashboards/uid/wmanager-server") == 200 ]] &&
     ok "the computers' dashboard is there" || fail "no computers' dashboard"
 # The rule fires for a company with a computer silent for 4 days, not for one heard of now (a company and computers
@@ -248,8 +264,8 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
         [[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] && break
         sleep 1
     done
-    [[ $(sql 'SELECT count(*) AS n FROM computers') != *'"error"'* ]] &&
-        ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql 'SELECT count(*) FROM computers')"
+    [[ $(sql_value 'SELECT count(*) AS n FROM computers') == 0 ]] &&
+        ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql_value 'SELECT count(*) FROM computers')"
 else
     fail "restore: $(cat restore.txt)"
 fi

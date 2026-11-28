@@ -95,6 +95,8 @@ services:
       postgres:
         condition: service_healthy
     entrypoint: ["/roles.sh"]
+    # The password files of psql, in memory only
+    tmpfs: [/tmp:mode=700]
     secrets: [postgres-password, grafana-db-password]
     volumes:
       - ./postgres/roles.sh:/roles.sh:ro

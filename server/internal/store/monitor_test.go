@@ -67,3 +67,55 @@ func TestMonitorRole(t *testing.T) {
 		}
 	}
 }
+
+// The grants are exact after every migration (a column granted by hand is taken back), and two migrations at the
+// same start don't trip on each other.
+func TestMonitorGrantsExact(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	owner, err := pgx.Connect(ctx, d.OwnerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(ctx)
+	if _, err := owner.Exec(ctx, `GRANT SELECT (public_key, last_address) ON computers TO `+store.MonitorGroup); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 4)
+	for range 4 {
+		go func() { errs <- store.Migrate(ctx, d.OwnerURL) }()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Fatalf("migrating together: %v", err)
+		}
+	}
+	var key, address, contact bool
+	if err := owner.QueryRow(ctx, `SELECT has_column_privilege($1, 'computers', 'public_key', 'SELECT'),
+	                                      has_column_privilege($1, 'computers', 'last_address', 'SELECT'),
+	                                      has_column_privilege($1, 'computers', 'last_contact', 'SELECT')`,
+		store.MonitorGroup).Scan(&key, &address, &contact); err != nil {
+		t.Fatal(err)
+	}
+	if key || address || !contact {
+		t.Errorf("after the migrations: the key %v, the address %v, the last contact %v", key, address, contact)
+	}
+}
+
+// The server's role in Grafana's group would see every company's computers: the server refuses it.
+func TestRefusesServerRoleInMonitorGroup(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	admin, err := pgx.Connect(ctx, storetest.AdminURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(ctx)
+	u, _ := url.Parse(d.URL)
+	if _, err := admin.Exec(ctx, `GRANT `+store.MonitorGroup+` TO `+u.User.Username()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Open(ctx, d.URL); err == nil || !strings.Contains(err.Error(), store.MonitorGroup) {
+		t.Fatalf("a server role in %s: %v", store.MonitorGroup, err)
+	}
+}
