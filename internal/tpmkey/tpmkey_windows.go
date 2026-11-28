@@ -30,6 +30,7 @@ const (
 	ntePermissionDenied    = 0x80090010
 	nteBadKeyset           = 0x80090016
 	nteExists              = 0x8009000F
+	nteNotSupported        = 0x80090029
 )
 
 var (
@@ -50,6 +51,10 @@ var (
 var (
 	ErrNotFound = errors.New("tpmkey: no such key")
 	ErrExists   = errors.New("tpmkey: a key of that name exists already")
+	// ErrNoProvider is a key store that can't be opened: on a computer without a TPM, the TPM's.
+	ErrNoProvider = errors.New("tpmkey: the key store can't be opened")
+	// ErrNotSupported is something the key store doesn't do (an old TPM without ECDSA P-256, a property it lacks).
+	ErrNotSupported = errors.New("tpmkey: not supported by the key store")
 )
 
 // Key is a machine key in an NCrypt provider. Only SYSTEM and administrators can use a machine key.
@@ -68,6 +73,8 @@ func status(op string, r uintptr) error {
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrNotFound)
 	case nteExists:
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrExists)
+	case nteNotSupported:
+		return fmt.Errorf("tpmkey: %s: %w", op, ErrNotSupported)
 	case ntePermissionDenied:
 		return fmt.Errorf("tpmkey: %s: permission denied (needs SYSTEM or an administrator)", op)
 	}
@@ -81,7 +88,10 @@ func openProvider(name string) (uintptr, error) {
 		return 0, err
 	}
 	r, _, _ := procNCryptOpenStorageProvider.Call(uintptr(unsafe.Pointer(&h)), uintptr(unsafe.Pointer(n)), 0)
-	return h, status("open "+name, r)
+	if err := status("open "+name, r); err != nil {
+		return 0, fmt.Errorf("%w (%v)", ErrNoProvider, err)
+	}
+	return h, nil
 }
 
 // Create makes a new ECDSA P-256 machine key of that name in the provider. It refuses when the name is taken:
@@ -89,7 +99,7 @@ func openProvider(name string) (uintptr, error) {
 func Create(provider, name string) (*Key, error) { return create(provider, name, 0, "") }
 
 // CreateSecured is Create with the key's security given (SDDL, its owner and access list), set before the key is
-// finalized: no one else can use it in between.
+// finalized: no one else can use it in between. A key store that can't set it keeps its own for machine keys.
 func CreateSecured(provider, name, sddl string) (*Key, error) { return create(provider, name, 0, sddl) }
 
 // Replace makes a new key of that name, replacing one that exists. Only for keys that may be lost, such as the
@@ -117,7 +127,8 @@ func create(provider, name string, flags uintptr, sddl string) (*Key, error) {
 		return nil, err
 	}
 	if sddl != "" {
-		if err := setSecurity(key, sddl); err != nil {
+		// A key store that doesn't let a key's security be set keeps its own for machine keys
+		if err := setSecurity(key, sddl); err != nil && !errors.Is(err, ErrNotSupported) {
 			free(key)
 			free(prov)
 			return nil, err

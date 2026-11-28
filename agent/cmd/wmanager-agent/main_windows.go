@@ -110,17 +110,23 @@ func enrollCmd(c *console.Console, dir, server string) int {
 			return 1
 		}
 		// Enrolled, the service not installed (it failed after the enrollment): install it now
-		if _, err := winagent.LoadAgent(dir); err != nil {
+		if err := winagent.OwnFiles(dir); err != nil {
+			c.Say("err.generic", err.Error())
+			return 1
+		}
+		a, err := winagent.LoadAgent(dir)
+		if err != nil {
 			c.Say("err.generic", show.Clip(err.Error(), 300))
 			return 1
 		}
+		a.Client.Key.(*tpmkey.Key).Close()
 		return install(c, self)
 	}
-	if err := winagent.EnsureFolder(dir, agent.IdentityFile); err != nil {
+	if err := winagent.EnsureFolder(dir); err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
 	}
-	key, _, err := winagent.KeyForEnrollment()
+	key, _, err := winagent.KeyForEnrollment(dir)
 	if err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
@@ -129,6 +135,9 @@ func enrollCmd(c *console.Console, dir, server string) int {
 	note, arg := "key.software", ""
 	if key.Provider == tpmkey.PlatformProvider {
 		note, arg = "key.tpm", show.Visible(key.PlatformType())
+		if arg == "" {
+			arg = "TPM"
+		}
 	}
 	name, _ := os.Hostname()
 	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyNote: note, KeyArg: arg,

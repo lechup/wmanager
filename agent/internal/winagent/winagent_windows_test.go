@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
-
-	"github.com/lechup/wmanager/internal/tpmkey"
 )
 
 // The folder made, secured and checked; then what makes it untrusted: another account let in, a link in it, a link
@@ -19,7 +17,7 @@ import (
 func TestFolder(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "wmanager", "state", "agent")
-	if err := ensureUnder(base, dir, "identity.json"); err != nil {
+	if err := ensureUnder(base, dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "held.json"), []byte("{}"), 0o600); err != nil {
@@ -28,12 +26,12 @@ func TestFolder(t *testing.T) {
 	if err := CheckFolder(dir); err != nil {
 		t.Fatalf("the folder as made: %v", err)
 	}
-	// Made again: what was there without an identity is removed
-	if err := ensureUnder(base, dir, "identity.json"); err != nil {
+	// Made again: what is there is kept while all of it is SYSTEM's and the administrators' only
+	if err := ensureUnder(base, dir); err != nil {
 		t.Fatalf("made again: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "held.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a file found without an identity was kept")
+	if _, err := os.Stat(filepath.Join(dir, "held.json")); err != nil {
+		t.Fatal("a file of the folder's own was removed")
 	}
 
 	// Users let in on a file
@@ -45,7 +43,13 @@ func TestFolder(t *testing.T) {
 	if err := CheckFolder(dir); !errors.Is(err, ErrFolder) {
 		t.Fatalf("a file Users may read: %v", err)
 	}
-	os.Remove(f)
+	// ... and then the folder, made again, is emptied
+	if err := ensureUnder(base, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a file Users may read was kept")
+	}
 
 	// A junction in the folder
 	other := t.TempDir()
@@ -66,7 +70,7 @@ func TestFolder(t *testing.T) {
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(base2, "wmanager"), other).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v %s", err, out)
 	}
-	if err := ensureUnder(base2, filepath.Join(base2, "wmanager", "state", "agent"), "identity.json"); !errors.Is(err, ErrFolder) {
+	if err := ensureUnder(base2, filepath.Join(base2, "wmanager", "state", "agent")); !errors.Is(err, ErrFolder) {
 		t.Fatalf("a junction on the way: %v", err)
 	}
 	entries, _ := os.ReadDir(other)
@@ -77,7 +81,7 @@ func TestFolder(t *testing.T) {
 	// A folder on the way made by someone else (here: the test's own account, not the administrators')
 	base3 := t.TempDir()
 	os.Mkdir(filepath.Join(base3, "wmanager"), 0o755)
-	if err := ensureUnder(base3, filepath.Join(base3, "wmanager", "state", "agent"), "identity.json"); !errors.Is(err, ErrFolder) {
+	if err := ensureUnder(base3, filepath.Join(base3, "wmanager", "state", "agent")); !errors.Is(err, ErrFolder) {
 		t.Fatalf("a folder on the way owned by another: %v", err)
 	}
 	// A folder on the way the users may write
@@ -85,7 +89,7 @@ func TestFolder(t *testing.T) {
 	if _, err := mkdirSecured(filepath.Join(base4, "wmanager"), "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureUnder(base4, filepath.Join(base4, "wmanager", "state", "agent"), "identity.json"); !errors.Is(err, ErrFolder) {
+	if err := ensureUnder(base4, filepath.Join(base4, "wmanager", "state", "agent")); !errors.Is(err, ErrFolder) {
 		t.Fatalf("a folder on the way the users may write: %v", err)
 	}
 	// The folders on the way made as wmanager's scripts make them: the administrators', the users read only
@@ -99,7 +103,7 @@ func TestFolder(t *testing.T) {
 	}
 
 	// Outside the base
-	if err := ensureUnder(base, filepath.Join(other, "agent"), "identity.json"); err == nil {
+	if err := ensureUnder(base, filepath.Join(other, "agent")); err == nil {
 		t.Fatal("a folder outside ProgramData")
 	}
 	if err := RemoveFolder(dir); err != nil {
@@ -166,7 +170,11 @@ func TestKey(t *testing.T) {
 		t.Fatal("WMANAGER_TEST_MACHINE=1 needs an administrator")
 	}
 	DeleteKey()
-	k, tpmErr, err := KeyForEnrollment()
+	dir := filepath.Join(t.TempDir(), "agent")
+	if _, err := mkdirSecured(dir, folderSDDL); err != nil {
+		t.Fatal(err)
+	}
+	k, tpmErr, err := KeyForEnrollment(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +182,8 @@ func TestKey(t *testing.T) {
 	pub := k.Public()
 	store := k.Provider
 	k.Close()
-	again, _, err := KeyForEnrollment()
+	// Run again (the answer lost): the key the folder names
+	again, _, err := KeyForEnrollment(dir)
 	if err != nil || !again.Public().Equal(pub) {
 		t.Fatalf("the same key again: %v", err)
 	}
@@ -187,18 +196,11 @@ func TestKey(t *testing.T) {
 	if _, err := OpenKey("Another Provider"); err == nil {
 		t.Fatal("a key store wmanager-agent doesn't use")
 	}
-	// A key of the name that others may use isn't the agent's: refused when opened, replaced at an enrollment
-	opened, _ = tpmkey.Open(store, KeyName)
-	if err := opened.SetSecurity("O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;BU)"); err != nil {
-		t.Fatal(err)
-	}
-	opened.Close()
-	if _, err := OpenKey(store); !errors.Is(err, ErrForeignKey) {
-		t.Fatalf("a key the users may use: %v", err)
-	}
-	fresh, _, err := KeyForEnrollment()
+	// A key of the name the folder doesn't name (a leftover, or a user's): deleted, and a new one made
+	os.Remove(filepath.Join(dir, KeyFile))
+	fresh, _, err := KeyForEnrollment(dir)
 	if err != nil || fresh.Public().Equal(pub) {
-		t.Fatalf("a foreign key replaced: %v", err)
+		t.Fatalf("a key the folder doesn't name, replaced: %v", err)
 	}
 	fresh.Close()
 	if err := DeleteKey(); err != nil {

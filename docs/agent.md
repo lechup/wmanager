@@ -136,26 +136,29 @@ line. Run by a double click, it waits for Enter at the end so that its last word
   character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so nothing can be
   hidden or drawn over.
 - **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider) or, on
-  a computer with no TPM that can make it, in Windows' software key store, which the conversation says. It is made
-  with its security set before it is finalized: owned by the administrators, usable by SYSTEM and them only. The
-  identity names the store. An enrollment run again (its answer lost) uses the key that is there, so the server
-  takes the same computer again, but only one that is the agent's: owned by SYSTEM or the administrators, usable by
-  them only, its private key not exportable. A standard user can make a machine key of any name in the software
-  store, with a private key they hold; such a key is deleted and a new one made, and the service refuses it too.
+  a computer with no TPM, or one that can't make an ECDSA P-256 key, in Windows' software key store, which the
+  conversation says; any other failure of the TPM ends the enrollment rather than use software. Where the store
+  lets it, the key's security is set before it is finalized: owned by the administrators, usable by SYSTEM and
+  them only. Before the server is asked, `key.json` in the agent's folder names the key (its store and id): an
+  enrollment run again (its answer lost) takes that key again, so the server takes the same computer, and any other
+  key of the name is deleted first. A standard user can make a machine key of any name in the software store, with
+  a private key they hold; the folder, theirs to read only, never names it. The identity names the store, and the
+  service checks the key is the one the computer enrolled with.
 - **The folder** is made under ProgramData with each folder on the way, each made with its security at once, so no
   user can put anything in it first: `wmanager` and `state` as wmanager's scripts make them (the users may read),
   `agent` owned by the administrators, with access for SYSTEM and them only, not inherited from above. A folder on
   the way that is a link (a junction a user could have made to send SYSTEM's writes elsewhere), owned by anyone but
   SYSTEM, the administrators or TrustedInstaller, or that lets anyone else change it, is refused. An `agent` folder
-  found without an identity is emptied first. What the enrollment wrote is then given to the administrators
+  found with anything in it not SYSTEM's and the administrators' only is emptied first. What the enrollment wrote is then given to the administrators
   (Windows gives a new file its creator for its owner with the built-in Administrator, or UAC off). The service
   checks the folder and every file in it before it trusts any, its log included (no link, owned by SYSTEM or the
   administrators, no access for anyone else); when the check fails, it says so in Windows' event log (source
   `wmanager`), not in its folder.
 - **The program** put under Program Files is copied from the running program's file, opened at the start so that
-  no one can change, rename or delete it meanwhile: a user's program can't put another in its place while the
-  person types (the exe is often run from a folder its user can write). The moment between the program's start and
-  that is left; the release's signature, checked when the program is copied, will cover it (stage 3b).
+  no one can change, rename or delete it meanwhile, and checked to be the very file the process runs (Windows
+  compares the file behind the image and the one held, whatever their names: `NtAreMappedFilesTheSame`): a user's
+  program can't put another in its place while the person types, or as the program starts (the exe is often run
+  from a folder its user can write).
 - **The service** `wmanager` runs `C:\Program Files\wmanager\wmanager-agent.exe service` as SYSTEM, started at each
   boot and restarted a minute after a failure, its own included (a TPM not ready at boot), three times a day. A
   service of that name that runs another program is refused, not taken over. Its log is `agent.log` in its folder

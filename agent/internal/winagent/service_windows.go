@@ -35,11 +35,13 @@ func InstallDir() (string, error) {
 	return filepath.Join(pf, "wmanager"), nil
 }
 
+var procNtAreMappedFilesTheSame = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtAreMappedFilesTheSame")
+
 // HoldSelf opens the running program's file at the start so that no one can change, rename or delete it while it
-// is open: the program put under Program Files is copied from it, not from its path, where a user's program could
-// otherwise put another file while the person types (the exe is often run from a folder its user can write). What
-// it can't cover is the moment between the program's start and this call; the release's signature, checked when
-// the program is copied, will (stage 3b).
+// is open, and checks it is the very file the process runs (Windows compares the file behind the image's mapping
+// and a mapping of the held file, whatever their names): the program put under Program Files is copied from it,
+// not from its path, where a user's program could put another file while the person types or as the program
+// starts (the exe is often run from a folder its user can write).
 func HoldSelf() (*os.File, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -54,7 +56,34 @@ func HoldSelf() (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the program's file: %w", err)
 	}
-	return os.NewFile(uintptr(h), exe), nil
+	f := os.NewFile(uintptr(h), exe)
+	if err := isRunningImage(h); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// isRunningImage checks the file is the one this process's image is mapped from.
+func isRunningImage(h windows.Handle) error {
+	mapping, err := windows.CreateFileMapping(h, nil, windows.PAGE_READONLY, 0, 0, nil)
+	if err != nil {
+		return fmt.Errorf("the program's file: %w", err)
+	}
+	defer windows.CloseHandle(mapping)
+	view, err := windows.MapViewOfFile(mapping, windows.FILE_MAP_READ, 0, 0, 4096)
+	if err != nil {
+		return fmt.Errorf("the program's file: %w", err)
+	}
+	defer windows.UnmapViewOfFile(view)
+	var image windows.Handle
+	if err := windows.GetModuleHandleEx(0, nil, &image); err != nil {
+		return fmt.Errorf("the program's image: %w", err)
+	}
+	if r, _, _ := procNtAreMappedFilesTheSame.Call(uintptr(image), view); r != 0 {
+		return fmt.Errorf("the program's file is not the one running (status %#x): another was put in its place", uint32(r))
+	}
+	return nil
 }
 
 // Install puts the running program (self, from HoldSelf) in its folder under Program Files, where only the
@@ -78,7 +107,7 @@ func Install(self *os.File) error {
 			s.Close()
 			return err
 		}
-		if !strings.Contains(strings.ToLower(cur.BinaryPathName), strings.ToLower(dst)) {
+		if !strings.HasPrefix(strings.ToLower(cur.BinaryPathName), `"`+strings.ToLower(dst)+`"`) {
 			s.Close()
 			return fmt.Errorf("a service named %s is there that doesn't run %s (%s): remove it first", ServiceName,
 				dst, cur.BinaryPathName)

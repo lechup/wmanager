@@ -91,7 +91,9 @@ func TestOnWindowsVM(t *testing.T) {
 		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + "`r`n" + hostsLine + `"`)
 	// Removed at the end whatever happens before, so that the next run starts clean
 	t.Cleanup(func() {
-		exec.Command(vmsh, "ssh", vm, `$p = 'C:\Program Files\wmanager\wmanager-agent.exe'; if (Test-Path $p) { 'yes' | & $p uninstall -lang en }`).Run()
+		exec.Command(vmsh, "ssh", vm, `$p = 'C:\Program Files\wmanager\wmanager-agent.exe'
+			if (-not (Test-Path $p)) { $p = 'C:\wmtest\wmanager-agent.exe' }
+			if (Test-Path $p) { 'yes' | & $p uninstall -lang en }`).Run()
 	})
 
 	// Enrolled at the console, its key in the TPM, the service installed as SYSTEM

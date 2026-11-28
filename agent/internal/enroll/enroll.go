@@ -64,7 +64,7 @@ func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.KeyArg != "" {
+	if s.KeyNote == "key.tpm" { // the only note that names something: the TPM's kind
 		c.Say(s.KeyNote, s.KeyArg)
 	} else {
 		c.Say(s.KeyNote)

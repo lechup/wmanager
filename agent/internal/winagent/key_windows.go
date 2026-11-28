@@ -1,123 +1,115 @@
 package winagent
 
 import (
+	"crypto/x509"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"unsafe"
+	"os"
+	"path/filepath"
 
-	"golang.org/x/sys/windows"
-
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/tpmkey"
 )
 
 // KeyName is the computer's key's name in its key store: a machine key.
 const KeyName = "wmanager-agent"
 
-// keySDDL is the key's security, set when it is made: owned by the administrators, usable by SYSTEM and them only.
+// keySDDL is the key's security, set when it is made where the key store lets it be: owned by the administrators,
+// usable by SYSTEM and them only.
 const keySDDL = "O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)"
 
-// ErrForeignKey is a key of the agent's name that isn't one wmanager-agent made: another owner, others let use it,
-// or a private key that can be exported. A standard user can make a machine key of any name in the software store,
-// with a private key they have: enrolling with it would let them pass for the computer.
+// KeyFile, in the agent's folder, names the key an enrollment made, before the server is asked: an enrollment run
+// again (its answer lost) takes that key again, and no other.
+const KeyFile = "key.json"
+
+// ErrForeignKey is a key of the agent's name that the agent's folder doesn't name: a leftover, or one a standard
+// user made (they can make a machine key of any name in the software store, with a private key they hold:
+// enrolling with it would let them pass for the computer). It is deleted; this is a key that can't be.
 var ErrForeignKey = errors.New("a key named " + KeyName + " is there that wmanager-agent didn't make")
 
-// OpenKey opens the computer's key in the key store its identity names, and checks it is the agent's.
+type keyRecord struct {
+	Store    string `json:"store"`
+	Computer string `json:"computer"` // the key's id: the SHA-256 of its public key
+}
+
+// OpenKey opens the computer's key in the key store its identity names; agent.Load checks it is the key the
+// computer enrolled with.
 func OpenKey(store string) (*tpmkey.Key, error) {
 	if store != tpmkey.PlatformProvider && store != tpmkey.SoftwareProvider {
 		return nil, fmt.Errorf("the computer's key store %q is not one wmanager-agent uses", store)
 	}
-	k, err := tpmkey.Open(store, KeyName)
-	if err != nil {
-		return nil, err
-	}
-	if err := trusted(k); err != nil {
-		k.Close()
-		return nil, err
-	}
-	return k, nil
+	return tpmkey.Open(store, KeyName)
 }
 
-// KeyForEnrollment is the key to enroll the computer with: the agent's own key if it has one already (an enrollment
-// run again after its answer was lost: the server takes the same key again), else a new one made in the TPM, else,
-// with no TPM that can make it, in Windows' software key store. A key of the name that isn't the agent's is deleted
-// first, or refused when it can't be. tpmErr says why the TPM wasn't used, when it wasn't.
-func KeyForEnrollment() (k *tpmkey.Key, tpmErr error, err error) {
+// KeyForEnrollment is the key to enroll the computer with, its folder dir made and checked already: the key an
+// earlier enrollment made, as the folder names it (its answer lost: the server takes the same key again); else a
+// new one made in the TPM, or, where there is no TPM or it can't make an ECDSA P-256 key, in Windows' software
+// key store. Any other key of the name is deleted first. tpmErr says why the TPM wasn't used, when it wasn't.
+func KeyForEnrollment(dir string) (k *tpmkey.Key, tpmErr error, err error) {
+	var rec keyRecord
+	if b, err := os.ReadFile(filepath.Join(dir, KeyFile)); err == nil {
+		json.Unmarshal(b, &rec) // a record that doesn't read names no key
+	}
 	for _, store := range []string{tpmkey.PlatformProvider, tpmkey.SoftwareProvider} {
 		k, err := tpmkey.Open(store, KeyName)
-		if errors.Is(err, tpmkey.ErrNotFound) {
+		switch {
+		case errors.Is(err, tpmkey.ErrNotFound):
 			continue
-		}
-		if err != nil {
-			if store == tpmkey.PlatformProvider {
-				tpmErr = err // no TPM, or one that can't be used
-				continue
-			}
-			return nil, tpmErr, err
-		}
-		if terr := trusted(k); terr != nil {
-			if derr := k.Delete(); derr != nil {
-				return nil, tpmErr, fmt.Errorf("%w (%v), and it can't be deleted: %v", ErrForeignKey, terr, derr)
-			}
+		case errors.Is(err, tpmkey.ErrNoProvider) && store == tpmkey.PlatformProvider:
+			tpmErr = err // no TPM
 			continue
+		case err != nil:
+			return nil, tpmErr, fmt.Errorf("%w, and it can't be opened: %v", ErrForeignKey, err)
 		}
-		return k, nil, nil
+		if id, err := keyID(k); err == nil && rec.Store == store && rec.Computer == id {
+			return k, tpmErr, nil
+		}
+		if err := k.Delete(); err != nil {
+			return nil, tpmErr, fmt.Errorf("%w, and it can't be deleted: %v", ErrForeignKey, err)
+		}
 	}
 	k, err = tpmkey.CreateSecured(tpmkey.PlatformProvider, KeyName, keySDDL)
-	if err == nil {
-		return k, nil, nil
+	switch {
+	case err == nil:
+		tpmErr = nil
+	case errors.Is(err, tpmkey.ErrNoProvider), errors.Is(err, tpmkey.ErrNotSupported):
+		tpmErr = err
+		if k, err = tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL); err != nil {
+			return nil, tpmErr, fmt.Errorf("no key in the TPM (%v) nor in software: %w", tpmErr, err)
+		}
+	default:
+		return nil, nil, fmt.Errorf("the TPM couldn't make the computer's key: %w", err)
 	}
-	tpmErr = err
-	k, err = tpmkey.CreateSecured(tpmkey.SoftwareProvider, KeyName, keySDDL)
+	id, err := keyID(k)
+	if err == nil {
+		err = writeKeyRecord(dir, keyRecord{Store: k.Provider, Computer: id})
+	}
 	if err != nil {
-		return nil, tpmErr, fmt.Errorf("no key in the TPM (%v) nor in software: %w", tpmErr, err)
+		k.Delete()
+		return nil, tpmErr, err
 	}
 	return k, tpmErr, nil
 }
 
-// trusted checks a key is the agent's: owned by SYSTEM or the administrators, usable by them only, its private key
-// not exportable.
-func trusted(k *tpmkey.Key) error {
-	sd, err := k.Security()
+func keyID(k *tpmkey.Key) (string, error) {
+	spki, err := x509.MarshalPKIXPublicKey(k.Public())
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrForeignKey, err)
+		return "", err
 	}
-	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !owner.Equals(systemSID) && !owner.Equals(adminsSID) {
-		return fmt.Errorf("%w: its owner is %v", ErrForeignKey, owner)
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil || dacl == nil {
-		return fmt.Errorf("%w: no access list", ErrForeignKey)
-	}
-	if err := onlyAdminsIn(dacl, "the key"); err != nil {
-		return fmt.Errorf("%w: %v", ErrForeignKey, err)
-	}
-	if exp, err := k.Exportable(); err != nil || exp {
-		return fmt.Errorf("%w: its private key can be exported", ErrForeignKey)
-	}
-	return nil
+	return agentproto.ID(spki), nil
 }
 
-// onlyAdminsIn refuses an access list that lets anyone but SYSTEM and the administrators in.
-func onlyAdminsIn(dacl *windows.ACL, what string) error {
-	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
-		switch ace.Header.AceType {
-		case windows.ACCESS_DENIED_ACE_TYPE:
-			continue // takes away only
-		case windows.ACCESS_ALLOWED_ACE_TYPE:
-			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-			if !sid.Equals(systemSID) && !sid.Equals(adminsSID) {
-				return fmt.Errorf("%s lets %s in", what, sid.String())
-			}
-		default:
-			return fmt.Errorf("%s has an access entry of kind %d", what, ace.Header.AceType)
-		}
+func writeKeyRecord(dir string, rec keyRecord) error {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return err
 	}
-	return nil
+	tmp := filepath.Join(dir, KeyFile+".new")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, KeyFile))
 }
 
 // DeleteKey deletes the computer's key from every store it may be in.
@@ -125,14 +117,12 @@ func DeleteKey() error {
 	var errs []error
 	for _, store := range []string{tpmkey.PlatformProvider, tpmkey.SoftwareProvider} {
 		k, err := tpmkey.Open(store, KeyName)
-		if errors.Is(err, tpmkey.ErrNotFound) {
+		if errors.Is(err, tpmkey.ErrNotFound) || errors.Is(err, tpmkey.ErrNoProvider) {
 			continue
 		}
 		if err != nil {
-			if store == tpmkey.SoftwareProvider {
-				errs = append(errs, err)
-			}
-			continue // no TPM to open
+			errs = append(errs, err)
+			continue
 		}
 		if err := k.Delete(); err != nil {
 			errs = append(errs, err)

@@ -42,17 +42,17 @@ var ErrFolder = errors.New("the agent's folder is not SYSTEM's and the administr
 // EnsureFolder makes the agent's folder, each folder on the way to it under ProgramData as needed, each made with
 // its security at once (no user can put anything in it first). A folder on the way that is a link (a junction a
 // user could have made, to send SYSTEM's writes elsewhere), owned by someone else than SYSTEM, the administrators
-// or TrustedInstaller, or that lets anyone else change it, is refused. A folder of the agent that exists already
-// without the computer's identity is emptied first: nothing found there is trusted.
-func EnsureFolder(dir, identityFile string) error {
+// or TrustedInstaller, or that lets anyone else change it, is refused. A folder of the agent that exists already is
+// emptied first unless it, and all in it, is SYSTEM's and the administrators' only.
+func EnsureFolder(dir string) error {
 	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	if err != nil {
 		return fmt.Errorf("ProgramData: %w", err)
 	}
-	return ensureUnder(pd, dir, identityFile)
+	return ensureUnder(pd, dir)
 }
 
-func ensureUnder(pd, dir, identityFile string) error {
+func ensureUnder(pd, dir string) error {
 	rel, err := filepath.Rel(pd, dir)
 	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) || len(rel) > 2 && rel[:3] == `..\` {
 		return fmt.Errorf("%s is not under %s", dir, pd)
@@ -81,7 +81,10 @@ func ensureUnder(pd, dir, identityFile string) error {
 			}
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, identityFile)); errors.Is(err, os.ErrNotExist) {
+	// What a folder of the agent holds is kept when it and all in it are SYSTEM's and the administrators' only (an
+	// enrollment whose answer was lost left its key's record there); else nothing in it is trusted, and it is
+	// emptied
+	if CheckFolder(dir) != nil {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
@@ -136,8 +139,12 @@ func othersCantChange(p string) error {
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
-			continue
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue // takes away only
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+		default:
+			return fmt.Errorf("%w: %s has an access entry of kind %d", ErrFolder, p, ace.Header.AceType)
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
 		if sid.Equals(systemSID) || sid.Equals(adminsSID) || sid.Equals(installerID) || sid.Equals(creatorOwner) {
@@ -288,6 +295,29 @@ func ownedByAdmins(p string, orTrustedInstaller bool) error {
 		return nil
 	}
 	return fmt.Errorf("%w: %s is owned by %s", ErrFolder, p, owner.String())
+}
+
+// onlyAdminsIn refuses an access list that lets anyone but SYSTEM and the administrators in, or has an entry of a
+// kind other than plain allowing and denying ones.
+func onlyAdminsIn(dacl *windows.ACL, what string) error {
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue // takes away only
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if !sid.Equals(systemSID) && !sid.Equals(adminsSID) {
+				return fmt.Errorf("%s lets %s in", what, sid.String())
+			}
+		default:
+			return fmt.Errorf("%s has an access entry of kind %d", what, ace.Header.AceType)
+		}
+	}
+	return nil
 }
 
 // onlyAdminsMay refuses a path whose security lets anyone but SYSTEM and the administrators do anything: an
