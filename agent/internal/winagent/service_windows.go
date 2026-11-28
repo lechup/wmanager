@@ -8,11 +8,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -37,11 +35,11 @@ func InstallDir() (string, error) {
 	return filepath.Join(pf, "wmanager"), nil
 }
 
-var procGetMappedFileName = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetMappedFileNameW")
-
-// HoldSelf opens the running program's file so that no one can change, rename or delete it while it is open, and
-// checks it is the file this process runs: the program put under Program Files is copied from it, not from its
-// path, where a user's program could have put another file meanwhile (the exe run from a folder they can write).
+// HoldSelf opens the running program's file at the start so that no one can change, rename or delete it while it
+// is open: the program put under Program Files is copied from it, not from its path, where a user's program could
+// otherwise put another file while the person types (the exe is often run from a folder its user can write). What
+// it can't cover is the moment between the program's start and this call; the release's signature, checked when
+// the program is copied, will (stage 3b).
 func HoldSelf() (*os.File, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -56,24 +54,7 @@ func HoldSelf() (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the program's file: %w", err)
 	}
-	f := os.NewFile(uintptr(h), exe)
-	var held [windows.MAX_LONG_PATH]uint16
-	const volumeNameNT = 2 // \Device\HarddiskVolumeN\..., as the mapped file's name is written
-	n, err := windows.GetFinalPathNameByHandle(h, &held[0], uint32(len(held)), volumeNameNT)
-	if err != nil || n == 0 || int(n) >= len(held) {
-		f.Close()
-		return nil, fmt.Errorf("the program's file: %v", err)
-	}
-	// The file this process's image is mapped from (any address in it), by its name now
-	var mapped [windows.MAX_LONG_PATH]uint16
-	m, _, _ := procGetMappedFileName.Call(uintptr(windows.CurrentProcess()), reflect.ValueOf(HoldSelf).Pointer(),
-		uintptr(unsafe.Pointer(&mapped[0])), uintptr(len(mapped)))
-	if m == 0 || !strings.EqualFold(windows.UTF16ToString(held[:n]), windows.UTF16ToString(mapped[:m])) {
-		f.Close()
-		return nil, fmt.Errorf("the program's file %s is not the one running (%s)", windows.UTF16ToString(held[:n]),
-			windows.UTF16ToString(mapped[:m]))
-	}
-	return f, nil
+	return os.NewFile(uintptr(h), exe), nil
 }
 
 // Install puts the running program (self, from HoldSelf) in its folder under Program Files, where only the

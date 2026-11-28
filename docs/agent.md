@@ -153,8 +153,9 @@ line. Run by a double click, it waits for Enter at the end so that its last word
   administrators, no access for anyone else); when the check fails, it says so in Windows' event log (source
   `wmanager`), not in its folder.
 - **The program** put under Program Files is copied from the running program's file, opened at the start so that
-  no one can change, rename or delete it meanwhile, and checked to be the file the process runs: a user's program
-  can't put another in its place while the person types (the exe is often run from a folder its user can write).
+  no one can change, rename or delete it meanwhile: a user's program can't put another in its place while the
+  person types (the exe is often run from a folder its user can write). The moment between the program's start and
+  that is left; the release's signature, checked when the program is copied, will cover it (stage 3b).
 - **The service** `wmanager` runs `C:\Program Files\wmanager\wmanager-agent.exe service` as SYSTEM, started at each
   boot and restarted a minute after a failure, its own included (a TPM not ready at boot), three times a day. A
   service of that name that runs another program is refused, not taken over. Its log is `agent.log` in its folder
