@@ -172,9 +172,12 @@ jobs:
           go-version-file: go.mod
 
       # wmanager-sign's Windows WebAuthn: the structures' layout and that webauthn.dll is there (nothing is signed:
-      # that needs a person at Windows Hello's dialog)
+      # that needs a person at Windows Hello's dialog). The agent's folder, its key (WMANAGER_TEST_MACHINE: a machine
+      # key of the real name, made and deleted), its log, and its messages in Windows' language.
       - name: Tests
-        run: go test ./internal/tpmkey/... ./sign/internal/fido/...
+        env:
+          WMANAGER_TEST_MACHINE: "1"
+        run: go test ./internal/tpmkey/... ./sign/internal/fido/... ./agent/internal/winagent/... ./agent/internal/console/...
 
   wizard-linux:
     name: Configuration wizard (PowerShell 7, Linux)

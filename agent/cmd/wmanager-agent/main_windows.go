@@ -1,0 +1,189 @@
+// Command wmanager-agent is the agent of a computer managed by wmanager (docs/agent.md).
+//
+//	wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
+//	wmanager-agent status        what the computer is enrolled as, and the service's state
+//	wmanager-agent uninstall     remove the service, the computer's key and the agent's folder
+//
+// Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
+// starts it as the service "wmanager", as SYSTEM. Nothing secret is taken on its command line: the token is typed.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+
+	"github.com/lechup/wmanager/agent/internal/agent"
+	"github.com/lechup/wmanager/agent/internal/console"
+	"github.com/lechup/wmanager/agent/internal/enroll"
+	"github.com/lechup/wmanager/agent/internal/winagent"
+	"github.com/lechup/wmanager/internal/show"
+	"github.com/lechup/wmanager/internal/tpmkey"
+	"github.com/lechup/wmanager/verify"
+)
+
+func main() {
+	if is, err := svc.IsWindowsService(); err == nil && is {
+		if err := winagent.RunService(); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
+	server := fs.String("server", "", "the server's address (else asked)")
+	lang := fs.String("lang", "", "the language: en, de, fr, es, it, pl, nl, pt, ro, cs (else WMANAGER_LANG, else Windows')")
+	fs.SetOutput(os.Stderr)
+	args := os.Args[1:]
+	cmd := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	c := console.New("")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		c.Say("usage")
+		os.Exit(2)
+	}
+	c.Lang = console.Language(*lang)
+	code := run(c, cmd, *server)
+	pauseIfOwnConsole(c)
+	os.Exit(code)
+}
+
+func run(c *console.Console, cmd, server string) int {
+	dir, err := winagent.Folder()
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	if cmd == "" {
+		cmd = "enroll"
+		if _, err := agent.ReadIdentity(dir); err == nil {
+			cmd = "status"
+		}
+	}
+	switch cmd {
+	case "enroll":
+		return enrollCmd(c, dir, server)
+	case "status":
+		return status(c, dir)
+	case "uninstall":
+		return uninstall(c, dir)
+	case "service":
+		c.Say("usage") // only Windows starts the service
+		return 2
+	}
+	c.Say("usage")
+	return 2
+}
+
+func elevated(c *console.Console) bool {
+	if windows.GetCurrentProcessToken().IsElevated() {
+		return true
+	}
+	c.Say("err.admin")
+	return false
+}
+
+func enrollCmd(c *console.Console, dir, server string) int {
+	if !elevated(c) {
+		return 1
+	}
+	if _, err := agent.ReadIdentity(dir); err == nil {
+		c.Say("err.enrolled")
+		status(c, dir)
+		return 1
+	}
+	if err := winagent.EnsureFolder(dir, agent.IdentityFile); err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	key, _, err := winagent.KeyForEnrollment()
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	defer key.Close()
+	note, arg := "key.software", ""
+	if key.Provider == tpmkey.PlatformProvider {
+		note, arg = "key.tpm", show.Visible(key.PlatformType())
+	}
+	name, _ := os.Hostname()
+	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyNote: note, KeyArg: arg,
+		KeyStore: key.Provider, Server: server, Name: name})
+	if err != nil {
+		return 1
+	}
+	if err := winagent.Install(); err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	c.Say("service.installed", winagent.ServiceName)
+	return 0
+}
+
+func status(c *console.Console, dir string) int {
+	id, err := agent.ReadIdentity(dir)
+	if errors.Is(err, agent.ErrNotEnrolled) {
+		c.Say("status.notenrolled")
+		return 1
+	}
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	fingerprint := "?"
+	held := c.T("status.nostate")
+	lists := 0
+	if a, err := winagent.LoadAgent(dir); err == nil {
+		fingerprint = verify.Fingerprint(a.Chain().Company)
+		lists = len(a.Held.Lists)
+		if a.Held.State != nil {
+			held = fmt.Sprint(a.Held.Serial)
+		}
+	} else if windows.GetCurrentProcessToken().IsElevated() {
+		c.Say("err.generic", show.Clip(err.Error(), 300))
+	}
+	c.Say("status.enrolled", show.Visible(id.Name), id.Computer[:8], fingerprint, show.Visible(id.Server))
+	c.Say("status.held", lists, held)
+	c.Say("status.service", winagent.ServiceName, winagent.ServiceState())
+	return 0
+}
+
+func uninstall(c *console.Console, dir string) int {
+	if !elevated(c) {
+		return 1
+	}
+	word := c.T("word.yes")
+	a, err := c.Ask("uninstall.confirm", word)
+	if err != nil || !strings.EqualFold(a, word) {
+		c.Say("uninstall.cancelled")
+		return 1
+	}
+	var errs []error
+	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
+	if err := errors.Join(errs...); err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	c.Say("uninstall.done")
+	return 0
+}
+
+var procGetConsoleProcessList = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")
+
+// pauseIfOwnConsole waits for Enter when the console is this program's own (started by a double click): its
+// window would close before the last words could be read.
+func pauseIfOwnConsole(c *console.Console) {
+	var pids [2]uint32
+	n, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&pids[0])), 2)
+	if n == 1 {
+		c.Ask("press.enter")
+	}
+}

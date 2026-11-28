@@ -4,9 +4,9 @@ import (
 	"crypto/sha256"
 	"errors"
 
+	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/sign/internal/fido"
 	"github.com/lechup/wmanager/sign/internal/home"
-	"github.com/lechup/wmanager/sign/internal/show"
 	"github.com/lechup/wmanager/verify"
 )
 
