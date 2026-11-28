@@ -272,3 +272,30 @@ func CompanyKeys(ctx context.Context, s *store.Store, accountID, companyID strin
 	})
 	return out, err
 }
+
+// After is the company's stored admin lists after the first n, for the server's own work (an agent's poll): as
+// stored, unchecked here, since the computer checks them itself.
+func After(ctx context.Context, s *store.Store, companyID string, n int) ([]verify.Signed, error) {
+	var out []verify.Signed
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT signed FROM admin_lists WHERE company_id = $1 AND sequence > $2 ORDER BY sequence`,
+			companyID, n)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var raw []byte
+			if err := rows.Scan(&raw); err != nil {
+				return err
+			}
+			var sg verify.Signed
+			if err := json.Unmarshal(raw, &sg); err != nil {
+				return err
+			}
+			out = append(out, sg)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

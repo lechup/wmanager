@@ -718,7 +718,7 @@ To design:
 ## The agent inside
 
 - **Connection:** HTTPS long polling. The agent asks "anything for me?" and the server answers at once or after up to
-  60 seconds. A job starts within seconds, and it works through proxies (the agent reads Windows' proxy settings).
+  50 seconds. A job starts within seconds, and it works through proxies (the agent reads Windows' proxy settings).
 - **Its own data** is in `C:\ProgramData\wmanager\state\agent`: the computer's identity, the admin chain, the last
   serial, the time of the newest statement it verified, the ids of the jobs it ran with who signed each (60 days), the
   ids of the sessions it opened, the versions that failed, and the secrets of its scripts (SYSTEM only, DPAPI).

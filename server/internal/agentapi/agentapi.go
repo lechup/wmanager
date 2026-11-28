@@ -1,0 +1,410 @@
+// Package agentapi is the API wmanager-agent talks to (docs/agent.md): enrolling a computer with a token, and its
+// long poll for its company's admin lists and newest state. Every request after enrolling is signed with the
+// computer's key and checked here; what the computer acts on, it checks itself.
+package agentapi
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/notify"
+	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+)
+
+// Prefix is where the API lives.
+const Prefix = "/api/agent/v1/"
+
+// Limits.
+const (
+	MaxBody    = 16 << 10
+	RequestAge = 5 * time.Minute
+	PollFor    = 50 * time.Second
+	// MaxPolls is how many polls one computer may have waiting at once.
+	MaxPolls = 2
+	// FailedEnrolls is how many failed enrollments an address may have a minute (IPv6: its /64). Only failures
+	// count: an office behind one address enrolls a room of computers, and its administrators' sign-ins have their
+	// own limit.
+	FailedEnrolls = 20
+)
+
+// API is the agent API.
+type API struct {
+	Store      *store.Store
+	Auth       *auth.Service // its clock, and its limit of attempts per address
+	Log        *slog.Logger
+	Hub        *notify.Hub
+	ClientAddr func(*http.Request) string
+	PublicURL  func() string
+	// PollFor gives how long a poll waits for news (PollFor when nil or 0).
+	PollFor func() time.Duration
+	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
+	Stop <-chan struct{}
+
+	mu      sync.Mutex
+	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
+	swept   time.Time
+	polls   map[string]int // polls waiting, by computer
+	failed  map[string]*window
+	failSwp time.Time
+}
+
+type window struct {
+	start time.Time
+	n     int
+}
+
+// Handler is the API's routes.
+func (a *API) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+Prefix+"enroll", a.enroll)
+	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if _, pattern := mux.Handler(r); pattern == "" {
+			fail(w, http.StatusNotFound, "no such call")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func out(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.MarshalWrite(w, v)
+}
+
+func fail(w http.ResponseWriter, status int, msg string) {
+	out(w, status, struct {
+		Error string `json:"error"`
+	}{msg})
+}
+
+func (a *API) addr(r *http.Request) string {
+	if a.ClientAddr != nil {
+		return a.ClientAddr(r)
+	}
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return host
+}
+
+func (a *API) failErr(w http.ResponseWriter, r *http.Request, err error) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		fail(w, http.StatusRequestEntityTooLarge, "too large")
+	case errors.Is(err, auth.ErrTooMany):
+		fail(w, http.StatusTooManyRequests, err.Error())
+	case errors.Is(err, computers.ErrToken), errors.Is(err, computers.ErrProof):
+		fail(w, http.StatusUnauthorized, err.Error())
+	case errors.Is(err, computers.ErrKey), errors.Is(err, computers.ErrName):
+		fail(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, computers.ErrOtherCompany):
+		fail(w, http.StatusConflict, err.Error())
+	default:
+		a.Log.Error("agent api", "path", r.URL.Path, "err", err)
+		fail(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func (a *API) server() string {
+	if a.PublicURL == nil {
+		return ""
+	}
+	return strings.TrimSuffix(a.PublicURL(), "/")
+}
+
+// enroll takes a computer's key with an enrollment token.
+func (a *API) enroll(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"`
+		Name      string `json:"name"`
+		Time      string `json:"time"` // as the proof signs it
+		Proof     []byte `json:"proof"`
+	}
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	if err := json.Unmarshal(b, &in, json.RejectUnknownMembers(true)); err != nil {
+		fail(w, http.StatusBadRequest, "not the JSON this call takes")
+		return
+	}
+	addr := a.addr(r)
+	if !a.mayTry(addr) {
+		a.failErr(w, r, auth.ErrTooMany)
+		return
+	}
+	if a.server() == "" {
+		fail(w, http.StatusServiceUnavailable, "enrolling needs WMANAGER_PUBLIC_URL")
+		return
+	}
+	c, err := computers.Enroll(r.Context(), a.Store, a.server(), in.Token, in.PublicKey, in.Name, in.Time, a.Auth.Now(), in.Proof)
+	if err != nil {
+		if errors.Is(err, computers.ErrToken) || errors.Is(err, computers.ErrProof) {
+			a.failedTry(addr)
+			a.Log.Warn("agent api: enrollment refused", "address", addr, "err", err)
+		}
+		a.failErr(w, r, err)
+		return
+	}
+	out(w, http.StatusOK, struct {
+		Computer string `json:"computer"`
+		Company  string `json:"company"`
+	}{c.ID, c.Company})
+}
+
+type signedHandler func(w http.ResponseWriter, r *http.Request, c computers.Computer)
+
+// errSignature is a request whose signature doesn't check: one answer for every reason.
+const errSignature = "the request's signature is not a computer's, or not of now"
+
+// signed checks a request's signature: an enrolled computer's key, over this request, within RequestAge, once.
+func (a *API) signed(h signedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, at, sig, ok := parseAuthorization(r.Header.Get("Authorization"))
+		if !ok {
+			fail(w, http.StatusUnauthorized, errSignature)
+			return
+		}
+		t, err := time.Parse(time.RFC3339Nano, at)
+		now := a.Auth.Now()
+		if err != nil || t.Sub(now).Abs() > RequestAge {
+			fail(w, http.StatusUnauthorized, errSignature)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			a.failErr(w, r, err)
+			return
+		}
+		c, err := computers.Lookup(r.Context(), a.Store, id)
+		if errors.Is(err, computers.ErrNoComputer) {
+			fail(w, http.StatusUnauthorized, errSignature)
+			return
+		}
+		if err != nil {
+			a.failErr(w, r, err)
+			return
+		}
+		d := computers.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
+		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
+			fail(w, http.StatusUnauthorized, errSignature)
+			return
+		}
+		if now.Sub(c.LastContact) >= computers.ContactEvery {
+			if err := computers.Contact(r.Context(), a.Store, c.ID, a.addr(r), now); err != nil {
+				a.Log.Error("agent api: last contact", "err", err)
+			}
+		}
+		h(w, r, c)
+	}
+}
+
+// once takes a request the first time it is seen within RequestAge: the same request can't be sent again. It goes
+// by what was signed, not by the signature's bytes, of which ECDSA has two forms that verify. It is within one
+// server process (the kit runs one).
+func (a *API) once(id string, digest [32]byte, now time.Time) bool {
+	h := sha256.Sum256(append([]byte(id), digest[:]...))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen == nil {
+		a.seen = map[[32]byte]time.Time{}
+	}
+	if now.Sub(a.swept) > RequestAge {
+		for k, t := range a.seen {
+			if now.Sub(t) > 2*RequestAge {
+				delete(a.seen, k)
+			}
+		}
+		a.swept = now
+	}
+	if _, ok := a.seen[h]; ok {
+		return false
+	}
+	a.seen[h] = now
+	return true
+}
+
+func addressKey(addr string) string {
+	if ip := net.ParseIP(addr); ip != nil && ip.To4() == nil {
+		return ip.Mask(net.CIDRMask(64, 128)).String()
+	}
+	return addr
+}
+
+// mayTry says whether an address may try to enroll: fewer than FailedEnrolls failures this minute.
+func (a *API) mayTry(addr string) bool {
+	now := a.Auth.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if now.Sub(a.failSwp) > time.Minute {
+		for k, w := range a.failed {
+			if now.Sub(w.start) > time.Minute {
+				delete(a.failed, k)
+			}
+		}
+		a.failSwp = now
+	}
+	w := a.failed[addressKey(addr)]
+	return w == nil || now.Sub(w.start) > time.Minute || w.n < FailedEnrolls
+}
+
+// failedTry counts a failed enrollment of an address.
+func (a *API) failedTry(addr string) {
+	now := a.Auth.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failed == nil {
+		a.failed = map[string]*window{}
+	}
+	k := addressKey(addr)
+	w := a.failed[k]
+	if w == nil || now.Sub(w.start) > time.Minute {
+		w = &window{start: now}
+		a.failed[k] = w
+	}
+	w.n++
+}
+
+// pollSlot takes one of the computer's MaxPolls; release gives it back.
+func (a *API) pollSlot(id string) (release func(), ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.polls == nil {
+		a.polls = map[string]int{}
+	}
+	if a.polls[id] >= MaxPolls {
+		return nil, false
+	}
+	a.polls[id]++
+	return func() {
+		a.mu.Lock()
+		if a.polls[id]--; a.polls[id] <= 0 {
+			delete(a.polls, id)
+		}
+		a.mu.Unlock()
+	}, true
+}
+
+// parseAuthorization reads "WM-Agent id=..., time=..., sig=...".
+func parseAuthorization(h string) (id, at string, sig []byte, ok bool) {
+	rest, found := strings.CutPrefix(h, "WM-Agent ")
+	if !found {
+		return "", "", nil, false
+	}
+	var sigText string
+	for _, part := range strings.Split(rest, ",") {
+		k, v, found := strings.Cut(strings.TrimSpace(part), "=")
+		if !found {
+			return "", "", nil, false
+		}
+		switch k {
+		case "id":
+			id = v
+		case "time":
+			at = v
+		case "sig":
+			sigText = v
+		default:
+			return "", "", nil, false
+		}
+	}
+	sig, err := base64.StdEncoding.DecodeString(sigText)
+	if err != nil || len(id) != 64 || at == "" || len(sig) == 0 || len(sig) > 80 {
+		return "", "", nil, false
+	}
+	return id, at, sig, true
+}
+
+// news is what a poll answers: the admin lists after those held, and a newer state.
+type news struct {
+	Lists []verify.Signed `json:"lists"`
+	State *verify.Signed  `json:"state"`
+	Time  time.Time       `json:"time"`
+}
+
+func (a *API) news(ctx context.Context, company string, lists int, serial int64) (news, bool, error) {
+	n := news{Lists: []verify.Signed{}}
+	after, err := chains.After(ctx, a.Store, company, lists)
+	if err != nil {
+		return n, false, err
+	}
+	if after != nil {
+		n.Lists = after
+	}
+	if n.State, err = statements.NewerThan(ctx, a.Store, company, serial); err != nil {
+		return n, false, err
+	}
+	return n, len(n.Lists) > 0 || n.State != nil, nil
+}
+
+// poll answers at once with news for the computer's company, or after PollFor with nothing new.
+func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	q := r.URL.Query()
+	lists, err1 := strconv.Atoi(q.Get("lists"))
+	serial, err2 := strconv.ParseInt(q.Get("serial"), 10, 64)
+	if err1 != nil || err2 != nil || lists < 0 || serial < 0 {
+		fail(w, http.StatusBadRequest, "lists and serial are numbers")
+		return
+	}
+	release, ok := a.pollSlot(c.ID)
+	if !ok {
+		fail(w, http.StatusTooManyRequests, "this computer has its polls waiting already")
+		return
+	}
+	defer release()
+	wake, cancel := a.Hub.Subscribe(c.Company)
+	defer cancel()
+	wait := PollFor
+	if a.PollFor != nil && a.PollFor() > 0 {
+		wait = a.PollFor()
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		n, any, err := a.news(r.Context(), c.Company, lists, serial)
+		if err != nil {
+			a.failErr(w, r, err)
+			return
+		}
+		if any {
+			n.Time = a.Auth.Now().UTC()
+			out(w, http.StatusOK, n)
+			return
+		}
+		select {
+		case <-wake:
+		case <-timer.C:
+			n.Time = a.Auth.Now().UTC()
+			out(w, http.StatusOK, n)
+			return
+		case <-a.Stop:
+			n.Time = a.Auth.Now().UTC()
+			out(w, http.StatusOK, n)
+			return
+		case <-r.Context().Done():
+			return
+		}
+	}
+}

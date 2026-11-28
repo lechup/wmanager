@@ -372,3 +372,23 @@ func Member(ctx context.Context, s *store.Store, accountID, companyID string) er
 		return member(ctx, tx, accountID, companyID, false)
 	})
 }
+
+// NewerThan is the company's newest state when its serial is above serial, for the server's own work (an agent's
+// poll); nil otherwise.
+func NewerThan(ctx context.Context, s *store.Store, companyID string, serial int64) (*verify.Signed, error) {
+	var out *verify.Signed
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state' AND serial > $2
+		                         ORDER BY serial DESC LIMIT 1`, companyID, serial).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out = new(verify.Signed)
+		return json.Unmarshal(raw, out)
+	})
+	return out, err
+}
