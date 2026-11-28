@@ -8,7 +8,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
@@ -19,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -28,16 +28,10 @@ import (
 // Limits of enrollment tokens, and of a proof's time.
 const (
 	DefaultTokenLife = 7 * 24 * time.Hour
-	MinTokenLife     = time.Hour
+	MinTokenLife     = 24 * time.Hour
 	MaxTokenLife     = 30 * 24 * time.Hour
 	MaxUses          = 1000
 	ProofAge         = 10 * time.Minute
-)
-
-// The prefixes of what a computer's key signs: each use its own, so a signature made for one can't pass for another.
-const (
-	EnrollPrefix  = "wmanager-agent enroll v1\x00"
-	RequestPrefix = "wmanager-agent request v1\x00"
 )
 
 // Errors.
@@ -45,7 +39,7 @@ var (
 	ErrNotAdmin     = chains.ErrNotAdmin
 	ErrNotMember    = chains.ErrNotMember
 	ErrToken        = errors.New("computers: the enrollment token is not valid (wrong, used up, ended or expired)")
-	ErrTokenLimits  = errors.New("computers: a token is valid for 1 hour to 30 days, for 1 to 1000 computers")
+	ErrTokenLimits  = errors.New("computers: a token is valid for 1 to 30 days, for 1 to 1000 computers")
 	ErrKey          = errors.New("computers: not an ECDSA P-256 public key")
 	ErrProof        = errors.New("computers: the proof is not the key's signature of this enrollment")
 	ErrName         = errors.New("computers: a computer's name has 1 to 100 characters, with no control character")
@@ -78,15 +72,8 @@ func newToken() string {
 	return b.String()
 }
 
-// normal is a token as typed: case, dashes and spaces don't matter.
-func normal(token string) string {
-	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(token)))
-}
-
 // TokenHash is the hash a token is kept as, and the one an enrollment's proof names (hex).
-func TokenHash(token string) [32]byte {
-	return sha256.Sum256([]byte("wmanager enrollment token\x00" + normal(token)))
-}
+func TokenHash(token string) [32]byte { return agentproto.TokenHash(token) }
 
 func member(ctx context.Context, tx pgx.Tx, accountID, companyID string, admin bool) error {
 	r, err := chains.Role(ctx, tx, accountID, companyID)
@@ -185,24 +172,7 @@ func EndToken(ctx context.Context, s *store.Store, accountID, companyID, tokenID
 }
 
 // ID is a computer's id: the SHA-256 of its public key (SPKI), in hex.
-func ID(spki []byte) string {
-	h := sha256.Sum256(spki)
-	return hex.EncodeToString(h[:])
-}
-
-// EnrollDigest is what a computer's key signs to enroll: on this server, with this token, as this computer, named so,
-// at this time (as the request writes it).
-func EnrollDigest(server, tokenHashHex, id, name, at string) [32]byte {
-	return sha256.Sum256([]byte(EnrollPrefix + server + "\x00" + tokenHashHex + "\x00" + id + "\x00" + name + "\x00" + at))
-}
-
-// RequestDigest is what a computer's key signs for a request: to this server, this request, at this time (as the
-// request writes it), with this body.
-func RequestDigest(server, method, pathQuery, at string, body []byte) [32]byte {
-	b := sha256.Sum256(body)
-	return sha256.Sum256([]byte(RequestPrefix + server + "\x00" + method + "\x00" + pathQuery + "\x00" + at + "\x00" +
-		hex.EncodeToString(b[:])))
-}
+func ID(spki []byte) string { return agentproto.ID(spki) }
 
 // ParseKey reads a computer's public key: ECDSA P-256 in its PKIX form.
 func ParseKey(spki []byte) (*ecdsa.PublicKey, error) {
@@ -241,7 +211,7 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 	}
 	id := ID(spki)
 	th := TokenHash(token)
-	d := EnrollDigest(server, hex.EncodeToString(th[:]), id, name, at)
+	d := agentproto.EnrollDigest(server, hex.EncodeToString(th[:]), id, name, at)
 	t, err := time.Parse(time.RFC3339Nano, at)
 	if server == "" || err != nil || t.Sub(now).Abs() > ProofAge || !ecdsa.VerifyASN1(pub, d[:], proof) {
 		return Computer{}, ErrProof
@@ -312,6 +282,22 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 }
 
 var errEnrolledMeanwhile = errors.New("computers: enrolled meanwhile")
+
+// TokenCompany is the company a valid enrollment token (with uses left, not expired) enrolls in, with its name as
+// the server keeps it: what the installer shows, with the company's admin chain, before the person at the computer
+// types the fingerprint and enrolls it.
+func TokenCompany(ctx context.Context, s *store.Store, token string, now time.Time) (id, name string, err error) {
+	th := TokenHash(token)
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT c.id, c.name FROM enrollment_tokens t JOIN companies c ON c.id = t.company_id
+		                         WHERE t.token_hash = $1 AND t.uses_left > 0 AND t.expires_at > $2`, th[:], now).Scan(&id, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrToken
+		}
+		return err
+	})
+	return id, name, err
+}
 
 // Remove removes a computer from the company, for one of its administrators: it can't ask the server for anything
 // any more, and enrolls again only with a valid token (end the one it came with, if that may have leaked).

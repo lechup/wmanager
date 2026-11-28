@@ -1,0 +1,326 @@
+// Package agent is what wmanager-agent does with its server: enroll the computer once its company's admin chain
+// checks against the fingerprint typed at it, then wait for news and keep only what checks against that chain (the
+// admin lists that extend it, a state newer than the one held, naming this server). Nothing the server says is
+// trusted (docs/agent.md, docs/architecture.md: "What a hacked server can and can't do").
+//
+// Its data is in one folder (on Windows, C:\ProgramData\wmanager\state\agent, SYSTEM's only): identity.json (the
+// server, the computer, its company) and held.json (the checked admin lists and state). The computer's key is not
+// there: it is in the TPM.
+package agent
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/verify"
+)
+
+// Identity is what the computer is to its server.
+type Identity struct {
+	Server        string    `json:"server"`         // https://host[:port]
+	Computer      string    `json:"computer"`       // its id: the SHA-256 of its public key, in hex
+	Name          string    `json:"name"`           // as typed when it enrolled; a signed state names it for good
+	Company       string    `json:"company"`        // the company's id in its chain: the hash of its first admin list
+	ServerCompany string    `json:"server_company"` // the server's id of the company
+	EnrolledAt    time.Time `json:"enrolled_at"`
+}
+
+// Held is what the agent holds of its company, every part checked.
+type Held struct {
+	Lists []verify.Signed `json:"lists"`           // the admin chain, from the first list
+	State *verify.Signed  `json:"state,omitempty"` // the newest state
+	// Serial is the newest state's: an older or equal one is never taken again.
+	Serial int64 `json:"serial"`
+	// Checked is when news was last checked and taken.
+	Checked time.Time `json:"checked,omitzero"`
+}
+
+// File names in the agent's folder.
+const (
+	IdentityFile = "identity.json"
+	HeldFile     = "held.json"
+)
+
+// Errors.
+var (
+	ErrEnrolled    = errors.New("this computer is enrolled already")
+	ErrNotEnrolled = errors.New("this computer is not enrolled")
+	ErrCompany     = errors.New("the server enrolled the computer in another company than the token's")
+	// ErrRefused is news that didn't check: the agent keeps what it held.
+	ErrRefused = errors.New("refused what the server sent")
+)
+
+// Offer is what an enrollment token enrolls in, as the server says it.
+type Offer struct {
+	Company *client.Company
+}
+
+// Discover asks the server which company the token enrolls in, with its admin lists: shown at the computer (the
+// name as the server says it), and checked against the fingerprint typed there before anything is enrolled.
+func Discover(ctx context.Context, c *client.Client, token string) (*Offer, error) {
+	co, err := c.Company(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return &Offer{Company: co}, nil
+}
+
+// Check checks the company's admin chain against the fingerprint typed at the computer.
+func (o *Offer) Check(fingerprint string) (*verify.Chain, error) {
+	return verify.VerifyChain(fingerprint, o.Company.Lists)
+}
+
+// Enroll enrolls the computer with the token under the name typed at it, in the company whose chain was checked,
+// and keeps its identity and the chain in dir. A computer enrolled already (its folder has an identity) isn't
+// enrolled again.
+func Enroll(ctx context.Context, dir string, c *client.Client, o *Offer, chain *verify.Chain, token, name string) (*Identity, error) {
+	if _, err := os.Stat(filepath.Join(dir, IdentityFile)); err == nil {
+		return nil, ErrEnrolled
+	}
+	if err := verify.CheckName("a computer's name", name); err != nil {
+		return nil, err
+	}
+	got, err := c.Enroll(ctx, token, name)
+	if err != nil {
+		return nil, err
+	}
+	if got.Company != o.Company.ID {
+		return nil, fmt.Errorf("%w (%.36s, not %.36s)", ErrCompany, got.Company, o.Company.ID)
+	}
+	id := &Identity{Server: c.Server, Computer: got.Computer, Name: name, Company: chain.CompanyID(),
+		ServerCompany: got.Company, EnrolledAt: time.Now().UTC()}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	// The chain first: an identity without it would be a computer that trusts nothing.
+	if err := write(dir, HeldFile, &Held{Lists: chain.Signed}); err != nil {
+		return nil, err
+	}
+	if err := write(dir, IdentityFile, id); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
+// Agent is an enrolled computer's agent.
+type Agent struct {
+	Dir      string
+	Identity Identity
+	Held     Held
+	Client   *client.Client
+	Log      *slog.Logger
+
+	chain *verify.Chain
+}
+
+// Load reads the agent's folder and checks what it holds again: the chain from its first list (the company's id),
+// and the state against it.
+func Load(dir string, key client.Signer) (*Agent, error) {
+	a := &Agent{Dir: dir, Log: slog.New(slog.DiscardHandler)}
+	if err := read(dir, IdentityFile, &a.Identity); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotEnrolled
+		}
+		return nil, err
+	}
+	if err := read(dir, HeldFile, &a.Held); err != nil {
+		return nil, err
+	}
+	if len(a.Held.Lists) == 0 {
+		return nil, fmt.Errorf("%s holds no admin list", HeldFile)
+	}
+	chain, err := verify.VerifyChain(verify.Fingerprint(a.Held.Lists[0].Hash()), a.Held.Lists)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", HeldFile, err)
+	}
+	if chain.CompanyID() != a.Identity.Company {
+		return nil, fmt.Errorf("%s holds another company's chain", HeldFile)
+	}
+	if a.Held.State != nil {
+		st, err := a.checkState(chain, *a.Held.State, 0)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", HeldFile, err)
+		}
+		if st.Serial != a.Held.Serial {
+			return nil, fmt.Errorf("%s: the state's serial is %d, not %d", HeldFile, st.Serial, a.Held.Serial)
+		}
+	}
+	a.chain = chain
+	c, err := client.New(a.Identity.Server, key)
+	if err != nil {
+		return nil, err
+	}
+	if id, err := c.ID(); err != nil || id != a.Identity.Computer {
+		return nil, fmt.Errorf("the computer's key is not the one it enrolled with (%.8s)", a.Identity.Computer)
+	}
+	a.Client = c
+	return a, nil
+}
+
+// Chain is the company's admin chain the agent holds.
+func (a *Agent) Chain() *verify.Chain { return a.chain }
+
+// checkState checks a state against the chain: signed by its administrators, of its company, newer than serial,
+// and naming this server.
+func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, serial int64) (*verify.State, error) {
+	st, err := chain.VerifyState(s, serial)
+	if err != nil {
+		return nil, err
+	}
+	if st.Server != a.Identity.Server {
+		return nil, fmt.Errorf("the state names the server %q, not this one", st.Server)
+	}
+	return st, nil
+}
+
+// Step asks for news once (waiting up to the server's poll time) and takes what checks. It returns ErrRefused,
+// wrapped with the reason, when the server sent something that didn't: the rest of the answer is still taken
+// when it checks on its own.
+func (a *Agent) Step(ctx context.Context) error {
+	n, err := a.Client.Poll(ctx, len(a.Held.Lists), a.Held.Serial)
+	if err != nil {
+		return err
+	}
+	return a.take(n)
+}
+
+// take takes the news that checks, and keeps it.
+func (a *Agent) take(n *client.News) error {
+	var refused []error
+	changed := false
+	for _, s := range n.Lists {
+		if err := a.chain.Extend(s); err != nil {
+			refused = append(refused, fmt.Errorf("admin list %d: %w", len(a.chain.Signed)+1, err))
+			break // the lists after it can't extend the chain either
+		}
+		a.Log.Info("admin list taken", "sequence", len(a.chain.Signed))
+		changed = true
+	}
+	held := a.Held
+	held.Lists = a.chain.Signed
+	if n.State != nil {
+		st, err := a.checkState(a.chain, *n.State, held.Serial)
+		if err != nil {
+			refused = append(refused, fmt.Errorf("state: %w", err))
+		} else {
+			s := *n.State
+			held.State, held.Serial = &s, st.Serial
+			a.Log.Info("state taken", "serial", st.Serial)
+			changed = true
+		}
+	}
+	if changed {
+		held.Checked = time.Now().UTC()
+		if err := write(a.Dir, HeldFile, &held); err != nil {
+			return err
+		}
+	}
+	a.Held = held
+	if len(refused) > 0 {
+		return fmt.Errorf("%w: %w", ErrRefused, errors.Join(refused...))
+	}
+	return nil
+}
+
+// How long Run waits after a failure: a refused answer would come again at once, a server down or overloaded
+// shouldn't be asked again and again.
+var (
+	WaitRefused = time.Minute
+	WaitFirst   = 5 * time.Second
+	WaitMost    = 5 * time.Minute
+	WaitUnknown = 5 * time.Minute // the server doesn't know the computer (removed?), or the clock is off
+	WaitTooMany = time.Minute
+)
+
+// afterFailure is the wait after fails failures in a row of reaching the server: twice as long each time.
+func afterFailure(fails int) time.Duration { return min(WaitFirst<<min(fails, 10), WaitMost) }
+
+// jitter is d give or take a half, so that a room of computers doesn't ask all at once.
+func jitter(d time.Duration) time.Duration { return d/2 + rand.N(d+1) }
+
+// sleep waits d, or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+// Run asks for news until ctx ends, and logs what it takes and what it refuses.
+func (a *Agent) Run(ctx context.Context) error {
+	fails := 0
+	for ctx.Err() == nil {
+		err := a.Step(ctx)
+		var wait time.Duration
+		switch {
+		case err == nil:
+			fails = 0
+			continue
+		case ctx.Err() != nil:
+			return nil
+		case errors.Is(err, ErrRefused):
+			a.Log.Error("refused what the server sent; keeping what was held", "err", err)
+			wait = WaitRefused
+		case client.Status(err) == http.StatusUnauthorized:
+			a.Log.Error("the server doesn't take this computer's requests: removed, or its clock is off", "err", err)
+			wait = WaitUnknown
+		case client.Status(err) == http.StatusTooManyRequests:
+			a.Log.Warn("the server asks to wait", "err", err)
+			wait = WaitTooMany
+		default:
+			wait = afterFailure(fails)
+			fails++
+			a.Log.Warn("the server can't be reached; trying again", "err", err, "in", wait.Round(time.Second))
+		}
+		sleep(ctx, jitter(wait))
+	}
+	return nil
+}
+
+// write writes a file of the folder whole or not at all (a power cut leaves the old one).
+func write(dir, name string, v any) error {
+	b, err := json.Marshal(v, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, name+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, name))
+}
+
+func read(dir, name string, v any) error {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}

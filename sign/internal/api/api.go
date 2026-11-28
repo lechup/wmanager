@@ -11,14 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/lechup/wmanager/internal/serveraddr"
 	"github.com/lechup/wmanager/sign/internal/show"
 	"github.com/lechup/wmanager/verify"
 )
@@ -57,46 +56,11 @@ func Status(err error) int {
 	return 0
 }
 
-// hostRe is a host name (letters, digits and "-" in labels between dots) or an IPv4 address.
-var hostRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-
 // ErrBadServer refuses an address that isn't https://host[:port].
-var ErrBadServer = errors.New("the server's address is https://host or https://host:port, with nothing after it")
+var ErrBadServer = serveraddr.ErrBad
 
-// Normalize is the server's address as wmanager-sign keeps it and key proofs name it: https://host[:port] in lower
-// case, the default port left out. A bare host gets https://.
-func Normalize(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") ||
-		u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || strings.HasSuffix(raw, "?") || strings.HasSuffix(raw, "#") {
-		return "", ErrBadServer
-	}
-	host := strings.ToLower(u.Hostname())
-	switch {
-	case strings.Contains(host, ":"):
-		if net.ParseIP(host) == nil || strings.Contains(host, ".") {
-			return "", ErrBadServer
-		}
-		host = "[" + host + "]"
-	case !hostRe.MatchString(host):
-		return "", ErrBadServer
-	}
-	out := "https://" + host
-	if p := u.Port(); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return "", ErrBadServer
-		}
-		if n != 443 {
-			out += ":" + strconv.Itoa(n)
-		}
-	}
-	return out, nil
-}
+// Normalize is the server's address as wmanager-sign keeps it and key proofs name it (serveraddr.Normalize).
+func Normalize(raw string) (string, error) { return serveraddr.Normalize(raw) }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
