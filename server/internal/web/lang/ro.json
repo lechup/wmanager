@@ -72,6 +72,7 @@
  "company.notokens": "Niciun token nu așteaptă.",
  "company.notyet": "încă nu",
  "company.people": "Persoane",
+ "company.remove": "Elimină",
  "company.sequence": "Lista administratorilor numărul %d",
  "company.tokenlimits": "Un token este valabil între 1 și 30 de zile, pentru 1 până la 1000 de calculatoare.",
  "company.tokens": "Tokenuri de înregistrare",

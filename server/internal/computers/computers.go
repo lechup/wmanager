@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -50,7 +51,10 @@ var (
 	ErrName         = errors.New("computers: a computer's name has 1 to 100 characters, with no control character")
 	ErrOtherCompany = errors.New("computers: the computer is enrolled in another company")
 	ErrNoComputer   = errors.New("computers: no such computer")
+	ErrNoToken      = errors.New("computers: no such enrollment token")
 )
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // tokenAlphabet has no letters that look alike, as sign codes.
 const tokenAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -156,16 +160,23 @@ func Tokens(ctx context.Context, s *store.Store, accountID, companyID string, no
 	return out, err
 }
 
-// EndToken ends an enrollment token, for one of the company's administrators.
-func EndToken(ctx context.Context, s *store.Store, accountID, companyID, tokenID string) error {
+// EndToken ends an enrollment token, for one of the company's administrators: it expires now, so not even a
+// computer it enrolled gets its id again with it.
+func EndToken(ctx context.Context, s *store.Store, accountID, companyID, tokenID string, now time.Time) error {
+	if !uuidRe.MatchString(tokenID) {
+		return ErrNoToken
+	}
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE enrollment_tokens SET uses_left = 0 WHERE id = $1 AND company_id = $2 AND uses_left > 0`,
-			tokenID, companyID)
-		if err != nil || tag.RowsAffected() == 0 {
+		tag, err := tx.Exec(ctx, `UPDATE enrollment_tokens SET uses_left = 0, expires_at = least(expires_at, $3)
+		                          WHERE id = $1 AND company_id = $2 AND expires_at > $3`, tokenID, companyID, now)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNoToken
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "enrollment-token.ended",
 			map[string]any{"token": tokenID})
@@ -180,16 +191,17 @@ func ID(spki []byte) string {
 }
 
 // EnrollDigest is what a computer's key signs to enroll: on this server, with this token, as this computer, named so,
-// at this time.
-func EnrollDigest(server, tokenHashHex, id, name string, at time.Time) [32]byte {
-	return sha256.Sum256([]byte(EnrollPrefix + server + "\x00" + tokenHashHex + "\x00" + id + "\x00" + name + "\x00" +
-		at.UTC().Format(time.RFC3339)))
+// at this time (as the request writes it).
+func EnrollDigest(server, tokenHashHex, id, name, at string) [32]byte {
+	return sha256.Sum256([]byte(EnrollPrefix + server + "\x00" + tokenHashHex + "\x00" + id + "\x00" + name + "\x00" + at))
 }
 
-// RequestDigest is what a computer's key signs for a request.
-func RequestDigest(method, pathQuery, at string, body []byte) [32]byte {
+// RequestDigest is what a computer's key signs for a request: to this server, this request, at this time (as the
+// request writes it), with this body.
+func RequestDigest(server, method, pathQuery, at string, body []byte) [32]byte {
 	b := sha256.Sum256(body)
-	return sha256.Sum256([]byte(RequestPrefix + method + "\x00" + pathQuery + "\x00" + at + "\x00" + hex.EncodeToString(b[:])))
+	return sha256.Sum256([]byte(RequestPrefix + server + "\x00" + method + "\x00" + pathQuery + "\x00" + at + "\x00" +
+		hex.EncodeToString(b[:])))
 }
 
 // ParseKey reads a computer's public key: ECDSA P-256 in its PKIX form.
@@ -216,8 +228,10 @@ type Computer struct {
 }
 
 // Enroll takes a computer's public key with an enrollment token and the key's proof, and returns the computer. A
-// key enrolled already in the token's company gets its computer again, and uses no more of the token.
-func Enroll(ctx context.Context, s *store.Store, server, token string, spki []byte, name string, at, now time.Time, proof []byte) (Computer, error) {
+// key enrolled already in the token's company gets its computer again, and uses no more of the token: with any
+// token of the company that is valid, or with the token that enrolled it while that one hasn't expired (an answer
+// lost, an installer run twice).
+func Enroll(ctx context.Context, s *store.Store, server, token string, spki []byte, name, at string, now time.Time, proof []byte) (Computer, error) {
 	pub, err := ParseKey(spki)
 	if err != nil {
 		return Computer{}, err
@@ -228,7 +242,8 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 	id := ID(spki)
 	th := TokenHash(token)
 	d := EnrollDigest(server, hex.EncodeToString(th[:]), id, name, at)
-	if server == "" || at.Sub(now).Abs() > ProofAge || !ecdsa.VerifyASN1(pub, d[:], proof) {
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if server == "" || err != nil || t.Sub(now).Abs() > ProofAge || !ecdsa.VerifyASN1(pub, d[:], proof) {
 		return Computer{}, ErrProof
 	}
 	var c Computer
@@ -244,25 +259,31 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 		if err != nil {
 			return err
 		}
-		if uses < 1 || !now.Before(expires) {
+		if !now.Before(expires) {
 			return ErrToken
 		}
 		var have string
-		err = tx.QueryRow(ctx, `SELECT company_id FROM computers WHERE id = $1`, id).Scan(&have)
+		var by *string
+		err = tx.QueryRow(ctx, `SELECT company_id, token_id FROM computers WHERE id = $1`, id).Scan(&have, &by)
 		switch {
 		case err == nil && have != company:
 			return ErrOtherCompany
-		case err == nil:
+		case err == nil && (uses > 0 || (by != nil && *by == tokenID)):
 			c = Computer{ID: id, Company: company, Key: pub, Name: name}
 			return nil // enrolled already
+		case err == nil:
+			return ErrToken
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
+		}
+		if uses < 1 {
+			return ErrToken
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, token_id, enrolled_at) VALUES ($1, $2, $3, $4, $5, $6)`,
 			id, company, spki, name, tokenID, now); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
-				return ErrOtherCompany // enrolled meanwhile
+				return errEnrolledMeanwhile
 			}
 			return err
 		}
@@ -274,7 +295,43 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 			map[string]any{"computer": id, "name": name, "token": tokenID})
 		return err
 	})
+	if errors.Is(err, errEnrolledMeanwhile) {
+		// The same key enrolled at the same moment by another request: its computer, if of this company.
+		if got, lerr := Lookup(ctx, s, id); lerr == nil {
+			th := TokenHash(token)
+			var company string
+			if s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+				return tx.QueryRow(ctx, `SELECT company_id FROM enrollment_tokens WHERE token_hash = $1`, th[:]).Scan(&company)
+			}) == nil && company == got.Company {
+				return got, nil
+			}
+		}
+		return Computer{}, ErrOtherCompany
+	}
 	return c, err
+}
+
+var errEnrolledMeanwhile = errors.New("computers: enrolled meanwhile")
+
+// Remove removes a computer from the company, for one of its administrators: it can't ask the server for anything
+// any more, and enrolls again only with a new token.
+func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		var name string
+		err := tx.QueryRow(ctx, `DELETE FROM computers WHERE id = $1 AND company_id = $2 RETURNING name`, id, companyID).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoComputer
+		}
+		if err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "computer.removed",
+			map[string]any{"computer": id, "name": name})
+		return err
+	})
 }
 
 // Lookup is an enrolled computer by its id, for the server's own check of its requests.

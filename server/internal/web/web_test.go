@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
@@ -19,6 +20,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -27,10 +29,12 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -1262,6 +1266,7 @@ type fakeAgent struct {
 	e   *env
 	key *ecdsa.PrivateKey
 	id  string
+	n   atomic.Int64 // the tests' clock stands still: each request a nanosecond later, as a real agent's are
 }
 
 func newAgent(t *testing.T, e *env) *fakeAgent {
@@ -1276,16 +1281,22 @@ func newAgent(t *testing.T, e *env) *fakeAgent {
 func (a *fakeAgent) enroll(token, name string, at time.Time) (int, []byte) {
 	spki, _ := x509.MarshalPKIXPublicKey(&a.key.PublicKey)
 	th := computers.TokenHash(token)
-	d := computers.EnrollDigest(a.e.panel.PublicURL, hex.EncodeToString(th[:]), a.id, name, at)
+	ts := at.UTC().Format(time.RFC3339Nano)
+	d := computers.EnrollDigest(a.e.panel.PublicURL, hex.EncodeToString(th[:]), a.id, name, ts)
 	proof, _ := ecdsa.SignASN1(rand.Reader, a.key, d[:])
 	return a.e.agentCall(http.MethodPost, "enroll", "", map[string]any{"token": token, "public_key": spki, "name": name,
-		"time": at, "proof": proof})
+		"time": ts, "proof": proof})
+}
+
+func (a *fakeAgent) sign(method, path string, at time.Time, body []byte) (string, []byte) {
+	ts := at.Add(time.Duration(a.n.Add(1))).UTC().Format(time.RFC3339Nano)
+	d := computers.RequestDigest(a.e.panel.PublicURL, method, path, ts, body)
+	sig, _ := ecdsa.SignASN1(rand.Reader, a.key, d[:])
+	return ts, sig
 }
 
 func (a *fakeAgent) authorization(method, path string, at time.Time, body []byte) string {
-	ts := at.UTC().Format(time.RFC3339Nano)
-	d := computers.RequestDigest(method, path, ts, body)
-	sig, _ := ecdsa.SignASN1(rand.Reader, a.key, d[:])
+	ts, sig := a.sign(method, path, at, body)
 	return "WM-Agent id=" + a.id + ", time=" + ts + ", sig=" + base64.StdEncoding.EncodeToString(sig)
 }
 
@@ -1487,5 +1498,139 @@ func TestEnrollmentTokensPanel(t *testing.T) {
 	}
 	if code, _ := newAgent(t, e).enroll(m[1], "OFFICE-07", e.clock.now()); code != http.StatusUnauthorized {
 		t.Fatalf("an ended token: %d", code)
+	}
+}
+
+// The review's cases of the agent API.
+func TestAgentAPIRefusals(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", 500*time.Millisecond
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	owner.post("/admin/company", url.Values{"name": {"Other"}})
+	acme, other, me := owner.idOf("Acme"), owner.idOf("Other"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	owner.post("/admin/member", url.Values{"company": {other}, "account": {me}, "role": {"admin"}})
+	tok, account := owner.signIn()
+	ctx := context.Background()
+	now := e.clock.now()
+
+	// A single-use token: the computer enrolled with it gets its id again (an answer lost), another doesn't.
+	one, _ := computers.CreateToken(ctx, e.panel.Store, account, acme, computers.DefaultTokenLife, 1, now)
+	pc := newAgent(t, e)
+	if code, _ := pc.enroll(one, "OFFICE-03", now); code != http.StatusOK {
+		t.Fatal("enroll")
+	}
+	if code, out := pc.enroll(one, "OFFICE-03", now); code != http.StatusOK {
+		t.Fatalf("enrolled again with its used-up token: %d %s", code, out)
+	}
+	if code, _ := newAgent(t, e).enroll(one, "OFFICE-07", now); code != http.StatusUnauthorized {
+		t.Fatal("another computer with a used-up token")
+	}
+	// An expired token.
+	short, _ := computers.CreateToken(ctx, e.panel.Store, account, acme, time.Hour, 5, now)
+	e.clock.add(2 * time.Hour)
+	if code, _ := newAgent(t, e).enroll(short, "OFFICE-09", e.clock.now()); code != http.StatusUnauthorized {
+		t.Fatal("an expired token")
+	}
+
+	// A replay with the signature's other form (s and n-s both verify) is still a replay.
+	path := "/api/agent/v1/poll?lists=0&serial=0"
+	ts, sig := pc.sign(http.MethodGet, path, e.clock.now(), nil)
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&serial=0", "WM-Agent id="+pc.id+", time="+ts+", sig="+base64.StdEncoding.EncodeToString(sig), nil); code != http.StatusOK {
+		t.Fatal("a signed poll")
+	}
+	var parts struct{ R, S *big.Int }
+	if _, err := asn1.Unmarshal(sig, &parts); err != nil {
+		t.Fatal(err)
+	}
+	parts.S.Sub(elliptic.P256().Params().N, parts.S)
+	other2, _ := asn1.Marshal(parts)
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&serial=0", "WM-Agent id="+pc.id+", time="+ts+", sig="+base64.StdEncoding.EncodeToString(other2), nil); code != http.StatusUnauthorized {
+		t.Fatalf("a replay with the other form of the signature: %d", code)
+	}
+
+	// Polls: a state woken for, the serial held filtering it, and no more than two at once.
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	s1 := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, s1)
+	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1", Files: map[string]string{}},
+		Secrets: map[string]string{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("a state: %d %s", code, out)
+	}
+	if code, out := pc.poll(1, 0); code != http.StatusOK || !strings.Contains(string(out), `"state":{`) {
+		t.Fatalf("a poll for a newer state: %d %s", code, out)
+	}
+	if code, out := pc.poll(1, 1); code != http.StatusOK || !strings.Contains(string(out), `"state":null`) {
+		t.Fatalf("a poll with the state held: %d %s", code, out)
+	}
+	results := make(chan int, 3)
+	for range 3 {
+		go func() { c, _ := pc.poll(1, 1); results <- c }()
+	}
+	got := map[int]int{}
+	for range 3 {
+		got[<-results]++
+	}
+	if got[http.StatusTooManyRequests] != 1 || got[http.StatusOK] != 2 {
+		t.Fatalf("three polls at once: %v", got)
+	}
+
+	// Failed enrollments are limited per address; good ones aren't.
+	many, _ := computers.CreateToken(ctx, e.panel.Store, account, acme, computers.DefaultTokenLife, 50, e.clock.now())
+	for i := range 25 {
+		if code, out := newAgent(t, e).enroll(many, fmt.Sprintf("LAB-%02d", i), e.clock.now()); code != http.StatusOK {
+			t.Fatalf("enrollment %d of a room: %d %s", i, code, out)
+		}
+	}
+	var last int
+	for range agentapi.FailedEnrolls + 1 {
+		last, _ = newAgent(t, e).enroll("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE", "X", e.clock.now())
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("too many wrong tokens: %d", last)
+	}
+
+	// Ending: a person can't, another company's token through this one's page isn't found, a non-id neither.
+	person := e.person(owner, "person@example.com", acme, "person")
+	tid := regexp.MustCompile(`name="token" value="([0-9a-f-]{36})"`)
+	owner.get("/c/" + acme)
+	acmeToken := tid.FindStringSubmatch(owner.last)
+	if acmeToken == nil {
+		t.Fatal("no token on the page")
+	}
+	person.get("/c/" + acme)
+	if code, _ := person.post("/c/"+acme+"/token-end", url.Values{"token": {acmeToken[1]}}); code != http.StatusForbidden {
+		t.Fatalf("a person ends a token: %d", code)
+	}
+	computers.CreateToken(ctx, e.panel.Store, account, other, computers.DefaultTokenLife, 1, e.clock.now())
+	owner.get("/c/" + other)
+	otherToken := tid.FindStringSubmatch(owner.last)
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/token-end", url.Values{"token": {otherToken[1]}}); code != http.StatusNotFound {
+		t.Fatalf("another company's token through this one: %d", code)
+	}
+	owner.get("/c/" + acme) // the form's CSRF token
+	if code, _ := owner.post("/c/"+acme+"/token-end", url.Values{"token": {"x"}}); code != http.StatusNotFound {
+		t.Fatalf("a token id that isn't one: %d", code)
+	}
+
+	// A computer removed asks for nothing more.
+	owner.get("/c/" + acme)
+	owner.post("/c/"+acme+"/computer-remove", url.Values{"computer": {pc.id}})
+	if code, _ := pc.poll(1, 1); code != http.StatusUnauthorized {
+		t.Fatalf("a removed computer's poll: %d", code)
+	}
+	cs, err := computers.List(ctx, e.panel.Store, account, acme)
+	if err != nil || len(cs) != 25 || !strings.Contains(owner.last, "computer.removed") {
+		t.Fatalf("after removing the computer: %d computers, %v", len(cs), err)
 	}
 }

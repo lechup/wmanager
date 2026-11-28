@@ -26,17 +26,21 @@ CREATE TABLE computers (
 );
 CREATE INDEX computers_company ON computers (company_id);
 
+-- Enrollment tokens are the company's administrators' only (and the server's own work).
 ALTER TABLE enrollment_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE enrollment_tokens FORCE ROW LEVEL SECURITY;
-CREATE POLICY enrollment_tokens_member ON enrollment_tokens TO wmanager_runtime
-    USING (wm_member(company_id)) WITH CHECK (wm_member(company_id));
+CREATE POLICY enrollment_tokens_admin ON enrollment_tokens TO wmanager_runtime
+    USING (wm_system() OR EXISTS (SELECT 1 FROM memberships m JOIN accounts a ON a.id = m.account_id
+                                  WHERE m.company_id = enrollment_tokens.company_id AND m.account_id = wm_account()
+                                    AND m.role = 'admin' AND NOT a.disabled))
+    WITH CHECK (wm_system());
 ALTER TABLE computers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE computers FORCE ROW LEVEL SECURITY;
 CREATE POLICY computers_member ON computers TO wmanager_runtime
     USING (wm_member(company_id)) WITH CHECK (wm_member(company_id));
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON enrollment_tokens TO wmanager_runtime;
-GRANT SELECT, INSERT, UPDATE ON computers TO wmanager_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON computers TO wmanager_runtime;
 
 -- +goose Down
 REVOKE ALL ON enrollment_tokens, computers FROM wmanager_runtime;

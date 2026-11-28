@@ -36,6 +36,12 @@ const (
 	MaxBody    = 16 << 10
 	RequestAge = 5 * time.Minute
 	PollFor    = 50 * time.Second
+	// MaxPolls is how many polls one computer may have waiting at once.
+	MaxPolls = 2
+	// FailedEnrolls is how many failed enrollments an address may have a minute (IPv6: its /64). Only failures
+	// count: an office behind one address enrolls a room of computers, and its administrators' sign-ins have their
+	// own limit.
+	FailedEnrolls = 20
 )
 
 // API is the agent API.
@@ -49,8 +55,17 @@ type API struct {
 	// PollFor gives how long a poll waits for news (PollFor when nil or 0).
 	PollFor func() time.Duration
 
-	mu   sync.Mutex
-	seen map[[32]byte]time.Time // signatures taken, for RequestAge each
+	mu      sync.Mutex
+	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
+	swept   time.Time
+	polls   map[string]int // polls waiting, by computer
+	failed  map[string]*window
+	failSwp time.Time
+}
+
+type window struct {
+	start time.Time
+	n     int
 }
 
 // Handler is the API's routes.
@@ -118,11 +133,11 @@ func (a *API) server() string {
 // enroll takes a computer's key with an enrollment token.
 func (a *API) enroll(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Token     string    `json:"token"`
-		PublicKey []byte    `json:"public_key"`
-		Name      string    `json:"name"`
-		Time      time.Time `json:"time"`
-		Proof     []byte    `json:"proof"`
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"`
+		Name      string `json:"name"`
+		Time      string `json:"time"` // as the proof signs it
+		Proof     []byte `json:"proof"`
 	}
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -133,8 +148,9 @@ func (a *API) enroll(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "not the JSON this call takes")
 		return
 	}
-	if err := a.Auth.Allow(a.addr(r)); err != nil {
-		a.failErr(w, r, err)
+	addr := a.addr(r)
+	if !a.mayTry(addr) {
+		a.failErr(w, r, auth.ErrTooMany)
 		return
 	}
 	if a.server() == "" {
@@ -143,6 +159,10 @@ func (a *API) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := computers.Enroll(r.Context(), a.Store, a.server(), in.Token, in.PublicKey, in.Name, in.Time, a.Auth.Now(), in.Proof)
 	if err != nil {
+		if errors.Is(err, computers.ErrToken) || errors.Is(err, computers.ErrProof) {
+			a.failedTry(addr)
+			a.Log.Warn("agent api: enrollment refused", "address", addr, "err", err)
+		}
 		a.failErr(w, r, err)
 		return
 	}
@@ -185,38 +205,104 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			a.failErr(w, r, err)
 			return
 		}
-		d := computers.RequestDigest(r.Method, r.URL.RequestURI(), at, body)
-		if !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(sig, now) {
+		d := computers.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
+		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
 		}
-		if err := computers.Contact(r.Context(), a.Store, c.ID, a.addr(r), now); err != nil {
-			a.Log.Error("agent api: last contact", "err", err)
+		if now.Sub(c.LastContact) >= computers.ContactEvery {
+			if err := computers.Contact(r.Context(), a.Store, c.ID, a.addr(r), now); err != nil {
+				a.Log.Error("agent api: last contact", "err", err)
+			}
 		}
 		h(w, r, c)
 	}
 }
 
-// once takes a signature the first time it is seen within RequestAge: a request can't be sent again.
-func (a *API) once(sig []byte, now time.Time) bool {
-	h := sha256.Sum256(sig)
+// once takes a request the first time it is seen within RequestAge: the same request can't be sent again. It goes
+// by what was signed, not by the signature's bytes, of which ECDSA has two forms that verify. It is within one
+// server process (the kit runs one).
+func (a *API) once(id string, digest [32]byte, now time.Time) bool {
+	h := sha256.Sum256(append([]byte(id), digest[:]...))
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.seen == nil {
 		a.seen = map[[32]byte]time.Time{}
 	}
-	if len(a.seen) > 1000 {
+	if now.Sub(a.swept) > RequestAge {
 		for k, t := range a.seen {
 			if now.Sub(t) > 2*RequestAge {
 				delete(a.seen, k)
 			}
 		}
+		a.swept = now
 	}
 	if _, ok := a.seen[h]; ok {
 		return false
 	}
 	a.seen[h] = now
 	return true
+}
+
+func addressKey(addr string) string {
+	if ip := net.ParseIP(addr); ip != nil && ip.To4() == nil {
+		return ip.Mask(net.CIDRMask(64, 128)).String()
+	}
+	return addr
+}
+
+// mayTry says whether an address may try to enroll: fewer than FailedEnrolls failures this minute.
+func (a *API) mayTry(addr string) bool {
+	now := a.Auth.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if now.Sub(a.failSwp) > time.Minute {
+		for k, w := range a.failed {
+			if now.Sub(w.start) > time.Minute {
+				delete(a.failed, k)
+			}
+		}
+		a.failSwp = now
+	}
+	w := a.failed[addressKey(addr)]
+	return w == nil || now.Sub(w.start) > time.Minute || w.n < FailedEnrolls
+}
+
+// failedTry counts a failed enrollment of an address.
+func (a *API) failedTry(addr string) {
+	now := a.Auth.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failed == nil {
+		a.failed = map[string]*window{}
+	}
+	k := addressKey(addr)
+	w := a.failed[k]
+	if w == nil || now.Sub(w.start) > time.Minute {
+		w = &window{start: now}
+		a.failed[k] = w
+	}
+	w.n++
+}
+
+// pollSlot takes one of the computer's MaxPolls; release gives it back.
+func (a *API) pollSlot(id string) (release func(), ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.polls == nil {
+		a.polls = map[string]int{}
+	}
+	if a.polls[id] >= MaxPolls {
+		return nil, false
+	}
+	a.polls[id]++
+	return func() {
+		a.mu.Lock()
+		if a.polls[id]--; a.polls[id] <= 0 {
+			delete(a.polls, id)
+		}
+		a.mu.Unlock()
+	}, true
 }
 
 // parseAuthorization reads "WM-Agent id=..., time=..., sig=...".
@@ -258,19 +344,15 @@ type news struct {
 
 func (a *API) news(ctx context.Context, company string, lists int, serial int64) (news, bool, error) {
 	n := news{Lists: []verify.Signed{}}
-	stored, err := chains.Stored(ctx, a.Store, company)
+	after, err := chains.After(ctx, a.Store, company, lists)
 	if err != nil {
 		return n, false, err
 	}
-	if lists < len(stored) {
-		n.Lists = stored[lists:]
+	if after != nil {
+		n.Lists = after
 	}
-	st, s, err := statements.NewestOf(ctx, a.Store, company)
-	if err != nil {
+	if n.State, err = statements.NewerThan(ctx, a.Store, company, serial); err != nil {
 		return n, false, err
-	}
-	if st != nil && s > serial {
-		n.State = st
 	}
 	return n, len(n.Lists) > 0 || n.State != nil, nil
 }
@@ -284,6 +366,12 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		fail(w, http.StatusBadRequest, "lists and serial are numbers")
 		return
 	}
+	release, ok := a.pollSlot(c.ID)
+	if !ok {
+		fail(w, http.StatusTooManyRequests, "this computer has its polls waiting already")
+		return
+	}
+	defer release()
 	wake, cancel := a.Hub.Subscribe(c.Company)
 	defer cancel()
 	wait := PollFor

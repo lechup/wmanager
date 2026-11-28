@@ -72,6 +72,7 @@
  "company.notokens": "No token is waiting.",
  "company.notyet": "not yet",
  "company.people": "People",
+ "company.remove": "Remove",
  "company.sequence": "Admin list number %d",
  "company.tokenlimits": "A token is valid for 1 to 30 days, for 1 to 1000 computers.",
  "company.tokens": "Enrollment tokens",

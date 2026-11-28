@@ -72,6 +72,7 @@
  "company.notokens": "Kein Token wartet.",
  "company.notyet": "noch nicht",
  "company.people": "Personen",
+ "company.remove": "Entfernen",
  "company.sequence": "Administratorenliste Nummer %d",
  "company.tokenlimits": "Ein Token gilt 1 bis 30 Tage, für 1 bis 1000 Computer.",
  "company.tokens": "Registrierungstoken",

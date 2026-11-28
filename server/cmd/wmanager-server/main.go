@@ -209,10 +209,12 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		Handler:           panel.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      90 * time.Second, // long polls of the agents wait up to 60 seconds (stage 3)
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    32 << 10,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		WriteTimeout:      90 * time.Second, // long polls of the agents wait up to 50 seconds
+		// Requests end with the server: an agent's long poll doesn't hold a shutdown for its 50 seconds.
+		BaseContext:    func(net.Listener) context.Context { return ctx },
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 32 << 10,
+		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()

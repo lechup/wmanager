@@ -130,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/audit.csv", s.full(s.auditExport))
 	mux.HandleFunc("POST /c/{company}/token", s.full(s.newToken))
 	mux.HandleFunc("POST /c/{company}/token-end", s.full(s.endToken))
+	mux.HandleFunc("POST /c/{company}/computer-remove", s.full(s.removeComputer))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
@@ -767,17 +768,36 @@ func (s *Server) newToken(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 
 // endToken ends an enrollment token of the company.
 func (s *Server) endToken(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.companyChange(w, r, ses, func(company string) error {
+		return computers.EndToken(r.Context(), s.Store, ses.AccountID, company, r.PostFormValue("token"), s.Auth.Now())
+	})
+}
+
+// removeComputer removes a computer of the company: it can't ask the server for anything any more.
+func (s *Server) removeComputer(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.companyChange(w, r, ses, func(company string) error {
+		return computers.Remove(r.Context(), s.Store, ses.AccountID, company, r.PostFormValue("computer"))
+	})
+}
+
+// companyChange makes a change of the company by one of its administrators, then shows its page again.
+func (s *Server) companyChange(w http.ResponseWriter, r *http.Request, ses auth.Session, change func(company string) error) {
 	c, ok, err := s.companyOf(r, ses)
-	if err == nil && ok {
-		err = computers.EndToken(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("token"))
+	if err == nil && !ok {
+		err = computers.ErrNotMember
+	}
+	if err == nil {
+		err = change(c.ID)
 	}
 	switch {
 	case errors.Is(err, computers.ErrNotAdmin), errors.Is(err, computers.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, computers.ErrNoToken), errors.Is(err, computers.ErrNoComputer):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
 	case err != nil:
 		s.internal(w, r, err)
 	default:
-		http.Redirect(w, r, "/c/"+r.PathValue("company"), http.StatusSeeOther)
+		http.Redirect(w, r, "/c/"+c.ID, http.StatusSeeOther)
 	}
 }
 

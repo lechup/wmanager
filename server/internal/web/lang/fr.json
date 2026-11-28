@@ -72,6 +72,7 @@
  "company.notokens": "Aucun jeton en attente.",
  "company.notyet": "pas encore",
  "company.people": "Personnes",
+ "company.remove": "Retirer",
  "company.sequence": "Liste des administrateurs numéro %d",
  "company.tokenlimits": "Un jeton est valable de 1 à 30 jours, pour 1 à 1000 ordinateurs.",
  "company.tokens": "Jetons d'inscription",
