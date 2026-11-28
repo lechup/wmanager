@@ -54,6 +54,8 @@ type API struct {
 	PublicURL  func() string
 	// PollFor gives how long a poll waits for news (PollFor when nil or 0).
 	PollFor func() time.Duration
+	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
+	Stop <-chan struct{}
 
 	mu      sync.Mutex
 	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
@@ -394,6 +396,10 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		select {
 		case <-wake:
 		case <-timer.C:
+			n.Time = a.Auth.Now().UTC()
+			out(w, http.StatusOK, n)
+			return
+		case <-a.Stop:
 			n.Time = a.Auth.Now().UTC()
 			out(w, http.StatusOK, n)
 			return

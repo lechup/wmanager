@@ -210,12 +210,13 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second, // long polls of the agents wait up to 50 seconds
-		// Requests end with the server: an agent's long poll doesn't hold a shutdown for its 50 seconds.
-		BaseContext:    func(net.Listener) context.Context { return ctx },
-		IdleTimeout:    120 * time.Second,
-		MaxHeaderBytes: 32 << 10,
-		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	// The agents' long polls answer at once when the server shuts down, rather than holding it for their 50 seconds;
+	// other requests are let finish.
+	srv.RegisterOnShutdown(panel.Stop)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("serving", "listen", cfg.Listen)

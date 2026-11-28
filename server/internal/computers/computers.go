@@ -314,7 +314,7 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 var errEnrolledMeanwhile = errors.New("computers: enrolled meanwhile")
 
 // Remove removes a computer from the company, for one of its administrators: it can't ask the server for anything
-// any more, and enrolls again only with a new token.
+// any more, and enrolls again only with a valid token (end the one it came with, if that may have leaked).
 func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {

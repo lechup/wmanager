@@ -23,6 +23,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -45,13 +46,16 @@ const CookieName = "__Host-wmanager"
 
 // Server is the panel.
 type Server struct {
-	Store          *store.Store
-	Auth           *auth.Service
-	Log            *slog.Logger
-	PublicURL      string         // e.g. https://wm.example.com; "" means the request's host
-	FilesDir       string         // where files added with wmanager-sign add-file are kept; "" refuses them
-	Hub            notify.Hub     // wakes the agents' long polls when something new is kept
-	PollFor        time.Duration  // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
+	Store     *store.Store
+	Auth      *auth.Service
+	Log       *slog.Logger
+	PublicURL string        // e.g. https://wm.example.com; "" means the request's host
+	FilesDir  string        // where files added with wmanager-sign add-file are kept; "" refuses them
+	Hub       notify.Hub    // wakes the agents' long polls when something new is kept
+	PollFor   time.Duration // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
+
+	stop           chan struct{} // closed when the server shuts down: the agents' polls answer at once
+	stopOnce       sync.Once
 	TrustedProxies []netip.Prefix // whose X-Forwarded-For is believed
 
 	pages map[string]*template.Template
@@ -59,7 +63,7 @@ type Server struct {
 
 // New returns the panel.
 func New(s *store.Store, a *auth.Service, log *slog.Logger) (*Server, error) {
-	srv := &Server{Store: s, Auth: a, Log: log, pages: map[string]*template.Template{}}
+	srv := &Server{Store: s, Auth: a, Log: log, pages: map[string]*template.Template{}, stop: make(chan struct{})}
 	names, err := fs.Glob(files, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -146,11 +150,14 @@ func (s *Server) Handler() http.Handler {
 		PublicURL: func() string { return s.PublicURL }, FilesDir: func() string { return s.FilesDir },
 		Notify: s.Hub.Notify}
 	top.Handle(signapi.Prefix, api.Handler())
-	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr,
+	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor }}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }
+
+// Stop tells the agents' long polls that the server shuts down: they answer at once, with nothing new.
+func (s *Server) Stop() { s.stopOnce.Do(func() { close(s.stop) }) }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.Pool.Ping(r.Context()); err != nil {

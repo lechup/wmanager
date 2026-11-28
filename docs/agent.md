@@ -39,7 +39,7 @@ POST /api/agent/v1/enroll
 - Failed enrollments (a wrong token, a proof that doesn't check) are limited to 20 a minute per address (an IPv6
   address by its /64) and logged; a room of computers enrolling behind one address isn't limited.
 - An administrator removes a computer on the company's page: it can't ask for anything any more, and enrolls again
-  only with a valid token.
+  only with a valid token. A computer that came with a token that may have leaked: end the token too.
 
 ## Every request after it
 

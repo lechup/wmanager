@@ -1634,3 +1634,33 @@ func TestAgentAPIRefusals(t *testing.T) {
 		t.Fatalf("after removing the computer: %d computers, %v", len(cs), err)
 	}
 }
+
+// A shutdown ends the polls waiting at once, with a normal answer of nothing new.
+func TestPollsEndAtShutdown(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", 30*time.Second
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	token, _ := computers.CreateToken(context.Background(), e.panel.Store, me, acme, computers.DefaultTokenLife, 1, e.clock.now())
+	pc := newAgent(t, e)
+	if code, _ := pc.enroll(token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
+		t.Fatal("enroll")
+	}
+	done := make(chan string)
+	go func() { _, out := pc.poll(0, 0); done <- string(out) }()
+	time.Sleep(200 * time.Millisecond)
+	start := time.Now()
+	e.panel.Stop()
+	select {
+	case out := <-done:
+		if !strings.Contains(out, `"lists":[]`) || time.Since(start) > 5*time.Second {
+			t.Fatalf("the poll at shutdown: %s", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the poll held the shutdown")
+	}
+}
