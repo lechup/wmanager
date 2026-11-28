@@ -353,10 +353,10 @@ type State struct {
 	Company  string    `json:"company"`
 	// Admins is the sequence of the admin list it is signed under: its signature counts only by a key of that list,
 	// and a state under a later list is newer than any under an earlier one, whatever their serials.
-	Admins int64  `json:"admins"`
-	Serial int64  `json:"serial"`
-	Server string `json:"server"` // the server's address (https), so a server can't move the computers
-	Release  string    `json:"release"` // the SHA-256 of the release certificate (DER) the agent accepts
+	Admins  int64  `json:"admins"`
+	Serial  int64  `json:"serial"`
+	Server  string `json:"server"`  // the server's address (https), so a server can't move the computers
+	Release string `json:"release"` // the SHA-256 of the release certificate (DER) the agent accepts
 	// Computers, by id; a computer is in no group until a state names it.
 	Computers []Computer `json:"computers"`
 	// Files of the groups (package lists, scripts, jobs, triggers, settings) by path, with their SHA-256.

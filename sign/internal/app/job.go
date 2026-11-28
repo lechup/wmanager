@@ -295,7 +295,7 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 		return err
 	}
 	next := *held
-	next.SignedAt, next.Serial, next.Server = a.signedAt(), serial, s.client.Server
+	next.SignedAt, next.Admins, next.Serial, next.Server = a.signedAt(), ch.Current().Sequence, serial, s.client.Server
 	next.Secrets = maps.Clone(held.Secrets)
 	next.Secrets[name] = strings.Repeat("0", 64)
 	if raw, err := verify.Marshal(next); err != nil {

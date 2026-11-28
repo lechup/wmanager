@@ -34,7 +34,7 @@ func TestAddFile(t *testing.T) {
 		t.Fatalf("a state keeping the file: %s", out)
 	}
 	// Bob didn't add it: a draft that adds it at another path can't be shown to him, so he doesn't sign it.
-	w.anna.must("Bob\n"+w.bobKey+"\nyes\n", "admins", "add", "Acme")
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
 	w.bob.must("", "")
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{
 		"drivers/x.cab": hashOf([]byte{0x4d, 0x5a, 0, 1, 2, 3}), "drivers/y.cab": hashOf([]byte{0x4d, 0x5a, 0, 1, 2, 3})}))

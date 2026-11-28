@@ -5,6 +5,8 @@
  "admins.next": "Wijzigingen in beheerderslijst %d van %s (%s):",
  "admins.nolocal": "Geen van de hier gemaakte sleutels staat in de nieuwe lijst: vanaf deze computer onderteken je de volgende lijst van dit bedrijf niet.",
  "admins.onekey": "Waarschuwing: maar één sleutel kan voor dit bedrijf ondertekenen. Als die verloren gaat, accepteert geen enkele computer nog iets nieuws: voeg een tweede sleutel of beheerder toe.",
+ "admins.restate": "De computers houden status %d en nemen geen andere aan totdat er een onder beheerderslijst %d is ondertekend. Dezelfde status nu opnieuw eronder ondertekenen? Typ ja:",
+ "admins.restatelater": "Niet ondertekend. De computers houden hun status totdat er een onder de nieuwe lijst is ondertekend: wmanager-sign restate %s.",
  "admins.signed": "Beheerderslijst %d van %s is ondertekend en staat op de server. De computers halen hem op bij hun volgende contact met de server.",
  "admins.typekey": "Typ de hele vingerafdruk van de sleutel, zoals de eigenaar die je voorleest uit zijn wmanager-sign (32 tekens):",
  "admins.which": "Welke beheerder (1-%d)?",
@@ -114,6 +116,7 @@
  "key.touchnew": "Raak de beveiligingssleutel aan om de nieuwe ondertekeningssleutel te maken.",
  "key.using": "Beveiligingssleutel: %s",
  "line": "%s",
+ "restate.none": "De status van %s is al ondertekend onder beheerderslijst %d, de nieuwste: niets opnieuw te ondertekenen.",
  "sign.cancelled": "Er is niets ondertekend.",
  "sign.confirm": "Ondertekenen? Typ ja:",
  "sign.draft": "%d) %s, door %s, %s",
@@ -154,6 +157,7 @@
  "state.signed": "Toestand %d van %s is ondertekend en staat op de server. De computers halen hem op bij hun volgende contact met de server.",
  "state.typeid": "%s is een nieuwe computer: typ de eerste 8 tekens van zijn id, zoals het installatieprogramma ze toonde:",
  "state.unchecked": "wmanager-sign controleert het releasecertificaat en de versie van wmanager nog niet tegen de ondertekende releases (fase 6): onderteken deze wijziging alleen als je haar verwacht.",
+ "state.underold": "De nieuwste status, %d, is ondertekend onder beheerderslijst %d: de computers houden hem en nemen geen andere status aan totdat er een onder lijst %d is ondertekend (wmanager-sign restate %s).",
  "state.version": "Versie van wmanager: %s -> %s",
  "state.versionfirst": "Versie van wmanager: %s",
  "status.audit": "  auditlogboek: item %s, %d nieuw sinds je keek, de hele geschiedenis gekoppeld",
@@ -169,6 +173,6 @@
  "stop.head": "Opdracht %s van %s (%s) stoppen op:",
  "stop.job": "Dit stopt de opdracht, ondertekend op %s door %s, die zo draait:",
  "stop.signed": "Het stoppen van opdracht %s van %s is ondertekend en staat op de server.",
- "usage": "wmanager-sign ondertekent met je beveiligingssleutel wat de computers van je bedrijven uitvoeren.\n\n  wmanager-sign connect https://server   verbinden met een code uit het paneel (pagina Account)\n  wmanager-sign                          je bedrijven, en de beheerderslijsten die nieuw zijn sinds je keek\n  wmanager-sign key new                  ondertekeningssleutel maken op de beveiligingssleutel en registreren\n  wmanager-sign key list                 de hier gemaakte ondertekeningssleutels\n  wmanager-sign company init <company>   de eerste beheerderslijst van een nieuw bedrijf maken\n  wmanager-sign company trust <company>  de keten van een bedrijf overnemen, getoetst aan de vingerafdruk\n  wmanager-sign fingerprint <company>    de vingerafdruk van het bedrijf\n  wmanager-sign admins <company>         de beheerders van het bedrijf\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         de volgende beheerderslijst ondertekenen\n  wmanager-sign sign <company>           tonen en ondertekenen wat wacht: een toestand, een opdracht, een stop\n  wmanager-sign add-file <company> <path> <file>\n                                         een bestand van je schijf (een installatieprogramma, een stuurprogramma) in de volgende toestand\n  wmanager-sign secret set <company> <name>\n                                         de nieuwe waarde van een geheim, getypt, in de volgende toestand\n  wmanager-sign audit accept <company>   het auditlogboek van een bedrijf overnemen zoals het nu is, na een waarschuwing\n  wmanager-sign disconnect               de verbinding hier vergeten\n\nOpties vóór het commando: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nDe map waarin het zijn gegevens bewaart: $WMANAGER_SIGN_HOME, of wmanager-sign in je configuratiemap.",
+ "usage": "wmanager-sign ondertekent met je beveiligingssleutel wat de computers van je bedrijven uitvoeren.\n\n  wmanager-sign connect https://server   verbinden met een code uit het paneel (pagina Account)\n  wmanager-sign                          je bedrijven, en de beheerderslijsten die nieuw zijn sinds je keek\n  wmanager-sign key new                  ondertekeningssleutel maken op de beveiligingssleutel en registreren\n  wmanager-sign key list                 de hier gemaakte ondertekeningssleutels\n  wmanager-sign company init <company>   de eerste beheerderslijst van een nieuw bedrijf maken\n  wmanager-sign company trust <company>  de keten van een bedrijf overnemen, getoetst aan de vingerafdruk\n  wmanager-sign fingerprint <company>    de vingerafdruk van het bedrijf\n  wmanager-sign admins <company>         de beheerders van het bedrijf\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         de volgende beheerderslijst ondertekenen\n  wmanager-sign sign <company>           tonen en ondertekenen wat wacht: een toestand, een opdracht, een stop\n  wmanager-sign restate <company>        de status opnieuw ondertekenen onder de nieuwste beheerderslijst\n  wmanager-sign add-file <company> <path> <file>\n                                         een bestand van je schijf (een installatieprogramma, een stuurprogramma) in de volgende toestand\n  wmanager-sign secret set <company> <name>\n                                         de nieuwe waarde van een geheim, getypt, in de volgende toestand\n  wmanager-sign audit accept <company>   het auditlogboek van een bedrijf overnemen zoals het nu is, na een waarschuwing\n  wmanager-sign disconnect               de verbinding hier vergeten\n\nOpties vóór het commando: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nDe map waarin het zijn gegevens bewaart: $WMANAGER_SIGN_HOME, of wmanager-sign in je configuratiemap.",
  "word.yes": "ja"
 }

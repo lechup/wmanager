@@ -358,11 +358,38 @@ func TestRemovedAdminsStateNotUndoneUnseen(t *testing.T) {
 	w.bob.must("", "")
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
 	w.bob.must("1\nyes\n", "sign", "Acme")
-	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
 	out := w.anna.must("1\nyes\n", "sign", "Acme")
 	i := strings.Index(out, "computers that have state 2, signed by Bob")
 	if i < 0 || !strings.Contains(out[i:], "+ STOLEN") || !strings.Contains(out, "State 3 of Acme is signed") {
 		t.Fatalf("Bob's state undone unseen: %s", out)
+	}
+}
+
+// After a new admin list, the state held is signed again under it, the same in all else: offered at once, or later
+// with restate. Until then the server's newest state is under the earlier list, and that is said.
+func TestRestate(t *testing.T) {
+	w, _, _ := withState(t)
+	out := w.anna.must("Bob\n"+w.bobKey+"\nyes\nyes\n", "admins", "add", "Acme")
+	if !strings.Contains(out, "take no other state until one is signed under admin list 2") || !strings.Contains(out, "State 2 of Acme is signed") {
+		t.Fatalf("offered after the list: %s", out)
+	}
+	if st := w.srv.NewestState(w.company); st.Admins != 2 || st.Serial != 2 || len(st.Computers) != 2 {
+		t.Fatalf("the state signed again: %+v", st)
+	}
+	if out := w.anna.must("", "restate", "Acme"); !strings.Contains(out, "signed under admin list 2 already") {
+		t.Fatalf("restate with nothing to do: %s", out)
+	}
+	// Bob removed, the offer declined: the newest state is under list 2, and restate signs it again under list 3
+	w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
+	if out := w.anna.must("", ""); !strings.Contains(out, "signed under admin list 2: the computers keep it") {
+		t.Fatalf("the newest state under an earlier list: %s", out)
+	}
+	if out := w.anna.must("yes\n", "restate", "Acme"); !strings.Contains(out, "State 3 of Acme is signed") {
+		t.Fatalf("restate: %s", out)
+	}
+	if st := w.srv.NewestState(w.company); st.Admins != 3 || st.Serial != 3 {
+		t.Fatalf("restated: %+v", st)
 	}
 }

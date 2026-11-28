@@ -5,6 +5,8 @@
  "admins.next": "Zmiany na liście administratorów %d firmy %s (%s):",
  "admins.nolocal": "Żadnego z kluczy utworzonych tutaj nie ma na nowej liście: z tego komputera nie podpiszesz następnej listy tej firmy.",
  "admins.onekey": "Uwaga: tylko jeden klucz może podpisywać dla tej firmy. Jeśli przepadnie, żaden komputer nie przyjmie niczego nowego: dodaj drugi klucz albo drugiego administratora.",
+ "admins.restate": "Komputery zachowują stan %d i nie przyjmą innego stanu, dopóki nie zostanie podpisany stan pod listą administratorów %d. Podpisać teraz ten sam stan pod nią? Wpisz tak:",
+ "admins.restatelater": "Nie podpisano. Komputery zachowują swój stan, dopóki nie zostanie podpisany stan pod nową listą: wmanager-sign restate %s.",
  "admins.signed": "Lista administratorów %d firmy %s jest podpisana i jest już na serwerze. Komputery przyjmą ją, gdy następnym razem połączą się z serwerem.",
  "admins.typekey": "Wpisz cały odcisk klucza, tak jak odczyta Ci go jego właściciel ze swojego wmanager-sign (32 znaki):",
  "admins.which": "Który administrator (1-%d)?",
@@ -114,6 +116,7 @@
  "key.touchnew": "Dotknij klucza sprzętowego, aby utworzyć nowy klucz podpisu.",
  "key.using": "Klucz sprzętowy: %s",
  "line": "%s",
+ "restate.none": "Stan firmy %s jest już podpisany pod listą administratorów %d, najnowszą: nie ma czego podpisywać ponownie.",
  "sign.cancelled": "Nic nie zostało podpisane.",
  "sign.confirm": "Podpisać? Wpisz tak:",
  "sign.draft": "%d) %s, autor: %s, %s",
@@ -154,6 +157,7 @@
  "state.signed": "Stan %d firmy %s jest podpisany i jest już na serwerze. Komputery przyjmą go, gdy następnym razem połączą się z serwerem.",
  "state.typeid": "%s to nowy komputer: wpisz pierwsze 8 znaków jego identyfikatora, tak jak pokazał je instalator:",
  "state.unchecked": "wmanager-sign nie sprawdza jeszcze certyfikatu wydań ani wersji wmanager względem podpisanych wydań (etap 6): podpisz tę zmianę tylko wtedy, gdy się jej spodziewasz.",
+ "state.underold": "Najnowszy stan, %d, jest podpisany pod listą administratorów %d: komputery go zachowują i nie przyjmą innego stanu, dopóki nie zostanie podpisany stan pod listą %d (wmanager-sign restate %s).",
  "state.version": "Wersja wmanager: %s -> %s",
  "state.versionfirst": "Wersja wmanager: %s",
  "status.audit": "  dziennik audytu: wpis %s, nowych od ostatniego sprawdzenia: %d, cała historia powiązana",
@@ -169,6 +173,6 @@
  "stop.head": "Zatrzymanie joba %s firmy %s (%s) na:",
  "stop.job": "To zatrzymuje job podpisany %s przez %s, który działa tak:",
  "stop.signed": "Zatrzymanie joba %s firmy %s jest podpisane i jest już na serwerze.",
- "usage": "wmanager-sign podpisuje Twoim kluczem sprzętowym to, co wykonują komputery Twoich firm.\n\n  wmanager-sign connect https://server   połącz kodem z panelu (strona Konto)\n  wmanager-sign                          Twoje firmy i nowe listy administratorów od ostatniego sprawdzenia\n  wmanager-sign key new                  utwórz klucz podpisu na kluczu sprzętowym i zarejestruj go\n  wmanager-sign key list                 klucze podpisu utworzone tutaj\n  wmanager-sign company init <company>   utwórz pierwszą listę administratorów nowej firmy\n  wmanager-sign company trust <company>  przyjmij łańcuch firmy, porównując go z jej odciskiem\n  wmanager-sign fingerprint <company>    odcisk firmy\n  wmanager-sign admins <company>         administratorzy firmy\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         podpisz następną listę administratorów\n  wmanager-sign sign <company>           pokaż i podpisz to, co czeka: stan, job, zatrzymanie\n  wmanager-sign add-file <company> <path> <file>\n                                         plik z Twojego dysku (instalator, sterownik) w następnym stanie\n  wmanager-sign secret set <company> <name>\n                                         nowa wartość sekretu, wpisana ręcznie, w następnym stanie\n  wmanager-sign audit accept <company>   przyjmij dziennik audytu firmy w obecnej postaci, po ostrzeżeniu\n  wmanager-sign disconnect               usuń połączenie z tego komputera\n\nOpcje przed poleceniem: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nFolder z danymi programu: $WMANAGER_SIGN_HOME albo wmanager-sign w Twoim folderze konfiguracji.",
+ "usage": "wmanager-sign podpisuje Twoim kluczem sprzętowym to, co wykonują komputery Twoich firm.\n\n  wmanager-sign connect https://server   połącz kodem z panelu (strona Konto)\n  wmanager-sign                          Twoje firmy i nowe listy administratorów od ostatniego sprawdzenia\n  wmanager-sign key new                  utwórz klucz podpisu na kluczu sprzętowym i zarejestruj go\n  wmanager-sign key list                 klucze podpisu utworzone tutaj\n  wmanager-sign company init <company>   utwórz pierwszą listę administratorów nowej firmy\n  wmanager-sign company trust <company>  przyjmij łańcuch firmy, porównując go z jej odciskiem\n  wmanager-sign fingerprint <company>    odcisk firmy\n  wmanager-sign admins <company>         administratorzy firmy\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         podpisz następną listę administratorów\n  wmanager-sign sign <company>           pokaż i podpisz to, co czeka: stan, job, zatrzymanie\n  wmanager-sign restate <company>        podpisz stan ponownie pod najnowszą listą administratorów\n  wmanager-sign add-file <company> <path> <file>\n                                         plik z Twojego dysku (instalator, sterownik) w następnym stanie\n  wmanager-sign secret set <company> <name>\n                                         nowa wartość sekretu, wpisana ręcznie, w następnym stanie\n  wmanager-sign audit accept <company>   przyjmij dziennik audytu firmy w obecnej postaci, po ostrzeżeniu\n  wmanager-sign disconnect               usuń połączenie z tego komputera\n\nOpcje przed poleceniem: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nFolder z danymi programu: $WMANAGER_SIGN_HOME albo wmanager-sign w Twoim folderze konfiguracji.",
  "word.yes": "tak"
 }

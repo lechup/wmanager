@@ -5,6 +5,8 @@
  "admins.next": "Lo que cambia la lista de administradores número %d de %s (%s):",
  "admins.nolocal": "Ninguna de las llaves creadas aquí está en la nueva lista: desde este ordenador no firmará la próxima lista de esta empresa.",
  "admins.onekey": "Advertencia: solo una llave puede firmar para esta empresa. Si se pierde, ningún ordenador acepta nada nuevo: añada una segunda llave o un segundo administrador.",
+ "admins.restate": "Los equipos conservan el estado %d y no aceptan otro hasta que se firme uno bajo la lista de administradores %d. ¿Firmar ahora de nuevo el mismo estado bajo ella? Escriba sí:",
+ "admins.restatelater": "No firmado. Los equipos conservan su estado hasta que se firme uno bajo la nueva lista: wmanager-sign restate %s.",
  "admins.signed": "La lista de administradores número %d de %s está firmada y en el servidor. Los ordenadores la obtienen la próxima vez que lo contacten.",
  "admins.typekey": "Escriba la huella completa de la llave, tal como su propietario se la lee desde su wmanager-sign (32 caracteres):",
  "admins.which": "¿Qué administrador (1-%d)?",
@@ -114,6 +116,7 @@
  "key.touchnew": "Toque la llave de seguridad para crear la nueva llave de firma.",
  "key.using": "Llave de seguridad: %s",
  "line": "%s",
+ "restate.none": "El estado de %s ya está firmado bajo la lista de administradores %d, la más reciente: nada que firmar de nuevo.",
  "sign.cancelled": "No se ha firmado nada.",
  "sign.confirm": "¿Firmarlo? Escriba sí:",
  "sign.draft": "%d) %s, por %s, %s",
@@ -154,6 +157,7 @@
  "state.signed": "El estado %d de %s está firmado y en el servidor. Los ordenadores lo obtienen la próxima vez que lo contacten.",
  "state.typeid": "%s es un ordenador nuevo: escriba los 8 primeros caracteres de su identificador, tal como los mostró su instalador:",
  "state.unchecked": "wmanager-sign todavía no comprueba el certificado de publicación y la versión de wmanager frente a las versiones publicadas firmadas (etapa 6): firme este cambio solo si lo espera.",
+ "state.underold": "El estado más reciente, %d, está firmado bajo la lista de administradores %d: los equipos lo conservan y no aceptan otro estado hasta que se firme uno bajo la lista %d (wmanager-sign restate %s).",
  "state.version": "Versión de wmanager: %s -> %s",
  "state.versionfirst": "Versión de wmanager: %s",
  "status.audit": "  registro de auditoría: entrada %s, %d nuevas desde la última vez que miró, todo el historial enlazado",
@@ -169,6 +173,6 @@
  "stop.head": "Detener el trabajo %s de %s (%s) en:",
  "stop.job": "Detiene el trabajo firmado el %s por %s, que se ejecuta así:",
  "stop.signed": "La detención del trabajo %s de %s está firmada y en el servidor.",
- "usage": "wmanager-sign firma con su llave de seguridad lo que ejecutan los ordenadores de sus empresas.\n\n  wmanager-sign connect https://server   conectar con un código del panel (página Cuenta)\n  wmanager-sign                          sus empresas y las listas de administradores nuevas desde la última vez\n  wmanager-sign key new                  crear una llave de firma en la llave de seguridad y registrarla\n  wmanager-sign key list                 las llaves de firma creadas aquí\n  wmanager-sign company init <company>   crear la primera lista de administradores de una empresa nueva\n  wmanager-sign company trust <company>  aceptar la cadena de una empresa, comprobada con su huella\n  wmanager-sign fingerprint <company>    la huella de la empresa\n  wmanager-sign admins <company>         los administradores de la empresa\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         firmar la próxima lista de administradores\n  wmanager-sign sign <company>           mostrar y firmar lo pendiente: un estado, un trabajo, una detención\n  wmanager-sign add-file <company> <path> <file>\n                                         un archivo de su disco (un instalador, un controlador) en el próximo estado\n  wmanager-sign secret set <company> <name>\n                                         el nuevo valor de un secreto, escrito, en el próximo estado\n  wmanager-sign audit accept <company>   aceptar el registro de auditoría de una empresa tal como está ahora, tras una advertencia\n  wmanager-sign disconnect               olvidar la conexión aquí\n\nOpciones antes del comando: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nLa carpeta donde guarda sus datos: $WMANAGER_SIGN_HOME, o wmanager-sign en su carpeta de configuración.",
+ "usage": "wmanager-sign firma con su llave de seguridad lo que ejecutan los ordenadores de sus empresas.\n\n  wmanager-sign connect https://server   conectar con un código del panel (página Cuenta)\n  wmanager-sign                          sus empresas y las listas de administradores nuevas desde la última vez\n  wmanager-sign key new                  crear una llave de firma en la llave de seguridad y registrarla\n  wmanager-sign key list                 las llaves de firma creadas aquí\n  wmanager-sign company init <company>   crear la primera lista de administradores de una empresa nueva\n  wmanager-sign company trust <company>  aceptar la cadena de una empresa, comprobada con su huella\n  wmanager-sign fingerprint <company>    la huella de la empresa\n  wmanager-sign admins <company>         los administradores de la empresa\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         firmar la próxima lista de administradores\n  wmanager-sign sign <company>           mostrar y firmar lo pendiente: un estado, un trabajo, una detención\n  wmanager-sign restate <company>        firmar de nuevo el estado bajo la lista de administradores más reciente\n  wmanager-sign add-file <company> <path> <file>\n                                         un archivo de su disco (un instalador, un controlador) en el próximo estado\n  wmanager-sign secret set <company> <name>\n                                         el nuevo valor de un secreto, escrito, en el próximo estado\n  wmanager-sign audit accept <company>   aceptar el registro de auditoría de una empresa tal como está ahora, tras una advertencia\n  wmanager-sign disconnect               olvidar la conexión aquí\n\nOpciones antes del comando: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nLa carpeta donde guarda sus datos: $WMANAGER_SIGN_HOME, o wmanager-sign en su carpeta de configuración.",
  "word.yes": "sí"
 }

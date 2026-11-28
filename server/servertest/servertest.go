@@ -207,6 +207,23 @@ func (s *Server) SubmitState(account, company string, signed verify.Signed) {
 	s.panel.Hub.Notify(company)
 }
 
+// NewestState is the company's newest state as the server keeps it (nil when there is none), parsed.
+func (s *Server) NewestState(company string) *verify.State {
+	s.t.Helper()
+	signed, err := statements.NewerThan(context.Background(), s.Store, company, verify.Position{})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if signed == nil {
+		return nil
+	}
+	st, err := verify.ParseState(signed.Statement)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return st
+}
+
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.
 func (s *Server) RemoveComputer(account, company, id string) {
 	s.t.Helper()

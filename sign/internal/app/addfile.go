@@ -75,7 +75,7 @@ func (a *App) addFile(ctx context.Context, which, path, local string) error {
 		return err
 	}
 	next := *b.st
-	next.SignedAt, next.Serial, next.Server = a.signedAt(), serial, s.client.Server
+	next.SignedAt, next.Admins, next.Serial, next.Server = a.signedAt(), ch.Current().Sequence, serial, s.client.Server
 	next.Files = maps.Clone(b.st.Files)
 	next.Files[path] = hexHash
 	next.Secrets = maps.Clone(b.st.Secrets)

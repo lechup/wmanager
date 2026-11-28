@@ -5,6 +5,8 @@
  "admins.next": "Ce schimbă lista administratorilor %d a firmei %s (%s):",
  "admins.nolocal": "Niciuna dintre cheile create aici nu este în lista nouă: de pe acest calculator nu veți semna următoarea listă a acestei firme.",
  "admins.onekey": "Atenție: o singură cheie poate semna pentru această firmă. Dacă se pierde, niciun calculator nu mai acceptă nimic nou: adăugați o a doua cheie sau un al doilea administrator.",
+ "admins.restate": "Calculatoarele păstrează starea %d și nu acceptă alta până când nu este semnată una sub lista de administratori %d. Semnați acum din nou aceeași stare sub ea? Tastați da:",
+ "admins.restatelater": "Nesemnat. Calculatoarele își păstrează starea până când este semnată una sub noua listă: wmanager-sign restate %s.",
  "admins.signed": "Lista administratorilor %d a firmei %s este semnată și se află pe server. Calculatoarele o preiau data viitoare când îl contactează.",
  "admins.typekey": "Tastați amprenta completă a cheii, așa cum v-o citește proprietarul ei din wmanager-sign (32 de caractere):",
  "admins.which": "Care administrator (1-%d)?",
@@ -114,6 +116,7 @@
  "key.touchnew": "Atingeți cheia de securitate pentru a crea noua cheie de semnare.",
  "key.using": "Cheie de securitate: %s",
  "line": "%s",
+ "restate.none": "Starea firmei %s este deja semnată sub lista de administratori %d, cea mai nouă: nimic de semnat din nou.",
  "sign.cancelled": "Nu s-a semnat nimic.",
  "sign.confirm": "Semnați? Tastați da:",
  "sign.draft": "%d) %s, de %s, %s",
@@ -154,6 +157,7 @@
  "state.signed": "Starea %d a firmei %s este semnată și se află pe server. Calculatoarele o preiau data viitoare când îl contactează.",
  "state.typeid": "%s este un calculator nou: tastați primele 8 caractere ale ID-ului său, așa cum le-a afișat programul de instalare:",
  "state.unchecked": "wmanager-sign nu verifică încă certificatul versiunilor și versiunea wmanager față de versiunile semnate (etapa 6): semnați această schimbare doar dacă o așteptați.",
+ "state.underold": "Cea mai nouă stare, %d, este semnată sub lista de administratori %d: calculatoarele o păstrează și nu acceptă altă stare până când nu este semnată una sub lista %d (wmanager-sign restate %s).",
  "state.version": "Versiunea wmanager: %s -> %s",
  "state.versionfirst": "Versiunea wmanager: %s",
  "status.audit": "  jurnal de audit: intrarea %s, noi de când v-ați uitat: %d, tot istoricul legat",
@@ -169,6 +173,6 @@
  "stop.head": "Oprirea lucrării %s a firmei %s (%s) pe:",
  "stop.job": "Oprește lucrarea semnată la %s de %s, care rulează astfel:",
  "stop.signed": "Oprirea lucrării %s a firmei %s este semnată și se află pe server.",
- "usage": "wmanager-sign semnează cu cheia de securitate ceea ce execută calculatoarele firmelor dumneavoastră.\n\n  wmanager-sign connect https://server   se conectează cu un cod din panou (pagina Cont)\n  wmanager-sign                          firmele și listele administratorilor noi de când v-ați uitat\n  wmanager-sign key new                  creează o cheie de semnare pe cheia de securitate și o înregistrează\n  wmanager-sign key list                 cheile de semnare create aici\n  wmanager-sign company init <company>   creează prima listă a administratorilor unei firme noi\n  wmanager-sign company trust <company>  preia lanțul unei firme, verificat după amprenta ei\n  wmanager-sign fingerprint <company>    amprenta firmei\n  wmanager-sign admins <company>         administratorii firmei\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         semnează următoarea listă a administratorilor\n  wmanager-sign sign <company>           afișează și semnează ce așteaptă: o stare, o lucrare, o oprire\n  wmanager-sign add-file <company> <path> <file>\n                                         un fișier de pe discul dumneavoastră (un program de instalare, un driver) în următoarea stare\n  wmanager-sign secret set <company> <name>\n                                         valoarea nouă a unui secret, tastată, în următoarea stare\n  wmanager-sign audit accept <company>   acceptă jurnalul de audit al unei firme așa cum este acum, după un avertisment\n  wmanager-sign disconnect               uită conexiunea de aici\n\nOpțiuni înaintea comenzii: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nDosarul în care își păstrează datele: $WMANAGER_SIGN_HOME sau wmanager-sign în dosarul de configurare.",
+ "usage": "wmanager-sign semnează cu cheia de securitate ceea ce execută calculatoarele firmelor dumneavoastră.\n\n  wmanager-sign connect https://server   se conectează cu un cod din panou (pagina Cont)\n  wmanager-sign                          firmele și listele administratorilor noi de când v-ați uitat\n  wmanager-sign key new                  creează o cheie de semnare pe cheia de securitate și o înregistrează\n  wmanager-sign key list                 cheile de semnare create aici\n  wmanager-sign company init <company>   creează prima listă a administratorilor unei firme noi\n  wmanager-sign company trust <company>  preia lanțul unei firme, verificat după amprenta ei\n  wmanager-sign fingerprint <company>    amprenta firmei\n  wmanager-sign admins <company>         administratorii firmei\n  wmanager-sign admins add|add-key|remove-key|remove <company>\n                                         semnează următoarea listă a administratorilor\n  wmanager-sign sign <company>           afișează și semnează ce așteaptă: o stare, o lucrare, o oprire\n  wmanager-sign restate <company>        semnează din nou starea sub cea mai nouă listă de administratori\n  wmanager-sign add-file <company> <path> <file>\n                                         un fișier de pe discul dumneavoastră (un program de instalare, un driver) în următoarea stare\n  wmanager-sign secret set <company> <name>\n                                         valoarea nouă a unui secret, tastată, în următoarea stare\n  wmanager-sign audit accept <company>   acceptă jurnalul de audit al unei firme așa cum este acum, după un avertisment\n  wmanager-sign disconnect               uită conexiunea de aici\n\nOpțiuni înaintea comenzii: -server https://server, -lang en|de|fr|es|it|pl|nl|pt|ro|cs.\nDosarul în care își păstrează datele: $WMANAGER_SIGN_HOME sau wmanager-sign în dosarul de configurare.",
  "word.yes": "da"
 }
