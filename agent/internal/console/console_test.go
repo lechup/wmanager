@@ -67,6 +67,10 @@ func TestAsk(t *testing.T) {
 	if ok, err := c.Confirm("uninstall.confirm", "tak"); err != nil || !ok {
 		t.Fatalf("the word for yes: %v %v", ok, err)
 	}
+	es := &Console{In: bufio.NewReader(strings.NewReader("si\n")), Out: &out, Lang: "es"}
+	if ok, _ := es.Confirm("uninstall.confirm", "sí"); !ok {
+		t.Fatal("sí typed as si")
+	}
 	if a, err := c.Ask("ask.token"); err != nil || a != "last" {
 		t.Fatalf("a last line without its end: %q %v", a, err)
 	}

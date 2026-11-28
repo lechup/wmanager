@@ -88,7 +88,11 @@ func TestOnWindowsVM(t *testing.T) {
 	t.Cleanup(func() { exec.Command(vmsh, "ssh", vm, cleanup).Run() })
 	ssh(`$ErrorActionPreference = 'Stop'
 		Import-Certificate -FilePath C:\wmtest\server.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + hostsLine + `"`)
+		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + "`r`n" + hostsLine + `"`)
+	// Removed at the end whatever happens before, so that the next run starts clean
+	t.Cleanup(func() {
+		exec.Command(vmsh, "ssh", vm, `$p = 'C:\Program Files\wmanager\wmanager-agent.exe'; if (Test-Path $p) { 'yes' | & $p uninstall -lang en }`).Run()
+	})
 
 	// Enrolled at the console, its key in the TPM, the service installed as SYSTEM
 	out := ssh(`Get-Content C:\wmtest\answers.txt | & C:\wmtest\wmanager-agent.exe enroll -lang en -server ` + srv.URL + `; Remove-Item C:\wmtest\answers.txt; "exit $LASTEXITCODE"`)
@@ -99,15 +103,25 @@ func TestOnWindowsVM(t *testing.T) {
 			t.Fatalf("enrolling: no %q", want)
 		}
 	}
-	t.Cleanup(func() {
-		exec.Command(vmsh, "ssh", vm, `'yes' | & 'C:\Program Files\wmanager\wmanager-agent.exe' uninstall -lang en`).Run()
-	})
 	if got := ssh(`(Get-CimInstance Win32_Service -Filter "Name='wmanager'").StartName`); !strings.Contains(got, "LocalSystem") {
 		t.Fatalf("the service runs as %q", got)
 	}
-	acl := ssh(`icacls "$env:ProgramData\wmanager\state\agent"`)
-	if strings.Contains(acl, "Users") || strings.Contains(acl, "Użytkownicy") || !strings.Contains(acl, "SYSTEM") {
-		t.Fatalf("the folder's security:\n%s", acl)
+	// By the accounts' SIDs (their names depend on Windows' language): the folder and its files, SYSTEM's and the
+	// administrators' only, and theirs to own
+	acl := ssh(`$d = "$env:ProgramData\wmanager\state\agent"
+		foreach ($p in @($d) + (Get-ChildItem $d -Force).FullName) {
+			$a = Get-Acl $p
+			$who = $a.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+			"$((Split-Path $p -Leaf)) owner=$($a.GetOwner([Security.Principal.SecurityIdentifier]).Value) access=$($who -join ',')"
+		}`)
+	t.Log(acl)
+	for _, line := range strings.Split(strings.TrimSpace(acl), "\n") {
+		line = strings.TrimSpace(line)
+		_, rest, _ := strings.Cut(line, " owner=")
+		owner, access, _ := strings.Cut(rest, " access=")
+		if owner != "S-1-5-32-544" && owner != "S-1-5-18" || access != "S-1-5-18,S-1-5-32-544" {
+			t.Fatalf("the folder's security: %s", line)
+		}
 	}
 
 	// A state kept on the server reaches the service

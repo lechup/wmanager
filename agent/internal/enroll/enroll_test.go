@@ -101,6 +101,12 @@ func TestEnroll(t *testing.T) {
 	if !errors.Is(err, ErrAborted) || !strings.Contains(out, "Nothing has been enrolled") {
 		t.Fatalf("three wrong fingerprints: %v\n%s", err, out)
 	}
+	// The key in software: said so, without a stray argument
+	other := srv.EnrollmentToken(admin, acme, 1)
+	_, out, err = run(t, srv, t.TempDir(), fp+"\nOFFICE-05\n", Setup{Server: srv.URL, Token: other, KeyNote: "key.software"})
+	if err != nil || !strings.Contains(out, "kept by Windows in software") || strings.Contains(out, "%!") {
+		t.Fatalf("a key in software: %v\n%s", err, out)
+	}
 	// The input ending: no answer
 	if _, _, err := run(t, srv, t.TempDir(), "", Setup{}); !errors.Is(err, console.ErrNoAnswer) {
 		t.Fatalf("no input: %v", err)

@@ -64,7 +64,11 @@ func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.Say(s.KeyNote, s.KeyArg)
+	if s.KeyArg != "" {
+		c.Say(s.KeyNote, s.KeyArg)
+	} else {
+		c.Say(s.KeyNote)
+	}
 	id, err := agent.Enroll(ctx, s.Dir, cl, offer, chain, token, name, s.KeyStore)
 	switch {
 	case err == nil:

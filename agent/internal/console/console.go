@@ -104,12 +104,17 @@ func (c *Console) Ask(key string, args ...any) (string, error) {
 	return strings.TrimSpace(line), nil
 }
 
+// Plain is an answer without the accents a word may be typed without (sí, sì): "si".
+func Plain(s string) string {
+	return strings.NewReplacer("í", "i", "ì", "i", "Í", "I", "Ì", "I").Replace(strings.TrimSpace(s))
+}
+
 // Confirm asks a yes-or-no question: only the language's word for yes (or "y"/"yes") is yes.
 func (c *Console) Confirm(key string, args ...any) (bool, error) {
 	a, err := c.Ask(key, args...)
 	if err != nil {
 		return false, err
 	}
-	a = strings.ToLower(a)
-	return a == strings.ToLower(c.T("word.yes")) || a == strings.ToLower(c.T("word.y")) || a == "y" || a == "yes", nil
+	a = strings.ToLower(Plain(a))
+	return a == strings.ToLower(Plain(c.T("word.yes"))) || a == strings.ToLower(c.T("word.y")) || a == "y" || a == "yes", nil
 }

@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/lechup/wmanager/agent/internal/agent"
@@ -34,14 +37,50 @@ func InstallDir() (string, error) {
 	return filepath.Join(pf, "wmanager"), nil
 }
 
-// Install puts the running program in its folder under Program Files (where only the administrators may change
-// it) and installs the service to run it as SYSTEM, started now and at each boot, restarted after a failure.
-func Install() error {
-	dir, err := InstallDir()
-	if err != nil {
-		return err
-	}
+var procGetMappedFileName = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetMappedFileNameW")
+
+// HoldSelf opens the running program's file so that no one can change, rename or delete it while it is open, and
+// checks it is the file this process runs: the program put under Program Files is copied from it, not from its
+// path, where a user's program could have put another file meanwhile (the exe run from a folder they can write).
+func HoldSelf() (*os.File, error) {
 	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	p, err := windows.UTF16PtrFromString(exe)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
+		windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, fmt.Errorf("opening the program's file: %w", err)
+	}
+	f := os.NewFile(uintptr(h), exe)
+	var held [windows.MAX_LONG_PATH]uint16
+	const volumeNameNT = 2 // \Device\HarddiskVolumeN\..., as the mapped file's name is written
+	n, err := windows.GetFinalPathNameByHandle(h, &held[0], uint32(len(held)), volumeNameNT)
+	if err != nil || n == 0 || int(n) >= len(held) {
+		f.Close()
+		return nil, fmt.Errorf("the program's file: %v", err)
+	}
+	// The file this process's image is mapped from (any address in it), by its name now
+	var mapped [windows.MAX_LONG_PATH]uint16
+	m, _, _ := procGetMappedFileName.Call(uintptr(windows.CurrentProcess()), reflect.ValueOf(HoldSelf).Pointer(),
+		uintptr(unsafe.Pointer(&mapped[0])), uintptr(len(mapped)))
+	if m == 0 || !strings.EqualFold(windows.UTF16ToString(held[:n]), windows.UTF16ToString(mapped[:m])) {
+		f.Close()
+		return nil, fmt.Errorf("the program's file %s is not the one running (%s)", windows.UTF16ToString(held[:n]),
+			windows.UTF16ToString(mapped[:m]))
+	}
+	return f, nil
+}
+
+// Install puts the running program (self, from HoldSelf) in its folder under Program Files, where only the
+// administrators may change it, and installs the service to run it as SYSTEM, started now and at each boot,
+// restarted after a failure. A service of the name that runs another program is refused, not taken over.
+func Install(self *os.File) error {
+	dir, err := InstallDir()
 	if err != nil {
 		return err
 	}
@@ -53,13 +92,28 @@ func Install() error {
 	defer m.Disconnect()
 	s, err := m.OpenService(ServiceName)
 	if err == nil {
-		stop(s)
-	}
-	if !strings.EqualFold(filepath.Clean(exe), filepath.Clean(dst)) {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		cur, err := s.Config()
+		if err != nil {
+			s.Close()
 			return err
 		}
-		if err := copyFile(exe, dst); err != nil {
+		if !strings.Contains(strings.ToLower(cur.BinaryPathName), strings.ToLower(dst)) {
+			s.Close()
+			return fmt.Errorf("a service named %s is there that doesn't run %s (%s): remove it first", ServiceName,
+				dst, cur.BinaryPathName)
+		}
+		stop(s)
+	} else {
+		s = nil
+	}
+	if !strings.EqualFold(filepath.Clean(self.Name()), filepath.Clean(dst)) {
+		if _, err := mkdirSecured(dir, programSDDL); err != nil {
+			return err
+		}
+		if err := notLink(dir); err != nil {
+			return err
+		}
+		if err := copyFrom(self, dst); err != nil {
 			return fmt.Errorf("putting the program in %s: %w", dir, err)
 		}
 	}
@@ -74,12 +128,15 @@ func Install() error {
 	} else {
 		cur, err := s.Config()
 		if err != nil {
+			s.Close()
 			return err
 		}
 		cur.BinaryPathName = `"` + dst + `" service`
 		cur.StartType, cur.DisplayName, cur.Description = cfg.StartType, cfg.DisplayName, cfg.Description
-		cur.ServiceStartName = "LocalSystem"
+		cur.ServiceStartName, cur.ServiceType, cur.ErrorControl = "LocalSystem", windows.SERVICE_WIN32_OWN_PROCESS, cfg.ErrorControl
+		cur.Dependencies, cur.DelayedAutoStart = nil, false
 		if err := s.UpdateConfig(cur); err != nil {
+			s.Close()
 			return fmt.Errorf("updating the service: %w", err)
 		}
 	}
@@ -87,6 +144,15 @@ func Install() error {
 	restart := mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: time.Minute}
 	if err := s.SetRecoveryActions([]mgr.RecoveryAction{restart, restart, restart}, 24*60*60); err != nil {
 		return fmt.Errorf("the service's recovery: %w", err)
+	}
+	// Also when the agent ends on its own (a TPM not ready at boot, a file held by an antivirus), not only a crash
+	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+		return fmt.Errorf("the service's recovery: %w", err)
+	}
+	// Where the service says why it can't start, before its folder is trusted for its log
+	if err := eventlog.InstallAsEventCreate(ServiceName, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil &&
+		!strings.Contains(err.Error(), "exists") {
+		return fmt.Errorf("the service's event log source: %w", err)
 	}
 	if err := s.Start(); err != nil {
 		return fmt.Errorf("starting the service: %w", err)
@@ -113,12 +179,18 @@ func Uninstall() error {
 	if err != nil {
 		return err
 	}
+	eventlog.Remove(ServiceName)
 	dst := filepath.Join(dir, ExeName)
 	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-		// The program running is this one: Windows removes it at the next restart.
-		p, _ := windows.UTF16PtrFromString(dst)
-		if err := windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
+		// The program running is this one: put aside under a name of its own, which Windows removes at the next
+		// restart (an enrollment before it puts the new program where this one was)
+		aside := fmt.Sprintf("%s.%d.removed", dst, time.Now().UnixNano())
+		if err := os.Rename(dst, aside); err != nil {
 			return fmt.Errorf("removing %s: %w", dst, err)
+		}
+		p, _ := windows.UTF16PtrFromString(aside)
+		if err := windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
+			return fmt.Errorf("removing %s at the next restart: %w", aside, err)
 		}
 	}
 	os.Remove(dir) // when empty
@@ -163,12 +235,15 @@ func stop(s *mgr.Service) {
 	}
 }
 
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
+// programSDDL is the security of the program's folder under Program Files when the agent makes it: owned by the
+// administrators, written by SYSTEM and them only, read and run by the users.
+const programSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+
+// copyFrom copies the program from its held file to dst, whole or not at all.
+func copyFrom(in *os.File, dst string) error {
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	defer in.Close()
 	tmp := dst + ".new"
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
 	if err != nil {
@@ -194,7 +269,14 @@ type handler struct{}
 func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	status <- svc.Status{State: svc.StartPending}
 	dir, err := Folder()
+	if err == nil {
+		err = CheckFolder(dir) // before anything is written there, the log too
+	}
 	if err != nil {
+		if el, eerr := eventlog.Open(ServiceName); eerr == nil {
+			el.Error(1, "wmanager-agent can't start: its folder: "+err.Error())
+			el.Close()
+		}
 		return true, 1
 	}
 	logf := &LogFile{Path: filepath.Join(dir, "agent.log")}

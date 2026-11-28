@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/lechup/wmanager/internal/tpmkey"
 )
 
 // The folder made, secured and checked; then what makes it untrusted: another account let in, a link in it, a link
@@ -72,12 +74,78 @@ func TestFolder(t *testing.T) {
 		t.Fatal("something was made through the junction")
 	}
 
+	// A folder on the way made by someone else (here: the test's own account, not the administrators')
+	base3 := t.TempDir()
+	os.Mkdir(filepath.Join(base3, "wmanager"), 0o755)
+	if err := ensureUnder(base3, filepath.Join(base3, "wmanager", "state", "agent"), "identity.json"); !errors.Is(err, ErrFolder) {
+		t.Fatalf("a folder on the way owned by another: %v", err)
+	}
+	// A folder on the way the users may write
+	base4 := t.TempDir()
+	if _, err := mkdirSecured(filepath.Join(base4, "wmanager"), "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureUnder(base4, filepath.Join(base4, "wmanager", "state", "agent"), "identity.json"); !errors.Is(err, ErrFolder) {
+		t.Fatalf("a folder on the way the users may write: %v", err)
+	}
+	// The folders on the way made as wmanager's scripts make them: the administrators', the users read only
+	for _, p := range []string{filepath.Join(base, "wmanager"), filepath.Join(base, "wmanager", "state")} {
+		if err := ownedByAdmins(p, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := othersCantChange(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// Outside the base
 	if err := ensureUnder(base, filepath.Join(other, "agent"), "identity.json"); err == nil {
 		t.Fatal("a folder outside ProgramData")
 	}
 	if err := RemoveFolder(dir); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// What an enrollment writes is owned by the administrators.
+func TestOwnFiles(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "agent")
+	if _, err := mkdirSecured(dir, folderSDDL); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(dir, "identity.json")
+	os.WriteFile(f, []byte("{}"), 0o600)
+	if err := OwnFiles(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownedByAdmins(f, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The running program's file, held: it can't be renamed meanwhile, and its copy is the same bytes.
+func TestHoldSelf(t *testing.T) {
+	self, err := HoldSelf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer self.Close()
+	if err := os.Rename(self.Name(), self.Name()+".other"); err == nil {
+		os.Rename(self.Name()+".other", self.Name())
+		t.Fatal("renamed while held")
+	}
+	dst := filepath.Join(t.TempDir(), "copy.exe")
+	if err := copyFrom(self, dst); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := os.ReadFile(self.Name())
+	b, _ := os.ReadFile(dst)
+	if !bytes.Equal(a, b) {
+		t.Fatal("the copy differs")
 	}
 }
 
@@ -119,6 +187,20 @@ func TestKey(t *testing.T) {
 	if _, err := OpenKey("Another Provider"); err == nil {
 		t.Fatal("a key store wmanager-agent doesn't use")
 	}
+	// A key of the name that others may use isn't the agent's: refused when opened, replaced at an enrollment
+	opened, _ = tpmkey.Open(store, KeyName)
+	if err := opened.SetSecurity("O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;BU)"); err != nil {
+		t.Fatal(err)
+	}
+	opened.Close()
+	if _, err := OpenKey(store); !errors.Is(err, ErrForeignKey) {
+		t.Fatalf("a key the users may use: %v", err)
+	}
+	fresh, _, err := KeyForEnrollment()
+	if err != nil || fresh.Public().Equal(pub) {
+		t.Fatalf("a foreign key replaced: %v", err)
+	}
+	fresh.Close()
 	if err := DeleteKey(); err != nil {
 		t.Fatal(err)
 	}

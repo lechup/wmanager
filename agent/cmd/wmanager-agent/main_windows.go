@@ -95,10 +95,26 @@ func enrollCmd(c *console.Console, dir, server string) int {
 	if !elevated(c) {
 		return 1
 	}
-	if _, err := agent.ReadIdentity(dir); err == nil {
-		c.Say("err.enrolled")
-		status(c, dir)
+	// Before anything else: the program put under Program Files is copied from this file, held so that no one can
+	// put another in its place while the person types
+	self, err := winagent.HoldSelf()
+	if err != nil {
+		c.Say("err.generic", err.Error())
 		return 1
+	}
+	defer self.Close()
+	if _, err := agent.ReadIdentity(dir); err == nil {
+		if winagent.ServiceState() == "running" {
+			c.Say("err.enrolled")
+			status(c, dir)
+			return 1
+		}
+		// Enrolled, the service not installed (it failed after the enrollment): install it now
+		if _, err := winagent.LoadAgent(dir); err != nil {
+			c.Say("err.generic", show.Clip(err.Error(), 300))
+			return 1
+		}
+		return install(c, self)
 	}
 	if err := winagent.EnsureFolder(dir, agent.IdentityFile); err != nil {
 		c.Say("err.generic", err.Error())
@@ -120,7 +136,20 @@ func enrollCmd(c *console.Console, dir, server string) int {
 	if err != nil {
 		return 1
 	}
-	if err := winagent.Install(); err != nil {
+	// What the enrollment wrote is the administrators', whoever ran it; then the folder as the service will check it
+	if err := winagent.OwnFiles(dir); err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	if err := winagent.CheckFolder(dir); err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	return install(c, self)
+}
+
+func install(c *console.Console, self *os.File) int {
+	if err := winagent.Install(self); err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
 	}
@@ -162,7 +191,7 @@ func uninstall(c *console.Console, dir string) int {
 	}
 	word := c.T("word.yes")
 	a, err := c.Ask("uninstall.confirm", word)
-	if err != nil || !strings.EqualFold(a, word) {
+	if err != nil || !strings.EqualFold(console.Plain(a), console.Plain(word)) {
 		c.Say("uninstall.cancelled")
 		return 1
 	}

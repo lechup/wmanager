@@ -135,18 +135,32 @@ line. Run by a double click, it waits for Enter at the end so that its last word
   is, and at the end the first 8 characters of its id. What comes from the server or a list is shown with every
   character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so nothing can be
   hidden or drawn over.
-- **The key** is a machine key named `wmanager-agent`, which only SYSTEM and the administrators can use: in the TPM
-  (Microsoft's Platform Crypto Provider), or, on a computer with no TPM that can make it, in Windows' software key
-  store, which the conversation says. The identity names the store. An enrollment run again (its answer lost) uses
-  the key that is there, so the server takes the same computer again.
-- **The folder** is made under ProgramData with each folder on the way, refusing one that is a link (a junction a
-  user could have made to send SYSTEM's writes elsewhere) or owned by anyone but SYSTEM, the administrators or
-  TrustedInstaller. It is owned by the administrators, with access for SYSTEM and the administrators only, not
-  inherited from above. One that exists without an identity is emptied first. The service checks the folder and
-  every file in it before it trusts any (no link, owned by SYSTEM or the administrators, no access for anyone else).
+- **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider) or, on
+  a computer with no TPM that can make it, in Windows' software key store, which the conversation says. It is made
+  with its security set before it is finalized: owned by the administrators, usable by SYSTEM and them only. The
+  identity names the store. An enrollment run again (its answer lost) uses the key that is there, so the server
+  takes the same computer again, but only one that is the agent's: owned by SYSTEM or the administrators, usable by
+  them only, its private key not exportable. A standard user can make a machine key of any name in the software
+  store, with a private key they hold; such a key is deleted and a new one made, and the service refuses it too.
+- **The folder** is made under ProgramData with each folder on the way, each made with its security at once, so no
+  user can put anything in it first: `wmanager` and `state` as wmanager's scripts make them (the users may read),
+  `agent` owned by the administrators, with access for SYSTEM and them only, not inherited from above. A folder on
+  the way that is a link (a junction a user could have made to send SYSTEM's writes elsewhere), owned by anyone but
+  SYSTEM, the administrators or TrustedInstaller, or that lets anyone else change it, is refused. An `agent` folder
+  found without an identity is emptied first. What the enrollment wrote is then given to the administrators
+  (Windows gives a new file its creator for its owner with the built-in Administrator, or UAC off). The service
+  checks the folder and every file in it before it trusts any, its log included (no link, owned by SYSTEM or the
+  administrators, no access for anyone else); when the check fails, it says so in Windows' event log (source
+  `wmanager`), not in its folder.
+- **The program** put under Program Files is copied from the running program's file, opened at the start so that
+  no one can change, rename or delete it meanwhile, and checked to be the file the process runs: a user's program
+  can't put another in its place while the person types (the exe is often run from a folder its user can write).
 - **The service** `wmanager` runs `C:\Program Files\wmanager\wmanager-agent.exe service` as SYSTEM, started at each
-  boot and restarted a minute after a failure (three times a day). Its log is `agent.log` in its folder (JSON lines,
-  English), the 10 MB before it kept as `agent.log.1`.
+  boot and restarted a minute after a failure, its own included (a TPM not ready at boot), three times a day. A
+  service of that name that runs another program is refused, not taken over. Its log is `agent.log` in its folder
+  (JSON lines, English), the 10 MB before it kept as `agent.log.1`. An enrollment whose service couldn't be
+  installed installs it when run again. `uninstall` puts the running program aside under a name of its own, which
+  Windows removes at the next restart, so an enrollment before it isn't undone.
 
 The parts that don't depend on Windows are tested on Linux against a real test server (`agent/internal/...`); the
 folder's security, the key and the log on the Windows runner; and the whole program, from the enrollment at the
