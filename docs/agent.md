@@ -112,3 +112,62 @@ redirect is followed: it would send the token or a signed request elsewhere. A s
 (the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
 waits 5 minutes. Each wait is a half to one and a half of its time, so that a room of computers doesn't ask at
 once.
+
+## The program on Windows
+
+`wmanager-agent.exe` (`agent/cmd/wmanager-agent`) is one program, run by a person at the computer and by Windows as
+the service:
+
+```
+wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
+wmanager-agent status        what the computer is enrolled as, and the service's state
+wmanager-agent uninstall     remove the service, the computer's key and the agent's folder
+```
+
+Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives
+the server's address (else it is asked) and `-lang` the language (else `WMANAGER_LANG`, else Windows' display
+language; English by default, wmanager's ten languages). The token is always typed, never given on the command
+line. Run by a double click, it waits for Enter at the end so that its last words can be read.
+
+- **The conversation** (`agent/internal/enroll`): the server's address, the token, then the company the server says
+  it is for, the fingerprint (checked against the company's admin chain; asked again up to three times), the
+  company's administrators from the checked chain, the computer's name (its Windows name offered), where its key
+  is, and at the end the first 8 characters of its id. What comes from the server or a list is shown with every
+  character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so nothing can be
+  hidden or drawn over.
+- **The key** is a machine key named `wmanager-agent`, made in the TPM (Microsoft's Platform Crypto Provider) or, on
+  a computer with no TPM, or one that can't make an ECDSA P-256 key, in Windows' software key store, which the
+  conversation says; any other failure of the TPM ends the enrollment rather than use software. Where the store
+  lets it, the key's security is set before it is finalized: owned by the administrators, usable by SYSTEM and
+  them only. Before the server is asked, `key.json` in the agent's folder names the key (its store and id): an
+  enrollment run again (its answer lost) takes that key again, so the server takes the same computer, and any other
+  key of the name is deleted first. A standard user can make a machine key of any name in the software store, with
+  a private key they hold; the folder, theirs to read only, never names it. The identity names the store, and the
+  service checks the key is the one the computer enrolled with.
+- **The folder** is made under ProgramData with each folder on the way, each made with its security at once, so no
+  user can put anything in it first: `wmanager` and `state` as wmanager's scripts make them (the users may read),
+  `agent` owned by the administrators, with access for SYSTEM and them only, not inherited from above. A folder on
+  the way that is a link (a junction a user could have made to send SYSTEM's writes elsewhere), owned by anyone but
+  SYSTEM, the administrators or TrustedInstaller, or that lets anyone else change it, is refused. An `agent` folder
+  found with anything in it not SYSTEM's and the administrators' only is emptied first. What the enrollment wrote is then given to the administrators
+  (Windows gives a new file its creator for its owner with the built-in Administrator, or UAC off). The service
+  checks the folder and every file in it before it trusts any, its log included (no link, owned by SYSTEM or the
+  administrators, no access for anyone else); when the check fails, it says so in Windows' event log (source
+  `wmanager`), not in its folder.
+- **The program** put under Program Files is copied from the running program's file, opened at the start so that
+  no one can change, rename or delete it meanwhile, and checked to be the very file the process runs (Windows
+  compares the file behind the image and the one held, whatever their names: `NtAreMappedFilesTheSame`): a user's
+  program can't put another in its place while the person types, or as the program starts (the exe is often run
+  from a folder its user can write).
+- **The service** `wmanager` runs `C:\Program Files\wmanager\wmanager-agent.exe service` as SYSTEM, started at each
+  boot and restarted a minute after a failure, its own included (a TPM not ready at boot), three times a day. A
+  service of that name that runs another program is refused, not taken over. Its log is `agent.log` in its folder
+  (JSON lines, English), the 10 MB before it kept as `agent.log.1`. An enrollment whose service couldn't be
+  installed installs it when run again. `uninstall` puts the running program aside under a name of its own, which
+  Windows removes at the next restart, so an enrollment before it isn't undone.
+
+The parts that don't depend on Windows are tested on Linux against a real test server (`agent/internal/...`); the
+folder's security, the key and the log on the Windows runner; and the whole program, from the enrollment at the
+console with the key in the TPM to the service taking a state and its removal, on the test machine
+(`WMANAGER_VM=pro go test ./agent/internal/e2e/`, docs/testing.md).
+

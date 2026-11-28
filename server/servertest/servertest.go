@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/x509"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/hex"
@@ -40,10 +41,12 @@ const Password = "a long enough password"
 
 // Server is a running server.
 type Server struct {
-	URL    string       // https://127.0.0.1:port, also the server's WMANAGER_PUBLIC_URL
-	Client *http.Client // trusts the server's test certificate
-	Store  *store.Store
-	Owner  string // the owner's account id
+	URL         string            // https://127.0.0.1:port, also the server's WMANAGER_PUBLIC_URL
+	LocalURL    string            // https://127.0.0.1:port: where this computer reaches it (URL, unless NewAt)
+	Client      *http.Client      // trusts the server's test certificate
+	Certificate *x509.Certificate // the server's test certificate (for 127.0.0.1 and example.com)
+	Store       *store.Store
+	Owner       string // the owner's account id
 
 	t       *testing.T
 	auth    *auth.Service
@@ -55,7 +58,11 @@ type Server struct {
 }
 
 // New starts a server.
-func New(t *testing.T) *Server {
+func New(t *testing.T) *Server { return NewAt(t, "") }
+
+// NewAt starts a server whose public address (WMANAGER_PUBLIC_URL, which proofs and agents sign) names host
+// instead of 127.0.0.1: "example.com", which its certificate is for too, for a test machine that reaches it there.
+func NewAt(t *testing.T, host string) *Server {
 	t.Helper()
 	s := storetest.New(t)
 	ctx := context.Background()
@@ -77,8 +84,12 @@ func New(t *testing.T) *Server {
 	srv.panel = panel
 	h := httptest.NewTLSServer(panel.Handler())
 	t.Cleanup(h.Close)
-	srv.URL, srv.Client = h.URL, h.Client()
-	panel.PublicURL, panel.FilesDir = h.URL, t.TempDir()
+	srv.URL, srv.LocalURL, srv.Client, srv.Certificate = h.URL, h.URL, h.Client(), h.Certificate()
+	if host != "" {
+		u, _ := url.Parse(h.URL)
+		srv.URL = "https://" + host + ":" + u.Port()
+	}
+	panel.PublicURL, panel.FilesDir = srv.URL, t.TempDir()
 	return srv
 }
 

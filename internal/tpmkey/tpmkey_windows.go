@@ -30,6 +30,7 @@ const (
 	ntePermissionDenied    = 0x80090010
 	nteBadKeyset           = 0x80090016
 	nteExists              = 0x8009000F
+	nteNotSupported        = 0x80090029
 )
 
 var (
@@ -43,12 +44,17 @@ var (
 	procNCryptDeleteKey           = ncrypt.NewProc("NCryptDeleteKey")
 	procNCryptFreeObject          = ncrypt.NewProc("NCryptFreeObject")
 	procNCryptGetProperty         = ncrypt.NewProc("NCryptGetProperty")
+	procNCryptSetProperty         = ncrypt.NewProc("NCryptSetProperty")
 )
 
 // Errors.
 var (
 	ErrNotFound = errors.New("tpmkey: no such key")
 	ErrExists   = errors.New("tpmkey: a key of that name exists already")
+	// ErrNoProvider is a key store that can't be opened: on a computer without a TPM, the TPM's.
+	ErrNoProvider = errors.New("tpmkey: the key store can't be opened")
+	// ErrNotSupported is something the key store doesn't do (an old TPM without ECDSA P-256, a property it lacks).
+	ErrNotSupported = errors.New("tpmkey: not supported by the key store")
 )
 
 // Key is a machine key in an NCrypt provider. Only SYSTEM and administrators can use a machine key.
@@ -67,6 +73,8 @@ func status(op string, r uintptr) error {
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrNotFound)
 	case nteExists:
 		return fmt.Errorf("tpmkey: %s: %w", op, ErrExists)
+	case nteNotSupported:
+		return fmt.Errorf("tpmkey: %s: %w", op, ErrNotSupported)
 	case ntePermissionDenied:
 		return fmt.Errorf("tpmkey: %s: permission denied (needs SYSTEM or an administrator)", op)
 	}
@@ -80,20 +88,27 @@ func openProvider(name string) (uintptr, error) {
 		return 0, err
 	}
 	r, _, _ := procNCryptOpenStorageProvider.Call(uintptr(unsafe.Pointer(&h)), uintptr(unsafe.Pointer(n)), 0)
-	return h, status("open "+name, r)
+	if err := status("open "+name, r); err != nil {
+		return 0, fmt.Errorf("%w (%v)", ErrNoProvider, err)
+	}
+	return h, nil
 }
 
 // Create makes a new ECDSA P-256 machine key of that name in the provider. It refuses when the name is taken:
 // the computer's key is its identity, and losing it means enrolling the computer again.
-func Create(provider, name string) (*Key, error) { return create(provider, name, 0) }
+func Create(provider, name string) (*Key, error) { return create(provider, name, 0, "") }
+
+// CreateSecured is Create with the key's security given (SDDL, its owner and access list), set before the key is
+// finalized: no one else can use it in between. A key store that can't set it keeps its own for machine keys.
+func CreateSecured(provider, name, sddl string) (*Key, error) { return create(provider, name, 0, sddl) }
 
 // Replace makes a new key of that name, replacing one that exists. Only for keys that may be lost, such as the
 // trials'.
 func Replace(provider, name string) (*Key, error) {
-	return create(provider, name, ncryptOverwriteKeyFlag)
+	return create(provider, name, ncryptOverwriteKeyFlag, "")
 }
 
-func create(provider, name string, flags uintptr) (*Key, error) {
+func create(provider, name string, flags uintptr, sddl string) (*Key, error) {
 	prov, err := openProvider(provider)
 	if err != nil {
 		return nil, err
@@ -110,6 +125,14 @@ func create(provider, name string, flags uintptr) (*Key, error) {
 	if err := status("create key", r); err != nil {
 		free(prov)
 		return nil, err
+	}
+	if sddl != "" {
+		// A key store that doesn't let a key's security be set keeps its own for machine keys
+		if err := setSecurity(key, sddl); err != nil && !errors.Is(err, ErrNotSupported) {
+			free(key)
+			free(prov)
+			return nil, err
+		}
 	}
 	// Not exportable is the default; the TPM provider can't export a private key anyway.
 	r, _, _ = procNCryptFinalizeKey.Call(key, ncryptSilentFlag)
@@ -180,6 +203,57 @@ func (k *Key) export() ([]byte, error) {
 		return nil, err
 	}
 	return buf[:n], nil
+}
+
+const securityInfo = windows.OWNER_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION
+
+// setSecurity sets a key's owner and access list.
+func setSecurity(key uintptr, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return fmt.Errorf("tpmkey: %w", err)
+	}
+	prop, _ := windows.UTF16PtrFromString("Security Descr")
+	r, _, _ := procNCryptSetProperty.Call(key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(sd)),
+		uintptr(sd.Length()), uintptr(securityInfo)|ncryptSilentFlag)
+	return status("set the key's security", r)
+}
+
+// SetSecurity sets the key's owner and access list (SDDL).
+func (k *Key) SetSecurity(sddl string) error { return setSecurity(k.key, sddl) }
+
+// Security is the key's owner and access list.
+func (k *Key) Security() (*windows.SECURITY_DESCRIPTOR, error) {
+	prop, _ := windows.UTF16PtrFromString("Security Descr")
+	var n uint32
+	r, _, _ := procNCryptGetProperty.Call(k.key, uintptr(unsafe.Pointer(prop)), 0, 0, uintptr(unsafe.Pointer(&n)),
+		uintptr(securityInfo))
+	if err := status("the key's security", r); err != nil {
+		return nil, err
+	}
+	if n == 0 || n > 64<<10 {
+		return nil, fmt.Errorf("tpmkey: a security descriptor of %d bytes", n)
+	}
+	buf := make([]byte, n)
+	r, _, _ = procNCryptGetProperty.Call(k.key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(n), uintptr(unsafe.Pointer(&n)), uintptr(securityInfo))
+	if err := status("the key's security", r); err != nil {
+		return nil, err
+	}
+	// Through its text, into memory Go keeps: buf is only valid here
+	return windows.SecurityDescriptorFromString((*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&buf[0])).String())
+}
+
+// Exportable says whether the key's export policy lets its private key out (one made here never does).
+func (k *Key) Exportable() (bool, error) {
+	prop, _ := windows.UTF16PtrFromString("Export Policy")
+	var policy, n uint32
+	r, _, _ := procNCryptGetProperty.Call(k.key, uintptr(unsafe.Pointer(prop)), uintptr(unsafe.Pointer(&policy)), 4,
+		uintptr(unsafe.Pointer(&n)), 0)
+	if err := status("the key's export policy", r); err != nil {
+		return false, err
+	}
+	return policy != 0, nil
 }
 
 // Public is the key's public key.

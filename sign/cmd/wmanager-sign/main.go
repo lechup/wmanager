@@ -19,10 +19,10 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/sign/internal/app"
 	"github.com/lechup/wmanager/sign/internal/fido"
 	"github.com/lechup/wmanager/sign/internal/home"
-	"github.com/lechup/wmanager/sign/internal/show"
 )
 
 func main() {

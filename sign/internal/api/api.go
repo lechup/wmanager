@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/internal/serveraddr"
-	"github.com/lechup/wmanager/sign/internal/show"
+	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/verify"
 )
 
