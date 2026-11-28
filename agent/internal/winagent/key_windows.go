@@ -109,7 +109,11 @@ func writeKeyRecord(dir string, rec keyRecord) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, KeyFile))
+	if err := os.Rename(tmp, filepath.Join(dir, KeyFile)); err != nil {
+		return err
+	}
+	// The administrators', whoever runs the enrollment: else, cut short, its next run wouldn't trust the folder
+	return OwnFiles(dir)
 }
 
 // DeleteKey deletes the computer's key from every store it may be in.

@@ -120,9 +120,12 @@ func TestOwnFiles(t *testing.T) {
 	}
 	f := filepath.Join(dir, "identity.json")
 	os.WriteFile(f, []byte("{}"), 0o600)
+	other := filepath.Join(dir, "other.txt")
+	os.WriteFile(other, []byte("x"), 0o600)
 	if err := OwnFiles(dir); err != nil {
 		t.Fatal(err)
 	}
+	os.Remove(other) // not the agent's: not taken over (its owner is the test's, as written)
 	if err := ownedByAdmins(f, false); err != nil {
 		t.Fatal(err)
 	}

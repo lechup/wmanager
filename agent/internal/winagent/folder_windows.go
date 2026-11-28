@@ -158,16 +158,18 @@ func othersCantChange(p string) error {
 	return nil
 }
 
-// OwnFiles makes the administrators the owner of every file in the folder: what an enrollment wrote is owned by
-// the administrator who ran it, not their group, where Windows gives a new file the creator for its owner (the
-// built-in Administrator, or UAC off).
+// AgentFiles are the files an enrollment writes in the agent's folder.
+var AgentFiles = []string{"identity.json", "held.json", KeyFile}
+
+// OwnFiles makes the administrators the owner of the agent's own files in the folder (AgentFiles, those that are
+// there): what an enrollment wrote is owned by the administrator who ran it, not their group, where Windows gives a
+// new file the creator for its owner (the built-in Administrator, or UAC off). Nothing else is taken over.
 func OwnFiles(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
+	for _, name := range AgentFiles {
+		p := filepath.Join(dir, name)
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err := notLink(p); err != nil {
 			return err
 		}
