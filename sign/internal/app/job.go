@@ -287,6 +287,9 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 	if held == nil {
 		return a.fail("err.nostate", show.Visible(h.Name))
 	}
+	if b.foreign {
+		return a.fail("err.foreignbase", show.Visible(h.Name), show.Visible(b.foreignBy))
+	}
 	serial, err := a.nextSerial(b)
 	if err != nil {
 		return err

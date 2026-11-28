@@ -41,6 +41,9 @@ func (a *App) addFile(ctx context.Context, which, path, local string) error {
 	if b.st == nil {
 		return a.fail("err.nostate", show.Visible(h.Name))
 	}
+	if b.foreign {
+		return a.fail("err.foreignbase", show.Visible(h.Name), show.Visible(b.foreignBy))
+	}
 	if abs, err := filepath.Abs(local); err == nil {
 		local = abs
 	}

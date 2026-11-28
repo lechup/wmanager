@@ -408,20 +408,47 @@ func TestRestateNotAForeignState(t *testing.T) {
 	w.bob.must("1\nyes\n", "sign", "Acme") // Bob's 2 under list 2
 	w.anna.must("", "")                    // Anna has seen Bob's states
 	out := w.anna.must("2\nyes\n", "admins", "remove", "Acme")
-	if !strings.Contains(out, "was signed by Bob, who is no longer an administrator: it isn't signed again") ||
+	if !strings.Contains(out, "was signed by Bob, whose key is no longer in the admin list: it isn't signed again") ||
 		strings.Contains(out, "Sign the same state again") {
 		t.Fatalf("offered a removed admin's state: %s", out)
 	}
 	if _, err := w.anna.run("", "restate", "Acme"); err == nil {
 		t.Fatal("restate signed a removed admin's state")
 	}
-	// The next state from a draft: the first under list 3, shown against Bob's
-	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
-	out = w.anna.must("1\nyes\n", "sign", "Acme")
-	if !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") || !strings.Contains(out, "- STOLEN") {
-		t.Fatalf("the next state after a removed admin's: %s", out)
+	// The next state from a draft repeating Bob's: the first under list 3, shown whole (not "nothing changes"
+	// from Bob's), and lost on its way to the server
+	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.anna.drop = true
+	if _, err := w.anna.run("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil {
+		t.Fatal("a state lost on its way")
 	}
-	if st := srv.NewestState(acme); st.Admins != 3 || st.Serial != 1 || len(st.Computers) != 1 {
-		t.Fatalf("the newest: %+v", st)
+	w.anna.drop = false
+	// The server behind, with Bob's state: it gets Anna's
+	out = w.anna.must("", "")
+	if !strings.Contains(out, "is behind") {
+		t.Fatalf("the server behind with a removed admin's state: %s", out)
+	}
+	if st := srv.NewestState(acme); st.Admins != 3 || st.Serial != 1 || len(st.Computers) != 2 {
+		t.Fatalf("the newest after the push: %+v", st)
+	}
+}
+
+// After a removal, a draft is shown whole when the state held is a removed administrator's: what it changes from
+// that state says nothing of what an administrator signed.
+func TestNextAfterAForeignState(t *testing.T) {
+	w, o3, _ := withState(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
+	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("", "")
+	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	out := w.anna.must("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "is shown whole, not as changes from it") || !strings.Contains(out, "+ STOLEN") ||
+		strings.Contains(out, "Nothing changes") || !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") {
+		t.Fatalf("a draft after a removed admin's state: %s", out)
 	}
 }

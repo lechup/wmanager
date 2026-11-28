@@ -49,7 +49,11 @@ func parseState(s *verify.Signed) *verify.State {
 type base struct {
 	signed *verify.Signed
 	st     *verify.State
-	others []otherState
+	// foreign is a state held signed by a key no longer in the newest admin list, and not here: the next state is
+	// shown whole, since what it changes from such a state says nothing of what an administrator signed.
+	foreign   bool
+	foreignBy string // its signer's name in the admin list that had their key
+	others    []otherState
 	// known is the highest serial known under the newest admin list (0: none yet): serials count within a list, so
 	// a state under an earlier list, whatever its serial (a removed key's, perhaps stolen), doesn't take them up.
 	known    int64
@@ -63,7 +67,10 @@ type otherState struct {
 
 func (a *App) baseOf(h *home.Company, ch *verify.Chain, reported int64) *base {
 	signed := home.Newer(h.State, h.Mine)
-	b := &base{signed: signed, st: parseState(signed), reported: reported}
+	b := &base{signed: signed, st: parseState(signed), reported: reported, foreign: foreignState(h, ch, signed)}
+	if b.foreign {
+		b.foreignBy = formerSigner(ch, *signed)
+	}
 	for _, s := range []*verify.Signed{h.State, h.Mine} {
 		if p := home.Position(s); p.Admins == ch.Current().Sequence {
 			b.known = max(b.known, p.Serial)
@@ -80,6 +87,18 @@ func (a *App) baseOf(h *home.Company, ch *verify.Chain, reported int64) *base {
 		}
 	}
 	return b
+}
+
+// foreignState says whether a state was signed by a key no longer in the newest admin list, and not here (one this
+// machine signed with a key since removed, its own after a rotation, is its administrator's).
+func foreignState(h *home.Company, ch *verify.Chain, s *verify.Signed) bool {
+	if s == nil {
+		return false
+	}
+	if _, ok := ch.AdminKeys()[s.Key]; ok {
+		return false
+	}
+	return h.Mine == nil || !bytes.Equal(h.Mine.Statement, s.Statement)
 }
 
 // formerSigner is the name an earlier admin list of the chain gives the key that signed a statement, when its
@@ -126,7 +145,7 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 	name := show.Visible(h.Name)
 	if srv == nil {
 		if cur.st != nil {
-			a.say("state.behind", name, 0, cur.st.Serial)
+			a.say("state.behind", name, 0, 0, cur.st.Serial, cur.st.Admins)
 			a.pushState(ctx, s, c, cur)
 		}
 		return cur, nil
@@ -150,7 +169,13 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 			a.say("state.bad", name, cerr.Error())
 			return cur, nil
 		}
-		// Signed under an earlier list (its signer's key was in it): it takes no serial up under the newest
+		// Signed under an earlier list (its signer's key was in it): it takes no serial up under the newest. A
+		// server behind the state held here gets it, as below.
+		if cur.st != nil && got.Position().Before(cur.st.Position()) {
+			a.say("state.behind", name, got.Serial, got.Admins, cur.st.Serial, cur.st.Admins)
+			a.pushState(ctx, s, c, cur)
+			return cur, nil
+		}
 		if !got.Position().Before(home.Position(cur.signed)) {
 			a.say("state.oldkey", name, got.Serial, show.Visible(signer))
 			h.Former = srv
@@ -165,7 +190,7 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 	}
 	switch {
 	case cur.st != nil && got.Position().Before(cur.st.Position()):
-		a.say("state.behind", name, got.Serial, cur.st.Serial)
+		a.say("state.behind", name, got.Serial, got.Admins, cur.st.Serial, cur.st.Admins)
 		a.pushState(ctx, s, c, cur)
 		return cur, nil
 	case cur.st != nil && got.Position() == cur.st.Position() && bytes.Equal(srv.Statement, cur.signed.Statement):
@@ -205,10 +230,10 @@ func (a *App) restate(ctx context.Context, s *session, c api.Company, h *home.Co
 		}
 		return nil
 	}
-	// Only a state an administrator of the newest list signed: another's (its key removed since, perhaps stolen)
-	// would be signed again unseen, and reach the computers that never took it
-	if _, ok := ch.AdminKeys()[b.signed.Key]; !ok {
-		a.say("restate.foreign", show.Visible(h.Name), b.st.Serial, show.Visible(formerSigner(ch, *b.signed)))
+	// Only a state an administrator of the newest list signed, or this machine: another's (its key removed since,
+	// perhaps stolen) would be signed again unseen, and reach the computers that never took it
+	if b.foreign {
+		a.say("restate.foreign", show.Visible(h.Name), b.st.Serial, show.Visible(b.foreignBy))
 		if ask {
 			return nil
 		}
@@ -574,6 +599,10 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return a.fail("err.baddraft", show.Clip(err.Error(), 200))
 	}
 	held := b.st
+	if b.foreign {
+		// Nothing of a removed key's state is taken as known: every computer's id is typed, every secret's value
+		held = nil
+	}
 	serial, err := a.nextSerial(b)
 	if err != nil {
 		return err
@@ -712,7 +741,13 @@ func (a *App) submitState(ctx context.Context, s *session, c api.Company, h *hom
 // showNext shows what the next state changes from the base, and from each other state some computers may have; it
 // is false when something couldn't be shown.
 func (a *App) showNext(ctx context.Context, s *session, c api.Company, h *home.Company, b *base, next *verify.State) bool {
-	lines, shown := a.describeState(ctx, s, c, h, b.st, next, true)
+	from := b.st
+	if b.foreign {
+		// What it changes from a removed key's state says nothing of what an administrator signed: all of it
+		a.say("state.foreignbase", b.st.Serial, show.Visible(b.foreignBy))
+		from = nil
+	}
+	lines, shown := a.describeState(ctx, s, c, h, from, next, true)
 	for _, l := range lines {
 		a.say("line", l)
 	}

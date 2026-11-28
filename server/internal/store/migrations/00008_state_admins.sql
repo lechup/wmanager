@@ -12,6 +12,8 @@ DROP INDEX statements_serial;
 CREATE UNIQUE INDEX statements_position ON statements (company_id, admins, serial) WHERE type = 'state';
 
 -- +goose Down
+-- States numbered per list may share a serial: they go, as they came (signed again after it)
+DELETE FROM statements WHERE type = 'state';
 DROP INDEX statements_position;
 CREATE UNIQUE INDEX statements_serial ON statements (company_id, serial) WHERE type = 'state';
 ALTER TABLE statements DROP CONSTRAINT statements_admins;
