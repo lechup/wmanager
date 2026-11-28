@@ -364,7 +364,7 @@ type news struct {
 	Time  time.Time       `json:"time"`
 }
 
-func (a *API) news(ctx context.Context, company string, lists int, serial int64) (news, bool, error) {
+func (a *API) news(ctx context.Context, company string, lists int, held verify.Position) (news, bool, error) {
 	n := news{Lists: []verify.Signed{}}
 	after, err := chains.After(ctx, a.Store, company, lists)
 	if err != nil {
@@ -373,7 +373,7 @@ func (a *API) news(ctx context.Context, company string, lists int, serial int64)
 	if after != nil {
 		n.Lists = after
 	}
-	if n.State, err = statements.NewerThan(ctx, a.Store, company, serial); err != nil {
+	if n.State, err = statements.NewerThan(ctx, a.Store, company, held); err != nil {
 		return n, false, err
 	}
 	return n, len(n.Lists) > 0 || n.State != nil, nil
@@ -383,11 +383,13 @@ func (a *API) news(ctx context.Context, company string, lists int, serial int64)
 func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer) {
 	q := r.URL.Query()
 	lists, err1 := strconv.Atoi(q.Get("lists"))
-	serial, err2 := strconv.ParseInt(q.Get("serial"), 10, 64)
-	if err1 != nil || err2 != nil || lists < 0 || serial < 0 {
-		fail(w, http.StatusBadRequest, "lists and serial are numbers")
+	admins, err2 := strconv.ParseInt(q.Get("admins"), 10, 64)
+	serial, err3 := strconv.ParseInt(q.Get("serial"), 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || lists < 0 || admins < 0 || serial < 0 {
+		fail(w, http.StatusBadRequest, "lists, admins and serial are numbers")
 		return
 	}
+	held := verify.Position{Admins: admins, Serial: serial}
 	release, ok := a.pollSlot(c.ID)
 	if !ok {
 		fail(w, http.StatusTooManyRequests, "this computer has its polls waiting already")
@@ -403,7 +405,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		n, any, err := a.news(r.Context(), c.Company, lists, serial)
+		n, any, err := a.news(r.Context(), c.Company, lists, held)
 		if err != nil {
 			a.failErr(w, r, err)
 			return

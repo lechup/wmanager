@@ -48,7 +48,7 @@ func TestKeyProof(t *testing.T) {
 	c := newCompany(t)
 	ch, _ := verify.VerifyChain(c.fingerprint(), c.lists)
 	p := proof(c.anna, "acc-1", now)
-	if _, err := ch.VerifyState(p, 0); err == nil {
+	if _, err := ch.VerifyState(p, verify.Position{}); err == nil {
 		t.Error("a key proof passed as a state")
 	}
 	if _, err := verify.VerifyChain(verify.Fingerprint(p.Hash()), []verify.Signed{p}); err == nil {

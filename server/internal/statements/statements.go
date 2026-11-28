@@ -179,7 +179,7 @@ func NewestState(ctx context.Context, s *store.Store, accountID, companyID strin
 		}
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
-		                         ORDER BY serial DESC LIMIT 1`, companyID).Scan(&raw)
+		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -220,16 +220,17 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 		if ch == nil {
 			return ErrNoChain
 		}
-		var newest int64
-		if err := tx.QueryRow(ctx, `SELECT coalesce(max(serial), 0) FROM statements WHERE company_id = $1 AND type = 'state'`,
-			companyID).Scan(&newest); err != nil {
+		var newest verify.Position
+		err = tx.QueryRow(ctx, `SELECT admins, serial FROM statements WHERE company_id = $1 AND type = 'state'
+		                        ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&newest.Admins, &newest.Serial)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		st, err := ch.VerifyState(signed, newest)
 		if err != nil {
-			if errors.Is(err, verify.ErrStatement) && newest > 0 {
-				if p, perr := verify.ParseState(signed.Statement); perr == nil && p.Serial <= newest {
-					return fmt.Errorf("%w (%d)", ErrNewer, newest)
+			if errors.Is(err, verify.ErrStatement) && newest.Serial > 0 {
+				if p, perr := verify.ParseState(signed.Statement); perr == nil && !newest.Before(p.Position()) {
+					return fmt.Errorf("%w (%d, admin list %d)", ErrNewer, newest.Serial, newest.Admins)
 				}
 			}
 			return err
@@ -248,9 +249,9 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			return err
 		}
 		h := signed.Hash()
-		if _, err := tx.Exec(ctx, `INSERT INTO statements (company_id, hash, type, serial, signed, signed_by, created_by)
-		                           VALUES ($1, $2, 'state', $3, $4, $5, $6)`,
-			companyID, h[:], st.Serial, raw, signed.Key, accountID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO statements (company_id, hash, type, admins, serial, signed, signed_by, created_by)
+		                           VALUES ($1, $2, 'state', $3, $4, $5, $6, $7)`,
+			companyID, h[:], st.Admins, st.Serial, raw, signed.Key, accountID); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
 				return ErrNewer
@@ -269,7 +270,7 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 		serial = st.Serial
 		signer := ch.AdminKeys()[signed.Key].Name
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.signed",
-			map[string]any{"serial": st.Serial, "hash": hex.EncodeToString(h[:]), "signed_by": signed.Key,
+			map[string]any{"serial": st.Serial, "admins": st.Admins, "hash": hex.EncodeToString(h[:]), "signed_by": signed.Key,
 				"administrator": signer, "computers": len(st.Computers), "files": len(st.Files)})
 		return err
 	})
@@ -373,14 +374,16 @@ func Member(ctx context.Context, s *store.Store, accountID, companyID string) er
 	})
 }
 
-// NewerThan is the company's newest state when its serial is above serial, for the server's own work (an agent's
-// poll); nil otherwise.
-func NewerThan(ctx context.Context, s *store.Store, companyID string, serial int64) (*verify.Signed, error) {
+// NewerThan is the company's newest state when it is after the position given (a computer's: the admin list and
+// the serial of the state it holds), else nil: for the server's own work (an agent's poll), as stored, unchecked
+// here, since the computer checks it itself.
+func NewerThan(ctx context.Context, s *store.Store, companyID string, held verify.Position) (*verify.Signed, error) {
 	var out *verify.Signed
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var raw []byte
-		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state' AND serial > $2
-		                         ORDER BY serial DESC LIMIT 1`, companyID, serial).Scan(&raw)
+		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+		                           AND (admins, serial) > ($2, $3)
+		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID, held.Admins, held.Serial).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

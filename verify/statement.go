@@ -122,7 +122,7 @@ const MaxSerial = 1 << 53
 // members are the members of each type: all required, unless optional.
 var members = map[string]struct{ required, optional []string }{
 	TypeAdmins:  {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
-	TypeState:   {[]string{"format", "type", "signed_at", "company", "serial", "server", "release", "computers", "files", "version", "secrets"}, nil},
+	TypeState:   {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers", "files", "version", "secrets"}, nil},
 	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
@@ -351,8 +351,11 @@ type State struct {
 	Type     string    `json:"type"`
 	SignedAt time.Time `json:"signed_at"`
 	Company  string    `json:"company"`
-	Serial   int64     `json:"serial"`
-	Server   string    `json:"server"`  // the server's address (https), so a server can't move the computers
+	// Admins is the sequence of the admin list it is signed under: its signature counts only by a key of that list,
+	// and a state under a later list is newer than any under an earlier one, whatever their serials.
+	Admins int64  `json:"admins"`
+	Serial int64  `json:"serial"`
+	Server string `json:"server"` // the server's address (https), so a server can't move the computers
 	Release  string    `json:"release"` // the SHA-256 of the release certificate (DER) the agent accepts
 	// Computers, by id; a computer is in no group until a state names it.
 	Computers []Computer `json:"computers"`
@@ -362,6 +365,19 @@ type State struct {
 	// Secrets by name, each the salted SHA-256 of its value (the salt is kept with the value, not here).
 	Secrets map[string]string `json:"secrets"`
 }
+
+// Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
+type Position struct {
+	Admins, Serial int64
+}
+
+// Before says whether p comes before q: under an earlier admin list, or under the same one with a lower serial.
+func (p Position) Before(q Position) bool {
+	return p.Admins < q.Admins || p.Admins == q.Admins && p.Serial < q.Serial
+}
+
+// Position is the state's position.
+func (s *State) Position() Position { return Position{Admins: s.Admins, Serial: s.Serial} }
 
 // ParseState reads a state strictly. The company and the serial are checked against the chain and the last
 // state by VerifyState.
@@ -375,6 +391,9 @@ func ParseState(raw []byte) (*State, error) {
 	}
 	if s.Serial < 1 || s.Serial > MaxSerial {
 		return nil, bad("state: serial %d", s.Serial)
+	}
+	if s.Admins < 1 || s.Admins > MaxSerial {
+		return nil, bad("state: admin list %d", s.Admins)
 	}
 	if err := checkServer(s.Server); err != nil {
 		return nil, err
