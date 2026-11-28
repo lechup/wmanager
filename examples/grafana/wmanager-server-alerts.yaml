@@ -1,0 +1,41 @@
+# The alert rule of wmanager-server's computers, read from its database by Grafana's own role (selfhosted.sh init
+# provisions it): a company with computers whose last contact is more than 3 days old, as WmanagerSilent does for
+# the logs. A computer enrolled but never heard of counts from its enrollment.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: wmanager-server
+    folder: wmanager
+    interval: 15m
+    rules:
+      - uid: wmanager-computers-silent
+        title: 'wmanager-server: computers not seen for 3 days'
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: pg-wmanager-server
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: >-
+                SELECT co.name AS company, count(*) AS silent FROM computers c JOIN companies co ON co.id = c.company_id
+                WHERE coalesce(c.last_contact, c.enrolled_at) < now() - interval '3 days' GROUP BY co.name
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: 'wmanager-server: computers of {{ $labels.company }} have not contacted the server for 3 days'
+          description: 'The company page of the panel, or the dashboard "wmanager-server: computers", lists them.'

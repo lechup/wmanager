@@ -39,7 +39,7 @@ export PANEL_PORT_SUFFIX=":$https_port" WMANAGER_LOKI_HEAD_EVERY=3s
 LOKI_DOMAIN=loki.localhost GRAFANA_DOMAIN=grafana.localhost PANEL_DOMAIN=panel.localhost ACME_EMAIL=ci@example.test \
     ./selfhosted.sh init
 [[ $(stat -c %a secrets) == 700 ]] || { echo "ERROR: secrets/ can be opened by others" >&2; exit 1; }
-for f in postgres-password owner-password server-password database-url migrate-database-url; do
+for f in postgres-password owner-password server-password database-url migrate-database-url grafana-db-password; do
     [[ -s secrets/$f && $(stat -c %a "secrets/$f") == 444 ]] || { echo "ERROR: secrets/$f missing or not 444" >&2; exit 1; }
     grep -qF "$(cat "secrets/$f")" .env && { echo "ERROR: secrets/$f is in .env" >&2; exit 1; }
 done
@@ -136,8 +136,66 @@ print(int(sum(values)) if values else 0)'
 [[ $(g -o /dev/null -w '%{http_code}' "https://grafana.localhost:$https_port/api/dashboards/uid/wmanager") == 200 ]] && ok 'the dashboard is there' || fail 'no dashboard'
 rules=$(g "https://grafana.localhost:$https_port/api/v1/provisioning/alert-rules")
 n=$(echo "$rules" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))')
-want=$(( 2 * $(grep -c -- '- alert:' ../grafana/wmanager-alerts.yaml) ))
-[[ $n == "$want" ]] && ok "the alert rules of both companies ($n)" || fail "alert rules: $n, not $want"
+want=$(( 2 * $(grep -c -- '- alert:' ../grafana/wmanager-alerts.yaml) + 1 ))   # and wmanager-server's computers
+[[ $n == "$want" ]] && ok "the alert rules of both companies, and of the computers ($n)" || fail "alert rules: $n, not $want"
+echo "$rules" | grep -q '"uid":"wmanager-computers-silent"' && ok "the rule of the computers' last contact" || fail 'no rule of the computers'
+# wmanager-server's database through Grafana's own role: the computers' last contact, and nothing else
+sql() {   # <SQL>: the answer of Grafana's data source of wmanager-server's database
+    g -X POST "https://grafana.localhost:$https_port/api/ds/query" --data \
+        "{\"from\":\"now-1h\",\"to\":\"now\",\"queries\":[{\"refId\":\"A\",\"datasource\":{\"uid\":\"pg-wmanager-server\"},\"format\":\"table\",\"rawQuery\":true,\"rawSql\":\"$1\"}]}"
+}
+sql_value() {   # <SQL>: the first value of its answer, or "error: ..." (also for no answer at all)
+    sql "$1" | python3 -c '
+import json, sys
+try:
+    a = json.load(sys.stdin)["results"]["A"]
+    print("error: " + a["error"] if a.get("error") else a["frames"][0]["data"]["values"][0][0])
+except Exception as e:
+    print("error: no answer (%s)" % e)'
+}
+[[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] &&
+    ok "Grafana reaches wmanager-server's database with its own role" || fail "the database's data source: $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health")"
+# No computer has enrolled here: 0 of them, through the join of the dashboard and the rule
+[[ $(sql_value 'SELECT count(*) AS n FROM computers c JOIN companies co ON co.id = c.company_id WHERE coalesce(c.last_contact, c.enrolled_at) < now()') == 0 ]] &&
+    ok "Grafana reads the computers' last contact" || fail "the computers' query: $(sql_value 'SELECT count(*) FROM computers')"
+[[ $(sql_value 'SELECT public_key FROM computers') == *'permission denied'* && $(sql_value 'SELECT email FROM accounts') == *'permission denied'* &&
+   $(sql_value 'SELECT last_address FROM computers') == *'permission denied'* && $(sql_value 'SELECT count(*) FROM secrets') == *'permission denied'* ]] &&
+    ok "Grafana's role reads no key, address, account or secret" || fail "Grafana's role reads too much: $(sql_value 'SELECT email FROM accounts')"
+# Its role's limits: only the server's database, and temporary files it can't raise
+[[ $(docker compose -p "$project" exec -T postgres psql -tA -U postgres -d wmanager -c \
+        "SELECT has_database_privilege('wmanager_grafana', 'postgres', 'CONNECT'), has_database_privilege('wmanager_grafana', 'template1', 'CONNECT')") == 'f|f' &&
+   $(sql_value "SET temp_file_limit = '100GB'") == *'permission denied'* ]] &&
+    ok "Grafana's role opens no other database and keeps its limit on temporary files" || fail "Grafana's role's limits: $(sql_value "SET temp_file_limit = '100GB'")"
+[[ $(g -o /dev/null -w '%{http_code}' "https://grafana.localhost:$https_port/api/dashboards/uid/wmanager-server") == 200 ]] &&
+    ok "the computers' dashboard is there" || fail "no computers' dashboard"
+# The rule fires for a company with a computer silent for 4 days, not for one heard of now (a company and computers
+# put in by hand for this, and taken out after)
+docker compose -p "$project" exec -T postgres psql -q -v ON_ERROR_STOP=1 -U postgres -d wmanager -c "
+    INSERT INTO companies (id, name) VALUES ('0c000000-0000-4000-8000-000000000001', 'CI silent');
+    INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES
+        (repeat('a', 64), '0c000000-0000-4000-8000-000000000001', '\\x00', 'OFF-01', now() - interval '4 days'),
+        (repeat('b', 64), '0c000000-0000-4000-8000-000000000001', '\\x00', 'ON-01', now())" >/dev/null
+evaluated=$(python3 - ../grafana/wmanager-server-alerts.yaml <<'PY' | g -X POST "https://grafana.localhost:$https_port/api/v1/eval" --data @-
+import json, re, sys
+text = open(sys.argv[1]).read()
+sql = re.search(r'rawSql: >-\n((?:\s{16}.*\n)+)', text).group(1).split()
+sql = ' '.join(sql)
+print(json.dumps({"condition": "B", "data": [
+    {"refId": "A", "relativeTimeRange": {"from": 900, "to": 0}, "datasourceUid": "pg-wmanager-server",
+     "model": {"refId": "A", "format": "table", "rawQuery": True, "editorMode": "code", "rawSql": sql}},
+    {"refId": "B", "datasourceUid": "__expr__", "model": {"refId": "B", "type": "threshold", "expression": "A",
+     "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}}]}))
+PY
+)
+docker compose -p "$project" exec -T postgres psql -q -U postgres -d wmanager -c \
+    "DELETE FROM companies WHERE id = '0c000000-0000-4000-8000-000000000001'" >/dev/null
+echo "$evaluated" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+def values(ref):   # {company: value} of a query or expression
+    return {f["schema"]["fields"][0].get("labels", {}).get("company"): f["data"]["values"][0][0]
+            for f in r["results"][ref].get("frames", []) if f["data"]["values"]}
+sys.exit(0 if values("A").get("CI silent") == 1 and values("B").get("CI silent") == 1 else 1)' && ok "the rule fires for a company's computer silent for 4 days" || fail "the rule of the computers: $evaluated"
 echo "$rules" | grep -q '"title":"acme: WmanagerSilent"' && ok 'the rules are named by company' || fail 'rule titles'
 
 # --- wmanager-server behind Caddy -------------------------------------------------------------------------------
@@ -202,6 +260,15 @@ if ./selfhosted.sh restore "$dump" > restore.txt 2>&1; then
     [[ $(signin "$owner_pw") == "303 $purl/signin/totp" ]] && ok 'after a restore the owner still signs in' || fail 'sign-in after the restore'
     [[ $(docker cp "$(docker compose -p "$project" ps -q wmanager)":/var/lib/wmanager/files/c1/f1 - | tar -xO) == 'a driver' ]] &&
         ok 'after a restore the files added with add-file are still there' || fail 'the files after the restore'
+    for _ in $(seq 1 90); do
+        [[ $(g "https://grafana.localhost:$https_port/api/datasources/uid/pg-wmanager-server/health") == *'"status":"OK"'* ]] && break
+        sleep 1
+    done
+    # 0 computers here; the policy that shows them to Grafana's role is there (without it, 0 rows too)
+    [[ $(sql_value 'SELECT count(*) AS n FROM computers') == 0 &&
+       $(docker compose -p "$project" exec -T postgres psql -tA -U postgres -d wmanager -c \
+           "SELECT count(*) FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor'") == 1 ]] &&
+        ok "after a restore Grafana reads the computers again" || fail "Grafana after the restore: $(sql_value 'SELECT count(*) FROM computers')"
 else
     fail "restore: $(cat restore.txt)"
 fi

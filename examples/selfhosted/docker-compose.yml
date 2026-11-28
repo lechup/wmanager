@@ -11,7 +11,8 @@
 #
 # Networks keep the parts apart: only Caddy reaches wmanager-server (network "front", where Caddy has the fixed
 # address the server trusts for X-Forwarded-For); only the server and its migrations reach PostgreSQL ("data", no way
-# out); the server reaches Loki for the audit heads ("heads", no way out); Caddy, Loki and Grafana share "logs".
+# out); Grafana reaches PostgreSQL alone, with a role that reads the computers' last contact ("monitor", no way out);
+# the server reaches Loki for the audit heads ("heads", no way out); Caddy, Loki and Grafana share "logs".
 # The migrations run once at each start, as the owner of the tables, in a container of their own: the server never
 # holds that password.
 services:
@@ -48,7 +49,9 @@ services:
   grafana:
     image: grafana/grafana:11.4.0
     restart: unless-stopped
-    networks: [logs]
+    # monitor: its own role on wmanager-server's database, to read the computers' last contact
+    networks: [logs, monitor]
+    secrets: [grafana-db-password]
     cap_drop: [NET_RAW]
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
@@ -67,7 +70,7 @@ services:
   postgres:
     image: postgres:17.11
     restart: unless-stopped
-    networks: [data]
+    networks: [data, monitor]
     cap_drop: [NET_RAW]
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
@@ -81,6 +84,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+  # The roles a newer kit needs (Grafana's, to read the computers' last contact), made at every start, then it ends.
+  roles:
+    image: postgres:17.11
+    networks: [data]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/roles.sh"]
+    # The password files of psql, in memory only
+    tmpfs: [/tmp:mode=700]
+    secrets: [postgres-password, grafana-db-password]
+    volumes:
+      - ./postgres/roles.sh:/roles.sh:ro
   # The migrations, as the owner of the tables, then it ends; the server starts after it.
   migrate:
     build: &build
@@ -93,8 +112,8 @@ services:
     security_opt: [no-new-privileges:true]
     read_only: true
     depends_on:
-      postgres:
-        condition: service_healthy
+      roles:
+        condition: service_completed_successfully
     command: migrate
     environment:
       # The server's own role too: migrate checks it can connect, and nothing more
@@ -136,6 +155,8 @@ networks:
     internal: true
   heads:
     internal: true
+  monitor:
+    internal: true
   logs: {}
 # Written by selfhosted.sh init in secrets/ (a folder only you can open; the files readable by the containers)
 secrets:
@@ -149,6 +170,8 @@ secrets:
     file: ./secrets/database-url
   migrate-database-url:
     file: ./secrets/migrate-database-url
+  grafana-db-password:
+    file: ./secrets/grafana-db-password
 volumes:
   caddy-data: {}
   loki-data: {}

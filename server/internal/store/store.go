@@ -14,6 +14,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -24,6 +25,54 @@ var migrations embed.FS
 
 // RuntimeGroup is the role the server's own role must be in.
 const RuntimeGroup = "wmanager_runtime"
+
+// MonitorGroup is the role Grafana's login is in, when the kit made one: it may read the computers' names, when
+// they enrolled and their last contact, and the companies' names, nothing else.
+const MonitorGroup = "wmanager_monitor"
+
+// monitorGrants gives MonitorGroup what Grafana's panel of computers that are off reads, when the role is there. It
+// runs after every migration, as the owner of the tables, so a kit that makes the role later still gets them. It
+// changes the grants only when they differ from these (a column or a right more is taken back too), under a lock of
+// the migrations' table, which the monitor can't take: two servers migrating at the same start don't write them
+// together, and a Grafana taken over can't hold the migrations back with it.
+const monitorGrants = `DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + MonitorGroup + `')
+       OR NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'computers') THEN
+        RETURN;
+    END IF;
+    LOCK TABLE goose_db_version IN SHARE ROW EXCLUSIVE MODE;
+    IF (SELECT coalesce(array_agg(column_name::text ORDER BY column_name::text), '{}') FROM information_schema.column_privileges
+        WHERE grantee = '` + MonitorGroup + `' AND table_schema = current_schema() AND table_name = 'computers')
+       IS DISTINCT FROM ARRAY['company_id', 'enrolled_at', 'id', 'last_contact', 'name']
+       OR has_table_privilege('` + MonitorGroup + `', 'computers', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+        REVOKE ALL ON computers FROM ` + MonitorGroup + `;
+        GRANT SELECT (id, company_id, name, enrolled_at, last_contact) ON computers TO ` + MonitorGroup + `;
+    END IF;
+    IF (SELECT coalesce(array_agg(column_name::text ORDER BY column_name::text), '{}') FROM information_schema.column_privileges
+        WHERE grantee = '` + MonitorGroup + `' AND table_schema = current_schema() AND table_name = 'companies')
+       IS DISTINCT FROM ARRAY['id', 'name']
+       OR has_table_privilege('` + MonitorGroup + `', 'companies', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+        REVOKE ALL ON companies FROM ` + MonitorGroup + `;
+        GRANT SELECT (id, name) ON companies TO ` + MonitorGroup + `;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'computers'
+                   AND policyname = 'computers_monitor') THEN
+        CREATE POLICY computers_monitor ON computers FOR SELECT TO ` + MonitorGroup + ` USING (true);
+    END IF;
+END $$`
+
+// migrateLockWait is how long a migration waits for a lock (PostgreSQL's lock_timeout).
+var migrateLockWait = "1min"
+
+// lockHint says what to do when a migration waited too long for a lock.
+func lockHint(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		return " (another session holds the tables: stop Grafana and anything else reading the database, then start again)"
+	}
+	return ""
+}
 
 // Store is the database.
 type Store struct {
@@ -40,7 +89,14 @@ func provider(db *sql.DB) (*goose.Provider, error) {
 
 // Migrate brings the schema up to date, connected as the role that owns the tables.
 func Migrate(ctx context.Context, ownerURL string) error {
-	pool, err := pgxpool.New(ctx, ownerURL)
+	cfg, err := pgxpool.ParseConfig(ownerURL)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	// A migration waits a minute at most for a lock: a session that holds a table open (Grafana's role reads two)
+	// ends it with an error rather than holding the server's start back for ever.
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = migrateLockWait
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
@@ -52,7 +108,10 @@ func Migrate(ctx context.Context, ownerURL string) error {
 		return err
 	}
 	if _, err := p.Up(ctx); err != nil {
-		return fmt.Errorf("store: migrations: %w", err)
+		return fmt.Errorf("store: migrations: %w%s", err, lockHint(err))
+	}
+	if _, err := pool.Exec(ctx, monitorGrants); err != nil {
+		return fmt.Errorf("store: the monitor's grants: %w%s", err, lockHint(err))
 	}
 	return nil
 }
@@ -85,6 +144,16 @@ func (s *Store) check(ctx context.Context) error {
 	}
 	if !member {
 		return errors.New("store: the server's database role is not in " + RuntimeGroup)
+	}
+	// Grafana's group sees every company's computers: the server's role in it would too.
+	var monitor bool
+	if err := s.Pool.QueryRow(ctx, `SELECT coalesce(bool_or(pg_has_role(current_user, oid, 'MEMBER')), false)
+	                                FROM pg_roles WHERE rolname = $1`, MonitorGroup).Scan(&monitor); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if monitor {
+		return errors.New("store: the server's database role is in " + MonitorGroup + ", Grafana's; give the server " +
+			"a role of its own in " + RuntimeGroup + " only")
 	}
 	// Owning the tables, or being in the role that owns them, would let the server's role turn row-level security
 	// and the append-only triggers off.

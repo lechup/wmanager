@@ -55,8 +55,8 @@ party id no web page can claim.
   show it, whole, before stopping it. Computers fetch them from stage 5.
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
-  ([The agent's protocol](agent.md)). The page lists them with their last contact. A computer enrolled is in no
-  group until a signed state lists it. Enrolling needs `WMANAGER_PUBLIC_URL`, which each proof names.
+  ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers
+  that are off and alerts on them (below). A computer enrolled is in no group until a signed state lists it. Enrolling needs `WMANAGER_PUBLIC_URL`, which each proof names.
 - **Signing keys** are registered from `wmanager-sign`, each with a proof signed by the key that its holder
   registers it for this account on this server (at most 20 an account; it needs `WMANAGER_PUBLIC_URL`). A key counts only once an administrator adds it to a
   signed admin list, after typing its fingerprint.
@@ -66,23 +66,36 @@ party id no web page can claim.
 | Container | What it is |
 | --- | --- |
 | `caddy` | HTTPS for all three names. The only one with ports; at a fixed address in the network `front` |
+| `roles` | the database roles a newer kit adds (Grafana's), at each start; then it ends |
 | `migrate` | the migrations, as the owner of the tables, once at each start; then it ends |
 | `wmanager` | `wmanager-server serve`, as an unprivileged user in a distroless image, without capabilities, read-only |
 | `postgres` | PostgreSQL 17, with the server's database `wmanager` |
-| `loki`, `grafana` | as for today's version; Loki also gets the heads of the server's audit log, and takes no deletions |
+| `loki`, `grafana` | as for today's version; Loki also gets the heads of the server's audit log, and takes no deletions; Grafana also reads the computers' last contact from PostgreSQL |
 
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
-PostgreSQL (`data`), the server reaches Loki for the heads (`heads`), and Caddy, Loki and Grafana share `logs`.
-The last two have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
+PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the heads (`heads`),
+and Caddy, Loki and Grafana share `logs`. `data`, `monitor` and `heads` have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
 Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
 share the limits per address: use an A record only, or give Docker's networks IPv6.
 
-The database has two roles, made at PostgreSQL's first start (`postgres/init.sh`):
+The database has these roles, the first two made at PostgreSQL's first start (`postgres/init.sh`):
 
 - `wmanager_owner` owns the tables; the migrations run as it, in their own container. The server's container never
   gets its password.
 - `wmanager`, in the group `wmanager_runtime`, is the server's own: it may only read and add audit entries, and it
   can't turn row-level security off. The server, and the migrations after they run, refuse a role that could.
+- `wmanager_grafana`, in the group `wmanager_monitor`, is Grafana's (made at each start by `postgres/roles.sh`, so a
+  kit set up before gets it too): it reads the computers' names, ids, when they enrolled and their last contact, and
+  the companies' names; no key, address, account, statement, secret or audit entry. The migrations grant it that
+  when the group is there, and nothing more: a column or a right granted by hand is taken back. It has 5
+  connections at most and 256 MB of temporary files, which only a superuser can change. That is all PostgreSQL can
+  limit: a Grafana taken over can still load the database with queries (as it could load the host it runs on), but
+  it changes nothing and reads no other data (only the statistics every role sees, such as how many rows a table
+  has). A migration waits a minute at most for a table that a session holds open, then ends with an error that
+  says to stop Grafana and start again. Its password is set only when it doesn't sign in with it.
+
+Only the server's database (`wmanager`) is open to these roles; `postgres` and `template1` are for the superuser
+alone.
 
 Their passwords are in `secrets/`, a folder only you can open, given to the containers as Docker secrets (files
 readable by the containers' own users, which the folder keeps everyone else from); nothing secret is on a command
@@ -101,6 +114,17 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes) |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
+
+## Computers that are off
+
+Grafana's dashboard "wmanager-server: computers" (folder wmanager) lists every company's computers, the longest
+silent first, and counts those not heard of for 3 days; the alert rule "wmanager-server: computers not seen for 3
+days" fires for each company that has some, to Grafana's contact points (the SMTP lines of `.env` for e-mail). A
+computer enrolled and never heard of counts from its enrollment. The agent asks the server every minute, so 3 days
+means a computer off, or an agent that can't reach the server; remove the computers that are gone on the company's
+page. Outside the kit: make a login in `wmanager_monitor` (first a `NOLOGIN` role of that name, before the
+migrations), and give Grafana a PostgreSQL data source with the uid `pg-wmanager-server`, then
+`examples/grafana/wmanager-server-dashboard.json` and `wmanager-server-alerts.yaml`.
 
 ## The audit log off the server
 
