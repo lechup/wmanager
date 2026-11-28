@@ -91,8 +91,11 @@ func TestFolderPath(t *testing.T) {
 // The computer's key: made once (in software where there is no TPM), the same one opened again, then deleted. It
 // is a machine key of the real name, so this runs only where asked (CI, a test machine).
 func TestKey(t *testing.T) {
-	if os.Getenv("WMANAGER_TEST_MACHINE") != "1" || !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("WMANAGER_TEST_MACHINE=1 and an administrator: it makes and deletes the machine's agent key")
+	if os.Getenv("WMANAGER_TEST_MACHINE") != "1" {
+		t.Skip("WMANAGER_TEST_MACHINE=1, as an administrator: it makes and deletes the machine's agent key")
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Fatal("WMANAGER_TEST_MACHINE=1 needs an administrator")
 	}
 	DeleteKey()
 	k, tpmErr, err := KeyForEnrollment()

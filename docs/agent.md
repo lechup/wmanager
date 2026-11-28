@@ -112,3 +112,44 @@ redirect is followed: it would send the token or a signed request elsewhere. A s
 (the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
 waits 5 minutes. Each wait is a half to one and a half of its time, so that a room of computers doesn't ask at
 once.
+
+## The program on Windows
+
+`wmanager-agent.exe` (`agent/cmd/wmanager-agent`) is one program, run by a person at the computer and by Windows as
+the service:
+
+```
+wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
+wmanager-agent status        what the computer is enrolled as, and the service's state
+wmanager-agent uninstall     remove the service, the computer's key and the agent's folder
+```
+
+Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives
+the server's address (else it is asked) and `-lang` the language (else `WMANAGER_LANG`, else Windows' display
+language; English by default, wmanager's ten languages). The token is always typed, never given on the command
+line. Run by a double click, it waits for Enter at the end so that its last words can be read.
+
+- **The conversation** (`agent/internal/enroll`): the server's address, the token, then the company the server says
+  it is for, the fingerprint (checked against the company's admin chain; asked again up to three times), the
+  company's administrators from the checked chain, the computer's name (its Windows name offered), where its key
+  is, and at the end the first 8 characters of its id. What comes from the server or a list is shown with every
+  character that isn't printable ASCII as its code (`<U+0141>`), as `wmanager-sign` shows it, so nothing can be
+  hidden or drawn over.
+- **The key** is a machine key named `wmanager-agent`, which only SYSTEM and the administrators can use: in the TPM
+  (Microsoft's Platform Crypto Provider), or, on a computer with no TPM that can make it, in Windows' software key
+  store, which the conversation says. The identity names the store. An enrollment run again (its answer lost) uses
+  the key that is there, so the server takes the same computer again.
+- **The folder** is made under ProgramData with each folder on the way, refusing one that is a link (a junction a
+  user could have made to send SYSTEM's writes elsewhere) or owned by anyone but SYSTEM, the administrators or
+  TrustedInstaller. It is owned by the administrators, with access for SYSTEM and the administrators only, not
+  inherited from above. One that exists without an identity is emptied first. The service checks the folder and
+  every file in it before it trusts any (no link, owned by SYSTEM or the administrators, no access for anyone else).
+- **The service** `wmanager` runs `C:\Program Files\wmanager\wmanager-agent.exe service` as SYSTEM, started at each
+  boot and restarted a minute after a failure (three times a day). Its log is `agent.log` in its folder (JSON lines,
+  English), the 10 MB before it kept as `agent.log.1`.
+
+The parts that don't depend on Windows are tested on Linux against a real test server (`agent/internal/...`); the
+folder's security, the key and the log on the Windows runner; and the whole program, from the enrollment at the
+console with the key in the TPM to the service taking a state and its removal, on the test machine
+(`WMANAGER_VM=pro go test ./agent/internal/e2e/`, docs/testing.md).
+
