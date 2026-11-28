@@ -92,19 +92,22 @@ docker compose up -d                  # after another add-company: docker compos
   this, `./selfhosted.sh source acme` makes its place; the login isn't replaced (the computers have its header).
 - **Grafana** is at `https://<grafana name>`, user `admin`, the password in `.env`. The alert rules (one set per
   company, named `<company>: ...`) go to its contact points: fill in the SMTP lines of `.env` for e-mail, or add
-  another contact point (Alerting > Contact points).
+  another contact point (Alerting > Contact points). For v1's computers it also reads their last contact from
+  wmanager-server's database, with a role of its own ([Computers that are off](server.md#computers-that-are-off)).
 - **Healthchecks** can run on the same server as well (its own image): `HealthchecksBaseUrl` in the configuration
   names its ping address for the computers, `HealthchecksApiUrl` in the company's `monitoring.psd1` its API for
   `status`.
 - **Back up** the Docker volumes (`loki-data`, `grafana-data`) and the folder (`.env`, `caddy/`; `sources/` is a copy
   of what you sign, which `sync` sends again) if the logs matter.
 - **A kit set up before** the management sources: `./selfhosted.sh init` again (it keeps `.env`) makes their folders,
-  then `docker compose up -d` (Caddy gets the new folder).
+  then `docker compose up -d` (Caddy gets the new folder). The same for one set up before the computers' panel: init
+  adds Grafana's database password to `secrets/` and its data source, dashboard and alert rule.
 
 CI runs the kit end to end (`tests/ci/check-selfhosted.sh`): init, two companies, `docker compose up` with Caddy's own
 certificates, the logins and tenants (a read token doesn't send or delete, a write token doesn't read, a company
 doesn't see another's lines), the management sources (each read with its own header only, GET only, no listing, no
-way out with `..`), and Grafana's data sources, dashboard and alert rules. The helper's side (`target`, `s`, then
+way out with `..`), Grafana's data sources, dashboards and alert rules, and what Grafana's role on wmanager-server's
+database may read (the computers' last contact, no key and no account). The helper's side (`target`, `s`, then
 `sync` with rsync over ssh) is in `tests/Wm.Tests.ps1`.
 
 ## Healthchecks.io setup

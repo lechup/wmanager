@@ -1,0 +1,131 @@
+{
+  "uid": "wmanager-server",
+  "title": "wmanager-server: computers",
+  "tags": [
+    "wmanager"
+  ],
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "5m",
+  "editable": false,
+  "description": "The computers enrolled in wmanager-server, by their last contact (read from its database by Grafana's own role).",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Computers not seen for 3 days",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-wmanager-server"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) AS \"computers\" FROM computers c WHERE coalesce(c.last_contact, c.enrolled_at) < now() - interval '3 days'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Computers enrolled",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-wmanager-server"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) AS \"computers\" FROM computers"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Computers, the longest silent first",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 16
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-wmanager-server"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT co.name AS \"company\", c.name AS \"computer\", left(c.id, 8) AS \"id\", c.last_contact AS \"last contact\", c.enrolled_at AS \"enrolled\" FROM computers c JOIN companies co ON co.id = c.company_id ORDER BY coalesce(c.last_contact, c.enrolled_at), co.name, c.name"
+        }
+      ],
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

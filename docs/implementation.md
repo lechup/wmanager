@@ -179,7 +179,7 @@ Short trials of what could overturn the design, each on a branch of its own. The
   - the computer's key in the TPM and its id;
   - enrollment with a token, the fingerprint typed at the computer, and the first 8 characters of the id shown;
   - long polling and the time of last contact, with Grafana's panel of computers that are off and its alert, read
-    from PostgreSQL.
+    from PostgreSQL (done: [Computers that are off](server.md#computers-that-are-off)).
 - **3b, the installer:** the installer from the panel, tagged with the company's whole admin chain (the tag's 2.25
   OID checked on Windows, trial 2),
   `wmanager-sign check-installer`, and the list of computers.

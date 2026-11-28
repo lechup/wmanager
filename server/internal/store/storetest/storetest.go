@@ -52,6 +52,8 @@ func NewDB(t *testing.T) *DB {
 	ownerPw, runtimePw := rand.Text(), rand.Text()
 	for _, q := range []string{
 		// The group is shared by every test database of the cluster; another test may make it at the same time.
+		`DO $$ BEGIN CREATE ROLE ` + store.MonitorGroup + ` NOLOGIN;
+		 EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$`,
 		`DO $$ BEGIN CREATE ROLE ` + store.RuntimeGroup + ` NOLOGIN;
 		 EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$`,
 		`CREATE ROLE ` + owner + ` LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '` + ownerPw + `'`,

@@ -25,6 +25,24 @@ var migrations embed.FS
 // RuntimeGroup is the role the server's own role must be in.
 const RuntimeGroup = "wmanager_runtime"
 
+// MonitorGroup is the role Grafana's login is in, when the kit made one: it may read the computers' names, when
+// they enrolled and their last contact, and the companies' names, nothing else.
+const MonitorGroup = "wmanager_monitor"
+
+// monitorGrants gives MonitorGroup what Grafana's panel of computers that are off reads, when the role is there. It
+// runs after every migration, as the owner of the tables, so a kit that makes the role later still gets them.
+const monitorGrants = `DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + MonitorGroup + `')
+       AND EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'computers') THEN
+        GRANT SELECT (id, company_id, name, enrolled_at, last_contact) ON computers TO ` + MonitorGroup + `;
+        GRANT SELECT (id, name) ON companies TO ` + MonitorGroup + `;
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'computers' AND policyname = 'computers_monitor') THEN
+            CREATE POLICY computers_monitor ON computers FOR SELECT TO ` + MonitorGroup + ` USING (true);
+        END IF;
+    END IF;
+END $$`
+
 // Store is the database.
 type Store struct {
 	Pool *pgxpool.Pool
@@ -53,6 +71,9 @@ func Migrate(ctx context.Context, ownerURL string) error {
 	}
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("store: migrations: %w", err)
+	}
+	if _, err := pool.Exec(ctx, monitorGrants); err != nil {
+		return fmt.Errorf("store: the monitor's grants: %w", err)
 	}
 	return nil
 }

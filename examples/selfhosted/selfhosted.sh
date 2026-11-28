@@ -51,6 +51,7 @@ write_secrets() {
     local f have=0
     for f in "${secret_files[@]}"; do [[ -f secrets/$f ]] && have=$((have + 1)); done
     if (( have == ${#secret_files[@]} )); then
+        add_secrets
         chmod 444 secrets/*   # Docker gives the files to the containers with these rights
         return
     fi
@@ -64,15 +65,26 @@ write_secrets() {
     printf '%s' "$server" > secrets/server-password
     printf 'postgres://wmanager:%s@postgres:5432/wmanager?sslmode=disable' "$server" > secrets/database-url
     printf 'postgres://wmanager_owner:%s@postgres:5432/wmanager?sslmode=disable' "$owner" > secrets/migrate-database-url
+    add_secrets
     # Without swarm, Docker gives these files to the containers as they are: their users (not you) must read them.
     # The folder keeps everyone else out.
     chmod 444 secrets/*
     echo "Written secrets/ (the database's passwords; only you can open the folder)."
 }
 
+# The secrets a newer kit added, made when they aren't there (the service "roles" sets their roles' passwords)
+add_secrets() {
+    if [[ ! -f secrets/grafana-db-password ]]; then
+        chmod 700 secrets
+        (umask 077; openssl rand -hex 24 | tr -d '\n' > secrets/grafana-db-password)
+        echo "Added secrets/grafana-db-password (Grafana's role on the database)."
+    fi
+}
+
 cmd_init() {
     for c in docker openssl python3; do command -v "$c" >/dev/null || die "$c not found"; done
-    [[ -f ../grafana/wmanager-dashboard.json ]] || die "../grafana/wmanager-dashboard.json not found: keep this folder next to examples/grafana"
+    [[ -f ../grafana/wmanager-dashboard.json && -f ../grafana/wmanager-server-dashboard.json ]] ||
+        die "../grafana/wmanager-dashboard.json not found: keep this folder next to examples/grafana"
     mkdir -p caddy/sources sources grafana/provisioning/datasources grafana/provisioning/alerting grafana/dashboards
     touch caddy/push-users caddy/read-users "$tenants"
     cp ../grafana/wmanager-dashboard.json grafana/dashboards/
@@ -91,6 +103,31 @@ datasources:
     secureJsonData:
       httpHeaderValue1: 'wmanager-server'
 EOF
+    # wmanager-server's database, read by Grafana's own role: the computers' last contact (docs/server.md)
+    cp ../grafana/wmanager-server-dashboard.json grafana/dashboards/
+    cat > grafana/provisioning/datasources/wmanager-server-db.yaml <<'EOF'
+# wmanager-server's database, as Grafana's own role (wmanager_grafana): it reads only the computers' names and last
+# contact and the companies' names (selfhosted.sh init)
+apiVersion: 1
+datasources:
+  - name: wmanager-server database
+    uid: pg-wmanager-server
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: wmanager_grafana
+    jsonData:
+      database: wmanager
+      sslmode: disable
+      postgresVersion: 1500
+      # The role takes 5 connections at most
+      maxOpenConns: 2
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+    secureJsonData:
+      password: $__file{/run/secrets/grafana-db-password}
+EOF
+    cp ../grafana/wmanager-server-alerts.yaml grafana/provisioning/alerting/wmanager-server.yaml
     chmod -R a+rX loki.yaml Caddyfile grafana postgres   # a checkout made with umask 077 too (nothing secret in them)
     write_secrets
     if [[ -f .env ]]; then
@@ -298,13 +335,15 @@ cmd_restore() {
     local file=$1
     [[ -s $file ]] || die "no dump $file"
     sql -c "DROP DATABASE IF EXISTS wmanager_new WITH (FORCE)" -c "CREATE DATABASE wmanager_new OWNER wmanager_owner" \
-        -c "REVOKE ALL ON DATABASE wmanager_new FROM PUBLIC" -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager"
+        -c "REVOKE ALL ON DATABASE wmanager_new FROM PUBLIC" -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager" \
+        -c "GRANT CONNECT ON DATABASE wmanager_new TO wmanager_grafana"
     if ! docker compose exec -T postgres pg_restore --username postgres --role wmanager_owner --single-transaction \
             --exit-on-error --dbname wmanager_new < "$file"; then
         sql -c "DROP DATABASE IF EXISTS wmanager_new WITH (FORCE)"
         die "$file didn't restore; the database in use is as it was"
     fi
-    docker compose stop wmanager
+    # Grafana too: it reads the computers' last contact, and a database in use can't be renamed
+    docker compose stop wmanager grafana
     sql -c "DROP DATABASE IF EXISTS wmanager_old WITH (FORCE)" -c "ALTER DATABASE wmanager RENAME TO wmanager_old" \
         -c "ALTER DATABASE wmanager_new RENAME TO wmanager"
     # The files added with add-file, kept by their hash: those of the backup are put back next to any added since
@@ -316,8 +355,8 @@ cmd_restore() {
     else
         echo "Warning: no $files next to the dump; the files added with add-file are as they were." >&2
     fi
-    docker compose up -d wmanager
-    echo "Restored $file; wmanager-server started again. The database before it is kept as wmanager_old until the next restore."
+    docker compose up -d wmanager grafana
+    echo "Restored $file; wmanager-server and Grafana started again. The database before it is kept as wmanager_old until the next restore."
     echo "The audit heads in Loki newer than the dump no longer match: an older dump ends before them."
 }
 
