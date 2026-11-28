@@ -33,6 +33,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -1282,7 +1283,7 @@ func (a *fakeAgent) enroll(token, name string, at time.Time) (int, []byte) {
 	spki, _ := x509.MarshalPKIXPublicKey(&a.key.PublicKey)
 	th := computers.TokenHash(token)
 	ts := at.UTC().Format(time.RFC3339Nano)
-	d := computers.EnrollDigest(a.e.panel.PublicURL, hex.EncodeToString(th[:]), a.id, name, ts)
+	d := agentproto.EnrollDigest(a.e.panel.PublicURL, hex.EncodeToString(th[:]), a.id, name, ts)
 	proof, _ := ecdsa.SignASN1(rand.Reader, a.key, d[:])
 	return a.e.agentCall(http.MethodPost, "enroll", "", map[string]any{"token": token, "public_key": spki, "name": name,
 		"time": ts, "proof": proof})
@@ -1290,7 +1291,7 @@ func (a *fakeAgent) enroll(token, name string, at time.Time) (int, []byte) {
 
 func (a *fakeAgent) sign(method, path string, at time.Time, body []byte) (string, []byte) {
 	ts := at.Add(time.Duration(a.n.Add(1))).UTC().Format(time.RFC3339Nano)
-	d := computers.RequestDigest(a.e.panel.PublicURL, method, path, ts, body)
+	d := agentproto.RequestDigest(a.e.panel.PublicURL, method, path, ts, body)
 	sig, _ := ecdsa.SignASN1(rand.Reader, a.key, d[:])
 	return ts, sig
 }
@@ -1662,5 +1663,62 @@ func TestPollsEndAtShutdown(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the poll held the shutdown")
+	}
+}
+
+// What a token enrolls in, for the installer to show and check before it enrolls: only for a valid token, and
+// failures limited per address as enrollments' are.
+func TestAgentCompany(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	ctx := context.Background()
+	token, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 1, e.clock.now())
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token}); code != http.StatusServiceUnavailable {
+		t.Fatalf("without WMANAGER_PUBLIC_URL: %d", code)
+	}
+	e.panel.PublicURL = "https://wm.example.com"
+	code, out := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": strings.ToLower(token)})
+	if code != http.StatusOK || !strings.Contains(string(out), `"company":"`+acme+`"`) || !strings.Contains(string(out), `"name":"Acme"`) ||
+		!strings.Contains(string(out), `"lists":[]`) {
+		t.Fatalf("a valid token (typed in lower case): %d %s", code, out)
+	}
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token, "more": 1}); code != http.StatusBadRequest {
+		t.Fatalf("a field more: %d", code)
+	}
+	// Used up, it still answers (the installer run again after its answer was lost: enrolling takes it from that
+	// computer); ended, or wrong, it doesn't
+	pc := newAgent(t, e)
+	if code, _ := pc.enroll(token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
+		t.Fatal("enroll")
+	}
+	spki, _ := x509.MarshalPKIXPublicKey(&pc.key.PublicKey)
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token, "public_key": spki}); code != http.StatusOK {
+		t.Fatalf("a used-up token, from the computer it enrolled: %d", code)
+	}
+	otherKey, _ := x509.MarshalPKIXPublicKey(&newAgent(t, e).key.PublicKey)
+	for _, k := range [][]byte{nil, otherKey} {
+		if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": token, "public_key": k}); code != http.StatusUnauthorized {
+			t.Fatalf("a used-up token, from another computer: %d", code)
+		}
+	}
+	ended, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 5, e.clock.now())
+	ts, _ := computers.Tokens(ctx, e.panel.Store, me, acme, e.clock.now())
+	for _, tk := range ts {
+		computers.EndToken(ctx, e.panel.Store, me, acme, tk.ID, e.clock.now())
+	}
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": ended}); code != http.StatusUnauthorized {
+		t.Fatalf("an ended token: %d", code)
+	}
+	for i := 0; i < agentapi.FailedEnrolls; i++ {
+		e.agentCall(http.MethodPost, "company", "", map[string]any{"token": "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"})
+	}
+	valid, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 5, e.clock.now())
+	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": valid}); code != http.StatusTooManyRequests {
+		t.Fatalf("after %d wrong tokens: %d", agentapi.FailedEnrolls, code)
 	}
 }

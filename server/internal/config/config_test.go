@@ -26,3 +26,23 @@ func TestLoad(t *testing.T) {
 		t.Fatal("both the value and the file accepted")
 	}
 }
+
+// The public address in the one form the agents and wmanager-sign sign it.
+func TestPublicURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://wm.example.com":        "https://wm.example.com",
+		"https://WM.Example.com:443/":   "https://wm.example.com",
+		"HTTPS://wm.example.com:8443":   "https://wm.example.com:8443",
+		"http://wm.example.com":         "",
+		"wm.example.com":                "",
+		"https://wm.example.com/panel":  "",
+		"https://wm.example.com/?x=1":   "",
+		"https://user@wm.example.com":   "",
+		"https://wm.example.com:999999": "",
+	} {
+		c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_PUBLIC_URL": in}))
+		if want == "" && err == nil || want != "" && (err != nil || c.PublicURL != want) {
+			t.Errorf("%q: %q %v", in, c.PublicURL, err)
+		}
+	}
+}

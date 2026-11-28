@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -19,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
@@ -29,7 +29,7 @@ import (
 )
 
 // Prefix is where the API lives.
-const Prefix = "/api/agent/v1/"
+const Prefix = agentproto.Prefix
 
 // Limits.
 const (
@@ -73,6 +73,7 @@ type window struct {
 // Handler is the API's routes.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+Prefix+"company", a.company)
 	mux.HandleFunc("POST "+Prefix+"enroll", a.enroll)
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +133,55 @@ func (a *API) server() string {
 	return strings.TrimSuffix(a.PublicURL(), "/")
 }
 
+// company is what a valid enrollment token enrolls in: the company's id, its name and its admin lists, for the
+// person at the computer to check against the fingerprint before enrolling it. Failures count as enrollments' do.
+func (a *API) company(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"` // the computer's: a used-up token answers the computer it enrolled
+	}
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	if err := json.Unmarshal(b, &in, json.RejectUnknownMembers(true)); err != nil {
+		fail(w, http.StatusBadRequest, "not the JSON this call takes")
+		return
+	}
+	addr := a.addr(r)
+	if !a.mayTry(addr) {
+		a.failErr(w, r, auth.ErrTooMany)
+		return
+	}
+	if a.server() == "" {
+		fail(w, http.StatusServiceUnavailable, "enrolling needs WMANAGER_PUBLIC_URL")
+		return
+	}
+	id, name, err := computers.TokenCompany(r.Context(), a.Store, in.Token, in.PublicKey, a.Auth.Now())
+	if err != nil {
+		if errors.Is(err, computers.ErrToken) {
+			a.failedTry(addr)
+			a.Log.Warn("agent api: a token refused", "address", addr)
+		}
+		a.failErr(w, r, err)
+		return
+	}
+	lists, err := chains.After(r.Context(), a.Store, id, 0)
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	if lists == nil {
+		lists = []verify.Signed{}
+	}
+	out(w, http.StatusOK, struct {
+		Company string          `json:"company"`
+		Name    string          `json:"name"`
+		Lists   []verify.Signed `json:"lists"`
+	}{id, name, lists})
+}
+
 // enroll takes a computer's key with an enrollment token.
 func (a *API) enroll(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -182,7 +232,7 @@ const errSignature = "the request's signature is not a computer's, or not of now
 // signed checks a request's signature: an enrolled computer's key, over this request, within RequestAge, once.
 func (a *API) signed(h signedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, at, sig, ok := parseAuthorization(r.Header.Get("Authorization"))
+		id, at, sig, ok := agentproto.ParseAuthorization(r.Header.Get("Authorization"))
 		if !ok {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
@@ -207,7 +257,7 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			a.failErr(w, r, err)
 			return
 		}
-		d := computers.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
+		d := agentproto.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
 		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
@@ -305,36 +355,6 @@ func (a *API) pollSlot(id string) (release func(), ok bool) {
 		}
 		a.mu.Unlock()
 	}, true
-}
-
-// parseAuthorization reads "WM-Agent id=..., time=..., sig=...".
-func parseAuthorization(h string) (id, at string, sig []byte, ok bool) {
-	rest, found := strings.CutPrefix(h, "WM-Agent ")
-	if !found {
-		return "", "", nil, false
-	}
-	var sigText string
-	for _, part := range strings.Split(rest, ",") {
-		k, v, found := strings.Cut(strings.TrimSpace(part), "=")
-		if !found {
-			return "", "", nil, false
-		}
-		switch k {
-		case "id":
-			id = v
-		case "time":
-			at = v
-		case "sig":
-			sigText = v
-		default:
-			return "", "", nil, false
-		}
-	}
-	sig, err := base64.StdEncoding.DecodeString(sigText)
-	if err != nil || len(id) != 64 || at == "" || len(sig) == 0 || len(sig) > 80 {
-		return "", "", nil, false
-	}
-	return id, at, sig, true
 }
 
 // news is what a poll answers: the admin lists after those held, and a newer state.

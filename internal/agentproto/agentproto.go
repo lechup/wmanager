@@ -1,0 +1,90 @@
+// Package agentproto is what wmanager-agent and wmanager-server agree on to talk (docs/agent.md): the computer's id,
+// the enrollment token's hash, what the computer's key signs, and the header that carries the signature. Both sides
+// use this package, so they can't drift apart.
+package agentproto
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"strings"
+)
+
+// Prefix is where the agent's calls are on the server.
+const Prefix = "/api/agent/v1/"
+
+// The prefixes of what a computer's key signs: each use its own, so a signature made for one can't pass for another.
+const (
+	EnrollPrefix  = "wmanager-agent enroll v1\x00"
+	RequestPrefix = "wmanager-agent request v1\x00"
+)
+
+// TimeFormat is how a request writes its time: RFC 3339 with nanoseconds, in UTC.
+const TimeFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
+// NormalToken is a token as typed: case, dashes and spaces don't matter.
+func NormalToken(token string) string {
+	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(token)))
+}
+
+// TokenHash is the hash a token is kept as on the server, and the one an enrollment's proof names (hex).
+func TokenHash(token string) [32]byte {
+	return sha256.Sum256([]byte("wmanager enrollment token\x00" + NormalToken(token)))
+}
+
+// ID is a computer's id: the SHA-256 of its public key (SPKI, DER), in lower-case hex.
+func ID(spki []byte) string {
+	h := sha256.Sum256(spki)
+	return hex.EncodeToString(h[:])
+}
+
+// EnrollDigest is what a computer's key signs to enroll: on this server, with this token, as this computer, named so,
+// at this time (as the request writes it).
+func EnrollDigest(server, tokenHashHex, id, name, at string) [32]byte {
+	return sha256.Sum256([]byte(EnrollPrefix + server + "\x00" + tokenHashHex + "\x00" + id + "\x00" + name + "\x00" + at))
+}
+
+// RequestDigest is what a computer's key signs for a request: to this server, this request, at this time (as the
+// request writes it), with this body.
+func RequestDigest(server, method, pathQuery, at string, body []byte) [32]byte {
+	b := sha256.Sum256(body)
+	return sha256.Sum256([]byte(RequestPrefix + server + "\x00" + method + "\x00" + pathQuery + "\x00" + at + "\x00" +
+		hex.EncodeToString(b[:])))
+}
+
+// Authorization is the header of a signed request.
+func Authorization(id, at string, sig []byte) string {
+	return "WM-Agent id=" + id + ", time=" + at + ", sig=" + base64.StdEncoding.EncodeToString(sig)
+}
+
+// ParseAuthorization reads the header of a signed request, strictly.
+func ParseAuthorization(h string) (id, at string, sig []byte, ok bool) {
+	rest, found := strings.CutPrefix(h, "WM-Agent ")
+	if !found {
+		return "", "", nil, false
+	}
+	var sigText string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(rest, ",") {
+		k, v, found := strings.Cut(strings.TrimSpace(part), "=")
+		if !found || seen[k] {
+			return "", "", nil, false
+		}
+		seen[k] = true
+		switch k {
+		case "id":
+			id = v
+		case "time":
+			at = v
+		case "sig":
+			sigText = v
+		default:
+			return "", "", nil, false
+		}
+	}
+	sig, err := base64.StdEncoding.DecodeString(sigText)
+	if err != nil || len(id) != 64 || at == "" || len(sig) == 0 || len(sig) > 80 {
+		return "", "", nil, false
+	}
+	return id, at, sig, true
+}

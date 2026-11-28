@@ -19,6 +19,21 @@ by default (1 to 30 days), for a number of computers (1 to 1000). It is shown on
 on the same page. The installer carries it in its tag (stage 3b), or a person types it. Only the company's
 administrators see and make its tokens.
 
+First the installer asks which company the token enrolls in:
+
+```
+POST /api/agent/v1/company
+{"token": "...", "public_key": "<SPKI, base64>"}
+```
+
+The answer, for a token that hasn't expired or been ended and has uses left, is
+`{"company": "<the server's id of it>", "name": "<its name on the server>", "lists": [<its admin lists>]}`. A used-up
+one answers only the computer it enrolled (by its public key), which enrolling still takes it from: an installer run
+again after its answer was lost. Failures count as failed enrollments do. The installer shows the name and the server, asks for the fingerprint written down
+when the company was made, and checks the lists against it before it asks for the computer's name and enrolls. The
+name is only the server's word; the fingerprint is what counts, so a server that isn't the company's can't pass
+for it.
+
 ```
 POST /api/agent/v1/enroll
 {"token": "...", "public_key": "<SPKI, base64>", "name": "OFFICE-03", "time": "<RFC 3339>", "proof": "<base64>"}
@@ -69,3 +84,31 @@ waiting at once. The answer is
 `{"lists": [...], "state": <signed state or null>, "time": "<server time>"}`. The agent checks everything in it
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last
 contact**, which the panel shows and Grafana watches.
+
+## What the agent keeps
+
+The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
+computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the
+newest state). The key isn't there: it is in the TPM. Everything in the folder is checked again when the agent
+starts: the chain from its first list, which is the company's id, the state against the chain, and the key against
+the computer's id.
+
+From a poll it takes:
+
+- the admin lists that extend its chain, each signed as the list before it requires;
+- a state signed by the chain's administrators, of its company, with a higher serial than the one held, and naming
+  this server.
+
+The held state is checked again, when the agent starts, against the admin lists the chain had when it was taken: a
+later list may drop the key that signed it, and the state stays what the computer holds until a newer one comes,
+which the newest list must have signed. What it takes is written before it counts; what can't be written is taken
+again from the next poll.
+
+The rest it refuses and logs, and keeps what it held; it asks again a minute later, since the server would send the
+same at once. A poll that brings nothing before 10 seconds is followed by a wait of 10 seconds, so a server that
+answers at once with nothing isn't asked again and again. A request waits 80 seconds at most for its answer to begin,
+and 60 seconds at most for each next part of it (a state of several MB on a slow line comes slowly, but comes). No
+redirect is followed: it would send the token or a signed request elsewhere. A server it can't reach it asks again after 5 seconds, twice as long each time up to 5 minutes. A 401
+(the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
+waits 5 minutes. Each wait is a half to one and a half of its time, so that a room of computers doesn't ask at
+once.

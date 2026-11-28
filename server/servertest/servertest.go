@@ -23,11 +23,17 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
 	"github.com/lechup/wmanager/server/internal/web"
+	"github.com/lechup/wmanager/verify"
 )
+
+// PollFor is how long an agent's poll waits for news here (50 seconds on a real server).
+const PollFor = 3 * time.Second
 
 // Password is every test account's password.
 const Password = "a long enough password"
@@ -41,6 +47,7 @@ type Server struct {
 
 	t       *testing.T
 	auth    *auth.Service
+	panel   *web.Server
 	mu      sync.Mutex
 	now     time.Time
 	secrets map[string][]byte // TOTP secrets by account id
@@ -66,6 +73,8 @@ func New(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	panel.PollFor = PollFor
+	srv.panel = panel
 	h := httptest.NewTLSServer(panel.Handler())
 	t.Cleanup(h.Close)
 	srv.URL, srv.Client = h.URL, h.Client()
@@ -165,6 +174,55 @@ func (s *Server) SignCode(account string) string {
 		s.t.Fatal(err)
 	}
 	return code
+}
+
+// EnrollmentToken makes an enrollment token of the company for a number of computers, valid for 7 days, as one of
+// its administrators does on the company's page.
+func (s *Server) EnrollmentToken(account, company string, uses int) string {
+	s.t.Helper()
+	token, err := computers.CreateToken(context.Background(), s.Store, account, company, computers.DefaultTokenLife, uses, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return token
+}
+
+// AppendList keeps the company's next admin list from one of its administrators, as wmanager-sign sends it, and
+// wakes the agents' polls.
+func (s *Server) AppendList(account, company string, next verify.Signed) {
+	s.t.Helper()
+	if _, err := chains.Append(context.Background(), s.Store, account, company, next); err != nil {
+		s.t.Fatal(err)
+	}
+	s.panel.Hub.Notify(company)
+}
+
+// SubmitState keeps a state of the company signed by one of its administrators (naming this server), as
+// wmanager-sign sends it, and wakes the agents' polls.
+func (s *Server) SubmitState(account, company string, signed verify.Signed) {
+	s.t.Helper()
+	if _, err := statements.SubmitState(context.Background(), s.Store, s.URL, account, company, signed, "", nil); err != nil {
+		s.t.Fatal(err)
+	}
+	s.panel.Hub.Notify(company)
+}
+
+// RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.
+func (s *Server) RemoveComputer(account, company, id string) {
+	s.t.Helper()
+	if err := computers.Remove(context.Background(), s.Store, account, company, id); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// LastContact is when the computer last asked the server for something (zero if never).
+func (s *Server) LastContact(id string) time.Time {
+	s.t.Helper()
+	c, err := computers.Lookup(context.Background(), s.Store, id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return c.LastContact
 }
 
 // ForgetLists removes a company's admin lists after the first keep, as restoring an older backup would.

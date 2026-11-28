@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/lechup/wmanager/internal/serveraddr"
 )
 
 // Config is the server's settings.
@@ -58,12 +60,17 @@ func Load(getenv func(string) string) (Config, error) {
 	if v := getenv("WMANAGER_LISTEN"); v != "" {
 		c.Listen = v
 	}
+	// In the one form wmanager-sign and the agents sign it (lower case, no default port): any other would make
+	// every proof and every agent's request fail.
 	if v := strings.TrimRight(getenv("WMANAGER_PUBLIC_URL"), "/"); v != "" {
-		u, err := url.Parse(v)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" {
+		if !strings.HasPrefix(strings.ToLower(v), "https://") {
 			return Config{}, errors.New("config: WMANAGER_PUBLIC_URL must be https://host[:port]")
 		}
-		c.PublicURL = v
+		n, err := serveraddr.Normalize(v)
+		if err != nil {
+			return Config{}, errors.New("config: WMANAGER_PUBLIC_URL must be https://host[:port]")
+		}
+		c.PublicURL = n
 	}
 	for _, p := range strings.Split(getenv("WMANAGER_TRUSTED_PROXIES"), ",") {
 		if p = strings.TrimSpace(p); p == "" {

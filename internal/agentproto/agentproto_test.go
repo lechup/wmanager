@@ -1,0 +1,59 @@
+package agentproto
+
+import (
+	"encoding/hex"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAuthorization(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	at := time.Date(2026, 11, 28, 10, 0, 0, 5, time.UTC).Format(TimeFormat)
+	if _, err := time.Parse(time.RFC3339Nano, at); err != nil || at != "2026-11-28T10:00:00.000000005Z" {
+		t.Fatalf("the time as written: %q %v", at, err)
+	}
+	h := Authorization(id, at, []byte{1, 2, 3})
+	gotID, gotAt, sig, ok := ParseAuthorization(h)
+	if !ok || gotID != id || gotAt != at || string(sig) != "\x01\x02\x03" {
+		t.Fatalf("read back: %v %q %q %v", ok, gotID, gotAt, sig)
+	}
+	for _, bad := range []string{
+		"",
+		"Bearer x",
+		"WM-Agent id=" + id + ", time=" + at, // no signature
+		"WM-Agent id=" + id[:62] + ", time=" + at + ", sig=AQID",                                 // a short id
+		"WM-Agent id=" + id + ", time=" + at + ", sig=AQID, more=1",                              // a field more
+		"WM-Agent id=" + id + ", time=" + at + ", sig=AQID, sig=AQID",                            // twice
+		"WM-Agent id=" + id + ", time=" + at + ", sig=not base64!",                               // not base64
+		"WM-Agent id=" + id + ", time=" + at + ", sig=" + strings.Repeat("A", 120),               // too long
+		"WM-Agent id=" + id + ", id=" + strings.Repeat("cd", 32) + ", time=" + at + ", sig=AQID", // two ids
+	} {
+		if _, _, _, ok := ParseAuthorization(bad); ok {
+			t.Errorf("taken: %q", bad)
+		}
+	}
+}
+
+func TestToken(t *testing.T) {
+	if TokenHash(" abcde-fghjk ") != TokenHash("ABCDEFGHJK") {
+		t.Error("case, dashes and spaces count")
+	}
+	if TokenHash("ABCDE") == TokenHash("ABCDF") {
+		t.Error("different tokens, one hash")
+	}
+}
+
+// What the keys sign is fixed: a change would make every computer's signature fail on a server of another version.
+func TestDigests(t *testing.T) {
+	d := RequestDigest("https://wm.example.com", "GET", "/api/agent/v1/poll?lists=1&serial=2", "2026-11-28T10:00:00.000000005Z", nil)
+	e := EnrollDigest("https://wm.example.com", strings.Repeat("0", 64), strings.Repeat("ab", 32), "OFFICE-03", "2026-11-28T10:00:00Z")
+	if d == e || d == RequestDigest("https://wm.example.org", "GET", "/api/agent/v1/poll?lists=1&serial=2", "2026-11-28T10:00:00.000000005Z", nil) {
+		t.Fatal("digests of different things are the same")
+	}
+	// As computed apart from this code (docs/agent.md's texts, in Python's hashlib)
+	if hex.EncodeToString(d[:]) != "0723c4cd9a1d4a6dba213f71e24382883dfb3199664c3ae803f85cb88da7b508" ||
+		hex.EncodeToString(e[:]) != "6fa01fbcf5f211b8016bdc27abfafaed19767b43db91ca4a933463e7e9fdb3e6" {
+		t.Fatalf("request %x, enroll %x", d, e)
+	}
+}

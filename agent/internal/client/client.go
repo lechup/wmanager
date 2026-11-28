@@ -1,0 +1,280 @@
+// Package client is wmanager-agent's side of the server's agent API (docs/agent.md): the company a token enrolls in,
+// the enrollment itself, and the long poll, each request signed with the computer's key. Nothing the server says
+// is trusted: what the agent acts on is checked against the company's admin chain (package agent).
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/serveraddr"
+	"github.com/lechup/wmanager/verify"
+)
+
+// MaxAnswer is the largest answer read: a company's whole admin chain, and a state.
+const MaxAnswer = 32 << 20
+
+// Signer is the computer's key: in the TPM on Windows (internal/tpmkey), in memory in tests.
+type Signer interface {
+	Public() *ecdsa.PublicKey
+	// SignDigest signs a SHA-256 digest; the signature in ASN.1 form.
+	SignDigest(digest []byte) ([]byte, error)
+}
+
+// How long a request may wait: for the answer to begin (a poll waits up to 50 seconds on the server), and between
+// two parts of it once it has begun (a state of several MB comes slowly on a slow line, but comes). A server that
+// takes a request and never answers, or stops in the middle (a peer stuck behind a proxy), mustn't hold the agent
+// for ever.
+var (
+	AnswerTimeout = 80 * time.Second
+	StallTimeout  = 60 * time.Second
+)
+
+// Client talks to one server as one computer.
+type Client struct {
+	Server string // https://host[:port], as serveraddr.Normalize writes it
+	Key    Signer
+	HTTP   *http.Client     // New makes it: Timeout, no redirect followed
+	Now    func() time.Time // time.Now when nil
+}
+
+// New is a client of the server (its address normalized) with the computer's key. It follows no redirect: one
+// would send the token, or a signed request, to another address (perhaps not https).
+func New(server string, key Signer) (*Client, error) {
+	s, err := serveraddr.Normalize(server)
+	if err != nil {
+		return nil, err
+	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = AnswerTimeout
+	hc := &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{Server: s, Key: key, HTTP: hc}, nil
+}
+
+// Error is the server's refusal.
+type Error struct {
+	Status  int
+	Message string // as the server said it: not trusted, shown clipped
+	// ClockOff is how far the computer's clock is from the server's, when the server's answer says its time (its
+	// Date header) and the two are more than a minute apart: a signed request is taken only within 5 minutes.
+	ClockOff time.Duration
+}
+
+func (e *Error) Error() string {
+	msg := e.Message
+	if len(msg) > 200 {
+		msg = msg[:200] + "..."
+	}
+	s := fmt.Sprintf("the server answered %d: %q", e.Status, msg)
+	if e.ClockOff != 0 {
+		// To the minute: the Date header says the server's time to the second only
+		s += fmt.Sprintf(" (this computer's clock is %s off the server's)", e.ClockOff.Round(time.Minute))
+	}
+	return s
+}
+
+// Status is the HTTP status of a refusal, or 0.
+func Status(err error) int {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Status
+	}
+	return 0
+}
+
+func (c *Client) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// SPKI is the computer's public key in its PKIX form, which its id is the hash of.
+func (c *Client) SPKI() ([]byte, error) {
+	return x509.MarshalPKIXPublicKey(c.Key.Public())
+}
+
+// ID is the computer's id: the SHA-256 of its public key, in hex.
+func (c *Client) ID() (string, error) {
+	spki, err := c.SPKI()
+	if err != nil {
+		return "", err
+	}
+	return agentproto.ID(spki), nil
+}
+
+// Company is what an enrollment token enrolls in, as the server says: checked only once its lists are checked
+// against the fingerprint typed at the computer.
+type Company struct {
+	ID    string          `json:"company"`
+	Name  string          `json:"name"`
+	Lists []verify.Signed `json:"lists"`
+}
+
+// Company asks which company the token enrolls in, with its admin lists. The computer's public key goes with it: a
+// used-up token answers only the computer it enrolled.
+func (c *Client) Company(ctx context.Context, token string) (*Company, error) {
+	spki, err := c.SPKI()
+	if err != nil {
+		return nil, err
+	}
+	var out Company
+	if err := c.call(ctx, http.MethodPost, "company", struct {
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"`
+	}{token, spki}, false, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Enrolled is the server's answer to an enrollment.
+type Enrolled struct {
+	Computer string `json:"computer"`
+	Company  string `json:"company"`
+}
+
+// Enroll enrolls the computer with the token, under the name typed at it.
+func (c *Client) Enroll(ctx context.Context, token, name string) (Enrolled, error) {
+	spki, err := c.SPKI()
+	if err != nil {
+		return Enrolled{}, err
+	}
+	at := c.now().UTC().Format(agentproto.TimeFormat)
+	th := agentproto.TokenHash(token)
+	d := agentproto.EnrollDigest(c.Server, hex.EncodeToString(th[:]), agentproto.ID(spki), name, at)
+	proof, err := c.Key.SignDigest(d[:])
+	if err != nil {
+		return Enrolled{}, fmt.Errorf("signing the enrollment: %w", err)
+	}
+	var out Enrolled
+	err = c.call(ctx, http.MethodPost, "enroll", struct {
+		Token     string `json:"token"`
+		PublicKey []byte `json:"public_key"`
+		Name      string `json:"name"`
+		Time      string `json:"time"`
+		Proof     []byte `json:"proof"`
+	}{token, spki, name, at, proof}, false, &out)
+	if err != nil {
+		return Enrolled{}, err
+	}
+	if out.Computer != agentproto.ID(spki) {
+		return Enrolled{}, fmt.Errorf("the server enrolled another computer (%.16s)", out.Computer)
+	}
+	return out, nil
+}
+
+// News is a poll's answer: the admin lists after those held and a newer state, unchecked.
+type News struct {
+	Lists []verify.Signed `json:"lists"`
+	State *verify.Signed  `json:"state"`
+	Time  time.Time       `json:"time"` // the server's, for logs only
+}
+
+// Poll waits for news, with the number of admin lists and the serial of the state the computer holds: the server
+// answers at once when it has something newer, else after up to 50 seconds with nothing.
+func (c *Client) Poll(ctx context.Context, lists int, serial int64) (*News, error) {
+	var out News
+	path := "poll?lists=" + strconv.Itoa(lists) + "&serial=" + strconv.FormatInt(serial, 10)
+	if err := c.call(ctx, http.MethodGet, path, nil, true, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// call sends a request (signed when sign is set) and reads its JSON answer into out.
+func (c *Client) call(ctx context.Context, method, path string, in any, sign bool, out any) error {
+	var body []byte
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = b
+	}
+	// The answer is ended when it stops coming for StallTimeout
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stall := time.AfterFunc(AnswerTimeout+StallTimeout, cancel)
+	defer stall.Stop()
+	req, err := http.NewRequestWithContext(ctx, method, c.Server+agentproto.Prefix+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if sign {
+		id, err := c.ID()
+		if err != nil {
+			return err
+		}
+		at := c.now().UTC().Format(agentproto.TimeFormat)
+		d := agentproto.RequestDigest(c.Server, method, req.URL.RequestURI(), at, body)
+		sig, err := c.Key.SignDigest(d[:])
+		if err != nil {
+			return fmt.Errorf("signing the request: %w", err)
+		}
+		req.Header.Set("Authorization", agentproto.Authorization(id, at, sig))
+	}
+	if c.HTTP == nil {
+		return errors.New("client: made without New")
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	stall.Reset(StallTimeout)
+	raw, err := io.ReadAll(io.LimitReader(&progress{r: resp.Body, stall: stall}, MaxAnswer+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > MaxAnswer {
+		return errors.New("the server's answer is too large")
+	}
+	if resp.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &e) != nil || e.Error == "" {
+			e.Error = http.StatusText(resp.StatusCode)
+		}
+		ce := &Error{Status: resp.StatusCode, Message: e.Error}
+		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+			if off := c.now().Sub(t); off.Abs() > time.Minute {
+				ce.ClockOff = off
+			}
+		}
+		return ce
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("the server's answer is not what this call gives: %w", err)
+	}
+	return nil
+}
+
+// progress reads an answer, putting its stall timer off each time a part comes.
+type progress struct {
+	r     io.Reader
+	stall *time.Timer
+}
+
+func (p *progress) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.stall.Reset(StallTimeout)
+	}
+	return n, err
+}
