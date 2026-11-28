@@ -452,3 +452,22 @@ func TestNextAfterAForeignState(t *testing.T) {
 		t.Fatalf("a draft after a removed admin's state: %s", out)
 	}
 }
+
+// Nor a job: its computers would come from the groups of a removed administrator's state.
+func TestNoJobOnAForeignState(t *testing.T) {
+	w, o3, _ := withState(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
+	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("", "")
+	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	script := srv.File(w.anna.account, acme, []byte("Write-Output 'x'\n"))
+	srv.Draft(w.anna.account, acme, "job", jobDraftOf(script, []string{}, []string{"office"}))
+	out, err := w.anna.run("1\nyes\n", "sign", "Acme")
+	if err == nil || !strings.Contains(err.Error(), "nothing is added to it") {
+		t.Fatalf("a job on a removed admin's state: %v\n%s", err, out)
+	}
+}
