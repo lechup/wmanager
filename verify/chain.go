@@ -139,9 +139,11 @@ func (c *Chain) company(what, company string) error {
 	return nil
 }
 
-// VerifyState checks a state (checks 1 to 6): its form, its company, an administrator's signature, and a serial
-// higher than the last one the computer has.
-func (c *Chain) VerifyState(s Signed, lastSerial int64) (*State, error) {
+// VerifyState checks a state to take (checks 1 to 6): its form, its company, a signature by a key of the newest
+// admin list, which it must name, and a position after the one of the state held (a later admin list, or the same
+// one with a higher serial). A state signed under an earlier list isn't taken any more, even by a key still in the
+// newest: a key removed since could have signed it.
+func (c *Chain) VerifyState(s Signed, held Position) (*State, error) {
 	if _, err := checkSignedBy(s, c.Current().keys(), TypeState); err != nil {
 		return nil, fmt.Errorf("state: %w", err)
 	}
@@ -152,8 +154,32 @@ func (c *Chain) VerifyState(s Signed, lastSerial int64) (*State, error) {
 	if err := c.company("state", st.Company); err != nil {
 		return nil, err
 	}
-	if st.Serial <= lastSerial {
-		return nil, bad("state %d is not newer than %d", st.Serial, lastSerial)
+	if cur := c.Current().Sequence; st.Admins != cur {
+		return nil, bad("state %d is signed under admin list %d, not the newest, %d", st.Serial, st.Admins, cur)
+	}
+	if !held.Before(st.Position()) {
+		return nil, bad("state %d (admin list %d) is not newer than %d (admin list %d)", st.Serial, st.Admins,
+			held.Serial, held.Admins)
+	}
+	return st, nil
+}
+
+// CheckState checks a state signed under any admin list of the chain, as when a state held is checked again:
+// signed by a key of the list it names, of the chain's company. It says nothing of whether it is newer than
+// another; a state to take goes through VerifyState.
+func (c *Chain) CheckState(s Signed) (*State, error) {
+	st, err := ParseState(s.Statement)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.company("state", st.Company); err != nil {
+		return nil, err
+	}
+	if st.Admins > int64(len(c.Lists)) {
+		return nil, bad("state %d is signed under admin list %d, after the newest held, %d", st.Serial, st.Admins, len(c.Lists))
+	}
+	if _, err := checkSignedBy(s, c.Lists[st.Admins-1].keys(), TypeState); err != nil {
+		return nil, fmt.Errorf("state: %w", err)
 	}
 	return st, nil
 }

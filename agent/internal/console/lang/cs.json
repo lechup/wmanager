@@ -28,6 +28,7 @@
  "status.held": "Seznamy správců: %d. Stav: %s.",
  "status.nostate": "zatím žádný",
  "status.notenrolled": "Tento počítač není zaregistrován. Spusťte wmanager-agent jako správce, abyste ho zaregistrovali.",
+ "status.position": "%d, pod seznamem správců %d",
  "status.service": "Služba %s: %s.",
  "uninstall.cancelled": "Nic nebylo odebráno.",
  "uninstall.confirm": "Odebrat wmanager-agent z tohoto počítače: jeho službu, klíč a složku? Bude nutné ho znovu zaregistrovat. Zadejte %s pro odebrání:",

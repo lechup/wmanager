@@ -211,7 +211,7 @@ func TestUpdateRefusesRollbackAndFork(t *testing.T) {
 		t.Fatalf("a longer chain: %v", err)
 	}
 	// K's state is refused by the chain held.
-	if _, err := held.VerifyState(sign(t, k, marshal(t, state(t, c, 1000))), 999); !errors.Is(err, verify.ErrSignature) {
+	if _, err := held.VerifyState(sign(t, k, marshal(t, state(t, c, 1000))), verify.Position{Admins: 4, Serial: 999}); !errors.Is(err, verify.ErrSignature) {
 		t.Fatalf("a state signed by a removed key: %v", err)
 	}
 }
@@ -257,7 +257,7 @@ func TestStrictForm(t *testing.T) {
 
 func state(t *testing.T, c *company, serial int64) verify.State {
 	t.Helper()
-	return verify.State{Format: 1, Type: "state", SignedAt: now, Company: c.id(), Serial: serial,
+	return verify.State{Format: 1, Type: "state", SignedAt: now, Company: c.id(), Admins: int64(len(c.lists)), Serial: serial,
 		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
 		Computers: []verify.Computer{{ID: strings.Repeat("cd", 32), Name: "OFFICE-03", Groups: []string{"office"}}},
 		Files:     map[string]string{"groups/office/choco-reqs.txt": strings.Repeat("ef", 32)},
@@ -273,25 +273,25 @@ func TestState(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := sign(t, c.anna, marshal(t, state(t, c, 42)))
-	if st, err := ch.VerifyState(s, 41); err != nil || st.Serial != 42 {
+	if st, err := ch.VerifyState(s, verify.Position{Admins: 1, Serial: 41}); err != nil || st.Serial != 42 {
 		t.Fatalf("a good state: %v", err)
 	}
-	if _, err := ch.VerifyState(s, 42); !errors.Is(err, verify.ErrStatement) {
+	if _, err := ch.VerifyState(s, verify.Position{Admins: 1, Serial: 42}); !errors.Is(err, verify.ErrStatement) {
 		t.Fatalf("a state not newer than the last: %v", err)
 	}
 	other := newCompany(t)
 	// The same administrator's key signs for two companies: a statement of one is refused by the other.
 	st := state(t, other, 50)
-	if _, err := ch.VerifyState(sign(t, c.anna, marshal(t, st)), 0); !errors.Is(err, verify.ErrStatement) {
+	if _, err := ch.VerifyState(sign(t, c.anna, marshal(t, st)), verify.Position{}); !errors.Is(err, verify.ErrStatement) {
 		t.Fatalf("a state of another company: %v", err)
 	}
-	if _, err := ch.VerifyState(sign(t, newKey(t, verify.ES256), marshal(t, state(t, c, 43))), 0); !errors.Is(err, verify.ErrSignature) {
+	if _, err := ch.VerifyState(sign(t, newKey(t, verify.ES256), marshal(t, state(t, c, 43))), verify.Position{}); !errors.Is(err, verify.ErrSignature) {
 		t.Fatalf("a state signed by a stranger: %v", err)
 	}
 	// A state with a changed byte after signing.
 	changed := sign(t, c.anna, marshal(t, state(t, c, 44)))
 	changed.Statement = []byte(strings.Replace(string(changed.Statement), "OFFICE-03", "OFFICE-04", 1))
-	if _, err := ch.VerifyState(changed, 0); !errors.Is(err, verify.ErrSignature) {
+	if _, err := ch.VerifyState(changed, verify.Position{}); !errors.Is(err, verify.ErrSignature) {
 		t.Fatalf("a changed state: %v", err)
 	}
 	for name, mod := range map[string]func(*verify.State){
@@ -304,6 +304,7 @@ func TestState(t *testing.T) {
 		"a name with a newline": func(s *verify.State) { s.Computers[0].Name = "OFFICE\n03" },
 		"a bad group":           func(s *verify.State) { s.Computers[0].Groups = []string{"../x"} },
 		"serial 0":              func(s *verify.State) { s.Serial = 0 },
+		"admin list 0":          func(s *verify.State) { s.Admins = 0 },
 		"a secret's bad hash":   func(s *verify.State) { s.Secrets = map[string]string{"x": "00"} },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -314,8 +315,39 @@ func TestState(t *testing.T) {
 			}
 		})
 	}
+	// Ordered by the admin list first: under a later list, newer whatever its serial; under an earlier one, never
+	// taken, even signed by a key still in the newest
+	c.lists = append(c.lists, c.next(c.anna, verify.Administrator{Name: "Anna", Keys: []verify.Key{c.anna.ListKey()}},
+		verify.Administrator{Name: "Bob", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()}}))
+	ch2, err := verify.VerifyChain(c.fingerprint(), c.lists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	under2 := sign(t, c.anna, marshal(t, state(t, c, 1)))
+	if st, err := ch2.VerifyState(under2, verify.Position{Admins: 1, Serial: 1 << 40}); err != nil || st.Admins != 2 {
+		t.Fatalf("a state under a later list, a lower serial: %v", err)
+	}
+	if _, err := ch2.VerifyState(s, verify.Position{}); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a state under an earlier list: %v", err)
+	}
+	if _, err := ch2.VerifyState(under2, verify.Position{Admins: 2, Serial: 1}); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("the same position: %v", err)
+	}
+	// Checked again under the list it names: the earlier state, by a key of that list
+	if st, err := ch2.CheckState(s); err != nil || st.Admins != 1 {
+		t.Fatalf("a held state under an earlier list: %v", err)
+	}
+	ahead := state(t, c, 2)
+	ahead.Admins = 3
+	if _, err := ch2.CheckState(sign(t, c.anna, marshal(t, ahead))); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a state under a list after the newest: %v", err)
+	}
+	if _, err := ch2.CheckState(sign(t, newKey(t, verify.ES256), marshal(t, state(t, c, 3)))); !errors.Is(err, verify.ErrSignature) {
+		t.Fatalf("a state checked again, signed by a stranger: %v", err)
+	}
+
 	// An admin list given where a state is expected.
-	if _, err := ch.VerifyState(c.lists[0], 0); !errors.Is(err, verify.ErrStatement) {
+	if _, err := ch.VerifyState(c.lists[0], verify.Position{}); !errors.Is(err, verify.ErrStatement) {
 		t.Fatalf("an admin list as a state: %v", err)
 	}
 }
@@ -510,12 +542,12 @@ func TestUnsignedInputStaysSmall(t *testing.T) {
 	s := sign(t, c.anna, marshal(t, state(t, c, 3)))
 	big := s
 	big.ClientDataJSON = []byte(`{"type":"` + strings.Repeat("x", 9<<20) + `"}`)
-	if _, err := ch.VerifyState(big, 0); err == nil || len(err.Error()) > 300 {
+	if _, err := ch.VerifyState(big, verify.Position{}); err == nil || len(err.Error()) > 300 {
 		t.Fatalf("large unsigned client data: %d bytes of error", len(err.Error()))
 	}
 	odd := s
 	odd.Key = "\n\x1b[31mFAKE"
-	if _, err := ch.VerifyState(odd, 0); err == nil || strings.ContainsAny(err.Error(), "\n\x1b") {
+	if _, err := ch.VerifyState(odd, verify.Position{}); err == nil || strings.ContainsAny(err.Error(), "\n\x1b") {
 		t.Fatalf("a key id with control characters reached the message: %q", err)
 	}
 	for _, server := range []string{"https://WM.example.com", "https://wm.example.com/", "https://wm.example.com?", "https://wm.example.com#", "https://wm.example.com:0443"} {

@@ -1125,7 +1125,7 @@ func TestStatesAPI(t *testing.T) {
 	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
 	state := func(serial int64, server string) verify.Signed {
 		raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
-			Company: company, Serial: serial, Server: server, Release: strings.Repeat("ab", 32), Computers: []verify.Computer{},
+			Company: company, Admins: 1, Serial: serial, Server: server, Release: strings.Repeat("ab", 32), Computers: []verify.Computer{},
 			Files:   map[string]string{"groups/office/hello.ps1": hex.EncodeToString(h[:])},
 			Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
 		s, err := anna.SignStatement(raw, softkey.Options{})
@@ -1154,7 +1154,7 @@ func TestStatesAPI(t *testing.T) {
 		t.Fatalf("the state: %d %s", code, out)
 	}
 	ch, _ := verify.VerifyChain(verify.Fingerprint(s1.Hash()), []verify.Signed{s1})
-	if _, err := ch.VerifyState(*got.State, 0); err != nil {
+	if _, err := ch.VerifyState(*got.State, verify.Position{}); err != nil {
 		t.Fatalf("the state as handed out: %v", err)
 	}
 	if code, out := e.api("GET", "companies/"+acme+"/drafts", tok, nil); code != http.StatusOK || strings.Contains(string(out), draft) {
@@ -1322,7 +1322,11 @@ func (e *env) agentCall(method, path, authz string, body any) (int, []byte) {
 }
 
 func (a *fakeAgent) poll(lists int, serial int64) (int, []byte) {
-	path := fmt.Sprintf("/api/agent/v1/poll?lists=%d&serial=%d", lists, serial)
+	admins := int64(0)
+	if serial > 0 {
+		admins = 1 // the tests' states are under the first admin list
+	}
+	path := fmt.Sprintf("/api/agent/v1/poll?lists=%d&admins=%d&serial=%d", lists, admins, serial)
 	return a.e.agentCall(http.MethodGet, strings.TrimPrefix(path, "/api/agent/v1/"), a.authorization(http.MethodGet, path, a.e.clock.now(), nil), nil)
 }
 
@@ -1410,26 +1414,26 @@ func TestAgentAPI(t *testing.T) {
 	}
 
 	// Refusals of a signed request: a replay, a time too far, another computer's key, an unknown computer.
-	path := "/api/agent/v1/poll?lists=1&serial=0"
+	path := "/api/agent/v1/poll?lists=1&admins=0&serial=0"
 	authz := pc.authorization(http.MethodGet, path, e.clock.now(), nil)
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&serial=0", authz, nil); code != http.StatusOK {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&admins=0&serial=0", authz, nil); code != http.StatusOK {
 		t.Fatal("a signed poll")
 	}
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&serial=0", authz, nil); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&admins=0&serial=0", authz, nil); code != http.StatusUnauthorized {
 		t.Fatal("a replayed poll")
 	}
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&serial=0", pc.authorization(http.MethodGet, path, e.clock.now().Add(-10*time.Minute), nil), nil); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&admins=0&serial=0", pc.authorization(http.MethodGet, path, e.clock.now().Add(-10*time.Minute), nil), nil); code != http.StatusUnauthorized {
 		t.Fatal("a poll of 10 minutes ago")
 	}
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&serial=0", authz, nil); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&admins=0&serial=0", authz, nil); code != http.StatusUnauthorized {
 		t.Fatal("a signature over another query")
 	}
 	stranger := newAgent(t, e)
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&serial=0", stranger.authorization(http.MethodGet, path, e.clock.now(), nil), nil); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&admins=0&serial=0", stranger.authorization(http.MethodGet, path, e.clock.now(), nil), nil); code != http.StatusUnauthorized {
 		t.Fatal("an unknown computer")
 	}
 	forged := strings.Replace(stranger.authorization(http.MethodGet, path, e.clock.now(), nil), stranger.id, pc.id, 1)
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&serial=0", forged, nil); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&admins=0&serial=0", forged, nil); code != http.StatusUnauthorized {
 		t.Fatal("another key under the computer's id")
 	}
 	// The last contact is kept.
@@ -1538,9 +1542,9 @@ func TestAgentAPIRefusals(t *testing.T) {
 	}
 
 	// A replay with the signature's other form (s and n-s both verify) is still a replay.
-	path := "/api/agent/v1/poll?lists=0&serial=0"
+	path := "/api/agent/v1/poll?lists=0&admins=0&serial=0"
 	ts, sig := pc.sign(http.MethodGet, path, e.clock.now(), nil)
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&serial=0", "WM-Agent id="+pc.id+", time="+ts+", sig="+base64.StdEncoding.EncodeToString(sig), nil); code != http.StatusOK {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&admins=0&serial=0", "WM-Agent id="+pc.id+", time="+ts+", sig="+base64.StdEncoding.EncodeToString(sig), nil); code != http.StatusOK {
 		t.Fatal("a signed poll")
 	}
 	var parts struct{ R, S *big.Int }
@@ -1549,7 +1553,7 @@ func TestAgentAPIRefusals(t *testing.T) {
 	}
 	parts.S.Sub(elliptic.P256().Params().N, parts.S)
 	other2, _ := asn1.Marshal(parts)
-	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&serial=0", "WM-Agent id="+pc.id+", time="+ts+", sig="+base64.StdEncoding.EncodeToString(other2), nil); code != http.StatusUnauthorized {
+	if code, _ := e.agentCall(http.MethodGet, "poll?lists=0&admins=0&serial=0", "WM-Agent id="+pc.id+", time="+ts+", sig="+base64.StdEncoding.EncodeToString(other2), nil); code != http.StatusUnauthorized {
 		t.Fatalf("a replay with the other form of the signature: %d", code)
 	}
 
@@ -1560,7 +1564,7 @@ func TestAgentAPIRefusals(t *testing.T) {
 	e.api("POST", "companies/"+acme+"/chain", tok, s1)
 	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
 	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
-		Company: company, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
 		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1", Files: map[string]string{}},
 		Secrets: map[string]string{}})
 	st, _ := anna.SignStatement(raw, softkey.Options{})

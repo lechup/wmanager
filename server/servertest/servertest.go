@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -216,6 +219,30 @@ func (s *Server) SubmitState(account, company string, signed verify.Signed) {
 		s.t.Fatal(err)
 	}
 	s.panel.Hub.Notify(company)
+}
+
+// NewestState is the company's newest state as the server keeps it (nil when there is none), parsed, whatever the
+// admin list it is signed under.
+func (s *Server) NewestState(company string) *verify.State {
+	s.t.Helper()
+	var raw []byte
+	err := storetest.Superuser(s.t, s.Store).QueryRow(context.Background(), `SELECT signed FROM statements
+	    WHERE company_id = $1 AND type = 'state' ORDER BY admins DESC, serial DESC LIMIT 1`, company).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var signed verify.Signed
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		s.t.Fatal(err)
+	}
+	st, err := verify.ParseState(signed.Statement)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return st
 }
 
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.

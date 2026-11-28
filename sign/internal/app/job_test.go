@@ -140,7 +140,7 @@ func TestSecretSet(t *testing.T) {
 	w, _, _ := withState(t)
 	w.anna.secrets = []string{"new pw", "new pw"}
 	out := w.anna.must("yes\n", "secret", "set", "Acme", "wifi")
-	if !strings.Contains(out, "State 2 of Acme") || !strings.Contains(out, "~ wifi (a new value)") || !strings.Contains(out, "State 2 of Acme is signed") {
+	if !strings.Contains(out, "State 2 (admin list 1) of Acme") || !strings.Contains(out, "~ wifi (a new value)") || !strings.Contains(out, "State 2 (admin list 1) of Acme is signed") {
 		t.Fatalf("secret set: %s", out)
 	}
 	w.anna.secrets = []string{"vpn pw", "vpn pw"}
@@ -202,13 +202,13 @@ func TestStopShowsTheSignedJob(t *testing.T) {
 func TestStopAJobOfARemovedAdmin(t *testing.T) {
 	w, o3, _ := withState(t)
 	srv, acme := w.srv, w.company
-	w.anna.must("Bob\n"+w.bobKey+"\nyes\n", "admins", "add", "Acme")
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
 	w.bob.must("", "")
 	script := srv.File(w.bob.account, acme, []byte("Write-Output 'x'\n"))
 	srv.Draft(w.bob.account, acme, "job", jobDraftOf(script, []string{o3.ID}, nil))
 	w.bob.must("1\nyes\n", "sign", "Acme")
 	js, _ := jobsOf(t, w)
-	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
 	srv.Draft(w.anna.account, acme, "stop", map[string]any{"job": js[0].ID, "computers": []string{o3.ID}})
 	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "by Bob, which runs") || !strings.Contains(out, "The stop of job") {
 		t.Fatalf("stopping a removed admin's job: %s", out)

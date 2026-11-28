@@ -84,7 +84,7 @@ func (e *env) state(by *softkey.Key, serial int64, srv string, files map[string]
 		secrets = map[string]string{}
 	}
 	raw, err := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: time.Now().UTC().Truncate(time.Second),
-		Company: e.chain.CompanyID(), Serial: serial, Server: srv, Release: strings.Repeat("ab", 32),
+		Company: e.chain.CompanyID(), Admins: int64(len(e.chain.Lists)), Serial: serial, Server: srv, Release: strings.Repeat("ab", 32),
 		Computers: []verify.Computer{}, Files: fs, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
 		Secrets: secrets})
 	if err != nil {
@@ -244,5 +244,59 @@ func TestNoChainYet(t *testing.T) {
 	ctx := context.Background()
 	if _, err := SubmitState(ctx, e.s, server, e.outside, e.other, e.state(e.key, 1, server, nil, nil), "", nil); !errors.Is(err, ErrNoChain) {
 		t.Fatalf("a company without a chain: %v", err)
+	}
+}
+
+// States are ordered by the admin list they are signed under, then by their serial: after a new list, only a state
+// under it is kept, and it is the newest whatever its serial.
+func TestStatePosition(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 50, server, nil, nil), "", nil); err != nil {
+		t.Fatal(err)
+	}
+	old := e.state(e.key, 51, server, nil, nil) // under list 1, signed before the next list
+	// The next list, Anna's key kept
+	h := e.chain.Signed[0].Hash()
+	raw, _ := verify.Marshal(verify.Admins{Format: 1, Type: "admins", SignedAt: time.Now().UTC().Truncate(time.Second),
+		Company: e.chain.CompanyID(), Sequence: 2, Previous: hex.EncodeToString(h[:]),
+		Administrators: []verify.Administrator{{Name: "Anna", Keys: []verify.Key{e.key.ListKey()}}}})
+	next, _ := e.key.SignStatement(raw, softkey.Options{})
+	ch, err := chains.Append(ctx, e.s, e.admin, e.company, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.chain = ch
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, old, "", nil); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a state under the earlier list, after the next one: %v", err)
+	}
+	// The newest state is under list 1: not sent to a computer, which holds list 2 and wouldn't take it
+	if got, err := NewerThan(ctx, e.s, e.company, verify.Position{}); err != nil || got != nil {
+		t.Fatalf("a state under an earlier list sent: %v %v", got, err)
+	}
+	// Under list 2, serials count again: 50 again, then a lower one isn't newer
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 5, server, nil, nil), "", nil); err != nil {
+		t.Fatalf("a state under the next list, a lower serial: %v", err)
+	}
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 50, server, nil, nil), "", nil); err != nil {
+		t.Fatalf("serial 50 under list 2 too: %v", err)
+	}
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 7, server, nil, nil), "", nil); !errors.Is(err, ErrNewer) {
+		t.Fatalf("7 after 50 under list 2: %v", err)
+	}
+	got, err := NewerThan(ctx, e.s, e.company, verify.Position{Admins: 1, Serial: 50})
+	if err != nil || got == nil {
+		t.Fatalf("newer than list 1's 50: %v %v", got, err)
+	}
+	if st, _ := verify.ParseState(got.Statement); st.Admins != 2 || st.Serial != 50 {
+		t.Fatalf("the newest: %+v", st)
+	}
+	if got, err := NewerThan(ctx, e.s, e.company, verify.Position{Admins: 2, Serial: 50}); err != nil || got != nil {
+		t.Fatalf("nothing newer than the newest: %v %v", got, err)
+	}
+	if newest, _ := NewestState(ctx, e.s, e.admin, e.company); newest == nil {
+		t.Fatal("no newest state")
+	} else if st, _ := verify.ParseState(newest.Statement); st.Admins != 2 {
+		t.Fatalf("the newest state shown to wmanager-sign: %+v", st)
 	}
 }

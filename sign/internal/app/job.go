@@ -68,6 +68,11 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 	if held == nil {
 		return a.fail("err.nostate", show.Visible(h.Name))
 	}
+	// A removed key's state names the computers of its groups as it liked (one of its own in "finance"): a job's
+	// computers aren't taken from it
+	if b.foreign {
+		return a.fail("err.foreignbase", show.Visible(h.Name), show.Visible(b.foreignBy))
+	}
 	// The computers: those named, and those of the groups, each in the state verified here.
 	inState := map[string]bool{}
 	for _, co := range held.Computers {
@@ -287,6 +292,9 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 	if held == nil {
 		return a.fail("err.nostate", show.Visible(h.Name))
 	}
+	if b.foreign {
+		return a.fail("err.foreignbase", show.Visible(h.Name), show.Visible(b.foreignBy))
+	}
 	serial, err := a.nextSerial(b)
 	if err != nil {
 		return err
@@ -295,7 +303,7 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 		return err
 	}
 	next := *held
-	next.SignedAt, next.Serial, next.Server = a.signedAt(), serial, s.client.Server
+	next.SignedAt, next.Admins, next.Serial, next.Server = a.signedAt(), ch.Current().Sequence, serial, s.client.Server
 	next.Secrets = maps.Clone(held.Secrets)
 	next.Secrets[name] = strings.Repeat("0", 64)
 	if raw, err := verify.Marshal(next); err != nil {
@@ -308,7 +316,7 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 		return err
 	}
 	typed = append([]string{name}, typed...)
-	a.say("state.next", serial, show.Visible(h.Name), verify.Fingerprint(ch.Company))
+	a.say("state.next", serial, ch.Current().Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
 	}

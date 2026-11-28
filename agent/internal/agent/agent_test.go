@@ -96,11 +96,18 @@ func (c *company) next(t *testing.T, name string) {
 		Administrators: append(cur.Administrators, verify.Administrator{Name: name, Keys: []verify.Key{k.ListKey()}})})
 }
 
-// state is a state of the company, signed by its administrator (by another key when by is given).
+// state is a state of the company under its newest admin list, signed by its administrator (by another key when by
+// is given).
 func (c *company) state(t *testing.T, serial int64, server string, by *softkey.Key) verify.Signed {
 	t.Helper()
+	return c.stateUnder(t, int64(len(c.lists)), serial, server, by)
+}
+
+// stateUnder is a state of the company under the admin list given.
+func (c *company) stateUnder(t *testing.T, admins, serial int64, server string, by *softkey.Key) verify.Signed {
+	t.Helper()
 	raw, err := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: c.srv.Now().Truncate(time.Second),
-		Company: c.chainID, Serial: serial, Server: server, Release: strings.Repeat("ab", 32),
+		Company: c.chainID, Admins: admins, Serial: serial, Server: server, Release: strings.Repeat("ab", 32),
 		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1", Files: map[string]string{}},
 		Secrets: map[string]string{}})
 	if err != nil {
@@ -336,7 +343,8 @@ func (c *company) replace(t *testing.T, name string) {
 }
 
 // An administrator replaced after the state was signed: the state stays the computer's (it starts again with it),
-// and only the new administrator's states are taken after it.
+// and only a state signed under the new list is taken after it, whatever its serial: one signed under the earlier
+// list (by a key removed since, perhaps stolen) is never taken again, even with a higher serial.
 func TestAdminReplaced(t *testing.T) {
 	srv := servertest.New(t)
 	acme := newCompany(t, srv, "Acme")
@@ -346,20 +354,31 @@ func TestAdminReplaced(t *testing.T) {
 	if _, err := a.Step(context.Background()); err != nil || a.Held.Serial != 1 {
 		t.Fatalf("the first state: %v", err)
 	}
+	// Anna's key, stolen, signs a state with a huge serial: the computer takes it (her key is in the list)
+	stolen := acme.stateUnder(t, 1, 1<<40, srv.URL, anna)
+	if _, err := a.take(&client.News{State: &stolen}); err != nil || a.Held.Serial != 1<<40 {
+		t.Fatalf("a state of the stolen key: %v", err)
+	}
 	// The list without Anna comes alone (a poll between the list and the state, or a server holding the state back)
 	acme.replace(t, "Bob")
-	if took, err := a.Step(context.Background()); err != nil || !took || len(a.Held.Lists) != 2 || a.Held.StateLists != 1 {
-		t.Fatalf("the list without Anna: %v, %d lists, state taken with %d", err, len(a.Held.Lists), a.Held.StateLists)
+	if took, err := a.Step(context.Background()); err != nil || !took || len(a.Held.Lists) != 2 || a.Held.Admins != 1 {
+		t.Fatalf("the list without Anna: %v, %d lists, the state under list %d", err, len(a.Held.Lists), a.Held.Admins)
 	}
 	b, err := Load(a.Dir, a.Client.Key)
 	if err != nil {
 		t.Fatalf("started again after the list without Anna: %v", err)
 	}
 	b.Client.HTTP.Transport = srv.Client.Transport
-	if _, err := b.take(&client.News{State: ptr(acme.state(t, 2, srv.URL, anna))}); !errors.Is(err, ErrRefused) || b.Held.Serial != 1 {
-		t.Fatalf("a state of Anna's after the list without her: %v", err)
+	for name, st := range map[string]verify.Signed{
+		"Anna's, under the new list":            acme.stateUnder(t, 2, 1<<41, srv.URL, anna),
+		"Anna's, under the earlier list, newer": acme.stateUnder(t, 1, 1<<41, srv.URL, anna),
+	} {
+		if _, err := b.take(&client.News{State: &st}); !errors.Is(err, ErrRefused) || b.Held.Serial != 1<<40 {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
-	if _, err := b.take(&client.News{State: ptr(acme.state(t, 2, srv.URL, nil))}); err != nil || b.Held.Serial != 2 || b.Held.StateLists != 2 {
+	// Bob's, under the new list, with a serial far lower than the stolen key's: taken
+	if _, err := b.take(&client.News{State: ptr(acme.state(t, 2, srv.URL, nil))}); err != nil || b.Held.Serial != 2 || b.Held.Admins != 2 {
 		t.Fatalf("Bob's state: %v", err)
 	}
 	if _, err := Load(a.Dir, a.Client.Key); err != nil {

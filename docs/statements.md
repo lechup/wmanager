@@ -55,7 +55,7 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
 ## state
 
 ```json
-{"format": 1, "type": "state", "signed_at": "...", "company": "...", "serial": 42,
+{"format": 1, "type": "state", "signed_at": "...", "company": "...", "admins": 3, "serial": 42,
  "server": "https://wm.example.com", "release": "<hash of the release certificate (DER)>",
  "computers": [{"id": "<hash of its public key>", "name": "OFFICE-03", "groups": ["office"]}],
  "files": {"groups/office/choco-reqs.txt": "<hash>"},
@@ -63,8 +63,13 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
  "secrets": {"wifi-office": "<salted hash of the value>"}}
 ```
 
-- Signed by a key of the newest admin list; its `serial` must be higher than the last state the computer has, and at
-  most 2^53 (so a server reporting a huge serial can't make `wmanager-sign` sign the last one there is).
+- `admins` is the sequence of the admin list it is signed under, and it is signed by a key of that list. A computer
+  takes a state only under the newest list it holds, and only after the one it has: states are ordered by `admins`
+  first, then by `serial` (decided 2026-11-28). So a state under a later list replaces any under an earlier one,
+  whatever its serial: a key removed from the list, perhaps stolen, can't keep the computers by signing a state
+  with a serial no other can pass. Serials count within each list (the first state under a list is 1), so such a
+  key's serials don't use up those of the next list either. A state the computer holds is checked again under the
+  list it names. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
 - `server` is `https://host[:port]`, written in lower case, with no user, path, query or fragment: a server can't
   move the computers.
 - A computer has at most 100 groups, each once.
@@ -88,7 +93,8 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
  "secrets": ["wifi-office"]}
 ```
 
-`wmanager-sign` sets the rest: the format, type, time and company; the serial, one more than the highest it knows
+`wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one
+more than the highest it knows under that list
 (the newest state it verified and the newest it signed; it signs nothing when the computers report a newer one); the
 server, the one it is connected to; and each secret's hash, kept from the state it holds or made from a value
 typed now (again when the server lacks the value). It shows every change from the newer of the state it verified

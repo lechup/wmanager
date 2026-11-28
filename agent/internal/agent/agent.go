@@ -42,12 +42,12 @@ type Identity struct {
 type Held struct {
 	Lists []verify.Signed `json:"lists"`           // the admin chain, from the first list
 	State *verify.Signed  `json:"state,omitempty"` // the newest state
-	// Serial is the newest state's: an older or equal one is never taken again.
+	// Admins and Serial are the held state's position (the admin list it is signed under, its serial): a state is
+	// taken only after it, and only under the newest list. The state is checked again under the list it names when
+	// the agent starts: a later list may drop the key that signed it, and the state stays what the computer holds
+	// until one signed under the newest list comes.
+	Admins int64 `json:"admins,omitzero"`
 	Serial int64 `json:"serial"`
-	// StateLists is how many admin lists the chain had when the state was taken: it was checked against the newest
-	// of them, and is checked against it again when the agent starts. A later list may drop the key that signed it;
-	// the state stays what the computer holds until a newer one comes, which the newest list must have signed.
-	StateLists int `json:"state_lists,omitzero"`
 	// Checked is when news was last checked and taken.
 	Checked time.Time `json:"checked,omitzero"`
 }
@@ -159,19 +159,16 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 		return nil, fmt.Errorf("%s holds another company's chain", HeldFile)
 	}
 	if a.Held.State != nil {
-		if a.Held.StateLists < 1 || a.Held.StateLists > len(a.Held.Lists) {
-			return nil, fmt.Errorf("%s: the state was taken with %d admin lists, of %d", HeldFile, a.Held.StateLists, len(a.Held.Lists))
+		st, err := chain.CheckState(*a.Held.State)
+		if err == nil && st.Server != a.Identity.Server {
+			err = fmt.Errorf("the state names the server %q, not this one", st.Server)
 		}
-		then, err := verify.VerifyChain(verify.Fingerprint(a.Held.Lists[0].Hash()), a.Held.Lists[:a.Held.StateLists])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", HeldFile, err)
 		}
-		st, err := a.checkState(then, *a.Held.State, 0)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", HeldFile, err)
-		}
-		if st.Serial != a.Held.Serial {
-			return nil, fmt.Errorf("%s: the state's serial is %d, not %d", HeldFile, st.Serial, a.Held.Serial)
+		if st.Position() != (verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}) {
+			return nil, fmt.Errorf("%s: the state's position is %d under admin list %d, not %d under %d", HeldFile,
+				st.Serial, st.Admins, a.Held.Serial, a.Held.Admins)
 		}
 	}
 	a.chain = chain
@@ -202,10 +199,10 @@ func ReadIdentity(dir string) (*Identity, error) {
 // Chain is the company's admin chain the agent holds.
 func (a *Agent) Chain() *verify.Chain { return a.chain }
 
-// checkState checks a state against the chain: signed by its administrators, of its company, newer than serial,
-// and naming this server.
-func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, serial int64) (*verify.State, error) {
-	st, err := chain.VerifyState(s, serial)
+// checkState checks a state to take against the chain: signed under its newest admin list by one of its keys, of its
+// company, after the position held, and naming this server.
+func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, held verify.Position) (*verify.State, error) {
+	st, err := chain.VerifyState(s, held)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +218,7 @@ func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, serial int64) (
 func (a *Agent) Step(ctx context.Context) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	n, err := a.Client.Poll(ctx, len(a.Held.Lists), a.Held.Serial)
+	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial})
 	if err != nil {
 		return false, err
 	}
@@ -243,12 +240,12 @@ func (a *Agent) take(n *client.News) (bool, error) {
 	}
 	held.Lists = chain.Signed
 	if n.State != nil {
-		st, err := a.checkState(chain, *n.State, held.Serial)
+		st, err := a.checkState(chain, *n.State, verify.Position{Admins: held.Admins, Serial: held.Serial})
 		if err != nil {
 			refused = append(refused, fmt.Errorf("state: %w", err))
 		} else {
 			s := *n.State
-			held.State, held.Serial, held.StateLists = &s, st.Serial, len(chain.Signed)
+			held.State, held.Admins, held.Serial = &s, st.Admins, st.Serial
 			changed = true
 		}
 	}
@@ -260,8 +257,8 @@ func (a *Agent) take(n *client.News) (bool, error) {
 		if len(held.Lists) > len(a.Held.Lists) {
 			a.Log.Info("admin lists taken", "from", len(a.Held.Lists)+1, "to", len(held.Lists))
 		}
-		if held.Serial != a.Held.Serial {
-			a.Log.Info("state taken", "serial", held.Serial)
+		if held.Serial != a.Held.Serial || held.Admins != a.Held.Admins {
+			a.Log.Info("state taken", "serial", held.Serial, "admins", held.Admins)
 		}
 		a.chain, a.Held = chain, held
 	}

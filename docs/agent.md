@@ -75,11 +75,12 @@ by another that has the same key enrolled.
 ## Waiting for news
 
 ```
-GET /api/agent/v1/poll?lists=<admin lists held>&serial=<serial of the state held>
+GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin list>&serial=<its serial>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
-held, a state with a higher serial), else after up to 50 seconds, with nothing new. A computer has at most two polls
+held, a state after the one held: under a later admin list, or the same with a higher serial; only one under the
+newest list, the only kind the computer takes), else after up to 50 seconds, with nothing new. A computer has at most two polls
 waiting at once. The answer is
 `{"lists": [...], "state": <signed state or null>, "time": "<server time>"}`. The agent checks everything in it
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last
@@ -96,12 +97,14 @@ the computer's id.
 From a poll it takes:
 
 - the admin lists that extend its chain, each signed as the list before it requires;
-- a state signed by the chain's administrators, of its company, with a higher serial than the one held, and naming
-  this server.
+- a state signed under its newest admin list (the state names it) by one of its keys, of its company, after the
+  one held (under a later list, or the same one with a higher serial), and naming this server.
 
-The held state is checked again, when the agent starts, against the admin lists the chain had when it was taken: a
-later list may drop the key that signed it, and the state stays what the computer holds until a newer one comes,
-which the newest list must have signed. What it takes is written before it counts; what can't be written is taken
+A state under a later list is newer than any under an earlier one, whatever their serials: a key removed from the
+list (perhaps stolen) can't keep the computers by signing a state with a serial no other can pass, and a state it
+signs under the earlier list is never taken again. The held state is checked again, when the agent starts, under
+the list it names: a later list may drop the key that signed it, and the state stays what the computer holds until
+one signed under the newest list comes (`wmanager-sign` offers to sign the state again after each new list). What it takes is written before it counts; what can't be written is taken
 again from the next poll.
 
 The rest it refuses and logs, and keeps what it held; it asks again a minute later, since the server would send the

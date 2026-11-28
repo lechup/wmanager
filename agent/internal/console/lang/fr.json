@@ -28,6 +28,7 @@
  "status.held": "Listes d'administrateurs : %d. État : %s.",
  "status.nostate": "aucun pour l'instant",
  "status.notenrolled": "Cet ordinateur n'est pas inscrit. Lancez wmanager-agent en tant qu'administrateur pour l'inscrire.",
+ "status.position": "%d, sous la liste des administrateurs %d",
  "status.service": "Le service %s : %s.",
  "uninstall.cancelled": "Rien n'a été retiré.",
  "uninstall.confirm": "Retirer wmanager-agent de cet ordinateur : son service, sa clé et son dossier ? Il faudra l'inscrire à nouveau. Saisissez %s pour le retirer :",

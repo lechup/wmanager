@@ -41,6 +41,9 @@ func (a *App) addFile(ctx context.Context, which, path, local string) error {
 	if b.st == nil {
 		return a.fail("err.nostate", show.Visible(h.Name))
 	}
+	if b.foreign {
+		return a.fail("err.foreignbase", show.Visible(h.Name), show.Visible(b.foreignBy))
+	}
 	if abs, err := filepath.Abs(local); err == nil {
 		local = abs
 	}
@@ -75,7 +78,7 @@ func (a *App) addFile(ctx context.Context, which, path, local string) error {
 		return err
 	}
 	next := *b.st
-	next.SignedAt, next.Serial, next.Server = a.signedAt(), serial, s.client.Server
+	next.SignedAt, next.Admins, next.Serial, next.Server = a.signedAt(), ch.Current().Sequence, serial, s.client.Server
 	next.Files = maps.Clone(b.st.Files)
 	next.Files[path] = hexHash
 	next.Secrets = maps.Clone(b.st.Secrets)
@@ -113,7 +116,7 @@ func (a *App) addFile(ctx context.Context, which, path, local string) error {
 		}
 	}()
 
-	a.say("state.next", serial, show.Visible(h.Name), verify.Fingerprint(ch.Company))
+	a.say("state.next", serial, ch.Current().Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
 	}

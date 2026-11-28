@@ -28,6 +28,7 @@
  "status.held": "Administratorlisten: %d. Zustand: %s.",
  "status.nostate": "noch keiner",
  "status.notenrolled": "Dieser Computer ist nicht registriert. Starten Sie wmanager-agent als Administrator, um ihn zu registrieren.",
+ "status.position": "%d, unter der Administratorenliste %d",
  "status.service": "Der Dienst %s: %s.",
  "uninstall.cancelled": "Es wurde nichts entfernt.",
  "uninstall.confirm": "wmanager-agent von diesem Computer entfernen: seinen Dienst, seinen Schlüssel und seinen Ordner? Er muss danach erneut registriert werden. Geben Sie %s ein, um ihn zu entfernen:",

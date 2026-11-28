@@ -128,7 +128,7 @@ func TestOnWindowsVM(t *testing.T) {
 
 	// A state kept on the server reaches the service
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
-		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Serial: 1, Server: srv.URL,
+		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 1, Server: srv.URL,
 		Release: strings.Repeat("ab", 32), Computers: []verify.Computer{}, Files: map[string]string{},
 		Version: verify.Version{Name: "v1", Files: map[string]string{}}, Secrets: map[string]string{}})
 	st, _ := key.SignStatement(raw, softkey.Options{})
@@ -136,13 +136,13 @@ func TestOnWindowsVM(t *testing.T) {
 	status := ""
 	for i := 0; i < 30; i++ {
 		status = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' status -lang en`)
-		if strings.Contains(status, "State held: 1.") {
+		if strings.Contains(status, "State held: 1, under admin list 1.") {
 			break
 		}
 		time.Sleep(2 * time.Second)
 	}
 	t.Log(status)
-	if !strings.Contains(status, "State held: 1.") || !strings.Contains(status, "The service wmanager: running.") ||
+	if !strings.Contains(status, "State held: 1, under admin list 1.") || !strings.Contains(status, "The service wmanager: running.") ||
 		!strings.Contains(status, fingerprint) {
 		t.Fatalf("the service didn't take the state:\n%s\n%s", status, ssh(`Get-Content "$env:ProgramData\wmanager\state\agent\agent.log" -Tail 20`))
 	}

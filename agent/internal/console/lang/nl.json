@@ -28,6 +28,7 @@
  "status.held": "Beheerderslijsten: %d. Status: %s.",
  "status.nostate": "nog geen",
  "status.notenrolled": "Deze computer is niet geregistreerd. Start wmanager-agent als beheerder om hem te registreren.",
+ "status.position": "%d, onder beheerderslijst %d",
  "status.service": "De service %s: %s.",
  "uninstall.cancelled": "Er is niets verwijderd.",
  "uninstall.confirm": "wmanager-agent van deze computer verwijderen: zijn service, zijn sleutel en zijn map? Hij moet daarna opnieuw geregistreerd worden. Typ %s om hem te verwijderen:",

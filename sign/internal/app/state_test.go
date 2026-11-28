@@ -41,10 +41,10 @@ func TestStates(t *testing.T) {
 	// Anna signs the first state: everything shown, the new computer's id typed, the secret's value typed twice.
 	w.anna.secrets = []string{"the wifi password", "the wifi password"}
 	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
-	for _, want := range []string{"State 1 of Acme", "The first state", "+ OFFICE-03 (" + office3.ID[:8] + "), groups: office",
+	for _, want := range []string{"State 1 (admin list 2) of Acme", "The first state", "+ OFFICE-03 (" + office3.ID[:8] + "), groups: office",
 		"+ groups/office/hello.ps1 (2 lines)", "1 + Write-Output 'hello'", "2 + Write-Output 'evil<U+202E>txt'",
 		"+ groups/office/choco-reqs.txt (1 lines)", "+ wifi-office", "wmanager's version: v1.0.0",
-		"+ Provision.ps1 " + strings.Repeat("cd", 32), "doesn't check the release certificate", "State 1 of Acme is signed"} {
+		"+ Provision.ps1 " + strings.Repeat("cd", 32), "doesn't check the release certificate", "State 1 (admin list 2) of Acme is signed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the first state doesn't show %q:\n%s", want, out)
 		}
@@ -69,8 +69,8 @@ func TestStates(t *testing.T) {
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{office7},
 		map[string]string{"groups/office/hello.ps1": script2, "groups/office/choco-reqs.txt": list}, "wifi-office"))
 	out = w.bob.must("1\n"+strings.ToUpper(office7.ID[:8])+"\nyes\n", "sign", "Acme")
-	for _, want := range []string{"State 2 of Acme", "+ OFFICE-07", "- OFFICE-03", "~ groups/office/hello.ps1 (+1 -1)",
-		"2 - Write-Output 'evil<U+202E>txt'", "2 + Write-Output 'bye'", "State 2 of Acme is signed"} {
+	for _, want := range []string{"State 2 (admin list 2) of Acme", "+ OFFICE-07", "- OFFICE-03", "~ groups/office/hello.ps1 (+1 -1)",
+		"2 - Write-Output 'evil<U+202E>txt'", "2 + Write-Output 'bye'", "State 2 (admin list 2) of Acme is signed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the second state doesn't show %q:\n%s", want, out)
 		}
@@ -127,7 +127,7 @@ func TestStateRefusals(t *testing.T) {
 	}
 	w.anna.rewriteState = nil
 	w.anna.secrets = []string{"v", "v"}
-	if out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "State 1 of Acme is signed") {
+	if out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme"); !strings.Contains(out, "State 1 (admin list 1) of Acme is signed") {
 		t.Fatalf("the state: %s", out)
 	}
 	if n := srv.Drafts(w.anna.account, acme); n != 0 {
@@ -242,7 +242,7 @@ func TestHiddenStates(t *testing.T) {
 	}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{"a.txt": srv.File(w.anna.account, acme, []byte("a\n"))}))
 	out := w.anna.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
-	if !strings.Contains(out, "State 4 of Acme") || !strings.Contains(out, "+ STOLEN") || strings.Contains(out, "+ a.txt") {
+	if !strings.Contains(out, "State 4 (admin list 2) of Acme") || !strings.Contains(out, "+ STOLEN") || strings.Contains(out, "+ a.txt") {
 		t.Fatalf("the next state after one hidden: %s", out)
 	}
 }
@@ -260,7 +260,7 @@ func TestStateOfARemovedAdmin(t *testing.T) {
 	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
 	out := w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
-	if !strings.Contains(out, "signed by Bob, whose key is no longer in the admin list") || !strings.Contains(out, "State 2 of Acme is signed") ||
+	if !strings.Contains(out, "signed by Bob, whose key is no longer in the admin list") || !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") ||
 		!strings.Contains(out, "computers that have state 1, signed by Bob, removed since") {
 		t.Fatalf("after a removed admin's state: %s", out)
 	}
@@ -314,8 +314,8 @@ func TestStateSignedHereAndAnother(t *testing.T) {
 			srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, o7}, map[string]string{}, "wifi"))
 			w.anna.secrets = []string{"pw2", "pw2"}
 			out = w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
-			for _, want := range []string{"State 2 of Acme", "+ OFFICE-03", "What it changes for the computers that have state 1 signed here",
-				"+ OFFICE-07", "State 2 of Acme is signed"} {
+			for _, want := range []string{"State 2 (admin list 2) of Acme", "+ OFFICE-03", "What it changes for the computers that have state 1 signed here",
+				"+ OFFICE-07", "State 2 (admin list 2) of Acme is signed"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("Anna's next state doesn't show %q:\n%s", want, out)
 				}
@@ -339,7 +339,7 @@ func TestSecretValueLost(t *testing.T) {
 	w.anna.secrets = []string{"pw", "pw"}
 	out := w.anna.must("1\nyes\n", "sign", "Acme")
 	if !strings.Contains(out, "lacks the value of the secret wifi") || !strings.Contains(out, "~ wifi (a new value)") ||
-		!strings.Contains(out, "State 2 of Acme is signed") {
+		!strings.Contains(out, "State 2 (admin list 1) of Acme is signed") {
 		t.Fatalf("the next state: %s", out)
 	}
 }
@@ -358,11 +358,116 @@ func TestRemovedAdminsStateNotUndoneUnseen(t *testing.T) {
 	w.bob.must("", "")
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{}))
 	w.bob.must("1\nyes\n", "sign", "Acme")
-	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
 	out := w.anna.must("1\nyes\n", "sign", "Acme")
 	i := strings.Index(out, "computers that have state 2, signed by Bob")
-	if i < 0 || !strings.Contains(out[i:], "+ STOLEN") || !strings.Contains(out, "State 3 of Acme is signed") {
+	if i < 0 || !strings.Contains(out[i:], "+ STOLEN") || !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") {
 		t.Fatalf("Bob's state undone unseen: %s", out)
+	}
+}
+
+// After a new admin list, the state held is signed again under it, the same in all else: offered at once, or later
+// with restate. Until then the server's newest state is under the earlier list, and that is said.
+func TestRestate(t *testing.T) {
+	w, _, _ := withState(t)
+	out := w.anna.must("Bob\n"+w.bobKey+"\nyes\nyes\n", "admins", "add", "Acme")
+	if !strings.Contains(out, "take no other state until one is signed under admin list 2") || !strings.Contains(out, "State 1 (admin list 2) of Acme is signed") {
+		t.Fatalf("offered after the list: %s", out)
+	}
+	if st := w.srv.NewestState(w.company); st.Admins != 2 || st.Serial != 1 || len(st.Computers) != 2 {
+		t.Fatalf("the state signed again: %+v", st)
+	}
+	if out := w.anna.must("", "restate", "Acme"); !strings.Contains(out, "signed under admin list 2 already") {
+		t.Fatalf("restate with nothing to do: %s", out)
+	}
+	// Bob removed, the offer declined: the newest state is under list 2, and restate signs it again under list 3
+	w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
+	if out := w.anna.must("", ""); !strings.Contains(out, "signed under admin list 2: the computers keep it") {
+		t.Fatalf("the newest state under an earlier list: %s", out)
+	}
+	if out := w.anna.must("yes\n", "restate", "Acme"); !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") {
+		t.Fatalf("restate: %s", out)
+	}
+	if st := w.srv.NewestState(w.company); st.Admins != 3 || st.Serial != 1 {
+		t.Fatalf("restated: %+v", st)
+	}
+}
+
+// A state signed by an administrator removed since isn't signed again under the new list (it would reach the
+// computers that never took it, unseen); its serials take none of the new list's.
+func TestRestateNotAForeignState(t *testing.T) {
+	w, o3, _ := withState(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
+	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.bob.must("1\nyes\n", "sign", "Acme") // Bob's 2 under list 2
+	w.anna.must("", "")                    // Anna has seen Bob's states
+	out := w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	if !strings.Contains(out, "was signed by Bob, whose key is no longer in the admin list: it isn't signed again") ||
+		strings.Contains(out, "Sign the same state again") {
+		t.Fatalf("offered a removed admin's state: %s", out)
+	}
+	if _, err := w.anna.run("", "restate", "Acme"); err == nil {
+		t.Fatal("restate signed a removed admin's state")
+	}
+	// The next state from a draft repeating Bob's: the first under list 3, shown whole (not "nothing changes"
+	// from Bob's), and lost on its way to the server
+	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.anna.drop = true
+	if _, err := w.anna.run("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil {
+		t.Fatal("a state lost on its way")
+	}
+	w.anna.drop = false
+	// The server behind, with Bob's state: it gets Anna's
+	out = w.anna.must("", "")
+	if !strings.Contains(out, "is behind") {
+		t.Fatalf("the server behind with a removed admin's state: %s", out)
+	}
+	if st := srv.NewestState(acme); st.Admins != 3 || st.Serial != 1 || len(st.Computers) != 2 {
+		t.Fatalf("the newest after the push: %+v", st)
+	}
+}
+
+// After a removal, a draft is shown whole when the state held is a removed administrator's: what it changes from
+// that state says nothing of what an administrator signed.
+func TestNextAfterAForeignState(t *testing.T) {
+	w, o3, _ := withState(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
+	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("", "")
+	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	out := w.anna.must("1\n"+o3.ID[:8]+"\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "is shown whole, not as changes from it") || !strings.Contains(out, "+ STOLEN") ||
+		strings.Contains(out, "Nothing changes") || !strings.Contains(out, "State 1 (admin list 3) of Acme is signed") {
+		t.Fatalf("a draft after a removed admin's state: %s", out)
+	}
+}
+
+// Nor a job: its computers would come from the groups of a removed administrator's state.
+func TestNoJobOnAForeignState(t *testing.T) {
+	w, o3, _ := withState(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	stolen := verify.Computer{ID: computerID("STOLEN"), Name: "STOLEN", Groups: []string{"office"}}
+	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{o3, stolen}, map[string]string{}))
+	w.bob.must("1\n"+stolen.ID[:8]+"\nyes\n", "sign", "Acme")
+	w.anna.must("", "")
+	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	script := srv.File(w.anna.account, acme, []byte("Write-Output 'x'\n"))
+	srv.Draft(w.anna.account, acme, "job", jobDraftOf(script, []string{}, []string{"office"}))
+	out, err := w.anna.run("1\nyes\n", "sign", "Acme")
+	if err == nil || !strings.Contains(err.Error(), "nothing is added to it") {
+		t.Fatalf("a job on a removed admin's state: %v\n%s", err, out)
 	}
 }

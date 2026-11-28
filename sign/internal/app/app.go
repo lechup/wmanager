@@ -147,6 +147,10 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		if len(args) == 1 {
 			return a.signDraft(ctx, args[0])
 		}
+	case "restate":
+		if len(args) == 1 {
+			return a.restateCmd(ctx, args[0])
+		}
 	case "add-file":
 		if len(args) == 3 {
 			return a.addFile(ctx, args[0], args[1], args[2])

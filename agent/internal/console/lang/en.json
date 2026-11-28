@@ -28,6 +28,7 @@
  "status.held": "Admin lists held: %d. State held: %s.",
  "status.nostate": "none yet",
  "status.notenrolled": "This computer is not enrolled. Run wmanager-agent as an administrator to enroll it.",
+ "status.position": "%d, under admin list %d",
  "status.service": "The service %s: %s.",
  "uninstall.cancelled": "Nothing was removed.",
  "uninstall.confirm": "Remove wmanager-agent from this computer: its service, its key and its folder? It will have to be enrolled again. Type %s to remove it:",

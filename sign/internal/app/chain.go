@@ -580,7 +580,7 @@ func (a *App) signNext(ctx context.Context, s *session, c api.Company, h *home.C
 		return err
 	}
 	a.say("admins.signed", parsed.Sequence, show.Visible(h.Name))
-	return nil
+	return a.restate(ctx, s, c, h, longer, true)
 }
 
 func hasKey(l *verify.Admins, id string) bool {

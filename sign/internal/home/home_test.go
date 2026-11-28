@@ -154,7 +154,7 @@ func TestToken(t *testing.T) {
 
 func signedState(t *testing.T, k *softkey.Key, company string, serial int64, name string) *verify.Signed {
 	t.Helper()
-	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: time.Now().UTC().Truncate(time.Second),
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", Admins: 1, SignedAt: time.Now().UTC().Truncate(time.Second),
 		Company: company, Serial: serial, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
 		Computers: []verify.Computer{}, Files: map[string]string{"a": strings.Repeat("cd", 32)},
 		Version: verify.Version{Name: name, Files: map[string]string{}}, Secrets: map[string]string{}})

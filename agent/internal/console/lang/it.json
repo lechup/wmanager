@@ -28,6 +28,7 @@
  "status.held": "Liste di amministratori: %d. Stato: %s.",
  "status.nostate": "nessuno per ora",
  "status.notenrolled": "Questo computer non è registrato. Avvia wmanager-agent come amministratore per registrarlo.",
+ "status.position": "%d, sotto l'elenco degli amministratori %d",
  "status.service": "Il servizio %s: %s.",
  "uninstall.cancelled": "Non è stato rimosso nulla.",
  "uninstall.confirm": "Rimuovere wmanager-agent da questo computer: il suo servizio, la sua chiave e la sua cartella? Andrà registrato di nuovo. Digita %s per rimuoverlo:",
