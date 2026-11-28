@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/sign/internal/api"
 	"github.com/lechup/wmanager/sign/internal/fido"
 	"github.com/lechup/wmanager/sign/internal/home"
-	"github.com/lechup/wmanager/sign/internal/show"
 )
 
 // MaxClockSkew is how far wmanager-sign's clock may be from the server's for it to sign.

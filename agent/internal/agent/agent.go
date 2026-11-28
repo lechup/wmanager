@@ -34,6 +34,8 @@ type Identity struct {
 	Company       string    `json:"company"`        // the company's id in its chain: the hash of its first admin list
 	ServerCompany string    `json:"server_company"` // the server's id of the company
 	EnrolledAt    time.Time `json:"enrolled_at"`
+	// KeyStore is where the computer's key is (on Windows, the TPM's provider or the software one).
+	KeyStore string `json:"key_store,omitempty"`
 }
 
 // Held is what the agent holds of its company, every part checked.
@@ -90,7 +92,7 @@ func (o *Offer) Check(fingerprint string) (*verify.Chain, error) {
 // Enroll enrolls the computer with the token under the name typed at it, in the company whose chain was checked,
 // and keeps its identity and the chain in dir. A computer enrolled already (its folder has an identity) isn't
 // enrolled again.
-func Enroll(ctx context.Context, dir string, c *client.Client, o *Offer, chain *verify.Chain, token, name string) (*Identity, error) {
+func Enroll(ctx context.Context, dir string, c *client.Client, o *Offer, chain *verify.Chain, token, name, keyStore string) (*Identity, error) {
 	if _, err := os.Stat(filepath.Join(dir, IdentityFile)); err == nil {
 		return nil, ErrEnrolled
 	}
@@ -105,7 +107,7 @@ func Enroll(ctx context.Context, dir string, c *client.Client, o *Offer, chain *
 		return nil, fmt.Errorf("%w (%.36s, not %.36s)", ErrCompany, got.Company, o.Company.ID)
 	}
 	id := &Identity{Server: c.Server, Computer: got.Computer, Name: name, Company: chain.CompanyID(),
-		ServerCompany: got.Company, EnrolledAt: time.Now().UTC()}
+		ServerCompany: got.Company, EnrolledAt: time.Now().UTC(), KeyStore: keyStore}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -134,13 +136,15 @@ type Agent struct {
 // Load reads the agent's folder and checks what it holds again: the chain from its first list (the company's id),
 // and the state against it.
 func Load(dir string, key client.Signer) (*Agent, error) {
+	if key == nil {
+		return nil, errors.New("no key to load the agent with")
+	}
 	a := &Agent{Dir: dir, Log: slog.New(slog.DiscardHandler)}
-	if err := read(dir, IdentityFile, &a.Identity); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotEnrolled
-		}
+	id, err := ReadIdentity(dir)
+	if err != nil {
 		return nil, err
 	}
+	a.Identity = *id
 	if err := read(dir, HeldFile, &a.Held); err != nil {
 		return nil, err
 	}
@@ -177,6 +181,19 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 	}
 	a.Client = c
 	return a, nil
+}
+
+// ReadIdentity reads what the computer is to its server, unchecked: for a status, or to know which key to open
+// before Load checks it all.
+func ReadIdentity(dir string) (*Identity, error) {
+	var id Identity
+	if err := read(dir, IdentityFile, &id); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotEnrolled
+		}
+		return nil, err
+	}
+	return &id, nil
 }
 
 // Chain is the company's admin chain the agent holds.

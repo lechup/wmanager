@@ -79,6 +79,14 @@ once rarely fit. `vm.sh stop` shuts Windows down fully over SSH: the power butto
 hibernates the kernel while Fast Startup is on (the Windows default), so a new computer name or a pending update would
 wait for a restart. Over SSH there is no console, so provisioning takes the default answers (as in a scheduled task).
 
+**wmanager-agent on a machine:** `WMANAGER_VM=pro go test ./agent/internal/e2e/` (with `WMANAGER_TEST_DATABASE_URL`,
+the machine started) runs a test server on this computer, which the machine reaches at 10.0.2.2 (QEMU's user network)
+under the name example.com, its test certificate's: the test trusts that certificate on the machine and points
+example.com there in its hosts file, for the test only. It builds `wmanager-agent.exe`, enrolls the machine at the
+console (the answers piped in, the key in the machine's TPM), checks the service runs as SYSTEM and the folder's
+security, keeps a state on the server and waits for the service to take it, then removes the agent and checks
+nothing is left.
+
 `start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
 that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and
 returns once the new one answers (it first waits for the old one to stop answering, which it still does right after

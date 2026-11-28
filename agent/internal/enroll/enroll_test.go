@@ -1,0 +1,119 @@
+package enroll
+
+import (
+	"bufio"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lechup/wmanager/agent/internal/agent"
+	"github.com/lechup/wmanager/agent/internal/console"
+	"github.com/lechup/wmanager/server/servertest"
+	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
+)
+
+type memKey struct{ k *ecdsa.PrivateKey }
+
+func (m *memKey) Public() *ecdsa.PublicKey            { return &m.k.PublicKey }
+func (m *memKey) SignDigest(d []byte) ([]byte, error) { return ecdsa.SignASN1(rand.Reader, m.k, d) }
+
+func newKey() *memKey {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return &memKey{k}
+}
+
+// company makes a company with its first admin list (Anna's, a name with a character shown as its code)
+// and returns its server id, an administrator's account and the fingerprint.
+func company(t *testing.T, srv *servertest.Server, name string) (string, string, string) {
+	t.Helper()
+	id := srv.Company(name)
+	admin := srv.Person(strings.ToLower(name)+"@example.com", id, "admin")
+	k, _ := softkey.New(verify.ES256)
+	nonce := make([]byte, 16)
+	rand.Read(nonce)
+	raw, err := verify.Marshal(verify.Admins{Format: verify.Format, Type: verify.TypeAdmins,
+		SignedAt: srv.Now().Truncate(time.Second), Nonce: hex.EncodeToString(nonce), Sequence: 1,
+		Administrators: []verify.Administrator{{Name: "Anna \u0141ukasik", Keys: []verify.Key{k.ListKey()}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := k.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.AppendList(admin, id, s)
+	return id, admin, verify.Fingerprint(s.Hash())
+}
+
+func run(t *testing.T, srv *servertest.Server, dir, input string, s Setup) (*agent.Identity, string, error) {
+	t.Helper()
+	var out strings.Builder
+	s.Console = &console.Console{In: bufio.NewReader(strings.NewReader(input)), Out: &out, Lang: "en"}
+	s.Dir, s.Transport = dir, srv.Client.Transport
+	if s.Key == nil {
+		s.Key = newKey()
+	}
+	if s.KeyNote == "" {
+		s.KeyNote, s.KeyArg = "key.tpm", "TPM 2.0"
+	}
+	id, err := Run(context.Background(), s)
+	return id, out.String(), err
+}
+
+func TestEnroll(t *testing.T) {
+	srv := servertest.New(t)
+	acme, admin, fp := company(t, srv, "Acme")
+	_, _, otherFP := company(t, srv, "Globex")
+	token := srv.EnrollmentToken(admin, acme, 5)
+
+	// Everything asked, with wrong answers first: an address, a token, the other company's fingerprint, a name
+	input := strings.Join([]string{"http://wm.example.com", srv.URL, "WRONG-TOKEN", token, otherFP, fp, "bad\tname", ""}, "\n") + "\n"
+	dir := t.TempDir()
+	id, out, err := run(t, srv, dir, input, Setup{Name: "OFFICE-03"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if id.Name != "OFFICE-03" || !strings.Contains(out, "Its id begins with "+id.Computer[:8]) {
+		t.Fatalf("the end: %+v\n%s", id, out)
+	}
+	for _, want := range []string{"That is not a server's address", "doesn't take this token", "The fingerprint doesn't match",
+		"says the token is for the company Acme", "Anna <U+0141>ukasik", "A computer's name has", "made in its TPM (TPM 2.0)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("not said: %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "‮") {
+		t.Error("a character that reorders the line was shown as it is")
+	}
+	if _, err := agent.Load(dir, nil); err == nil {
+		t.Fatal("loaded without the key")
+	}
+
+	// Given the server and the token (a tagged installer), a name typed; the fingerprint wrong three times: nothing
+	_, out, err = run(t, srv, t.TempDir(), strings.Repeat(otherFP+"\n", 3), Setup{Server: srv.URL, Token: token})
+	if !errors.Is(err, ErrAborted) || !strings.Contains(out, "Nothing has been enrolled") {
+		t.Fatalf("three wrong fingerprints: %v\n%s", err, out)
+	}
+	// The key in software: said so, without a stray argument
+	other := srv.EnrollmentToken(admin, acme, 1)
+	_, out, err = run(t, srv, t.TempDir(), fp+"\nOFFICE-05\n", Setup{Server: srv.URL, Token: other, KeyNote: "key.software"})
+	if err != nil || !strings.Contains(out, "kept by Windows in software") || strings.Contains(out, "%!") {
+		t.Fatalf("a key in software: %v\n%s", err, out)
+	}
+	// The input ending: no answer
+	if _, _, err := run(t, srv, t.TempDir(), "", Setup{}); !errors.Is(err, console.ErrNoAnswer) {
+		t.Fatalf("no input: %v", err)
+	}
+	// Enrolled already in that folder
+	_, out, err = run(t, srv, dir, fp+"\nOFFICE-04\n", Setup{Server: srv.URL, Token: token})
+	if !errors.Is(err, agent.ErrEnrolled) || !strings.Contains(out, "enrolled already") {
+		t.Fatalf("enrolled twice: %v\n%s", err, out)
+	}
+}

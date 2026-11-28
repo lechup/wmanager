@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/sign/internal/api"
 	"github.com/lechup/wmanager/sign/internal/home"
-	"github.com/lechup/wmanager/sign/internal/show"
 	"github.com/lechup/wmanager/verify"
 )
 

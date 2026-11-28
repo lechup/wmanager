@@ -151,7 +151,7 @@ func enrolled(t *testing.T, co *company) *Agent {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if _, err := Enroll(ctx, dir, c, o, chain, token, "OFFICE-03"); err != nil {
+	if _, err := Enroll(ctx, dir, c, o, chain, token, "OFFICE-03", ""); err != nil {
 		t.Fatal(err)
 	}
 	a, err := Load(dir, key)
@@ -191,17 +191,17 @@ func TestEnrollAndPoll(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if _, err := Enroll(ctx, dir, c, o, chain, token, "bad\tname"); err == nil {
+	if _, err := Enroll(ctx, dir, c, o, chain, token, "bad\tname", ""); err == nil {
 		t.Fatal("a name with a control character")
 	}
-	id, err := Enroll(ctx, dir, c, o, chain, token, "OFFICE-03")
+	id, err := Enroll(ctx, dir, c, o, chain, token, "OFFICE-03", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want, _ := c.ID(); id.Computer != want || id.Company != acme.chainID || id.ServerCompany != acme.id || id.Server != srv.URL {
 		t.Fatalf("the identity: %+v", id)
 	}
-	if _, err := Enroll(ctx, dir, c, o, chain, token, "OFFICE-03"); !errors.Is(err, ErrEnrolled) {
+	if _, err := Enroll(ctx, dir, c, o, chain, token, "OFFICE-03", ""); !errors.Is(err, ErrEnrolled) {
 		t.Fatalf("enrolled twice: %v", err)
 	}
 	if _, err := Load(dir, newKey(t)); err == nil {
@@ -458,7 +458,7 @@ func TestEnrollAgain(t *testing.T) {
 	token := srv.EnrollmentToken(acme.admin, acme.id, 1)
 	o, _ := Discover(ctx, c, token)
 	chain, _ := o.Check(acme.fingerprint())
-	first, err := Enroll(ctx, t.TempDir(), c, o, chain, token, "OFFICE-03")
+	first, err := Enroll(ctx, t.TempDir(), c, o, chain, token, "OFFICE-03", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +467,7 @@ func TestEnrollAgain(t *testing.T) {
 		t.Fatalf("the used-up token, the installer run again: %v", err)
 	}
 	chain, _ = o.Check(acme.fingerprint())
-	again, err := Enroll(ctx, t.TempDir(), c, o, chain, token, "OFFICE-03")
+	again, err := Enroll(ctx, t.TempDir(), c, o, chain, token, "OFFICE-03", "")
 	if err != nil || again.Computer != first.Computer {
 		t.Fatalf("enrolled again: %v", err)
 	}
@@ -475,7 +475,7 @@ func TestEnrollAgain(t *testing.T) {
 	if _, err := Discover(ctx, other, token); client.Status(err) != http.StatusUnauthorized {
 		t.Fatalf("another computer asking with the used-up token: %v", err)
 	}
-	if _, err := Enroll(ctx, t.TempDir(), other, o, chain, token, "OFFICE-04"); client.Status(err) != http.StatusUnauthorized {
+	if _, err := Enroll(ctx, t.TempDir(), other, o, chain, token, "OFFICE-04", ""); client.Status(err) != http.StatusUnauthorized {
 		t.Fatalf("another computer enrolling with the used-up token: %v", err)
 	}
 }
