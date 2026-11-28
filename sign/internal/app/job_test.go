@@ -140,7 +140,7 @@ func TestSecretSet(t *testing.T) {
 	w, _, _ := withState(t)
 	w.anna.secrets = []string{"new pw", "new pw"}
 	out := w.anna.must("yes\n", "secret", "set", "Acme", "wifi")
-	if !strings.Contains(out, "State 2 of Acme") || !strings.Contains(out, "~ wifi (a new value)") || !strings.Contains(out, "State 2 of Acme is signed") {
+	if !strings.Contains(out, "State 2 (admin list 1) of Acme") || !strings.Contains(out, "~ wifi (a new value)") || !strings.Contains(out, "State 2 (admin list 1) of Acme is signed") {
 		t.Fatalf("secret set: %s", out)
 	}
 	w.anna.secrets = []string{"vpn pw", "vpn pw"}

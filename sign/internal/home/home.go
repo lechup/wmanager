@@ -276,9 +276,21 @@ func Serial(s *verify.Signed) int64 {
 	return st.Serial
 }
 
-// Newer is the newer of two states, the one held when they have the same serial.
+// Position is a state's position (its admin list, then its serial); the zero one for none.
+func Position(s *verify.Signed) verify.Position {
+	if s == nil {
+		return verify.Position{}
+	}
+	st, err := verify.ParseState(s.Statement)
+	if err != nil {
+		return verify.Position{}
+	}
+	return st.Position()
+}
+
+// Newer is the newer of two states by their position, the one held when they stand at the same one.
 func Newer(held, next *verify.Signed) *verify.Signed {
-	if held != nil && Serial(held) >= Serial(next) {
+	if held != nil && !Position(held).Before(Position(next)) {
 		return held
 	}
 	return next

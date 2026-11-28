@@ -21,10 +21,6 @@ import (
 	"github.com/lechup/wmanager/verify"
 )
 
-// MaxSerialJump is how far above the highest serial wmanager-sign knows the computers' reports may take the next
-// one: a report through the server above that is a server inflating it, and is refused.
-const MaxSerialJump = 1000
-
 // stateDraft is a state as the panel prepares it: everything but what wmanager-sign sets itself (the format, type,
 // time, company, serial and server) and the secrets' hashes, which come from the state held or from values typed.
 type stateDraft struct {
@@ -51,11 +47,13 @@ func parseState(s *verify.Signed) *verify.State {
 // against too: one signed here with the serial of the server's (its answer lost, or a refusal), and one signed by an
 // administrator removed since, which the computers that took it before the newer admin list have.
 type base struct {
-	signed   *verify.Signed
-	st       *verify.State
-	others   []otherState
-	known    int64 // the highest serial known
-	reported int64 // the highest serial the computers report, through the server
+	signed *verify.Signed
+	st     *verify.State
+	others []otherState
+	// known is the highest serial known under the newest admin list (0: none yet): serials count within a list, so
+	// a state under an earlier list, whatever its serial (a removed key's, perhaps stolen), doesn't take them up.
+	known    int64
+	reported int64 // the highest serial the computers report under the newest list, through the server (none yet)
 }
 
 type otherState struct {
@@ -65,16 +63,20 @@ type otherState struct {
 
 func (a *App) baseOf(h *home.Company, ch *verify.Chain, reported int64) *base {
 	signed := home.Newer(h.State, h.Mine)
-	b := &base{signed: signed, st: parseState(signed), known: home.Serial(signed), reported: reported}
-	if h.Mine != nil && signed != h.Mine && home.Serial(h.Mine) == b.known && !bytes.Equal(h.Mine.Statement, signed.Statement) {
+	b := &base{signed: signed, st: parseState(signed), reported: reported}
+	for _, s := range []*verify.Signed{h.State, h.Mine} {
+		if p := home.Position(s); p.Admins == ch.Current().Sequence {
+			b.known = max(b.known, p.Serial)
+		}
+	}
+	if h.Mine != nil && signed != h.Mine && home.Position(h.Mine) == home.Position(signed) && !bytes.Equal(h.Mine.Statement, signed.Statement) {
 		if st := parseState(h.Mine); st != nil {
 			b.others = append(b.others, otherState{st, a.t("state.othermine", st.Serial)})
 		}
 	}
-	if h.Former != nil && home.Serial(h.Former) >= b.known && (signed == nil || !bytes.Equal(h.Former.Statement, signed.Statement)) {
+	if h.Former != nil && !home.Position(h.Former).Before(home.Position(signed)) && (signed == nil || !bytes.Equal(h.Former.Statement, signed.Statement)) {
 		if st := parseState(h.Former); st != nil {
 			b.others = append(b.others, otherState{st, a.t("state.otherformer", st.Serial, show.Visible(formerSigner(ch, *h.Former)))})
-			b.known = max(b.known, st.Serial)
 		}
 	}
 	return b
@@ -124,7 +126,7 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 	name := show.Visible(h.Name)
 	if srv == nil {
 		if cur.st != nil {
-			a.say("state.behind", name, 0, cur.known)
+			a.say("state.behind", name, 0, cur.st.Serial)
 			a.pushState(ctx, s, c, cur)
 		}
 		return cur, nil
@@ -148,10 +150,8 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 			a.say("state.bad", name, cerr.Error())
 			return cur, nil
 		}
-		switch {
-		case got.Serial > cur.known+MaxSerialJump:
-			a.say("state.bad", name, a.t("state.farabove", got.Serial, show.Visible(signer)))
-		case got.Serial >= cur.known:
+		// Signed under an earlier list (its signer's key was in it): it takes no serial up under the newest
+		if !got.Position().Before(home.Position(cur.signed)) {
 			a.say("state.oldkey", name, got.Serial, show.Visible(signer))
 			h.Former = srv
 			if err := a.Home.SetCompany(h, ch); err != nil {
@@ -160,20 +160,20 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 		}
 		return a.baseOf(h, ch, reported), nil
 	}
-	if h.State != nil && home.Serial(h.State) == got.Serial && !bytes.Equal(h.State.Statement, srv.Statement) {
+	if h.State != nil && home.Position(h.State) == got.Position() && !bytes.Equal(h.State.Statement, srv.Statement) {
 		return nil, a.failAs(verify.ErrForkedChain, "state.forked", name, got.Serial)
 	}
 	switch {
-	case cur.st != nil && got.Serial < cur.st.Serial:
+	case cur.st != nil && got.Position().Before(cur.st.Position()):
 		a.say("state.behind", name, got.Serial, cur.st.Serial)
 		a.pushState(ctx, s, c, cur)
 		return cur, nil
-	case cur.st != nil && got.Serial == cur.st.Serial && bytes.Equal(srv.Statement, cur.signed.Statement):
+	case cur.st != nil && got.Position() == cur.st.Position() && bytes.Equal(srv.Statement, cur.signed.Statement):
 		if h.State != nil && bytes.Equal(h.State.Statement, srv.Statement) {
 			return cur, nil
 		}
 		// The server has the state signed here.
-	case cur.st != nil && got.Serial == cur.st.Serial:
+	case cur.st != nil && got.Position() == cur.st.Position():
 		// The state signed here never reached the server, or it refused it, and another administrator signed one
 		// with its serial: both may be on computers, and the next state is shown against both.
 		a.say("state.minevsother", name, got.Serial, show.Visible(ch.AdminKeys()[srv.Key].Name))
@@ -205,6 +205,15 @@ func (a *App) restate(ctx context.Context, s *session, c api.Company, h *home.Co
 		}
 		return nil
 	}
+	// Only a state an administrator of the newest list signed: another's (its key removed since, perhaps stolen)
+	// would be signed again unseen, and reach the computers that never took it
+	if _, ok := ch.AdminKeys()[b.signed.Key]; !ok {
+		a.say("restate.foreign", show.Visible(h.Name), b.st.Serial, show.Visible(formerSigner(ch, *b.signed)))
+		if ask {
+			return nil
+		}
+		return a.fail("err.restateforeign")
+	}
 	if ask {
 		if ok, err := a.confirm("admins.restate", b.st.Serial, cur); err != nil || !ok {
 			if err == nil {
@@ -230,7 +239,7 @@ func (a *App) restate(ctx context.Context, s *session, c api.Company, h *home.Co
 	if _, err := verify.ParseState(raw); err != nil {
 		return a.fail("err.badstate", err.Error())
 	}
-	a.say("state.next", serial, show.Visible(h.Name), verify.Fingerprint(ch.Company))
+	a.say("state.next", serial, ch.Current().Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
 	}
@@ -275,14 +284,19 @@ func (a *App) pushState(ctx context.Context, s *session, c api.Company, b *base)
 		a.say("state.pushfailed", err.Error())
 		return
 	}
-	a.say("state.pushed", b.known)
+	a.say("state.pushed", home.Serial(b.signed))
 }
 
-// nextSerial is one more than the highest serial known. A computer reporting a newer state than any known here is
-// a state the server doesn't show: the next one can't be shown against what the computers have, so it isn't signed.
+// nextSerial is one more than the highest serial known under the newest admin list (1 for the first state under
+// it). A computer reporting a newer state than any known here is a state the server doesn't show: the next one
+// can't be shown against what the computers have, so it isn't signed. No serial left under the list (a key of it
+// signed the last one there is) asks for the next list.
 func (a *App) nextSerial(b *base) (int64, error) {
 	if b.reported > b.known {
 		return 0, a.fail("err.reportednewer", b.reported, b.known)
+	}
+	if b.known >= verify.MaxSerial {
+		return 0, a.fail("err.serialsfull", b.known)
 	}
 	return b.known + 1, nil
 }
@@ -609,7 +623,7 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return a.fail("err.badstate", "too large")
 	}
 
-	a.say("state.next", serial, show.Visible(h.Name), verify.Fingerprint(ch.Company))
+	a.say("state.next", serial, ch.Current().Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
 	}
@@ -691,7 +705,7 @@ func (a *App) submitState(ctx context.Context, s *session, c api.Company, h *hom
 	if err := a.Home.SetCompany(h, ch); err != nil {
 		return err
 	}
-	a.say("state.signed", st.Serial, show.Visible(h.Name))
+	a.say("state.signed", st.Serial, st.Admins, show.Visible(h.Name))
 	return nil
 }
 

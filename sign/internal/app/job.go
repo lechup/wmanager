@@ -308,7 +308,7 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 		return err
 	}
 	typed = append([]string{name}, typed...)
-	a.say("state.next", serial, show.Visible(h.Name), verify.Fingerprint(ch.Company))
+	a.say("state.next", serial, ch.Current().Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
 	}

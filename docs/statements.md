@@ -67,8 +67,9 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
   takes a state only under the newest list it holds, and only after the one it has: states are ordered by `admins`
   first, then by `serial` (decided 2026-11-28). So a state under a later list replaces any under an earlier one,
   whatever its serial: a key removed from the list, perhaps stolen, can't keep the computers by signing a state
-  with a serial no other can pass. A state the computer holds is checked again under the list it names. `serial`
-  is at most 2^53 (so a server reporting a huge serial can't make `wmanager-sign` sign the last one there is).
+  with a serial no other can pass. Serials count within each list (the first state under a list is 1), so such a
+  key's serials don't use up those of the next list either. A state the computer holds is checked again under the
+  list it names. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
 - `server` is `https://host[:port]`, written in lower case, with no user, path, query or fragment: a server can't
   move the computers.
 - A computer has at most 100 groups, each once.
@@ -93,7 +94,7 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
 ```
 
 `wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one
-more than the highest it knows
+more than the highest it knows under that list
 (the newest state it verified and the newest it signed; it signs nothing when the computers report a newer one); the
 server, the one it is connected to; and each secret's hash, kept from the state it holds or made from a value
 typed now (again when the server lacks the value). It shows every change from the newer of the state it verified

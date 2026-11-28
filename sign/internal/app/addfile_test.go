@@ -25,12 +25,12 @@ func TestAddFile(t *testing.T) {
 	os.WriteFile(local, []byte{0x4d, 0x5a, 0, 1, 2, 3}, 0o600)
 	out := w.anna.must("yes\n", "add-file", "Acme", "drivers/x.cab", local)
 	if !strings.Contains(out, "+ drivers/x.cab (added here with add-file from "+local+" on ") || !strings.Contains(out, ", 6 bytes, SHA-256 ") ||
-		!strings.Contains(out, "State 2 of Acme is signed") {
+		!strings.Contains(out, "State 2 (admin list 1) of Acme is signed") {
 		t.Fatalf("add-file: %s", out)
 	}
 	// The next state from the panel keeps the file: unchanged, nothing to show.
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{o3}, map[string]string{"drivers/x.cab": hashOf([]byte{0x4d, 0x5a, 0, 1, 2, 3})}))
-	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "State 3 of Acme is signed") || strings.Contains(out, "x.cab") {
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "State 3 (admin list 1) of Acme is signed") || strings.Contains(out, "x.cab") {
 		t.Fatalf("a state keeping the file: %s", out)
 	}
 	// Bob didn't add it: a draft that adds it at another path can't be shown to him, so he doesn't sign it.

@@ -98,6 +98,8 @@ After a new list, the computers take no new state until one is signed under it (
 signed under, and a state under a later list always replaces one under an earlier one: a removed key's states
 can't hold the computers). `wmanager-sign` offers to sign the state held again under the new list at once, the
 same in all else; `wmanager-sign restate Acme` does it later. Until then the computers keep the state they have.
+A state signed by an administrator removed since isn't signed again that way (it would reach the computers that
+never took it, unseen): sign the next state from a draft, which shows what it changes from it.
 
 ## States
 
@@ -137,7 +139,8 @@ Files:
 - **A new computer** is added only with the first 8 characters of its id typed, as its installer showed them.
 - **A new secret's value** is typed here, twice; `wmanager-sign` makes its salt and puts its hash into the state,
   and gives the value and the salt to the server.
-- The serial is one more than the highest it knows.
+- The serial is one more than the highest it knows under the newest admin list, 1 for the first state under it:
+  states are shown as "State 1 (admin list 3)".
 - States signed by others are shown, in short, as they arrive, checked under the admin list they name. One signed
   by a key removed since is kept apart: the next state is shown against it too, and has a higher serial. When the
   newest state is under an earlier list than the newest, it says so, with the command that signs it again.

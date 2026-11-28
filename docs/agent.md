@@ -79,8 +79,8 @@ GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin l
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
-held, a state after the one held: under a later admin list, or the same with a higher serial), else after up to 50
-seconds, with nothing new. A computer has at most two polls
+held, a state after the one held: under a later admin list, or the same with a higher serial; only one under the
+newest list, the only kind the computer takes), else after up to 50 seconds, with nothing new. A computer has at most two polls
 waiting at once. The answer is
 `{"lists": [...], "state": <signed state or null>, "time": "<server time>"}`. The agent checks everything in it
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last

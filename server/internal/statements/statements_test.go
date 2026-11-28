@@ -270,18 +270,28 @@ func TestStatePosition(t *testing.T) {
 	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, old, "", nil); !errors.Is(err, verify.ErrStatement) {
 		t.Fatalf("a state under the earlier list, after the next one: %v", err)
 	}
-	// Under list 2 with a lower serial: newer than list 1's 50
-	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 7, server, nil, nil), "", nil); err != nil {
+	// The newest state is under list 1: not sent to a computer, which holds list 2 and wouldn't take it
+	if got, err := NewerThan(ctx, e.s, e.company, verify.Position{}); err != nil || got != nil {
+		t.Fatalf("a state under an earlier list sent: %v %v", got, err)
+	}
+	// Under list 2, serials count again: 50 again, then a lower one isn't newer
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 5, server, nil, nil), "", nil); err != nil {
 		t.Fatalf("a state under the next list, a lower serial: %v", err)
+	}
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 50, server, nil, nil), "", nil); err != nil {
+		t.Fatalf("serial 50 under list 2 too: %v", err)
+	}
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, e.state(e.key, 7, server, nil, nil), "", nil); !errors.Is(err, ErrNewer) {
+		t.Fatalf("7 after 50 under list 2: %v", err)
 	}
 	got, err := NewerThan(ctx, e.s, e.company, verify.Position{Admins: 1, Serial: 50})
 	if err != nil || got == nil {
 		t.Fatalf("newer than list 1's 50: %v %v", got, err)
 	}
-	if st, _ := verify.ParseState(got.Statement); st.Admins != 2 || st.Serial != 7 {
+	if st, _ := verify.ParseState(got.Statement); st.Admins != 2 || st.Serial != 50 {
 		t.Fatalf("the newest: %+v", st)
 	}
-	if got, err := NewerThan(ctx, e.s, e.company, verify.Position{Admins: 2, Serial: 7}); err != nil || got != nil {
+	if got, err := NewerThan(ctx, e.s, e.company, verify.Position{Admins: 2, Serial: 50}); err != nil || got != nil {
 		t.Fatalf("nothing newer than the newest: %v %v", got, err)
 	}
 	if newest, _ := NewestState(ctx, e.s, e.admin, e.company); newest == nil {

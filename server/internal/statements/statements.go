@@ -374,15 +374,17 @@ func Member(ctx context.Context, s *store.Store, accountID, companyID string) er
 	})
 }
 
-// NewerThan is the company's newest state when it is after the position given (a computer's: the admin list and
-// the serial of the state it holds), else nil: for the server's own work (an agent's poll), as stored, unchecked
-// here, since the computer checks it itself.
+// NewerThan is the company's newest state when it is signed under the company's newest admin list and after the
+// position given (a computer's: the admin list and the serial of the state it holds), else nil: for the server's
+// own work (an agent's poll), as stored, unchecked here, since the computer checks it itself. A state under an
+// earlier list isn't sent: a computer that takes the newest list wouldn't take it, and would ask again and again.
 func NewerThan(ctx context.Context, s *store.Store, companyID string, held verify.Position) (*verify.Signed, error) {
 	var out *verify.Signed
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
 		                           AND (admins, serial) > ($2, $3)
+		                           AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
 		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID, held.Admins, held.Serial).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

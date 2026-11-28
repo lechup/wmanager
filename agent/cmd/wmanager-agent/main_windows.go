@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"os"
 	"strings"
 	"unsafe"
@@ -183,7 +182,7 @@ func status(c *console.Console, dir string) int {
 		fingerprint = verify.Fingerprint(a.Chain().Company)
 		lists = len(a.Held.Lists)
 		if a.Held.State != nil {
-			held = fmt.Sprint(a.Held.Serial)
+			held = c.T("status.position", a.Held.Serial, a.Held.Admins)
 		}
 	} else if windows.GetCurrentProcessToken().IsElevated() {
 		c.Say("err.generic", show.Clip(err.Error(), 300))
