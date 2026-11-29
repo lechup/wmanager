@@ -2709,7 +2709,9 @@ func TestSettingsEditor(t *testing.T) {
 	}
 	before = settings()
 	owner.get(base)
-	owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings"))
+	if code, _ := owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings")); code != http.StatusOK {
+		t.Fatalf("sent as it is: %d %.1500s", code, owner.last)
+	}
 	if !reflect.DeepEqual(settings(), before) {
 		t.Fatalf("sent as it is:\n%+v\n%+v", settings(), before)
 	}
