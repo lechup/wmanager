@@ -7,7 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"strings"
+
+	"github.com/lechup/wmanager/internal/serveraddr"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Prefix is where the agent's calls are on the server.
@@ -87,4 +93,47 @@ func ParseAuthorization(h string) (id, at string, sig []byte, ok bool) {
 		return "", "", nil, false
 	}
 	return id, at, sig, true
+}
+
+// TagType is an installer's tag's type.
+const TagType = "wmanager-installer"
+
+// MaxTokenLength is the longest enrollment token a tag carries (a token is 25 characters in groups of 5).
+const MaxTokenLength = 64
+
+// Tag is what an installer carries in its tag (internal/certtag), written by the server: its address, an enrollment
+// token, and the company it enrolls in, with its admin chain as the server held it. Anyone can tag a file, so the
+// agent trusts nothing in it but by the fingerprint typed at the computer, which the chain must match.
+type Tag struct {
+	Format  int             `json:"format"` // 1
+	Type    string          `json:"type"`   // TagType
+	Server  string          `json:"server"` // https://host[:port]
+	Token   string          `json:"token"`
+	Company string          `json:"company"` // the server's id of the company
+	Name    string          `json:"name"`    // its name on the server
+	Lists   []verify.Signed `json:"lists"`   // its admin lists, from the first
+}
+
+// ParseTag reads a tag strictly: exactly its members, of format 1, its server's address in the one form proofs
+// sign it, a token and a company that look like theirs, and at least one admin list (checked by the agent against
+// the fingerprint, not here).
+func ParseTag(b []byte) (*Tag, error) {
+	var t Tag
+	if err := json.Unmarshal(b, &t, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("the installer's tag: %w", err)
+	}
+	switch {
+	case t.Format != 1 || t.Type != TagType:
+		return nil, fmt.Errorf("the installer's tag is not one of wmanager's (format %d, type %q)", t.Format, t.Type)
+	case t.Token == "" || len(t.Token) > MaxTokenLength:
+		return nil, errors.New("the installer's tag has no token")
+	case len(t.Company) != 36:
+		return nil, errors.New("the installer's tag names no company")
+	case len(t.Lists) == 0:
+		return nil, errors.New("the installer's tag has no admin list")
+	}
+	if s, err := serveraddr.Normalize(t.Server); err != nil || s != t.Server {
+		return nil, fmt.Errorf("the installer's tag names no server's address (%q)", t.Server)
+	}
+	return &t, nil
 }

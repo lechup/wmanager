@@ -13,6 +13,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"html/template"
@@ -21,11 +22,15 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/audit"
@@ -51,6 +56,7 @@ type Server struct {
 	Log       *slog.Logger
 	PublicURL string        // e.g. https://wm.example.com; "" means the request's host
 	FilesDir  string        // where files added with wmanager-sign add-file are kept; "" refuses them
+	AgentDir  string        // where the release's signed wmanager-agent.exe is, for installers; "" makes none
 	Hub       notify.Hub    // wakes the agents' long polls when something new is kept
 	PollFor   time.Duration // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
 
@@ -134,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/audit.csv", s.full(s.auditExport))
 	mux.HandleFunc("POST /c/{company}/token", s.full(s.newToken))
 	mux.HandleFunc("POST /c/{company}/token-end", s.full(s.endToken))
+	mux.HandleFunc("POST /c/{company}/installer", s.full(s.installer))
 	mux.HandleFunc("POST /c/{company}/computer-remove", s.full(s.removeComputer))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
@@ -664,6 +671,7 @@ type CompanyPage struct {
 	Tokens      []computers.Token // for an administrator
 	NewToken    string            // an enrollment token just made, shown once
 	TokenError  string
+	HasAgent    bool           // the release's agent is there: installers can be made
 	Entries     []audit.Record // newest first, at most 100
 	Total       int
 	Head        string
@@ -716,6 +724,7 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 			s.internal(w, r, err)
 			return
 		}
+		p.HasAgent = s.agentExe() != ""
 	}
 	p.Chain, err = chains.Summarize(r.Context(), s.Store, ses.AccountID, c.ID)
 	switch {
@@ -771,6 +780,103 @@ func (s *Server) newToken(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	default:
 		s.companyPage(w, r, ses, CompanyPage{NewToken: token})
 	}
+}
+
+// MaxAgent is the largest agent exe the panel tags.
+const MaxAgent = 128 << 20
+
+// agentExe is the release's signed agent the panel tags, or "" when there is none.
+func (s *Server) agentExe() string {
+	if s.AgentDir == "" {
+		return ""
+	}
+	p := filepath.Join(s.AgentDir, "wmanager-agent.exe")
+	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxAgent {
+		return ""
+	}
+	return p
+}
+
+// installer makes a company's installer: a new enrollment token (for so many days and computers), and the release's
+// signed agent with a tag of the server's address, the token and the company's admin chain, which the agent checks
+// against the fingerprint typed at the computer. The token is in the file only: end it on the page if the file is
+// lost.
+func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	days, err1 := strconv.Atoi(r.PostFormValue("days"))
+	uses, err2 := strconv.Atoi(r.PostFormValue("uses"))
+	if err1 != nil || err2 != nil {
+		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.tokenlimits"})
+		return
+	}
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil || !ok {
+		s.company(w, r, ses)
+		return
+	}
+	if c.Role != "admin" {
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	}
+	exe := s.agentExe()
+	if exe == "" || s.PublicURL == "" {
+		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.noagent"})
+		return
+	}
+	lists, err := chains.Load(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if len(lists) == 0 {
+		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.nochain"})
+		return
+	}
+	pe, err := os.ReadFile(exe)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	token, err := computers.CreateToken(r.Context(), s.Store, ses.AccountID, c.ID, time.Duration(days)*24*time.Hour, uses, s.Auth.Now())
+	switch {
+	case errors.Is(err, computers.ErrTokenLimits):
+		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.tokenlimits"})
+		return
+	case errors.Is(err, computers.ErrNotAdmin), errors.Is(err, computers.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	case err != nil:
+		s.internal(w, r, err)
+		return
+	}
+	tag, err := json.Marshal(agentproto.Tag{Format: 1, Type: agentproto.TagType, Server: s.PublicURL, Token: token,
+		Company: c.ID, Name: c.Name, Lists: lists})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	tagged, err := certtag.Set(pe, tag)
+	if err != nil {
+		s.internal(w, r, fmt.Errorf("tagging the agent: %w", err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
+	w.Header().Set("Content-Disposition", `attachment; filename="wmanager-agent-`+fileSafe(c.Name)+`.exe"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(tagged)))
+	w.Write(tagged)
+}
+
+// fileSafe is a name for a downloaded file's name: letters and digits of ASCII, others as "-".
+func fileSafe(name string) string {
+	b := []byte(name)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			b[i] = '-'
+		}
+	}
+	if len(b) > 40 {
+		b = b[:40]
+	}
+	return string(b)
 }
 
 // endToken ends an enrollment token of the company.

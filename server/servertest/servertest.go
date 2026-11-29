@@ -221,6 +221,16 @@ func (s *Server) SubmitState(account, company string, signed verify.Signed) {
 	s.panel.Hub.Notify(company)
 }
 
+// Lists is the company's admin lists as the server keeps them.
+func (s *Server) Lists(company string) []verify.Signed {
+	s.t.Helper()
+	lists, err := chains.After(context.Background(), s.Store, company, 0)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return lists
+}
+
 // NewestState is the company's newest state as the server keeps it (nil when there is none), parsed, whatever the
 // admin list it is signed under.
 func (s *Server) NewestState(company string) *verify.State {

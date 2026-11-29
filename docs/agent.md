@@ -16,8 +16,16 @@ first 8 characters, which an administrator types when the computer is added to a
 
 An administrator makes an **enrollment token** for a company on the company's page in the panel: valid for 7 days
 by default (1 to 30 days), for a number of computers (1 to 1000). It is shown once, kept as a hash, and ended
-on the same page. The installer carries it in its tag (stage 3b), or a person types it. Only the company's
-administrators see and make its tokens.
+on the same page. The installer carries it in its tag, or a person types it. Only the company's administrators see
+and make its tokens.
+
+**An installer** is made on the same page ("Make an installer", for so many days and computers): the release's
+signed `wmanager-agent.exe` (`WMANAGER_AGENT_DIR`), with a tag (`internal/certtag`, outside the signature) of
+`{"format": 1, "type": "wmanager-installer", "server", "token", "company", "name", "lists"}`: the server's address,
+a new token, the company's id and name on the server, and its admin lists. The token is in the file only: keep the
+file as the token, and end the token if the file is lost. The server never signs anything there. Run at the
+computer, the agent reads its own tag strictly (anyone can tag a file) and asks only for the fingerprint, which it
+checks the tag's lists against, and the computer's name; untagged, it asks for the server and the token too.
 
 First the installer asks which company the token enrolls in:
 

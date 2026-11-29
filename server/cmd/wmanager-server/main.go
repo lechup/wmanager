@@ -197,6 +197,7 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		return err
 	}
 	panel.PublicURL, panel.TrustedProxies, panel.FilesDir = cfg.PublicURL, cfg.TrustedProxies, cfg.FilesDir
+	panel.AgentDir = cfg.AgentDir
 	if err := statements.CleanUploads(cfg.FilesDir); err != nil {
 		return fmt.Errorf("WMANAGER_FILES_DIR: %w", err)
 	}

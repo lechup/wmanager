@@ -14,6 +14,7 @@ import (
 
 	"github.com/lechup/wmanager/agent/internal/agent"
 	"github.com/lechup/wmanager/agent/internal/console"
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -115,5 +116,28 @@ func TestEnroll(t *testing.T) {
 	_, out, err = run(t, srv, dir, fp+"\nOFFICE-04\n", Setup{Server: srv.URL, Token: token})
 	if !errors.Is(err, agent.ErrEnrolled) || !strings.Contains(out, "enrolled already") {
 		t.Fatalf("enrolled twice: %v\n%s", err, out)
+	}
+}
+
+// A tagged installer: the server, the token and the chain from its tag; only the fingerprint and the name asked.
+func TestEnrollTagged(t *testing.T) {
+	srv := servertest.New(t)
+	acme, admin, fp := company(t, srv, "Acme")
+	_, _, otherFP := company(t, srv, "Globex")
+	token := srv.EnrollmentToken(admin, acme, 1)
+	lists := srv.Lists(acme)
+	tag := &agentproto.Tag{Format: 1, Type: agentproto.TagType, Server: srv.URL, Token: token, Company: acme, Name: "Acme", Lists: lists}
+	id, out, err := run(t, srv, t.TempDir(), otherFP+"\n"+fp+"\n\n", Setup{Name: "OFFICE-03", Tag: tag})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if id.ServerCompany != acme || strings.Contains(out, "The server's address") || strings.Contains(out, "The enrollment token") ||
+		!strings.Contains(out, "This installer is for the company Acme") || !strings.Contains(out, "The fingerprint doesn't match") {
+		t.Fatalf("a tagged enrollment: %+v\n%s", id, out)
+	}
+	// -server naming another than the tag's
+	if _, out, err := run(t, srv, t.TempDir(), "", Setup{Server: "https://wm.example.org", Tag: tag}); !errors.Is(err, ErrAborted) ||
+		!strings.Contains(out, "The installer is for the server") {
+		t.Fatalf("another server than the tag's: %v\n%s", err, out)
 	}
 }
