@@ -98,24 +98,30 @@ cmd_agent() {
     [[ ! -L agent ]] || die "agent/ is a link: make it a folder"
     mkdir -p agent
     [[ -w agent ]] || die "agent/ can't be written (made by Docker as root?): sudo chown $(id -un) agent"
-    if [[ -z $version ]]; then
-        if [[ ! -f ../../VERSION ]]; then
-            echo "No ../../VERSION (this kit isn't from a release): no agent fetched; give the release: ./selfhosted.sh agent vX.Y.Z."
-            return
-        fi
+    if [[ -z $version && -f ../../VERSION ]]; then
         version=$(tr -d '\r\n' < ../../VERSION)
+    elif [[ -z $version && -f agent/VERSION ]]; then
+        version=$(cat agent/VERSION) # a checkout: the release fetched before, checked again
+    elif [[ -z $version ]]; then
+        echo "No ../../VERSION (this kit isn't from a release): no agent fetched; give the release: ./selfhosted.sh agent vX.Y.Z."
+        return
     fi
     [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "not a release's version: $version"
     for f in wmanager-agent.exe release-certificate.cer VERSION want; do
         [[ ! -L agent/$f ]] || die "agent/$f is a link"
     done
-    # Kept already: checked again, its files whole
+    # Kept already: checked again, its files whole; one that changed is no longer said to be kept
     if [[ -f agent/VERSION && $(cat agent/VERSION) == "$version" && -f agent/want ]] &&
-        (cd agent && [[ $(wc -l < want) == 2 ]] && sha256sum -c --quiet want 2>/dev/null); then
+        (cd agent && [[ $(wc -l < want) == 2 ]] && sha256sum -c --quiet want >/dev/null 2>&1); then
         return
+    fi
+    if [[ -f agent/VERSION ]]; then
+        rm -f agent/VERSION
+        echo "The agent kept in agent/ is not the release's as fetched (changed, or another version): fetching it again."
     fi
     command -v curl >/dev/null || die "curl not found"
     tmp=$(mktemp -d agent/.fetch.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
     for f in SHA256SUMS wmanager-agent.exe release-certificate.cer; do
         if ! curl -fsSL --proto '=https,file' --connect-timeout 20 --max-time 900 "$base/$version/$f" -o "$tmp/$f"; then
             rm -rf "$tmp"
@@ -135,6 +141,7 @@ cmd_agent() {
         mv -f "$tmp/$f" "agent/$f"
     done
     rm -rf "$tmp"
+    trap - EXIT
     echo "Fetched the signed wmanager-agent.exe of $version into agent/, from $base."
     echo "Its signing certificate: SHA-256 $(sha256sum agent/release-certificate.cer | cut -c1-64) (compare with the release's page)."
 }
@@ -189,8 +196,9 @@ datasources:
 EOF
     cp ../grafana/wmanager-server-alerts.yaml grafana/provisioning/alerting/wmanager-server.yaml
     chmod -R a+rX loki.yaml Caddyfile grafana postgres   # a checkout made with umask 077 too (nothing secret in them)
-    # The agent for installers: a server without the internet is set up all the same, and gets it later
-    (cmd_agent) || echo "Warning: no agent fetched (above); the panel makes no installer until ./selfhosted.sh agent does."
+    # The agent for installers, in a process of its own (so that each of its steps stops it): a server without the
+    # internet is set up all the same, and gets it later
+    "$here/selfhosted.sh" agent || echo "Warning: no agent fetched (above); the panel makes no installer until ./selfhosted.sh agent does."
     write_secrets
     if [[ -f .env ]]; then
         if ! grep -q '^PANEL_DOMAIN=' .env; then

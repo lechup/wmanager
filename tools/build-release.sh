@@ -50,8 +50,9 @@ cp "$work/wmanager/install.ps1" "$out/install.ps1"
 
 # The agent, from the tag's own files: the same tag and Go version give the same program before it is signed (no
 # paths, no build id, no VCS stamp, the baseline amd64)
-echo "Building the agent with $(go version)."
-(cd "$work/wmanager" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 GOFLAGS= go build -trimpath -buildvcs=false \
+# GOENV=off: no settings of the builder's own (go env -w) take part
+(cd "$work/wmanager" && echo "Building the agent with $(GOENV=off go version)." &&
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 GOENV=off go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid=" -o "$work/agent-unsigned.exe" ./agent/cmd/wmanager-agent)
 cert=${WMANAGER_SIGN_CERT:-} key=${WMANAGER_SIGN_KEY:-}
 if [[ -z $cert || -z $key ]]; then

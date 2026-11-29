@@ -56,13 +56,14 @@ if WMANAGER_RELEASES="file://$work/releases" ./selfhosted.sh agent > fetch.txt 2
 else
     fail "a kept agent that changed: $(cat fetch.txt)"
 fi
-# A release whose file doesn't match its SHA256SUMS is refused, and what was kept stays
+# A release whose file doesn't match its SHA256SUMS is refused: nothing fetched is kept, and the changed agent kept
+# before is no longer said to be the release's
 cp "$rel/wmanager-agent.exe" "$work/good.exe"
 printf 'x' >> "$rel/wmanager-agent.exe"
 printf 'x' >> agent/wmanager-agent.exe # so that it is fetched
 if WMANAGER_RELEASES="file://$work/releases" ./selfhosted.sh agent > fetch.txt 2>&1; then
     fail "an agent that doesn't match SHA256SUMS was taken: $(cat fetch.txt)"
-elif ! grep -q "doesn't match the release's SHA256SUMS" fetch.txt || ls agent/.fetch.* > /dev/null 2>&1; then
+elif ! grep -q "doesn't match the release's SHA256SUMS" fetch.txt || ls agent/.fetch.* > /dev/null 2>&1 || [[ -f agent/VERSION ]]; then
     fail "the refusal: $(cat fetch.txt)"
 else
     ok "an agent that doesn't match SHA256SUMS is refused, nothing left behind"
@@ -83,6 +84,10 @@ WMANAGER_RELEASES="file://$work/releases" ./selfhosted.sh agent > fetch.txt 2>&1
 WMANAGER_RELEASES="file://$work/releases" ./selfhosted.sh agent "$tag" > fetch.txt 2>&1 &&
     cmp -s agent/wmanager-agent.exe "$rel/wmanager-agent.exe" && ok "a checkout fetches the release given" ||
     fail "a checkout with a release given: $(cat fetch.txt)"
+printf 'x' >> agent/wmanager-agent.exe
+WMANAGER_RELEASES="file://$work/releases" ./selfhosted.sh agent > fetch.txt 2>&1 &&
+    cmp -s agent/wmanager-agent.exe "$rel/wmanager-agent.exe" && ok "a checkout checks its kept agent again" ||
+    fail "a checkout's kept agent: $(cat fetch.txt)"
 
 # The release signed with a certificate given (stage 6's way), and built again into the same folder
 cd "$work"
