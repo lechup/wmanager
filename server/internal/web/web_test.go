@@ -1801,3 +1801,61 @@ func TestInstaller(t *testing.T) {
 		t.Fatal("a person sees the installer's form")
 	}
 }
+
+func TestNextStatePage(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "/c/"+acme+"/state") {
+		t.Fatal("the company page doesn't link the next state")
+	}
+	// Without the server's agent: today's settings, but nothing to send
+	owner.get("/c/" + acme + "/state")
+	for _, want := range []string{"Not edited yet: the company has no state", "names no release certificate", "update_time",
+		"&#34;12:00&#34;", "Drafts waiting for wmanager-sign: 0"} {
+		if !strings.Contains(owner.last, want) {
+			t.Errorf("the first draft's page lacks %q", want)
+		}
+	}
+	if code, body := owner.post("/c/"+acme+"/state/send", url.Values{"revision": {"0"}}); code != http.StatusConflict ||
+		!strings.Contains(body, "be sent as it is") {
+		t.Fatalf("a draft without a release sent: %d", code)
+	}
+	// With it: its certificate's hash and version, and sent
+	e.panel.AgentDir = t.TempDir()
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	sum := sha256.Sum256([]byte("a certificate"))
+	owner.get("/c/" + acme + "/state")
+	if !strings.Contains(owner.last, hex.EncodeToString(sum[:])) || !strings.Contains(owner.last, "v1.2.3") ||
+		strings.Contains(owner.last, "names no release certificate") {
+		t.Fatal("the draft doesn't name the server's agent")
+	}
+	if code, _ := owner.post("/c/"+acme+"/state/send", url.Values{"revision": {"1"}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "changed the next state meanwhile") {
+		t.Fatalf("another revision sent: %d", code)
+	}
+	owner.get("/c/" + acme + "/state")
+	owner.post("/c/"+acme+"/state/send", url.Values{"revision": {"0"}})
+	if !strings.Contains(owner.last, "Sent: an administrator signs it") || !strings.Contains(owner.last, "Drafts waiting for wmanager-sign: 1") {
+		t.Fatalf("sent: %.500s", owner.last)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "state.sent") {
+		t.Fatal("the audit log doesn't say the state was sent")
+	}
+	// A person of the company neither sees nor sends it
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get("/c/" + acme + "/state"); code != http.StatusForbidden {
+		t.Fatalf("a person sees the next state: %d", code)
+	}
+	person.get("/c/" + acme)
+	if code, _ := person.post("/c/"+acme+"/state/send", url.Values{"revision": {"0"}}); code != http.StatusForbidden {
+		t.Fatalf("a person sends the next state: %d", code)
+	}
+}

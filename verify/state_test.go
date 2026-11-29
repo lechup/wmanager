@@ -171,3 +171,37 @@ func TestViewOf(t *testing.T) {
 		t.Fatalf("an empty default_new: %+v", got)
 	}
 }
+
+// A draft is checked as its state will be, before wmanager-sign sets the rest; a state's draft is where the next
+// starts.
+func TestStateDraft(t *testing.T) {
+	c := newCompany(t)
+	s := state(t, c, 1)
+	d := verify.DraftOf(&s)
+	if err := d.Check(); err != nil || !slices.Equal(d.Secrets, []string{"WifiOffice"}) || d.Release != s.Release {
+		t.Fatalf("a state's draft: %+v, %v", d, err)
+	}
+	// Not named yet: the release and the version
+	d.Release, d.Version.Name = "", ""
+	if err := d.Check(); err != nil {
+		t.Fatalf("a draft without its release yet: %v", err)
+	}
+	// Lists and maps left out are empty
+	if err := (verify.StateDraft{Settings: verify.DefaultSettings()}).Check(); err != nil {
+		t.Fatalf("an empty draft: %v", err)
+	}
+	for name, mod := range map[string]func(*verify.StateDraft){
+		"no settings":          func(d *verify.StateDraft) { d.Settings = verify.Settings{} },
+		"a secret twice":       func(d *verify.StateDraft) { d.Secrets = []string{"A", "A"} },
+		"a bad path":           func(d *verify.StateDraft) { d.Files = map[string]string{"../x": strings.Repeat("ef", 32)} },
+		"a release not a hash": func(d *verify.StateDraft) { d.Release = "x" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := verify.DraftOf(&s)
+			mod(&d)
+			if err := d.Check(); !errors.Is(err, verify.ErrStatement) {
+				t.Fatalf("accepted: %v", err)
+			}
+		})
+	}
+}

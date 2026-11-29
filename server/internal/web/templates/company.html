@@ -26,6 +26,7 @@
 </table>
 {{else}}<p class="muted">{{t "company.nocomputers"}}</p>{{end}}
 {{if .IsAdmin}}
+<p><a href="/c/{{.Company.ID}}/state">{{t "company.nextstate"}}</a></p>
 <h3>{{t "company.tokens"}}</h3>
 <p class="muted">{{t "company.tokenstext"}}</p>
 {{if .NewToken}}<p>{{t "company.newtoken"}} <code class="secret">{{.NewToken}}</code></p>

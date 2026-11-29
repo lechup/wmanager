@@ -22,19 +22,8 @@ import (
 	"github.com/lechup/wmanager/verify"
 )
 
-// stateDraft is a state as the panel prepares it: everything but what wmanager-sign sets itself (the format, type,
-// time, company, serial and server) and the secrets' hashes, which come from the state held or from values typed.
-type stateDraft struct {
-	Computers  []verify.Computer `json:"computers"`
-	Default    []string          `json:"default"`
-	DefaultNew []string          `json:"default_new"`
-	Files      map[string]string `json:"files"`
-	Version    verify.Version    `json:"version"`
-	Release    string            `json:"release"`
-	Settings   verify.Settings   `json:"settings"`
-	Secrets    []string          `json:"secrets"` // the names the state has
-	People     []verify.Person   `json:"people"`
-}
+// stateDraft is a state as the panel prepares it (verify.StateDraft).
+type stateDraft = verify.StateDraft
 
 func parseState(s *verify.Signed) *verify.State {
 	if s == nil {

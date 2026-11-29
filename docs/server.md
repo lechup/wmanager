@@ -47,7 +47,13 @@ party id no web page can claim.
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect
   wmanager-sign everywhere" ends every token of the account and a code still waiting.
-- **States** are signed in `wmanager-sign` from drafts the panel keeps (made from stage 4a), with the files they
+- **The next state** of each company is what its administrators edit in the panel ("The next state", from the
+  company's page; [The company's state](state.md)): one draft, made from the newest state the server has, or for a
+  company without one from today's example settings and the release certificate and version of the agent in
+  `WMANAGER_AGENT_DIR`. It is saved with a revision, so that two administrators editing at once don't overwrite each
+  other, and checked as its state will be; "Send to wmanager-sign" makes it a waiting draft (in the audit log as
+  `state.sent`).
+- **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never
   on behalf of a member. An administrator's `wmanager-sign` may ask which values the server has (their names and
