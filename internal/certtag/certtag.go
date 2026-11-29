@@ -125,6 +125,9 @@ func Untag(pe []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !allZero(f.appended) {
+		return nil, errors.New("certtag: data appended after the signature (an old-style tag)")
+	}
 	var kept [][]byte
 	for _, der := range f.sd.certs {
 		_, has, err := tagExtension(der)
@@ -145,7 +148,20 @@ func Untag(pe []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return f.build(der, f.appended), nil
+	return f.build(der, nil), nil // padded anew, as Set pads: the release's file byte for byte
+}
+
+// Taggable checks that a file can take a tag: a signed PE file in the form Set writes, with nothing appended after
+// its signature.
+func Taggable(pe []byte) error {
+	f, err := parse(pe)
+	if err != nil {
+		return err
+	}
+	if !allZero(f.appended) {
+		return errors.New("certtag: data appended after the signature (an old-style tag)")
+	}
+	return nil
 }
 
 // AppendAfterSignature returns a copy of the signed PE file with data appended after the SignedData, inside the

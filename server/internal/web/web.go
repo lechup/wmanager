@@ -838,7 +838,7 @@ func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return
 	}
 	// The agent must take a tag before a token is made for it (a file that isn't a release's signed exe makes none)
-	if _, err := certtag.Set(pe, []byte("{}")); err != nil {
+	if err := certtag.Taggable(pe); err != nil {
 		s.internal(w, r, fmt.Errorf("the release's agent can't be tagged: %w", err))
 		return
 	}

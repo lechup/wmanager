@@ -1,6 +1,7 @@
 package certtag
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -99,6 +100,23 @@ func TestUntagAndUsage(t *testing.T) {
 	}
 	if again, _ := Untag(plain); len(again) != len(plain) {
 		t.Fatal("untagging an untagged file changed it")
+	}
+	// Untagged, a tagged file is the file before its tag, byte for byte, whatever the tag's length
+	for n := 0; n < 40; n++ {
+		withTag, err := Set(pe, bytes.Repeat([]byte("x"), n+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := Untag(withTag)
+		if err != nil || !bytes.Equal(back, pe) {
+			t.Fatalf("a tag of %d bytes, taken off: %d bytes, not %d (%v)", n+1, len(back), len(pe), err)
+		}
+	}
+	if err := Taggable(pe); err != nil {
+		t.Fatalf("a signed file: %v", err)
+	}
+	if err := Taggable([]byte("MZ")); err == nil {
+		t.Fatal("not a PE file, taggable")
 	}
 	// A certificate not for signing code
 	k2, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

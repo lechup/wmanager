@@ -200,7 +200,8 @@ wmanager-sign check-installer Acme wmanager-agent-Acme.exe                      
 wmanager-sign check-installer Acme wmanager-agent-Acme.exe release-certificate.cer # before a state names one
 ```
 
-It checks the Authenticode signature (SHA-256, RSA or ECDSA, a certificate for signing code; `internal/certtag`):
+It checks the Authenticode signature (SHA-256, RSA or ECDSA, a certificate whose extended key usage is code signing,
+which the release's certificate must have; `internal/certtag`):
 the file's hash as the signature names it, the signed attributes, and the signer's signature, by the release's
 certificate, which the company's state names by its SHA-256. The `release-certificate.cer` given counts only before
 a state names one, from the release's page: one that isn't the state's is refused, not taken instead (a hacked
