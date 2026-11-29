@@ -135,6 +135,7 @@ func TestEnrollTagged(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if id.ServerCompany != acme || strings.Contains(out, "The server's address") || strings.Contains(out, "The enrollment token") ||
+		strings.Contains(out, "an enrollment token from") || !strings.Contains(out, "which this installer names") ||
 		!strings.Contains(out, "This installer is for the company Acme") || !strings.Contains(out, "The fingerprint doesn't match") {
 		t.Fatalf("a tagged enrollment: %+v\n%s", id, out)
 	}

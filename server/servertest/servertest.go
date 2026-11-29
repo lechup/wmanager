@@ -25,6 +25,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -253,6 +255,35 @@ func (s *Server) NewestState(company string) *verify.State {
 		s.t.Fatal(err)
 	}
 	return st
+}
+
+// Installer is a company's installer as the panel makes one: a new token for so many computers, and the signed
+// agent given, tagged with this server, the token and the company's chain.
+func (s *Server) Installer(account, company string, agent []byte, uses int) []byte {
+	s.t.Helper()
+	ctx := context.Background()
+	token, err := computers.CreateInstallerToken(ctx, s.Store, account, company, computers.DefaultTokenLife, uses, s.Now(), "test")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	lists, err := chains.Load(ctx, s.Store, account, company)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var name string
+	if err := storetest.Superuser(s.t, s.Store).QueryRow(ctx, `SELECT name FROM companies WHERE id = $1`, company).Scan(&name); err != nil {
+		s.t.Fatal(err)
+	}
+	tag, err := json.Marshal(agentproto.Tag{Format: 1, Type: agentproto.TagType, Server: s.URL, Token: token, Company: company,
+		Name: name, Lists: lists})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	out, err := certtag.Set(agent, tag)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return out
 }
 
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.

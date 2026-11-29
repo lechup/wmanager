@@ -5,9 +5,14 @@
 package e2e
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -155,5 +161,142 @@ func TestOnWindowsVM(t *testing.T) {
 	left := ssh(`"service: " + [bool](Get-Service wmanager -ErrorAction SilentlyContinue); "folder: " + (Test-Path "$env:ProgramData\wmanager\state\agent")`)
 	if !strings.Contains(left, "service: False") || !strings.Contains(left, "folder: False") {
 		t.Fatalf("after uninstall:\n%s", left)
+	}
+}
+
+// signWithTestCert signs an exe the way a release is signed (osslsigncode, in a container: the host needn't have
+// it), with a self-signed certificate for code signing made here, and returns the signed file and the certificate.
+func signWithTestCert(t *testing.T, work, exe string) ([]byte, *x509.Certificate) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager e2e release (not a publisher's)"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}, KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := x509.ParseCertificate(der)
+	os.WriteFile(filepath.Join(work, "release.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	os.WriteFile(filepath.Join(work, "release.key"), pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o644)
+	plain, _ := os.ReadFile(exe)
+	os.WriteFile(filepath.Join(work, "plain.exe"), plain, 0o644)
+	sign := exec.Command("docker", "run", "--rm", "-e", "DEBIAN_FRONTEND=noninteractive", "-v", work+":/w", "debian:13", "sh", "-c",
+		"apt-get -qq update >/dev/null && apt-get -qq install -y --no-install-recommends osslsigncode >/dev/null && "+
+			"osslsigncode sign -certs /w/release.pem -key /w/release.key -h sha256 -in /w/plain.exe -out /w/signed.exe >/dev/null && chmod 644 /w/signed.exe")
+	if out, err := sign.CombinedOutput(); err != nil {
+		t.Fatalf("signing in a container: %v %s", err, out)
+	}
+	signed, err := os.ReadFile(filepath.Join(work, "signed.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed, cert
+}
+
+// A tagged installer, as the panel makes one: the release's signed agent with the server, a token and the chain in
+// its tag. At the computer only the fingerprint and the name are typed; the copy it installs has no tag (no token
+// for every user to read), its signature as the release's.
+func TestTaggedInstallerOnWindowsVM(t *testing.T) {
+	vm := os.Getenv("WMANAGER_VM")
+	if vm == "" {
+		t.Skip("WMANAGER_VM=pro (a test machine that runs: tests/vm/vm.sh start pro)")
+	}
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..", "..")
+	vmsh := filepath.Join(root, "tests", "vm", "vm.sh")
+	ssh := func(script string) string {
+		t.Helper()
+		out, err := exec.Command(vmsh, "ssh", vm, script).CombinedOutput()
+		if err != nil {
+			t.Fatalf("on the machine: %v\n%s\n%s", err, script, out)
+		}
+		return string(out)
+	}
+	copyIn := func(local, remote string) {
+		t.Helper()
+		if out, err := exec.Command(vmsh, "copy", vm, local, remote).CombinedOutput(); err != nil {
+			t.Fatalf("copy %s: %v %s", local, err, out)
+		}
+	}
+	srv := servertest.NewAt(t, "example.com")
+	company := srv.Company("Acme")
+	admin := srv.Person("admin@example.com", company, "admin")
+	key, _ := softkey.New(verify.ES256)
+	nonce := make([]byte, 16)
+	rand.Read(nonce)
+	raw, _ := verify.Marshal(verify.Admins{Format: verify.Format, Type: verify.TypeAdmins, SignedAt: srv.Now().Truncate(time.Second),
+		Nonce: hex.EncodeToString(nonce), Sequence: 1, Administrators: []verify.Administrator{{Name: "Anna", Keys: []verify.Key{key.ListKey()}}}})
+	first, err := key.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.AppendList(admin, company, first)
+	fingerprint := verify.Fingerprint(first.Hash())
+
+	work := t.TempDir()
+	exe := filepath.Join(work, "wmanager-agent.exe")
+	build := exec.Command("go", "build", "-trimpath", "-o", exe, "./agent/cmd/wmanager-agent")
+	build.Dir, build.Env = root, append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	signed, releaseCert := signWithTestCert(t, work, exe)
+	installer := filepath.Join(work, "wmanager-agent-Acme.exe")
+	os.WriteFile(installer, srv.Installer(admin, company, signed, 1), 0o644)
+	cert := filepath.Join(work, "server.cer")
+	os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate.Raw}), 0o600)
+	answers := filepath.Join(work, "answers.txt")
+	os.WriteFile(answers, []byte(fingerprint+"\nVM-TAGGED\n"), 0o600)
+
+	ssh(`New-Item -ItemType Directory -Force C:\wmtest | Out-Null`)
+	copyIn(installer, `C:/wmtest/wmanager-agent-Acme.exe`)
+	copyIn(cert, `C:/wmtest/server.cer`)
+	copyIn(answers, `C:/wmtest/answers.txt`)
+	t.Cleanup(func() {
+		exec.Command(vmsh, "ssh", vm, `$ErrorActionPreference = 'SilentlyContinue'
+			Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 'C:\wmtest\server.cer').Thumbprint | Remove-Item
+			$h = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object { $_ -notlike '*# wmanager e2e' } | Set-Content $h
+			Remove-Item -Recurse -Force C:\wmtest`).Run()
+	})
+	ssh(`$ErrorActionPreference = 'Stop'
+		Import-Certificate -FilePath C:\wmtest\server.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + "`r`n" + hostsLine + `"`)
+	t.Cleanup(func() {
+		exec.Command(vmsh, "ssh", vm, `$p = 'C:\Program Files\wmanager\wmanager-agent.exe'
+			if (-not (Test-Path $p)) { $p = 'C:\wmtest\wmanager-agent-Acme.exe' }
+			if (Test-Path $p) { 'yes' | & $p uninstall -lang en }`).Run()
+	})
+
+	// Run as it is (no command): not enrolled, so it enrolls; only the fingerprint and the name typed
+	out := ssh(`Get-Content C:\wmtest\answers.txt | & C:\wmtest\wmanager-agent-Acme.exe -lang en; Remove-Item C:\wmtest\answers.txt; "exit $LASTEXITCODE"`)
+	t.Log(out)
+	for _, want := range []string{"This installer is for the company Acme on the server " + srv.URL, "The fingerprint matches",
+		"made in its TPM", "Enrolled as VM-TAGGED", "The service wmanager is installed and running", "exit 0"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("the tagged installer: no %q", want)
+		}
+	}
+	if strings.Contains(out, "The enrollment token:") || strings.Contains(out, "The server's address") {
+		t.Fatal("the tagged installer asked for the server or the token")
+	}
+	// The copy under Program Files: the release's signed file, byte for byte, with no tag
+	back := filepath.Join(work, "installed.exe")
+	ssh(`Copy-Item 'C:\Program Files\wmanager\wmanager-agent.exe' C:\wmtest\installed.exe`)
+	if out, err := exec.Command(vmsh, "copyout", vm, `C:/wmtest/installed.exe`, back).CombinedOutput(); err != nil {
+		t.Fatalf("copy back: %v %s", err, out)
+	}
+	installed, _ := os.ReadFile(back)
+	if !bytes.Equal(installed, signed) {
+		t.Fatal("the program installed isn't the release's signed file")
+	}
+	if got, err := certtag.Signer(installed); err != nil || !got.Equal(releaseCert) {
+		t.Fatalf("the installed program's signature: %v", err)
+	}
+	if status := ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' status -lang en`); !strings.Contains(status, "The service wmanager: running.") {
+		t.Fatalf("the status: %s", status)
 	}
 }

@@ -9,6 +9,7 @@
  "enroll.company": "De server %s zegt dat het token voor het bedrijf %s is.",
  "enroll.done": "Geregistreerd als %s. Zijn id begint met %s: een beheerder voegt de computer daarmee en met zijn naam toe aan de status van het bedrijf.",
  "enroll.intro": "wmanager-agent registreert deze computer bij de server van zijn bedrijf. U hebt het adres van de server nodig, een registratietoken van de pagina van het bedrijf in het paneel, en de vingerafdruk van het bedrijf, genoteerd toen het werd aangemaakt.",
+ "enroll.introtagged": "wmanager-agent registreert deze computer bij de server van zijn bedrijf, die dit installatieprogramma noemt. U hebt de vingerafdruk van het bedrijf nodig, genoteerd toen het werd aangemaakt.",
  "enroll.tagged": "Dit installatieprogramma is voor het bedrijf %s op de server %s, zoals de markering zegt; de vingerafdruk die u hierna typt controleert de beheerders van het bedrijf, niet die naam of die server.",
  "err.admin": "Start wmanager-agent als beheerder (rechtsklik, Als administrator uitvoeren).",
  "err.badtag": "De markering van het installatieprogramma kan niet worden gelezen (%s): maak het installatieprogramma opnieuw op de pagina van het bedrijf.",
