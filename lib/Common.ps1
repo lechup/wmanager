@@ -191,7 +191,8 @@ function Get-WmAgentView {
             if (-not $why) { $why = "exit code $($r.ExitCode)" }
             throw (New-WmError 'managed.agent_refused' @($why))
         }
-        $j = $r.Output | ConvertFrom-Json
+        # Its error would quote the text, the secrets' values in it: one of its own
+        try { $j = $r.Output | ConvertFrom-Json } catch { throw (New-WmError 'managed.agent_refused' @('its view is not JSON')) }
         $files = @{}
         foreach ($p in @($j.files.PSObject.Properties)) { $files[$p.Name] = [string]$p.Value }
         $secrets = @{}
@@ -216,13 +217,19 @@ function ConvertTo-WmStateConfig {
     $sources = @(foreach ($s in @($Settings.chocolatey_sources)) {
         if ($null -eq $s) { continue }
         $pw = ''
+        $missing = $false
         if ($s.password_secret) {
             $k = @($Secrets.Keys | Where-Object { $_ -ieq [string]$s.password_secret }) | Select-Object -First 1
             if ($k) { $pw = [string]$Secrets[$k] }
-            else { Write-WmLog -Key 'managed.agent_source_password' -Arguments @([string]$s.name, [string]$s.password_secret) -Level warn }
+            else {
+                # Not here (provisioning isn't SYSTEM, whose values they are; or the agent hasn't it): the source is left
+                # as it is, not set with no password, until a run that has it
+                Write-WmLog -Key 'managed.agent_source_password' -Arguments @([string]$s.name, [string]$s.password_secret) -Level warn
+                $missing = $true
+            }
         }
         @{ Name = [string]$s.name; Url = [string]$s.url; Priority = [int]$s.priority; Enabled = [bool]$s.enabled
-           User = [string]$s.user; Password = $pw }
+           User = [string]$s.user; Password = $pw; PasswordMissing = [bool]$missing }
     })
     $map = @{}
     foreach ($p in @($Settings.running_process_map.PSObject.Properties)) { $map[$p.Name] = [string[]]@($p.Value | ForEach-Object { [string]$_ }) }
@@ -297,7 +304,7 @@ function Get-WmAgentSecrets {
     try { $view = Get-WmAgentView } catch { return $out }
     if ($view.SecretsProblem -and -not $script:WmAgentSecretsSaid) {
         Write-WmLog -Key 'managed.agent_secrets_problem' -Arguments @($view.SecretsProblem) -Level warn
-        $script:WmAgentSecretsSaid = $true
+        if ($script:WmLogFile) { $script:WmAgentSecretsSaid = $true }   # once in the log: not only on the screen before it
     }
     foreach ($k in @($view.Secrets.Keys)) {
         $v = [string]$view.Secrets[$k]

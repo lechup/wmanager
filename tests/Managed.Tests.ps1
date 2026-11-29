@@ -1191,7 +1191,14 @@ Describe 'The state wmanager-agent applied' {
         $cfg = @{ Secrets = @{ NexusPassword = 'local-Pw' } }   # not the configuration's: the state's
         Use-WmAgentConfig $cfg
         $cfg.ChocolateySources[1].Password | Should -Be ''
-        $script:log | Should -Contain 'The package source nexus names the secret NexusPassword for its password, which this computer doesn''t have: the source is set without it.'
+        $cfg.ChocolateySources[1].PasswordMissing | Should -BeTrue
+        $script:log | Should -Contain 'The package source nexus names the secret NexusPassword for its password, which isn''t here now (provisioning doesn''t run as SYSTEM, whose values they are; or the agent hasn''t it): the source is left as it is until a run that has it.'
+        # Left as it is, not set with no password (Windows PowerShell 5.1 would drop the empty one, and choco refuse it)
+        $script:chocoCalls = New-Object System.Collections.Generic.List[string]
+        Mock Invoke-WmChoco { [void]$script:chocoCalls.Add(($Arguments -join ' ')) }
+        Set-WmChocoSources -Config $cfg
+        @($script:chocoCalls | Where-Object { $_ -like '*nexus*' }).Count | Should -Be 0
+        @($script:chocoCalls | Where-Object { $_ -like 'source disable -n chocolatey*' }).Count | Should -Be 1
     }
 
     It 'gives the scripts the secrets of the state the agent applied, not the configuration''s' {
@@ -1205,12 +1212,16 @@ Describe 'The state wmanager-agent applied' {
         $vars = @{}
         Add-WmScriptSecrets -Environment $vars -Secrets $s -File $file
         $vars['WMANAGER_SECRET_WIFI'] | Should -Be 'wifi-Pw'
-        # Values it can't unseal (not run as SYSTEM): none, said once
+        # Values it can't unseal (not run as SYSTEM): none, said once in the log (before it is open, on the screen too)
         $script:WmAgentView = $null; $script:WmAgentSecretsSaid = $false
         Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Secrets @{} -Problem 'unsealing the secrets: not SYSTEM'); Errors = '' } }
         (Get-WmSecrets @{}).Count | Should -Be 0
-        $null = Get-WmSecrets @{}
-        @($script:log | Where-Object { $_ -like 'wmanager-agent can''t give the secrets'' values*' }).Count | Should -Be 1
+        $script:WmLogFile = Join-Path $TestDrive 'run.log'
+        try {
+            $null = Get-WmSecrets @{}
+            $null = Get-WmSecrets @{}
+        } finally { $script:WmLogFile = $null }
+        @($script:log | Where-Object { $_ -like 'wmanager-agent can''t give the secrets'' values*' }).Count | Should -Be 2
     }
 
     It 'leaves a computer without the agent to its configuration' {

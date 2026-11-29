@@ -134,9 +134,11 @@ apps removed, the default browser (set again at each update), the administrator 
 limits. While the agent's copy has no state to give (a swap under way, a copy it refuses), those of the state
 applied last (`state\agent-settings.json`), so the computer doesn't go back and forth between the company's
 settings and the configuration's; before any state, the configuration's own, said so. The secrets' values are the
-state's too, from the agent (`verify -secrets`, [The agent's protocol](agent.md#fetching-the-secrets-values)), not
-the configuration's `Secrets`: a script gets those it declares, as today, and one whose value the agent hasn't
-(withheld by the server, or none it could unseal, said) doesn't run. What the payload does with the content (packages, scripts, jobs,
+state's too, from the agent (`verify -secrets`,
+[The agent's protocol](agent.md#fetching-the-secrets-values)), not the configuration's `Secrets`: a script gets those
+it declares, as today, and one whose value the agent hasn't (withheld by the server, or none it could unseal, said)
+doesn't run. They are SYSTEM's, for wmanager's scheduled runs: provisioning, run by an administrator, has none, and
+leaves a package source whose password is one as it is, for the next scheduled update to set. What the payload does with the content (packages, scripts, jobs,
 triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
 user-run scripts' state per person) stays as today.
 

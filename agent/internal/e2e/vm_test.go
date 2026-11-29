@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"math/big"
@@ -158,7 +159,8 @@ func TestOnWindowsVM(t *testing.T) {
 	computer := strings.TrimSpace(ssh(`(Get-Content "$env:ProgramData\wmanager\state\agent\identity.json" | ConvertFrom-Json).computer`))
 	list := srv.File(admin, company, []byte("vlc\n"))
 	// The group's script declares a secret, and writes what it gets where the test reads it
-	script := srv.File(admin, company, []byte("# wmanager-secrets: Wifi\nSet-Content C:\\wmtest\\secret.txt $env:WMANAGER_SECRET_WIFI\nWrite-Output 'hello from the office'\n"))
+	script := srv.File(admin, company, []byte("# wmanager-secrets: Wifi\nSet-Content C:\\wmtest\\secret.txt $env:WMANAGER_SECRET_WIFI\n"+
+		"Write-Output \"the secret: $env:WMANAGER_SECRET_WIFI\"\nWrite-Output 'hello from the office'\n"))
 	companyHex := hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }())
 	wifiSalt := bytes.Repeat([]byte{9}, 16)
 	other := srv.File(admin, company, []byte("Write-Output 'not for this computer'\n"))
@@ -236,12 +238,15 @@ func TestOnWindowsVM(t *testing.T) {
 		Unregister-ScheduledTask -TaskName $t -Confirm:$false
 		Get-Content C:\wmtest\payload\out.txt`)
 	t.Log(ran)
-	if sealed := ssh(`[IO.File]::ReadAllText("$env:ProgramData\wmanager\state\agent\secrets.bin")`); strings.Contains(sealed, "wifi-from-the-state") {
+	// The value sealed: not in the file as it is, nor as the JSON it is sealed in has it (base64)
+	sealed := ssh(`[IO.File]::ReadAllText("$env:ProgramData\wmanager\state\agent\secrets.bin")`)
+	if strings.Contains(sealed, "wifi-from-the-state") || strings.Contains(sealed, base64.StdEncoding.EncodeToString([]byte("wifi-from-the-state"))) ||
+		strings.Contains(sealed, `"hash"`) {
 		t.Fatal("the secrets kept unsealed")
 	}
 	for _, want := range []string{"agent=True", "scripts=groups/office/scripts/10-hello.ps1", "packages=vlc",
 		"update=12:00 Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday log=90", "done=groups/office/scripts/10-hello.ps1",
-		"secret=wifi-from-the-state"} {
+		"secret=wifi-from-the-state", "the secret: ***"} {
 		if !strings.Contains(ran, want) {
 			t.Fatalf("the payload on the agent's copy: no %s\n%s", want, ran)
 		}
