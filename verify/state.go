@@ -490,3 +490,6 @@ func (s *State) FilesOf(v View) map[string]string {
 	}
 	return out
 }
+
+// CheckGroupName checks a group's name as a state takes it.
+func CheckGroupName(name string) error { return checkNames("a group's name", []string{name}, 1) }
