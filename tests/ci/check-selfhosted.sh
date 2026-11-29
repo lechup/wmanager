@@ -29,7 +29,7 @@ failures=0
 mkdir -p "$work/examples"
 cp -r "$root/examples/selfhosted" "$root/examples/grafana" "$work/examples/"
 # What server/Dockerfile builds from (the compose file's build context is the repository's top)
-cp -r "$root/go.mod" "$root/go.sum" "$root/verify" "$root/internal" "$root/server" "$root/.dockerignore" "$work/"
+cp -r "$root/go.mod" "$root/go.sum" "$root/verify" "$root/internal" "$root/library" "$root/server" "$root/.dockerignore" "$work/"
 cd "$work/examples/selfhosted"
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
 http_port=$(free_port)
