@@ -1,0 +1,301 @@
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/lechup/wmanager/verify"
+)
+
+// The verified copy (docs/state.md, "On the computer"): the state the agent holds, with every file its groups
+// name, fetched, checked against its hash and written to a folder of its own, which the payload reads only after
+// wmanager-agent verify checks it. The state held and the state applied are two things: a server that withholds
+// the files keeps the computer on the state it applied before, and the agent asks again.
+//
+//	<Managed>\state.json      the signed state, as the agent took it
+//	<Managed>\files\<path>    each file of the state the computer's groups name
+
+// Names of the copy and of the record of it.
+const (
+	AppliedFile = "applied.json" // in the agent's folder, where putting an old copy back can't change it
+	StateFile   = "state.json"
+	FilesFolder = "files"
+)
+
+// Applied is the state the verified copy holds: its statement's hash (the SHA-256 of the signed bytes, hex) and
+// position.
+type Applied struct {
+	Hash   string `json:"hash"`
+	Admins int64  `json:"admins"`
+	Serial int64  `json:"serial"`
+}
+
+// ErrCopy is a verified copy that doesn't check: the payload acts on nothing of it.
+var ErrCopy = errors.New("the verified copy doesn't check")
+
+func statementHash(s verify.Signed) string {
+	h := sha256.Sum256(s.Statement)
+	return hex.EncodeToString(h[:])
+}
+
+// Due says whether the state held isn't the one applied yet.
+func (a *Agent) Due() bool {
+	if a.Held.State == nil || a.Managed == "" {
+		return false
+	}
+	var ap Applied
+	if read(a.Dir, AppliedFile, &ap) != nil {
+		return true
+	}
+	return ap.Hash != statementHash(*a.Held.State)
+}
+
+// Apply writes the verified copy of the state held, when it isn't the one applied: every file the computer's groups
+// name, from the copy before when it has it unchanged, else fetched from the server, each checked against its
+// hash; then the copy is put in the place of the one before, whole, and recorded as applied. Until then the copy
+// before stays. It says whether it wrote one.
+func (a *Agent) Apply(ctx context.Context) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.Due() {
+		return false, nil
+	}
+	held := *a.Held.State
+	st, err := verify.ParseState(held.Statement) // checked when taken, and again when the agent started
+	if err != nil {
+		return false, err
+	}
+	files := st.FilesOf(st.ViewOf(a.Identity.Computer))
+	a.restore()
+	before := a.copyFiles()
+	stage, old := a.Managed+".new", a.Managed+".old"
+	if err := os.RemoveAll(stage); err != nil {
+		return false, err
+	}
+	if err := a.makeDir(stage); err != nil {
+		return false, err
+	}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		if err := a.place(ctx, stage, p, files[p], before[p]); err != nil {
+			os.RemoveAll(stage)
+			return false, fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	raw, err := json.Marshal(held, json.Deterministic(true))
+	if err != nil {
+		return false, err
+	}
+	if err := writeFile(filepath.Join(stage, StateFile), raw); err != nil {
+		return false, err
+	}
+	// Swapped whole: the copy before is moved aside, the new one in its place, the old one removed
+	if err := os.RemoveAll(old); err != nil {
+		return false, err
+	}
+	if _, err := os.Lstat(a.Managed); err == nil {
+		if err := os.Rename(a.Managed, old); err != nil {
+			return false, err
+		}
+	}
+	if err := os.Rename(stage, a.Managed); err != nil {
+		os.Rename(old, a.Managed)
+		return false, err
+	}
+	os.RemoveAll(old)
+	ap := Applied{Hash: statementHash(held), Admins: st.Admins, Serial: st.Serial}
+	if err := write(a.Dir, AppliedFile, &ap); err != nil {
+		return false, fmt.Errorf("%w: %w", ErrKeep, err)
+	}
+	a.Log.Info("state applied", "serial", st.Serial, "admins", st.Admins, "files", len(files))
+	return true, nil
+}
+
+// restore puts the copy before back when a swap was cut short (the new one not yet in its place).
+func (a *Agent) restore() {
+	if _, err := os.Lstat(a.Managed); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(a.Managed + ".old"); err == nil {
+			os.Rename(a.Managed+".old", a.Managed)
+		}
+	}
+}
+
+// copyFiles is the files of the copy there is, by path with their hash, as its state names them (each checked
+// again as it is used).
+func (a *Agent) copyFiles() map[string]string {
+	raw, err := os.ReadFile(filepath.Join(a.Managed, StateFile))
+	if err != nil {
+		return nil
+	}
+	var s verify.Signed
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
+	}
+	st, err := verify.ParseState(s.Statement)
+	if err != nil {
+		return nil
+	}
+	return st.FilesOf(st.ViewOf(a.Identity.Computer))
+}
+
+// place writes one file of the new copy: from the copy before when it has it with that hash and it still is that
+// file, else fetched; written whole or not at all, and checked against its hash.
+func (a *Agent) place(ctx context.Context, stage, path, hash, before string) error {
+	dst := filepath.Join(stage, FilesFolder, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(dst), ".part-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	ok := false
+	if before == hash {
+		if src, err := os.Open(filepath.Join(a.Managed, FilesFolder, filepath.FromSlash(path))); err == nil {
+			h := sha256.New()
+			_, err := io.Copy(io.MultiWriter(f, h), src)
+			src.Close()
+			ok = err == nil && hex.EncodeToString(h.Sum(nil)) == hash
+		}
+		if !ok {
+			if _, err := f.Seek(0, io.SeekStart); err != nil {
+				f.Close()
+				return err
+			}
+			if err := f.Truncate(0); err != nil {
+				f.Close()
+				return err
+			}
+		}
+	}
+	if !ok {
+		if a.Client == nil {
+			f.Close()
+			return errors.New("no server to fetch it from")
+		}
+		if _, err := a.Client.File(ctx, hash, f); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+// makeDir makes the copy's folder: SYSTEM's and the administrators' only on Windows (MakeDir), what is in it
+// inheriting that.
+func (a *Agent) makeDir(p string) error {
+	if a.MakeDir != nil {
+		return a.MakeDir(p)
+	}
+	return os.MkdirAll(p, 0o700)
+}
+
+func writeFile(p string, b []byte) error {
+	f, err := os.Create(p)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// --- what the payload asks
+
+// Copy is the computer's view of the verified copy, as wmanager-agent verify prints it for the payload: what it
+// acts on, and nothing it reads again from the copy's state.json (which could be another state's by then). Each
+// file is checked against its hash as it is read.
+type Copy struct {
+	Hash     string              `json:"hash"` // the state's statement's SHA-256
+	Admins   int64               `json:"admins"`
+	Serial   int64               `json:"serial"`
+	Computer string              `json:"computer"`
+	Name     string              `json:"name"`   // the computer's, as the state lists it ("" when it doesn't yet)
+	Listed   bool                `json:"listed"` // the state lists it: it gets the common list, and its own groups
+	Groups   []string            `json:"groups"` // in the order their content runs
+	Files    map[string]string   `json:"files"`  // by path, under <copy>\files, with their SHA-256
+	Version  verify.GroupVersion `json:"version"`
+	Settings verify.Settings     `json:"settings"`
+}
+
+// Verify checks the verified copy in managed for the payload, as the agent checks a state it holds: the agent's
+// chain from its first list (the company's), the copy's state signed under the admin list it names, naming this
+// server, and the state applied (the record in the agent's folder, which putting an old copy back can't change).
+// It returns the computer's view of it. It needs no key: anything that reads the agent's folder may ask.
+func Verify(dir, managed string) (*Copy, error) {
+	id, err := ReadIdentity(dir)
+	if err != nil {
+		return nil, err
+	}
+	var held Held
+	if err := read(dir, HeldFile, &held); err != nil {
+		return nil, err
+	}
+	if len(held.Lists) == 0 {
+		return nil, fmt.Errorf("%w: no admin list held", ErrCopy)
+	}
+	chain, err := verify.VerifyChain(verify.Fingerprint(held.Lists[0].Hash()), held.Lists)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCopy, err)
+	}
+	if chain.CompanyID() != id.Company {
+		return nil, fmt.Errorf("%w: another company's chain", ErrCopy)
+	}
+	raw, err := os.ReadFile(filepath.Join(managed, StateFile))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCopy, err)
+	}
+	var s verify.Signed
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrCopy, StateFile, err)
+	}
+	st, err := chain.CheckState(s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCopy, err)
+	}
+	if st.Server != id.Server {
+		return nil, fmt.Errorf("%w: the state names the server %q, not this one", ErrCopy, st.Server)
+	}
+	var ap Applied
+	if err := read(dir, AppliedFile, &ap); err != nil {
+		return nil, fmt.Errorf("%w: no state applied: %w", ErrCopy, err)
+	}
+	if ap.Hash != statementHash(s) {
+		return nil, fmt.Errorf("%w: it isn't the state applied (an older copy put back?)", ErrCopy)
+	}
+	v := st.ViewOf(id.Computer)
+	c := &Copy{Hash: ap.Hash, Admins: st.Admins, Serial: st.Serial, Computer: id.Computer, Listed: v.Listed,
+		Groups: v.Groups, Files: st.FilesOf(v), Version: v.Version, Settings: st.Settings}
+	if c.Groups == nil {
+		c.Groups = []string{}
+	}
+	for _, co := range st.Computers {
+		if co.ID == id.Computer {
+			c.Name = co.Name
+		}
+	}
+	return c, nil
+}

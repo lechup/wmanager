@@ -128,6 +128,9 @@ type Agent struct {
 	Held     Held
 	Client   *client.Client
 	Log      *slog.Logger
+	// Managed is the verified copy's folder ("" writes none); MakeDir makes it (os.MkdirAll when nil).
+	Managed string
+	MakeDir func(string) error
 
 	mu    sync.Mutex // one Step at a time
 	chain *verify.Chain
@@ -297,10 +300,28 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// Run asks for news until ctx ends, and logs what it takes and what it refuses.
+// Run asks for news until ctx ends, and logs what it takes and what it refuses. A state held is applied before
+// each poll while it isn't yet; one that can't be (a file the server withholds, a disk full) is tried again,
+// twice as long after each failure, while the polls go on: a newer state may come in its place.
 func (a *Agent) Run(ctx context.Context) error {
-	fails := 0
+	fails, applyFails := 0, 0
+	var applyAt time.Time
+	failedFor := "" // the state the waiting is for: a newer one is tried at once
 	for ctx.Err() == nil {
+		if a.Due() && failedFor != statementHash(*a.Held.State) {
+			applyAt, applyFails = time.Time{}, 0
+		}
+		if a.Due() && !time.Now().Before(applyAt) {
+			if _, err := a.Apply(ctx); err != nil && ctx.Err() == nil {
+				wait := afterFailure(applyFails)
+				applyFails++
+				applyAt, failedFor = time.Now().Add(wait), statementHash(*a.Held.State)
+				a.Log.Error("couldn't apply the state held; keeping the one applied before", "err", err,
+					"again in", wait.Round(time.Second))
+			} else {
+				applyFails = 0
+			}
+		}
 		start := time.Now()
 		took, err := a.Step(ctx)
 		var wait time.Duration

@@ -10,8 +10,10 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"unsafe"
@@ -75,12 +77,41 @@ func run(c *console.Console, cmd, server string) int {
 		return status(c, dir)
 	case "uninstall":
 		return uninstall(c, dir)
+	case "verify":
+		return verifyCmd(dir)
 	case "service":
 		c.Say("usage") // only Windows starts the service
 		return 2
 	}
 	c.Say("usage")
 	return 2
+}
+
+// verifyCmd checks the verified copy for the payload, which runs it as SYSTEM before it acts on the copy, and prints
+// the computer's view of it as JSON (agent.Copy). Its errors are for the payload's log: in English, on stderr.
+func verifyCmd(dir string) int {
+	managed, err := winagent.ManagedFolder()
+	if err == nil {
+		err = winagent.CheckFolder(dir)
+	}
+	if err == nil {
+		err = winagent.CheckCopy(managed)
+	}
+	var c *agent.Copy
+	if err == nil {
+		c, err = agent.Verify(dir, managed)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "wmanager-agent verify:", err)
+		return 1
+	}
+	out, err := json.Marshal(c, json.Deterministic(true))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "wmanager-agent verify:", err)
+		return 1
+	}
+	os.Stdout.Write(append(out, '\n'))
+	return 0
 }
 
 func elevated(c *console.Console) bool {
@@ -212,6 +243,11 @@ func uninstall(c *console.Console, dir string) int {
 	}
 	var errs []error
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
+	if managed, err := winagent.ManagedFolder(); err != nil {
+		errs = append(errs, err)
+	} else { // the verified copy, and one half made or set aside
+		errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"), winagent.RemoveFolder(managed+".old"))
+	}
 	if err := errors.Join(errs...); err != nil {
 		c.Say("err.generic", err.Error())
 		return 1

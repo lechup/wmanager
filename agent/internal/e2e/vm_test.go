@@ -153,13 +153,64 @@ func TestOnWindowsVM(t *testing.T) {
 		t.Fatalf("the service didn't take the state:\n%s\n%s", status, ssh(`Get-Content "$env:ProgramData\wmanager\state\agent\agent.log" -Tail 20`))
 	}
 
+	// A state listing the computer, with its group's files: the verified copy written, SYSTEM's and the
+	// administrators' only, and its view as wmanager-agent verify gives it
+	computer := strings.TrimSpace(ssh(`(Get-Content "$env:ProgramData\wmanager\state\agent\identity.json" | ConvertFrom-Json).computer`))
+	list := srv.File(admin, company, []byte("vlc\n"))
+	script := srv.File(admin, company, []byte("Write-Output 'hello from the office'\n"))
+	other := srv.File(admin, company, []byte("Write-Output 'not for this computer'\n"))
+	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 2, Server: srv.URL,
+		Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
+		Files:     map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script, "groups/finance/x.ps1": other},
+		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ = key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(admin, company, st)
+	view := ""
+	for i := 0; i < 30; i++ {
+		view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`)
+		if strings.Contains(view, `"serial":2`) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Log(view)
+	for _, want := range []string{`"serial":2`, `"groups":["office"]`, `"listed":true`, `"name":"WM-TEST"`,
+		`"groups/office/scripts/10-hello.ps1":"` + script + `"`, `"choco-reqs.txt":"` + list + `"`, "exit 0"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("verify: no %s\n%s", want, ssh(`Get-Content "$env:ProgramData\wmanager\state\agent\agent.log" -Tail 20`))
+		}
+	}
+	if strings.Contains(view, "finance") {
+		t.Fatal("another group's file in the view")
+	}
+	copied := ssh(`$m = "$env:ProgramData\wmanager\state\managed"
+		Get-Content "$m\files\groups\office\scripts\10-hello.ps1"
+		"finance: " + (Test-Path "$m\files\groups\finance")
+		$a = Get-Acl $m
+		$who = $a.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+		"owner=$($a.GetOwner([Security.Principal.SecurityIdentifier]).Value) access=$($who -join ',')"`)
+	t.Log(copied)
+	if !strings.Contains(copied, "hello from the office") || !strings.Contains(copied, "finance: False") ||
+		!strings.Contains(copied, "access=S-1-5-18,S-1-5-32-544") {
+		t.Fatalf("the verified copy:\n%s", copied)
+	}
+	// An older copy put back is refused
+	refused := ssh(`$m = "$env:ProgramData\wmanager\state\managed\state.json"
+		$s = Get-Content $m -Raw; Set-Content $m ($s -replace '"statement":"', '"statement":"AA'); & 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`)
+	if !strings.Contains(refused, "exit 1") {
+		t.Fatalf("a changed copy verified:\n%s", refused)
+	}
+
 	// Removed: the service, the key, the folder
 	out = ssh(`'yes' | & 'C:\Program Files\wmanager\wmanager-agent.exe' uninstall -lang en; "exit $LASTEXITCODE"`)
 	if !strings.Contains(out, "Removed.") || !strings.Contains(out, "exit 0") {
 		t.Fatalf("uninstall:\n%s", out)
 	}
-	left := ssh(`"service: " + [bool](Get-Service wmanager -ErrorAction SilentlyContinue); "folder: " + (Test-Path "$env:ProgramData\wmanager\state\agent")`)
-	if !strings.Contains(left, "service: False") || !strings.Contains(left, "folder: False") {
+	left := ssh(`"service: " + [bool](Get-Service wmanager -ErrorAction SilentlyContinue); "folder: " + (Test-Path "$env:ProgramData\wmanager\state\agent")
+		"copy: " + (Test-Path "$env:ProgramData\wmanager\state\managed")`)
+	if !strings.Contains(left, "service: False") || !strings.Contains(left, "folder: False") || !strings.Contains(left, "copy: False") {
 		t.Fatalf("after uninstall:\n%s", left)
 	}
 }

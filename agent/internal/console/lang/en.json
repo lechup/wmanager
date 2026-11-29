@@ -38,7 +38,7 @@
  "uninstall.cancelled": "Nothing was removed.",
  "uninstall.confirm": "Remove wmanager-agent from this computer: its service, its key and its folder? It will have to be enrolled again. Type %s to remove it:",
  "uninstall.done": "Removed. Remove the computer on the company's page too.",
- "usage": "Usage: wmanager-agent [enroll | status | uninstall] [-server address] [-lang code]",
+ "usage": "Usage: wmanager-agent [enroll | status | verify | uninstall] [-server address] [-lang code]",
  "word.y": "y",
  "word.yes": "yes"
 }
