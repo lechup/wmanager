@@ -166,8 +166,8 @@ if (-not (Test-Path -LiteralPath $ConfigPath)) {
 }
 $config = Import-WmConfig $ConfigPath
 # On a computer with wmanager-agent, the settings of the company's state (the administrator account's included,
-# asked for below)
-Use-WmAgentConfig $config
+# asked for below): its view only, before the folder is checked; again, with the settings kept, once it is
+Use-WmAgentConfig $config -LiveOnly
 # A mistake in the management settings stops provisioning before anything changes
 try {
     Test-WmManagementConfig -Config $config -ConfigDir (Split-Path (Resolve-Path -LiteralPath $ConfigPath).Path -Parent)

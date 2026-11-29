@@ -142,7 +142,8 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 $script:WmContentDir = $null   # where the content's files are: the copy itself, or the agent's copy's files\
 $script:WmAgentMode = $null
 # The settings of the state applied last, for a run while the agent's copy has none (a swap under way, a copy it
-# refuses): the company's settings stay, not the configuration's in between. Not secret (the state isn't).
+# refuses): the company's settings stay, not the configuration's in between. SYSTEM's and the administrators' only,
+# as the configuration is (the sources' addresses and users, the administrator account's name).
 $script:WmAgentSettingsFile = Join-Path $script:WmStateDir 'agent-settings.json'
 
 # Whether wmanager-agent manages this computer: its program installed. Then nothing of the configuration's source
@@ -252,7 +253,8 @@ function ConvertTo-WmStateConfig {
 # and forth between the company's settings and the configuration's (an app removed can't be put back). Before any
 # state, the configuration's own, said so.
 function Use-WmAgentConfig {
-    param([Parameter(Mandatory = $true)][hashtable]$Config)
+    # -LiveOnly: the agent's view only, not the settings kept (provisioning, before its folder is checked)
+    param([Parameter(Mandatory = $true)][hashtable]$Config, [switch]$LiveOnly)
     if (-not (Test-WmAgentMode)) { return }
     $settings = $null
     if (-not (Test-WmAgentWaiting)) {
@@ -260,13 +262,16 @@ function Use-WmAgentConfig {
             $view = Get-WmAgentView -Again
             $settings = $view.Settings
             Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
-            try {
-                [IO.File]::WriteAllText($script:WmAgentSettingsFile, ($settings | ConvertTo-Json -Depth 8 -Compress),
-                    (New-Object Text.UTF8Encoding $false))
-            } catch { }
+            if (-not $LiveOnly) {
+                try {
+                    [IO.File]::WriteAllText($script:WmAgentSettingsFile, ($settings | ConvertTo-Json -Depth 8 -Compress),
+                        (New-Object Text.UTF8Encoding $false))
+                    Set-WmExplicitAcl -Path $script:WmAgentSettingsFile
+                } catch { }
+            }
         } catch { }
     }
-    if ($null -eq $settings -and (Test-Path -LiteralPath $script:WmAgentSettingsFile -PathType Leaf)) {
+    if ($null -eq $settings -and -not $LiveOnly -and (Test-Path -LiteralPath $script:WmAgentSettingsFile -PathType Leaf)) {
         try {
             $settings = [IO.File]::ReadAllText($script:WmAgentSettingsFile) | ConvertFrom-Json
             Write-WmLog -Key 'managed.agent_settings_last' -Level warn
@@ -879,7 +884,8 @@ function Set-WmFolderAcl {
     # Private: the config (tokens), the backups (other users' settings), the management copy (group scripts),
     # also an old copy left behind by a swap (managed.old-*); the agent's copy is its own, as it made it
     $oldCopies = @(Get-ChildItem -LiteralPath $script:WmStateDir -Directory -Filter 'managed.*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    foreach ($private in @(@($ConfigFile, (Join-Path $Path 'provision.config.psd1'), $script:WmBackupDir, $script:WmManagedDir) + $oldCopies) | Select-Object -Unique) {
+    foreach ($private in @(@($ConfigFile, (Join-Path $Path 'provision.config.psd1'), $script:WmBackupDir, $script:WmManagedDir,
+                             $script:WmAgentSettingsFile) + $oldCopies) | Select-Object -Unique) {
         if (-not $private -or -not (Test-Path -LiteralPath $private)) { continue }
         if (@($agent | Where-Object { $_ -ieq $private }).Count -gt 0) { continue }
         try {

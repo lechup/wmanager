@@ -1160,7 +1160,19 @@ Describe 'The state wmanager-agent applied' {
         $own.UpdateTime | Should -Be '08:30'
         @($own.UpdateDays) | Should -Be @('Monday', 'Friday')
         @($own.RunningProcessMap['rustdesk']).Count | Should -Be 0
+        @($own.RunningProcessMap['vlc']) | Should -Be @('vlc', 'vlc helper')
         $own.DefaultBrowser.ProgId | Should -Be 'FirefoxURL'
+        # The shapes kept: a list of one, the sources nested, booleans
+        @($own.RemoveAppx).Count | Should -Be 1
+        @($own.RemoveAppx)[0] | Should -Be 'Microsoft.BingNews'
+        @($own.ChocolateySources).Count | Should -Be 2
+        $own.ChocolateySources[1].Url | Should -Be '\\files\choco'
+        $own.ChocolateySources[0].Enabled | Should -BeFalse
+        $own.Debloat.OneDrive | Should -BeFalse
+        # Not read in provisioning before its folder is checked
+        $live = @{ UpdateTime = '06:00' }
+        Use-WmAgentConfig $live -LiveOnly
+        $live.UpdateTime | Should -Be '06:00'
         $script:log | Should -Contain 'wmanager-agent''s copy has no state now: the settings of the state applied last are used.'
         # Before any state: the configuration's own, said so
         Remove-Item -LiteralPath $script:WmAgentSettingsFile
