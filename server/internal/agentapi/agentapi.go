@@ -577,15 +577,21 @@ type Secrets struct {
 	Secrets []statements.Secret `json:"secrets"`
 }
 
-// secrets gives a computer the values of the secrets its scripts declare in the company's newest state (one of its
-// files being sent's slots: as costly as a small file).
+// MaxSecretAnswers is how many answers of the secrets the server works out at once (each reads the scripts of a
+// computer's groups): a computer asks once for each state it applies.
+const MaxSecretAnswers = 16
+
+var secretAnswers = make(chan struct{}, MaxSecretAnswers)
+
+// secrets gives a computer the values of the secrets its scripts declare in the company's newest state.
 func (a *API) secrets(w http.ResponseWriter, r *http.Request, c computers.Computer) {
-	release, ok := a.sendSlot(c.ID)
-	if !ok {
-		fail(w, http.StatusTooManyRequests, "this computer, or the server, has files being sent already")
+	select {
+	case secretAnswers <- struct{}{}:
+		defer func() { <-secretAnswers }()
+	default:
+		fail(w, http.StatusTooManyRequests, "the server is giving many computers their secrets: ask again")
 		return
 	}
-	defer release()
 	list, err := statements.ComputerSecrets(r.Context(), a.Store, c.Company, c.ID)
 	if err != nil {
 		a.failErr(w, r, err)

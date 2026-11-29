@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/verify"
@@ -23,44 +24,95 @@ import (
 // SecretsFile is the secrets' values kept, in the agent's folder.
 const SecretsFile = "secrets.bin"
 
-// heldSecrets is what SecretsFile keeps, sealed: the values for the state applied (its statement's hash).
+// heldSecrets is what SecretsFile keeps, sealed: the values for the state applied (its statement's hash), each with
+// its salt, so that one a later state names unchanged is checked again and kept.
 type heldSecrets struct {
-	Hash    string            `json:"hash"`
-	Secrets map[string][]byte `json:"secrets"`
+	Hash    string                `json:"hash"`
+	Secrets map[string]keptSecret `json:"secrets"`
 }
 
-// fetchSecrets fetches the values of the secrets for the state st (whose statement's hash is hash) and keeps those
-// that check: a value the state doesn't name, or that isn't the one it names, is left out and said (the script that
-// declares it doesn't run).
-func (a *Agent) fetchSecrets(ctx context.Context, st *verify.State, hash string) error {
-	list, err := a.Client.Secrets(ctx)
-	if client.Status(err) == http.StatusNotFound {
-		list, err = nil, nil // a server before secrets were given: none, as when it withholds them
+type keptSecret struct {
+	Salt  []byte `json:"salt"`
+	Value []byte `json:"value"`
+}
+
+// secretsReport is what keepSecrets left out, for the log: names the state doesn't name (counted only: a hacked
+// server could send any number), values that aren't the ones the state names, and values that aren't text.
+type secretsReport struct {
+	unknown          int
+	refused, notText []string
+}
+
+// keepSecrets are the values for the state st: those kept before that it names unchanged (the same state applied
+// again, or a later one naming a secret as it was), then each the server gives that checks against its hash, the
+// first given of a name. A value of a secret is text (typed in wmanager-sign).
+func keepSecrets(st *verify.State, before *heldSecrets, given []client.Secret) (map[string]keptSecret, secretsReport) {
+	keep := map[string]keptSecret{}
+	var r secretsReport
+	if before != nil {
+		for name, k := range before.Secrets {
+			if want, ok := st.Secrets[name]; ok && verify.SecretHash(st.Company, name, k.Salt, k.Value) == want {
+				keep[name] = k
+			}
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("the secrets: %w", err)
-	}
-	held := heldSecrets{Hash: hash, Secrets: map[string][]byte{}}
-	for _, s := range list {
+	seen := map[string]bool{}
+	for _, s := range given {
 		want, ok := st.Secrets[s.Name]
 		switch {
 		case !ok:
-			a.Log.Warn("the server gave a secret the state doesn't name; left out", "name", s.Name)
+			r.unknown++
+		case seen[s.Name]:
 		case verify.SecretHash(st.Company, s.Name, s.Salt, s.Value) != want:
-			a.Log.Error("the server gave a secret's value that isn't the state's; left out", "name", s.Name)
+			r.refused = append(r.refused, s.Name)
+		case !utf8.Valid(s.Value):
+			r.notText = append(r.notText, s.Name)
 		default:
-			held.Secrets[s.Name] = s.Value
+			keep[s.Name] = keptSecret{Salt: s.Salt, Value: s.Value}
+		}
+		if ok {
+			seen[s.Name] = true
 		}
 	}
-	raw, err := json.Marshal(held, json.Deterministic(true))
+	return keep, r
+}
+
+// sealSecrets are the values for the state st (whose statement's hash is hash), sealed, to keep once its copy is in
+// place: fetched, unless the state names none. A value that doesn't check is left out and said once (the script that
+// declares it doesn't run).
+func (a *Agent) sealSecrets(ctx context.Context, st *verify.State, hash string) ([]byte, error) {
+	var given []client.Secret
+	if len(st.Secrets) > 0 {
+		var err error
+		given, err = a.Client.Secrets(ctx)
+		if client.Status(err) == http.StatusNotFound {
+			given, err = nil, nil // a server before secrets were given: none, as when it withholds them
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the secrets: %w", err)
+		}
+	}
+	before, _ := readSecrets(a.Dir, a.Unprotect)
+	keep, r := keepSecrets(st, before, given)
+	if r.unknown > 0 {
+		a.Log.Warn("the server gave secrets the state doesn't name; left out", "count", r.unknown)
+	}
+	if len(r.refused) > 0 {
+		// A newer state's (a secret changed since the one applied), or a hacked server's
+		a.Log.Warn("the server gave secrets' values that aren't the ones the state names; left out", "names", r.refused)
+	}
+	if len(r.notText) > 0 {
+		a.Log.Warn("the server gave secrets' values that aren't text; left out", "names", r.notText)
+	}
+	raw, err := json.Marshal(heldSecrets{Hash: hash, Secrets: keep}, json.Deterministic(true))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sealed, err := a.protect(raw)
 	if err != nil {
-		return fmt.Errorf("sealing the secrets: %w", err)
+		return nil, fmt.Errorf("sealing the secrets: %w", err)
 	}
-	return writeRaw(a.Dir, SecretsFile, sealed)
+	return sealed, nil
 }
 
 func (a *Agent) protect(b []byte) ([]byte, error) {
@@ -111,7 +163,9 @@ func copySecrets(dir, hash string, unprotect func([]byte) ([]byte, error)) (map[
 		return out, nil
 	}
 	for _, n := range slices.Sorted(maps.Keys(h.Secrets)) {
-		out[n] = string(h.Secrets[n])
+		if v := h.Secrets[n].Value; utf8.Valid(v) {
+			out[n] = string(v)
+		}
 	}
 	return out, nil
 }
