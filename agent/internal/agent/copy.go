@@ -94,13 +94,13 @@ func (a *Agent) Apply(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	os.Remove(filepath.Join(stage, StateFile)) // a stage is never the state applied before it is swapped in
+	if err := prune(filepath.Join(stage, FilesFolder), files); err != nil {
+		return false, err
+	}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if err := a.place(ctx, stage, p, files[p], before[p]); err != nil {
 			return false, fmt.Errorf("%s: %w", p, err)
 		}
-	}
-	if err := prune(filepath.Join(stage, FilesFolder), files); err != nil {
-		return false, err
 	}
 	raw, err := json.Marshal(held, json.Deterministic(true))
 	if err != nil {
@@ -167,13 +167,15 @@ func (a *Agent) olds() []string {
 	return found
 }
 
-// prune removes from a stage's files what the state doesn't name (left by an attempt for another state).
+// prune removes from a stage's files, before the state's are placed, what the state doesn't name as it is written
+// (left by an attempt for another state): a file not named, or named in another case (on NTFS one file, under a
+// folder of the old case), and then the folders left empty, a folder where the state has a file among them.
 func prune(dir string, files map[string]string) error {
 	keep := map[string]bool{}
 	for p := range files {
 		keep[filepath.FromSlash(p)] = true
 	}
-	var extra []string
+	var extra, dirs []string
 	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -182,17 +184,28 @@ func prune(dir string, files map[string]string) error {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, p)
-		if !d.IsDir() && !keep[rel] {
+		switch {
+		case d.IsDir():
+			if p != dir {
+				dirs = append(dirs, p)
+			}
+		case !keep[rel]:
 			extra = append(extra, p)
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
 	for _, p := range extra {
 		if err := os.Remove(p); err != nil {
 			return err
 		}
 	}
-	return err
+	for i := len(dirs) - 1; i >= 0; i-- { // the deepest first; one still holding files stays
+		os.Remove(dirs[i])
+	}
+	return nil
 }
 
 // copyFiles is the files of the copy there is, by path with their hash, as its state names them (each checked

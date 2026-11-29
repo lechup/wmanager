@@ -272,3 +272,41 @@ func TestVerifiedCopyNotListed(t *testing.T) {
 		t.Fatalf("not listed: %+v %v", c, err)
 	}
 }
+
+// A stage left by an attempt for another state: a group renamed in its case only, a file become a folder. What
+// the state doesn't name as written is removed before its files are placed.
+func TestVerifiedCopyStageLeft(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Managed = filepath.Join(t.TempDir(), "managed")
+	x := srv.File(acme.admin, acme.id, []byte("Write-Output 'x'\n"))
+	tools := srv.File(acme.admin, acme.id, []byte("a file named tools\n"))
+	srv.SubmitState(acme.admin, acme.id, acme.stateWith(t, 1,
+		[]verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"Office"}}},
+		map[string]string{"groups/Office/x.ps1": x, "groups/Office/tools": tools}))
+	a.Step(ctx)
+	locked := errors.New("a run holds it")
+	a.SwapLock = func() (func(), error) { return nil, locked }
+	if _, err := a.Apply(ctx); !errors.Is(err, locked) {
+		t.Fatalf("staged: %v", err)
+	}
+	a.SwapLock = nil
+	srv.SubmitState(acme.admin, acme.id, acme.stateWith(t, 2,
+		[]verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		map[string]string{"groups/office/x.ps1": x, "groups/office/tools/a.ps1": x}))
+	a.Step(ctx)
+	if ok, err := a.Apply(ctx); err != nil || !ok {
+		t.Fatalf("applied over the stage left: %v %v", ok, err)
+	}
+	for _, p := range []string{"groups/office/x.ps1", "groups/office/tools/a.ps1"} {
+		if b, err := os.ReadFile(filepath.Join(a.Managed, FilesFolder, filepath.FromSlash(p))); err != nil || string(b) != "Write-Output 'x'\n" {
+			t.Errorf("%s: %q %v", p, b, err)
+		}
+	}
+	entries, _ := os.ReadDir(filepath.Join(a.Managed, FilesFolder, "groups"))
+	if len(entries) != 1 || entries[0].Name() != "office" {
+		t.Fatalf("the groups' folders: %v", entries)
+	}
+}
