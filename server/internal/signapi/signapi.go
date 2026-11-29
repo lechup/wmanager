@@ -21,6 +21,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -410,10 +411,16 @@ func (a *API) state(w http.ResponseWriter, r *http.Request, account string) {
 		a.failErr(w, r, err)
 		return
 	}
+	// The newest state the computers say they hold under the newest list (a member's, checked above)
+	reported, err := computers.NewestHeld(r.Context(), a.Store, r.PathValue("company"))
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
 	out(w, http.StatusOK, struct {
 		State    *verify.Signed `json:"state"`
 		Reported int64          `json:"reported"`
-	}{st, 0})
+	}{st, reported})
 }
 
 // submitState takes a signed state, with the draft it was signed from and the secrets' values typed for it.

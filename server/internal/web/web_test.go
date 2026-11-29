@@ -2150,3 +2150,55 @@ func TestAgentFiles(t *testing.T) {
 		t.Fatalf("a file the newest state dropped: %d", code)
 	}
 }
+
+// What a computer says it holds and has applied: kept, shown on the company's page, and the newest held told to
+// wmanager-sign.
+func TestComputersReport(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", 100*time.Millisecond
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	e.api("POST", "companies/"+acme+"/chain", tok, firstList(t, anna, e.clock.now()))
+	token, _ := computers.CreateToken(context.Background(), e.panel.Store, account, acme, computers.DefaultTokenLife, 2, e.clock.now())
+	pc, other := newAgent(t, e), newAgent(t, e)
+	pc.enroll(token, "OFFICE-03", e.clock.now())
+	other.enroll(token, "OFFICE-07", e.clock.now())
+	report := func(a *fakeAgent, query string) int {
+		path := "/api/agent/v1/poll?lists=1&" + query
+		code, _ := e.agentCall(http.MethodGet, strings.TrimPrefix(path, "/api/agent/v1/"), a.authorization(http.MethodGet, path, e.clock.now(), nil), nil)
+		return code
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "none yet") {
+		t.Fatal("a computer without a state")
+	}
+	if code := report(pc, "admins=1&serial=2&applied_admins=1&applied_serial=1"); code != http.StatusOK {
+		t.Fatalf("a poll with what is applied: %d", code)
+	}
+	report(other, "admins=1&serial=1&applied_admins=1&applied_serial=1")
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "holds 2, runs 1") || !strings.Contains(owner.last, "<td>1</td>") {
+		t.Fatalf("the computers' states: %.2000s", owner.last)
+	}
+	if code, out := e.api("GET", "companies/"+acme+"/state", tok, nil); code != http.StatusOK || !strings.Contains(string(out), `"reported":2`) {
+		t.Fatalf("what wmanager-sign hears: %d %s", code, out)
+	}
+	// An agent before it says nothing of its copy: nothing changes; a bad number is refused
+	if code := report(pc, "admins=1&serial=3"); code != http.StatusOK {
+		t.Fatalf("a poll without what is applied: %d", code)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "holds 2, runs 1") {
+		t.Fatal("a poll without what is applied changed it")
+	}
+	if code := report(pc, "admins=1&serial=2&applied_admins=x&applied_serial=1"); code != http.StatusBadRequest {
+		t.Fatalf("a bad report: %d", code)
+	}
+}

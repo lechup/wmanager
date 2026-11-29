@@ -185,12 +185,13 @@ type News struct {
 }
 
 // Poll waits for news, with the number of admin lists and the position of the state the computer holds (its admin
-// list and serial): the server answers at once when it has something newer, else after up to 50 seconds with
-// nothing.
-func (c *Client) Poll(ctx context.Context, lists int, held verify.Position) (*News, error) {
+// list and serial), and of the one its verified copy has (for the panel): the server answers at once when it has
+// something newer, else after up to 50 seconds with nothing.
+func (c *Client) Poll(ctx context.Context, lists int, held, applied verify.Position) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
-		strconv.FormatInt(held.Serial, 10)
+		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
+		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10)
 	if err := c.call(ctx, http.MethodGet, path, nil, true, &out); err != nil {
 		return nil, err
 	}

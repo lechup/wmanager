@@ -223,7 +223,10 @@ func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, held verify.Pos
 func (a *Agent) Step(ctx context.Context) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial})
+	var ap Applied
+	read(a.Dir, AppliedFile, &ap) // none yet: nothing applied
+	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial},
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial})
 	if err != nil {
 		return false, err
 	}

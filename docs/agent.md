@@ -91,6 +91,7 @@ by another that has the same key enrolled.
 
 ```
 GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin list>&serial=<its serial>
+    &applied_admins=<the admin list of the state its verified copy has>&applied_serial=<its serial>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
@@ -99,7 +100,10 @@ newest list, the only kind the computer takes), else after up to 50 seconds, wit
 waiting at once. The answer is
 `{"lists": [...], "state": <signed state or null>, "time": "<server time>"}`. The agent checks everything in it
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last
-contact**, which the panel shows and Grafana watches.
+contact**, which the panel shows and Grafana watches. What the computer says it holds and has applied is kept (only
+when it changes) and shown on the company's page ("holds 3, runs 2" for a computer that couldn't apply its newest
+state yet), and `wmanager-sign` hears the newest held under the newest admin list: it signs no state whose serial
+isn't above it. None of it is trusted for anything else.
 
 ## Fetching a state's files
 

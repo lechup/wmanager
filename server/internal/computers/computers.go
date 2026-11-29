@@ -215,7 +215,13 @@ type Computer struct {
 	Name        string
 	EnrolledAt  time.Time
 	LastContact time.Time
+	// Held and Applied are what the computer said at its last poll: the state it holds, and the one its verified
+	// copy has (zero for none). Shown, never trusted.
+	Held, Applied verify.Position
 }
+
+// Behind says whether the computer holds a newer state than its copy has: one it couldn't apply yet.
+func (c Computer) Behind() bool { return c.Applied.Before(c.Held) }
 
 // Enroll takes a computer's public key with an enrollment token and the key's proof, and returns the computer. A
 // key enrolled already in the token's company gets its computer again, and uses no more of the token: with any
@@ -381,6 +387,28 @@ func Contact(ctx context.Context, s *store.Store, id, addr string, now time.Time
 	})
 }
 
+// Report keeps what a computer says it holds and has applied, written only when it changes.
+func Report(ctx context.Context, s *store.Store, id string, held, applied verify.Position) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET held_admins = $2, held_serial = $3, applied_admins = $4, applied_serial = $5
+		                        WHERE id = $1 AND (held_admins, held_serial, applied_admins, applied_serial) <> ($2, $3, $4, $5)`,
+			id, held.Admins, held.Serial, applied.Admins, applied.Serial)
+		return err
+	})
+}
+
+// NewestHeld is the newest state the company's computers say they hold under its newest admin list: its serial, 0
+// for none. wmanager-sign signs nothing whose serial isn't above it (a computer may hold one it doesn't know).
+func NewestHeld(ctx context.Context, s *store.Store, companyID string) (int64, error) {
+	var n int64
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT coalesce(max(held_serial), 0) FROM computers WHERE company_id = $1
+		                           AND held_admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)`,
+			companyID).Scan(&n)
+	})
+	return n, err
+}
+
 // List is the company's computers, for one of its members.
 func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]Computer, error) {
 	var out []Computer
@@ -388,7 +416,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 		if err := member(ctx, tx, accountID, companyID, false); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, company_id, name, enrolled_at, last_contact FROM computers
+		rows, err := tx.Query(ctx, `SELECT id, company_id, name, enrolled_at, last_contact, held_admins, held_serial,
+		                                   applied_admins, applied_serial FROM computers
 		                            WHERE company_id = $1 ORDER BY name, id`, companyID)
 		if err != nil {
 			return err
@@ -396,7 +425,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Computer, error) {
 			var c Computer
 			var last *time.Time
-			err := r.Scan(&c.ID, &c.Company, &c.Name, &c.EnrolledAt, &last)
+			err := r.Scan(&c.ID, &c.Company, &c.Name, &c.EnrolledAt, &last, &c.Held.Admins, &c.Held.Serial,
+				&c.Applied.Admins, &c.Applied.Serial)
 			if last != nil {
 				c.LastContact = *last
 			}

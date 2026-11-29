@@ -396,6 +396,18 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	held := verify.Position{Admins: admins, Serial: serial}
+	// What its verified copy has (an agent before it says nothing of it): kept for the panel, never trusted
+	if aa, as := q.Get("applied_admins"), q.Get("applied_serial"); aa != "" || as != "" {
+		appliedAdmins, err1 := strconv.ParseInt(aa, 10, 64)
+		appliedSerial, err2 := strconv.ParseInt(as, 10, 64)
+		if err1 != nil || err2 != nil || appliedAdmins < 0 || appliedSerial < 0 {
+			fail(w, http.StatusBadRequest, "applied_admins and applied_serial are numbers")
+			return
+		}
+		if err := computers.Report(r.Context(), a.Store, c.ID, held, verify.Position{Admins: appliedAdmins, Serial: appliedSerial}); err != nil {
+			a.Log.Error("agent api: a computer's report", "err", err)
+		}
+	}
 	release, ok := a.pollSlot(c.ID)
 	if !ok {
 		fail(w, http.StatusTooManyRequests, "this computer has its polls waiting already")
