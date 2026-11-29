@@ -105,8 +105,8 @@ func TestSetGetReplaceKeepsOrder(t *testing.T) {
 	}
 	checkLayout(t, again)
 	// Everything before the signature table, and the signed parts of the signature, are the same bytes.
-	o, _, _, _ := attributeCertificates(pe)
-	o2, _, _, _ := attributeCertificates(again)
+	o, _, _, _, _ := attributeCertificates(pe)
+	o2, _, _, _, _ := attributeCertificates(again)
 	if o != o2 || !bytes.Equal(pe[:72], again[:72]) {
 		t.Fatal("the headers moved")
 	}
@@ -121,7 +121,7 @@ func TestRetaggingDoesntGrow(t *testing.T) {
 		if cur, err = Set(cur, []byte("same size tag")); err != nil {
 			t.Fatal(err)
 		}
-		_, _, _, _ = attributeCertificates(cur)
+		_, _, _, _, _ = attributeCertificates(cur)
 		f, _ := parse(cur)
 		if len(f.appended) > 7 {
 			t.Fatalf("%d bytes of padding after re-tagging", len(f.appended))
@@ -155,7 +155,7 @@ func TestAppendedDataRefused(t *testing.T) {
 // checkLayout checks that the data directory, the WIN_CERTIFICATE header and the file's length agree.
 func checkLayout(t *testing.T, pe []byte) {
 	t.Helper()
-	offset, size, _, err := attributeCertificates(pe)
+	offset, size, _, _, err := attributeCertificates(pe)
 	if err != nil {
 		t.Fatal(err)
 	}

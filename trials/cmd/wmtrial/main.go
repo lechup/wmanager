@@ -8,6 +8,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 
@@ -16,7 +17,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: wmtrial settag|append <in.exe> <out.exe> <text> | tag | tpm")
+		fail("usage: wmtrial settag|append <in.exe> <out.exe> <text> | tag | signer <file.exe> | tpm")
 	}
 	switch os.Args[1] {
 	case "settag":
@@ -51,6 +52,16 @@ func main() {
 			return
 		}
 		fmt.Printf("tag: %s\n", tag)
+	case "signer":
+		// The SHA-256 of the certificate that signed an exe, as certtag.Signer checks its Authenticode signature
+		if len(os.Args) != 3 {
+			fail("usage: wmtrial signer <file.exe>")
+		}
+		b, err := os.ReadFile(os.Args[2])
+		check(err)
+		cert, err := certtag.Signer(b)
+		check(err)
+		fmt.Printf("%x\n", sha256.Sum256(cert.Raw))
 	case "tpm":
 		check(tpmTrial())
 	default:

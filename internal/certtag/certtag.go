@@ -395,6 +395,7 @@ type peFile struct {
 	contents       []byte
 	attrCertOffset int // where the attribute certificate table starts
 	certSizeOffset int // where its size is written in the data directory
+	checksumOffset int // where the optional header's checksum is
 	sd             signedData
 	appended       []byte // bytes after the SignedData in the table
 }
@@ -414,7 +415,7 @@ const (
 )
 
 func parse(contents []byte) (*peFile, error) {
-	offset, size, sizeOffset, err := attributeCertificates(contents)
+	offset, size, sizeOffset, checksumOffset, err := attributeCertificates(contents)
 	if err != nil {
 		return nil, fmt.Errorf("certtag: %w", err)
 	}
@@ -441,7 +442,8 @@ func parse(contents []byte) (*peFile, error) {
 	if err != nil || !bytes.Equal(again, der[:len(der)-len(rest)]) {
 		return nil, errors.New("certtag: the signature isn't in the DER form expected")
 	}
-	return &peFile{contents: contents, attrCertOffset: offset, certSizeOffset: sizeOffset, sd: sd, appended: rest}, nil
+	return &peFile{contents: contents, attrCertOffset: offset, certSizeOffset: sizeOffset, checksumOffset: checksumOffset,
+		sd: sd, appended: rest}, nil
 }
 
 // build writes the file again with new SignedData bytes and the given appended bytes, padded with zeros to 8
@@ -463,29 +465,29 @@ func (f *peFile) build(der, appended []byte) []byte {
 	return append(out, tail...)
 }
 
-// attributeCertificates finds the attribute certificate table of a PE file. Every offset is checked against the
-// file before use: the table must come after the headers and end the file.
-func attributeCertificates(bin []byte) (offset, size, sizeOffset int, err error) {
+// attributeCertificates finds the attribute certificate table of a PE file, and the optional header's checksum.
+// Every offset is checked against the file before use: the table must come after the headers and end the file.
+func attributeCertificates(bin []byte) (offset, size, sizeOffset, checksumOffset int, err error) {
 	if len(bin) < peHeaderOffsetPos+4 {
-		return 0, 0, 0, errors.New("file truncated")
+		return 0, 0, 0, 0, errors.New("file truncated")
 	}
 	peOffset := int(binary.LittleEndian.Uint32(bin[peHeaderOffsetPos:]))
 	if peOffset < 0 || peOffset > len(bin)-4-fileHeaderSize {
-		return 0, 0, 0, errors.New("PE header out of the file")
+		return 0, 0, 0, 0, errors.New("PE header out of the file")
 	}
 	if !bytes.Equal(bin[peOffset:peOffset+4], []byte("PE\x00\x00")) {
-		return 0, 0, 0, errors.New("not a PE file")
+		return 0, 0, 0, 0, errors.New("not a PE file")
 	}
 	fh := bin[peOffset+4 : peOffset+4+fileHeaderSize]
 	sections := int(binary.LittleEndian.Uint16(fh[2:]))
 	optSize := int(binary.LittleEndian.Uint16(fh[16:]))
 	chars := binary.LittleEndian.Uint16(fh[18:])
 	if chars&charExecutable == 0 || chars&charDLL != 0 {
-		return 0, 0, 0, errors.New("not an exe")
+		return 0, 0, 0, 0, errors.New("not an exe")
 	}
 	optStart := peOffset + 4 + fileHeaderSize
 	if optStart+optSize > len(bin) {
-		return 0, 0, 0, errors.New("optional header out of the file")
+		return 0, 0, 0, 0, errors.New("optional header out of the file")
 	}
 	opt := bin[optStart : optStart+optSize]
 	// The fixed part of the optional header ends with the number of data directories.
@@ -496,28 +498,28 @@ func attributeCertificates(bin []byte) (offset, size, sizeOffset int, err error)
 	case len(opt) >= 2 && binary.LittleEndian.Uint16(opt) == pe32Magic:
 		countAt = 92
 	default:
-		return 0, 0, 0, errors.New("unknown optional header")
+		return 0, 0, 0, 0, errors.New("unknown optional header")
 	}
 	if len(opt) < countAt+4 {
-		return 0, 0, 0, errors.New("optional header truncated")
+		return 0, 0, 0, 0, errors.New("optional header truncated")
 	}
 	count := int(binary.LittleEndian.Uint32(opt[countAt:]))
 	if count <= certTableIndex || count > 16 {
-		return 0, 0, 0, fmt.Errorf("%d data directories", count)
+		return 0, 0, 0, 0, fmt.Errorf("%d data directories", count)
 	}
 	if countAt+4+8*count != len(opt) {
-		return 0, 0, 0, errors.New("the optional header's size doesn't match its data directories")
+		return 0, 0, 0, 0, errors.New("the optional header's size doesn't match its data directories")
 	}
 	dir := countAt + 4 + 8*certTableIndex
 	tableOffset := int(binary.LittleEndian.Uint32(opt[dir:])) // a file offset for this directory
 	tableSize := int(binary.LittleEndian.Uint32(opt[dir+4:]))
 	if tableOffset == 0 {
-		return 0, 0, 0, errors.New("the file is not signed")
+		return 0, 0, 0, 0, errors.New("the file is not signed")
 	}
 	headersEnd := optStart + optSize + sections*sectionHeaderSize
 	if tableOffset < headersEnd || tableOffset > len(bin) || tableSize != len(bin)-tableOffset {
-		return 0, 0, 0, fmt.Errorf("the signature table (%d, %d bytes) is not after the headers at the end of the file",
+		return 0, 0, 0, 0, fmt.Errorf("the signature table (%d, %d bytes) is not after the headers at the end of the file",
 			tableOffset, tableSize)
 	}
-	return tableOffset, tableSize, optStart + dir + 4, nil
+	return tableOffset, tableSize, optStart + dir + 4, optStart + 64, nil
 }
