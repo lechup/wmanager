@@ -8,3 +8,5 @@ grafana/provisioning/alerting/
 sources/
 secrets/
 backups/
+# The release's signed agent, which the server tags for installers (selfhosted.sh agent)
+agent/

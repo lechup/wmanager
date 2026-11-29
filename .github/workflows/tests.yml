@@ -159,6 +159,11 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends osslsigncode
           tests/ci/check-certtag.sh
 
+      # A release's files on a tag made in a copy: the agent built and signed, SHA256SUMS, and the self-hosting kit
+      # fetching that agent and refusing one that doesn't match
+      - name: The release's agent, and the kit fetching it
+        run: tests/ci/check-release.sh
+
   # The agent's Windows-only code: the computer's key through NCrypt (the software provider; the TPM only where the
   # runner has one), as an administrator, which the runner is
   go-windows:
