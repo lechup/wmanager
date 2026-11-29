@@ -464,3 +464,6 @@ func (d StateDraft) Check() error {
 	_, err = ParseState(raw)
 	return err
 }
+
+// CheckGroupName checks a group's name as a state takes it.
+func CheckGroupName(name string) error { return checkNames("a group's name", []string{name}, 1) }

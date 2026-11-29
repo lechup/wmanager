@@ -30,7 +30,7 @@
 </main>
 {{if not .NoLang}}<footer>
   {{t "lang.choose"}}:
-  {{range .Langs}}<a href="{{$.Path}}?lang={{.}}"{{if eq . $.Lang}} aria-current="true"{{end}}>{{.}}</a> {{end}}
+  {{range .Langs}}<a href="{{$.LangBase}}lang={{.}}"{{if eq . $.Lang}} aria-current="true"{{end}}>{{.}}</a> {{end}}
 </footer>{{end}}
 </body>
 </html>

@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +39,7 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
+	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -1889,3 +1891,173 @@ func TestNextStatePage(t *testing.T) {
 }
 
 var seenRe = regexp.MustCompile(`name="seen" value="([0-9a-f]{64})"`)
+
+func TestStateEditors(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", time.Second
+	e.panel.AgentDir = t.TempDir()
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	_, body := owner.post("/c/"+acme+"/token", url.Values{"days": {"7"}, "uses": {"3"}})
+	pc := newAgent(t, e)
+	if code, out := pc.enroll(tokenRe.FindStringSubmatch(body)[1], "OFFICE-03", e.clock.now()); code != http.StatusOK {
+		t.Fatalf("enroll: %d %s", code, out)
+	}
+	base := "/c/" + acme + "/state"
+	// post sends a form of the page just read, with what it showed
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	want := func(what string, wants ...string) {
+		t.Helper()
+		for _, w := range wants {
+			if !strings.Contains(owner.last, w) {
+				t.Errorf("%s: %q missing", what, w)
+			}
+		}
+	}
+
+	owner.get(base)
+	want("the next state", base+"/groups", base+"/lists")
+	owner.get(base + "/groups")
+	want("no groups", "No groups yet.", "OFFICE-03", pc.id[:8])
+
+	// A group made, with its list; not twice, regardless of case
+	post("/groups/new", url.Values{"name": {"office"}})
+	want("a group made", "<code>office</code>", "/state/list?group=office")
+	if code, _ := post("/groups/new", url.Values{"name": {"OFFICE"}}); code != http.StatusBadRequest {
+		t.Fatalf("a group twice: %d", code)
+	}
+	want("a group twice", "A group of that name exists")
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"finance"}})
+
+	// The computer listed with its groups in order; an unknown group refused
+	if code, _ := post("/computer", url.Values{"computer": {pc.id}, "listed": {"on"}, "groups": {"office, nope"}}); code != http.StatusBadRequest {
+		t.Fatalf("an unknown group given: %d", code)
+	}
+	want("an unknown group", "No such group")
+	// A computer that isn't the company's isn't added
+	if code, _ := post("/computer", url.Values{"computer": {strings.Repeat("ab", 32)}, "listed": {"on"}, "groups": {"office"}}); code != http.StatusBadRequest {
+		t.Fatalf("a computer not enrolled added: %d", code)
+	}
+	want("a computer not enrolled", "No such computer is enrolled")
+	if code, _ := post("/groups/new", url.Values{"name": {"bad name"}}); code != http.StatusBadRequest {
+		t.Fatalf("a bad group name: %d", code)
+	}
+	want("a bad group name", "A group&#39;s name: a letter")
+	owner.get(base + "/groups")
+	post("/computer", url.Values{"computer": {pc.id}, "listed": {"on"}, "groups": {"finance, office"}})
+	want("the computer listed", `value="finance, office"`, "checked")
+	post("/groups/defaults", url.Values{"default": {"office"}, "default_new": {""}})
+	want("the defaults", `name="default" value="office"`)
+
+	// A list typed: refused as the payload refuses it, saved as it reads it
+	owner.get(base + "/list?group=office")
+	want("the group's list", "# The packages of the group office")
+	if m := regexp.MustCompile(`href="[^"]*lang=pl"`).FindString(owner.last); m != `href="/c/`+acme+`/state/list?group=office&amp;lang=pl"` {
+		t.Errorf("the language link: %s", m)
+	}
+	listSeen := seenRe.FindStringSubmatch(owner.last)[1]
+	if code, _ := post("/list", url.Values{"group": {"office"}, "text": {"vlc\r\nVLC@3.0.21"}}); code != http.StatusBadRequest {
+		t.Fatalf("a duplicate saved: %d", code)
+	}
+	want("a duplicate", "Line 2: the package &#34;VLC&#34; appears a second time (first in line 1)", "VLC@3.0.21",
+		`name="seen" value="`+listSeen+`"`)
+
+	post("/list", url.Values{"group": {"office"}, "text": {"vlc\r\n7zip@24.8.0 !noupdate"}})
+	// Typed while another saved the list: the text is kept, the list as it is now shown, nothing replaced unseen
+	if code, _ := owner.post(base+"/list", url.Values{"group": {"office"}, "text": {"opera"}, "seen": {listSeen}}); code != http.StatusConflict {
+		t.Fatalf("a list typed on an older one: %d", code)
+	}
+	want("changed while typed", "The list as it is now", "7zip@24.8.0 !noupdate", ">opera\n<")
+	owner.get(base + "/list")
+	post("/list", url.Values{"group": {""}, "text": {"firefox\n7zip"}})
+	owner.get(base + "/lists")
+	want("what is installed", "OFFICE-03", "<code>firefox</code>", "<code>7zip</code>", "<code>24.8.0</code>",
+		"7zip: the line of office replaces that of choco-reqs.txt.", "A computer not listed yet")
+	n, err := statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults())
+	if err != nil || n.Draft.Files["groups/office/choco-reqs.txt"] == "" || n.Draft.Files["choco-reqs.txt"] == "" ||
+		!slices.Equal(n.Draft.Computers[0].Groups, []string{"finance", "office"}) || n.Draft.Computers[0].Name != "OFFICE-03" {
+		t.Fatalf("the draft: %+v, %v", n.Draft, err)
+	}
+	h, _ := hex.DecodeString(n.Draft.Files["groups/office/choco-reqs.txt"])
+	if content, _ := statements.File(context.Background(), e.panel.Store, me, acme, [32]byte(h)); string(content) != "vlc\n7zip@24.8.0 !noupdate\n" {
+		t.Fatalf("the list saved: %q", content)
+	}
+
+	// Renamed: its list goes with it; removed only with its name typed
+	owner.get(base + "/groups")
+	post("/groups/rename", url.Values{"group": {"office"}, "name": {"sales"}})
+	want("renamed", "<code>sales</code>", `value="finance, sales"`)
+	if code, _ := post("/groups/remove", url.Values{"group": {"finance"}, "confirm": {"fin"}}); code != http.StatusBadRequest {
+		t.Fatalf("removed without its name: %d", code)
+	}
+	owner.get(base + "/groups")
+	post("/groups/remove", url.Values{"group": {"finance"}, "confirm": {"finance"}})
+	want("removed", `value="sales"`)
+	if strings.Contains(owner.last, "<code>finance</code>") {
+		t.Fatal("the group removed is still shown")
+	}
+	// The computer taken off the state
+	post("/computer", url.Values{"computer": {pc.id}, "groups": {"sales"}})
+	if n, _ := statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults()); len(n.Draft.Computers) != 0 {
+		t.Fatalf("the computer still listed: %+v", n.Draft.Computers)
+	}
+
+	// What was seen before is refused
+	if code, _ := owner.post(base+"/groups/new", url.Values{"name": {"x"}, "seen": {strings.Repeat("0", 64)}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "changed the next state meanwhile") {
+		t.Fatalf("an edit of what was seen before: %d", code)
+	}
+
+	// A list that came with wmanager-sign add-file isn't kept as text: said so, not an error
+	owner.get(base + "/groups")
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Files["Choco-Reqs.txt"] = strings.Repeat("ab", 32)
+			delete(d.Files, "choco-reqs.txt")
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := owner.get(base + "/lists"); code != http.StatusOK {
+		t.Fatalf("the lists with one not kept as text: %d", code)
+	}
+	want("a list not kept as text", "came with wmanager-sign add-file")
+	if code, _ := owner.get(base + "/list?group="); code != http.StatusOK {
+		t.Fatalf("its editor: %d", code)
+	}
+	want("its editor", "came with wmanager-sign add-file")
+
+	// A person of the company neither sees nor edits it
+	person := e.person(owner, "person@example.com", acme, "person")
+	for _, path := range []string{"/groups", "/lists", "/list?group=sales"} {
+		if code, _ := person.get(base + path); code != http.StatusForbidden {
+			t.Errorf("a person sees %s: %d", path, code)
+		}
+	}
+	person.get("/c/" + acme)
+	for _, path := range []string{"/groups/new", "/groups/rename", "/groups/remove", "/groups/defaults", "/computer", "/list"} {
+		if code, _ := person.post(base+path, url.Values{"name": {"x"}, "group": {"sales"}, "confirm": {"sales"}, "seen": {"x"}}); code != http.StatusForbidden {
+			t.Errorf("a person posts %s: %d", path, code)
+		}
+	}
+}
+
+// Every way a list can be refused has its message.
+func TestListMessages(t *testing.T) {
+	for _, k := range pkglist.Kinds {
+		if _, ok := catalogs["en"]["editor.list."+k]; !ok {
+			t.Errorf("no message for %s", k)
+		}
+	}
+}
