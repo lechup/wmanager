@@ -205,7 +205,7 @@ jobs:
           Import-Module Pester -MinimumVersion 5.5.0
           $config = New-PesterConfiguration
           $config.Run.Path = @('tests/Init.Tests.ps1', 'tests/Lang.Tests.ps1', 'tests/Groups.Tests.ps1', 'tests/Wm.Tests.ps1',
-            'tests/PackageLists.Tests.ps1')
+            'tests/PackageLists.Tests.ps1', 'tests/ScriptLines.Tests.ps1')
           $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           Invoke-Pester -Configuration $config

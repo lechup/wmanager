@@ -1,0 +1,558 @@
+{
+ "about": "The comment lines of a group's scripts as the payload reads them (lib/Groups.ps1) and as the panel does (internal/scriptlines): both are tested against these cases, but those marked panel_only, which the panel refuses where the payload's culture could read them otherwise.",
+ "secrets": [
+  {
+   "name": "none",
+   "text": "Write-Output 'hello'",
+   "want": []
+  },
+  {
+   "name": "two names, a comma and spaces",
+   "text": "# wmanager-secrets: ShareUser, SharePassword\nWrite-Output 1",
+   "want": [
+    "ShareUser",
+    "SharePassword"
+   ]
+  },
+  {
+   "name": "two lines, a name twice regardless of case",
+   "text": "# wmanager-secrets: A b\n#wmanager-secrets:a,  C",
+   "want": [
+    "A",
+    "b",
+    "C"
+   ]
+  },
+  {
+   "name": "the name in capitals, spaces around",
+   "text": "  #   WMANAGER-SECRETS : X",
+   "want": [
+    "X"
+   ]
+  },
+  {
+   "name": "a CRLF file with a BOM",
+   "text": "\ufeff# wmanager-secrets: Wifi\r\nWrite-Output 1\r\n",
+   "want": [
+    "Wifi"
+   ]
+  },
+  {
+   "name": "a name starting with a digit",
+   "text": "# wmanager-secrets: 1x",
+   "error": {
+    "kind": "secret_name_bad",
+    "value": "1x"
+   }
+  },
+  {
+   "name": "a name with a dash",
+   "text": "# wmanager-secrets: wifi-office",
+   "error": {
+    "kind": "secret_name_bad",
+    "value": "wifi-office"
+   }
+  },
+  {
+   "name": "a name too long",
+   "text": "# wmanager-secrets: Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "error": {
+    "kind": "secret_name_bad",
+    "value": "Abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  },
+  {
+   "name": "not a comment",
+   "text": "Write-Output '# wmanager-secrets: X'",
+   "want": []
+  },
+  {
+   "name": "another word",
+   "text": "# wmanager-secretsX: Y",
+   "want": []
+  },
+  {
+   "name": "a long s in the word: the panel refuses it",
+   "text": "# wmanager-\u017fecrets: X",
+   "panel_only": true,
+   "error": {
+    "kind": "not_ascii"
+   }
+  },
+  {
+   "name": "a no-break space: the panel refuses it",
+   "text": "#\u00a0wmanager-secrets: X",
+   "panel_only": true,
+   "error": {
+    "kind": "not_ascii"
+   }
+  }
+ ],
+ "run_as": [
+  {
+   "name": "none",
+   "text": "Write-Output 1",
+   "want": "system"
+  },
+  {
+   "name": "user",
+   "text": "# wmanager-run-as: user",
+   "want": "user"
+  },
+  {
+   "name": "USER",
+   "text": "# WMANAGER-RUN-AS: USER",
+   "want": "user"
+  },
+  {
+   "name": "System",
+   "text": "# wmanager-run-as:System",
+   "want": "system"
+  },
+  {
+   "name": "twice",
+   "text": "# wmanager-run-as: user\n# wmanager-run-as: user",
+   "error": {
+    "kind": "run_as_twice"
+   }
+  },
+  {
+   "name": "another",
+   "text": "# wmanager-run-as: admin",
+   "error": {
+    "kind": "run_as_bad",
+    "value": "admin"
+   }
+  }
+ ],
+ "at": [
+  {
+   "name": "none",
+   "text": "Write-Output 1",
+   "every": "daily",
+   "want": null
+  },
+  {
+   "name": "every day",
+   "text": "# wmanager-at: 18:00",
+   "every": "daily",
+   "want": {
+    "time": "18:00",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday",
+     "Thursday",
+     "Friday",
+     "Saturday",
+     "Sunday"
+    ],
+    "text": "18:00"
+   }
+  },
+  {
+   "name": "an hour of one digit",
+   "text": "# wmanager-at: 7:30",
+   "every": "daily",
+   "want": {
+    "time": "07:30",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday",
+     "Thursday",
+     "Friday",
+     "Saturday",
+     "Sunday"
+    ],
+    "text": "7:30"
+   }
+  },
+  {
+   "name": "a range",
+   "text": "# wmanager-at: Mon-Fri 18:00",
+   "every": "daily",
+   "want": {
+    "time": "18:00",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday",
+     "Thursday",
+     "Friday"
+    ],
+    "text": "Mon-Fri 18:00"
+   }
+  },
+  {
+   "name": "a list with spaces",
+   "text": "# wmanager-at: Mon, Wed, Fri 07:30",
+   "every": "daily",
+   "want": {
+    "time": "07:30",
+    "days": [
+     "Monday",
+     "Wednesday",
+     "Friday"
+    ],
+    "text": "Mon, Wed, Fri 07:30"
+   }
+  },
+  {
+   "name": "over the weekend",
+   "text": "# wmanager-at: Fri-Mon 09:00",
+   "every": "daily",
+   "want": {
+    "time": "09:00",
+    "days": [
+     "Monday",
+     "Friday",
+     "Saturday",
+     "Sunday"
+    ],
+    "text": "Fri-Mon 09:00"
+   }
+  },
+  {
+   "name": "full names, spaces around the dash",
+   "text": "# wmanager-at: monday - wednesday 08:15",
+   "every": "daily",
+   "want": {
+    "time": "08:15",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday"
+    ],
+    "text": "monday - wednesday 08:15"
+   }
+  },
+  {
+   "name": "a start of a name",
+   "text": "# wmanager-at: Thur 06:00",
+   "every": "daily",
+   "want": {
+    "time": "06:00",
+    "days": [
+     "Thursday"
+    ],
+    "text": "Thur 06:00"
+   }
+  },
+  {
+   "name": "weekly, one day",
+   "text": "# wmanager-at: Fri 17:00",
+   "every": "weekly",
+   "want": {
+    "time": "17:00",
+    "days": [
+     "Friday"
+    ],
+    "text": "Fri 17:00"
+   }
+  },
+  {
+   "name": "weekly without a day",
+   "text": "# wmanager-at: 17:00",
+   "every": "weekly",
+   "error": {
+    "kind": "at_weekly_day",
+    "value": "17:00"
+   }
+  },
+  {
+   "name": "weekly, two days",
+   "text": "# wmanager-at: Mon,Tue 17:00",
+   "every": "weekly",
+   "error": {
+    "kind": "at_weekly_day",
+    "value": "Mon,Tue 17:00"
+   }
+  },
+  {
+   "name": "hourly",
+   "text": "# wmanager-at: 18:00",
+   "every": "hourly",
+   "error": {
+    "kind": "at_hourly"
+   }
+  },
+  {
+   "name": "twice",
+   "text": "# wmanager-at: 18:00\n# wmanager-at: 19:00",
+   "every": "daily",
+   "error": {
+    "kind": "at_twice"
+   }
+  },
+  {
+   "name": "24:00",
+   "text": "# wmanager-at: 24:00",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "24:00"
+   }
+  },
+  {
+   "name": "minutes over 59",
+   "text": "# wmanager-at: 10:60",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "10:60"
+   }
+  },
+  {
+   "name": "a dot",
+   "text": "# wmanager-at: 18.00",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "18.00"
+   }
+  },
+  {
+   "name": "three ends",
+   "text": "# wmanager-at: Mon-Tue-Wed 10:00",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "Mon-Tue-Wed 10:00"
+   }
+  },
+  {
+   "name": "two letters",
+   "text": "# wmanager-at: Mo 10:00",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "Mo 10:00"
+   }
+  },
+  {
+   "name": "more than a name",
+   "text": "# wmanager-at: Monx 10:00",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "Monx 10:00"
+   }
+  },
+  {
+   "name": "an empty part",
+   "text": "# wmanager-at: Mon,,Wed 10:00",
+   "every": "daily",
+   "error": {
+    "kind": "at_bad",
+    "value": "Mon,,Wed 10:00"
+   }
+  }
+ ],
+ "events": [
+  {
+   "name": "none",
+   "text": "Write-Output 1",
+   "error": {
+    "kind": "event_none"
+   }
+  },
+  {
+   "name": "only a gap",
+   "text": "# wmanager-event-gap: 10",
+   "error": {
+    "kind": "event_none"
+   }
+  },
+  {
+   "name": "a ready name",
+   "text": "# wmanager-event: network",
+   "want": {
+    "events": [
+     {
+      "text": "network",
+      "name": "network",
+      "log": "",
+      "id": 0,
+      "provider": ""
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "a ready name in capitals",
+   "text": "# wmanager-event: Network",
+   "want": {
+    "events": [
+     {
+      "text": "Network",
+      "name": "network",
+      "log": "",
+      "id": 0,
+      "provider": ""
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "two, and a gap",
+   "text": "# wmanager-event: lock\n# wmanager-event: unlock\n# wmanager-event-gap: 10",
+   "want": {
+    "events": [
+     {
+      "text": "lock",
+      "name": "lock",
+      "log": "",
+      "id": 0,
+      "provider": ""
+     },
+     {
+      "text": "unlock",
+      "name": "unlock",
+      "log": "",
+      "id": 0,
+      "provider": ""
+     }
+    ],
+    "gap": 10
+   }
+  },
+  {
+   "name": "a log and an id",
+   "text": "# wmanager-event: System 1074",
+   "want": {
+    "events": [
+     {
+      "text": "System 1074",
+      "name": "",
+      "log": "System",
+      "id": 1074,
+      "provider": ""
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "a log in quotes and a provider",
+   "text": "# wmanager-event: \"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational\" 21 Microsoft-Windows-TerminalServices-LocalSessionManager",
+   "want": {
+    "events": [
+     {
+      "text": "\"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational\" 21 Microsoft-Windows-TerminalServices-LocalSessionManager",
+      "name": "",
+      "log": "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+      "id": 21,
+      "provider": "Microsoft-Windows-TerminalServices-LocalSessionManager"
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "a provider with a space",
+   "text": "# wmanager-event: Application 1000 Application Error",
+   "want": {
+    "events": [
+     {
+      "text": "Application 1000 Application Error",
+      "name": "",
+      "log": "Application",
+      "id": 1000,
+      "provider": "Application Error"
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "a gap of none",
+   "text": "# wmanager-event: wake\n# wmanager-event-gap: 0",
+   "want": {
+    "events": [
+     {
+      "text": "wake",
+      "name": "wake",
+      "log": "",
+      "id": 0,
+      "provider": ""
+     }
+    ],
+    "gap": 0
+   }
+  },
+  {
+   "name": "the same twice, regardless of case",
+   "text": "# wmanager-event: lock\n# wmanager-event: LOCK",
+   "error": {
+    "kind": "event_twice",
+    "value": "LOCK"
+   }
+  },
+  {
+   "name": "the same log twice",
+   "text": "# wmanager-event: System 1074\n# wmanager-event: system 1074",
+   "error": {
+    "kind": "event_twice",
+    "value": "system 1074"
+   }
+  },
+  {
+   "name": "an id too large",
+   "text": "# wmanager-event: System 70000",
+   "error": {
+    "kind": "event_bad",
+    "value": "System 70000"
+   }
+  },
+  {
+   "name": "no id",
+   "text": "# wmanager-event: System x",
+   "error": {
+    "kind": "event_bad",
+    "value": "System x"
+   }
+  },
+  {
+   "name": "an unknown name",
+   "text": "# wmanager-event: reboot",
+   "error": {
+    "kind": "event_bad",
+    "value": "reboot"
+   }
+  },
+  {
+   "name": "a quote in a provider",
+   "text": "# wmanager-event: System 1 a\"b",
+   "error": {
+    "kind": "event_bad",
+    "value": "System 1 a\"b"
+   }
+  },
+  {
+   "name": "a gap twice",
+   "text": "# wmanager-event: lock\n# wmanager-event-gap: 1\n# wmanager-event-gap: 2",
+   "error": {
+    "kind": "event_gap_twice"
+   }
+  },
+  {
+   "name": "a gap too long",
+   "text": "# wmanager-event: lock\n# wmanager-event-gap: 1441",
+   "error": {
+    "kind": "event_gap_bad",
+    "value": "1441"
+   }
+  },
+  {
+   "name": "a gap not a number",
+   "text": "# wmanager-event: lock\n# wmanager-event-gap: abc",
+   "error": {
+    "kind": "event_gap_bad",
+    "value": "abc"
+   }
+  }
+ ]
+}
