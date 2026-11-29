@@ -90,6 +90,8 @@ func TestStates(t *testing.T) {
 	d["default"], d["default_new"] = []string{"all"}, []string{"new"}
 	set := verify.DefaultSettings()
 	set.UpdateTime = "13:30"
+	set.RemoveAppx = append(set.RemoveAppx[1:], "Microsoft.Paint")
+	set.Debloat.Edge = false
 	d["settings"] = set
 	d["version"] = verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("cd", 32)},
 		Groups: map[string]verify.GroupVersion{"pilot": {Name: "v1.1.0", Files: map[string]string{}}}}
@@ -97,7 +99,8 @@ func TestStates(t *testing.T) {
 	out = w.anna.must("1\nyes\n", "sign", "Acme")
 	for _, want := range []string{"Groups of every computer listed, before its own: all",
 		"Groups of a computer not listed yet (just enrolled): new", "reaches every computer enrolled", "Settings:",
-		`update_time: "13:30"`, "The groups' own wmanager versions:", "+ pilot: v1.1.0", "doesn't check the release certificate"} {
+		`update_time: "12:00" -> "13:30"`, "remove_appx: +Microsoft.Paint -MSTeams", "debloat.edge: true -> false",
+		"The groups' own wmanager versions:", "+ pilot: v1.1.0", "doesn't check the release certificate"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the defaults' change doesn't show %q:\n%s", want, out)
 		}

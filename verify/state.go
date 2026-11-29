@@ -102,6 +102,10 @@ var (
 	clock       = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	processName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,99}$`)
+	// accountName is today's rule for the administrator account (Test-WmAccountName)
+	accountName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$`)
+	// sourceURL is a Chocolatey source: an address, or a folder on the computer or a share
+	sourceURL   = regexp.MustCompile(`^(https?://[^\s"<>]+|[A-Za-z]:\\[^\r\n"<>]+|\\\\[^\\\s"<>]+\\[^\r\n"<>]+)$`)
 	appxPattern = regexp.MustCompile(`^[A-Za-z0-9.*?_-]{1,200}$`)
 	progID      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 )
@@ -135,8 +139,8 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 			return bad("settings: a Chocolatey source's name %q bad or twice", clip(s.Name))
 		}
 		names[strings.ToLower(s.Name)] = true
-		if s.URL == "" || len(s.URL) > 500 || !printable(s.URL) || strings.ContainsAny(s.URL, `"`) {
-			return bad("settings: Chocolatey source %s: url", s.Name)
+		if len(s.URL) > 500 || !printable(s.URL) || !sourceURL.MatchString(s.URL) {
+			return bad("settings: Chocolatey source %s: url is not an address, a folder or a share", s.Name)
 		}
 		if s.Priority < 0 || s.Priority > 1000 {
 			return bad("settings: Chocolatey source %s: priority 0 to 1000", s.Name)
@@ -152,10 +156,13 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 	if len(st.RunningProcessMap) > 500 {
 		return bad("settings: running_process_map: more than 500")
 	}
+	pkgs := map[string]bool{}
 	for pkg, procs := range st.RunningProcessMap {
-		if !packageName.MatchString(pkg) {
-			return bad("settings: running_process_map: package %q", clip(pkg))
+		// once regardless of case: the payload reads them as a PowerShell hashtable's keys
+		if !packageName.MatchString(pkg) || pkgs[strings.ToLower(pkg)] {
+			return bad("settings: running_process_map: package %q bad or twice", clip(pkg))
 		}
+		pkgs[strings.ToLower(pkg)] = true
 		if len(procs) > 20 {
 			return bad("settings: running_process_map: %s: more than 20", pkg)
 		}
@@ -178,12 +185,12 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 			return bad("settings: default_browser: a name or prog_id without a package")
 		}
 	} else if !packageName.MatchString(b.Package) || checkName("settings: default_browser: name", b.Name) != nil ||
-		!progID.MatchString(b.ProgID) {
+		strings.ContainsAny(b.Name, `"'<>&`) || !progID.MatchString(b.ProgID) {
+		// the name and ProgId are written into Windows' default associations, an XML file
 		return bad("settings: default_browser")
 	}
-	if a := st.AdminAccount; a != "" && (len([]rune(a)) > 20 || checkName("", a) != nil ||
-		strings.ContainsAny(a, `"/\[]:;|=,+*?<>@`) || strings.Trim(a, ". ") == "") {
-		return bad("settings: admin_account %q is not a Windows account's name", clip(a))
+	if a := st.AdminAccount; a != "" && (!accountName.MatchString(a) || strings.HasSuffix(a, ".")) {
+		return bad("settings: admin_account %q is not as today's payload takes it (letters, digits, ., _, -)", clip(a))
 	}
 	if st.LogRetentionDays < 1 || st.LogRetentionDays > 3650 {
 		return bad("settings: log_retention_days 1 to 3650")
@@ -277,11 +284,19 @@ func checkPeople(s *State) error {
 	return nil
 }
 
-// peopleApart refuses a state that gives a person a key of the admin list it is signed under: an administrator's
-// key signs as an administrator, and a person's only as that person.
+// peopleApart refuses a state that gives a person a key of the admin list it is signed under, or an
+// administrator's name: an administrator's key signs as an administrator, a person's only as that person, and each
+// is shown by their name.
 func peopleApart(s *State, a *Admins) error {
 	admin := a.keys()
+	names := map[string]bool{}
+	for _, ad := range a.Administrators {
+		names[strings.ToLower(ad.Name)] = true
+	}
 	for _, p := range s.People {
+		if names[strings.ToLower(p.Name)] {
+			return bad("state: the person %q has an administrator's name", p.Name)
+		}
 		for _, k := range p.Keys {
 			if _, ok := admin[k.ID]; ok {
 				return bad("state: %s has an administrator's key, %s", p.Name, short(k.ID))
@@ -303,8 +318,8 @@ type View struct {
 
 // ViewOf is the view of the computer with the id given (decided 2026-11-29): a computer the state lists gets the
 // default groups, then its own, each once (regardless of case), as today's Default and Computers; one it doesn't
-// list gets the groups of default_new only. Its version is the first of its own groups' that has one, then of the
-// rest, then the state's.
+// list gets the groups of default_new only. Its version is the first that has one of its own groups that aren't
+// default groups too, then of the rest, then the state's (today's Get-WmVersionGroupOrder).
 func (s *State) ViewOf(id string) View {
 	var own []string
 	v := View{}
@@ -329,7 +344,15 @@ func (s *State) ViewOf(id string) View {
 		add(s.DefaultNew)
 	}
 	v.Version = GroupVersion{Name: s.Version.Name, Files: s.Version.Files}
-	for _, g := range append(slices.Clone(own), v.Groups...) {
+	var first, then []string
+	for _, g := range v.Groups {
+		if v.Listed && !slices.ContainsFunc(s.Default, func(d string) bool { return strings.EqualFold(d, g) }) {
+			first = append(first, g)
+		} else {
+			then = append(then, g)
+		}
+	}
+	for _, g := range append(first, then...) {
 		if gv, ok := s.groupVersion(g); ok {
 			v.Version = gv
 			break

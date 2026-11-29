@@ -1569,7 +1569,7 @@ func TestAgentAPIRefusals(t *testing.T) {
 	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
 	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
 		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
-		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1", Files: map[string]string{}},
+		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
 		Secrets: map[string]string{}})
 	st, _ := anna.SignStatement(raw, softkey.Options{})
 	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {

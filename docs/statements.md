@@ -99,10 +99,14 @@ draft starts with the settings of today's example `provision.config.psd1` (`veri
   those scripts declare (a letter, then up to 63 of letters, digits and `_`), each once regardless of case: each is
   the variable `WMANAGER_SECRET_<NAME>`.
 - File paths are today's: segments of letters, digits, `.`, `_` and `-` joined by `/`, none ending in a dot or a
-  device's name, and no two the same regardless of case (they are one file on the computer).
-- `settings` are checked value by value as today's payload takes them; a Chocolatey source's password is the name of
-  one of the state's secrets (`password_secret`), never a value.
-- `people` (requirement 24): each name and key once (a key of none of the admin list's administrators), their
+  device's name, no two the same regardless of case (they are one file on the computer), and no file where another
+  path has a folder. Versions are release tags, `vX.Y.Z` with an optional `-suffix` (today's `Test-WmReleaseTag`).
+- `settings` are checked value by value as today's payload takes them: `admin_account` as `Test-WmAccountName`; a
+  Chocolatey source an address, a folder or a share; the default browser's name with nothing XML would read as
+  markup (it is written into Windows' default associations); the packages of `running_process_map` once regardless
+  of case. A Chocolatey source's password is the name of one of the state's secrets (`password_secret`), never a
+  value.
+- `people` (requirement 24): each name and key once (neither an administrator's name nor a key of the admin list), their
   computers and secrets the state's, their rights among `jobs` and a session's `screen`, `keyboard`, `files` and
   `privacy`. `wmanager-sign` signs none until stage 4a-5, where each key comes with its fingerprint typed.
 

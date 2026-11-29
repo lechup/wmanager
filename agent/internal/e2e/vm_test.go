@@ -136,7 +136,7 @@ func TestOnWindowsVM(t *testing.T) {
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
 		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 1, Server: srv.URL,
 		Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(), Computers: []verify.Computer{}, Files: map[string]string{},
-		Version: verify.Version{Name: "v1", Files: map[string]string{}}, Secrets: map[string]string{}})
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
 	st, _ := key.SignStatement(raw, softkey.Options{})
 	srv.SubmitState(admin, company, st)
 	status := ""
