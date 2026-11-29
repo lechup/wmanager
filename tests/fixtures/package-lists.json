@@ -44,6 +44,8 @@
   {"name": "!SIGNER in capitals", "text": "vlc !SIGNER=x", "error": {"kind": "bad_signer", "line": 1}},
   {"name": "!signer followed by more", "text": "vlc !signer=\"A\"b", "error": {"kind": "bad_signer", "line": 1}},
   {"name": "a | inside !signer's quotes", "text": "x !signer=\"A|B\"", "error": {"kind": "bad_signer", "line": 1}},
+  {"name": "a combining mark after | is an argument", "text": "x |\u0301 -y", "packages": [{"name": "x", "args": ["\u0301", "-y"], "line": 1}]},
+  {"name": "a combining mark after @ is in the version", "text": "vlc@\u03011.0", "error": {"kind": "bad_version", "line": 1}},
   {"name": "a long s isn't an s: no @latest", "text": "vlc@late\u017ft", "error": {"kind": "bad_version", "line": 1}},
   {"name": "a soft hyphen isn't nothing: no @latest", "text": "vlc@lat\u00adest", "error": {"kind": "bad_version", "line": 1}},
   {"name": "a soft hyphen isn't nothing: no empty version", "text": "vlc@\u00ad", "error": {"kind": "bad_version", "line": 1}},

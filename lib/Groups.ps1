@@ -520,7 +520,7 @@ function ConvertFrom-WmRequirements {
         if (-not $line) { continue }
 
         $extra = ''
-        $pipe = $line.IndexOf('|')
+        $pipe = $line.IndexOf('|', [StringComparison]::Ordinal)
         if ($pipe -ge 0) {
             $extra = $line.Substring($pipe + 1).Trim()
             $line = $line.Substring(0, $pipe).Trim()
@@ -544,7 +544,7 @@ function ConvertFrom-WmRequirements {
         $spec = $tokens[0]
         $name = $spec
         $version = $null
-        $at = $spec.IndexOf('@')
+        $at = $spec.IndexOf('@', [StringComparison]::Ordinal)
         if ($at -ge 0) {
             $name = $spec.Substring(0, $at)
             $version = $spec.Substring($at + 1)
