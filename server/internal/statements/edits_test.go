@@ -104,6 +104,21 @@ func TestGroupEdits(t *testing.T) {
 		t.Fatalf("a first list: %v", err)
 	}
 
+	// Paths in another case are the same group's and list, as the payload and NTFS take them
+	e := verify.StateDraft{Files: map[string]string{"Groups/Office/x.ps1": h("a"), "Choco-Reqs.txt": h("b")}}
+	if gs := Groups(e); len(gs) != 1 || gs[0].Name != "Office" || gs[0].Files != 1 {
+		t.Fatalf("a path's case: %+v", gs)
+	}
+	if p, ok := ListOf(e, ""); !ok || p != "Choco-Reqs.txt" {
+		t.Fatalf("the common list in another case: %q %v", p, ok)
+	}
+	if err := SetList(&e, "", h("c")); err != nil || e.Files["Choco-Reqs.txt"] != h("c") || len(e.Files) != 2 {
+		t.Fatalf("the common list set in its case: %v %v", err, e.Files)
+	}
+	if err := RemoveGroup(&e, "office"); err != nil || len(e.Files) != 1 {
+		t.Fatalf("a group's files in another case removed: %v %v", err, e.Files)
+	}
+
 	// Removed: its files and name everywhere
 	if err := RemoveGroup(&d, "SALES"); err != nil {
 		t.Fatal(err)

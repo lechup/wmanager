@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -20,11 +21,23 @@ import (
 // page; its package lists, each checked as the payload reads it (internal/pkglist), with what every computer will
 // install. Each form names what the administrator saw (seen): a change made meanwhile refuses it.
 
-// Flash is what a form just did wrong: a message key, or the check's own words.
+// Flash is what a form just did wrong: a message key, or the check's own words, and the answer's status (400 for
+// what was typed, 409 for a change made meanwhile).
 type Flash struct {
-	Key  string
-	Args []any
-	Text string
+	Key    string
+	Args   []any
+	Text   string
+	Status int
+}
+
+func (f *Flash) status() int {
+	if f == nil {
+		return http.StatusOK
+	}
+	if f.Status == 0 {
+		return http.StatusBadRequest
+	}
+	return f.Status
 }
 
 // GroupsPage is the editor of the groups and the computers.
@@ -59,7 +72,7 @@ type ListRow struct {
 	Group    string // "" for the common list
 	Path     string // "" when the group has none yet
 	Packages int
-	Error    string
+	Problem  *Flash // why it doesn't read, if it doesn't
 }
 
 // Preview is what one computer (or a computer not listed yet) installs.
@@ -68,15 +81,17 @@ type Preview struct {
 	Groups   []string
 	Packages []pkglist.Package
 	Notes    []pkglist.Note
-	Error    string
+	Unread   []string // the lists of its that don't read (their groups, "" for the common list)
 }
 
 // ListPage edits one package list.
 type ListPage struct {
 	Company accounts.Company
 	Next    statements.Next
+	Seen    string // what the form names: what the administrator saw last
 	Group   string
 	Text    string
+	Current string // the list as it is now, when it changed while the administrator typed
 	Flash   *Flash
 }
 
@@ -147,11 +162,7 @@ func (s *Server) showGroups(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	for _, id := range order {
 		p.Computers = append(p.Computers, *rows[id])
 	}
-	status := http.StatusOK
-	if f != nil {
-		status = http.StatusConflict
-	}
-	s.render(w, r, status, "state_groups", &ses, Page{Data: p})
+	s.render(w, r, f.status(), "state_groups", &ses, Page{Data: p})
 }
 
 // names reads a list of groups as typed: separated by commas or spaces, in order.
@@ -159,15 +170,16 @@ func names(typed string) []string {
 	return strings.FieldsFunc(typed, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\r' || r == '\n' })
 }
 
-// editNext makes an edit of the next state from a form, then goes back to the page; what fails is shown on it.
+// editNext makes an edit of the next state from a form, with the files it names, then goes back to the page;
+// what fails is shown on it.
 func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Session, back string,
-	show func(*Flash), edit func(c accounts.Company, d *verify.StateDraft) error) {
+	show func(*Flash), edit func(d *verify.StateDraft) error, files ...[]byte) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
 	}
 	_, err := statements.EditNext(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
-		func(d *verify.StateDraft) error { return edit(c, d) })
+		edit, files...)
 	if f := flashOf(err); f != nil {
 		show(f)
 		return
@@ -190,7 +202,7 @@ func flashOf(err error) *Flash {
 	case err == nil:
 		return nil
 	case errors.Is(err, statements.ErrChanged):
-		return &Flash{Key: "state.changed"}
+		return &Flash{Key: "state.changed", Status: http.StatusConflict}
 	case errors.Is(err, statements.ErrNoGroup):
 		return &Flash{Key: "editor.nogroup"}
 	case errors.Is(err, statements.ErrGroupTaken):
@@ -210,70 +222,72 @@ func flashOf(err error) *Flash {
 func (s *Server) newGroup(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	show := func(f *Flash) { s.showGroups(w, r, ses, f) }
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	c, ok := s.adminCompany(w, r, ses)
-	if !ok {
+	if verify.CheckGroupName(name) != nil {
+		show(&Flash{Key: "editor.badgroupname"})
 		return
 	}
-	if err := verify.CheckGroupName(name); err != nil {
-		show(flashOf(err))
-		return
-	}
-	h, err := statements.PutFile(r.Context(), s.Store, ses.AccountID, c.ID, []byte("# The packages of the group "+name+"\n"))
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	s.editNext(w, r, ses, "/state/groups", show, func(_ accounts.Company, d *verify.StateDraft) error {
+	list := []byte("# The packages of the group " + name + "\n")
+	h := sha256.Sum256(list)
+	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
 		return statements.AddGroup(d, name, hex.EncodeToString(h[:]))
-	})
+	}, list)
 }
 
 func (s *Server) renameGroup(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.editNext(w, r, ses, "/state/groups", func(f *Flash) { s.showGroups(w, r, ses, f) },
-		func(_ accounts.Company, d *verify.StateDraft) error {
-			return statements.RenameGroup(d, r.PostFormValue("group"), strings.TrimSpace(r.PostFormValue("name")))
-		})
+	show := func(f *Flash) { s.showGroups(w, r, ses, f) }
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if verify.CheckGroupName(name) != nil {
+		show(&Flash{Key: "editor.badgroupname"})
+		return
+	}
+	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
+		return statements.RenameGroup(d, r.PostFormValue("group"), name)
+	})
 }
 
 func (s *Server) removeGroup(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	show := func(f *Flash) { s.showGroups(w, r, ses, f) }
-	if r.PostFormValue("confirm") != r.PostFormValue("group") {
+	if !strings.EqualFold(strings.TrimSpace(r.PostFormValue("confirm")), r.PostFormValue("group")) {
 		show(&Flash{Key: "editor.confirmremove"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/groups", show, func(_ accounts.Company, d *verify.StateDraft) error {
+	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
 		return statements.RemoveGroup(d, r.PostFormValue("group"))
 	})
 }
 
 func (s *Server) setDefaults(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.editNext(w, r, ses, "/state/groups", func(f *Flash) { s.showGroups(w, r, ses, f) },
-		func(_ accounts.Company, d *verify.StateDraft) error {
-			return statements.SetDefaults(d, names(r.PostFormValue("default")), names(r.PostFormValue("default_new")))
-		})
+	s.editNext(w, r, ses, "/state/groups", func(f *Flash) { s.showGroups(w, r, ses, f) }, func(d *verify.StateDraft) error {
+		return statements.SetDefaults(d, names(r.PostFormValue("default")), names(r.PostFormValue("default_new")))
+	})
 }
 
 func (s *Server) setComputer(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.editNext(w, r, ses, "/state/groups", func(f *Flash) { s.showGroups(w, r, ses, f) },
-		func(c accounts.Company, d *verify.StateDraft) error {
-			id, listed := r.PostFormValue("computer"), r.PostFormValue("listed") == "on"
-			name := ""
-			if i := slices.IndexFunc(d.Computers, func(dc verify.Computer) bool { return dc.ID == id }); i >= 0 {
-				name = d.Computers[i].Name
-			} else if listed {
-				// A computer is added as it enrolled, by its id and name; the start of its id is typed in wmanager-sign
-				enrolled, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
-				if err != nil {
-					return err
-				}
-				i := slices.IndexFunc(enrolled, func(e computers.Computer) bool { return e.ID == id })
-				if i < 0 {
-					return statements.ErrNotEnrolled
-				}
-				name = enrolled[i].Name
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	// A computer is added as it enrolled, by its id and name (the start of its id is typed in wmanager-sign); read
+	// before the edit, which holds its own transaction
+	enrolled, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	id, listed := r.PostFormValue("computer"), r.PostFormValue("listed") == "on"
+	s.editNext(w, r, ses, "/state/groups", func(f *Flash) { s.showGroups(w, r, ses, f) }, func(d *verify.StateDraft) error {
+		name := ""
+		if i := slices.IndexFunc(d.Computers, func(dc verify.Computer) bool { return dc.ID == id }); i >= 0 {
+			name = d.Computers[i].Name
+		} else if listed {
+			i := slices.IndexFunc(enrolled, func(e computers.Computer) bool { return e.ID == id })
+			if i < 0 {
+				return statements.ErrNotEnrolled
 			}
-			return statements.SetComputer(d, id, name, listed, names(r.PostFormValue("groups")))
-		})
+			name = enrolled[i].Name
+		}
+		return statements.SetComputer(d, id, name, listed, names(r.PostFormValue("groups")))
+	})
 }
 
 // --- package lists
@@ -289,25 +303,19 @@ func (s *Server) listsPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	}
 	p := ListsPage{Company: c, Next: n}
 	parsed := map[string][]pkglist.Package{} // by group, lower case; "" for the common list
-	failed := map[string]string{}
-	read := func(group string) {
+	failed := map[string]bool{}
+	for _, group := range append([]string{""}, groupNames(n.Draft)...) {
 		row := ListRow{Group: group}
-		path, has := statements.ListOf(n.Draft, group)
-		if has {
+		if path, has := statements.ListOf(n.Draft, group); has {
 			row.Path = path
 			ps, err := s.readList(r, ses, c, n.Draft.Files[path])
-			if err != nil {
-				row.Error = err.Error()
-				failed[strings.ToLower(group)] = row.Error
+			if row.Problem = s.listProblem(r, err); row.Problem != nil {
+				failed[strings.ToLower(group)] = true
 			} else {
 				row.Packages, parsed[strings.ToLower(group)] = len(ps), ps
 			}
 		}
 		p.Lists = append(p.Lists, row)
-	}
-	read("")
-	for _, g := range statements.Groups(n.Draft) {
-		read(g.Name)
 	}
 	st := verify.State{Computers: n.Draft.Computers, Default: n.Draft.Default, DefaultNew: n.Draft.DefaultNew}
 	preview := func(name, id string) {
@@ -315,14 +323,14 @@ func (s *Server) listsPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		pv := Preview{Name: name, ID: id, Groups: v.Groups}
 		var lists []pkglist.List
 		if v.Listed {
-			lists = append(lists, pkglist.List{Label: "choco-reqs.txt", Packages: parsed[""]})
-			if e := failed[""]; e != "" {
-				pv.Error = e
+			lists = append(lists, pkglist.List{Label: statements.CommonList, Packages: parsed[""]})
+			if failed[""] {
+				pv.Unread = append(pv.Unread, statements.CommonList)
 			}
 		}
 		for _, g := range v.Groups {
-			if e := failed[strings.ToLower(g)]; e != "" {
-				pv.Error = g + ": " + e
+			if failed[strings.ToLower(g)] {
+				pv.Unread = append(pv.Unread, g)
 			}
 			lists = append(lists, pkglist.List{Label: g, Group: true, Packages: parsed[strings.ToLower(g)]})
 		}
@@ -334,6 +342,31 @@ func (s *Server) listsPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	}
 	preview("", "")
 	s.render(w, r, http.StatusOK, "state_lists", &ses, Page{Data: p})
+}
+
+// groupNames are the draft's groups' names.
+func groupNames(d verify.StateDraft) []string {
+	var out []string
+	for _, g := range statements.Groups(d) {
+		out = append(out, g.Name)
+	}
+	return out
+}
+
+// listProblem is why a list doesn't read, as the page says it: what the payload refuses in it, or that it came
+// with wmanager-sign add-file (not kept as text here); anything else is logged, not shown.
+func (s *Server) listProblem(r *http.Request, err error) *Flash {
+	var le *pkglist.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &le):
+		return flashOf(err)
+	case errors.Is(err, statements.ErrNoFile):
+		return &Flash{Key: "editor.listnottext"}
+	}
+	s.Log.Error("reading a package list", "path", redact(r.URL.Path), "err", err)
+	return &Flash{Key: "error.internal"}
 }
 
 // readList is a package list of the draft, by its hash, read as the payload reads it.
@@ -353,7 +386,9 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	s.showList(w, r, ses, r.URL.Query().Get("group"), nil, nil)
 }
 
-// showList shows a list's editor: what is saved, or the text just typed with what is wrong in it.
+// showList shows a list's editor: what is saved, or the text just typed with what is wrong in it. The form names
+// what was seen when the text was typed (so that saving it again doesn't replace a change made since unseen), but
+// for a change made meanwhile: then the list as it is now is shown too, and the form names that.
 func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Session, group string, typed *string, f *Flash) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
@@ -367,23 +402,26 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	p := ListPage{Company: c, Next: n, Group: group, Flash: f}
-	if typed != nil {
-		p.Text = *typed
-	} else if path, has := statements.ListOf(n.Draft, group); has {
+	p := ListPage{Company: c, Next: n, Seen: n.Seen, Group: group, Flash: f}
+	var now string
+	if path, has := statements.ListOf(n.Draft, group); has {
 		h, _ := hex.DecodeString(n.Draft.Files[path])
 		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
-		if err != nil {
-			s.internal(w, r, err)
-			return
+		if pr := s.listProblem(r, err); pr != nil && f == nil {
+			pr.Status = http.StatusOK // said of what is saved, not of what was asked
+			p.Flash = pr
 		}
-		p.Text = string(content)
+		now = string(content)
 	}
-	status := http.StatusOK
-	if f != nil {
-		status = http.StatusConflict
+	switch {
+	case typed == nil:
+		p.Text = now
+	case f != nil && f.Key == "state.changed":
+		p.Text, p.Current, p.Flash = *typed, now, &Flash{Key: "editor.listchanged", Status: http.StatusConflict}
+	default:
+		p.Text, p.Seen = *typed, r.PostFormValue("seen")
 	}
-	s.render(w, r, status, "state_list", &ses, Page{Data: p})
+	s.render(w, r, p.Flash.status(), "state_list", &ses, Page{Data: p})
 }
 
 // saveList saves a package list as typed, once the payload would read it: its lines end in LF, the last too.
@@ -398,20 +436,8 @@ func (s *Server) saveList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		show(flashOf(err))
 		return
 	}
-	c, ok := s.adminCompany(w, r, ses)
-	if !ok {
-		return
-	}
-	h, err := statements.PutFile(r.Context(), s.Store, ses.AccountID, c.ID, []byte(text))
-	switch {
-	case errors.Is(err, statements.ErrTooLarge):
-		show(&Flash{Key: "editor.toolarge"})
-		return
-	case err != nil:
-		s.internal(w, r, err)
-		return
-	}
-	s.editNext(w, r, ses, "/state/lists", show, func(_ accounts.Company, d *verify.StateDraft) error {
+	h := sha256.Sum256([]byte(text))
+	s.editNext(w, r, ses, "/state/lists", show, func(d *verify.StateDraft) error {
 		return statements.SetList(d, group, hex.EncodeToString(h[:]))
-	})
+	}, []byte(text))
 }

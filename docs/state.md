@@ -58,7 +58,7 @@ are saved (`statements.PutFile`); files that aren't text come only from `wmanage
 - **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance.
 - **Computers:** the enrolled ones, with their last contact; each one's groups. One added to the state is shown with
   the first 8 characters of its id, which `wmanager-sign` asks for again.
-- **Package lists:** the common list and each group's, a line at a time, checked as the payload parses them
+- **Package lists:** the common list and each group's, in a text box, checked as the payload parses them
   (`name[@version|@latest] [!noupdate] [!signer="CN"] [| choco arguments]`), with the merge's result shown per
   computer (a group's line replaces the common one; two groups differing: the first wins, with a warning).
 - **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment

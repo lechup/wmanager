@@ -39,6 +39,7 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
+	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -1932,7 +1933,7 @@ func TestStateEditors(t *testing.T) {
 	// A group made, with its list; not twice, regardless of case
 	post("/groups/new", url.Values{"name": {"office"}})
 	want("a group made", "<code>office</code>", "/state/list?group=office")
-	if code, _ := post("/groups/new", url.Values{"name": {"OFFICE"}}); code != http.StatusConflict {
+	if code, _ := post("/groups/new", url.Values{"name": {"OFFICE"}}); code != http.StatusBadRequest {
 		t.Fatalf("a group twice: %d", code)
 	}
 	want("a group twice", "A group of that name exists")
@@ -1940,10 +1941,19 @@ func TestStateEditors(t *testing.T) {
 	post("/groups/new", url.Values{"name": {"finance"}})
 
 	// The computer listed with its groups in order; an unknown group refused
-	if code, _ := post("/computer", url.Values{"computer": {pc.id}, "listed": {"on"}, "groups": {"office, nope"}}); code != http.StatusConflict {
+	if code, _ := post("/computer", url.Values{"computer": {pc.id}, "listed": {"on"}, "groups": {"office, nope"}}); code != http.StatusBadRequest {
 		t.Fatalf("an unknown group given: %d", code)
 	}
 	want("an unknown group", "No such group")
+	// A computer that isn't the company's isn't added
+	if code, _ := post("/computer", url.Values{"computer": {strings.Repeat("ab", 32)}, "listed": {"on"}, "groups": {"office"}}); code != http.StatusBadRequest {
+		t.Fatalf("a computer not enrolled added: %d", code)
+	}
+	want("a computer not enrolled", "No such computer is enrolled")
+	if code, _ := post("/groups/new", url.Values{"name": {"bad name"}}); code != http.StatusBadRequest {
+		t.Fatalf("a bad group name: %d", code)
+	}
+	want("a bad group name", "A group&#39;s name: a letter")
 	owner.get(base + "/groups")
 	post("/computer", url.Values{"computer": {pc.id}, "listed": {"on"}, "groups": {"finance, office"}})
 	want("the computer listed", `value="finance, office"`, "checked")
@@ -1953,11 +1963,22 @@ func TestStateEditors(t *testing.T) {
 	// A list typed: refused as the payload refuses it, saved as it reads it
 	owner.get(base + "/list?group=office")
 	want("the group's list", "# The packages of the group office")
-	if code, _ := post("/list", url.Values{"group": {"office"}, "text": {"vlc\r\nVLC@3.0.21"}}); code != http.StatusConflict {
+	if m := regexp.MustCompile(`href="[^"]*lang=pl"`).FindString(owner.last); m != `href="/c/`+acme+`/state/list?group=office&amp;lang=pl"` {
+		t.Errorf("the language link: %s", m)
+	}
+	listSeen := seenRe.FindStringSubmatch(owner.last)[1]
+	if code, _ := post("/list", url.Values{"group": {"office"}, "text": {"vlc\r\nVLC@3.0.21"}}); code != http.StatusBadRequest {
 		t.Fatalf("a duplicate saved: %d", code)
 	}
-	want("a duplicate", "Line 2: the package &#34;VLC&#34; appears a second time (first in line 1)", "VLC@3.0.21")
+	want("a duplicate", "Line 2: the package &#34;VLC&#34; appears a second time (first in line 1)", "VLC@3.0.21",
+		`name="seen" value="`+listSeen+`"`)
+
 	post("/list", url.Values{"group": {"office"}, "text": {"vlc\r\n7zip@24.8.0 !noupdate"}})
+	// Typed while another saved the list: the text is kept, the list as it is now shown, nothing replaced unseen
+	if code, _ := owner.post(base+"/list", url.Values{"group": {"office"}, "text": {"opera"}, "seen": {listSeen}}); code != http.StatusConflict {
+		t.Fatalf("a list typed on an older one: %d", code)
+	}
+	want("changed while typed", "The list as it is now", "7zip@24.8.0 !noupdate", ">opera\n<")
 	owner.get(base + "/list")
 	post("/list", url.Values{"group": {""}, "text": {"firefox\n7zip"}})
 	owner.get(base + "/lists")
@@ -1977,7 +1998,7 @@ func TestStateEditors(t *testing.T) {
 	owner.get(base + "/groups")
 	post("/groups/rename", url.Values{"group": {"office"}, "name": {"sales"}})
 	want("renamed", "<code>sales</code>", `value="finance, sales"`)
-	if code, _ := post("/groups/remove", url.Values{"group": {"finance"}, "confirm": {"fin"}}); code != http.StatusConflict {
+	if code, _ := post("/groups/remove", url.Values{"group": {"finance"}, "confirm": {"fin"}}); code != http.StatusBadRequest {
 		t.Fatalf("removed without its name: %d", code)
 	}
 	owner.get(base + "/groups")
@@ -1998,6 +2019,25 @@ func TestStateEditors(t *testing.T) {
 		t.Fatalf("an edit of what was seen before: %d", code)
 	}
 
+	// A list that came with wmanager-sign add-file isn't kept as text: said so, not an error
+	owner.get(base + "/groups")
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Files["Choco-Reqs.txt"] = strings.Repeat("ab", 32)
+			delete(d.Files, "choco-reqs.txt")
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := owner.get(base + "/lists"); code != http.StatusOK {
+		t.Fatalf("the lists with one not kept as text: %d", code)
+	}
+	want("a list not kept as text", "came with wmanager-sign add-file")
+	if code, _ := owner.get(base + "/list?group="); code != http.StatusOK {
+		t.Fatalf("its editor: %d", code)
+	}
+	want("its editor", "came with wmanager-sign add-file")
+
 	// A person of the company neither sees nor edits it
 	person := e.person(owner, "person@example.com", acme, "person")
 	for _, path := range []string{"/groups", "/lists", "/list?group=sales"} {
@@ -2006,7 +2046,18 @@ func TestStateEditors(t *testing.T) {
 		}
 	}
 	person.get("/c/" + acme)
-	if code, _ := person.post(base+"/groups/new", url.Values{"name": {"x"}, "seen": {"x"}}); code != http.StatusForbidden {
-		t.Fatalf("a person edits: %d", code)
+	for _, path := range []string{"/groups/new", "/groups/rename", "/groups/remove", "/groups/defaults", "/computer", "/list"} {
+		if code, _ := person.post(base+path, url.Values{"name": {"x"}, "group": {"sales"}, "confirm": {"sales"}, "seen": {"x"}}); code != http.StatusForbidden {
+			t.Errorf("a person posts %s: %d", path, code)
+		}
+	}
+}
+
+// Every way a list can be refused has its message.
+func TestListMessages(t *testing.T) {
+	for _, k := range pkglist.Kinds {
+		if _, ok := catalogs["en"]["editor.list."+k]; !ok {
+			t.Errorf("no message for %s", k)
+		}
 	}
 }

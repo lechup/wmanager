@@ -34,6 +34,9 @@ type Error struct {
 	First int    // for a duplicate, the line of the first
 }
 
+// Kinds are the kinds of Error.
+var Kinds = []string{"bad_signer", "no_package", "bad_name", "bad_version", "unknown_option", "duplicate", "bad_text"}
+
 func (e *Error) Error() string {
 	switch e.Kind {
 	case "duplicate":

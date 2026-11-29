@@ -93,13 +93,12 @@ func Groups(d verify.StateDraft) []Group {
 	return out
 }
 
-// groupPath splits groups/<group>/<rest>.
+// groupPath splits groups/<group>/<rest>, its first segment regardless of case, as the payload and NTFS take it.
 func groupPath(path string) (group, rest string, ok bool) {
-	after, found := strings.CutPrefix(path, "groups/")
-	if !found {
+	if len(path) < len("groups/") || !strings.EqualFold(path[:len("groups/")], "groups/") {
 		return "", "", false
 	}
-	group, rest, ok = strings.Cut(after, "/")
+	group, rest, ok = strings.Cut(path[len("groups/"):], "/")
 	return group, rest, ok && group != ""
 }
 
@@ -129,7 +128,7 @@ func AddGroup(d *verify.StateDraft, name, listHash string) error {
 }
 
 // RenameGroup renames a group everywhere the draft names it: its files' paths, the computers' and people's groups,
-// the default groups and its own version. Only the case may change.
+// the default groups and its own version. The new name may be the old one in another case.
 func RenameGroup(d *verify.StateDraft, from, to string) error {
 	if err := verify.CheckGroupName(to); err != nil {
 		return err
@@ -178,6 +177,7 @@ func RenameGroup(d *verify.StateDraft, from, to string) error {
 // RemoveGroup removes a group: its files, and its name from the computers, the people, the default groups and the
 // groups' versions.
 func RemoveGroup(d *verify.StateDraft, name string) error {
+	name = strings.TrimSpace(name)
 	if !hasGroup(d, name) {
 		return ErrNoGroup
 	}
@@ -241,9 +241,12 @@ func SetComputer(d *verify.StateDraft, id, name string, listed bool, groups []st
 }
 
 // SetList names the package list of a group ("" for the common list) by its content's hash; the path keeps the case
-// its group has in the draft.
+// it has in the draft.
 func SetList(d *verify.StateDraft, group, hash string) error {
 	path := CommonList
+	if p, ok := ListOf(*d, ""); group == "" && ok {
+		path = p
+	}
 	if group != "" {
 		g, ok := findGroup(*d, group)
 		if !ok {
@@ -278,8 +281,12 @@ func findGroup(d verify.StateDraft, name string) (Group, bool) {
 // ListOf is the path of a group's package list in the draft ("" for the common list), and whether it has one.
 func ListOf(d verify.StateDraft, group string) (string, bool) {
 	if group == "" {
-		_, ok := d.Files[CommonList]
-		return CommonList, ok
+		for p := range d.Files { // regardless of case, as the payload finds it
+			if strings.EqualFold(p, CommonList) {
+				return p, true
+			}
+		}
+		return CommonList, false
 	}
 	g, ok := findGroup(d, group)
 	return g.List, ok && g.List != ""

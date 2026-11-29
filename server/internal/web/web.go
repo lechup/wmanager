@@ -393,14 +393,17 @@ func (s *Server) passwordStep(h handler) http.HandlerFunc {
 
 // Page is what every template gets.
 type Page struct {
-	Lang    string
-	Langs   []string
-	Path    string
-	NoLang  bool // no links to change the language: the page is an answer to a form, or shows a secret once
-	CSRF    string
-	Session *auth.Session
-	Error   string
-	Data    any
+	Lang  string
+	Langs []string
+	Path  string
+	// LangBase is the address with its query but lang, ready for lang=: the links that change the language keep
+	// the rest of the address (a group's list, say)
+	LangBase template.URL
+	NoLang   bool // no links to change the language: the page is an answer to a form, or shows a secret once
+	CSRF     string
+	Session  *auth.Session
+	Error    string
+	Data     any
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, ses *auth.Session, p Page) {
@@ -411,6 +414,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 	lang := s.language(w, r)
 	p.Lang, p.Langs, p.Path, p.Session = lang, languages, r.URL.Path, ses
+	p.LangBase = template.URL(r.URL.EscapedPath() + "?")
+	if q := r.URL.Query(); len(q) > 0 {
+		if q.Del("lang"); len(q) > 0 {
+			p.LangBase = template.URL(r.URL.EscapedPath() + "?" + q.Encode() + "&")
+		}
+	}
 	if r.Method != http.MethodGet {
 		p.NoLang = true
 	}
