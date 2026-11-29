@@ -67,11 +67,28 @@ func TestCheckInstaller(t *testing.T) {
 		return write(name, out)
 	}
 	good := tagged("good.exe", plain, nil)
-	if out := w.anna.must("", "check-installer", "Acme", good, cer); !strings.Contains(out, "The installer is genuine") ||
-		!strings.Contains(out, "wmanager test release") {
+	// The state names another certificate (the tests' "abab..."): refused, and a file given doesn't override it
+	if _, err := w.anna.run("", "check-installer", "Acme", good); err == nil || !strings.Contains(err.Error(), "not by the release's certificate") {
+		t.Fatalf("the state names another certificate: %v", err)
+	}
+	if _, err := w.anna.run("", "check-installer", "Acme", good, cer); err == nil ||
+		!strings.Contains(err.Error(), "isn't the release's certificate the company's state names") {
+		t.Fatalf("a certificate given against the state's: %v", err)
+	}
+	// The state names the release's certificate
+	sum := sha256.Sum256(cert.Raw)
+	d := draft([]verify.Computer{o3, o7}, map[string]string{}, "wifi")
+	d["release"] = hex.EncodeToString(sum[:])
+	w.srv.Draft(w.anna.account, w.company, "state", d)
+	w.anna.must("1\nyes\n", "sign", "Acme")
+	if out := w.anna.must("", "check-installer", "Acme", good); !strings.Contains(out, "The installer is genuine") ||
+		!strings.Contains(out, "wmanager test release") || !strings.Contains(out, "the one state 2 (admin list 1) names") {
 		t.Fatalf("a genuine installer: %s", out)
 	}
-	if out := w.anna.must("", "check-installer", "Acme", write("plain.exe", plain), cer); !strings.Contains(out, "with no tag") {
+	if out := w.anna.must("", "check-installer", "Acme", good, cer); !strings.Contains(out, "The installer is genuine") {
+		t.Fatalf("the state's certificate given too: %s", out)
+	}
+	if out := w.anna.must("", "check-installer", "Acme", write("plain.exe", plain)); !strings.Contains(out, "with no tag") {
 		t.Fatalf("the release's agent untagged: %s", out)
 	}
 	// A chain of its own, not the company's
@@ -83,28 +100,31 @@ func TestCheckInstaller(t *testing.T) {
 	otherPE, _ := certtag.TestSigned(otherKey, otherCert)
 	changed := append([]byte{}, plain...)
 	changed[200] ^= 1
-	for name, c := range map[string]struct{ file, release, says string }{
-		"no release named":      {good, "", "not by the release's certificate"}, // the state's names another (the tests' "abab...")
-		"signed by another":     {tagged("other.exe", otherPE, nil), cer, "not by the release's certificate"},
-		"changed after signing": {tagged("changed.exe", changed, nil), cer, "isn't signed as a release is"},
-		"for another server":    {tagged("server.exe", plain, func(t *agentproto.Tag) { t.Server = "https://wm.example.org" }), cer, "it is for the server"},
-		"for another company":   {tagged("company.exe", plain, func(t *agentproto.Tag) { t.Company = "11111111-1111-4111-8111-111111111111" }), cer, "it is for the company"},
-		"another chain":         {tagged("chain.exe", plain, func(t *agentproto.Tag) { t.Lists = []verify.Signed{forged} }), cer, "doesn't check against the fingerprint"},
-		"a tag that isn't one":  {tagged("tag.exe", plain, func(t *agentproto.Tag) { t.Type = "other" }), cer, "isn't one of wmanager's"},
+	for name, c := range map[string]struct{ file, says string }{
+		"signed by another":     {tagged("other.exe", otherPE, nil), "not by the release's certificate"},
+		"changed after signing": {tagged("changed.exe", changed, nil), "isn't signed as a release is"},
+		"for another server":    {tagged("server.exe", plain, func(t *agentproto.Tag) { t.Server = "https://wm.example.org" }), "it is for the server"},
+		"for another company":   {tagged("company.exe", plain, func(t *agentproto.Tag) { t.Company = "11111111-1111-4111-8111-111111111111" }), "it is for the company"},
+		"another chain":         {tagged("chain.exe", plain, func(t *agentproto.Tag) { t.Lists = []verify.Signed{forged} }), "doesn't check against the fingerprint"},
+		"a tag that isn't one":  {tagged("tag.exe", plain, func(t *agentproto.Tag) { t.Type = "other" }), "isn't one of wmanager's"},
 	} {
-		out, err := w.anna.run("", "check-installer", "Acme", c.file, c.release)
+		out, err := w.anna.run("", "check-installer", "Acme", c.file)
 		if err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 	}
-	// The state names the release's certificate: no file needed
-	sum := sha256.Sum256(cert.Raw)
-	d := draft([]verify.Computer{o3, o7}, map[string]string{}, "wifi")
-	d["release"] = hex.EncodeToString(sum[:])
-	w.srv.Draft(w.anna.account, w.company, "state", d)
-	w.anna.must("1\nyes\n", "sign", "Acme")
-	if out := w.anna.must("", "check-installer", "Acme", good); !strings.Contains(out, "The installer is genuine") ||
-		!strings.Contains(out, "the one state 2 (admin list 1) names") {
-		t.Fatalf("checked against the state's certificate: %s", out)
+	ocer := filepath.Join(dir, "other.cer")
+	os.WriteFile(ocer, otherCert.Raw, 0o600)
+	if _, err := w.anna.run("", "check-installer", "Acme", tagged("other2.exe", otherPE, nil), ocer); err == nil ||
+		!strings.Contains(err.Error(), "isn't the release's certificate the company's state names") {
+		t.Fatalf("another certificate given: %v", err)
+	}
+	// An older chain than the one held: list 2 added, the tag's stops at list 1
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	if _, err := w.anna.run("", "check-installer", "Acme", good); err == nil || !strings.Contains(err.Error(), "stops at list 1") {
+		t.Fatalf("an older chain: %v", err)
+	}
+	if out := w.anna.must("", "check-installer", "Acme", tagged("new.exe", plain, nil)); !strings.Contains(out, "genuine") {
+		t.Fatalf("the chain as it is now: %s", out)
 	}
 }

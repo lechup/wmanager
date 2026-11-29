@@ -24,7 +24,6 @@ import (
 	"github.com/lechup/wmanager/agent/internal/enroll"
 	"github.com/lechup/wmanager/agent/internal/winagent"
 	"github.com/lechup/wmanager/internal/agentproto"
-	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/internal/tpmkey"
 	"github.com/lechup/wmanager/verify"
@@ -235,11 +234,7 @@ func readTag(self *os.File) (*agentproto.Tag, error) {
 	if _, err := self.ReadAt(pe, 0); err != nil {
 		return nil, err
 	}
-	raw, ok, err := certtag.Get(pe)
-	if err != nil || !ok {
-		return nil, err
-	}
-	return agentproto.ParseTag(raw)
+	return enroll.ReadTag(pe)
 }
 
 var procGetConsoleProcessList = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")

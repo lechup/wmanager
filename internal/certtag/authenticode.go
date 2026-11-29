@@ -23,6 +23,7 @@ var ErrSignature = errors.New("certtag: the Authenticode signature doesn't check
 
 var (
 	oidSpcIndirectData = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 4}
+	oidSpcPeImageData  = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 15}
 	oidSHA256          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
 	oidContentType     = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 3}
 	oidMessageDigest   = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 4}
@@ -81,7 +82,11 @@ func Signer(pe []byte) (*x509.Certificate, error) {
 	}
 	idcValue := []byte(idc) // what the signed attributes' digest is of: the SEQUENCE's contents
 	var data, digestInfo, alg, digest cryptobyte.String
-	if !idc.ReadASN1(&data, cbasn1.SEQUENCE) || !idc.ReadASN1(&digestInfo, cbasn1.SEQUENCE) || !idc.Empty() ||
+	var dataType asn1.ObjectIdentifier
+	if !idc.ReadASN1(&data, cbasn1.SEQUENCE) || !data.ReadASN1ObjectIdentifier(&dataType) || !dataType.Equal(oidSpcPeImageData) {
+		return bad("its content is not a PE image's")
+	}
+	if !idc.ReadASN1(&digestInfo, cbasn1.SEQUENCE) || !idc.Empty() ||
 		!digestInfo.ReadASN1(&alg, cbasn1.SEQUENCE) || !digestInfo.ReadASN1(&digest, cbasn1.OCTET_STRING) || !digestInfo.Empty() {
 		return bad("the file's hash")
 	}
@@ -169,7 +174,7 @@ func Signer(pe []byte) (*x509.Certificate, error) {
 	if cert == nil {
 		return bad("its signer's certificate isn't in the file")
 	}
-	if len(cert.ExtKeyUsage) > 0 && !slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageCodeSigning) {
+	if !slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageCodeSigning) {
 		return bad("its certificate is not for signing code")
 	}
 	var salgOID asn1.ObjectIdentifier

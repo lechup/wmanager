@@ -14,6 +14,7 @@ import (
 	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/agent/internal/console"
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/serveraddr"
 	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/verify"
@@ -93,6 +94,9 @@ func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	case err == nil:
 	case errors.Is(err, agent.ErrEnrolled):
 		c.Say("err.enrolled")
+		return nil, err
+	case client.Status(err) == http.StatusUnauthorized && s.Tag != nil:
+		c.Say("err.tagtoken")
 		return nil, err
 	case client.Status(err) == http.StatusUnauthorized:
 		c.Say("err.token")
@@ -215,4 +219,17 @@ func (s Setup) name() (string, error) {
 			return "", ErrAborted
 		}
 	}
+}
+
+// ReadTag reads an installer's tag from its program's file: nil for an untagged one (the release's exe as it is, or
+// a program built and not signed, as from source), an error for a tag that isn't one of wmanager's.
+func ReadTag(pe []byte) (*agentproto.Tag, error) {
+	raw, ok, err := certtag.Get(pe)
+	if errors.Is(err, certtag.ErrUnsigned) {
+		return nil, nil
+	}
+	if err != nil || !ok {
+		return nil, err
+	}
+	return agentproto.ParseTag(raw)
 }

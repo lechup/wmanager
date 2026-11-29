@@ -6,7 +6,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/lechup/wmanager/agent/internal/agent"
 	"github.com/lechup/wmanager/agent/internal/console"
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -139,5 +142,32 @@ func TestEnrollTagged(t *testing.T) {
 	if _, out, err := run(t, srv, t.TempDir(), "", Setup{Server: "https://wm.example.org", Tag: tag}); !errors.Is(err, ErrAborted) ||
 		!strings.Contains(out, "The installer is for the server") {
 		t.Fatalf("another server than the tag's: %v\n%s", err, out)
+	}
+}
+
+// The program's own file: a signed one with a tag gives it; one built and not signed (from source) has none.
+func TestReadTag(t *testing.T) {
+	pe, err := certtag.TestPE(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := ReadTag(pe); err != nil || tag != nil {
+		t.Fatalf("signed, untagged: %v %v", tag, err)
+	}
+	raw, _ := json.Marshal(agentproto.Tag{Format: 1, Type: agentproto.TagType, Server: "https://wm.example.com",
+		Token: "AAAAA", Company: "11111111-1111-4111-8111-111111111111", Name: "Acme", Lists: []verify.Signed{{Statement: []byte("{}")}}})
+	tagged, _ := certtag.Set(pe, raw)
+	if tag, err := ReadTag(tagged); err != nil || tag == nil || tag.Server != "https://wm.example.com" {
+		t.Fatalf("tagged: %v %v", tag, err)
+	}
+	bad, _ := certtag.Set(pe, []byte(`{"format":2}`))
+	if _, err := ReadTag(bad); err == nil {
+		t.Fatal("a tag that isn't one")
+	}
+	// Not signed at all: the data directory's signature entry empty, no table (TestPE's PE32+ layout)
+	unsigned := append([]byte{}, pe[:64+4+20+240]...)
+	binary.LittleEndian.PutUint64(unsigned[64+4+20+112+8*4:], 0)
+	if tag, err := ReadTag(unsigned); err != nil || tag != nil {
+		t.Fatalf("a program not signed: %v %v", tag, err)
 	}
 }

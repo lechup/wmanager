@@ -25,7 +25,14 @@ signed `wmanager-agent.exe` (`WMANAGER_AGENT_DIR`), with a tag (`internal/certta
 a new token, the company's id and name on the server, and its admin lists. The token is in the file only: keep the
 file as the token, and end the token if the file is lost. The server never signs anything there. Run at the
 computer, the agent reads its own tag strictly (anyone can tag a file) and asks only for the fingerprint, which it
-checks the tag's lists against, and the computer's name; untagged, it asks for the server and the token too.
+checks the tag's lists against, and the computer's name; untagged (the release's exe as it is, or a program built
+from source and not signed), it asks for the server and the token too. The copy it installs under Program Files is
+the program without its tag: the token isn't left where every user of the computer can read it.
+
+The fingerprint pins the company's first admin list, not its newest: a hacked server can give a new computer an
+older chain, from before a key was removed. The enrollment lists the administrators of the chain it got, for the
+person at the computer to compare, and `wmanager-sign check-installer` refuses an installer whose chain is older
+than the one it holds.
 
 First the installer asks which company the token enrolls in:
 

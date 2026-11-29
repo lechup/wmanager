@@ -114,6 +114,40 @@ func Set(pe, tag []byte) ([]byte, error) {
 	return f.build(der, nil), nil
 }
 
+// ErrUnsigned is a PE file with no signature at all (no attribute certificate table): a program built and not
+// signed, which carries no tag.
+var ErrUnsigned = errors.New("the file is not signed")
+
+// Untag returns a copy of the signed PE file without its tag, the signature and its own certificates as they
+// were: what an installer runs as, once its tag (with its token) has done its work.
+func Untag(pe []byte) ([]byte, error) {
+	f, err := parse(pe)
+	if err != nil {
+		return nil, err
+	}
+	var kept [][]byte
+	for _, der := range f.sd.certs {
+		_, has, err := tagExtension(der)
+		if err != nil {
+			return nil, err
+		}
+		if !has {
+			kept = append(kept, der)
+		}
+	}
+	if len(kept) == len(f.sd.certs) {
+		return pe, nil
+	}
+	sd := f.sd
+	sd.certs = kept
+	sd.hasCerts = len(kept) > 0
+	der, err := sd.marshal()
+	if err != nil {
+		return nil, err
+	}
+	return f.build(der, f.appended), nil
+}
+
 // AppendAfterSignature returns a copy of the signed PE file with data appended after the SignedData, inside the
 // attribute certificate table: the older way of tagging. It is kept only for trial 2, to show that Windows refuses
 // such a file when EnableCertPaddingCheck is on; nothing in wmanager tags files this way, and Get refuses them.
@@ -514,7 +548,7 @@ func attributeCertificates(bin []byte) (offset, size, sizeOffset, checksumOffset
 	tableOffset := int(binary.LittleEndian.Uint32(opt[dir:])) // a file offset for this directory
 	tableSize := int(binary.LittleEndian.Uint32(opt[dir+4:]))
 	if tableOffset == 0 {
-		return 0, 0, 0, 0, errors.New("the file is not signed")
+		return 0, 0, 0, 0, ErrUnsigned
 	}
 	headersEnd := optStart + optSize + sections*sectionHeaderSize
 	if tableOffset < headersEnd || tableOffset > len(bin) || tableSize != len(bin)-tableOffset {

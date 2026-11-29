@@ -82,3 +82,36 @@ func TestSigner(t *testing.T) {
 		t.Fatal("the tag changed the image's hash")
 	}
 }
+
+func TestUntagAndUsage(t *testing.T) {
+	key, cert := signer(t, "wmanager test release")
+	pe := signedPE(t, key, cert)
+	tagged, _ := Set(pe, []byte(`{"token":"secret"}`))
+	plain, err := Untag(tagged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := Get(plain); ok || err != nil {
+		t.Fatalf("untagged still has a tag: %v %v", ok, err)
+	}
+	if got, err := Signer(plain); err != nil || !got.Equal(cert) {
+		t.Fatalf("untagged, its signature: %v", err)
+	}
+	if again, _ := Untag(plain); len(again) != len(plain) {
+		t.Fatal("untagging an untagged file changed it")
+	}
+	// A certificate not for signing code
+	k2, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "a server"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k2.PublicKey, k2)
+	c2, _ := x509.ParseCertificate(der)
+	if _, err := Signer(signedPE(t, k2, c2)); !errors.Is(err, ErrSignature) {
+		t.Fatalf("a certificate not for signing code: %v", err)
+	}
+	// No signature at all
+	if _, _, err := Get([]byte("MZ")); err == nil {
+		t.Fatal("not a PE file")
+	}
+}

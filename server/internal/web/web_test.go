@@ -1781,6 +1781,11 @@ func TestInstaller(t *testing.T) {
 		tag.Lists[0].Hash() != first.Hash() {
 		t.Fatalf("the tag: %+v", tag)
 	}
+	// The audit log names it, with the agent's hash
+	owner.get("/c/" + acme)
+	if sum := sha256.Sum256(pe); !strings.Contains(owner.last, "installer.made") || !strings.Contains(owner.last, hex.EncodeToString(sum[:])) {
+		t.Fatal("the installer isn't in the audit log, with the agent's hash")
+	}
 	// Its token enrolls: two computers
 	pc := newAgent(t, e)
 	if code, _ := pc.enroll(tag.Token, "OFFICE-03", e.clock.now()); code != http.StatusOK {

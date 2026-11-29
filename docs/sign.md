@@ -200,11 +200,13 @@ wmanager-sign check-installer Acme wmanager-agent-Acme.exe                      
 wmanager-sign check-installer Acme wmanager-agent-Acme.exe release-certificate.cer # before a state names one
 ```
 
-It checks the Authenticode signature (SHA-256, RSA or ECDSA; `internal/certtag`): the file's hash as the signature
-names it, the signed attributes, and the signer's signature, by the release's certificate, which the company's state
-names by its SHA-256 (or the `release-certificate.cer` given, from the release's page). Then the tag: this server,
-this company, and an admin chain that checks against the company's fingerprint and doesn't leave the chain held
-here. An untagged file is said to be the release's agent as it is. Until releases are signed for good (stage 6),
+It checks the Authenticode signature (SHA-256, RSA or ECDSA, a certificate for signing code; `internal/certtag`):
+the file's hash as the signature names it, the signed attributes, and the signer's signature, by the release's
+certificate, which the company's state names by its SHA-256. The `release-certificate.cer` given counts only before
+a state names one, from the release's page: one that isn't the state's is refused, not taken instead (a hacked
+panel could say "check with this one"). Then the tag: this server, this company, and an admin chain that checks
+against the company's fingerprint, is no older than the chain held here (an older one would bring back the keys
+removed since) and doesn't leave it. An untagged file is said to be the release's agent as it is. Until releases are signed for good (stage 6),
 their certificate is a self-signed test one, for which Windows shows an unknown publisher: this check is then what
 tells a genuine installer.
 

@@ -13,6 +13,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -724,7 +725,7 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 			s.internal(w, r, err)
 			return
 		}
-		p.HasAgent = s.agentExe() != ""
+		p.HasAgent = s.agentExe() != "" && s.PublicURL != ""
 	}
 	p.Chain, err = chains.Summarize(r.Context(), s.Store, ses.AccountID, c.ID)
 	switch {
@@ -828,7 +829,7 @@ func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return
 	}
 	if len(lists) == 0 {
-		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.nochain"})
+		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.installernochain"})
 		return
 	}
 	pe, err := os.ReadFile(exe)
@@ -836,7 +837,14 @@ func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.internal(w, r, err)
 		return
 	}
-	token, err := computers.CreateToken(r.Context(), s.Store, ses.AccountID, c.ID, time.Duration(days)*24*time.Hour, uses, s.Auth.Now())
+	// The agent must take a tag before a token is made for it (a file that isn't a release's signed exe makes none)
+	if _, err := certtag.Set(pe, []byte("{}")); err != nil {
+		s.internal(w, r, fmt.Errorf("the release's agent can't be tagged: %w", err))
+		return
+	}
+	sum := sha256.Sum256(pe)
+	token, err := computers.CreateInstallerToken(r.Context(), s.Store, ses.AccountID, c.ID, time.Duration(days)*24*time.Hour,
+		uses, s.Auth.Now(), hex.EncodeToString(sum[:]))
 	switch {
 	case errors.Is(err, computers.ErrTokenLimits):
 		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.tokenlimits"})

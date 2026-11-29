@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/lechup/wmanager/agent/internal/agent"
+	"github.com/lechup/wmanager/internal/certtag"
 )
 
 // ServiceName is the agent's service.
@@ -249,17 +249,34 @@ func stop(s *mgr.Service) {
 // administrators, written by SYSTEM and them only, read and run by the users.
 const programSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 
-// copyFrom copies the program from its held file to dst, whole or not at all.
+// copyFrom copies the program from its held file to dst, whole or not at all, without its tag: the tag carries an
+// enrollment token, and Program Files is readable by every user of the computer. The signature stays as it was (the
+// tag is outside it).
 func copyFrom(in *os.File, dst string) error {
-	if _, err := in.Seek(0, io.SeekStart); err != nil {
+	fi, err := in.Stat()
+	if err != nil {
 		return err
+	}
+	if fi.Size() > 256<<20 {
+		return errors.New("the program's file is too large")
+	}
+	pe := make([]byte, fi.Size())
+	if _, err := in.ReadAt(pe, 0); err != nil {
+		return err
+	}
+	plain, err := certtag.Untag(pe)
+	if errors.Is(err, certtag.ErrUnsigned) {
+		plain, err = pe, nil // a program built and not signed carries no tag
+	}
+	if err != nil {
+		return fmt.Errorf("the program without its tag: %w", err)
 	}
 	tmp := dst + ".new"
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := out.Write(plain); err != nil {
 		out.Close()
 		os.Remove(tmp)
 		return err

@@ -46,24 +46,32 @@ func (a *App) checkInstaller(ctx context.Context, which, path, release string) e
 	gotHex := hex.EncodeToString(got[:])
 	who := show.Visible(cert.Subject.String())
 
-	// The release's certificate: given, or the one the company's state names
+	// The release's certificate: the one the company's state names (what its computers accept), else the one given
+	b, err := a.loadState(ctx, s, c, h, ch)
+	if err != nil {
+		return err
+	}
 	want, from := "", ""
+	if b.st != nil && !b.foreign {
+		want, from = b.st.Release, a.t("installer.fromstate", b.st.Serial, b.st.Admins)
+	}
 	if release != "" {
-		w, err := certificateHash(release)
+		given, err := certificateHash(release)
 		if err != nil {
 			return err
 		}
-		want, from = w, show.Visible(release)
-	} else {
-		b, err := a.loadState(ctx, s, c, h, ch)
-		if err != nil {
-			return err
+		if want != "" && given != want {
+			// A file given (perhaps as a hacked panel says) doesn't override what the state names
+			return a.fail("installer.givenother", show.Visible(release), given, want, from)
 		}
-		if b.st != nil && !b.foreign {
-			want, from = b.st.Release, a.t("installer.fromstate", b.st.Serial, b.st.Admins)
+		if want == "" {
+			want, from = given, show.Visible(release)
 		}
 	}
-	if want == "" {
+	switch {
+	case want == "" && b.foreign:
+		return a.fail("installer.foreignstate", who, gotHex, show.Visible(h.Name), show.Visible(b.foreignBy))
+	case want == "":
 		return a.fail("installer.norelease", who, gotHex, show.Visible(h.Name))
 	}
 	if gotHex != want {
@@ -92,7 +100,12 @@ func (a *App) checkInstaller(ctx context.Context, which, path, release string) e
 	if _, err := verify.VerifyChain(fp, tag.Lists); err != nil {
 		return a.fail("installer.badchain", fp, err.Error())
 	}
-	// No fork of the chain held here: the tag's is the same, a part of it, or longer
+	// No older chain than the one held here: one stopping before a later list would bring back the keys it removed
+	// (a leaked key's), for a computer that a hacked server never gives the later list
+	if len(tag.Lists) < len(ch.Signed) {
+		return a.fail("installer.oldchain", len(tag.Lists), len(ch.Signed))
+	}
+	// Nor a fork: the tag's is the same, or longer
 	n := min(len(tag.Lists), len(ch.Signed))
 	if !slices.EqualFunc(tag.Lists[:n], ch.Signed[:n], func(x, y verify.Signed) bool { return x.Hash() == y.Hash() }) {
 		return a.fail("installer.badchain", fp, "it leaves the chain held here")
