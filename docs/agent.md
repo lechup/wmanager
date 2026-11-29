@@ -91,6 +91,7 @@ by another that has the same key enrolled.
 
 ```
 GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin list>&serial=<its serial>
+    &held_hash=<the SHA-256 of its statement>
     &applied_admins=<the admin list of the state its verified copy has>&applied_serial=<its serial>
 ```
 
@@ -101,9 +102,20 @@ waiting at once. The answer is
 `{"lists": [...], "state": <signed state or null>, "time": "<server time>"}`. The agent checks everything in it
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last
 contact**, which the panel shows and Grafana watches. What the computer says it holds and has applied is kept (only
-when it changes) and shown on the company's page ("holds 3, runs 2" for a computer that couldn't apply its newest
-state yet), and `wmanager-sign` hears the newest held under the newest admin list: it signs no state whose serial
-isn't above it. None of it is trusted for anything else.
+when it changes, every 10 seconds at most) and shown on the company's page ("holds 3, runs 2" for a computer that
+couldn't apply its newest state yet). What it holds counts only **proven** (decided 2026-11-29): the server has that
+state (its hash), or the computer sent it. When the server doesn't have it (a backup restored after it was kept),
+the poll's answer says `"send_held": true`, and the agent sends it once:
+
+```
+POST /api/agent/v1/held          the signed state held, as JSON
+```
+
+The server checks it as a computer checks a state it holds (signed under the admin list it names, by a key of it,
+of the company, naming this server) and that it is the one the computer said, and keeps it. `wmanager-sign` hears
+the newest state held under the newest admin list, proven: it signs no state whose serial isn't above it. A key
+taken from a computer can't block the signing with a serial no state has; a report that doesn't read is left out
+and the poll goes on. None of it is trusted for anything else.
 
 ## Fetching a state's files
 

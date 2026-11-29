@@ -4,6 +4,7 @@
 package computers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -216,8 +217,9 @@ type Computer struct {
 	EnrolledAt  time.Time
 	LastContact time.Time
 	// Held and Applied are what the computer said at its last poll: the state it holds, and the one its verified
-	// copy has (zero for none). Shown, never trusted.
+	// copy has (zero for none). Shown; what it holds counts only Proven (the server has that state).
 	Held, Applied verify.Position
+	Proven        bool
 }
 
 // Behind says whether the computer holds a newer state than its copy has: one it couldn't apply yet.
@@ -387,22 +389,94 @@ func Contact(ctx context.Context, s *store.Store, id, addr string, now time.Time
 	})
 }
 
-// Report keeps what a computer says it holds and has applied, written only when it changes.
-func Report(ctx context.Context, s *store.Store, id string, held, applied verify.Position) error {
+// ReportEvery is how often a computer's report is written at most while it changes: a key taken from a computer
+// that sends another each time makes no more writes than that.
+const ReportEvery = 10 * time.Second
+
+// ErrNotHeld is a state a computer sent that isn't the one it said it holds, or that doesn't check.
+var ErrNotHeld = errors.New("computers: not the state the computer holds, or not one of its company")
+
+// Report keeps what a computer says it holds (its position and its statement's hash, nil for an agent that doesn't
+// say) and has applied (nil for an agent that doesn't say), written only when it changes, at most every
+// ReportEvery. What it holds is proven when the server has that state (kept, or sent by a computer before); when it
+// isn't, Report says so: the computer is asked for it (ProveHeld).
+func Report(ctx context.Context, s *store.Store, c Computer, held verify.Position, heldHash []byte, applied *verify.Position,
+	now time.Time) (unproven bool, err error) {
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		proven := false
+		if heldHash != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statements WHERE company_id = $1 AND type = 'state'
+			                              AND hash = $2 AND admins = $3 AND serial = $4)
+			                            OR EXISTS (SELECT 1 FROM held_states WHERE company_id = $1 AND hash = $2
+			                              AND admins = $3 AND serial = $4)`,
+				c.Company, heldHash, held.Admins, held.Serial).Scan(&proven); err != nil {
+				return err
+			}
+		}
+		unproven = heldHash != nil && !proven && held.Serial > 0
+		q := `UPDATE computers SET held_admins = $2, held_serial = $3, held_hash = $4, held_proven = $5, reported_at = $6`
+		args := []any{c.ID, held.Admins, held.Serial, heldHash, proven, now}
+		if applied != nil {
+			q += `, applied_admins = $8, applied_serial = $9`
+			args = append(args, now.Add(-ReportEvery), applied.Admins, applied.Serial)
+			q += ` WHERE id = $1 AND (reported_at IS NULL OR reported_at < $7) AND (held_admins, held_serial, held_hash, held_proven,
+			       applied_admins, applied_serial) IS DISTINCT FROM ($2, $3, $4::bytea, $5, $8, $9)`
+		} else {
+			args = append(args, now.Add(-ReportEvery))
+			q += ` WHERE id = $1 AND (reported_at IS NULL OR reported_at < $7) AND (held_admins, held_serial, held_hash, held_proven)
+			       IS DISTINCT FROM ($2, $3, $4::bytea, $5)`
+		}
+		_, err := tx.Exec(ctx, q, args...)
+		return err
+	})
+	return unproven, err
+}
+
+// ProveHeld takes the state a computer sent as the one it holds, when the server didn't have it: it must be the one
+// the computer said it holds (its hash), and check against the company's chain as a computer checks a state it
+// holds (signed under the admin list it names, of the company, naming this server). It is kept, and the computer's
+// report proven.
+func ProveHeld(ctx context.Context, s *store.Store, c Computer, server string, signed verify.Signed) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE computers SET held_admins = $2, held_serial = $3, applied_admins = $4, applied_serial = $5
-		                        WHERE id = $1 AND (held_admins, held_serial, applied_admins, applied_serial) <> ($2, $3, $4, $5)`,
-			id, held.Admins, held.Serial, applied.Admins, applied.Serial)
+		var said []byte
+		if err := tx.QueryRow(ctx, `SELECT held_hash FROM computers WHERE id = $1`, c.ID).Scan(&said); err != nil {
+			return err
+		}
+		h := signed.Hash()
+		if !bytes.Equal(said, h[:]) {
+			return ErrNotHeld
+		}
+		ch, err := chains.Held(ctx, tx, c.Company)
+		if err != nil {
+			return err
+		}
+		if ch == nil {
+			return ErrNotHeld
+		}
+		st, err := ch.CheckState(signed)
+		if err != nil || server == "" || st.Server != server {
+			return ErrNotHeld
+		}
+		raw, err := json.Marshal(signed)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO held_states (company_id, hash, admins, serial, signed) VALUES ($1, $2, $3, $4, $5)
+		                           ON CONFLICT DO NOTHING`, c.Company, h[:], st.Admins, st.Serial, raw); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE computers SET held_proven = true WHERE id = $1 AND held_hash = $2
+		                         AND held_admins = $3 AND held_serial = $4`, c.ID, h[:], st.Admins, st.Serial)
 		return err
 	})
 }
 
-// NewestHeld is the newest state the company's computers say they hold under its newest admin list: its serial, 0
-// for none. wmanager-sign signs nothing whose serial isn't above it (a computer may hold one it doesn't know).
+// NewestHeld is the newest state the company's computers hold under its newest admin list, as proven (Report,
+// ProveHeld): its serial, 0 for none. wmanager-sign signs no state whose serial isn't above it.
 func NewestHeld(ctx context.Context, s *store.Store, companyID string) (int64, error) {
 	var n int64
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT coalesce(max(held_serial), 0) FROM computers WHERE company_id = $1
+		return tx.QueryRow(ctx, `SELECT coalesce(max(held_serial), 0) FROM computers WHERE company_id = $1 AND held_proven
 		                           AND held_admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)`,
 			companyID).Scan(&n)
 	})
@@ -417,7 +491,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, company_id, name, enrolled_at, last_contact, held_admins, held_serial,
-		                                   applied_admins, applied_serial FROM computers
+		                                   applied_admins, applied_serial, held_proven FROM computers
 		                            WHERE company_id = $1 ORDER BY name, id`, companyID)
 		if err != nil {
 			return err
@@ -426,7 +500,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			var c Computer
 			var last *time.Time
 			err := r.Scan(&c.ID, &c.Company, &c.Name, &c.EnrolledAt, &last, &c.Held.Admins, &c.Held.Serial,
-				&c.Applied.Admins, &c.Applied.Serial)
+				&c.Applied.Admins, &c.Applied.Serial, &c.Proven)
 			if last != nil {
 				c.LastContact = *last
 			}

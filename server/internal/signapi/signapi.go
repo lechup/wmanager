@@ -404,7 +404,8 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, account string) {
 	}{content})
 }
 
-// state is the company's newest signed state, and the highest serial its computers report (none before stage 3).
+// state is the company's newest signed state, and the highest serial its computers hold under the newest admin list,
+// as proven (computers.NewestHeld: a state the server has, or one a computer sent and the chain checked).
 func (a *API) state(w http.ResponseWriter, r *http.Request, account string) {
 	st, err := statements.NewestState(r.Context(), a.Store, account, r.PathValue("company"))
 	if err != nil {

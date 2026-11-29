@@ -2151,8 +2151,8 @@ func TestAgentFiles(t *testing.T) {
 	}
 }
 
-// What a computer says it holds and has applied: kept, shown on the company's page, and the newest held told to
-// wmanager-sign.
+// What a computer says it holds and has applied: kept and shown; what it holds counts for wmanager-sign only
+// proven: a state the server has, or one the computer sends, checked against the chain (a backup restored).
 func TestComputersReport(t *testing.T) {
 	e := setup(t)
 	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", 100*time.Millisecond
@@ -2165,40 +2165,106 @@ func TestComputersReport(t *testing.T) {
 	tok, account := owner.signIn()
 	anna, _ := softkey.New(verify.ES256)
 	e.registerKey(tok, account, anna)
-	e.api("POST", "companies/"+acme+"/chain", tok, firstList(t, anna, e.clock.now()))
+	s1 := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, s1)
+	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
+	state := func(serial int64) verify.Signed {
+		raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+			Company: company, Admins: 1, Serial: serial, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+			Settings: verify.DefaultSettings(), Computers: []verify.Computer{}, Files: map[string]string{},
+			Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+		st, _ := anna.SignStatement(raw, softkey.Options{})
+		return st
+	}
+	hashOf := func(s verify.Signed) string { h := s.Hash(); return hex.EncodeToString(h[:]) }
+	st1, st2 := state(1), state(2)
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st1}); code != http.StatusOK {
+		t.Fatalf("state 1: %d %s", code, out)
+	}
 	token, _ := computers.CreateToken(context.Background(), e.panel.Store, account, acme, computers.DefaultTokenLife, 2, e.clock.now())
 	pc, other := newAgent(t, e), newAgent(t, e)
 	pc.enroll(token, "OFFICE-03", e.clock.now())
 	other.enroll(token, "OFFICE-07", e.clock.now())
-	report := func(a *fakeAgent, query string) int {
+	report := func(a *fakeAgent, query string) (int, string) {
+		t.Helper()
+		e.clock.add(computers.ReportEvery) // a report is written at most this often
 		path := "/api/agent/v1/poll?lists=1&" + query
-		code, _ := e.agentCall(http.MethodGet, strings.TrimPrefix(path, "/api/agent/v1/"), a.authorization(http.MethodGet, path, e.clock.now(), nil), nil)
-		return code
+		code, out := e.agentCall(http.MethodGet, strings.TrimPrefix(path, "/api/agent/v1/"), a.authorization(http.MethodGet, path, e.clock.now(), nil), nil)
+		return code, string(out)
+	}
+	reported := func() string {
+		t.Helper()
+		_, out := e.api("GET", "companies/"+acme+"/state", tok, nil)
+		return string(out)
 	}
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "none yet") {
 		t.Fatal("a computer without a state")
 	}
-	if code := report(pc, "admins=1&serial=2&applied_admins=1&applied_serial=1"); code != http.StatusOK {
-		t.Fatalf("a poll with what is applied: %d", code)
+
+	// A state the server has: proven, counted
+	if code, out := report(pc, "admins=1&serial=1&held_hash="+hashOf(st1)+"&applied_admins=0&applied_serial=0"); code != http.StatusOK ||
+		strings.Contains(out, "send_held") {
+		t.Fatalf("a poll holding a state the server has: %d %s", code, out)
 	}
-	report(other, "admins=1&serial=1&applied_admins=1&applied_serial=1")
 	owner.get("/c/" + acme)
-	if !strings.Contains(owner.last, "holds 2, runs 1") || !strings.Contains(owner.last, "<td>1</td>") {
-		t.Fatalf("the computers' states: %.2000s", owner.last)
+	if !strings.Contains(owner.last, "holds 1, nothing applied yet") || strings.Contains(owner.last, "not a state the server has") {
+		t.Fatalf("held, none applied: %.3000s", owner.last)
 	}
-	if code, out := e.api("GET", "companies/"+acme+"/state", tok, nil); code != http.StatusOK || !strings.Contains(string(out), `"reported":2`) {
-		t.Fatalf("what wmanager-sign hears: %d %s", code, out)
+	if !strings.Contains(reported(), `"reported":1`) {
+		t.Fatalf("what wmanager-sign hears: %s", reported())
 	}
-	// An agent before it says nothing of its copy: nothing changes; a bad number is refused
-	if code := report(pc, "admins=1&serial=3"); code != http.StatusOK {
-		t.Fatalf("a poll without what is applied: %d", code)
+
+	// A serial no state has (a key taken from a computer, say): shown, not counted; the state asked for, and one
+	// that isn't it refused
+	code, out := report(other, "admins=1&serial=9007199254740993&held_hash="+strings.Repeat("ab", 32)+"&applied_admins=1&applied_serial=1")
+	if code != http.StatusOK || !strings.Contains(out, `"send_held":true`) {
+		t.Fatalf("a poll holding a state the server doesn't have: %d %s", code, out)
+	}
+	if !strings.Contains(reported(), `"reported":1`) {
+		t.Fatalf("a made-up serial counted: %s", reported())
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "not a state the server has") {
+		t.Fatal("a report not proven isn't said so")
+	}
+	body, _ := jsonv2.Marshal(st1)
+	if code, _ := e.agentCall(http.MethodPost, "held", other.authorization(http.MethodPost, "/api/agent/v1/held", e.clock.now(), body), st1); code != http.StatusBadRequest {
+		t.Fatalf("another state sent as the one held: %d", code)
+	}
+
+	// A state the server lost (signed, kept, then the server restored from a backup before it): sent by the
+	// computer when asked, checked against the chain, counted
+	if code, out := report(pc, "admins=1&serial=2&held_hash="+hashOf(st2)+"&applied_admins=1&applied_serial=1"); code != http.StatusOK ||
+		!strings.Contains(out, `"send_held":true`) {
+		t.Fatalf("a poll holding a state the server lost: %d %s", code, out)
+	}
+	if !strings.Contains(reported(), `"reported":0`) { // the only one proven before holds another now
+		t.Fatalf("a state not sent yet counted: %.200s", reported())
+	}
+	body, _ = jsonv2.Marshal(st2)
+	if code, out := e.agentCall(http.MethodPost, "held", pc.authorization(http.MethodPost, "/api/agent/v1/held", e.clock.now(), body), st2); code != http.StatusOK {
+		t.Fatalf("the state held, sent: %d %s", code, out)
+	}
+	if !strings.Contains(reported(), `"reported":2`) {
+		t.Fatalf("the state sent not counted: %s", reported())
+	}
+	if code, out := report(pc, "admins=1&serial=2&held_hash="+hashOf(st2)+"&applied_admins=1&applied_serial=1"); code != http.StatusOK ||
+		strings.Contains(out, "send_held") {
+		t.Fatalf("asked again for the state sent: %d %s", code, out)
 	}
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "holds 2, runs 1") {
-		t.Fatal("a poll without what is applied changed it")
+		t.Fatalf("held 2, applied 1: %.3000s", owner.last)
 	}
-	if code := report(pc, "admins=1&serial=2&applied_admins=x&applied_serial=1"); code != http.StatusBadRequest {
-		t.Fatalf("a bad report: %d", code)
+
+	// Across admin lists, both named; a report that doesn't read is left out, the poll goes on
+	report(other, "admins=2&serial=1&applied_admins=1&applied_serial=5")
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "holds 1 (admin list 2), runs 5 (admin list 1)") {
+		t.Fatalf("across admin lists: %.3000s", owner.last)
+	}
+	if code, _ := report(pc, "admins=1&serial=2&held_hash=x&applied_admins=x&applied_serial=1"); code != http.StatusOK {
+		t.Fatalf("a report that doesn't read: %d", code)
 	}
 }

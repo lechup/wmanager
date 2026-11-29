@@ -181,17 +181,30 @@ func (c *Client) Enroll(ctx context.Context, token, name string) (Enrolled, erro
 type News struct {
 	Lists []verify.Signed `json:"lists"`
 	State *verify.Signed  `json:"state"`
-	Time  time.Time       `json:"time"` // the server's, for logs only
+	// SendHeld asks for the state the computer holds, which the server doesn't have (SendHeld).
+	SendHeld bool      `json:"send_held"`
+	Time     time.Time `json:"time"` // the server's, for logs only
+}
+
+// SendHeld gives the server the state the computer holds, signed, when it asked for it: checked there against the
+// company's chain, it proves what the computer reports.
+func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
+	var out struct{}
+	return c.call(ctx, http.MethodPost, "held", s, true, &out)
 }
 
 // Poll waits for news, with the number of admin lists and the position of the state the computer holds (its admin
 // list and serial), and of the one its verified copy has (for the panel): the server answers at once when it has
 // something newer, else after up to 50 seconds with nothing.
-func (c *Client) Poll(ctx context.Context, lists int, held, applied verify.Position) (*News, error) {
+// heldHash is the hash of the held state's statement ("" for none), which proves the report once the server has it.
+func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10)
+	if heldHash != "" {
+		path += "&held_hash=" + heldHash
+	}
 	if err := c.call(ctx, http.MethodGet, path, nil, true, &out); err != nil {
 		return nil, err
 	}
