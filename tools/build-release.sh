@@ -48,19 +48,23 @@ rm -f "$out/wmanager-$tag.zip"
 (cd "$work" && find wmanager -print | LC_ALL=C sort | TZ=UTC zip -qX -@ "$out/wmanager-$tag.zip")
 cp "$work/wmanager/install.ps1" "$out/install.ps1"
 
-# The agent, from the tag's own files: the same tag gives the same program before it is signed (no paths, no build
-# id, no VCS stamp)
-(cd "$work/wmanager" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false \
+# The agent, from the tag's own files: the same tag and Go version give the same program before it is signed (no
+# paths, no build id, no VCS stamp, the baseline amd64)
+echo "Building the agent with $(go version)."
+(cd "$work/wmanager" && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 GOFLAGS= go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid=" -o "$work/agent-unsigned.exe" ./agent/cmd/wmanager-agent)
 cert=${WMANAGER_SIGN_CERT:-} key=${WMANAGER_SIGN_KEY:-}
 if [[ -z $cert || -z $key ]]; then
     [[ -z $cert && -z $key ]] || die "WMANAGER_SIGN_CERT and WMANAGER_SIGN_KEY go together"
     cert=$work/test-release.pem key=$work/test-release.key
+    # 2 years; with no timestamp, Windows takes its signature as valid only as long as the certificate is
     (umask 077; openssl req -x509 -newkey rsa:3072 -sha256 -days 730 -nodes -keyout "$key" -out "$cert" \
         -subj "/CN=wmanager test release $tag (not a publisher's)" -addext "basicConstraints=critical,CA:FALSE" \
-        -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=codeSigning" 2>/dev/null)
+        -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=codeSigning" 2>"$work/openssl.log") ||
+        { cat "$work/openssl.log" >&2; die "couldn't make the test certificate"; }
     echo "Signing with a self-signed test certificate (stage 6 brings the release's own)."
 fi
+rm -f "$out/wmanager-agent.exe" "$out/release-certificate.cer" # osslsigncode doesn't overwrite
 osslsigncode sign -certs "$cert" -key "$key" -h sha256 -n "wmanager agent" -i "https://github.com/lechup/wmanager" \
     -in "$work/agent-unsigned.exe" -out "$out/wmanager-agent.exe" >/dev/null
 openssl x509 -in "$cert" -outform DER -out "$out/release-certificate.cer"

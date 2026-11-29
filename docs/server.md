@@ -16,9 +16,16 @@ On a server with Docker, three names pointing to it (logs, Grafana, the panel) a
 ```bash
 cd examples/selfhosted
 ./selfhosted.sh init                         # the names, an e-mail for the certificates; .env and secrets/
+./selfhosted.sh agent v1.0.0                 # the release's signed agent, for installers (a release's kit: by itself)
 docker compose up -d --build
 ./selfhosted.sh create-owner you@example.com # the owner of the server; asks for the password
 ```
+
+`agent` fetches the release's signed `wmanager-agent.exe` (the version of the kit's `VERSION`, or the one given in a
+checkout, which has none), checks it against the release's `SHA256SUMS`, checks it again each time it runs, and
+says where it came from and its certificate's SHA-256, to compare with the release's page: the sums prove the files
+whole, not who made them. `init` runs it too and goes on without it (a server without the internet). The panel
+makes installers with it ([The agent's protocol](agent.md#enrolling)).
 
 After updating the kit (`git pull`), run `./selfhosted.sh init` again before `docker compose up -d --build`: it adds
 what a newer kit needs to `.env` and `secrets/` and keeps the rest. Without the panel's name in `.env`, compose stops

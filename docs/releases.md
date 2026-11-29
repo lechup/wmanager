@@ -18,10 +18,12 @@ locally, to look at them first.
 **The agent's signature.** wmanager-server tags the release's signed `wmanager-agent.exe` for a company's installer
 (the tag is outside the signature) and never signs one itself: a release key on a server would let a hacked server
 sign a program of its own. The self-hosting kit fetches it (`./selfhosted.sh agent`, also run by `init`), checked
-against `SHA256SUMS`. `tools/build-release.sh` signs with the certificate and key that `WMANAGER_SIGN_CERT` and
+against `SHA256SUMS`, which proves it whole, not who made it: the kit says its source and its certificate's
+SHA-256, to compare with the release's page. `tools/build-release.sh` signs with the certificate and key that `WMANAGER_SIGN_CERT` and
 `WMANAGER_SIGN_KEY` name (PEM files); without them, as until releases are signed for good (stage 6, decided
 2026-11-29), with a self-signed test certificate made for that release only, named "wmanager test release <tag>
-(not a publisher's)". Windows shows an unknown publisher for it, so an installer of such a release is safe only
+(not a publisher's)", valid for 2 years (there is no timestamp, so Windows takes the signature as valid only as long
+as the certificate is). The same tag and Go version give the same agent before it is signed. Windows shows an unknown publisher for it, so an installer of such a release is safe only
 after `wmanager-sign check-installer`. CI builds a release on a tag of its own and checks the signature, the sums,
 and the kit fetching the agent (`tests/ci/check-release.sh`).
 
