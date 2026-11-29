@@ -504,6 +504,8 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	}
 	rc := http.NewResponseController(w)
 	rc.SetWriteDeadline(time.Now().Add(SendIdle))
+	// And no longer than the agent waits for it (client.File): a computer reading slowly can't hold a slot for days
+	until := time.Now().Add(10*time.Minute + time.Duration(size/(64<<10))*time.Second)
 	buf := make([]byte, SendPace)
 	var sent int64
 	for {
@@ -516,7 +518,11 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 				return
 			}
 			sent += int64(n)
-			rc.SetWriteDeadline(time.Now().Add(SendIdle))
+			next := time.Now().Add(SendIdle)
+			if next.After(until) {
+				next = until
+			}
+			rc.SetWriteDeadline(next)
 		}
 		if err != nil { // io.EOF or io.ErrUnexpectedEOF at its end; anything else cuts the answer short
 			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
