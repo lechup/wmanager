@@ -70,7 +70,11 @@ from `wmanager-sign add-file`. The editors:
   `wmanager-sign`, which carries the library of its own release, shows a group's item as its changes from that
   library's revision (its settings, mostly), not as a new file.
 - **Settings:** a form of `settings`, with today's defaults shown.
-- **The version and the release**, and **the secrets' names** (their values are typed in `wmanager-sign`).
+- **The version and the release** (the full editor now, decided 2026-11-29, rather than in stage 6): the release
+  certificate the computers accept, the server's own (`WMANAGER_AGENT_DIR`) in one click or another given by its
+  certificate or its SHA-256, the page saying when it isn't the server's agent's; wmanager's version and the groups'
+  own versions (today's `version.psd1` Groups), a new version's files left for stage 6 to fill in from the signed
+  releases. And **the secrets' names** (their values are typed in `wmanager-sign`).
 - **People** (4a-5): who, their units and rights, their keys (registered from their own `wmanager-sign`, added by
   an administrator after typing the fingerprint, as for administrators), the secrets their jobs may use.
 
