@@ -36,6 +36,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/signapi"
+	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -151,6 +152,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/state/lists", s.full(s.listsPage))
 	mux.HandleFunc("GET /c/{company}/state/list", s.full(s.listPage))
 	mux.HandleFunc("POST /c/{company}/state/list", s.full(s.saveList))
+	mux.HandleFunc("GET /c/{company}/state/scripts", s.full(s.scriptsPage))
+	mux.HandleFunc("GET /c/{company}/state/script", s.full(s.scriptPage))
+	mux.HandleFunc("POST /c/{company}/state/script", s.full(s.saveScript))
+	mux.HandleFunc("POST /c/{company}/state/script/remove", s.full(s.removeScript))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
@@ -205,7 +210,12 @@ func headers(next http.Handler) http.Handler {
 
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		limit := int64(64 << 10)
+		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list")) {
+			// A script or a list typed in a text box, as large as a file of the state may be, its letters %-escaped
+			limit = 3*statements.MaxFile + 64<<10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

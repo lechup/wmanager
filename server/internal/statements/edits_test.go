@@ -135,3 +135,55 @@ func TestGroupEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestScriptEdits(t *testing.T) {
+	h := func(c string) string { return strings.Repeat(c, 64) }
+	d := verify.StateDraft{Files: map[string]string{
+		"groups/Office/Scripts/10-a.PS1": h("a"), "groups/office/jobs/daily/b.ps1": h("b"), "groups/office/jobs/daily/x/c.ps1": h("c"),
+		"groups/office/tools/setup.exe": h("d"), "groups/office/choco-reqs.txt": h("e"), "groups/other/scripts/o.ps1": h("f"),
+		"choco-reqs.txt": h("0")}}.Filled()
+	files := GroupFiles(d, "OFFICE")
+	var run, other []string
+	for _, f := range files {
+		if f.Folder != "" {
+			run = append(run, f.Folder+":"+f.Name)
+		} else {
+			other = append(other, f.Name)
+		}
+	}
+	// .ps1 directly in a folder that runs, regardless of case; a nested one isn't run, as the payload finds them
+	if !slices.Equal(run, []string{"scripts:10-a.PS1", "jobs/daily:b.ps1"}) || !slices.Equal(other, []string{"choco-reqs.txt", "c.ps1", "setup.exe"}) {
+		t.Fatalf("the group's files: %v / %v", run, other)
+	}
+	for p, want := range map[string]string{"groups/Office/Scripts/10-a.PS1": "scripts", "groups/office/jobs/daily/x/c.ps1": "",
+		"groups/office/tools/setup.exe": "", "choco-reqs.txt": "", "groups/office/events/e.ps1": "events"} {
+		if got := FolderOf(p); got != want {
+			t.Errorf("FolderOf(%s): %q, want %q", p, got, want)
+		}
+	}
+	if p, err := ScriptPath(d, "OFFICE", "logon", "drive.ps1"); err != nil || p != "groups/Office/logon/drive.ps1" {
+		t.Fatalf("a new script's path: %q %v", p, err)
+	}
+	if _, err := ScriptPath(d, "office", "jobs/monthly", "x.ps1"); !errors.Is(err, ErrNoFolder) {
+		t.Fatalf("a folder that doesn't run: %v", err)
+	}
+	// Set and removed within its group only; a file there regardless of case
+	if err := SetFile(&d, "office", "groups/other/scripts/o.ps1", h("1"), false); !errors.Is(err, ErrNotInState) {
+		t.Fatalf("another group's file set: %v", err)
+	}
+	if err := SetFile(&d, "office", "groups/office/jobs/daily/B.ps1", h("1"), true); !errors.Is(err, ErrFileThere) {
+		t.Fatalf("a file twice: %v", err)
+	}
+	if err := SetFile(&d, "office", "groups/office/jobs/daily/B.ps1", h("1"), false); err != nil || d.Files["groups/office/jobs/daily/b.ps1"] != h("1") {
+		t.Fatalf("a file set in its case: %v", err)
+	}
+	if err := RemoveFile(&d, "office", "choco-reqs.txt"); !errors.Is(err, ErrNotInState) {
+		t.Fatalf("the common list removed as the group's: %v", err)
+	}
+	if err := RemoveFile(&d, "other", "groups/other/scripts/o.ps1"); !errors.Is(err, ErrLastFile) || d.Files["groups/other/scripts/o.ps1"] == "" {
+		t.Fatalf("a group's last file removed: %v", err)
+	}
+	if err := RemoveFile(&d, "office", "groups/office/tools/setup.exe"); err != nil || d.Files["groups/office/tools/setup.exe"] != "" {
+		t.Fatalf("a file removed: %v", err)
+	}
+}

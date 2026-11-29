@@ -40,6 +40,7 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/pkglist"
+	"github.com/lechup/wmanager/internal/scriptlines"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -2053,11 +2054,21 @@ func TestStateEditors(t *testing.T) {
 	}
 }
 
-// Every way a list can be refused has its message.
+// Every way a list or a script's comment line can be refused has its message.
 func TestListMessages(t *testing.T) {
 	for _, k := range pkglist.Kinds {
 		if _, ok := catalogs["en"]["editor.list."+k]; !ok {
 			t.Errorf("no message for %s", k)
+		}
+	}
+	for _, k := range scriptlines.Kinds {
+		msg, ok := catalogs["en"]["editor.line."+k]
+		if !ok {
+			t.Errorf("no message for the line's %s", k)
+		}
+		// the messages naming the value are given it, the others aren't
+		if strings.Contains(msg, "%[1]") != withValue[k] {
+			t.Errorf("the line's %s: its message and whether it is given its value differ", k)
 		}
 	}
 }
@@ -2272,5 +2283,170 @@ func TestComputersReport(t *testing.T) {
 	}
 	if code, _ := report(pc, "admins=1&serial=2&held_hash=x&applied_admins=x&applied_serial=1"); code != http.StatusOK {
 		t.Fatalf("a report that doesn't read: %d", code)
+	}
+}
+
+func TestScriptsEditor(t *testing.T) {
+	e := setup(t)
+	e.panel.AgentDir = t.TempDir()
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	want := func(what string, wants ...string) {
+		t.Helper()
+		for _, w := range wants {
+			if !strings.Contains(owner.last, w) {
+				t.Errorf("%s: %q missing", what, w)
+			}
+		}
+	}
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"office"}})
+	owner.get(base + "/scripts?group=office")
+	want("no scripts", "a file of the group (not run)", "choco-reqs.txt", `<option value="jobs/daily">`)
+
+	// A daily job: its time and secrets as the computers read them; saved as Windows PowerShell 5.1 reads it
+	owner.get(base + "/script?group=office&folder=jobs/daily")
+	job := "# wmanager-at: Mon-Fri 18:00\n# wmanager-secrets: Wifi\nWrite-Output 'zażółć'"
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"backup.ps1"},
+		"text": {strings.Replace(job, "18:00", "24:00", 1)}}); code != http.StatusBadRequest {
+		t.Fatalf("a bad time saved: %d", code)
+	}
+	want("a bad time", "# wmanager-at: &#34;Mon-Fri 24:00&#34; isn", "Mon-Fri 24:00")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"bad name.ps1"}, "text": {job}}); code != http.StatusBadRequest {
+		t.Fatalf("a bad name saved: %d", code)
+	}
+	post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"backup.ps1"}, "text": {job}})
+	want("the job", "backup.ps1", "Jobs, every day", "At 18:00 on Monday, Tuesday, Wednesday, Thursday, Friday", "Runs as SYSTEM",
+		"<code>Wifi</code>", "Not in the state&#39;s secrets: Wifi")
+	n, _ := statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults())
+	h, _ := hex.DecodeString(n.Draft.Files["groups/office/jobs/daily/backup.ps1"])
+	content, _ := statements.File(context.Background(), e.panel.Store, me, acme, [32]byte(h))
+	if string(content) != "\ufeff# wmanager-at: Mon-Fri 18:00\r\n# wmanager-secrets: Wifi\r\nWrite-Output 'zażółć'\r\n" {
+		t.Fatalf("the job saved: %q", content)
+	}
+	// Not twice, regardless of case
+	owner.get(base + "/script?group=office&folder=jobs/daily")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"Backup.ps1"}, "text": {"x"}}); code != http.StatusBadRequest {
+		t.Fatalf("a script twice: %d", code)
+	}
+	want("a script twice", "A file of that name is there")
+
+	// An event script without events, and a weekly job with two days, refused; one with an event saved
+	owner.get(base + "/script?group=office&folder=events")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"events"}, "name": {"net.ps1"}, "text": {"Write-Output 1"}}); code != http.StatusBadRequest {
+		t.Fatalf("an event script without events: %d", code)
+	}
+	want("no events", "An event script names its events")
+	post("/script", url.Values{"group": {"office"}, "folder": {"events"}, "name": {"net.ps1"}, "text": {"# wmanager-event: network\nWrite-Output 1"}})
+	want("the event script", "On these events, at most every 5 minutes:", "<code>network</code>")
+	owner.get(base + "/script?group=office&folder=jobs/weekly")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/weekly"}, "name": {"w.ps1"}, "text": {"# wmanager-at: Mon,Tue 18:00"}}); code != http.StatusBadRequest {
+		t.Fatalf("a weekly job of two days: %d", code)
+	}
+
+	// Edited: what was seen before is refused, what is now shown with what was typed
+	owner.get(base + "/script?group=office&path=groups/office/jobs/daily/backup.ps1")
+	want("the job's editor", "Write-Output &#39;zażółć&#39;", "At 18:00 on Monday")
+	old := seenRe.FindStringSubmatch(owner.last)[1]
+	post("/script", url.Values{"group": {"office"}, "path": {"groups/office/jobs/daily/backup.ps1"}, "text": {"# wmanager-run-as: user\nWrite-Output 2"}})
+	want("edited", "Runs as the user signed in")
+	if code, _ := owner.post(base+"/script", url.Values{"group": {"office"}, "path": {"groups/office/jobs/daily/backup.ps1"},
+		"text": {"Write-Output 3"}, "seen": {old}}); code != http.StatusConflict {
+		t.Fatalf("an edit of what was seen before: %d", code)
+	}
+	want("changed meanwhile", "The script as it is now", "Write-Output 2", ">Write-Output 3\n<")
+
+	// Removed only with its name typed
+	owner.get(base + "/scripts?group=office")
+	if code, _ := post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/office/events/net.ps1"}, "confirm": {"x"}}); code != http.StatusBadRequest {
+		t.Fatalf("removed without its name: %d", code)
+	}
+	owner.get(base + "/scripts?group=office")
+	post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/office/events/net.ps1"}, "confirm": {"NET.ps1"}})
+	if strings.Contains(owner.last, "net.ps1") {
+		t.Fatal("the script removed is still shown")
+	}
+
+	// Kept to its group: another group's script neither saved nor removed from here
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"other"}})
+	owner.get(base + "/script?group=other&folder=scripts")
+	post("/script", url.Values{"group": {"other"}, "folder": {"scripts"}, "name": {"o.ps1"}, "text": {"Write-Output 'other'"}})
+	owner.get(base + "/scripts?group=office")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "path": {"groups/other/scripts/o.ps1"}, "text": {"evil"}}); code != http.StatusBadRequest {
+		t.Fatalf("another group's script saved: %d", code)
+	}
+	owner.get(base + "/scripts?group=office")
+	if code, _ := post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/other/scripts/o.ps1"}, "confirm": {"o.ps1"}}); code != http.StatusBadRequest {
+		t.Fatalf("another group's script removed: %d", code)
+	}
+	// A comment line with an empty value says so; a sign-in script; a large one
+	owner.get(base + "/script?group=office&folder=logon")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"scripts"}, "name": {"r.ps1"}, "text": {"# wmanager-run-as:"}}); code != http.StatusBadRequest {
+		t.Fatalf("an empty run-as saved: %d", code)
+	}
+	want("an empty value", "user or system, not &#34;&#34;")
+	if strings.Contains(owner.last, "%[1]") {
+		t.Fatal("a message's argument left in it")
+	}
+	post("/script", url.Values{"group": {"office"}, "folder": {"logon"}, "name": {"drive.ps1"},
+		"text": {"# a large one\n" + strings.Repeat("Write-Output 'a long line of a sign-in script'\n", 3000)}})
+	want("a large sign-in script", "drive.ps1", "At each sign-in, as the user")
+	// A script in UTF-16, as Windows PowerShell 5.1's > writes one: said so, not shown as text
+	utf16 := []byte{0xff, 0xfe, '#', 0, ' ', 0, 'x', 0}
+	uh := sha256.Sum256(utf16)
+	owner.get(base + "/scripts?group=office")
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Files["groups/office/scripts/utf16.ps1"] = hex.EncodeToString(uh[:])
+			return nil
+		}, utf16); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(base + "/scripts?group=office")
+	want("a UTF-16 script listed", "isn&#39;t UTF-8 text")
+	if code, _ := owner.get(base + "/script?group=office&path=groups/office/scripts/utf16.ps1"); code != http.StatusOK {
+		t.Fatalf("a UTF-16 script's editor: %d", code)
+	}
+	want("a UTF-16 script's editor", "isn&#39;t UTF-8 text", "what is typed and saved replaces it")
+	if strings.Contains(owner.last, "\xff") {
+		t.Fatal("a UTF-16 script shown as text")
+	}
+	// A script removed while it was typed: what was typed kept, to be saved again
+	owner.get(base + "/script?group=office&path=groups/office/scripts/utf16.ps1")
+	seenOld := seenRe.FindStringSubmatch(owner.last)[1]
+	owner.get(base + "/scripts?group=office")
+	post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/office/scripts/utf16.ps1"}, "confirm": {"utf16.ps1"}})
+	if code, _ := owner.post(base+"/script", url.Values{"group": {"office"}, "path": {"groups/office/scripts/utf16.ps1"},
+		"text": {"Write-Output 'typed'"}, "seen": {seenOld}}); code != http.StatusConflict {
+		t.Fatalf("a script removed while typed: %d", code)
+	}
+	want("removed while typed", "changed the next state meanwhile", `value="utf16.ps1"`, "Write-Output &#39;typed&#39;")
+	if strings.Contains(owner.last, "The script as it is now") {
+		t.Fatal("a script removed shown as it is now")
+	}
+
+	// A person of the company neither sees nor edits them
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get(base + "/scripts?group=office"); code != http.StatusForbidden {
+		t.Fatalf("a person sees the scripts: %d", code)
+	}
+	person.get("/c/" + acme)
+	for _, path := range []string{"/script", "/script/remove"} {
+		if code, _ := person.post(base+path, url.Values{"group": {"office"}, "folder": {"scripts"}, "name": {"x.ps1"}, "text": {"x"}, "seen": {"x"}}); code != http.StatusForbidden {
+			t.Errorf("a person posts %s: %d", path, code)
+		}
 	}
 }
