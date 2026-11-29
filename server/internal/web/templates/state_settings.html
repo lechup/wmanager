@@ -1,0 +1,64 @@
+{{define "title"}}{{t "settings.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "settings.title"}}</h1>
+<p class="muted">{{t "settings.intro"}} <a href="/c/{{.Company.ID}}/state/settings?defaults=1">{{t "settings.filldefaults"}}</a></p>
+{{if .Filled}}<p class="notice">{{t "settings.filled"}}</p>{{end}}
+{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else}}{{t .Key}}{{end}}{{with .Value}} <code>{{.}}</code>{{end}}</p>{{end}}
+{{$d := .Defaults}}{{$f := .Form}}{{$secrets := .Secrets}}
+<form method="post" action="/c/{{.Company.ID}}/state/settings" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="seen" value="{{.Next.Seen}}">
+
+<h2>{{t "settings.update"}}</h2>
+<fieldset><legend>{{t "settings.days"}}</legend><div class="row">{{range .Days}}<label class="check"><input type="checkbox" name="days" value="{{.}}"{{if index $f.Days .}} checked{{end}}> {{t (print "day." .)}}</label>{{end}}</div>
+<p class="muted">{{t "settings.days.help"}}</p></fieldset>
+<label>{{t "settings.time"}} <input name="time" type="time" value="{{$f.Time}}" required><span class="muted">{{t "settings.time.help"}} {{t "settings.default" $d.Time}}</span></label>
+<label class="check"><input type="checkbox" name="skip_running" value="1"{{if $f.SkipRunning}} checked{{end}}> {{t "settings.skiprunning"}}</label>
+<label>{{t "settings.processes"}} <textarea name="processes" rows="8" spellcheck="false">{{$f.Processes}}</textarea><span class="muted">{{t "settings.processes.help"}}</span></label>
+<label class="check"><input type="checkbox" name="rerun_debloat" value="1"{{if $f.RerunDebloat}} checked{{end}}> {{t "settings.rerundebloat"}}</label>
+
+<h2>{{t "settings.chocolatey"}}</h2>
+<label>{{t "settings.installurl"}} <input name="install_url" type="url" value="{{$f.InstallURL}}" required><span class="muted">{{t "settings.default" $d.InstallURL}}</span></label>
+<fieldset><legend>{{t "settings.sources"}}</legend>
+<table>
+  <thead><tr><th>{{t "settings.source.name"}}</th><th>{{t "settings.source.url"}}</th><th>{{t "settings.source.priority"}}</th><th>{{t "settings.source.enabled"}}</th><th>{{t "settings.source.user"}}</th><th>{{t "settings.source.password"}}</th></tr></thead>
+  <tbody>{{range $i, $s := $f.Sources}}<tr>
+    <td><input name="source_name" value="{{$s.Name}}" size="12" aria-label="{{t "settings.source.name"}}"></td>
+    <td><input name="source_url" value="{{$s.URL}}" size="30" aria-label="{{t "settings.source.url"}}"></td>
+    <td><input name="source_priority" value="{{$s.Priority}}" size="4" inputmode="numeric" aria-label="{{t "settings.source.priority"}}"></td>
+    <td><input type="checkbox" name="source_enabled" value="{{$i}}"{{if or $s.Enabled (and (eq $s.Name "") (eq $s.URL ""))}} checked{{end}} aria-label="{{t "settings.source.enabled"}}"></td>
+    <td><input name="source_user" value="{{$s.User}}" size="10" aria-label="{{t "settings.source.user"}}"></td>
+    <td><select name="source_password" aria-label="{{t "settings.source.password"}}"><option value="">{{t "settings.source.nopassword"}}</option>{{range $secrets}}<option value="{{.}}"{{if eq . $s.Password}} selected{{end}}>{{.}}</option>{{end}}{{if and $s.Password (not (has $secrets $s.Password))}}<option value="{{$s.Password}}" selected>{{$s.Password}}</option>{{end}}</select></td>
+  </tr>{{end}}</tbody>
+</table>
+<p class="muted">{{t "settings.sources.help"}}</p></fieldset>
+
+<h2>{{t "settings.debloat"}}</h2>
+<label class="check"><input type="checkbox" name="remove_apps" value="1"{{if $f.RemoveApps}} checked{{end}}> {{t "settings.removeapps"}}</label>
+<label class="check"><input type="checkbox" name="onedrive" value="1"{{if $f.OneDrive}} checked{{end}}> {{t "settings.onedrive"}}</label>
+<label class="check"><input type="checkbox" name="policies" value="1"{{if $f.Policies}} checked{{end}}> {{t "settings.policies"}}</label>
+<label class="check"><input type="checkbox" name="edge" value="1"{{if $f.Edge}} checked{{end}}> {{t "settings.edge"}}</label>
+<label class="check"><input type="checkbox" name="privacy" value="1"{{if $f.Privacy}} checked{{end}}> {{t "settings.privacy"}}</label>
+<label>{{t "settings.removeappx"}} <textarea name="remove_appx" rows="10" spellcheck="false">{{$f.RemoveAppx}}</textarea><span class="muted">{{t "settings.removeappx.help"}}</span></label>
+
+<h2>{{t "settings.browser"}}</h2>
+<div class="row">
+<label>{{t "settings.browser.package"}} <input name="browser_package" value="{{$f.BrowserPackage}}"></label>
+<label>{{t "settings.browser.name"}} <input name="browser_name" value="{{$f.BrowserName}}"></label>
+<label>{{t "settings.browser.progid"}} <input name="browser_progid" value="{{$f.BrowserProgID}}"></label>
+</div>
+<p class="muted">{{t "settings.browser.help"}} {{t "settings.default" (print $d.BrowserName " (" $d.BrowserPackage ", " $d.BrowserProgID ")")}}</p>
+
+<h2>{{t "settings.accounts"}}</h2>
+<label>{{t "settings.adminaccount"}} <input name="admin_account" value="{{$f.AdminAccount}}" maxlength="20"><span class="muted">{{t "settings.adminaccount.help"}}</span></label>
+
+<h2>{{t "settings.logs"}}</h2>
+<label>{{t "settings.logdays"}} <input name="log_days" value="{{$f.LogDays}}" inputmode="numeric" required><span class="muted">{{t "settings.default" $d.LogDays}}</span></label>
+<label>{{t "settings.scripttimeout"}} <input name="script_timeout" value="{{$f.ScriptTimeout}}" inputmode="numeric" required><span class="muted">{{t "settings.scripttimeout.help"}} {{t "settings.default" $d.ScriptTimeout}}</span></label>
+<label>{{t "settings.jobtimeout"}} <input name="job_timeout" value="{{$f.JobTimeout}}" inputmode="numeric" required><span class="muted">{{t "settings.jobtimeout.help"}} {{t "settings.default" $d.JobTimeout}}</span></label>
+
+<p><button>{{t "settings.save"}}</button></p>
+</form>
+{{end}}
+{{end}}
