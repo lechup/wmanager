@@ -34,6 +34,9 @@ func TestFile(t *testing.T) {
 			w.Write(good)
 		case "/api/agent/v1/files/" + strings.Repeat("ab", 32):
 			w.Write([]byte("not that file"))
+		case "/api/agent/v1/files/" + strings.Repeat("ef", 32):
+			w.Header().Set("Content-Length", "5000000000") // more than MaxFile: refused before it comes
+			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			w.Write([]byte(`{"error":"no such file for this computer"}`))
@@ -62,12 +65,15 @@ func TestFile(t *testing.T) {
 		!strings.Contains(err.Error(), "no such file") {
 		t.Fatalf("not found: %v", err)
 	}
+	if _, err := c.File(ctx, strings.Repeat("ef", 32), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("a file too large: %v", err)
+	}
 	for _, bad := range []string{"", "AB" + strings.Repeat("ab", 31), strings.Repeat("ab", 31), "../poll"} {
 		if _, err := c.File(ctx, bad, &bytes.Buffer{}); err == nil {
 			t.Errorf("%q asked for", bad)
 		}
 	}
-	if len(asked) != 3 {
+	if len(asked) != 4 {
 		t.Fatalf("a bad hash was asked for: %v", asked)
 	}
 }

@@ -178,35 +178,35 @@ func StoreFile(ctx context.Context, s *store.Store, dir, accountID, companyID st
 // ComputerFile opens a file for a computer of the company: one the newest state (under the newest admin list, the
 // one the server offers) gives it (verify.State.FilesOf), from the database or, added with add-file, from dir. Any
 // other answers ErrNoFile, the same for a file the server doesn't have: a computer, or a key taken from one, gets
-// only its groups' files. It returns the file's size.
+// only its groups' files. It returns the file's size. The state is parsed once and kept (newestParsed): a computer
+// applying a state of many files asks for each.
 func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerID string, hash [32]byte) (io.ReadCloser, int64, error) {
-	var content []byte
-	var size int64
-	stored := false
+	var raw []byte
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
 		                           AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
 		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoFile
 		}
-		if err != nil {
-			return err
-		}
-		var signed verify.Signed
-		if err := json.Unmarshal(raw, &signed); err != nil {
-			return err
-		}
-		st, err := verify.ParseState(signed.Statement)
-		if err != nil {
-			return err
-		}
-		want := hex.EncodeToString(hash[:])
-		if !slices.Contains(slices.Collect(maps.Values(st.FilesOf(st.ViewOf(computerID)))), want) {
-			return ErrNoFile
-		}
-		err = tx.QueryRow(ctx, `SELECT content FROM files WHERE company_id = $1 AND hash = $2`, companyID, hash[:]).Scan(&content)
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	st, err := parsedState(raw)
+	if err != nil {
+		return nil, 0, err
+	}
+	want := hex.EncodeToString(hash[:])
+	if !slices.Contains(slices.Collect(maps.Values(st.FilesOf(st.ViewOf(computerID)))), want) {
+		return nil, 0, ErrNoFile
+	}
+	var content []byte
+	var size int64
+	stored := false
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT content FROM files WHERE company_id = $1 AND hash = $2`, companyID, hash[:]).Scan(&content)
 		if err == nil {
 			size = int64(len(content))
 			return nil
@@ -235,4 +235,42 @@ func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerI
 		return nil, 0, err
 	}
 	return f, size, nil
+}
+
+// The states parsed for ComputerFile, by the hash of what was kept: a few, the newest of each company asking.
+var parsed = struct {
+	sync.Mutex
+	m     map[[32]byte]*verify.State
+	order [][32]byte
+}{m: map[[32]byte]*verify.State{}}
+
+const keepParsed = 32
+
+func parsedState(raw []byte) (*verify.State, error) {
+	k := sha256.Sum256(raw)
+	parsed.Lock()
+	st, ok := parsed.m[k]
+	parsed.Unlock()
+	if ok {
+		return st, nil
+	}
+	var signed verify.Signed
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		return nil, err
+	}
+	st, err := verify.ParseState(signed.Statement)
+	if err != nil {
+		return nil, err
+	}
+	parsed.Lock()
+	defer parsed.Unlock()
+	if _, ok := parsed.m[k]; !ok {
+		parsed.m[k] = st
+		parsed.order = append(parsed.order, k)
+		if len(parsed.order) > keepParsed {
+			delete(parsed.m, parsed.order[0])
+			parsed.order = parsed.order[1:]
+		}
+	}
+	return st, nil
 }

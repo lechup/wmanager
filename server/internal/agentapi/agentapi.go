@@ -1,6 +1,6 @@
-// Package agentapi is the API wmanager-agent talks to (docs/agent.md): enrolling a computer with a token, and its
-// long poll for its company's admin lists and newest state. Every request after enrolling is signed with the
-// computer's key and checked here; what the computer acts on, it checks itself.
+// Package agentapi is the API wmanager-agent talks to (docs/agent.md): enrolling a computer with a token, its long
+// poll for its company's admin lists and newest state, and the files of its groups in that state. Every request
+// after enrolling is signed with the computer's key and checked here; what the computer acts on, it checks itself.
 package agentapi
 
 import (
@@ -64,6 +64,8 @@ type API struct {
 	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
 	swept   time.Time
 	polls   map[string]int // polls waiting, by computer
+	sends   map[string]int // files being sent, by computer
+	sending int            // files being sent, on the whole server
 	failed  map[string]*window
 	failSwp time.Time
 }
@@ -436,11 +438,35 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 }
 
 // A file goes to a computer for as long as it takes, at least SendPace bytes in each SendIdle: the server's write
-// timeout is moved on while it does.
+// timeout is moved on while it does. A computer fetches MaxSends files at once, the server sends MaxSending.
 const (
-	SendIdle = time.Minute
-	SendPace = 1 << 20
+	SendIdle   = time.Minute
+	SendPace   = 1 << 20
+	MaxSends   = 2
+	MaxSending = 64
 )
+
+// sendSlot takes one of the computer's and the server's files being sent, or says there is none free.
+func (a *API) sendSlot(id string) (release func(), ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sends == nil {
+		a.sends = map[string]int{}
+	}
+	if a.sends[id] >= MaxSends || a.sending >= MaxSending {
+		return nil, false
+	}
+	a.sends[id]++
+	a.sending++
+	return func() {
+		a.mu.Lock()
+		a.sending--
+		if a.sends[id]--; a.sends[id] <= 0 {
+			delete(a.sends, id)
+		}
+		a.mu.Unlock()
+	}, true
+}
 
 // file sends a computer a file of its company's newest state, by its hash, when its groups' files have it
 // (statements.ComputerFile); anything else is "not found", the same for a file the server doesn't have.
@@ -451,6 +477,12 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		fail(w, http.StatusBadRequest, "a file is asked for by its SHA-256, in lower-case hex")
 		return
 	}
+	release, ok := a.sendSlot(c.ID)
+	if !ok {
+		fail(w, http.StatusTooManyRequests, "this computer, or the server, has files being sent already")
+		return
+	}
+	defer release()
 	dir := ""
 	if a.FilesDir != nil {
 		dir = a.FilesDir()
@@ -467,20 +499,31 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	if r.Method == http.MethodHead { // the route's GET answers HEAD too: nothing read for it
+		return
+	}
 	rc := http.NewResponseController(w)
 	rc.SetWriteDeadline(time.Now().Add(SendIdle))
 	buf := make([]byte, SendPace)
+	var sent int64
 	for {
 		n, err := io.ReadFull(f, buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
+				if errors.Is(werr, http.ErrContentLength) { // longer on the disk than kept for it: damaged
+					a.Log.Error("agent api: a file isn't the size kept for it", "hash", want, "size", size)
+				}
 				return
 			}
+			sent += int64(n)
 			rc.SetWriteDeadline(time.Now().Add(SendIdle))
 		}
 		if err != nil { // io.EOF or io.ErrUnexpectedEOF at its end; anything else cuts the answer short
 			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-				a.Log.Error("agent api: sending a file", "err", err)
+				a.Log.Error("agent api: sending a file", "hash", want, "err", err)
+			} else if sent != size {
+				// A file on the disk that isn't the size kept for it: damaged; every computer refuses it
+				a.Log.Error("agent api: a file isn't the size kept for it", "hash", want, "size", size, "sent", sent)
 			}
 			return
 		}
