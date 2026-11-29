@@ -13,9 +13,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/internal/scriptlines"
+	"github.com/lechup/wmanager/library"
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -235,6 +240,108 @@ func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerI
 		return nil, 0, err
 	}
 	return f, size, nil
+}
+
+// ComputerSecrets are the values of the secrets a computer's scripts declare (# wmanager-secrets, in the scripts its
+// groups name in the company's newest state: as the payload reads them) and, for a computer the state lists, of
+// its package sources' passwords. Names are taken regardless of case, as the payload takes them, and given as the
+// state names them; a value the server lacks (typed in wmanager-sign before it kept values) is left out, the
+// script that declares it not run.
+func ComputerSecrets(ctx context.Context, s *store.Store, companyID, computerID string) ([]Secret, error) {
+	var raw []byte
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+		                           AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
+		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoFile
+		}
+		return err
+	})
+	if errors.Is(err, ErrNoFile) {
+		return []Secret{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	st, err := parsedState(raw)
+	if err != nil {
+		return nil, err
+	}
+	view := st.ViewOf(computerID)
+	files := st.FilesOf(view)
+	var hashes [][]byte
+	for p, h := range files {
+		if b, err := hex.DecodeString(h); err == nil && library.KindOf(p) != "" {
+			hashes = append(hashes, b)
+		}
+	}
+	declared := map[string]bool{} // by the state's name
+	byName := func(n string) (string, bool) {
+		for k := range st.Secrets {
+			if strings.EqualFold(k, n) {
+				return k, true
+			}
+		}
+		return "", false
+	}
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT content FROM files WHERE company_id = $1 AND hash = ANY($2)`, companyID, hashes)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var content []byte
+			if err := rows.Scan(&content); err != nil {
+				return err
+			}
+			if !utf8.Valid(content) {
+				continue // the payload doesn't read one as text either
+			}
+			names, err := scriptlines.Secrets(strings.ReplaceAll(strings.TrimPrefix(string(content), "\ufeff"), "\r\n", "\n"))
+			if err != nil {
+				continue // nor runs one whose comment lines it can't read
+			}
+			for _, n := range names {
+				if k, ok := byName(n); ok {
+					declared[k] = true
+				}
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	if view.Listed {
+		for _, src := range st.Settings.ChocolateySources {
+			if src.PasswordSecret != "" {
+				declared[src.PasswordSecret] = true
+			}
+		}
+	}
+	out := []Secret{}
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		for _, name := range slices.Sorted(maps.Keys(declared)) {
+			h, err := hex.DecodeString(st.Secrets[name])
+			if err != nil {
+				continue
+			}
+			var sec Secret
+			err = tx.QueryRow(ctx, `SELECT salt, value FROM secrets WHERE company_id = $1 AND hash = $2`, companyID, h).Scan(&sec.Salt, &sec.Value)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			sec.Name = name
+			out = append(out, sec)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // The states parsed for ComputerFile, by the hash of what was kept: a few, the newest of each company asking.

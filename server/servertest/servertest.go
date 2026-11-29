@@ -221,6 +221,34 @@ func (s *Server) SubmitState(account, company string, signed verify.Signed) {
 	s.panel.Hub.Notify(company)
 }
 
+// Secret is a secret's value as wmanager-sign gives it, with its salt.
+type Secret struct {
+	Name        string
+	Salt, Value []byte
+}
+
+// SubmitStateSecrets is SubmitState with the secrets' values given with it, as wmanager-sign gives them.
+func (s *Server) SubmitStateSecrets(account, company string, signed verify.Signed, secrets []Secret) {
+	s.t.Helper()
+	given := make([]statements.Secret, len(secrets))
+	for i, v := range secrets {
+		given[i] = statements.Secret{Name: v.Name, Salt: v.Salt, Value: v.Value}
+	}
+	if _, err := statements.SubmitState(context.Background(), s.Store, s.URL, account, company, signed, "", given); err != nil {
+		s.t.Fatal(err)
+	}
+	s.panel.Hub.Notify(company)
+}
+
+// SpoilSecret changes the value the server keeps for a secret's hash, as a hacked server could.
+func (s *Server) SpoilSecret(company, name string, value []byte) {
+	s.t.Helper()
+	if _, err := storetest.Superuser(s.t, s.Store).Exec(context.Background(),
+		`UPDATE secrets SET value = $3 WHERE company_id = $1 AND name = $2`, company, name, value); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // Lists is the company's admin lists as the server keeps them.
 func (s *Server) Lists(company string) []verify.Signed {
 	s.t.Helper()

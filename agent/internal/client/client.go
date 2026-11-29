@@ -211,6 +211,25 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	return &out, nil
 }
 
+// Secret is a secret's value as the server gives it, unchecked: the agent checks it against the hash of the state it
+// holds (verify.SecretHash).
+type Secret struct {
+	Name  string `json:"name"`
+	Salt  []byte `json:"salt"`
+	Value []byte `json:"value"`
+}
+
+// Secrets are the values of the secrets the computer's scripts declare in the company's newest state, unchecked.
+func (c *Client) Secrets(ctx context.Context) ([]Secret, error) {
+	var out struct {
+		Secrets []Secret `json:"secrets"`
+	}
+	if err := c.call(ctx, http.MethodGet, "secrets", nil, true, &out); err != nil {
+		return nil, err
+	}
+	return out.Secrets, nil
+}
+
 // call sends a request (signed when sign is set) and reads its JSON answer into out.
 func (c *Client) call(ctx context.Context, method, path string, in any, sign bool, out any) error {
 	var body []byte

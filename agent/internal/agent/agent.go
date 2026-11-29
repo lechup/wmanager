@@ -133,6 +133,10 @@ type Agent struct {
 	Managed  string
 	MakeDir  func(string) error
 	SwapLock func() (func(), error)
+	// Protect and Unprotect seal and unseal the secrets' values kept in the folder (DPAPI, SYSTEM's, on Windows);
+	// nil keeps them as they are.
+	Protect   func([]byte) ([]byte, error)
+	Unprotect func([]byte) ([]byte, error)
 
 	mu       sync.Mutex // one Step at a time
 	chain    *verify.Chain
@@ -389,6 +393,11 @@ func write(dir, name string, v any) error {
 	if err != nil {
 		return err
 	}
+	return writeRaw(dir, name, b)
+}
+
+// writeRaw writes a file of the folder whole or not at all, as write does.
+func writeRaw(dir, name string, b []byte) error {
 	f, err := os.CreateTemp(dir, name+".*.tmp")
 	if err != nil {
 		return err

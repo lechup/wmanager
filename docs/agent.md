@@ -134,6 +134,21 @@ or, added with `wmanager-sign add-file`, from the server's disk, for as long as 
 minute). The agent writes it as it comes and checks its SHA-256 against the state before it uses it
 (`client.File`); a file that doesn't match is refused.
 
+## Fetching the secrets' values
+
+```
+GET /api/agent/v1/secrets
+```
+
+Signed like every request. The server gives the values of the secrets the computer's scripts declare
+(`# wmanager-secrets:` in the scripts its groups name in the company's newest state, read as the payload reads them,
+names regardless of case) and, for a computer the state lists, of its package sources' passwords, each with its
+salt: `{"secrets": [{"name", "salt", "value"}]}` (the bytes in base64), the names as the state names them. A value
+the server lacks is left out. The agent fetches them with the files of a state it applies, before the copy is put
+in place, and checks each against the hash the state names (`verify.SecretHash`): a hacked server can read the
+values, as the computers' own, but not change them; one that doesn't check is left out and logged, and a script
+that declares it doesn't run. A server that doesn't know this request (an older one) gives none.
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
@@ -189,6 +204,12 @@ the state lists it, its groups in order, the files it has (by path under `manage
 wmanager version it takes and the settings. The payload acts on that view only, not on `state.json` read again, and
 checks each file's hash as it reads it. It exits with 1, the reason on stderr, when anything doesn't check.
 `uninstall` removes the copy with the agent's folder.
+
+The secrets' values the agent fetched for the state applied are kept in its folder (`secrets.bin`), sealed with
+DPAPI for SYSTEM: that stops plain reading of the file, not a local administrator, who can become SYSTEM. A copy
+whose values aren't the state applied's is applied again. `wmanager-agent verify -secrets` adds them to the view
+(`secrets`, by name), for the payload only, which runs it as SYSTEM, reads it on a pipe and gives each script those
+it declares; without `-secrets` they aren't printed.
 
 ## The program on Windows
 
