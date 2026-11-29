@@ -189,15 +189,17 @@ Short trials of what could overturn the design, each on a branch of its own. The
 
 ### Stage 4: the company's state
 
+Its design, the parts and their order: [The company's state: edited, signed, held](state.md) (decided 2026-11-29:
+editors in the panel, and a new JSON copy on the computer, which the payload reads).
+
 - **4a, edited, signed and checked:**
   - editing in the panel: groups, files, package lists, scripts, jobs, triggers, settings, the library;
   - signing in `wmanager-sign`, and the agent's check;
   - the rights of people (requirement 24), with the secrets granted to each person and the `stop` of their own
     jobs.
 - **4b, the payload, secrets and logs:**
-  - the agent writes the verified copy in the format decided before this part (the proposal: today's
-    `manifest.psd1` and `groups.psd1`, so the PowerShell code changes as little as possible), and
-    `wmanager-agent verify` lets the payload check that copy;
+  - the agent writes the verified copy as JSON (decided 2026-11-29: `state.json` and the files, [On the
+    computer](state.md#on-the-computer)), and `wmanager-agent verify` lets the payload check that copy;
   - the settings of today's `provision.config.psd1` taken from the state;
   - secrets checked against their hashes and kept for SYSTEM;
   - logs (requirement 19), the way the open question decides (the proposal: through the server);
