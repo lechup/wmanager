@@ -1822,7 +1822,8 @@ func TestNextStatePage(t *testing.T) {
 			t.Errorf("the first draft's page lacks %q", want)
 		}
 	}
-	if code, body := owner.post("/c/"+acme+"/state/send", url.Values{"revision": {"0"}}); code != http.StatusConflict ||
+	seenBefore := seenRe.FindStringSubmatch(owner.last)[1]
+	if code, body := owner.post("/c/"+acme+"/state/send", url.Values{"seen": {seenBefore}}); code != http.StatusConflict ||
 		!strings.Contains(body, "be sent as it is") {
 		t.Fatalf("a draft without a release sent: %d", code)
 	}
@@ -1836,12 +1837,28 @@ func TestNextStatePage(t *testing.T) {
 		strings.Contains(owner.last, "names no release certificate") {
 		t.Fatal("the draft doesn't name the server's agent")
 	}
-	if code, _ := owner.post("/c/"+acme+"/state/send", url.Values{"revision": {"1"}}); code != http.StatusConflict ||
+	// What was seen before the agent came is another draft
+	if code, _ := owner.post("/c/"+acme+"/state/send", url.Values{"seen": {seenBefore}}); code != http.StatusConflict ||
 		!strings.Contains(owner.last, "changed the next state meanwhile") {
-		t.Fatalf("another revision sent: %d", code)
+		t.Fatalf("what was seen before sent: %d", code)
+	}
+	// Saved: its revision and who saved it, what it holds
+	owner.get("/c/" + acme + "/state")
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Default = []string{"all"}
+			d.Computers = []verify.Computer{{ID: strings.Repeat("cd", 32), Name: "OFFICE-03", Groups: []string{"office"}}}
+			return nil
+		}); err != nil {
+		t.Fatal(err)
 	}
 	owner.get("/c/" + acme + "/state")
-	owner.post("/c/"+acme+"/state/send", url.Values{"revision": {"0"}})
+	for _, want := range []string{"Revision 1, saved by owner@example.com", "<code>all</code>", "OFFICE-03", "<code>cdcdcdcd</code>"} {
+		if !strings.Contains(owner.last, want) {
+			t.Errorf("the saved draft's page lacks %q", want)
+		}
+	}
+	owner.post("/c/"+acme+"/state/send", url.Values{"seen": {seenRe.FindStringSubmatch(owner.last)[1]}})
 	if !strings.Contains(owner.last, "Sent: an administrator signs it") || !strings.Contains(owner.last, "Drafts waiting for wmanager-sign: 1") {
 		t.Fatalf("sent: %.500s", owner.last)
 	}
@@ -1855,7 +1872,20 @@ func TestNextStatePage(t *testing.T) {
 		t.Fatalf("a person sees the next state: %d", code)
 	}
 	person.get("/c/" + acme)
-	if code, _ := person.post("/c/"+acme+"/state/send", url.Values{"revision": {"0"}}); code != http.StatusForbidden {
+	if code, _ := person.post("/c/"+acme+"/state/send", url.Values{"seen": {"x"}}); code != http.StatusForbidden {
 		t.Fatalf("a person sends the next state: %d", code)
 	}
+	// Nor another company's administrator
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Other"}})
+	stranger := e.person(owner, "stranger@example.com", owner.idOf("Other"), "admin")
+	if code, _ := stranger.get("/c/" + acme + "/state"); code != http.StatusNotFound {
+		t.Fatalf("another company's administrator sees the next state: %d", code)
+	}
+	stranger.get("/c/" + owner.idOf("Other"))
+	if code, _ := stranger.post("/c/"+acme+"/state/send", url.Values{"seen": {"x"}}); code != http.StatusNotFound {
+		t.Fatalf("another company's administrator sends the next state: %d", code)
+	}
 }
+
+var seenRe = regexp.MustCompile(`name="seen" value="([0-9a-f]{64})"`)

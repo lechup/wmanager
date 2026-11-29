@@ -432,9 +432,10 @@ func (d StateDraft) Filled() StateDraft {
 	return d
 }
 
-// Check checks a draft as ParseState checks the state made from it, but for what wmanager-sign sets itself, and
-// for a release and a version not named yet (the panel's draft starts with those of the agent the server has,
-// which it may lack): a draft can be saved before it can be signed.
+// Check checks a draft as ParseState checks the state made from it, but for what wmanager-sign sets itself, for a
+// release and a version not named yet (the panel's draft starts with those of the agent the server has, which it
+// may lack: a draft can be saved before it can be signed), and for what only the admin list tells (that no person
+// has an administrator's key or name, which VerifyState checks).
 func (d StateDraft) Check() error {
 	d = d.Filled()
 	zero := strings.Repeat("0", 64)

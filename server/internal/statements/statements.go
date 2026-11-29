@@ -267,6 +267,9 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 				return ErrNoDraft
 			}
 		}
+		if err := settleNext(ctx, tx, companyID, st); err != nil {
+			return err
+		}
 		serial = st.Serial
 		signer := ch.AdminKeys()[signed.Key].Name
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.signed",

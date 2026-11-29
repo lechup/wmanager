@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -31,7 +30,8 @@ type StatePage struct {
 	Settings []Setting // in the order the state writes them
 	Secrets  []string
 	Waiting  int    // drafts waiting for wmanager-sign
-	Problem  string // why the draft can't be signed as it is, if it can't
+	Problem  string // why the draft can't be signed as it is, if it can't (a message key, or the check's words)
+	Broken   string // why the newest state can't be read, when nothing else can be shown
 	Sent     bool   // it was just sent
 	Error    string // a message key of what just failed
 }
@@ -75,7 +75,13 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return
 	}
 	p.Company = c
-	if p.Next, err = statements.NextState(r.Context(), s.Store, ses.AccountID, c.ID, s.draftDefaults()); err != nil {
+	p.Next, err = statements.NextState(r.Context(), s.Store, ses.AccountID, c.ID, s.draftDefaults())
+	switch {
+	case errors.Is(err, statements.ErrUnreadable):
+		p.Broken = err.Error()
+		s.render(w, r, http.StatusInternalServerError, "state", &ses, Page{Data: p})
+		return
+	case err != nil:
 		s.internal(w, r, err)
 		return
 	}
@@ -97,6 +103,8 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	switch err := d.Check(); {
 	case d.Release == "" || d.Version.Name == "":
 		p.Problem = "state.norelease"
+	case len(d.People) > 0:
+		p.Problem = "state.nopeople"
 	case err != nil:
 		p.Problem = err.Error()
 	}
@@ -113,7 +121,7 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	s.render(w, r, status, "state", &ses, Page{Data: p})
 }
 
-// sendState sends the next state, as the administrator saw it (its revision), to wmanager-sign.
+// sendState sends the next state, as the administrator saw it, to wmanager-sign.
 func (s *Server) sendState(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok, err := s.companyOf(r, ses)
 	if err != nil {
@@ -124,12 +132,7 @@ func (s *Server) sendState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	rev, err := strconv.ParseInt(r.PostFormValue("revision"), 10, 64)
-	if err != nil || rev < 0 {
-		s.fail(w, r, http.StatusBadRequest, "error.badinput")
-		return
-	}
-	_, err = statements.SendNext(r.Context(), s.Store, ses.AccountID, c.ID, rev, s.draftDefaults())
+	_, err = statements.SendNext(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults())
 	switch {
 	case errors.Is(err, statements.ErrNotAdmin), errors.Is(err, statements.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
@@ -137,8 +140,10 @@ func (s *Server) sendState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.showState(w, r, ses, StatePage{Error: "state.changed"})
 	case errors.Is(err, statements.ErrTooMany):
 		s.showState(w, r, ses, StatePage{Error: "state.toomany"})
-	case errors.Is(err, statements.ErrNoRelease), errors.Is(err, verify.ErrStatement):
+	case errors.Is(err, statements.ErrNoRelease), errors.Is(err, statements.ErrPeople), errors.Is(err, verify.ErrStatement):
 		s.showState(w, r, ses, StatePage{Error: "state.cantsend"})
+	case errors.Is(err, statements.ErrUnreadable):
+		s.showState(w, r, ses, StatePage{})
 	case err != nil:
 		s.internal(w, r, err)
 	default:
