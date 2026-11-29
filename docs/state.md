@@ -26,17 +26,20 @@ statement (`verify.State`, [Statements](statements.md#state)) and the files it n
 `people` and the version per group are in the format from the first part on: the agent parses a state strictly, so
 a member added later would make agents that don't know it refuse every state.
 
-**A computer's groups** (decided 2026-11-29): a computer the state lists gets `default` first, then its own groups,
-each once, in that order, as today's `Default` and `Computers`. A computer the state doesn't list yet (just
-enrolled) gets `default_new` only, which is empty unless an administrator fills it: a computer enrolled with a
-leaked token gets nothing until a signed state lists it. The panel says that whatever `default_new` holds, its
-secrets included, reaches every computer enrolled, by anyone holding a token. The same Go code resolves the groups
-on the computer and, for what it serves, on the server.
+**A computer's groups** (decided 2026-11-29): a computer the state lists gets the common package list, then
+`default`, then its own groups, each once, in that order, as today's common list, `Default` and `Computers`. A
+computer the state doesn't list yet (just enrolled) gets the groups of `default_new` only, which is empty unless an
+administrator fills it, and not the common list: a computer enrolled with a leaked token holds the signed statement
+(as every computer of the company does: it has no secret in it) and gets nothing to run until a signed state lists
+it. The panel says that whatever `default_new` holds, its secrets included, reaches every computer enrolled, by
+anyone holding a token. The same Go code resolves the groups on the computer and, for what it serves, on the
+server.
 
 **Names and paths** follow today's rules, and `verify` checks them, so a server can't make two files of one path on
 NTFS: paths of letters, digits, `.`, `_` and `-`, segments joined by `/`, no device name (`CON`, `NUL`, `COM1`...),
 no segment ending in a dot, and unique regardless of case (`groups/Office/x.ps1` and `groups/office/x.ps1` are one
-file on the computer); group names as today, compared regardless of case; secret names as the scripts declare them
+file on the computer); group names as today (`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, at most 63 characters, not ending
+in a dot), compared regardless of case; secret names as the scripts declare them
 (`^[A-Za-z][A-Za-z0-9_]{0,63}$`), unique regardless of case, since each becomes the variable
 `WMANAGER_SECRET_<NAME>`. Only the `.ps1` files directly in a group's folders run; the rest are its payload files.
 
@@ -75,11 +78,18 @@ the package lines and the comment lines with the same rules, from shared test ca
 
 ## What the server gives a computer
 
-What a computer gets is worked out by the server from the newest state the computer may take (the agent's Go code
-resolves its groups): the files of the common list and of its groups, and the values of the secrets its groups'
-scripts declare (stage 4b), each with its salt. Asked for anything else, it answers "not found". An honest server
-then gives a computer enrolled with a leaked token only what `default_new` holds; a hacked server can give out
-anything it has, which is why the values are checked against their hashes but can still be read.
+What a computer gets is worked out by the server from the company's newest state, the one the server offers the
+computer (under the newest admin list, the agent's Go code resolving its groups in it):
+
+- the files its groups name (the common list's too, for a computer the state lists);
+- the values of the secrets its groups' scripts declare and, for a computer the state lists, those `settings` names
+  (a Chocolatey source's password), each with its salt (4b-3); a signed job's secrets go to the computers the job
+  targets (stage 5).
+
+Asked for anything else, it answers "not found". A state the computer holds but hasn't applied when a newer one
+replaces it may then lack files ("not found"): the computer takes the newer state at its next poll and applies
+that. An honest server gives a computer enrolled with a leaked token only what `default_new` holds; a hacked server
+can give out anything it has, which is why the values are checked against their hashes but can still be read.
 
 ## On the computer
 
@@ -87,9 +97,12 @@ The agent takes a state only as [The agent's protocol](agent.md#what-the-agent-k
 (checked, kept in `held.json`) and the state it has **applied** (its files fetched, checked and written) are two
 things: the agent fetches the files of a state held (`GET /api/agent/v1/files/<hash>`, signed like every request),
 checks each against its hash, and only then writes the **verified copy** to `C:\ProgramData\wmanager\state\managed`
-(SYSTEM's and the administrators'), staged in `managed.new` and swapped, as today, and marks it applied. A server
-that withholds the files keeps the computer on the state it applied before, and the agent asks again, also after a
-restart; it reports both serials, so the panel can show a computer that holds a newer state than it runs.
+(SYSTEM's and the administrators'), staged in `managed.new` and swapped, as today, and records it applied in its own
+folder (`state\agent\applied.json`: the statement's hash and position), where putting an old copy of `managed` back
+can't change the record. A server that withholds the files keeps the computer on the state it applied before, and
+the agent asks again, also after a restart. Its poll says both positions (held and applied, a change of
+[The agent's protocol](agent.md) in 4b-1), so the panel can show a computer that holds a newer state than it runs;
+`wmanager-sign`'s check of a newer state reported by the computers uses the held one.
 
 ```
 state\managed\state.json     the signed state as the agent took it: the statement and its signature (the computer's
@@ -97,11 +110,13 @@ state\managed\state.json     the signed state as the agent took it: the statemen
 state\managed\files\<path>   each file of the state the computer's groups name, by its path
 ```
 
-The payload reads `state.json` (`ConvertFrom-Json`) instead of `manifest.psd1` and `groups.psd1`. Before it acts on
-the copy, it asks the agent to check it: `wmanager-agent verify` checks the statement's signature against the chain
-held, that it is the state applied (not an older one put back), and resolves the computer's groups from it and the
-computer's identity, which it prints for the payload. The payload still checks each file's hash as it reads it,
-since the folder could change after `verify`. What the payload does with the content (packages, scripts, jobs,
+Instead of `manifest.psd1` and `groups.psd1`, the payload asks the agent: `wmanager-agent verify` checks
+`state.json`'s statement under the admin list it names (as the agent checks a state held: a later list may drop its
+signer), that it is the state applied (its hash, against `applied.json`), and prints **the computer's view** of it
+as JSON: the statement's hash, the computer's groups in order (from the statement and the computer's identity), the
+files it has with their hashes, and the settings. The payload acts on that view only, not on `state.json` read again
+(which could be a newer state's by then), and checks each file's hash as it reads it, since the folder could change
+after `verify`. What the payload does with the content (packages, scripts, jobs,
 triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
 user-run scripts' state per person) stays as today.
 
@@ -114,7 +129,9 @@ those it declares, masked in its output. A Chocolatey source's password is such 
 ## The parts, one pull request or more each
 
 1. **4a-1 the state's format:** `default`, `default_new`, `settings`, `people` (empty), the version per group, the
-   stricter paths and names in `verify`; the server's draft of the next state per company (made, edited, read);
+   stricter paths and names in `verify` (and in [Statements](statements.md)); the server's draft of the next state
+   per company (made, edited, read), whose `release` and `version` start as those of the agent the server has
+   (`WMANAGER_AGENT_DIR`: its certificate and version), so a state can be signed before their editor comes;
    `wmanager-sign` showing their changes; the shared test cases of the line formats.
 2. **4a-2 groups, computers and package lists** in the panel, with the lists' parser in Go.
 3. **4b-1 the agent's files and verified copy:** the files endpoint scoped by the computer's groups, held and
