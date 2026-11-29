@@ -150,13 +150,17 @@ func TestKeepSecrets(t *testing.T) {
 	given := []client.Secret{{Name: "Wifi", Salt: salt, Value: []byte("pw")}, {Name: "Wifi", Salt: salt, Value: []byte("evil")},
 		{Name: "WIFI", Salt: salt, Value: []byte("pw")}, {Name: "Nope", Salt: salt, Value: []byte("x")},
 		{Name: "Bin", Salt: salt, Value: notText}, {Name: "Old", Salt: salt, Value: []byte("spoiled")}}
-	keep, r := keepSecrets(st, before, given)
+	keep, r := keepSecrets(st, "x", before, given)
 	names := slices.Sorted(maps.Keys(keep))
 	if !slices.Equal(names, []string{"Old", "Wifi"}) || string(keep["Wifi"].Value) != "pw" || string(keep["Old"].Value) != "old" {
 		t.Fatalf("kept: %v", keep)
 	}
 	if r.unknown != 2 || !slices.Equal(r.refused, []string{"Old"}) || !slices.Equal(r.notText, []string{"Bin"}) {
 		t.Fatalf("said: %+v", r)
+	}
+	// Kept for another state: not carried (the computer's groups, and with them its secrets, may have changed)
+	if keep, _ := keepSecrets(st, "y", before, nil); len(keep) != 0 {
+		t.Fatalf("carried to another state: %v", keep)
 	}
 }
 

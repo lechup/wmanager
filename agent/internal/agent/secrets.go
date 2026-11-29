@@ -43,13 +43,15 @@ type secretsReport struct {
 	refused, notText []string
 }
 
-// keepSecrets are the values for the state st: those kept before that it names unchanged (the same state applied
-// again, or a later one naming a secret as it was), then each the server gives that checks against its hash, the
-// first given of a name. A value of a secret is text (typed in wmanager-sign).
-func keepSecrets(st *verify.State, before *heldSecrets, given []client.Secret) (map[string]keptSecret, secretsReport) {
+// keepSecrets are the values for the state st (whose statement's hash is hash): those kept before for that same
+// state (applied again: after a new admin list, before anyone signs one again, the server may give none for it),
+// checked again; then each the server gives that checks against its hash, the first given of a name. A value of a
+// secret is text (typed in wmanager-sign). Values kept for another state aren't carried: the computer's groups may
+// have changed, and with them the secrets it may have.
+func keepSecrets(st *verify.State, hash string, before *heldSecrets, given []client.Secret) (map[string]keptSecret, secretsReport) {
 	keep := map[string]keptSecret{}
 	var r secretsReport
-	if before != nil {
+	if before != nil && before.Hash == hash {
 		for name, k := range before.Secrets {
 			if want, ok := st.Secrets[name]; ok && verify.SecretHash(st.Company, name, k.Salt, k.Value) == want {
 				keep[name] = k
@@ -93,7 +95,7 @@ func (a *Agent) sealSecrets(ctx context.Context, st *verify.State, hash string) 
 		}
 	}
 	before, _ := readSecrets(a.Dir, a.Unprotect)
-	keep, r := keepSecrets(st, before, given)
+	keep, r := keepSecrets(st, hash, before, given)
 	if r.unknown > 0 {
 		a.Log.Warn("the server gave secrets the state doesn't name; left out", "count", r.unknown)
 	}
