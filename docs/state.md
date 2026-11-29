@@ -147,8 +147,8 @@ those it declares, masked in its output. A Chocolatey source's password is such 
 5. **4a-4 the library, the settings, the version and the secrets' names** in the panel; the library in
    `wmanager-sign`.
 6. **4b-2 the payload on the JSON copy** and the settings from the state; provisioning's reset of the folders'
-   security (`Set-WmFolderAcl`, `icacls ... /reset /T`) must leave `state\agent` and the copy as the agent made them
-   (SYSTEM's and the administrators' only), or the agent refuses its folder.
+   security (`Set-WmFolderAcl`, `icacls ... /reset /T`) leaves `state\agent` and the copy as the agent made them
+   (SYSTEM's and the administrators' only), or the agent would refuse its folder (its first pull request).
 7. **4b-3 secrets:** the values served by the computer's groups, kept with DPAPI, given to the scripts.
 8. **4a-5 people and their rights:** their keys and rights in the panel and `wmanager-sign`, and the agent's check of
    a person's job or stop (stage 5 runs them).

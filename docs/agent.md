@@ -230,7 +230,10 @@ line. Run by a double click, it waits for Enter at the end so that its last word
   (Windows gives a new file its creator for its owner with the built-in Administrator, or UAC off). The service
   checks the folder and every file in it before it trusts any, its log included (no link, owned by SYSTEM or the
   administrators, no access for anyone else); when the check fails, it says so in Windows' event log (source
-  `wmanager`), not in its folder.
+  `wmanager`), not in its folder. Provisioning, which sets the security of everything else under
+  `C:\ProgramData\wmanager` again each time it runs (its owner, and the folder's ACL inherited: `Set-WmFolderAcl`),
+  leaves `agent` and the copy (`managed`, `managed.new`, `managed.old-*`) as the agent made them, when they are as it
+  makes them (a folder of those names that isn't, which a user could have made, is set as the rest).
 - **The program** put under Program Files is copied from the running program's file, opened at the start so that
   no one can change, rename or delete it meanwhile, and checked to be the very file the process runs (Windows
   compares the file behind the image and the one held, whatever their names: `NtAreMappedFilesTheSame`): a user's
