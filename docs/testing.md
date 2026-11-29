@@ -89,8 +89,10 @@ the machine started) runs a test server on this computer, which the machine reac
 under the name example.com, its test certificate's: the test trusts that certificate on the machine and points
 example.com there in its hosts file, for the test only. It builds `wmanager-agent.exe`, enrolls the machine at the
 console (the answers piped in, the key in the machine's TPM), checks the service runs as SYSTEM and the folder's
-security, keeps a state on the server and waits for the service to take it, then removes the agent and checks
-nothing is left. A second test runs a tagged installer, as the panel makes one: the agent signed with osslsigncode
+security, keeps a state on the server and waits for the service to take it, then one listing the machine with its
+group's files: the verified copy written (its group's files, not another's; SYSTEM's and the administrators' only),
+`wmanager-agent verify`'s view of it, and a changed copy refused. Then it removes the agent and checks nothing is
+left, the copy neither. A second test runs a tagged installer, as the panel makes one: the agent signed with osslsigncode
 (in a container, by a self-signed certificate for code signing) and tagged with the server, a token and the chain.
 Only the fingerprint and the computer's name are typed, and the copy installed under Program Files must be the
 signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
