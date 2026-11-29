@@ -1889,3 +1889,68 @@ func TestNextStatePage(t *testing.T) {
 }
 
 var seenRe = regexp.MustCompile(`name="seen" value="([0-9a-f]{64})"`)
+
+// A computer fetches its groups' files of the newest state, signed for; nothing else.
+func TestAgentFiles(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL, e.panel.PollFor = "https://wm.example.com", time.Second
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	tok, account := owner.signIn()
+	ctx := context.Background()
+	token, _ := computers.CreateToken(ctx, e.panel.Store, account, acme, computers.DefaultTokenLife, 2, e.clock.now())
+	pc, stranger := newAgent(t, e), newAgent(t, e)
+	pc.enroll(token, "OFFICE-03", e.clock.now())
+	stranger.enroll(token, "OFFICE-07", e.clock.now())
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	s1 := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, s1)
+	script, other := []byte("Write-Output 'office'\n"), []byte("Write-Output 'finance'\n")
+	hs, ho := sha256.Sum256(script), sha256.Sum256(other)
+	for _, c := range [][]byte{script, other} {
+		if _, err := statements.PutFile(ctx, e.panel.Store, account, acme, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }()), Admins: 1, Serial: 1,
+		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: pc.id, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files:     map[string]string{"groups/office/hello.ps1": hex.EncodeToString(hs[:]), "groups/finance/x.ps1": hex.EncodeToString(ho[:])},
+		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("a state: %d %s", code, out)
+	}
+	fetch := func(a *fakeAgent, hash string) (int, []byte) {
+		path := "/api/agent/v1/files/" + hash
+		return e.agentCall(http.MethodGet, "files/"+hash, a.authorization(http.MethodGet, path, e.clock.now(), nil), nil)
+	}
+	if code, body := fetch(pc, hex.EncodeToString(hs[:])); code != http.StatusOK || !bytes.Equal(body, script) {
+		t.Fatalf("its group's file: %d %q", code, body)
+	}
+	for name, c := range map[string]struct {
+		a    *fakeAgent
+		hash string
+		want int
+	}{
+		"another group's file":  {pc, hex.EncodeToString(ho[:]), http.StatusNotFound},
+		"a computer not listed": {stranger, hex.EncodeToString(hs[:]), http.StatusNotFound},
+		"a file nobody has":     {pc, strings.Repeat("ab", 32), http.StatusNotFound},
+		"a hash in upper case":  {pc, strings.ToUpper(hex.EncodeToString(hs[:])), http.StatusBadRequest},
+		"not a hash":            {pc, "x", http.StatusBadRequest},
+	} {
+		if code, _ := fetch(c.a, c.hash); code != c.want {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+	// Unsigned: refused
+	if code, _ := e.agentCall(http.MethodGet, "files/"+hex.EncodeToString(hs[:]), "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("an unsigned fetch: %d", code)
+	}
+}

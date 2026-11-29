@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -54,6 +55,8 @@ type API struct {
 	PublicURL  func() string
 	// PollFor gives how long a poll waits for news (PollFor when nil or 0).
 	PollFor func() time.Duration
+	// FilesDir gives where the files added with wmanager-sign add-file are ("" for none).
+	FilesDir func() string
 	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
 	Stop <-chan struct{}
 
@@ -76,6 +79,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"company", a.company)
 	mux.HandleFunc("POST "+Prefix+"enroll", a.enroll)
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
+	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if _, pattern := mux.Handler(r); pattern == "" {
@@ -426,6 +430,58 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			out(w, http.StatusOK, n)
 			return
 		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// A file goes to a computer for as long as it takes, at least SendPace bytes in each SendIdle: the server's write
+// timeout is moved on while it does.
+const (
+	SendIdle = time.Minute
+	SendPace = 1 << 20
+)
+
+// file sends a computer a file of its company's newest state, by its hash, when its groups' files have it
+// (statements.ComputerFile); anything else is "not found", the same for a file the server doesn't have.
+func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	want := r.PathValue("hash")
+	h, err := hex.DecodeString(want)
+	if err != nil || len(h) != 32 || hex.EncodeToString(h) != want {
+		fail(w, http.StatusBadRequest, "a file is asked for by its SHA-256, in lower-case hex")
+		return
+	}
+	dir := ""
+	if a.FilesDir != nil {
+		dir = a.FilesDir()
+	}
+	f, size, err := statements.ComputerFile(r.Context(), a.Store, dir, c.Company, c.ID, [32]byte(h))
+	switch {
+	case errors.Is(err, statements.ErrNoFile):
+		fail(w, http.StatusNotFound, "no such file for this computer")
+		return
+	case err != nil:
+		a.failErr(w, r, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	rc := http.NewResponseController(w)
+	rc.SetWriteDeadline(time.Now().Add(SendIdle))
+	buf := make([]byte, SendPace)
+	for {
+		n, err := io.ReadFull(f, buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			rc.SetWriteDeadline(time.Now().Add(SendIdle))
+		}
+		if err != nil { // io.EOF or io.ErrUnexpectedEOF at its end; anything else cuts the answer short
+			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+				a.Log.Error("agent api: sending a file", "err", err)
+			}
 			return
 		}
 	}

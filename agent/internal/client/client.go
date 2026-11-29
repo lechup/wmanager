@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -210,30 +211,7 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 	defer cancel()
 	stall := time.AfterFunc(AnswerTimeout+StallTimeout, cancel)
 	defer stall.Stop()
-	req, err := http.NewRequestWithContext(ctx, method, c.Server+agentproto.Prefix+path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if sign {
-		id, err := c.ID()
-		if err != nil {
-			return err
-		}
-		at := c.now().UTC().Format(agentproto.TimeFormat)
-		d := agentproto.RequestDigest(c.Server, method, req.URL.RequestURI(), at, body)
-		sig, err := c.Key.SignDigest(d[:])
-		if err != nil {
-			return fmt.Errorf("signing the request: %w", err)
-		}
-		req.Header.Set("Authorization", agentproto.Authorization(id, at, sig))
-	}
-	if c.HTTP == nil {
-		return errors.New("client: made without New")
-	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.send(ctx, method, path, body, in != nil, sign)
 	if err != nil {
 		return err
 	}
@@ -247,24 +225,99 @@ func (c *Client) call(ctx context.Context, method, path string, in any, sign boo
 		return errors.New("the server's answer is too large")
 	}
 	if resp.StatusCode != http.StatusOK {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(raw, &e) != nil || e.Error == "" {
-			e.Error = http.StatusText(resp.StatusCode)
-		}
-		ce := &Error{Status: resp.StatusCode, Message: e.Error}
-		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
-			if off := c.now().Sub(t); off.Abs() > time.Minute {
-				ce.ClockOff = off
-			}
-		}
-		return ce
+		return c.refusal(resp, raw)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("the server's answer is not what this call gives: %w", err)
 	}
 	return nil
+}
+
+// send sends a request (signed when sign is set) and returns the answer, its body still to read.
+func (c *Client) send(ctx context.Context, method, path string, body []byte, isJSON, sign bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.Server+agentproto.Prefix+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if isJSON {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if sign {
+		id, err := c.ID()
+		if err != nil {
+			return nil, err
+		}
+		at := c.now().UTC().Format(agentproto.TimeFormat)
+		d := agentproto.RequestDigest(c.Server, method, req.URL.RequestURI(), at, body)
+		sig, err := c.Key.SignDigest(d[:])
+		if err != nil {
+			return nil, fmt.Errorf("signing the request: %w", err)
+		}
+		req.Header.Set("Authorization", agentproto.Authorization(id, at, sig))
+	}
+	if c.HTTP == nil {
+		return nil, errors.New("client: made without New")
+	}
+	return c.HTTP.Do(req)
+}
+
+// refusal is the server's answer that isn't 200, as an Error.
+func (c *Client) refusal(resp *http.Response, raw []byte) error {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.Error == "" {
+		e.Error = http.StatusText(resp.StatusCode)
+	}
+	ce := &Error{Status: resp.StatusCode, Message: e.Error}
+	if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		if off := c.now().Sub(t); off.Abs() > time.Minute {
+			ce.ClockOff = off
+		}
+	}
+	return ce
+}
+
+// MaxFile is the largest file fetched: as large as one added with wmanager-sign add-file.
+const MaxFile = 4 << 30
+
+// ErrFileHash is a file whose content isn't its hash: the server, or something on the way, changed it.
+var ErrFileHash = errors.New("the file the server sent doesn't match its hash")
+
+// File fetches a file of the company's state by its SHA-256 (in hex) into w, and checks it is that file: what was
+// written is the file only when it returns nil. It comes for as long as it keeps coming (StallTimeout at most
+// between two parts), up to MaxFile.
+func (c *Client) File(ctx context.Context, hash string, w io.Writer) (int64, error) {
+	want, err := hex.DecodeString(hash)
+	if err != nil || len(want) != sha256.Size || hex.EncodeToString(want) != hash {
+		return 0, fmt.Errorf("not a file's hash: %.70q", hash)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stall := time.AfterFunc(AnswerTimeout+StallTimeout, cancel)
+	defer stall.Stop()
+	resp, err := c.send(ctx, http.MethodGet, "files/"+hash, nil, false, true)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	stall.Reset(StallTimeout)
+	body := &progress{r: resp.Body, stall: stall}
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(body, 16<<10))
+		return 0, c.refusal(resp, raw)
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, MaxFile+1))
+	switch {
+	case err != nil:
+		return n, err
+	case n > MaxFile:
+		return n, errors.New("the server's file is too large")
+	case !bytes.Equal(h.Sum(nil), want):
+		return n, ErrFileHash
+	}
+	return n, nil
 }
 
 // progress reads an answer, putting its stall timer off each time a part comes.

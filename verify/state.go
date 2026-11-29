@@ -464,3 +464,29 @@ func (d StateDraft) Check() error {
 	_, err = ParseState(raw)
 	return err
 }
+
+// FilesOf is the files a computer of the view gets, by path: those of its groups (groups/<group>/..., the group
+// regardless of case, as the computers' folders are) and, for a computer the state lists, the common package list
+// (choco-reqs.txt). What the server serves a computer, and what the agent fetches and writes, is this.
+func (s *State) FilesOf(v View) map[string]string {
+	out := map[string]string{}
+	groups := map[string]bool{}
+	for _, g := range v.Groups {
+		groups[strings.ToLower(g)] = true
+	}
+	for p, h := range s.Files {
+		lower := strings.ToLower(p)
+		if v.Listed && lower == "choco-reqs.txt" {
+			out[p] = h
+			continue
+		}
+		rest, ok := strings.CutPrefix(lower, "groups/")
+		if !ok {
+			continue
+		}
+		if g, _, ok := strings.Cut(rest, "/"); ok && groups[g] {
+			out[p] = h
+		}
+	}
+	return out
+}

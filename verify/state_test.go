@@ -2,6 +2,7 @@ package verify_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -227,5 +228,25 @@ func TestStateDraft(t *testing.T) {
 				t.Fatalf("accepted: %v", err)
 			}
 		})
+	}
+}
+
+// A computer gets its groups' files and, listed, the common list; nothing else.
+func TestFilesOf(t *testing.T) {
+	h := func(c string) string { return strings.Repeat(c, 64) }
+	listed := strings.Repeat("cd", 32)
+	s := verify.State{
+		Computers: []verify.Computer{{ID: listed, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Default:   []string{"All"}, DefaultNew: []string{"new"},
+		Files: map[string]string{"Choco-Reqs.txt": h("a"), "groups/office/x.ps1": h("b"), "Groups/ALL/y.ps1": h("c"),
+			"groups/finance/z.ps1": h("d"), "groups/new/n.ps1": h("e"), "readme.txt": h("f"), "groups/officex/w.ps1": h("0")},
+	}
+	got := s.FilesOf(s.ViewOf(listed))
+	want := map[string]string{"Choco-Reqs.txt": h("a"), "groups/office/x.ps1": h("b"), "Groups/ALL/y.ps1": h("c")}
+	if !maps.Equal(got, want) {
+		t.Fatalf("listed: %v", got)
+	}
+	if got := s.FilesOf(s.ViewOf(strings.Repeat("99", 32))); !maps.Equal(got, map[string]string{"groups/new/n.ps1": h("e")}) {
+		t.Fatalf("not listed: %v", got)
 	}
 }
