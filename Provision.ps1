@@ -253,6 +253,7 @@ try {
     # The scheduled tasks run the copied files, so if copying fails the run stops here
     Install-WmFiles -ConfigFile $ConfigPath -Config $config
     $config = Import-WmConfig (Join-Path $script:WmRoot 'provision.config.psd1')
+    Use-WmAgentConfig $config   # read again: the state's settings for every stage after it
 
     if ($newName -ne $env:COMPUTERNAME) {
         try {

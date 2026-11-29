@@ -1009,6 +1009,7 @@ Describe 'Event scripts' {
 Describe 'The state wmanager-agent applied' {
     BeforeAll {
         $script:WmManagedDir = Join-Path $TestDrive 'managed'
+        $script:WmAgentSettingsFile = Join-Path $TestDrive 'agent-settings.json'
         $files = Join-Path $script:WmManagedDir 'files'
         # A file of the agent's copy, its SHA-256 as the state names it (lower case)
         function Add-StateFile {
@@ -1034,7 +1035,7 @@ Describe 'The state wmanager-agent applied' {
         }
     }
     BeforeEach {
-        Remove-Item -LiteralPath $script:WmManagedDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $script:WmManagedDir, $script:WmAgentSettingsFile -Recurse -Force -ErrorAction SilentlyContinue
         $script:WmManaged = $null; $script:WmManagedError = $null
         $script:WmAgentView = $null; $script:WmAgentViewError = $null; $script:WmContentDir = $null
         $script:log = New-Object System.Collections.Generic.List[string]
@@ -1152,14 +1153,29 @@ Describe 'The state wmanager-agent applied' {
         $cfg.Debloat.RemoveApps | Should -BeTrue
         @($cfg.RemoveAppx) | Should -Be @('Microsoft.BingNews')
         $cfg.DefaultBrowser.ProgId | Should -Be 'FirefoxURL'
-        # Without a state, or with one the agent refuses: the configuration's own
+        # With a copy the agent refuses (a swap under way): the state applied last's, not the configuration's in between
         $own = @{ UpdateTime = '06:00' }
         Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 1; Output = ''; Errors = 'refused' } }
         Use-WmAgentConfig $own
-        $own.UpdateTime | Should -Be '06:00'
+        $own.UpdateTime | Should -Be '08:30'
+        @($own.UpdateDays) | Should -Be @('Monday', 'Friday')
+        @($own.RunningProcessMap['rustdesk']).Count | Should -Be 0
+        $own.DefaultBrowser.ProgId | Should -Be 'FirefoxURL'
+        $script:log | Should -Contain 'wmanager-agent''s copy has no state now: the settings of the state applied last are used.'
+        # Before any state: the configuration's own, said so
+        Remove-Item -LiteralPath $script:WmAgentSettingsFile
         Remove-Item -LiteralPath (Join-Path $script:WmManagedDir 'state.json')
+        $own = @{ UpdateTime = '06:00' }
         Use-WmAgentConfig $own
         $own.Keys.Count | Should -Be 1
+        $script:log | Should -Contain 'No state of the company yet: the configuration''s settings are used until one comes.'
+    }
+
+    It 'says a source''s password the computer hasn''t' {
+        $cfg = @{}
+        Use-WmAgentConfig $cfg
+        $cfg.ChocolateySources[1].Password | Should -Be ''
+        $script:log | Should -Contain 'The package source nexus names the secret NexusPassword for its password, which this computer doesn''t have: the source is set without it.'
     }
 
     It 'leaves a computer without the agent to its configuration' {

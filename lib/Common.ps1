@@ -141,6 +141,9 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 }
 $script:WmContentDir = $null   # where the content's files are: the copy itself, or the agent's copy's files\
 $script:WmAgentMode = $null
+# The settings of the state applied last, for a run while the agent's copy has none (a swap under way, a copy it
+# refuses): the company's settings stay, not the configuration's in between. Not secret (the state isn't).
+$script:WmAgentSettingsFile = Join-Path $script:WmStateDir 'agent-settings.json'
 
 # Whether wmanager-agent manages this computer: its program installed. Then nothing of the configuration's source
 # runs, whatever happens to the agent's copy: `verify` checks the agent's folder and the copy, and when they don't
@@ -213,6 +216,7 @@ function ConvertTo-WmStateConfig {
         if ($s.password_secret) {
             $k = @($Secrets.Keys | Where-Object { $_ -ieq [string]$s.password_secret }) | Select-Object -First 1
             if ($k) { $pw = [string]$Secrets[$k] }
+            else { Write-WmLog -Key 'managed.agent_source_password' -Arguments @([string]$s.name, [string]$s.password_secret) -Level warn }
         }
         @{ Name = [string]$s.name; Url = [string]$s.url; Priority = [int]$s.priority; Enabled = [bool]$s.enabled
            User = [string]$s.user; Password = $pw }
@@ -243,17 +247,39 @@ function ConvertTo-WmStateConfig {
 }
 
 # On a computer with wmanager-agent, the configuration takes the settings of the state it applied, in place: what
-# the stages read is the company's signed settings, not the ones written at the computer. Before a state, or when
-# the agent refuses its copy (which the content then says), the configuration's own.
+# the stages read is the company's signed settings, not the ones written at the computer. While the agent's copy has
+# none to give (a swap under way, a copy it refuses), those of the state applied last: the computer doesn't go back
+# and forth between the company's settings and the configuration's (an app removed can't be put back). Before any
+# state, the configuration's own, said so.
 function Use-WmAgentConfig {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
-    if (-not (Test-WmAgentMode) -or (Test-WmAgentWaiting)) { return }
-    try { $view = Get-WmAgentView -Again } catch { return }
+    if (-not (Test-WmAgentMode)) { return }
+    $settings = $null
+    if (-not (Test-WmAgentWaiting)) {
+        try {
+            $view = Get-WmAgentView -Again
+            $settings = $view.Settings
+            Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
+            try {
+                [IO.File]::WriteAllText($script:WmAgentSettingsFile, ($settings | ConvertTo-Json -Depth 8 -Compress),
+                    (New-Object Text.UTF8Encoding $false))
+            } catch { }
+        } catch { }
+    }
+    if ($null -eq $settings -and (Test-Path -LiteralPath $script:WmAgentSettingsFile -PathType Leaf)) {
+        try {
+            $settings = [IO.File]::ReadAllText($script:WmAgentSettingsFile) | ConvertFrom-Json
+            Write-WmLog -Key 'managed.agent_settings_last' -Level warn
+        } catch { $settings = $null }
+    }
+    if ($null -eq $settings) {
+        Write-WmLog -Key 'managed.agent_settings_none' -Level warn
+        return
+    }
     $secrets = @{}
     try { $secrets = Get-WmSecrets $Config } catch { }
-    $from = ConvertTo-WmStateConfig -Settings $view.Settings -Secrets $secrets
+    $from = ConvertTo-WmStateConfig -Settings $settings -Secrets $secrets
     foreach ($k in @($from.Keys)) { $Config[$k] = $from[$k] }
-    Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
 }
 
 # Runs `wmanager-agent verify` (as SYSTEM, as every run of the payload is): its exit code, output and errors.

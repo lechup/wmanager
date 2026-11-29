@@ -127,11 +127,13 @@ management source isn't read then, whatever happens to the agent's copy, nor wma
 version, stage 6). The view is read under the lock the agent swaps its copy under; before the agent has applied a
 state, nothing runs. The package lists are read checked, a group script is checked before it runs as SYSTEM, the
 sign-in, startup and event scripts run from checked copies as today. The state's settings are the configuration's
-keys for the stages (`Use-WmAgentConfig`, after the configuration is read): the update's days and time (the task
-follows them), Chocolatey's sources (a source's password the value of the secret it names: the configuration's until
-4b-3), the running packages, debloat, privacy, the apps removed, the default browser (set again at each update), the
-administrator account, the logs' days and the time limits. Before a state, or with one the agent refuses, the
-configuration's own. What the payload does with the content (packages, scripts, jobs,
+keys for the stages (`Use-WmAgentConfig`, each time the configuration is read, in provisioning and the scheduled
+update): the update's days and time (the task follows them), Chocolatey's sources (a source's password the value of
+the secret it names: the configuration's until 4b-3, one it hasn't said), the running packages, debloat, privacy, the
+apps removed, the default browser (set again at each update), the administrator account, the logs' days and the time
+limits. While the agent's copy has no state to give (a swap under way, a copy it refuses), those of the state
+applied last (`state\agent-settings.json`), so the computer doesn't go back and forth between the company's
+settings and the configuration's; before any state, the configuration's own, said so. What the payload does with the content (packages, scripts, jobs,
 triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
 user-run scripts' state per person) stays as today.
 
