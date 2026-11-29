@@ -278,6 +278,7 @@
  "settings.browser.name": "Naam",
  "settings.browser.package": "Pakket",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "De volgende staat is intussen veranderd (een andere beheerder, een nieuwe staat of een computer): wat u typte blijft hier staan. Opslaan vervangt de instellingen zoals ze nu zijn, de wijziging van een andere beheerder inbegrepen: open de instellingen opnieuw om ze eerst te zien.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Dagen",
  "settings.days.help": "Een dag waarop de computer uit stond, wordt ingehaald nadat hij is opgestart.",

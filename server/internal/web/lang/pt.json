@@ -278,6 +278,7 @@
  "settings.browser.name": "Nome",
  "settings.browser.package": "Pacote",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "O próximo estado mudou entretanto (outro administrador, um novo estado ou um computador): o que escreveu fica aqui. Guardá-lo substitui as definições tal como estão agora, incluindo a alteração de outro administrador: abra as definições de novo para as ver primeiro.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Dias",
  "settings.days.help": "Um dia em que o computador esteve desligado é recuperado depois de este arrancar.",

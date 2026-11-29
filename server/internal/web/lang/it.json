@@ -278,6 +278,7 @@
  "settings.browser.name": "Nome",
  "settings.browser.package": "Pacchetto",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "Lo stato successivo è cambiato nel frattempo (un altro amministratore, un nuovo stato o un computer): ciò che hai digitato è conservato qui. Salvarlo sostituisce le impostazioni come sono ora, compresa la modifica di un altro amministratore: riapri le impostazioni per vederle prima.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Giorni",
  "settings.days.help": "Un giorno in cui il computer era spento viene recuperato dopo l'avvio.",

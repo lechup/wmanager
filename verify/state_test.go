@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lechup/wmanager/verify"
 )
@@ -294,7 +295,33 @@ func TestSettingsErrors(t *testing.T) {
 			t.Errorf("%s: %v (%+v)", f, err, se)
 		}
 	}
+	// One way to write each value: no space at an end, the days in the week's order
+	for _, c := range []struct {
+		field, value string
+		edit         func(s *verify.Settings)
+	}{
+		{"update_days", "Monday", func(s *verify.Settings) { s.UpdateDays = []string{"Friday", "Monday"} }},
+		{"source_url", "chocolatey", func(s *verify.Settings) { s.ChocolateySources[0].URL = `C:\pkgs ` }},
+		{"running_process_map", "vlc", func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"vlc "} }},
+	} {
+		st := verify.DefaultSettings()
+		c.edit(&st)
+		var se *verify.SettingsError
+		if err := verify.CheckSettings(st, nil); !errors.As(err, &se) || se.Field != c.field || se.Value != c.value {
+			t.Errorf("%s: %v", c.field, err)
+		}
+	}
+	// A value at fault is cut between letters, not inside one
 	st := verify.DefaultSettings()
+	st.RemoveAppx = []string{strings.Repeat("a", 39) + "ż"}
+	var se *verify.SettingsError
+	if err := verify.CheckSettings(st, nil); !errors.As(err, &se) || !utf8.ValidString(se.Value) {
+		t.Errorf("%v %q", err, se)
+	}
+	if msg := (&verify.SettingsError{Field: "log_retention_days"}).Error(); msg != "settings: log_retention_days" {
+		t.Errorf("%q", msg)
+	}
+	st = verify.DefaultSettings()
 	st.ChocolateySources[0].PasswordSecret = "Present"
 	if err := verify.CheckSettings(st, []string{"Present"}); err != nil {
 		t.Fatalf("a secret of the state: %v", err)

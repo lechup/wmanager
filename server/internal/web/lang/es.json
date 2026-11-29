@@ -278,6 +278,7 @@
  "settings.browser.name": "Nombre",
  "settings.browser.package": "Paquete",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "El siguiente estado cambió mientras tanto (otro administrador, un estado nuevo o un equipo): lo que escribió se conserva aquí. Guardarlo sustituye la configuración tal como está ahora, incluido el cambio de otro administrador: vuelva a abrir la configuración para verla primero.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Días",
  "settings.days.help": "Un día en que el equipo estuvo apagado se recupera después de iniciarse.",

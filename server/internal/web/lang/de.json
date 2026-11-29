@@ -278,6 +278,7 @@
  "settings.browser.name": "Name",
  "settings.browser.package": "Paket",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "Der nächste Zustand hat sich inzwischen geändert (ein anderer Administrator, ein neuer Zustand oder ein Computer): Ihre Eingaben bleiben hier erhalten. Speichern ersetzt die Einstellungen, wie sie jetzt sind, einschließlich der Änderung eines anderen Administrators: Öffnen Sie die Einstellungen erneut, um sie zuerst zu sehen.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Tage",
  "settings.days.help": "Ein Tag, an dem der Computer ausgeschaltet war, wird nach dem Start nachgeholt.",

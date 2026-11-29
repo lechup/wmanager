@@ -222,8 +222,8 @@ func limitBody(next http.Handler) http.Handler {
 			// A script or a list typed in a text box, as large as a file of the state may be, its letters %-escaped
 			limit = 3*statements.MaxFile + 64<<10
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
-			// The settings' form: up to 500 apps' patterns and 500 packages' processes, %-escaped
-			limit = 1 << 20
+			// The settings' form: up to 500 apps' patterns and 500 packages' 20 processes each, %-escaped
+			limit = 4 << 20
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

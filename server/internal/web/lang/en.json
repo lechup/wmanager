@@ -278,6 +278,7 @@
  "settings.browser.name": "Name",
  "settings.browser.package": "Package",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "The next state changed meanwhile (another administrator, a new state or a computer): what you typed is kept here. Saving it replaces the settings as they are now, another administrator's change included: open the settings again to see them first.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Days",
  "settings.days.help": "A day the computer was off is caught up after it starts.",

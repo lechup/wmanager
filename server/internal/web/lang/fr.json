@@ -278,6 +278,7 @@
  "settings.browser.name": "Nom",
  "settings.browser.package": "Paquet",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "L'état suivant a changé entre-temps (un autre administrateur, un nouvel état ou un ordinateur) : ce que vous avez saisi est conservé ici. L'enregistrer remplace les paramètres tels qu'ils sont maintenant, y compris la modification d'un autre administrateur : rouvrez les paramètres pour les voir d'abord.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Jours",
  "settings.days.help": "Un jour où l'ordinateur était éteint est rattrapé après son démarrage.",

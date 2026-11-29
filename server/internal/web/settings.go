@@ -50,6 +50,12 @@ type sourceForm struct {
 	User, Password      string
 }
 
+// empty is a row with no name and no address: the one for a new source, or one emptied to remove its source
+// (its user and password left as they were).
+func (s sourceForm) empty() bool {
+	return strings.TrimSpace(s.Name) == "" && strings.TrimSpace(s.URL) == ""
+}
+
 // maxSources is the rows of sources a form is read for: the state takes 20.
 const maxSources = 40
 
@@ -124,8 +130,8 @@ func (f settingsForm) settings() (verify.Settings, *verify.SettingsError) {
 	}
 	for i, s := range f.Sources {
 		name, url, prio := strings.TrimSpace(s.Name), strings.TrimSpace(s.URL), strings.TrimSpace(s.Priority)
-		if name == "" && url == "" && strings.TrimSpace(s.User) == "" && s.Password == "" {
-			continue // an empty row: the one for a new source, or one emptied to remove it
+		if s.empty() {
+			continue // the row for a new source, or one emptied to remove it
 		}
 		who := name
 		if who == "" { // a source is said by its name: one without is said by its row
@@ -140,7 +146,7 @@ func (f settingsForm) settings() (verify.Settings, *verify.SettingsError) {
 			p = n
 		}
 		st.ChocolateySources = append(st.ChocolateySources, verify.ChocolateySource{Name: name, URL: url, Priority: p,
-			Enabled: s.Enabled, User: s.User, PasswordSecret: s.Password})
+			Enabled: s.Enabled, User: strings.TrimSpace(s.User), PasswordSecret: s.Password})
 	}
 	seen := map[string]bool{}
 	for _, l := range lines(f.Processes) {
@@ -221,13 +227,19 @@ func (s *Server) showSettings(w http.ResponseWriter, r *http.Request, ses auth.S
 	default:
 		p.Form = formOf(n.Draft.Settings)
 	}
-	p.Form.Sources = append(slices.Clone(p.Form.Sources), sourceForm{}) // a row for a new one
+	// the sources, then one row for a new one (a refused form's empty rows not shown again)
+	p.Form.Sources = append(slices.DeleteFunc(slices.Clone(p.Form.Sources), sourceForm.empty), sourceForm{})
 	s.render(w, r, f.status(), "state_settings", &ses, Page{Data: p})
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	typed := readSettingsForm(r)
-	show := func(f *Flash) { s.showSettings(w, r, ses, &typed, false, f) }
+	show := func(f *Flash) {
+		if f.Key == "state.changed" { // what was typed is kept here, not the state as it is now
+			f.Key = "settings.changed"
+		}
+		s.showSettings(w, r, ses, &typed, false, f)
+	}
 	st, se := typed.settings()
 	if se != nil {
 		show(settingsFlash(se))

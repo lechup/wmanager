@@ -15,6 +15,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"filippo.io/edwards25519"
 )
@@ -229,8 +230,12 @@ func checkSignature(key PublicKey, signed, sig []byte) error {
 
 // clip shortens a value quoted into an error, which may come from unsigned input and end up in a log.
 func clip(s string) string {
-	if len(s) > 40 {
-		return s[:40] + "…"
+	if len(s) <= 40 {
+		return s
 	}
-	return s
+	i := 40
+	for i > 0 && !utf8.RuneStart(s[i]) { // not inside a letter
+		i--
+	}
+	return s[:i] + "…"
 }

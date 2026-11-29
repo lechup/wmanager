@@ -278,6 +278,7 @@
  "settings.browser.name": "Název",
  "settings.browser.package": "Balíček",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "Další stav se mezitím změnil (jiný správce, nový stav nebo počítač): co jste zadali, tu zůstalo. Uložení nahradí nastavení, jak je teď, včetně změny jiného správce: otevřete nastavení znovu, abyste je nejprve viděli.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Dny",
  "settings.days.help": "Den, kdy byl počítač vypnutý, se dožene po jeho spuštění.",

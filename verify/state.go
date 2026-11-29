@@ -117,7 +117,12 @@ type SettingsError struct {
 	err          error
 }
 
-func (e *SettingsError) Error() string { return e.err.Error() }
+func (e *SettingsError) Error() string {
+	if e.err == nil { // one the panel's form makes, of a value it couldn't read
+		return "settings: " + e.Field
+	}
+	return e.err.Error()
+}
 func (e *SettingsError) Unwrap() error { return e.err }
 
 // SettingFields are the fields a SettingsError names.
@@ -145,12 +150,14 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 	if len(st.UpdateDays) == 0 {
 		return badSetting("update_days", "", "settings: update_days: at least one day")
 	}
-	seen := map[string]bool{}
+	last := -1
 	for _, d := range st.UpdateDays {
-		if !slices.Contains(Days, d) || seen[d] {
-			return badSetting("update_days", d, "settings: update_days: %q bad or twice", clip(d))
+		// each once, in the week's order: one way to write each choice of days
+		i := slices.Index(Days, d)
+		if i <= last {
+			return badSetting("update_days", d, "settings: update_days: %q bad, twice or out of the week's order", clip(d))
 		}
-		seen[d] = true
+		last = i
 	}
 	if !clock.MatchString(st.UpdateTime) {
 		return badSetting("update_time", "", "settings: update_time %q is not HH:mm", clip(st.UpdateTime))
@@ -168,7 +175,7 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 			return badSetting("source_name", s.Name, "settings: a Chocolatey source's name %q bad or twice", clip(s.Name))
 		}
 		names[strings.ToLower(s.Name)] = true
-		if len(s.URL) > 500 || !printable(s.URL) || !sourceURL.MatchString(s.URL) {
+		if len(s.URL) > 500 || !printable(s.URL) || !sourceURL.MatchString(s.URL) || strings.TrimSpace(s.URL) != s.URL {
 			return badSetting("source_url", s.Name, "settings: Chocolatey source %s: url is not an address, a folder or a share", s.Name)
 		}
 		if s.Priority < 0 || s.Priority > 1000 {
@@ -197,7 +204,7 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 			return badSetting("running_process_map", pkg, "settings: running_process_map: %s: more than 20", pkg)
 		}
 		for _, p := range procs {
-			if !processName.MatchString(p) {
+			if !processName.MatchString(p) || strings.TrimSpace(p) != p {
 				return badSetting("running_process_map", pkg, "settings: running_process_map: %s: process %q", pkg, clip(p))
 			}
 		}

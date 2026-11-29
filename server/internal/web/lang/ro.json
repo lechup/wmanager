@@ -278,6 +278,7 @@
  "settings.browser.name": "Nume",
  "settings.browser.package": "Pachet",
  "settings.browser.progid": "ProgId",
+ "settings.changed": "Starea următoare s-a schimbat între timp (alt administrator, o stare nouă sau un calculator): ce ai tastat a rămas aici. Salvarea înlocuiește setările așa cum sunt acum, inclusiv schimbarea altui administrator: deschide din nou setările ca să le vezi întâi.",
  "settings.chocolatey": "Chocolatey",
  "settings.days": "Zile",
  "settings.days.help": "O zi în care computerul a fost oprit este recuperată după pornirea lui.",

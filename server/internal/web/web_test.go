@@ -2687,9 +2687,48 @@ func TestSettingsEditor(t *testing.T) {
 	if !reflect.DeepEqual(settings(), saved) {
 		t.Fatal("a refused form changed the settings")
 	}
-	// An emptied row removes its source; the defaults fill the form, saved only when sent
+	// A refused form shows its sources and one row more, however often it is refused
+	for range 3 {
+		v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+		v.Set("time", "25:00")
+		owner.post(base, v)
+	}
+	if n := strings.Count(owner.last, `name="source_name"`); n != len(saved.ChocolateySources)+1 {
+		t.Fatalf("%d source rows after refusals", n)
+	}
+	// Values the form doesn't write by default go back unchanged: a source off, with a user, a share, a password
+	nexus := verify.ChocolateySource{Name: "nexus", URL: `\\files\choco share`, Priority: 2, User: "builder", PasswordSecret: "NexusPassword"}
+	owner.get(base)
+	if _, err := statements.EditNext(ctx, e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1], e.panel.draftDefaults(),
+		func(d *verify.StateDraft) error {
+			d.Secrets = append(d.Secrets, "NexusPassword")
+			d.Settings.ChocolateySources = append(d.Settings.ChocolateySources, nexus)
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	before = settings()
+	owner.get(base)
+	owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings"))
+	if !reflect.DeepEqual(settings(), before) {
+		t.Fatalf("sent as it is:\n%+v\n%+v", settings(), before)
+	}
+	// A row emptied of its name and address removes its source, its user and password left as they were
 	owner.get(base)
 	v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	v["source_name"][2], v["source_url"][2] = "", ""
+	owner.post(base, v)
+	if s := settings(); len(s.ChocolateySources) != 2 || s.ChocolateySources[1].Name != "company" {
+		t.Fatalf("the emptied row with its user: %+v", s.ChocolateySources)
+	}
+	// An emptied row removes its source; the defaults fill the form, saved only when sent
+	owner.get(base)
+	v = formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	v["source_name"], v["source_url"] = []string{"chocolatey", "company"}, []string{v["source_url"][0], `\\files\choco`}
+	v["source_priority"], v["source_user"], v["source_password"] = []string{"0", "1"}, []string{"", ""}, []string{"", ""}
+	owner.post(base, v)
+	owner.get(base)
+	v = formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
 	v["source_name"], v["source_url"], v["source_priority"], v["source_user"] = []string{"chocolatey", ""}, []string{v["source_url"][0], ""}, []string{"0", ""}, []string{"", ""}
 	owner.post(base, v)
 	if s := settings(); len(s.ChocolateySources) != 1 || s.ChocolateySources[0].Name != "chocolatey" {
@@ -2712,7 +2751,8 @@ func TestSettingsEditor(t *testing.T) {
 	owner.get("/c/" + acme + "/state/groups")
 	owner.post("/c/"+acme+"/state/groups/new", url.Values{"name": {"office"}, "seen": {seenRe.FindStringSubmatch(owner.last)[1]}})
 	v.Set("admin_account", "late")
-	if code, _ := owner.post(base, v); code != http.StatusConflict || !strings.Contains(owner.last, `value="late"`) {
+	if code, _ := owner.post(base, v); code != http.StatusConflict || !strings.Contains(owner.last, `value="late"`) ||
+		!strings.Contains(owner.last, "what you typed is kept here") {
 		t.Fatalf("a stale form: %d", code)
 	}
 	// A person sees nothing, and saves nothing
