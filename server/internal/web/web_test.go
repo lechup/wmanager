@@ -2780,3 +2780,92 @@ func TestSettingsMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretsEditor(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	ctx := context.Background()
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	secrets := func() []string {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft.Secrets
+	}
+	owner.get(base + "/secrets")
+	if !strings.Contains(owner.last, "The state has no secrets") {
+		t.Fatal("no secrets")
+	}
+	// Scripts declaring secrets the state hasn't: said, one click adds each
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"office"}})
+	owner.get(base + "/script?group=office&folder=jobs/daily")
+	post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"backup.ps1"},
+		"text": {"# wmanager-secrets: BackupToken, Wifi\nWrite-Output 1"}})
+	owner.get(base + "/script?group=office&folder=logon")
+	post("/script", url.Values{"group": {"office"}, "folder": {"logon"}, "name": {"10-drive.ps1"}, "text": {"# wmanager-secrets: WIFI\nWrite-Output 2"}})
+	owner.get(base + "/secrets")
+	for _, w := range []string{"Declared by scripts, not in the state", "<code>BackupToken</code>", "groups/office/jobs/daily/backup.ps1",
+		"groups/office/logon/10-drive.ps1"} {
+		if !strings.Contains(owner.last, w) {
+			t.Fatalf("no %q:\n%.3000s", w, owner.last)
+		}
+	}
+	post("/secrets/add", url.Values{"name": {"Wifi"}})
+	post("/secrets/add", url.Values{"name": {"Nexus_Password"}})
+	if got := secrets(); !reflect.DeepEqual(got, []string{"Nexus_Password", "Wifi"}) {
+		t.Fatalf("%v", got)
+	}
+	// Wifi is declared by both scripts (regardless of case); Nexus_Password by none yet
+	if !strings.Contains(owner.last, "<code>Wifi</code></td>\n  <td><code>groups/office/jobs/daily/backup.ps1</code><br><code>groups/office/logon/10-drive.ps1</code>") ||
+		!strings.Contains(owner.last, "nothing yet") {
+		t.Fatalf("what uses each:\n%.3000s", owner.last)
+	}
+	for _, c := range []struct{ name, want string }{{"wifi", "has a secret of this name already"}, {"9lives", "A secret&#39;s name is a letter"}} {
+		if code, _ := post("/secrets/add", url.Values{"name": {c.name}}); code != http.StatusBadRequest || !strings.Contains(owner.last, c.want) {
+			t.Fatalf("%s: %d", c.name, code)
+		}
+	}
+	// One a package source's password is stays, said so
+	owner.get(base + "/settings")
+	v := formOfPage(t, owner.last, base+"/settings")
+	v["source_password"] = []string{"Nexus_Password", ""}
+	owner.post(base+"/settings", v)
+	owner.get(base + "/secrets")
+	if !strings.Contains(owner.last, "the password of the package source chocolatey") {
+		t.Fatal("the source's password isn't said")
+	}
+	if code, _ := post("/secrets/remove", url.Values{"name": {"Nexus_Password"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "password of the package source chocolatey: change") {
+		t.Fatalf("a source's password removed: %d", code)
+	}
+	owner.get(base + "/secrets")
+	post("/secrets/remove", url.Values{"name": {"WIFI"}})
+	if got := secrets(); !reflect.DeepEqual(got, []string{"Nexus_Password"}) {
+		t.Fatalf("%v", got)
+	}
+	if code, _ := post("/secrets/remove", url.Values{"name": {"Wifi"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "no such secret") {
+		t.Fatalf("removed twice: %d", code)
+	}
+	// A person sees and changes nothing
+	seen := seenRe.FindStringSubmatch(owner.last)[1]
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get(base + "/secrets"); code != http.StatusForbidden {
+		t.Fatalf("a person sees the secrets: %d", code)
+	}
+	if code, _ := person.post(base+"/secrets/add", url.Values{"name": {"Mine"}, "seen": {seen}}); code != http.StatusForbidden {
+		t.Fatalf("a person adds a secret: %d", code)
+	}
+}

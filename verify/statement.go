@@ -709,6 +709,15 @@ func checkNames(what string, names []string, max int) error {
 
 // checkSecretNames checks a list of secret names: each as scripts declare it, each once regardless of case (each
 // becomes an environment variable, and Windows doesn't tell their case apart), at most max.
+// CheckSecretName checks a secret's name as the state takes it: a letter, then letters, digits and _, at most 64
+// (a script gets its value as WMANAGER_SECRET_<NAME>).
+func CheckSecretName(name string) error {
+	if !secretName.MatchString(name) {
+		return bad("secret %q is not a secret's name", clip(name))
+	}
+	return nil
+}
+
 func checkSecretNames(what string, names []string, max int) error {
 	if len(names) > max {
 		return bad("%s: more than %d", what, max)
