@@ -3,6 +3,7 @@ package statements
 import (
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -210,5 +211,55 @@ func TestLibraryPath(t *testing.T) {
 	d.Files["groups/office/scripts/95-z.ps1"] = h
 	if _, err := LibraryPath(d, "office", "script", "", "power", "scripts"); !errors.Is(err, ErrNoRoom) {
 		t.Fatalf("no number left: %v", err)
+	}
+}
+
+func TestVersionEdits(t *testing.T) {
+	d := verify.StateDraft{Settings: verify.DefaultSettings(), Version: verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("a", 64)}},
+		Files: map[string]string{"groups/Pilot/choco-reqs.txt": strings.Repeat("b", 64)}}.Filled()
+	if err := SetRelease(&d, strings.Repeat("AB", 32)); err != nil || d.Release != strings.Repeat("ab", 32) {
+		t.Fatalf("%v %q", err, d.Release)
+	}
+	if SetRelease(&d, "ab") == nil || SetRelease(&d, strings.Repeat("zz", 32)) == nil {
+		t.Fatal("a release that isn't a SHA-256")
+	}
+	// The same version keeps its files; another has none until stage 6
+	if err := SetVersion(&d, "v1.0.0"); err != nil || len(d.Version.Files) != 1 {
+		t.Fatalf("the same version: %v %v", err, d.Version.Files)
+	}
+	if err := SetVersion(&d, "v1.1.0"); err != nil || d.Version.Name != "v1.1.0" || len(d.Version.Files) != 0 {
+		t.Fatalf("another version: %v %+v", err, d.Version)
+	}
+	if SetVersion(&d, "1.1") == nil {
+		t.Fatal("a version that isn't a tag")
+	}
+	// A group's own: the draft's spelling kept, one per group regardless of case, a new group named for it
+	if err := SetGroupVersion(&d, "pilot", "v1.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetGroupVersion(&d, "PILOT", "v1.2.1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetGroupVersion(&d, "lab", "v1.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]verify.GroupVersion{"Pilot": {Name: "v1.2.1", Files: map[string]string{}}, "lab": {Name: "v1.3.0", Files: map[string]string{}}}
+	if !reflect.DeepEqual(d.Version.Groups, want) {
+		t.Fatalf("%+v", d.Version.Groups)
+	}
+	if !hasGroup(&d, "LAB") {
+		t.Fatal("a group named only for its version isn't a group")
+	}
+	if SetGroupVersion(&d, "a b", "v1.0.0") == nil || SetGroupVersion(&d, "lab", "latest") == nil {
+		t.Fatal("a bad group or version")
+	}
+	if err := RemoveGroupVersion(&d, "LAB"); err != nil || len(d.Version.Groups) != 1 {
+		t.Fatalf("%v %+v", err, d.Version.Groups)
+	}
+	if err := RemoveGroupVersion(&d, "lab"); !errors.Is(err, ErrNoVersion) {
+		t.Fatalf("removed twice: %v", err)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
 	}
 }

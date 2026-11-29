@@ -17,7 +17,7 @@
   <button{{if .Problem}} disabled{{end}}>{{t "state.send"}}</button>
 </form>
 {{with .Next.Draft}}
-<h2>{{t "state.release"}}</h2>
+<h2>{{t "state.release"}} <a href="/c/{{$.Data.Company.ID}}/state/version" class="muted">({{t "version.edit"}})</a></h2>
 <p>{{t "state.version"}} <code>{{if .Version.Name}}{{.Version.Name}}{{else}}—{{end}}</code></p>
 <p>{{t "state.certificate"}} <code>{{if .Release}}{{.Release}}{{else}}—{{end}}</code></p>
 <h2>{{t "state.groups"}}</h2>

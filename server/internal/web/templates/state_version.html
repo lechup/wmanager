@@ -1,0 +1,47 @@
+{{define "title"}}{{t "version.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "version.title"}}</h1>
+<p class="muted">{{t "version.intro"}}</p>
+{{with .Flash}}<p class="error" role="alert">{{t .Key}}</p>{{end}}
+{{$id := .Company.ID}}{{$seen := .Next.Seen}}
+
+<h2>{{t "version.release"}}</h2>
+<p>{{t "version.current"}} <code class="link">{{if .Next.Draft.Release}}{{.Next.Draft.Release}}{{else}}—{{end}}</code></p>
+{{if .Server.Release}}
+<p>{{t "version.server" .Server.Version}} <code class="link">{{.Server.Release}}</code>{{with .Server.Subject}}<br><span class="muted">{{.}}, {{t "version.until" ($.Data.Server.Until.Format "2006-01-02")}}</span>{{end}}</p>
+{{if .Same}}<p class="ok">{{t "version.same"}}</p>{{else}}
+{{if and .Next.Draft.Release (not .SameCert)}}<p class="error">{{t "version.othercert"}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/state/version/release" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <input type="hidden" name="use" value="server"><button>{{t "version.useserver" .Server.Version}}</button></form>{{end}}
+{{else}}<p class="muted">{{t "version.noserverhere"}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/state/version/release" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "version.certfile"}} <input type="file" name="certificate" accept=".cer,.crt,.pem,.der"></label>
+  <button>{{t "version.setcert"}}</button></form>
+<form method="post" action="/c/{{$id}}/state/version/release" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "version.fingerprint"}} <input name="fingerprint" size="70" spellcheck="false" autocomplete="off"></label>
+  <button>{{t "version.setcert"}}</button></form>
+<p class="muted">{{t "version.releasehelp"}}</p>
+
+<h2>{{t "version.version"}}</h2>
+<form method="post" action="/c/{{$id}}/state/version/name" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "version.name"}} <input name="name" value="{{.Next.Draft.Version.Name}}" pattern="v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.\-]+)?" required></label>
+  <button>{{t "version.save"}}</button></form>
+<p class="muted">{{t "version.versionhelp"}}</p>
+
+<h2>{{t "version.groups"}}</h2>
+<p class="muted">{{t "version.groupshelp"}}</p>
+{{if .Groups}}<table>
+  <thead><tr><th>{{t "version.group"}}</th><th>{{t "version.name"}}</th><th></th></tr></thead>
+  <tbody>{{range .Groups}}<tr><td><code>{{.Group}}</code></td><td><code>{{.Name}}</code></td>
+  <td><form method="post" action="/c/{{$id}}/state/version/group/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+    <input type="hidden" name="group" value="{{.Group}}"><button>{{t "version.removegroup"}}</button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "version.nogroups"}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/state/version/group" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "version.group"}} <input name="group" list="groupnames" required></label>
+  <datalist id="groupnames">{{range .Names}}<option value="{{.}}">{{end}}</datalist>
+  <label>{{t "version.name"}} <input name="name" pattern="v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.\-]+)?" required></label>
+  <button>{{t "version.setgroup"}}</button></form>
+{{end}}
+{{end}}

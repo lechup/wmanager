@@ -158,6 +158,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/state/script", s.full(s.saveScript))
 	mux.HandleFunc("POST /c/{company}/state/script/remove", s.full(s.removeScript))
 	mux.HandleFunc("GET /c/{company}/state/library", s.full(s.libraryPage))
+	mux.HandleFunc("GET /c/{company}/state/version", s.full(s.versionPage))
+	mux.HandleFunc("POST /c/{company}/state/version/release", s.full(s.setRelease))
+	mux.HandleFunc("POST /c/{company}/state/version/name", s.full(s.setVersion))
+	mux.HandleFunc("POST /c/{company}/state/version/group", s.full(s.setGroupVersion))
+	mux.HandleFunc("POST /c/{company}/state/version/group/remove", s.full(s.removeGroupVersion))
 	mux.HandleFunc("POST /c/{company}/state/library/add", s.full(s.addLibrary))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))

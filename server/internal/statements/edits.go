@@ -1,6 +1,7 @@
 package statements
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -463,4 +464,70 @@ func LibraryPath(d verify.StateDraft, group, kind, every, name, folder string) (
 		return "", ErrNoRoom
 	}
 	return fmt.Sprintf("groups/%s/%s/%02d-%s.ps1", g.Name, folder, next, name), nil
+}
+
+// --- the version and the release
+
+// ErrNoVersion is a group with no version of its own to remove.
+var ErrNoVersion = errors.New("statements: the group has no version of its own")
+
+// SetRelease sets the release certificate the computers accept, by the SHA-256 of its DER (hex).
+func SetRelease(d *verify.StateDraft, hash string) error {
+	hash = strings.ToLower(hash)
+	if b, err := hex.DecodeString(hash); err != nil || len(b) != 32 {
+		return fmt.Errorf("%w: release: not a SHA-256", verify.ErrStatement)
+	}
+	d.Release = hash
+	return nil
+}
+
+// SetVersion sets wmanager's version of every computer without one of its own groups'. A version's files are
+// the release's; until stage 6 fills them in, a new version has none.
+func SetVersion(d *verify.StateDraft, name string) error {
+	if err := verify.CheckVersion(name); err != nil {
+		return err
+	}
+	if d.Version.Name != name {
+		d.Version.Name, d.Version.Files = name, map[string]string{}
+	}
+	return nil
+}
+
+// SetGroupVersion gives a group a version of its own, as today's version.psd1 Groups do: a group may be named
+// only for it. The group keeps the spelling the draft has, if it names it.
+func SetGroupVersion(d *verify.StateDraft, group, name string) error {
+	if err := verify.CheckGroupName(group); err != nil {
+		return err
+	}
+	if err := verify.CheckVersion(name); err != nil {
+		return err
+	}
+	if g, ok := findGroup(*d, group); ok {
+		group = g.Name
+	}
+	if d.Version.Groups == nil {
+		d.Version.Groups = map[string]verify.GroupVersion{}
+	}
+	for g, v := range d.Version.Groups {
+		if strings.EqualFold(g, group) {
+			if v.Name == name {
+				return nil
+			}
+			delete(d.Version.Groups, g)
+		}
+	}
+	d.Version.Groups[group] = verify.GroupVersion{Name: name, Files: map[string]string{}}
+	return nil
+}
+
+// RemoveGroupVersion takes a group's own version away: its computers take the version of their next group that
+// has one, or the company's.
+func RemoveGroupVersion(d *verify.StateDraft, group string) error {
+	for g := range d.Version.Groups {
+		if strings.EqualFold(g, group) {
+			delete(d.Version.Groups, g)
+			return nil
+		}
+	}
+	return ErrNoVersion
 }
