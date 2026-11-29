@@ -133,29 +133,39 @@ function Get-WmManagementSettings {
 # verified copy to state\managed (its files under files\), and `wmanager-agent verify` checks the copy and prints the
 # computer's view of it, which is all the payload acts on; the management source of the configuration isn't read.
 
-$script:WmAgentExe = if ($env:ProgramFiles) { Join-Path $env:ProgramFiles 'wmanager\wmanager-agent.exe' } else { '' }
+# The 64-bit Program Files, also from a 32-bit PowerShell; Program Files is the administrators' only, so the program
+# there is the agent's
+$script:WmAgentExe = ''
+foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
+    if ($pf) { $script:WmAgentExe = Join-Path $pf 'wmanager\wmanager-agent.exe'; break }
+}
 $script:WmContentDir = $null   # where the content's files are: the copy itself, or the agent's copy's files\
 $script:WmAgentMode = $null
 
-# Whether wmanager-agent manages this computer: its program installed, and its folder as it makes it (Test-WmAgentFolder:
-# one a user could have made doesn't count).
+# Whether wmanager-agent manages this computer: its program installed. Then nothing of the configuration's source
+# runs, whatever happens to the agent's copy: `verify` checks the agent's folder and the copy, and when they don't
+# check, nothing runs.
 function Test-WmAgentMode {
     if ($null -eq $script:WmAgentMode) {
-        $script:WmAgentMode = [bool]($script:WmAgentExe -and (Test-Path -LiteralPath $script:WmAgentExe -PathType Leaf) -and
-            (Test-WmAgentFolder (Join-Path $script:WmStateDir 'agent')))
+        $script:WmAgentMode = [bool]($script:WmAgentExe -and (Test-Path -LiteralPath $script:WmAgentExe -PathType Leaf))
     }
     return $script:WmAgentMode
 }
 
-# The settings of the management for the agent's state: the time limits of the state's settings (today's when its
-# copy can't be read: the content says why, where it is used).
+# Whether the agent has applied no state yet (a computer just enrolled): nothing to run, nothing wrong.
+function Test-WmAgentWaiting {
+    return (-not (Test-Path -LiteralPath (Join-Path $script:WmManagedDir 'state.json') -PathType Leaf))
+}
+
+# The settings of the management for the agent's state: the time limits of the state's settings, from the view read
+# in this run (today's until one is: the content reads it, under the lock, before it runs anything).
 function Get-WmAgentSettings {
     $m = @{ Agent = $true; ScriptTimeoutMinutes = 15; JobTimeoutMinutes = 10 }
-    try {
-        $st = (Get-WmAgentView).Settings
+    if ($script:WmAgentView) {
+        $st = $script:WmAgentView.Settings
         $m.ScriptTimeoutMinutes = [int]$st.script_timeout_minutes
         $m.JobTimeoutMinutes = [int]$st.job_timeout_minutes
-    } catch { }
+    }
     return $m
 }
 
@@ -196,12 +206,14 @@ function Invoke-WmAgentVerify {
     $psi.Arguments = 'verify'
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding $false
     $psi.StandardErrorEncoding = New-Object Text.UTF8Encoding $false
     $p = [Diagnostics.Process]::Start($psi)
     try {
+        $p.StandardInput.Close()   # nothing to read: it never waits for a key
         $out = $p.StandardOutput.ReadToEndAsync()
         $err = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit(120000)) {

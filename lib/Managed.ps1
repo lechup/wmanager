@@ -528,10 +528,16 @@ function Resolve-WmManagedContent {
 # order the agent gives them, the files under the copy's files\, each package list checked against its hash as it is
 # read. No version of wmanager: its own updates by the state come with stage 6.
 function Resolve-WmAgentContent {
-    try { $view = Get-WmAgentView }
+    if (Test-WmAgentWaiting) {
+        Write-WmLog -Key 'managed.agent_waiting' -Level warn
+        return [pscustomobject]@{ Serial = 0; Groups = @(); Requirements = @(); Scripts = @(); Jobs = @(); LogonScripts = @()
+                                  EventScripts = @(); Wmanager = $null }
+    }
+    # Read again here, under the lock the agent swaps its copy under: the view and the files are of one copy
+    try { $view = Get-WmAgentView -Again }
     catch {
         Write-WmLog -Key 'managed.agent_no_state' -Arguments @(Get-WmErrorText $_) -Level error
-        throw (New-WmError 'managed.no_verified_copy')
+        throw (New-WmError 'managed.agent_no_copy')
     }
     $script:WmContentDir = Join-Path $script:WmManagedDir 'files'
     Write-WmManagedNote -Key 'managed.agent_state' -Arguments @($view.Serial, $view.Admins, $view.Files.Count)
@@ -612,8 +618,9 @@ function Get-WmRequirements {
 function Test-WmManagementConfig {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [Parameter(Mandatory = $true)][string]$ConfigDir)
     $settings = Get-WmManagementSettings $Config
-    if (-not $settings -or $settings.Agent) { return }
+    if (-not $settings) { return }
     $null = Get-WmSecrets $Config
+    if ($settings.Agent) { return }   # no source and certificate of its own: the agent's state
     $cert = Get-WmSigningCertificate -Config $Config -Dir $ConfigDir
     Write-WmLog -Key 'managed.source_info' -Arguments @($settings.Source, $settings.SourceId, $cert.Subject, $cert.Thumbprint)
 }
@@ -821,7 +828,7 @@ function Invoke-WmGroupScripts {
     try { Save-WmTabState -Path $script:WmScriptsState -Map $done; Save-WmTabState -Path $script:WmScriptsFailed -Map $failed } catch { }
     if ($scripts.Count -eq 0) { Write-WmManagedNote -Key 'managed.no_scripts'; return }
 
-    $timeout = [int]$settings.ScriptTimeoutMinutes
+    $timeout = [int](Get-WmManagementSettings $Config).ScriptTimeoutMinutes   # the agent's state's, now that it is read
     if ($timeout -le 0) { $timeout = 15 }
     $secrets = Get-WmSecrets $Config
     $mask = [string[]]@($secrets.Values)
@@ -986,7 +993,7 @@ function Get-WmVerifiedGroups {
         # Asked again each time: at startup the agent may not have applied a state yet
         try { $view = Get-WmAgentView -Again } catch { return $null }
         $script:WmContentDir = Join-Path $script:WmManagedDir 'files'
-        return [pscustomobject]@{ Files = $view.Files; Groups = @($view.Groups); Settings = $settings }
+        return [pscustomobject]@{ Files = $view.Files; Groups = @($view.Groups); Settings = (Get-WmAgentSettings) }
     }
     $cert = Get-WmSigningCertificate -Config $Config -Dir $script:WmRoot
     $trusted = @($cert.Thumbprint)

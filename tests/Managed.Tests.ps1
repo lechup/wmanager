@@ -1039,6 +1039,7 @@ Describe 'The state wmanager-agent applied' {
         $job = Add-StateFile 'groups/office/jobs/daily/report.ps1' "exit 0`r`n"
         $script:stateFiles = @{ 'choco-reqs.txt' = $common; 'groups/office/choco-reqs.txt' = $list
                                 'groups/office/scripts/10-hello.ps1' = $script1; 'groups/office/jobs/daily/report.ps1' = $job }
+        [IO.File]::WriteAllText((Join-Path $script:WmManagedDir 'state.json'), '{}')   # a state applied
         Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles); Errors = '' } }
     }
     AfterAll {
@@ -1047,7 +1048,12 @@ Describe 'The state wmanager-agent applied' {
     }
 
     It 'takes the settings of the management from the state, whatever the configuration names' {
-        $m = Get-WmManagementSettings @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid } }
+        $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid } }
+        # Before the content is read (under the lock), today's: nothing is asked of the agent outside the lock
+        (Get-WmManagementSettings $cfg).ScriptTimeoutMinutes | Should -Be 15
+        Should -Invoke Invoke-WmAgentVerify -Times 0 -Exactly
+        $null = Get-WmManagedContent -Config $cfg
+        $m = Get-WmManagementSettings $cfg
         $m.Agent | Should -BeTrue
         $m.ScriptTimeoutMinutes | Should -Be 7
         $m.JobTimeoutMinutes | Should -Be 3
@@ -1087,9 +1093,18 @@ Describe 'The state wmanager-agent applied' {
 
     It 'runs nothing when the agent refuses its copy, and says why' {
         Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 1; Output = ''; Errors = "verify: no state applied`r`n" } }
-        { Get-WmManagedContent -Config @{} } | Should -Throw 'No verified version*'
+        { Get-WmManagedContent -Config @{} } | Should -Throw 'No state of the company that wmanager-agent verified*'
         $script:log | Should -Contain 'No state wmanager-agent verified: wmanager-agent refused the copy of the state: verify: no state applied'
         (Get-WmManagementSettings @{}).ScriptTimeoutMinutes | Should -Be 15
+    }
+
+    It 'runs nothing, and says it is waiting, before the agent has applied a state' {
+        Remove-Item -LiteralPath (Join-Path $script:WmManagedDir 'state.json')
+        $c = Get-WmManagedContent -Config @{}
+        @($c.Scripts).Count + @($c.Jobs).Count + @($c.Requirements).Count + @($c.Groups).Count | Should -Be 0
+        $script:log | Should -Contain 'wmanager-agent has applied no state of the company yet (the computer was just enrolled, or the state doesn''t list it yet): nothing to run.'
+        Should -Invoke Invoke-WmAgentVerify -Times 0 -Exactly
+        (Get-WmManagementSettings @{}).Agent | Should -BeTrue   # its tasks stay: the state comes later
     }
 
     It 'doesn''t run a script changed after the agent verified it' {
@@ -1110,5 +1125,6 @@ Describe 'The state wmanager-agent applied' {
         $v = Get-WmVerifiedGroups -Config @{}
         @($v.Groups) | Should -Be @('office')
         $v.Files.Count | Should -Be 4
+        Get-WmScriptTimeout $v.Settings | Should -Be 7   # the time limit of the state just read, not of the failure before
     }
 }

@@ -278,6 +278,12 @@ var procGetConsoleProcessList = windows.NewLazySystemDLL("kernel32.dll").NewProc
 // pauseIfOwnConsole waits for Enter when the console is this program's own (started by a double click): its
 // window would close before the last words could be read.
 func pauseIfOwnConsole(c *console.Console) {
+	// Not when its input or output isn't the console: the payload runs `verify` with both redirected (and a console
+	// of its own, which CreateNoWindow gives it), and reads its output whole
+	var mode uint32
+	if windows.GetConsoleMode(windows.Stdin, &mode) != nil || windows.GetConsoleMode(windows.Stdout, &mode) != nil {
+		return
+	}
 	var pids [2]uint32
 	n, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&pids[0])), 2)
 	if n == 1 {
