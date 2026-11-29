@@ -68,7 +68,10 @@ party id no web page can claim.
   with today's defaults shown and a link that fills them in; checked as a state's are, `verify.CheckSettings`, a
   setting at fault said by its field with what was typed kept), and the **version and the release** (the release
   certificate the computers accept: the server's own in one click, or another by its certificate or its SHA-256,
-  the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions).
+  the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions), and the
+  **secrets' names** (each with the scripts that declare it and the package source whose password it is, if one; the
+  names the scripts declare that the state hasn't, each added in one click; one a source's password is not removed;
+  their values typed in `wmanager-sign`).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never

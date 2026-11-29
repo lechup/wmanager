@@ -531,3 +531,47 @@ func RemoveGroupVersion(d *verify.StateDraft, group string) error {
 	}
 	return ErrNoVersion
 }
+
+// --- the secrets' names
+
+// Errors of the secrets' names.
+var (
+	ErrSecretTaken = errors.New("statements: a secret of that name is in the state")
+	ErrNoSecret    = errors.New("statements: no such secret")
+)
+
+// SecretInUse is a secret a package source's password is: it can't be removed while the source names it.
+type SecretInUse struct{ Source string }
+
+func (e *SecretInUse) Error() string {
+	return "statements: the password of the package source " + e.Source
+}
+
+// AddSecret adds a secret's name (its value is typed in wmanager-sign), once regardless of case, as the computers
+// take the names.
+func AddSecret(d *verify.StateDraft, name string) error {
+	if err := verify.CheckSecretName(name); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(d.Secrets, func(s string) bool { return strings.EqualFold(s, name) }) {
+		return ErrSecretTaken
+	}
+	d.Secrets = append(slices.Clone(d.Secrets), name)
+	slices.Sort(d.Secrets)
+	return nil
+}
+
+// RemoveSecret removes a secret's name, regardless of case; not one a package source's password is.
+func RemoveSecret(d *verify.StateDraft, name string) error {
+	i := slices.IndexFunc(d.Secrets, func(s string) bool { return strings.EqualFold(s, name) })
+	if i < 0 {
+		return ErrNoSecret
+	}
+	for _, src := range d.Settings.ChocolateySources {
+		if src.PasswordSecret == d.Secrets[i] {
+			return &SecretInUse{Source: src.Name}
+		}
+	}
+	d.Secrets = slices.Delete(slices.Clone(d.Secrets), i, i+1)
+	return nil
+}

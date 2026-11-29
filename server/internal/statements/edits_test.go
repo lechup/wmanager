@@ -214,6 +214,33 @@ func TestLibraryPath(t *testing.T) {
 	}
 }
 
+func TestSecretEdits(t *testing.T) {
+	d := verify.StateDraft{Settings: verify.DefaultSettings(), Secrets: []string{"Wifi"}}.Filled()
+	if err := AddSecret(&d, "Token"); err != nil || !reflect.DeepEqual(d.Secrets, []string{"Token", "Wifi"}) {
+		t.Fatalf("%v %v", err, d.Secrets)
+	}
+	if err := AddSecret(&d, "WIFI"); !errors.Is(err, ErrSecretTaken) {
+		t.Fatalf("a name twice regardless of case: %v", err)
+	}
+	if AddSecret(&d, "1x") == nil || AddSecret(&d, "a-b") == nil || AddSecret(&d, strings.Repeat("a", 65)) == nil {
+		t.Fatal("a bad name added")
+	}
+	d.Settings.ChocolateySources[0].PasswordSecret = "Token"
+	var inUse *SecretInUse
+	if err := RemoveSecret(&d, "token"); !errors.As(err, &inUse) || inUse.Source != "chocolatey" {
+		t.Fatalf("a source's password removed: %v", err)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveSecret(&d, "wifi"); err != nil || !reflect.DeepEqual(d.Secrets, []string{"Token"}) {
+		t.Fatalf("%v %v", err, d.Secrets)
+	}
+	if err := RemoveSecret(&d, "wifi"); !errors.Is(err, ErrNoSecret) {
+		t.Fatalf("removed twice: %v", err)
+	}
+}
+
 func TestVersionEdits(t *testing.T) {
 	d := verify.StateDraft{Settings: verify.DefaultSettings(), Version: verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("a", 64)}},
 		Files: map[string]string{"groups/Pilot/choco-reqs.txt": strings.Repeat("b", 64)}}.Filled()
