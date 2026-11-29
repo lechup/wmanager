@@ -7,6 +7,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY verify/ verify/
 COPY internal/ internal/
+# The library of this release, built in (package library)
+COPY library/ library/
 COPY server/ server/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -buildid=" -o /out/wmanager-server ./server/cmd/wmanager-server
 # The folder of the files added with wmanager-sign add-file: the kit's volume files-data takes its owner from it
