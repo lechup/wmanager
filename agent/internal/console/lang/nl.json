@@ -38,7 +38,7 @@
  "uninstall.cancelled": "Er is niets verwijderd.",
  "uninstall.confirm": "wmanager-agent van deze computer verwijderen: zijn service, zijn sleutel en zijn map? Hij moet daarna opnieuw geregistreerd worden. Typ %s om hem te verwijderen:",
  "uninstall.done": "Verwijderd. Verwijder de computer ook op de pagina van het bedrijf.",
- "usage": "Gebruik: wmanager-agent [enroll | status | uninstall] [-server adres] [-lang code]",
+ "usage": "Gebruik: wmanager-agent [enroll | status | verify | uninstall] [-server adres] [-lang code]",
  "word.y": "j",
  "word.yes": "ja"
 }

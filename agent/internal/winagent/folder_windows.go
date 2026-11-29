@@ -35,6 +35,26 @@ func Folder() (string, error) {
 	return filepath.Join(pd, "wmanager", "state", "agent"), nil
 }
 
+// ManagedFolder is the verified copy's folder: C:\ProgramData\wmanager\state\managed, where today's payload keeps
+// its verified copy too (docs/state.md, "On the computer").
+func ManagedFolder() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", fmt.Errorf("ProgramData: %w", err)
+	}
+	return filepath.Join(pd, "wmanager", "state", "managed"), nil
+}
+
+// CheckCopy checks the verified copy's folder and its state before its view is given: neither a link, each owned
+// by SYSTEM or the administrators, and only they may change them. Its files are checked against their hashes by
+// what reads them.
+func CheckCopy(managed string) error {
+	if err := checkOne(managed); err != nil {
+		return err
+	}
+	return checkOne(filepath.Join(managed, "state.json"))
+}
+
 // ErrFolder is a folder that isn't SYSTEM's and the administrators' only, or isn't a folder of its own (a junction,
 // a link): the agent trusts nothing in it.
 var ErrFolder = errors.New("the agent's folder is not SYSTEM's and the administrators' only")

@@ -38,7 +38,7 @@
  "uninstall.cancelled": "Nic nebylo odebráno.",
  "uninstall.confirm": "Odebrat wmanager-agent z tohoto počítače: jeho službu, klíč a složku? Bude nutné ho znovu zaregistrovat. Zadejte %s pro odebrání:",
  "uninstall.done": "Odebráno. Odeberte počítač i na stránce firmy.",
- "usage": "Použití: wmanager-agent [enroll | status | uninstall] [-server adresa] [-lang kód]",
+ "usage": "Použití: wmanager-agent [enroll | status | verify | uninstall] [-server adresa] [-lang kód]",
  "word.y": "a",
  "word.yes": "ano"
 }

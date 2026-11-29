@@ -103,7 +103,7 @@ checks each against its hash, and only then writes the **verified copy** to `C:\
 folder (`state\agent\applied.json`: the statement's hash and position), where putting an old copy of `managed` back
 can't change the record. A server that withholds the files keeps the computer on the state it applied before, and
 the agent asks again, also after a restart. Its poll says both positions (held and applied, a change of
-[The agent's protocol](agent.md) in 4b-1), so the panel can show a computer that holds a newer state than it runs;
+[The agent's protocol](agent.md) in 4b-1's last part), so the panel can show a computer that holds a newer state than it runs;
 `wmanager-sign`'s check of a newer state reported by the computers uses the held one.
 
 ```
@@ -142,7 +142,9 @@ those it declares, masked in its output. A Chocolatey source's password is such 
 4. **4a-3 scripts, jobs and triggers** in the panel, with the comment lines' parser in Go.
 5. **4a-4 the library, the settings, the version and the secrets' names** in the panel; the library in
    `wmanager-sign`.
-6. **4b-2 the payload on the JSON copy** and the settings from the state.
+6. **4b-2 the payload on the JSON copy** and the settings from the state; provisioning's reset of the folders'
+   security (`Set-WmFolderAcl`, `icacls ... /reset /T`) must leave `state\agent` and the copy as the agent made them
+   (SYSTEM's and the administrators' only), or the agent refuses its folder.
 7. **4b-3 secrets:** the values served by the computer's groups, kept with DPAPI, given to the scripts.
 8. **4a-5 people and their rights:** their keys and rights in the panel and `wmanager-sign`, and the agent's check of
    a person's job or stop (stage 5 runs them).

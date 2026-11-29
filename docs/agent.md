@@ -146,6 +146,32 @@ redirect is followed: it would send the token or a signed request elsewhere. A s
 waits 5 minutes. Each wait is a half to one and a half of its time, so that a room of computers doesn't ask at
 once.
 
+## The verified copy
+
+The state held is **applied** before each poll while it isn't yet ([On the computer](state.md#on-the-computer)):
+every file its groups name (`verify.State.FilesOf`) is taken from the copy before when that has it unchanged
+(checked again against its hash), else fetched ([Fetching a state's files](#fetching-a-states-files)), and written to
+`C:\ProgramData\wmanager\state\managed.new` (SYSTEM's and the administrators' only, what is in it inheriting that),
+with `state.json`, the signed state as taken. Then, under the payload's lock (`Global\wmanager-run`, waited for 2
+minutes at most), it is put in the place of `managed`, whole: the one before set aside as `managed.old-<time>` and
+removed if it can be (a program started from it may still hold it; it is removed later), a swap cut short put back
+first. It is recorded in the agent's folder as `applied.json` (the statement's SHA-256 and position), where putting
+an old copy back can't change the record; a copy removed, or not the one recorded (put in its place by today's
+payload, say), is written again. A file that can't be fetched (a server withholding it, a disk full) leaves the copy
+before as it was, and the files fetched before it in `managed.new` for the next attempt (each checked again as it
+is taken): a server withholding one file can't have the others fetched again and again. The next attempt comes
+after the poll under way, at the earliest 5 seconds later, twice as long each time up to 5 minutes, at once for a
+newer state. Applying comes before the poll: a large file delays the news while it comes.
+
+`wmanager-agent verify`, which the payload runs as SYSTEM before it acts on the copy, checks the agent's folder and
+the copy's (neither a link, both SYSTEM's and the administrators' only), the agent's chain from its first list, the
+copy's state under the admin list it names and naming this server, and that it is the state applied. It prints the
+computer's view of it as JSON (`agent.Copy`): the statement's hash and position, the computer's id and name, whether
+the state lists it, its groups in order, the files it has (by path under `managed\files`, with their SHA-256), the
+wmanager version it takes and the settings. The payload acts on that view only, not on `state.json` read again, and
+checks each file's hash as it reads it. It exits with 1, the reason on stderr, when anything doesn't check.
+`uninstall` removes the copy with the agent's folder.
+
 ## The program on Windows
 
 `wmanager-agent.exe` (`agent/cmd/wmanager-agent`) is one program, run by a person at the computer and by Windows as

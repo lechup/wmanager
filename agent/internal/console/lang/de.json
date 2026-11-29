@@ -38,7 +38,7 @@
  "uninstall.cancelled": "Es wurde nichts entfernt.",
  "uninstall.confirm": "wmanager-agent von diesem Computer entfernen: seinen Dienst, seinen Schlüssel und seinen Ordner? Er muss danach erneut registriert werden. Geben Sie %s ein, um ihn zu entfernen:",
  "uninstall.done": "Entfernt. Entfernen Sie den Computer auch auf der Seite der Firma.",
- "usage": "Aufruf: wmanager-agent [enroll | status | uninstall] [-server Adresse] [-lang Code]",
+ "usage": "Aufruf: wmanager-agent [enroll | status | verify | uninstall] [-server Adresse] [-lang Code]",
  "word.y": "j",
  "word.yes": "ja"
 }
