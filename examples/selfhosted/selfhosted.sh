@@ -21,6 +21,9 @@
 #   ./selfhosted.sh backup                 a dump of wmanager-server's database, and a tar of the files added with
 #                                          wmanager-sign add-file, into backups/ (only you can read them)
 #   ./selfhosted.sh restore <file>         put a dump back: stops wmanager-server, replaces its database, starts it
+#   ./selfhosted.sh agent                  the signed wmanager-agent.exe of this kit's release (../../VERSION), from
+#                                          the release, checked against its SHA256SUMS: what the server tags for a
+#                                          company's installer (init does it too)
 #
 # A company's name is the one tools/wm.ps1 uses (letters, digits, . _ -); addresses and file names use it in lower
 # case with . and _ as -.
@@ -81,6 +84,38 @@ add_secrets() {
     fi
 }
 
+# The signed agent of this kit's release, from the release (WMANAGER_RELEASES, the project's GitHub releases by
+# default), checked against the release's SHA256SUMS before it is kept: the server tags this file for the companies'
+# installers, and never signs one itself. A checkout that isn't a release (no ../../VERSION) gets none: the panel
+# then makes no installer until agent/ has one (a release's, its hash checked).
+cmd_agent() {
+    local version base=${WMANAGER_RELEASES:-https://github.com/lechup/wmanager/releases/download} tmp f
+    mkdir -p agent
+    if [[ ! -f ../../VERSION ]]; then
+        echo "No ../../VERSION (this kit isn't from a release): no agent fetched; the panel makes installers once agent/ holds a release's wmanager-agent.exe and release-certificate.cer."
+        return
+    fi
+    version=$(tr -d '\r\n' < ../../VERSION)
+    [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "../../VERSION is not a release's ($version)"
+    if [[ -f agent/VERSION && $(cat agent/VERSION) == "$version" && -f agent/wmanager-agent.exe ]]; then
+        return
+    fi
+    command -v curl >/dev/null || die "curl not found"
+    tmp=$(mktemp -d)
+    for f in SHA256SUMS wmanager-agent.exe release-certificate.cer; do
+        curl -fsSL "$base/$version/$f" -o "$tmp/$f" || { rm -rf "$tmp"; die "couldn't fetch $f of $version from $base"; }
+    done
+    if ! (cd "$tmp" && grep -E '^[0-9a-f]{64}  (wmanager-agent\.exe|release-certificate\.cer)$' SHA256SUMS > want &&
+        [[ $(wc -l < want) == 2 ]] && sha256sum -c --quiet want); then
+        rm -rf "$tmp"
+        die "the agent of $version doesn't match the release's SHA256SUMS: nothing kept"
+    fi
+    install -m 0644 "$tmp/wmanager-agent.exe" "$tmp/release-certificate.cer" agent/
+    printf '%s' "$version" > agent/VERSION
+    rm -rf "$tmp"
+    echo "Fetched the signed wmanager-agent.exe of $version into agent/."
+}
+
 cmd_init() {
     for c in docker openssl python3; do command -v "$c" >/dev/null || die "$c not found"; done
     local f
@@ -131,6 +166,7 @@ datasources:
 EOF
     cp ../grafana/wmanager-server-alerts.yaml grafana/provisioning/alerting/wmanager-server.yaml
     chmod -R a+rX loki.yaml Caddyfile grafana postgres   # a checkout made with umask 077 too (nothing secret in them)
+    cmd_agent
     write_secrets
     if [[ -f .env ]]; then
         if ! grep -q '^PANEL_DOMAIN=' .env; then
@@ -384,5 +420,6 @@ case $cmd in
     create-owner) [[ $# -eq 1 ]] || die "usage: $0 create-owner <e-mail>"; cmd_create_owner "$1" ;;
     backup)      [[ $# -eq 0 ]] || die "usage: $0 backup"; cmd_backup ;;
     restore)     [[ $# -eq 1 ]] || die "usage: $0 restore <file>"; cmd_restore "$1" ;;
+    agent)       [[ $# -eq 0 ]] || die "usage: $0 agent"; cmd_agent ;;
     *)           die "unknown command $cmd (init, add-company, source, address, list, create-owner, backup, restore)" ;;
 esac
