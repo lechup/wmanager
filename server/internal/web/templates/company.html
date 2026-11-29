@@ -20,8 +20,9 @@
 <h2>{{t "company.computers"}}</h2>
 {{if .Computers}}
 <table>
-  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "company.enrolled"}}</th><th>{{t "company.lastcontact"}}</th>{{if .IsAdmin}}<th></th>{{end}}</tr></thead>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "company.enrolled"}}</th><th>{{t "company.lastcontact"}}</th><th>{{t "company.state"}}</th>{{if .IsAdmin}}<th></th>{{end}}</tr></thead>
   <tbody>{{range .Computers}}<tr><td>{{.Name}}</td><td><code>{{slice .ID 0 8}}</code></td><td>{{time .EnrolledAt}}</td><td>{{if .LastContact.IsZero}}{{t "company.notyet"}}{{else}}{{time .LastContact}}{{end}}</td>
+  <td>{{if not .Held.Serial}}<span class="muted">{{t "company.nostate"}}</span>{{else}}{{if not .Applied.Serial}}<span class="error">{{t "company.notapplied" .Held.Serial}}</span>{{else if .Behind}}<span class="error">{{if eq .Held.Admins .Applied.Admins}}{{t "company.statebehind" .Held.Serial .Applied.Serial}}{{else}}{{t "company.statebehindlists" .Held.Serial .Held.Admins .Applied.Serial .Applied.Admins}}{{end}}</span>{{else}}{{.Held.Serial}}{{end}}{{if not .Proven}} <span class="muted">{{t "company.unproven"}}</span>{{end}}{{end}}</td>
   {{if $.Data.IsAdmin}}<td><form method="post" action="/c/{{$.Data.Company.ID}}/computer-remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="computer" value="{{.ID}}"><button>{{t "company.remove"}}</button></form></td>{{end}}</tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "company.nocomputers"}}</p>{{end}}

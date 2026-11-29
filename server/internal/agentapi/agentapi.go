@@ -4,6 +4,7 @@
 package agentapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
@@ -64,6 +65,7 @@ type API struct {
 	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
 	swept   time.Time
 	polls   map[string]int // polls waiting, by computer
+	helds   int            // states held being taken (POST held), on the whole server
 	sends   map[string]int // files being sent, by computer
 	sending int            // files being sent, on the whole server
 	failed  map[string]*window
@@ -82,13 +84,19 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"enroll", a.enroll)
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
+	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if _, pattern := mux.Handler(r); pattern == "" {
+		_, pattern := mux.Handler(r)
+		if pattern == "" {
 			fail(w, http.StatusNotFound, "no such call")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
+		limit := int64(MaxBody)
+		if pattern == "POST "+Prefix+"held" { // a state, signed: as large as one may be, in JSON
+			limit = int64(verify.MaxSize[verify.TypeState])*2 + MaxBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -249,11 +257,7 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
 		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			a.failErr(w, r, err)
-			return
-		}
+		// The computer first: the body (a state, for POST held) is read only for one enrolled
 		c, err := computers.Lookup(r.Context(), a.Store, id)
 		if errors.Is(err, computers.ErrNoComputer) {
 			fail(w, http.StatusUnauthorized, errSignature)
@@ -263,6 +267,12 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			a.failErr(w, r, err)
 			return
 		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			a.failErr(w, r, err)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body)) // what was signed, for the handler
 		d := agentproto.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
 		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
 			fail(w, http.StatusUnauthorized, errSignature)
@@ -363,11 +373,13 @@ func (a *API) pollSlot(id string) (release func(), ok bool) {
 	}, true
 }
 
-// news is what a poll answers: the admin lists after those held, and a newer state.
+// news is what a poll answers: the admin lists after those held, a newer state, and whether the server asks for the
+// state the computer holds (one it doesn't have: it counts once sent and checked, POST held).
 type news struct {
-	Lists []verify.Signed `json:"lists"`
-	State *verify.Signed  `json:"state"`
-	Time  time.Time       `json:"time"`
+	Lists    []verify.Signed `json:"lists"`
+	State    *verify.Signed  `json:"state"`
+	SendHeld bool            `json:"send_held,omitzero"`
+	Time     time.Time       `json:"time"`
 }
 
 func (a *API) news(ctx context.Context, company string, lists int, held verify.Position) (news, bool, error) {
@@ -402,6 +414,27 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	defer release()
+	// What it holds (that statement's hash) and what its verified copy has: kept, the first counting only when
+	// proven, the second only shown. A report that doesn't read is left out; the poll goes on.
+	var heldHash []byte
+	if h, err := hex.DecodeString(q.Get("held_hash")); err == nil && len(h) == 32 && hex.EncodeToString(h) == q.Get("held_hash") {
+		heldHash = h
+	}
+	var applied *verify.Position
+	if aa, as := q.Get("applied_admins"), q.Get("applied_serial"); aa != "" || as != "" {
+		appliedAdmins, err1 := strconv.ParseInt(aa, 10, 64)
+		appliedSerial, err2 := strconv.ParseInt(as, 10, 64)
+		if err1 == nil && err2 == nil && appliedAdmins >= 0 && appliedSerial >= 0 {
+			applied = &verify.Position{Admins: appliedAdmins, Serial: appliedSerial}
+		}
+	}
+	unproven := false
+	if heldHash != nil || held.Serial == 0 { // an agent before it says nothing that can be proven: left as it was
+		var err error
+		if unproven, err = computers.Report(r.Context(), a.Store, c, held, heldHash, applied, a.Auth.Now()); err != nil {
+			a.Log.Error("agent api: a computer's report", "err", err)
+		}
+	}
 	wake, cancel := a.Hub.Subscribe(c.Company)
 	defer cancel()
 	wait := PollFor
@@ -416,6 +449,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			a.failErr(w, r, err)
 			return
 		}
+		n.SendHeld = unproven // with the answer, not at once: a state the server can't check isn't asked again and again
 		if any {
 			n.Time = a.Auth.Now().UTC()
 			out(w, http.StatusOK, n)
@@ -533,5 +567,43 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			}
 			return
 		}
+	}
+}
+
+// MaxHelds is how many states held the server takes at once (POST held, each as large as a state may be): a
+// computer sends one only when asked, after a backup restored.
+const MaxHelds = 4
+
+// heldSlot takes one of the server's MaxHelds before a state held is read, or answers that there is none free.
+func (a *API) heldSlot(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		if a.helds >= MaxHelds {
+			a.mu.Unlock()
+			fail(w, http.StatusTooManyRequests, "the server takes other states held now: try again later")
+			return
+		}
+		a.helds++
+		a.mu.Unlock()
+		defer func() { a.mu.Lock(); a.helds--; a.mu.Unlock() }()
+		h(w, r)
+	}
+}
+
+// held takes the state a computer holds, signed, when the server asked for it (one it doesn't have: a backup
+// restored after it was kept): checked against the company's chain, it proves what the computer reports.
+func (a *API) held(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	var signed verify.Signed
+	if err := json.UnmarshalRead(r.Body, &signed); err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	switch err := computers.ProveHeld(r.Context(), a.Store, c, a.server(), signed); {
+	case errors.Is(err, computers.ErrNotHeld):
+		fail(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		a.failErr(w, r, err)
+	default:
+		out(w, http.StatusOK, struct{}{})
 	}
 }

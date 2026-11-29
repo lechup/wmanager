@@ -21,6 +21,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -403,9 +404,16 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, account string) {
 	}{content})
 }
 
-// state is the company's newest signed state, and the highest serial its computers report (none before stage 3).
+// state is the company's newest signed state, and the highest serial its computers hold under the newest admin list,
+// as proven (computers.NewestHeld: a state the server has, or one a computer sent and the chain checked).
 func (a *API) state(w http.ResponseWriter, r *http.Request, account string) {
 	st, err := statements.NewestState(r.Context(), a.Store, account, r.PathValue("company"))
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	// The newest state the computers say they hold under the newest list (a member's, checked above)
+	reported, err := computers.NewestHeld(r.Context(), a.Store, r.PathValue("company"))
 	if err != nil {
 		a.failErr(w, r, err)
 		return
@@ -413,7 +421,7 @@ func (a *API) state(w http.ResponseWriter, r *http.Request, account string) {
 	out(w, http.StatusOK, struct {
 		State    *verify.Signed `json:"state"`
 		Reported int64          `json:"reported"`
-	}{st, 0})
+	}{st, reported})
 }
 
 // submitState takes a signed state, with the draft it was signed from and the secrets' values typed for it.
