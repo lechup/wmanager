@@ -53,7 +53,8 @@ provisioning; the computer keeps the name it was provisioned with (a later resto
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator
 edits and `wmanager-sign sign` shows and signs (the draft's format is [Statements: a state's draft](statements.md#a-states-draft),
 with `default`, `default_new`, `settings` and `people` added). Text files are kept on the server by their hash as they
-are saved (`statements.PutFile`); files that aren't text come only from `wmanager-sign add-file`. The editors:
+are saved, in the same transaction as the edit naming them (`statements.EditNext`); files that aren't text come only
+from `wmanager-sign add-file`. The editors:
 
 - **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance.
 - **Computers:** the enrolled ones, with their last contact; each one's groups. One added to the state is shown with

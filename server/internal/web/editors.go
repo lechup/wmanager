@@ -407,15 +407,22 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	if path, has := statements.ListOf(n.Draft, group); has {
 		h, _ := hex.DecodeString(n.Draft.Files[path])
 		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
-		if pr := s.listProblem(r, err); pr != nil && f == nil {
-			pr.Status = http.StatusOK // said of what is saved, not of what was asked
-			p.Flash = pr
+		switch {
+		case errors.Is(err, statements.ErrNoFile): // came with add-file: what is typed replaces it, as said
+			if f == nil {
+				p.Flash = &Flash{Key: "editor.listnottext", Status: http.StatusOK}
+			}
+		case err != nil: // not an empty editor whose saving would empty the list
+			s.internal(w, r, err)
+			return
 		}
 		now = string(content)
 	}
 	switch {
 	case typed == nil:
 		p.Text = now
+	case f != nil && f.Key == "state.changed" && now == "":
+		p.Text, p.Flash = *typed, &Flash{Key: "state.changed", Status: http.StatusConflict}
 	case f != nil && f.Key == "state.changed":
 		p.Text, p.Current, p.Flash = *typed, now, &Flash{Key: "editor.listchanged", Status: http.StatusConflict}
 	default:
