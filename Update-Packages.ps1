@@ -58,6 +58,8 @@ if (-not $lock) {
 }
 
 Initialize-WmLog $job
+# On a computer with wmanager-agent, the settings of the company's state
+Use-WmAgentConfig $config
 Write-WmLog -Key 'update.start' -Arguments @((Get-WmName), $job, $script:WmHostName)
 
 if ($SelfInstall -and ((Resolve-Path -LiteralPath $here).Path.TrimEnd('\') -ne (Resolve-Path -LiteralPath $script:WmRoot).Path.TrimEnd('\'))) {
@@ -143,6 +145,11 @@ try {
         # run would mean twice a day), and not at sign-in
         $null = Invoke-WmStep 'step.group_scripts' { Invoke-WmGroupScripts -Config $config -RetryFailedAfterHours 20 }
         $null = Invoke-WmStep 'step.schedule' { Update-WmTaskSchedule -Config $config }
+        if (Test-WmAgentMode) {
+            # The state's default browser may change: set at provisioning from the configuration, here from the state
+            $null = Invoke-WmStep 'step.default_browser' { Set-WmDefaultBrowser -Config $config }
+            $null = Invoke-WmStep 'step.notify_settings' { Write-WmPublicState -Config $config }
+        }
     }
 
     if ($script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or (Test-WmPendingReboot)) {

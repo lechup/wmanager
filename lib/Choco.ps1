@@ -398,6 +398,15 @@ function Sync-WmPackages {
 # Default browser (for new accounts; existing users click once in Settings)
 # ---------------------------------------------------------------------------
 
+function Write-WmPublicState {
+    param([hashtable]$Config)
+    # Settings without secrets, readable by Notify-User.ps1 (the user account can't read the configuration)
+    $b = Get-WmSetting $Config 'DefaultBrowser' @{}
+    $json = '{"DefaultBrowserProgId":' + (ConvertTo-WmJsonString ([string]$b.ProgId)) +
+            ',"DefaultBrowserName":' + (ConvertTo-WmJsonString ([string]$b.Name)) + '}'
+    [IO.File]::WriteAllText($script:WmPublicState, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+
 function Set-WmDefaultBrowser {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     $b = Get-WmSetting $Config 'DefaultBrowser' $null
