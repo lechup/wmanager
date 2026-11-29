@@ -2062,8 +2062,13 @@ func TestListMessages(t *testing.T) {
 		}
 	}
 	for _, k := range scriptlines.Kinds {
-		if _, ok := catalogs["en"]["editor.line."+k]; !ok {
+		msg, ok := catalogs["en"]["editor.line."+k]
+		if !ok {
 			t.Errorf("no message for the line's %s", k)
+		}
+		// the messages naming the value are given it, the others aren't
+		if strings.Contains(msg, "%[1]") != withValue[k] {
+			t.Errorf("the line's %s: its message and whether it is given its value differ", k)
 		}
 	}
 }
@@ -2415,7 +2420,7 @@ func TestScriptsEditor(t *testing.T) {
 	if code, _ := owner.get(base + "/script?group=office&path=groups/office/scripts/utf16.ps1"); code != http.StatusOK {
 		t.Fatalf("a UTF-16 script's editor: %d", code)
 	}
-	want("a UTF-16 script's editor", "isn&#39;t UTF-8 text")
+	want("a UTF-16 script's editor", "isn&#39;t UTF-8 text", "what is typed and saved replaces it")
 	if strings.Contains(owner.last, "\xff") {
 		t.Fatal("a UTF-16 script shown as text")
 	}

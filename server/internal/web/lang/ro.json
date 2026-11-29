@@ -127,6 +127,7 @@
  "editor.notinstate": "Nu există un astfel de fișier în starea următoare.",
  "editor.scriptchanged": "Cineva a schimbat starea următoare în timp ce tastai: textul tău e păstrat mai jos, iar scriptul așa cum e acum, deasupra. Salvează-l pe al tău dacă trebuie să-l înlocuiască.",
  "editor.scriptnottext": "Acest script a venit cu wmanager-sign add-file și nu e păstrat aici ca text: ce se tastează și se salvează îl înlocuiește.",
+ "editor.scriptnotutf8": "Acest script nu e text UTF-8 (salvat în UTF-16, de exemplu), deci nu e afișat: ce se tastează și se salvează îl înlocuiește.",
  "editor.toolarge": "Este prea mare.",
  "error.badinput": "Verificați ce ați introdus.",
  "error.code": "Cod greșit.",

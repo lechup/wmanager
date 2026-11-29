@@ -127,6 +127,7 @@
  "editor.notinstate": "Nie ma takiego pliku w następnym stanie.",
  "editor.scriptchanged": "Ktoś zmienił następny stan, gdy pisałeś: to, co wpisałeś, zostało poniżej, a skrypt w obecnej postaci jest nad tym. Zapisz swój, jeśli ma go zastąpić.",
  "editor.scriptnottext": "Ten skrypt przyszedł przez wmanager-sign add-file i nie jest tu przechowywany jako tekst: to, co wpiszesz i zapiszesz, go zastąpi.",
+ "editor.scriptnotutf8": "Ten skrypt nie jest tekstem UTF-8 (np. zapisany w UTF-16), więc nie jest pokazany: to, co wpiszesz i zapiszesz, go zastąpi.",
  "editor.toolarge": "Jest za duża.",
  "error.badinput": "Sprawdź, co wpisano.",
  "error.code": "Zły kod.",

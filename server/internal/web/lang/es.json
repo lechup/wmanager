@@ -127,6 +127,7 @@
  "editor.notinstate": "No hay ese archivo en el siguiente estado.",
  "editor.scriptchanged": "Alguien cambió el siguiente estado mientras escribía: su texto se conserva abajo y el script tal como está ahora, encima. Guarde el suyo si debe sustituirlo.",
  "editor.scriptnottext": "Este script llegó con wmanager-sign add-file y aquí no se guarda como texto: lo que se escriba y guarde lo sustituye.",
+ "editor.scriptnotutf8": "Este script no es texto UTF-8 (guardado en UTF-16, por ejemplo), así que no se muestra: lo que se escriba y guarde lo sustituye.",
  "editor.toolarge": "Es demasiado grande.",
  "error.badinput": "Revise lo que ha escrito.",
  "error.code": "Código incorrecto.",

@@ -127,6 +127,7 @@
  "editor.notinstate": "Takový soubor v dalším stavu není.",
  "editor.scriptchanged": "Někdo změnil další stav, zatímco jste psali: váš text zůstal níže, skript, jak je teď, je nad ním. Uložte svůj, má-li ho nahradit.",
  "editor.scriptnottext": "Tento skript přišel přes wmanager-sign add-file a není zde uložen jako text: co zadáte a uložíte, ho nahradí.",
+ "editor.scriptnotutf8": "Tento skript není text v UTF-8 (uložený třeba v UTF-16), proto se nezobrazuje: co zadáte a uložíte, ho nahradí.",
  "editor.toolarge": "Je příliš velký.",
  "error.badinput": "Zkontrolujte, co jste zadali.",
  "error.code": "Špatný kód.",

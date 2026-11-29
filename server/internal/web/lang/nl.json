@@ -127,6 +127,7 @@
  "editor.notinstate": "Zo'n bestand is er niet in de volgende staat.",
  "editor.scriptchanged": "Iemand heeft de volgende staat gewijzigd terwijl u typte: uw tekst staat hieronder, het script zoals het nu is erboven. Sla het uwe op als het het moet vervangen.",
  "editor.scriptnottext": "Dit script kwam met wmanager-sign add-file en wordt hier niet als tekst bewaard: wat getypt en opgeslagen wordt, vervangt het.",
+ "editor.scriptnotutf8": "Dit script is geen UTF-8-tekst (bijvoorbeeld opgeslagen in UTF-16) en wordt dus niet getoond: wat getypt en opgeslagen wordt, vervangt het.",
  "editor.toolarge": "Ze is te groot.",
  "error.badinput": "Controleer wat je hebt ingevoerd.",
  "error.code": "Verkeerde code.",

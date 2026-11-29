@@ -127,6 +127,7 @@
  "editor.notinstate": "No such file in the next state.",
  "editor.scriptchanged": "Someone changed the next state while you typed: what you typed is kept below, and the script as it is now is shown above it. Save yours if it should replace it.",
  "editor.scriptnottext": "This script came with wmanager-sign add-file and isn't kept as text here: what is typed and saved replaces it.",
+ "editor.scriptnotutf8": "This script isn't UTF-8 text (one saved in UTF-16, say), so it isn't shown: what is typed and saved replaces it.",
  "editor.toolarge": "It is too large.",
  "error.badinput": "Check what you typed.",
  "error.code": "Wrong code.",

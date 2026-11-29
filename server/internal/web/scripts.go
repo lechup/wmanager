@@ -114,6 +114,21 @@ func scriptInfo(text, folder string, secrets []string) (*ScriptInfo, error) {
 	return &in, nil
 }
 
+// scriptProblem is why a script can't be read, as the page says it: not UTF-8, or come with wmanager-sign
+// add-file (not kept as text here); anything else is logged, not shown.
+func (s *Server) scriptProblem(r *http.Request, err error) *Flash {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errNotUTF8):
+		return lineFlash(err)
+	case errors.Is(err, statements.ErrNoFile):
+		return &Flash{Key: "editor.scriptnottext"}
+	}
+	s.Log.Error("reading a script", "path", redact(r.URL.Path), "err", err)
+	return &Flash{Key: "error.internal"}
+}
+
 // withValue are the comment lines' errors whose message names the value (empty too).
 var withValue = map[string]bool{"secret_name_bad": true, "run_as_bad": true, "at_bad": true, "at_weekly_day": true,
 	"event_bad": true, "event_twice": true, "event_gap_bad": true, "not_ascii": true}
@@ -154,9 +169,7 @@ func (s *Server) showScripts(w http.ResponseWriter, r *http.Request, ses auth.Se
 		row := ScriptRow{ScriptFile: file}
 		if file.Folder != "" {
 			text, err := s.readScript(r, ses, c, n.Draft.Files[file.Path])
-			if errors.Is(err, errNotUTF8) {
-				row.Problem = lineFlash(err)
-			} else if row.Problem = s.listProblem(r, err); row.Problem == nil {
+			if row.Problem = s.scriptProblem(r, err); row.Problem == nil {
 				in, err := scriptInfo(text, file.Folder, n.Draft.Secrets)
 				if row.Problem = lineFlash(err); in != nil {
 					row.Info = *in
@@ -229,8 +242,7 @@ func (s *Server) showScript(w http.ResponseWriter, r *http.Request, ses auth.Ses
 				}
 			case errors.Is(err, errNotUTF8):
 				if f == nil { // shown empty, as the page says: what is typed and saved replaces it
-					p.Flash = lineFlash(err)
-					p.Flash.Status = http.StatusOK
+					p.Flash = &Flash{Key: "editor.scriptnotutf8", Status: http.StatusOK}
 				}
 			case err != nil:
 				s.internal(w, r, err)

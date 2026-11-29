@@ -127,6 +127,7 @@
  "editor.notinstate": "Pas de tel fichier dans l'état suivant.",
  "editor.scriptchanged": "Quelqu'un a modifié l'état suivant pendant votre saisie : votre texte est gardé ci-dessous, le script tel qu'il est maintenant au-dessus. Enregistrez le vôtre s'il doit le remplacer.",
  "editor.scriptnottext": "Ce script est venu avec wmanager-sign add-file et n'est pas gardé ici comme texte : ce qui est saisi et enregistré le remplace.",
+ "editor.scriptnotutf8": "Ce script n'est pas du texte UTF-8 (enregistré en UTF-16, par exemple), il n'est donc pas affiché : ce qui est saisi et enregistré le remplace.",
  "editor.toolarge": "Elle est trop grande.",
  "error.badinput": "Vérifiez votre saisie.",
  "error.code": "Code incorrect.",

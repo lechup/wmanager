@@ -127,6 +127,7 @@
  "editor.notinstate": "Keine solche Datei im nächsten Zustand.",
  "editor.scriptchanged": "Jemand hat den nächsten Zustand geändert, während Sie tippten: Ihr Text steht unten, das Skript, wie es jetzt ist, darüber. Speichern Sie Ihres, wenn es es ersetzen soll.",
  "editor.scriptnottext": "Dieses Skript kam mit wmanager-sign add-file und wird hier nicht als Text gehalten: was eingegeben und gespeichert wird, ersetzt es.",
+ "editor.scriptnotutf8": "Dieses Skript ist kein UTF-8-Text (etwa in UTF-16 gespeichert) und wird daher nicht gezeigt: was eingegeben und gespeichert wird, ersetzt es.",
  "editor.toolarge": "Sie ist zu groß.",
  "error.badinput": "Prüfen Sie Ihre Eingabe.",
  "error.code": "Falscher Code.",
