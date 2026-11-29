@@ -32,7 +32,7 @@
 {{end}}
 <h2>{{t "state.files"}}</h2>
 {{if .Files}}<ul>{{range .Files}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="muted">{{t "state.nofiles"}}</p>{{end}}
-<h2>{{t "state.secrets"}}</h2>
+<h2>{{t "state.secrets"}} <a href="/c/{{$.Data.Company.ID}}/state/secrets" class="muted">({{t "secrets.edit"}})</a></h2>
 {{if .Secrets}}<ul>{{range .Secrets}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="muted">{{t "state.none"}}</p>{{end}}
 <h2>{{t "state.settings"}}</h2>
 <table>

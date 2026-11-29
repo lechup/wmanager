@@ -66,7 +66,9 @@ party id no web page can claim.
   into the server, each copied into a group where `tools/groups.ps1 enable` would put it; a group's copy of an older
   revision said so), and the **settings** (a form of the state's `settings`, today's `provision.config.psd1` keys,
   with today's defaults shown and a link that fills them in; checked as a state's are, `verify.CheckSettings`, a
-  setting at fault said by its field with what was typed kept).
+  setting at fault said by its field with what was typed kept), and the **secrets' names** (each with the scripts
+  that declare it and the package source whose password it is, if one; the names the scripts declare that the state
+  hasn't, each added in one click; one a source's password is not removed; their values typed in `wmanager-sign`).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never

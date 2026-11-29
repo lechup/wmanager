@@ -200,6 +200,7 @@ func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 func flashOf(err error) *Flash {
 	var le *pkglist.Error
 	var se *verify.SettingsError
+	var inUse *statements.SecretInUse
 	switch {
 	case err == nil:
 		return nil
@@ -227,6 +228,12 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "editor.list." + le.Kind, Args: []any{le.Line, le.Value, le.First}}
 	case errors.As(err, &se):
 		return settingsFlash(se)
+	case errors.Is(err, statements.ErrSecretTaken):
+		return &Flash{Key: "editor.secrettaken"}
+	case errors.Is(err, statements.ErrNoSecret):
+		return &Flash{Key: "editor.nosecret"}
+	case errors.As(err, &inUse):
+		return &Flash{Key: "editor.secretinuse", Text: inUse.Source}
 	case errors.Is(err, verify.ErrStatement):
 		return &Flash{Key: "state.problem", Text: err.Error()}
 	}
