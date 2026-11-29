@@ -366,9 +366,12 @@ var (
 	ErrFileThere  = errors.New("statements: a file of that path exists (regardless of case)")
 )
 
-// SetFile names a file of the draft by its content's hash: a new one when create is set (refused when one of the
+// SetFile names a file of a group by its content's hash: a new one when create is set (refused when one of the
 // path exists, regardless of case), else one that exists.
-func SetFile(d *verify.StateDraft, path, hash string, create bool) error {
+func SetFile(d *verify.StateDraft, group, path, hash string, create bool) error {
+	if !InGroup(path, group) {
+		return ErrNotInState
+	}
 	if d.Files == nil {
 		d.Files = map[string]string{}
 	}
@@ -390,11 +393,25 @@ func SetFile(d *verify.StateDraft, path, hash string, create bool) error {
 	return nil
 }
 
-// RemoveFile takes a file out of the draft.
-func RemoveFile(d *verify.StateDraft, path string) error {
-	if _, ok := d.Files[path]; !ok {
+// InGroup says whether a path is one of the group's files (groups/<group>/..., regardless of case).
+func InGroup(path, group string) bool {
+	g, _, ok := groupPath(path)
+	return ok && strings.EqualFold(g, group)
+}
+
+// ErrLastFile is the last file of a group the draft names only by its files: removing it would remove the group.
+var ErrLastFile = errors.New("statements: the group's last file")
+
+// RemoveFile takes a file of a group out of the draft, but for the one that is all the draft names the group by.
+func RemoveFile(d *verify.StateDraft, group, path string) error {
+	if _, ok := d.Files[path]; !ok || !InGroup(path, group) {
 		return ErrNotInState
 	}
+	h := d.Files[path]
 	delete(d.Files, path)
+	if !hasGroup(d, group) {
+		d.Files[path] = h
+		return ErrLastFile
+	}
 	return nil
 }

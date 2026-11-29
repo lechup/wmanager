@@ -2374,6 +2374,65 @@ func TestScriptsEditor(t *testing.T) {
 		t.Fatal("the script removed is still shown")
 	}
 
+	// Kept to its group: another group's script neither saved nor removed from here
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"other"}})
+	owner.get(base + "/script?group=other&folder=scripts")
+	post("/script", url.Values{"group": {"other"}, "folder": {"scripts"}, "name": {"o.ps1"}, "text": {"Write-Output 'other'"}})
+	owner.get(base + "/scripts?group=office")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "path": {"groups/other/scripts/o.ps1"}, "text": {"evil"}}); code != http.StatusBadRequest {
+		t.Fatalf("another group's script saved: %d", code)
+	}
+	owner.get(base + "/scripts?group=office")
+	if code, _ := post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/other/scripts/o.ps1"}, "confirm": {"o.ps1"}}); code != http.StatusBadRequest {
+		t.Fatalf("another group's script removed: %d", code)
+	}
+	// A comment line with an empty value says so; a sign-in script; a large one
+	owner.get(base + "/script?group=office&folder=logon")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"scripts"}, "name": {"r.ps1"}, "text": {"# wmanager-run-as:"}}); code != http.StatusBadRequest {
+		t.Fatalf("an empty run-as saved: %d", code)
+	}
+	want("an empty value", "user or system, not &#34;&#34;")
+	if strings.Contains(owner.last, "%[1]") {
+		t.Fatal("a message's argument left in it")
+	}
+	post("/script", url.Values{"group": {"office"}, "folder": {"logon"}, "name": {"drive.ps1"},
+		"text": {"# a large one\n" + strings.Repeat("Write-Output 'a long line of a sign-in script'\n", 3000)}})
+	want("a large sign-in script", "drive.ps1", "At each sign-in, as the user")
+	// A script in UTF-16, as Windows PowerShell 5.1's > writes one: said so, not shown as text
+	utf16 := []byte{0xff, 0xfe, '#', 0, ' ', 0, 'x', 0}
+	uh := sha256.Sum256(utf16)
+	owner.get(base + "/scripts?group=office")
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Files["groups/office/scripts/utf16.ps1"] = hex.EncodeToString(uh[:])
+			return nil
+		}, utf16); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(base + "/scripts?group=office")
+	want("a UTF-16 script listed", "isn&#39;t UTF-8 text")
+	if code, _ := owner.get(base + "/script?group=office&path=groups/office/scripts/utf16.ps1"); code != http.StatusOK {
+		t.Fatalf("a UTF-16 script's editor: %d", code)
+	}
+	want("a UTF-16 script's editor", "isn&#39;t UTF-8 text")
+	if strings.Contains(owner.last, "\xff") {
+		t.Fatal("a UTF-16 script shown as text")
+	}
+	// A script removed while it was typed: what was typed kept, to be saved again
+	owner.get(base + "/script?group=office&path=groups/office/scripts/utf16.ps1")
+	seenOld := seenRe.FindStringSubmatch(owner.last)[1]
+	owner.get(base + "/scripts?group=office")
+	post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/office/scripts/utf16.ps1"}, "confirm": {"utf16.ps1"}})
+	if code, _ := owner.post(base+"/script", url.Values{"group": {"office"}, "path": {"groups/office/scripts/utf16.ps1"},
+		"text": {"Write-Output 'typed'"}, "seen": {seenOld}}); code != http.StatusConflict {
+		t.Fatalf("a script removed while typed: %d", code)
+	}
+	want("removed while typed", "changed the next state meanwhile", `value="utf16.ps1"`, "Write-Output &#39;typed&#39;")
+	if strings.Contains(owner.last, "The script as it is now") {
+		t.Fatal("a script removed shown as it is now")
+	}
+
 	// A person of the company neither sees nor edits them
 	person := e.person(owner, "person@example.com", acme, "person")
 	if code, _ := person.get(base + "/scripts?group=office"); code != http.StatusForbidden {

@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lechup/wmanager/internal/scriptlines"
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -62,7 +64,10 @@ type ScriptPage struct {
 	Flash   *Flash
 }
 
-// readScript is a script of the draft as text (no BOM, LF line ends), by its hash.
+// errNotUTF8 is a script that isn't UTF-8 (one in UTF-16, say): the editor doesn't show it as text.
+var errNotUTF8 = &scriptlines.Error{Kind: "not_utf8"}
+
+// readScript is a script of the draft as text (no BOM, LF line ends), by its hash; errNotUTF8 when it isn't UTF-8.
 func (s *Server) readScript(r *http.Request, ses auth.Session, c accounts.Company, hash string) (string, error) {
 	h, err := hex.DecodeString(hash)
 	if err != nil || len(h) != 32 {
@@ -71,6 +76,9 @@ func (s *Server) readScript(r *http.Request, ses auth.Session, c accounts.Compan
 	content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
 	if err != nil {
 		return "", err
+	}
+	if !utf8.Valid(content) {
+		return "", errNotUTF8
 	}
 	return strings.ReplaceAll(strings.TrimPrefix(string(content), "\ufeff"), "\r\n", "\n"), nil
 }
@@ -106,12 +114,16 @@ func scriptInfo(text, folder string, secrets []string) (*ScriptInfo, error) {
 	return &in, nil
 }
 
+// withValue are the comment lines' errors whose message names the value (empty too).
+var withValue = map[string]bool{"secret_name_bad": true, "run_as_bad": true, "at_bad": true, "at_weekly_day": true,
+	"event_bad": true, "event_twice": true, "event_gap_bad": true, "not_ascii": true}
+
 // lineFlash is what a comment line's error says on a page.
 func lineFlash(err error) *Flash {
 	var le *scriptlines.Error
 	if errors.As(err, &le) {
 		f := &Flash{Key: "editor.line." + le.Kind}
-		if le.Value != "" { // the messages without one take none
+		if withValue[le.Kind] { // the messages without one take none
 			f.Args = []any{le.Value, "", ""}
 		}
 		return f
@@ -142,7 +154,9 @@ func (s *Server) showScripts(w http.ResponseWriter, r *http.Request, ses auth.Se
 		row := ScriptRow{ScriptFile: file}
 		if file.Folder != "" {
 			text, err := s.readScript(r, ses, c, n.Draft.Files[file.Path])
-			if row.Problem = s.listProblem(r, err); row.Problem == nil {
+			if errors.Is(err, errNotUTF8) {
+				row.Problem = lineFlash(err)
+			} else if row.Problem = s.listProblem(r, err); row.Problem == nil {
 				in, err := scriptInfo(text, file.Folder, n.Draft.Secrets)
 				if row.Problem = lineFlash(err); in != nil {
 					row.Info = *in
@@ -186,23 +200,37 @@ func (s *Server) showScript(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
+	if !slices.Contains(statements.Folders, folder) {
+		folder = "scripts"
+	}
 	p := ScriptPage{Company: c, Next: n, Seen: n.Seen, Group: g, Folder: folder, Name: name, Folders: statements.Folders, Flash: f}
 	now := ""
 	if path != "" {
-		file := slices.IndexFunc(statements.GroupFiles(n.Draft, g), func(sf statements.ScriptFile) bool { return sf.Path == path })
-		if file < 0 {
-			if typed == nil {
-				s.fail(w, r, http.StatusNotFound, "error.notfound")
-				return
+		file := slices.IndexFunc(statements.GroupFiles(n.Draft, g), func(sf statements.ScriptFile) bool {
+			return sf.Path == path && sf.Folder != "" // the scripts only: a payload file isn't edited here
+		})
+		switch {
+		case file < 0 && typed == nil:
+			s.fail(w, r, http.StatusNotFound, "error.notfound")
+			return
+		case file < 0: // removed meanwhile: what was typed can be saved as a new one
+			p.Folder, p.Name = statements.FolderOf(path), path[strings.LastIndexByte(path, '/')+1:]
+			if p.Folder == "" {
+				p.Folder = "scripts"
 			}
-		} else {
+		default:
 			sf := statements.GroupFiles(n.Draft, g)[file]
 			p.Path, p.Folder, p.Name = sf.Path, sf.Folder, sf.Name
 			text, err := s.readScript(r, ses, c, n.Draft.Files[sf.Path])
 			switch {
 			case errors.Is(err, statements.ErrNoFile):
 				if f == nil {
-					p.Flash = &Flash{Key: "editor.listnottext", Status: http.StatusOK}
+					p.Flash = &Flash{Key: "editor.scriptnottext", Status: http.StatusOK}
+				}
+			case errors.Is(err, errNotUTF8):
+				if f == nil { // shown empty, as the page says: what is typed and saved replaces it
+					p.Flash = lineFlash(err)
+					p.Flash.Status = http.StatusOK
 				}
 			case err != nil:
 				s.internal(w, r, err)
@@ -211,14 +239,13 @@ func (s *Server) showScript(w http.ResponseWriter, r *http.Request, ses auth.Ses
 			now = text
 		}
 	}
-	if p.Folder == "" {
-		p.Folder = "scripts"
-	}
 	switch {
 	case typed == nil:
 		p.Text = now
+	case f != nil && f.Key == "state.changed" && now == "":
+		p.Text, p.Flash = *typed, &Flash{Key: "state.changed", Status: http.StatusConflict}
 	case f != nil && f.Key == "state.changed":
-		p.Text, p.Current, p.Flash = *typed, now, &Flash{Key: "editor.listchanged", Status: http.StatusConflict}
+		p.Text, p.Current, p.Flash = *typed, now, &Flash{Key: "editor.scriptchanged", Status: http.StatusConflict}
 	default:
 		p.Text, p.Seen = *typed, r.PostFormValue("seen")
 	}
@@ -260,7 +287,7 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	}
 	content := append([]byte("\ufeff"), strings.ReplaceAll(text, "\n", "\r\n")...)
 	h := sha256.Sum256(content)
-	s.editNext(w, r, ses, "/state/scripts?group="+group, show, func(d *verify.StateDraft) error {
+	s.editNext(w, r, ses, "/state/scripts?group="+url.QueryEscape(group), show, func(d *verify.StateDraft) error {
 		p := path
 		if create {
 			var err error
@@ -268,7 +295,7 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request, ses auth.Ses
 				return err
 			}
 		}
-		return statements.SetFile(d, p, hex.EncodeToString(h[:]), create)
+		return statements.SetFile(d, group, p, hex.EncodeToString(h[:]), create)
 	}, content)
 }
 
@@ -279,7 +306,7 @@ func (s *Server) removeScript(w http.ResponseWriter, r *http.Request, ses auth.S
 		show(&Flash{Key: "editor.confirmremovefile"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/scripts?group="+group, show, func(d *verify.StateDraft) error {
-		return statements.RemoveFile(d, path)
+	s.editNext(w, r, ses, "/state/scripts?group="+url.QueryEscape(group), show, func(d *verify.StateDraft) error {
+		return statements.RemoveFile(d, group, path)
 	})
 }
