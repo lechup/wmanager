@@ -43,19 +43,22 @@ Describe 'The package lists shared with the panel' {
     It 'reads each list as the panel does' {
         foreach ($c in $script:cases.parse) {
             if ($c.error) {
-                $key = $null; $line = $null
+                $key = $null; $line = $null; $value = $null
                 try { $null = ConvertFrom-WmRequirements -Text $c.text } catch {
                     $key = $_.Exception.Data['WmText'].Key
                     $line = $_.Exception.Data['WmText'].Arguments[0]
+                    $value = [string]$_.Exception.Data['WmText'].Arguments[1]
                 }
-                $key | Should -Be ('choco.line_' + $c.error.kind) -Because $c.name
+                $key | Should -BeExactly ('choco.line_' + $c.error.kind) -Because $c.name
                 $line | Should -Be $c.error.line -Because $c.name
+                if ($c.error.value) { $value | Should -BeExactly $c.error.value -Because $c.name }
                 continue
             }
             $items = ConvertFrom-WmRequirements -Text $c.text   # one array, not each item
             $got = @($items | ForEach-Object { ConvertTo-Got $_ })
             $want = @($c.packages | ForEach-Object { ConvertTo-Expected $_ })
-            ($got -join "`n") | Should -Be ($want -join "`n") -Because $c.name
+            # exactly: Should -Be would take PL and pl as the same
+            ($got -join "`n") | Should -BeExactly ($want -join "`n") -Because $c.name
         }
     }
 
@@ -68,11 +71,11 @@ Describe 'The package lists shared with the panel' {
             $merged = Merge-WmRequirements -Lists $lists
             $got = @($merged | ForEach-Object { ConvertTo-Got $_ })
             $want = @($c.packages | ForEach-Object { ConvertTo-Expected $_ })
-            ($got -join "`n") | Should -Be ($want -join "`n") -Because $c.name
+            ($got -join "`n") | Should -BeExactly ($want -join "`n") -Because $c.name
             # The payload names no list a group's line replaces: only the package and the group are compared then
             $wantNotes = @($c.notes | ForEach-Object {
                 if ($_.conflict) { "$($_.package)|$($_.from)|$($_.by)|True" } else { "$($_.package)|?|$($_.by)|False" } })
-            ($script:notes -join "`n") | Should -Be ($wantNotes -join "`n") -Because $c.name
+            ($script:notes -join "`n") | Should -BeExactly ($wantNotes -join "`n") -Because $c.name
         }
     }
 }

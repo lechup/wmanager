@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Package is one line of a list.
@@ -24,7 +25,8 @@ type Package struct {
 }
 
 // Error is a line the payload refuses, which refuses the whole list. Kind is the end of today's message key
-// (choco.line_<kind>): bad_signer, no_package, bad_name, bad_version, unknown_option, duplicate.
+// (choco.line_<kind>): bad_signer, no_package, bad_name, bad_version, unknown_option, duplicate; and bad_text for
+// a list that isn't UTF-8, which the panel never saves (the payload would read it otherwise).
 type Error struct {
 	Line  int
 	Kind  string
@@ -40,6 +42,8 @@ func (e *Error) Error() string {
 		return fmt.Sprintf("line %d: !signer needs the publisher, once", e.Line)
 	case "no_package":
 		return fmt.Sprintf("line %d: no package", e.Line)
+	case "bad_text":
+		return fmt.Sprintf("line %d: not UTF-8 text", e.Line)
 	default:
 		return fmt.Sprintf("line %d: %s %q", e.Line, strings.ReplaceAll(e.Kind, "_", " "), e.Value)
 	}
@@ -53,6 +57,9 @@ var (
 	spaces    = regexp.MustCompile(`[` + space + `]+`)
 	name      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	version   = regexp.MustCompile(`^[0-9][0-9A-Za-z.+-]*$`)
+	latest    = regexp.MustCompile(`^[Ll][Aa][Tt][Ee][Ss][Tt]$`) // in ASCII: no long s, no Kelvin sign
+	noupdate  = regexp.MustCompile(`^![Nn][Oo][Uu][Pp][Dd][Aa][Tt][Ee]$`)
+	signerOpt = regexp.MustCompile(`^![Ss][Ii][Gg][Nn][Ee][Rr]`)
 	argument  = regexp.MustCompile(`"[^"]*"|'[^']*'|[^` + space + `]+`)
 	signerArg = regexp.MustCompile(`^(?:"([^"]*)"|'([^']*)'|([^` + space + `"']+))`)
 )
@@ -61,10 +68,15 @@ func isSpace(r rune) bool { return r == 0x85 || unicode.Is(unicode.Z, r) || r >=
 
 func trim(s string) string { return strings.TrimFunc(s, isSpace) }
 
-// Parse reads a list. An empty list, or one of comments only, has no packages.
+// Parse reads a list. An empty list, or one of comments only, has no packages. Everything is matched as it is,
+// case-sensitively and ordinally, as the payload does too: a letter that only looks like another is no match.
 func Parse(text string) ([]Package, error) {
 	out := []Package{}
 	seen := map[string]int{}
+	if !utf8.ValidString(text) {
+		line := 1 + strings.Count(text[:invalidAt(text)], "\n")
+		return nil, &Error{Line: line, Kind: "bad_text"}
+	}
 	text = strings.TrimLeft(text, "\ufeff") // a BOM, from a file fetched over HTTP
 	for i, raw := range regexp.MustCompile(`\r?\n`).Split(text, -1) {
 		n := i + 1
@@ -98,7 +110,7 @@ func Parse(text string) ([]Package, error) {
 			return nil, &Error{Line: n, Kind: "bad_name", Value: p.Name}
 		}
 		switch {
-		case p.Version == "" || strings.EqualFold(p.Version, "latest"):
+		case p.Version == "" || latest.MatchString(p.Version):
 			p.Version = ""
 		case version.MatchString(p.Version):
 			p.Pinned = true
@@ -106,17 +118,16 @@ func Parse(text string) ([]Package, error) {
 			return nil, &Error{Line: n, Kind: "bad_version", Value: p.Version}
 		}
 		for _, flag := range tokens[1:] {
-			// PowerShell's switch -Regex: regardless of case
-			switch f := strings.ToLower(flag); {
-			case f == "!noupdate":
+			switch { // regardless of case, in ASCII
+			case noupdate.MatchString(flag):
 				p.NoUpdate = true
-			case strings.HasPrefix(f, "!signer"): // a quote not closed, or !signer given twice
+			case signerOpt.MatchString(flag): // a quote not closed, or !signer given twice
 				return nil, &Error{Line: n, Kind: "bad_signer"}
 			default:
 				return nil, &Error{Line: n, Kind: "unknown_option", Value: flag}
 			}
 		}
-		key := strings.ToLower(p.Name)
+		key := strings.ToLower(p.Name) // ASCII only, as the name is
 		if first, ok := seen[key]; ok {
 			return nil, &Error{Line: n, Kind: "duplicate", Value: p.Name, First: first}
 		}
@@ -181,6 +192,18 @@ func takeSigner(line string, n int) (string, string, error) {
 	return value, trim(line[:found[0].start] + line[found[0].end:]), nil
 }
 
+// invalidAt is where s stops being UTF-8.
+func invalidAt(s string) int {
+	for i, r := range s {
+		if r == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(s[i:]); size == 1 {
+				return i
+			}
+		}
+	}
+	return len(s)
+}
+
 func lastRune(s string) rune {
 	r := []rune(s)
 	return r[len(r)-1]
@@ -212,7 +235,7 @@ type Note struct {
 // common list's for the same package (regardless of case); when two groups describe a package differently, the
 // first wins. Packages keep the place of their first line.
 func Merge(lists []List) ([]Package, []Note) {
-	var out []Package
+	out := []Package{}
 	var notes []Note
 	at := map[string]int{}
 	from := map[string]List{}
@@ -227,7 +250,7 @@ func Merge(lists []List) ([]Package, []Note) {
 			}
 			prev := from[key]
 			takeOver := l.Group && !prev.Group
-			if spec(out[i]) == spec(p) {
+			if spec(out[i]) == spec(p) { // as they are: the payload compares them ordinally too
 				if takeOver { // the package belongs to the group now: a later group that differs is the conflict
 					from[key] = l
 				}

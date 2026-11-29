@@ -16,8 +16,9 @@ type fixtures struct {
 		Text     string    `json:"text"`
 		Packages []Package `json:"packages"`
 		Error    *struct {
-			Kind string `json:"kind"`
-			Line int    `json:"line"`
+			Kind  string `json:"kind"`
+			Line  int    `json:"line"`
+			Value string `json:"value"` // when given
 		} `json:"error"`
 	} `json:"parse"`
 	Merge []struct {
@@ -72,7 +73,8 @@ func TestParse(t *testing.T) {
 			got, err := Parse(c.Text)
 			if c.Error != nil {
 				var e *Error
-				if !errors.As(err, &e) || e.Kind != c.Error.Kind || e.Line != c.Error.Line {
+				if !errors.As(err, &e) || e.Kind != c.Error.Kind || e.Line != c.Error.Line ||
+					c.Error.Value != "" && e.Value != c.Error.Value {
 					t.Fatalf("want %s in line %d, got %v (%+v)", c.Error.Kind, c.Error.Line, err, got)
 				}
 				return
@@ -111,6 +113,14 @@ func TestMerge(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Text that isn't UTF-8 is refused, at its line: the payload would read it otherwise (JSON can't hold it).
+func TestNotUTF8(t *testing.T) {
+	var e *Error
+	if _, err := Parse("vlc\n7zip | \xff"); !errors.As(err, &e) || e.Kind != "bad_text" || e.Line != 2 {
+		t.Fatal(err)
 	}
 }
 

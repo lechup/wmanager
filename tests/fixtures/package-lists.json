@@ -29,10 +29,10 @@
   {"name": "a no-break space separates as a space does", "text": "vlc\u00a0!noupdate",
    "packages": [{"name": "vlc", "noupdate": true, "line": 1}]},
   {"name": "a hash inside a name is no comment", "text": "7zip#x", "error": {"kind": "bad_name", "line": 1}},
-  {"name": "an unknown option", "text": "vlc\nvlc-skins !x", "error": {"kind": "unknown_option", "line": 2}},
-  {"name": "a package twice, regardless of case", "text": "vlc\nVLC@3.0.21", "error": {"kind": "duplicate", "line": 2}},
-  {"name": "a bad version", "text": "vlc@abc", "error": {"kind": "bad_version", "line": 1}},
-  {"name": "a bad name", "text": "-vlc", "error": {"kind": "bad_name", "line": 1}},
+  {"name": "an unknown option", "text": "vlc\nvlc-skins !x", "error": {"kind": "unknown_option", "line": 2, "value": "!x"}},
+  {"name": "a package twice, regardless of case", "text": "vlc\nVLC@3.0.21", "error": {"kind": "duplicate", "line": 2, "value": "VLC"}},
+  {"name": "a bad version", "text": "vlc@abc", "error": {"kind": "bad_version", "line": 1, "value": "abc"}},
+  {"name": "a bad name", "text": "-vlc", "error": {"kind": "bad_name", "line": 1, "value": "-vlc"}},
   {"name": "only a publisher", "text": "!signer=Zoom", "error": {"kind": "no_package", "line": 1}},
   {"name": "!signer without a name", "text": "vlc !signer=", "error": {"kind": "bad_signer", "line": 1}},
   {"name": "!signer empty", "text": "vlc !signer=\"\"", "error": {"kind": "bad_signer", "line": 1}},
@@ -43,7 +43,17 @@
   {"name": "!signerx", "text": "vlc !signerx", "error": {"kind": "bad_signer", "line": 1}},
   {"name": "!SIGNER in capitals", "text": "vlc !SIGNER=x", "error": {"kind": "bad_signer", "line": 1}},
   {"name": "!signer followed by more", "text": "vlc !signer=\"A\"b", "error": {"kind": "bad_signer", "line": 1}},
-  {"name": "a | inside !signer's quotes", "text": "x !signer=\"A|B\"", "error": {"kind": "bad_signer", "line": 1}}
+  {"name": "a | inside !signer's quotes", "text": "x !signer=\"A|B\"", "error": {"kind": "bad_signer", "line": 1}},
+  {"name": "a long s isn't an s: no @latest", "text": "vlc@late\u017ft", "error": {"kind": "bad_version", "line": 1}},
+  {"name": "a soft hyphen isn't nothing: no @latest", "text": "vlc@lat\u00adest", "error": {"kind": "bad_version", "line": 1}},
+  {"name": "a soft hyphen isn't nothing: no empty version", "text": "vlc@\u00ad", "error": {"kind": "bad_version", "line": 1}},
+  {"name": "a zero-width space isn't nothing", "text": "vlc@lat\u200best", "error": {"kind": "bad_version", "line": 1}},
+  {"name": "the Kelvin sign isn't a K", "text": "\u212aeepass", "error": {"kind": "bad_name", "line": 1}},
+  {"name": "the Kelvin sign doesn't make a duplicate", "text": "keepass\n\u212aeepass", "error": {"kind": "bad_name", "line": 2}},
+  {"name": "a dotted capital I isn't an I", "text": "vlc@1.0-\u0130", "error": {"kind": "bad_version", "line": 1}},
+  {"name": "!signer with a long s is no option", "text": "vlc !\u017figner=x", "error": {"kind": "unknown_option", "line": 1, "value": "!\u017figner=x"}},
+  {"name": "a soft hyphen before a quote keeps it", "text": "x | \u00ad\"ab\"", "packages": [{"name": "x", "args": ["\u00ad\"ab\""], "line": 1}]},
+  {"name": "arguments keep their case", "text": "vlc !signer=Mozilla | -Y /Lang:PL", "packages": [{"name": "vlc", "signer": "Mozilla", "args": ["-Y", "/Lang:PL"], "line": 1}]}
  ],
  "merge": [
   {"name": "a group's line replaces the common list's",
@@ -64,6 +74,9 @@
    "lists": [{"label": "common", "text": ""}, {"label": "a", "group": true, "text": "firefox !signer=A"},
              {"label": "b", "group": true, "text": "firefox !signer=A"}, {"label": "c", "group": true, "text": "firefox !signer=B"}],
    "packages": [{"name": "firefox", "signer": "A", "line": 1}],
-   "notes": [{"package": "firefox", "from": "a", "by": "c", "conflict": true}]}
+   "notes": [{"package": "firefox", "from": "a", "by": "c", "conflict": true}]},
+  {"name": "a group's line differing only in case replaces the common one", "lists": [{"label": "common", "text": "vlc | /Lang:PL"}, {"label": "a", "group": true, "text": "vlc | /Lang:pl"}], "packages": [{"name": "vlc", "args": ["/Lang:pl"], "line": 1}], "notes": [{"package": "vlc", "from": "common", "by": "a"}]},
+  {"name": "two groups differing only in case: a conflict", "lists": [{"label": "common", "text": ""}, {"label": "a", "group": true, "text": "x | -A"}, {"label": "b", "group": true, "text": "x | -a"}], "packages": [{"name": "x", "args": ["-A"], "line": 1}], "notes": [{"package": "x", "from": "a", "by": "b", "conflict": true}]},
+  {"name": "no packages", "lists": [{"label": "common", "text": "# none"}], "packages": [], "notes": []}
  ]
 }
