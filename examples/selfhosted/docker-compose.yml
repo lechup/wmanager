@@ -140,9 +140,12 @@ services:
       WMANAGER_LOKI_URL: http://loki:3100
       WMANAGER_LOKI_HEAD_EVERY: ${WMANAGER_LOKI_HEAD_EVERY:-5m}
       WMANAGER_FILES_DIR: /var/lib/wmanager/files
+      # The signed agent of this kit's release, which it tags for the companies' installers (selfhosted.sh agent)
+      WMANAGER_AGENT_DIR: /var/lib/wmanager/agent
     # The files added with wmanager-sign add-file (selfhosted.sh backup copies them next to the database's dump)
     volumes:
       - files-data:/var/lib/wmanager/files
+      - ./agent:/var/lib/wmanager/agent:ro
     secrets: [database-url]
 networks:
   front:
