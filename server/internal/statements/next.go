@@ -31,9 +31,9 @@ var (
 	ErrUnreadable = errors.New("statements: the newest state can't be read")
 )
 
-// Defaults are what a company's draft names until their editor comes (4a-4), besides today's example settings:
-// the SHA-256 of the release certificate and wmanager's version, those of the agent the server has
-// (WMANAGER_AGENT_DIR). Either may be empty, when the server has no agent.
+// Defaults are what a company's draft names when it names none, besides today's example settings: the SHA-256 of
+// the release certificate and wmanager's version, those of the agent the server has (WMANAGER_AGENT_DIR), until
+// the version's page sets them. Either may be empty, when the server has no agent.
 type Defaults struct {
 	Release string
 	Version string
@@ -103,7 +103,7 @@ func nextState(ctx context.Context, tx pgx.Tx, companyID string, def Defaults, l
 		}
 		n.Draft, n.Base = verify.DraftOf(st), st.Position()
 	}
-	// Until their editor comes, what isn't named yet is the server's agent's
+	// What isn't named yet is the server's agent's, until the version's page sets it
 	if n.Draft.Release == "" {
 		n.Draft.Release = def.Release
 	}

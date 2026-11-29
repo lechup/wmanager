@@ -2,16 +2,11 @@ package web
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/jsontext"
 	"errors"
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -41,20 +36,8 @@ type Setting struct{ Name, Value string }
 
 // draftDefaults are the release and version of the agent the server has, for a company's first draft.
 func (s *Server) draftDefaults() statements.Defaults {
-	var d statements.Defaults
-	if s.AgentDir == "" {
-		return d
-	}
-	if cert, err := os.ReadFile(filepath.Join(s.AgentDir, "release-certificate.cer")); err == nil && len(cert) < 64<<10 {
-		h := sha256.Sum256(cert)
-		d.Release = hex.EncodeToString(h[:])
-	}
-	if v, err := os.ReadFile(filepath.Join(s.AgentDir, "VERSION")); err == nil && len(v) < 100 {
-		if name := strings.TrimSpace(string(v)); verify.CheckVersion(name) == nil {
-			d.Version = name
-		}
-	}
-	return d
+	r := s.serverRelease()
+	return statements.Defaults{Release: r.Release, Version: r.Version}
 }
 
 func (s *Server) statePage(w http.ResponseWriter, r *http.Request, ses auth.Session) {

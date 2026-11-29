@@ -1,0 +1,191 @@
+package web
+
+import (
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/verify"
+)
+
+// The version and the release in the panel (stage 4a-4, docs/state.md; the full editor decided 2026-11-29):
+// wmanager's version of the company and the groups' own versions (today's version.psd1), and the release
+// certificate the computers accept, which decides whose signed agent and payload they take. The server's own
+// release (WMANAGER_AGENT_DIR) is one click away; another is given by its certificate or its SHA-256.
+// Stage 6 fills in a version's files and checks both against the signed releases.
+
+// VersionPage is the version and the release.
+type VersionPage struct {
+	Company  accounts.Company
+	Next     statements.Next
+	Groups   []GroupVersionRow
+	Names    []string // the draft's groups, for the one given a version
+	Server   ReleaseInfo
+	Same     bool // the state names the server's release and version
+	SameCert bool // ... its release certificate
+	Flash    *Flash
+}
+
+// GroupVersionRow is a group's own version.
+type GroupVersionRow struct{ Group, Name string }
+
+// ReleaseInfo is the release of the agent the server has, if it has one.
+type ReleaseInfo struct {
+	Release, Version string
+	Subject          string
+	Until            time.Time
+}
+
+// serverRelease reads the agent folder's certificate and version, each once, so that what the page shows of the
+// certificate is of the hash it names: the SHA-256 of its DER (inside a PEM, if one), as wmanager-sign hashes one;
+// an empty version when VERSION isn't a release's tag.
+func (s *Server) serverRelease() ReleaseInfo {
+	var info ReleaseInfo
+	if s.AgentDir == "" {
+		return info
+	}
+	if raw, err := os.ReadFile(filepath.Join(s.AgentDir, "release-certificate.cer")); err == nil && len(raw) < 64<<10 {
+		if b, _ := pem.Decode(raw); b != nil && b.Type == "CERTIFICATE" {
+			raw = b.Bytes
+		}
+		h := sha256.Sum256(raw)
+		info.Release = hex.EncodeToString(h[:])
+		if c, err := x509.ParseCertificate(raw); err == nil {
+			info.Subject, info.Until = c.Subject.String(), c.NotAfter
+		}
+	}
+	if v, err := os.ReadFile(filepath.Join(s.AgentDir, "VERSION")); err == nil && len(v) < 100 {
+		if name := strings.TrimSpace(string(v)); verify.CheckVersion(name) == nil {
+			info.Version = name
+		}
+	}
+	return info
+}
+
+func (s *Server) versionPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.showVersion(w, r, ses, nil)
+}
+
+func (s *Server) showVersion(w http.ResponseWriter, r *http.Request, ses auth.Session, f *Flash) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	n, ok := s.nextOf(w, r, ses, c)
+	if !ok {
+		return
+	}
+	p := VersionPage{Company: c, Next: n, Server: s.serverRelease(), Flash: f}
+	for _, g := range slices.SortedFunc(maps.Keys(n.Draft.Version.Groups), func(a, b string) int {
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+	}) {
+		p.Groups = append(p.Groups, GroupVersionRow{g, n.Draft.Version.Groups[g].Name})
+	}
+	for _, g := range statements.Groups(n.Draft) {
+		p.Names = append(p.Names, g.Name)
+	}
+	p.SameCert = p.Server.Release != "" && p.Server.Release == n.Draft.Release
+	p.Same = p.SameCert && p.Server.Version != "" && p.Server.Version == n.Draft.Version.Name
+	s.render(w, r, f.status(), "state_version", &ses, Page{Data: p})
+}
+
+// certificateOf is a release certificate given in the form: a file (DER, or PEM as .cer files often are), or its
+// SHA-256 typed (hex, its bytes apart by spaces or colons as tools show them). ok false: neither, or not one.
+func certificateOf(r *http.Request) (hash string, ok bool) {
+	if f, _, err := r.FormFile("certificate"); err == nil {
+		defer f.Close()
+		raw, err := io.ReadAll(io.LimitReader(f, 64<<10+1))
+		if err != nil || len(raw) > 64<<10 {
+			return "", false
+		}
+		if b, _ := pem.Decode(raw); b != nil && b.Type == "CERTIFICATE" {
+			raw = b.Bytes
+		}
+		if _, err := x509.ParseCertificate(raw); err != nil {
+			return "", false
+		}
+		h := sha256.Sum256(raw)
+		return hex.EncodeToString(h[:]), true
+	}
+	typed := strings.NewReplacer(" ", "", ":", "", "\t", "").Replace(strings.TrimSpace(r.PostFormValue("fingerprint")))
+	if b, err := hex.DecodeString(typed); err == nil && len(b) == 32 {
+		return strings.ToLower(typed), true
+	}
+	return "", false
+}
+
+// setRelease sets the release: the server's own (its certificate and version), or a certificate given.
+func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	show := func(f *Flash) { s.showVersion(w, r, ses, f) }
+	if r.PostFormValue("use") == "server" {
+		srv := s.serverRelease()
+		if srv.Release == "" || srv.Version == "" {
+			show(&Flash{Key: "version.noserver"})
+			return
+		}
+		if r.PostFormValue("release") != srv.Release || r.PostFormValue("version") != srv.Version {
+			// the server's agent changed since the page showed it (selfhosted.sh agent): what was shown is set, or nothing
+			show(&Flash{Key: "version.serverchanged", Status: http.StatusConflict})
+			return
+		}
+		s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
+			if err := statements.SetRelease(d, srv.Release); err != nil {
+				return err
+			}
+			return statements.SetVersion(d, srv.Version)
+		})
+		return
+	}
+	hash, ok := certificateOf(r)
+	if !ok {
+		show(&Flash{Key: "version.badcert"})
+		return
+	}
+	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error { return statements.SetRelease(d, hash) })
+}
+
+func (s *Server) setVersion(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	show := func(f *Flash) { s.showVersion(w, r, ses, f) }
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if verify.CheckVersion(name) != nil {
+		show(&Flash{Key: "version.badname"})
+		return
+	}
+	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error { return statements.SetVersion(d, name) })
+}
+
+func (s *Server) setGroupVersion(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	show := func(f *Flash) { s.showVersion(w, r, ses, f) }
+	group, name := strings.TrimSpace(r.PostFormValue("group")), strings.TrimSpace(r.PostFormValue("name"))
+	switch {
+	case verify.CheckGroupName(group) != nil:
+		show(&Flash{Key: "editor.badgroupname"})
+		return
+	case verify.CheckVersion(name) != nil:
+		show(&Flash{Key: "version.badname"})
+		return
+	}
+	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
+		return statements.SetGroupVersion(d, group, name)
+	})
+}
+
+func (s *Server) removeGroupVersion(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	show := func(f *Flash) { s.showVersion(w, r, ses, f) }
+	group := r.PostFormValue("group")
+	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
+		return statements.RemoveGroupVersion(d, group)
+	})
+}

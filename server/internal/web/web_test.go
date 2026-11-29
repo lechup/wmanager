@@ -17,12 +17,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
+	"encoding/pem"
 	"fmt"
 	"html"
 	"io"
 	"io/fs"
 	"log/slog"
 	"math/big"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -2901,5 +2903,193 @@ func TestSecretsEditor(t *testing.T) {
 	}
 	if code, _ := person.post(base+"/secrets/add", url.Values{"name": {"Mine"}, "seen": {seen}}); code != http.StatusForbidden {
 		t.Fatalf("a person adds a secret: %d", code)
+	}
+}
+
+// postFile sends a form with a file, as a browser sends one (multipart).
+func (b *browser) postFile(path string, form url.Values, field, name string, content []byte) (int, string) {
+	b.e.t.Helper()
+	if _, ok := form["csrf"]; !ok {
+		if m := csrfRe.FindStringSubmatch(b.last); m != nil {
+			form.Set("csrf", m[1])
+		}
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, vs := range form {
+		for _, v := range vs {
+			mw.WriteField(k, v)
+		}
+	}
+	fw, _ := mw.CreateFormFile(field, name)
+	fw.Write(content)
+	mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, b.e.srv.URL+path, &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return b.do(req)
+}
+
+func testCertificate(t *testing.T, name string) []byte {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)}
+	cert, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+func TestVersionEditor(t *testing.T) {
+	e := setup(t)
+	serverCert := testCertificate(t, "wmanager test release")
+	e.panel.AgentDir = t.TempDir()
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), serverCert, 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	serverHash := fmt.Sprintf("%x", sha256.Sum256(serverCert))
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state/version"
+	ctx := context.Background()
+	draft := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	seen := func() url.Values { return url.Values{"seen": {seenRe.FindStringSubmatch(owner.last)[1]}} }
+	with := func(v url.Values, kv ...string) url.Values {
+		for i := 0; i+1 < len(kv); i += 2 {
+			v.Set(kv[i], kv[i+1])
+		}
+		return v
+	}
+	owner.get(base)
+	for _, want := range []string{"The state names the server&#39;s release and version", serverHash, "CN=wmanager test release", "valid until 2030-01-02"} {
+		if !strings.Contains(owner.last, want) {
+			t.Fatalf("no %q:\n%.3000s", want, owner.last)
+		}
+	}
+	// The company's version
+	if code, _ := owner.post(base+"/name", with(seen(), "name", "1.3")); code != http.StatusBadRequest || !strings.Contains(owner.last, "A version is a release&#39;s tag") {
+		t.Fatalf("a bad version: %d", code)
+	}
+	owner.get(base)
+	owner.post(base+"/name", with(seen(), "name", "v1.3.0"))
+	if d := draft(); d.Version.Name != "v1.3.0" || d.Release != serverHash {
+		t.Fatalf("%+v %s", d.Version, d.Release)
+	}
+	if !strings.Contains(owner.last, "Use the server&#39;s release, v1.2.3") || strings.Contains(owner.last, "another release certificate") {
+		t.Fatalf("the server's release, the version apart:\n%.3000s", owner.last)
+	}
+	// Another release, by its certificate (PEM) or its SHA-256 typed; neither refused
+	other := testCertificate(t, "another release")
+	otherHash := fmt.Sprintf("%x", sha256.Sum256(other))
+	owner.postFile(base+"/release", seen(), "certificate", "release-certificate.cer", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other}))
+	if d := draft(); d.Release != otherHash {
+		t.Fatalf("the certificate given: %s", d.Release)
+	}
+	if !strings.Contains(owner.last, "another release certificate than the one of the server&#39;s agent") {
+		t.Fatal("another certificate isn't said")
+	}
+	if code, _ := owner.postFile(base+"/release", seen(), "certificate", "x.cer", []byte("not a certificate")); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "Not a certificate") {
+		t.Fatalf("not a certificate: %d", code)
+	}
+	owner.get(base)
+	typed := strings.ToUpper(strings.Join(regexp.MustCompile("..").FindAllString(serverHash, -1), ":"))
+	owner.post(base+"/release", with(seen(), "fingerprint", typed))
+	if d := draft(); d.Release != serverHash {
+		t.Fatalf("the SHA-256 typed: %s", d.Release)
+	}
+	if code, _ := owner.post(base+"/release", with(seen(), "fingerprint", "abc")); code != http.StatusBadRequest {
+		t.Fatalf("a short SHA-256: %d", code)
+	}
+	// The server's release in one click: what the page showed, or nothing when the agent changed since
+	owner.get(base)
+	useServer := formOfPage(t, owner.last, base+"/release")
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.4\n"), 0o644)
+	if code, _ := owner.post(base+"/release", useServer); code != http.StatusConflict || !strings.Contains(owner.last, "changed since") {
+		t.Fatalf("the server's agent changed meanwhile: %d", code)
+	}
+	if d := draft(); d.Version.Name != "v1.3.0" {
+		t.Fatalf("set though changed: %+v", d.Version)
+	}
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	owner.get(base)
+	owner.post(base+"/release", formOfPage(t, owner.last, base+"/release"))
+	if d := draft(); d.Release != serverHash || d.Version.Name != "v1.2.3" || !strings.Contains(owner.last, "The state names the server&#39;s release and version") {
+		t.Fatalf("the server's release: %+v", d.Version)
+	}
+	// A certificate as DER; a file too large (the agent's exe, say), or a PEM of another kind, isn't one
+	owner.postFile(base+"/release", seen(), "certificate", "release-certificate.cer", other)
+	if d := draft(); d.Release != otherHash {
+		t.Fatalf("a DER certificate: %s", d.Release)
+	}
+	for name, content := range map[string][]byte{"wmanager-agent.exe": bytes.Repeat([]byte("MZ"), 40<<10),
+		"key.pem": pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: other})} {
+		if code, _ := owner.postFile(base+"/release", seen(), "certificate", name, content); code != http.StatusBadRequest ||
+			!strings.Contains(owner.last, "Not a certificate") {
+			t.Fatalf("%s: %d", name, code)
+		}
+	}
+	owner.get(base)
+	owner.post(base+"/release", formOfPage(t, owner.last, base+"/release"))
+	// The groups' own versions
+	owner.post(base+"/group", with(seen(), "group", "Pilot", "name", "v1.4.0"))
+	owner.post(base+"/group", with(seen(), "group", "pilot", "name", "v1.4.1"))
+	if d := draft(); !reflect.DeepEqual(d.Version.Groups, map[string]verify.GroupVersion{"Pilot": {Name: "v1.4.1", Files: map[string]string{}}}) {
+		t.Fatalf("%+v", d.Version.Groups)
+	}
+	if !strings.Contains(owner.last, "<code>Pilot</code></td><td><code>v1.4.1</code>") {
+		t.Fatal("the group's version isn't shown")
+	}
+	if code, _ := owner.post(base+"/group", with(seen(), "group", "a b", "name", "v1.0.0")); code != http.StatusBadRequest {
+		t.Fatalf("a bad group: %d", code)
+	}
+	owner.get(base)
+	owner.post(base+"/group/remove", with(seen(), "group", "PILOT"))
+	if d := draft(); len(d.Version.Groups) != 0 {
+		t.Fatalf("%+v", d.Version.Groups)
+	}
+	if code, _ := owner.post(base+"/group/remove", with(seen(), "group", "pilot")); code != http.StatusBadRequest || !strings.Contains(owner.last, "has no version of its own") {
+		t.Fatalf("removed twice: %d", code)
+	}
+	// A stale form is refused; a person sees and sets nothing
+	owner.get(base)
+	stale := seen()
+	owner.post(base+"/name", with(seen(), "name", "v2.0.0"))
+	if code, _ := owner.post(base+"/name", with(stale, "name", "v2.0.1")); code != http.StatusConflict {
+		t.Fatalf("a stale form: %d", code)
+	}
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get(base); code != http.StatusForbidden {
+		t.Fatalf("a person sees the version: %d", code)
+	}
+	if code, _ := person.post(base+"/release", with(stale, "use", "server")); code != http.StatusForbidden {
+		t.Fatalf("a person sets the release: %d", code)
+	}
+	if d := draft(); d.Version.Name != "v2.0.0" {
+		t.Fatalf("%+v", d.Version)
+	}
+	// An agent whose VERSION isn't a release's tag: said, not taken as the state's
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("latest\n"), 0o644)
+	owner.get(base)
+	if !strings.Contains(owner.last, "VERSION isn&#39;t a release&#39;s tag") || strings.Contains(owner.last, "The state names the server&#39;s release") ||
+		strings.Contains(owner.last, `name="use"`) {
+		t.Fatalf("a bad VERSION:\n%.3000s", owner.last)
+	}
+	// No agent at all: a certificate given is the only way
+	e.panel.AgentDir = ""
+	owner.get(base)
+	if !strings.Contains(owner.last, "The server has no agent of a release") {
+		t.Fatal("no agent isn't said")
 	}
 }

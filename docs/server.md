@@ -50,7 +50,7 @@ party id no web page can claim.
 - **The next state** of each company is what its administrators edit in the panel ("The next state", from the
   company's page; [The company's state](state.md)): one draft, made from the newest state the server has, or for a
   company without one from today's example settings and the release certificate and version of the agent in
-  `WMANAGER_AGENT_DIR` (those two, until their editor, also for a draft saved without them). Each edit and the send
+  `WMANAGER_AGENT_DIR` (those two also for a draft saved without them; the version's page sets them). Each edit and the send
   name what the administrator saw (the hash of the draft as shown): when another administrator, a new state or
   another agent changed it meanwhile, nothing is done and the page says so. It is checked as its state will be, but
   for what only the admin list tells (a person's key or name an administrator's: `wmanager-sign` checks those);
@@ -66,9 +66,12 @@ party id no web page can claim.
   into the server, each copied into a group where `tools/groups.ps1 enable` would put it; a group's copy of an older
   revision said so), and the **settings** (a form of the state's `settings`, today's `provision.config.psd1` keys,
   with today's defaults shown and a link that fills them in; checked as a state's are, `verify.CheckSettings`, a
-  setting at fault said by its field with what was typed kept), and the **secrets' names** (each with the scripts
-  that declare it and the package source whose password it is, if one; the names the scripts declare that the state
-  hasn't, each added in one click; one a source's password is not removed; their values typed in `wmanager-sign`).
+  setting at fault said by its field with what was typed kept), and the **version and the release** (the release
+  certificate the computers accept: the server's own in one click, or another by its certificate or its SHA-256,
+  the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions), and the
+  **secrets' names** (each with the scripts that declare it and the package source whose password it is, if one; the
+  names the scripts declare that the state hasn't, each added in one click; one a source's password is not removed;
+  their values typed in `wmanager-sign`).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never
@@ -143,7 +146,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes) |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
-| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's next state names until their editor comes |
+| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
 
 ## Computers that are off
 
