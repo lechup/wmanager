@@ -91,7 +91,8 @@ function Merge-WmRequirements {
             if (-not $merged.Contains($key)) { $merged[$key] = $r; $from[$key] = $l; continue }
             $prev = $from[$key]
             $takeOver = $l.IsGroup -and -not $prev.IsGroup
-            if ((Get-WmRequirementSpec $merged[$key]) -eq (Get-WmRequirementSpec $r)) {
+            # Compared as they are (ordinal): -eq would take /Lang:PL and /Lang:pl, or a soft hyphen, as the same
+            if ([string]::Equals((Get-WmRequirementSpec $merged[$key]), (Get-WmRequirementSpec $r), [StringComparison]::Ordinal)) {
                 # Same entry: the package now belongs to the group, so a later group that differs gets the warning
                 if ($takeOver) { $from[$key] = $l }
                 continue
@@ -497,7 +498,9 @@ function Split-WmArgumentString {
     if (-not $Text) { return ,$result }
     foreach ($m in [regex]::Matches($Text, '"[^"]*"|''[^'']*''|\S+')) {
         $v = $m.Value
-        if ($v.Length -ge 2 -and $v.StartsWith('"') -and $v.EndsWith('"')) { $v = $v.Substring(1, $v.Length - 2) }
+        if ($v.Length -ge 2 -and $v.StartsWith('"', [StringComparison]::Ordinal) -and $v.EndsWith('"', [StringComparison]::Ordinal)) {
+            $v = $v.Substring(1, $v.Length - 2)
+        }
         $result += $v
     }
     return ,$result
@@ -546,13 +549,15 @@ function ConvertFrom-WmRequirements {
             $name = $spec.Substring(0, $at)
             $version = $spec.Substring($at + 1)
         }
-        if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw (New-WmError 'choco.line_bad_name' @($lineNo, $name)) }
+        # The checks match case-sensitively and compare ordinally, as the panel does (internal/pkglist): -match would
+        # take the Kelvin sign for a K, -ieq a long s for an s
+        if ($name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw (New-WmError 'choco.line_bad_name' @($lineNo, $name)) }
 
         $pinned = $false
         if ($null -ne $version) {
-            if ($version -eq '' -or $version -ieq 'latest') {
+            if ($version.Length -eq 0 -or $version -cmatch '^[Ll][Aa][Tt][Ee][Ss][Tt]$') {
                 $version = $null
-            } elseif ($version -match '^[0-9][0-9A-Za-z.+-]*$') {
+            } elseif ($version -cmatch '^[0-9][0-9A-Za-z.+-]*$') {
                 $pinned = $true
             } else {
                 throw (New-WmError 'choco.line_bad_version' @($lineNo, $version, $name))
@@ -561,9 +566,9 @@ function ConvertFrom-WmRequirements {
 
         $noUpdate = $false
         foreach ($flag in ($tokens | Select-Object -Skip 1)) {
-            switch -Regex ($flag) {
-                '^!noupdate$' { $noUpdate = $true }
-                '^!signer' { throw (New-WmError 'choco.line_bad_signer' @($lineNo)) }   # e.g. a quote not closed
+            switch -Regex -CaseSensitive ($flag) {
+                '^![Nn][Oo][Uu][Pp][Dd][Aa][Tt][Ee]$' { $noUpdate = $true }
+                '^![Ss][Ii][Gg][Nn][Ee][Rr]' { throw (New-WmError 'choco.line_bad_signer' @($lineNo)) }   # e.g. a quote not closed
                 default { throw (New-WmError 'choco.line_unknown_option' @($lineNo, $flag)) }
             }
         }

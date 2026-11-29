@@ -33,10 +33,15 @@ The integration tests (`tests\Managed.Integration.Tests.ps1`) change the compute
    heads in Loki, a backup and a restore).
 4. Linux, PowerShell 7: the tests of the configuration wizard (`init.ps1` also runs there), the languages,
    `tools/groups.ps1` and `tools/wm.ps1` (a new company signed with osslsigncode, when the runner's version can sign
-   PowerShell files).
+   PowerShell files), and the package lists' cases shared with Go (below).
 5. Linux, Go: the Go code of v1 ([Implementation plan](implementation.md)): `gofmt`, `go vet` (also for Windows),
    `go test -race`, the Windows build, `govulncheck`, and `go-licenses`, which fails on a dependency whose license
    doesn't fit GPL v3.
+
+**Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both
+read are tested from the same cases: `tests/fixtures/package-lists.json` is read by the payload's parser and merge
+(`tests/PackageLists.Tests.ps1`, PowerShell 5.1 and 7) and by the panel's (`internal/pkglist`, Go). A case added
+there is checked on both sides.
 
 CI runs on Windows Server, not Windows 11 Home/Pro, so it doesn't replace the checks below.
 
