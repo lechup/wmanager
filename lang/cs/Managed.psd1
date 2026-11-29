@@ -53,6 +53,11 @@
 
     'managed.no_source'                  = 'V konfiguraci chybí Management.Source.'
     'managed.new_version_rejected'       = 'Nová verze ze zdroje správy odmítnuta: {0}'
+    'managed.agent_refused'              = 'wmanager-agent odmítl kopii stavu: {0}'
+    'managed.agent_no_state'             = 'Žádný stav ověřený wmanager-agentem: {0}'
+    'managed.agent_state'                = 'Stav {0} firmy (seznam správců {1}), jak ho ověřil wmanager-agent: {2} souborů.'
+    'managed.agent_no_copy'              = 'Žádný stav firmy ověřený wmanager-agentem: nic z něj se nespustí.'
+    'managed.agent_waiting'              = 'wmanager-agent zatím nepoužil žádný stav firmy (počítač byl právě zaregistrován nebo ho stav ještě neuvádí): není co spouštět.'
     'managed.no_verified_copy'           = 'Žádná ověřená verze zdroje správy (nepodařilo se ji stáhnout a kopie neexistuje).'
     'managed.using_last_copy'            = 'Použije se poslední ověřená kopie zdroje správy (manifest {0}).'
     'managed.computer_groups'            = 'Skupiny počítače {0}: {1}.'

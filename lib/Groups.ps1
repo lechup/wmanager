@@ -470,8 +470,10 @@ function Get-WmVersionGroupOrder {
 function Resolve-WmComputerContent {
     param([Parameter(Mandatory = $true)][hashtable]$Map, [Parameter(Mandatory = $true)][hashtable]$Lists,
           [Parameter(Mandatory = $true)][hashtable]$Files, [Parameter(Mandatory = $true)][string]$ComputerName,
-          $Versions = $null)
-    $groups = Get-WmComputerGroups -Map $Map -ComputerName $ComputerName
+          $Versions = $null, [AllowEmptyCollection()][string[]]$Groups)
+    # -Groups: the groups as given (the agent's view of the company's state), not from the map
+    if ($PSBoundParameters.ContainsKey('Groups')) { $groups = @($Groups) }
+    else { $groups = Get-WmComputerGroups -Map $Map -ComputerName $ComputerName }
     $toMerge = @([pscustomobject]@{ Label = (New-WmText 'managed.common_list'); IsGroup = $false; Items = @($Lists['']) })
     foreach ($g in $groups) {
         $hasFiles = @($Files.Keys | Where-Object { $_.StartsWith("groups/$g/", [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0

@@ -53,6 +53,11 @@
 
     'managed.no_source'                  = 'Nu există Management.Source în configurație.'
     'managed.new_version_rejected'       = 'S-a respins noua versiune din sursa de gestionare: {0}'
+    'managed.agent_refused'              = 'wmanager-agent a refuzat copia stării: {0}'
+    'managed.agent_no_state'             = 'Nicio stare verificată de wmanager-agent: {0}'
+    'managed.agent_state'                = 'Starea {0} a companiei (lista administratorilor {1}), așa cum a verificat-o wmanager-agent: {2} fișiere.'
+    'managed.agent_no_copy'              = 'Nicio stare a companiei verificată de wmanager-agent: nu rulează nimic din ea.'
+    'managed.agent_waiting'              = 'wmanager-agent nu a aplicat încă nicio stare a companiei (calculatorul tocmai a fost înscris sau starea nu îl numește încă): nimic de rulat.'
     'managed.no_verified_copy'           = 'Nu există nicio versiune verificată a sursei de gestionare (nu a putut fi descărcată și nu există o copie).'
     'managed.using_last_copy'            = 'Se folosește ultima copie verificată a sursei de gestionare (manifest {0}).'
     'managed.computer_groups'            = 'Grupurile computerului {0}: {1}.'

@@ -122,7 +122,12 @@ signer), that it is the state applied (its hash, against `applied.json`), and pr
 as JSON: the statement's hash, the computer's groups in order (from the statement and the computer's identity), the
 files it has with their hashes, and the settings. The payload acts on that view only, not on `state.json` read again
 (which could be a newer state's by then), and checks each file's hash as it reads it, since the folder could change
-after `verify`. What the payload does with the content (packages, scripts, jobs,
+after `verify`. A computer is the agent's when its program is in `C:\Program Files\wmanager`: the configuration's
+management source isn't read then, whatever happens to the agent's copy, nor wmanager updated by it (the state's
+version, stage 6). The view is read under the lock the agent swaps its copy under; before the agent has applied a
+state, nothing runs. The package lists are read checked, a group script is checked before it runs as SYSTEM, the
+sign-in, startup and event scripts run from checked copies as today, and the scripts' time limits are the state's;
+the rest of its settings come in 4b-2's next part, its secrets in 4b-3. What the payload does with the content (packages, scripts, jobs,
 triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
 user-run scripts' state per person) stays as today.
 

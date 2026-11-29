@@ -1005,3 +1005,134 @@ Describe 'Event scripts' {
         }
     }
 }
+
+Describe 'The state wmanager-agent applied' {
+    BeforeAll {
+        $script:WmManagedDir = Join-Path $TestDrive 'managed'
+        $files = Join-Path $script:WmManagedDir 'files'
+        # A file of the agent's copy, its SHA-256 as the state names it (lower case)
+        function Add-StateFile {
+            param([string]$Rel, [string]$Text)
+            $file = Join-Path $files ($Rel -replace '/', '\')
+            New-Item -ItemType Directory -Force -Path (Split-Path $file -Parent) | Out-Null
+            [IO.File]::WriteAllText($file, $Text)
+            return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        function New-View {
+            param([hashtable]$Files, [string[]]$Groups = @('office'), [bool]$Listed = $true)
+            $view = [ordered]@{ hash = ('c' * 64); admins = 2; serial = 7; computer = ('d' * 64); name = 'OFFICE-01'; listed = $Listed
+                                groups = $Groups; files = $Files; version = @{ name = 'v1.0.0'; files = @{} }
+                                settings = @{ script_timeout_minutes = 7; job_timeout_minutes = 3; update_time = '12:00' } }
+            return ($view | ConvertTo-Json -Depth 5)
+        }
+    }
+    BeforeEach {
+        Remove-Item -LiteralPath $script:WmManagedDir -Recurse -Force -ErrorAction SilentlyContinue
+        $script:WmManaged = $null; $script:WmManagedError = $null
+        $script:WmAgentView = $null; $script:WmAgentViewError = $null; $script:WmContentDir = $null
+        $script:log = New-Object System.Collections.Generic.List[string]
+        Mock Write-WmLog { [void]$script:log.Add($(if ($Key) { Get-WmText -Key $Key -Arguments $Arguments -English } else { $Message })) }
+        Mock Test-WmAgentMode { $true }
+        $common = Add-StateFile 'choco-reqs.txt' "7zip`r`n"
+        $list = Add-StateFile 'groups/office/choco-reqs.txt' "vlc`r`n"
+        $script1 = Add-StateFile 'groups/office/scripts/10-hello.ps1' "exit 0`r`n"
+        $job = Add-StateFile 'groups/office/jobs/daily/report.ps1' "exit 0`r`n"
+        $script:stateFiles = @{ 'choco-reqs.txt' = $common; 'groups/office/choco-reqs.txt' = $list
+                                'groups/office/scripts/10-hello.ps1' = $script1; 'groups/office/jobs/daily/report.ps1' = $job }
+        [IO.File]::WriteAllText((Join-Path $script:WmManagedDir 'state.json'), '{}')   # a state applied
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles); Errors = '' } }
+    }
+    AfterAll {
+        $script:WmContentDir = $null; $script:WmAgentView = $null; $script:WmAgentViewError = $null; $script:WmAgentMode = $null
+        $script:WmManaged = $null; $script:WmManagedError = $null
+    }
+
+    It 'takes the settings of the management from the state, whatever the configuration names' {
+        $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid } }
+        # Before the content is read (under the lock), today's: nothing is asked of the agent outside the lock
+        (Get-WmManagementSettings $cfg).ScriptTimeoutMinutes | Should -Be 15
+        Should -Invoke Invoke-WmAgentVerify -Times 0 -Exactly
+        $null = Get-WmManagedContent -Config $cfg
+        $m = Get-WmManagementSettings $cfg
+        $m.Agent | Should -BeTrue
+        $m.ScriptTimeoutMinutes | Should -Be 7
+        $m.JobTimeoutMinutes | Should -Be 3
+        $m.Source | Should -BeNullOrEmpty
+        Get-WmCertificateFileName @{} | Should -BeNullOrEmpty
+        { Test-WmManagementConfig -Config @{} -ConfigDir $TestDrive } | Should -Not -Throw
+    }
+
+    It 'runs the content of the agent''s view: its groups in order, the lists merged, the files under the copy''s files\' {
+        $c = Get-WmManagedContent -Config @{}
+        $c.Serial | Should -Be 7
+        @($c.Groups) | Should -Be @('office')
+        @($c.Requirements | ForEach-Object Name) | Should -Be @('7zip', 'vlc')
+        @($c.Scripts | ForEach-Object Path) | Should -Be @('groups/office/scripts/10-hello.ps1')
+        @($c.Scripts)[0].Hash | Should -Be $script:stateFiles['groups/office/scripts/10-hello.ps1']
+        @($c.Jobs | ForEach-Object Path) | Should -Be @('groups/office/jobs/daily/report.ps1')
+        $c.Wmanager | Should -BeNullOrEmpty
+        Get-WmContentPath 'groups/office/scripts/10-hello.ps1' | Should -Be (Join-Path $files 'groups\office\scripts\10-hello.ps1')
+        (Get-WmScriptEnvironment 'office' 'groups/office/scripts/10-hello.ps1').WMANAGER_GROUP_DIR | Should -Be (Join-Path $files 'groups\office')
+        $script:log | Should -Contain 'State 7 of the company (admin list 2), as wmanager-agent verified it: 4 files.'
+        Should -Invoke Invoke-WmAgentVerify -Times 1 -Exactly
+        # Once per run
+        $null = Get-WmManagementSettings @{}
+        Should -Invoke Invoke-WmAgentVerify -Times 1 -Exactly
+    }
+
+    It 'gives a computer the state doesn''t list (default_new) no common list' {
+        $script:stateFiles.Remove('choco-reqs.txt')
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Listed $false); Errors = '' } }
+        @((Get-WmManagedContent -Config @{}).Requirements | ForEach-Object Name) | Should -Be @('vlc')
+    }
+
+    It 'refuses a package list that isn''t the one the agent verified' {
+        [IO.File]::WriteAllText((Join-Path $files 'groups\office\choco-reqs.txt'), "vlc`r`nmalware`r`n")
+        { Get-WmManagedContent -Config @{} } | Should -Throw '*groups/office/choco-reqs.txt*match*'
+    }
+
+    It 'runs nothing when the agent refuses its copy, and says why' {
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 1; Output = ''; Errors = "verify: no state applied`r`n" } }
+        { Get-WmManagedContent -Config @{} } | Should -Throw 'No state of the company that wmanager-agent verified*'
+        $script:log | Should -Contain 'No state wmanager-agent verified: wmanager-agent refused the copy of the state: verify: no state applied'
+        (Get-WmManagementSettings @{}).ScriptTimeoutMinutes | Should -Be 15
+    }
+
+    It 'runs nothing, and forgets nothing, while the agent''s copy has no state' {
+        Remove-Item -LiteralPath (Join-Path $script:WmManagedDir 'state.json')
+        $script:WmScriptsState = Join-Path $TestDrive 'scripts-done.txt'
+        $script:WmScriptsFailed = Join-Path $TestDrive 'scripts-failed.txt'
+        Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/office/scripts/10-hello.ps1' = ('a' * 64) }
+        Mock Invoke-WmScriptProcess { [pscustomobject]@{ ExitCode = 0; Output = ''; Errors = '' } }
+        # No content at all, rather than an empty one
+        { Get-WmManagedContent -Config @{} } | Should -Throw 'wmanager-agent has applied no state*'
+        (Get-WmRequirements -Config @{} -BaseDir $TestDrive).Count | Should -Be 0   # one list, as its callers take it
+        Invoke-WmGroupScripts -Config @{}
+        (Read-WmTabState $script:WmScriptsState).Count | Should -Be 1   # the scripts done aren't forgotten
+        Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
+        $script:log | Should -Contain 'wmanager-agent has applied no state of the company yet (the computer was just enrolled, or the state doesn''t list it yet): nothing to run.'
+        Should -Invoke Invoke-WmAgentVerify -Times 0 -Exactly
+        (Get-WmManagementSettings @{}).Agent | Should -BeTrue   # its tasks stay: the state comes later
+    }
+
+    It 'doesn''t run a script changed after the agent verified it' {
+        $c = Get-WmManagedContent -Config @{}
+        $item = @($c.Scripts)[0]
+        [IO.File]::WriteAllText((Get-WmContentPath $item.Path), "Remove-Item C:\ -Recurse`r`n")
+        Mock Invoke-WmScriptProcess { [pscustomobject]@{ ExitCode = 0; Output = ''; Errors = '' } }
+        $run = [pscustomobject]@{ Key = $item.Path; Label = $item.Path; Session = $null; NotRun = $null }
+        $r = Invoke-WmGroupRun -Item $item -File (Get-WmContentPath $item.Path) -Run $run -Vars @{} -Secrets @{} -TimeoutMinutes 1 -Copies @{}
+        $r.NotRun | Should -Not -BeNullOrEmpty
+        Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
+    }
+
+    It 'asks the agent again for the groups at startup, which waits for its state' {
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 1; Output = ''; Errors = 'no state applied' } }
+        Get-WmVerifiedGroups -Config @{} | Should -BeNullOrEmpty
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles); Errors = '' } }
+        $v = Get-WmVerifiedGroups -Config @{}
+        @($v.Groups) | Should -Be @('office')
+        $v.Files.Count | Should -Be 4
+        Get-WmScriptTimeout $v.Settings | Should -Be 7   # the time limit of the state just read, not of the failure before
+    }
+}

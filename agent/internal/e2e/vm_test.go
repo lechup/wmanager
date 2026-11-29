@@ -196,6 +196,48 @@ func TestOnWindowsVM(t *testing.T) {
 		!strings.Contains(copied, "access=S-1-5-18,S-1-5-32-544") {
 		t.Fatalf("the verified copy:\n%s", copied)
 	}
+	// The payload runs it, as SYSTEM from a scheduled task as its tasks do (verify's input and output redirected, a
+	// console of its own): the content of the agent's view, the group's script run once checked against its hash
+	copyIn(filepath.Join(root, "lib"), "C:/wmtest/payload-lib")
+	copyIn(filepath.Join(root, "lang"), "C:/wmtest/payload-lang")
+	ran := ssh(`New-Item -ItemType Directory -Force C:\wmtest\payload | Out-Null
+		if (Test-Path C:\wmtest\payload\lib) { Remove-Item C:\wmtest\payload\lib, C:\wmtest\payload\lang -Recurse -Force }
+		Move-Item C:\wmtest\payload-lib C:\wmtest\payload\lib; Move-Item C:\wmtest\payload-lang C:\wmtest\payload\lang
+		Set-Content C:\wmtest\payload\run.ps1 @'
+& {
+    $ErrorActionPreference = 'Stop'
+    try {
+        . C:\wmtest\payload\lib\Common.ps1; . C:\wmtest\payload\lib\Choco.ps1; . C:\wmtest\payload\lib\Managed.ps1
+        Initialize-WmLanguage -Lang 'en'
+        $started = Get-Date
+        $c = Get-WmManagedContent -Config @{}
+        "agent=$(Test-WmAgentMode) seconds=$([int]((Get-Date) - $started).TotalSeconds)"
+        "scripts=" + ((@($c.Scripts) | ForEach-Object Path) -join ',')
+        "packages=" + ((@($c.Requirements) | ForEach-Object Name) -join ',')
+        Invoke-WmGroupScripts -Config @{}
+        "done=" + (Get-Content "$env:ProgramData\wmanager\state\scripts-done.txt" -Raw)
+    } catch { "error: " + $_ }
+} *>&1 | Out-File C:\wmtest\payload\out.txt -Encoding utf8
+'@
+		$t = 'wmanager-e2e-payload'
+		$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\wmtest\payload\run.ps1'
+		Register-ScheduledTask -TaskName $t -Action $a -User SYSTEM -RunLevel Highest -Force | Out-Null
+		Start-ScheduledTask -TaskName $t
+		$deadline = (Get-Date).AddMinutes(4)
+		do { Start-Sleep 2 } while ((Get-ScheduledTask -TaskName $t).State -eq 'Running' -and (Get-Date) -lt $deadline)
+		Unregister-ScheduledTask -TaskName $t -Confirm:$false
+		Get-Content C:\wmtest\payload\out.txt`)
+	t.Log(ran)
+	for _, want := range []string{"agent=True", "scripts=groups/office/scripts/10-hello.ps1", "packages=vlc",
+		"done=groups/office/scripts/10-hello.ps1"} {
+		if !strings.Contains(ran, want) {
+			t.Fatalf("the payload on the agent's copy: no %s\n%s", want, ran)
+		}
+	}
+	if strings.Contains(ran, "error:") {
+		t.Fatalf("the payload on the agent's copy:\n%s", ran)
+	}
+
 	// An older copy put back is refused: state 3 applied, then state 2's put back
 	ssh(`Copy-Item "$env:ProgramData\wmanager\state\managed\state.json" C:\wmtest\state2.json`)
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),

@@ -28,6 +28,13 @@ $lock = Enter-WmLock
 if (-not $lock) { exit 0 }
 
 Initialize-WmLog 'jobs' -Daily
+# The agent's copy has no state now: nothing runs, and the jobs' state, their times and the event tasks stay as they
+# are for the state to come
+if (Test-WmAgentWaiting) {
+    Write-WmLog -Key 'managed.agent_waiting' -Level warn
+    Exit-WmLock $lock
+    exit 0
+}
 $script:WmManagedQuiet = $true
 $failed = $false
 try {

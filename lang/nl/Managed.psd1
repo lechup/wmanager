@@ -53,6 +53,11 @@
 
     'managed.no_source'                  = 'Geen Management.Source in de configuratie.'
     'managed.new_version_rejected'       = 'Nieuwe versie van de beheerbron geweigerd: {0}'
+    'managed.agent_refused'              = 'wmanager-agent heeft de kopie van de staat geweigerd: {0}'
+    'managed.agent_no_state'             = 'Geen staat die wmanager-agent heeft gecontroleerd: {0}'
+    'managed.agent_state'                = 'Staat {0} van het bedrijf (beheerderslijst {1}), zoals wmanager-agent die heeft gecontroleerd: {2} bestanden.'
+    'managed.agent_no_copy'              = 'Geen staat van het bedrijf die wmanager-agent heeft gecontroleerd: er draait niets van.'
+    'managed.agent_waiting'              = 'wmanager-agent heeft nog geen staat van het bedrijf toegepast (de computer is net ingeschreven, of de staat noemt hem nog niet): niets uit te voeren.'
     'managed.no_verified_copy'           = 'Geen geverifieerde versie van de beheerbron (downloaden is mislukt en er is geen kopie).'
     'managed.using_last_copy'            = 'De laatste geverifieerde kopie van de beheerbron wordt gebruikt (manifest {0}).'
     'managed.computer_groups'            = 'Groepen van computer {0}: {1}.'

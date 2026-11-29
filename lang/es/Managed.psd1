@@ -53,6 +53,11 @@
 
     'managed.no_source'                  = 'No hay Management.Source en la configuración.'
     'managed.new_version_rejected'       = 'Se rechazó la nueva versión del origen de administración: {0}'
+    'managed.agent_refused'              = 'wmanager-agent rechazó la copia del estado: {0}'
+    'managed.agent_no_state'             = 'Ningún estado verificado por wmanager-agent: {0}'
+    'managed.agent_state'                = 'Estado {0} de la empresa (lista de administradores {1}), tal como lo verificó wmanager-agent: {2} archivos.'
+    'managed.agent_no_copy'              = 'Ningún estado de la empresa verificado por wmanager-agent: no se ejecuta nada de él.'
+    'managed.agent_waiting'              = 'wmanager-agent aún no ha aplicado ningún estado de la empresa (el equipo se acaba de inscribir, o el estado aún no lo nombra): nada que ejecutar.'
     'managed.no_verified_copy'           = 'No hay ninguna versión verificada del origen de administración (no se pudo descargar y no hay copia).'
     'managed.using_last_copy'            = 'Se usa la última copia verificada del origen de administración (manifiesto {0}).'
     'managed.computer_groups'            = 'Grupos del equipo {0}: {1}.'

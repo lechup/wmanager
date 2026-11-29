@@ -472,6 +472,7 @@ function Resolve-WmManagedContent {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [switch]$CachedOnly)
     $settings = Get-WmManagementSettings $Config
     if (-not $settings) { throw (New-WmError 'managed.no_source') }
+    if ($settings.Agent) { return (Resolve-WmAgentContent) }
     $sourceId = [string]$settings.SourceId
     # The installed copy of the certificate (Install-WmFiles puts it next to the installed config)
     $cert = Get-WmSigningCertificate -Config $Config -Dir $script:WmRoot
@@ -523,6 +524,65 @@ function Resolve-WmManagedContent {
     }
 }
 
+# The content of the state wmanager-agent applied (docs/state.md): its view (Get-WmAgentView), the groups in the
+# order the agent gives them, the files under the copy's files\, each package list checked against its hash as it is
+# read. No version of wmanager: its own updates by the state come with stage 6.
+function Resolve-WmAgentContent {
+    # No content at all, not an empty one: an empty one would have the stages forget what ran (Test-WmAgentWaiting)
+    if (Test-WmAgentWaiting) { throw (New-WmError 'managed.agent_waiting') }
+    # Read again here, under the lock the agent swaps its copy under: the view and the files are of one copy
+    try { $view = Get-WmAgentView -Again }
+    catch {
+        Write-WmLog -Key 'managed.agent_no_state' -Arguments @(Get-WmErrorText $_) -Level error
+        throw (New-WmError 'managed.agent_no_copy')
+    }
+    $script:WmContentDir = Join-Path $script:WmManagedDir 'files'
+    Write-WmManagedNote -Key 'managed.agent_state' -Arguments @($view.Serial, $view.Admins, $view.Files.Count)
+    $groups = @($view.Groups)
+    if ($groups.Count -gt 0) { Write-WmManagedNote -Key 'managed.computer_groups' -Arguments @($script:WmHostName, ($groups -join ', ')) }
+    else { Write-WmManagedNote -Key 'managed.computer_no_groups' -Arguments @($script:WmHostName) }
+    $lists = @{}   # '' = the common list (a computer the state lists has it), otherwise the group name
+    foreach ($path in @($view.Files.Keys)) {
+        $group = Get-WmListOwner $path
+        if ($null -eq $group) { continue }
+        try {
+            $text = (New-Object Text.UTF8Encoding $false).GetString((Read-WmContentFile -Path $path -Hash $view.Files[$path]))
+            $lists[$group] = ConvertFrom-WmRequirements -Text $text
+        } catch { throw (New-WmError 'managed.file_error' @($path, (Get-WmErrorText $_))) }
+    }
+    $content = Resolve-WmComputerContent -Map @{} -Lists $lists -Files $view.Files -ComputerName $script:WmHostName -Groups $groups
+    return [pscustomobject]@{
+        Serial       = $view.Serial
+        Groups       = $content.Groups
+        Requirements = $content.Requirements
+        Scripts      = $content.Scripts
+        Jobs         = $content.Jobs
+        LogonScripts = $content.LogonScripts
+        EventScripts = $content.EventScripts
+        Wmanager     = $null
+    }
+}
+
+# Where a file of the content is (a path of the state or the source, with /): under the agent's copy's files\, or
+# in the copy of the source itself.
+function Get-WmContentPath {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $dir = $script:WmContentDir
+    if (-not $dir) { $dir = $script:WmManagedDir }
+    return (Join-Path $dir ($Path -replace '/', '\'))
+}
+
+# A file of the content, its bytes checked against its SHA-256 as they are read (throws logon.file_changed when
+# they don't match).
+function Read-WmContentFile {
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Hash)
+    $bytes = [IO.File]::ReadAllBytes((Get-WmContentPath $Path))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $h = ([BitConverter]::ToString($sha.ComputeHash($bytes))) -replace '-', '' } finally { $sha.Dispose() }
+    if ($h -ne $Hash.ToUpperInvariant()) { throw (New-WmError 'logon.file_changed') }
+    return ,$bytes
+}
+
 # The management content for this run, resolved once and reused by the package, script and job stages.
 function Get-WmManagedContent {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [switch]$CachedOnly)
@@ -542,6 +602,11 @@ function Get-WmManagedContent {
 function Get-WmRequirements {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [Parameter(Mandatory = $true)][string]$BaseDir)
     if (Get-WmManagementSettings $Config) {
+        if (Test-WmAgentWaiting) {
+            # Nothing installed or upgraded until the state comes (nothing is removed either way)
+            Write-WmLog -Key 'managed.agent_waiting' -Level warn
+            return ,@()
+        }
         return ,@((Get-WmManagedContent -Config $Config).Requirements)
     }
     # Not @(...): the parser already returns the list as one object, and @() would nest it in another array
@@ -557,6 +622,7 @@ function Test-WmManagementConfig {
     $settings = Get-WmManagementSettings $Config
     if (-not $settings) { return }
     $null = Get-WmSecrets $Config
+    if ($settings.Agent) { return }   # no source and certificate of its own: the agent's state
     $cert = Get-WmSigningCertificate -Config $Config -Dir $ConfigDir
     Write-WmLog -Key 'managed.source_info' -Arguments @($settings.Source, $settings.SourceId, $cert.Subject, $cert.Thumbprint)
 }
@@ -648,7 +714,7 @@ function Get-WmScriptEnvironment {
     return @{
         WMANAGER_GROUP     = $Group
         WMANAGER_COMPUTER  = $script:WmHostName
-        WMANAGER_GROUP_DIR = Join-Path $script:WmManagedDir ('groups\' + $parts[1])
+        WMANAGER_GROUP_DIR = Get-WmContentPath ('groups/' + $parts[1])
     }
 }
 
@@ -723,6 +789,10 @@ function Invoke-WmGroupRun {
         $path = $Copies[$Item.Path]
         $Vars.Remove('WMANAGER_GROUP_DIR')
     }
+    if (-not $Run.Session -and (Test-WmAgentMode)) {
+        # The agent's copy is checked as it was verified: the folder could change after verify
+        try { $null = Read-WmContentFile -Path $Item.Path -Hash $Item.Hash } catch { return (& $notRun (Get-WmErrorText $_)) }
+    }
     try { Add-WmScriptSecrets -Environment $Vars -Secrets $Secrets -File $path } catch { return (& $notRun (Get-WmErrorText $_)) }
     if (-not $Run.Session) { $r = Invoke-WmScriptProcess -File $path -Environment $Vars -TimeoutMinutes $TimeoutMinutes }
     else {
@@ -748,6 +818,8 @@ function Invoke-WmGroupScripts {
     $settings = Get-WmManagementSettings $Config
     if (-not $settings) { return }
     Write-WmManagedNote -Key 'managed.scripts_section'
+    # Before the content: with none, the scripts done aren't forgotten
+    if (Test-WmAgentWaiting) { Write-WmLog -Key 'managed.agent_waiting' -Level warn; return }
     $content = Get-WmManagedContent -Config $Config
     $scripts = @($content.Scripts)
 
@@ -760,14 +832,14 @@ function Invoke-WmGroupScripts {
     try { Save-WmTabState -Path $script:WmScriptsState -Map $done; Save-WmTabState -Path $script:WmScriptsFailed -Map $failed } catch { }
     if ($scripts.Count -eq 0) { Write-WmManagedNote -Key 'managed.no_scripts'; return }
 
-    $timeout = [int]$settings.ScriptTimeoutMinutes
+    $timeout = [int](Get-WmManagementSettings $Config).ScriptTimeoutMinutes   # the agent's state's, now that it is read
     if ($timeout -le 0) { $timeout = 15 }
     $secrets = Get-WmSecrets $Config
     $mask = [string[]]@($secrets.Values)
     $copies = @{}
     $now = [DateTime]::UtcNow
     foreach ($s in $scripts) {
-        $file = Join-Path $script:WmManagedDir ($s.Path -replace '/', '\')
+        $file = Get-WmContentPath $s.Path
         foreach ($run in (Get-WmGroupRuns -Item $s -File $file)) {
             if ($done[$run.Key] -eq $s.Hash) {
                 if (-not $script:WmManagedQuiet) { Write-WmLog -Key 'managed.script_unchanged' -Arguments @($run.Label) -LocalOnly }
@@ -822,7 +894,7 @@ function Invoke-WmGroupScripts {
 function Get-WmJobTimes {
     param([Parameter(Mandatory = $true)]$Content)
     return @(foreach ($j in @($Content.Jobs)) {
-        try { $at = Get-WmJobAt ([IO.File]::ReadAllText((Join-Path $script:WmManagedDir ($j.Path -replace '/', '\')))) $j.Every }
+        try { $at = Get-WmJobAt ([IO.File]::ReadAllText((Get-WmContentPath $j.Path))) $j.Every }
         catch { continue }
         if ($at) { $at }
     })
@@ -847,7 +919,7 @@ function Invoke-WmGroupJobs {
     # One time for the whole run: a long job doesn't shift the ones after it
     $now = [DateTime]::UtcNow
     foreach ($j in $jobs) {
-        $file = Join-Path $script:WmManagedDir ($j.Path -replace '/', '\')
+        $file = Get-WmContentPath $j.Path
         try { $at = Get-WmJobAt ([IO.File]::ReadAllText($file)) $j.Every }
         catch {
             Write-WmLog -Key 'managed.job_not_run' -Arguments @($j.Name, (Get-WmErrorText $_)) -Level error -Task $j.Name
@@ -921,6 +993,12 @@ function Get-WmVerifiedGroups {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     $settings = Get-WmManagementSettings $Config
     if (-not $settings) { return $null }
+    if ($settings.Agent) {
+        # Asked again each time: at startup the agent may not have applied a state yet
+        try { $view = Get-WmAgentView -Again } catch { return $null }
+        $script:WmContentDir = Join-Path $script:WmManagedDir 'files'
+        return [pscustomobject]@{ Files = $view.Files; Groups = @($view.Groups); Settings = (Get-WmAgentSettings) }
+    }
     $cert = Get-WmSigningCertificate -Config $Config -Dir $script:WmRoot
     $trusted = @($cert.Thumbprint)
     $next = Get-WmNextCertificate
@@ -965,7 +1043,7 @@ function Get-WmLogonContent {
     $userRuns = $false
     foreach ($item in @(@($scripts) + @($jobs))) {
         try {
-            if ((Get-WmScriptRunAs ([IO.File]::ReadAllText((Join-Path $script:WmManagedDir ($item.Path -replace '/', '\'))))) -eq 'user') { $userRuns = $true; break }
+            if ((Get-WmScriptRunAs ([IO.File]::ReadAllText((Get-WmContentPath $item.Path)))) -eq 'user') { $userRuns = $true; break }
         } catch { }
     }
     return [pscustomobject]@{ Scripts = @($logon); UserRuns = $userRuns }
@@ -985,7 +1063,7 @@ function Copy-WmCheckedScripts {
         foreach ($s in $Scripts) {
             $name = ($s.Path -replace '^groups/', '') -replace '/', '-'
             try {
-                $bytes = [IO.File]::ReadAllBytes((Join-Path $script:WmManagedDir ($s.Path -replace '/', '\')))
+                $bytes = [IO.File]::ReadAllBytes((Get-WmContentPath $s.Path))
                 $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes))) -replace '-', ''
                 if ($hash -ne ([string]$s.Hash).ToUpperInvariant()) { throw (New-WmError 'logon.file_changed') }
                 $dst = Join-Path $Dir $name
@@ -1171,7 +1249,7 @@ function Get-WmEventTaskList {
     param([Parameter(Mandatory = $true)]$Content)
     $list = @()
     foreach ($s in @($Content.EventScripts | Where-Object { $_ })) {
-        try { $specs = Get-WmEventSpecs ([IO.File]::ReadAllText((Join-Path $script:WmManagedDir ($s.Path -replace '/', '\')))) }
+        try { $specs = Get-WmEventSpecs ([IO.File]::ReadAllText((Get-WmContentPath $s.Path))) }
         catch {
             Write-WmLog -Key 'events.script_not_run' -Arguments @($s.Name, (Get-WmErrorText $_)) -Level error -Task $s.Name
             continue
