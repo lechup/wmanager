@@ -40,8 +40,11 @@ The integration tests (`tests\Managed.Integration.Tests.ps1`) change the compute
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both
 read are tested from the same cases: `tests/fixtures/package-lists.json` is read by the payload's parser and merge
-(`tests/PackageLists.Tests.ps1`, PowerShell 5.1 and 7) and by the panel's (`internal/pkglist`, Go). A case added
-there is checked on both sides.
+(`tests/PackageLists.Tests.ps1`, PowerShell 5.1 and 7) and by the panel's (`internal/pkglist`, Go), and
+`tests/fixtures/script-lines.json`, the comment lines of the scripts (secrets, run as, a job's time, events), by the
+payload's functions (`tests/ScriptLines.Tests.ps1`) and the panel's (`internal/scriptlines`). A case added there is
+checked on both sides; one marked `panel_only` is refused by the panel where the payload's culture could read it
+otherwise (a long s in a line's name, a no-break space).
 
 CI runs on Windows Server, not Windows 11 Home/Pro, so it doesn't replace the checks below.
 
