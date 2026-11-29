@@ -23,6 +23,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,6 +94,7 @@ var funcs = template.FuncMap{
 	"b64":  func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
 	"join": func(xs []string) string { return strings.Join(xs, ", ") },
 	"list": func(xs ...string) []string { return xs },
+	"has":  func(xs []string, x string) bool { return slices.Contains(xs, x) },
 	"keyfp": func(id string) string {
 		if len(id) < 32 {
 			return id
@@ -158,6 +160,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/state/script", s.full(s.saveScript))
 	mux.HandleFunc("POST /c/{company}/state/script/remove", s.full(s.removeScript))
 	mux.HandleFunc("GET /c/{company}/state/library", s.full(s.libraryPage))
+	mux.HandleFunc("GET /c/{company}/state/settings", s.full(s.settingsPage))
+	mux.HandleFunc("POST /c/{company}/state/settings", s.full(s.saveSettings))
 	mux.HandleFunc("POST /c/{company}/state/library/add", s.full(s.addLibrary))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
@@ -217,6 +221,9 @@ func limitBody(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list")) {
 			// A script or a list typed in a text box, as large as a file of the state may be, its letters %-escaped
 			limit = 3*statements.MaxFile + 64<<10
+		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
+			// The settings' form: up to 500 apps' patterns and 500 packages' processes, %-escaped
+			limit = 1 << 20
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

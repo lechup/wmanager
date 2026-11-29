@@ -250,3 +250,53 @@ func TestFilesOf(t *testing.T) {
 		t.Fatalf("not listed: %v", got)
 	}
 }
+
+// Each setting at fault is named, with the value at fault where there is one, for the panel to say which.
+func TestSettingsErrors(t *testing.T) {
+	cases := map[string]struct {
+		edit  func(s *verify.Settings)
+		value string
+	}{
+		"update_days":            {func(s *verify.Settings) { s.UpdateDays = []string{"Monday", "Monday"} }, "Monday"},
+		"update_time":            {func(s *verify.Settings) { s.UpdateTime = "24:00" }, ""},
+		"chocolatey_install_url": {func(s *verify.Settings) { s.ChocolateyInstallURL = "http://x" }, ""},
+		"chocolatey_sources":     {func(s *verify.Settings) { s.ChocolateySources = make([]verify.ChocolateySource, 21) }, ""},
+		"source_name":            {func(s *verify.Settings) { s.ChocolateySources[0].Name = "a b" }, "a b"},
+		"source_url":             {func(s *verify.Settings) { s.ChocolateySources[0].URL = "ftp://x" }, "chocolatey"},
+		"source_priority":        {func(s *verify.Settings) { s.ChocolateySources[0].Priority = 1001 }, "chocolatey"},
+		"source_user":            {func(s *verify.Settings) { s.ChocolateySources[0].User = " me" }, "chocolatey"},
+		"source_password_secret": {func(s *verify.Settings) { s.ChocolateySources[0].PasswordSecret = "Missing" }, "chocolatey"},
+		"running_process_map":    {func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"a/b"} }, "vlc"},
+		"remove_appx":            {func(s *verify.Settings) { s.RemoveAppx = append(s.RemoveAppx, "a b") }, "a b"},
+		"default_browser":        {func(s *verify.Settings) { s.DefaultBrowser.Name = "A & B" }, ""},
+		"admin_account":          {func(s *verify.Settings) { s.AdminAccount = "admin." }, ""},
+		"log_retention_days":     {func(s *verify.Settings) { s.LogRetentionDays = 0 }, ""},
+		"script_timeout_minutes": {func(s *verify.Settings) { s.ScriptTimeoutMinutes = 1441 }, ""},
+		"job_timeout_minutes":    {func(s *verify.Settings) { s.JobTimeoutMinutes = 0 }, ""},
+	}
+	if len(cases) != len(verify.SettingFields) {
+		t.Fatalf("%d cases for %d fields", len(cases), len(verify.SettingFields))
+	}
+	if err := verify.CheckSettings(verify.DefaultSettings(), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range verify.SettingFields {
+		c, ok := cases[f]
+		if !ok {
+			t.Errorf("no case for %s", f)
+			continue
+		}
+		st := verify.DefaultSettings()
+		c.edit(&st)
+		var se *verify.SettingsError
+		err := verify.CheckSettings(st, []string{"Present"})
+		if !errors.As(err, &se) || se.Field != f || se.Value != c.value || !errors.Is(err, verify.ErrStatement) {
+			t.Errorf("%s: %v (%+v)", f, err, se)
+		}
+	}
+	st := verify.DefaultSettings()
+	st.ChocolateySources[0].PasswordSecret = "Present"
+	if err := verify.CheckSettings(st, []string{"Present"}); err != nil {
+		t.Fatalf("a secret of the state: %v", err)
+	}
+}

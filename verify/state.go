@@ -110,94 +110,126 @@ var (
 	progID      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 )
 
+// SettingsError is a setting that isn't one today's payload takes: Field names it (one of SettingFields), Value is
+// the value at fault where one is (a source's name, a package, a pattern), for the panel to say which.
+type SettingsError struct {
+	Field, Value string
+	err          error
+}
+
+func (e *SettingsError) Error() string { return e.err.Error() }
+func (e *SettingsError) Unwrap() error { return e.err }
+
+// SettingFields are the fields a SettingsError names.
+var SettingFields = []string{"update_days", "update_time", "chocolatey_install_url", "chocolatey_sources",
+	"source_name", "source_url", "source_priority", "source_user", "source_password_secret", "running_process_map",
+	"remove_appx", "default_browser", "admin_account", "log_retention_days", "script_timeout_minutes",
+	"job_timeout_minutes"}
+
+func badSetting(field, value, format string, args ...any) error {
+	return &SettingsError{Field: field, Value: clip(value), err: bad(format, args...)}
+}
+
+// CheckSettings checks settings as a state's are, with the names of the state's secrets.
+func CheckSettings(st Settings, secrets []string) error {
+	m := make(map[string]string, len(secrets))
+	for _, n := range secrets {
+		m[n] = "-"
+	}
+	return checkSettings(&st, m)
+}
+
 // checkSettings checks the settings: each value one today's payload takes, and a source's password the name of
 // one of the state's secrets.
 func checkSettings(st *Settings, secrets map[string]string) error {
 	if len(st.UpdateDays) == 0 {
-		return bad("settings: update_days: at least one day")
+		return badSetting("update_days", "", "settings: update_days: at least one day")
 	}
 	seen := map[string]bool{}
 	for _, d := range st.UpdateDays {
 		if !slices.Contains(Days, d) || seen[d] {
-			return bad("settings: update_days: %q bad or twice", clip(d))
+			return badSetting("update_days", d, "settings: update_days: %q bad or twice", clip(d))
 		}
 		seen[d] = true
 	}
 	if !clock.MatchString(st.UpdateTime) {
-		return bad("settings: update_time %q is not HH:mm", clip(st.UpdateTime))
+		return badSetting("update_time", "", "settings: update_time %q is not HH:mm", clip(st.UpdateTime))
 	}
 	if u, err := url.Parse(st.ChocolateyInstallURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
 		len(st.ChocolateyInstallURL) > 500 || !printable(st.ChocolateyInstallURL) {
-		return bad("settings: chocolatey_install_url is not an https address")
+		return badSetting("chocolatey_install_url", "", "settings: chocolatey_install_url is not an https address")
 	}
 	if len(st.ChocolateySources) > 20 {
-		return bad("settings: chocolatey_sources: more than 20")
+		return badSetting("chocolatey_sources", "", "settings: chocolatey_sources: more than 20")
 	}
 	names := map[string]bool{}
 	for _, s := range st.ChocolateySources {
 		if !packageName.MatchString(s.Name) || names[strings.ToLower(s.Name)] {
-			return bad("settings: a Chocolatey source's name %q bad or twice", clip(s.Name))
+			return badSetting("source_name", s.Name, "settings: a Chocolatey source's name %q bad or twice", clip(s.Name))
 		}
 		names[strings.ToLower(s.Name)] = true
 		if len(s.URL) > 500 || !printable(s.URL) || !sourceURL.MatchString(s.URL) {
-			return bad("settings: Chocolatey source %s: url is not an address, a folder or a share", s.Name)
+			return badSetting("source_url", s.Name, "settings: Chocolatey source %s: url is not an address, a folder or a share", s.Name)
 		}
 		if s.Priority < 0 || s.Priority > 1000 {
-			return bad("settings: Chocolatey source %s: priority 0 to 1000", s.Name)
+			return badSetting("source_priority", s.Name, "settings: Chocolatey source %s: priority 0 to 1000", s.Name)
 		}
 		if len([]rune(s.User)) > 100 || !printable(s.User) || strings.TrimSpace(s.User) != s.User {
-			return bad("settings: Chocolatey source %s: user", s.Name)
+			return badSetting("source_user", s.Name, "settings: Chocolatey source %s: user", s.Name)
 		}
 		if s.PasswordSecret != "" && secrets[s.PasswordSecret] == "" {
-			return bad("settings: Chocolatey source %s: its password's secret %q is not in the state", s.Name,
+			return badSetting("source_password_secret", s.Name, "settings: Chocolatey source %s: its password's secret %q is not in the state", s.Name,
 				clip(s.PasswordSecret))
 		}
 	}
 	if len(st.RunningProcessMap) > 500 {
-		return bad("settings: running_process_map: more than 500")
+		return badSetting("running_process_map", "", "settings: running_process_map: more than 500")
 	}
 	pkgs := map[string]bool{}
-	for pkg, procs := range st.RunningProcessMap {
+	for _, pkg := range slices.Sorted(maps.Keys(st.RunningProcessMap)) { // in order: the same one said each time
+		procs := st.RunningProcessMap[pkg]
 		// once regardless of case: the payload reads them as a PowerShell hashtable's keys
 		if !packageName.MatchString(pkg) || pkgs[strings.ToLower(pkg)] {
-			return bad("settings: running_process_map: package %q bad or twice", clip(pkg))
+			return badSetting("running_process_map", pkg, "settings: running_process_map: package %q bad or twice", clip(pkg))
 		}
 		pkgs[strings.ToLower(pkg)] = true
 		if len(procs) > 20 {
-			return bad("settings: running_process_map: %s: more than 20", pkg)
+			return badSetting("running_process_map", pkg, "settings: running_process_map: %s: more than 20", pkg)
 		}
 		for _, p := range procs {
 			if !processName.MatchString(p) {
-				return bad("settings: running_process_map: %s: process %q", pkg, clip(p))
+				return badSetting("running_process_map", pkg, "settings: running_process_map: %s: process %q", pkg, clip(p))
 			}
 		}
 	}
 	if len(st.RemoveAppx) > 500 {
-		return bad("settings: remove_appx: more than 500")
+		return badSetting("remove_appx", "", "settings: remove_appx: more than 500")
 	}
 	for _, p := range st.RemoveAppx {
 		if !appxPattern.MatchString(p) {
-			return bad("settings: remove_appx: %q", clip(p))
+			return badSetting("remove_appx", p, "settings: remove_appx: %q", clip(p))
 		}
 	}
 	if b := st.DefaultBrowser; b.Package == "" {
 		if b.Name != "" || b.ProgID != "" {
-			return bad("settings: default_browser: a name or prog_id without a package")
+			return badSetting("default_browser", "", "settings: default_browser: a name or prog_id without a package")
 		}
 	} else if !packageName.MatchString(b.Package) || checkName("settings: default_browser: name", b.Name) != nil ||
 		strings.ContainsAny(b.Name, `"'<>&`) || !progID.MatchString(b.ProgID) {
 		// the name and ProgId are written into Windows' default associations, an XML file
-		return bad("settings: default_browser")
+		return badSetting("default_browser", "", "settings: default_browser")
 	}
 	if a := st.AdminAccount; a != "" && (!accountName.MatchString(a) || strings.HasSuffix(a, ".")) {
-		return bad("settings: admin_account %q is not as today's payload takes it (letters, digits, ., _, -)", clip(a))
+		return badSetting("admin_account", "", "settings: admin_account %q is not as today's payload takes it (letters, digits, ., _, -)", clip(a))
 	}
 	if st.LogRetentionDays < 1 || st.LogRetentionDays > 3650 {
-		return bad("settings: log_retention_days 1 to 3650")
+		return badSetting("log_retention_days", "", "settings: log_retention_days 1 to 3650")
 	}
-	if st.ScriptTimeoutMinutes < 1 || st.ScriptTimeoutMinutes > 1440 || st.JobTimeoutMinutes < 1 ||
-		st.JobTimeoutMinutes > 1440 {
-		return bad("settings: the time limits are 1 to 1440 minutes")
+	if st.ScriptTimeoutMinutes < 1 || st.ScriptTimeoutMinutes > 1440 {
+		return badSetting("script_timeout_minutes", "", "settings: the time limits are 1 to 1440 minutes")
+	}
+	if st.JobTimeoutMinutes < 1 || st.JobTimeoutMinutes > 1440 {
+		return badSetting("job_timeout_minutes", "", "settings: the time limits are 1 to 1440 minutes")
 	}
 	return nil
 }
