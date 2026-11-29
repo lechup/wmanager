@@ -1,0 +1,255 @@
+package statements
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+)
+
+// The next state as the panel edits it (stage 4a, docs/state.md): one draft per company, made from the newest state
+// the server has (or, for a company without one, from today's example settings and the agent the server has),
+// edited by its administrators, and sent to wmanager-sign as a waiting draft, which is what is signed. Every edit
+// and send names what the administrator saw (Next.Seen): when anything changed it meanwhile (another
+// administrator's edit, a new state, another agent on the server), nothing is done, and ErrChanged says so.
+
+// Errors of the next state.
+var (
+	ErrChanged    = errors.New("statements: the next state was changed meanwhile")
+	ErrNoRelease  = errors.New("statements: the next state names no release certificate or no wmanager version")
+	ErrPeople     = errors.New("statements: the next state gives people rights, which wmanager-sign doesn't sign yet")
+	ErrUnreadable = errors.New("statements: the newest state can't be read")
+)
+
+// Defaults are what a company's draft names until their editor comes (4a-4), besides today's example settings:
+// the SHA-256 of the release certificate and wmanager's version, those of the agent the server has
+// (WMANAGER_AGENT_DIR). Either may be empty, when the server has no agent.
+type Defaults struct {
+	Release string
+	Version string
+}
+
+// Next is a company's next state, as its administrators edit it.
+type Next struct {
+	Draft     verify.StateDraft
+	Seen      string          // the SHA-256 of the draft as it is now, which an edit or a send names
+	Revision  int64           // how many times it was saved, 0 when never: made now
+	Base      verify.Position // the state it was made from; zero for the defaults
+	Newest    verify.Position // the newest state the server has; zero for none
+	UpdatedBy string          // the email of the administrator who saved it last
+	UpdatedAt time.Time       // when
+}
+
+// Behind says whether a newer state than the one it was made from is kept since: what that one changed isn't in it.
+func (n Next) Behind() bool { return n.Revision > 0 && n.Base != n.Newest }
+
+// NextState is a company's next state, for one of its administrators.
+func NextState(ctx context.Context, s *store.Store, accountID, companyID string, def Defaults) (Next, error) {
+	var n Next
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		var err error
+		n, err = nextState(ctx, tx, companyID, def, false)
+		return err
+	})
+	return n, err
+}
+
+// nextState reads the next state; with lock, its row stays locked until the transaction ends.
+func nextState(ctx context.Context, tx pgx.Tx, companyID string, def Defaults, lock bool) (Next, error) {
+	var n Next
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT admins, serial, signed FROM statements WHERE company_id = $1 AND type = 'state'
+	                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&n.Newest.Admins, &n.Newest.Serial, &raw)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return n, err
+	}
+	q := `SELECT n.body, n.revision, n.base_admins, n.base_serial, coalesce(a.email, ''), n.updated_at FROM next_states n
+	      LEFT JOIN accounts a ON a.id = n.updated_by WHERE n.company_id = $1`
+	if lock {
+		q += ` FOR UPDATE OF n`
+	}
+	var body []byte
+	err = tx.QueryRow(ctx, q, companyID).Scan(&body, &n.Revision, &n.Base.Admins, &n.Base.Serial, &n.UpdatedBy, &n.UpdatedAt)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(body, &n.Draft, json.RejectUnknownMembers(true)); err != nil {
+			return n, err
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return n, err
+	case raw == nil: // never saved, no state: today's example settings
+		n.Draft = verify.StateDraft{Settings: verify.DefaultSettings()}
+	default: // never saved: made from the newest state, as the computers have it
+		var signed verify.Signed
+		if err := json.Unmarshal(raw, &signed); err != nil {
+			return n, err
+		}
+		st, err := verify.ParseState(signed.Statement) // checked when kept; read as this server reads states now
+		if err != nil {
+			return n, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		}
+		n.Draft, n.Base = verify.DraftOf(st), st.Position()
+	}
+	// Until their editor comes, what isn't named yet is the server's agent's
+	if n.Draft.Release == "" {
+		n.Draft.Release = def.Release
+	}
+	if n.Draft.Version.Name == "" {
+		n.Draft.Version.Name = def.Version
+	}
+	n.Draft = n.Draft.Filled()
+	body, err = verify.Marshal(n.Draft)
+	if err != nil {
+		return n, err
+	}
+	h := sha256.Sum256(body)
+	n.Seen = hex.EncodeToString(h[:])
+	return n, nil
+}
+
+// EditNext changes the company's next state, for one of its administrators who saw it as seen (Next.Seen): edit
+// changes the draft, which is then checked as its state will be (verify.StateDraft.Check) and saved. When it isn't
+// as seen any more, nothing is changed: ErrChanged. An error of edit is returned as it is.
+func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults,
+	edit func(*verify.StateDraft) error) (Next, error) {
+	var out Next
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		n, err := nextState(ctx, tx, companyID, def, true)
+		if err != nil {
+			return err
+		}
+		if n.Seen != seen {
+			return ErrChanged
+		}
+		if err := edit(&n.Draft); err != nil {
+			return err
+		}
+		n.Draft = n.Draft.Filled()
+		if err := n.Draft.Check(); err != nil {
+			return err
+		}
+		body, err := verify.Marshal(n.Draft)
+		if err != nil {
+			return err
+		}
+		if len(body) > MaxDraft {
+			return ErrTooLarge
+		}
+		if n.Revision == 0 {
+			tag, err := tx.Exec(ctx, `INSERT INTO next_states (company_id, body, revision, base_admins, base_serial, updated_by)
+			                          VALUES ($1, $2, 1, $3, $4, $5) ON CONFLICT (company_id) DO NOTHING`,
+				companyID, body, n.Base.Admins, n.Base.Serial, accountID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 { // another's first edit, just now
+				return ErrChanged
+			}
+		} else if _, err := tx.Exec(ctx, `UPDATE next_states SET body = $2, revision = revision + 1, updated_by = $3,
+		                                   updated_at = now() WHERE company_id = $1`, companyID, body, accountID); err != nil {
+			return err
+		}
+		out, err = nextState(ctx, tx, companyID, def, false)
+		return err
+	})
+	return out, err
+}
+
+// SendNext sends the company's next state, as the administrator saw it (seen), to wmanager-sign as a waiting draft,
+// and returns the draft's id. It must name a release certificate and a version, and give no person rights yet
+// (4a-5): ErrNoRelease, ErrPeople; ErrChanged when it isn't as seen any more.
+func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults) (string, error) {
+	var id string
+	// As the server itself, for the audit log; the account's role is checked first
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		n, err := nextState(ctx, tx, companyID, def, true)
+		if err != nil {
+			return err
+		}
+		switch {
+		case n.Seen != seen:
+			return ErrChanged
+		case n.Draft.Release == "" || n.Draft.Version.Name == "":
+			return ErrNoRelease
+		case len(n.Draft.People) > 0:
+			return ErrPeople
+		}
+		if err := n.Draft.Check(); err != nil {
+			return err
+		}
+		body, err := verify.Marshal(n.Draft)
+		if err != nil {
+			return err
+		}
+		var waiting int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM drafts WHERE company_id = $1`, companyID).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting >= MaxDrafts {
+			return ErrTooMany
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, from_next) VALUES ($1, 'state', $2, $3, true)
+		                            RETURNING id`, companyID, body, accountID).Scan(&id); err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.sent",
+			map[string]any{"draft": id, "revision": n.Revision, "seen": n.Seen, "computers": len(n.Draft.Computers),
+				"files": len(n.Draft.Files)})
+		return err
+	})
+	return id, err
+}
+
+// settleNext drops the company's next state when the state just kept is it: the next one is made from that state
+// again. One that differs stays: made from the state kept when that came from a draft sent from it (sent, then
+// edited on), otherwise Behind.
+func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, fromNext bool) error {
+	var body []byte
+	err := tx.QueryRow(ctx, `SELECT body FROM next_states WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&body)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+	var d verify.StateDraft
+	if err := json.Unmarshal(body, &d, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	// As it was read: what it doesn't name yet, the state signed from it does
+	if d.Release == "" {
+		d.Release = st.Release
+	}
+	if d.Version.Name == "" {
+		d.Version.Name = st.Version.Name
+	}
+	saved, err1 := verify.Marshal(d.Filled())
+	kept, err2 := verify.Marshal(verify.DraftOf(st).Filled())
+	switch {
+	case err1 == nil && err2 == nil && bytes.Equal(saved, kept):
+		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
+	case fromNext:
+		_, err = tx.Exec(ctx, `UPDATE next_states SET base_admins = $2, base_serial = $3 WHERE company_id = $1`,
+			companyID, st.Admins, st.Serial)
+	}
+	return err
+}

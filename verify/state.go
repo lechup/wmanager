@@ -1,10 +1,12 @@
 package verify
 
 import (
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -367,4 +369,98 @@ func (s *State) groupVersion(g string) (GroupVersion, bool) {
 		}
 	}
 	return GroupVersion{}, false
+}
+
+// --- a state's draft
+
+// StateDraft is a state as the panel prepares it and wmanager-sign signs it from (docs/statements.md, "A state's
+// draft"): everything but what wmanager-sign sets itself (the format, type, time, company, admin list, serial and
+// server), with the secrets by name, their hashes coming from the state held or from values typed.
+type StateDraft struct {
+	Computers  []Computer        `json:"computers"`
+	Default    []string          `json:"default"`
+	DefaultNew []string          `json:"default_new"`
+	Files      map[string]string `json:"files"`
+	Version    Version           `json:"version"`
+	Release    string            `json:"release"`
+	Settings   Settings          `json:"settings"`
+	Secrets    []string          `json:"secrets"`
+	People     []Person          `json:"people"`
+}
+
+// DraftOf is the draft of a state as it is: where the next one starts.
+func DraftOf(s *State) StateDraft {
+	secrets := slices.Sorted(maps.Keys(s.Secrets))
+	if secrets == nil {
+		secrets = []string{}
+	}
+	return StateDraft{Computers: s.Computers, Default: s.Default, DefaultNew: s.DefaultNew, Files: s.Files,
+		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People}
+}
+
+// Filled is the draft with every list and map it lacks made empty, as a state writes them.
+func (d StateDraft) Filled() StateDraft {
+	if d.Computers == nil {
+		d.Computers = []Computer{}
+	}
+	for i := range d.Computers {
+		if d.Computers[i].Groups == nil {
+			d.Computers[i].Groups = []string{}
+		}
+	}
+	if d.Default == nil {
+		d.Default = []string{}
+	}
+	if d.DefaultNew == nil {
+		d.DefaultNew = []string{}
+	}
+	if d.Files == nil {
+		d.Files = map[string]string{}
+	}
+	if d.Version.Files == nil {
+		d.Version.Files = map[string]string{}
+	}
+	if d.Version.Groups == nil {
+		d.Version.Groups = map[string]GroupVersion{}
+	}
+	// The secrets in order, as a state's draft has them (DraftOf): their order means nothing
+	d.Secrets = slices.Sorted(slices.Values(d.Secrets))
+	if d.Secrets == nil {
+		d.Secrets = []string{}
+	}
+	if d.People == nil {
+		d.People = []Person{}
+	}
+	return d
+}
+
+// Check checks a draft as ParseState checks the state made from it, but for what wmanager-sign sets itself, for a
+// release and a version not named yet (the panel's draft starts with those of the agent the server has, which it
+// may lack: a draft can be saved before it can be signed), and for what only the admin list tells (that no person
+// has an administrator's key or name, which VerifyState checks).
+func (d StateDraft) Check() error {
+	d = d.Filled()
+	zero := strings.Repeat("0", 64)
+	st := State{Format: Format, Type: TypeState, SignedAt: time.Unix(1, 0).UTC(), Company: zero, Admins: 1, Serial: 1,
+		Server: "https://wmanager.invalid", Release: d.Release, Computers: d.Computers, Default: d.Default,
+		DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings, Secrets: map[string]string{},
+		People: d.People}
+	if st.Release == "" {
+		st.Release = zero
+	}
+	if st.Version.Name == "" {
+		st.Version.Name = "v0.0.0"
+	}
+	for _, n := range d.Secrets {
+		if _, ok := st.Secrets[n]; ok {
+			return bad("state: secret %q twice", clip(n))
+		}
+		st.Secrets[n] = zero
+	}
+	raw, err := Marshal(st)
+	if err != nil {
+		return bad("state: %v", err)
+	}
+	_, err = ParseState(raw)
+	return err
 }

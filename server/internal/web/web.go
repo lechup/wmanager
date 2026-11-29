@@ -139,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/token-end", s.full(s.endToken))
 	mux.HandleFunc("POST /c/{company}/installer", s.full(s.installer))
 	mux.HandleFunc("POST /c/{company}/computer-remove", s.full(s.removeComputer))
+	mux.HandleFunc("GET /c/{company}/state", s.full(s.statePage))
+	mux.HandleFunc("POST /c/{company}/state/send", s.full(s.sendState))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))

@@ -258,14 +258,19 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			}
 			return err
 		}
+		fromNext := false
 		if draftID != "" {
-			tag, err := tx.Exec(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state'`, draftID, companyID)
+			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next`,
+				draftID, companyID).Scan(&fromNext)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNoDraft
+			}
 			if err != nil {
 				return err
 			}
-			if tag.RowsAffected() != 1 {
-				return ErrNoDraft
-			}
+		}
+		if err := settleNext(ctx, tx, companyID, st, fromNext); err != nil {
+			return err
 		}
 		serial = st.Serial
 		signer := ch.AdminKeys()[signed.Key].Name

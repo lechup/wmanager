@@ -1,0 +1,42 @@
+{{define "title"}}{{t "state.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "state.title"}}</h1>
+<p class="muted">{{t "state.intro"}}</p>
+{{if .Sent}}<p class="ok" role="status">{{t "state.sent" .Company.Name}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Broken}}<p class="error" role="alert">{{t "state.unreadable" .Broken}}</p>{{else}}
+<p>{{if .Next.Revision}}{{t "state.revision" .Next.Revision .Next.UpdatedBy (time .Next.UpdatedAt)}}{{else if .Next.Base.Serial}}{{t "state.fromstate" .Next.Base.Serial}}{{else}}{{t "state.fromdefaults"}}{{end}}</p>
+{{if .Next.Behind}}<p class="error" role="alert">{{if .Next.Base.Serial}}{{t "state.behind" .Next.Base.Serial .Next.Base.Admins .Next.Newest.Serial .Next.Newest.Admins}}{{else}}{{t "state.behindfirst" .Next.Newest.Serial .Next.Newest.Admins}}{{end}}</p>{{end}}
+{{if .Problem}}<p class="error" role="alert">{{if or (eq .Problem "state.norelease") (eq .Problem "state.nopeople")}}{{t .Problem}}{{else}}{{t "state.problem" .Problem}}{{end}}</p>{{end}}
+<p>{{t "state.waiting" .Waiting}}</p>
+<form method="post" action="/c/{{.Company.ID}}/state/send"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="seen" value="{{.Next.Seen}}">
+  <button{{if .Problem}} disabled{{end}}>{{t "state.send"}}</button>
+</form>
+{{with .Next.Draft}}
+<h2>{{t "state.release"}}</h2>
+<p>{{t "state.version"}} <code>{{if .Version.Name}}{{.Version.Name}}{{else}}—{{end}}</code></p>
+<p>{{t "state.certificate"}} <code>{{if .Release}}{{.Release}}{{else}}—{{end}}</code></p>
+<h2>{{t "state.groups"}}</h2>
+<p>{{t "state.default"}} {{range .Default}}<code>{{.}}</code> {{else}}<span class="muted">{{t "state.none"}}</span>{{end}}</p>
+<p>{{t "state.defaultnew"}} {{range .DefaultNew}}<code>{{.}}</code> {{else}}<span class="muted">{{t "state.none"}}</span>{{end}}</p>
+{{if .DefaultNew}}<p class="error">{{t "state.defaultnewwarn"}}</p>{{end}}
+<h2>{{t "company.computers"}}</h2>
+{{if .Computers}}<table>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "state.groups"}}</th></tr></thead>
+  <tbody>{{range .Computers}}<tr><td>{{.Name}}</td><td><code>{{slice .ID 0 8}}</code></td><td>{{range .Groups}}<code>{{.}}</code> {{end}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "state.nocomputers"}}</p>{{end}}
+{{end}}
+<h2>{{t "state.files"}}</h2>
+{{if .Files}}<ul>{{range .Files}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="muted">{{t "state.nofiles"}}</p>{{end}}
+<h2>{{t "state.secrets"}}</h2>
+{{if .Secrets}}<ul>{{range .Secrets}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="muted">{{t "state.none"}}</p>{{end}}
+<h2>{{t "state.settings"}}</h2>
+<table>
+  <tbody>{{range .Settings}}<tr><td><code>{{.Name}}</code></td><td><code>{{.Value}}</code></td></tr>{{end}}</tbody>
+</table>
+{{end}}
+{{end}}
+{{end}}

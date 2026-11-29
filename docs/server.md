@@ -47,7 +47,17 @@ party id no web page can claim.
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect
   wmanager-sign everywhere" ends every token of the account and a code still waiting.
-- **States** are signed in `wmanager-sign` from drafts the panel keeps (made from stage 4a), with the files they
+- **The next state** of each company is what its administrators edit in the panel ("The next state", from the
+  company's page; [The company's state](state.md)): one draft, made from the newest state the server has, or for a
+  company without one from today's example settings and the release certificate and version of the agent in
+  `WMANAGER_AGENT_DIR` (those two, until their editor, also for a draft saved without them). Each edit and the send
+  name what the administrator saw (the hash of the draft as shown): when another administrator, a new state or
+  another agent changed it meanwhile, nothing is done and the page says so. It is checked as its state will be, but
+  for what only the admin list tells (a person's key or name an administrator's: `wmanager-sign` checks those);
+  "Send to wmanager-sign" makes it a waiting draft (in the audit log as `state.sent`), not while it gives people
+  rights (stage 4a-5). A state kept that is the next one makes the next one again from it; one that isn't leaves it,
+  and the page says it is behind.
+- **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never
   on behalf of a member. An administrator's `wmanager-sign` may ask which values the server has (their names and
@@ -121,7 +131,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes) |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
-| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made |
+| `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's next state names until their editor comes |
 
 ## Computers that are off
 
