@@ -1098,10 +1098,18 @@ Describe 'The state wmanager-agent applied' {
         (Get-WmManagementSettings @{}).ScriptTimeoutMinutes | Should -Be 15
     }
 
-    It 'runs nothing, and says it is waiting, before the agent has applied a state' {
+    It 'runs nothing, and forgets nothing, while the agent''s copy has no state' {
         Remove-Item -LiteralPath (Join-Path $script:WmManagedDir 'state.json')
-        $c = Get-WmManagedContent -Config @{}
-        @($c.Scripts).Count + @($c.Jobs).Count + @($c.Requirements).Count + @($c.Groups).Count | Should -Be 0
+        $script:WmScriptsState = Join-Path $TestDrive 'scripts-done.txt'
+        $script:WmScriptsFailed = Join-Path $TestDrive 'scripts-failed.txt'
+        Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/office/scripts/10-hello.ps1' = ('a' * 64) }
+        Mock Invoke-WmScriptProcess { [pscustomobject]@{ ExitCode = 0; Output = ''; Errors = '' } }
+        # No content at all, rather than an empty one
+        { Get-WmManagedContent -Config @{} } | Should -Throw 'wmanager-agent has applied no state*'
+        (Get-WmRequirements -Config @{} -BaseDir $TestDrive).Count | Should -Be 0   # one list, as its callers take it
+        Invoke-WmGroupScripts -Config @{}
+        (Read-WmTabState $script:WmScriptsState).Count | Should -Be 1   # the scripts done aren't forgotten
+        Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
         $script:log | Should -Contain 'wmanager-agent has applied no state of the company yet (the computer was just enrolled, or the state doesn''t list it yet): nothing to run.'
         Should -Invoke Invoke-WmAgentVerify -Times 0 -Exactly
         (Get-WmManagementSettings @{}).Agent | Should -BeTrue   # its tasks stay: the state comes later

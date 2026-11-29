@@ -152,9 +152,12 @@ function Test-WmAgentMode {
     return $script:WmAgentMode
 }
 
-# Whether the agent has applied no state yet (a computer just enrolled): nothing to run, nothing wrong.
+# Whether the agent manages this computer but its copy has no state now: before its first (a computer just enrolled),
+# a swap cut short and not put back yet, the agent removed. Nothing runs then, and nothing is forgotten: the stages
+# that keep what ran (the scripts done, the jobs' last runs, the event tasks) are left as they are, for the state to
+# come.
 function Test-WmAgentWaiting {
-    return (-not (Test-Path -LiteralPath (Join-Path $script:WmManagedDir 'state.json') -PathType Leaf))
+    return ((Test-WmAgentMode) -and -not (Test-Path -LiteralPath (Join-Path $script:WmManagedDir 'state.json') -PathType Leaf))
 }
 
 # The settings of the management for the agent's state: the time limits of the state's settings, from the view read

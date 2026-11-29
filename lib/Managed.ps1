@@ -528,11 +528,8 @@ function Resolve-WmManagedContent {
 # order the agent gives them, the files under the copy's files\, each package list checked against its hash as it is
 # read. No version of wmanager: its own updates by the state come with stage 6.
 function Resolve-WmAgentContent {
-    if (Test-WmAgentWaiting) {
-        Write-WmLog -Key 'managed.agent_waiting' -Level warn
-        return [pscustomobject]@{ Serial = 0; Groups = @(); Requirements = @(); Scripts = @(); Jobs = @(); LogonScripts = @()
-                                  EventScripts = @(); Wmanager = $null }
-    }
+    # No content at all, not an empty one: an empty one would have the stages forget what ran (Test-WmAgentWaiting)
+    if (Test-WmAgentWaiting) { throw (New-WmError 'managed.agent_waiting') }
     # Read again here, under the lock the agent swaps its copy under: the view and the files are of one copy
     try { $view = Get-WmAgentView -Again }
     catch {
@@ -605,6 +602,11 @@ function Get-WmManagedContent {
 function Get-WmRequirements {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [Parameter(Mandatory = $true)][string]$BaseDir)
     if (Get-WmManagementSettings $Config) {
+        if (Test-WmAgentWaiting) {
+            # Nothing installed or upgraded until the state comes (nothing is removed either way)
+            Write-WmLog -Key 'managed.agent_waiting' -Level warn
+            return ,@()
+        }
         return ,@((Get-WmManagedContent -Config $Config).Requirements)
     }
     # Not @(...): the parser already returns the list as one object, and @() would nest it in another array
@@ -816,6 +818,8 @@ function Invoke-WmGroupScripts {
     $settings = Get-WmManagementSettings $Config
     if (-not $settings) { return }
     Write-WmManagedNote -Key 'managed.scripts_section'
+    # Before the content: with none, the scripts done aren't forgotten
+    if (Test-WmAgentWaiting) { Write-WmLog -Key 'managed.agent_waiting' -Level warn; return }
     $content = Get-WmManagedContent -Config $Config
     $scripts = @($content.Scripts)
 
