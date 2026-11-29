@@ -167,7 +167,8 @@ func (s *Server) Handler() http.Handler {
 		Notify: s.Hub.Notify}
 	top.Handle(signapi.Prefix, api.Handler())
 	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
-		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor }}
+		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
+		FilesDir: func() string { return s.FilesDir }}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }

@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lechup/wmanager/server/internal/store/storetest"
+	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
 )
 
 func TestStoredFiles(t *testing.T) {
@@ -105,5 +109,89 @@ func TestStoredFiles(t *testing.T) {
 	st := e.state(e.key, 1, server, map[string][]byte{"drivers/x.cab": driver}, nil)
 	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, st, "", nil); err != nil {
 		t.Fatalf("a state naming a stored file: %v", err)
+	}
+}
+
+// A computer gets only its groups' files of the newest state, from the database or the disk.
+func TestComputerFile(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	office, other := strings.Repeat("cd", 32), strings.Repeat("ef", 32)
+	content := map[string][]byte{"choco-reqs.txt": []byte("vlc\n"), "groups/office/x.ps1": []byte("Write-Output x\n"),
+		"groups/finance/y.ps1": []byte("Write-Output y\n")}
+	for _, c := range content {
+		if _, err := PutFile(ctx, e.s, e.admin, e.company, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One added with add-file, on the disk
+	big := bytes.Repeat([]byte("z"), 1000)
+	bh := sha256.Sum256(big)
+	if _, err := StoreFile(ctx, e.s, dir, e.admin, e.company, bh, int64(len(big)), bytes.NewReader(big)); err != nil {
+		t.Fatal(err)
+	}
+	hashes := map[string]string{"groups/office/setup.exe": hex.EncodeToString(bh[:])}
+	for p, c := range content {
+		h := sha256.Sum256(c)
+		hashes[p] = hex.EncodeToString(h[:])
+	}
+	get := func(computer string, c []byte, hexHash string) (string, error) {
+		t.Helper()
+		var h [32]byte
+		if c != nil {
+			h = sha256.Sum256(c)
+		} else {
+			b, _ := hex.DecodeString(hexHash)
+			h = [32]byte(b)
+		}
+		f, size, err := ComputerFile(ctx, e.s, dir, e.company, computer, h)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		if int64(len(b)) != size {
+			t.Fatalf("%d bytes, said %d", len(b), size)
+		}
+		return string(b), nil
+	}
+	if _, err := get(office, content["choco-reqs.txt"], ""); !errors.Is(err, ErrNoFile) {
+		t.Fatalf("before any state: %v", err)
+	}
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: time.Now().UTC().Truncate(time.Second),
+		Company: e.chain.CompanyID(), Admins: 1, Serial: 1, Server: server, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: office, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: hashes, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	signed, err := e.key.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, _ := SaveDraft(ctx, e.s, e.admin, e.company, verify.TypeState, []byte(`{}`))
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, signed, draft, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Its groups' files and the common list, from the database and the disk
+	for p, want := range map[string]string{"choco-reqs.txt": "vlc\n", "groups/office/x.ps1": "Write-Output x\n"} {
+		if got, err := get(office, content[p], ""); err != nil || got != want {
+			t.Errorf("%s: %q %v", p, got, err)
+		}
+	}
+	if got, err := get(office, nil, hashes["groups/office/setup.exe"]); err != nil || got != string(big) {
+		t.Errorf("a file on the disk: %d bytes, %v", len(got), err)
+	}
+	// Not another group's; not to a computer the state doesn't list (default_new is empty); not of another company
+	if _, err := get(office, content["groups/finance/y.ps1"], ""); !errors.Is(err, ErrNoFile) {
+		t.Errorf("another group's file: %v", err)
+	}
+	if _, err := get(other, content["choco-reqs.txt"], ""); !errors.Is(err, ErrNoFile) {
+		t.Errorf("a computer not listed: %v", err)
+	}
+	if _, _, err := ComputerFile(ctx, e.s, dir, e.other, office, sha256.Sum256(content["choco-reqs.txt"])); !errors.Is(err, ErrNoFile) {
+		t.Errorf("another company's: %v", err)
+	}
+	// Without the folder, a file on the disk can't be sent
+	if _, _, err := ComputerFile(ctx, e.s, "", e.company, office, bh); !errors.Is(err, ErrNoStore) {
+		t.Errorf("no folder: %v", err)
 	}
 }

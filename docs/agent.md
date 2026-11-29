@@ -101,6 +101,21 @@ waiting at once. The answer is
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last
 contact**, which the panel shows and Grafana watches.
 
+## Fetching a state's files
+
+```
+GET /api/agent/v1/files/<SHA-256 of the file, lower-case hex>
+```
+
+Signed like every request. The server sends a file only when the company's newest state (under the newest admin
+list) gives it to that computer: the files of its groups, `groups/<group>/...` (the group regardless of case, as
+the computers' folders are), and, for a computer the state lists, the common list `choco-reqs.txt`
+(`verify.State.FilesOf`, with the groups of `ViewOf`). Any other file is "not found", as one the server doesn't
+have: a computer enrolled with a leaked token gets only what `default_new` holds. The file comes from the database
+or, added with `wmanager-sign add-file`, from the server's disk, for as long as it keeps coming (at least 1 MB a
+minute). The agent writes it as it comes and checks its SHA-256 against the state before it uses it
+(`client.File`); a file that doesn't match is refused.
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
