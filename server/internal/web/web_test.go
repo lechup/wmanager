@@ -2274,3 +2274,109 @@ func TestComputersReport(t *testing.T) {
 		t.Fatalf("a report that doesn't read: %d", code)
 	}
 }
+
+func TestScriptsEditor(t *testing.T) {
+	e := setup(t)
+	e.panel.AgentDir = t.TempDir()
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "release-certificate.cer"), []byte("a certificate"), 0o644)
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	want := func(what string, wants ...string) {
+		t.Helper()
+		for _, w := range wants {
+			if !strings.Contains(owner.last, w) {
+				t.Errorf("%s: %q missing", what, w)
+			}
+		}
+	}
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"office"}})
+	owner.get(base + "/scripts?group=office")
+	want("no scripts", "a file of the group (not run)", "choco-reqs.txt", `<option value="jobs/daily">`)
+
+	// A daily job: its time and secrets as the computers read them; saved as Windows PowerShell 5.1 reads it
+	owner.get(base + "/script?group=office&folder=jobs/daily")
+	job := "# wmanager-at: Mon-Fri 18:00\n# wmanager-secrets: Wifi\nWrite-Output 'zażółć'"
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"backup.ps1"},
+		"text": {strings.Replace(job, "18:00", "24:00", 1)}}); code != http.StatusBadRequest {
+		t.Fatalf("a bad time saved: %d", code)
+	}
+	want("a bad time", "# wmanager-at: &#34;Mon-Fri 24:00&#34; isn", "Mon-Fri 24:00")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"bad name.ps1"}, "text": {job}}); code != http.StatusBadRequest {
+		t.Fatalf("a bad name saved: %d", code)
+	}
+	post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"backup.ps1"}, "text": {job}})
+	want("the job", "backup.ps1", "Jobs, every day", "At 18:00 on Monday, Tuesday, Wednesday, Thursday, Friday", "Runs as SYSTEM",
+		"<code>Wifi</code>", "Not in the state&#39;s secrets: Wifi")
+	n, _ := statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults())
+	h, _ := hex.DecodeString(n.Draft.Files["groups/office/jobs/daily/backup.ps1"])
+	content, _ := statements.File(context.Background(), e.panel.Store, me, acme, [32]byte(h))
+	if string(content) != "\ufeff# wmanager-at: Mon-Fri 18:00\r\n# wmanager-secrets: Wifi\r\nWrite-Output 'zażółć'\r\n" {
+		t.Fatalf("the job saved: %q", content)
+	}
+	// Not twice, regardless of case
+	owner.get(base + "/script?group=office&folder=jobs/daily")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/daily"}, "name": {"Backup.ps1"}, "text": {"x"}}); code != http.StatusBadRequest {
+		t.Fatalf("a script twice: %d", code)
+	}
+	want("a script twice", "A file of that name is there")
+
+	// An event script without events, and a weekly job with two days, refused; one with an event saved
+	owner.get(base + "/script?group=office&folder=events")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"events"}, "name": {"net.ps1"}, "text": {"Write-Output 1"}}); code != http.StatusBadRequest {
+		t.Fatalf("an event script without events: %d", code)
+	}
+	want("no events", "An event script names its events")
+	post("/script", url.Values{"group": {"office"}, "folder": {"events"}, "name": {"net.ps1"}, "text": {"# wmanager-event: network\nWrite-Output 1"}})
+	want("the event script", "On these events, at most every 5 minutes:", "<code>network</code>")
+	owner.get(base + "/script?group=office&folder=jobs/weekly")
+	if code, _ := post("/script", url.Values{"group": {"office"}, "folder": {"jobs/weekly"}, "name": {"w.ps1"}, "text": {"# wmanager-at: Mon,Tue 18:00"}}); code != http.StatusBadRequest {
+		t.Fatalf("a weekly job of two days: %d", code)
+	}
+
+	// Edited: what was seen before is refused, what is now shown with what was typed
+	owner.get(base + "/script?group=office&path=groups/office/jobs/daily/backup.ps1")
+	want("the job's editor", "Write-Output &#39;zażółć&#39;", "At 18:00 on Monday")
+	old := seenRe.FindStringSubmatch(owner.last)[1]
+	post("/script", url.Values{"group": {"office"}, "path": {"groups/office/jobs/daily/backup.ps1"}, "text": {"# wmanager-run-as: user\nWrite-Output 2"}})
+	want("edited", "Runs as the user signed in")
+	if code, _ := owner.post(base+"/script", url.Values{"group": {"office"}, "path": {"groups/office/jobs/daily/backup.ps1"},
+		"text": {"Write-Output 3"}, "seen": {old}}); code != http.StatusConflict {
+		t.Fatalf("an edit of what was seen before: %d", code)
+	}
+	want("changed meanwhile", "The script as it is now", "Write-Output 2", ">Write-Output 3\n<")
+
+	// Removed only with its name typed
+	owner.get(base + "/scripts?group=office")
+	if code, _ := post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/office/events/net.ps1"}, "confirm": {"x"}}); code != http.StatusBadRequest {
+		t.Fatalf("removed without its name: %d", code)
+	}
+	owner.get(base + "/scripts?group=office")
+	post("/script/remove", url.Values{"group": {"office"}, "path": {"groups/office/events/net.ps1"}, "confirm": {"NET.ps1"}})
+	if strings.Contains(owner.last, "net.ps1") {
+		t.Fatal("the script removed is still shown")
+	}
+
+	// A person of the company neither sees nor edits them
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get(base + "/scripts?group=office"); code != http.StatusForbidden {
+		t.Fatalf("a person sees the scripts: %d", code)
+	}
+	person.get("/c/" + acme)
+	for _, path := range []string{"/script", "/script/remove"} {
+		if code, _ := person.post(base+path, url.Values{"group": {"office"}, "folder": {"scripts"}, "name": {"x.ps1"}, "text": {"x"}, "seen": {"x"}}); code != http.StatusForbidden {
+			t.Errorf("a person posts %s: %d", path, code)
+		}
+	}
+}

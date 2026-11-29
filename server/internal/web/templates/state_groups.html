@@ -11,7 +11,7 @@
   <thead><tr><th>{{t "groups.name"}}</th><th>{{t "groups.files"}}</th><th>{{t "groups.computers"}}</th><th>{{t "groups.list"}}</th><th></th></tr></thead>
   <tbody>{{range .Groups}}<tr><td><code>{{.Name}}</code>{{if .Default}} <span class="muted">({{t "groups.default"}})</span>{{end}}{{if .DefaultNew}} <span class="muted">({{t "groups.defaultnew"}})</span>{{end}}</td>
   <td>{{.Files}}</td><td>{{.Computers}}</td>
-  <td><a href="/c/{{$id}}/state/list?group={{.Name}}">{{if .List}}{{t "lists.edit"}}{{else}}{{t "lists.make"}}{{end}}</a></td>
+  <td><a href="/c/{{$id}}/state/list?group={{.Name}}">{{if .List}}{{t "lists.edit"}}{{else}}{{t "lists.make"}}{{end}}</a> · <a href="/c/{{$id}}/state/scripts?group={{.Name}}">{{t "groups.scripts"}}</a></td>
   <td><form method="post" action="/c/{{$id}}/state/groups/rename" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{.Name}}">
     <label>{{t "groups.renameto"}} <input name="name" value="{{.Name}}" required maxlength="63"></label><button>{{t "groups.rename"}}</button></form>
   <form method="post" action="/c/{{$id}}/state/groups/remove" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{.Name}}">

@@ -59,7 +59,10 @@ party id no web page can claim.
   and the page says it is behind. Its editors so far: **groups and computers** (make, rename, remove a group with
   its files; the default groups; each enrolled computer listed or not, with its groups in order) and **package
   lists** (the common one and each group's, refused as the payload refuses them, read by the same rules,
-  `internal/pkglist`, with what each computer installs and which line wins where two lists name a package).
+  `internal/pkglist`, with what each computer installs and which line wins where two lists name a package) and
+  **scripts** (each group's files by folder, scripts, jobs, sign-in, startup and event scripts, with what their
+  comment lines say read as the payload reads them, `internal/scriptlines`; saved as Windows PowerShell 5.1 reads a
+  script, UTF-8 with a BOM and CRLF line ends).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never

@@ -291,3 +291,110 @@ func ListOf(d verify.StateDraft, group string) (string, bool) {
 	g, ok := findGroup(d, group)
 	return g.List, ok && g.List != ""
 }
+
+// --- a group's scripts
+
+// Folders are the folders of a group whose .ps1 files the payload runs, and how: scripts once per content, jobs on
+// their schedule, logon scripts at each sign-in, startup scripts at each start, event scripts on their events.
+var Folders = []string{"scripts", "jobs/hourly", "jobs/daily", "jobs/weekly", "logon", "startup", "events"}
+
+// ScriptFile is a file of a group as the scripts' editor shows it.
+type ScriptFile struct {
+	Path   string // the state's path
+	Folder string // one of Folders, "" for a file the payload doesn't run (a payload file)
+	Name   string // its file name
+}
+
+// GroupFiles is a group's files: those the payload runs (.ps1 directly in one of Folders, regardless of case), then
+// the others, each sorted by path.
+func GroupFiles(d verify.StateDraft, group string) []ScriptFile {
+	var run, other []ScriptFile
+	for _, p := range slices.Sorted(maps.Keys(d.Files)) {
+		g, rest, ok := groupPath(p)
+		if !ok || !strings.EqualFold(g, group) {
+			continue
+		}
+		f := ScriptFile{Path: p, Name: rest[strings.LastIndexByte(rest, '/')+1:]}
+		if folder, name, ok := cutFolder(rest); ok && strings.HasSuffix(strings.ToLower(name), ".ps1") && !strings.Contains(name, "/") {
+			f.Folder = folder
+			run = append(run, f)
+			continue
+		}
+		other = append(other, f)
+	}
+	return append(run, other...)
+}
+
+// cutFolder splits a group's path into the folder of Folders it is in (regardless of case) and the rest.
+func cutFolder(rest string) (string, string, bool) {
+	for _, f := range Folders {
+		if len(rest) > len(f)+1 && strings.EqualFold(rest[:len(f)+1], f+"/") {
+			return f, rest[len(f)+1:], true
+		}
+	}
+	return "", "", false
+}
+
+// FolderOf is the folder of Folders a script of a group is in (a .ps1 directly in it), "" for none.
+func FolderOf(path string) string {
+	_, rest, ok := groupPath(path)
+	if !ok {
+		return ""
+	}
+	if folder, name, ok := cutFolder(rest); ok && !strings.Contains(name, "/") && strings.HasSuffix(strings.ToLower(name), ".ps1") {
+		return folder
+	}
+	return ""
+}
+
+// ScriptPath is the state's path of a script of a group in a folder of Folders, the group's case kept.
+func ScriptPath(d verify.StateDraft, group, folder, name string) (string, error) {
+	g, ok := findGroup(d, group)
+	if !ok {
+		return "", ErrNoGroup
+	}
+	if !slices.Contains(Folders, folder) {
+		return "", ErrNoFolder
+	}
+	return "groups/" + g.Name + "/" + folder + "/" + name, nil
+}
+
+// Errors of the scripts' edits.
+var (
+	ErrNoFolder   = errors.New("statements: not a folder whose scripts run")
+	ErrNotInState = errors.New("statements: no such file in the next state")
+	ErrFileThere  = errors.New("statements: a file of that path exists (regardless of case)")
+)
+
+// SetFile names a file of the draft by its content's hash: a new one when create is set (refused when one of the
+// path exists, regardless of case), else one that exists.
+func SetFile(d *verify.StateDraft, path, hash string, create bool) error {
+	if d.Files == nil {
+		d.Files = map[string]string{}
+	}
+	there := ""
+	for p := range d.Files {
+		if strings.EqualFold(p, path) {
+			there = p
+		}
+	}
+	switch {
+	case create && there != "":
+		return ErrFileThere
+	case !create && there == "":
+		return ErrNotInState
+	case there != "":
+		path = there // the case it has
+	}
+	d.Files[path] = hash
+	return nil
+}
+
+// RemoveFile takes a file out of the draft.
+func RemoveFile(d *verify.StateDraft, path string) error {
+	if _, ok := d.Files[path]; !ok {
+		return ErrNotInState
+	}
+	delete(d.Files, path)
+	return nil
+}
