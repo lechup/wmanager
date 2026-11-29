@@ -114,7 +114,7 @@ func TestNextStateFromState(t *testing.T) {
 	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, signed, draft, nil); err != nil {
 		t.Fatal(err)
 	}
-	n, err := NextState(ctx, e.s, e.admin, e.company, Defaults{Release: strings.Repeat("99", 32), Version: "v9"})
+	n, err := NextState(ctx, e.s, e.admin, e.company, Defaults{Release: strings.Repeat("99", 32), Version: "v9.0.0"})
 	if err != nil || n.Revision != 0 || n.From != 1 || n.Draft.Release != strings.Repeat("ab", 32) ||
 		n.Draft.Version.Name != "v1.0.0" || len(n.Draft.Files) != 1 {
 		t.Fatalf("a draft from the state: %+v, %v", n, err)

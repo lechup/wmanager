@@ -50,7 +50,7 @@ func (s *Server) draftDefaults() statements.Defaults {
 		d.Release = hex.EncodeToString(h[:])
 	}
 	if v, err := os.ReadFile(filepath.Join(s.AgentDir, "VERSION")); err == nil && len(v) < 100 {
-		if name := strings.TrimSpace(string(v)); verify.CheckName("", name) == nil {
+		if name := strings.TrimSpace(string(v)); verify.CheckVersion(name) == nil {
 			d.Version = name
 		}
 	}

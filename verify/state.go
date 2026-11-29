@@ -446,7 +446,7 @@ func (d StateDraft) Check() error {
 		st.Release = zero
 	}
 	if st.Version.Name == "" {
-		st.Version.Name = "-"
+		st.Version.Name = "v0.0.0"
 	}
 	for _, n := range d.Secrets {
 		if _, ok := st.Secrets[n]; ok {
