@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Ainda não há estado da empresa: usam-se as definições da configuração até chegar um.'
     'managed.agent_settings_last'        = 'A cópia do wmanager-agent não tem estado agora: usam-se as definições do último estado aplicado.'
     'managed.agent_source_password'      = 'A origem de pacotes {0} indica para a palavra-passe o segredo {1}, que este computador não tem: a origem é definida sem ele.'
+    'managed.agent_secrets_problem'      = 'O wmanager-agent não pode dar os valores dos segredos ({0}): os scripts que declaram um não correm.'
     'managed.no_verified_copy'           = 'Nenhuma versão verificada da origem de gestão (não foi possível transferi-la e não há cópia).'
     'managed.using_last_copy'            = 'A usar a última cópia verificada da origem de gestão (manifesto {0}).'
     'managed.computer_groups'            = 'Grupos do computador {0}: {1}.'

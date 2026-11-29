@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Noch kein Zustand des Unternehmens: Bis einer kommt, werden die Einstellungen der Konfiguration verwendet.'
     'managed.agent_settings_last'        = 'Die Kopie von wmanager-agent hat gerade keinen Zustand: Die Einstellungen des zuletzt angewendeten Zustands werden verwendet.'
     'managed.agent_source_password'      = 'Die Paketquelle {0} nennt für ihr Passwort das Geheimnis {1}, das dieser Computer nicht hat: Die Quelle wird ohne es eingerichtet.'
+    'managed.agent_secrets_problem'      = 'wmanager-agent kann die Werte der Geheimnisse nicht liefern ({0}): Die Skripte, die eines deklarieren, laufen nicht.'
     'managed.no_verified_copy'           = 'Keine geprüfte Version der Verwaltungsquelle (sie konnte nicht heruntergeladen werden und es gibt keine Kopie).'
     'managed.using_last_copy'            = 'Die letzte geprüfte Kopie der Verwaltungsquelle wird verwendet (Manifest {0}).'
     'managed.computer_groups'            = 'Gruppen des Computers {0}: {1}.'

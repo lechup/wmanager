@@ -194,10 +194,12 @@ function Get-WmAgentView {
         $j = $r.Output | ConvertFrom-Json
         $files = @{}
         foreach ($p in @($j.files.PSObject.Properties)) { $files[$p.Name] = [string]$p.Value }
+        $secrets = @{}
+        if ($j.secrets) { foreach ($p in @($j.secrets.PSObject.Properties)) { $secrets[$p.Name] = [string]$p.Value } }
         $script:WmAgentView = [pscustomobject]@{
             Hash = [string]$j.hash; Admins = [long]$j.admins; Serial = [long]$j.serial; Name = [string]$j.name
             Listed = [bool]$j.listed; Groups = [string[]]@($j.groups | ForEach-Object { [string]$_ }); Files = $files
-            Settings = $j.settings
+            Settings = $j.settings; Secrets = $secrets; SecretsProblem = [string]$j.secrets_problem
         }
         return $script:WmAgentView
     } catch {
@@ -207,8 +209,8 @@ function Get-WmAgentView {
 }
 
 # The settings of the state wmanager-agent applied, as the configuration's keys: the stages read those
-# (provision.config.psd1's names and shapes). A source's password is the value of the secret it names: the
-# configuration's (Secrets) until 4b-3 brings the state's. Time limits: Get-WmAgentSettings.
+# (provision.config.psd1's names and shapes). A source's password is the value of the secret it names, the state's
+# (Get-WmSecrets: the agent's). Time limits: Get-WmAgentSettings.
 function ConvertTo-WmStateConfig {
     param([Parameter(Mandatory = $true)]$Settings, [hashtable]$Secrets = @{})
     $sources = @(foreach ($s in @($Settings.chocolatey_sources)) {
@@ -287,11 +289,28 @@ function Use-WmAgentConfig {
     foreach ($k in @($from.Keys)) { $Config[$k] = $from[$k] }
 }
 
+# The secrets' values of the state the agent applied, as the configuration's Secrets were: by name, those the agent
+# fetched and checked against the signed state (`verify -secrets`), only a value as the configuration took one (not
+# empty, one line). None when it can't give them: why, said once (unsealed by another account than SYSTEM's, say).
+function Get-WmAgentSecrets {
+    $out = @{}
+    try { $view = Get-WmAgentView } catch { return $out }
+    if ($view.SecretsProblem -and -not $script:WmAgentSecretsSaid) {
+        Write-WmLog -Key 'managed.agent_secrets_problem' -Arguments @($view.SecretsProblem) -Level warn
+        $script:WmAgentSecretsSaid = $true
+    }
+    foreach ($k in @($view.Secrets.Keys)) {
+        $v = [string]$view.Secrets[$k]
+        if ($v -and $v -notmatch '[\r\n]') { $out[$k] = $v }
+    }
+    return $out
+}
+
 # Runs `wmanager-agent verify` (as SYSTEM, as every run of the payload is): its exit code, output and errors.
 function Invoke-WmAgentVerify {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $script:WmAgentExe
-    $psi.Arguments = 'verify'
+    $psi.Arguments = 'verify -secrets'   # the secrets' values too: on a pipe, never in a log
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardInput = $true

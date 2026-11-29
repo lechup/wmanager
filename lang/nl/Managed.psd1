@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Nog geen staat van het bedrijf: de instellingen van de configuratie worden gebruikt tot er een komt.'
     'managed.agent_settings_last'        = 'De kopie van wmanager-agent heeft nu geen staat: de instellingen van de laatst toegepaste staat worden gebruikt.'
     'managed.agent_source_password'      = 'De pakketbron {0} noemt voor haar wachtwoord het geheim {1}, dat deze computer niet heeft: de bron wordt zonder ingesteld.'
+    'managed.agent_secrets_problem'      = 'wmanager-agent kan de waarden van de geheimen niet geven ({0}): de scripts die er een declareren, draaien niet.'
     'managed.no_verified_copy'           = 'Geen geverifieerde versie van de beheerbron (downloaden is mislukt en er is geen kopie).'
     'managed.using_last_copy'            = 'De laatste geverifieerde kopie van de beheerbron wordt gebruikt (manifest {0}).'
     'managed.computer_groups'            = 'Groepen van computer {0}: {1}.'

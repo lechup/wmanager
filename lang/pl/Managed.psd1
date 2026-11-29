@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Brak jeszcze stanu firmy: do jego nadejścia używane są ustawienia z konfiguracji.'
     'managed.agent_settings_last'        = 'Kopia wmanager-agent nie ma teraz stanu: używane są ustawienia ostatnio zastosowanego stanu.'
     'managed.agent_source_password'      = 'Źródło pakietów {0} wskazuje jako hasło sekret {1}, którego ten komputer nie ma: źródło zostanie ustawione bez niego.'
+    'managed.agent_secrets_problem'      = 'wmanager-agent nie może podać wartości sekretów ({0}): skrypty, które deklarują sekret, nie zostaną uruchomione.'
     'managed.no_verified_copy'           = 'Brak sprawdzonej wersji źródła zarządzania (nie udało się jej pobrać, a kopii nie ma).'
     'managed.using_last_copy'            = 'Używam ostatniej sprawdzonej kopii źródła zarządzania (manifest {0}).'
     'managed.computer_groups'            = 'Grupy komputera {0}: {1}.'

@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Zatím žádný stav firmy: dokud nějaký nepřijde, používá se nastavení z konfigurace.'
     'managed.agent_settings_last'        = 'Kopie wmanager-agentu teď nemá stav: používá se nastavení naposledy použitého stavu.'
     'managed.agent_source_password'      = 'Zdroj balíčků {0} uvádí jako heslo tajný údaj {1}, který tento počítač nemá: zdroj se nastaví bez něj.'
+    'managed.agent_secrets_problem'      = 'wmanager-agent nemůže předat hodnoty tajných údajů ({0}): skripty, které nějaký deklarují, se nespustí.'
     'managed.no_verified_copy'           = 'Žádná ověřená verze zdroje správy (nepodařilo se ji stáhnout a kopie neexistuje).'
     'managed.using_last_copy'            = 'Použije se poslední ověřená kopie zdroje správy (manifest {0}).'
     'managed.computer_groups'            = 'Skupiny počítače {0}: {1}.'

@@ -332,6 +332,8 @@ function Get-WmJobAt {
 # isn't one, or a value isn't text on one line.
 function Get-WmSecrets {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
+    # On a computer with wmanager-agent, the values of the state it applied, not the configuration's (lib\Common.ps1)
+    if ((Get-Command Get-WmAgentSecrets -ErrorAction SilentlyContinue) -and (Test-WmAgentMode)) { return (Get-WmAgentSecrets) }
     $s = $Config['Secrets']
     if ($null -eq $s) { return @{} }
     if (-not ($s -is [hashtable])) { throw (New-WmError 'managed.secrets_not_table') }

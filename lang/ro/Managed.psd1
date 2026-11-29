@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Încă nicio stare a companiei: se folosesc setările din configurație până vine una.'
     'managed.agent_settings_last'        = 'Copia wmanager-agent nu are acum o stare: se folosesc setările ultimei stări aplicate.'
     'managed.agent_source_password'      = 'Sursa de pachete {0} numește pentru parola ei secretul {1}, pe care acest calculator nu îl are: sursa se setează fără el.'
+    'managed.agent_secrets_problem'      = 'wmanager-agent nu poate da valorile secretelor ({0}): scripturile care declară unul nu rulează.'
     'managed.no_verified_copy'           = 'Nu există nicio versiune verificată a sursei de gestionare (nu a putut fi descărcată și nu există o copie).'
     'managed.using_last_copy'            = 'Se folosește ultima copie verificată a sursei de gestionare (manifest {0}).'
     'managed.computer_groups'            = 'Grupurile computerului {0}: {1}.'

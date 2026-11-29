@@ -62,6 +62,7 @@
     'managed.agent_settings_none'        = 'Pas encore d''état de l''entreprise : les paramètres de la configuration sont utilisés jusqu''à ce qu''il en arrive un.'
     'managed.agent_settings_last'        = 'La copie de wmanager-agent n''a pas d''état pour l''instant : les paramètres du dernier état appliqué sont utilisés.'
     'managed.agent_source_password'      = 'La source de paquets {0} désigne pour son mot de passe le secret {1}, que cet ordinateur n''a pas : la source est configurée sans lui.'
+    'managed.agent_secrets_problem'      = 'wmanager-agent ne peut pas donner les valeurs des secrets ({0}) : les scripts qui en déclarent un ne s''exécutent pas.'
     'managed.no_verified_copy'           = 'Aucune version vérifiée de la source de gestion (le téléchargement a échoué et il n''existe aucune copie).'
     'managed.using_last_copy'            = 'Utilisation de la dernière copie vérifiée de la source de gestion (manifeste {0}).'
     'managed.computer_groups'            = 'Groupes de l''ordinateur {0} : {1}.'
