@@ -100,6 +100,18 @@ type Token struct {
 // CreateToken makes an enrollment token for the company, by one of its administrators. The token is returned once
 // and kept as a hash.
 func CreateToken(ctx context.Context, s *store.Store, accountID, companyID string, life time.Duration, uses int, now time.Time) (string, error) {
+	return createToken(ctx, s, accountID, companyID, life, uses, now, "")
+}
+
+// CreateInstallerToken is CreateToken for an installer: the audit entry names the release's agent it is tagged
+// into, by its SHA-256.
+func CreateInstallerToken(ctx context.Context, s *store.Store, accountID, companyID string, life time.Duration, uses int,
+	now time.Time, agentSHA256 string) (string, error) {
+	return createToken(ctx, s, accountID, companyID, life, uses, now, agentSHA256)
+}
+
+func createToken(ctx context.Context, s *store.Store, accountID, companyID string, life time.Duration, uses int,
+	now time.Time, agent string) (string, error) {
 	if life < MinTokenLife || life > MaxTokenLife || uses < 1 || uses > MaxUses {
 		return "", ErrTokenLimits
 	}
@@ -114,8 +126,12 @@ func CreateToken(ctx context.Context, s *store.Store, accountID, companyID strin
 		                            VALUES ($1, $2, $3, $4, $5) RETURNING id`, companyID, h[:], uses, now.Add(life), accountID).Scan(&id); err != nil {
 			return err
 		}
-		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "enrollment-token.made",
-			map[string]any{"token": id, "uses": uses, "expires": now.Add(life).UTC()})
+		details := map[string]any{"token": id, "uses": uses, "expires": now.Add(life).UTC()}
+		action := "enrollment-token.made"
+		if agent != "" {
+			action, details["agent"] = "installer.made", agent
+		}
+		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, action, details)
 		return err
 	})
 	if err != nil {

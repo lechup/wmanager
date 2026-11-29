@@ -42,6 +42,10 @@ type Config struct {
 	// FilesDir is where the files added with wmanager-sign add-file are kept, by their hash (WMANAGER_FILES_DIR,
 	// an absolute path; the kit's volume files-data). Without it, add-file is refused.
 	FilesDir string
+	// AgentDir holds the release's signed wmanager-agent.exe, which the panel tags for a company's installer
+	// (WMANAGER_AGENT_DIR, an absolute path; the kit's agent/, fetched by selfhosted.sh agent). Without it, the
+	// panel makes no installer.
+	AgentDir string
 }
 
 // Load reads the settings. getenv is os.Getenv outside tests.
@@ -102,6 +106,12 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, errors.New("config: WMANAGER_FILES_DIR must be an absolute path")
 		}
 		c.FilesDir = filepath.Clean(v)
+	}
+	if v := getenv("WMANAGER_AGENT_DIR"); v != "" {
+		if !filepath.IsAbs(v) {
+			return Config{}, errors.New("config: WMANAGER_AGENT_DIR must be an absolute path")
+		}
+		c.AgentDir = filepath.Clean(v)
 	}
 	if v := getenv("WMANAGER_LOKI_HEAD_EVERY"); v != "" {
 		d, err := time.ParseDuration(v)

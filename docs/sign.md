@@ -188,6 +188,29 @@ that state is signed, it remembers the file as added here, so a later state that
 path, is shown and signed here; a file you didn't sign the state of isn't remembered, and another administrator's
 `wmanager-sign`, which didn't add it, signs no state that adds it.
 
+## Installers
+
+An installer made on the company's page is the release's signed `wmanager-agent.exe` with a tag (the server, a
+token, the company and its admin chain). A hacked server can make an installer of its own: the agent checks the
+chain against the fingerprint typed at the computer, but not who made the program. Check it before it goes on a USB
+drive:
+
+```bash
+wmanager-sign check-installer Acme wmanager-agent-Acme.exe                         # against the state's certificate
+wmanager-sign check-installer Acme wmanager-agent-Acme.exe release-certificate.cer # before a state names one
+```
+
+It checks the Authenticode signature (SHA-256, RSA or ECDSA, a certificate whose extended key usage is code signing,
+which the release's certificate must have; `internal/certtag`):
+the file's hash as the signature names it, the signed attributes, and the signer's signature, by the release's
+certificate, which the company's state names by its SHA-256. The `release-certificate.cer` given counts only before
+a state names one, from the release's page: one that isn't the state's is refused, not taken instead (a hacked
+panel could say "check with this one"). Then the tag: this server, this company, and an admin chain that checks
+against the company's fingerprint, is no older than the chain held here (an older one would bring back the keys
+removed since) and doesn't leave it. An untagged file is said to be the release's agent as it is. Until releases are signed for good (stage 6),
+their certificate is a self-signed test one, for which Windows shows an unknown publisher: this check is then what
+tells a genuine installer.
+
 ## The audit log
 
 Each time `wmanager-sign` lists your companies, it reads each company's whole audit log from the server, links it

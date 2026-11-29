@@ -57,3 +57,28 @@ func TestDigests(t *testing.T) {
 		t.Fatalf("request %x, enroll %x", d, e)
 	}
 }
+
+func TestTag(t *testing.T) {
+	good := `{"format":1,"type":"wmanager-installer","server":"https://wm.example.com","token":"AAAAA-BBBBB",` +
+		`"company":"11111111-1111-4111-8111-111111111111","name":"Acme","lists":[{"statement":"e30="}]}`
+	tag, err := ParseTag([]byte(good))
+	if err != nil || tag.Server != "https://wm.example.com" || tag.Token != "AAAAA-BBBBB" || len(tag.Lists) != 1 {
+		t.Fatalf("a good tag: %+v %v", tag, err)
+	}
+	for name, bad := range map[string]string{
+		"a member more":        strings.Replace(good, `"format":1`, `"format":1,"run":"x"`, 1),
+		"another format":       strings.Replace(good, `"format":1`, `"format":2`, 1),
+		"another type":         strings.Replace(good, `"wmanager-installer"`, `"other"`, 1),
+		"a server not https":   strings.Replace(good, `https://wm.example.com`, `http://wm.example.com`, 1),
+		"a server in capitals": strings.Replace(good, `https://wm.example.com`, `https://WM.example.com`, 1),
+		"no token":             strings.Replace(good, `"AAAAA-BBBBB"`, `""`, 1),
+		"a long token":         strings.Replace(good, `"AAAAA-BBBBB"`, `"`+strings.Repeat("A", 65)+`"`, 1),
+		"no company":           strings.Replace(good, `"11111111-1111-4111-8111-111111111111"`, `""`, 1),
+		"no list":              strings.Replace(good, `[{"statement":"e30="}]`, `[]`, 1),
+		"not JSON":             "MZ",
+	} {
+		if _, err := ParseTag([]byte(bad)); err == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+}

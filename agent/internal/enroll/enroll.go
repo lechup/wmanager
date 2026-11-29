@@ -13,6 +13,8 @@ import (
 	"github.com/lechup/wmanager/agent/internal/agent"
 	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/agent/internal/console"
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/serveraddr"
 	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/verify"
@@ -32,9 +34,12 @@ type Setup struct {
 	// KeyNote is what is said of the key before enrolling: "key.tpm" (with KeyArg, the TPM's kind) or "key.software".
 	KeyNote, KeyArg string
 	KeyStore        string // where the key is, kept in the identity
-	Server          string // given (a tagged installer, a flag), else asked
+	Server          string // given (a flag), else asked
 	Token           string // given, else asked
-	Name            string // the name offered: the computer's own
+	// Tag is the installer's tag, when it has one: the server, the token and the company's chain come from it,
+	// and only the fingerprint and the computer's name are asked.
+	Tag  *agentproto.Tag
+	Name string // the name offered: the computer's own
 	// Transport is the HTTP transport (tests: one that trusts the test server); the client's own when nil.
 	Transport http.RoundTripper
 }
@@ -43,15 +48,30 @@ type Setup struct {
 func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	c := s.Console
 	c.Say("enroll.intro")
+	if s.Tag != nil {
+		if s.Server != "" && s.Server != s.Tag.Server {
+			c.Say("err.tagserver", show.Visible(s.Tag.Server))
+			return nil, ErrAborted
+		}
+		s.Server, s.Token = s.Tag.Server, s.Tag.Token
+	}
 	cl, err := s.client()
 	if err != nil {
 		return nil, err
 	}
-	token, offer, err := s.offer(ctx, cl)
-	if err != nil {
+	var token string
+	var offer *agent.Offer
+	if s.Tag != nil {
+		token = s.Tag.Token
+		offer = &agent.Offer{Company: &client.Company{ID: s.Tag.Company, Name: s.Tag.Name, Lists: s.Tag.Lists}}
+	} else if token, offer, err = s.offer(ctx, cl); err != nil {
 		return nil, err
 	}
-	c.Say("enroll.company", show.Visible(cl.Server), show.Visible(offer.Company.Name))
+	if s.Tag != nil {
+		c.Say("enroll.tagged", show.Visible(offer.Company.Name), show.Visible(cl.Server))
+	} else {
+		c.Say("enroll.company", show.Visible(cl.Server), show.Visible(offer.Company.Name))
+	}
 	chain, err := s.check(offer)
 	if err != nil {
 		return nil, err
@@ -74,6 +94,9 @@ func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	case err == nil:
 	case errors.Is(err, agent.ErrEnrolled):
 		c.Say("err.enrolled")
+		return nil, err
+	case client.Status(err) == http.StatusUnauthorized && s.Tag != nil:
+		c.Say("err.tagtoken")
 		return nil, err
 	case client.Status(err) == http.StatusUnauthorized:
 		c.Say("err.token")
@@ -196,4 +219,17 @@ func (s Setup) name() (string, error) {
 			return "", ErrAborted
 		}
 	}
+}
+
+// ReadTag reads an installer's tag from its program's file: nil for an untagged one (the release's exe as it is, or
+// a program built and not signed, as from source), an error for a tag that isn't one of wmanager's.
+func ReadTag(pe []byte) (*agentproto.Tag, error) {
+	raw, ok, err := certtag.Get(pe)
+	if errors.Is(err, certtag.ErrUnsigned) {
+		return nil, nil
+	}
+	if err != nil || !ok {
+		return nil, err
+	}
+	return agentproto.ParseTag(raw)
 }

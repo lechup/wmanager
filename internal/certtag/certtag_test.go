@@ -59,53 +59,13 @@ func unsorted(t testing.TB) [][]byte {
 	return [][]byte{a, b}
 }
 
-// fakeSigned makes a minimal PE32+ exe whose attribute certificate table holds a SignedData shaped like an
-// Authenticode signature, with the given certificates. Whether Windows accepts a real signature with a tag is
-// trial 2, on a virtual machine; here the file format is tested.
 func fakeSigned(t testing.TB, certs [][]byte, appended []byte) []byte {
 	t.Helper()
-	sd := signedData{
-		contentType: mustMarshal(t, oidSignedData),
-		version:     mustMarshal(t, 1),
-		digests:     []byte{0x31, 0x00},
-		content: mustMarshal(t, struct{ Type asn1.ObjectIdentifier }{
-			asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 4}}),
-		hasCerts: true,
-		certs:    certs,
-		signers:  []byte{0x31, 0x00},
-	}
-	der, err := sd.marshal()
+	pe, err := TestPE(certs, appended)
 	if err != nil {
 		t.Fatal(err)
 	}
-	der = append(der, appended...)
-	for len(der)&7 != 0 {
-		der = append(der, 0)
-	}
-
-	var b bytes.Buffer
-	dos := make([]byte, 64)
-	copy(dos, "MZ")
-	binary.LittleEndian.PutUint32(dos[peHeaderOffsetPos:], 64)
-	b.Write(dos)
-	b.WriteString("PE\x00\x00")
-	fh := make([]byte, fileHeaderSize)
-	binary.LittleEndian.PutUint16(fh[0:], 0x8664)
-	binary.LittleEndian.PutUint16(fh[16:], 240) // SizeOfOptionalHeader: 112 + 16 data directories
-	binary.LittleEndian.PutUint16(fh[18:], 0x22)
-	b.Write(fh)
-	opt := make([]byte, 240)
-	binary.LittleEndian.PutUint16(opt, pe32PlusMagic)
-	binary.LittleEndian.PutUint32(opt[108:], 16)
-	tableAt := b.Len() + len(opt)
-	binary.LittleEndian.PutUint32(opt[112+8*certTableIndex:], uint32(tableAt))
-	binary.LittleEndian.PutUint32(opt[112+8*certTableIndex+4:], uint32(8+len(der)))
-	b.Write(opt)
-	binary.Write(&b, binary.LittleEndian, uint32(8+len(der)))
-	binary.Write(&b, binary.LittleEndian, uint16(certRevision))
-	binary.Write(&b, binary.LittleEndian, uint16(certTypePKCS7))
-	b.Write(der)
-	return b.Bytes()
+	return pe
 }
 
 func TestUntagged(t *testing.T) {
@@ -145,8 +105,8 @@ func TestSetGetReplaceKeepsOrder(t *testing.T) {
 	}
 	checkLayout(t, again)
 	// Everything before the signature table, and the signed parts of the signature, are the same bytes.
-	o, _, _, _ := attributeCertificates(pe)
-	o2, _, _, _ := attributeCertificates(again)
+	o, _, _, _, _ := attributeCertificates(pe)
+	o2, _, _, _, _ := attributeCertificates(again)
 	if o != o2 || !bytes.Equal(pe[:72], again[:72]) {
 		t.Fatal("the headers moved")
 	}
@@ -161,7 +121,7 @@ func TestRetaggingDoesntGrow(t *testing.T) {
 		if cur, err = Set(cur, []byte("same size tag")); err != nil {
 			t.Fatal(err)
 		}
-		_, _, _, _ = attributeCertificates(cur)
+		_, _, _, _, _ = attributeCertificates(cur)
 		f, _ := parse(cur)
 		if len(f.appended) > 7 {
 			t.Fatalf("%d bytes of padding after re-tagging", len(f.appended))
@@ -195,7 +155,7 @@ func TestAppendedDataRefused(t *testing.T) {
 // checkLayout checks that the data directory, the WIN_CERTIFICATE header and the file's length agree.
 func checkLayout(t *testing.T, pe []byte) {
 	t.Helper()
-	offset, size, _, err := attributeCertificates(pe)
+	offset, size, _, _, err := attributeCertificates(pe)
 	if err != nil {
 		t.Fatal(err)
 	}

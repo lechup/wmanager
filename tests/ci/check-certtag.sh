@@ -45,4 +45,20 @@ if [ "$size1" != "$size2" ]; then
     exit 1
 fi
 check tagged-again.exe
-echo "certtag: tags kept the signature valid"
+
+# certtag.Signer, which wmanager-sign check-installer uses, takes osslsigncode's signature (RSA, a chain) and finds
+# its signer, tagged or not; a byte changed in the code is refused
+want=$(openssl x509 -in leaf.pem -outform DER | sha256sum | cut -c1-64)
+for f in signed.exe tagged.exe tagged-again.exe; do
+    got=$(./wmtrial signer "$f") || { echo "::error::certtag.Signer refused $f: $got"; exit 1; }
+    if [ "$got" != "$want" ]; then
+        echo "::error::certtag.Signer of $f gives $got, not the leaf's $want"
+        exit 1
+    fi
+done
+python3 -c 'import sys; b = bytearray(open(sys.argv[1], "rb").read()); b[1024] ^= 1; open(sys.argv[2], "wb").write(b)' signed.exe broken.exe
+if ./wmtrial signer broken.exe >/dev/null 2>&1; then
+    echo "::error::certtag.Signer took an exe changed after it was signed"
+    exit 1
+fi
+echo "certtag: tags kept the signature valid, and Signer checks osslsigncode's signature"

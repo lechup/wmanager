@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base32"
 	"encoding/base64"
@@ -26,6 +27,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -34,6 +37,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -1724,5 +1728,76 @@ func TestAgentCompany(t *testing.T) {
 	valid, _ := computers.CreateToken(ctx, e.panel.Store, me, acme, computers.DefaultTokenLife, 5, e.clock.now())
 	if code, _ := e.agentCall(http.MethodPost, "company", "", map[string]any{"token": valid}); code != http.StatusTooManyRequests {
 		t.Fatalf("after %d wrong tokens: %d", agentapi.FailedEnrolls, code)
+	}
+}
+
+// The installer: the release's agent tagged with this server, a new token and the company's chain, for an
+// administrator only, and only with an agent and a chain there.
+func TestInstaller(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "No installer can be made") || strings.Contains(owner.last, "/installer") {
+		t.Fatal("the company page without an agent")
+	}
+	// The release's agent (a file shaped like a signed exe)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager test release"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	cert, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	pe, err := certtag.TestPE([][]byte{cert}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.panel.AgentDir = t.TempDir()
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "wmanager-agent.exe"), pe, 0o644)
+	owner.get("/c/" + acme)
+	if _, body := owner.post("/c/"+acme+"/installer", url.Values{"days": {"7"}, "uses": {"1"}}); !strings.Contains(body, "the company has no admin list") {
+		t.Fatalf("an installer without a chain: %.300s", body)
+	}
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+
+	owner.get("/c/" + acme)
+	code, exe := owner.post("/c/"+acme+"/installer", url.Values{"days": {"7"}, "uses": {"2"}})
+	raw, ok, err := certtag.Get([]byte(exe))
+	if code != http.StatusOK || !ok || err != nil {
+		t.Fatalf("the installer: %d %v %v", code, ok, err)
+	}
+	tag, err := agentproto.ParseTag(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag.Server != "https://wm.example.com" || tag.Company != acme || tag.Name != "Acme" || len(tag.Lists) != 1 ||
+		tag.Lists[0].Hash() != first.Hash() {
+		t.Fatalf("the tag: %+v", tag)
+	}
+	// The audit log names it, with the agent's hash
+	owner.get("/c/" + acme)
+	if sum := sha256.Sum256(pe); !strings.Contains(owner.last, "installer.made") || !strings.Contains(owner.last, hex.EncodeToString(sum[:])) {
+		t.Fatal("the installer isn't in the audit log, with the agent's hash")
+	}
+	// Its token enrolls: two computers
+	pc := newAgent(t, e)
+	if code, _ := pc.enroll(tag.Token, "OFFICE-03", e.clock.now()); code != http.StatusOK {
+		t.Fatalf("enrolling with the installer's token: %d", code)
+	}
+	// A person of the company makes none
+	person := e.person(owner, "person@example.com", acme, "person")
+	person.get("/c/" + acme)
+	if code, _ := person.post("/c/"+acme+"/installer", url.Values{"days": {"7"}, "uses": {"1"}}); code != http.StatusForbidden {
+		t.Fatalf("a person makes an installer: %d", code)
+	}
+	if strings.Contains(person.last, "Make an installer") {
+		t.Fatal("a person sees the installer's form")
 	}
 }

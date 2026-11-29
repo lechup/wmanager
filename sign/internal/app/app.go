@@ -151,6 +151,14 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		if len(args) == 1 {
 			return a.restateCmd(ctx, args[0])
 		}
+	case "check-installer":
+		if len(args) == 2 || len(args) == 3 {
+			release := ""
+			if len(args) == 3 {
+				release = args[2]
+			}
+			return a.checkInstaller(ctx, args[0], args[1], release)
+		}
 	case "add-file":
 		if len(args) == 3 {
 			return a.addFile(ctx, args[0], args[1], args[2])

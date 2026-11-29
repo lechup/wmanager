@@ -23,6 +23,7 @@ import (
 	"github.com/lechup/wmanager/agent/internal/console"
 	"github.com/lechup/wmanager/agent/internal/enroll"
 	"github.com/lechup/wmanager/agent/internal/winagent"
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/show"
 	"github.com/lechup/wmanager/internal/tpmkey"
 	"github.com/lechup/wmanager/verify"
@@ -121,6 +122,12 @@ func enrollCmd(c *console.Console, dir, server string) int {
 		a.Client.Key.(*tpmkey.Key).Close()
 		return install(c, self)
 	}
+	// A tagged installer carries the server, the token and the company's chain (checked against the fingerprint)
+	tag, err := readTag(self)
+	if err != nil {
+		c.Say("err.badtag", show.Clip(err.Error(), 200))
+		return 1
+	}
 	if err := winagent.EnsureFolder(dir); err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
@@ -140,7 +147,7 @@ func enrollCmd(c *console.Console, dir, server string) int {
 	}
 	name, _ := os.Hostname()
 	_, err = enroll.Run(context.Background(), enroll.Setup{Console: c, Dir: dir, Key: key, KeyNote: note, KeyArg: arg,
-		KeyStore: key.Provider, Server: server, Name: name})
+		KeyStore: key.Provider, Server: server, Name: name, Tag: tag})
 	if err != nil {
 		return 1
 	}
@@ -211,6 +218,23 @@ func uninstall(c *console.Console, dir string) int {
 	}
 	c.Say("uninstall.done")
 	return 0
+}
+
+// readTag reads the installer's tag from the program's held file: nil for an untagged one (the release's exe as
+// it is), an error for a tag that isn't one of wmanager's.
+func readTag(self *os.File) (*agentproto.Tag, error) {
+	fi, err := self.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > 256<<20 {
+		return nil, errors.New("the program's file is too large")
+	}
+	pe := make([]byte, fi.Size())
+	if _, err := self.ReadAt(pe, 0); err != nil {
+		return nil, err
+	}
+	return enroll.ReadTag(pe)
 }
 
 var procGetConsoleProcessList = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")
