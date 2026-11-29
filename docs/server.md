@@ -64,7 +64,11 @@ party id no web page can claim.
   comment lines say read as the payload reads them, `internal/scriptlines`; saved as Windows PowerShell 5.1 reads a
   script, UTF-8 with a BOM and CRLF line ends), and the **library** (the items of this release's `library/`, built
   into the server, each copied into a group where `tools/groups.ps1 enable` would put it; a group's copy of an older
-  revision said so).
+  revision said so), and the **settings** (a form of the state's `settings`, today's `provision.config.psd1` keys,
+  with today's defaults shown and a link that fills them in; checked as a state's are, `verify.CheckSettings`, a
+  setting at fault said by its field with what was typed kept), and the **version and the release** (the release
+  certificate the computers accept: the server's own in one click, or another by its certificate or its SHA-256,
+  the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never

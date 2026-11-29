@@ -19,6 +19,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -2537,6 +2538,247 @@ func TestLibraryInThePanel(t *testing.T) {
 	for p := range n.Draft.Files {
 		if strings.Contains(p, "check-defender") || strings.Contains(p, "network-drive") {
 			t.Fatalf("%s added", p)
+		}
+	}
+}
+
+// formOfPage is a page's form as a browser sends it: its inputs, checked boxes, text boxes and selected options.
+func formOfPage(t *testing.T, page, action string) url.Values {
+	t.Helper()
+	start := strings.Index(page, `action="`+action+`"`)
+	if start < 0 {
+		t.Fatalf("no form for %s", action)
+	}
+	page = page[start:]
+	page = page[:strings.Index(page, "</form>")]
+	attr := func(tag, name string) (string, bool) {
+		m := regexp.MustCompile(`\b` + name + `="([^"]*)"`).FindStringSubmatch(tag)
+		if m == nil {
+			return "", false
+		}
+		return html.UnescapeString(m[1]), true
+	}
+	v := url.Values{}
+	for _, tag := range regexp.MustCompile(`<input[^>]*>`).FindAllString(page, -1) {
+		name, ok := attr(tag, "name")
+		if !ok {
+			continue
+		}
+		value, _ := attr(tag, "value")
+		if kind, _ := attr(tag, "type"); kind == "checkbox" && !strings.Contains(tag, " checked") {
+			continue
+		}
+		v.Add(name, value)
+	}
+	for _, m := range regexp.MustCompile(`(?s)<textarea name="([^"]+)"[^>]*>(.*?)</textarea>`).FindAllStringSubmatch(page, -1) {
+		v.Add(m[1], html.UnescapeString(m[2]))
+	}
+	for _, m := range regexp.MustCompile(`(?s)<select name="([^"]+)"[^>]*>(.*?)</select>`).FindAllStringSubmatch(page, -1) {
+		chosen := ""
+		if s := regexp.MustCompile(`<option value="([^"]*)" selected>`).FindStringSubmatch(m[2]); s != nil {
+			chosen = html.UnescapeString(s[1])
+		}
+		v.Add(m[1], chosen)
+	}
+	return v
+}
+
+func TestSettingsEditor(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state/settings"
+	ctx := context.Background()
+	settings := func() verify.Settings {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft.Settings
+	}
+	// The page sent as it is changes nothing
+	owner.get(base)
+	if !strings.Contains(owner.last, `value="12:00"`) || !strings.Contains(owner.last, "googlechrome: chrome") {
+		t.Fatal("the settings aren't shown")
+	}
+	before := settings()
+	if code, _ := owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings")); code != http.StatusOK {
+		t.Fatalf("the page sent as it is: %d", code)
+	}
+	if !reflect.DeepEqual(settings(), before) {
+		t.Fatalf("the page sent as it is changed the settings:\n%+v\n%+v", settings(), before)
+	}
+	// Changed, each field
+	owner.get(base)
+	f := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	f["days"] = []string{"Monday", "Friday"}
+	f.Set("time", "08:30")
+	f.Del("skip_running")
+	f.Set("processes", "rustdesk:\r\nvlc: vlc, vlc helper\r\n")
+	f["source_name"] = []string{"chocolatey", "company"}
+	f["source_url"] = []string{"https://community.chocolatey.org/api/v2/", `\\files\choco`}
+	f["source_priority"] = []string{"0", "1"}
+	f["source_enabled"] = []string{"1"}
+	f["source_user"] = []string{"", "builder"}
+	f["source_password"] = []string{"", ""}
+	f.Del("onedrive")
+	f.Set("remove_appx", "Microsoft.BingNews\n\n  Microsoft.Xbox*  \n")
+	f.Set("browser_package", "")
+	f.Set("browser_name", "")
+	f.Set("browser_progid", "")
+	f.Set("admin_account", "wmadmin")
+	f.Set("log_days", "30")
+	f.Set("script_timeout", "20")
+	f.Set("job_timeout", "5")
+	if code, _ := owner.post(base, f); code != http.StatusOK {
+		t.Fatalf("saved: %d %.2000s", code, owner.last)
+	}
+	want := verify.DefaultSettings()
+	want.UpdateDays, want.UpdateTime, want.SkipRunningPackages = []string{"Monday", "Friday"}, "08:30", false
+	want.RunningProcessMap = map[string][]string{"rustdesk": {}, "vlc": {"vlc", "vlc helper"}}
+	want.ChocolateySources = []verify.ChocolateySource{{Name: "chocolatey", URL: "https://community.chocolatey.org/api/v2/"},
+		{Name: "company", URL: `\\files\choco`, Priority: 1, Enabled: true, User: "builder"}}
+	want.Debloat.OneDrive = false
+	want.RemoveAppx = []string{"Microsoft.BingNews", "Microsoft.Xbox*"}
+	want.DefaultBrowser = verify.DefaultBrowser{}
+	want.AdminAccount, want.LogRetentionDays, want.ScriptTimeoutMinutes, want.JobTimeoutMinutes = "wmadmin", 30, 20, 5
+	if got := settings(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the settings saved:\n%+v\nwant\n%+v", got, want)
+	}
+	// What's at fault is said by its field, what was typed kept
+	saved := settings()
+	for _, c := range []struct {
+		edit func(url.Values)
+		want []string
+	}{
+		{func(v url.Values) { v.Set("time", "25:00") }, []string{"Update time: HH:mm"}},
+		{func(v url.Values) { v.Del("days") }, []string{"Update days: choose at least one"}},
+		{func(v url.Values) { v["source_priority"] = []string{"0", "first"} }, []string{"priority: a whole number", "<code>company</code>"}},
+		{func(v url.Values) { v["source_name"] = []string{"chocolatey", ""} }, []string{"A package source&#39;s name", "<code>#2</code>"}},
+		{func(v url.Values) { v["source_password"] = []string{"", "NoSuchSecret"} }, []string{"isn&#39;t one of the state&#39;s secrets", "<code>company</code>"}},
+		{func(v url.Values) { v.Set("processes", "vlc vlc") }, []string{"Processes: a line per package", "<code>vlc vlc</code>"}},
+		{func(v url.Values) { v.Set("processes", "vlc: a\nVLC: b") }, []string{"Processes: a line per package", "<code>VLC: b</code>"}},
+		{func(v url.Values) { v.Set("remove_appx", "a b") }, []string{"Apps to remove", "<code>a b</code>"}},
+		{func(v url.Values) { v.Set("browser_name", "Chrome") }, []string{"Default browser: its package, name and ProgId"}},
+		{func(v url.Values) { v.Set("admin_account", "admin.") }, []string{"Administrator account"}},
+		{func(v url.Values) { v.Set("log_days", "ninety") }, []string{"Days the logs are kept: a whole number"}},
+		{func(v url.Values) { v.Set("job_timeout", "0") }, []string{"A job&#39;s time limit"}},
+	} {
+		owner.get(base)
+		v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+		v.Set("admin_account", "typed")
+		c.edit(v)
+		if code, _ := owner.post(base, v); code != http.StatusBadRequest {
+			t.Errorf("%v: %d", c.want, code)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(owner.last, w) {
+				t.Errorf("no %q:\n%.1500s", w, owner.last)
+			}
+		}
+		if v.Get("admin_account") == "typed" && !strings.Contains(owner.last, `name="admin_account" value="typed"`) {
+			t.Error("what was typed isn't kept")
+		}
+	}
+	if !reflect.DeepEqual(settings(), saved) {
+		t.Fatal("a refused form changed the settings")
+	}
+	// A refused form shows its sources and one row more, however often it is refused
+	for range 3 {
+		v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+		v.Set("time", "25:00")
+		owner.post(base, v)
+	}
+	if n := strings.Count(owner.last, `name="source_name"`); n != len(saved.ChocolateySources)+1 {
+		t.Fatalf("%d source rows after refusals", n)
+	}
+	// Values the form doesn't write by default go back unchanged: a source off, with a user, a share, a password
+	nexus := verify.ChocolateySource{Name: "nexus", URL: `\\files\choco share`, Priority: 2, User: "builder", PasswordSecret: "NexusPassword"}
+	owner.get(base)
+	if _, err := statements.EditNext(ctx, e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1], e.panel.draftDefaults(),
+		func(d *verify.StateDraft) error {
+			d.Secrets = append(d.Secrets, "NexusPassword")
+			d.Settings.ChocolateySources = append(d.Settings.ChocolateySources, nexus)
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	before = settings()
+	owner.get(base)
+	if code, _ := owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings")); code != http.StatusOK {
+		t.Fatalf("sent as it is: %d %.1500s", code, owner.last)
+	}
+	if !reflect.DeepEqual(settings(), before) {
+		t.Fatalf("sent as it is:\n%+v\n%+v", settings(), before)
+	}
+	// A row emptied of its name and address removes its source, its user and password left as they were
+	owner.get(base)
+	v := formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	v["source_name"][2], v["source_url"][2] = "", ""
+	owner.post(base, v)
+	if s := settings(); len(s.ChocolateySources) != 2 || s.ChocolateySources[1].Name != "company" {
+		t.Fatalf("the emptied row with its user: %+v", s.ChocolateySources)
+	}
+	// An emptied row removes its source; the defaults fill the form, saved only when sent
+	owner.get(base)
+	v = formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	v["source_name"], v["source_url"] = []string{"chocolatey", "company"}, []string{v["source_url"][0], `\\files\choco`}
+	v["source_priority"], v["source_user"], v["source_password"] = []string{"0", "1"}, []string{"", ""}, []string{"", ""}
+	owner.post(base, v)
+	owner.get(base)
+	v = formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	v["source_name"], v["source_url"], v["source_priority"], v["source_user"] = []string{"chocolatey", ""}, []string{v["source_url"][0], ""}, []string{"0", ""}, []string{"", ""}
+	owner.post(base, v)
+	if s := settings(); len(s.ChocolateySources) != 1 || s.ChocolateySources[0].Name != "chocolatey" {
+		t.Fatalf("the emptied row: %+v", s.ChocolateySources)
+	}
+	owner.get(base + "?defaults=1")
+	if !strings.Contains(owner.last, "today&#39;s defaults, not saved yet") || !strings.Contains(owner.last, `name="admin_account" value=""`) {
+		t.Fatal("the defaults aren't filled in")
+	}
+	if settings().AdminAccount != "wmadmin" {
+		t.Fatal("the defaults saved without sending them")
+	}
+	owner.post(base, formOfPage(t, owner.last, "/c/"+acme+"/state/settings"))
+	if !reflect.DeepEqual(settings(), verify.DefaultSettings()) {
+		t.Fatalf("the defaults sent: %+v", settings())
+	}
+	// A form of a state that changed since is refused, what was typed kept
+	owner.get(base)
+	v = formOfPage(t, owner.last, "/c/"+acme+"/state/settings")
+	owner.get("/c/" + acme + "/state/groups")
+	owner.post("/c/"+acme+"/state/groups/new", url.Values{"name": {"office"}, "seen": {seenRe.FindStringSubmatch(owner.last)[1]}})
+	v.Set("admin_account", "late")
+	if code, _ := owner.post(base, v); code != http.StatusConflict || !strings.Contains(owner.last, `value="late"`) ||
+		!strings.Contains(owner.last, "what you typed is kept here") {
+		t.Fatalf("a stale form: %d", code)
+	}
+	// A person sees nothing, and saves nothing
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get(base); code != http.StatusForbidden {
+		t.Fatalf("a person sees the settings: %d", code)
+	}
+	if code, _ := person.post(base, v); code != http.StatusForbidden {
+		t.Fatalf("a person saves the settings: %d", code)
+	}
+}
+
+// Each setting verify can name at fault has its message.
+func TestSettingsMessages(t *testing.T) {
+	for _, f := range verify.SettingFields {
+		if _, ok := catalogs["en"]["settings.bad."+f]; !ok {
+			t.Errorf("no message for the setting %s", f)
+		}
+	}
+	for _, d := range verify.Days {
+		if _, ok := catalogs["en"]["day."+d]; !ok {
+			t.Errorf("no name for %s", d)
 		}
 	}
 }

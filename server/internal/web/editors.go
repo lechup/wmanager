@@ -27,6 +27,7 @@ type Flash struct {
 	Key    string
 	Args   []any
 	Text   string
+	Value  string // the value at fault, shown after the message (a setting's)
 	Status int
 }
 
@@ -198,6 +199,7 @@ func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 // flashOf is what an edit's error says on its page, or nil for one that isn't the administrator's to correct.
 func flashOf(err error) *Flash {
 	var le *pkglist.Error
+	var se *verify.SettingsError
 	switch {
 	case err == nil:
 		return nil
@@ -225,6 +227,8 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "version.nogroupversion"}
 	case errors.As(err, &le):
 		return &Flash{Key: "editor.list." + le.Kind, Args: []any{le.Line, le.Value, le.First}}
+	case errors.As(err, &se):
+		return settingsFlash(se)
 	case errors.Is(err, verify.ErrStatement):
 		return &Flash{Key: "state.problem", Text: err.Error()}
 	}

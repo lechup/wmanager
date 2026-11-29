@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lechup/wmanager/verify"
 )
@@ -248,5 +249,81 @@ func TestFilesOf(t *testing.T) {
 	}
 	if got := s.FilesOf(s.ViewOf(strings.Repeat("99", 32))); !maps.Equal(got, map[string]string{"groups/new/n.ps1": h("e")}) {
 		t.Fatalf("not listed: %v", got)
+	}
+}
+
+// Each setting at fault is named, with the value at fault where there is one, for the panel to say which.
+func TestSettingsErrors(t *testing.T) {
+	cases := map[string]struct {
+		edit  func(s *verify.Settings)
+		value string
+	}{
+		"update_days":            {func(s *verify.Settings) { s.UpdateDays = []string{"Monday", "Monday"} }, "Monday"},
+		"update_time":            {func(s *verify.Settings) { s.UpdateTime = "24:00" }, ""},
+		"chocolatey_install_url": {func(s *verify.Settings) { s.ChocolateyInstallURL = "http://x" }, ""},
+		"chocolatey_sources":     {func(s *verify.Settings) { s.ChocolateySources = make([]verify.ChocolateySource, 21) }, ""},
+		"source_name":            {func(s *verify.Settings) { s.ChocolateySources[0].Name = "a b" }, "a b"},
+		"source_url":             {func(s *verify.Settings) { s.ChocolateySources[0].URL = "ftp://x" }, "chocolatey"},
+		"source_priority":        {func(s *verify.Settings) { s.ChocolateySources[0].Priority = 1001 }, "chocolatey"},
+		"source_user":            {func(s *verify.Settings) { s.ChocolateySources[0].User = " me" }, "chocolatey"},
+		"source_password_secret": {func(s *verify.Settings) { s.ChocolateySources[0].PasswordSecret = "Missing" }, "chocolatey"},
+		"running_process_map":    {func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"a/b"} }, "vlc"},
+		"remove_appx":            {func(s *verify.Settings) { s.RemoveAppx = append(s.RemoveAppx, "a b") }, "a b"},
+		"default_browser":        {func(s *verify.Settings) { s.DefaultBrowser.Name = "A & B" }, ""},
+		"admin_account":          {func(s *verify.Settings) { s.AdminAccount = "admin." }, ""},
+		"log_retention_days":     {func(s *verify.Settings) { s.LogRetentionDays = 0 }, ""},
+		"script_timeout_minutes": {func(s *verify.Settings) { s.ScriptTimeoutMinutes = 1441 }, ""},
+		"job_timeout_minutes":    {func(s *verify.Settings) { s.JobTimeoutMinutes = 0 }, ""},
+	}
+	if len(cases) != len(verify.SettingFields) {
+		t.Fatalf("%d cases for %d fields", len(cases), len(verify.SettingFields))
+	}
+	if err := verify.CheckSettings(verify.DefaultSettings(), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range verify.SettingFields {
+		c, ok := cases[f]
+		if !ok {
+			t.Errorf("no case for %s", f)
+			continue
+		}
+		st := verify.DefaultSettings()
+		c.edit(&st)
+		var se *verify.SettingsError
+		err := verify.CheckSettings(st, []string{"Present"})
+		if !errors.As(err, &se) || se.Field != f || se.Value != c.value || !errors.Is(err, verify.ErrStatement) {
+			t.Errorf("%s: %v (%+v)", f, err, se)
+		}
+	}
+	// One way to write each value: no space at an end, the days in the week's order
+	for _, c := range []struct {
+		field, value string
+		edit         func(s *verify.Settings)
+	}{
+		{"update_days", "Monday", func(s *verify.Settings) { s.UpdateDays = []string{"Friday", "Monday"} }},
+		{"source_url", "chocolatey", func(s *verify.Settings) { s.ChocolateySources[0].URL = `C:\pkgs ` }},
+		{"running_process_map", "vlc", func(s *verify.Settings) { s.RunningProcessMap["vlc"] = []string{"vlc "} }},
+	} {
+		st := verify.DefaultSettings()
+		c.edit(&st)
+		var se *verify.SettingsError
+		if err := verify.CheckSettings(st, nil); !errors.As(err, &se) || se.Field != c.field || se.Value != c.value {
+			t.Errorf("%s: %v", c.field, err)
+		}
+	}
+	// A value at fault is cut between letters, not inside one
+	st := verify.DefaultSettings()
+	st.RemoveAppx = []string{strings.Repeat("a", 39) + "ż"}
+	var se *verify.SettingsError
+	if err := verify.CheckSettings(st, nil); !errors.As(err, &se) || !utf8.ValidString(se.Value) {
+		t.Errorf("%v %q", err, se)
+	}
+	if msg := (&verify.SettingsError{Field: "log_retention_days"}).Error(); msg != "settings: log_retention_days" {
+		t.Errorf("%q", msg)
+	}
+	st = verify.DefaultSettings()
+	st.ChocolateySources[0].PasswordSecret = "Present"
+	if err := verify.CheckSettings(st, []string{"Present"}); err != nil {
+		t.Fatalf("a secret of the state: %v", err)
 	}
 }

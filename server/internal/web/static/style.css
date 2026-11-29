@@ -19,6 +19,8 @@ form.stack { display: grid; gap: .75rem; max-width: 24rem; }
 form.row { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; margin: .5rem 0 1rem; }
 form.inline { display: inline; }
 label { display: grid; gap: .25rem; }
+label.check { display: flex; gap: .5rem; align-items: baseline; }
+fieldset { border: 1px solid var(--line); border-radius: .3rem; padding: .5rem 1rem; margin: 0; min-width: 0; }
 form.stack.wide { max-width: none; }
 textarea { font: .9rem/1.4 ui-monospace, monospace; padding: .4rem .6rem; border: 1px solid var(--line);
   border-radius: .3rem; background: var(--bg); color: var(--fg); width: 100%; }
