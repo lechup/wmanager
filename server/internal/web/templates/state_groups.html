@@ -1,0 +1,41 @@
+{{define "title"}}{{t "groups.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "groups.title"}}</h1>
+<p class="muted">{{t "groups.intro"}}</p>
+{{template "flash" .Flash}}
+{{$seen := .Next.Seen}}{{$id := .Company.ID}}
+<h2>{{t "groups.groups"}}</h2>
+{{if .Groups}}<table>
+  <thead><tr><th>{{t "groups.name"}}</th><th>{{t "groups.files"}}</th><th>{{t "groups.computers"}}</th><th>{{t "groups.list"}}</th><th></th></tr></thead>
+  <tbody>{{range .Groups}}<tr><td><code>{{.Name}}</code>{{if .Default}} <span class="muted">({{t "groups.default"}})</span>{{end}}{{if .DefaultNew}} <span class="muted">({{t "groups.defaultnew"}})</span>{{end}}</td>
+  <td>{{.Files}}</td><td>{{.Computers}}</td>
+  <td><a href="/c/{{$id}}/state/list?group={{.Name}}">{{if .List}}{{t "lists.edit"}}{{else}}{{t "lists.make"}}{{end}}</a></td>
+  <td><form method="post" action="/c/{{$id}}/state/groups/rename" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{.Name}}">
+    <label>{{t "groups.renameto"}} <input name="name" value="{{.Name}}" required maxlength="63"></label><button>{{t "groups.rename"}}</button></form>
+  <form method="post" action="/c/{{$id}}/state/groups/remove" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{.Name}}">
+    <label>{{t "groups.removeconfirm"}} <input name="confirm" required maxlength="63" autocomplete="off"></label><button>{{t "groups.remove"}}</button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "groups.nogroups"}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/state/groups/new" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "groups.new"}} <input name="name" required maxlength="63" pattern="[A-Za-z0-9_\-][A-Za-z0-9._\-]*"></label><button>{{t "groups.make"}}</button>
+</form>
+<h2>{{t "groups.defaults"}}</h2>
+<form method="post" action="/c/{{$id}}/state/groups/defaults" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "groups.defaultlabel"}} <input name="default" value="{{join .Next.Draft.Default}}"></label>
+  <label>{{t "groups.defaultnewlabel"}} <input name="default_new" value="{{join .Next.Draft.DefaultNew}}"></label>
+  <p class="muted">{{t "state.defaultnewwarn"}}</p>
+  <button>{{t "groups.save"}}</button>
+</form>
+<h2>{{t "company.computers"}}</h2>
+{{if .Computers}}<table>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "company.lastcontact"}}</th><th>{{t "groups.listed"}} · {{t "groups.groupsof"}}</th></tr></thead>
+  <tbody>{{range .Computers}}<tr><td>{{.Name}}{{if not .Enrolled}} <span class="muted">({{t "groups.notenrolledrow"}})</span>{{end}}</td><td><code>{{slice .ID 0 8}}</code></td>
+  <td>{{if .LastContact.IsZero}}{{t "company.notyet"}}{{else}}{{time .LastContact}}{{end}}</td>
+  <td><form method="post" action="/c/{{$id}}/state/computer" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="computer" value="{{.ID}}">
+    <label><input type="checkbox" name="listed"{{if .Listed}} checked{{end}}> {{t "groups.listed"}}</label>
+    <label>{{t "groups.groupsof"}} <input name="groups" value="{{.Groups}}"></label><button>{{t "groups.save"}}</button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "company.nocomputers"}}</p>{{end}}
+{{end}}
+{{end}}
+{{define "flash"}}{{with .}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1) (index .Args 2)}}{{else}}{{t .Key}}{{end}}</p>{{end}}{{end}}

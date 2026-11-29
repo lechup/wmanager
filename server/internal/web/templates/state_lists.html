@@ -1,0 +1,27 @@
+{{define "title"}}{{t "lists.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "lists.title"}}</h1>
+<p class="muted">{{t "lists.intro"}}</p>
+{{$id := .Company.ID}}
+<table>
+  <thead><tr><th>{{t "groups.list"}}</th><th>{{t "lists.count"}}</th><th></th></tr></thead>
+  <tbody>{{range .Lists}}<tr><td>{{if .Group}}{{t "lists.group"}} <code>{{.Group}}</code>{{else}}{{t "lists.common"}}{{end}}</td>
+  <td>{{if .Error}}<span class="error">{{.Error}}</span>{{else if .Path}}{{.Packages}}{{else}}<span class="muted">{{t "lists.none"}}</span>{{end}}</td>
+  <td><a href="/c/{{$id}}/state/list?group={{.Group}}">{{if .Path}}{{t "lists.edit"}}{{else}}{{t "lists.make"}}{{end}}</a></td></tr>{{end}}</tbody>
+</table>
+<h2>{{t "lists.installs"}}</h2>
+{{range .Previews}}
+<h3>{{if .ID}}{{.Name}} <code>{{slice .ID 0 8}}</code>{{else}}{{t "lists.newcomputer"}}{{end}}</h3>
+<p class="muted">{{t "state.groups"}}: {{range .Groups}}<code>{{.}}</code> {{else}}{{t "state.none"}}{{end}}</p>
+{{if .Error}}<p class="error">{{t "lists.broken" .Error}}</p>{{end}}
+{{range .Notes}}<p class="{{if .Conflict}}error{{else}}muted{{end}}">{{if .Conflict}}{{t "lists.conflict" .Package .From .By}}{{else}}{{t "lists.replaces" .Package .From .By}}{{end}}</p>{{end}}
+{{if .Packages}}<table>
+  <thead><tr><th>{{t "lists.package"}}</th><th>{{t "lists.version"}}</th><th>{{t "lists.options"}}</th></tr></thead>
+  <tbody>{{range .Packages}}<tr><td><code>{{.Name}}</code></td><td>{{if .Pinned}}<code>{{.Version}}</code>{{else}}{{t "lists.latest"}}{{end}}</td>
+  <td>{{if .NoUpdate}}<code>!noupdate</code> {{end}}{{if .Signer}}<code>!signer={{.Signer}}</code> {{end}}{{range .Args}}<code>{{.}}</code> {{end}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "lists.nopackages"}}</p>{{end}}
+{{end}}
+{{end}}
+{{end}}

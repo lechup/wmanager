@@ -1,0 +1,122 @@
+package statements
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lechup/wmanager/verify"
+)
+
+func TestGroupEdits(t *testing.T) {
+	h := func(c string) string { return strings.Repeat(c, 64) }
+	pc := strings.Repeat("cd", 32)
+	d := verify.StateDraft{
+		Computers: []verify.Computer{{ID: pc, Name: "OFFICE-03", Groups: []string{"Office", "all"}}},
+		Default:   []string{"all"}, DefaultNew: []string{},
+		Files: map[string]string{CommonList: h("a"), "groups/office/choco-reqs.txt": h("b"),
+			"groups/office/scripts/10-x.ps1": h("c"), "groups/all/jobs/daily/y.ps1": h("d")},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{},
+			Groups: map[string]verify.GroupVersion{"OFFICE": {Name: "v1.1.0", Files: map[string]string{}}}},
+		Settings: verify.DefaultSettings(),
+	}.Filled()
+
+	// One group by name regardless of case, with its files, list and computers
+	gs := Groups(d)
+	if len(gs) != 2 || gs[0].Name != "all" || !gs[0].Default || gs[0].List != "" || gs[0].Files != 1 ||
+		gs[1].Name != "Office" || gs[1].Files != 2 || gs[1].List != "groups/office/choco-reqs.txt" || gs[1].Computers != 1 {
+		t.Fatalf("the groups: %+v", gs)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Made: its list; not twice, regardless of case; not with a bad name
+	if err := AddGroup(&d, "finance", h("e")); err != nil || d.Files["groups/finance/choco-reqs.txt"] != h("e") {
+		t.Fatalf("a new group: %v", err)
+	}
+	for name, want := range map[string]error{"FINANCE": ErrGroupTaken, "con": verify.ErrStatement, "a/b": verify.ErrStatement} {
+		if err := AddGroup(&d, name, h("e")); !errors.Is(err, want) {
+			t.Errorf("a new group %q: %v", name, err)
+		}
+	}
+
+	// Renamed everywhere: files, computers, defaults, version; not onto another group
+	if err := RenameGroup(&d, "office", "all"); !errors.Is(err, ErrGroupTaken) {
+		t.Fatalf("renamed onto another: %v", err)
+	}
+	if err := RenameGroup(&d, "OFFICE", "sales"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(d.Computers[0].Groups, []string{"sales", "all"}) || d.Files["groups/sales/scripts/10-x.ps1"] != h("c") ||
+		d.Files["groups/sales/choco-reqs.txt"] != h("b") || d.Files["groups/office/choco-reqs.txt"] != "" ||
+		d.Version.Groups["sales"].Name != "v1.1.0" || len(d.Version.Groups) != 1 {
+		t.Fatalf("renamed: %+v", d)
+	}
+	// Only the case
+	if err := RenameGroup(&d, "sales", "Sales"); err != nil || d.Computers[0].Groups[0] != "Sales" || d.Version.Groups["Sales"].Name != "v1.1.0" {
+		t.Fatalf("renamed in case: %v %+v", err, d)
+	}
+	if err := RenameGroup(&d, "nope", "x"); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("an unknown group renamed: %v", err)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The default groups: only groups the draft names
+	if err := SetDefaults(&d, []string{"all"}, []string{"finance"}); err != nil || !slices.Equal(d.DefaultNew, []string{"finance"}) {
+		t.Fatalf("the defaults: %v", err)
+	}
+	if err := SetDefaults(&d, []string{"nope"}, nil); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("an unknown default group: %v", err)
+	}
+
+	// A computer listed, its groups changed, taken off
+	other := strings.Repeat("ef", 32)
+	if err := SetComputer(&d, other, "OFFICE-07", true, []string{"finance"}); err != nil || len(d.Computers) != 2 ||
+		d.Computers[1].Name != "OFFICE-07" {
+		t.Fatalf("a computer added: %v %+v", err, d.Computers)
+	}
+	if err := SetComputer(&d, other, "", true, []string{"nope"}); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("an unknown group given: %v", err)
+	}
+	if err := SetComputer(&d, pc, "", true, []string{}); err != nil || len(d.Computers[0].Groups) != 0 || d.Computers[0].Name != "OFFICE-03" {
+		t.Fatalf("groups changed: %v %+v", err, d.Computers)
+	}
+	if err := SetComputer(&d, other, "", false, nil); err != nil || len(d.Computers) != 1 {
+		t.Fatalf("taken off: %v %+v", err, d.Computers)
+	}
+
+	// A list set keeps its path's case; the common list
+	if err := SetList(&d, "SALES", h("f")); err != nil || d.Files["groups/Sales/choco-reqs.txt"] != h("f") {
+		t.Fatalf("a list set: %v %v", err, slices.Sorted(maps.Keys(d.Files)))
+	}
+	if err := SetList(&d, "", h("0")); err != nil || d.Files[CommonList] != h("0") {
+		t.Fatalf("the common list set: %v", err)
+	}
+	if p, ok := ListOf(d, "all"); ok || p != "" {
+		t.Fatalf("all has no list: %q", p)
+	}
+	if err := SetList(&d, "all", h("1")); err != nil || d.Files["groups/all/choco-reqs.txt"] != h("1") {
+		t.Fatalf("a first list: %v", err)
+	}
+
+	// Removed: its files and name everywhere
+	if err := RemoveGroup(&d, "SALES"); err != nil {
+		t.Fatal(err)
+	}
+	for p := range d.Files {
+		if strings.HasPrefix(strings.ToLower(p), "groups/sales/") {
+			t.Fatalf("a file of the removed group: %s", p)
+		}
+	}
+	if len(d.Version.Groups) != 0 || slices.Contains(d.Computers[0].Groups, "Sales") {
+		t.Fatalf("removed: %+v", d)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+}

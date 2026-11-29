@@ -90,6 +90,7 @@ var funcs = template.FuncMap{
 	"t":    func(key string, args ...any) string { return key },
 	"time": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"b64":  func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
+	"join": func(xs []string) string { return strings.Join(xs, ", ") },
 	"keyfp": func(id string) string {
 		if len(id) < 32 {
 			return id
@@ -141,6 +142,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/computer-remove", s.full(s.removeComputer))
 	mux.HandleFunc("GET /c/{company}/state", s.full(s.statePage))
 	mux.HandleFunc("POST /c/{company}/state/send", s.full(s.sendState))
+	mux.HandleFunc("GET /c/{company}/state/groups", s.full(s.groupsPage))
+	mux.HandleFunc("POST /c/{company}/state/groups/new", s.full(s.newGroup))
+	mux.HandleFunc("POST /c/{company}/state/groups/rename", s.full(s.renameGroup))
+	mux.HandleFunc("POST /c/{company}/state/groups/remove", s.full(s.removeGroup))
+	mux.HandleFunc("POST /c/{company}/state/groups/defaults", s.full(s.setDefaults))
+	mux.HandleFunc("POST /c/{company}/state/computer", s.full(s.setComputer))
+	mux.HandleFunc("GET /c/{company}/state/lists", s.full(s.listsPage))
+	mux.HandleFunc("GET /c/{company}/state/list", s.full(s.listPage))
+	mux.HandleFunc("POST /c/{company}/state/list", s.full(s.saveList))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
