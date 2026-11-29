@@ -40,6 +40,7 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/pkglist"
+	"github.com/lechup/wmanager/internal/scriptlines"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -2053,11 +2054,16 @@ func TestStateEditors(t *testing.T) {
 	}
 }
 
-// Every way a list can be refused has its message.
+// Every way a list or a script's comment line can be refused has its message.
 func TestListMessages(t *testing.T) {
 	for _, k := range pkglist.Kinds {
 		if _, ok := catalogs["en"]["editor.list."+k]; !ok {
 			t.Errorf("no message for %s", k)
+		}
+	}
+	for _, k := range scriptlines.Kinds {
+		if _, ok := catalogs["en"]["editor.line."+k]; !ok {
+			t.Errorf("no message for the line's %s", k)
 		}
 	}
 }

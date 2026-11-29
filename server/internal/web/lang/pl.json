@@ -107,6 +107,7 @@
  "editor.line.event_none": "Skrypt zdarzeń podaje swoje zdarzenia: # wmanager-event: network (albo wake, lock, unlock, albo dziennik i identyfikator zdarzenia).",
  "editor.line.event_twice": "# wmanager-event: %[1]q podano dwa razy.",
  "editor.line.not_ascii": "Wiersz komentarza wmanagera zawiera literę lub spację spoza zwykłego ASCII: %[1]q. Zapisz go zwykłym ASCII.",
+ "editor.line.not_utf8": "Skrypt nie jest tekstem UTF-8 (np. zapisany w UTF-16): zapisz go jako UTF-8.",
  "editor.line.run_as_bad": "# wmanager-run-as to user lub system, nie %[1]q.",
  "editor.line.run_as_twice": "# wmanager-run-as występuje dwa razy.",
  "editor.line.secret_name_bad": "Nazwa w # wmanager-secrets, %[1]q, nie jest nazwą sekretu (litera, potem litery, cyfry i _, najwyżej 64).",

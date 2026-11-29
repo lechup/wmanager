@@ -107,6 +107,7 @@
  "editor.line.event_none": "Un script de evenimente își numește evenimentele: # wmanager-event: network (sau wake, lock, unlock, sau un jurnal și un ID de eveniment).",
  "editor.line.event_twice": "# wmanager-event: %[1]q e numit de două ori.",
  "editor.line.not_ascii": "O linie de comentariu wmanager are o literă sau un spațiu din afara ASCII simplu: %[1]q. Scrie-o în ASCII simplu.",
+ "editor.line.not_utf8": "Scriptul nu e text UTF-8 (salvat în UTF-16, de exemplu): salvează-l ca UTF-8.",
  "editor.line.run_as_bad": "# wmanager-run-as e user sau system, nu %[1]q.",
  "editor.line.run_as_twice": "# wmanager-run-as apare de două ori.",
  "editor.line.secret_name_bad": "Un nume din # wmanager-secrets, %[1]q, nu e numele unui secret (o literă, apoi litere, cifre și _, cel mult 64).",

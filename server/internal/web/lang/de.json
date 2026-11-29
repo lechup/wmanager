@@ -107,6 +107,7 @@
  "editor.line.event_none": "Ein Ereignisskript nennt seine Ereignisse: # wmanager-event: network (oder wake, lock, unlock, oder ein Protokoll und eine Ereignis-ID).",
  "editor.line.event_twice": "# wmanager-event: %[1]q ist zweimal genannt.",
  "editor.line.not_ascii": "Eine Kommentarzeile von wmanager hat einen Buchstaben oder ein Leerzeichen außerhalb von reinem ASCII: %[1]q. Schreiben Sie sie in reinem ASCII.",
+ "editor.line.not_utf8": "Das Skript ist kein UTF-8-Text (etwa in UTF-16 gespeichert): speichern Sie es als UTF-8.",
  "editor.line.run_as_bad": "# wmanager-run-as ist user oder system, nicht %[1]q.",
  "editor.line.run_as_twice": "# wmanager-run-as steht zweimal da.",
  "editor.line.secret_name_bad": "Ein Name in # wmanager-secrets, %[1]q, ist kein Name eines Geheimnisses (ein Buchstabe, dann Buchstaben, Ziffern und _, höchstens 64).",

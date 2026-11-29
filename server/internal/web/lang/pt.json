@@ -107,6 +107,7 @@
  "editor.line.event_none": "Um script de eventos indica os seus eventos: # wmanager-event: network (ou wake, lock, unlock, ou um registo e um identificador de evento).",
  "editor.line.event_twice": "# wmanager-event: %[1]q é indicado duas vezes.",
  "editor.line.not_ascii": "Uma linha de comentário do wmanager tem uma letra ou um espaço fora do ASCII simples: %[1]q. Escreva-a em ASCII simples.",
+ "editor.line.not_utf8": "O script não é texto UTF-8 (guardado em UTF-16, por exemplo): guarde-o como UTF-8.",
  "editor.line.run_as_bad": "# wmanager-run-as é user ou system, não %[1]q.",
  "editor.line.run_as_twice": "# wmanager-run-as aparece duas vezes.",
  "editor.line.secret_name_bad": "Um nome em # wmanager-secrets, %[1]q, não é nome de segredo (uma letra, depois letras, algarismos e _, no máximo 64).",

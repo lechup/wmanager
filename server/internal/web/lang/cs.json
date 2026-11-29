@@ -107,6 +107,7 @@
  "editor.line.event_none": "Skript událostí uvádí své události: # wmanager-event: network (nebo wake, lock, unlock, nebo protokol a ID události).",
  "editor.line.event_twice": "# wmanager-event: %[1]q je uvedena dvakrát.",
  "editor.line.not_ascii": "Řádek komentáře wmanageru obsahuje písmeno nebo mezeru mimo prosté ASCII: %[1]q. Napište ho prostým ASCII.",
+ "editor.line.not_utf8": "Skript není text v UTF-8 (uložený třeba v UTF-16): uložte ho jako UTF-8.",
  "editor.line.run_as_bad": "# wmanager-run-as je user nebo system, ne %[1]q.",
  "editor.line.run_as_twice": "# wmanager-run-as je tam dvakrát.",
  "editor.line.secret_name_bad": "Název v # wmanager-secrets, %[1]q, není název tajného údaje (písmeno, pak písmena, číslice a _, nejvýše 64).",

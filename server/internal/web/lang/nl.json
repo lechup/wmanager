@@ -107,6 +107,7 @@
  "editor.line.event_none": "Een gebeurtenisscript noemt zijn gebeurtenissen: # wmanager-event: network (of wake, lock, unlock, of een logboek en een gebeurtenis-id).",
  "editor.line.event_twice": "# wmanager-event: %[1]q is twee keer genoemd.",
  "editor.line.not_ascii": "Een commentaarregel van wmanager heeft een letter of spatie buiten gewone ASCII: %[1]q. Schrijf hem in gewone ASCII.",
+ "editor.line.not_utf8": "Het script is geen UTF-8-tekst (bijvoorbeeld opgeslagen in UTF-16): sla het op als UTF-8.",
  "editor.line.run_as_bad": "# wmanager-run-as is user of system, niet %[1]q.",
  "editor.line.run_as_twice": "# wmanager-run-as staat er twee keer.",
  "editor.line.secret_name_bad": "Een naam in # wmanager-secrets, %[1]q, is geen naam van een geheim (een letter, dan letters, cijfers en _, hoogstens 64).",
