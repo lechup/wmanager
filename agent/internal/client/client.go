@@ -1,6 +1,7 @@
 // Package client is wmanager-agent's side of the server's agent API (docs/agent.md): the company a token enrolls in,
-// the enrollment itself, and the long poll, each request signed with the computer's key. Nothing the server says
-// is trusted: what the agent acts on is checked against the company's admin chain (package agent).
+// the enrollment itself, the long poll and a state's files, each request signed with the computer's key. Nothing
+// the server says is trusted: what the agent acts on is checked against the company's admin chain and the state's
+// hashes (package agent).
 package client
 
 import (
@@ -284,9 +285,13 @@ const MaxFile = 4 << 30
 // ErrFileHash is a file whose content isn't its hash: the server, or something on the way, changed it.
 var ErrFileHash = errors.New("the file the server sent doesn't match its hash")
 
+// MinPace is the least a file comes at, on average, after its first minutes: a server dribbling it out byte by byte
+// doesn't hold the agent for days.
+const MinPace = 64 << 10 // a second
+
 // File fetches a file of the company's state by its SHA-256 (in hex) into w, and checks it is that file: what was
 // written is the file only when it returns nil. It comes for as long as it keeps coming (StallTimeout at most
-// between two parts), up to MaxFile.
+// between two parts, MinPace on average after 10 minutes), its size said before it comes, up to MaxFile.
 func (c *Client) File(ctx context.Context, hash string, w io.Writer) (int64, error) {
 	want, err := hex.DecodeString(hash)
 	if err != nil || len(want) != sha256.Size || hex.EncodeToString(want) != hash {
@@ -307,6 +312,11 @@ func (c *Client) File(ctx context.Context, hash string, w io.Writer) (int64, err
 		raw, _ := io.ReadAll(io.LimitReader(body, 16<<10))
 		return 0, c.refusal(resp, raw)
 	}
+	if resp.ContentLength < 0 || resp.ContentLength > MaxFile {
+		return 0, fmt.Errorf("the server's file has no size, or is larger than %d bytes", int64(MaxFile))
+	}
+	all := time.AfterFunc(10*time.Minute+time.Duration(resp.ContentLength/MinPace)*time.Second, cancel)
+	defer all.Stop()
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, MaxFile+1))
 	switch {

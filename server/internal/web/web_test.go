@@ -1911,8 +1911,10 @@ func TestAgentFiles(t *testing.T) {
 	s1 := firstList(t, anna, e.clock.now())
 	e.api("POST", "companies/"+acme+"/chain", tok, s1)
 	script, other := []byte("Write-Output 'office'\n"), []byte("Write-Output 'finance'\n")
-	hs, ho := sha256.Sum256(script), sha256.Sum256(other)
-	for _, c := range [][]byte{script, other} {
+	big := bytes.Repeat([]byte("# a large list, more than the 1 MB sent at a time\n"), 60000)
+	fresh := []byte("Write-Output 'new computers'\n")
+	hs, ho, hb, hf := sha256.Sum256(script), sha256.Sum256(other), sha256.Sum256(big), sha256.Sum256(fresh)
+	for _, c := range [][]byte{script, other, big, fresh} {
 		if _, err := statements.PutFile(ctx, e.panel.Store, account, acme, c); err != nil {
 			t.Fatal(err)
 		}
@@ -1920,9 +1922,10 @@ func TestAgentFiles(t *testing.T) {
 	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
 		Company: hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }()), Admins: 1, Serial: 1,
 		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
-		Computers: []verify.Computer{{ID: pc.id, Name: "OFFICE-03", Groups: []string{"office"}}},
-		Files:     map[string]string{"groups/office/hello.ps1": hex.EncodeToString(hs[:]), "groups/finance/x.ps1": hex.EncodeToString(ho[:])},
-		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+		Computers: []verify.Computer{{ID: pc.id, Name: "OFFICE-03", Groups: []string{"office"}}}, DefaultNew: []string{"new"},
+		Files: map[string]string{"groups/office/hello.ps1": hex.EncodeToString(hs[:]), "groups/finance/x.ps1": hex.EncodeToString(ho[:]),
+			"groups/office/choco-reqs.txt": hex.EncodeToString(hb[:]), "groups/new/hello.ps1": hex.EncodeToString(hf[:])},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
 	st, _ := anna.SignStatement(raw, softkey.Options{})
 	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
 		t.Fatalf("a state: %d %s", code, out)
@@ -1933,6 +1936,13 @@ func TestAgentFiles(t *testing.T) {
 	}
 	if code, body := fetch(pc, hex.EncodeToString(hs[:])); code != http.StatusOK || !bytes.Equal(body, script) {
 		t.Fatalf("its group's file: %d %q", code, body)
+	}
+	if code, body := fetch(pc, hex.EncodeToString(hb[:])); code != http.StatusOK || !bytes.Equal(body, big) {
+		t.Fatalf("a file of %d bytes: %d, %d bytes", len(big), code, len(body))
+	}
+	// A computer not listed gets default_new's
+	if code, body := fetch(stranger, hex.EncodeToString(hf[:])); code != http.StatusOK || !bytes.Equal(body, fresh) {
+		t.Fatalf("default_new's file: %d %q", code, body)
 	}
 	for name, c := range map[string]struct {
 		a    *fakeAgent
@@ -1952,5 +1962,19 @@ func TestAgentFiles(t *testing.T) {
 	// Unsigned: refused
 	if code, _ := e.agentCall(http.MethodGet, "files/"+hex.EncodeToString(hs[:]), "", nil); code != http.StatusUnauthorized {
 		t.Fatalf("an unsigned fetch: %d", code)
+	}
+	// A newer state without the file: it isn't sent any more
+	raw, _ = verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }()), Admins: 1, Serial: 2,
+		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: pc.id, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files:     map[string]string{"groups/office/choco-reqs.txt": hex.EncodeToString(hb[:])},
+		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ = anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("a second state: %d %s", code, out)
+	}
+	if code, _ := fetch(pc, hex.EncodeToString(hs[:])); code != http.StatusNotFound {
+		t.Fatalf("a file the newest state dropped: %d", code)
 	}
 }
