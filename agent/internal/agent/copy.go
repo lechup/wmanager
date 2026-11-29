@@ -60,6 +60,9 @@ func (a *Agent) Due() bool {
 	if read(a.Dir, AppliedFile, &ap) != nil || ap.Hash != statementHash(*a.Held.State) {
 		return true
 	}
+	if a.secretsHash() != ap.Hash { // the secrets of the state applied are fetched with it: removed, written again
+		return true
+	}
 	raw, err := os.ReadFile(filepath.Join(a.Managed, StateFile))
 	if err != nil {
 		return true
@@ -106,6 +109,11 @@ func (a *Agent) Apply(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// The secrets' values come with the files, kept once the copy is in place: until then the copy before keeps its own
+	secrets, err := a.sealSecrets(ctx, st, statementHash(held))
+	if err != nil {
+		return false, err
+	}
 	if err := writeFile(filepath.Join(stage, StateFile), raw); err != nil {
 		return false, err
 	}
@@ -129,6 +137,9 @@ func (a *Agent) Apply(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("swapping the copy: %w", err)
 	}
 	os.RemoveAll(old)
+	if err := writeRaw(a.Dir, SecretsFile, secrets); err != nil {
+		return false, fmt.Errorf("%w: %w", ErrKeep, err)
+	}
 	ap := Applied{Hash: statementHash(held), Admins: st.Admins, Serial: st.Serial}
 	if err := write(a.Dir, AppliedFile, &ap); err != nil {
 		return false, fmt.Errorf("%w: %w", ErrKeep, err)
@@ -337,13 +348,22 @@ type Copy struct {
 	Files    map[string]string   `json:"files"`  // by path, under <copy>\files, with their SHA-256
 	Version  verify.GroupVersion `json:"version"`
 	Settings verify.Settings     `json:"settings"`
+	// Secrets are the values kept for the state applied, by name, when asked for (VerifySecrets): the payload's
+	// only, read on a pipe, each script getting those it declares. SecretsProblem says why there are none when they
+	// can't be read (unsealed by another account than SYSTEM's, say): the rest of the view stands.
+	Secrets        map[string]string `json:"secrets,omitempty"`
+	SecretsProblem string            `json:"secrets_problem,omitempty"`
 }
 
 // Verify checks the verified copy in managed for the payload, as the agent checks a state it holds: the agent's
 // chain from its first list (the company's), the copy's state signed under the admin list it names, naming this
 // server, and the state applied (the record in the agent's folder, which putting an old copy back can't change).
 // It returns the computer's view of it. It needs no key: anything that reads the agent's folder may ask.
-func Verify(dir, managed string) (*Copy, error) {
+func Verify(dir, managed string) (*Copy, error) { return VerifySecrets(dir, managed, false, nil) }
+
+// VerifySecrets is Verify, with the secrets' values kept for the state applied when withSecrets is set (unsealed by
+// unprotect).
+func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte) ([]byte, error)) (*Copy, error) {
 	id, err := ReadIdentity(dir)
 	if err != nil {
 		return nil, err
@@ -393,6 +413,11 @@ func Verify(dir, managed string) (*Copy, error) {
 	for _, co := range st.Computers {
 		if co.ID == id.Computer {
 			c.Name = co.Name
+		}
+	}
+	if withSecrets {
+		if c.Secrets, err = copySecrets(dir, ap.Hash, unprotect); err != nil {
+			c.Secrets, c.SecretsProblem = map[string]string{}, err.Error()
 		}
 	}
 	return c, nil

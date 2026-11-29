@@ -319,8 +319,9 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		log.Error("the agent can't start", "err", err)
 		return true, 2
 	}
-	a.MakeDir = EnsureFolder // made SYSTEM's and the administrators' only, what is in it inheriting that
-	a.SwapLock = RunLock     // not swapped under a run of the payload
+	a.MakeDir = EnsureFolder                    // made SYSTEM's and the administrators' only, what is in it inheriting that
+	a.SwapLock = RunLock                        // not swapped under a run of the payload
+	a.Protect, a.Unprotect = Protect, Unprotect // the secrets' values, SYSTEM's
 	log.Info("started", "server", a.Identity.Server, "computer", a.Identity.Computer, "lists", len(a.Held.Lists),
 		"serial", a.Held.Serial)
 	ctx, cancel := context.WithCancel(context.Background())

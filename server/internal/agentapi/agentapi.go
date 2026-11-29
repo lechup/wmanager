@@ -61,15 +61,16 @@ type API struct {
 	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
 	Stop <-chan struct{}
 
-	mu      sync.Mutex
-	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
-	swept   time.Time
-	polls   map[string]int // polls waiting, by computer
-	helds   int            // states held being taken (POST held), on the whole server
-	sends   map[string]int // files being sent, by computer
-	sending int            // files being sent, on the whole server
-	failed  map[string]*window
-	failSwp time.Time
+	mu         sync.Mutex
+	seen       map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
+	swept      time.Time
+	polls      map[string]int // polls waiting, by computer
+	helds      int            // states held being taken (POST held), on the whole server
+	sends      map[string]int // files being sent, by computer
+	sending    int            // files being sent, on the whole server
+	secretsNow int            // answers of the secrets being worked out, on the whole server
+	failed     map[string]*window
+	failSwp    time.Time
 }
 
 type window struct {
@@ -84,6 +85,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"enroll", a.enroll)
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
+	mux.HandleFunc("GET "+Prefix+"secrets", a.signed(a.secrets))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -568,6 +570,39 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			return
 		}
 	}
+}
+
+// Secrets is the answer to GET secrets: the values of the secrets the computer's scripts declare, each with its
+// salt, for the computer to check against the hashes of the state it holds (stage 4b-3, docs/state.md).
+type Secrets struct {
+	Secrets []statements.Secret `json:"secrets"`
+}
+
+// MaxSecretAnswers is how many answers of the secrets the server works out at once (each reads the scripts of a
+// computer's groups): a computer asks once for each state it applies.
+const MaxSecretAnswers = 16
+
+// secrets gives a computer the values of the secrets its scripts declare in the company's newest state.
+func (a *API) secrets(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	a.mu.Lock()
+	if a.secretsNow >= MaxSecretAnswers {
+		a.mu.Unlock()
+		fail(w, http.StatusTooManyRequests, "the server is giving many computers their secrets: ask again")
+		return
+	}
+	a.secretsNow++
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.secretsNow--
+		a.mu.Unlock()
+	}()
+	list, err := statements.ComputerSecrets(r.Context(), a.Store, c.Company, c.ID)
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	out(w, http.StatusOK, Secrets{Secrets: list})
 }
 
 // MaxHelds is how many states held the server takes at once (POST held, each as large as a state may be): a

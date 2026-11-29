@@ -40,6 +40,7 @@ func main() {
 	}
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")
+	withSecrets := fs.Bool("secrets", false, "verify: the secrets' values too (the payload's, as SYSTEM)")
 	lang := fs.String("lang", "", "the language: en, de, fr, es, it, pl, nl, pt, ro, cs (else WMANAGER_LANG, else Windows')")
 	fs.SetOutput(os.Stderr)
 	args := os.Args[1:]
@@ -53,12 +54,12 @@ func main() {
 		os.Exit(2)
 	}
 	c.Lang = console.Language(*lang)
-	code := run(c, cmd, *server)
+	code := run(c, cmd, *server, *withSecrets)
 	pauseIfOwnConsole(c)
 	os.Exit(code)
 }
 
-func run(c *console.Console, cmd, server string) int {
+func run(c *console.Console, cmd, server string, withSecrets bool) int {
 	dir, err := winagent.Folder()
 	if err != nil {
 		c.Say("err.generic", err.Error())
@@ -78,7 +79,7 @@ func run(c *console.Console, cmd, server string) int {
 	case "uninstall":
 		return uninstall(c, dir)
 	case "verify":
-		return verifyCmd(dir)
+		return verifyCmd(dir, withSecrets)
 	case "service":
 		c.Say("usage") // only Windows starts the service
 		return 2
@@ -88,8 +89,9 @@ func run(c *console.Console, cmd, server string) int {
 }
 
 // verifyCmd checks the verified copy for the payload, which runs it as SYSTEM before it acts on the copy, and prints
-// the computer's view of it as JSON (agent.Copy). Its errors are for the payload's log: in English, on stderr.
-func verifyCmd(dir string) int {
+// the computer's view of it as JSON (agent.Copy), the secrets' values too with -secrets (SYSTEM's: only SYSTEM can
+// unseal them). Its errors are for the payload's log: in English, on stderr.
+func verifyCmd(dir string, withSecrets bool) int {
 	managed, err := winagent.ManagedFolder()
 	if err == nil {
 		err = winagent.CheckFolder(dir)
@@ -99,7 +101,7 @@ func verifyCmd(dir string) int {
 	}
 	var c *agent.Copy
 	if err == nil {
-		c, err = agent.Verify(dir, managed)
+		c, err = agent.VerifySecrets(dir, managed, withSecrets, winagent.Unprotect)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wmanager-agent verify:", err)
