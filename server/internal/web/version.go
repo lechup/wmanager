@@ -48,15 +48,27 @@ type ReleaseInfo struct {
 	Until            time.Time
 }
 
+// serverRelease reads the agent folder's certificate and version, each once, so that what the page shows of the
+// certificate is of the hash it names: the SHA-256 of its DER (inside a PEM, if one), as wmanager-sign hashes one;
+// an empty version when VERSION isn't a release's tag.
 func (s *Server) serverRelease() ReleaseInfo {
-	d := s.draftDefaults()
-	info := ReleaseInfo{Release: d.Release, Version: d.Version}
-	if s.AgentDir == "" || d.Release == "" {
+	var info ReleaseInfo
+	if s.AgentDir == "" {
 		return info
 	}
-	if raw, err := os.ReadFile(filepath.Join(s.AgentDir, "release-certificate.cer")); err == nil {
+	if raw, err := os.ReadFile(filepath.Join(s.AgentDir, "release-certificate.cer")); err == nil && len(raw) < 64<<10 {
+		if b, _ := pem.Decode(raw); b != nil && b.Type == "CERTIFICATE" {
+			raw = b.Bytes
+		}
+		h := sha256.Sum256(raw)
+		info.Release = hex.EncodeToString(h[:])
 		if c, err := x509.ParseCertificate(raw); err == nil {
 			info.Subject, info.Until = c.Subject.String(), c.NotAfter
+		}
+	}
+	if v, err := os.ReadFile(filepath.Join(s.AgentDir, "VERSION")); err == nil && len(v) < 100 {
+		if name := strings.TrimSpace(string(v)); verify.CheckVersion(name) == nil {
+			info.Version = name
 		}
 	}
 	return info
@@ -85,7 +97,7 @@ func (s *Server) showVersion(w http.ResponseWriter, r *http.Request, ses auth.Se
 		p.Names = append(p.Names, g.Name)
 	}
 	p.SameCert = p.Server.Release != "" && p.Server.Release == n.Draft.Release
-	p.Same = p.SameCert && p.Server.Version == n.Draft.Version.Name
+	p.Same = p.SameCert && p.Server.Version != "" && p.Server.Version == n.Draft.Version.Name
 	s.render(w, r, f.status(), "state_version", &ses, Page{Data: p})
 }
 
@@ -121,6 +133,11 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		srv := s.serverRelease()
 		if srv.Release == "" || srv.Version == "" {
 			show(&Flash{Key: "version.noserver"})
+			return
+		}
+		if r.PostFormValue("release") != srv.Release || r.PostFormValue("version") != srv.Version {
+			// the server's agent changed since the page showed it (selfhosted.sh agent): what was shown is set, or nothing
+			show(&Flash{Key: "version.serverchanged", Status: http.StatusConflict})
 			return
 		}
 		s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {

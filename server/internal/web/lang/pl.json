@@ -379,6 +379,8 @@
  "version.same": "Stan wskazuje wydanie i wersję serwera.",
  "version.save": "Zapisz wersję",
  "version.server": "Agent serwera, %s:",
+ "version.serverchanged": "Agent serwera zmienił się, odkąd ta strona go pokazała (pobrano nowe wydanie): obejrzyj go ponownie, zanim go użyjesz.",
+ "version.servernoversion": "Agent serwera (jego VERSION nie jest tagiem wydania, więc jego wydania nie da się użyć jednym kliknięciem):",
  "version.setcert": "Ustaw jako wydanie",
  "version.setgroup": "Nadaj grupie tę wersję",
  "version.title": "Wersja i wydanie",

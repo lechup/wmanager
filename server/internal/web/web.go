@@ -226,6 +226,10 @@ func limitBody(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list")) {
 			// A script or a list typed in a text box, as large as a file of the state may be, its letters %-escaped
 			limit = 3*statements.MaxFile + 64<<10
+		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/version/release") {
+			// A file given as the release's certificate: one too large (the agent's exe, picked by mistake) is read
+			// and said not to be one, rather than refused before its form's token is read
+			limit = 16 << 20
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
 			// The settings' form: up to 500 apps' patterns and 500 packages' 20 processes each, %-escaped
 			limit = 4 << 20

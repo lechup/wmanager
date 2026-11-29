@@ -379,6 +379,8 @@
  "version.same": "Der Zustand nennt das Release und die Version des Servers.",
  "version.save": "Version speichern",
  "version.server": "Der Agent des Servers, %s:",
+ "version.serverchanged": "Der Agent des Servers hat sich geändert, seit diese Seite ihn angezeigt hat (ein neues Release wurde abgerufen): Sehen Sie ihn sich erneut an, bevor Sie ihn verwenden.",
+ "version.servernoversion": "Der Agent des Servers (seine VERSION ist nicht das Tag eines Releases, daher lässt sich sein Release nicht mit einem Klick verwenden):",
  "version.setcert": "Als Release festlegen",
  "version.setgroup": "Dieser Gruppe diese Version zuweisen",
  "version.title": "Version und Release",

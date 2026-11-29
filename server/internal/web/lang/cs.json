@@ -379,6 +379,8 @@
  "version.same": "Stav uvádí vydání a verzi serveru.",
  "version.save": "Uložit verzi",
  "version.server": "Agent serveru, %s:",
+ "version.serverchanged": "Agent serveru se změnil od chvíle, kdy ho tato stránka zobrazila (bylo staženo nové vydání): před použitím se na něj podívejte znovu.",
+ "version.servernoversion": "Agent serveru (jeho VERSION není značka vydání, takže jeho vydání nelze použít jedním kliknutím):",
  "version.setcert": "Nastavit jako vydání",
  "version.setgroup": "Přidělit skupině tuto verzi",
  "version.title": "Verze a vydání",

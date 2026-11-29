@@ -2889,11 +2889,36 @@ func TestVersionEditor(t *testing.T) {
 	if code, _ := owner.post(base+"/release", with(seen(), "fingerprint", "abc")); code != http.StatusBadRequest {
 		t.Fatalf("a short SHA-256: %d", code)
 	}
+	// The server's release in one click: what the page showed, or nothing when the agent changed since
 	owner.get(base)
-	owner.post(base+"/release", with(seen(), "use", "server"))
+	useServer := formOfPage(t, owner.last, base+"/release")
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.4\n"), 0o644)
+	if code, _ := owner.post(base+"/release", useServer); code != http.StatusConflict || !strings.Contains(owner.last, "changed since") {
+		t.Fatalf("the server's agent changed meanwhile: %d", code)
+	}
+	if d := draft(); d.Version.Name != "v1.3.0" {
+		t.Fatalf("set though changed: %+v", d.Version)
+	}
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("v1.2.3\n"), 0o644)
+	owner.get(base)
+	owner.post(base+"/release", formOfPage(t, owner.last, base+"/release"))
 	if d := draft(); d.Release != serverHash || d.Version.Name != "v1.2.3" || !strings.Contains(owner.last, "The state names the server&#39;s release and version") {
 		t.Fatalf("the server's release: %+v", d.Version)
 	}
+	// A certificate as DER; a file too large (the agent's exe, say), or a PEM of another kind, isn't one
+	owner.postFile(base+"/release", seen(), "certificate", "release-certificate.cer", other)
+	if d := draft(); d.Release != otherHash {
+		t.Fatalf("a DER certificate: %s", d.Release)
+	}
+	for name, content := range map[string][]byte{"wmanager-agent.exe": bytes.Repeat([]byte("MZ"), 40<<10),
+		"key.pem": pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: other})} {
+		if code, _ := owner.postFile(base+"/release", seen(), "certificate", name, content); code != http.StatusBadRequest ||
+			!strings.Contains(owner.last, "Not a certificate") {
+			t.Fatalf("%s: %d", name, code)
+		}
+	}
+	owner.get(base)
+	owner.post(base+"/release", formOfPage(t, owner.last, base+"/release"))
 	// The groups' own versions
 	owner.post(base+"/group", with(seen(), "group", "Pilot", "name", "v1.4.0"))
 	owner.post(base+"/group", with(seen(), "group", "pilot", "name", "v1.4.1"))
@@ -2930,5 +2955,18 @@ func TestVersionEditor(t *testing.T) {
 	}
 	if d := draft(); d.Version.Name != "v2.0.0" {
 		t.Fatalf("%+v", d.Version)
+	}
+	// An agent whose VERSION isn't a release's tag: said, not taken as the state's
+	os.WriteFile(filepath.Join(e.panel.AgentDir, "VERSION"), []byte("latest\n"), 0o644)
+	owner.get(base)
+	if !strings.Contains(owner.last, "VERSION isn&#39;t a release&#39;s tag") || strings.Contains(owner.last, "The state names the server&#39;s release") ||
+		strings.Contains(owner.last, `name="use"`) {
+		t.Fatalf("a bad VERSION:\n%.3000s", owner.last)
+	}
+	// No agent at all: a certificate given is the only way
+	e.panel.AgentDir = ""
+	owner.get(base)
+	if !strings.Contains(owner.last, "The server has no agent of a release") {
+		t.Fatal("no agent isn't said")
 	}
 }

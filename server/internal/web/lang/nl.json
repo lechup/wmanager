@@ -379,6 +379,8 @@
  "version.same": "De staat noemt de release en de versie van de server.",
  "version.save": "Versie opslaan",
  "version.server": "De agent van de server, %s:",
+ "version.serverchanged": "De agent van de server is veranderd sinds deze pagina hem toonde (er is een nieuwe release opgehaald): bekijk hem opnieuw voordat u hem gebruikt.",
+ "version.servernoversion": "De agent van de server (zijn VERSION is niet de tag van een release, dus zijn release kan niet met één klik worden gebruikt):",
  "version.setcert": "Instellen als release",
  "version.setgroup": "Deze versie aan de groep geven",
  "version.title": "Versie en release",

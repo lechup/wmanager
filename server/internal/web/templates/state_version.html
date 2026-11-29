@@ -4,17 +4,18 @@
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
 <h1>{{t "version.title"}}</h1>
 <p class="muted">{{t "version.intro"}}</p>
-{{with .Flash}}<p class="error" role="alert">{{t .Key}}</p>{{end}}
+{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else}}{{t .Key}}{{end}}</p>{{end}}
 {{$id := .Company.ID}}{{$seen := .Next.Seen}}
 
 <h2>{{t "version.release"}}</h2>
 <p>{{t "version.current"}} <code class="link">{{if .Next.Draft.Release}}{{.Next.Draft.Release}}{{else}}—{{end}}</code></p>
 {{if .Server.Release}}
-<p>{{t "version.server" .Server.Version}} <code class="link">{{.Server.Release}}</code>{{with .Server.Subject}}<br><span class="muted">{{.}}, {{t "version.until" ($.Data.Server.Until.Format "2006-01-02")}}</span>{{end}}</p>
-{{if .Same}}<p class="ok">{{t "version.same"}}</p>{{else}}
+<p>{{if .Server.Version}}{{t "version.server" .Server.Version}}{{else}}{{t "version.servernoversion"}}{{end}} <code class="link">{{.Server.Release}}</code>{{with .Server.Subject}}<br><span class="muted">{{.}}, {{t "version.until" ($.Data.Server.Until.Format "2006-01-02")}}</span>{{end}}</p>
 {{if and .Next.Draft.Release (not .SameCert)}}<p class="error">{{t "version.othercert"}}</p>{{end}}
+{{if .Same}}<p class="ok">{{t "version.same"}}</p>{{else if .Server.Version}}
 <form method="post" action="/c/{{$id}}/state/version/release" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
-  <input type="hidden" name="use" value="server"><button>{{t "version.useserver" .Server.Version}}</button></form>{{end}}
+  <input type="hidden" name="use" value="server"><input type="hidden" name="release" value="{{.Server.Release}}"><input type="hidden" name="version" value="{{.Server.Version}}">
+  <button>{{t "version.useserver" .Server.Version}}</button></form>{{end}}
 {{else}}<p class="muted">{{t "version.noserverhere"}}</p>{{end}}
 <form method="post" action="/c/{{$id}}/state/version/release" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
   <label>{{t "version.certfile"}} <input type="file" name="certificate" accept=".cer,.crt,.pem,.der"></label>

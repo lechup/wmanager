@@ -379,6 +379,8 @@
  "version.same": "The state names the server's release and version.",
  "version.save": "Save the version",
  "version.server": "The server's agent, %s:",
+ "version.serverchanged": "The server's agent changed since this page showed it (a new release fetched): look at it again before using it.",
+ "version.servernoversion": "The server's agent (its VERSION isn't a release's tag, so its release can't be used in one click):",
  "version.setcert": "Set as the release",
  "version.setgroup": "Give the group this version",
  "version.title": "Version and release",
