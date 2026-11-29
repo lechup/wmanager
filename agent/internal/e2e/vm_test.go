@@ -252,16 +252,17 @@ func TestTaggedInstallerOnWindowsVM(t *testing.T) {
 	answers := filepath.Join(work, "answers.txt")
 	os.WriteFile(answers, []byte(fingerprint+"\nVM-TAGGED\n"), 0o600)
 
-	ssh(`New-Item -ItemType Directory -Force C:\wmtest | Out-Null`)
-	copyIn(installer, `C:/wmtest/wmanager-agent-Acme.exe`)
-	copyIn(cert, `C:/wmtest/server.cer`)
-	copyIn(answers, `C:/wmtest/answers.txt`)
+	// Cleaned up whatever fails below: the installer holds a token
 	t.Cleanup(func() {
 		exec.Command(vmsh, "ssh", vm, `$ErrorActionPreference = 'SilentlyContinue'
 			Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 'C:\wmtest\server.cer').Thumbprint | Remove-Item
 			$h = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object { $_ -notlike '*# wmanager e2e' } | Set-Content $h
 			Remove-Item -Recurse -Force C:\wmtest`).Run()
 	})
+	ssh(`New-Item -ItemType Directory -Force C:\wmtest | Out-Null`)
+	copyIn(installer, `C:/wmtest/wmanager-agent-Acme.exe`)
+	copyIn(cert, `C:/wmtest/server.cer`)
+	copyIn(answers, `C:/wmtest/answers.txt`)
 	ssh(`$ErrorActionPreference = 'Stop'
 		Import-Certificate -FilePath C:\wmtest\server.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + "`r`n" + hostsLine + `"`)
