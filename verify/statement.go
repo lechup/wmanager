@@ -207,6 +207,8 @@ var (
 	groupName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,62}$`)
 	// secretName is the names scripts declare (# wmanager-secrets:), each the variable WMANAGER_SECRET_<NAME>.
 	secretName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
+	// releaseTag is a release's tag, as today's payload takes it (Test-WmReleaseTag).
+	releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 	// deviceName is a name Windows takes for a device, whatever comes after its first dot.
 	deviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)`)
 )
@@ -254,8 +256,8 @@ func checkPath(p string) error {
 	return nil
 }
 
-// checkPaths checks the paths of a set of files: each well formed, and no two the same regardless of case, since
-// they are one file on the computer.
+// checkPaths checks the paths of a set of files: each well formed, no two the same regardless of case (they are
+// one file on the computer), and no file where another's folder is.
 func checkPaths(what string, files map[string]string) error {
 	seen := map[string]bool{}
 	for p, h := range files {
@@ -269,6 +271,21 @@ func checkPaths(what string, files map[string]string) error {
 		if err := checkHash(what+" "+p, h); err != nil {
 			return err
 		}
+	}
+	for p := range seen {
+		for i := range len(p) {
+			if p[i] == '/' && seen[p[:i]] {
+				return bad("%s: %q is a file and a folder", what, p[:i])
+			}
+		}
+	}
+	return nil
+}
+
+// CheckVersion checks a wmanager version's name: a release's tag, vX.Y.Z with an optional -suffix.
+func CheckVersion(name string) error {
+	if len(name) > 64 || !releaseTag.MatchString(name) {
+		return bad("version %q is not a release's tag (vX.Y.Z)", clip(name))
 	}
 	return nil
 }
@@ -481,7 +498,7 @@ func ParseState(raw []byte) (*State, error) {
 	if err := checkPaths("state: file", s.Files); err != nil {
 		return nil, err
 	}
-	if err := checkName("state: version", s.Version.Name); err != nil {
+	if err := CheckVersion(s.Version.Name); err != nil {
 		return nil, err
 	}
 	if err := checkPaths("state: version file", s.Version.Files); err != nil {
@@ -491,7 +508,7 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	for g, v := range s.Version.Groups {
-		if err := checkName("state: version of group "+g, v.Name); err != nil {
+		if err := CheckVersion(v.Name); err != nil {
 			return nil, err
 		}
 		if len(v.Files) > maxItems {

@@ -172,7 +172,7 @@ func TestStatesOnlyMoveForward(t *testing.T) {
 	ch, _ := verify.VerifyChain(verify.Fingerprint(all[0].Hash()), all)
 	k, _ := softkey.New(verify.ES256)
 	id := ch.CompanyID()
-	s1, s2, s2b := signedState(t, k, id, 1, "v1"), signedState(t, k, id, 2, "v2"), signedState(t, k, id, 2, "v2b")
+	s1, s2, s2b := signedState(t, k, id, 1, "v1.0.0"), signedState(t, k, id, 2, "v2.0.0"), signedState(t, k, id, 2, "v2.0.0-b")
 	get := func() *Company {
 		c, _, err := h.Company(id)
 		if err != nil {
