@@ -53,6 +53,9 @@
 
     'managed.no_source'                  = 'Sem Management.Source na configuração.'
     'managed.new_version_rejected'       = 'Nova versão da origem de gestão rejeitada: {0}'
+    'managed.agent_refused'              = 'O wmanager-agent recusou a cópia do estado: {0}'
+    'managed.agent_no_state'             = 'Nenhum estado verificado pelo wmanager-agent: {0}'
+    'managed.agent_state'                = 'Estado {0} da empresa (lista de administradores {1}), tal como o wmanager-agent o verificou: {2} ficheiros.'
     'managed.no_verified_copy'           = 'Nenhuma versão verificada da origem de gestão (não foi possível transferi-la e não há cópia).'
     'managed.using_last_copy'            = 'A usar a última cópia verificada da origem de gestão (manifesto {0}).'
     'managed.computer_groups'            = 'Grupos do computador {0}: {1}.'

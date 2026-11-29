@@ -53,6 +53,9 @@
 
     'managed.no_source'                  = 'Aucun Management.Source dans la configuration.'
     'managed.new_version_rejected'       = 'Nouvelle version de la source de gestion rejetée : {0}'
+    'managed.agent_refused'              = 'wmanager-agent a refusé la copie de l''état : {0}'
+    'managed.agent_no_state'             = 'Aucun état vérifié par wmanager-agent : {0}'
+    'managed.agent_state'                = 'État {0} de l''entreprise (liste des administrateurs {1}), tel que wmanager-agent l''a vérifié : {2} fichiers.'
     'managed.no_verified_copy'           = 'Aucune version vérifiée de la source de gestion (le téléchargement a échoué et il n''existe aucune copie).'
     'managed.using_last_copy'            = 'Utilisation de la dernière copie vérifiée de la source de gestion (manifeste {0}).'
     'managed.computer_groups'            = 'Groupes de l''ordinateur {0} : {1}.'

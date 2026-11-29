@@ -53,6 +53,9 @@
 
     'managed.no_source'                  = 'Brak Management.Source w konfiguracji.'
     'managed.new_version_rejected'       = 'Odrzucono nową wersję ze źródła zarządzania: {0}'
+    'managed.agent_refused'              = 'wmanager-agent odrzucił kopię stanu: {0}'
+    'managed.agent_no_state'             = 'Brak stanu sprawdzonego przez wmanager-agent: {0}'
+    'managed.agent_state'                = 'Stan {0} firmy (lista administratorów {1}), jak sprawdził go wmanager-agent: {2} plików.'
     'managed.no_verified_copy'           = 'Brak sprawdzonej wersji źródła zarządzania (nie udało się jej pobrać, a kopii nie ma).'
     'managed.using_last_copy'            = 'Używam ostatniej sprawdzonej kopii źródła zarządzania (manifest {0}).'
     'managed.computer_groups'            = 'Grupy komputera {0}: {1}.'

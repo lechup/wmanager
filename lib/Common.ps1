@@ -110,6 +110,8 @@ function Get-WmSetting {
 # Throws when the source is neither an https:// address nor a full folder path, or SourceId is missing.
 function Get-WmManagementSettings {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
+    # A computer with wmanager-agent is managed by the company's state, whatever the configuration names
+    if (Test-WmAgentMode) { return (Get-WmAgentSettings) }
     $m = Get-WmSetting $Config 'Management' $null
     if (-not ($m -is [hashtable]) -or -not $m.Source) { return $null }
     $src = [string]$m.Source
@@ -124,11 +126,100 @@ function Get-WmManagementSettings {
     return $m
 }
 
+# ---------------------------------------------------------------------------
+# wmanager-agent (v1): the company's state, as the agent verified it
+# ---------------------------------------------------------------------------
+# A computer with wmanager-agent runs what the state the agent applied names (docs/state.md): the agent writes the
+# verified copy to state\managed (its files under files\), and `wmanager-agent verify` checks the copy and prints the
+# computer's view of it, which is all the payload acts on; the management source of the configuration isn't read.
+
+$script:WmAgentExe = if ($env:ProgramFiles) { Join-Path $env:ProgramFiles 'wmanager\wmanager-agent.exe' } else { '' }
+$script:WmContentDir = $null   # where the content's files are: the copy itself, or the agent's copy's files\
+$script:WmAgentMode = $null
+
+# Whether wmanager-agent manages this computer: its program installed, and its folder as it makes it (Test-WmAgentFolder:
+# one a user could have made doesn't count).
+function Test-WmAgentMode {
+    if ($null -eq $script:WmAgentMode) {
+        $script:WmAgentMode = [bool]($script:WmAgentExe -and (Test-Path -LiteralPath $script:WmAgentExe -PathType Leaf) -and
+            (Test-WmAgentFolder (Join-Path $script:WmStateDir 'agent')))
+    }
+    return $script:WmAgentMode
+}
+
+# The settings of the management for the agent's state: the time limits of the state's settings (today's when its
+# copy can't be read: the content says why, where it is used).
+function Get-WmAgentSettings {
+    $m = @{ Agent = $true; ScriptTimeoutMinutes = 15; JobTimeoutMinutes = 10 }
+    try {
+        $st = (Get-WmAgentView).Settings
+        $m.ScriptTimeoutMinutes = [int]$st.script_timeout_minutes
+        $m.JobTimeoutMinutes = [int]$st.job_timeout_minutes
+    } catch { }
+    return $m
+}
+
+# The computer's view of the state the agent applied, from `wmanager-agent verify`, read once per run (-Again: again,
+# as a script at startup waits for the agent): Hash, Admins, Serial, Name, Listed, Groups (in the order their content
+# runs), Files (path -> SHA-256, under the copy's files\) and Settings. Throws when the agent refuses the copy.
+function Get-WmAgentView {
+    param([switch]$Again)
+    if ($Again) { $script:WmAgentView = $null; $script:WmAgentViewError = $null }
+    if ($script:WmAgentView) { return $script:WmAgentView }
+    if ($script:WmAgentViewError) { throw $script:WmAgentViewError }
+    try {
+        $r = Invoke-WmAgentVerify
+        if ($r.ExitCode -ne 0) {
+            $why = ([string]$r.Errors).Trim() -replace '\s+', ' '
+            if (-not $why) { $why = "exit code $($r.ExitCode)" }
+            throw (New-WmError 'managed.agent_refused' @($why))
+        }
+        $j = $r.Output | ConvertFrom-Json
+        $files = @{}
+        foreach ($p in @($j.files.PSObject.Properties)) { $files[$p.Name] = [string]$p.Value }
+        $script:WmAgentView = [pscustomobject]@{
+            Hash = [string]$j.hash; Admins = [long]$j.admins; Serial = [long]$j.serial; Name = [string]$j.name
+            Listed = [bool]$j.listed; Groups = [string[]]@($j.groups | ForEach-Object { [string]$_ }); Files = $files
+            Settings = $j.settings
+        }
+        return $script:WmAgentView
+    } catch {
+        $script:WmAgentViewError = $_.Exception
+        throw
+    }
+}
+
+# Runs `wmanager-agent verify` (as SYSTEM, as every run of the payload is): its exit code, output and errors.
+function Invoke-WmAgentVerify {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $script:WmAgentExe
+    $psi.Arguments = 'verify'
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding $false
+    $psi.StandardErrorEncoding = New-Object Text.UTF8Encoding $false
+    $p = [Diagnostics.Process]::Start($psi)
+    try {
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit(120000)) {
+            try { $p.Kill() } catch { }
+            throw (New-WmError 'managed.agent_refused' @('no answer in 2 minutes'))
+        }
+        $p.WaitForExit()
+        return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = $out.Result; Errors = $err.Result }
+    } finally {
+        $p.Dispose()
+    }
+}
+
 # File name of the public signing certificate, kept next to the configuration file; $null without a management source.
 function Get-WmCertificateFileName {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     $m = Get-WmManagementSettings $Config
-    if (-not $m) { return $null }
+    if (-not $m -or $m.Agent) { return $null }
     $name = [string]$m.Certificate
     if (-not $name) { $name = 'wmanager-signing.cer' }
     if ($name -ne (Split-Path $name -Leaf)) { throw (New-WmError 'common.mgmt_certificate_name' @($name)) }

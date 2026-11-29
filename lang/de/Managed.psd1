@@ -53,6 +53,9 @@
 
     'managed.no_source'                  = 'Kein Management.Source in der Konfiguration.'
     'managed.new_version_rejected'       = 'Neue Version aus der Verwaltungsquelle abgelehnt: {0}'
+    'managed.agent_refused'              = 'wmanager-agent hat die Kopie des Zustands abgelehnt: {0}'
+    'managed.agent_no_state'             = 'Kein von wmanager-agent geprüfter Zustand: {0}'
+    'managed.agent_state'                = 'Zustand {0} des Unternehmens (Administratorliste {1}), wie wmanager-agent ihn geprüft hat: {2} Dateien.'
     'managed.no_verified_copy'           = 'Keine geprüfte Version der Verwaltungsquelle (sie konnte nicht heruntergeladen werden und es gibt keine Kopie).'
     'managed.using_last_copy'            = 'Die letzte geprüfte Kopie der Verwaltungsquelle wird verwendet (Manifest {0}).'
     'managed.computer_groups'            = 'Gruppen des Computers {0}: {1}.'
