@@ -64,6 +64,38 @@ Describe 'Management source on Windows' -Tag 'Integration' -Skip:(-not $env:WM_C
         }
     }
 
+    It 'leaves the folders of wmanager-agent as it made them when provisioning resets the folders'' security' {
+        # What the agent makes and checks (docs/agent.md): its folder and its copy, SYSTEM's and the administrators'
+        # only, nothing inherited; provisioning's reset (icacls /reset /T) gave them the folder's, Users' reading
+        # included, and the agent refused its folder after it
+        $agentDir = Join-Path $script:WmStateDir 'agent'
+        $copy = Join-Path $script:WmStateDir 'managed.new'
+        $other = Join-Path $script:WmStateDir 'not-the-agents'
+        try {
+            foreach ($d in @($agentDir, $copy, $other)) {
+                $null = [IO.Directory]::CreateDirectory($d, (New-WmExplicitAcl -Directory))
+                [IO.File]::WriteAllText((Join-Path $d 'held.json'), '{}')
+            }
+            $kept = @($agentDir, (Join-Path $agentDir 'held.json'), $copy, (Join-Path $copy 'held.json'))
+            $before = @{}
+            foreach ($p in $kept) { $before[$p] = (Get-Acl -LiteralPath $p).Sddl }
+            Set-WmFolderAcl -Path $script:WmRoot
+            foreach ($p in $kept) { (Get-Acl -LiteralPath $p).Sddl | Should -BeExactly $before[$p] -Because $p }
+            # The rest as before: inheriting the folder's, which Users may read
+            $acl = Get-Acl -LiteralPath $other
+            $acl.AreAccessRulesProtected | Should -BeFalse
+            @($acl.Access | Where-Object { $_.IsInherited -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $script:WmUsersSid }).Count |
+                Should -BeGreaterThan 0
+            (Get-Acl -LiteralPath $script:WmLogDir).AreAccessRulesProtected | Should -BeFalse
+            # Without the agent's folder, its copy is as private as today's: the management copy's
+            Remove-Item -LiteralPath $agentDir -Recurse -Force
+            Set-WmFolderAcl -Path $script:WmRoot
+            (Get-Acl -LiteralPath $copy).AreAccessRulesProtected | Should -BeTrue
+        } finally {
+            foreach ($d in @($agentDir, $copy, $other)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
     It 'accepts the osslsigncode signature once the certificate is in the root store' {
         Install-WmSigningCertificate -Certificate (Get-WmSigningCertificate -Config (New-TestConfig (Join-Path $src 'v1')) -Dir $script:WmRoot)
         $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $src 'v1\manifest.psd1')

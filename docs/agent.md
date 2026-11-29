@@ -226,7 +226,10 @@ line. Run by a double click, it waits for Enter at the end so that its last word
   `agent` owned by the administrators, with access for SYSTEM and them only, not inherited from above. A folder on
   the way that is a link (a junction a user could have made to send SYSTEM's writes elsewhere), owned by anyone but
   SYSTEM, the administrators or TrustedInstaller, or that lets anyone else change it, is refused. An `agent` folder
-  found with anything in it not SYSTEM's and the administrators' only is emptied first. What the enrollment wrote is then given to the administrators
+  found with anything in it not SYSTEM's and the administrators' only is emptied first. Provisioning, which sets the
+  security of everything else under `C:\ProgramData\wmanager` again each time it runs (its owner, and the folder's
+  ACL inherited: `Set-WmFolderAcl`), leaves `agent` and the copy (`managed`, `managed.new`, `managed.old-*`) as the
+  agent made them. What the enrollment wrote is then given to the administrators
   (Windows gives a new file its creator for its owner with the built-in Administrator, or UAC off). The service
   checks the folder and every file in it before it trusts any, its log included (no link, owned by SYSTEM or the
   administrators, no access for anyone else); when the check fails, it says so in Windows' event log (source

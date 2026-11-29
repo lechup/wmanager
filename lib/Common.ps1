@@ -611,26 +611,69 @@ function Initialize-WmRoot {
     Set-WmFolderAcl -Path $script:WmRoot
 }
 
+# The folders wmanager-agent makes under state, when it is installed: its own (state\agent) and the verified copy it
+# writes (managed, managed.new, managed.old-*). Each is SYSTEM's and the administrators' only, as the agent made
+# it and checks it (docs/agent.md): Set-WmFolderAcl leaves them as they are.
+function Get-WmAgentPaths {
+    $agentDir = Join-Path $script:WmStateDir 'agent'
+    if (-not (Test-Path -LiteralPath $agentDir -PathType Container)) { return @() }
+    $copies = @(Get-ChildItem -LiteralPath $script:WmStateDir -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ieq 'managed' -or $_.Name -like 'managed.*' } | ForEach-Object { $_.FullName })
+    return @(@($agentDir) + $copies)
+}
+
+# What Set-WmFolderAcl gives the owner and the inherited ACL around the agent's folders ($Skip): each item under
+# $Path whole ('/T') but those, and each folder on the way to one alone (''), as @(path, '/T' or '').
+function Get-WmAclItems {
+    param([Parameter(Mandatory = $true)][string]$Path, [string[]]$Skip = @())
+    $out = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($c in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue)) {
+        $full = $c.FullName
+        if (@($Skip | Where-Object { $_ -ieq $full }).Count -gt 0) { continue }
+        $under = @($Skip | Where-Object { $_.StartsWith($full + '\', [StringComparison]::OrdinalIgnoreCase) })
+        if ($under.Count -gt 0 -and $c.PSIsContainer) {
+            $out.Add(@($full, ''))
+            foreach ($i in @(Get-WmAclItems -Path $full -Skip $Skip)) { $out.Add($i) }
+        } else {
+            $out.Add(@($full, '/T'))
+        }
+    }
+    return ,$out.ToArray()
+}
+
 # Folder: owned by Administrators; only SYSTEM and Administrators can write; Users can read and execute.
 # Everything inside only inherits the folder's ACL (explicit entries are removed).
 # Configuration file (tokens), state\backup and state\managed: SYSTEM and Administrators only.
 # Checked after setting; a failure is an error.
 function Set-WmFolderAcl {
     param([Parameter(Mandatory = $true)][string]$Path, [string]$ConfigFile)
-    & icacls.exe "$Path" /setowner '*S-1-5-32-544' /T /C /Q 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-WmLog -Key 'common.icacls_setowner_failed' -Arguments @($LASTEXITCODE, $Path) -Level warn }
+    # The agent's folders are left as it made them (it refuses one changed): the owner and the inherited ACL are set
+    # on everything else, one item at a time around them
+    $agent = @(Get-WmAgentPaths)
+    $items = @(Get-WmAclItems -Path $Path -Skip $agent)
+    if ($agent.Count -eq 0) { $owned = @(, @($Path, '/T')) } else { $owned = @(, @($Path, '')) + @($items | ForEach-Object { , @($_[0], $_[1]) }) }
+    foreach ($o in $owned) {
+        $tree = @(); if ($o[1]) { $tree = @($o[1]) }
+        & icacls.exe "$($o[0])" /setowner '*S-1-5-32-544' @tree /C /Q 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-WmLog -Key 'common.icacls_setowner_failed' -Arguments @($LASTEXITCODE, $o[0]) -Level warn }
+    }
     try {
         Set-WmExplicitAcl -Path $Path -ReadExecute @($script:WmUsersSid)
     } catch {
         Write-WmLog -Key 'common.acl_failed' -Arguments @($Path, (Get-WmErrorText $_)) -Level error
     }
-    & icacls.exe (Join-Path $Path '*') /reset /T /C /Q 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-WmLog -Key 'common.icacls_reset_failed' -Arguments @($LASTEXITCODE, $Path) -Level warn }
+    if ($agent.Count -eq 0) { $items = @(, @((Join-Path $Path '*'), '/T')) }
+    foreach ($i in $items) {
+        $tree = @(); if ($i[1]) { $tree = @($i[1]) }
+        & icacls.exe "$($i[0])" /reset @tree /C /Q 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-WmLog -Key 'common.icacls_reset_failed' -Arguments @($LASTEXITCODE, $i[0]) -Level warn }
+    }
     # Private: the config (tokens), the backups (other users' settings), the management copy (group scripts),
-    # also an old copy left behind by a swap (managed.old-*)
+    # also an old copy left behind by a swap (managed.old-*); the agent's copy is its own, as it made it
     $oldCopies = @(Get-ChildItem -LiteralPath $script:WmStateDir -Directory -Filter 'managed.*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     foreach ($private in @(@($ConfigFile, (Join-Path $Path 'provision.config.psd1'), $script:WmBackupDir, $script:WmManagedDir) + $oldCopies) | Select-Object -Unique) {
         if (-not $private -or -not (Test-Path -LiteralPath $private)) { continue }
+        if (@($agent | Where-Object { $_ -ieq $private }).Count -gt 0) { continue }
         try {
             Set-WmExplicitAcl -Path $private
             $extra = @(Get-WmUnexpectedAclSids -Path $private)
