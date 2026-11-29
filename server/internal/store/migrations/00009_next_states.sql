@@ -23,7 +23,10 @@ CREATE POLICY next_states_admin ON next_states TO wmanager_runtime
                                        WHERE m.company_id = next_states.company_id AND m.account_id = wm_account()
                                          AND m.role = 'admin' AND NOT a.disabled));
 GRANT SELECT, INSERT, UPDATE, DELETE ON next_states TO wmanager_runtime;
+-- A waiting draft sent from the next state: once signed, the next state is made from that state on
+ALTER TABLE drafts ADD COLUMN from_next boolean NOT NULL DEFAULT false;
 
 -- +goose Down
+ALTER TABLE drafts DROP COLUMN from_next;
 REVOKE ALL ON next_states FROM wmanager_runtime;
 DROP TABLE next_states;

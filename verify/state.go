@@ -423,6 +423,8 @@ func (d StateDraft) Filled() StateDraft {
 	if d.Version.Groups == nil {
 		d.Version.Groups = map[string]GroupVersion{}
 	}
+	// The secrets in order, as a state's draft has them (DraftOf): their order means nothing
+	d.Secrets = slices.Sorted(slices.Values(d.Secrets))
 	if d.Secrets == nil {
 		d.Secrets = []string{}
 	}

@@ -202,6 +202,46 @@ func TestNextStateFromState(t *testing.T) {
 	if n, _ = NextState(ctx, e.s, e.admin, e.company, def); n.Revision != 0 || n.Base.Serial != 4 || n.Behind() {
 		t.Fatalf("settled by state 4: %+v", n)
 	}
+
+	// Sent, then edited on, then the sent draft signed: made from that state on, not behind
+	if n, err = EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error {
+		d.Default, d.Secrets = []string{"all"}, []string{}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err = EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error {
+		d.DefaultNew = []string{"new"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	signed := e.state(e.key, 5, server, map[string][]byte{"groups/office/choco-reqs.txt": []byte("7zip\n")}, nil)
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, signed, sent, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ = NextState(ctx, e.s, e.admin, e.company, def); n.Revision == 0 || n.Base.Serial != 5 || n.Behind() {
+		t.Fatalf("the sent draft signed: %+v", n)
+	}
+}
+
+// The secrets' order means nothing: a draft keeps them sorted, as a state's draft has them.
+func TestNextStateSecretsInOrder(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	def := Defaults{Release: strings.Repeat("ab", 32), Version: "v1.0.0"}
+	n, _ := NextState(ctx, e.s, e.admin, e.company, def)
+	n, err := EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error {
+		d.Secrets = []string{"Wifi", "Alarm"}
+		return nil
+	})
+	if err != nil || !slices.Equal(n.Draft.Secrets, []string{"Alarm", "Wifi"}) {
+		t.Fatalf("%+v, %v", n.Draft.Secrets, err)
+	}
 }
 
 // newPersonKey is a key no administrator has.

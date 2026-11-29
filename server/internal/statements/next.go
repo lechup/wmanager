@@ -207,8 +207,8 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		if waiting >= MaxDrafts {
 			return ErrTooMany
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by) VALUES ($1, 'state', $2, $3) RETURNING id`,
-			companyID, body, accountID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, from_next) VALUES ($1, 'state', $2, $3, true)
+		                            RETURNING id`, companyID, body, accountID).Scan(&id); err != nil {
 			return err
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.sent",
@@ -220,8 +220,9 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 }
 
 // settleNext drops the company's next state when the state just kept is it: the next one is made from that state
-// again. A next state that differs stays, Behind.
-func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State) error {
+// again. One that differs stays: made from the state kept when that came from a draft sent from it (sent, then
+// edited on), otherwise Behind.
+func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, fromNext bool) error {
 	var body []byte
 	err := tx.QueryRow(ctx, `SELECT body FROM next_states WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&body)
 	switch {
@@ -234,11 +235,21 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	if err := json.Unmarshal(body, &d, json.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
+	// As it was read: what it doesn't name yet, the state signed from it does
+	if d.Release == "" {
+		d.Release = st.Release
+	}
+	if d.Version.Name == "" {
+		d.Version.Name = st.Version.Name
+	}
 	saved, err1 := verify.Marshal(d.Filled())
 	kept, err2 := verify.Marshal(verify.DraftOf(st).Filled())
-	if err1 != nil || err2 != nil || !bytes.Equal(saved, kept) {
-		return nil
+	switch {
+	case err1 == nil && err2 == nil && bytes.Equal(saved, kept):
+		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
+	case fromNext:
+		_, err = tx.Exec(ctx, `UPDATE next_states SET base_admins = $2, base_serial = $3 WHERE company_id = $1`,
+			companyID, st.Admins, st.Serial)
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
 	return err
 }
