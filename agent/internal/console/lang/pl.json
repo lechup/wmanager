@@ -9,6 +9,7 @@
  "enroll.company": "Serwer %s podaje, że token jest dla firmy %s.",
  "enroll.done": "Zarejestrowano jako %s. Identyfikator zaczyna się od %s: administrator dodaje komputer, po nim i po nazwie, do stanu firmy.",
  "enroll.intro": "wmanager-agent rejestruje ten komputer na serwerze jego firmy. Potrzebny jest adres serwera, token rejestracji ze strony firmy w panelu i odcisk firmy, zapisany przy jej tworzeniu.",
+ "enroll.introtagged": "wmanager-agent rejestruje ten komputer na serwerze jego firmy, wskazanym przez ten instalator. Potrzebny jest odcisk firmy, zapisany przy jej tworzeniu.",
  "enroll.tagged": "Ten instalator jest dla firmy %s na serwerze %s, jak podaje jego znacznik; wpisany zaraz odcisk sprawdza administratorów firmy, nie tę nazwę ani ten serwer.",
  "err.admin": "Uruchom wmanager-agent jako administrator (prawy przycisk myszy, Uruchom jako administrator).",
  "err.badtag": "Nie można odczytać znacznika instalatora (%s): utwórz instalator ponownie na stronie firmy.",

@@ -47,7 +47,11 @@ type Setup struct {
 // Run enrolls the computer, asking what it isn't given.
 func Run(ctx context.Context, s Setup) (*agent.Identity, error) {
 	c := s.Console
-	c.Say("enroll.intro")
+	if s.Tag != nil {
+		c.Say("enroll.introtagged")
+	} else {
+		c.Say("enroll.intro")
+	}
 	if s.Tag != nil {
 		if s.Server != "" && s.Server != s.Tag.Server {
 			c.Say("err.tagserver", show.Visible(s.Tag.Server))

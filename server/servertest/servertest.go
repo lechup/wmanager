@@ -255,6 +255,27 @@ func (s *Server) NewestState(company string) *verify.State {
 	return st
 }
 
+// Installer is a company's installer as the panel makes one: a new token for so many computers, and the signed
+// agent given, tagged with this server, the token and the company's chain.
+func (s *Server) Installer(account, company string, agent []byte, uses int) []byte {
+	s.t.Helper()
+	ctx := context.Background()
+	lists, err := chains.Load(ctx, s.Store, account, company)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var name string
+	if err := storetest.Superuser(s.t, s.Store).QueryRow(ctx, `SELECT name FROM companies WHERE id = $1`, company).Scan(&name); err != nil {
+		s.t.Fatal(err)
+	}
+	out, err := computers.MakeInstaller(ctx, s.Store, account, company, name, s.URL, lists, agent, computers.DefaultTokenLife,
+		uses, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return out
+}
+
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.
 func (s *Server) RemoveComputer(account, company, id string) {
 	s.t.Helper()

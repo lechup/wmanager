@@ -9,6 +9,7 @@
  "enroll.company": "The server %s says the token is for the company %s.",
  "enroll.done": "Enrolled as %s. Its id begins with %s: an administrator adds the computer, by that and its name, to the company's state.",
  "enroll.intro": "wmanager-agent enrolls this computer with its company's server. You need the server's address, an enrollment token from the company's page in the panel, and the company's fingerprint, written down when the company was made.",
+ "enroll.introtagged": "wmanager-agent enrolls this computer with its company's server, which this installer names. You need the company's fingerprint, written down when the company was made.",
  "enroll.tagged": "This installer is for the company %s on the server %s, as its tag says; the fingerprint typed next checks the company's administrators, not that name or that server.",
  "err.admin": "Run wmanager-agent as an administrator (right-click it, Run as administrator).",
  "err.badtag": "The installer's tag can't be read (%s): make the installer again on the company's page.",

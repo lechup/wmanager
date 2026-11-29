@@ -8,9 +8,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -401,4 +405,29 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 		return err
 	})
 	return out, err
+}
+
+// MakeInstaller makes a company's installer, for one of its administrators: a new token for so many days and
+// computers, and the release's signed agent (pe) tagged with the server's address, the token, and the company's id,
+// name and admin lists. The agent must take a tag before the token is made; the audit entry names it by its SHA-256.
+func MakeInstaller(ctx context.Context, s *store.Store, accountID, companyID, companyName, server string,
+	lists []verify.Signed, pe []byte, life time.Duration, uses int, now time.Time) ([]byte, error) {
+	if err := certtag.Taggable(pe); err != nil {
+		return nil, fmt.Errorf("the release's agent can't be tagged: %w", err)
+	}
+	sum := sha256.Sum256(pe)
+	token, err := CreateInstallerToken(ctx, s, accountID, companyID, life, uses, now, hex.EncodeToString(sum[:]))
+	if err != nil {
+		return nil, err
+	}
+	tag, err := json.Marshal(agentproto.Tag{Format: 1, Type: agentproto.TagType, Server: server, Token: token,
+		Company: companyID, Name: companyName, Lists: lists})
+	if err != nil {
+		return nil, err
+	}
+	out, err := certtag.Set(pe, tag)
+	if err != nil {
+		return nil, fmt.Errorf("tagging the agent: %w", err)
+	}
+	return out, nil
 }

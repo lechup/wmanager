@@ -85,7 +85,10 @@ under the name example.com, its test certificate's: the test trusts that certifi
 example.com there in its hosts file, for the test only. It builds `wmanager-agent.exe`, enrolls the machine at the
 console (the answers piped in, the key in the machine's TPM), checks the service runs as SYSTEM and the folder's
 security, keeps a state on the server and waits for the service to take it, then removes the agent and checks
-nothing is left.
+nothing is left. A second test runs a tagged installer, as the panel makes one: the agent signed with osslsigncode
+(in a container, by a self-signed certificate for code signing) and tagged with the server, a token and the chain.
+Only the fingerprint and the computer's name are typed, and the copy installed under Program Files must be the
+signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
 
 `start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
 that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and

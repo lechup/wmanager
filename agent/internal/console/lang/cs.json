@@ -9,6 +9,7 @@
  "enroll.company": "Server %s uvádí, že token je pro firmu %s.",
  "enroll.done": "Zaregistrováno jako %s. Jeho identifikátor začíná %s: správce přidá počítač podle něj a jeho názvu do stavu firmy.",
  "enroll.intro": "wmanager-agent registruje tento počítač na serveru jeho firmy. Potřebujete adresu serveru, registrační token ze stránky firmy v panelu a otisk firmy, zapsaný při jejím vytvoření.",
+ "enroll.introtagged": "wmanager-agent registruje tento počítač na serveru jeho firmy, uvedeném v tomto instalačním programu. Potřebujete otisk firmy, zapsaný při jejím vytvoření.",
  "enroll.tagged": "Tento instalační program je pro firmu %s na serveru %s, jak říká jeho označení; otisk zadaný vzápětí ověří správce firmy, ne tento název ani tento server.",
  "err.admin": "Spusťte wmanager-agent jako správce (pravým tlačítkem, Spustit jako správce).",
  "err.badtag": "Označení instalačního programu nelze přečíst (%s): vytvořte instalační program znovu na stránce firmy.",

@@ -13,8 +13,6 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
-	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"html/template"
@@ -30,8 +28,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lechup/wmanager/internal/agentproto"
-	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/audit"
@@ -837,14 +833,8 @@ func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.internal(w, r, err)
 		return
 	}
-	// The agent must take a tag before a token is made for it (a file that isn't a release's signed exe makes none)
-	if err := certtag.Taggable(pe); err != nil {
-		s.internal(w, r, fmt.Errorf("the release's agent can't be tagged: %w", err))
-		return
-	}
-	sum := sha256.Sum256(pe)
-	token, err := computers.CreateInstallerToken(r.Context(), s.Store, ses.AccountID, c.ID, time.Duration(days)*24*time.Hour,
-		uses, s.Auth.Now(), hex.EncodeToString(sum[:]))
+	tagged, err := computers.MakeInstaller(r.Context(), s.Store, ses.AccountID, c.ID, c.Name, s.PublicURL, lists, pe,
+		time.Duration(days)*24*time.Hour, uses, s.Auth.Now())
 	switch {
 	case errors.Is(err, computers.ErrTokenLimits):
 		s.companyPage(w, r, ses, CompanyPage{TokenError: "company.tokenlimits"})
@@ -854,17 +844,6 @@ func (s *Server) installer(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return
 	case err != nil:
 		s.internal(w, r, err)
-		return
-	}
-	tag, err := json.Marshal(agentproto.Tag{Format: 1, Type: agentproto.TagType, Server: s.PublicURL, Token: token,
-		Company: c.ID, Name: c.Name, Lists: lists})
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	tagged, err := certtag.Set(pe, tag)
-	if err != nil {
-		s.internal(w, r, fmt.Errorf("tagging the agent: %w", err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")

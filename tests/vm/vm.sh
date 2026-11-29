@@ -14,6 +14,7 @@
 #   tests/vm/vm.sh status                              which machines run
 #   tests/vm/vm.sh ssh <vm> [command]                  PowerShell over SSH as "tester" (administrator)
 #   tests/vm/vm.sh copy <vm> <local-path> <win-path>   copy files into the machine (scp -r)
+#   tests/vm/vm.sh copyout <vm> <win-path> <local-path>  copy a file out of the machine (scp)
 #   tests/vm/vm.sh deploy <vm> [config.psd1]           working tree of the repo + configuration -> C:\wmanager
 #   tests/vm/vm.sh run <vm> <script.ps1> [params]      run a script from C:\wmanager, e.g. Provision.ps1 -ComputerName X
 #   tests/vm/vm.sh screenshot <vm> <file.png>          what the screen shows now
@@ -331,6 +332,11 @@ cmd_ssh() {
     ssh "${ssh_opts[@]}" -p "$ssh_port" tester@127.0.0.1 "$@"
 }
 
+cmd_copyout() {
+    vm_conf "$1"
+    set_ssh_opts
+    scp -q "${ssh_opts[@]}" -P "$ssh_port" "tester@127.0.0.1:$2" "$3"
+}
 cmd_copy() {
     vm_conf "$1"
     set_ssh_opts
@@ -448,6 +454,7 @@ case $cmd in
     status)     cmd_status ;;
     ssh)        [[ $# -ge 1 ]] || die "usage: $0 ssh <vm> [command]"; cmd_ssh "$@" ;;
     copy)       [[ $# -eq 3 ]] || die "usage: $0 copy <vm> <local-path> <win-path>"; cmd_copy "$@" ;;
+    copyout)    [[ $# -eq 3 ]] || die "usage: $0 copyout <vm> <win-path> <local-path>"; cmd_copyout "$@" ;;
     deploy)     [[ $# -ge 1 && $# -le 2 ]] || die "usage: $0 deploy <vm> [provision.config.psd1]"; cmd_deploy "$@" ;;
     run)        [[ $# -ge 2 ]] || die "usage: $0 run <vm> <script.ps1> [params]"; cmd_run "$@" ;;
     screenshot) [[ $# -eq 2 ]] || die "usage: $0 screenshot <vm> <file.png>"; cmd_screenshot "$@" ;;
