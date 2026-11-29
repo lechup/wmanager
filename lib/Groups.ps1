@@ -324,7 +324,8 @@ function Get-WmJobAt {
         if ($null -eq $days -or $days.Count -eq 0) { throw (New-WmError 'managed.at_bad' @($at)) }
     }
     if ($Every -eq 'weekly' -and (-not $Matches['days'] -or @($days).Count -ne 1)) { throw (New-WmError 'managed.at_weekly_day' @($at)) }
-    return [pscustomobject]@{ Time = $time.ToString('HH:mm'); Days = @($days); Text = $at }
+    # In the invariant culture: a culture's own separator (18.00 in Finnish) would break the job's schedule
+    return [pscustomobject]@{ Time = $time.ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture); Days = @($days); Text = $at }
 }
 
 # The Secrets of a configuration, checked: an empty table without the setting. Throws when it isn't a table, a name

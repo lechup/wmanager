@@ -13,6 +13,7 @@ import (
 type fixture struct {
 	Name      string         `json:"name"`
 	Text      string         `json:"text"`
+	B64       []byte         `json:"b64"` // the bytes instead, when they aren't UTF-8
 	Every     string         `json:"every"`
 	Want      jsontext.Value `json:"want"`
 	PanelOnly bool           `json:"panel_only"`
@@ -49,6 +50,9 @@ func TestCases(t *testing.T) {
 		}
 		for _, c := range cases {
 			t.Run(kind+"/"+c.Name, func(t *testing.T) {
+				if c.B64 != nil {
+					c.Text = string(c.B64)
+				}
 				var got any
 				var err error
 				switch kind {
