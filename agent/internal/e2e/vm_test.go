@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"math/big"
@@ -157,16 +158,21 @@ func TestOnWindowsVM(t *testing.T) {
 	// administrators' only, and its view as wmanager-agent verify gives it
 	computer := strings.TrimSpace(ssh(`(Get-Content "$env:ProgramData\wmanager\state\agent\identity.json" | ConvertFrom-Json).computer`))
 	list := srv.File(admin, company, []byte("vlc\n"))
-	script := srv.File(admin, company, []byte("Write-Output 'hello from the office'\n"))
+	// The group's script declares a secret, and writes what it gets where the test reads it
+	script := srv.File(admin, company, []byte("# wmanager-secrets: Wifi\nSet-Content C:\\wmtest\\secret.txt $env:WMANAGER_SECRET_WIFI\n"+
+		"Write-Output \"the secret: $env:WMANAGER_SECRET_WIFI\"\nWrite-Output 'hello from the office'\n"))
+	companyHex := hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }())
+	wifiSalt := bytes.Repeat([]byte{9}, 16)
 	other := srv.File(admin, company, []byte("Write-Output 'not for this computer'\n"))
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
 		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 2, Server: srv.URL,
 		Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
 		Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
 		Files:     map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script, "groups/finance/x.ps1": other},
-		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets:   map[string]string{"Wifi": verify.SecretHash(companyHex, "Wifi", wifiSalt, []byte("wifi-from-the-state"))}})
 	st, _ = key.SignStatement(raw, softkey.Options{})
-	srv.SubmitState(admin, company, st)
+	srv.SubmitStateSecrets(admin, company, st, []servertest.Secret{{Name: "Wifi", Salt: wifiSalt, Value: []byte("wifi-from-the-state")}})
 	view := ""
 	for i := 0; i < 30; i++ {
 		view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`)
@@ -219,6 +225,7 @@ func TestOnWindowsVM(t *testing.T) {
         "update=" + $cfg.UpdateTime + " " + (@($cfg.UpdateDays) -join ',') + " log=" + $cfg.LogRetentionDays
         Invoke-WmGroupScripts -Config @{}
         "done=" + (Get-Content "$env:ProgramData\wmanager\state\scripts-done.txt" -Raw)
+        "secret=" + (Get-Content C:\wmtest\secret.txt -Raw).Trim()
     } catch { "error: " + $_ }
 } *>&1 | Out-File C:\wmtest\payload\out.txt -Encoding utf8
 '@
@@ -231,8 +238,15 @@ func TestOnWindowsVM(t *testing.T) {
 		Unregister-ScheduledTask -TaskName $t -Confirm:$false
 		Get-Content C:\wmtest\payload\out.txt`)
 	t.Log(ran)
+	// The value sealed: not in the file as it is, nor as the JSON it is sealed in has it (base64)
+	sealed := ssh(`[IO.File]::ReadAllText("$env:ProgramData\wmanager\state\agent\secrets.bin")`)
+	if strings.Contains(sealed, "wifi-from-the-state") || strings.Contains(sealed, base64.StdEncoding.EncodeToString([]byte("wifi-from-the-state"))) ||
+		strings.Contains(sealed, `"hash"`) {
+		t.Fatal("the secrets kept unsealed")
+	}
 	for _, want := range []string{"agent=True", "scripts=groups/office/scripts/10-hello.ps1", "packages=vlc",
-		"update=12:00 Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday log=90", "done=groups/office/scripts/10-hello.ps1"} {
+		"update=12:00 Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday log=90", "done=groups/office/scripts/10-hello.ps1",
+		"secret=wifi-from-the-state", "the secret: ***"} {
 		if !strings.Contains(ran, want) {
 			t.Fatalf("the payload on the agent's copy: no %s\n%s", want, ran)
 		}

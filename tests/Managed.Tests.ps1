@@ -1020,7 +1020,8 @@ Describe 'The state wmanager-agent applied' {
             return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         }
         function New-View {
-            param([hashtable]$Files, [string[]]$Groups = @('office'), [bool]$Listed = $true)
+            param([hashtable]$Files, [string[]]$Groups = @('office'), [bool]$Listed = $true,
+                  [hashtable]$Secrets = @{ NexusPassword = 'n3xus-Pw'; Wifi = 'wifi-Pw'; Bad = "two`nlines" }, [string]$Problem = '')
             $view = [ordered]@{ hash = ('c' * 64); admins = 2; serial = 7; computer = ('d' * 64); name = 'OFFICE-01'; listed = $Listed
                                 groups = $Groups; files = $Files; version = @{ name = 'v1.0.0'; files = @{} }
                                 settings = [ordered]@{ update_days = @('Monday', 'Friday'); update_time = '08:30'
@@ -1030,7 +1031,9 @@ Describe 'The state wmanager-agent applied' {
                                     skip_running_packages = $false; running_process_map = @{ rustdesk = @(); vlc = @('vlc', 'vlc helper') }
                                     rerun_debloat = $true; debloat = @{ remove_apps = $true; onedrive = $false; policies = $true; edge = $true }
                                     privacy = $true; remove_appx = @('Microsoft.BingNews'); default_browser = @{ package = 'firefox'; name = 'Firefox'; prog_id = 'FirefoxURL' }
-                                    admin_account = 'wmadmin'; log_retention_days = 30; script_timeout_minutes = 7; job_timeout_minutes = 3 } }
+                                    admin_account = 'wmadmin'; log_retention_days = 30; script_timeout_minutes = 7; job_timeout_minutes = 3 }
+                                secrets = $Secrets }
+            if ($Problem) { $view.secrets_problem = $Problem }
             return ($view | ConvertTo-Json -Depth 5)
         }
     }
@@ -1135,7 +1138,7 @@ Describe 'The state wmanager-agent applied' {
     }
 
     It 'gives the configuration the state''s settings, in its keys and shapes, its source''s password from the secret it names' {
-        $cfg = @{ UpdateTime = '06:00'; UpdateDays = @('Sunday'); AdminAccount = 'local'; Secrets = @{ NexusPassword = 'n3xus-Pw' } }
+        $cfg = @{ UpdateTime = '06:00'; UpdateDays = @('Sunday'); AdminAccount = 'local'; Secrets = @{ NexusPassword = 'local-Pw' } }
         Use-WmAgentConfig $cfg
         $cfg.UpdateTime | Should -Be '08:30'
         @($cfg.UpdateDays) | Should -Be @('Monday', 'Friday')
@@ -1184,10 +1187,41 @@ Describe 'The state wmanager-agent applied' {
     }
 
     It 'says a source''s password the computer hasn''t' {
-        $cfg = @{}
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Secrets @{}); Errors = '' } }
+        $cfg = @{ Secrets = @{ NexusPassword = 'local-Pw' } }   # not the configuration's: the state's
         Use-WmAgentConfig $cfg
         $cfg.ChocolateySources[1].Password | Should -Be ''
-        $script:log | Should -Contain 'The package source nexus names the secret NexusPassword for its password, which this computer doesn''t have: the source is set without it.'
+        $cfg.ChocolateySources[1].PasswordMissing | Should -BeTrue
+        $script:log | Should -Contain 'The package source nexus names the secret NexusPassword for its password, which isn''t here now (provisioning doesn''t run as SYSTEM, whose values they are; or the agent hasn''t it): the source is left as it is until a run that has it.'
+        # Left as it is, not set with no password (Windows PowerShell 5.1 would drop the empty one, and choco refuse it)
+        $script:chocoCalls = New-Object System.Collections.Generic.List[string]
+        Mock Invoke-WmChoco { [void]$script:chocoCalls.Add(($Arguments -join ' ')) }
+        Set-WmChocoSources -Config $cfg
+        @($script:chocoCalls | Where-Object { $_ -like '*nexus*' }).Count | Should -Be 0
+        @($script:chocoCalls | Where-Object { $_ -like 'source disable -n chocolatey*' }).Count | Should -Be 1
+    }
+
+    It 'gives the scripts the secrets of the state the agent applied, not the configuration''s' {
+        $s = Get-WmSecrets @{ Secrets = @{ Wifi = 'local-Wifi'; Only = 'local' } }
+        $s['Wifi'] | Should -Be 'wifi-Pw'
+        $s['NexusPassword'] | Should -Be 'n3xus-Pw'
+        $s.ContainsKey('Only') | Should -BeFalse
+        $s.ContainsKey('Bad') | Should -BeFalse   # one line, as the configuration's had to be
+        $file = Join-Path $TestDrive 'uses-wifi.ps1'
+        [IO.File]::WriteAllText($file, "# wmanager-secrets: WIFI`r`nexit 0`r`n")
+        $vars = @{}
+        Add-WmScriptSecrets -Environment $vars -Secrets $s -File $file
+        $vars['WMANAGER_SECRET_WIFI'] | Should -Be 'wifi-Pw'
+        # Values it can't unseal (not run as SYSTEM): none, said once in the log (before it is open, on the screen too)
+        $script:WmAgentView = $null; $script:WmAgentSecretsSaid = $false
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Secrets @{} -Problem 'unsealing the secrets: not SYSTEM'); Errors = '' } }
+        (Get-WmSecrets @{}).Count | Should -Be 0
+        $script:WmLogFile = Join-Path $TestDrive 'run.log'
+        try {
+            $null = Get-WmSecrets @{}
+            $null = Get-WmSecrets @{}
+        } finally { $script:WmLogFile = $null }
+        @($script:log | Where-Object { $_ -like 'wmanager-agent can''t give the secrets'' values*' }).Count | Should -Be 2
     }
 
     It 'leaves a computer without the agent to its configuration' {

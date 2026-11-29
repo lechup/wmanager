@@ -258,6 +258,7 @@ function Set-WmChocoSources {
             Write-WmLog -Key 'choco.source_disabled' -Arguments @($s.Name)
             continue
         }
+        if ($s.PasswordMissing) { continue }   # its password's secret isn't here now: left as it is (said)
         $a = @('source', 'add', '-n', $s.Name, '-s', $s.Url, '--priority', [string][int]$s.Priority)
         if ($s.User) { $a += @('-u', $s.User, '-p', $s.Password) }
         $code = Invoke-WmChoco $a
