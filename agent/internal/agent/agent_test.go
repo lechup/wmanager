@@ -107,8 +107,8 @@ func (c *company) state(t *testing.T, serial int64, server string, by *softkey.K
 func (c *company) stateUnder(t *testing.T, admins, serial int64, server string, by *softkey.Key) verify.Signed {
 	t.Helper()
 	raw, err := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: c.srv.Now().Truncate(time.Second),
-		Company: c.chainID, Admins: admins, Serial: serial, Server: server, Release: strings.Repeat("ab", 32),
-		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1", Files: map[string]string{}},
+		Company: c.chainID, Admins: admins, Serial: serial, Server: server, Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
 		Secrets: map[string]string{}})
 	if err != nil {
 		t.Fatal(err)

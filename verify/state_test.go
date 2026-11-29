@@ -1,0 +1,197 @@
+package verify_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lechup/wmanager/verify"
+)
+
+// The state's members of stage 4 (docs/state.md): names and paths as today's payload takes them, every member
+// written out, the settings and the people checked.
+func TestStateMembers(t *testing.T) {
+	c := newCompany(t)
+	h := strings.Repeat("ef", 32)
+	office := strings.Repeat("cd", 32)
+	good := map[string]func(*verify.State){
+		"a group starting with _ or -": func(s *verify.State) { s.Default = []string{"_all", "-x"} },
+		"a group's version": func(s *verify.State) {
+			s.Version.Groups = map[string]verify.GroupVersion{"pilot": {Name: "v1.1.0", Files: map[string]string{"Provision.ps1": h}}}
+		},
+		"a password from a secret": func(s *verify.State) { s.Settings.ChocolateySources[0].PasswordSecret = "WifiOffice" },
+		"no default browser":       func(s *verify.State) { s.Settings.DefaultBrowser = verify.DefaultBrowser{} },
+		"an administrator account": func(s *verify.State) { s.Settings.AdminAccount = "Lukasz.admin" },
+		"a source in a share":      func(s *verify.State) { s.Settings.ChocolateySources[0].URL = `\\nas\choco` },
+		"a version with a suffix":  func(s *verify.State) { s.Version.Name = "v1.2.0-rc.1" },
+		"a person": func(s *verify.State) {
+			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()},
+				Groups: []string{"office"}, Computers: []string{office}, Rights: []string{"jobs"}, Secrets: []string{"WifiOffice"}}}
+		},
+	}
+	for name, mod := range good {
+		t.Run(name, func(t *testing.T) {
+			s := state(t, c, 1)
+			mod(&s)
+			if _, err := verify.ParseState(marshal(t, s)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	bad := map[string]func(*verify.State){
+		"a device's name":              func(s *verify.State) { s.Files = map[string]string{"groups/office/con.txt": h} },
+		"a device's name in a folder":  func(s *verify.State) { s.Files = map[string]string{"groups/NUL/x.ps1": h} },
+		"a segment ending in a dot":    func(s *verify.State) { s.Files = map[string]string{"groups/office./x.ps1": h} },
+		"two paths, one file":          func(s *verify.State) { s.Files = map[string]string{"groups/Office/x.ps1": h, "groups/office/x.ps1": h} },
+		"two version paths, one file":  func(s *verify.State) { s.Version.Files = map[string]string{"lib/A.ps1": h, "lib/a.ps1": h} },
+		"a group twice, case aside":    func(s *verify.State) { s.Computers[0].Groups = []string{"office", "Office"} },
+		"a group ending in a dot":      func(s *verify.State) { s.Default = []string{"office."} },
+		"a group named as a device":    func(s *verify.State) { s.DefaultNew = []string{"aux"} },
+		"a group's version, bad group": func(s *verify.State) { s.Version.Groups = map[string]verify.GroupVersion{"../x": {Name: "v1.0.0"}} },
+		"a secret's name with a dash":  func(s *verify.State) { s.Secrets = map[string]string{"wifi-office": h} },
+		"two secrets, one variable":    func(s *verify.State) { s.Secrets = map[string]string{"Wifi": h, "WIFI": h} },
+		"no update day":                func(s *verify.State) { s.Settings.UpdateDays = []string{} },
+		"a day twice":                  func(s *verify.State) { s.Settings.UpdateDays = []string{"Monday", "Monday"} },
+		"a day in Polish":              func(s *verify.State) { s.Settings.UpdateDays = []string{"poniedziałek"} },
+		"an update at 24:00":           func(s *verify.State) { s.Settings.UpdateTime = "24:00" },
+		"Chocolatey over http":         func(s *verify.State) { s.Settings.ChocolateyInstallURL = "http://example.com/install.ps1" },
+		"a password's unknown secret":  func(s *verify.State) { s.Settings.ChocolateySources[0].PasswordSecret = "Nope" },
+		"a source twice": func(s *verify.State) {
+			s.Settings.ChocolateySources = append(s.Settings.ChocolateySources, s.Settings.ChocolateySources[0])
+		},
+		"a process with a path":              func(s *verify.State) { s.Settings.RunningProcessMap = map[string][]string{"x": {`C:\x`}} },
+		"an appx pattern with a space":       func(s *verify.State) { s.Settings.RemoveAppx = []string{"Microsoft Teams"} },
+		"a browser without a ProgId":         func(s *verify.State) { s.Settings.DefaultBrowser.ProgID = "" },
+		"an account with a slash":            func(s *verify.State) { s.Settings.AdminAccount = `PC\admin` },
+		"an account with a space":            func(s *verify.State) { s.Settings.AdminAccount = "a b" },
+		"an account ending in a dot":         func(s *verify.State) { s.Settings.AdminAccount = "admin." },
+		"an account with a letter of Polish": func(s *verify.State) { s.Settings.AdminAccount = "Łukasz" },
+		"a browser's name with markup":       func(s *verify.State) { s.Settings.DefaultBrowser.Name = `x" /><Association Identifier=".pdf` },
+		"a package's processes twice":        func(s *verify.State) { s.Settings.RunningProcessMap = map[string][]string{"vlc": {}, "VLC": {}} },
+		"a source not an address":            func(s *verify.State) { s.Settings.ChocolateySources[0].URL = "ftp://x" },
+		"a version not a tag":                func(s *verify.State) { s.Version.Name = "../x" },
+		"a group's version not a tag": func(s *verify.State) {
+			s.Version.Groups = map[string]verify.GroupVersion{"pilot": {Name: "latest", Files: map[string]string{}}}
+		},
+		"a file and a folder":         func(s *verify.State) { s.Files = map[string]string{"groups/office/a": h, "groups/office/A/x.ps1": h} },
+		"logs kept 0 days":            func(s *verify.State) { s.Settings.LogRetentionDays = 0 },
+		"a script for a day and more": func(s *verify.State) { s.Settings.ScriptTimeoutMinutes = 1441 },
+		"a person without a right": func(s *verify.State) {
+			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()}, Rights: []string{}}}
+		},
+		"a person with an unknown right": func(s *verify.State) {
+			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()}, Rights: []string{"admin"}}}
+		},
+		"a person's computer not in the state": func(s *verify.State) {
+			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()},
+				Computers: []string{strings.Repeat("99", 32)}, Rights: []string{"jobs"}}}
+		},
+		"a person's secret not in the state": func(s *verify.State) {
+			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()},
+				Rights: []string{"jobs"}, Secrets: []string{"Nope"}}}
+		},
+		"one key, two people": func(s *verify.State) {
+			k := newKey(t, verify.ES256).ListKey()
+			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{k}, Rights: []string{"jobs"}},
+				{Name: "Olek", Keys: []verify.Key{k}, Rights: []string{"jobs"}}}
+		},
+	}
+	for name, mod := range bad {
+		t.Run(name, func(t *testing.T) {
+			s := state(t, c, 1)
+			mod(&s)
+			if _, err := verify.ParseState(marshal(t, s)); !errors.Is(err, verify.ErrStatement) {
+				t.Fatalf("accepted: %v", err)
+			}
+		})
+	}
+
+	// Every member written out, nested ones too: none left out, none null
+	raw := string(marshal(t, state(t, c, 1)))
+	for name, edit := range map[string][2]string{
+		"a setting left out":            {`"privacy":true,`, ``},
+		"a nested setting left out":     {`,"edge":true`, ``},
+		"a setting null":                {`"remove_appx":[`, `"remove_appx":null,"x":[`},
+		"the groups' versions left out": {`,"groups":{}`, ``},
+		"default_new left out":          {`"default_new":[],`, ``},
+		"people null":                   {`"people":[]`, `"people":null`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(raw, edit[0]) {
+				t.Fatalf("%q not in %s", edit[0], raw)
+			}
+			if _, err := verify.ParseState([]byte(strings.Replace(raw, edit[0], edit[1], 1))); !errors.Is(err, verify.ErrStatement) {
+				t.Fatalf("accepted: %v", err)
+			}
+		})
+	}
+	// Written otherwise but the same: other white space and member order, an escaped letter
+	same := strings.Replace(strings.Replace(raw, `{"format":1,`, "{\n  \"format\": 1,\n", 1), `"OFFICE-03"`, `"OFFICE\u002d03"`, 1)
+	if _, err := verify.ParseState([]byte(same)); err != nil {
+		t.Fatalf("the same state written otherwise: %v", err)
+	}
+
+	// A person can't have an administrator's name (shown by it), regardless of case
+	ch0, err := verify.VerifyChain(c.fingerprint(), c.lists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := state(t, c, 1)
+	named.People = []verify.Person{{Name: "ANNA", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()}, Rights: []string{"jobs"}}}
+	if _, err := ch0.VerifyState(sign(t, c.anna, marshal(t, named)), verify.Position{}); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a person with an administrator's name: %v", err)
+	}
+
+	// A person can't hold an administrator's key
+	ch, err := verify.VerifyChain(c.fingerprint(), c.lists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := state(t, c, 1)
+	s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{c.anna.ListKey()}, Rights: []string{"jobs"}}}
+	signed := sign(t, c.anna, marshal(t, s))
+	if _, err := ch.VerifyState(signed, verify.Position{}); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a person with an administrator's key, taken: %v", err)
+	}
+	if _, err := ch.CheckState(signed); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a person with an administrator's key, checked again: %v", err)
+	}
+}
+
+// A computer's groups and version (decided 2026-11-29): a listed one gets the default groups then its own, an
+// unlisted one default_new's only.
+func TestViewOf(t *testing.T) {
+	listed, other := strings.Repeat("cd", 32), strings.Repeat("99", 32)
+	v := func(n string) verify.GroupVersion { return verify.GroupVersion{Name: n, Files: map[string]string{}} }
+	s := verify.State{
+		// ALL is a default group named again, pilot its own: pilot's version wins, as today
+		// (Get-WmVersionGroupOrder), though all runs first
+		Computers:  []verify.Computer{{ID: listed, Name: "OFFICE-03", Groups: []string{"ALL", "Office", "pilot"}}},
+		Default:    []string{"all", "office"},
+		DefaultNew: []string{"new"},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{},
+			Groups: map[string]verify.GroupVersion{"All": v("v1.0.1"), "PILOT": v("v1.1.0"), "new": v("v0.9.0")}},
+	}
+	got := s.ViewOf(listed)
+	if !got.Listed || !slices.Equal(got.Groups, []string{"all", "office", "pilot"}) || got.Version.Name != "v1.1.0" {
+		t.Fatalf("listed: %+v", got)
+	}
+	got = s.ViewOf(other)
+	if got.Listed || !slices.Equal(got.Groups, []string{"new"}) || got.Version.Name != "v0.9.0" {
+		t.Fatalf("not listed: %+v", got)
+	}
+	// Its own groups' versions come first, then the default groups', then the state's
+	s.Computers[0].Groups = []string{"office"}
+	if got := s.ViewOf(listed); got.Version.Name != "v1.0.1" {
+		t.Fatalf("a default group's version: %+v", got)
+	}
+	s.Version.Groups = nil
+	if got := s.ViewOf(listed); got.Version.Name != "v1.0.0" {
+		t.Fatalf("the state's version: %+v", got)
+	}
+	s.DefaultNew = []string{}
+	if got := s.ViewOf(other); got.Listed || len(got.Groups) != 0 {
+		t.Fatalf("an empty default_new: %+v", got)
+	}
+}

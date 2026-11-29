@@ -155,7 +155,7 @@ func TestToken(t *testing.T) {
 func signedState(t *testing.T, k *softkey.Key, company string, serial int64, name string) *verify.Signed {
 	t.Helper()
 	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", Admins: 1, SignedAt: time.Now().UTC().Truncate(time.Second),
-		Company: company, Serial: serial, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Company: company, Serial: serial, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
 		Computers: []verify.Computer{}, Files: map[string]string{"a": strings.Repeat("cd", 32)},
 		Version: verify.Version{Name: name, Files: map[string]string{}}, Secrets: map[string]string{}})
 	s, err := k.SignStatement(raw, softkey.Options{})
@@ -172,7 +172,7 @@ func TestStatesOnlyMoveForward(t *testing.T) {
 	ch, _ := verify.VerifyChain(verify.Fingerprint(all[0].Hash()), all)
 	k, _ := softkey.New(verify.ES256)
 	id := ch.CompanyID()
-	s1, s2, s2b := signedState(t, k, id, 1, "v1"), signedState(t, k, id, 2, "v2"), signedState(t, k, id, 2, "v2b")
+	s1, s2, s2b := signedState(t, k, id, 1, "v1.0.0"), signedState(t, k, id, 2, "v2.0.0"), signedState(t, k, id, 2, "v2.0.0-b")
 	get := func() *Company {
 		c, _, err := h.Company(id)
 		if err != nil {

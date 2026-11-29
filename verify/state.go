@@ -1,0 +1,370 @@
+package verify
+
+import (
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// Settings are the company's part of today's provision.config.psd1, by the same names (docs/state.md): what the
+// payload does on every computer besides the groups' content. Every member is written out; a new company's draft
+// starts with DefaultSettings.
+type Settings struct {
+	UpdateDays           []string            `json:"update_days"` // Monday to Sunday, as today's UpdateDays
+	UpdateTime           string              `json:"update_time"` // HH:mm, the computer's local time
+	ChocolateyInstallURL string              `json:"chocolatey_install_url"`
+	ChocolateySources    []ChocolateySource  `json:"chocolatey_sources"`
+	SkipRunningPackages  bool                `json:"skip_running_packages"`
+	RunningProcessMap    map[string][]string `json:"running_process_map"` // a package's processes
+	RerunDebloat         bool                `json:"rerun_debloat"`
+	Debloat              Debloat             `json:"debloat"`
+	Privacy              bool                `json:"privacy"`
+	RemoveAppx           []string            `json:"remove_appx"` // patterns, as PowerShell's -like takes them
+	DefaultBrowser       DefaultBrowser      `json:"default_browser"`
+	AdminAccount         string              `json:"admin_account"` // the local administrator made at provisioning, or ""
+	LogRetentionDays     int                 `json:"log_retention_days"`
+	ScriptTimeoutMinutes int                 `json:"script_timeout_minutes"`
+	JobTimeoutMinutes    int                 `json:"job_timeout_minutes"`
+}
+
+// ChocolateySource is a package source. Its password is never in the state: PasswordSecret names the secret that
+// holds it, or is empty.
+type ChocolateySource struct {
+	Name           string `json:"name"`
+	URL            string `json:"url"`
+	Priority       int    `json:"priority"`
+	Enabled        bool   `json:"enabled"`
+	User           string `json:"user"`
+	PasswordSecret string `json:"password_secret"`
+}
+
+// Debloat is what today's Debloat turns on.
+type Debloat struct {
+	RemoveApps bool `json:"remove_apps"`
+	OneDrive   bool `json:"onedrive"`
+	Policies   bool `json:"policies"`
+	Edge       bool `json:"edge"`
+}
+
+// DefaultBrowser is the browser made the default, or none when Package is empty.
+type DefaultBrowser struct {
+	Package string `json:"package"`
+	Name    string `json:"name"`
+	ProgID  string `json:"prog_id"`
+}
+
+// Days are the days of the week as the settings name them.
+var Days = []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
+
+// DefaultSettings are today's example provision.config.psd1's, which a new company's draft starts with.
+func DefaultSettings() Settings {
+	return Settings{
+		UpdateDays:           slices.Clone(Days),
+		UpdateTime:           "12:00",
+		ChocolateyInstallURL: "https://community.chocolatey.org/install.ps1",
+		ChocolateySources:    []ChocolateySource{{Name: "chocolatey", URL: "https://community.chocolatey.org/api/v2/", Enabled: true}},
+		SkipRunningPackages:  true,
+		RunningProcessMap: map[string][]string{
+			"googlechrome":      {"chrome"},
+			"libreoffice-fresh": {"soffice", "soffice.bin"},
+			"libreoffice-still": {"soffice", "soffice.bin"},
+			"sumatrapdf":        {"SumatraPDF"},
+			"7zip":              {"7zFM", "7zG"},
+			"vlc":               {"vlc"},
+			"notepadplusplus":   {"notepad++"},
+			"rustdesk":          {}, // runs as a service all the time; checking the process would defer it forever
+			"firefox":           {"firefox"},
+		},
+		RerunDebloat: true,
+		Debloat:      Debloat{RemoveApps: true, OneDrive: true, Policies: true, Edge: true},
+		Privacy:      true,
+		RemoveAppx: []string{"MSTeams", "MicrosoftTeams", "Microsoft.Copilot", "Microsoft.Windows.Ai.Copilot.Provider",
+			"Microsoft.MicrosoftOfficeHub", "MicrosoftWindows.Client.WebExperience", "Microsoft.BingNews",
+			"Microsoft.BingWeather", "Microsoft.BingSearch", "Microsoft.GamingApp", "Microsoft.XboxApp", "Microsoft.Xbox.TCUI",
+			"Microsoft.XboxGamingOverlay", "Microsoft.XboxGameOverlay", "Microsoft.XboxIdentityProvider",
+			"Microsoft.XboxSpeechToTextOverlay", "Microsoft.MicrosoftSolitaireCollection", "Clipchamp.Clipchamp",
+			"Microsoft.YourPhone", "Microsoft.549981C3F5F10", "Microsoft.OutlookForWindows",
+			"microsoft.windowscommunicationsapps", "Microsoft.Todos", "MicrosoftCorporationII.MicrosoftFamily",
+			"Microsoft.WindowsFeedbackHub", "Microsoft.GetHelp", "Microsoft.Getstarted", "Microsoft.PowerAutomateDesktop",
+			"Microsoft.WindowsMaps", "Microsoft.Windows.DevHome", "MicrosoftCorporationII.QuickAssist"},
+		DefaultBrowser:       DefaultBrowser{Package: "googlechrome", Name: "Google Chrome", ProgID: "ChromeHTML"},
+		LogRetentionDays:     90,
+		ScriptTimeoutMinutes: 15,
+		JobTimeoutMinutes:    10,
+	}
+}
+
+var (
+	clock       = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	processName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,99}$`)
+	// accountName is today's rule for the administrator account (Test-WmAccountName)
+	accountName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$`)
+	// sourceURL is a Chocolatey source: an address, or a folder on the computer or a share
+	sourceURL   = regexp.MustCompile(`^(https?://[^\s"<>]+|[A-Za-z]:\\[^\r\n"<>]+|\\\\[^\\\s"<>]+\\[^\r\n"<>]+)$`)
+	appxPattern = regexp.MustCompile(`^[A-Za-z0-9.*?_-]{1,200}$`)
+	progID      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+)
+
+// checkSettings checks the settings: each value one today's payload takes, and a source's password the name of
+// one of the state's secrets.
+func checkSettings(st *Settings, secrets map[string]string) error {
+	if len(st.UpdateDays) == 0 {
+		return bad("settings: update_days: at least one day")
+	}
+	seen := map[string]bool{}
+	for _, d := range st.UpdateDays {
+		if !slices.Contains(Days, d) || seen[d] {
+			return bad("settings: update_days: %q bad or twice", clip(d))
+		}
+		seen[d] = true
+	}
+	if !clock.MatchString(st.UpdateTime) {
+		return bad("settings: update_time %q is not HH:mm", clip(st.UpdateTime))
+	}
+	if u, err := url.Parse(st.ChocolateyInstallURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
+		len(st.ChocolateyInstallURL) > 500 || !printable(st.ChocolateyInstallURL) {
+		return bad("settings: chocolatey_install_url is not an https address")
+	}
+	if len(st.ChocolateySources) > 20 {
+		return bad("settings: chocolatey_sources: more than 20")
+	}
+	names := map[string]bool{}
+	for _, s := range st.ChocolateySources {
+		if !packageName.MatchString(s.Name) || names[strings.ToLower(s.Name)] {
+			return bad("settings: a Chocolatey source's name %q bad or twice", clip(s.Name))
+		}
+		names[strings.ToLower(s.Name)] = true
+		if len(s.URL) > 500 || !printable(s.URL) || !sourceURL.MatchString(s.URL) {
+			return bad("settings: Chocolatey source %s: url is not an address, a folder or a share", s.Name)
+		}
+		if s.Priority < 0 || s.Priority > 1000 {
+			return bad("settings: Chocolatey source %s: priority 0 to 1000", s.Name)
+		}
+		if len([]rune(s.User)) > 100 || !printable(s.User) || strings.TrimSpace(s.User) != s.User {
+			return bad("settings: Chocolatey source %s: user", s.Name)
+		}
+		if s.PasswordSecret != "" && secrets[s.PasswordSecret] == "" {
+			return bad("settings: Chocolatey source %s: its password's secret %q is not in the state", s.Name,
+				clip(s.PasswordSecret))
+		}
+	}
+	if len(st.RunningProcessMap) > 500 {
+		return bad("settings: running_process_map: more than 500")
+	}
+	pkgs := map[string]bool{}
+	for pkg, procs := range st.RunningProcessMap {
+		// once regardless of case: the payload reads them as a PowerShell hashtable's keys
+		if !packageName.MatchString(pkg) || pkgs[strings.ToLower(pkg)] {
+			return bad("settings: running_process_map: package %q bad or twice", clip(pkg))
+		}
+		pkgs[strings.ToLower(pkg)] = true
+		if len(procs) > 20 {
+			return bad("settings: running_process_map: %s: more than 20", pkg)
+		}
+		for _, p := range procs {
+			if !processName.MatchString(p) {
+				return bad("settings: running_process_map: %s: process %q", pkg, clip(p))
+			}
+		}
+	}
+	if len(st.RemoveAppx) > 500 {
+		return bad("settings: remove_appx: more than 500")
+	}
+	for _, p := range st.RemoveAppx {
+		if !appxPattern.MatchString(p) {
+			return bad("settings: remove_appx: %q", clip(p))
+		}
+	}
+	if b := st.DefaultBrowser; b.Package == "" {
+		if b.Name != "" || b.ProgID != "" {
+			return bad("settings: default_browser: a name or prog_id without a package")
+		}
+	} else if !packageName.MatchString(b.Package) || checkName("settings: default_browser: name", b.Name) != nil ||
+		strings.ContainsAny(b.Name, `"'<>&`) || !progID.MatchString(b.ProgID) {
+		// the name and ProgId are written into Windows' default associations, an XML file
+		return bad("settings: default_browser")
+	}
+	if a := st.AdminAccount; a != "" && (!accountName.MatchString(a) || strings.HasSuffix(a, ".")) {
+		return bad("settings: admin_account %q is not as today's payload takes it (letters, digits, ., _, -)", clip(a))
+	}
+	if st.LogRetentionDays < 1 || st.LogRetentionDays > 3650 {
+		return bad("settings: log_retention_days 1 to 3650")
+	}
+	if st.ScriptTimeoutMinutes < 1 || st.ScriptTimeoutMinutes > 1440 || st.JobTimeoutMinutes < 1 ||
+		st.JobTimeoutMinutes > 1440 {
+		return bad("settings: the time limits are 1 to 1440 minutes")
+	}
+	return nil
+}
+
+// printable says whether s has no control, formatting or invisible character.
+func printable(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co, unicode.Cs) || invisible[r] {
+			return false
+		}
+	}
+	return true
+}
+
+// --- people
+
+// Person is someone who isn't an administrator (requirement 24): their signing keys, their units (groups and
+// single computers, by id), the rights the computers check there, and the secrets their jobs may use.
+type Person struct {
+	Name      string   `json:"name"`
+	Keys      []Key    `json:"keys"`
+	Groups    []string `json:"groups"`
+	Computers []string `json:"computers"`
+	Rights    []string `json:"rights"`
+	Secrets   []string `json:"secrets"`
+}
+
+// Rights a person may have that the computers check: single jobs, and a remote session's parts (v2).
+var Rights = []string{"jobs", "screen", "keyboard", "files", "privacy"}
+
+const maxPeople = 1000
+
+// checkPeople checks the state's people: each once, their keys each once among them all, their units and secrets
+// the state's. That no key of theirs is an administrator's is checked against the admin list (peopleApart).
+func checkPeople(s *State) error {
+	computers := map[string]bool{}
+	for _, c := range s.Computers {
+		computers[c.ID] = true
+	}
+	names, keys := map[string]bool{}, map[string]bool{}
+	for _, p := range s.People {
+		if err := checkName("a person's name", p.Name); err != nil {
+			return err
+		}
+		if names[strings.ToLower(p.Name)] {
+			return bad("state: the person %q twice", p.Name)
+		}
+		names[strings.ToLower(p.Name)] = true
+		if err := checkKeys("person "+p.Name, p.Keys, keys); err != nil {
+			return err
+		}
+		if err := checkNames("state: groups of "+p.Name, p.Groups, 100); err != nil {
+			return err
+		}
+		if len(p.Computers) > maxItems {
+			return bad("state: too many items")
+		}
+		ids := map[string]bool{}
+		for _, id := range p.Computers {
+			if !computers[id] || ids[id] {
+				return bad("state: computers of %s: %s not in the state, or twice", p.Name, short(id))
+			}
+			ids[id] = true
+		}
+		if len(p.Rights) == 0 {
+			return bad("state: %s has no right", p.Name)
+		}
+		rights := map[string]bool{}
+		for _, r := range p.Rights {
+			if !slices.Contains(Rights, r) || rights[r] {
+				return bad("state: rights of %s: %q bad or twice", p.Name, clip(r))
+			}
+			rights[r] = true
+		}
+		if err := checkSecretNames("state: secrets of "+p.Name, p.Secrets, 100); err != nil {
+			return err
+		}
+		for _, n := range p.Secrets {
+			if s.Secrets[n] == "" {
+				return bad("state: secrets of %s: %q is not in the state", p.Name, n)
+			}
+		}
+	}
+	return nil
+}
+
+// peopleApart refuses a state that gives a person a key of the admin list it is signed under, or an
+// administrator's name: an administrator's key signs as an administrator, a person's only as that person, and each
+// is shown by their name.
+func peopleApart(s *State, a *Admins) error {
+	admin := a.keys()
+	names := map[string]bool{}
+	for _, ad := range a.Administrators {
+		names[strings.ToLower(ad.Name)] = true
+	}
+	for _, p := range s.People {
+		if names[strings.ToLower(p.Name)] {
+			return bad("state: the person %q has an administrator's name", p.Name)
+		}
+		for _, k := range p.Keys {
+			if _, ok := admin[k.ID]; ok {
+				return bad("state: %s has an administrator's key, %s", p.Name, short(k.ID))
+			}
+		}
+	}
+	return nil
+}
+
+// --- a computer's view
+
+// View is what a state gives one computer: its groups, in the order their content runs, whether the state lists
+// it (only a listed computer gets the common package list), and the wmanager version it takes.
+type View struct {
+	Groups  []string
+	Listed  bool
+	Version GroupVersion
+}
+
+// ViewOf is the view of the computer with the id given (decided 2026-11-29): a computer the state lists gets the
+// default groups, then its own, each once (regardless of case), as today's Default and Computers; one it doesn't
+// list gets the groups of default_new only. Its version is the first that has one of its own groups that aren't
+// default groups too, then of the rest, then the state's (today's Get-WmVersionGroupOrder).
+func (s *State) ViewOf(id string) View {
+	var own []string
+	v := View{}
+	for _, c := range s.Computers {
+		if c.ID == id {
+			v.Listed, own = true, c.Groups
+		}
+	}
+	seen := map[string]bool{}
+	add := func(gs []string) {
+		for _, g := range gs {
+			if !seen[strings.ToLower(g)] {
+				seen[strings.ToLower(g)] = true
+				v.Groups = append(v.Groups, g)
+			}
+		}
+	}
+	if v.Listed {
+		add(s.Default)
+		add(own)
+	} else {
+		add(s.DefaultNew)
+	}
+	v.Version = GroupVersion{Name: s.Version.Name, Files: s.Version.Files}
+	var first, then []string
+	for _, g := range v.Groups {
+		if v.Listed && !slices.ContainsFunc(s.Default, func(d string) bool { return strings.EqualFold(d, g) }) {
+			first = append(first, g)
+		} else {
+			then = append(then, g)
+		}
+	}
+	for _, g := range append(first, then...) {
+		if gv, ok := s.groupVersion(g); ok {
+			v.Version = gv
+			break
+		}
+	}
+	return v
+}
+
+// groupVersion is a group's own version, its name compared regardless of case.
+func (s *State) groupVersion(g string) (GroupVersion, bool) {
+	for name, gv := range s.Version.Groups {
+		if strings.EqualFold(name, g) {
+			return gv, true
+		}
+	}
+	return GroupVersion{}, false
+}

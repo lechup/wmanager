@@ -1,14 +1,17 @@
 package verify
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -121,8 +124,9 @@ const MaxSerial = 1 << 53
 
 // members are the members of each type: all required, unless optional.
 var members = map[string]struct{ required, optional []string }{
-	TypeAdmins:  {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
-	TypeState:   {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers", "files", "version", "secrets"}, nil},
+	TypeAdmins: {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
+	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
+		"default", "default_new", "files", "version", "settings", "secrets", "people"}, nil},
 	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
@@ -198,7 +202,15 @@ var (
 	hex64     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	hex32     = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	pathChars = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
-	groupName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+	// groupName is today's rule (Test-WmGroupName), at most 63 characters; it can't end in a dot or be a device's
+	// name either, since a group is a folder on the computer.
+	groupName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,62}$`)
+	// secretName is the names scripts declare (# wmanager-secrets:), each the variable WMANAGER_SECRET_<NAME>.
+	secretName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
+	// releaseTag is a release's tag, as today's payload takes it (Test-WmReleaseTag).
+	releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+	// deviceName is a name Windows takes for a device, whatever comes after its first dot.
+	deviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)`)
 )
 
 func checkHash(what, s string) error {
@@ -236,9 +248,44 @@ func checkPath(p string) error {
 		return bad("file path %q", p)
 	}
 	for _, part := range strings.Split(p, "/") {
-		if part == "" || part == "." || part == ".." {
+		// today's rule (Test-WmManagedPath): Windows drops a trailing dot, and opens a device for its names
+		if part == "" || strings.HasSuffix(part, ".") || deviceName.MatchString(part) {
 			return bad("file path %q", p)
 		}
+	}
+	return nil
+}
+
+// checkPaths checks the paths of a set of files: each well formed, no two the same regardless of case (they are
+// one file on the computer), and no file where another's folder is.
+func checkPaths(what string, files map[string]string) error {
+	seen := map[string]bool{}
+	for p, h := range files {
+		if err := checkPath(p); err != nil {
+			return err
+		}
+		if seen[strings.ToLower(p)] {
+			return bad("%s: two paths %q differing only in case", what, p)
+		}
+		seen[strings.ToLower(p)] = true
+		if err := checkHash(what+" "+p, h); err != nil {
+			return err
+		}
+	}
+	for p := range seen {
+		for i := range len(p) {
+			if p[i] == '/' && seen[p[:i]] {
+				return bad("%s: %q is a file and a folder", what, p[:i])
+			}
+		}
+	}
+	return nil
+}
+
+// CheckVersion checks a wmanager version's name: a release's tag, vX.Y.Z with an optional -suffix.
+func CheckVersion(name string) error {
+	if len(name) > 64 || !releaseTag.MatchString(name) {
+		return bad("version %q is not a release's tag (vX.Y.Z)", clip(name))
 	}
 	return nil
 }
@@ -339,8 +386,17 @@ type Computer struct {
 	Groups []string `json:"groups"`
 }
 
-// Version is the wmanager version the state names, with the SHA-256 of each of its files.
+// Version is the wmanager version the state names, with the SHA-256 of each of its files, and the groups'
+// own versions (today's version.psd1 Groups): a computer takes the version of the first of its own groups that has
+// one, then of its default groups, then this one.
 type Version struct {
+	Name   string                  `json:"name"`
+	Files  map[string]string       `json:"files"`
+	Groups map[string]GroupVersion `json:"groups"`
+}
+
+// GroupVersion is a group's own wmanager version.
+type GroupVersion struct {
 	Name  string            `json:"name"`
 	Files map[string]string `json:"files"`
 }
@@ -357,13 +413,20 @@ type State struct {
 	Serial  int64  `json:"serial"`
 	Server  string `json:"server"`  // the server's address (https), so a server can't move the computers
 	Release string `json:"release"` // the SHA-256 of the release certificate (DER) the agent accepts
-	// Computers, by id; a computer is in no group until a state names it.
+	// Computers, by id, each with its own groups.
 	Computers []Computer `json:"computers"`
-	// Files of the groups (package lists, scripts, jobs, triggers, settings) by path, with their SHA-256.
-	Files   map[string]string `json:"files"`
-	Version Version           `json:"version"`
+	// Default is the groups of every computer listed, before its own (today's Default); DefaultNew is the groups
+	// of a computer not listed yet, just enrolled, and nothing else (decided 2026-11-29). See ViewOf.
+	Default    []string `json:"default"`
+	DefaultNew []string `json:"default_new"`
+	// Files of the groups (package lists, scripts, jobs, triggers) by path, with their SHA-256.
+	Files    map[string]string `json:"files"`
+	Version  Version           `json:"version"`
+	Settings Settings          `json:"settings"`
 	// Secrets by name, each the salted SHA-256 of its value (the salt is kept with the value, not here).
 	Secrets map[string]string `json:"secrets"`
+	// People are those who aren't administrators, with the rights the computers check (requirement 24).
+	People []Person `json:"people"`
 }
 
 // Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
@@ -402,8 +465,13 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	if len(s.Computers) > maxItems || len(s.Files) > maxItems || len(s.Secrets) > maxItems ||
-		len(s.Version.Files) > maxItems {
+		len(s.Version.Files) > maxItems || len(s.Version.Groups) > maxItems || len(s.People) > maxPeople {
 		return nil, bad("state: too many items")
+	}
+	// Every member written out, nested ones too, none null: what a computer acts on is what wmanager-sign showed,
+	// not a default filled in for a member left out
+	if err := exact(TypeState, raw, &s); err != nil {
+		return nil, err
 	}
 	ids, names := map[string]bool{}, map[string]bool{}
 	for _, c := range s.Computers {
@@ -421,32 +489,48 @@ func ParseState(raw []byte) (*State, error) {
 			return nil, err
 		}
 	}
-	for p, h := range s.Files {
-		if err := checkPath(p); err != nil {
-			return nil, err
-		}
-		if err := checkHash("state: file "+p, h); err != nil {
-			return nil, err
-		}
-	}
-	if err := checkName("state: version", s.Version.Name); err != nil {
+	if err := checkNames("state: default", s.Default, 100); err != nil {
 		return nil, err
 	}
-	for p, h := range s.Version.Files {
-		if err := checkPath(p); err != nil {
+	if err := checkNames("state: default_new", s.DefaultNew, 100); err != nil {
+		return nil, err
+	}
+	if err := checkPaths("state: file", s.Files); err != nil {
+		return nil, err
+	}
+	if err := CheckVersion(s.Version.Name); err != nil {
+		return nil, err
+	}
+	if err := checkPaths("state: version file", s.Version.Files); err != nil {
+		return nil, err
+	}
+	if err := checkNames("state: groups with a version", slices.Collect(maps.Keys(s.Version.Groups)), maxItems); err != nil {
+		return nil, err
+	}
+	for g, v := range s.Version.Groups {
+		if err := CheckVersion(v.Name); err != nil {
 			return nil, err
 		}
-		if err := checkHash("state: version file "+p, h); err != nil {
+		if len(v.Files) > maxItems {
+			return nil, bad("state: too many items")
+		}
+		if err := checkPaths("state: version file of group "+g, v.Files); err != nil {
 			return nil, err
 		}
 	}
+	if err := checkSecretNames("state: secrets", slices.Collect(maps.Keys(s.Secrets)), maxItems); err != nil {
+		return nil, err
+	}
 	for n, h := range s.Secrets {
-		if !groupName.MatchString(n) {
-			return nil, bad("state: secret name %q", n)
-		}
 		if err := checkHash("state: secret "+n, h); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkSettings(&s.Settings, s.Secrets); err != nil {
+		return nil, err
+	}
+	if err := checkPeople(&s); err != nil {
+		return nil, err
 	}
 	return &s, nil
 }
@@ -500,7 +584,7 @@ func ParseJob(raw []byte) (*Job, error) {
 	if j.RunAs != "system" && j.RunAs != "user" {
 		return nil, bad("job: run_as %q", j.RunAs)
 	}
-	if err := checkNames("job: secrets", j.Secrets, 100); err != nil {
+	if err := checkSecretNames("job: secrets", j.Secrets, 100); err != nil {
 		return nil, err
 	}
 	switch {
@@ -607,17 +691,48 @@ func Marshal(v any) ([]byte, error) {
 	return json.Marshal(v, json.Deterministic(true), jsontext.EscapeForHTML(false))
 }
 
-// checkNames checks a list of group or secret names: each well formed, each once, at most max.
+// checkNames checks a list of group names: each well formed, each once regardless of case (as today's payload
+// compares them, and as their folders are on the computer), at most max.
 func checkNames(what string, names []string, max int) error {
 	if len(names) > max {
 		return bad("%s: more than %d", what, max)
 	}
 	seen := map[string]bool{}
 	for _, n := range names {
-		if !groupName.MatchString(n) || seen[n] {
+		if !groupName.MatchString(n) || strings.HasSuffix(n, ".") || deviceName.MatchString(n) || seen[strings.ToLower(n)] {
 			return bad("%s: %q bad or twice", what, n)
 		}
-		seen[n] = true
+		seen[strings.ToLower(n)] = true
+	}
+	return nil
+}
+
+// checkSecretNames checks a list of secret names: each as scripts declare it, each once regardless of case (each
+// becomes an environment variable, and Windows doesn't tell their case apart), at most max.
+func checkSecretNames(what string, names []string, max int) error {
+	if len(names) > max {
+		return bad("%s: more than %d", what, max)
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		if !secretName.MatchString(n) || seen[strings.ToLower(n)] {
+			return bad("%s: %q bad or twice", what, n)
+		}
+		seen[strings.ToLower(n)] = true
+	}
+	return nil
+}
+
+// exact checks that raw is what Marshal writes for v, but for white space, the members' order and how a string or
+// number is spelled: every member present, nested ones too, and none null.
+func exact(typ string, raw []byte, v any) error {
+	again, err := Marshal(v)
+	if err != nil {
+		return bad("%s: %v", typ, err)
+	}
+	a, b := jsontext.Value(slices.Clone(raw)), jsontext.Value(again)
+	if a.Canonicalize() != nil || b.Canonicalize() != nil || !bytes.Equal(a, b) {
+		return bad("%s: not every member written out (one left out, or null)", typ)
 	}
 	return nil
 }

@@ -58,10 +58,28 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
 {"format": 1, "type": "state", "signed_at": "...", "company": "...", "admins": 3, "serial": 42,
  "server": "https://wm.example.com", "release": "<hash of the release certificate (DER)>",
  "computers": [{"id": "<hash of its public key>", "name": "OFFICE-03", "groups": ["office"]}],
+ "default": ["all"], "default_new": [],
  "files": {"groups/office/choco-reqs.txt": "<hash>"},
- "version": {"name": "v1.0.0", "files": {"Provision.ps1": "<hash>"}},
- "secrets": {"wifi-office": "<salted hash of the value>"}}
+ "version": {"name": "v1.0.0", "files": {"Provision.ps1": "<hash>"},
+             "groups": {"pilot": {"name": "v1.1.0", "files": {"Provision.ps1": "<hash>"}}}},
+ "settings": {"update_days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "update_time": "12:00",
+              "chocolatey_install_url": "https://community.chocolatey.org/install.ps1",
+              "chocolatey_sources": [{"name": "chocolatey", "url": "https://community.chocolatey.org/api/v2/",
+                                      "priority": 0, "enabled": true, "user": "", "password_secret": ""}],
+              "skip_running_packages": true, "running_process_map": {"googlechrome": ["chrome"]},
+              "rerun_debloat": true, "debloat": {"remove_apps": true, "onedrive": true, "policies": true, "edge": true},
+              "privacy": true, "remove_appx": ["MSTeams"],
+              "default_browser": {"package": "googlechrome", "name": "Google Chrome", "prog_id": "ChromeHTML"},
+              "admin_account": "", "log_retention_days": 90, "script_timeout_minutes": 15, "job_timeout_minutes": 10},
+ "secrets": {"WifiOffice": "<salted hash of the value>"},
+ "people": [{"name": "Ewa", "keys": [{"id": "<key id>", "cose": "<COSE key, base64>"}], "groups": ["office"],
+             "computers": ["<computer id>"], "rights": ["jobs"], "secrets": ["WifiOffice"]}]}
 ```
+
+The members are those of [The company's state](state.md#what-a-state-holds). **Every member is written out**,
+nested ones too, and none is null (`verify` compares the state with what it writes for it, as canonical JSON): what
+a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. A new company's
+draft starts with the settings of today's example `provision.config.psd1` (`verify.DefaultSettings`).
 
 - `admins` is the sequence of the admin list it is signed under, and it is signed by a key of that list. A computer
   takes a state only under the newest list it holds, and only after the one it has: states are ordered by `admins`
@@ -72,14 +90,29 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
   list it names. `serial` is at most 2^53. The server sends a computer only a state under the newest list.
 - `server` is `https://host[:port]`, written in lower case, with no user, path, query or fragment: a server can't
   move the computers.
-- A computer has at most 100 groups, each once.
-- Groups and secret names: a letter or digit, then up to 62 of letters, digits, `.`, `_` and `-`.
+- A computer has at most 100 groups, each once. `default` is the groups of every computer listed, before its own;
+  `default_new` is the groups of a computer not listed, and nothing else (`verify.State.ViewOf`, decided
+  2026-11-29). A computer takes the version of the first of its own groups that has one in `version.groups`, then of
+  its default groups, then `version`'s.
+- Group names are today's (a letter, digit, `_` or `-`, then up to 62 of letters, digits, `.`, `_` and `-`), not
+  ending in a dot and not a device's name (`CON`, `NUL`, `COM1`...), each once regardless of case. Secret names are
+  those scripts declare (a letter, then up to 63 of letters, digits and `_`), each once regardless of case: each is
+  the variable `WMANAGER_SECRET_<NAME>`.
+- File paths are today's: segments of letters, digits, `.`, `_` and `-` joined by `/`, none ending in a dot or a
+  device's name, no two the same regardless of case (they are one file on the computer), and no file where another
+  path has a folder. Versions are release tags, `vX.Y.Z` with an optional `-suffix` (today's `Test-WmReleaseTag`).
+- `settings` are checked value by value as today's payload takes them: `admin_account` as `Test-WmAccountName`; a
+  Chocolatey source an address, a folder or a share; the default browser's name with nothing XML would read as
+  markup (it is written into Windows' default associations); the packages of `running_process_map` once regardless
+  of case. A Chocolatey source's password is the name of one of the state's secrets (`password_secret`), never a
+  value.
+- `people` (requirement 24): each name and key once (neither an administrator's name nor a key of the admin list), their
+  computers and secrets the state's, their rights among `jobs` and a session's `screen`, `keyboard`, `files` and
+  `privacy`. `wmanager-sign` signs none until stage 4a-5, where each key comes with its fingerprint typed.
 
 - A secret's hash is the SHA-256 of `wmanager secret v1`, a zero byte, then the company's id (hex), the name, the
   salt (128 random bits, made in `wmanager-sign` for each value) and the value, each with its length first as 4
   bytes, big-endian (`verify.SecretHash`). The salt is kept with the value on the server, not in the state.
-
-The people who are not administrators, with their keys, units and rights, join the state in stage 4.
 
 ### A state's draft
 
@@ -87,10 +120,12 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
 
 ```json
 {"computers": [{"id": "...", "name": "OFFICE-03", "groups": ["office"]}],
+ "default": ["all"], "default_new": [],
  "files": {"groups/office/choco-reqs.txt": "<hash>"},
- "version": {"name": "v1.0.0", "files": {"Provision.ps1": "<hash>"}},
+ "version": {"name": "v1.0.0", "files": {"Provision.ps1": "<hash>"}, "groups": {}},
  "release": "<hash of the release certificate (DER)>",
- "secrets": ["wifi-office"]}
+ "settings": {"update_days": ["Monday"], "...": "every setting, as in the state"},
+ "secrets": ["WifiOffice"], "people": []}
 ```
 
 `wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one
@@ -119,7 +154,7 @@ releases, and says so.
 
 ```json
 {"computers": ["<computer id>"], "groups": ["finance"], "script": "<hash>", "run_as": "system",
- "secrets": ["wifi-office"], "start_after": "<optional>", "valid_for": 86400, "limit": 600}
+ "secrets": ["WifiOffice"], "start_after": "<optional>", "valid_for": 86400, "limit": 600}
 ```
 
 `wmanager-sign` turns the groups into their computers from the state it verified (a computer added to a group
