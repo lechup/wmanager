@@ -345,3 +345,34 @@ func (s *Server) ClearDrafts(company string) {
 		s.t.Fatal(err)
 	}
 }
+
+// ReportEvery is how often a computer's report is written at most (advance the clock by it between reports).
+const ReportEvery = computers.ReportEvery
+
+// Report is what a computer last said it holds and runs, and whether what it holds is proven.
+func (s *Server) Report(id string) (held, applied int64, proven bool) {
+	s.t.Helper()
+	ctx := context.Background()
+	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT held_serial, applied_serial, held_proven FROM computers WHERE id = $1`, id).
+			Scan(&held, &applied, &proven)
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return
+}
+
+// LoseStates drops the company's states, as a backup restored from before them would, and what was proven of
+// the computers' reports.
+func (s *Server) LoseStates(company string) {
+	s.t.Helper()
+	c := storetest.Superuser(s.t, s.Store)
+	ctx := context.Background()
+	if _, err := c.Exec(ctx, `DELETE FROM statements WHERE company_id = $1 AND type = 'state'`, company); err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := c.Exec(ctx, `UPDATE computers SET held_proven = false, reported_at = NULL WHERE company_id = $1`, company); err != nil {
+		s.t.Fatal(err)
+	}
+}

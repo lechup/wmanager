@@ -134,8 +134,9 @@ type Agent struct {
 	MakeDir  func(string) error
 	SwapLock func() (func(), error)
 
-	mu    sync.Mutex // one Step at a time
-	chain *verify.Chain
+	mu       sync.Mutex // one Step at a time
+	chain    *verify.Chain
+	sentHeld string // the held state given to the server when it asked, once each
 }
 
 // Load reads the agent's folder and checks what it holds again: the chain from its first list (the company's id),
@@ -223,9 +224,27 @@ func (a *Agent) checkState(chain *verify.Chain, s verify.Signed, held verify.Pos
 func (a *Agent) Step(ctx context.Context) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial})
+	var ap Applied
+	if read(a.Dir, AppliedFile, &ap) != nil || ap.Admins < 0 || ap.Serial < 0 {
+		ap = Applied{} // none yet: nothing applied
+	}
+	heldHash := ""
+	if a.Held.State != nil {
+		heldHash = statementHash(*a.Held.State)
+	}
+	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial})
 	if err != nil {
 		return false, err
+	}
+	if n.SendHeld && a.Held.State != nil && a.sentHeld != heldHash {
+		// The server doesn't have the state this computer holds (a backup restored?): given once, it counts there;
+		// asked again after a failure
+		if err := a.Client.SendHeld(ctx, *a.Held.State); err != nil {
+			a.Log.Warn("couldn't give the server the state held", "err", err)
+		} else {
+			a.sentHeld = heldHash
+		}
 	}
 	return a.take(n)
 }
