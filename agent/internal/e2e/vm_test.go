@@ -196,11 +196,41 @@ func TestOnWindowsVM(t *testing.T) {
 		!strings.Contains(copied, "access=S-1-5-18,S-1-5-32-544") {
 		t.Fatalf("the verified copy:\n%s", copied)
 	}
-	// An older copy put back is refused
-	refused := ssh(`$m = "$env:ProgramData\wmanager\state\managed\state.json"
-		$s = Get-Content $m -Raw; Set-Content $m ($s -replace '"statement":"', '"statement":"AA'); & 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`)
-	if !strings.Contains(refused, "exit 1") {
-		t.Fatalf("a changed copy verified:\n%s", refused)
+	// An older copy put back is refused: state 3 applied, then state 2's put back
+	ssh(`Copy-Item "$env:ProgramData\wmanager\state\managed\state.json" C:\wmtest\state2.json`)
+	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 3, Server: srv.URL,
+		Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
+		Files:     map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script},
+		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ = key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(admin, company, st)
+	for i := 0; i < 30; i++ {
+		if view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`); strings.Contains(view, `"serial":3`) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if !strings.Contains(view, `"serial":3`) {
+		t.Fatalf("state 3 not applied:\n%s", view)
+	}
+	refused := ssh(`Copy-Item C:\wmtest\state2.json "$env:ProgramData\wmanager\state\managed\state.json" -Force
+		& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`)
+	t.Log(refused)
+	if !strings.Contains(refused, "exit 1") || !strings.Contains(refused, "isn't the state applied") {
+		t.Fatalf("an older copy put back verified:\n%s", refused)
+	}
+	// ... and written again by the agent after the poll under way (50 seconds at most): the copy isn't the one applied
+	// any more
+	for i := 0; i < 45; i++ {
+		if view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`); strings.Contains(view, `"serial":3`) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if !strings.Contains(view, `"serial":3`) {
+		t.Fatalf("the copy not written again:\n%s", view)
 	}
 
 	// Removed: the service, the key, the folder

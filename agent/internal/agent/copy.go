@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/verify"
 )
@@ -47,22 +50,30 @@ func statementHash(s verify.Signed) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Due says whether the state held isn't the one applied yet.
+// Due says whether the state held isn't the one applied yet, or the copy isn't the one applied any more (removed,
+// or put in its place by something else, today's payload say).
 func (a *Agent) Due() bool {
 	if a.Held.State == nil || a.Managed == "" {
 		return false
 	}
 	var ap Applied
-	if read(a.Dir, AppliedFile, &ap) != nil {
+	if read(a.Dir, AppliedFile, &ap) != nil || ap.Hash != statementHash(*a.Held.State) {
 		return true
 	}
-	return ap.Hash != statementHash(*a.Held.State)
+	raw, err := os.ReadFile(filepath.Join(a.Managed, StateFile))
+	if err != nil {
+		return true
+	}
+	var s verify.Signed
+	return json.Unmarshal(raw, &s) != nil || statementHash(s) != ap.Hash
 }
 
 // Apply writes the verified copy of the state held, when it isn't the one applied: every file the computer's groups
-// name, from the copy before when it has it unchanged, else fetched from the server, each checked against its
-// hash; then the copy is put in the place of the one before, whole, and recorded as applied. Until then the copy
-// before stays. It says whether it wrote one.
+// name, kept from an attempt before or taken from the copy before when either has it unchanged, else fetched from
+// the server, each checked against its hash; then the copy is put in the place of the one before, whole (under
+// SwapLock), and recorded as applied. Until then the copy before stays. It says whether it wrote one. A file that
+// can't be fetched leaves those fetched before it in managed.new, for the next attempt: a server withholding one
+// file can't have the others fetched again and again.
 func (a *Agent) Apply(ctx context.Context) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -76,19 +87,20 @@ func (a *Agent) Apply(ctx context.Context) (bool, error) {
 	}
 	files := st.FilesOf(st.ViewOf(a.Identity.Computer))
 	a.restore()
+	a.clean()
 	before := a.copyFiles()
-	stage, old := a.Managed+".new", a.Managed+".old"
-	if err := os.RemoveAll(stage); err != nil {
+	stage := a.Managed + ".new"
+	if err := a.makeDir(stage); err != nil { // what an attempt before left in it stays, checked again as it is taken
 		return false, err
 	}
-	if err := a.makeDir(stage); err != nil {
-		return false, err
-	}
+	os.Remove(filepath.Join(stage, StateFile)) // a stage is never the state applied before it is swapped in
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if err := a.place(ctx, stage, p, files[p], before[p]); err != nil {
-			os.RemoveAll(stage)
 			return false, fmt.Errorf("%s: %w", p, err)
 		}
+	}
+	if err := prune(filepath.Join(stage, FilesFolder), files); err != nil {
+		return false, err
 	}
 	raw, err := json.Marshal(held, json.Deterministic(true))
 	if err != nil {
@@ -97,18 +109,24 @@ func (a *Agent) Apply(ctx context.Context) (bool, error) {
 	if err := writeFile(filepath.Join(stage, StateFile), raw); err != nil {
 		return false, err
 	}
-	// Swapped whole: the copy before is moved aside, the new one in its place, the old one removed
-	if err := os.RemoveAll(old); err != nil {
-		return false, err
+	// Swapped whole, under the payload's lock: the copy before moved aside (by a name of its own: a program started
+	// from it may still hold it), the new one in its place, the one before removed if it can be
+	if a.SwapLock != nil {
+		release, err := a.SwapLock()
+		if err != nil {
+			return false, fmt.Errorf("swapping the copy: %w", err)
+		}
+		defer release()
 	}
+	old := fmt.Sprintf("%s.old-%d", a.Managed, time.Now().UnixNano())
 	if _, err := os.Lstat(a.Managed); err == nil {
 		if err := os.Rename(a.Managed, old); err != nil {
-			return false, err
+			return false, fmt.Errorf("swapping the copy: %w", err)
 		}
 	}
 	if err := os.Rename(stage, a.Managed); err != nil {
 		os.Rename(old, a.Managed)
-		return false, err
+		return false, fmt.Errorf("swapping the copy: %w", err)
 	}
 	os.RemoveAll(old)
 	ap := Applied{Hash: statementHash(held), Admins: st.Admins, Serial: st.Serial}
@@ -119,13 +137,62 @@ func (a *Agent) Apply(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// restore puts the copy before back when a swap was cut short (the new one not yet in its place).
+// restore puts the copy before back when a swap was cut short (the new one not yet in its place): the newest set
+// aside.
 func (a *Agent) restore() {
-	if _, err := os.Lstat(a.Managed); errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Lstat(a.Managed + ".old"); err == nil {
-			os.Rename(a.Managed+".old", a.Managed)
+	if _, err := os.Lstat(a.Managed); !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if olds := a.olds(); len(olds) > 0 {
+		os.Rename(olds[len(olds)-1], a.Managed)
+	}
+}
+
+// clean removes the copies set aside that can be removed now (one a program still held, say).
+func (a *Agent) clean() {
+	for _, o := range a.olds() {
+		os.RemoveAll(o)
+	}
+}
+
+// olds are the copies set aside, oldest first.
+func (a *Agent) olds() []string {
+	found, _ := filepath.Glob(a.Managed + ".old-*")
+	slices.SortFunc(found, func(x, y string) int {
+		var nx, ny int64
+		fmt.Sscanf(strings.TrimPrefix(x, a.Managed+".old-"), "%d", &nx)
+		fmt.Sscanf(strings.TrimPrefix(y, a.Managed+".old-"), "%d", &ny)
+		return cmp.Compare(nx, ny)
+	})
+	return found
+}
+
+// prune removes from a stage's files what the state doesn't name (left by an attempt for another state).
+func prune(dir string, files map[string]string) error {
+	keep := map[string]bool{}
+	for p := range files {
+		keep[filepath.FromSlash(p)] = true
+	}
+	var extra []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if !d.IsDir() && !keep[rel] {
+			extra = append(extra, p)
+		}
+		return nil
+	})
+	for _, p := range extra {
+		if err := os.Remove(p); err != nil {
+			return err
 		}
 	}
+	return err
 }
 
 // copyFiles is the files of the copy there is, by path with their hash, as its state names them (each checked
@@ -146,10 +213,14 @@ func (a *Agent) copyFiles() map[string]string {
 	return st.FilesOf(st.ViewOf(a.Identity.Computer))
 }
 
-// place writes one file of the new copy: from the copy before when it has it with that hash and it still is that
-// file, else fetched; written whole or not at all, and checked against its hash.
+// place writes one file of the new copy: kept when an attempt before wrote it and it still is that file, from the
+// copy before when it has it with that hash and it still is that file, else fetched; written whole or not at all,
+// and checked against its hash.
 func (a *Agent) place(ctx context.Context, stage, path, hash, before string) error {
 	dst := filepath.Join(stage, FilesFolder, filepath.FromSlash(path))
+	if hashOf(dst) == hash {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
@@ -205,6 +276,20 @@ func (a *Agent) makeDir(p string) error {
 		return a.MakeDir(p)
 	}
 	return os.MkdirAll(p, 0o700)
+}
+
+// hashOf is a file's SHA-256 in hex, or "" when it can't be read.
+func hashOf(p string) string {
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func writeFile(p string, b []byte) error {

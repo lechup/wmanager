@@ -128,9 +128,11 @@ type Agent struct {
 	Held     Held
 	Client   *client.Client
 	Log      *slog.Logger
-	// Managed is the verified copy's folder ("" writes none); MakeDir makes it (os.MkdirAll when nil).
-	Managed string
-	MakeDir func(string) error
+	// Managed is the verified copy's folder ("" writes none); MakeDir makes it (os.MkdirAll when nil); SwapLock,
+	// when set, is held while the copy is swapped (the payload's lock, on Windows).
+	Managed  string
+	MakeDir  func(string) error
+	SwapLock func() (func(), error)
 
 	mu    sync.Mutex // one Step at a time
 	chain *verify.Chain
@@ -316,8 +318,13 @@ func (a *Agent) Run(ctx context.Context) error {
 				wait := afterFailure(applyFails)
 				applyFails++
 				applyAt, failedFor = time.Now().Add(wait), statementHash(*a.Held.State)
-				a.Log.Error("couldn't apply the state held; keeping the one applied before", "err", err,
-					"again in", wait.Round(time.Second))
+				if errors.Is(err, ErrKeep) {
+					a.Log.Error("the copy of the state held is in place but couldn't be recorded; trying again", "err", err,
+						"in", wait.Round(time.Second))
+				} else {
+					a.Log.Error("couldn't apply the state held; keeping the one applied before", "err", err,
+						"again in", wait.Round(time.Second))
+				}
 			} else {
 				applyFails = 0
 			}

@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,8 +127,6 @@ func TestVerifiedCopy(t *testing.T) {
 	}
 
 	// An older copy put back, or a state.json changed, is refused: the record is in the agent's folder
-	oldCopy := filepath.Join(t.TempDir(), "old")
-	os.MkdirAll(oldCopy, 0o700)
 	older, _ := os.ReadFile(filepath.Join(a.Managed, StateFile))
 	srv.SubmitState(acme.admin, acme.id, acme.stateWith(t, 4, me, map[string]string{"choco-reqs.txt": list}))
 	a.Step(ctx)
@@ -138,23 +138,119 @@ func TestVerifiedCopy(t *testing.T) {
 	if _, err := Verify(a.Dir, a.Managed); !errors.Is(err, ErrCopy) {
 		t.Fatalf("an older copy put back: %v", err)
 	}
-	os.WriteFile(filepath.Join(a.Managed, StateFile), []byte(strings.Replace(string(older), `"serial":3`, `"serial":4`, 1)), 0o600)
+	// The newest state's statement with a byte changed: its signature doesn't check
+	newest, _ := json.Marshal(*a.Held.State)
+	var changed verify.Signed
+	json.Unmarshal(newest, &changed)
+	changed.Statement = []byte(strings.Replace(string(changed.Statement), `"serial":4`, `"serial":5`, 1))
+	raw, _ := json.Marshal(changed)
+	os.WriteFile(filepath.Join(a.Managed, StateFile), raw, 0o600)
 	if _, err := Verify(a.Dir, a.Managed); !errors.Is(err, ErrCopy) {
 		t.Fatalf("a changed state.json: %v", err)
+	}
+	// The copy not the one applied any more: due, and written again
+	if !a.Due() {
+		t.Fatal("not due with the copy changed")
+	}
+	os.RemoveAll(a.Managed)
+	if ok, err := a.Apply(ctx); err != nil || !ok {
+		t.Fatalf("the copy removed, written again: %v %v", ok, err)
+	}
+	if c, err := Verify(a.Dir, a.Managed); err != nil || c.Serial != 4 {
+		t.Fatalf("written again: %+v %v", c, err)
 	}
 
 	// A swap cut short: the copy before is put back before the next one is made
 	a.Managed = filepath.Join(t.TempDir(), "managed")
 	os.Remove(filepath.Join(a.Dir, AppliedFile))
 	a.Apply(ctx)
-	os.Rename(a.Managed, a.Managed+".old")
+	os.Rename(a.Managed, a.Managed+".old-1")
 	srv.SubmitState(acme.admin, acme.id, acme.stateWith(t, 5, me, map[string]string{"choco-reqs.txt": list}))
 	a.Step(ctx)
 	if ok, err := a.Apply(ctx); err != nil || !ok {
 		t.Fatalf("applied after a swap cut short: %v %v", ok, err)
 	}
-	if _, err := os.Stat(a.Managed + ".old"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the copy before stayed aside")
+	if olds, _ := filepath.Glob(a.Managed + ".old-*"); len(olds) != 0 {
+		t.Fatalf("copies set aside stayed: %v", olds)
+	}
+}
+
+// failing fails the fetches of one file, and counts every file fetched.
+type failing struct {
+	base    http.RoundTripper
+	hash    string
+	fetched map[string]int
+}
+
+func (f *failing) RoundTrip(r *http.Request) (*http.Response, error) {
+	if h, ok := strings.CutPrefix(r.URL.Path, "/api/agent/v1/files/"); ok {
+		f.fetched[h]++
+		if h == f.hash {
+			return nil, errors.New("withheld")
+		}
+	}
+	return f.base.RoundTrip(r)
+}
+
+// A file withheld: those fetched before it are kept for the next attempt, not fetched again; the swap waits for
+// its lock; Run applies the state held on its own.
+func TestVerifiedCopyAttempts(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Managed = filepath.Join(t.TempDir(), "managed")
+	me := []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}}
+	big := srv.File(acme.admin, acme.id, []byte("a large installer, say\n"))
+	small := srv.File(acme.admin, acme.id, []byte("Write-Output 'last'\n"))
+	srv.SubmitState(acme.admin, acme.id, acme.stateWith(t, 1, me, map[string]string{"groups/office/a-setup.exe": big,
+		"groups/office/z.ps1": small}))
+	a.Step(ctx)
+	tr := &failing{base: a.Client.HTTP.Transport, hash: small, fetched: map[string]int{}}
+	a.Client.HTTP.Transport = tr
+	for range 3 {
+		if _, err := a.Apply(ctx); err == nil {
+			t.Fatal("applied with a file withheld")
+		}
+	}
+	if tr.fetched[big] != 1 || tr.fetched[small] != 3 {
+		t.Fatalf("fetched: %v", tr.fetched)
+	}
+	// The lock refused: nothing swapped, nothing fetched again
+	tr.hash = ""
+	locked := errors.New("a run holds it")
+	a.SwapLock = func() (func(), error) { return nil, locked }
+	if _, err := a.Apply(ctx); !errors.Is(err, locked) {
+		t.Fatalf("swapped without the lock: %v", err)
+	}
+	if _, err := Verify(a.Dir, a.Managed); !errors.Is(err, ErrCopy) {
+		t.Fatalf("a copy without the lock: %v", err)
+	}
+	held := 0
+	a.SwapLock = func() (func(), error) { held++; return func() { held-- }, nil }
+	if ok, err := a.Apply(ctx); err != nil || !ok || held != 0 {
+		t.Fatalf("applied with the lock: %v %v %d", ok, err, held)
+	}
+	if tr.fetched[big] != 1 || tr.fetched[small] != 4 {
+		t.Fatalf("fetched: %v", tr.fetched)
+	}
+
+	// Run applies a newer state on its own
+	srv.SubmitState(acme.admin, acme.id, acme.stateWith(t, 2, me, map[string]string{"groups/office/z.ps1": small}))
+	ctx2, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { a.Run(ctx2); close(done) }()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if c, err := Verify(a.Dir, a.Managed); err == nil && c.Serial == 2 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if c, err := Verify(a.Dir, a.Managed); err != nil || c.Serial != 2 || len(c.Files) != 1 {
+		t.Fatalf("Run didn't apply: %+v %v", c, err)
 	}
 }
 
