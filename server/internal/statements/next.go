@@ -121,10 +121,16 @@ func nextState(ctx context.Context, tx pgx.Tx, companyID string, def Defaults, l
 }
 
 // EditNext changes the company's next state, for one of its administrators who saw it as seen (Next.Seen): edit
-// changes the draft, which is then checked as its state will be (verify.StateDraft.Check) and saved. When it isn't
-// as seen any more, nothing is changed: ErrChanged. An error of edit is returned as it is.
+// changes the draft, which is then checked as its state will be (verify.StateDraft.Check) and saved, with the files
+// given (kept by their hash, as PutFile keeps them), all at once: a change refused keeps no file. When it isn't as
+// seen any more, nothing is changed: ErrChanged. An error of edit is returned as it is.
 func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults,
-	edit func(*verify.StateDraft) error) (Next, error) {
+	edit func(*verify.StateDraft) error, files ...[]byte) (Next, error) {
+	for _, f := range files {
+		if len(f) > MaxFile {
+			return Next{}, ErrTooLarge
+		}
+	}
 	var out Next
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
@@ -150,6 +156,13 @@ func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		}
 		if len(body) > MaxDraft {
 			return ErrTooLarge
+		}
+		for _, f := range files {
+			h := sha256.Sum256(f)
+			if _, err := tx.Exec(ctx, `INSERT INTO files (company_id, hash, content) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				companyID, h[:], f); err != nil {
+				return err
+			}
 		}
 		if n.Revision == 0 {
 			tag, err := tx.Exec(ctx, `INSERT INTO next_states (company_id, body, revision, base_admins, base_serial, updated_by)

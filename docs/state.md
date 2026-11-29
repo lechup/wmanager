@@ -53,12 +53,13 @@ provisioning; the computer keeps the name it was provisioned with (a later resto
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator
 edits and `wmanager-sign sign` shows and signs (the draft's format is [Statements: a state's draft](statements.md#a-states-draft),
 with `default`, `default_new`, `settings` and `people` added). Text files are kept on the server by their hash as they
-are saved (`statements.PutFile`); files that aren't text come only from `wmanager-sign add-file`. The editors:
+are saved, in the same transaction as the edit naming them (`statements.EditNext`); files that aren't text come only
+from `wmanager-sign add-file`. The editors:
 
 - **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance.
 - **Computers:** the enrolled ones, with their last contact; each one's groups. One added to the state is shown with
   the first 8 characters of its id, which `wmanager-sign` asks for again.
-- **Package lists:** the common list and each group's, a line at a time, checked as the payload parses them
+- **Package lists:** the common list and each group's, in a text box, checked as the payload parses them
   (`name[@version|@latest] [!noupdate] [!signer="CN"] [| choco arguments]`), with the merge's result shown per
   computer (a group's line replaces the common one; two groups differing: the first wins, with a warning).
 - **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment
