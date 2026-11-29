@@ -56,6 +56,7 @@ $configFile = Join-Path $script:WmRoot 'provision.config.psd1'
 if (Test-Path -LiteralPath $configFile) {
     try { $config = Import-WmConfig $configFile } catch { }
 }
+Use-WmAgentConfig $config   # the administrator account the company's state named, on a computer with the agent
 # Read and confirm before anything changes
 try {
     $journal = @(Read-WmJournal)

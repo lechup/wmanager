@@ -143,15 +143,6 @@ function Install-WmFiles {
     Set-WmFolderAcl -Path $dst -ConfigFile (Join-Path $dst 'provision.config.psd1')
 }
 
-function Write-WmPublicState {
-    param([hashtable]$Config)
-    # Settings without secrets, readable by Notify-User.ps1 (the user account can't read the configuration)
-    $b = Get-WmSetting $Config 'DefaultBrowser' @{}
-    $json = '{"DefaultBrowserProgId":' + (ConvertTo-WmJsonString ([string]$b.ProgId)) +
-            ',"DefaultBrowserName":' + (ConvertTo-WmJsonString ([string]$b.Name)) + '}'
-    [IO.File]::WriteAllText($script:WmPublicState, $json, (New-Object System.Text.UTF8Encoding($false)))
-}
-
 # ---------------------------------------------------------------------------
 # Start
 # ---------------------------------------------------------------------------
@@ -174,6 +165,9 @@ if (-not (Test-Path -LiteralPath $ConfigPath)) {
     Copy-Item -LiteralPath $example -Destination $ConfigPath
 }
 $config = Import-WmConfig $ConfigPath
+# On a computer with wmanager-agent, the settings of the company's state (the administrator account's included,
+# asked for below)
+Use-WmAgentConfig $config
 # A mistake in the management settings stops provisioning before anything changes
 try {
     Test-WmManagementConfig -Config $config -ConfigDir (Split-Path (Resolve-Path -LiteralPath $ConfigPath).Path -Parent)

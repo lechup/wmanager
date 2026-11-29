@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Stav {0} firmy (seznam správců {1}), jak ho ověřil wmanager-agent: {2} souborů.'
     'managed.agent_no_copy'              = 'Žádný stav firmy ověřený wmanager-agentem: nic z něj se nespustí.'
     'managed.agent_waiting'              = 'wmanager-agent zatím nepoužil žádný stav firmy (počítač byl právě zaregistrován nebo ho stav ještě neuvádí): není co spouštět.'
+    'managed.agent_settings'             = 'Používá se nastavení stavu {0} firmy, ne nastavení z konfigurace.'
     'managed.no_verified_copy'           = 'Žádná ověřená verze zdroje správy (nepodařilo se ji stáhnout a kopie neexistuje).'
     'managed.using_last_copy'            = 'Použije se poslední ověřená kopie zdroje správy (manifest {0}).'
     'managed.computer_groups'            = 'Skupiny počítače {0}: {1}.'

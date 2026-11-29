@@ -214,6 +214,9 @@ func TestOnWindowsVM(t *testing.T) {
         "agent=$(Test-WmAgentMode) seconds=$([int]((Get-Date) - $started).TotalSeconds)"
         "scripts=" + ((@($c.Scripts) | ForEach-Object Path) -join ',')
         "packages=" + ((@($c.Requirements) | ForEach-Object Name) -join ',')
+        $cfg = @{ UpdateTime = '06:00' }
+        Use-WmAgentConfig $cfg
+        "update=" + $cfg.UpdateTime + " " + (@($cfg.UpdateDays) -join ',') + " log=" + $cfg.LogRetentionDays
         Invoke-WmGroupScripts -Config @{}
         "done=" + (Get-Content "$env:ProgramData\wmanager\state\scripts-done.txt" -Raw)
     } catch { "error: " + $_ }
@@ -229,7 +232,7 @@ func TestOnWindowsVM(t *testing.T) {
 		Get-Content C:\wmtest\payload\out.txt`)
 	t.Log(ran)
 	for _, want := range []string{"agent=True", "scripts=groups/office/scripts/10-hello.ps1", "packages=vlc",
-		"done=groups/office/scripts/10-hello.ps1"} {
+		"update=12:00 Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday log=90", "done=groups/office/scripts/10-hello.ps1"} {
 		if !strings.Contains(ran, want) {
 			t.Fatalf("the payload on the agent's copy: no %s\n%s", want, ran)
 		}

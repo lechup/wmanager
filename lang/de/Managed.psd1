@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Zustand {0} des Unternehmens (Administratorliste {1}), wie wmanager-agent ihn geprüft hat: {2} Dateien.'
     'managed.agent_no_copy'              = 'Kein von wmanager-agent geprüfter Zustand des Unternehmens: nichts davon wird ausgeführt.'
     'managed.agent_waiting'              = 'wmanager-agent hat noch keinen Zustand des Unternehmens angewendet (der Computer wurde gerade angemeldet, oder der Zustand nennt ihn noch nicht): nichts auszuführen.'
+    'managed.agent_settings'             = 'Die Einstellungen des Zustands {0} des Unternehmens werden verwendet, nicht die der Konfiguration.'
     'managed.no_verified_copy'           = 'Keine geprüfte Version der Verwaltungsquelle (sie konnte nicht heruntergeladen werden und es gibt keine Kopie).'
     'managed.using_last_copy'            = 'Die letzte geprüfte Kopie der Verwaltungsquelle wird verwendet (Manifest {0}).'
     'managed.computer_groups'            = 'Gruppen des Computers {0}: {1}.'

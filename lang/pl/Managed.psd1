@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Stan {0} firmy (lista administratorów {1}), jak sprawdził go wmanager-agent: {2} plików.'
     'managed.agent_no_copy'              = 'Brak stanu firmy sprawdzonego przez wmanager-agent: nic z niego nie zostanie uruchomione.'
     'managed.agent_waiting'              = 'wmanager-agent nie zastosował jeszcze żadnego stanu firmy (komputer dopiero dołączono albo stan jeszcze go nie wymienia): nie ma czego uruchamiać.'
+    'managed.agent_settings'             = 'Używane są ustawienia stanu {0} firmy, nie ustawienia z konfiguracji.'
     'managed.no_verified_copy'           = 'Brak sprawdzonej wersji źródła zarządzania (nie udało się jej pobrać, a kopii nie ma).'
     'managed.using_last_copy'            = 'Używam ostatniej sprawdzonej kopii źródła zarządzania (manifest {0}).'
     'managed.computer_groups'            = 'Grupy komputera {0}: {1}.'

@@ -126,8 +126,12 @@ after `verify`. A computer is the agent's when its program is in `C:\Program Fil
 management source isn't read then, whatever happens to the agent's copy, nor wmanager updated by it (the state's
 version, stage 6). The view is read under the lock the agent swaps its copy under; before the agent has applied a
 state, nothing runs. The package lists are read checked, a group script is checked before it runs as SYSTEM, the
-sign-in, startup and event scripts run from checked copies as today, and the scripts' time limits are the state's;
-the rest of its settings come in 4b-2's next part, its secrets in 4b-3. What the payload does with the content (packages, scripts, jobs,
+sign-in, startup and event scripts run from checked copies as today. The state's settings are the configuration's
+keys for the stages (`Use-WmAgentConfig`, after the configuration is read): the update's days and time (the task
+follows them), Chocolatey's sources (a source's password the value of the secret it names: the configuration's until
+4b-3), the running packages, debloat, privacy, the apps removed, the default browser (set again at each update), the
+administrator account, the logs' days and the time limits. Before a state, or with one the agent refuses, the
+configuration's own. What the payload does with the content (packages, scripts, jobs,
 triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
 user-run scripts' state per person) stays as today.
 

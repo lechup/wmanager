@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Estado {0} da empresa (lista de administradores {1}), tal como o wmanager-agent o verificou: {2} ficheiros.'
     'managed.agent_no_copy'              = 'Nenhum estado da empresa verificado pelo wmanager-agent: nada dele é executado.'
     'managed.agent_waiting'              = 'O wmanager-agent ainda não aplicou nenhum estado da empresa (o computador acabou de ser inscrito, ou o estado ainda não o indica): nada a executar.'
+    'managed.agent_settings'             = 'São usadas as definições do estado {0} da empresa, não as da configuração.'
     'managed.no_verified_copy'           = 'Nenhuma versão verificada da origem de gestão (não foi possível transferi-la e não há cópia).'
     'managed.using_last_copy'            = 'A usar a última cópia verificada da origem de gestão (manifesto {0}).'
     'managed.computer_groups'            = 'Grupos do computador {0}: {1}.'

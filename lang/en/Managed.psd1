@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'State {0} of the company (admin list {1}), as wmanager-agent verified it: {2} files.'
     'managed.agent_no_copy'              = 'No state of the company that wmanager-agent verified: nothing of it runs.'
     'managed.agent_waiting'              = 'wmanager-agent has applied no state of the company yet (the computer was just enrolled, or the state doesn''t list it yet): nothing to run.'
+    'managed.agent_settings'             = 'The settings of the company''s state {0} are used, not the configuration''s.'
     'managed.no_verified_copy'           = 'No verified version of the management source (it could not be downloaded and there is no copy).'
     'managed.using_last_copy'            = 'Using the last verified copy of the management source (manifest {0}).'
     'managed.computer_groups'            = 'Groups of computer {0}: {1}.'

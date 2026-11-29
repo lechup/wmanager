@@ -202,6 +202,60 @@ function Get-WmAgentView {
     }
 }
 
+# The settings of the state wmanager-agent applied, as the configuration's keys: the stages read those
+# (provision.config.psd1's names and shapes). A source's password is the value of the secret it names: the
+# configuration's (Secrets) until 4b-3 brings the state's. Time limits: Get-WmAgentSettings.
+function ConvertTo-WmStateConfig {
+    param([Parameter(Mandatory = $true)]$Settings, [hashtable]$Secrets = @{})
+    $sources = @(foreach ($s in @($Settings.chocolatey_sources)) {
+        if ($null -eq $s) { continue }
+        $pw = ''
+        if ($s.password_secret) {
+            $k = @($Secrets.Keys | Where-Object { $_ -ieq [string]$s.password_secret }) | Select-Object -First 1
+            if ($k) { $pw = [string]$Secrets[$k] }
+        }
+        @{ Name = [string]$s.name; Url = [string]$s.url; Priority = [int]$s.priority; Enabled = [bool]$s.enabled
+           User = [string]$s.user; Password = $pw }
+    })
+    $map = @{}
+    foreach ($p in @($Settings.running_process_map.PSObject.Properties)) { $map[$p.Name] = [string[]]@($p.Value | ForEach-Object { [string]$_ }) }
+    $browser = $null
+    if ($Settings.default_browser.package) {
+        $browser = @{ Package = [string]$Settings.default_browser.package; Name = [string]$Settings.default_browser.name
+                      ProgId = [string]$Settings.default_browser.prog_id }
+    }
+    $d = $Settings.debloat
+    return @{
+        UpdateDays           = [string[]]@($Settings.update_days | ForEach-Object { [string]$_ })
+        UpdateTime           = [string]$Settings.update_time
+        ChocolateyInstallUrl = [string]$Settings.chocolatey_install_url
+        ChocolateySources    = $sources
+        SkipRunningPackages  = [bool]$Settings.skip_running_packages
+        RunningProcessMap    = $map
+        RerunDebloat         = [bool]$Settings.rerun_debloat
+        Debloat              = @{ RemoveApps = [bool]$d.remove_apps; OneDrive = [bool]$d.onedrive; Policies = [bool]$d.policies; Edge = [bool]$d.edge }
+        Privacy              = [bool]$Settings.privacy
+        RemoveAppx           = [string[]]@($Settings.remove_appx | ForEach-Object { [string]$_ })
+        DefaultBrowser       = $browser
+        AdminAccount         = [string]$Settings.admin_account
+        LogRetentionDays     = [int]$Settings.log_retention_days
+    }
+}
+
+# On a computer with wmanager-agent, the configuration takes the settings of the state it applied, in place: what
+# the stages read is the company's signed settings, not the ones written at the computer. Before a state, or when
+# the agent refuses its copy (which the content then says), the configuration's own.
+function Use-WmAgentConfig {
+    param([Parameter(Mandatory = $true)][hashtable]$Config)
+    if (-not (Test-WmAgentMode) -or (Test-WmAgentWaiting)) { return }
+    try { $view = Get-WmAgentView -Again } catch { return }
+    $secrets = @{}
+    try { $secrets = Get-WmSecrets $Config } catch { }
+    $from = ConvertTo-WmStateConfig -Settings $view.Settings -Secrets $secrets
+    foreach ($k in @($from.Keys)) { $Config[$k] = $from[$k] }
+    Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
+}
+
 # Runs `wmanager-agent verify` (as SYSTEM, as every run of the payload is): its exit code, output and errors.
 function Invoke-WmAgentVerify {
     $psi = New-Object System.Diagnostics.ProcessStartInfo

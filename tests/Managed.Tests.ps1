@@ -1022,7 +1022,14 @@ Describe 'The state wmanager-agent applied' {
             param([hashtable]$Files, [string[]]$Groups = @('office'), [bool]$Listed = $true)
             $view = [ordered]@{ hash = ('c' * 64); admins = 2; serial = 7; computer = ('d' * 64); name = 'OFFICE-01'; listed = $Listed
                                 groups = $Groups; files = $Files; version = @{ name = 'v1.0.0'; files = @{} }
-                                settings = @{ script_timeout_minutes = 7; job_timeout_minutes = 3; update_time = '12:00' } }
+                                settings = [ordered]@{ update_days = @('Monday', 'Friday'); update_time = '08:30'
+                                    chocolatey_install_url = 'https://community.chocolatey.org/install.ps1'
+                                    chocolatey_sources = @(@{ name = 'chocolatey'; url = 'https://community.chocolatey.org/api/v2/'; priority = 0; enabled = $false; user = ''; password_secret = '' },
+                                                           @{ name = 'nexus'; url = '\\files\choco'; priority = 1; enabled = $true; user = 'builder'; password_secret = 'NexusPassword' })
+                                    skip_running_packages = $false; running_process_map = @{ rustdesk = @(); vlc = @('vlc', 'vlc helper') }
+                                    rerun_debloat = $true; debloat = @{ remove_apps = $true; onedrive = $false; policies = $true; edge = $true }
+                                    privacy = $true; remove_appx = @('Microsoft.BingNews'); default_browser = @{ package = 'firefox'; name = 'Firefox'; prog_id = 'FirefoxURL' }
+                                    admin_account = 'wmadmin'; log_retention_days = 30; script_timeout_minutes = 7; job_timeout_minutes = 3 } }
             return ($view | ConvertTo-Json -Depth 5)
         }
     }
@@ -1124,6 +1131,43 @@ Describe 'The state wmanager-agent applied' {
         $r = Invoke-WmGroupRun -Item $item -File (Get-WmContentPath $item.Path) -Run $run -Vars @{} -Secrets @{} -TimeoutMinutes 1 -Copies @{}
         $r.NotRun | Should -Not -BeNullOrEmpty
         Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
+    }
+
+    It 'gives the configuration the state''s settings, in its keys and shapes, its source''s password from the secret it names' {
+        $cfg = @{ UpdateTime = '06:00'; UpdateDays = @('Sunday'); AdminAccount = 'local'; Secrets = @{ NexusPassword = 'n3xus-Pw' } }
+        Use-WmAgentConfig $cfg
+        $cfg.UpdateTime | Should -Be '08:30'
+        @($cfg.UpdateDays) | Should -Be @('Monday', 'Friday')
+        $cfg.AdminAccount | Should -Be 'wmadmin'
+        $cfg.LogRetentionDays | Should -Be 30
+        $cfg.SkipRunningPackages | Should -BeFalse
+        @($cfg.ChocolateySources).Count | Should -Be 2
+        $cfg.ChocolateySources[0].Enabled | Should -BeFalse
+        $cfg.ChocolateySources[1].Url | Should -Be '\\files\choco'
+        $cfg.ChocolateySources[1].Password | Should -Be 'n3xus-Pw'
+        $cfg.ChocolateySources[1].Priority | Should -Be 1
+        @($cfg.RunningProcessMap['rustdesk']).Count | Should -Be 0
+        @($cfg.RunningProcessMap['vlc']) | Should -Be @('vlc', 'vlc helper')
+        $cfg.Debloat.OneDrive | Should -BeFalse
+        $cfg.Debloat.RemoveApps | Should -BeTrue
+        @($cfg.RemoveAppx) | Should -Be @('Microsoft.BingNews')
+        $cfg.DefaultBrowser.ProgId | Should -Be 'FirefoxURL'
+        # Without a state, or with one the agent refuses: the configuration's own
+        $own = @{ UpdateTime = '06:00' }
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 1; Output = ''; Errors = 'refused' } }
+        Use-WmAgentConfig $own
+        $own.UpdateTime | Should -Be '06:00'
+        Remove-Item -LiteralPath (Join-Path $script:WmManagedDir 'state.json')
+        Use-WmAgentConfig $own
+        $own.Keys.Count | Should -Be 1
+    }
+
+    It 'leaves a computer without the agent to its configuration' {
+        Mock Test-WmAgentMode { $false }
+        $own = @{ UpdateTime = '06:00' }
+        Use-WmAgentConfig $own
+        $own.UpdateTime | Should -Be '06:00'
+        Should -Invoke Invoke-WmAgentVerify -Times 0 -Exactly
     }
 
     It 'asks the agent again for the groups at startup, which waits for its state' {
