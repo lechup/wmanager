@@ -664,60 +664,120 @@ func (a *App) fileLines(ctx context.Context, s *session, c api.Company, h *home.
 		// A file that isn't text can't be shown: one comes only with add-file, from the administrator's own disk.
 		return []string{head + " " + a.t("state.binary", len(content))}, false
 	}
-	shown := crlf(content) // a script's CRLF line ends as plain line ends; a lone CR stays shown as one
-	newLines := strings.Split(strings.TrimSuffix(string(shown), "\n"), "\n")
+	t := textOf(content)
+	noted := func(out []string) []string { // the encoding's note, below the head
+		if note := a.encodingNote(path, content); note != "" {
+			return append([]string{out[0], "    " + note}, out[1:]...)
+		}
+		return out
+	}
 	if before == "" {
 		// A copy of an item of the library: shown as its changes from the item of this wmanager-sign's own release
-		// (its settings, mostly), the server's word not taken for what the item is
+		// (its settings, mostly), the server's word not taken for what the item is; only in a folder that runs it
+		// as the item's kind (a sign-in script among the startup scripts would run as SYSTEM)
 		if name, rev, _, ok := library.Header(content); ok {
-			if it, found := library.Find(name); found && it.Revision == rev {
-				return a.diffLines(head+" "+a.t("state.library", show.Visible(it.Name), rev), it.Text, content), true
-			} else if found {
+			if it, found := library.Find(name); found && it.Revision == rev && library.KindOf(path) == it.Kind {
+				return noted(a.diffLines(head+" "+a.t("state.library", show.Visible(it.Name), rev), it.Text, content)), true
+			} else if found && it.Revision != rev {
 				head += " " + a.t("state.libraryother", show.Visible(it.Name), rev, it.Revision)
+			} else if found {
+				where := it.Folder
+				if it.Kind == "job" {
+					where = "jobs/hourly, jobs/daily, jobs/weekly"
+				}
+				head += " " + a.t("state.libraryfolder", show.Visible(it.Name), rev, where)
 			}
 		}
-		out := []string{head + " " + a.t("state.lines", len(newLines))}
-		for i, l := range show.Lines(string(shown)) {
-			out = append(out, fmt.Sprintf("    %4d + %s", i+1, l))
-		}
-		return out, true
+		return noted(t.whole(head + " " + a.t("state.lines", len(t.lines)))), true
 	}
 	old, err := a.fetch(ctx, s, c, before)
 	if err != nil || !isText(old) {
 		// The old content is gone from the server, or wasn't text: the new one is shown whole.
-		out := []string{head + " " + a.t("state.lines", len(newLines)) + " " + a.t("state.noold")}
-		for i, l := range show.Lines(string(shown)) {
-			out = append(out, fmt.Sprintf("    %4d + %s", i+1, l))
-		}
-		return out, true
+		return noted(t.whole(head + " " + a.t("state.lines", len(t.lines)) + " " + a.t("state.noold"))), true
 	}
-	return a.diffLines(head, old, content), true
+	return noted(a.diffLines(head, old, content)), true
 }
 
-// crlf is a text with its CRLF line ends as LF, for showing it.
-func crlf(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+// encodingNote says a script without a BOM that isn't plain ASCII: Windows PowerShell 5.1 reads it in the
+// computer's ANSI code page, not as the UTF-8 shown here.
+func (a *App) encodingNote(path string, content []byte) string {
+	if !strings.HasSuffix(strings.ToLower(path), ".ps1") || bytes.HasPrefix(content, []byte("\xef\xbb\xbf")) {
+		return ""
+	}
+	for _, b := range content {
+		if b >= 0x80 {
+			return a.t("state.nobom")
+		}
+	}
+	return ""
+}
 
-// diffLines is a file's changes from another: their count, then the changed lines with two around each; a change
-// of the line ends alone (CRLF and LF) is said.
+// text is a file's lines as wmanager-sign compares and shows them: split at LF with each line's CR kept, so a change
+// of a line's end is a change of that line. A line is shown without the CR of its line end in a file whose every
+// line ends in CRLF (a script's, as Windows PowerShell 5.1 has it); any other CR is shown (<U+000D>).
+type text struct {
+	lines []string
+	ends  string // "CRLF", "LF", "CRLF+LF", or "" with no line end
+	open  bool   // the last line has no line end
+}
+
+func textOf(b []byte) text {
+	t := text{lines: strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), open: !bytes.HasSuffix(b, []byte("\n"))}
+	switch n, cr := bytes.Count(b, []byte("\n")), bytes.Count(b, []byte("\r\n")); {
+	case n == 0:
+	case cr == n:
+		t.ends = "CRLF"
+	case cr == 0:
+		t.ends = "LF"
+	default:
+		t.ends = "CRLF+LF"
+	}
+	return t
+}
+
+// shown is the line of a number (from 1), as it's shown.
+func (t text) shown(num int) string {
+	l := t.lines[num-1]
+	if t.ends == "CRLF" && !(t.open && num == len(t.lines)) {
+		l = strings.TrimSuffix(l, "\r")
+	}
+	return show.Visible(l)
+}
+
+// whole is the file whole, after its head.
+func (t text) whole(head string) []string {
+	out := []string{head}
+	for i := range t.lines {
+		out = append(out, fmt.Sprintf("    %4d + %s", i+1, t.shown(i+1)))
+	}
+	return out
+}
+
+// diffLines is a file's changes from another: their count, then the changed lines with two around each; a change of
+// the last line's end, or of how the lines end (CRLF, LF), is said.
 func (a *App) diffLines(head string, old, content []byte) []string {
-	o, n := crlf(old), crlf(content)
-	oldLines := strings.Split(strings.TrimSuffix(string(o), "\n"), "\n")
-	newLines := strings.Split(strings.TrimSuffix(string(n), "\n"), "\n")
-	edits := diff.Lines(oldLines, newLines)
+	o, n := textOf(old), textOf(content)
+	edits := diff.Lines(o.lines, n.lines)
 	added, removed := diff.Count(edits)
 	out := []string{fmt.Sprintf("%s (+%d -%d)", head, added, removed)}
-	if bytes.HasSuffix(o, []byte("\n")) != bytes.HasSuffix(n, []byte("\n")) {
+	if o.open != n.open {
 		out = append(out, "    "+a.t("state.newline"))
 	}
-	if bytes.Count(old, []byte("\r\n")) != bytes.Count(content, []byte("\r\n")) && bytes.Equal(o, n) {
-		out = append(out, "    "+a.t("state.lineends"))
+	if o.ends != "" && n.ends != "" && o.ends != n.ends {
+		out = append(out, "    "+a.t("state.lineends", o.ends, n.ends))
 	}
 	for i, hunk := range diff.Hunks(edits, 2) {
 		if i > 0 {
 			out = append(out, "    ...")
 		}
 		for _, e := range hunk {
-			out = append(out, fmt.Sprintf("    %4d %c %s", e.Num, e.Op, show.Visible(e.Line)))
+			var l string
+			if e.Op == diff.Add {
+				l = n.shown(e.Num)
+			} else {
+				l = o.shown(e.Num) // a removed line, or one the same in both, by its number in the old text
+			}
+			out = append(out, fmt.Sprintf("    %4d %c %s", e.Num, e.Op, l))
 		}
 	}
 	return out

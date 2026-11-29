@@ -2472,6 +2472,9 @@ func TestLibraryInThePanel(t *testing.T) {
 	if !strings.Contains(owner.last, "<code>power</code>") || !strings.Contains(owner.last, "<code>system-report</code>") {
 		t.Fatal("the library's items")
 	}
+	if defender, _ := library.Find("check-defender"); !strings.Contains(owner.last, fmt.Sprintf(`<code>check-defender</code> <span class="muted">(revision %d)</span>`, defender.Revision)) {
+		t.Fatal("an item's revision isn't the library's")
+	}
 	// Copied as it is, where tools/groups.ps1 enable would put it; once
 	post("/library/add", url.Values{"group": {"office"}, "name": {"power"}})
 	post("/library/add", url.Values{"group": {"office"}, "name": {"system-report"}, "every": {"weekly"}})
@@ -2502,9 +2505,35 @@ func TestLibraryInThePanel(t *testing.T) {
 	if !strings.Contains(owner.last, fmt.Sprintf("revision 0; the library has revision %d", power.Revision)) {
 		t.Fatal("an older copy isn't said so")
 	}
-	// A person sees nothing
+	// An item the library hasn't, and a folder whose numbers are used up, are refused
+	if code, _ := post("/library/add", url.Values{"group": {"office"}, "name": {"no-such-item"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "The library has no such item") {
+		t.Fatalf("an unknown item: %d", code)
+	}
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Files["groups/office/logon/95-last.ps1"] = hex.EncodeToString(oh[:])
+			return nil
+		}, old); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(base + "/library?group=office")
+	if code, _ := post("/library/add", url.Values{"group": {"office"}, "name": {"network-drive"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "reach number 99") {
+		t.Fatalf("no number left: %d", code)
+	}
+	// A person sees nothing, and adds nothing
 	person := e.person(owner, "person@example.com", acme, "person")
 	if code, _ := person.get(base + "/library?group=office"); code != http.StatusForbidden {
 		t.Fatalf("a person sees the library: %d", code)
+	}
+	if code, _ := person.post(base+"/library/add", url.Values{"group": {"office"}, "name": {"check-defender"}}); code != http.StatusForbidden {
+		t.Fatalf("a person adds an item: %d", code)
+	}
+	n, _ = statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults())
+	for p := range n.Draft.Files {
+		if strings.Contains(p, "check-defender") || strings.Contains(p, "network-drive") {
+			t.Fatalf("%s added", p)
+		}
 	}
 }

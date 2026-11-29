@@ -130,8 +130,12 @@ Files:
   here with `add-file` (see below).
 - A new file that is a copy of an item of the library (its first line, `# wmanager library: <name>, revision <n>`)
   is shown as its changes from the item of the same revision in this `wmanager-sign`'s own release (its settings,
-  mostly), not taken from the server; one of another revision is shown whole, and said so. A script's CRLF line ends
-  are shown as plain line ends, and a change of the line ends alone is said.
+  mostly), not taken from the server. One of another revision, or in a folder that runs it as another kind (a
+  sign-in script among the startup scripts would run as SYSTEM), is shown whole, and said so.
+- Lines are compared with their line ends: a line whose end changes (CRLF, LF) is shown changed, and a change of how
+  a file's lines end is said. In a file whose every line ends in CRLF (a script's, as Windows PowerShell 5.1 has it)
+  the line ends aren't shown; any other CR is (`<U+000D>`). A script without a BOM that isn't plain ASCII is said so:
+  Windows PowerShell 5.1 reads it in the computer's ANSI code page, not as the UTF-8 shown.
 - The difference is from the newer of the state it verified and the one it signed itself, which it keeps even
   when the server doesn't show it. When the computers report a newer state than either, it signs nothing. When
   some computers may have another state (one signed by an administrator removed since, or one signed here that

@@ -102,6 +102,31 @@ func Items() []Item {
 	return out
 }
 
+// KindOf is the kind a group's script runs as by its folder, as the payload runs it (folders and .ps1 regardless of
+// case, as Windows has them): script, job, logon, startup or event; "" for a file that doesn't run.
+func KindOf(p string) string {
+	parts := strings.Split(p, "/")
+	if len(parts) < 4 || !strings.EqualFold(parts[0], "groups") || !strings.HasSuffix(strings.ToLower(p), ".ps1") {
+		return ""
+	}
+	switch rest := parts[2:]; len(rest) {
+	case 2:
+		switch strings.ToLower(rest[0]) {
+		case "scripts":
+			return "script"
+		case "logon", "startup":
+			return strings.ToLower(rest[0])
+		case "events":
+			return "event"
+		}
+	case 3:
+		if every := strings.ToLower(rest[1]); strings.EqualFold(rest[0], "jobs") && (every == "hourly" || every == "daily" || every == "weekly") {
+			return "job"
+		}
+	}
+	return ""
+}
+
 // Find is the item of a name (regardless of case), as this release has it.
 func Find(name string) (Item, bool) {
 	i := slices.IndexFunc(Items(), func(it Item) bool { return strings.EqualFold(it.Name, name) })

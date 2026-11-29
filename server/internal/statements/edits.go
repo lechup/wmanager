@@ -420,9 +420,6 @@ func RemoveFile(d *verify.StateDraft, group, path string) error {
 
 // --- the library
 
-// ErrHasItem is a group that has a copy of the library's item already (of any revision).
-var ErrHasItem = errors.New("statements: the group has a copy of that item")
-
 // ErrNoRoom is a group's folder whose scripts' numbers reach 99: one more would sort before the rest.
 var ErrNoRoom = errors.New("statements: the folder's scripts' numbers reach 99")
 

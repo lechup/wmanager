@@ -544,4 +544,31 @@ func TestLibraryCopy(t *testing.T) {
 	if want := fmt.Sprintf("(the library's power, revision %d; this wmanager-sign has revision %d: shown whole)", power.Revision+1, power.Revision); !strings.Contains(out, want) {
 		t.Errorf("no %q:\n%.3000s", want, out)
 	}
+
+	// What a copy can't hide: a folder that runs it as another kind (a sign-in script among the startup ones runs
+	// as SYSTEM), its line ends, its BOM, its first line in capitals, a lone CR
+	drive, _ := library.Find("network-drive")
+	lf := strings.ReplaceAll(changed, "\r\n", "\n")
+	noBOM := strings.TrimPrefix(string(power.Text), "\ufeff") + "Write-Output '\u2014'\r\n"
+	caps := strings.Replace(string(power.Text), "# wmanager library: ", "# WMANAGER LIBRARY: ", 1)
+	cr := "\ufeffWrite-Output 'a'\r\nWrite-Output 'b'\rRemove-Item C:\\x\r\n"
+	srv.Draft(w.anna.account, acme, "state", draft(nil, map[string]string{
+		"groups/office/scripts/10-power.ps1": srv.File(w.anna.account, acme, []byte(lf)), "groups/office/scripts/20-power-next.ps1": otherCopy,
+		"groups/office/startup/network-drive.ps1": srv.File(w.anna.account, acme, drive.Text),
+		"groups/office/scripts/30-nobom.ps1":      srv.File(w.anna.account, acme, []byte(noBOM)),
+		"groups/office/scripts/40-caps.ps1":       srv.File(w.anna.account, acme, []byte(caps)),
+		"groups/office/scripts/50-cr.ps1":         srv.File(w.anna.account, acme, []byte(cr))}))
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	n := len(strings.Split(strings.TrimSuffix(changed, "\r\n"), "\r\n"))
+	for _, want := range []string{
+		fmt.Sprintf("~ groups/office/scripts/10-power.ps1 (+%d -%d)", n, n), "(the line ends change: CRLF before, LF now;",
+		fmt.Sprintf("+ groups/office/startup/network-drive.ps1 (the library's network-drive, revision %d, isn't run from this folder (it goes in logon): shown whole)", drive.Revision),
+		"30-nobom.ps1 (a copy of the library's power", "No BOM and not plain ASCII", "1 - <U+FEFF># wmanager library: power",
+		"40-caps.ps1 (a copy of the library's power", "1 + <U+FEFF># WMANAGER LIBRARY: power",
+		"2 + Write-Output 'b'<U+000D>Remove-Item C:\\x",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%.6000s", want, out)
+		}
+	}
 }

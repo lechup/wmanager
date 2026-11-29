@@ -8,7 +8,7 @@
 {{$id := .Company.ID}}{{$group := .Group}}{{$seen := .Next.Seen}}
 <table>
   <thead><tr><th>{{t "library.item"}}</th><th>{{t "scripts.when"}}</th><th>{{t "library.copy"}}</th><th></th></tr></thead>
-  <tbody>{{range .Items}}<tr><td><code>{{.Name}}</code> <span class="muted">({{t "library.revision" .Revision}})</span><br>{{.Summary}}</td>
+  <tbody>{{range .Items}}<tr><td><code>{{.Name}}</code> <span class="muted">({{t "library.revision" .Item.Revision}})</span><br>{{.Summary}}</td>
   <td>{{t (print "scripts.folder." .Folder)}}</td>
   <td>{{if .Copy}}<a href="/c/{{$id}}/state/script?group={{$group}}&amp;path={{.Copy}}">{{.Copy}}</a>{{if lt .Revision .Item.Revision}}<br><span class="error">{{t "library.older" .Revision .Item.Revision}}</span>{{end}}{{else}}<span class="muted">{{t "library.nocopy"}}</span>{{end}}</td>
   <td>{{if not .Copy}}<form method="post" action="/c/{{$id}}/state/library/add" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">

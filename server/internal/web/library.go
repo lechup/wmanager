@@ -52,7 +52,11 @@ func (s *Server) showLibrary(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	copies := s.copies(r, ses, c, n.Draft, g)
+	copies, err := s.copies(r, ses, c, n.Draft, g)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	p := LibraryPage{Company: c, Next: n, Group: g, Flash: f}
 	for _, it := range library.Items() {
 		row := LibraryRow{Item: it}
@@ -69,26 +73,26 @@ type libraryCopy struct {
 	revision int
 }
 
-// copies are a group's copies of library items, by the item's name in lower case.
-func (s *Server) copies(r *http.Request, ses auth.Session, c accounts.Company, d verify.StateDraft, group string) map[string]libraryCopy {
-	out := map[string]libraryCopy{}
+// copies are a group's copies of library items, by the item's name in lower case: its scripts read at once.
+func (s *Server) copies(r *http.Request, ses auth.Session, c accounts.Company, d verify.StateDraft, group string) (map[string]libraryCopy, error) {
+	var scripts []statements.ScriptFile
+	var hashes [][32]byte
 	for _, f := range statements.GroupFiles(d, group) {
-		if f.Folder == "" {
-			continue
+		if h, err := hex.DecodeString(d.Files[f.Path]); f.Folder != "" && err == nil && len(h) == 32 {
+			scripts, hashes = append(scripts, f), append(hashes, [32]byte(h))
 		}
-		h, err := hex.DecodeString(d.Files[f.Path])
-		if err != nil || len(h) != 32 {
-			continue
-		}
-		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
-		if err != nil {
-			continue
-		}
-		if name, rev, _, ok := library.Header(content); ok {
+	}
+	contents, err := statements.Files(r.Context(), s.Store, ses.AccountID, c.ID, hashes)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]libraryCopy{}
+	for i, f := range scripts {
+		if name, rev, _, ok := library.Header(contents[hashes[i]]); ok {
 			out[strings.ToLower(name)] = libraryCopy{path: f.Path, revision: rev}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // addLibrary copies an item into a group: once (a copy of it there, of any revision, refuses it), as UTF-8 with a
@@ -109,7 +113,12 @@ func (s *Server) addLibrary(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	if !ok {
 		return
 	}
-	if _, there := s.copies(r, ses, c, n.Draft, group)[strings.ToLower(it.Name)]; there {
+	copies, err := s.copies(r, ses, c, n.Draft, group)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if _, there := copies[strings.ToLower(it.Name)]; there {
 		show(&Flash{Key: "editor.hasitem"})
 		return
 	}

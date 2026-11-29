@@ -2,6 +2,9 @@ package library
 
 import (
 	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,6 +31,43 @@ func TestItems(t *testing.T) {
 	}
 	if j, ok := Find("system-report"); !ok || j.Kind != "job" || j.Every != "daily" || j.Folder != "jobs/daily" {
 		t.Fatalf("system-report: %+v", j)
+	}
+}
+
+// Every item of the library's folder is built in (the embed patterns name its folders: one added needs naming).
+func TestAllBuiltIn(t *testing.T) {
+	in := map[string]bool{}
+	for _, it := range Items() {
+		in[it.Path] = true
+	}
+	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ps1") {
+			return err
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if _, _, _, ok := Header(raw); ok && !in["library/"+filepath.ToSlash(p)] {
+			t.Errorf("%s isn't built in, or not in a folder Items reads", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKindOf(t *testing.T) {
+	for p, want := range map[string]string{
+		"groups/office/scripts/10-power.ps1": "script", "groups/office/Scripts/10-power.PS1": "script",
+		"groups/office/jobs/daily/x.ps1": "job", "groups/office/JOBS/Weekly/x.ps1": "job", "groups/office/jobs/monthly/x.ps1": "",
+		"groups/office/logon/x.ps1": "logon", "groups/office/startup/x.ps1": "startup", "groups/office/events/x.ps1": "event",
+		"groups/office/files/x.ps1": "", "groups/office/scripts/x.txt": "", "groups/office/scripts/a/x.ps1": "", "scripts/x.ps1": "",
+	} {
+		if got := KindOf(p); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
 	}
 }
 
