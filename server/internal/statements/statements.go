@@ -170,6 +170,38 @@ func File(ctx context.Context, s *store.Store, accountID, companyID string, hash
 	return content, err
 }
 
+// Files is files of the company by their hashes, for one of its members, in one query: those kept as text (in the
+// database); one added with add-file isn't among them.
+func Files(ctx context.Context, s *store.Store, accountID, companyID string, hashes [][32]byte) (map[[32]byte][]byte, error) {
+	out := map[[32]byte][]byte{}
+	if len(hashes) == 0 {
+		return out, nil
+	}
+	want := make([][]byte, len(hashes))
+	for i := range hashes {
+		want[i] = hashes[i][:]
+	}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT hash, content FROM files WHERE company_id = $1 AND hash = ANY($2)`, companyID, want)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var h, content []byte
+			if err := rows.Scan(&h, &content); err != nil {
+				return err
+			}
+			out[[32]byte(h)] = content
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // NewestState is the company's state with the highest serial, for one of its members; nil when there is none.
 func NewestState(ctx context.Context, s *store.Store, accountID, companyID string) (*verify.Signed, error) {
 	var out *verify.Signed

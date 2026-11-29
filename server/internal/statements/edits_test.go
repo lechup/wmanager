@@ -187,3 +187,28 @@ func TestScriptEdits(t *testing.T) {
 		t.Fatalf("a file removed: %v", err)
 	}
 }
+
+// A library item's copy goes where tools/groups.ps1 enable puts one.
+func TestLibraryPath(t *testing.T) {
+	h := strings.Repeat("a", 64)
+	d := verify.StateDraft{Files: map[string]string{"groups/Office/scripts/10-x.ps1": h, "groups/office/scripts/25-y.ps1": h,
+		"groups/office/logon/notes.ps1": h}}.Filled()
+	for _, c := range []struct{ kind, every, name, folder, want string }{
+		{"script", "", "power", "scripts", "groups/Office/scripts/30-power.ps1"},
+		{"logon", "", "network-drive", "logon", "groups/Office/logon/10-network-drive.ps1"},
+		{"job", "", "system-report", "jobs/daily", "groups/Office/jobs/daily/system-report.ps1"},
+		{"job", "weekly", "system-report", "jobs/daily", "groups/Office/jobs/weekly/system-report.ps1"},
+		{"event", "", "on-network", "events", "groups/Office/events/on-network.ps1"},
+	} {
+		if got, err := LibraryPath(d, "office", c.kind, c.every, c.name, c.folder); err != nil || got != c.want {
+			t.Errorf("%s: %q %v, want %q", c.name, got, err, c.want)
+		}
+	}
+	if _, err := LibraryPath(d, "office", "job", "monthly", "x", "jobs/daily"); !errors.Is(err, ErrNoFolder) {
+		t.Fatalf("a schedule that isn't one: %v", err)
+	}
+	d.Files["groups/office/scripts/95-z.ps1"] = h
+	if _, err := LibraryPath(d, "office", "script", "", "power", "scripts"); !errors.Is(err, ErrNoRoom) {
+		t.Fatalf("no number left: %v", err)
+	}
+}

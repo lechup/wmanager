@@ -1,0 +1,93 @@
+package library
+
+import (
+	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestItems(t *testing.T) {
+	items := Items()
+	if len(items) < 5 {
+		t.Fatalf("%d items", len(items))
+	}
+	names := map[string]bool{}
+	for _, it := range items {
+		if names[strings.ToLower(it.Name)] {
+			t.Errorf("%s twice", it.Name)
+		}
+		names[strings.ToLower(it.Name)] = true
+		if it.Revision < 1 || it.Summary == "" || it.Folder == "" || !bytes.HasPrefix(it.Text, []byte("\ufeff# wmanager library: ")) ||
+			!bytes.HasSuffix(it.Text, []byte("\r\n")) || bytes.Contains(bytes.ReplaceAll(it.Text, []byte("\r\n"), nil), []byte("\n")) {
+			t.Errorf("%s: %+v", it.Name, it)
+		}
+	}
+	p, ok := Find("POWER")
+	if !ok || p.Kind != "script" || p.Folder != "scripts" {
+		t.Fatalf("power: %+v %v", p, ok)
+	}
+	if j, ok := Find("system-report"); !ok || j.Kind != "job" || j.Every != "daily" || j.Folder != "jobs/daily" {
+		t.Fatalf("system-report: %+v", j)
+	}
+}
+
+// Every item of the library's folder is built in (the embed patterns name its folders: one added needs naming).
+func TestAllBuiltIn(t *testing.T) {
+	in := map[string]bool{}
+	for _, it := range Items() {
+		in[it.Path] = true
+	}
+	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ps1") {
+			return err
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if _, _, _, ok := Header(raw); ok && !in["library/"+filepath.ToSlash(p)] {
+			t.Errorf("%s isn't built in, or not in a folder Items reads", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKindOf(t *testing.T) {
+	for p, want := range map[string]string{
+		"groups/office/scripts/10-power.ps1": "script", "groups/office/Scripts/10-power.PS1": "script",
+		"groups/office/jobs/daily/x.ps1": "job", "groups/office/JOBS/Weekly/x.ps1": "job", "groups/office/jobs/monthly/x.ps1": "",
+		"groups/office/logon/x.ps1": "logon", "groups/office/startup/x.ps1": "startup", "groups/office/events/x.ps1": "event",
+		"groups/office/files/x.ps1": "", "groups/office/scripts/x.txt": "", "groups/office/scripts/a/x.ps1": "", "scripts/x.ps1": "",
+	} {
+		if got := KindOf(p); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
+	}
+}
+
+func TestHeaderAndCopy(t *testing.T) {
+	name, rev, summary, ok := Header([]byte("\ufeff# wmanager library: power, revision 12\r\n# Power: the plan.\r\nrest"))
+	if !ok || name != "power" || rev != 12 || summary != "Power: the plan." {
+		t.Fatalf("%q %d %q %v", name, rev, summary, ok)
+	}
+	if _, _, _, ok := Header([]byte("# WMANAGER LIBRARY: power, revision 1")); !ok {
+		t.Error("the first line in capitals not read, as tools/groups.ps1 reads it")
+	}
+	for _, bad := range []string{"# wmanager library: a b, revision 1", "# wmanager library: power", "Write-Output 1"} {
+		if _, _, _, ok := Header([]byte(bad)); ok {
+			t.Errorf("%q read as an item", bad)
+		}
+	}
+	if got := Copy([]byte("a\nb\r\nc")); string(got) != "\ufeffa\r\nb\r\nc\r\n" {
+		t.Fatalf("%q", got)
+	}
+	if got := Copy([]byte("\ufeffa\r\n")); string(got) != "\ufeffa\r\n" {
+		t.Fatalf("%q", got)
+	}
+}

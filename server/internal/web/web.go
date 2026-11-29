@@ -92,6 +92,7 @@ var funcs = template.FuncMap{
 	"time": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"b64":  func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
 	"join": func(xs []string) string { return strings.Join(xs, ", ") },
+	"list": func(xs ...string) []string { return xs },
 	"keyfp": func(id string) string {
 		if len(id) < 32 {
 			return id
@@ -156,6 +157,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/state/script", s.full(s.scriptPage))
 	mux.HandleFunc("POST /c/{company}/state/script", s.full(s.saveScript))
 	mux.HandleFunc("POST /c/{company}/state/script/remove", s.full(s.removeScript))
+	mux.HandleFunc("GET /c/{company}/state/library", s.full(s.libraryPage))
+	mux.HandleFunc("POST /c/{company}/state/library/add", s.full(s.addLibrary))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
