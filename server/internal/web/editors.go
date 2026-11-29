@@ -219,6 +219,8 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "editor.nofolder"}
 	case errors.Is(err, statements.ErrLastFile):
 		return &Flash{Key: "editor.lastfile"}
+	case errors.Is(err, statements.ErrNoRoom):
+		return &Flash{Key: "editor.noroom"}
 	case errors.As(err, &le):
 		return &Flash{Key: "editor.list." + le.Kind, Args: []any{le.Line, le.Value, le.First}}
 	case errors.Is(err, verify.ErrStatement):

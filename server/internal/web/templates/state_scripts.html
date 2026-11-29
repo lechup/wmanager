@@ -3,6 +3,7 @@
 {{with .Data}}
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a> · <a href="/c/{{.Company.ID}}/state/groups">{{t "groups.title"}}</a></p>
 <h1>{{t "scripts.title" .Group}}</h1>
+<p><a href="/c/{{.Company.ID}}/state/library?group={{.Group}}">{{t "library.title"}}</a></p>
 <p class="muted">{{t "scripts.intro"}}</p>
 {{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1) (index .Args 2)}}{{else}}{{t .Key}}{{end}}</p>{{end}}
 {{$id := .Company.ID}}{{$group := .Group}}{{$seen := .Next.Seen}}

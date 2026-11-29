@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lechup/wmanager/internal/show"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/sign/internal/api"
 	"github.com/lechup/wmanager/sign/internal/diff"
 	"github.com/lechup/wmanager/sign/internal/home"
@@ -663,10 +664,20 @@ func (a *App) fileLines(ctx context.Context, s *session, c api.Company, h *home.
 		// A file that isn't text can't be shown: one comes only with add-file, from the administrator's own disk.
 		return []string{head + " " + a.t("state.binary", len(content))}, false
 	}
-	newLines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+	shown := crlf(content) // a script's CRLF line ends as plain line ends; a lone CR stays shown as one
+	newLines := strings.Split(strings.TrimSuffix(string(shown), "\n"), "\n")
 	if before == "" {
+		// A copy of an item of the library: shown as its changes from the item of this wmanager-sign's own release
+		// (its settings, mostly), the server's word not taken for what the item is
+		if name, rev, _, ok := library.Header(content); ok {
+			if it, found := library.Find(name); found && it.Revision == rev {
+				return a.diffLines(head+" "+a.t("state.library", show.Visible(it.Name), rev), it.Text, content), true
+			} else if found {
+				head += " " + a.t("state.libraryother", show.Visible(it.Name), rev, it.Revision)
+			}
+		}
 		out := []string{head + " " + a.t("state.lines", len(newLines))}
-		for i, l := range show.Lines(string(content)) {
+		for i, l := range show.Lines(string(shown)) {
 			out = append(out, fmt.Sprintf("    %4d + %s", i+1, l))
 		}
 		return out, true
@@ -675,17 +686,31 @@ func (a *App) fileLines(ctx context.Context, s *session, c api.Company, h *home.
 	if err != nil || !isText(old) {
 		// The old content is gone from the server, or wasn't text: the new one is shown whole.
 		out := []string{head + " " + a.t("state.lines", len(newLines)) + " " + a.t("state.noold")}
-		for i, l := range show.Lines(string(content)) {
+		for i, l := range show.Lines(string(shown)) {
 			out = append(out, fmt.Sprintf("    %4d + %s", i+1, l))
 		}
 		return out, true
 	}
-	oldLines := strings.Split(strings.TrimSuffix(string(old), "\n"), "\n")
+	return a.diffLines(head, old, content), true
+}
+
+// crlf is a text with its CRLF line ends as LF, for showing it.
+func crlf(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+
+// diffLines is a file's changes from another: their count, then the changed lines with two around each; a change
+// of the line ends alone (CRLF and LF) is said.
+func (a *App) diffLines(head string, old, content []byte) []string {
+	o, n := crlf(old), crlf(content)
+	oldLines := strings.Split(strings.TrimSuffix(string(o), "\n"), "\n")
+	newLines := strings.Split(strings.TrimSuffix(string(n), "\n"), "\n")
 	edits := diff.Lines(oldLines, newLines)
 	added, removed := diff.Count(edits)
 	out := []string{fmt.Sprintf("%s (+%d -%d)", head, added, removed)}
-	if bytes.HasSuffix(old, []byte("\n")) != bytes.HasSuffix(content, []byte("\n")) {
+	if bytes.HasSuffix(o, []byte("\n")) != bytes.HasSuffix(n, []byte("\n")) {
 		out = append(out, "    "+a.t("state.newline"))
+	}
+	if bytes.Count(old, []byte("\r\n")) != bytes.Count(content, []byte("\r\n")) && bytes.Equal(o, n) {
+		out = append(out, "    "+a.t("state.lineends"))
 	}
 	for i, hunk := range diff.Hunks(edits, 2) {
 		if i > 0 {
@@ -695,7 +720,7 @@ func (a *App) fileLines(ctx context.Context, s *session, c api.Company, h *home.
 			out = append(out, fmt.Sprintf("    %4d %c %s", e.Num, e.Op, show.Visible(e.Line)))
 		}
 	}
-	return out, true
+	return out
 }
 
 func (a *App) fetch(ctx context.Context, s *session, c api.Company, hexHash string) ([]byte, error) {

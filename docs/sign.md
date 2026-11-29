@@ -128,6 +128,10 @@ Files:
 - A new file is shown whole, a changed one as its changed lines with two around each. Each is fetched by its hash
   and checked; a file that can't be shown isn't signed. That includes a file that isn't text, unless it was added
   here with `add-file` (see below).
+- A new file that is a copy of an item of the library (its first line, `# wmanager library: <name>, revision <n>`)
+  is shown as its changes from the item of the same revision in this `wmanager-sign`'s own release (its settings,
+  mostly), not taken from the server; one of another revision is shown whole, and said so. A script's CRLF line ends
+  are shown as plain line ends, and a change of the line ends alone is said.
 - The difference is from the newer of the state it verified and the one it signed itself, which it keeps even
   when the server doesn't show it. When the computers report a newer state than either, it signs nothing. When
   some computers may have another state (one signed by an administrator removed since, or one signed here that

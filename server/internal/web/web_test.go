@@ -41,6 +41,7 @@ import (
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/internal/scriptlines"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -2448,5 +2449,62 @@ func TestScriptsEditor(t *testing.T) {
 		if code, _ := person.post(base+path, url.Values{"group": {"office"}, "folder": {"scripts"}, "name": {"x.ps1"}, "text": {"x"}, "seen": {"x"}}); code != http.StatusForbidden {
 			t.Errorf("a person posts %s: %d", path, code)
 		}
+	}
+}
+
+func TestLibraryInThePanel(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"office"}})
+	owner.get(base + "/library?group=office")
+	if !strings.Contains(owner.last, "<code>power</code>") || !strings.Contains(owner.last, "<code>system-report</code>") {
+		t.Fatal("the library's items")
+	}
+	// Copied as it is, where tools/groups.ps1 enable would put it; once
+	post("/library/add", url.Values{"group": {"office"}, "name": {"power"}})
+	post("/library/add", url.Values{"group": {"office"}, "name": {"system-report"}, "every": {"weekly"}})
+	if !strings.Contains(owner.last, "groups/office/scripts/10-power.ps1") || !strings.Contains(owner.last, "groups/office/jobs/weekly/system-report.ps1") {
+		t.Fatalf("the copies: %.3000s", owner.last)
+	}
+	n, _ := statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults())
+	power, _ := library.Find("power")
+	if h := sha256.Sum256(power.Text); n.Draft.Files["groups/office/scripts/10-power.ps1"] != hex.EncodeToString(h[:]) {
+		t.Fatal("the copy isn't the library's item")
+	}
+	if code, _ := post("/library/add", url.Values{"group": {"office"}, "name": {"POWER"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "has a copy of this item already") {
+		t.Fatalf("a second copy: %d", code)
+	}
+	// A copy of an older revision is said so
+	old := bytes.Replace(power.Text, []byte(fmt.Sprintf("revision %d", power.Revision)), []byte("revision 0"), 1)
+	oh := sha256.Sum256(old)
+	owner.get(base + "/library?group=office")
+	if _, err := statements.EditNext(context.Background(), e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1],
+		e.panel.draftDefaults(), func(d *verify.StateDraft) error {
+			d.Files["groups/office/scripts/10-power.ps1"] = hex.EncodeToString(oh[:])
+			return nil
+		}, old); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(base + "/library?group=office")
+	if !strings.Contains(owner.last, fmt.Sprintf("revision 0; the library has revision %d", power.Revision)) {
+		t.Fatal("an older copy isn't said so")
+	}
+	// A person sees nothing
+	person := e.person(owner, "person@example.com", acme, "person")
+	if code, _ := person.get(base + "/library?group=office"); code != http.StatusForbidden {
+		t.Fatalf("a person sees the library: %d", code)
 	}
 }

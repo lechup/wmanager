@@ -3,9 +3,11 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/sign/internal/home"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -505,5 +507,41 @@ func TestNoJobOnAForeignState(t *testing.T) {
 	out, err := w.anna.run("1\nyes\n", "sign", "Acme")
 	if err == nil || !strings.Contains(err.Error(), "nothing is added to it") {
 		t.Fatalf("a job on a removed admin's state: %v\n%s", err, out)
+	}
+}
+
+// A copy of a library item is shown as its changes from the item of this wmanager-sign's own release; of another
+// revision, whole, said so.
+func TestLibraryCopy(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	power, ok := library.Find("power")
+	if !ok {
+		t.Fatal("no power in the library")
+	}
+	lines := strings.Split(string(power.Text), "\r\n")
+	changed := strings.Join(append(append([]string{}, lines[:5]...), append([]string{"$changed = 'a setting'"}, lines[5:]...)...), "\r\n")
+	copied := srv.File(w.anna.account, acme, []byte(changed))
+	other := strings.Replace(string(power.Text), fmt.Sprintf("revision %d", power.Revision), fmt.Sprintf("revision %d", power.Revision+1), 1)
+	otherCopy := srv.File(w.anna.account, acme, []byte(other))
+	srv.Draft(w.anna.account, acme, "state", draft(nil, map[string]string{"groups/office/scripts/10-power.ps1": copied}))
+	out := w.anna.must("1\nyes\n", "sign", "Acme")
+	for _, want := range []string{
+		fmt.Sprintf("+ groups/office/scripts/10-power.ps1 (a copy of the library's power, revision %d: its changes from it) (+1 -0)", power.Revision),
+		"6 + $changed = 'a setting'",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%.3000s", want, out)
+		}
+	}
+	// The copy's lines the library has aren't shown one by one, and CRLF isn't shown as a character
+	if strings.Count(out, "\n    ") > 8 || strings.Contains(out, "<U+000D>") {
+		t.Errorf("the library's lines shown:\n%.3000s", out)
+	}
+	srv.Draft(w.anna.account, acme, "state", draft(nil, map[string]string{"groups/office/scripts/10-power.ps1": copied,
+		"groups/office/scripts/20-power-next.ps1": otherCopy}))
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	if want := fmt.Sprintf("(the library's power, revision %d; this wmanager-sign has revision %d: shown whole)", power.Revision+1, power.Revision); !strings.Contains(out, want) {
+		t.Errorf("no %q:\n%.3000s", want, out)
 	}
 }

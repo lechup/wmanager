@@ -2,8 +2,10 @@ package statements
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lechup/wmanager/verify"
@@ -414,4 +416,54 @@ func RemoveFile(d *verify.StateDraft, group, path string) error {
 		return ErrLastFile
 	}
 	return nil
+}
+
+// --- the library
+
+// ErrHasItem is a group that has a copy of the library's item already (of any revision).
+var ErrHasItem = errors.New("statements: the group has a copy of that item")
+
+// ErrNoRoom is a group's folder whose scripts' numbers reach 99: one more would sort before the rest.
+var ErrNoRoom = errors.New("statements: the folder's scripts' numbers reach 99")
+
+// LibraryPath is where a group's copy of a library item goes, as tools/groups.ps1 enable puts it: a script, sign-in
+// or startup script with the next number of tens in its folder (10-, 20-, ...: they run in name order), a job in its
+// schedule's folder (every, or the item's own), an event script by its name.
+func LibraryPath(d verify.StateDraft, group, kind, every, name, folder string) (string, error) {
+	g, ok := findGroup(d, group)
+	if !ok {
+		return "", ErrNoGroup
+	}
+	switch kind {
+	case "job":
+		if every == "" {
+			every = strings.TrimPrefix(folder, "jobs/")
+		}
+		if every != "hourly" && every != "daily" && every != "weekly" {
+			return "", ErrNoFolder
+		}
+		return "groups/" + g.Name + "/jobs/" + every + "/" + name + ".ps1", nil
+	case "event":
+		return "groups/" + g.Name + "/events/" + name + ".ps1", nil
+	}
+	last := 0
+	for _, f := range GroupFiles(d, g.Name) {
+		if !strings.EqualFold(f.Folder, folder) {
+			continue
+		}
+		digits := 0
+		for digits < len(f.Name) && f.Name[digits] >= '0' && f.Name[digits] <= '9' {
+			digits++
+		}
+		if digits > 0 && digits < len(f.Name) && f.Name[digits] == '-' {
+			if n, err := strconv.Atoi(f.Name[:digits]); err == nil && n > last {
+				last = n
+			}
+		}
+	}
+	next := last/10*10 + 10
+	if next > 99 {
+		return "", ErrNoRoom
+	}
+	return fmt.Sprintf("groups/%s/%s/%02d-%s.ps1", g.Name, folder, next, name), nil
 }
