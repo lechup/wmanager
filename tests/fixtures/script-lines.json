@@ -1,5 +1,5 @@
 {
- "about": "The comment lines of a group's scripts as the payload reads them (lib/Groups.ps1) and as the panel does (internal/scriptlines): both are tested against these cases, but those marked panel_only, which the panel refuses where the payload's culture could read them otherwise.",
+ "about": "The comment lines of a group's scripts as the payload reads them (lib/Groups.ps1) and as the panel does (internal/scriptlines): both are tested against these cases, but those marked panel_only, which the panel refuses where the payload's culture could read them otherwise. A case's text is given as UTF-8, or its bytes in base64 (b64); the payload's side reads it from a file, as ReadAllText reads a script.",
  "secrets": [
   {
    "name": "none",
@@ -86,6 +86,21 @@
    "error": {
     "kind": "not_ascii"
    }
+  },
+  {
+   "name": "a lone CR between names",
+   "text": "# wmanager-secrets: A\rB",
+   "want": [
+    "A",
+    "B"
+   ]
+  },
+  {
+   "name": "CR CR LF line ends",
+   "text": "# wmanager-secrets: A\r\r\nWrite-Output 1",
+   "want": [
+    "A"
+   ]
   }
  ],
  "run_as": [
@@ -122,6 +137,14 @@
    "error": {
     "kind": "run_as_bad",
     "value": "admin"
+   }
+  },
+  {
+   "name": "a file in UTF-16 with its BOM: the panel refuses it",
+   "b64": "//4jACAAdwBtAGEAbgBhAGcAZQByAC0AcgB1AG4ALQBhAHMAOgAgAHUAcwBlAHIADQAKAA==",
+   "panel_only": true,
+   "error": {
+    "kind": "not_utf8"
    }
   }
  ],
@@ -347,6 +370,93 @@
     "kind": "at_bad",
     "value": "Mon,,Wed 10:00"
    }
+  },
+  {
+   "name": "a tab before the time",
+   "text": "# wmanager-at: Mon\t18:00",
+   "every": "daily",
+   "want": {
+    "time": "18:00",
+    "days": [
+     "Monday"
+    ],
+    "text": "Mon\t18:00"
+   }
+  },
+  {
+   "name": "midnight",
+   "text": "# wmanager-at: 0:00",
+   "every": "daily",
+   "want": {
+    "time": "00:00",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday",
+     "Thursday",
+     "Friday",
+     "Saturday",
+     "Sunday"
+    ],
+    "text": "0:00"
+   }
+  },
+  {
+   "name": "the last minute",
+   "text": "# wmanager-at: 23:59",
+   "every": "daily",
+   "want": {
+    "time": "23:59",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday",
+     "Thursday",
+     "Friday",
+     "Saturday",
+     "Sunday"
+    ],
+    "text": "23:59"
+   }
+  },
+  {
+   "name": "a range back to its start: every day",
+   "text": "# wmanager-at: Tue-Mon 10:00",
+   "every": "daily",
+   "want": {
+    "time": "10:00",
+    "days": [
+     "Monday",
+     "Tuesday",
+     "Wednesday",
+     "Thursday",
+     "Friday",
+     "Saturday",
+     "Sunday"
+    ],
+    "text": "Tue-Mon 10:00"
+   }
+  },
+  {
+   "name": "weekly, a range of one day",
+   "text": "# wmanager-at: Mon-Mon 10:00",
+   "every": "weekly",
+   "want": {
+    "time": "10:00",
+    "days": [
+     "Monday"
+    ],
+    "text": "Mon-Mon 10:00"
+   }
+  },
+  {
+   "name": "the folder in another case",
+   "text": "# wmanager-at: 18:00",
+   "every": "Weekly",
+   "error": {
+    "kind": "at_weekly_day",
+    "value": "18:00"
+   }
   }
  ],
  "events": [
@@ -552,6 +662,62 @@
    "error": {
     "kind": "event_gap_bad",
     "value": "abc"
+   }
+  },
+  {
+   "name": "a tab before the provider",
+   "text": "# wmanager-event: System 1074\tService Control Manager",
+   "want": {
+    "events": [
+     {
+      "text": "System 1074\tService Control Manager",
+      "name": "",
+      "log": "System",
+      "id": 1074,
+      "provider": "Service Control Manager"
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "a log in quotes, trimmed",
+   "text": "# wmanager-event: \" a \" 1",
+   "want": {
+    "events": [
+     {
+      "text": "\" a \" 1",
+      "name": "",
+      "log": "a",
+      "id": 1,
+      "provider": ""
+     }
+    ],
+    "gap": 5
+   }
+  },
+  {
+   "name": "an id with a leading zero is the same event",
+   "text": "# wmanager-event: System 01074\n# wmanager-event: System 1074",
+   "error": {
+    "kind": "event_twice",
+    "value": "System 1074"
+   }
+  },
+  {
+   "name": "a gap with leading zeros",
+   "text": "# wmanager-event: lock\n# wmanager-event-gap: 0010",
+   "want": {
+    "events": [
+     {
+      "text": "lock",
+      "name": "lock",
+      "log": "",
+      "id": 0,
+      "provider": ""
+     }
+    ],
+    "gap": 10
    }
   }
  ]

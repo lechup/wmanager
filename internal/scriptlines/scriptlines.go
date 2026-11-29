@@ -8,9 +8,10 @@
 //	# wmanager-event: network            (or: <log> <event id> [<provider>])
 //	# wmanager-event-gap: 10
 //
-// The lines are found as the payload finds them (anywhere in the file, the name regardless of case, as .NET folds
-// it); one with anything but ASCII in it is refused here, where the payload's culture could read it otherwise. The
-// cases both must agree on are in tests/fixtures/script-lines.json.
+// The lines are found as the payload finds them (anywhere in the file, the name regardless of case); one with
+// anything but ASCII in it is refused here, where the payload's culture could read it otherwise, and so is a file
+// that isn't UTF-8 (one in UTF-16, which the payload's ReadAllText reads by its BOM). The cases both must agree on
+// are in tests/fixtures/script-lines.json.
 package scriptlines
 
 import (
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Error is a line the payload refuses (Kind is the end of its message key, managed.<kind>), or, not_ascii, one
@@ -36,12 +38,13 @@ func (e *Error) Error() string {
 
 // Kinds are the kinds of Error.
 var Kinds = []string{"secret_name_bad", "run_as_twice", "run_as_bad", "at_twice", "at_hourly", "at_bad", "at_weekly_day",
-	"event_none", "event_bad", "event_twice", "event_gap_twice", "event_gap_bad", "not_ascii"}
+	"event_none", "event_bad", "event_twice", "event_gap_twice", "event_gap_bad", "not_ascii", "not_utf8"}
 
 // White space as .NET's \s takes it: \t to \r, U+0085 and the separators (Z).
 const space = `[\t\n\v\f\r\x{85}\p{Z}]`
 
-// line is a comment line's pattern: its name regardless of case (RE2 folds as .NET does: a long s is an s).
+// line is a comment line's pattern: its name regardless of case. RE2 folds a long s to an s, .NET doesn't; a line
+// with one is refused anyway (not ASCII).
 func line(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)^` + space + `*#` + space + `*` + regexp.QuoteMeta(name) + space + `*:(.*)$`)
 }
@@ -57,6 +60,9 @@ var (
 
 // values are the values of the lines of a pattern, trimmed, in order.
 func values(text string, re *regexp.Regexp) ([]string, error) {
+	if !utf8.ValidString(text) {
+		return nil, &Error{Kind: "not_utf8"}
+	}
 	var out []string
 	for _, l := range newline.Split(strings.TrimPrefix(text, "\ufeff"), -1) {
 		m := re.FindStringSubmatch(l)
@@ -131,6 +137,7 @@ var atValue = regexp.MustCompile(`^(?:(.*\S)\s+)?([0-9]{1,2}:[0-9]{2})$`)
 
 // JobAt is the time a job of the folder every (hourly, daily, weekly) declares, nil without the line.
 func JobAt(text, every string) (*At, error) {
+	every = strings.ToLower(every) // the folder, found regardless of case
 	vs, err := values(text, atLine)
 	switch {
 	case err != nil:

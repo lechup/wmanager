@@ -20,13 +20,14 @@ BeforeAll {
         return ($e -join '|') + '#' + $Specs.gap
     }
 
-    # Runs one case: what it gives, or the error's key and first argument. The text as the payload reads a file
-    # ([IO.File]::ReadAllText): a BOM at its start taken off.
+    # Runs one case: what it gives, or the error's key and first argument. The text read as the payload reads a
+    # script: written to a file (its bytes, b64, or its text in UTF-8), then [IO.File]::ReadAllText.
+    $script:file = Join-Path ([IO.Path]::GetTempPath()) ('wm-script-lines-' + [guid]::NewGuid().ToString('N') + '.ps1')
     function Invoke-Case {
         param([string]$Kind, $Case)
-        $text = [string]$Case.text
-        if ($text.StartsWith([string][char]0xFEFF, [StringComparison]::Ordinal)) { $text = $text.Substring(1) }
-        $Case = [pscustomobject]@{ text = $text; every = $Case.every }
+        $bytes = if ($Case.b64) { [Convert]::FromBase64String($Case.b64) } else { (New-Object System.Text.UTF8Encoding($false)).GetBytes([string]$Case.text) }
+        [IO.File]::WriteAllBytes($script:file, $bytes)
+        $Case = [pscustomobject]@{ text = [IO.File]::ReadAllText($script:file); every = $Case.every }
         try {
             switch ($Kind) {
                 'secrets' { $r = Get-WmScriptSecretNames -Text $Case.text; return 'ok ' + (Format-Secrets $r) }
@@ -43,8 +44,8 @@ BeforeAll {
     function Get-Want {
         param([string]$Kind, $Case)
         if ($Case.error) {
-            $v = if ($Case.error.PSObject.Properties['value']) { [string]$Case.error.value } else { $null }
-            return @{ Key = 'managed.' + $Case.error.kind; Value = $v }
+            $v = if ($Case.error.PSObject.Properties['value']) { [string]$Case.error.value } else { '' }
+            return 'error managed.' + $Case.error.kind + ' ' + $v
         }
         switch ($Kind) {
             'secrets' { return 'ok ' + (Format-Secrets $Case.want) }
@@ -56,20 +57,23 @@ BeforeAll {
 }
 
 Describe 'The comment lines shared with the panel' {
-    It 'reads <_> as the panel does' -ForEach @('secrets', 'run_as', 'at', 'events') {
-        $kind = $_
-        $cases = @($script:cases.$kind)
-        $cases.Count | Should -BeGreaterThan 4
-        foreach ($c in $cases) {
-            if ($c.panel_only) { continue }   # the panel refuses it, where the payload's culture may read it
-            $got = Invoke-Case $kind $c
-            $want = Get-Want $kind $c
-            if ($want -is [hashtable]) {
-                $got | Should -BeLike ('error ' + $want.Key + '*') -Because $c.name
-                if ($null -ne $want.Value) { $got | Should -BeExactly ('error ' + $want.Key + ' ' + $want.Value) -Because $c.name }
-            } else {
-                $got | Should -BeExactly $want -Because $c.name
+    AfterAll { Remove-Item -LiteralPath $script:file -ErrorAction SilentlyContinue }
+
+    # In the invariant culture, and in one whose time separator is a dot (Finnish): the payload reads the same
+    It 'reads <Kind> as the panel does, in the culture <Culture>' -ForEach @(
+        foreach ($culture in @('', 'fi-FI')) { foreach ($kind in @('secrets', 'run_as', 'at', 'events')) { @{ Kind = $kind; Culture = $culture } } }
+    ) {
+        $before = [Threading.Thread]::CurrentThread.CurrentCulture
+        [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Culture)
+        try {
+            $cases = @($script:cases.$Kind)
+            $cases.Count | Should -BeGreaterThan 4
+            foreach ($c in $cases) {
+                if ($c.panel_only) { continue }   # the panel refuses it, where the payload's culture may read it
+                Invoke-Case $Kind $c | Should -BeExactly (Get-Want $Kind $c) -Because $c.name
             }
+        } finally {
+            [Threading.Thread]::CurrentThread.CurrentCulture = $before
         }
     }
 }
