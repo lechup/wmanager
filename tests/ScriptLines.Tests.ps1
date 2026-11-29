@@ -3,6 +3,14 @@
 # runs on Linux in CI too. To run (Pester 5):
 #   Invoke-Pester ./tests/ScriptLines.Tests.ps1
 
+BeforeDiscovery {
+    # A culture whose time separator isn't a colon (Finnish on .NET's data, Danish or Indonesian elsewhere): the
+    # payload must read the same under it
+    $script:dotCulture = @('fi-FI', 'da-DK', 'id-ID') |
+        Where-Object { [Globalization.CultureInfo]::GetCultureInfo($_).DateTimeFormat.TimeSeparator -ne ':' } |
+        Select-Object -First 1
+}
+
 BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path (Join-Path $root 'lib') 'Lang.ps1')
@@ -59,13 +67,20 @@ BeforeAll {
 Describe 'The comment lines shared with the panel' {
     AfterAll { Remove-Item -LiteralPath $script:file -ErrorAction SilentlyContinue }
 
-    # In the invariant culture, and in one whose time separator is a dot (Finnish): the payload reads the same
+    It 'has a culture whose time separator is not a colon (<Culture>)' -ForEach @(@{ Culture = $script:dotCulture }) {
+        $Culture | Should -Not -BeNullOrEmpty
+    }
+
+    # In the invariant culture, and in one whose time separator isn't a colon: the payload reads the same
     It 'reads <Kind> as the panel does, in the culture <Culture>' -ForEach @(
-        foreach ($culture in @('', 'fi-FI')) { foreach ($kind in @('secrets', 'run_as', 'at', 'events')) { @{ Kind = $kind; Culture = $culture } } }
+        foreach ($culture in @('', $script:dotCulture)) { foreach ($kind in @('secrets', 'run_as', 'at', 'events')) { @{ Kind = $kind; Culture = $culture } } }
     ) {
         $before = [Threading.Thread]::CurrentThread.CurrentCulture
         [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Culture)
         try {
+            if ($Culture) {   # the culture taken: its separator in a time written in it
+                [datetime]::MinValue.ToString('HH:mm') | Should -Not -BeExactly '00:00'
+            }
             $cases = @($script:cases.$Kind)
             $cases.Count | Should -BeGreaterThan 4
             foreach ($c in $cases) {
