@@ -2259,10 +2259,16 @@ func TestComputersReport(t *testing.T) {
 	}
 
 	// Across admin lists, both named; a report that doesn't read is left out, the poll goes on
-	report(other, "admins=2&serial=1&applied_admins=1&applied_serial=5")
+	report(other, "admins=2&serial=1&held_hash="+strings.Repeat("cd", 32)+"&applied_admins=1&applied_serial=5")
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "holds 1 (admin list 2), runs 5 (admin list 1)") {
 		t.Fatalf("across admin lists: %.3000s", owner.last)
+	}
+	// An agent before it (no hash) changes nothing
+	report(other, "admins=1&serial=7")
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "holds 1 (admin list 2), runs 5 (admin list 1)") {
+		t.Fatal("an agent before it changed the report")
 	}
 	if code, _ := report(pc, "admins=1&serial=2&held_hash=x&applied_admins=x&applied_serial=1"); code != http.StatusOK {
 		t.Fatalf("a report that doesn't read: %d", code)

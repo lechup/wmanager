@@ -65,6 +65,7 @@ type API struct {
 	seen    map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
 	swept   time.Time
 	polls   map[string]int // polls waiting, by computer
+	helds   int            // states held being taken (POST held), on the whole server
 	sends   map[string]int // files being sent, by computer
 	sending int            // files being sent, on the whole server
 	failed  map[string]*window
@@ -83,7 +84,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"enroll", a.enroll)
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
-	mux.HandleFunc("POST "+Prefix+"held", a.signed(a.held))
+	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, pattern := mux.Handler(r)
@@ -256,12 +257,7 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
 		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			a.failErr(w, r, err)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body)) // what was signed, for the handler
+		// The computer first: the body (a state, for POST held) is read only for one enrolled
 		c, err := computers.Lookup(r.Context(), a.Store, id)
 		if errors.Is(err, computers.ErrNoComputer) {
 			fail(w, http.StatusUnauthorized, errSignature)
@@ -271,6 +267,12 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			a.failErr(w, r, err)
 			return
 		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			a.failErr(w, r, err)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body)) // what was signed, for the handler
 		d := agentproto.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
 		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
 			fail(w, http.StatusUnauthorized, errSignature)
@@ -426,9 +428,12 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			applied = &verify.Position{Admins: appliedAdmins, Serial: appliedSerial}
 		}
 	}
-	unproven, err := computers.Report(r.Context(), a.Store, c, held, heldHash, applied, a.Auth.Now())
-	if err != nil {
-		a.Log.Error("agent api: a computer's report", "err", err)
+	unproven := false
+	if heldHash != nil || held.Serial == 0 { // an agent before it says nothing that can be proven: left as it was
+		var err error
+		if unproven, err = computers.Report(r.Context(), a.Store, c, held, heldHash, applied, a.Auth.Now()); err != nil {
+			a.Log.Error("agent api: a computer's report", "err", err)
+		}
 	}
 	wake, cancel := a.Hub.Subscribe(c.Company)
 	defer cancel()
@@ -562,6 +567,26 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			}
 			return
 		}
+	}
+}
+
+// MaxHelds is how many states held the server takes at once (POST held, each as large as a state may be): a
+// computer sends one only when asked, after a backup restored.
+const MaxHelds = 4
+
+// heldSlot takes one of the server's MaxHelds before a state held is read, or answers that there is none free.
+func (a *API) heldSlot(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		if a.helds >= MaxHelds {
+			a.mu.Unlock()
+			fail(w, http.StatusTooManyRequests, "the server takes other states held now: try again later")
+			return
+		}
+		a.helds++
+		a.mu.Unlock()
+		defer func() { a.mu.Lock(); a.helds--; a.mu.Unlock() }()
+		h(w, r)
 	}
 }
 

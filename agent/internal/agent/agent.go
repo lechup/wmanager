@@ -238,10 +238,12 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if n.SendHeld && a.Held.State != nil && a.sentHeld != heldHash {
-		// The server doesn't have the state this computer holds (a backup restored?): given once, it counts there
-		a.sentHeld = heldHash
+		// The server doesn't have the state this computer holds (a backup restored?): given once, it counts there;
+		// asked again after a failure
 		if err := a.Client.SendHeld(ctx, *a.Held.State); err != nil {
 			a.Log.Warn("couldn't give the server the state held", "err", err)
+		} else {
+			a.sentHeld = heldHash
 		}
 	}
 	return a.take(n)

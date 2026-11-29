@@ -466,7 +466,7 @@ func ProveHeld(ctx context.Context, s *store.Store, c Computer, server string, s
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE computers SET held_proven = true WHERE id = $1 AND held_hash = $2
-		                         AND held_admins = $3 AND held_serial = $4`, c.ID, h[:], st.Admins, st.Serial)
+		                         AND held_admins = $3 AND held_serial = $4 AND NOT held_proven`, c.ID, h[:], st.Admins, st.Serial)
 		return err
 	})
 }

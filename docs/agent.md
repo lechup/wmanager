@@ -113,7 +113,9 @@ POST /api/agent/v1/held          the signed state held, as JSON
 
 The server checks it as a computer checks a state it holds (signed under the admin list it names, by a key of it,
 of the company, naming this server) and that it is the one the computer said, and keeps it. `wmanager-sign` hears
-the newest state held under the newest admin list, proven: it signs no state whose serial isn't above it. A key
+the newest state held under the newest admin list, proven: it signs no state whose serial isn't above it (such a
+state, kept by the server, isn't given to `wmanager-sign` yet: until then the administrator who signed it gives it
+again from the `wmanager-sign` that signed it, as it says). The server takes 4 such states at once at most. A key
 taken from a computer can't block the signing with a serial no state has; a report that doesn't read is left out
 and the poll goes on. None of it is trusted for anything else.
 
