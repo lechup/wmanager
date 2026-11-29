@@ -27,6 +27,7 @@ type SecretsPage struct {
 	Next    statements.Next
 	Secrets []SecretRow
 	Missing []SecretRow // declared by scripts, not in the state
+	Unread  []string    // scripts whose comment lines can't be read here, so their secrets aren't listed
 	Flash   *Flash
 }
 
@@ -50,12 +51,12 @@ func (s *Server) showSecrets(w http.ResponseWriter, r *http.Request, ses auth.Se
 	if !ok {
 		return
 	}
-	declared, err := s.declaredSecrets(r, ses, c, n.Draft)
+	declared, unread, err := s.declaredSecrets(r, ses, c, n.Draft)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	p := SecretsPage{Company: c, Next: n, Flash: f}
+	p := SecretsPage{Company: c, Next: n, Unread: unread, Flash: f}
 	for _, name := range n.Draft.Secrets {
 		row := SecretRow{Name: name}
 		for _, src := range n.Draft.Settings.ChocolateySources {
@@ -81,28 +82,32 @@ func (s *Server) showSecrets(w http.ResponseWriter, r *http.Request, ses auth.Se
 }
 
 // declaredSecrets are the secrets the draft's scripts declare (# wmanager-secrets), each with the scripts, by the
-// name as first declared (names regardless of case): the scripts read at once, one that isn't text, or whose
-// comment lines aren't read, left out (its own page says why).
-func (s *Server) declaredSecrets(r *http.Request, ses auth.Session, c accounts.Company, d verify.StateDraft) (map[string][]string, error) {
+// name as first declared in the scripts' order (names regardless of case), the scripts read at once; and the
+// scripts whose comment lines can't be read here (not UTF-8, as one in UTF-16 the computers read; added with
+// add-file, not kept as text; a comment line in error), whose secrets aren't among them.
+func (s *Server) declaredSecrets(r *http.Request, ses auth.Session, c accounts.Company, d verify.StateDraft) (map[string][]string, []string, error) {
 	var paths []string
 	var hashes [][32]byte
-	for p, h := range d.Files {
-		if b, err := hex.DecodeString(h); library.KindOf(p) != "" && err == nil && len(b) == 32 {
+	for _, p := range slices.Sorted(maps.Keys(d.Files)) { // in order: the same spelling first each time
+		if b, err := hex.DecodeString(d.Files[p]); library.KindOf(p) != "" && err == nil && len(b) == 32 {
 			paths, hashes = append(paths, p), append(hashes, [32]byte(b))
 		}
 	}
 	contents, err := statements.Files(r.Context(), s.Store, ses.AccountID, c.ID, hashes)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := map[string][]string{}
+	var unread []string
 	for i, p := range paths {
 		content, ok := contents[hashes[i]]
 		if !ok || !utf8.Valid(content) {
+			unread = append(unread, p)
 			continue
 		}
 		names, err := scriptlines.Secrets(strings.ReplaceAll(strings.TrimPrefix(string(content), "\ufeff"), "\r\n", "\n"))
 		if err != nil {
+			unread = append(unread, p)
 			continue
 		}
 		for _, n := range names {
@@ -117,7 +122,7 @@ func (s *Server) declaredSecrets(r *http.Request, ses auth.Session, c accounts.C
 			}
 		}
 	}
-	return out, nil
+	return out, unread, nil
 }
 
 func (s *Server) addSecret(w http.ResponseWriter, r *http.Request, ses auth.Session) {

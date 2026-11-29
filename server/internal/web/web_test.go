@@ -2823,16 +2823,32 @@ func TestSecretsEditor(t *testing.T) {
 			t.Fatalf("no %q:\n%.3000s", w, owner.last)
 		}
 	}
+	// A name declared in two spellings is said, and added, as the first script (by path) has it, every time
+	for range 5 {
+		owner.get(base + "/secrets")
+		if !strings.Contains(owner.last, "<code>Wifi</code>") || strings.Contains(owner.last, "<code>WIFI</code>") {
+			t.Fatalf("the spelling of a name missing:\n%.3000s", owner.last)
+		}
+	}
 	post("/secrets/add", url.Values{"name": {"Wifi"}})
 	post("/secrets/add", url.Values{"name": {"Nexus_Password"}})
 	if got := secrets(); !reflect.DeepEqual(got, []string{"Nexus_Password", "Wifi"}) {
 		t.Fatalf("%v", got)
 	}
 	// Wifi is declared by both scripts (regardless of case); Nexus_Password by none yet
-	if !strings.Contains(owner.last, "<code>Wifi</code></td>\n  <td><code>groups/office/jobs/daily/backup.ps1</code><br><code>groups/office/logon/10-drive.ps1</code>") ||
+	row := regexp.MustCompile(`(?s)<code>Wifi</code></td>.*?</tr>`).FindString(owner.last)
+	if !strings.Contains(row, "groups/office/jobs/daily/backup.ps1") || !strings.Contains(row, "groups/office/logon/10-drive.ps1") ||
 		!strings.Contains(owner.last, "nothing yet") {
 		t.Fatalf("what uses each:\n%.3000s", owner.last)
 	}
+	// A stale form is refused
+	stale := seenRe.FindStringSubmatch(owner.last)[1]
+	post("/secrets/add", url.Values{"name": {"Other"}})
+	if code, _ := owner.post(base+"/secrets/add", url.Values{"name": {"Late"}, "seen": {stale}}); code != http.StatusConflict {
+		t.Fatalf("a stale form: %d", code)
+	}
+	owner.get(base + "/secrets")
+	post("/secrets/remove", url.Values{"name": {"Other"}})
 	for _, c := range []struct{ name, want string }{{"wifi", "has a secret of this name already"}, {"9lives", "A secret&#39;s name is a letter"}} {
 		if code, _ := post("/secrets/add", url.Values{"name": {c.name}}); code != http.StatusBadRequest || !strings.Contains(owner.last, c.want) {
 			t.Fatalf("%s: %d", c.name, code)
@@ -2855,6 +2871,24 @@ func TestSecretsEditor(t *testing.T) {
 	post("/secrets/remove", url.Values{"name": {"WIFI"}})
 	if got := secrets(); !reflect.DeepEqual(got, []string{"Nexus_Password"}) {
 		t.Fatalf("%v", got)
+	}
+	// Removed while scripts declare it: it is among those missing again
+	if missing := owner.last[strings.Index(owner.last, "Declared by scripts, not in the state"):]; !strings.Contains(missing, "<code>Wifi</code>") {
+		t.Fatal("a name removed that scripts declare isn't said missing")
+	}
+	// A script that can't be read here (in UTF-16, which the computers read) is said, its secrets not listed
+	utf16 := append([]byte{0xff, 0xfe}, []byte("#\x00 \x00w\x00")...)
+	h := sha256.Sum256(utf16)
+	if _, err := statements.EditNext(ctx, e.panel.Store, me, acme, seenRe.FindStringSubmatch(owner.last)[1], e.panel.draftDefaults(),
+		func(d *verify.StateDraft) error {
+			d.Files["groups/office/startup/wide.ps1"] = hex.EncodeToString(h[:])
+			return nil
+		}, utf16); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(base + "/secrets")
+	if !strings.Contains(owner.last, "can&#39;t be read here") || !strings.Contains(owner.last, "<code>groups/office/startup/wide.ps1</code>") {
+		t.Fatalf("an unread script:\n%.3000s", owner.last)
 	}
 	if code, _ := post("/secrets/remove", url.Values{"name": {"Wifi"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "no such secret") {
 		t.Fatalf("removed twice: %d", code)
