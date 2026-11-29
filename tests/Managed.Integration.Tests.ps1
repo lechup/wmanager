@@ -87,8 +87,19 @@ Describe 'Management source on Windows' -Tag 'Integration' -Skip:(-not $env:WM_C
             @($acl.Access | Where-Object { $_.IsInherited -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $script:WmUsersSid }).Count |
                 Should -BeGreaterThan 0
             (Get-Acl -LiteralPath $script:WmLogDir).AreAccessRulesProtected | Should -BeFalse
-            # Without the agent's folder, its copy is as private as today's: the management copy's
+            # A folder named as the agent's that isn't as it makes one (someone else may write in it: a user's, made
+            # under a root that let them) is given the security of everything else, as before
             Remove-Item -LiteralPath $agentDir -Recurse -Force
+            $null = [IO.Directory]::CreateDirectory($agentDir, (New-WmExplicitAcl -Directory -FullControl (@($script:WmAdminSids) + @($script:WmUsersSid))))
+            Set-WmFolderAcl -Path $script:WmRoot
+            $acl = Get-Acl -LiteralPath $agentDir
+            $acl.AreAccessRulesProtected | Should -BeFalse
+            @($acl.Access | Where-Object { -not $_.IsInherited }).Count | Should -Be 0
+            # Without the agent's folder, a copy is as private as today's management copy: one that inherits made so
+            Remove-Item -LiteralPath $agentDir -Recurse -Force
+            Remove-Item -LiteralPath $copy -Recurse -Force
+            $null = New-Item -ItemType Directory -Path $copy
+            (Get-Acl -LiteralPath $copy).AreAccessRulesProtected | Should -BeFalse
             Set-WmFolderAcl -Path $script:WmRoot
             (Get-Acl -LiteralPath $copy).AreAccessRulesProtected | Should -BeTrue
         } finally {
