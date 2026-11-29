@@ -157,6 +157,9 @@ func (c *Chain) VerifyState(s Signed, held Position) (*State, error) {
 	if cur := c.Current().Sequence; st.Admins != cur {
 		return nil, bad("state %d is signed under admin list %d, not the newest, %d", st.Serial, st.Admins, cur)
 	}
+	if err := peopleApart(st, c.Current()); err != nil {
+		return nil, err
+	}
 	if !held.Before(st.Position()) {
 		return nil, bad("state %d (admin list %d) is not newer than %d (admin list %d)", st.Serial, st.Admins,
 			held.Serial, held.Admins)
@@ -180,6 +183,9 @@ func (c *Chain) CheckState(s Signed) (*State, error) {
 	}
 	if _, err := checkSignedBy(s, c.Lists[st.Admins-1].keys(), TypeState); err != nil {
 		return nil, fmt.Errorf("state: %w", err)
+	}
+	if err := peopleApart(st, c.Lists[st.Admins-1]); err != nil {
+		return nil, err
 	}
 	return st, nil
 }

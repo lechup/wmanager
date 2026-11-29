@@ -1129,7 +1129,7 @@ func TestStatesAPI(t *testing.T) {
 	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
 	state := func(serial int64, server string) verify.Signed {
 		raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
-			Company: company, Admins: 1, Serial: serial, Server: server, Release: strings.Repeat("ab", 32), Computers: []verify.Computer{},
+			Company: company, Admins: 1, Serial: serial, Server: server, Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(), Computers: []verify.Computer{},
 			Files:   map[string]string{"groups/office/hello.ps1": hex.EncodeToString(h[:])},
 			Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
 		s, err := anna.SignStatement(raw, softkey.Options{})
@@ -1568,7 +1568,7 @@ func TestAgentAPIRefusals(t *testing.T) {
 	e.api("POST", "companies/"+acme+"/chain", tok, s1)
 	company := hex.EncodeToString(func() []byte { x := s1.Hash(); return x[:] }())
 	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
-		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
 		Computers: []verify.Computer{}, Files: map[string]string{}, Version: verify.Version{Name: "v1", Files: map[string]string{}},
 		Secrets: map[string]string{}})
 	st, _ := anna.SignStatement(raw, softkey.Options{})

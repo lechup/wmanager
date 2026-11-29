@@ -84,7 +84,7 @@ func (e *env) state(by *softkey.Key, serial int64, srv string, files map[string]
 		secrets = map[string]string{}
 	}
 	raw, err := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: time.Now().UTC().Truncate(time.Second),
-		Company: e.chain.CompanyID(), Admins: int64(len(e.chain.Lists)), Serial: serial, Server: srv, Release: strings.Repeat("ab", 32),
+		Company: e.chain.CompanyID(), Admins: int64(len(e.chain.Lists)), Serial: serial, Server: srv, Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
 		Computers: []verify.Computer{}, Files: fs, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
 		Secrets: secrets})
 	if err != nil {
@@ -159,7 +159,7 @@ func TestStates(t *testing.T) {
 
 	salt := make([]byte, verify.SecretSaltSize)
 	value := []byte("wifi password")
-	secret := verify.SecretHash(e.chain.CompanyID(), "wifi-office", salt, value)
+	secret := verify.SecretHash(e.chain.CompanyID(), "WifiOffice", salt, value)
 	files := map[string][]byte{"groups/office/hello.ps1": script}
 	draft, _ := SaveDraft(ctx, e.s, e.admin, e.company, "state", []byte(`{}`))
 
@@ -175,11 +175,11 @@ func TestStates(t *testing.T) {
 		"a key not in the list":  {e.state(other, 1, server, files, nil), e.admin, "", nil, verify.ErrSignature},
 		"another server":         {e.state(e.key, 1, "https://other.example.com", files, nil), e.admin, "", nil, ErrWrongPlace},
 		"a file not here":        {e.state(e.key, 1, server, map[string][]byte{"a.ps1": []byte("x")}, nil), e.admin, "", nil, ErrMissing},
-		"a secret with no value": {e.state(e.key, 1, server, files, map[string]string{"wifi-office": secret}), e.admin, "", nil, ErrMissing},
-		"a value of another hash": {e.state(e.key, 1, server, files, map[string]string{"wifi-office": secret}), e.admin, "",
-			[]Secret{{"wifi-office", salt, []byte("another")}}, ErrBadSecret},
+		"a secret with no value": {e.state(e.key, 1, server, files, map[string]string{"WifiOffice": secret}), e.admin, "", nil, ErrMissing},
+		"a value of another hash": {e.state(e.key, 1, server, files, map[string]string{"WifiOffice": secret}), e.admin, "",
+			[]Secret{{"WifiOffice", salt, []byte("another")}}, ErrBadSecret},
 		"a value the state doesn't name": {e.state(e.key, 1, server, files, nil), e.admin, "",
-			[]Secret{{"wifi-office", salt, value}}, ErrBadSecret},
+			[]Secret{{"WifiOffice", salt, value}}, ErrBadSecret},
 		"a person":          {e.state(e.key, 1, server, files, nil), e.person, "", nil, ErrNotAdmin},
 		"another's company": {e.state(e.key, 1, server, files, nil), e.outside, "", nil, ErrNotMember},
 		"no such draft":     {e.state(e.key, 1, server, files, nil), e.admin, "00000000-0000-4000-8000-000000000000", nil, ErrNoDraft},
@@ -199,15 +199,15 @@ func TestStates(t *testing.T) {
 		t.Fatalf("a state kept after the refusals: %v %v", st, err)
 	}
 
-	first := e.state(e.key, 1, server, files, map[string]string{"wifi-office": secret})
-	if n, err := SubmitState(ctx, e.s, server, e.admin, e.company, first, draft, []Secret{{"wifi-office", salt, value}}); err != nil || n != 1 {
+	first := e.state(e.key, 1, server, files, map[string]string{"WifiOffice": secret})
+	if n, err := SubmitState(ctx, e.s, server, e.admin, e.company, first, draft, []Secret{{"WifiOffice", salt, value}}); err != nil || n != 1 {
 		t.Fatalf("SubmitState: %d %v", n, err)
 	}
 	if ds, _ := Drafts(ctx, e.s, e.admin, e.company); len(ds) != 0 {
 		t.Fatalf("the draft is still waiting: %+v", ds)
 	}
 	// The next state names the same secret: its value is here already.
-	second := e.state(e.key, 2, server, files, map[string]string{"wifi-office": secret})
+	second := e.state(e.key, 2, server, files, map[string]string{"WifiOffice": secret})
 	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, second, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestStates(t *testing.T) {
 		t.Fatalf("another company's state: %v", err)
 	}
 
-	if hs, err := SecretHashes(ctx, e.s, e.admin, e.company); err != nil || len(hs) != 1 || hs[0].Name != "wifi-office" || hs[0].Hash != secret {
+	if hs, err := SecretHashes(ctx, e.s, e.admin, e.company); err != nil || len(hs) != 1 || hs[0].Name != "WifiOffice" || hs[0].Hash != secret {
 		t.Fatalf("SecretHashes: %+v %v", hs, err)
 	}
 	if _, err := SecretHashes(ctx, e.s, e.person, e.company); !errors.Is(err, ErrNotAdmin) {

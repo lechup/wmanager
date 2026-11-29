@@ -258,11 +258,11 @@ func TestStrictForm(t *testing.T) {
 func state(t *testing.T, c *company, serial int64) verify.State {
 	t.Helper()
 	return verify.State{Format: 1, Type: "state", SignedAt: now, Company: c.id(), Admins: int64(len(c.lists)), Serial: serial,
-		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Server: "https://wm.example.com", Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
 		Computers: []verify.Computer{{ID: strings.Repeat("cd", 32), Name: "OFFICE-03", Groups: []string{"office"}}},
 		Files:     map[string]string{"groups/office/choco-reqs.txt": strings.Repeat("ef", 32)},
 		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("01", 32)}},
-		Secrets:   map[string]string{"wifi-office": strings.Repeat("23", 32)},
+		Secrets:   map[string]string{"WifiOffice": strings.Repeat("23", 32)},
 	}
 }
 
@@ -356,8 +356,8 @@ func TestMembersAndLimits(t *testing.T) {
 	c := newCompany(t)
 	good := string(marshal(t, state(t, c, 5)))
 	for name, raw := range map[string]string{
-		"no secrets":               strings.Replace(good, `,"secrets":{"wifi-office":"`+strings.Repeat("23", 32)+`"}`, "", 1),
-		"secrets null":             strings.Replace(good, `"secrets":{"wifi-office":"`+strings.Repeat("23", 32)+`"}`, `"secrets":null`, 1),
+		"no secrets":               strings.Replace(good, `,"secrets":{"WifiOffice":"`+strings.Repeat("23", 32)+`"}`, "", 1),
+		"secrets null":             strings.Replace(good, `"secrets":{"WifiOffice":"`+strings.Repeat("23", 32)+`"}`, `"secrets":null`, 1),
 		"Secrets as well":          strings.Replace(good, `"secrets":{`, `"Secrets":{},"secrets":{`, 1),
 		"a huge serial":            strings.Replace(good, `"serial":5`, `"serial":9223372036854775807`, 1),
 		"a server with a user":     strings.Replace(good, `https://wm.example.com`, `https://u:p@wm.example.com`, 1),

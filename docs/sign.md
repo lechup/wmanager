@@ -170,7 +170,7 @@ The script (2 lines):
 - **A secret's new value** is typed here and goes into the next state, with nothing else changed:
 
   ```bash
-  wmanager-sign secret set Acme wifi-office
+  wmanager-sign secret set Acme WifiOffice
   ```
 
 ## Files from your own disk

@@ -44,7 +44,8 @@ in a dot), compared regardless of case; secret names as the scripts declare them
 `WMANAGER_SECRET_<NAME>`. Only the `.ps1` files directly in a group's folders run; the rest are its payload files.
 
 `settings` is checked member by member (an unknown member refuses the state), so a hacked server can't slip in a
-setting the computers would act on. A key left out takes today's default. `AdminAccount` names the account made at
+setting the computers would act on. Every key is written out (as every member of the state is,
+[Statements](statements.md#state)), and a new company's draft starts with today's example settings. `AdminAccount` names the account made at
 provisioning; the computer keeps the name it was provisioned with (a later restore of a backup reads it).
 
 ## Editing in the panel

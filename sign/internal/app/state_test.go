@@ -23,7 +23,7 @@ func draft(computers []verify.Computer, files map[string]string, secrets ...stri
 	}
 	return map[string]any{"computers": computers, "files": files,
 		"version": verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("cd", 32)}},
-		"release": strings.Repeat("ab", 32), "secrets": secrets}
+		"release": strings.Repeat("ab", 32), "secrets": secrets, "settings": verify.DefaultSettings()}
 }
 
 func TestStates(t *testing.T) {
@@ -36,15 +36,17 @@ func TestStates(t *testing.T) {
 	list := srv.File(w.anna.account, acme, []byte("7zip\n"))
 	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
 	srv.Draft(w.anna.account, acme, "state", draft([]verify.Computer{office3},
-		map[string]string{"groups/office/hello.ps1": script, "groups/office/choco-reqs.txt": list}, "wifi-office"))
+		map[string]string{"groups/office/hello.ps1": script, "groups/office/choco-reqs.txt": list}, "WifiOffice"))
 
 	// Anna signs the first state: everything shown, the new computer's id typed, the secret's value typed twice.
 	w.anna.secrets = []string{"the wifi password", "the wifi password"}
 	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"State 1 (admin list 2) of Acme", "The first state", "+ OFFICE-03 (" + office3.ID[:8] + "), groups: office",
 		"+ groups/office/hello.ps1 (2 lines)", "1 + Write-Output 'hello'", "2 + Write-Output 'evil<U+202E>txt'",
-		"+ groups/office/choco-reqs.txt (1 lines)", "+ wifi-office", "wmanager's version: v1.0.0",
-		"+ Provision.ps1 " + strings.Repeat("cd", 32), "doesn't check the release certificate", "State 1 (admin list 2) of Acme is signed"} {
+		"+ groups/office/choco-reqs.txt (1 lines)", "+ WifiOffice", "wmanager's version: v1.0.0",
+		"+ Provision.ps1 " + strings.Repeat("cd", 32), "doesn't check the release certificate", "Settings:",
+		`update_time: "12:00"`, `debloat: {"remove_apps":true,"onedrive":true,"policies":true,"edge":true}`,
+		"State 1 (admin list 2) of Acme is signed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the first state doesn't show %q:\n%s", want, out)
 		}
@@ -67,7 +69,7 @@ func TestStates(t *testing.T) {
 	script2 := srv.File(w.bob.account, acme, []byte("Write-Output 'hello'\nWrite-Output 'bye'\n"))
 	office7 := verify.Computer{ID: computerID("OFFICE-07"), Name: "OFFICE-07", Groups: []string{"office", "finance"}}
 	srv.Draft(w.bob.account, acme, "state", draft([]verify.Computer{office7},
-		map[string]string{"groups/office/hello.ps1": script2, "groups/office/choco-reqs.txt": list}, "wifi-office"))
+		map[string]string{"groups/office/hello.ps1": script2, "groups/office/choco-reqs.txt": list}, "WifiOffice"))
 	out = w.bob.must("1\n"+strings.ToUpper(office7.ID[:8])+"\nyes\n", "sign", "Acme")
 	for _, want := range []string{"State 2 (admin list 2) of Acme", "+ OFFICE-07", "- OFFICE-03", "~ groups/office/hello.ps1 (+1 -1)",
 		"2 - Write-Output 'evil<U+202E>txt'", "2 + Write-Output 'bye'", "State 2 (admin list 2) of Acme is signed"} {
@@ -75,18 +77,49 @@ func TestStates(t *testing.T) {
 			t.Errorf("the second state doesn't show %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "wifi-office") || strings.Contains(out, "choco-reqs") || strings.Contains(out, "release") {
+	if strings.Contains(out, "WifiOffice") || strings.Contains(out, "choco-reqs") || strings.Contains(out, "release") {
 		t.Errorf("what doesn't change is shown as a change:\n%s", out)
 	}
 	if out := w.anna.must("", ""); !strings.Contains(out, "New state 2, signed by Bob") {
 		t.Fatalf("Anna's status: %s", out)
 	}
 
-	// A new version of wmanager: each changed file's new hash, and that it isn't checked yet.
-	d := draft([]verify.Computer{office7}, map[string]string{"groups/office/hello.ps1": script2, "groups/office/choco-reqs.txt": list}, "wifi-office")
-	d["version"] = verify.Version{Name: "v1.1.0", Files: map[string]string{"Provision.ps1": strings.Repeat("ef", 32)}}
+	// The default groups, a setting and a group's own version: each change shown, and only those; whatever
+	// default_new holds is said to reach every computer enrolled.
+	d := draft([]verify.Computer{office7}, map[string]string{"groups/office/hello.ps1": script2, "groups/office/choco-reqs.txt": list}, "WifiOffice")
+	d["default"], d["default_new"] = []string{"all"}, []string{"new"}
+	set := verify.DefaultSettings()
+	set.UpdateTime = "13:30"
+	d["settings"] = set
+	d["version"] = verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("cd", 32)},
+		Groups: map[string]verify.GroupVersion{"pilot": {Name: "v1.1.0", Files: map[string]string{}}}}
 	srv.Draft(w.anna.account, acme, "state", d)
 	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	for _, want := range []string{"Groups of every computer listed, before its own: all",
+		"Groups of a computer not listed yet (just enrolled): new", "reaches every computer enrolled", "Settings:",
+		`update_time: "13:30"`, "The groups' own wmanager versions:", "+ pilot: v1.1.0", "doesn't check the release certificate"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the defaults' change doesn't show %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "update_days") || strings.Contains(out, "OFFICE-07") || strings.Contains(out, "wmanager's version: ") {
+		t.Errorf("what doesn't change is shown as a change:\n%s", out)
+	}
+
+	// People's rights aren't signed yet: their keys come with their fingerprints typed (4a-5)
+	d["people"] = []verify.Person{{Name: "Ewa", Keys: []verify.Key{}, Groups: []string{}, Computers: []string{},
+		Rights: []string{"jobs"}, Secrets: []string{}}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "doesn't sign them yet") {
+		t.Fatalf("a draft with people: %v", err)
+	}
+	delete(d, "people")
+
+	// A new version of wmanager: each changed file's new hash, and that it isn't checked yet.
+	d["version"] = verify.Version{Name: "v1.1.0", Files: map[string]string{"Provision.ps1": strings.Repeat("ef", 32)},
+		Groups: map[string]verify.GroupVersion{"pilot": {Name: "v1.1.0", Files: map[string]string{}}}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	out = w.anna.must("2\nyes\n", "sign", "Acme") // 1 is the draft with people, still waiting
 	if !strings.Contains(out, "wmanager's version: v1.0.0 -> v1.1.0") || !strings.Contains(out, "~ Provision.ps1 "+strings.Repeat("ef", 32)) ||
 		!strings.Contains(out, "doesn't check the release certificate") || strings.Contains(out, "The release certificate the computers accept changes") {
 		t.Fatalf("a new version: %s", out)

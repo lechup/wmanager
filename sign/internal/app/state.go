@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -24,11 +25,15 @@ import (
 // stateDraft is a state as the panel prepares it: everything but what wmanager-sign sets itself (the format, type,
 // time, company, serial and server) and the secrets' hashes, which come from the state held or from values typed.
 type stateDraft struct {
-	Computers []verify.Computer `json:"computers"`
-	Files     map[string]string `json:"files"`
-	Version   verify.Version    `json:"version"`
-	Release   string            `json:"release"`
-	Secrets   []string          `json:"secrets"` // the names the state has
+	Computers  []verify.Computer `json:"computers"`
+	Default    []string          `json:"default"`
+	DefaultNew []string          `json:"default_new"`
+	Files      map[string]string `json:"files"`
+	Version    verify.Version    `json:"version"`
+	Release    string            `json:"release"`
+	Settings   verify.Settings   `json:"settings"`
+	Secrets    []string          `json:"secrets"` // the names the state has
+	People     []verify.Person   `json:"people"`
 }
 
 func parseState(s *verify.Signed) *verify.State {
@@ -340,6 +345,12 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 		old = &verify.State{Computers: []verify.Computer{}, Files: map[string]string{}, Secrets: map[string]string{}}
 		add("%s", a.t("state.first"))
 	}
+	names := func(gs []string) string {
+		if len(gs) == 0 {
+			return a.t("state.none")
+		}
+		return show.Visible(strings.Join(gs, ", "))
+	}
 	if old.Server != next.Server {
 		add("%s", a.t("state.server", show.Visible(next.Server)))
 	}
@@ -356,6 +367,13 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 		}
 		for _, l := range pathChanges(old.Version.Files, next.Version.Files, full) {
 			add("    %s", l)
+		}
+		unchecked = true
+	}
+	if lines := groupVersionChanges(old.Version.Groups, next.Version.Groups, full); len(lines) > 0 {
+		add("%s", a.t("state.groupversions"))
+		for _, l := range lines {
+			add("  %s", l)
 		}
 		unchecked = true
 	}
@@ -390,6 +408,21 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 	if len(comp) > 0 {
 		add("%s", a.t("state.computers"))
 		for _, l := range comp {
+			add("  %s", l)
+		}
+	}
+	if !slices.Equal(old.Default, next.Default) {
+		add("%s", a.t("state.default", names(next.Default)))
+	}
+	if !slices.Equal(old.DefaultNew, next.DefaultNew) {
+		add("%s", a.t("state.defaultnew", names(next.DefaultNew)))
+		if len(next.DefaultNew) > 0 {
+			add("%s", a.t("state.defaultnewwarn"))
+		}
+	}
+	if lines := settingChanges(old.Settings, next.Settings); len(lines) > 0 {
+		add("%s", a.t("state.settings"))
+		for _, l := range lines {
 			add("  %s", l)
 		}
 	}
@@ -447,10 +480,92 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
+
+	// People, by name.
+	var ppl []string
+	before := map[string]string{}
+	for _, p := range old.People {
+		before[p.Name] = a.person(p)
+	}
+	for _, p := range next.People {
+		switch b, ok := before[p.Name]; {
+		case !ok:
+			ppl = append(ppl, "+ "+show.Visible(p.Name)+": "+a.person(p))
+		case b != a.person(p):
+			ppl = append(ppl, "~ "+show.Visible(p.Name)+": "+a.person(p))
+		}
+		delete(before, p.Name)
+	}
+	for _, n := range slices.Sorted(maps.Keys(before)) {
+		ppl = append(ppl, "- "+show.Visible(n))
+	}
+	if len(ppl) > 0 {
+		add("%s", a.t("state.people"))
+		for _, l := range ppl {
+			add("  %s", l)
+		}
+	}
 	if len(out) == 0 {
 		add("%s", a.t("state.nochange"))
 	}
 	return out, shown
+}
+
+// person is a person's rights, units, secrets and keys, as one line.
+func (a *App) person(p verify.Person) string {
+	list := func(xs []string) string {
+		if len(xs) == 0 {
+			return a.t("state.none")
+		}
+		return show.Visible(strings.Join(xs, ", "))
+	}
+	keys := make([]string, 0, len(p.Keys))
+	for _, k := range p.Keys {
+		keys = append(keys, show.Visible(k.ID[:min(8, len(k.ID))]))
+	}
+	return a.t("state.person", list(p.Rights), list(p.Groups), len(p.Computers), list(p.Secrets), list(keys))
+}
+
+// settingChanges is each setting that changes, with its new value as the state writes it.
+func settingChanges(old, next verify.Settings) []string {
+	var was, now map[string]jsontext.Value
+	o, _ := verify.Marshal(old)
+	n, _ := verify.Marshal(next)
+	if json.Unmarshal(o, &was) != nil || json.Unmarshal(n, &now) != nil {
+		return []string{"?"}
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(now)) {
+		if !bytes.Equal(was[k], now[k]) {
+			out = append(out, k+": "+show.Visible(string(now[k])))
+		}
+	}
+	return out
+}
+
+// groupVersionChanges is what changes among the groups' own versions; with hashes, their files' changes too.
+func groupVersionChanges(old, next map[string]verify.GroupVersion, hashes bool) []string {
+	var out []string
+	for _, g := range slices.Sorted(maps.Keys(next)) {
+		v, was := next[g], old[g]
+		switch _, ok := old[g]; {
+		case !ok:
+			out = append(out, "+ "+show.Visible(g)+": "+show.Visible(v.Name))
+		case was.Name != v.Name || !maps.Equal(was.Files, v.Files):
+			out = append(out, "~ "+show.Visible(g)+": "+show.Visible(was.Name)+" -> "+show.Visible(v.Name))
+		default:
+			continue
+		}
+		for _, l := range pathChanges(was.Files, v.Files, hashes) {
+			out = append(out, "    "+l)
+		}
+	}
+	for _, g := range slices.Sorted(maps.Keys(old)) {
+		if _, ok := next[g]; !ok {
+			out = append(out, "- "+show.Visible(g))
+		}
+	}
+	return out
 }
 
 // pathChanges is what changes among files known by their hashes; with hashes, each new hash is shown too.
@@ -598,6 +713,10 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	if err := json.Unmarshal(d.Body, &dr, json.RejectUnknownMembers(true)); err != nil {
 		return a.fail("err.baddraft", show.Clip(err.Error(), 200))
 	}
+	if len(dr.People) > 0 {
+		// Their keys come only with their fingerprints typed (4a-5): until then, none is signed
+		return a.fail("err.people")
+	}
 	held := b.st
 	if b.foreign {
 		// Nothing of a removed key's state is taken as known: every computer's id is typed, every secret's value
@@ -611,8 +730,9 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		return err
 	}
 	next := verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: a.signedAt(), Company: ch.CompanyID(),
-		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers, Files: dr.Files,
-		Version: dr.Version, Secrets: map[string]string{}}
+		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
+		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
+		Secrets: map[string]string{}, People: []verify.Person{}}
 	if next.Computers == nil {
 		next.Computers = []verify.Computer{}
 	}
@@ -621,6 +741,15 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	}
 	if next.Version.Files == nil {
 		next.Version.Files = map[string]string{}
+	}
+	if next.Version.Groups == nil {
+		next.Version.Groups = map[string]verify.GroupVersion{}
+	}
+	if next.Default == nil {
+		next.Default = []string{}
+	}
+	if next.DefaultNew == nil {
+		next.DefaultNew = []string{}
 	}
 	var typed []string
 	seen := map[string]bool{}
