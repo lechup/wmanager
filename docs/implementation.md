@@ -189,15 +189,17 @@ Short trials of what could overturn the design, each on a branch of its own. The
 
 ### Stage 4: the company's state
 
+Its design, the parts and their order: [The company's state: edited, signed, held](state.md) (decided 2026-11-29:
+editors in the panel, and a new JSON copy on the computer, which the payload reads).
+
 - **4a, edited, signed and checked:**
   - editing in the panel: groups, files, package lists, scripts, jobs, triggers, settings, the library;
   - signing in `wmanager-sign`, and the agent's check;
   - the rights of people (requirement 24), with the secrets granted to each person and the `stop` of their own
     jobs.
 - **4b, the payload, secrets and logs:**
-  - the agent writes the verified copy in the format decided before this part (the proposal: today's
-    `manifest.psd1` and `groups.psd1`, so the PowerShell code changes as little as possible), and
-    `wmanager-agent verify` lets the payload check that copy;
+  - the agent writes the verified copy as JSON (decided 2026-11-29: `state.json` and the files, [On the
+    computer](state.md#on-the-computer)), and `wmanager-agent verify` lets the payload check that copy;
   - the settings of today's `provision.config.psd1` taken from the state;
   - secrets checked against their hashes and kept for SYSTEM;
   - logs (requirement 19), the way the open question decides (the proposal: through the server);
@@ -241,4 +243,5 @@ option is the proposal.
 | How the agent proves itself to the server | 3a | decided (2026-11-28): every request signed with the computer's key in the TPM; Caddy stays as it is |
 | The TPM library | 3a | decided by trial 3: NCrypt's Platform Crypto Provider (`internal/tpmkey`), which works as SYSTEM |
 | The installer tag's OID | 3b | decided (2026-11-28): `2.25.158821274951320701755001128286401276726`, from a UUID, which needs no registration; the tag certificate is written by hand, since Go's `crypto/x509` can't hold its 128-bit arc |
-| What the payload reads | 4b | today's `manifest.psd1` and `groups.psd1`, written by the agent / a new JSON format, with the PowerShell code changed to read it |
+| What the payload reads | 4b | decided (2026-11-29): a new JSON format (`state.json` and the files), with the PowerShell code changed to read it ([On the computer](state.md#on-the-computer)) |
+| How the state is edited | 4a | decided (2026-11-29): editors in the panel, not an import of a folder ([Editing in the panel](state.md#editing-in-the-panel)) |

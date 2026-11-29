@@ -82,6 +82,7 @@ changing anything.
 - [wmanager-server](docs/server.md): the server of v1, as far as it is built (the panel, accounts, companies, the
   audit log), run with the self-hosting kit
 - [The agent's protocol](docs/agent.md): how a computer enrolls and talks to the server
+- [The company's state](docs/state.md): what computers have, edited in the panel, signed, and held by the agent
 - [wmanager-sign](docs/sign.md): the signer of v1, as far as it is built (connecting, signing keys, the companies'
   admin lists)
 - [Architecture of v1](docs/architecture.md): the planned wmanager-server and wmanager-agent, with signing in

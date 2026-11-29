@@ -1,0 +1,147 @@
+# The company's state: edited, signed, held
+
+> Stage 4 of the [Implementation plan](implementation.md): what a company's computers have, edited in the panel,
+> signed in `wmanager-sign`, checked and written by the agent, and read by the payload. The design behind it is
+> [The company's state](architecture.md#the-company-s-state), [People and their rights](architecture.md#people-and-their-rights)
+> and [Signed statements](statements.md). Decided 2026-11-29: the content is edited in **editors of the panel** (not
+> imported from a folder); the agent writes the verified copy in a **new JSON format**, which the PowerShell payload
+> is changed to read; and the default groups are **two lists**, `default` and `default_new` (below).
+
+## What a state holds
+
+The state is today's management source and the company's part of `provision.config.psd1`, as one signed JSON
+statement (`verify.State`, [Statements](statements.md#state)) and the files it names by their SHA-256:
+
+| Today | In the state |
+| --- | --- |
+| `groups.psd1`: `Default` and `Computers` | `default`, `default_new` and `computers` (below) |
+| `choco-reqs.txt` (common), `groups/<g>/choco-reqs.txt` | files of those paths, in today's line format |
+| `groups/<g>/{scripts,jobs/hourly,jobs/daily,jobs/weekly,logon,startup,events}/*.ps1`, other files of a group | files of those paths, with today's comment lines (`wmanager-secrets`, `wmanager-run-as`, `wmanager-at`, `wmanager-event`, `wmanager-event-gap`) |
+| `version.psd1`, its version per group | `version`, and a version per group (`version.groups`); stage 6 checks them against the signed releases |
+| `provision.config.psd1`: `UpdateDays`, `UpdateTime`, `ChocolateyInstallUrl`, `ChocolateySources`, `SkipRunningPackages`, `RunningProcessMap`, `RerunDebloat`, `Debloat`, `Privacy`, `RemoveAppx`, `DefaultBrowser`, `AdminAccount`, `LogRetentionDays`, `Management.ScriptTimeoutMinutes` and `JobTimeoutMinutes` | `settings` (new): the same keys, as JSON. A Chocolatey source's password is the name of a secret, never a value |
+| its `Secrets` | `secrets`: each name with the salted hash of its value; the values on the server ([Secrets](#secrets)) |
+| its `Management` source, `ReqsSources`, Loki and Healthchecks keys, `PromptComputerName` | nothing: the server, enrollment and the logs replace them |
+| — | `people` (requirement 24): each person who isn't an administrator, with their signing keys, units (groups, computers), rights and the secrets their jobs may use; empty until 4a-5 edits it |
+
+`people` and the version per group are in the format from the first part on: the agent parses a state strictly, so
+a member added later would make agents that don't know it refuse every state.
+
+**A computer's groups** (decided 2026-11-29): a computer the state lists gets the common package list, then
+`default`, then its own groups, each once, in that order, as today's common list, `Default` and `Computers`. A
+computer the state doesn't list yet (just enrolled) gets the groups of `default_new` only, which is empty unless an
+administrator fills it, and not the common list: a computer enrolled with a leaked token holds the signed statement
+(as every computer of the company does: it has no secret in it) and gets nothing to run until a signed state lists
+it. The panel says that whatever `default_new` holds, its secrets included, reaches every computer enrolled, by
+anyone holding a token. The same Go code resolves the groups on the computer and, for what it serves, on the
+server.
+
+**Names and paths** follow today's rules, and `verify` checks them, so a server can't make two files of one path on
+NTFS: paths of letters, digits, `.`, `_` and `-`, segments joined by `/`, no device name (`CON`, `NUL`, `COM1`...),
+no segment ending in a dot, and unique regardless of case (`groups/Office/x.ps1` and `groups/office/x.ps1` are one
+file on the computer); group names as today (`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, at most 63 characters, not ending
+in a dot), compared regardless of case; secret names as the scripts declare them
+(`^[A-Za-z][A-Za-z0-9_]{0,63}$`), unique regardless of case, since each becomes the variable
+`WMANAGER_SECRET_<NAME>`. Only the `.ps1` files directly in a group's folders run; the rest are its payload files.
+
+`settings` is checked member by member (an unknown member refuses the state), so a hacked server can't slip in a
+setting the computers would act on. A key left out takes today's default. `AdminAccount` names the account made at
+provisioning; the computer keeps the name it was provisioned with (a later restore of a backup reads it).
+
+## Editing in the panel
+
+Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator
+edits and `wmanager-sign sign` shows and signs (the draft's format is [Statements: a state's draft](statements.md#a-states-draft),
+with `default`, `default_new`, `settings` and `people` added). Text files are kept on the server by their hash as they
+are saved (`statements.PutFile`); files that aren't text come only from `wmanager-sign add-file`. The editors:
+
+- **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance.
+- **Computers:** the enrolled ones, with their last contact; each one's groups. One added to the state is shown with
+  the first 8 characters of its id, which `wmanager-sign` asks for again.
+- **Package lists:** the common list and each group's, a line at a time, checked as the payload parses them
+  (`name[@version|@latest] [!noupdate] [!signer="CN"] [| choco arguments]`), with the merge's result shown per
+  computer (a group's line replaces the common one; two groups differing: the first wins, with a warning).
+- **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment
+  lines checked as the payload reads them, and shown as fields (run as, at, events, secrets).
+- **The library:** the items of the release's `library/`, with their summary and revision; adding one to a group
+  copies it in (UTF-8 with BOM, CRLF, a script with its `NN-` prefix), as `tools/groups.ps1 enable` does today, with
+  its settings (the variables at its top) edited there. The server's copy of the library is only its word:
+  `wmanager-sign`, which carries the library of its own release, shows a group's item as its changes from that
+  library's revision (its settings, mostly), not as a new file.
+- **Settings:** a form of `settings`, with today's defaults shown.
+- **The version and the release**, and **the secrets' names** (their values are typed in `wmanager-sign`).
+- **People** (4a-5): who, their units and rights, their keys (registered from their own `wmanager-sign`, added by
+  an administrator after typing the fingerprint, as for administrators), the secrets their jobs may use.
+
+The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
+difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse
+the package lines and the comment lines with the same rules, from shared test cases (`tests/fixtures/`).
+
+## What the server gives a computer
+
+What a computer gets is worked out by the server from the company's newest state, the one the server offers the
+computer (under the newest admin list, the agent's Go code resolving its groups in it):
+
+- the files its groups name (the common list's too, for a computer the state lists);
+- the values of the secrets its groups' scripts declare and, for a computer the state lists, those `settings` names
+  (a Chocolatey source's password), each with its salt (4b-3); a signed job's secrets go to the computers the job
+  targets (stage 5).
+
+Asked for anything else, it answers "not found". A state the computer holds but hasn't applied when a newer one
+replaces it may then lack files ("not found"): the computer takes the newer state at its next poll and applies
+that. An honest server gives a computer enrolled with a leaked token only what `default_new` holds; a hacked server
+can give out anything it has, which is why the values are checked against their hashes but can still be read.
+
+## On the computer
+
+The agent takes a state only as [The agent's protocol](agent.md#what-the-agent-keeps) says. The state it **holds**
+(checked, kept in `held.json`) and the state it has **applied** (its files fetched, checked and written) are two
+things: the agent fetches the files of a state held (`GET /api/agent/v1/files/<hash>`, signed like every request),
+checks each against its hash, and only then writes the **verified copy** to `C:\ProgramData\wmanager\state\managed`
+(SYSTEM's and the administrators'), staged in `managed.new` and swapped, as today, and records it applied in its own
+folder (`state\agent\applied.json`: the statement's hash and position), where putting an old copy of `managed` back
+can't change the record. A server that withholds the files keeps the computer on the state it applied before, and
+the agent asks again, also after a restart. Its poll says both positions (held and applied, a change of
+[The agent's protocol](agent.md) in 4b-1), so the panel can show a computer that holds a newer state than it runs;
+`wmanager-sign`'s check of a newer state reported by the computers uses the held one.
+
+```
+state\managed\state.json     the signed state as the agent took it: the statement and its signature (the computer's
+                             groups are not in it: they are worked out again from the statement and the identity)
+state\managed\files\<path>   each file of the state the computer's groups name, by its path
+```
+
+Instead of `manifest.psd1` and `groups.psd1`, the payload asks the agent: `wmanager-agent verify` checks
+`state.json`'s statement under the admin list it names (as the agent checks a state held: a later list may drop its
+signer), that it is the state applied (its hash, against `applied.json`), and prints **the computer's view** of it
+as JSON: the statement's hash, the computer's groups in order (from the statement and the computer's identity), the
+files it has with their hashes, and the settings. The payload acts on that view only, not on `state.json` read again
+(which could be a newer state's by then), and checks each file's hash as it reads it, since the folder could change
+after `verify`. What the payload does with the content (packages, scripts, jobs,
+triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
+user-run scripts' state per person) stays as today.
+
+## Secrets
+
+The values a computer's scripts declare are fetched with their salts, checked against their hashes in the state, and
+kept for SYSTEM with DPAPI, as [The company's state](architecture.md#the-company-s-state) says; a script gets only
+those it declares, masked in its output. A Chocolatey source's password is such a secret, named in `settings`.
+
+## The parts, one pull request or more each
+
+1. **4a-1 the state's format:** `default`, `default_new`, `settings`, `people` (empty), the version per group, the
+   stricter paths and names in `verify` (and in [Statements](statements.md)); the server's draft of the next state
+   per company (made, edited, read), whose `release` and `version` start as those of the agent the server has
+   (`WMANAGER_AGENT_DIR`: its certificate and version), so a state can be signed before their editor comes;
+   `wmanager-sign` showing their changes; the shared test cases of the line formats.
+2. **4a-2 groups, computers and package lists** in the panel, with the lists' parser in Go.
+3. **4b-1 the agent's files and verified copy:** the files endpoint scoped by the computer's groups, held and
+   applied, `state.json`, `wmanager-agent verify`; checked end to end on the test machine with a state made in the
+   panel.
+4. **4a-3 scripts, jobs and triggers** in the panel, with the comment lines' parser in Go.
+5. **4a-4 the library, the settings, the version and the secrets' names** in the panel; the library in
+   `wmanager-sign`.
+6. **4b-2 the payload on the JSON copy** and the settings from the state.
+7. **4b-3 secrets:** the values served by the computer's groups, kept with DPAPI, given to the scripts.
+8. **4a-5 people and their rights:** their keys and rights in the panel and `wmanager-sign`, and the agent's check of
+   a person's job or stop (stage 5 runs them).
+9. **4b-4 the logs and the inventory**, the way the open question on the logs is decided.
