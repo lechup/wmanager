@@ -650,7 +650,8 @@ To design:
 - **One release tag** builds the payload ZIP, `wmanager-agent.exe`, `wmanager-sign` (Windows and Linux), the server
   image (`ghcr.io/lechup/wmanager-server`) and `SHA256SUMS`; from v2 also the two parts of remote support.
   - The release key signs `SHA256SUMS`, which covers every file, including the payload and the Linux `wmanager-sign`
-    that Authenticode can't sign. The format of that signature is chosen in stage 6.
+    that Authenticode can't sign: `SHA256SUMS.sig`, a raw signature with the release certificate's key (decided
+    2026-11-30, [Releases](releases.md)).
   - The release key also signs the Windows exe files with Authenticode.
   - The build stays reproducible, as it is today.
 - **The company's state names the version** with the SHA-256 of its files, the same as `version.psd1` today. A group
@@ -763,8 +764,8 @@ Each will be asked before the stage it belongs to. The first option is the propo
 | Question | Options |
 | --- | --- |
 | The release certificate (stage 3) | decided (2026-11-28): all three are supported, the one who builds a release chooses: a signing service (e.g. Azure Trusted Signing), a bought OV or EV certificate, or a self-signed one. A publicly trusted one makes Windows show the publisher's name, so a false installer stands out; with a self-signed one Windows warns about an unknown publisher at every install, so a new computer is safe only with an exe checked in `wmanager-sign check-installer` or taken from GitHub |
-| Where releases are signed (stage 6) | by the maintainer, after checking that the CI build is reproducible / in CI, with the key or a signing service reached from GitHub |
-| Automatic updates (stage 6) | an administrator signs each version (a reminder when one comes out) / a signed rule "follow the releases, N days after the pilot group", which lets the release key reach the computers alone |
+| Where releases are signed (stage 6) | decided (2026-11-30): by the maintainer, after checking that the CI build is reproducible; the key never goes to GitHub ([Releases](releases.md)) |
+| Automatic updates (stage 6) | decided (2026-11-30): an administrator signs each version, with a reminder when one comes out; no rule lets the release key reach the computers alone |
 | New computers (stage 3) | decided (2026-11-28), changed (2026-11-29): two lists, `default` for every computer the state lists (first, as today's `Default`) and `default_new` for a computer it doesn't list yet, empty by default, so a computer enrolled with a leaked token gets nothing until a signed state lists it ([A computer's groups](state.md#what-a-state-holds)) |
 | Logs (stage 4) | decided (2026-11-30): through the server, each company in its own tenant in Loki, the company's id on the server ([The payload's logs](agent.md#the-payloads-logs)) |
 | Signing keys (stage 2) | done in stage 2 as the proposal: trust what the key reports (*backup eligible*). Checking its attestation against a list of allowed models, which keeps out passkey managers that lie about it but needs that list kept up to date, can come later |

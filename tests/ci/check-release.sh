@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# CI: a release's files (tools/build-release.sh) on a tag made here, in a copy of the repository: the agent built
-# and signed (here with the self-signed test certificate, as until stage 6), the certificate that signed it, and
-# SHA256SUMS of them all; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
+# CI: a release on a tag made here, in a copy of the repository: built twice (tools/build-release.sh, in the pinned
+# image) to the same bytes, as the maintainer's build must match CI's; signed (tools/sign-release.sh, here with a
+# self-signed test certificate): the programs with Authenticode, SHA256SUMS and its signature, which checkrelease
+# refuses once a byte changes; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
 # here through file://), and refusing one that doesn't match its SHA256SUMS.
-# Usage: tests/ci/check-release.sh   (needs git, go, osslsigncode, openssl, zip, curl)
+# Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, curl)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,18 +18,32 @@ fail() { echo "FAIL  $*"; failed=$((failed + 1)); }
 git clone -q --no-local "$root" "$work/repo"
 git -C "$work/repo" -c user.name=ci -c user.email=ci@example.test tag "$tag"
 rel=$work/releases/$tag
-"$work/repo/tools/build-release.sh" "$tag" "$rel" > "$work/build.txt"
+"$work/repo/tools/build-release.sh" "$tag" "$work/unsigned" > "$work/build.txt"
+"$work/repo/tools/build-release.sh" "$tag" "$work/again" > "$work/build2.txt"
+cmp -s "$work/unsigned/unsigned.sha256" "$work/again/unsigned.sha256" && ok "built twice, the same bytes" ||
+    fail "not reproducible: $(diff "$work/unsigned/unsigned.sha256" "$work/again/unsigned.sha256")"
+WMANAGER_RELEASE_TEST=1 "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$rel" > "$work/sign.txt" 2>&1 ||
+    fail "signing: $(cat "$work/sign.txt")"
+grep -q "checkrelease: SHA256SUMS signed by the release certificate" "$work/sign.txt" &&
+    ok "SHA256SUMS signed, checked as the agent will" || fail "checkrelease: $(cat "$work/sign.txt")"
 
 (cd "$rel" && sha256sum -c --quiet SHA256SUMS) && ok "SHA256SUMS of the release" || fail "SHA256SUMS"
-for f in "wmanager-$tag.zip" install.ps1 wmanager-agent.exe release-certificate.cer; do
+for f in "wmanager-$tag.zip" install.ps1 wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 release-certificate.cer; do
     grep -q "  $f\$" "$rel/SHA256SUMS" || fail "$f not in SHA256SUMS"
 done
+cp -r "$rel" "$work/changed"
+printf ' ' >> "$work/changed/SHA256SUMS"
+(cd "$root" && go run ./tools/checkrelease "$work/changed") > /dev/null 2>&1 && fail "a changed SHA256SUMS checked" ||
+    ok "a changed SHA256SUMS is refused"
+rm -rf "$work/changed"
 openssl x509 -inform DER -in "$rel/release-certificate.cer" -out "$work/release.pem"
-if osslsigncode verify -CAfile "$work/release.pem" -in "$rel/wmanager-agent.exe" > "$work/verify.txt" 2>&1; then
-    ok "the agent is signed by the release's certificate"
-else
-    fail "the agent's signature: $(cat "$work/verify.txt")"
-fi
+for f in wmanager-agent.exe wmanager-sign.exe; do
+    if osslsigncode verify -CAfile "$work/release.pem" -in "$rel/$f" > "$work/verify.txt" 2>&1; then
+        ok "$f is signed by the release's certificate"
+    else
+        fail "$f's signature: $(cat "$work/verify.txt")"
+    fi
+done
 grep -q "test release $tag (not a publisher's)" <(openssl x509 -in "$work/release.pem" -noout -subject) &&
     ok "a test release says its certificate is a test's" || fail "the test certificate's name"
 
@@ -89,18 +104,24 @@ WMANAGER_RELEASES="file://$work/releases" ./selfhosted.sh agent > fetch.txt 2>&1
     cmp -s agent/wmanager-agent.exe "$rel/wmanager-agent.exe" && ok "a checkout checks its kept agent again" ||
     fail "a checkout's kept agent: $(cat fetch.txt)"
 
-# The release signed with a certificate given (stage 6's way), and built again into the same folder
+# The release signed with a key given (the maintainer's, ECDSA here: the RSA test one is above), twice over the same
+# folder
 cd "$work"
-openssl req -x509 -newkey rsa:3072 -sha256 -days 2 -nodes -keyout given.key -out given.pem -subj "/CN=wmanager publisher (ci)" \
-    -addext "extendedKeyUsage=codeSigning" 2>/dev/null
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -sha256 -days 2 -nodes -keyout given.key -out given.pem \
+    -subj "/CN=wmanager publisher (ci)" -addext "extendedKeyUsage=codeSigning" 2>/dev/null
 for run in 1 2; do
-    if ! WMANAGER_SIGN_CERT="$work/given.pem" WMANAGER_SIGN_KEY="$work/given.key" "$work/repo/tools/build-release.sh" "$tag" "$work/given" > "build$run.txt" 2>&1; then
-        fail "the release with a certificate given (run $run): $(cat "build$run.txt")"
+    if ! WMANAGER_RELEASE_CERT="$work/given.pem" WMANAGER_RELEASE_KEY="$work/given.key" "$work/repo/tools/sign-release.sh" \
+        "$tag" "$work/unsigned" "$work/given" > "sign$run.txt" 2>&1; then
+        fail "the release with a key given (run $run): $(cat "sign$run.txt")"
     fi
 done
 openssl x509 -in given.pem -outform DER -out given.cer
 cmp -s given.cer given/release-certificate.cer && osslsigncode verify -CAfile given.pem -in given/wmanager-agent.exe > /dev/null 2>&1 &&
-    ok "signed with the certificate given, and built again over the same folder" || fail "the certificate given"
+    grep -q "checkrelease: SHA256SUMS signed" sign2.txt &&
+    ok "signed with an ECDSA key given, again over the same folder" || fail "the key given: $(cat sign2.txt)"
+# Without a key: nothing signed
+WMANAGER_RELEASE_CERT= WMANAGER_RELEASE_KEY= "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$work/nokey" > nokey.txt 2>&1 &&
+    fail "signed without a key" || ok "no key, nothing signed"
 
 if ((failed)); then
     echo "$failed checks failed"
