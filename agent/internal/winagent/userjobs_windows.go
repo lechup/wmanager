@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,14 +27,25 @@ import (
 // secrets in its environment (theirs to read, as a group script run as the user), its output read as a SYSTEM
 // job's, its time limit from its start.
 
-// userWait is how often the agent looks for a person signed in, while a job waits for one.
-var userWait = 30 * time.Second
-
 // errNoUser is no person signed in to run a job as.
 var errNoUser = errors.New("no person is signed in")
 
+// SignedIn says whether a person is signed in to run a job as (the agent waits for one before a job starts).
+func (r *JobRunner) SignedIn() bool {
+	t, err := signedIn()
+	if err != nil {
+		return false
+	}
+	t.Close()
+	return true
+}
+
 func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(string)) (*int, error) {
-	token, err := waitForUser(ctx, j, out)
+	// The agent waited for a person to sign in; one who signed out since leaves the job unrun
+	token, err := signedIn()
+	if errors.Is(err, errNoUser) {
+		return nil, errors.New("the person signed out before it started: nobody to run it as")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +81,9 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	if err != nil {
 		return nil, fmt.Errorf("the person's environment: %w", err)
 	}
+	env = slices.DeleteFunc(env, func(kv string) bool { // the person's own can't stand in for the job's
+		return strings.HasPrefix(strings.ToUpper(kv), "WMANAGER_")
+	})
 	env = append(env, "WMANAGER_JOB="+j.ID, "WMANAGER_COMPUTER="+os.Getenv("COMPUTERNAME"))
 	for name, v := range j.Secrets {
 		env = append(env, "WMANAGER_SECRET_"+strings.ToUpper(name)+"="+v)
@@ -111,7 +126,15 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	}
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmdline, _ := windows.UTF16PtrFromString(`"` + ps + `" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` + script + `"`)
-	cwd, _ := windows.UTF16PtrFromString(dir)
+	work := dir // their own %TEMP% to write to, as a SYSTEM job has Windows' (the script's folder only theirs to read)
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "TEMP="); ok && v != "" {
+			if fi, err := os.Stat(v); err == nil && fi.IsDir() {
+				work = v
+			}
+		}
+	}
+	cwd, _ := windows.UTF16PtrFromString(work)
 	var pi windows.ProcessInformation
 	err = windows.CreateProcessAsUser(token, nil, cmdline, nil, nil, true,
 		windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT|windows.EXTENDED_STARTUPINFO_PRESENT,
@@ -120,8 +143,8 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	if err != nil {
 		return nil, fmt.Errorf("Windows PowerShell didn't start in the person's session: %w", err)
 	}
-	defer windows.CloseHandle(pi.Process)
 	windows.CloseHandle(pi.Thread)
+	waited := true // the process handle is closed once nothing waits on it
 	out(fmt.Sprintf("(as %s)\n", userName(user)))
 	read := readOutput(pr, j.Secrets, out)
 
@@ -139,7 +162,12 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 		select {
 		case <-ended:
 		case <-time.After(30 * time.Second):
+			waited = false // the waiting goroutine closes it when the process ends
+			go func() { <-ended; windows.CloseHandle(pi.Process) }()
 		}
+	}
+	if waited {
+		defer windows.CloseHandle(pi.Process)
 	}
 	drain(pr, read)
 	switch ctx.Err() {
@@ -154,32 +182,6 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	}
 	c := int(int32(code))
 	return &c, nil
-}
-
-// waitForUser is the token of the person to run the job as, waiting for one to sign in until the job expires.
-func waitForUser(ctx context.Context, j agent.JobRun, out func(string)) (windows.Token, error) {
-	said := false
-	for {
-		t, err := signedIn()
-		if err == nil {
-			return t, nil
-		}
-		if !errors.Is(err, errNoUser) {
-			return 0, err
-		}
-		if !j.Expires.IsZero() && !time.Now().Add(userWait).Before(j.Expires) {
-			return 0, errors.New("no person signed in before it expired")
-		}
-		if !said {
-			out("(waiting for a person to sign in, until the job expires)\n")
-			said = true
-		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-time.After(userWait):
-		}
-	}
 }
 
 // signedIn is the token of the person signed in at the computer's console, or of the only session signed in when the

@@ -97,7 +97,7 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	if werr != nil && !errors.As(werr, &exit) {
 		return nil, werr
 	}
-	code := cmd.ProcessState.ExitCode()
+	code := int(int32(uint32(cmd.ProcessState.ExitCode()))) // Windows' exit codes are 32 bits: exit -1 is -1
 	return &code, nil
 }
 

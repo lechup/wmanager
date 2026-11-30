@@ -312,11 +312,12 @@ func TestOnWindowsVM(t *testing.T) {
 	}
 
 	// A signed job run as the person signed in (the test's VM signs one in at start): in their session, as them
-	userScript := srv.File(admin, company, []byte("Write-Output \"user=$env:USERNAME session=$((Get-Process -Id $PID).SessionId)\"\n"))
+	userScript := srv.File(admin, company, []byte("Write-Output \"user=$env:USERNAME session=$((Get-Process -Id $PID).SessionId) secret=$env:WMANAGER_SECRET_WIFI\"\n"+
+		"Set-Content relative.txt 'written where it runs'\n"))
 	userJobID := strings.Repeat("cd", 16)
 	userAt := srv.Now().Truncate(time.Second)
 	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: userAt, Company: companyHex, ID: userJobID,
-		Computers: []string{computer}, Script: userScript, RunAs: "user", Secrets: []string{}, StartAfter: userAt,
+		Computers: []string{computer}, Script: userScript, RunAs: "user", Secrets: []string{"Wifi"}, StartAfter: userAt,
 		Expires: userAt.Add(4 * time.Minute), Limit: 120})
 	us, _ := key.SignStatement(raw, softkey.Options{})
 	srv.SubmitJob(admin, company, us)
@@ -328,8 +329,9 @@ func TestOnWindowsVM(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	t.Logf("the job as the user: %s %q %s", ur.Status, ur.Output, ur.Reason)
-	if ur.Status != "done" || !strings.Contains(ur.Output, "user=") || strings.Contains(ur.Output, "user=SYSTEM") ||
-		strings.Contains(ur.Output, "session=0") || !strings.Contains(ur.Output, "(as ") {
+	if ur.Status != "done" || ur.ExitCode == nil || *ur.ExitCode != 0 || !strings.Contains(ur.Output, "user=tester ") ||
+		strings.Contains(ur.Output, "session=0 ") || !strings.Contains(ur.Output, "secret=***") || strings.Contains(ur.Output, "wifi-from-the-state") ||
+		!strings.Contains(ur.Output, `(as `) {
 		t.Fatalf("the job as the user: %+v", ur)
 	}
 

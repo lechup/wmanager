@@ -828,14 +828,16 @@ function Initialize-WmRoot {
     Set-WmFolderAcl -Path $script:WmRoot
 }
 
-# The folders wmanager-agent makes under state, when it is installed: its own (state\agent) and the verified copy it
-# writes (managed, managed.new, managed.old-*). Each is SYSTEM's and the administrators' only, as the agent made
-# it and checks it (docs/agent.md): Set-WmFolderAcl leaves them as they are.
+# The folders wmanager-agent makes under state, when it is installed: its own (state\agent), the verified copy it
+# writes (managed, managed.new, managed.old-*), and the folders of the jobs it runs as the person signed in
+# (agent-user-run: each job's readable by that person only). Each is SYSTEM's and the administrators' only, as the
+# agent made it and checks it (docs/agent.md): Set-WmFolderAcl leaves them as they are.
 function Get-WmAgentPaths {
     $agentDir = Join-Path $script:WmStateDir 'agent'
     if (-not (Test-WmAgentFolder $agentDir)) { return @() }
     $copies = @(Get-ChildItem -LiteralPath $script:WmStateDir -Directory -Force -ErrorAction SilentlyContinue |
-        Where-Object { ($_.Name -ieq 'managed' -or $_.Name -like 'managed.*') -and (Test-WmAgentFolder $_.FullName) } |
+        Where-Object { ($_.Name -ieq 'managed' -or $_.Name -like 'managed.*' -or $_.Name -ieq 'agent-user-run') -and
+                       (Test-WmAgentFolder $_.FullName) } |
         ForEach-Object { $_.FullName })
     return @(@($agentDir) + $copies)
 }

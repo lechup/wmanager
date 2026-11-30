@@ -55,6 +55,15 @@ type Runner interface {
 	Run(ctx context.Context, r JobRun, out func(string)) (exitCode *int, err error)
 }
 
+// UserRunner is a Runner that runs jobs as the person signed in: SignedIn says whether there is one now. A job run
+// as the user waits for one before it is written down and takes a place (checked again when one signs in).
+type UserRunner interface {
+	SignedIn() bool
+}
+
+// UserWait is how often a job run as the user looks for a person signed in, while it waits for one.
+var UserWait = 30 * time.Second
+
 // JobRun is a job as the Runner runs it.
 type JobRun struct {
 	ID      string
@@ -326,9 +335,35 @@ func (a *Agent) takeJob(ctx context.Context, s verify.Signed) {
 				a.takeJob(ctx, s) // checked again at its time
 			}
 		})
+	case job.RunAs == "user" && !a.userSignedIn():
+		// Nobody signed in: it waits for a person, not yet written down nor taking a place, checked again whole
+		j := a.jobsState()
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if j.waiting[job.ID] {
+			return
+		}
+		j.waiting[job.ID] = true
+		a.Log.Info("a job waits for a person to sign in", "job", job.ID, "until", job.Expires)
+		time.AfterFunc(UserWait, func() {
+			j.mu.Lock()
+			delete(j.waiting, job.ID)
+			j.mu.Unlock()
+			if ctx.Err() == nil {
+				a.takeJob(ctx, s)
+			}
+		})
 	default:
 		a.startJob(ctx, s, job)
 	}
+}
+
+// userSignedIn says whether a person is signed in to run a job as (a Runner that can't tell: as if one were).
+func (a *Agent) userSignedIn() bool {
+	if ur, ok := a.Runner.(UserRunner); ok {
+		return ur.SignedIn()
+	}
+	return true
 }
 
 func stateSigned(st *verify.State) time.Time {
