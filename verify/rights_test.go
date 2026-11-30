@@ -36,18 +36,25 @@ func TestPersonRights(t *testing.T) {
 			Script: strings.Repeat("ef", 32), RunAs: "system", Secrets: secrets, StartAfter: now, Expires: now.Add(time.Hour), Limit: 600}
 	}
 	// Bob's on his group (regardless of case), with his secret
-	j, signer, err := ch.VerifyJobFor(sign(t, bob, marshal(t, job([]string{office}, "WifiOffice"))), &st)
-	if err != nil || signer.Person == nil || signer.Name != "Bob" || j.Script == "" {
-		t.Fatalf("Bob's job: %v %+v", err, signer)
+	j, bobJob, err := ch.VerifyJobFor(sign(t, bob, marshal(t, job([]string{office}, "WifiOffice"))), &st)
+	if err != nil || bobJob.Person == nil || bobJob.Name != "Bob" || j.Script == "" {
+		t.Fatalf("Bob's job: %v %+v", err, bobJob)
 	}
 	// An administrator's anywhere
-	if _, signer, err := ch.VerifyJobFor(sign(t, c.anna, marshal(t, job([]string{finance, unlisted}, "Ledger"))), &st); err != nil || signer.Person != nil {
-		t.Fatalf("Anna's job: %v %+v", err, signer)
+	_, annaJob, err := ch.VerifyJobFor(sign(t, c.anna, marshal(t, job([]string{finance, unlisted}, "Ledger"))), &st)
+	if err != nil || annaJob.Person != nil {
+		t.Fatalf("Anna's job: %v %+v", err, annaJob)
 	}
 	for name, s := range map[string]verify.Signed{
 		"a computer not in his units":       sign(t, bob, marshal(t, job([]string{office, finance}))),
 		"a computer the state doesn't list": sign(t, bob, marshal(t, job([]string{unlisted}))),
 		"a secret not granted him":          sign(t, bob, marshal(t, job([]string{office}, "Ledger"))),
+		"his secret in another case":        sign(t, bob, marshal(t, job([]string{office}, "wifioffice"))),
+		"another company's job": sign(t, bob, marshal(t, func() verify.Job {
+			j := job([]string{office})
+			j.Company = strings.Repeat("99", 32)
+			return j
+		}())),
 	} {
 		if _, _, err := ch.VerifyJobFor(s, &st); !errors.Is(err, verify.ErrStatement) {
 			t.Errorf("%s: %v", name, err)
@@ -57,10 +64,20 @@ func TestPersonRights(t *testing.T) {
 	if _, _, err := ch.VerifyJobFor(sign(t, ewa, marshal(t, job([]string{finance}))), &st); !errors.Is(err, verify.ErrSignature) {
 		t.Errorf("a job of someone without the right: %v", err)
 	}
-	// A computer unlisted is in a person's units by default_new's groups only
+	// A computer the state doesn't list is in no one's units, whatever default_new holds (one enrolled with a leaked
+	// token would get the person's secrets)
 	st.DefaultNew = []string{"office"}
-	if _, _, err := ch.VerifyJobFor(sign(t, bob, marshal(t, job([]string{unlisted}))), &st); err != nil {
-		t.Errorf("a computer not listed, of default_new's group: %v", err)
+	if _, _, err := ch.VerifyJobFor(sign(t, bob, marshal(t, job([]string{unlisted}))), &st); !errors.Is(err, verify.ErrStatement) {
+		t.Errorf("a computer not listed: %v", err)
+	}
+	// A computer named among his own, and every listed one through a default group of his
+	st.People[0].Computers = []string{finance}
+	if _, _, err := ch.VerifyJobFor(sign(t, bob, marshal(t, job([]string{finance}))), &st); err != nil {
+		t.Errorf("a computer named among his: %v", err)
+	}
+	st.People[0].Computers, st.People[0].Groups, st.Default = []string{}, []string{"all"}, []string{"all"}
+	if _, _, err := ch.VerifyJobFor(sign(t, bob, marshal(t, job([]string{office, finance}))), &st); err != nil {
+		t.Errorf("every listed computer through the default group: %v", err)
 	}
 	// Stops: Bob only of his own jobs, Anna of any
 	stop := verify.Stop{Format: 1, Type: "stop", SignedAt: now, Company: c.id(), Job: nonce(), Computers: []string{office}}
@@ -72,8 +89,14 @@ func TestPersonRights(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !verify.MayStop(byBob, "Bob") || verify.MayStop(byBob, "Anna") || !verify.MayStop(byAnna, "Bob") {
+	if !verify.MayStop(byBob, bobJob) || verify.MayStop(byBob, annaJob) || !verify.MayStop(byAnna, bobJob) {
 		t.Fatal("who may stop what")
+	}
+	// A person named as an administrator was (one removed, back as a person) doesn't stop that administrator's jobs;
+	// a person renamed in another case stops their own
+	asPerson := verify.Signer{Name: "Anna", Person: &verify.Person{Name: "Anna"}}
+	if verify.MayStop(asPerson, annaJob) || !verify.MayStop(verify.Signer{Name: "BOB", Person: &verify.Person{Name: "BOB"}}, bobJob) {
+		t.Fatal("stops by name")
 	}
 	if _, _, err := ch.VerifyStopFor(sign(t, ewa, marshal(t, stop)), &st); !errors.Is(err, verify.ErrSignature) {
 		t.Errorf("a stop of someone without the right: %v", err)

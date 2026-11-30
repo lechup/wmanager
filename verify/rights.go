@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -11,9 +12,10 @@ import (
 // Groups are resolved from the state the computer holds (ViewOf): a server that moves a computer into a person's
 // group widens nothing.
 
-// JobKeys are the keys that may sign a job for the computers of the state st: the administrators' of the current
-// admin list, and those of the state's people with the right "jobs".
-func (c *Chain) JobKeys(st *State) map[string]Signer {
+// jobKeys are the keys that may sign a job for the computers of the state st: the administrators' of the current
+// admin list, and those of the state's people with the right "jobs". Not exported: a person's key counts only with
+// the person's rights checked (VerifyJobFor), never handed to VerifyJob.
+func (c *Chain) jobKeys(st *State) map[string]Signer {
 	out := c.AdminKeys()
 	for i := range st.People {
 		p := &st.People[i]
@@ -32,17 +34,13 @@ func (c *Chain) JobKeys(st *State) map[string]Signer {
 	return out
 }
 
-// StopKeys are the keys that may sign a stop: the administrators', and the state's people with the right "jobs"
-// (each only for the jobs they signed: MayStop).
-func (c *Chain) StopKeys(st *State) map[string]Signer { return c.JobKeys(st) }
-
-// VerifyJobFor checks a job as VerifyJob does, signed by one of JobKeys(st), and for a person's job the person's
-// rights in the state: every computer it names in the person's units, every secret it uses one the state grants
-// the person. It returns the job and who signed it.
+// VerifyJobFor checks a job as VerifyJob does, signed by an administrator or a person with the right "jobs", and
+// for a person's job the person's rights in the state: every computer it names in the person's units, every secret
+// it uses one the state grants the person. It returns the job and who signed it.
 func (c *Chain) VerifyJobFor(s Signed, st *State) (*Job, Signer, error) {
-	signer, err := checkSignedBy(s, c.JobKeys(st), TypeJob)
+	signer, err := checkSignedBy(s, c.jobKeys(st), TypeJob)
 	if err != nil {
-		return nil, Signer{}, err
+		return nil, Signer{}, fmt.Errorf("job: %w", err)
 	}
 	j, err := ParseJob(s.Statement)
 	if err != nil {
@@ -66,12 +64,12 @@ func (c *Chain) VerifyJobFor(s Signed, st *State) (*Job, Signer, error) {
 	return j, signer, nil
 }
 
-// VerifyStopFor checks a stop as VerifyStop does, signed by one of StopKeys(st), and returns who signed it: a
-// person's stop counts only for a job that person signed (MayStop).
+// VerifyStopFor checks a stop as VerifyStop does, signed by an administrator or a person with the right "jobs", and
+// returns who signed it: a person's stop counts only for a job that person signed (MayStop).
 func (c *Chain) VerifyStopFor(s Signed, st *State) (*Stop, Signer, error) {
-	signer, err := checkSignedBy(s, c.StopKeys(st), TypeStop)
+	signer, err := checkSignedBy(s, c.jobKeys(st), TypeStop)
 	if err != nil {
-		return nil, Signer{}, err
+		return nil, Signer{}, fmt.Errorf("stop: %w", err)
 	}
 	sp, err := ParseStop(s.Statement)
 	if err != nil {
@@ -83,20 +81,26 @@ func (c *Chain) VerifyStopFor(s Signed, st *State) (*Stop, Signer, error) {
 	return sp, signer, nil
 }
 
-// MayStop says whether a stop's signer may stop a job signed by jobSigner (its signer's name): an administrator
-// any, a person only one of their own.
-func MayStop(stopper Signer, jobSigner string) bool {
-	return stopper.Person == nil || stopper.Name == jobSigner
+// MayStop says whether a stop's signer may stop a job signed by jobSigner: an administrator any, a person only one a
+// person of their name signed (by name, regardless of case: their keys change, the name stays; an administrator's
+// job, even of the same name, isn't theirs).
+func MayStop(stopper, jobSigner Signer) bool {
+	return stopper.Person == nil || jobSigner.Person != nil && strings.EqualFold(stopper.Name, jobSigner.Name)
 }
 
-// InUnits says whether a computer (by its id) is in a person's units in the state: named among the person's
-// computers, or in one of the person's groups as the state gives the computer its groups (ViewOf: its own and the
-// default ones; a computer the state doesn't list has default_new's), groups regardless of case.
+// InUnits says whether a computer (by its id) is in a person's units in the state: one the state lists, named among
+// the person's computers or in one of the person's groups as the state gives the computer its groups (ViewOf: its
+// own and the default ones), groups regardless of case. A computer the state doesn't list is in no one's units: it
+// may be one enrolled with a leaked token, and a person's job would bring it their secrets.
 func (s *State) InUnits(p *Person, id string) bool {
+	v := s.ViewOf(id)
+	if !v.Listed {
+		return false
+	}
 	if slices.Contains(p.Computers, id) {
 		return true
 	}
-	for _, g := range s.ViewOf(id).Groups {
+	for _, g := range v.Groups {
 		if slices.ContainsFunc(p.Groups, func(pg string) bool { return strings.EqualFold(pg, g) }) {
 			return true
 		}
