@@ -423,7 +423,7 @@ func (a *API) news(ctx context.Context, c computers.Computer, lists int, held ve
 	}
 	if stopsAfter >= 0 {
 		var err error
-		if n.Stops, err = statements.WaitingStops(ctx, a.Store, company, c.ID, stopsAfter); err != nil {
+		if n.Stops, err = statements.WaitingStops(ctx, a.Store, company, c.ID, stopsAfter, a.Auth.Now()); err != nil {
 			return n, false, err
 		}
 	}

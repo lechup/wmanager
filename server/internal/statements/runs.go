@@ -56,14 +56,16 @@ func addStops(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Stop,
 	return err
 }
 
-// WaitingStops are the signed stops naming the computer, after the one it was handed last (after: its seq).
-func WaitingStops(ctx context.Context, s *store.Store, companyID, computerID string, after int64) ([]Delivery, error) {
+// WaitingStops are the signed stops naming the computer, after the one it was handed last (after: its seq), of jobs
+// that may still run (not a day past their expiry by the server's clock): an agent started anew asks after 0.
+func WaitingStops(ctx context.Context, s *store.Store, companyID, computerID string, after int64, now time.Time) ([]Delivery, error) {
 	out := []Delivery{}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT s.seq, st.signed FROM job_stops s
 		                            JOIN statements st ON st.company_id = s.company_id AND st.type = 'stop' AND st.hash = s.stop
-		                            WHERE s.company_id = $1 AND s.computer_id = $2 AND s.seq > $3
-		                            ORDER BY s.seq LIMIT $4`, companyID, computerID, after, MaxDelivered)
+		                            JOIN job_runs r ON r.company_id = s.company_id AND r.job = s.job AND r.computer_id = s.computer_id
+		                            WHERE s.company_id = $1 AND s.computer_id = $2 AND s.seq > $3 AND r.expires > $5
+		                            ORDER BY s.seq LIMIT $4`, companyID, computerID, after, MaxDelivered, now.Add(-24*time.Hour))
 		if err != nil {
 			return err
 		}

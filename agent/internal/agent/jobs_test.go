@@ -492,4 +492,17 @@ func TestSignedStops(t *testing.T) {
 	if block.count() != 1 {
 		t.Fatal("a job stopped before its start ran")
 	}
+
+	// A stop before its job comes (the job handed later): kept, and the job doesn't run
+	s3, id3 := job(now)
+	a.takeStops(ctx, []client.Delivery{{Seq: 0, Signed: stop(id3, []string{a.Identity.Computer}, acme.key)}})
+	a.takeJob(ctx, s3)
+	a.jobsState().wg.Wait()
+	if block.count() != 1 {
+		t.Fatal("a job whose stop came first ran")
+	}
+	var kept jobsKept
+	if err := read(a.Dir, JobsFile, &kept); err != nil || kept.Stopped[id3].By != "Anna" {
+		t.Fatalf("the stop kept: %+v %v", kept.Stopped, err)
+	}
 }

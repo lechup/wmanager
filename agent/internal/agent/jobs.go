@@ -248,7 +248,8 @@ func (a *Agent) takeStops(ctx context.Context, ds []client.Delivery) {
 		if running {
 			j.stopped[stop.Job] = stopper.Name
 		}
-		if j.broken == nil {
+		// Kept for a job to come; an administrator's stop isn't replaced by a person's (which stops less)
+		if had, ok := j.kept.Stopped[stop.Job]; j.broken == nil && !(ok && !had.Person && stopper.Person != nil) {
 			j.kept.Stopped[stop.Job] = keptStop{By: stopper.Name, Person: stopper.Person != nil,
 				Until: stop.SignedAt.Add(verify.MaxJobLife + ForgetAfter)}
 			for id, ks := range j.kept.Stopped {
@@ -494,9 +495,17 @@ func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) 
 
 // runJob runs a job checked and written down: the server told, its script and secrets fetched and checked, the
 // output given as it comes, the end told.
-func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
+func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job) {
 	start := time.Now()
-	tell := context.WithoutCancel(ctx) // the output and the end are told even as the agent stops
+	tell := context.WithoutCancel(parent) // the output and the end are told even as the agent stops
+	// From here a signed stop ends it (its fetching too; the last check below refuses it then)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	j := a.jobsState()
+	j.mu.Lock()
+	j.cancels[job.ID] = cancel
+	j.mu.Unlock()
+	defer func() { j.mu.Lock(); delete(j.cancels, job.ID); delete(j.stopped, job.ID); j.mu.Unlock() }()
 	fail := func(why string) {
 		a.Log.Warn("a job failed", "job", job.ID, "why", why)
 		a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: time.Since(start).Milliseconds()})
@@ -511,7 +520,7 @@ func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 	// server is busy
 	var script bytes.Buffer
 	var secrets map[string]string
-	j := a.jobsState()
+	// j: the jobs' state (above)
 	select {
 	case j.fetches <- struct{}{}:
 	case <-ctx.Done():
@@ -536,13 +545,6 @@ func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 		fail(err.Error())
 		return
 	}
-	// From here a signed stop ends it (registered before the last check: one coming meanwhile isn't missed)
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	j.mu.Lock()
-	j.cancels[job.ID] = cancel
-	j.mu.Unlock()
-	defer func() { j.mu.Lock(); delete(j.cancels, job.ID); j.mu.Unlock() }()
 	// Checked once more as it starts: the fetching may have taken until past its time
 	if again, wait, why := a.checkJobAgain(s, true); again == nil || wait > 0 {
 		status := "refused"
@@ -558,7 +560,7 @@ func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 	}
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
 	out := newRunOutput(a, tell, job.ID, secrets)
-	code, err := a.Runner.Run(runCtx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
+	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
 		Limit: time.Duration(job.Limit) * time.Second}, out.add)
 	j.mu.Lock()
 	stoppedBy, stopped := j.stopped[job.ID]
@@ -573,7 +575,7 @@ func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 		a.jobLog(job, out.lines(), nil, why)
 		return
 	}
-	if ctx.Err() != nil && code == nil { // the agent stopping ended it
+	if parent.Err() != nil && code == nil { // the agent stopping ended it
 		err = errors.New("the agent stopped while it ran (the computer shutting down, or the agent stopped or updated): it was ended")
 	}
 	why := ""
