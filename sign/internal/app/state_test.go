@@ -678,3 +678,28 @@ func TestAdminWhoIsAPerson(t *testing.T) {
 		t.Fatalf("an administrator who is a person: %v", err)
 	}
 }
+
+// A person taken out of the people in a newer state another administrator signed may be made an administrator: the
+// older state signed here no longer counts.
+func TestAdminOnceAPerson(t *testing.T) {
+	w := setup(t)
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	srv, acme := w.srv, w.company
+	k, _ := softkey.New(verify.ES256)
+	fp := verify.Fingerprint(sha256.Sum256(k.COSEKey()))
+	d := draft(nil, map[string]string{})
+	d["people"] = []map[string]any{{"name": "Carl", "keys": []verify.Key{k.ListKey()}, "groups": []string{"office"},
+		"computers": []string{}, "rights": []string{"jobs"}, "secrets": []string{}}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	w.anna.must("1\n"+fp+"\nyes\n", "sign", "Acme")
+	w.bob.must("", "")
+	srv.Draft(w.bob.account, acme, "state", draft(nil, map[string]string{}))
+	w.bob.must("1\nyes\n", "sign", "Acme")
+	w.anna.must("", "") // Anna takes Bob's state 2, without Carl
+	carl := newPerson(t, srv, srv.Person("carl@example.com", acme, "admin"))
+	carl.connect()
+	if _, err := w.anna.run("Carl\n"+carl.newKey()+"\nyes\nyes\n", "admins", "add", "Acme"); err != nil { // the list, then the state signed again under it
+		t.Fatalf("an administrator no longer a person, the state signed here older: %v", err)
+	}
+}

@@ -538,9 +538,12 @@ func (a *App) signNext(ctx context.Context, s *session, c api.Company, h *home.C
 	if err := a.checkClock(ctx, s); err != nil {
 		return err
 	}
-	// An administrator who is a person of the state held (by name or key) would leave no state that can be signed
+	// An administrator who is a person of the state held (by name or key) would leave no state that can be signed: the
+	// newest of the one taken and the one signed here, and the other at its position (both may be on computers); an
+	// older one signed here was replaced, its people with it
+	newest := home.Position(home.Newer(h.State, h.Mine))
 	for _, held := range []*verify.Signed{h.State, h.Mine} {
-		if held == nil {
+		if held == nil || home.Position(held).Before(newest) {
 			continue
 		}
 		if st, err := verify.ParseState(held.Statement); err == nil {
