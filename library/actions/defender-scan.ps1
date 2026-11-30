@@ -1,0 +1,16 @@
+﻿# wmanager library: defender-scan, revision 1
+# A Microsoft Defender scan, quick or full, and the threats it found.
+# Action approved in advance: started from the panel without a key, within the bounds the state signs.
+# wmanager-action-param: type quick full
+# wmanager-action-per-hour: 2
+# wmanager-action-limit: 14400
+$ErrorActionPreference = 'Stop'
+$started = Get-Date
+$type = @{ quick = 'QuickScan'; full = 'FullScan' }[$env:WMANAGER_PARAM_TYPE]
+Start-MpScan -ScanType $type
+$found = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -ge $started })
+Write-Output ("Scan done ({0}): {1} threat(s) found." -f $env:WMANAGER_PARAM_TYPE, $found.Count)
+foreach ($d in $found) {
+    $name = (Get-MpThreat -ErrorAction SilentlyContinue | Where-Object { $_.ThreatID -eq $d.ThreatID } | Select-Object -First 1).ThreatName
+    Write-Output ("  {0}: {1}" -f $name, ($d.Resources -join ', '))
+}

@@ -541,5 +541,18 @@
  "jobs.stopintro": "Une tâche en cours n'est terminée que par un arrêt signé dans wmanager-sign : interrompre une mise à jour du firmware ou une modification de disque en plein milieu cause des dégâts. Sur un ordinateur où elle n'a pas commencé, elle ne commencera pas.",
  "jobs.stopdraft": "Préparer le brouillon de l'arrêt pour wmanager-sign",
  "jobs.stopsaved": "Le brouillon de l'arrêt attend wmanager-sign : signez-le là.",
- "jobs.nostopcomputers": "Choisissez les ordinateurs sur lesquels l'arrêter."
+ "jobs.nostopcomputers": "Choisissez les ordinateurs sur lesquels l'arrêter.",
+ "actions.title": "Actions approuvées à l'avance",
+ "actions.intro": "Une action de la bibliothèque, avec les groupes dont les ordinateurs peuvent l'exécuter : signée une fois avec l'état dans wmanager-sign, le panneau la lance ensuite en un clic, sans clé. Un ordinateur ne l'exécute que pour ses groupes, avec des paramètres dans les limites signées ici, et pas plus souvent que ne le permettent ses exécutions par heure.",
+ "actions.there": "dans l'état suivant",
+ "actions.limit": "un délai de %d s",
+ "actions.groups": "Groupes :",
+ "actions.from": "de",
+ "actions.to": "à",
+ "actions.perhour": "Exécutions par heure sur un ordinateur, au plus",
+ "actions.add": "Ajouter à l'état suivant",
+ "actions.update": "Modifier dans l'état suivant",
+ "actions.remove": "Supprimer de l'état suivant",
+ "actions.bounds": "Des limites dans celles de la bibliothèque, de 1 à 60 exécutions par heure, et au moins un choix dans chaque liste.",
+ "actions.nogroups": "Choisissez les groupes dont les ordinateurs peuvent l'exécuter."
 }

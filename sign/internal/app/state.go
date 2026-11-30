@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/lechup/wmanager/internal/show"
@@ -503,10 +504,57 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
+
+	// Actions approved in advance, by name: what the panel may start without a key
+	var acts []string
+	had := map[string]verify.Action{}
+	for _, x := range old.Actions {
+		had[x.Name] = x
+	}
+	for _, x := range next.Actions {
+		b, ok := had[x.Name]
+		was, _ := verify.Marshal(b)
+		now, _ := verify.Marshal(x)
+		switch {
+		case !ok:
+			acts = append(acts, "+ "+a.action(x))
+		case !bytes.Equal(was, now):
+			acts = append(acts, "~ "+a.action(x))
+		}
+		delete(had, x.Name)
+	}
+	for _, n := range slices.Sorted(maps.Keys(had)) {
+		acts = append(acts, "- "+show.Visible(n))
+	}
+	if len(acts) > 0 {
+		add("%s", a.t("state.actions"))
+		for _, l := range acts {
+			add("  %s", l)
+		}
+	}
 	if len(out) == 0 {
 		add("%s", a.t("state.nochange"))
 	}
 	return out, shown
+}
+
+// action is an action approved in advance as one line: its name, who it runs as, its groups, its parameters' bounds,
+// its runs an hour and its time limit, and its script (shown among the files).
+func (a *App) action(x verify.Action) string {
+	var params []string
+	for _, p := range x.Params {
+		if p.Min != nil && p.Max != nil {
+			params = append(params, fmt.Sprintf("%s %d..%d", p.Name, *p.Min, *p.Max))
+		} else {
+			params = append(params, p.Name+" "+strings.Join(p.Choices, "|"))
+		}
+	}
+	runAs := a.t("state.action.system")
+	if x.RunAs == "user" {
+		runAs = a.t("state.action.user")
+	}
+	return show.Visible(a.t("state.action", x.Name, runAs, strings.Join(x.Groups, ", "), strings.Join(params, "; "), x.PerHour,
+		(time.Duration(x.Limit) * time.Second).String(), x.Script))
 }
 
 // keysOf is each person's keys in a state (none for no state), by the person's name: those shown by their
@@ -888,7 +936,7 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	next := verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: a.signedAt(), Company: ch.CompanyID(),
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
-		Secrets: map[string]string{}, People: []verify.Person{}}
+		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions}
 	for _, p := range dr.People {
 		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
 			if *xs == nil {

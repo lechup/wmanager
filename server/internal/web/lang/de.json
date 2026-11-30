@@ -541,5 +541,18 @@
  "jobs.stopintro": "Ein laufender Job wird nur durch einen in wmanager-sign signierten Stopp beendet: Eine Firmware-Aktualisierung oder eine Festplattenänderung mittendrin abzubrechen, schadet. Auf einem Computer, auf dem er noch nicht begonnen hat, beginnt er nicht.",
  "jobs.stopdraft": "Den Entwurf des Stopps für wmanager-sign erstellen",
  "jobs.stopsaved": "Der Entwurf des Stopps wartet auf wmanager-sign: Signieren Sie ihn dort.",
- "jobs.nostopcomputers": "Wählen Sie die Computer, auf denen er angehalten werden soll."
+ "jobs.nostopcomputers": "Wählen Sie die Computer, auf denen er angehalten werden soll.",
+ "actions.title": "Vorab genehmigte Aktionen",
+ "actions.intro": "Eine Aktion der Bibliothek mit den Gruppen, deren Computer sie ausführen dürfen: einmal mit dem Zustand in wmanager-sign signiert, danach startet das Panel sie mit einem Klick, ohne Schlüssel. Ein Computer führt sie nur für seine Gruppen aus, mit Parametern in den hier signierten Grenzen und nicht öfter, als ihre Läufe pro Stunde zulassen.",
+ "actions.there": "im nächsten Zustand",
+ "actions.limit": "ein Zeitlimit von %d s",
+ "actions.groups": "Gruppen:",
+ "actions.from": "von",
+ "actions.to": "bis",
+ "actions.perhour": "Läufe pro Stunde auf einem Computer, höchstens",
+ "actions.add": "Zum nächsten Zustand hinzufügen",
+ "actions.update": "Im nächsten Zustand ändern",
+ "actions.remove": "Aus dem nächsten Zustand entfernen",
+ "actions.bounds": "Grenzen im Rahmen der Bibliothek, 1 bis 60 Läufe pro Stunde und mindestens eine Auswahl aus jeder Liste.",
+ "actions.nogroups": "Wählen Sie die Gruppen, deren Computer sie ausführen dürfen."
 }

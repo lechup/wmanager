@@ -98,6 +98,12 @@ var funcs = template.FuncMap{
 	"join": func(xs []string) string { return strings.Join(xs, ", ") },
 	"list": func(xs ...string) []string { return xs },
 	"has":  func(xs []string, x string) bool { return slices.Contains(xs, x) },
+	"deref": func(p *int64) int64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	},
 	"hasFold": func(xs []string, x string) bool {
 		return slices.ContainsFunc(xs, func(y string) bool { return strings.EqualFold(y, x) })
 	},
@@ -172,6 +178,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/state/script", s.full(s.saveScript))
 	mux.HandleFunc("POST /c/{company}/state/script/remove", s.full(s.removeScript))
 	mux.HandleFunc("GET /c/{company}/state/library", s.full(s.libraryPage))
+	mux.HandleFunc("GET /c/{company}/state/actions", s.full(s.actionsPage))
+	mux.HandleFunc("POST /c/{company}/state/action", s.full(s.saveAction))
+	mux.HandleFunc("POST /c/{company}/state/action/remove", s.full(s.removeAction))
 	mux.HandleFunc("GET /c/{company}/state/people", s.full(s.peoplePage))
 	mux.HandleFunc("GET /c/{company}/state/person", s.full(s.personPage))
 	mux.HandleFunc("POST /c/{company}/state/person", s.full(s.savePerson))

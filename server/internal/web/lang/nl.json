@@ -541,5 +541,18 @@
  "jobs.stopintro": "Een lopende taak wordt alleen beëindigd door een stop die in wmanager-sign is ondertekend: een firmware-update of een schijfwijziging halverwege afbreken doet schade. Op een computer waar ze nog niet begonnen is, begint ze niet.",
  "jobs.stopdraft": "Maak het concept van de stop voor wmanager-sign",
  "jobs.stopsaved": "Het concept van de stop wacht op wmanager-sign: onderteken het daar.",
- "jobs.nostopcomputers": "Kies de computers waarop je haar wilt stoppen."
+ "jobs.nostopcomputers": "Kies de computers waarop je haar wilt stoppen.",
+ "actions.title": "Vooraf goedgekeurde acties",
+ "actions.intro": "Een actie uit de bibliotheek, met de groepen waarvan de computers haar mogen uitvoeren: één keer met de staat in wmanager-sign ondertekend, daarna start het paneel haar met één klik, zonder sleutel. Een computer voert haar alleen uit voor zijn groepen, met parameters binnen de hier ondertekende grenzen, en niet vaker dan haar uitvoeringen per uur toestaan.",
+ "actions.there": "in de volgende staat",
+ "actions.limit": "een tijdslimiet van %d s",
+ "actions.groups": "Groepen:",
+ "actions.from": "van",
+ "actions.to": "tot",
+ "actions.perhour": "Uitvoeringen per uur op een computer, hoogstens",
+ "actions.add": "Aan de volgende staat toevoegen",
+ "actions.update": "In de volgende staat wijzigen",
+ "actions.remove": "Uit de volgende staat verwijderen",
+ "actions.bounds": "Grenzen binnen die van de bibliotheek, 1 tot 60 uitvoeringen per uur en minstens één keuze uit elke lijst.",
+ "actions.nogroups": "Kies de groepen waarvan de computers haar mogen uitvoeren."
 }

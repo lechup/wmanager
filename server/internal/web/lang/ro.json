@@ -541,5 +541,18 @@
  "jobs.stopintro": "O sarcină în desfășurare este încheiată doar de o oprire semnată în wmanager-sign: întreruperea la jumătate a unei actualizări de firmware sau a unei schimbări de disc face rău. Pe un calculator unde nu a început, nu va începe.",
  "jobs.stopdraft": "Pregătește ciorna opririi pentru wmanager-sign",
  "jobs.stopsaved": "Ciorna opririi așteaptă wmanager-sign: semneaz-o acolo.",
- "jobs.nostopcomputers": "Alege calculatoarele pe care să o oprești."
+ "jobs.nostopcomputers": "Alege calculatoarele pe care să o oprești.",
+ "actions.title": "Acțiuni aprobate dinainte",
+ "actions.intro": "O acțiune din bibliotecă, cu grupurile ale căror calculatoare o pot rula: semnată o dată cu starea în wmanager-sign, panoul o pornește apoi dintr-un clic, fără cheie. Un calculator o rulează doar pentru grupurile sale, cu parametri în limitele semnate aici și nu mai des decât permit rulările ei pe oră.",
+ "actions.there": "în starea următoare",
+ "actions.limit": "o limită de timp de %d s",
+ "actions.groups": "Grupuri:",
+ "actions.from": "de la",
+ "actions.to": "până la",
+ "actions.perhour": "Rulări pe oră pe un calculator, cel mult",
+ "actions.add": "Adaugă în starea următoare",
+ "actions.update": "Schimbă în starea următoare",
+ "actions.remove": "Elimină din starea următoare",
+ "actions.bounds": "Limite în cadrul celor ale bibliotecii, între 1 și 60 de rulări pe oră și cel puțin o alegere din fiecare listă.",
+ "actions.nogroups": "Alege grupurile ale căror calculatoare o pot rula."
 }

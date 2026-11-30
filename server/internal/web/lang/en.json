@@ -541,5 +541,18 @@
  "jobs.stopintro": "A job running is ended only by a stop signed in wmanager-sign: ending a firmware update or a disk change midway does harm. On a computer where it hasn't started, it won't.",
  "jobs.stopdraft": "Make the stop's draft for wmanager-sign",
  "jobs.stopsaved": "The stop's draft waits for wmanager-sign: sign it there.",
- "jobs.nostopcomputers": "Choose the computers to stop it on."
+ "jobs.nostopcomputers": "Choose the computers to stop it on.",
+ "actions.title": "Actions approved in advance",
+ "actions.intro": "An action of the library, given the groups whose computers may run it: signed once with the state in wmanager-sign, the panel then starts it with one click, without a key. A computer runs it only for its groups, with parameters within the bounds signed here, and no more often than its runs an hour.",
+ "actions.there": "in the next state",
+ "actions.limit": "a time limit of %d s",
+ "actions.groups": "Groups:",
+ "actions.from": "from",
+ "actions.to": "to",
+ "actions.perhour": "Runs an hour on a computer, at most",
+ "actions.add": "Add to the next state",
+ "actions.update": "Change it in the next state",
+ "actions.remove": "Remove it from the next state",
+ "actions.bounds": "Bounds within the library's, 1 to 60 runs an hour, and at least one choice of each list.",
+ "actions.nogroups": "Choose the groups whose computers may run it."
 }

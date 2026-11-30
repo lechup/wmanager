@@ -73,7 +73,9 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
               "admin_account": "", "log_retention_days": 90, "script_timeout_minutes": 15, "job_timeout_minutes": 10},
  "secrets": {"WifiOffice": "<salted hash of the value>"},
  "people": [{"name": "Ewa", "keys": [{"id": "<key id>", "cose": "<COSE key, base64>"}], "groups": ["office"],
-             "computers": ["<computer id>"], "rights": ["jobs"], "secrets": ["WifiOffice"]}]}
+             "computers": ["<computer id>"], "rights": ["jobs"], "secrets": ["WifiOffice"]}],
+ "actions": [{"name": "restart", "script": "actions/restart.ps1", "groups": ["office"], "run_as": "system",
+              "params": [{"name": "delay", "min": 0, "max": 60}], "per_hour": 2, "limit": 120}]}
 ```
 
 The members are those of [The company's state](state.md#what-a-state-holds). **Every member is written out**,
@@ -109,6 +111,13 @@ draft starts with the settings of today's example `provision.config.psd1` (`veri
 - `people` (requirement 24): each name and key once (neither an administrator's name nor a key of the admin list), their
   computers and secrets the state's, their rights among `jobs` and a session's `screen`, `keyboard`, `files` and
   `privacy`. `wmanager-sign` takes a person's new key only with its fingerprint typed, as the person's own `wmanager-sign` shows it.
+- `actions` (requirement 18, stage 5b): the actions approved in advance, the panel's to start without a key. Each named
+  once (`[a-z][a-z0-9-]`, at most 40), at most 50; its `script` a path among the state's files (the library's item,
+  `actions/<name>.ps1`; a computer gets it in its copy only when one of its groups may run it); its `groups` the
+  state's (one at least); `run_as` `system` or `user`; `per_hour` 1 to 60, the runs a computer takes in an hour;
+  `limit` 1 second to a day. Its `params` (at most 10, each named once, `[a-z][a-z0-9_]`): a whole number within
+  `min` and `max` (both, within a billion), or one of `choices` (1 to 20, letters, digits and `_.-`): never free
+  text. A run is asked with each of its parameters, nothing else (`verify.Action.CheckParams`).
 
 - A secret's hash is the SHA-256 of `wmanager secret v1`, a zero byte, then the company's id (hex), the name, the
   salt (128 random bits, made in `wmanager-sign` for each value) and the value, each with its length first as 4
@@ -125,7 +134,7 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
  "version": {"name": "v1.0.0", "files": {"Provision.ps1": "<hash>"}, "groups": {}},
  "release": "<hash of the release certificate (DER)>",
  "settings": {"update_days": ["Monday"], "...": "every setting, as in the state"},
- "secrets": ["WifiOffice"], "people": []}
+ "secrets": ["WifiOffice"], "people": [], "actions": []}
 ```
 
 `wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one

@@ -429,6 +429,7 @@ type StateDraft struct {
 	Settings   Settings          `json:"settings"`
 	Secrets    []string          `json:"secrets"`
 	People     []Person          `json:"people"`
+	Actions    []Action          `json:"actions"`
 }
 
 // DraftOf is the draft of a state as it is: where the next one starts.
@@ -438,7 +439,7 @@ func DraftOf(s *State) StateDraft {
 		secrets = []string{}
 	}
 	return StateDraft{Computers: s.Computers, Default: s.Default, DefaultNew: s.DefaultNew, Files: s.Files,
-		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People}
+		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People, Actions: s.Actions}
 }
 
 // Filled is the draft with every list and map it lacks made empty, as a state writes them.
@@ -473,6 +474,17 @@ func (d StateDraft) Filled() StateDraft {
 	}
 	if d.People == nil {
 		d.People = []Person{}
+	}
+	if d.Actions == nil {
+		d.Actions = []Action{}
+	}
+	for i := range d.Actions {
+		if d.Actions[i].Groups == nil {
+			d.Actions[i].Groups = []string{}
+		}
+		if d.Actions[i].Params == nil {
+			d.Actions[i].Params = []ActionParam{}
+		}
 	}
 	return d
 }
@@ -529,6 +541,12 @@ func (s *State) FilesOf(v View) map[string]string {
 		}
 		if g, _, ok := strings.Cut(rest, "/"); ok && groups[g] {
 			out[p] = h
+		}
+	}
+	// The scripts of the actions approved in advance its groups may run
+	for _, a := range s.Actions {
+		if h, ok := s.Files[a.Script]; ok && a.MayRun(v.Groups) {
+			out[a.Script] = h
 		}
 	}
 	return out

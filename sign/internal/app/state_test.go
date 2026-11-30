@@ -703,3 +703,26 @@ func TestAdminOnceAPerson(t *testing.T) {
 		t.Fatalf("an administrator no longer a person, the state signed here older: %v", err)
 	}
 }
+
+// An action approved in advance in a state: shown whole (who it runs as, its groups, its parameters' bounds, its runs
+// an hour, its time limit and its script) before it is signed, and in the state signed.
+func TestStateActions(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	script := srv.File(w.anna.account, acme, []byte("shutdown.exe /r /t 0\n"))
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	d := draft([]verify.Computer{office3}, map[string]string{"actions/restart.ps1": script})
+	lo, hi := int64(0), int64(60)
+	d["actions"] = []verify.Action{{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"}, RunAs: "system",
+		Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 120}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	for _, want := range []string{"Actions approved in advance", "+ restart, as SYSTEM, on the groups office, parameters delay 0..60, 2 runs an hour at most, a limit of 2m0s; its script actions/restart.ps1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("the action isn't shown %q:\n%s", want, out)
+		}
+	}
+	if st := srv.NewestState(acme); st == nil || len(st.Actions) != 1 || st.Actions[0].PerHour != 2 {
+		t.Fatalf("the state signed: %+v", st)
+	}
+}
