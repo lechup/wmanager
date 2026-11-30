@@ -16,6 +16,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/verify"
 )
@@ -35,11 +36,17 @@ type VersionPage struct {
 	Server   ReleaseInfo
 	Same     bool // the state names the server's release and version
 	SameCert bool // ... its release certificate
+	Known    bool // the company's version names its files
+	Newer    string
 	Flash    *Flash
 }
 
-// GroupVersionRow is a group's own version.
-type GroupVersionRow struct{ Group, Name string }
+// GroupVersionRow is a group's own version, and whether its files are named (the server's release, signed with the
+// draft's release certificate).
+type GroupVersionRow struct {
+	Group, Name string
+	Known       bool
+}
 
 // ReleaseInfo is the release of the agent the server has, if it has one.
 type ReleaseInfo struct {
@@ -91,10 +98,15 @@ func (s *Server) showVersion(w http.ResponseWriter, r *http.Request, ses auth.Se
 	for _, g := range slices.SortedFunc(maps.Keys(n.Draft.Version.Groups), func(a, b string) int {
 		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
 	}) {
-		p.Groups = append(p.Groups, GroupVersionRow{g, n.Draft.Version.Groups[g].Name})
+		v := n.Draft.Version.Groups[g]
+		p.Groups = append(p.Groups, GroupVersionRow{g, v.Name, len(v.Files) > 0})
 	}
 	for _, g := range statements.Groups(n.Draft) {
 		p.Names = append(p.Names, g.Name)
+	}
+	p.Known = len(n.Draft.Version.Files) > 0
+	if i, ok, err := releases.Newest(r.Context(), s.Store, n.Draft.Release, n.Draft.Version.Name); err == nil && ok {
+		p.Newer = i.Tag
 	}
 	p.SameCert = p.Server.Release != "" && p.Server.Release == n.Draft.Release
 	p.Same = p.SameCert && p.Server.Version != "" && p.Server.Version == n.Draft.Version.Name
@@ -144,7 +156,11 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Ses
 			if err := statements.SetRelease(d, srv.Release); err != nil {
 				return err
 			}
-			return statements.SetVersion(d, srv.Version)
+			if err := statements.SetVersion(d, srv.Version); err != nil {
+				return err
+			}
+			s.fillVersions(r, d)
+			return nil
 		})
 		return
 	}
@@ -153,7 +169,25 @@ func (s *Server) setRelease(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		show(&Flash{Key: "version.badcert"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error { return statements.SetRelease(d, hash) })
+	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
+		if err := statements.SetRelease(d, hash); err != nil {
+			return err
+		}
+		s.fillVersions(r, d) // another certificate's releases
+		return nil
+	})
+}
+
+// fillVersions names the files of the draft's versions, from the releases the server keeps signed with its release
+// certificate (none for a version it hasn't).
+func (s *Server) fillVersions(r *http.Request, d *verify.StateDraft) {
+	statements.FillVersionFiles(d, func(name, release string) map[string]string {
+		files, err := releases.FilesFor(r.Context(), s.Store, name, release)
+		if err != nil {
+			return nil
+		}
+		return files
+	})
 }
 
 func (s *Server) setVersion(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -163,7 +197,13 @@ func (s *Server) setVersion(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		show(&Flash{Key: "version.badname"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error { return statements.SetVersion(d, name) })
+	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
+		if err := statements.SetVersion(d, name); err != nil {
+			return err
+		}
+		s.fillVersions(r, d)
+		return nil
+	})
 }
 
 func (s *Server) setGroupVersion(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -178,7 +218,11 @@ func (s *Server) setGroupVersion(w http.ResponseWriter, r *http.Request, ses aut
 		return
 	}
 	s.editNext(w, r, ses, "/state/version", show, func(d *verify.StateDraft) error {
-		return statements.SetGroupVersion(d, group, name)
+		if err := statements.SetGroupVersion(d, group, name); err != nil {
+			return err
+		}
+		s.fillVersions(r, d)
+		return nil
 	})
 }
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -44,5 +45,15 @@ func TestPublicURL(t *testing.T) {
 		if want == "" && err == nil || want != "" && (err != nil || c.PublicURL != want) {
 			t.Errorf("%q: %q %v", in, c.PublicURL, err)
 		}
+	}
+	// The releases: GitHub's by default, another https list, or none
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x"})); err != nil || c.Releases != "https://api.github.com/repos/lechup/wmanager/releases" || c.ReleasesEvery != 6*time.Hour {
+		t.Fatalf("the releases: %q %v", c.Releases, err)
+	}
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_RELEASES": "off"})); err != nil || c.Releases != "" {
+		t.Fatalf("no releases: %q %v", c.Releases, err)
+	}
+	if _, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_RELEASES": "http://example.com"})); err == nil {
+		t.Fatal("releases over http")
 	}
 }

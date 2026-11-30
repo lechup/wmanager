@@ -77,8 +77,10 @@ from `wmanager-sign add-file`. The editors:
 - **The version and the release** (the full editor now, decided 2026-11-29, rather than in stage 6): the release
   certificate the computers accept, the server's own (`WMANAGER_AGENT_DIR`) in one click or another given by its
   certificate or its SHA-256, the page saying when it isn't the server's agent's; wmanager's version and the groups'
-  own versions (today's `version.psd1` Groups), a new version's files left for stage 6 to fill in from the signed
-  releases. And **the secrets' names** (their values are typed in `wmanager-sign`).
+  own versions (today's `version.psd1` Groups). A version names its release's files (the payload's ZIP and the
+  agent, with their SHA-256) when the server keeps that release signed with the state's release certificate (stage
+  6b, [Releases](server.md#releases)); none else, and its computers take none until a state names them. The page
+  says which, and of a newer release. And **the secrets' names** (their values are typed in `wmanager-sign`).
 - **People** (4a-5): who, their units and rights, their keys (registered from their own `wmanager-sign`, added by
   an administrator after typing the fingerprint, as for administrators), the secrets their jobs may use.
 

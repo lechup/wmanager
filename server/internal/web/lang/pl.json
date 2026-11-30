@@ -575,5 +575,11 @@
  "settings.rustdesk": "Serwer RustDesk firmy",
  "settings.rustdesk.help": "Jego nazwa albo adres, bez portu: izolowany komputer go przepuszcza (ID i przekaźnik, porty 21115-21119), więc technik nadal może się z nim połączyć. Puste, jeśli żadnego.",
  "settings.bad.rustdesk_server": "Serwer RustDesk: nazwa hosta albo adres IP, bez portu i bez https://.",
- "actionruns.file": "Pobierz plik, który zostawiła (%s, trzymany 14 dni)"
+ "actionruns.file": "Pobierz plik, który zostawiła (%s, trzymany 14 dni)",
+ "version.known": "Serwer ma to wydanie podpisane certyfikatem wydań ze stanu: wersja wskazuje jego pliki (ZIP payloadu i agenta), które komputery sprawdzają.",
+ "version.unknown": "Serwer nie ma wydania o tej nazwie podpisanego certyfikatem wydań ze stanu: wersja nie wskazuje plików i komputery jej nie wezmą, dopóki stan ich nie wskaże.",
+ "version.unknownshort": "(bez plików: serwer nie ma tego wydania)",
+ "version.newer": "Jest nowsze wydanie podpisane certyfikatem wydań ze stanu: %s. Wskaż je tutaj (najpierw grupie pilotażowej) i podpisz następny stan.",
+ "company.newrelease": "Wyszło nowe wydanie wmanager, podpisane certyfikatem wydań z Twojego stanu: %s.",
+ "company.newreleaselink": "Wskaż je w następnym stanie"
 }

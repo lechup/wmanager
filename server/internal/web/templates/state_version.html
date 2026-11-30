@@ -29,13 +29,15 @@
 <form method="post" action="/c/{{$id}}/state/version/name" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
   <label>{{t "version.name"}} <input name="name" value="{{.Next.Draft.Version.Name}}" pattern="v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.\-]+)?" required></label>
   <button>{{t "version.save"}}</button></form>
+<p class="{{if .Known}}ok{{else}}error{{end}}">{{if .Known}}{{t "version.known"}}{{else}}{{t "version.unknown"}}{{end}}</p>
+{{with .Newer}}<p class="ok" role="status">{{t "version.newer" .}}</p>{{end}}
 <p class="muted">{{t "version.versionhelp"}}</p>
 
 <h2>{{t "version.groups"}}</h2>
 <p class="muted">{{t "version.groupshelp"}}</p>
 {{if .Groups}}<table>
   <thead><tr><th>{{t "version.group"}}</th><th>{{t "version.name"}}</th><th></th></tr></thead>
-  <tbody>{{range .Groups}}<tr><td><code>{{.Group}}</code></td><td><code>{{.Name}}</code></td>
+  <tbody>{{range .Groups}}<tr><td><code>{{.Group}}</code></td><td><code>{{.Name}}</code>{{if not .Known}} <span class="error">{{t "version.unknownshort"}}</span>{{end}}</td>
   <td><form method="post" action="/c/{{$id}}/state/version/group/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
     <input type="hidden" name="group" value="{{.Group}}"><button>{{t "version.removegroup"}}</button></form></td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "version.nogroups"}}</p>{{end}}

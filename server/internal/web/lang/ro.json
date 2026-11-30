@@ -575,5 +575,11 @@
  "settings.rustdesk": "Serverul RustDesk al firmei",
  "settings.rustdesk.help": "Numele sau adresa lui, fără port: un calculator izolat îl lasă să treacă (ID și relay, porturile 21115-21119), ca un tehnician să se poată conecta în continuare la calculator. Gol pentru niciunul.",
  "settings.bad.rustdesk_server": "Serverul RustDesk: numele unei gazde sau o adresă IP, fără port și fără https://.",
- "actionruns.file": "Descarcă fișierul lăsat (%s, păstrat 14 zile)"
+ "actionruns.file": "Descarcă fișierul lăsat (%s, păstrat 14 zile)",
+ "version.known": "Serverul păstrează această lansare, semnată cu certificatul lansării din stare: versiunea numește fișierele ei (ZIP-ul încărcăturii și agentul), pe care calculatoarele le verifică.",
+ "version.unknown": "Serverul nu păstrează nicio lansare cu acest nume semnată cu certificatul lansării din stare: versiunea nu numește fișiere, iar calculatoarele nu o vor prelua până când o stare nu le numește.",
+ "version.unknownshort": "(fără fișiere: serverul nu are această lansare)",
+ "version.newer": "A apărut o lansare mai nouă, semnată cu certificatul lansării din stare: %s. Numește-o aici (întâi pentru un grup pilot) și semnează starea următoare.",
+ "company.newrelease": "A apărut o nouă lansare wmanager, semnată cu certificatul lansării din starea ta: %s.",
+ "company.newreleaselink": "Numește-o în starea următoare"
 }

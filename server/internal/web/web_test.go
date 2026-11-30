@@ -54,6 +54,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/signapi"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -3718,5 +3719,131 @@ func TestActionRuns(t *testing.T) {
 	}
 	if code, _ := person.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"5"}}); code != http.StatusForbidden {
 		t.Fatalf("a person starts an action: %d", code)
+	}
+}
+
+// testRelease is a release signed with a key of its own, as tools/sign-release.sh makes one: its files by name, and
+// its certificate's SHA-256.
+func testRelease(t *testing.T, tag string) (map[string][]byte, string) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager release"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	cert, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"release-certificate.cer": cert, "wmanager-" + tag + ".zip": []byte("PK the payload"),
+		"wmanager-agent.exe": bytes.Repeat([]byte("MZ the agent "), 100000)}
+	var sums strings.Builder
+	for _, name := range []string{"release-certificate.cer", "wmanager-" + tag + ".zip", "wmanager-agent.exe"} {
+		h := sha256.Sum256(files[name])
+		fmt.Fprintf(&sums, "%x  %s\n", h, name)
+	}
+	files["SHA256SUMS"] = []byte(sums.String())
+	d := sha256.Sum256(files["SHA256SUMS"])
+	files["SHA256SUMS.sig"], _ = ecdsa.SignASN1(rand.Reader, key, d[:])
+	return files, fmt.Sprintf("%x", sha256.Sum256(cert))
+}
+
+// The releases the server keeps (stage 6b): a version named in the panel gets its files when the server has its
+// release signed with the state's release certificate, none else; a newer release reminded of, on the version page
+// and the company's; its files given to an enrolled computer.
+func TestServerReleases(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	ctx := context.Background()
+	rel, certHash := testRelease(t, "v1.2.0")
+	if err := releases.Put(ctx, e.panel.Store, "v1.2.0", false, time.Now(), rel, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state/version"
+	draft := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	seen := func() url.Values { return url.Values{"seen": {seenRe.FindStringSubmatch(owner.last)[1]}} }
+	owner.get(base)
+	v := seen()
+	v.Set("fingerprint", certHash)
+	owner.post(base+"/release", v)
+	v = seen()
+	v.Set("name", "v1.1.0")
+	owner.post(base+"/name", v)
+	if !strings.Contains(owner.last, "keeps no release of this name") || !strings.Contains(owner.last, "A newer release is out") ||
+		!strings.Contains(owner.last, "v1.2.0") {
+		t.Fatalf("a version the server hasn't, a newer one:\n%.3000s", owner.last)
+	}
+	v = seen()
+	v.Set("name", "v1.2.0")
+	owner.post(base+"/name", v)
+	h := sha256.Sum256(rel["wmanager-agent.exe"])
+	if d := draft(); len(d.Version.Files) != 2 || d.Version.Files["wmanager-agent.exe"] != hex.EncodeToString(h[:]) ||
+		!strings.Contains(owner.last, "The server keeps this release") || strings.Contains(owner.last, "A newer release is out") {
+		t.Fatalf("its files: %v\n%.2000s", d.Version.Files, owner.last)
+	}
+	// A group's own version too; another release certificate: none of the server's releases are its
+	v = seen()
+	v.Set("group", "pilot")
+	v.Set("name", "v1.2.0")
+	owner.post(base+"/group", v)
+	if d := draft(); len(d.Version.Groups["pilot"].Files) != 2 {
+		t.Fatalf("the group's version's files: %v", d.Version.Groups)
+	}
+	v = seen()
+	v.Set("fingerprint", strings.Repeat("ab", 32))
+	owner.post(base+"/release", v)
+	if d := draft(); len(d.Version.Files) != 0 || len(d.Version.Groups["pilot"].Files) != 0 {
+		t.Fatalf("another certificate's: %v", d.Version)
+	}
+
+	// The company's page: a release newer than its newest signed state's version
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+	company := hex.EncodeToString(func() []byte { x := first.Hash(); return x[:] }())
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: certHash,
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{}, Files: map[string]string{},
+		Version: verify.Version{Name: "v1.1.0", Files: map[string]string{}}, Secrets: map[string]string{}, Actions: []verify.Action{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("the state: %d %s", code, out)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "A new release of wmanager is out") || !strings.Contains(owner.last, "v1.2.0") {
+		t.Fatalf("no reminder:\n%.2000s", owner.last)
+	}
+
+	// An enrolled computer gets its files; nobody else
+	pc := newAgent(t, e)
+	tokOf, err := computers.CreateToken(ctx, e.panel.Store, me, acme, 24*time.Hour, 1, e.clock.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := pc.enroll(tokOf, "OFFICE-03", e.clock.now()); code != http.StatusOK {
+		t.Fatalf("enrolling: %d", code)
+	}
+	for name, want := range map[string]int{"wmanager-agent.exe": http.StatusOK, "SHA256SUMS.sig": http.StatusOK, "wmanager-sign.exe": http.StatusNotFound} {
+		path := "releases/v1.2.0/" + name
+		code, body := e.agentCall(http.MethodGet, path, pc.authorization(http.MethodGet, agentproto.Prefix+path, e.clock.now(), nil), nil)
+		if code != want || code == http.StatusOK && !bytes.Equal(body, rel[name]) {
+			t.Errorf("%s: %d, %d bytes", name, code, len(body))
+		}
+	}
+	if code, _ := e.agentCall(http.MethodGet, "releases/v1.2.0/wmanager-agent.exe", "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("unsigned: %d", code)
 	}
 }

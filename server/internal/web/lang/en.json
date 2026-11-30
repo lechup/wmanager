@@ -575,5 +575,11 @@
  "settings.rustdesk": "The company's RustDesk server",
  "settings.rustdesk.help": "Its name or address, without a port: an isolated computer lets it through (ID and relay, ports 21115-21119), so a technician can still reach it. Empty for none.",
  "settings.bad.rustdesk_server": "The RustDesk server: a host's name or an IP address, without a port or https://.",
- "actionruns.file": "Download the file it left (%s, kept 14 days)"
+ "actionruns.file": "Download the file it left (%s, kept 14 days)",
+ "version.known": "The server keeps this release, signed with the state's release certificate: the version names its files (the payload's ZIP and the agent), which the computers check.",
+ "version.unknown": "The server keeps no release of this name signed with the state's release certificate: the version names no files, and the computers won't take it until a state does.",
+ "version.unknownshort": "(no files: the server hasn't this release)",
+ "version.newer": "A newer release is out, signed with the state's release certificate: %s. Name it here (a pilot group first) and sign the next state.",
+ "company.newrelease": "A new release of wmanager is out, signed with your state's release certificate: %s.",
+ "company.newreleaselink": "Name it in the next state"
 }

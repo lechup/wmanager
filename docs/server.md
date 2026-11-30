@@ -148,7 +148,22 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)); without it, the computers keep their logs |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
+| `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, or `off` (a server that can't reach it) |
 | `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
+
+## Releases
+
+Stage 6b. The server keeps the newest releases of wmanager (`WMANAGER_RELEASES`, every 6 hours and when it starts),
+so that computers don't need to reach GitHub: each with its `SHA256SUMS`, `SHA256SUMS.sig` and release certificate,
+checked against each other as the agent checks them (`verify.VerifyRelease`), and the files the computers take, the
+payload's ZIP and the agent, checked against `SHA256SUMS`; one that doesn't check, a draft, or one without a
+signature isn't kept (the log says why). The server trusts none of it: a company's computers take a release only
+when its signed state names the release certificate (by its SHA-256) and the files' hashes, which the version's page
+fills in from the release kept with that certificate, and `wmanager-sign` checks again before it signs (stage 6d).
+An administrator's company page says when a release newer than the newest state's version is out, signed with its
+release certificate (decided 2026-11-30: no version reaches the computers without an administrator's signature).
+An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
+the ZIP, the agent, `SHA256SUMS`, its signature, the certificate).
 
 ## Computers that are off
 

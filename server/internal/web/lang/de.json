@@ -575,5 +575,11 @@
  "settings.rustdesk": "RustDesk-Server der Firma",
  "settings.rustdesk.help": "Sein Name oder seine Adresse, ohne Port: Ein isolierter Computer lässt ihn durch (ID und Relay, Ports 21115-21119), sodass ein Techniker den Computer weiterhin erreichen kann. Leer für keinen.",
  "settings.bad.rustdesk_server": "RustDesk-Server: ein Hostname oder eine IP-Adresse, ohne Port und ohne https://.",
- "actionruns.file": "Die hinterlassene Datei herunterladen (%s, 14 Tage aufbewahrt)"
+ "actionruns.file": "Die hinterlassene Datei herunterladen (%s, 14 Tage aufbewahrt)",
+ "version.known": "Der Server hat diese Release, signiert mit dem Release-Zertifikat des Zustands: Die Version nennt ihre Dateien (das ZIP der Nutzlast und den Agenten), die die Computer prüfen.",
+ "version.unknown": "Der Server hat keine Release dieses Namens, signiert mit dem Release-Zertifikat des Zustands: Die Version nennt keine Dateien, und die Computer übernehmen sie nicht, bis ein Zustand sie nennt.",
+ "version.unknownshort": "(keine Dateien: der Server hat diese Release nicht)",
+ "version.newer": "Eine neuere Release ist erschienen, signiert mit dem Release-Zertifikat des Zustands: %s. Nennen Sie sie hier (zuerst einer Pilotgruppe) und signieren Sie den nächsten Zustand.",
+ "company.newrelease": "Eine neue Release von wmanager ist erschienen, signiert mit dem Release-Zertifikat Ihres Zustands: %s.",
+ "company.newreleaselink": "Im nächsten Zustand nennen"
 }

@@ -575,5 +575,11 @@
  "settings.rustdesk": "RustDesk-server van het bedrijf",
  "settings.rustdesk.help": "De naam of het adres, zonder poort: een geïsoleerde computer laat hem door (ID en relay, poorten 21115-21119), zodat een technicus de computer nog steeds kan bereiken. Leeg voor geen.",
  "settings.bad.rustdesk_server": "RustDesk-server: een hostnaam of een IP-adres, zonder poort en zonder https://.",
- "actionruns.file": "Het achtergelaten bestand downloaden (%s, 14 dagen bewaard)"
+ "actionruns.file": "Het achtergelaten bestand downloaden (%s, 14 dagen bewaard)",
+ "version.known": "De server bewaart deze release, ondertekend met het releasecertificaat van de staat: de versie noemt haar bestanden (de ZIP van de payload en de agent), die de computers controleren.",
+ "version.unknown": "De server bewaart geen release met deze naam ondertekend met het releasecertificaat van de staat: de versie noemt geen bestanden en de computers nemen haar niet over tot een staat ze noemt.",
+ "version.unknownshort": "(geen bestanden: de server heeft deze release niet)",
+ "version.newer": "Er is een nieuwere release uit, ondertekend met het releasecertificaat van de staat: %s. Noem haar hier (eerst voor een pilotgroep) en onderteken de volgende staat.",
+ "company.newrelease": "Er is een nieuwe release van wmanager uit, ondertekend met het releasecertificaat van uw staat: %s.",
+ "company.newreleaselink": "Noem haar in de volgende staat"
 }

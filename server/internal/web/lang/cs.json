@@ -575,5 +575,11 @@
  "settings.rustdesk": "Server RustDesk firmy",
  "settings.rustdesk.help": "Jeho název nebo adresa, bez portu: izolovaný počítač ho propouští (ID a relay, porty 21115-21119), takže se technik k počítači stále může připojit. Prázdné pro žádný.",
  "settings.bad.rustdesk_server": "Server RustDesk: název hostitele nebo adresa IP, bez portu a bez https://.",
- "actionruns.file": "Stáhnout soubor, který zanechala (%s, uchováván 14 dní)"
+ "actionruns.file": "Stáhnout soubor, který zanechala (%s, uchováván 14 dní)",
+ "version.known": "Server má toto vydání podepsané certifikátem vydání ze stavu: verze uvádí jeho soubory (ZIP payloadu a agenta), které počítače kontrolují.",
+ "version.unknown": "Server nemá žádné vydání tohoto názvu podepsané certifikátem vydání ze stavu: verze neuvádí žádné soubory a počítače ji nepřevezmou, dokud je stav neuvede.",
+ "version.unknownshort": "(bez souborů: server toto vydání nemá)",
+ "version.newer": "Vyšlo novější vydání podepsané certifikátem vydání ze stavu: %s. Uveďte ho zde (nejprve pro pilotní skupinu) a podepište další stav.",
+ "company.newrelease": "Vyšlo nové vydání wmanageru podepsané certifikátem vydání z vašeho stavu: %s.",
+ "company.newreleaselink": "Uvést ho v dalším stavu"
 }

@@ -575,5 +575,11 @@
  "settings.rustdesk": "Servidor RustDesk da empresa",
  "settings.rustdesk.help": "O seu nome ou endereço, sem porta: um computador isolado deixa-o passar (ID e relay, portas 21115-21119), para que um técnico ainda se possa ligar ao computador. Vazio para nenhum.",
  "settings.bad.rustdesk_server": "Servidor RustDesk: um nome de anfitrião ou um endereço IP, sem porta nem https://.",
- "actionruns.file": "Transferir o ficheiro que deixou (%s, guardado 14 dias)"
+ "actionruns.file": "Transferir o ficheiro que deixou (%s, guardado 14 dias)",
+ "version.known": "O servidor guarda este lançamento, assinado com o certificado do lançamento do estado: a versão indica os seus ficheiros (o ZIP da carga e o agente), que os computadores verificam.",
+ "version.unknown": "O servidor não guarda nenhum lançamento com este nome assinado com o certificado do lançamento do estado: a versão não indica ficheiros e os computadores não a tomarão até que um estado os indique.",
+ "version.unknownshort": "(sem ficheiros: o servidor não tem este lançamento)",
+ "version.newer": "Saiu um lançamento mais recente, assinado com o certificado do lançamento do estado: %s. Indique-o aqui (primeiro para um grupo piloto) e assine o estado seguinte.",
+ "company.newrelease": "Saiu um novo lançamento do wmanager, assinado com o certificado do lançamento do seu estado: %s.",
+ "company.newreleaselink": "Indicá-lo no estado seguinte"
 }
