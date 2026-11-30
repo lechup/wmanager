@@ -1054,7 +1054,10 @@ function Send-WmLokiLog {
     $url   = Get-WmSetting $Config 'LokiUrl' ''
     $user  = Get-WmSetting $Config 'LokiUser' ''
     $token = Get-WmSetting $Config 'LokiToken' ''
-    if (-not $url -or -not $token) { return }
+    # A computer with wmanager-agent sends none itself: the agent gives the outbox to the server, which passes it to
+    # the company's tenant in Loki (no Loki token on the computer)
+    $viaAgent = Test-WmAgentMode
+    if (-not $viaAgent -and (-not $url -or -not $token)) { return }
     if ($url -notmatch '/loki/api/v1/push$') { $url = $url.TrimEnd('/') + '/loki/api/v1/push' }
 
     $outbox = Join-Path $script:WmLogDir 'outbox'
@@ -1088,7 +1091,20 @@ function Send-WmLokiLog {
         }
         $json = '{"streams":[' + ($streams -join ',') + ']}'
         $file = Join-Path $outbox ('{0}-{1}.json' -f (Get-Date -Format 'yyyyMMddHHmmssfff'), $script:WmJob)
-        [IO.File]::WriteAllText($file, $json, (New-Object System.Text.UTF8Encoding($false)))
+        # Whole or not at all: the agent takes *.json only, so it never reads one half written
+        [IO.File]::WriteAllText("$file.tmp", $json, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+    }
+
+    if ($viaAgent) {
+        # Backlog older than 30 days is no longer worth giving either; nor what a run left half written
+        Get-ChildItem -LiteralPath $outbox -Filter '*.json' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $outbox -Filter '*.tmp' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+        return
     }
 
     $pair = '{0}:{1}' -f $user, $token
@@ -1135,6 +1151,8 @@ function Send-WmHealthcheck {
     )
     $key = Get-WmSetting $Config 'HealthchecksPingKey' ''
     if (-not $key) { return }
+    # A computer with wmanager-agent: each connection of the agent is its sign of life, on the server
+    if (Test-WmAgentMode) { return }
     $base   = (Get-WmSetting $Config 'HealthchecksBaseUrl' 'https://hc-ping.com').TrimEnd('/')
     $prefix = Get-WmSetting $Config 'HealthchecksSlugPrefix' ''
     $slug   = ($prefix + $script:WmHostName).ToLower() -replace '[^a-z0-9_-]', '-'

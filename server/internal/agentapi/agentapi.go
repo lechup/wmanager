@@ -60,15 +60,19 @@ type API struct {
 	FilesDir func() string
 	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
 	Stop <-chan struct{}
+	// LokiURL gives where the computers' logs go, each company in its tenant ("" passes none on: kept on them).
+	LokiURL func() string
 
 	mu         sync.Mutex
 	seen       map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
 	swept      time.Time
-	polls      map[string]int // polls waiting, by computer
-	helds      int            // states held being taken (POST held), on the whole server
-	sends      map[string]int // files being sent, by computer
-	sending    int            // files being sent, on the whole server
-	secretsNow int            // answers of the secrets being worked out, on the whole server
+	polls      map[string]int  // polls waiting, by computer
+	helds      int             // states held being taken (POST held), on the whole server
+	sends      map[string]int  // files being sent, by computer
+	sending    int             // files being sent, on the whole server
+	logSends   int             // batches of logs being taken, on the whole server
+	logsOf     map[string]bool // computers whose batch is being taken
+	secretsNow int             // answers of the secrets being worked out, on the whole server
 	failed     map[string]*window
 	failSwp    time.Time
 }
@@ -86,6 +90,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
 	mux.HandleFunc("GET "+Prefix+"secrets", a.signed(a.secrets))
+	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -97,6 +102,9 @@ func (a *API) Handler() http.Handler {
 		limit := int64(MaxBody)
 		if pattern == "POST "+Prefix+"held" { // a state, signed: as large as one may be, in JSON
 			limit = int64(verify.MaxSize[verify.TypeState])*2 + MaxBody
+		}
+		if pattern == "POST "+Prefix+"logs" { // a batch of a run's lines
+			limit = MaxLogBatch
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)

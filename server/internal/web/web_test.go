@@ -1754,6 +1754,15 @@ func TestInstaller(t *testing.T) {
 	if !strings.Contains(owner.last, "No installer can be made") || strings.Contains(owner.last, "/installer") {
 		t.Fatal("the company page without an agent")
 	}
+	// The company's Loki tenant, its id, for the kit's add-company, once the server passes logs on
+	if !strings.Contains(owner.last, "The server passes no logs on") || strings.Contains(owner.last, "add-company") {
+		t.Fatal("the company page without Loki")
+	}
+	e.panel.LokiURL = "http://loki:3100"
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "./selfhosted.sh add-company NAME "+acme) {
+		t.Fatal("the company page doesn't give its Loki tenant")
+	}
 	// The release's agent (a file shaped like a signed exe)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager test release"},

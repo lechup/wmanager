@@ -211,6 +211,26 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	return &out, nil
 }
 
+// SendLogs gives the server a batch of the payload's lines, in Loki's push format as the payload writes it: the
+// server passes it to the company's tenant in Loki, the host and computer labels its own.
+func (c *Client) SendLogs(ctx context.Context, batch []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, AnswerTimeout+StallTimeout)
+	defer cancel()
+	resp, err := c.send(ctx, http.MethodPost, "logs", batch, true, true)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return c.refusal(resp, raw)
+	}
+	return nil
+}
+
 // Secret is a secret's value as the server gives it, unchecked: the agent checks it against the hash of the state it
 // holds (verify.SecretHash).
 type Secret struct {
