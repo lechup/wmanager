@@ -1,6 +1,6 @@
 ﻿# The inventory (requirement 12, docs/agent.md "The inventory"): on a computer with wmanager-agent, once a day, the
 # hardware, Windows, updates, Defender, BitLocker, the TPM, Secure Boot, the local administrators, the last signed-in
-# user and the programs with their versions, written to state\inventory.json for the agent to give the server. It is
+# user and the programs with their versions (the computer's, and each signed-in user's), written to state\inventory.json for the agent to give the server. It is
 # the daily system report of the library (library/jobs/daily/system-report.ps1, which stays as it is for Loki), and
 # always there, whatever the company's state.
 #
@@ -22,29 +22,34 @@ function Get-WmInventoryValue {
     try { & $Body } catch { $null }
 }
 
-# The installed programs, as Apps & features lists them: the uninstall keys of the computer (64 and 32 bit) and of
-# every user's profile (signed in or not: each hive loaded as provisioning does, so a program installed for one user
-# doesn't come and go with their sign-ins). Entries: objects with DisplayName, DisplayVersion, Publisher,
-# SystemComponent, ParentKeyName, ReleaseType. A profile it couldn't read is in $script:WmHiveSkipped.
+# The programs installed for the whole computer (its uninstall keys, 64 and 32 bit). Entries: objects with
+# DisplayName, DisplayVersion, Publisher, SystemComponent, ParentKeyName, ReleaseType.
 function Get-WmProgramEntries {
-    # reg.exe's messages (2>&1 in Invoke-WmForEachUserHive) would stop it under Stop in Windows PowerShell 5.1: a
-    # profile not loaded is told by $LASTEXITCODE, and in $script:WmHiveSkipped
-    $ErrorActionPreference = 'Continue'
-    $entries = New-Object System.Collections.Generic.List[object]
-    $read = {
-        param([string]$Root)
-        foreach ($key in @(Get-ChildItem -LiteralPath $Root -ErrorAction SilentlyContinue)) {
-            $e = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
-            if ($e) { $entries.Add($e) }
+    foreach ($root in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+                        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
+        foreach ($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
         }
     }
-    & $read 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
-    & $read 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
-    Invoke-WmForEachUserHive -Action {
-        param($root, $name, $sid)
-        if ($sid) { & $read "$root\Software\Microsoft\Windows\CurrentVersion\Uninstall" }   # not the Default profile
+}
+
+# The programs installed for each user (their own uninstall keys), of the profiles signed in now: Profiles, by the
+# profile's folder, its entries; NotRead, the folders of the others. No hive is loaded for this (a user signing in
+# while theirs is would get a temporary profile): the server keeps what it had of a profile not read.
+function Get-WmUserProgramEntries {
+    $profiles = @(Get-CimInstance -ClassName Win32_UserProfile -ErrorAction Stop |
+                  Where-Object { -not $_.Special -and $_.LocalPath -and ($_.SID -like 'S-1-5-21-*' -or $_.SID -like 'S-1-12-1-*') } |
+                  Sort-Object LocalPath)
+    $read = [ordered]@{}
+    $notRead = @()
+    foreach ($p in $profiles) {
+        $root = "Registry::HKEY_USERS\$($p.SID)"
+        if (-not (Test-Path -LiteralPath $root)) { $notRead += [string]$p.LocalPath; continue }
+        $read[[string]$p.LocalPath] = @(foreach ($key in @(Get-ChildItem -LiteralPath "$root\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue)) {
+            Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        })
     }
-    $entries.ToArray()
+    [pscustomobject]@{ Profiles = $read; NotRead = $notRead }
 }
 
 # The programs by name: { name: { version, publisher } }, without the system's components and updates. A name
@@ -58,7 +63,8 @@ function ConvertTo-WmProgramList {
         if (-not $name.Trim()) { continue }
         if ([string]$e.SystemComponent -eq '1' -or $e.ParentKeyName -or [string]$e.ReleaseType -match 'Update|Hotfix') { continue }
         $name = $name.Trim()
-        if ($name.Length -gt 250) { $name = $name.Substring(0, 250) }   # the server keeps names of 300 bytes
+        # The server keeps names of 300 bytes (UTF-8): cut to 250
+        while ([Text.Encoding]::UTF8.GetByteCount($name) -gt 250) { $name = $name.Substring(0, $name.Length - 1) }
         $version = ([string]$e.DisplayVersion).Trim()
         $one = [ordered]@{ version = $(if ($version) { $version } else { $null }); publisher = $(if ($e.Publisher) { ([string]$e.Publisher).Trim() } else { $null }) }
         if (-not $byName.ContainsKey($name)) { $byName[$name] = $one; continue }
@@ -244,10 +250,14 @@ function Get-WmInventory {
 
     & $section 'local_admins' { $inv.local_admins = @(Get-WmLocalAdmins) }
     & $section 'last_user' { $inv.last_user = Get-WmLastUser }
-    & $section 'programs' {
-        $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries)
-        # A profile not read would make its programs look removed: the section is kept as it was
-        if (@($script:WmHiveSkipped).Count -gt 0) { $errors['programs'] = 'profiles not read: ' + (@($script:WmHiveSkipped) -join ', ') }
+    & $section 'programs' { $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries) }
+    & $section 'user_programs' {
+        $u = Get-WmUserProgramEntries
+        $up = [ordered]@{}
+        foreach ($folder in $u.Profiles.Keys) { $up[$folder] = ConvertTo-WmProgramList -Entries @($u.Profiles[$folder]) }
+        $inv.user_programs = $up
+        # A profile not signed in: the server keeps its programs as it last had them (an error of its path)
+        foreach ($folder in $u.NotRead) { $errors["user_programs/$folder"] = 'not signed in: its programs as last read' }
     }
 
     & $section 'physical_disks' {

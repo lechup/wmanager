@@ -1882,7 +1882,7 @@ func TestInstaller(t *testing.T) {
 	}
 	send(pc, `{"version":1,"inventory":{"system":{"os":"Windows 11 Pro","build":"26100.2314"},"local_admins":["OFFICE-03\\Administrator","AzureAD\\JanKowalski"],`+
 		`"bitlocker":{"C:":{"protection":"off"}},"security":{"tpm_present":true,"tpm_ready":false,"tpm_version":"2.0","secure_boot":"on"},`+
-		`"programs":{"Mozilla Firefox":{"version":"128.5.1"},"7-Zip":{"version":"24.08"}}}}`)
+		`"programs":{"Mozilla Firefox":{"version":"128.5.1"},"7-Zip":{"version":"24.08"}},"user_programs":{"C:\\Users\\anna":{"Zoom":{"version":"5.17"}}}}}`)
 	send(pc2, `{"version":1,"inventory":{"system":"not an object","programs":"nor this","local_admins":["OFFICE-04\\Administrator"],`+
 		`"bitlocker":{"C:":{"protection":"on"}}}}`)
 	list := func(query string) string {
@@ -1902,6 +1902,9 @@ func TestInstaller(t *testing.T) {
 	}
 	if b := list("program=firefox&older=128"); !strings.Contains(b, "0 of 2 computers") {
 		t.Fatal("firefox older than 128")
+	}
+	if b := list("program=zoom&older=6"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, `C:\Users\anna › Zoom 5.17`) {
+		t.Fatalf("a user's program: %.3000s", b)
 	}
 	if b := list("bitlocker=off"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") {
 		t.Fatal("BitLocker off")

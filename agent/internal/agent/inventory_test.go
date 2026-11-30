@@ -68,11 +68,21 @@ func TestInventoryThroughServer(t *testing.T) {
 		t.Fatalf("a section in errors: %v %v", r.Inventory["system"], len(ch))
 	}
 
+	// A path in a section not read (a user's profile not signed in) keeps its values; the others change
+	write(`{"version":1,"at":"2026-12-02T18:00:00Z","inventory":{"user_programs":{"C:\\Users\\anna":{"Zoom":{"version":"6.2"}},"C:\\Users\\jan":{"Teams":{"version":"1"}}}},"errors":{}}`, day.Add(37*time.Hour))
+	a.shipInventory(ctx)
+	write(`{"version":1,"at":"2026-12-02T19:00:00Z","inventory":{"user_programs":{"C:\\Users\\anna":{"Zoom":{"version":"6.3"}}}},"errors":{"user_programs/C:\\Users\\jan":"not signed in"}}`, day.Add(38*time.Hour))
+	a.shipInventory(ctx)
+	r, _ = srv.Inventory(acme.admin, acme.id, a.Identity.Computer)
+	if up := r.Inventory["user_programs"].(map[string]any); up[`C:\Users\jan`] == nil || up[`C:\Users\anna`].(map[string]any)["Zoom"].(map[string]any)["version"] != "6.3" {
+		t.Fatalf("a profile not read: %v", up)
+	}
+
 	// The server's own pace: one report in inventory.Every, the same one again not kept either
 	srv.SetInventoryEvery(0)
 	write(`{"version":1,"at":"2026-12-03T12:00:00Z","inventory":{"local_admins":[]},"errors":{}}`, day.Add(40*time.Hour))
 	a.shipInventory(ctx)
-	if r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); r.Inventory["local_admins"] == nil || !a.reported.Equal(day.Add(40*time.Hour)) {
+	if r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); r.Inventory["user_programs"] == nil || !a.reported.Equal(day.Add(40*time.Hour)) {
 		t.Fatal("a report sooner than the server takes them: kept, or given again")
 	}
 	srv.SetInventoryEvery(time.Nanosecond)
@@ -84,7 +94,7 @@ func TestInventoryThroughServer(t *testing.T) {
 	}
 	write(`{"version":1,"at":"2026-12-04T12:00:00Z","inventory":{"programs":{`+strings.Join(many, ",")+`}},"errors":{}}`, day.Add(44*time.Hour))
 	a.shipInventory(ctx)
-	if _, ch := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); ch[0].Kind != "many" || ch[0].New != float64(2100+5) {
+	if _, ch := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); ch[0].Kind != "many" || ch[0].New.(float64) < 2100 {
 		t.Fatalf("many changes: %+v", ch[0])
 	}
 

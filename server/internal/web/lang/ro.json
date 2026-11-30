@@ -484,5 +484,6 @@
  "invlist.noinv": "încă niciun inventar",
  "invlist.notready": "nepregătit",
  "inv.made": "Făcut pe calculator %s.",
- "inv.many": "%s valori schimbate deodată: prea multe pentru a le păstra pe fiecare"
+ "inv.many": "%s valori schimbate deodată: prea multe pentru a le păstra pe fiecare",
+ "inv.s.user_programs": "Programele utilizatorilor"
 }

@@ -484,5 +484,6 @@
  "invlist.noinv": "no inventory yet",
  "invlist.notready": "not ready",
  "inv.made": "Made on the computer %s.",
- "inv.many": "%s values changed at once: too many to keep each"
+ "inv.many": "%s values changed at once: too many to keep each",
+ "inv.s.user_programs": "Programs of the users"
 }

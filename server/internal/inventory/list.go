@@ -26,7 +26,7 @@ type Row struct {
 	Defender       map[string]any
 	Admins         []string
 	LastUser       string
-	Programs       []Program // those the filter's program names, when it names one
+	Programs       []Program // those the filter's program names, when it names one (a user's: "<profile> › <name>")
 }
 
 // Program is a program a row has, with its version ("" for none).
@@ -35,7 +35,7 @@ type Program struct{ Name, Version string }
 // Filter chooses the rows of the list. Each set part narrows it; a computer without a report is shown only when
 // none is set.
 type Filter struct {
-	Program string // a program whose name contains this (case aside)
+	Program string // a program whose name contains this (case aside), the computer's or a user's
 	Older   string // and whose version is older than this
 	// BitLockerOff: a drive without BitLocker's protection on (or none reported)
 	BitLockerOff bool
@@ -63,9 +63,16 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 		rows, err := tx.Query(ctx, `
 			SELECT c.id, c.name, i.reported_at, i.inventory->'system', i.inventory->'bitlocker', i.inventory->'security',
 			       i.inventory->'defender', i.inventory->'local_admins', i.inventory->'last_user',
-			       CASE WHEN $2 <> '' AND jsonb_typeof(i.inventory->'programs') = 'object' THEN
-			         (SELECT jsonb_object_agg(p.key, p.value->'version') FROM jsonb_each(i.inventory->'programs') p
-			          WHERE strpos(lower(p.key), lower($2)) > 0) END
+			       CASE WHEN $2 <> '' AND i.inventory IS NOT NULL THEN
+			         (SELECT jsonb_object_agg(x.name, x.version) FROM (
+			            SELECT p.key AS name, p.value->'version' AS version
+			            FROM jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'programs') = 'object' THEN i.inventory->'programs' ELSE '{}' END) p
+			            WHERE strpos(lower(p.key), lower($2)) > 0
+			            UNION ALL
+			            SELECT u.key || ' › ' || p.key, p.value->'version'
+			            FROM jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'user_programs') = 'object' THEN i.inventory->'user_programs' ELSE '{}' END) u,
+			                 jsonb_each(CASE WHEN jsonb_typeof(u.value) = 'object' THEN u.value ELSE '{}' END) p
+			            WHERE strpos(lower(p.key), lower($2)) > 0) x) END
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id AND i.company_id = c.company_id
 			WHERE c.company_id = $1 ORDER BY c.name, c.id`, companyID, f.Program)
 		if err != nil {

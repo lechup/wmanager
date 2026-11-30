@@ -484,5 +484,6 @@
  "invlist.noinv": "nog geen inventaris",
  "invlist.notready": "niet gereed",
  "inv.made": "Gemaakt op de computer %s.",
- "inv.many": "%s waarden tegelijk gewijzigd: te veel om elk te bewaren"
+ "inv.many": "%s waarden tegelijk gewijzigd: te veel om elk te bewaren",
+ "inv.s.user_programs": "Programma's van de gebruikers"
 }

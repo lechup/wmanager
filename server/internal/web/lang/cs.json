@@ -484,5 +484,6 @@
  "invlist.noinv": "zatím žádný inventář",
  "invlist.notready": "není připraven",
  "inv.made": "Vytvořeno na počítači %s.",
- "inv.many": "Najednou se změnilo %s hodnot: příliš mnoho na uložení každé"
+ "inv.many": "Najednou se změnilo %s hodnot: příliš mnoho na uložení každé",
+ "inv.s.user_programs": "Programy uživatelů"
 }

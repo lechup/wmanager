@@ -39,7 +39,7 @@ const (
 	maxKey     = 300
 	maxString  = 4096
 	maxArray   = 1000
-	maxErrors  = 50
+	maxErrors  = 200
 	maxChanges = 2000 // of one report: past it, one change says how many
 )
 
@@ -238,11 +238,10 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 			if err := json.Unmarshal(raw, &old); err != nil {
 				return err
 			}
-			// A section it couldn't read keeps what the server had of it, whatever of it the report has
-			for section := range g.Errors {
-				if v, ok := old[section]; ok {
-					g.Inventory[section] = v
-				}
+			// A part it couldn't read (a section, or a path in one: user_programs/C:\Users\jan) keeps what the
+			// server had of it, whatever of it the report has
+			for part := range g.Errors {
+				restore(old, g.Inventory, strings.Split(part, "/"))
 			}
 			type change struct {
 				path     []string
@@ -303,6 +302,29 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 		return err
 	})
 	return taken, err
+}
+
+// restore puts what was under path in old under it in now, making the objects on the way (none: nothing done).
+func restore(old, now map[string]any, path []string) {
+	v, ok := any(old), true
+	for _, k := range path {
+		m, isMap := v.(map[string]any)
+		if !isMap {
+			return
+		}
+		if v, ok = m[k]; !ok {
+			return
+		}
+	}
+	for _, k := range path[:len(path)-1] {
+		next, isMap := now[k].(map[string]any)
+		if !isMap {
+			next = map[string]any{}
+			now[k] = next
+		}
+		now = next
+	}
+	now[path[len(path)-1]] = v
 }
 
 // MostChanges is how many of a computer's newest changes Of gives.
@@ -389,10 +411,14 @@ func Of(ctx context.Context, s *store.Store, accountID, companyID, computerID st
 	return r, changes, since, err
 }
 
-// Since is when the value under the path last changed, from Of's map: its last change, or the first report.
+// Since is when the value under the path last changed, as far as known, from Of's map: its last change, the last
+// report of too many changes to keep each (any value may have changed then), or the first report.
 func Since(since map[string]time.Time, r *Report, path []string) time.Time {
-	if t, ok := since[key(path)]; ok {
-		return t
+	t := r.FirstAt
+	for _, k := range []string{"", key(path)} { // "": the changes too many to keep each (their path empty)
+		if c, ok := since[k]; ok && c.After(t) {
+			t = c
+		}
 	}
-	return r.FirstAt
+	return t
 }

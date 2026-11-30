@@ -484,5 +484,6 @@
  "invlist.noinv": "noch kein Inventar",
  "invlist.notready": "nicht bereit",
  "inv.made": "Auf dem Computer erstellt %s.",
- "inv.many": "%s Werte auf einmal geändert: zu viele, um jeden zu behalten"
+ "inv.many": "%s Werte auf einmal geändert: zu viele, um jeden zu behalten",
+ "inv.s.user_programs": "Programme der Benutzer"
 }

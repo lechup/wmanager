@@ -484,5 +484,6 @@
  "invlist.noinv": "brak inwentaryzacji",
  "invlist.notready": "niegotowy",
  "inv.made": "Zrobiony na komputerze %s.",
- "inv.many": "Naraz zmieniło się %s wartości: za dużo, by zapisać każdą"
+ "inv.many": "Naraz zmieniło się %s wartości: za dużo, by zapisać każdą",
+ "inv.s.user_programs": "Programy użytkowników"
 }
