@@ -516,7 +516,7 @@
  "jobs.how": "Jak",
  "jobs.secrets": "Sekrety:",
  "jobs.validhours": "Ważne przez (godzin, najwyżej 168)",
- "jobs.limitminutes": "Limit czasu (minut)",
+ "jobs.limitminutes": "Limit czasu (w minutach)",
  "jobs.startafter": "Nie wcześniej niż (UTC, opcjonalnie)",
  "jobs.makedraft": "Zrób szkic dla wmanager-sign",
  "jobs.job": "Zadanie",
@@ -533,5 +533,8 @@
  "jobs.badscript": "W bibliotece nie ma takiego skryptu ani zadania.",
  "jobs.noscript": "Wybierz skrypt z biblioteki albo go wpisz.",
  "jobs.scripttoolarge": "Skrypt jest większy, niż serwer przyjmuje.",
- "jobs.toomany": "Na wmanager-sign czeka za dużo szkiców: najpierw podpisz albo odrzuć część."
+ "jobs.toomany": "Na wmanager-sign czeka za dużo szkiców: najpierw podpisz albo odrzuć część.",
+ "jobs.start": "Start",
+ "jobs.reloadstopped": "Ta strona przestała się odświeżać: odśwież ją, by zobaczyć więcej.",
+ "jobs.usernote": "(jako zalogowany użytkownik: w następnej wersji)"
 }

@@ -242,7 +242,8 @@ func headers(next http.Handler) http.Handler {
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(64 << 10)
-		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list")) {
+		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list") ||
+			strings.HasSuffix(r.URL.Path, "/jobs/draft")) {
 			// A script or a list typed in a text box, as large as a file of the state may be, its letters %-escaped
 			limit = 3*statements.MaxFile + 64<<10
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/version/release") {

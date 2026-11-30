@@ -533,5 +533,8 @@
  "jobs.badscript": "La biblioteca no tiene ese script ni esa tarea.",
  "jobs.noscript": "Elija un script de la biblioteca o escriba uno.",
  "jobs.scripttoolarge": "El script es más grande de lo que el servidor admite.",
- "jobs.toomany": "Demasiados borradores esperan a wmanager-sign: firme o rechace algunos primero."
+ "jobs.toomany": "Demasiados borradores esperan a wmanager-sign: firme o rechace algunos primero.",
+ "jobs.start": "Inicio",
+ "jobs.reloadstopped": "Esta página dejó de recargarse sola: recárguela para ver más.",
+ "jobs.usernote": "(como el usuario que ha iniciado sesión: en la próxima versión)"
 }

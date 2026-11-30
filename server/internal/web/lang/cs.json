@@ -533,5 +533,8 @@
  "jobs.badscript": "V knihovně takový skript ani úloha není.",
  "jobs.noscript": "Vyberte skript z knihovny, nebo ho zadejte.",
  "jobs.scripttoolarge": "Skript je větší, než server přijímá.",
- "jobs.toomany": "Na wmanager-sign čeká příliš mnoho konceptů: nejprve některé podepište nebo odmítněte."
+ "jobs.toomany": "Na wmanager-sign čeká příliš mnoho konceptů: nejprve některé podepište nebo odmítněte.",
+ "jobs.start": "Začátek",
+ "jobs.reloadstopped": "Tato stránka se přestala sama obnovovat: obnovte ji, abyste viděli víc.",
+ "jobs.usernote": "(jako přihlášený uživatel: v další verzi)"
 }

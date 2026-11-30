@@ -53,12 +53,18 @@ type JobRow struct {
 
 // JobPage is a job with its runs.
 type JobPage struct {
-	Company accounts.Company
-	Job     *verify.Job
-	Script  string // its text ("" when it isn't text)
-	Runs    []JobRunRow
-	Refresh bool // a run waits or runs: the page reloads itself
+	Company      accounts.Company
+	Job          *verify.Job
+	LimitMinutes int64
+	Script       string // its text ("" when it isn't text)
+	Runs         []JobRunRow
+	Refresh      bool // a run waits or runs: the page reloads itself (Next: the reload's count)
+	Next         int
+	Stopped      bool // it reloaded itself MaxReloads times: no more (an open tab doesn't keep the session for days)
 }
+
+// MaxReloads is how many times a job's page reloads itself (10 minutes): then it says to reload it.
+const MaxReloads = 120
 
 // JobRunRow is a run with its computer's name, and its times and exit code as shown.
 type JobRunRow struct {
@@ -313,7 +319,8 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		s.internal(w, r, err)
 		return
 	}
-	p := JobPage{Company: c, Job: j}
+	p := JobPage{Company: c, Job: j, LimitMinutes: j.Limit / 60}
+	reloads, _ := strconv.Atoi(r.URL.Query().Get("r"))
 	if h, err := hex.DecodeString(j.Script); err == nil && len(h) == 32 {
 		if text, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h)); err == nil && utf8.Valid(text) {
 			p.Script = strings.TrimPrefix(string(text), "\ufeff")
@@ -342,9 +349,16 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 			row.Exit = strconv.Itoa(*ru.ExitCode)
 		}
 		p.Runs = append(p.Runs, row)
-		if ru.Status == "waiting" || ru.Status == "running" {
+		// Reloading while a run may still change: not past the job's expiry and time limit (a computer gone
+		// silent leaves its run running)
+		if (ru.Status == "waiting" || ru.Status == "running") && s.Auth.Now().Before(j.Expires.Add(time.Duration(j.Limit)*time.Second)) {
 			p.Refresh = true
 		}
 	}
+	slices.SortStableFunc(p.Runs, func(a, b JobRunRow) int { return strings.Compare(a.Name, b.Name) })
+	if p.Refresh && reloads >= MaxReloads {
+		p.Refresh, p.Stopped = false, true
+	}
+	p.Next = reloads + 1
 	s.render(w, r, http.StatusOK, "job", &ses, Page{Data: p})
 }

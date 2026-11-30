@@ -533,5 +533,8 @@
  "jobs.badscript": "Kein solches Skript und kein solcher Job in der Bibliothek.",
  "jobs.noscript": "Wählen Sie ein Skript aus der Bibliothek, oder geben Sie eines ein.",
  "jobs.scripttoolarge": "Das Skript ist größer, als der Server annimmt.",
- "jobs.toomany": "Zu viele Entwürfe warten auf wmanager-sign: Signieren oder lehnen Sie zuerst einige ab."
+ "jobs.toomany": "Zu viele Entwürfe warten auf wmanager-sign: Signieren oder lehnen Sie zuerst einige ab.",
+ "jobs.start": "Start",
+ "jobs.reloadstopped": "Diese Seite lädt sich nicht mehr selbst neu: Laden Sie sie neu, um mehr zu sehen.",
+ "jobs.usernote": "(als angemeldeter Benutzer: in der nächsten Version)"
 }

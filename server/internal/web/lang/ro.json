@@ -533,5 +533,8 @@
  "jobs.badscript": "Biblioteca nu are un astfel de script sau sarcină.",
  "jobs.noscript": "Alege un script din bibliotecă sau tastează unul.",
  "jobs.scripttoolarge": "Scriptul e mai mare decât acceptă serverul.",
- "jobs.toomany": "Prea multe ciorne așteaptă wmanager-sign: semnează sau refuză mai întâi câteva."
+ "jobs.toomany": "Prea multe ciorne așteaptă wmanager-sign: semnează sau refuză mai întâi câteva.",
+ "jobs.start": "Început",
+ "jobs.reloadstopped": "Această pagină nu se mai reîncarcă singură: reîncarc-o ca să vezi mai mult.",
+ "jobs.usernote": "(ca utilizatorul conectat: în versiunea următoare)"
 }

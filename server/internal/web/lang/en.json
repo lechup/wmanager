@@ -533,5 +533,8 @@
  "jobs.badscript": "No such script or job in the library.",
  "jobs.noscript": "Choose a script from the library, or type one.",
  "jobs.scripttoolarge": "The script is larger than the server keeps.",
- "jobs.toomany": "Too many drafts wait for wmanager-sign: sign or refuse some first."
+ "jobs.toomany": "Too many drafts wait for wmanager-sign: sign or refuse some first.",
+ "jobs.start": "Start",
+ "jobs.reloadstopped": "This page stopped reloading itself: reload it to see more.",
+ "jobs.usernote": "(as the signed-in user: in the next version)"
 }

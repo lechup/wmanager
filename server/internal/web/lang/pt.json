@@ -533,5 +533,8 @@
  "jobs.badscript": "A biblioteca não tem esse script nem essa tarefa.",
  "jobs.noscript": "Escolha um script da biblioteca, ou escreva um.",
  "jobs.scripttoolarge": "O script é maior do que o servidor aceita.",
- "jobs.toomany": "Demasiados rascunhos esperam pelo wmanager-sign: assine ou recuse alguns primeiro."
+ "jobs.toomany": "Demasiados rascunhos esperam pelo wmanager-sign: assine ou recuse alguns primeiro.",
+ "jobs.start": "Início",
+ "jobs.reloadstopped": "Esta página deixou de se recarregar sozinha: recarregue-a para ver mais.",
+ "jobs.usernote": "(como o utilizador com sessão iniciada: na próxima versão)"
 }

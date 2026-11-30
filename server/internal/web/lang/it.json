@@ -533,5 +533,8 @@
  "jobs.badscript": "La libreria non ha questo script né questa attività.",
  "jobs.noscript": "Scegli uno script dalla libreria, oppure scrivine uno.",
  "jobs.scripttoolarge": "Lo script è più grande di quanto il server accetta.",
- "jobs.toomany": "Troppe bozze attendono wmanager-sign: firmane o rifiutane prima alcune."
+ "jobs.toomany": "Troppe bozze attendono wmanager-sign: firmane o rifiutane prima alcune.",
+ "jobs.start": "Inizio",
+ "jobs.reloadstopped": "Questa pagina ha smesso di ricaricarsi da sola: ricaricala per vedere di più.",
+ "jobs.usernote": "(come l'utente connesso: nella prossima versione)"
 }

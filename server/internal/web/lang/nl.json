@@ -533,5 +533,8 @@
  "jobs.badscript": "De bibliotheek heeft zo'n script of taak niet.",
  "jobs.noscript": "Kies een script uit de bibliotheek, of typ er een.",
  "jobs.scripttoolarge": "Het script is groter dan de server aanneemt.",
- "jobs.toomany": "Te veel concepten wachten op wmanager-sign: onderteken of weiger er eerst een paar."
+ "jobs.toomany": "Te veel concepten wachten op wmanager-sign: onderteken of weiger er eerst een paar.",
+ "jobs.start": "Start",
+ "jobs.reloadstopped": "Deze pagina laadt zichzelf niet meer opnieuw: laad haar opnieuw om meer te zien.",
+ "jobs.usernote": "(als de aangemelde gebruiker: in de volgende versie)"
 }

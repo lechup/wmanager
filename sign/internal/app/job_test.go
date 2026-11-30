@@ -214,3 +214,22 @@ func TestStopAJobOfARemovedAdmin(t *testing.T) {
 		t.Fatalf("stopping a removed admin's job: %s", out)
 	}
 }
+
+// A script as the panel keeps it (Windows' line ends) or the library's (with its BOM): shown without them as letters;
+// a line end that differs from the rest still shows.
+func TestJobScriptShown(t *testing.T) {
+	w, _, _ := withState(t)
+	srv, acme := w.srv, w.company
+	script := srv.File(w.anna.account, acme, []byte("\xef\xbb\xbfWrite-Output 'a'\r\nWrite-Output 'b'\r\n"))
+	srv.Draft(w.anna.account, acme, "job", jobDraftOf(script, []string{}, []string{"finance"}))
+	out := w.anna.must("1\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "1 | Write-Output 'a'\n") || !strings.Contains(out, "2 | Write-Output 'b'\n") ||
+		strings.Contains(out, "<U+000D>") || strings.Contains(out, "<U+FEFF>") {
+		t.Fatalf("a CRLF script with its BOM:\n%s", out)
+	}
+	mixed := srv.File(w.anna.account, acme, []byte("Write-Output 'a'\r\nWrite-Output 'b'\n"))
+	srv.Draft(w.anna.account, acme, "job", jobDraftOf(mixed, []string{}, []string{"finance"}))
+	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "<U+000D>") {
+		t.Fatalf("mixed line ends not shown:\n%s", out)
+	}
+}

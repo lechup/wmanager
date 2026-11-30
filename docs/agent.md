@@ -290,9 +290,11 @@ agent checks.
 
 **In the panel** (the company's page, "Single jobs"): the company's jobs with how their runs stand; a job's page
 with its runs (status, exit code, time taken, why it was refused or failed, its output) and its script, reloading
-itself while a run waits or runs; and, for an administrator, a new job's draft: computers or groups of the newest
-state (`wmanager-sign` turns a group into its computers when it signs), a script from the library or typed (kept
-with Windows' line ends), run as SYSTEM or the signed-in user, its secrets, valid for 1 to 168 hours, a time limit of
+itself every 5 seconds while a run waits or runs (until the job's expiry and time limit, and 10 minutes at most: an
+open tab doesn't keep the session for days); and, for an administrator, a new job's draft: computers or groups of
+the newest state (`wmanager-sign` turns a group into its computers when it signs), a script from the library or
+typed (kept with Windows' line ends; `wmanager-sign` shows it without them, nor the BOM, as letters), run as SYSTEM
+(as the signed-in user: the next version), its secrets, valid for 1 to 168 hours, a time limit of
 1 to 1440 minutes, and a start if not at once. The draft waits for `wmanager-sign`, which shows the computers by name
 and the whole script before it signs.
 

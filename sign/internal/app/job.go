@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -152,11 +153,7 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 		a.say("job.secrets", show.Visible(strings.Join(secrets, ", ")))
 	}
 	a.say("job.times", a.when(job.StartAfter), a.when(job.Expires), (time.Duration(job.Limit) * time.Second).String())
-	lines := show.Lines(string(script))
-	a.say("job.script", len(lines))
-	for i, l := range lines {
-		a.say("line", fmt.Sprintf("    %4d | %s", i+1, l))
-	}
+	a.showScript(script)
 	if ok, err := a.confirm("sign.confirm"); err != nil || !ok {
 		if err == nil {
 			a.say("sign.cancelled")
@@ -241,11 +238,7 @@ func (a *App) signStop(ctx context.Context, s *session, c api.Company, h *home.C
 	if job.Expires.Before(a.Now()) {
 		a.say("stop.expired")
 	}
-	lines := show.Lines(string(script))
-	a.say("job.script", len(lines))
-	for i, l := range lines {
-		a.say("line", fmt.Sprintf("    %4d | %s", i+1, l))
-	}
+	a.showScript(script)
 	if ok, err := a.confirm("sign.confirm"); err != nil || !ok {
 		if err == nil {
 			a.say("sign.cancelled")
@@ -353,4 +346,15 @@ func (a *App) setSecret(ctx context.Context, which, name string) error {
 		return err
 	}
 	return a.submitState(ctx, s, c, h, ch, b, signed, "", values)
+}
+
+// showScript shows a job's script whole, line by line, as a state's files are shown: Windows' line ends (the panel
+// keeps a typed script with them) and a BOM at its start (Windows PowerShell 5.1 reads UTF-8 by it) aren't shown as
+// letters; anything else that isn't plain is (show.Visible).
+func (a *App) showScript(script []byte) {
+	t := textOf(bytes.TrimPrefix(script, []byte("\xef\xbb\xbf")))
+	a.say("job.script", len(t.lines))
+	for i := range t.lines {
+		a.say("line", fmt.Sprintf("    %4d | %s", i+1, t.shown(i+1)))
+	}
 }

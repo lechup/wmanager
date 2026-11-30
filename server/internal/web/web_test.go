@@ -35,6 +35,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1980,9 +1981,32 @@ func TestInstaller(t *testing.T) {
 		Limit     int      `json:"limit"`
 	}
 	scriptHash := sha256.Sum256([]byte("Write-Output 'hi'\r\nexit 2"))
-	if jsonv2.Unmarshal(jd.Body, &body) != nil || !slices.Equal(body.Computers, []string{pc.id}) || !slices.Equal(body.Groups, []string{"finance"}) ||
+	if jsonv2.Unmarshal(jd.Body, &body, jsonv2.RejectUnknownMembers(true)) != nil || !slices.Equal(body.Computers, []string{pc.id}) || !slices.Equal(body.Groups, []string{"finance"}) ||
 		body.Script != hex.EncodeToString(scriptHash[:]) || body.ValidFor != 86400 || body.Limit != 600 || !slices.Equal(body.Secrets, []string{"Wifi"}) {
 		t.Fatalf("the job's draft: %s", jd.Body)
+	}
+	// From the library, with a start: its text as a group's copy, the start in UTC
+	start := e.clock.now().UTC().Add(time.Hour).Truncate(time.Minute)
+	if code, _ := draftOf(url.Values{"groups": {"office"}, "library": {"system-report"}, "run_as": {"system"},
+		"valid_hours": {"24"}, "limit_minutes": {"30"}, "start_after": {start.Format("2006-01-02T15:04")}}); code != http.StatusOK {
+		t.Fatalf("a draft from the library: %d %.2000s", code, owner.last)
+	}
+	item, _ := library.Find("system-report")
+	itemHash := sha256.Sum256(item.Text)
+	drafts, _ = statements.Drafts(context.Background(), e.panel.Store, account, acme)
+	found := false
+	for _, d := range drafts {
+		full, _ := statements.DraftBody(context.Background(), e.panel.Store, account, acme, d.ID)
+		var lib struct {
+			Script     string    `json:"script"`
+			StartAfter time.Time `json:"start_after"`
+		}
+		if d.Type == "job" && jsonv2.Unmarshal(full.Body, &lib) == nil && lib.Script == hex.EncodeToString(itemHash[:]) {
+			found = lib.StartAfter.Equal(start)
+		}
+	}
+	if !found {
+		t.Fatal("the library's job, its start, in the draft")
 	}
 	// A person sees the jobs, makes none
 	person.get("/c/" + acme + "/jobs")
@@ -2024,10 +2048,15 @@ func TestInstaller(t *testing.T) {
 		t.Fatalf("the jobs' list: %.3000s", person.last)
 	}
 	person.get("/c/" + acme + "/jobs/" + jobID)
-	for _, want := range []string{"OFFICE-03: done, exit code 2", "Took 1.5 s", "hi &lt;b&gt;", "OFFICE-04: waiting", `http-equiv="refresh"`, "Write-Output &#39;hi&#39;"} {
+	for _, want := range []string{"OFFICE-03: done, exit code 2", "Took 1.5 s", "hi &lt;b&gt;", "OFFICE-04: waiting", `http-equiv="refresh"`,
+		"?r=1", "Write-Output &#39;hi&#39;"} {
 		if !strings.Contains(person.last, want) {
 			t.Fatalf("the job's page lacks %q: %.3000s", want, person.last)
 		}
+	}
+	person.get("/c/" + acme + "/jobs/" + jobID + "?r=" + strconv.Itoa(MaxReloads))
+	if strings.Contains(person.last, `http-equiv="refresh"`) || !strings.Contains(person.last, "stopped reloading itself") {
+		t.Fatal("the page reloads itself for ever")
 	}
 	if code, _ := person.get("/c/" + globex + "/jobs/" + jobID); code != http.StatusNotFound {
 		t.Fatalf("a job under another company: %d", code)

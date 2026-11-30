@@ -533,5 +533,8 @@
  "jobs.badscript": "La bibliothèque n'a pas ce script ni cette tâche.",
  "jobs.noscript": "Choisissez un script de la bibliothèque, ou saisissez-en un.",
  "jobs.scripttoolarge": "Le script est plus grand que ce que le serveur accepte.",
- "jobs.toomany": "Trop de brouillons attendent wmanager-sign : signez ou refusez-en d'abord quelques-uns."
+ "jobs.toomany": "Trop de brouillons attendent wmanager-sign : signez ou refusez-en d'abord quelques-uns.",
+ "jobs.start": "Début",
+ "jobs.reloadstopped": "Cette page ne se recharge plus d'elle-même : rechargez-la pour en voir plus.",
+ "jobs.usernote": "(en tant qu'utilisateur connecté : dans la prochaine version)"
 }
