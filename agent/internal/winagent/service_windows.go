@@ -325,6 +325,9 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	if a.Outbox, err = LogOutbox(); err != nil { // the payload's lines, given the server
 		log.Warn("no outbox of the payload's lines", "err", err)
 	}
+	if a.Inventory, err = InventoryFile(); err != nil { // the payload's daily inventory, given the server
+		log.Warn("no inventory file", "err", err)
+	}
 	log.Info("started", "server", a.Identity.Server, "computer", a.Identity.Computer, "lists", len(a.Held.Lists),
 		"serial", a.Held.Serial)
 	ctx, cancel := context.WithCancel(context.Background())

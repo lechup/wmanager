@@ -163,6 +163,44 @@ connection of the agent is its sign of life.
 A computer's lines are its own words, as today: a hacked computer can write false lines, in its own company's tenant
 only, under its own name.
 
+## The inventory
+
+```
+POST /api/agent/v1/inventory
+```
+
+Requirement 12 (decided 2026-11-30: built into the payload). On a computer with the agent, the payload's hourly jobs
+task (`Invoke-Jobs.ps1`, `lib\Inventory.ps1`) writes the computer's report once in 20 hours to
+`C:\ProgramData\wmanager\state\inventory.json` (whole: `.tmp`, then renamed), also while the copy waits for its
+first state, whatever the company's state says. It is the daily system report of the library
+(`library/jobs/daily/system-report.ps1`, which stays for Loki), with the programs and the last signed-in user:
+
+```json
+{ "version": 1, "at": "2026-11-30T12:00:00Z",
+  "inventory": { "system": { "os": "...", "version": "24H2", "build": "26100.2314", "serial": "...", ... },
+                 "last_user": "AzureAD\\JanKowalski", "local_admins": ["PC\\Administrator"],
+                 "security": { "tpm_present": true, "secure_boot": "on", "firewall": { "Domain": true }, ... },
+                 "bitlocker": { "C:": { "protection": "on", "status": "encrypted" } },
+                 "defender": { ... }, "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
+                 "physical_disks": { ... }, "battery": { ... },
+                 "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } } },
+  "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } }, ... },
+  "errors": { "programs": "Access denied" } }
+```
+
+- **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
+  value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
+  its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
+  Defender's signatures, wear), kept only as last seen. **errors** names the sections it couldn't read.
+- **The agent** gives each new file (its time changed) at its next round; one the server will never take (400) not
+  again, until the payload writes another; on anything else it tries again.
+- **The server** takes reports of at most 2 MB, 200,000 values, 6 levels, texts of 4 KB, and lists of values only.
+  It keeps the newest, and each value's change from the one before (added, changed, removed, with its old and new
+  value), for two years; a section in errors keeps what it had (no change). The computer's page in the panel shows
+  the report, when each value last changed (or the first report), and the newest changes.
+- **Reporting needs no signature:** the computer only tells. A hacked computer can show false values of its own, a
+  hacked server false values of any, like anything else in the panel; nothing runs from them.
+
 ## Fetching the secrets' values
 
 ```

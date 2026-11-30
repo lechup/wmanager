@@ -1,0 +1,40 @@
+{{define "title"}}{{.Data.Computer.Name}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "invvalue"}}{{if .IsBool}}{{if .Bool}}{{t "inv.yes"}}{{else}}{{t "inv.no"}}{{end}}{{else if .Text}}{{.Text}}{{else}}<span class="muted">—</span>{{end}}{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{.Computer.Name}}</h1>
+<p class="muted">{{t "company.computerid"}} <code>{{.Computer.ID}}</code></p>
+<h2>{{t "inv.title"}}</h2>
+{{if not .Report}}<p class="muted">{{t "inv.none"}}</p>
+{{else}}
+<p>{{t "inv.reported" (time .Report.ReportedAt) (time .Report.FirstAt)}}</p>
+<p class="muted">{{t "inv.untrusted"}}</p>
+{{if .Errors}}<h3>{{t "inv.errors"}}</h3>
+<table>
+  <tbody>{{range .Errors}}<tr><td>{{.Path}}</td><td class="error">{{.Value.Text}}</td></tr>{{end}}</tbody>
+</table>{{end}}
+{{range .Sections}}
+<h3>{{if .Known}}{{t (print "inv.s." .Name)}}{{else}}{{.Name}}{{end}}</h3>
+<table>
+  <thead><tr><th>{{t "inv.what"}}</th><th>{{t "inv.value"}}</th><th>{{t "inv.since"}}</th></tr></thead>
+  <tbody>{{range .Rows}}<tr><td>{{.Path}}</td><td>{{template "invvalue" .Value}}</td><td>{{time .Since}}</td></tr>{{end}}</tbody>
+</table>
+{{end}}
+{{if .Now}}<h3>{{t "inv.now"}}</h3>
+<table>
+  <thead><tr><th>{{t "inv.what"}}</th><th>{{t "inv.value"}}</th></tr></thead>
+  <tbody>{{range .Now}}{{$s := .}}{{range .Rows}}<tr><td>{{if $s.Known}}{{t (print "inv.s." $s.Name)}}{{else}}{{$s.Name}}{{end}}{{if .Path}} › {{.Path}}{{end}}</td><td>{{template "invvalue" .Value}}</td></tr>{{end}}{{end}}</tbody>
+</table>{{end}}
+<h2>{{t "inv.changes"}}</h2>
+{{if .Changes}}
+<table>
+  <thead><tr><th>{{t "audit.when"}}</th><th>{{t "inv.what"}}</th><th>{{t "inv.was"}}</th><th>{{t "inv.is"}}</th></tr></thead>
+  <tbody>{{range .Changes}}<tr><td>{{time .At}}</td><td>{{.Path}}</td>
+  <td>{{if eq .Kind "added"}}<span class="muted">{{t "inv.added"}}</span>{{else}}{{template "invvalue" .Old}}{{end}}</td>
+  <td>{{if eq .Kind "removed"}}<span class="muted">{{t "inv.removed"}}</span>{{else}}{{template "invvalue" .New}}{{end}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="muted">{{t "inv.nochanges"}}</p>{{end}}
+{{end}}
+{{end}}
+{{end}}

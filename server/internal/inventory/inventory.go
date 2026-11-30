@@ -1,0 +1,366 @@
+// Package inventory keeps the computers' inventory (requirement 12, docs/agent.md "The inventory"): each one's
+// newest report, as it gives it once a day, and when each of its values changed. Reporting needs no signature: the
+// computer only tells, so a hacked computer can show false values of its own, and a hacked server false values of
+// any, like anything else in the panel.
+//
+// A report is { version: 1, at, inventory, now, errors } (lib\Inventory.ps1). "inventory" is objects keyed by what
+// names them (a section, a drive, a program's name) down to its values: each value has a path, and its changes are
+// kept. "now" is what changes all the time, kept only as last seen. "errors" names the sections the computer
+// couldn't read: what the server had of them is kept, and no change is made of their going.
+package inventory
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/store"
+)
+
+// The limits of a report: far above a computer's (a few hundred programs), far below what would cost the server.
+const (
+	MaxSize   = 2 << 20 // bytes
+	maxTokens = 200_000
+	maxDepth  = 6
+	maxKey    = 300
+	maxString = 4096
+	maxArray  = 1000
+	maxErrors = 50
+)
+
+// KeepChanges is how long the changes of a computer's values are kept.
+const KeepChanges = 2 * 365 * 24 * time.Hour
+
+// ErrNotMember is a computer that isn't of a company of the account's (or no such computer).
+var ErrNotMember = errors.New("no such computer in the account's companies")
+
+// Report is a computer's newest report.
+type Report struct {
+	FirstAt, ReportedAt time.Time
+	SaidAt              time.Time // as the computer said it made it (zero when it said none)
+	Inventory, Now      map[string]any
+	Errors              map[string]string
+}
+
+// Change is one value's change: added (Old none), changed, or removed (New none).
+type Change struct {
+	At       time.Time
+	Path     []string
+	Kind     string
+	Old, New any
+}
+
+// Given is a report as a computer gave it, checked (Parse).
+type Given struct {
+	Version   int               `json:"version"`
+	At        string            `json:"at"`
+	Inventory map[string]any    `json:"inventory"`
+	Now       map[string]any    `json:"now"`
+	Errors    map[string]string `json:"errors"`
+}
+
+// Parse checks a report as a computer gives it.
+func Parse(raw []byte) (*Given, error) {
+	if len(raw) > MaxSize {
+		return nil, fmt.Errorf("a report larger than %d bytes", MaxSize)
+	}
+	// Counted before it is read: many short values would cost far more than the report's size
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	for n := 0; ; n++ {
+		if _, err := dec.ReadToken(); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("not a report: %w", err)
+		}
+		if n > maxTokens {
+			return nil, fmt.Errorf("a report of more than %d values", maxTokens)
+		}
+	}
+	var g Given
+	if err := json.Unmarshal(raw, &g); err != nil {
+		return nil, fmt.Errorf("not a report: %w", err)
+	}
+	if g.Version != 1 {
+		return nil, fmt.Errorf("a report of version %d (this server takes 1)", g.Version)
+	}
+	if g.Inventory == nil {
+		return nil, errors.New("a report without its inventory")
+	}
+	if g.Now == nil {
+		g.Now = map[string]any{}
+	}
+	if g.Errors == nil {
+		g.Errors = map[string]string{}
+	}
+	if err := check(g.Inventory, 1); err != nil {
+		return nil, err
+	}
+	if err := check(g.Now, 1); err != nil {
+		return nil, err
+	}
+	if len(g.Errors) > maxErrors {
+		return nil, fmt.Errorf("more than %d sections it couldn't read", maxErrors)
+	}
+	for k, v := range g.Errors {
+		if err := text(k, maxKey); err != nil {
+			return nil, err
+		}
+		if err := text(v, maxString); err != nil {
+			return nil, err
+		}
+	}
+	return &g, nil
+}
+
+func text(s string, most int) error {
+	if len(s) > most {
+		return fmt.Errorf("a text longer than %d bytes", most)
+	}
+	if strings.ContainsRune(s, 0) { // PostgreSQL's jsonb takes none
+		return errors.New("a text with a NUL")
+	}
+	return nil
+}
+
+// check: objects down to values, at most maxDepth deep; an array is a value, of values only.
+func check(m map[string]any, depth int) error {
+	if depth > maxDepth {
+		return fmt.Errorf("a report deeper than %d", maxDepth)
+	}
+	for k, v := range m {
+		if k == "" {
+			return errors.New("an empty name")
+		}
+		if err := text(k, maxKey); err != nil {
+			return err
+		}
+		switch v := v.(type) {
+		case map[string]any:
+			if err := check(v, depth+1); err != nil {
+				return err
+			}
+		case []any:
+			if len(v) > maxArray {
+				return fmt.Errorf("a list of more than %d", maxArray)
+			}
+			for _, e := range v {
+				if err := value(e); err != nil {
+					return err
+				}
+			}
+		default:
+			if err := value(v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func value(v any) error {
+	switch v := v.(type) {
+	case nil, bool, float64:
+		return nil
+	case string:
+		return text(v, maxString)
+	}
+	return errors.New("a list of lists or objects")
+}
+
+// Leaf is a value of the inventory under its path.
+type Leaf struct {
+	Path  []string
+	Value any
+}
+
+// Leaves are the inventory's values, by their paths, in order.
+func Leaves(m map[string]any) []Leaf {
+	var out []Leaf
+	var walk func(m map[string]any, at []string)
+	walk = func(m map[string]any, at []string) {
+		for k, v := range m {
+			p := append(slices.Clone(at), k)
+			if sub, ok := v.(map[string]any); ok && len(sub) > 0 {
+				walk(sub, p)
+				continue
+			}
+			out = append(out, Leaf{p, v})
+		}
+	}
+	walk(m, nil)
+	slices.SortFunc(out, func(a, b Leaf) int { return slices.Compare(a.Path, b.Path) })
+	return out
+}
+
+func key(p []string) string { return strings.Join(p, "\x00") }
+
+func canon(v any) string {
+	b, _ := json.Marshal(v, json.Deterministic(true))
+	return string(b)
+}
+
+// Take keeps a computer's report: the newest, and the changes of its values from the one before.
+func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, now time.Time) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var raw []byte
+		first := now
+		err := tx.QueryRow(ctx, `SELECT inventory, first_at FROM inventories WHERE computer_id = $1 FOR UPDATE`, c.ID).Scan(&raw, &first)
+		had := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var old map[string]any
+		if had {
+			if err := json.Unmarshal(raw, &old); err != nil {
+				return err
+			}
+			// A section it couldn't read keeps what the server had of it
+			for section := range g.Errors {
+				if _, ok := g.Inventory[section]; !ok {
+					if v, ok := old[section]; ok {
+						g.Inventory[section] = v
+					}
+				}
+			}
+			b := &pgx.Batch{}
+			was := map[string]Leaf{}
+			for _, l := range Leaves(old) {
+				was[key(l.Path)] = l
+			}
+			for _, l := range Leaves(g.Inventory) {
+				k := key(l.Path)
+				o, ok := was[k]
+				delete(was, k)
+				switch {
+				case !ok:
+					b.Queue(`INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, new) VALUES ($1, $2, $3, $4, 'added', $5)`,
+						c.ID, c.Company, now, l.Path, canon(l.Value))
+				case canon(o.Value) != canon(l.Value):
+					b.Queue(`INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, old, new) VALUES ($1, $2, $3, $4, 'changed', $5, $6)`,
+						c.ID, c.Company, now, l.Path, canon(o.Value), canon(l.Value))
+				}
+			}
+			for _, o := range was {
+				b.Queue(`INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, old) VALUES ($1, $2, $3, $4, 'removed', $5)`,
+					c.ID, c.Company, now, o.Path, canon(o.Value))
+			}
+			b.Queue(`DELETE FROM inventory_changes WHERE computer_id = $1 AND at < $2`, c.ID, now.Add(-KeepChanges))
+			if err := tx.SendBatch(ctx, b).Close(); err != nil {
+				return err
+			}
+		}
+		var said *time.Time
+		if t, err := time.Parse(time.RFC3339, g.At); err == nil {
+			said = &t
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, said_at, inventory, now, errors)
+		                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		                       ON CONFLICT (computer_id) DO UPDATE SET reported_at = $4, said_at = $5, inventory = $6, now = $7, errors = $8`,
+			c.ID, c.Company, first, now, said, canon(g.Inventory), canon(g.Now), canon(g.Errors))
+		return err
+	})
+}
+
+// MostChanges is how many of a computer's newest changes Of gives.
+const MostChanges = 300
+
+// Of is a computer's newest report (nil when it gave none yet), its newest changes, and when each value last
+// changed (by its path, joined with NUL), for a member of its company.
+func Of(ctx context.Context, s *store.Store, accountID, companyID, computerID string) (*Report, []Change, map[string]time.Time, error) {
+	var r *Report
+	var changes []Change
+	since := map[string]time.Time{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if role, err := chains.Role(ctx, tx, accountID, companyID); err != nil {
+			return err
+		} else if role == "" {
+			return ErrNotMember
+		}
+		var inv, now, errs []byte
+		var said *time.Time
+		var got Report
+		err := tx.QueryRow(ctx, `SELECT first_at, reported_at, said_at, inventory, now, errors FROM inventories
+		                         WHERE computer_id = $1 AND company_id = $2`, computerID, companyID).
+			Scan(&got.FirstAt, &got.ReportedAt, &said, &inv, &now, &errs)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if said != nil {
+			got.SaidAt = *said
+		}
+		for _, x := range []struct {
+			raw []byte
+			to  any
+		}{{inv, &got.Inventory}, {now, &got.Now}, {errs, &got.Errors}} {
+			if err := json.Unmarshal(x.raw, x.to); err != nil {
+				return err
+			}
+		}
+		r = &got
+		rows, err := tx.Query(ctx, `SELECT at, path, kind, old, new FROM inventory_changes WHERE computer_id = $1 AND company_id = $2
+		                            ORDER BY at DESC, id DESC LIMIT `+strconv.Itoa(MostChanges), computerID, companyID)
+		if err != nil {
+			return err
+		}
+		changes, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Change, error) {
+			var ch Change
+			var o, n []byte
+			if err := row.Scan(&ch.At, &ch.Path, &ch.Kind, &o, &n); err != nil {
+				return ch, err
+			}
+			for _, x := range []struct {
+				raw []byte
+				to  *any
+			}{{o, &ch.Old}, {n, &ch.New}} {
+				if x.raw != nil {
+					if err := json.Unmarshal(x.raw, x.to); err != nil {
+						return ch, err
+					}
+				}
+			}
+			return ch, nil
+		})
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT path, max(at) FROM inventory_changes WHERE computer_id = $1 AND company_id = $2 GROUP BY path`,
+			computerID, companyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p []string
+			var at time.Time
+			if err := rows.Scan(&p, &at); err != nil {
+				return err
+			}
+			since[key(p)] = at
+		}
+		return rows.Err()
+	})
+	return r, changes, since, err
+}
+
+// Since is when the value under the path last changed, from Of's map: its last change, or the first report.
+func Since(since map[string]time.Time, r *Report, path []string) time.Time {
+	if t, ok := since[key(path)]; ok {
+		return t
+	}
+	return r.FirstAt
+}

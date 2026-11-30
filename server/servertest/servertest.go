@@ -29,6 +29,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -251,6 +252,15 @@ func (s *Server) SpoilSecret(company, name string, value []byte) {
 
 // SetLoki is where the server passes the computers' logs on ("" for nowhere).
 func (s *Server) SetLoki(url string) { s.panel.LokiURL = url }
+
+// Inventory is a computer's newest inventory and its newest changes, as a member of its company sees them.
+func (s *Server) Inventory(account, company, id string) (*inventory.Report, []inventory.Change) {
+	r, ch, _, err := inventory.Of(context.Background(), s.Store, account, company, id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r, ch
+}
 
 // Lists is the company's admin lists as the server keeps them.
 func (s *Server) Lists(company string) []verify.Signed {

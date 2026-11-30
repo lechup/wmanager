@@ -122,16 +122,22 @@ func countTokens(raw []byte) (int, error) {
 // logSlot takes one of the server's MaxLogSends places for a batch, before its body is read and its signature
 // checked.
 func (a *API) logSlot(h http.HandlerFunc) http.HandlerFunc {
+	return a.slot(&a.logSends, MaxLogSends, "the server is taking many computers' logs: ask again later", h)
+}
+
+// slot takes one of most places counted in n (under mu) for the request, before its body is read: 429 when none is
+// free.
+func (a *API) slot(n *int, most int, busy string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
-		if a.logSends >= MaxLogSends {
+		if *n >= most {
 			a.mu.Unlock()
-			fail(w, http.StatusTooManyRequests, "the server is taking many computers' logs: ask again later")
+			fail(w, http.StatusTooManyRequests, busy)
 			return
 		}
-		a.logSends++
+		*n++
 		a.mu.Unlock()
-		defer func() { a.mu.Lock(); a.logSends--; a.mu.Unlock() }()
+		defer func() { a.mu.Lock(); *n--; a.mu.Unlock() }()
 		h(w, r)
 	}
 }

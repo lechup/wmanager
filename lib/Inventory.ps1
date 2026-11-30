@@ -1,0 +1,293 @@
+﻿# The inventory (requirement 12, docs/agent.md "The inventory"): on a computer with wmanager-agent, once a day, the
+# hardware, Windows, updates, Defender, BitLocker, the TPM, Secure Boot, the local administrators, the last signed-in
+# user and the programs with their versions, written to state\inventory.json for the agent to give the server. It is
+# the daily system report of the library (library/jobs/daily/system-report.ps1, which stays as it is for Loki), and
+# always there, whatever the company's state.
+#
+# The report: { version: 1, at, inventory: {...}, now: {...}, errors: { section: message } }. "inventory" is what
+# the server keeps the changes of (each value, when it changed); "now" what changes all the time (free space, uptime,
+# the age of Defender's signatures), kept only as last seen. Objects are keyed by what names them (a drive, a
+# program's name), so each value has a path. A section that can't be read is in "errors", and the server keeps what
+# it had of it.
+# Compatible with Windows PowerShell 5.1.
+
+$script:WmInventoryFile = Join-Path $script:WmStateDir 'inventory.json'
+
+function Get-WmGb { param($Bytes) if ($null -eq $Bytes) { return $null }; [math]::Round([double]$Bytes / 1GB, 1) }
+
+# One value: $null when it can't be read, so the rest of its section still gets reported
+function Get-WmInventoryValue {
+    param([scriptblock]$Body)
+    try { & $Body } catch { $null }
+}
+
+# The installed programs, as Apps & features lists them: the uninstall keys of the computer (64 and 32 bit) and of
+# the users signed in now. Entries: objects with DisplayName, DisplayVersion, Publisher, SystemComponent,
+# ParentKeyName, ReleaseType.
+function Get-WmProgramEntries {
+    $roots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+               'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
+    foreach ($hive in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
+        $roots += "Registry::HKEY_USERS\$($hive.PSChildName)\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    }
+    foreach ($root in $roots) {
+        foreach ($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# The programs by name: { name: { version, publisher } }, without the system's components and updates. A name
+# installed twice (32 and 64 bit) keeps its lowest version, so a search for one older than a version finds it, and
+# says how many there are.
+function ConvertTo-WmProgramList {
+    param([object[]]$Entries = @())
+    $byName = @{}
+    foreach ($e in $Entries) {
+        $name = [string]$e.DisplayName
+        if (-not $name.Trim()) { continue }
+        if ([string]$e.SystemComponent -eq '1' -or $e.ParentKeyName -or [string]$e.ReleaseType -match 'Update|Hotfix') { continue }
+        $name = $name.Trim()
+        $version = ([string]$e.DisplayVersion).Trim()
+        $one = [ordered]@{ version = $(if ($version) { $version } else { $null }); publisher = $(if ($e.Publisher) { ([string]$e.Publisher).Trim() } else { $null }) }
+        if (-not $byName.ContainsKey($name)) { $byName[$name] = $one; continue }
+        $had = $byName[$name]
+        $count = 2; if ($had.Contains('count')) { $count = $had.count + 1 }
+        if ($version -and (-not $had.version -or (Compare-WmVersion $version $had.version) -lt 0)) { $had.version = $version }
+        $had.count = $count
+    }
+    $out = [ordered]@{}
+    foreach ($name in @($byName.Keys | Sort-Object)) { $out[$name] = $byName[$name] }
+    $out
+}
+
+# Compares two versions as the panel does: by their numbers, part by part (1.10 is above 1.9), text after them as
+# text. -1, 0 or 1.
+function Compare-WmVersion {
+    param([string]$A, [string]$B)
+    $pa = @([regex]::Matches($A, '\d+|[^\d.]+') | ForEach-Object { $_.Value })
+    $pb = @([regex]::Matches($B, '\d+|[^\d.]+') | ForEach-Object { $_.Value })
+    for ($i = 0; $i -lt [Math]::Max($pa.Count, $pb.Count); $i++) {
+        if ($i -ge $pa.Count) { return -1 }
+        if ($i -ge $pb.Count) { return 1 }
+        $x = $pa[$i]; $y = $pb[$i]
+        if ($x -match '^\d+$' -and $y -match '^\d+$') {
+            $c = ([decimal]$x).CompareTo([decimal]$y)
+        } else {
+            $c = [string]::CompareOrdinal($x, $y)
+        }
+        if ($c -ne 0) { return [Math]::Sign($c) }
+    }
+    0
+}
+
+# The last user who signed in, as the sign-in screen shows it (e.g. AzureAD\JanKowalski, .\jan)
+function Get-WmLastUser {
+    $ui = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI' -ErrorAction Stop
+    foreach ($name in @('LastLoggedOnUser', 'LastLoggedOnSAMUser')) {
+        $v = [string]$ui.$name
+        if ($v) { return $v }
+    }
+    $null
+}
+
+# The members of the local Administrators group (S-1-5-32-544), sorted. Get-LocalGroupMember fails on some computers
+# with Entra ID members, so the old ADSI interface is used instead.
+function Get-WmLocalAdmins {
+    $group = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+    @(([ADSI]"WinNT://./$group,group").psbase.Invoke('Members') | ForEach-Object {
+        $path = $_.GetType().InvokeMember('ADsPath', 'GetProperty', $null, $_, $null)
+        $path -replace '^WinNT://', '' -replace '/', '\'
+    } | Sort-Object)
+}
+
+# The report, read from this computer
+function Get-WmInventory {
+    $inv = [ordered]@{}
+    $now = [ordered]@{}
+    $errors = [ordered]@{}
+    $section = {
+        param([string]$Name, [scriptblock]$Body)
+        try { & $Body } catch { $errors[$Name] = [string]$_.Exception.Message }
+    }
+
+    & $section 'system' {
+        $os   = Get-CimInstance Win32_OperatingSystem
+        $cs   = Get-CimInstance Win32_ComputerSystem
+        $bios = Get-CimInstance Win32_BIOS
+        $cpu  = Get-CimInstance Win32_Processor | Select-Object -First 1
+        $cv   = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+        $inv.system = [ordered]@{
+            manufacturer = [string]$cs.Manufacturer
+            model        = [string]$cs.Model
+            serial       = [string]$bios.SerialNumber
+            os           = [string]$os.Caption
+            version      = [string]$cv.DisplayVersion
+            build        = "$($os.BuildNumber).$($cv.UBR)"
+            cpu          = "$($cpu.Name)".Trim()
+            ram_gb       = Get-WmGb $cs.TotalPhysicalMemory
+            domain       = $(if ($cs.PartOfDomain) { [string]$cs.Domain } else { $null })
+        }
+        $now.ram_free_gb = Get-WmGb ($os.FreePhysicalMemory * 1KB)   # FreePhysicalMemory is in KB
+        $now.last_boot   = $os.LastBootUpTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        $now.uptime_days = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
+    }
+
+    & $section 'disks' {
+        $disks = [ordered]@{}; $free = [ordered]@{}
+        foreach ($d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Sort-Object DeviceID)) {
+            $disks[[string]$d.DeviceID] = [ordered]@{ size_gb = Get-WmGb $d.Size }
+            $pct = $null
+            if ($d.Size) { $pct = [math]::Round(100 * $d.FreeSpace / $d.Size) }
+            $free[[string]$d.DeviceID] = [ordered]@{ free_gb = Get-WmGb $d.FreeSpace; free_pct = $pct }
+        }
+        $inv.disks = $disks
+        $now.disks = $free
+    }
+
+    & $section 'updates' {
+        $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+        $count = $searcher.GetTotalHistoryCount()
+        $history = @()
+        if ($count -gt 0) { $history = @($searcher.QueryHistory(0, [Math]::Min($count, 300))) }
+        # Installations only (Operation 1), without the daily Defender definition and platform updates
+        $installs = @($history | Where-Object { $_.Operation -eq 1 -and $_.Title -notmatch 'KB2267602|KB4052623|KB915597' } |
+                      Sort-Object Date -Descending)
+        $ok = $installs | Where-Object { $_.ResultCode -eq 2 -or $_.ResultCode -eq 3 } | Select-Object -First 1
+        $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+                   (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+        $inv.updates = [ordered]@{
+            last_install       = $(if ($ok) { $ok.Date.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { $null })
+            last_install_title = $(if ($ok) { [string]$ok.Title } else { $null })
+            reboot_pending     = [bool]$pending
+        }
+        $now.updates = [ordered]@{
+            failed_30d = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) }).Count
+        }
+    }
+
+    & $section 'defender' {
+        $s = Get-MpComputerStatus
+        $since = (Get-Date).AddDays(-30)
+        $detections = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -gt $since })
+        # Defender reports 4294967295 (UInt32 max) for "never"
+        $never = [uint32]::MaxValue
+        $sigAge = $s.AntivirusSignatureAge; if ($sigAge -eq $never) { $sigAge = $null }
+        $scanAge = $s.QuickScanAge; if ($scanAge -eq $never) { $scanAge = $null }
+        $av = @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue |
+                ForEach-Object { [string]$_.displayName } | Sort-Object)
+        $inv.defender = [ordered]@{
+            antivirus_products = $av
+            mode               = [string]$s.AMRunningMode
+            realtime           = [bool]$s.RealTimeProtectionEnabled
+            tamper_protection  = [bool]$s.IsTamperProtected
+        }
+        $now.defender = [ordered]@{
+            signature_age_days  = $sigAge
+            quick_scan_age_days = $scanAge
+            detections_30d      = $detections.Count
+        }
+    }
+
+    & $section 'bitlocker' {
+        $ns = 'root\cimv2\Security\MicrosoftVolumeEncryption'
+        $protection = @{ 0 = 'off'; 1 = 'on'; 2 = 'unknown' }
+        $conversion = @{ 0 = 'decrypted'; 1 = 'encrypted'; 2 = 'encrypting'; 3 = 'decrypting'; 4 = 'encryption paused'; 5 = 'decryption paused' }
+        $out = [ordered]@{}
+        foreach ($v in @(Get-CimInstance -Namespace $ns -ClassName Win32_EncryptableVolume | Where-Object { $_.DriveLetter } | Sort-Object DriveLetter)) {
+            $out[[string]$v.DriveLetter] = [ordered]@{
+                protection = $protection[[int]$v.ProtectionStatus]
+                status     = $conversion[[int]$v.ConversionStatus]
+            }
+        }
+        $inv.bitlocker = $out
+    }
+
+    & $section 'security' {
+        $tpm = Get-WmInventoryValue { Get-Tpm }
+        $tpmVersion = Get-WmInventoryValue { ((Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm).SpecVersion -split ',')[0].Trim() }
+        $secureBoot = Get-WmInventoryValue { if (Confirm-SecureBootUEFI) { 'on' } else { 'off' } }
+        if (-not $secureBoot) { $secureBoot = 'unsupported' }   # legacy BIOS
+        # ActiveStore: what is in force, including group policy and MDM, not only the local settings
+        $firewall = Get-WmInventoryValue {
+            $f = [ordered]@{}
+            foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore | Sort-Object Name)) { $f[[string]$p.Name] = ([string]$p.Enabled -eq 'True') }
+            $f
+        }
+        $uac = Get-WmInventoryValue { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 1 }
+        $inv.security = [ordered]@{
+            tpm_present = $(if ($tpm) { [bool]$tpm.TpmPresent } else { $null })
+            tpm_ready   = $(if ($tpm) { [bool]$tpm.TpmReady } else { $null })
+            tpm_version = $tpmVersion
+            secure_boot = $secureBoot
+            firewall    = $firewall
+            uac         = $uac
+        }
+    }
+
+    & $section 'local_admins' { $inv.local_admins = @(Get-WmLocalAdmins) }
+    & $section 'last_user' { $inv.last_user = Get-WmLastUser }
+    & $section 'programs' { $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries) }
+
+    & $section 'physical_disks' {
+        $disks = [ordered]@{}; $wear = [ordered]@{}
+        foreach ($d in @(Get-PhysicalDisk | Sort-Object DeviceId)) {
+            $name = '{0} ({1})' -f ([string]$d.FriendlyName).Trim(), $d.DeviceId
+            $r = $null
+            try { $r = $d | Get-StorageReliabilityCounter } catch { }
+            $disks[$name] = [ordered]@{
+                media   = [string]$d.MediaType
+                size_gb = Get-WmGb $d.Size
+                health  = [string]$d.HealthStatus
+                status  = (@($d.OperationalStatus) -join ', ')
+            }
+            $wear[$name] = [ordered]@{
+                temperature_c  = $r.Temperature
+                wear_pct       = $r.Wear
+                power_on_hours = $r.PowerOnHours
+                read_errors    = $r.ReadErrorsUncorrected
+            }
+        }
+        $inv.physical_disks = $disks
+        $now.physical_disks = $wear
+    }
+
+    & $section 'battery' {
+        if (-not (Get-CimInstance Win32_Battery)) { return }   # a desktop: none
+        # Not every laptop provides these classes ("Not supported"); each value on its own
+        $design = Get-WmInventoryValue { @(Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryStaticData)[0].DesignedCapacity }
+        $full   = Get-WmInventoryValue { @(Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryFullChargedCapacity)[0].FullChargedCapacity }
+        $cycles = Get-WmInventoryValue { @(Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryCycleCount)[0].CycleCount }
+        $health = $null
+        if ($design -and $full) { $health = [math]::Round(100 * $full / $design) }
+        $inv.battery = [ordered]@{ design_mwh = $design }
+        $now.battery = [ordered]@{ full_charge_mwh = $full; health_pct = $health; cycles = $cycles }
+    }
+
+    [ordered]@{
+        version   = 1
+        at        = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        inventory = $inv
+        now       = $now
+        errors    = $errors
+    }
+}
+
+# Once in -Hours on a computer with wmanager-agent: the report in state\inventory.json, whole (written as .tmp, then
+# renamed), for the agent to give the server. $true when it was written.
+function Invoke-WmInventory {
+    param([int]$Hours = 20)
+    if (-not (Test-WmAgentMode)) { return $false }
+    $file = $script:WmInventoryFile
+    if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).LastWriteTime -gt (Get-Date).AddHours(-$Hours)) { return $false }
+    $report = Get-WmInventory
+    New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+    $json = $report | ConvertTo-Json -Depth 8 -Compress
+    [IO.File]::WriteAllText("$file.tmp", $json, (New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+    foreach ($name in $report.errors.Keys) {
+        Write-WmLog -Key 'managed.inventory_failed' -Arguments @($name, $report.errors[$name]) -Level warn
+    }
+    $true
+}

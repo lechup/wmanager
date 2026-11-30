@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Zustand {0} des Unternehmens (Administratorliste {1}), wie wmanager-agent ihn geprüft hat: {2} Dateien.'
     'managed.agent_no_copy'              = 'Kein von wmanager-agent geprüfter Zustand des Unternehmens: nichts davon wird ausgeführt.'
     'managed.agent_waiting'              = 'wmanager-agent hat noch keinen Zustand des Unternehmens angewendet (der Computer wurde gerade angemeldet, oder der Zustand nennt ihn noch nicht): nichts auszuführen.'
+    'managed.inventory_failed'           = 'Das Inventar konnte {0} nicht lesen: {1}'
     'managed.agent_settings'             = 'Die Einstellungen des Zustands {0} des Unternehmens werden verwendet, nicht die der Konfiguration.'
     'managed.agent_settings_none'        = 'Noch kein Zustand des Unternehmens: Bis einer kommt, werden die Einstellungen der Konfiguration verwendet.'
     'managed.agent_settings_last'        = 'Die Kopie von wmanager-agent hat gerade keinen Zustand: Die Einstellungen des zuletzt angewendeten Zustands werden verwendet.'

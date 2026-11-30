@@ -12,6 +12,7 @@
     'step.group_jobs'               = 'Job dei gruppi'
     'step.jobs_times'               = 'Orari dei job'
     'step.event_tasks'              = 'Attività degli script di evento'
+    'step.inventory'                = 'Inventario'
     'step.packages'                 = 'Pacchetti'
     'step.privacy'                  = 'Privacy'
     'step.group_scripts'            = 'Script dei gruppi'

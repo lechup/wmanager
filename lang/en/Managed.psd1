@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'State {0} of the company (admin list {1}), as wmanager-agent verified it: {2} files.'
     'managed.agent_no_copy'              = 'No state of the company that wmanager-agent verified: nothing of it runs.'
     'managed.agent_waiting'              = 'wmanager-agent has applied no state of the company yet (the computer was just enrolled, or the state doesn''t list it yet): nothing to run.'
+    'managed.inventory_failed'           = 'The inventory couldn''t read {0}: {1}'
     'managed.agent_settings'             = 'The settings of the company''s state {0} are used, not the configuration''s.'
     'managed.agent_settings_none'        = 'No state of the company yet: the configuration''s settings are used until one comes.'
     'managed.agent_settings_last'        = 'wmanager-agent''s copy has no state now: the settings of the state applied last are used.'
