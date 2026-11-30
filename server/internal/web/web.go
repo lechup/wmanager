@@ -146,6 +146,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}", s.full(s.company))
 	mux.HandleFunc("GET /c/{company}/computer/{computer}", s.full(s.computerPage))
 	mux.HandleFunc("GET /c/{company}/inventory", s.full(s.inventoryPage))
+	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
+	mux.HandleFunc("GET /c/{company}/jobs/{job}", s.full(s.jobPage))
+	mux.HandleFunc("POST /c/{company}/jobs/draft", s.full(s.jobDraft))
 	mux.HandleFunc("GET /c/{company}/audit.json", s.full(s.auditExport))
 	mux.HandleFunc("GET /c/{company}/audit.csv", s.full(s.auditExport))
 	mux.HandleFunc("POST /c/{company}/token", s.full(s.newToken))
@@ -239,7 +242,8 @@ func headers(next http.Handler) http.Handler {
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(64 << 10)
-		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list")) {
+		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/state/script") || strings.HasSuffix(r.URL.Path, "/state/list") ||
+			strings.HasSuffix(r.URL.Path, "/jobs/draft")) {
 			// A script or a list typed in a text box, as large as a file of the state may be, its letters %-escaped
 			limit = 3*statements.MaxFile + 64<<10
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/version/release") {

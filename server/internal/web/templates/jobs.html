@@ -1,0 +1,46 @@
+{{define "title"}}{{t "jobs.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "jobs.title"}}</h1>
+<p class="muted">{{t "jobs.intro"}}</p>
+{{if .Saved}}<p class="ok" role="status">{{t "jobs.saved"}}</p>{{end}}
+{{if .Jobs}}
+<table>
+  <thead><tr><th>{{t "jobs.signedat"}}</th><th>{{t "jobs.runas"}}</th><th>{{t "jobs.expires"}}</th><th>{{t "jobs.runs"}}</th></tr></thead>
+  <tbody>{{range .Jobs}}<tr><td><a href="/c/{{$.Data.Company.ID}}/jobs/{{.Job.ID}}">{{time .Job.SignedAt}}</a></td>
+  <td>{{t (print "jobs.as." .Job.RunAs)}}</td><td>{{time .Job.Expires}}</td>
+  <td>{{range $status, $n := .Counts}}{{t (print "jobs.status." $status)}}: {{$n}} {{end}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="muted">{{t "jobs.none"}}</p>{{end}}
+{{if .IsAdmin}}
+<h2>{{t "jobs.new"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if not .Computers}}<p class="muted">{{t "jobs.nostate"}}</p>{{else}}
+<form method="post" action="/c/{{.Company.ID}}/jobs/draft">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>{{t "jobs.computers"}}</legend>
+  {{range .Computers}}<label><input type="checkbox" name="computers" value="{{.ID}}"{{if has $.Data.Form.Computers .ID}} checked{{end}}> {{.Name}}</label> {{end}}
+  </fieldset>
+  {{if .Groups}}<fieldset><legend>{{t "jobs.groups"}}</legend>
+  {{range .Groups}}<label><input type="checkbox" name="groups" value="{{.}}"{{if has $.Data.Form.Groups .}} checked{{end}}> {{.}}</label> {{end}}
+  <p class="muted">{{t "jobs.groupsnote"}}</p>
+  </fieldset>{{end}}
+  <fieldset><legend>{{t "jobs.script"}}</legend>
+  <label>{{t "jobs.fromlibrary"}} <select name="library"><option value="">{{t "jobs.typed"}}</option>
+  {{range .Library}}<option value="{{.Name}}"{{if eq $.Data.Form.Library .Name}} selected{{end}}>{{.Name}} ({{.Summary}})</option>{{end}}</select></label>
+  <label>{{t "jobs.scripttext"}}<br><textarea name="script" rows="10" cols="80" spellcheck="false">{{.Form.Script}}</textarea></label>
+  </fieldset>
+  <fieldset><legend>{{t "jobs.how"}}</legend>
+  <input type="hidden" name="run_as" value="system"><p>{{t "jobs.runas"}}: {{t "jobs.as.system"}} <span class="muted">{{t "jobs.usernote"}}</span></p>
+  {{if .Secrets}}<p>{{t "jobs.secrets"}} {{range .Secrets}}<label><input type="checkbox" name="secrets" value="{{.}}"{{if has $.Data.Form.Secrets .}} checked{{end}}> {{.}}</label> {{end}}</p>{{end}}
+  <label>{{t "jobs.validhours"}} <input type="number" name="valid_hours" min="1" max="168" value="{{.Form.ValidHours}}" required></label>
+  <label>{{t "jobs.limitminutes"}} <input type="number" name="limit_minutes" min="1" max="1440" value="{{.Form.LimitMinutes}}" required></label>
+  <label>{{t "jobs.startafter"}} <input type="datetime-local" name="start_after" value="{{.Form.StartAfter}}"></label>
+  </fieldset>
+  <button>{{t "jobs.makedraft"}}</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
+{{end}}

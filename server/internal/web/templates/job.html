@@ -1,0 +1,29 @@
+{{define "title"}}{{t "jobs.job"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "scripts"}}{{if .Data.Refresh}}<meta http-equiv="refresh" content="5;url=/c/{{.Data.Company.ID}}/jobs/{{.Data.Job.ID}}?r={{.Data.Next}}">{{end}}{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> › <a href="/c/{{.Company.ID}}/jobs">{{t "jobs.title"}}</a></p>
+<h1>{{t "jobs.job"}} <code>{{slice .Job.ID 0 8}}</code></h1>
+<table>
+  <tbody>
+  <tr><th>{{t "jobs.signedat"}}</th><td>{{time .Job.SignedAt}}</td></tr>
+  <tr><th>{{t "jobs.start"}}</th><td>{{time .Job.StartAfter}}</td></tr>
+  <tr><th>{{t "jobs.expires"}}</th><td>{{time .Job.Expires}}</td></tr>
+  <tr><th>{{t "jobs.runas"}}</th><td>{{t (print "jobs.as." .Job.RunAs)}}</td></tr>
+  <tr><th>{{t "jobs.limitminutes"}}</th><td>{{.LimitMinutes}}</td></tr>
+  <tr><th>{{t "jobs.secrets"}}</th><td>{{join .Job.Secrets}}</td></tr>
+  </tbody>
+</table>
+<h2>{{t "jobs.runs"}}</h2>
+{{if .Refresh}}<p class="muted">{{t "jobs.refresh"}}</p>{{end}}
+{{if .Stopped}}<p class="muted">{{t "jobs.reloadstopped"}}</p>{{end}}
+{{range .Runs}}
+<h3>{{if .Name}}{{.Name}}{{else}}<code>{{slice .Computer 0 8}}</code>{{end}}: {{t (print "jobs.status." .Status)}}{{if .Exit}}, {{t "jobs.exitcode" .Exit}}{{end}}</h3>
+<p class="muted">{{if not .Started.IsZero}}{{t "jobs.started" (time .Started)}}{{end}}{{if .Took}} {{t "jobs.took" .Took}}{{end}}</p>
+{{if .Reason}}<p class="error">{{.Reason}}</p>{{end}}
+{{if .Output}}<pre>{{.Output}}</pre>{{if .OutputCut}}<p class="muted">{{t "jobs.outputcut"}}</p>{{end}}{{end}}
+{{end}}
+<h2>{{t "jobs.script"}}</h2>
+{{if .Script}}<pre>{{.Script}}</pre>{{else}}<p class="muted"><code>{{.Job.Script}}</code></p>{{end}}
+{{end}}
+{{end}}

@@ -35,6 +35,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1915,6 +1916,150 @@ func TestInstaller(t *testing.T) {
 	}
 	if code, _ := person.get("/c/" + globex + "/inventory"); code != http.StatusNotFound {
 		t.Fatalf("another company's list: %d", code)
+	}
+
+	// The single jobs: no state yet, then a state with the two computers, a job's draft, its runs as told
+	owner.get("/c/" + acme + "/jobs")
+	if !strings.Contains(owner.last, "No state is signed yet") {
+		t.Fatalf("the jobs before a state: %.2000s", owner.last)
+	}
+	company := hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }())
+	salt := bytes.Repeat([]byte{1}, 16)
+	raw, _ = verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc.id, Name: "OFFICE-03", Groups: []string{"office"}},
+			{ID: pc2.id, Name: "OFFICE-04", Groups: []string{"finance"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{"Wifi": verify.SecretHash(company, "Wifi", salt, []byte("pw"))}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st,
+		"secrets": []map[string]any{{"name": "Wifi", "salt": salt, "value": []byte("pw")}}}); code != http.StatusOK {
+		t.Fatalf("the state: %d %s", code, out)
+	}
+	owner.get("/c/" + acme + "/jobs")
+	for _, want := range []string{"OFFICE-03", "OFFICE-04", "finance", "Wifi", "system-report", "Make the draft for wmanager-sign"} {
+		if !strings.Contains(owner.last, want) {
+			t.Fatalf("the new job's form lacks %q", want)
+		}
+	}
+	draftOf := func(v url.Values) (int, string) {
+		owner.get("/c/" + acme + "/jobs") // the form's token
+		return owner.post("/c/"+acme+"/jobs/draft", v)
+	}
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"computers": {strings.Repeat("e", 64)}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "the newest state doesn"},
+		{url.Values{"script": {"x"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a computer or a group"},
+		{url.Values{"groups": {"office"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a script"},
+		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"200"}, "limit_minutes": {"10"}}, "Valid for 1 to 168"},
+		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "secrets": {"Ledger"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "A secret the newest state"},
+	} {
+		if code, body := draftOf(c.form); code != http.StatusBadRequest || !strings.Contains(body, c.want) {
+			t.Errorf("a draft refused (%s): %d", c.want, code)
+		}
+	}
+	if code, _ := draftOf(url.Values{"computers": {pc.id}, "groups": {"finance"}, "script": {"Write-Output 'hi'\nexit 2"}, "run_as": {"system"},
+		"secrets": {"Wifi"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}); code != http.StatusOK || !strings.Contains(owner.last, "waits for wmanager-sign") {
+		t.Fatalf("the draft: %d %.2000s", code, owner.last)
+	}
+	drafts, _ := statements.Drafts(context.Background(), e.panel.Store, account, acme)
+	var jd statements.Draft
+	for _, d := range drafts {
+		if d.Type == "job" {
+			jd, _ = statements.DraftBody(context.Background(), e.panel.Store, account, acme, d.ID)
+		}
+	}
+	var body struct {
+		Computers []string `json:"computers"`
+		Groups    []string `json:"groups"`
+		Secrets   []string `json:"secrets"`
+		Script    string   `json:"script"`
+		RunAs     string   `json:"run_as"`
+		ValidFor  int      `json:"valid_for"`
+		Limit     int      `json:"limit"`
+	}
+	scriptHash := sha256.Sum256([]byte("Write-Output 'hi'\r\nexit 2"))
+	if jsonv2.Unmarshal(jd.Body, &body, jsonv2.RejectUnknownMembers(true)) != nil || !slices.Equal(body.Computers, []string{pc.id}) || !slices.Equal(body.Groups, []string{"finance"}) ||
+		body.Script != hex.EncodeToString(scriptHash[:]) || body.ValidFor != 86400 || body.Limit != 600 || !slices.Equal(body.Secrets, []string{"Wifi"}) {
+		t.Fatalf("the job's draft: %s", jd.Body)
+	}
+	// From the library, with a start: its text as a group's copy, the start in UTC
+	start := e.clock.now().UTC().Add(time.Hour).Truncate(time.Minute)
+	if code, _ := draftOf(url.Values{"groups": {"office"}, "library": {"system-report"}, "run_as": {"system"},
+		"valid_hours": {"24"}, "limit_minutes": {"30"}, "start_after": {start.Format("2006-01-02T15:04")}}); code != http.StatusOK {
+		t.Fatalf("a draft from the library: %d %.2000s", code, owner.last)
+	}
+	item, _ := library.Find("system-report")
+	itemHash := sha256.Sum256(item.Text)
+	drafts, _ = statements.Drafts(context.Background(), e.panel.Store, account, acme)
+	found := false
+	for _, d := range drafts {
+		full, _ := statements.DraftBody(context.Background(), e.panel.Store, account, acme, d.ID)
+		var lib struct {
+			Script     string    `json:"script"`
+			StartAfter time.Time `json:"start_after"`
+		}
+		if d.Type == "job" && jsonv2.Unmarshal(full.Body, &lib) == nil && lib.Script == hex.EncodeToString(itemHash[:]) {
+			found = lib.StartAfter.Equal(start)
+		}
+	}
+	if !found {
+		t.Fatal("the library's job, its start, in the draft")
+	}
+	// A person sees the jobs, makes none
+	person.get("/c/" + acme + "/jobs")
+	if strings.Contains(person.last, "Make the draft") {
+		t.Fatal("a person sees the new job's form")
+	}
+	if code, _ := person.post("/c/"+acme+"/jobs/draft", url.Values{"groups": {"office"}}); code != http.StatusForbidden {
+		t.Fatalf("a person's draft: %d", code)
+	}
+	// Signed (as wmanager-sign does), handed to the computers, told by one of them
+	jobID := strings.Repeat("cd", 16)
+	now := e.clock.now().UTC().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: 1, Type: "job", SignedAt: now, Company: company, ID: jobID, Computers: []string{pc.id, pc2.id},
+		Script: body.Script, RunAs: "system", Secrets: []string{"Wifi"}, StartAfter: now, Expires: now.Add(24 * time.Hour), Limit: 600})
+	js, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/jobs", tok, map[string]any{"signed": js, "draft": jd.ID}); code != http.StatusOK {
+		t.Fatalf("the job: %d %s", code, out)
+	}
+	agentPost := func(a *fakeAgent, path, body string) int {
+		full := "/api/agent/v1/" + path
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+full, strings.NewReader(body))
+		req.Header.Set("Authorization", a.authorization(http.MethodPost, full, e.clock.now(), []byte(body)))
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c1, c2, c3 := agentPost(pc, "jobs/"+jobID+"/start", "{}"), agentPost(pc, "jobs/"+jobID+"/output", "hi <b>\n"),
+		agentPost(pc, "jobs/"+jobID+"/end", `{"status":"done","exit_code":2,"took_ms":1500}`); c1 != 200 || c2 != 200 || c3 != 200 {
+		t.Fatalf("the run told: %d %d %d", c1, c2, c3)
+	}
+	if code := agentPost(pc, "jobs/"+jobID+"/output", "late\n"); code != http.StatusConflict {
+		t.Fatalf("output after the end: %d", code)
+	}
+	person.get("/c/" + acme + "/jobs")
+	if !strings.Contains(person.last, "done: 1") || !strings.Contains(person.last, "waiting: 1") {
+		t.Fatalf("the jobs' list: %.3000s", person.last)
+	}
+	person.get("/c/" + acme + "/jobs/" + jobID)
+	for _, want := range []string{"OFFICE-03: done, exit code 2", "Took 1.5 s", "hi &lt;b&gt;", "OFFICE-04: waiting", `http-equiv="refresh"`,
+		"?r=1", "Write-Output &#39;hi&#39;"} {
+		if !strings.Contains(person.last, want) {
+			t.Fatalf("the job's page lacks %q: %.3000s", want, person.last)
+		}
+	}
+	person.get("/c/" + acme + "/jobs/" + jobID + "?r=" + strconv.Itoa(MaxReloads))
+	if strings.Contains(person.last, `http-equiv="refresh"`) || !strings.Contains(person.last, "stopped reloading itself") {
+		t.Fatal("the page reloads itself for ever")
+	}
+	if code, _ := person.get("/c/" + globex + "/jobs/" + jobID); code != http.StatusNotFound {
+		t.Fatalf("a job under another company: %d", code)
 	}
 }
 
