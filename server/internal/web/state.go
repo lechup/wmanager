@@ -88,6 +88,9 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		p.Problem = "state.norelease"
 	case err != nil:
 		p.Problem = err.Error()
+	default:
+		// As wmanager-sign refuses it: a person with an administrator's name or key (of the newest list kept here)
+		p.Problem = peopleAdmins(d, s.adminList(r, ses, c))
 	}
 	drafts, err := statements.Drafts(r.Context(), s.Store, ses.AccountID, c.ID)
 	if err != nil {

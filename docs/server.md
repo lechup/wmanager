@@ -53,9 +53,9 @@ party id no web page can claim.
   `WMANAGER_AGENT_DIR` (those two also for a draft saved without them; the version's page sets them). Each edit and the send
   name what the administrator saw (the hash of the draft as shown): when another administrator, a new state or
   another agent changed it meanwhile, nothing is done and the page says so. It is checked as its state will be, but
-  for what only the admin list tells (a person's key or name an administrator's: `wmanager-sign` checks those);
-  "Send to wmanager-sign" makes it a waiting draft (in the audit log as `state.sent`), not while it gives people
-  rights (stage 4a-5). A state kept that is the next one makes the next one again from it; one that isn't leaves it,
+  for what only the admin list tells (a person's key or name an administrator's: the page says it of the newest list
+  kept here, and `wmanager-sign` checks it); "Send to wmanager-sign" makes it a waiting draft (in the audit log as
+  `state.sent`). A state kept that is the next one makes the next one again from it; one that isn't leaves it,
   and the page says it is behind. Its editors so far: **groups and computers** (make, rename, remove a group with
   its files; the default groups; each enrolled computer listed or not, with its groups in order) and **package
   lists** (the common one and each group's, refused as the payload refuses them, read by the same rules,
@@ -71,7 +71,9 @@ party id no web page can claim.
   the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions), and the
   **secrets' names** (each with the scripts that declare it and the package source whose password it is, if one; the
   names the scripts declare that the state hasn't, each added in one click; one a source's password is not removed;
-  their values typed in `wmanager-sign`).
+  their values typed in `wmanager-sign`), and the **people** (those who aren't administrators: their rights, units
+  and the secrets their jobs may use, and their keys, chosen among those the company's members registered from their
+  own `wmanager-sign`; the server's word only, as `wmanager-sign` asks for each new key's fingerprint).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never

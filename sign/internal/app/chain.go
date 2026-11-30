@@ -538,6 +538,17 @@ func (a *App) signNext(ctx context.Context, s *session, c api.Company, h *home.C
 	if err := a.checkClock(ctx, s); err != nil {
 		return err
 	}
+	// An administrator who is a person of the state held (by name or key) would leave no state that can be signed
+	for _, held := range []*verify.Signed{h.State, h.Mine} {
+		if held == nil {
+			continue
+		}
+		if st, err := verify.ParseState(held.Statement); err == nil {
+			if err := verify.PeopleApartOf(st, parsed); err != nil {
+				return a.fail("err.adminperson", err.Error())
+			}
+		}
+	}
 	a.say("admins.next", parsed.Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	for _, line := range describe(cur, parsed) {
 		a.say("line", line)

@@ -1,0 +1,21 @@
+{{define "title"}}{{t "people.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "people.title"}}</h1>
+<p class="muted">{{t "people.intro"}}</p>
+{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else}}{{t .Key}}{{end}}</p>{{end}}
+{{$id := .Company.ID}}{{$seen := .Next.Seen}}
+{{if .People}}<table>
+  <thead><tr><th>{{t "people.name"}}</th><th>{{t "people.rights"}}</th><th>{{t "people.units"}}</th><th>{{t "people.secrets"}}</th><th>{{t "people.keys"}}</th><th></th></tr></thead>
+  <tbody>{{range .People}}<tr><td><a href="/c/{{$id}}/state/person?name={{.Name}}">{{.Name}}</a></td>
+  <td>{{range .Rights}}{{t (print "people.right." .)}}<br>{{end}}</td>
+  <td>{{range .Groups}}<code>{{.}}</code> {{end}}{{range .ComputerNames}}{{.}} {{end}}{{if and (not .Groups) (not .Computers)}}<span class="muted">{{t "people.nounits"}}</span>{{end}}</td>
+  <td>{{range .Secrets}}<code>{{.}}</code> {{else}}<span class="muted">{{t "state.none"}}</span>{{end}}</td>
+  <td>{{range .KeyNames}}<code>{{.}}</code><br>{{end}}</td>
+  <td><form method="post" action="/c/{{$id}}/state/person/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+    <input type="hidden" name="name" value="{{.Name}}"><button>{{t "people.remove"}}</button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "people.none"}}</p>{{end}}
+<p><a class="button" href="/c/{{$id}}/state/person">{{t "people.add"}}</a></p>
+{{end}}
+{{end}}

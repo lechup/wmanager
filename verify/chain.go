@@ -171,6 +171,10 @@ func (c *Chain) VerifyState(s Signed, held Position) (*State, error) {
 // an administrator's key or name.
 func (c *Chain) PeopleApart(s *State) error { return peopleApart(s, c.Current()) }
 
+// PeopleApartOf is PeopleApart under the admin list a: an administrator added while a person of the state has their
+// name or key would leave no state that can be signed.
+func PeopleApartOf(s *State, a *Admins) error { return peopleApart(s, a) }
+
 // CheckState checks a state signed under any admin list of the chain, as when a state held is checked again:
 // signed by a key of the list it names, of the chain's company. It says nothing of whether it is newer than
 // another; a state to take goes through VerifyState.

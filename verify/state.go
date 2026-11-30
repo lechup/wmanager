@@ -323,6 +323,10 @@ func checkPeople(s *State) error {
 	return nil
 }
 
+// CheckPersonName checks a person's name as the state takes it: 1 to 100 characters with no space around them and
+// nothing that hides (control, formatting or invisible characters).
+func CheckPersonName(name string) error { return checkName("a person's name", name) }
+
 // peopleApart refuses a state that gives a person a key of the admin list it is signed under, or an
 // administrator's name: an administrator's key signs as an administrator, a person's only as that person, and each
 // is shown by their name.
