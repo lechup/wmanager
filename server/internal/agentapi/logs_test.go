@@ -30,17 +30,19 @@ func TestCheckBatch(t *testing.T) {
 	}
 	many := strings.Repeat(`["1","x"],`, MaxLogLines) + `["1","x"]`
 	for name, raw := range map[string]string{
-		"no streams":        `{"streams":[]}`,
-		"not JSON":          `{"streams":[`,
-		"a label of lines":  stream(`"job":"a\nb"`, `["1","x"]`),
-		"a long label":      stream(`"job":"`+strings.Repeat("j", 201)+`"`, `["1","x"]`),
-		"a time not a time": stream(`"job":"a"`, `["12a","x"]`),
-		"a time too large":  stream(`"job":"a"`, `["99999999999999999999","x"]`),
-		"a time of zero":    stream(`"job":"a"`, `["0","x"]`),
-		"a signed time":     stream(`"job":"a"`, `["+1","x"]`),
-		"a line too long":   stream(`"job":"a"`, `["1","`+strings.Repeat("l", MaxLogLine+1)+`"]`),
-		"too many lines":    stream(`"job":"a"`, many),
-		"three in a value":  stream(`"job":"a"`, `["1","x","y"]`),
+		"no streams":         `{"streams":[]}`,
+		"not JSON":           `{"streams":[`,
+		"a label of lines":   stream(`"job":"a\nb"`, `["1","x"]`),
+		"a long label":       stream(`"job":"`+strings.Repeat("j", 201)+`"`, `["1","x"]`),
+		"a time not a time":  stream(`"job":"a"`, `["12a","x"]`),
+		"a time too large":   stream(`"job":"a"`, `["99999999999999999999","x"]`),
+		"a time of zero":     stream(`"job":"a"`, `["0","x"]`),
+		"a signed time":      stream(`"job":"a"`, `["+1","x"]`),
+		"a line too long":    stream(`"job":"a"`, `["1","`+strings.Repeat("l", MaxLogLine+1)+`"]`),
+		"too many lines":     stream(`"job":"a"`, many),
+		"many empty streams": `{"streams":[` + strings.Repeat(`{},`, 300_000) + `{}]}`,
+		"many nulls":         stream(`"job":"a"`, strings.Repeat(`null,`, 300_000)+`null`),
+		"three in a value":   stream(`"job":"a"`, `["1","x","y"]`),
 		"many labels": stream(func() string {
 			var l []string
 			for i := range 11 {

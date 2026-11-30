@@ -55,10 +55,11 @@ var logLabels = map[string]bool{"service_name": true, "job": true, "level": true
 // checkBatch reads a batch and makes it the server's to pass on: the labels the payload gives (each short, one
 // line), with the computer's name and id from the server; each line text, each time a number.
 func checkBatch(raw []byte, c computers.Computer) ([]byte, error) {
-	// Counted before it is read: many short strings would cost far more than the batch's size
-	if n, err := countStrings(raw); err != nil {
+	// Counted before it is read: many short values ({}, null, "") would cost far more than the batch's size. A
+	// line is 4 tokens ([, its time, its text, ]), a stream at most 27 more, the batch 5.
+	if n, err := countTokens(raw); err != nil {
 		return nil, fmt.Errorf("not a batch of lines: %w", err)
-	} else if n > 2*MaxLogLines+25_000 {
+	} else if n > 4*MaxLogLines+30_000 {
 		return nil, fmt.Errorf("more than %d lines", MaxLogLines)
 	}
 	var b logBatch
@@ -103,21 +104,18 @@ func checkBatch(raw []byte, c computers.Computer) ([]byte, error) {
 	return json.Marshal(b)
 }
 
-// countStrings counts the strings of a JSON text, names included, reading it only once and keeping none.
-func countStrings(raw []byte) (int, error) {
+// countTokens counts the tokens of a JSON text (each name, value, and start and end of an object or array), reading
+// it only once and keeping none.
+func countTokens(raw []byte) (int, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(raw))
 	n := 0
 	for {
-		tok, err := dec.ReadToken()
-		if errors.Is(err, io.EOF) {
+		if _, err := dec.ReadToken(); errors.Is(err, io.EOF) {
 			return n, nil
-		}
-		if err != nil {
+		} else if err != nil {
 			return 0, err
 		}
-		if tok.Kind() == '"' {
-			n++
-		}
+		n++
 	}
 }
 

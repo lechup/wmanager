@@ -384,6 +384,7 @@ SNIPPET
 cmd_address() {
     local name=$1
     known "$name" || die "no company $name here (./selfhosted.sh list)"
+    of_server "$name" && die "$name is a company of wmanager-server: it has no source here"
     local id
     id=$(slug "$name")
     [[ -e caddy/sources/$id.caddy ]] || die "$name has no place for its source yet: ./selfhosted.sh source $name"

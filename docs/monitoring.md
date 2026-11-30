@@ -81,7 +81,9 @@ docker compose up -d                  # after another add-company: docker compos
   ([The payload's logs](agent.md#the-payloads-logs)); `add-company` makes its Grafana data source and alert rules
   (then `docker compose restart grafana`), and no logins nor source: its computers hold no Loki token and get what
   they run from the server. `list` names it "of wmanager-server". A company's computers moving from v0 to the agent
-  write to the new tenant: add the company of the server under another name, the old one keeps its older lines.
+  write to the new tenant: add the company of the server under another name, the old one keeps its older lines (and
+  its rule of computers gone silent fires for each that moved, once: silence it, or remove the old company's files in
+  `grafana/provisioning/datasources` and `alerting` once its lines no longer matter).
 
 - **A company's login** is its tenant number (`LokiUser`, from 1001 on) with a write token (`LokiToken`), as Grafana
   Cloud's: give them to the wizard (`pwsh tools/wm.ps1 acme config`). The read-only token goes to
