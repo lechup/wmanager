@@ -22,6 +22,7 @@ statement (`verify.State`, [Statements](statements.md#state)) and the files it n
 | its `Secrets` | `secrets`: each name with the salted hash of its value; the values on the server ([Secrets](#secrets)) |
 | its `Management` source, `ReqsSources`, Loki and Healthchecks keys, `PromptComputerName` | nothing: the server, enrollment and the logs replace them |
 | — | `people` (requirement 24): each person who isn't an administrator, with their signing keys, units (groups, computers), rights and the secrets their jobs may use; empty until 4a-5 edits it |
+| — | `actions` (requirement 18, stage 5b): the actions approved in advance, each a library item with the groups whose computers may run it, its parameters' bounds, its runs an hour and its time limit ([statements](statements.md#state)); edited on the panel's "Actions approved in advance" page |
 
 `people` and the version per group are in the format from the first part on: the agent parses a state strictly, so
 a member added later would make agents that don't know it refuse every state.

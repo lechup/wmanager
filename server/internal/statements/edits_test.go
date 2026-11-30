@@ -337,3 +337,34 @@ func TestPeopleEdits(t *testing.T) {
 		t.Fatalf("removed twice: %v", err)
 	}
 }
+
+// The actions approved in advance follow their groups: renamed with them; a group removed taken out of them, and an
+// action left without one removed with its script.
+func TestActionsFollowGroups(t *testing.T) {
+	lo, hi := int64(0), int64(60)
+	restart := verify.Action{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office", "finance"}, RunAs: "system",
+		Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 120}
+	scan := verify.Action{Name: "defender-scan", Script: "actions/defender-scan.ps1", Groups: []string{"office"}, RunAs: "system",
+		Params: []verify.ActionParam{}, PerHour: 1, Limit: 600}
+	d := verify.StateDraft{Computers: []verify.Computer{{ID: strings.Repeat("a", 64), Name: "PC-1", Groups: []string{"office", "finance"}}},
+		Files: map[string]string{}}
+	for _, a := range []verify.Action{restart, scan} {
+		if err := SetAction(&d, a, strings.Repeat("b", 64)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := SetAction(&d, verify.Action{Name: "update-now", Script: "actions/update-now.ps1", Groups: []string{"nowhere"},
+		RunAs: "system", Params: []verify.ActionParam{}, PerHour: 1, Limit: 60}, strings.Repeat("c", 64)); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("an action of a group the draft hasn't: %v", err)
+	}
+	if err := RenameGroup(&d, "office", "Front"); err != nil || d.Actions[0].Groups[0] != "Front" || d.Actions[1].Groups[0] != "Front" {
+		t.Fatalf("renamed: %v %+v", err, d.Actions)
+	}
+	if err := RemoveGroup(&d, "Front"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Actions) != 1 || d.Actions[0].Name != "restart" || strings.Join(d.Actions[0].Groups, ",") != "finance" ||
+		d.Files["actions/defender-scan.ps1"] != "" || d.Files["actions/restart.ps1"] == "" {
+		t.Fatalf("removed: %+v %v", d.Actions, d.Files)
+	}
+}

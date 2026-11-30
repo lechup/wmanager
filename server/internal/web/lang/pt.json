@@ -541,5 +541,19 @@
  "jobs.stopintro": "Uma tarefa em curso só termina com uma paragem assinada no wmanager-sign: interromper a meio uma atualização de firmware ou uma alteração de disco causa danos. Num computador onde ainda não começou, não começará.",
  "jobs.stopdraft": "Preparar o rascunho da paragem para o wmanager-sign",
  "jobs.stopsaved": "O rascunho da paragem aguarda o wmanager-sign: assine-o lá.",
- "jobs.nostopcomputers": "Escolha os computadores em que pará-la."
+ "jobs.nostopcomputers": "Escolha os computadores em que pará-la.",
+ "actions.title": "Ações aprovadas antecipadamente",
+ "actions.intro": "Uma ação da biblioteca, com os grupos cujos computadores a podem executar: assinada uma vez com o estado no wmanager-sign, o painel inicia-a depois com um clique, sem chave. Um computador só a executa para os seus grupos, com parâmetros dentro dos limites aqui assinados, e não mais vezes do que as suas execuções por hora permitem.",
+ "actions.there": "no próximo estado",
+ "actions.limit": "um limite de tempo de %d s",
+ "actions.groups": "Grupos:",
+ "actions.from": "de",
+ "actions.to": "a",
+ "actions.perhour": "Execuções por hora num computador, no máximo",
+ "actions.add": "Adicionar ao próximo estado",
+ "actions.update": "Alterar no próximo estado",
+ "actions.remove": "Remover do próximo estado",
+ "actions.bounds": "Limites dentro dos da biblioteca, de 1 a 60 execuções por hora e pelo menos uma escolha de cada lista.",
+ "actions.nogroups": "Escolha os grupos cujos computadores a podem executar.",
+ "actions.notlibrary": "não é da biblioteca deste wmanager: só pode ser removida"
 }

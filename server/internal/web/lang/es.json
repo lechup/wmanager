@@ -541,5 +541,19 @@
  "jobs.stopintro": "Una tarea en curso solo termina con una detención firmada en wmanager-sign: interrumpir una actualización de firmware o un cambio de disco a mitad causa daños. En un equipo donde no ha empezado, no empezará.",
  "jobs.stopdraft": "Preparar el borrador de la detención para wmanager-sign",
  "jobs.stopsaved": "El borrador de la detención espera a wmanager-sign: fírmelo allí.",
- "jobs.nostopcomputers": "Elija los equipos en los que detenerla."
+ "jobs.nostopcomputers": "Elija los equipos en los que detenerla.",
+ "actions.title": "Acciones aprobadas de antemano",
+ "actions.intro": "Una acción de la biblioteca, con los grupos cuyos equipos pueden ejecutarla: firmada una vez con el estado en wmanager-sign, el panel la inicia luego con un clic, sin llave. Un equipo solo la ejecuta para sus grupos, con parámetros dentro de los límites firmados aquí, y no más a menudo de lo que permiten sus ejecuciones por hora.",
+ "actions.there": "en el siguiente estado",
+ "actions.limit": "un límite de tiempo de %d s",
+ "actions.groups": "Grupos:",
+ "actions.from": "de",
+ "actions.to": "a",
+ "actions.perhour": "Ejecuciones por hora en un equipo, como mucho",
+ "actions.add": "Añadir al siguiente estado",
+ "actions.update": "Cambiar en el siguiente estado",
+ "actions.remove": "Eliminar del siguiente estado",
+ "actions.bounds": "Límites dentro de los de la biblioteca, de 1 a 60 ejecuciones por hora y al menos una opción de cada lista.",
+ "actions.nogroups": "Elija los grupos cuyos equipos pueden ejecutarla.",
+ "actions.notlibrary": "no es de la biblioteca de este wmanager: solo se puede eliminar"
 }

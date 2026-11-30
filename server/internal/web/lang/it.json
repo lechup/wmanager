@@ -541,5 +541,19 @@
  "jobs.stopintro": "Un'attività in corso viene terminata solo da un arresto firmato in wmanager-sign: interrompere a metà un aggiornamento del firmware o una modifica del disco fa danni. Su un computer dove non è ancora iniziata, non inizierà.",
  "jobs.stopdraft": "Prepara la bozza dell'arresto per wmanager-sign",
  "jobs.stopsaved": "La bozza dell'arresto aspetta wmanager-sign: firmala lì.",
- "jobs.nostopcomputers": "Scegli i computer su cui fermarla."
+ "jobs.nostopcomputers": "Scegli i computer su cui fermarla.",
+ "actions.title": "Azioni approvate in anticipo",
+ "actions.intro": "Un'azione della libreria, con i gruppi i cui computer possono eseguirla: firmata una volta con lo stato in wmanager-sign, il pannello poi la avvia con un clic, senza chiave. Un computer la esegue solo per i suoi gruppi, con parametri entro i limiti firmati qui, e non più spesso di quanto consentano le sue esecuzioni all'ora.",
+ "actions.there": "nello stato successivo",
+ "actions.limit": "un limite di tempo di %d s",
+ "actions.groups": "Gruppi:",
+ "actions.from": "da",
+ "actions.to": "a",
+ "actions.perhour": "Esecuzioni all'ora su un computer, al massimo",
+ "actions.add": "Aggiungi allo stato successivo",
+ "actions.update": "Modifica nello stato successivo",
+ "actions.remove": "Rimuovi dallo stato successivo",
+ "actions.bounds": "Limiti entro quelli della libreria, da 1 a 60 esecuzioni all'ora e almeno una scelta per ogni elenco.",
+ "actions.nogroups": "Scegli i gruppi i cui computer possono eseguirla.",
+ "actions.notlibrary": "non della libreria di questo wmanager: puoi solo rimuoverla"
 }

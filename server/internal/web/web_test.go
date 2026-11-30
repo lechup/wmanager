@@ -3519,3 +3519,72 @@ func TestPeopleEditor(t *testing.T) {
 		t.Fatalf("a person saves a person: %d", code)
 	}
 }
+
+// The actions approved in advance in the next state: a library action given groups, runs an hour and bounds within
+// the library's; what is outside them refused; removed with its script.
+func TestActionsEditor(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	ctx := context.Background()
+	base := "/c/" + acme + "/state"
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	draft := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"office"}})
+	owner.get(base + "/actions")
+	for _, want := range []string{"restart", "defender-scan", "inventory-refresh", "update-now", `name="max_delay" value="240"`} {
+		if !strings.Contains(owner.last, want) {
+			t.Fatalf("the actions page lacks %q", want)
+		}
+	}
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"name": {"restart"}, "per_hour": {"2"}, "min_delay": {"0"}, "max_delay": {"60"}}, "Choose the groups"},
+		{url.Values{"name": {"restart"}, "groups": {"office"}, "per_hour": {"2"}, "min_delay": {"0"}, "max_delay": {"500"}}, "Bounds within the library"},
+		{url.Values{"name": {"restart"}, "groups": {"office"}, "per_hour": {"61"}, "min_delay": {"0"}, "max_delay": {"60"}}, "Bounds within the library"},
+		{url.Values{"name": {"defender-scan"}, "groups": {"office"}, "per_hour": {"1"}}, "Bounds within the library"},
+		{url.Values{"name": {"restart"}, "groups": {"nowhere"}, "per_hour": {"2"}, "min_delay": {"0"}, "max_delay": {"60"}}, "group"},
+	} {
+		owner.get(base + "/actions")
+		if code, _ := post("/action", c.form); code == http.StatusSeeOther || !strings.Contains(owner.last, c.want) {
+			t.Errorf("%v: %d", c.form, code)
+		}
+	}
+	owner.get(base + "/actions")
+	if code, _ := post("/action", url.Values{"name": {"restart"}, "groups": {"office"}, "per_hour": {"3"}, "min_delay": {"5"}, "max_delay": {"60"}}); code != http.StatusOK {
+		t.Fatalf("the restart: %d %.2000s", code, owner.last)
+	}
+	owner.get(base + "/actions")
+	post("/action", url.Values{"name": {"defender-scan"}, "groups": {"office"}, "per_hour": {"1"}, "choice_type": {"quick"}})
+	d := draft()
+	if len(d.Actions) != 2 || d.Actions[0].Name != "restart" || *d.Actions[0].Params[0].Min != 5 || *d.Actions[0].Params[0].Max != 60 ||
+		d.Actions[0].PerHour != 3 || d.Files["actions/restart.ps1"] == "" || strings.Join(d.Actions[1].Params[0].Choices, ",") != "quick" {
+		t.Fatalf("the actions in the draft: %+v", d.Actions)
+	}
+	if !strings.Contains(owner.last, "in the next state") {
+		t.Fatal("an action in the state isn't said to be")
+	}
+	owner.get(base + "/actions")
+	post("/action/remove", url.Values{"name": {"restart"}})
+	if d := draft(); len(d.Actions) != 1 || d.Files["actions/restart.ps1"] != "" {
+		t.Fatalf("removed: %+v %v", d.Actions, d.Files)
+	}
+}

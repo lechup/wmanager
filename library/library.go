@@ -11,15 +11,18 @@ package library
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lechup/wmanager/verify"
 )
 
-//go:embed scripts jobs logon
+//go:embed scripts jobs logon actions
 var files embed.FS
 
 // Item is an item of the library.
@@ -27,7 +30,7 @@ type Item struct {
 	Name     string
 	Revision int
 	Summary  string
-	Kind     string // script, job, logon, startup or event
+	Kind     string // script, job, logon, startup, event or action
 	Every    string // a job's schedule as the library has it: hourly, daily or weekly
 	Folder   string // the group's folder it goes in: scripts, jobs/<every>, logon, startup or events
 	Path     string // in the library
@@ -38,6 +41,7 @@ type Item struct {
 var places = []struct{ kind, every, dir string }{
 	{"script", "", "scripts"}, {"job", "hourly", "jobs/hourly"}, {"job", "daily", "jobs/daily"},
 	{"job", "weekly", "jobs/weekly"}, {"logon", "", "logon"}, {"startup", "", "startup"}, {"event", "", "events"},
+	{"action", "", "actions"},
 }
 
 // header is the first line, regardless of case as tools/groups.ps1 matches it
@@ -134,4 +138,49 @@ func Find(name string) (Item, bool) {
 		return Item{}, false
 	}
 	return Items()[i], true
+}
+
+// The lines of an action's header: its parameters ("# wmanager-action-param: delay 0 240" for a number within
+// bounds, "# wmanager-action-param: type quick full" for one of a list), its runs an hour and its time limit in
+// seconds; who it runs as is its "# wmanager-run-as:" line (system without one).
+var (
+	actionParam   = regexp.MustCompile(`(?im)^#\s*wmanager-action-param:\s*(\S+)\s+(.+?)\s*$`)
+	actionPerHour = regexp.MustCompile(`(?im)^#\s*wmanager-action-per-hour:\s*([0-9]+)\s*$`)
+	actionLimit   = regexp.MustCompile(`(?im)^#\s*wmanager-action-limit:\s*([0-9]+)\s*$`)
+	runAsLine     = regexp.MustCompile(`(?im)^#\s*wmanager-run-as:\s*(\S+)\s*$`)
+	wholeNumber   = regexp.MustCompile(`^-?[0-9]+$`)
+)
+
+// ActionOf is an action item as the state lists it before groups are given: its script at actions/<file>, who it
+// runs as, its parameters with the bounds the item allows (the widest an administrator may give), its runs an hour
+// and its time limit.
+func ActionOf(it Item) (verify.Action, error) {
+	if it.Kind != "action" {
+		return verify.Action{}, fmt.Errorf("library: %s isn't an action", it.Name)
+	}
+	t := strings.ReplaceAll(string(it.Text), "\r\n", "\n")
+	a := verify.Action{Name: it.Name, Script: "actions/" + path.Base(it.Path), Groups: []string{}, RunAs: "system",
+		Params: []verify.ActionParam{}, PerHour: 1, Limit: 300}
+	if m := runAsLine.FindStringSubmatch(t); m != nil {
+		a.RunAs = strings.ToLower(m[1])
+	}
+	if m := actionPerHour.FindStringSubmatch(t); m != nil {
+		a.PerHour, _ = strconv.Atoi(m[1])
+	}
+	if m := actionLimit.FindStringSubmatch(t); m != nil {
+		a.Limit, _ = strconv.ParseInt(m[1], 10, 64)
+	}
+	for _, m := range actionParam.FindAllStringSubmatch(t, -1) {
+		p := verify.ActionParam{Name: m[1]}
+		f := strings.Fields(m[2])
+		if len(f) == 2 && wholeNumber.MatchString(f[0]) && wholeNumber.MatchString(f[1]) {
+			lo, _ := strconv.ParseInt(f[0], 10, 64)
+			hi, _ := strconv.ParseInt(f[1], 10, 64)
+			p.Min, p.Max = &lo, &hi
+		} else {
+			p.Choices = f
+		}
+		a.Params = append(a.Params, p)
+	}
+	return a, nil
 }

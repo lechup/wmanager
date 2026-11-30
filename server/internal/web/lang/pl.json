@@ -541,5 +541,19 @@
  "jobs.stopintro": "Trwające zadanie kończy tylko zatrzymanie podpisane w wmanager-sign: przerwanie aktualizacji firmware'u albo zmiany dysku w połowie szkodzi. Na komputerze, na którym jeszcze nie ruszyło, nie ruszy.",
  "jobs.stopdraft": "Zrób szkic zatrzymania dla wmanager-sign",
  "jobs.stopsaved": "Szkic zatrzymania czeka na wmanager-sign: podpisz go tam.",
- "jobs.nostopcomputers": "Wybierz komputery, na których je zatrzymać."
+ "jobs.nostopcomputers": "Wybierz komputery, na których je zatrzymać.",
+ "actions.title": "Akcje zatwierdzone z góry",
+ "actions.intro": "Akcja z biblioteki z grupami, których komputery mogą ją uruchomić: podpisana raz ze stanem w wmanager-sign, potem panel uruchamia ją jednym kliknięciem, bez klucza. Komputer uruchamia ją tylko dla swoich grup, z parametrami w podpisanych tu granicach i nie częściej, niż pozwala limit na godzinę.",
+ "actions.there": "w następnym stanie",
+ "actions.limit": "limit czasu %d s",
+ "actions.groups": "Grupy:",
+ "actions.from": "od",
+ "actions.to": "do",
+ "actions.perhour": "Uruchomień na godzinę na komputerze, najwyżej",
+ "actions.add": "Dodaj do następnego stanu",
+ "actions.update": "Zmień w następnym stanie",
+ "actions.remove": "Usuń z następnego stanu",
+ "actions.bounds": "Granice w zakresie biblioteki, od 1 do 60 uruchomień na godzinę i co najmniej jeden wybór z każdej listy.",
+ "actions.nogroups": "Wybierz grupy, których komputery mogą ją uruchomić.",
+ "actions.notlibrary": "nie z biblioteki tego wmanagera: można ją tylko usunąć"
 }

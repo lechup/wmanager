@@ -1,0 +1,32 @@
+{{define "title"}}{{t "actions.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "actions.title"}}</h1>
+<p class="muted">{{t "actions.intro"}}</p>
+{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else}}{{t .Key}}{{end}}</p>{{end}}
+{{$id := .Company.ID}}{{$seen := .Next.Seen}}{{$groups := .Groups}}
+{{range .Library}}{{$it := .}}
+<h2>{{.Item.Name}}{{if .There}} <span class="ok">{{t "actions.there"}}</span>{{end}}</h2>
+<p class="muted">{{.Item.Summary}} · {{if eq .Widest.RunAs "user"}}{{t "jobs.as.user"}}{{else}}{{t "jobs.as.system"}}{{end}} · {{t "actions.limit" .Widest.Limit}}</p>
+<form method="post" action="/c/{{$id}}/state/action">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <input type="hidden" name="name" value="{{.Item.Name}}">
+  <p>{{t "actions.groups"}} {{range $groups}}<label><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $it.Now.Groups .}} checked{{end}}> {{.}}</label> {{end}}</p>
+  {{range .Params}}{{$p := .Widest}}{{$now := .Now}}
+  <p>{{$p.Name}}: {{if $p.Min}}<label>{{t "actions.from"}} <input type="number" name="min_{{$p.Name}}" value="{{deref $now.Min}}" min="{{deref $p.Min}}" max="{{deref $p.Max}}"></label>
+    <label>{{t "actions.to"}} <input type="number" name="max_{{$p.Name}}" value="{{deref $now.Max}}" min="{{deref $p.Min}}" max="{{deref $p.Max}}"></label>
+  {{else}}{{range $p.Choices}}<label><input type="checkbox" name="choice_{{$p.Name}}" value="{{.}}"{{if has $now.Choices .}} checked{{end}}> {{.}}</label> {{end}}{{end}}</p>{{end}}
+  <p><label>{{t "actions.perhour"}} <input type="number" name="per_hour" min="1" max="60" value="{{.Now.PerHour}}" required></label></p>
+  <button>{{if .There}}{{t "actions.update"}}{{else}}{{t "actions.add"}}{{end}}</button>
+</form>
+{{if .There}}<form method="post" action="/c/{{$id}}/state/action/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <input type="hidden" name="name" value="{{.Item.Name}}"><button>{{t "actions.remove"}}</button></form>{{end}}
+{{end}}
+{{range .Other}}
+<h2>{{.Name}} <span class="error">{{t "actions.notlibrary"}}</span></h2>
+<form method="post" action="/c/{{$id}}/state/action/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <input type="hidden" name="name" value="{{.Name}}"><button>{{t "actions.remove"}}</button></form>
+{{end}}
+{{end}}
+{{end}}

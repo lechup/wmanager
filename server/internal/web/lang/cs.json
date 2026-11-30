@@ -541,5 +541,19 @@
  "jobs.stopintro": "Běžící úlohu ukončí jen zastavení podepsané ve wmanager-sign: přerušit uprostřed aktualizaci firmwaru nebo změnu disku škodí. Na počítači, kde ještě nezačala, nezačne.",
  "jobs.stopdraft": "Připravit koncept zastavení pro wmanager-sign",
  "jobs.stopsaved": "Koncept zastavení čeká na wmanager-sign: podepište ho tam.",
- "jobs.nostopcomputers": "Vyberte počítače, na kterých ji zastavit."
+ "jobs.nostopcomputers": "Vyberte počítače, na kterých ji zastavit.",
+ "actions.title": "Akce schválené předem",
+ "actions.intro": "Akce z knihovny se skupinami, jejichž počítače ji smějí spustit: jednou podepsaná se stavem ve wmanager-sign, pak ji panel spustí jedním kliknutím, bez klíče. Počítač ji spustí jen pro své skupiny, s parametry v mezích podepsaných zde a ne častěji, než dovolí její počet spuštění za hodinu.",
+ "actions.there": "v dalším stavu",
+ "actions.limit": "časový limit %d s",
+ "actions.groups": "Skupiny:",
+ "actions.from": "od",
+ "actions.to": "do",
+ "actions.perhour": "Spuštění za hodinu na počítači, nejvýše",
+ "actions.add": "Přidat do dalšího stavu",
+ "actions.update": "Změnit v dalším stavu",
+ "actions.remove": "Odebrat z dalšího stavu",
+ "actions.bounds": "Meze v rámci knihovny, 1 až 60 spuštění za hodinu a aspoň jedna volba z každého seznamu.",
+ "actions.nogroups": "Vyberte skupiny, jejichž počítače ji smějí spustit.",
+ "actions.notlibrary": "není z knihovny tohoto wmanageru: lze ji jen odebrat"
 }

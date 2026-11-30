@@ -22,6 +22,7 @@ var (
 	ErrNoGroup     = errors.New("statements: no such group")
 	ErrGroupTaken  = errors.New("statements: a group of that name exists")
 	ErrNotEnrolled = errors.New("statements: no such computer enrolled")
+	ErrNoAction    = errors.New("statements: no such action in the next state")
 )
 
 // CommonList is the path of the common package list.
@@ -74,6 +75,11 @@ func Groups(d verify.StateDraft) []Group {
 	}
 	for _, p := range d.People {
 		for _, g := range p.Groups {
+			get(g)
+		}
+	}
+	for _, a := range d.Actions {
+		for _, g := range a.Groups {
 			get(g)
 		}
 	}
@@ -159,6 +165,9 @@ func RenameGroup(d *verify.StateDraft, from, to string) error {
 	for i := range d.People {
 		d.People[i].Groups = rename(d.People[i].Groups)
 	}
+	for i := range d.Actions {
+		d.Actions[i].Groups = rename(d.Actions[i].Groups)
+	}
 	files := map[string]string{}
 	for p, h := range d.Files {
 		if g, rest, ok := groupPath(p); ok && strings.EqualFold(g, from) {
@@ -193,6 +202,15 @@ func RemoveGroup(d *verify.StateDraft, name string) error {
 	}
 	for i := range d.People {
 		d.People[i].Groups = drop(d.People[i].Groups)
+	}
+	// An action approved in advance keeps its other groups; one left without any goes, with its script
+	for _, a := range slices.Clone(d.Actions) {
+		if left := drop(a.Groups); len(left) > 0 {
+			i := slices.IndexFunc(d.Actions, func(x verify.Action) bool { return x.Name == a.Name })
+			d.Actions[i].Groups = left
+		} else if err := RemoveAction(d, a.Name); err != nil {
+			return err
+		}
 	}
 	for p := range d.Files {
 		if g, _, ok := groupPath(p); ok && strings.EqualFold(g, name) {
@@ -637,5 +655,54 @@ func RemovePerson(d *verify.StateDraft, name string) error {
 		return ErrNoPerson
 	}
 	d.People = slices.Delete(slices.Clone(d.People), i, i+1)
+	return nil
+}
+
+// ErrActionBounds is an action whose groups or bounds the state doesn't take (verify.CheckActions says which).
+var ErrActionBounds = errors.New("statements: the action's groups or bounds")
+
+// SetAction puts an action approved in advance in the draft (the one of its name replaced), its script the file of
+// hash at its path: its groups the draft's, its bounds as the state takes them.
+func SetAction(d *verify.StateDraft, a verify.Action, scriptHash string) error {
+	known := map[string]bool{}
+	for _, g := range Groups(*d) {
+		known[strings.ToLower(g.Name)] = true
+	}
+	for _, g := range a.Groups {
+		if !known[strings.ToLower(g)] {
+			return ErrNoGroup
+		}
+	}
+	files := maps.Clone(d.Files)
+	if files == nil {
+		files = map[string]string{}
+	}
+	files[a.Script] = scriptHash
+	actions := slices.Clone(d.Actions)
+	if i := slices.IndexFunc(actions, func(x verify.Action) bool { return x.Name == a.Name }); i >= 0 {
+		actions[i] = a
+	} else {
+		actions = append(actions, a)
+	}
+	if err := verify.CheckActions(&verify.State{Actions: actions, Files: files}); err != nil {
+		return fmt.Errorf("%w: %w", ErrActionBounds, err)
+	}
+	d.Files, d.Actions = files, actions
+	return nil
+}
+
+// RemoveAction takes an action out of the draft, and its script with it (no other action runs it).
+func RemoveAction(d *verify.StateDraft, name string) error {
+	i := slices.IndexFunc(d.Actions, func(x verify.Action) bool { return x.Name == name })
+	if i < 0 {
+		return ErrNoAction
+	}
+	script := d.Actions[i].Script
+	d.Actions = slices.Delete(slices.Clone(d.Actions), i, i+1)
+	if !slices.ContainsFunc(d.Actions, func(x verify.Action) bool { return x.Script == script }) {
+		files := maps.Clone(d.Files)
+		delete(files, script)
+		d.Files = files
+	}
 	return nil
 }

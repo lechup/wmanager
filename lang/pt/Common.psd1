@@ -13,6 +13,7 @@
     'step.jobs_times'               = 'Horas das tarefas'
     'step.event_tasks'              = 'Tarefas dos scripts de evento'
     'step.inventory'                = 'Inventário'
+    'action.restart_message'        = 'wmanager: este computador reinicia dentro de {0} minutos. Guarde o seu trabalho.'
     'step.packages'                 = 'Pacotes'
     'step.privacy'                  = 'Privacidade'
     'step.group_scripts'            = 'Scripts de grupo'

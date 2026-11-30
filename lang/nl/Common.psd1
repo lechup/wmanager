@@ -13,6 +13,7 @@
     'step.jobs_times'               = 'Tijden van de taken'
     'step.event_tasks'              = 'Taken van de gebeurtenisscripts'
     'step.inventory'                = 'Inventaris'
+    'action.restart_message'        = 'wmanager: deze computer start over {0} minuten opnieuw op. Sla je werk op.'
     'step.packages'                 = 'Pakketten'
     'step.privacy'                  = 'Privacy'
     'step.group_scripts'            = 'Groepsscripts'

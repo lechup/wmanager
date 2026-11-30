@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lechup/wmanager/verify"
 )
 
 func TestItems(t *testing.T) {
@@ -89,5 +91,34 @@ func TestHeaderAndCopy(t *testing.T) {
 	}
 	if got := Copy([]byte("\ufeffa\r\n")); string(got) != "\ufeffa\r\n" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// The library's actions, as the state lists them before their groups: each checks in a state.
+func TestActions(t *testing.T) {
+	want := map[string]bool{"restart": true, "defender-scan": true, "inventory-refresh": true, "update-now": true}
+	for _, it := range Items() {
+		if it.Kind != "action" {
+			continue
+		}
+		a, err := ActionOf(it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(want, a.Name)
+		a.Groups = []string{"office"}
+		st := verify.State{Actions: []verify.Action{a}, Files: map[string]string{a.Script: strings.Repeat("a", 64)}}
+		if err := verify.CheckActions(&st); err != nil {
+			t.Errorf("%s: %v", a.Name, err)
+		}
+		if a.Name == "restart" && (len(a.Params) != 1 || *a.Params[0].Max != 240 || a.PerHour != 2 || a.Limit != 120) {
+			t.Errorf("restart: %+v", a)
+		}
+		if a.Name == "defender-scan" && (len(a.Params) != 1 || strings.Join(a.Params[0].Choices, ",") != "quick,full") {
+			t.Errorf("defender-scan: %+v", a)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("not in the library: %v", want)
 	}
 }

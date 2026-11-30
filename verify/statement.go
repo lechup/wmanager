@@ -126,7 +126,7 @@ const MaxSerial = 1 << 53
 var members = map[string]struct{ required, optional []string }{
 	TypeAdmins: {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
 	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
-		"default", "default_new", "files", "version", "settings", "secrets", "people"}, nil},
+		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"}, nil},
 	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
@@ -427,6 +427,8 @@ type State struct {
 	Secrets map[string]string `json:"secrets"`
 	// People are those who aren't administrators, with the rights the computers check (requirement 24).
 	People []Person `json:"people"`
+	// Actions are the actions approved in advance (requirement 18): started from the panel without a key.
+	Actions []Action `json:"actions"`
 }
 
 // Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
@@ -530,6 +532,9 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	if err := checkPeople(&s); err != nil {
+		return nil, err
+	}
+	if err := checkActions(&s); err != nil {
 		return nil, err
 	}
 	return &s, nil
