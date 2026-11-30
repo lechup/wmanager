@@ -61,9 +61,8 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		var signed []byte
+		var signed []byte // the newest state, as NewestState (the panel's page) has it
 		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
-		                           AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
 		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&signed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoStateAction
@@ -82,6 +81,7 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 		if err := a.CheckParams(params); err != nil {
 			return fmt.Errorf("%w: %w", ErrActionParam, err)
 		}
+		computers = slices.Compact(slices.Sorted(slices.Values(computers))) // each once
 		if len(computers) == 0 {
 			return ErrNotForThem
 		}

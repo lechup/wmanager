@@ -180,7 +180,14 @@ func (a *Agent) tellOrphans(ctx context.Context) {
 	j.orphans = nil
 	j.mu.Unlock()
 	for _, id := range orphans {
-		err := a.endRun(ctx, id, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
+		kind, run := client.Jobs, id
+		if rest, ok := strings.CutPrefix(id, "action:"); ok { // an action's run
+			kind, run = client.Actions, rest
+		}
+		err := a.Client.EndRunOf(ctx, kind, run, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
+		if client.Status(err) == http.StatusConflict {
+			err = nil // the server has it ended already
+		}
 		j.mu.Lock()
 		if err != nil || j.broken != nil { // told at the next round
 			j.orphans = append(j.orphans, id)

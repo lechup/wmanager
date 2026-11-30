@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -27,6 +28,8 @@ type ActionRunsPage struct {
 	Started string // a run just started: its id
 	Error   string
 	Refresh bool
+	Next    int  // the reload's count, for the next
+	Stopped bool // reloaded MaxReloads times: no more
 }
 
 // ActionStart is an action of the newest state, with the computers it is for.
@@ -42,7 +45,11 @@ type ActionRunRow struct {
 }
 
 func (s *Server) actionRunsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.showActionRuns(w, r, ses, ActionRunsPage{Started: r.URL.Query().Get("started"), Error: r.URL.Query().Get("error")})
+	started := r.URL.Query().Get("started")
+	if len(started) != 32 || strings.Trim(started, "0123456789abcdef") != "" {
+		started = ""
+	}
+	s.showActionRuns(w, r, ses, ActionRunsPage{Started: started, Error: r.URL.Query().Get("error")})
 }
 
 func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth.Session, p ActionRunsPage) {
@@ -106,11 +113,19 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 		if ru.ExitCode != nil {
 			row.Exit = strconv.Itoa(*ru.ExitCode)
 		}
-		if (ru.Status == "waiting" || ru.Status == "running") && ru.ID == p.Started {
-			p.Refresh = true // the run just started reloads the page while it may change
+		// The run just started reloads the page while it may change: not past its wait and the longest time limit
+		// (a computer gone silent leaves its run running), MaxReloads times at most
+		if (ru.Status == "waiting" || ru.Status == "running") && ru.ID == p.Started &&
+			s.Auth.Now().Before(ru.RequestedAt.Add(statements.ActionWait+24*time.Hour)) {
+			p.Refresh = true
 		}
 		p.Runs = append(p.Runs, row)
 	}
+	reloads, _ := strconv.Atoi(r.URL.Query().Get("r"))
+	if p.Refresh && reloads >= MaxReloads {
+		p.Refresh, p.Stopped = false, true
+	}
+	p.Next = reloads + 1
 	s.render(w, r, http.StatusOK, "actions", &ses, Page{Data: p})
 }
 

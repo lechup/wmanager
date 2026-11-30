@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,5 +106,79 @@ func TestActions(t *testing.T) {
 	}
 	if _, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "1"}); err == nil {
 		t.Fatal("the server started a third this hour")
+	}
+
+	// An id that isn't the server's (it names the run's files): not run, not taken
+	a.Clock = func() time.Time { return time.Now().Add(2 * time.Hour) } // the hour passed: the limit doesn't stop these
+	for _, bad := range []string{`..\..\Program Files\wmanager`, strings.Repeat("A", 32), ""} {
+		a.takeActions(ctx, []client.ActionDelivery{{ID: bad, Action: "restart", Params: map[string]string{"delay": "0"}}})
+	}
+	a.jobsState().wg.Wait()
+	if run.count() != 2 {
+		t.Fatal("a run with an id that isn't one")
+	}
+	// Its script not the state's in the verified copy: refused
+	copyOf := filepath.Join(a.Managed, FilesFolder, "actions", "restart.ps1")
+	if err := os.WriteFile(copyOf, []byte("Remove-Item C:\\ -Recurse\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.takeActions(ctx, []client.ActionDelivery{{ID: strings.Repeat("6", 32), Action: "restart", Params: map[string]string{"delay": "0"}}})
+	a.jobsState().wg.Wait()
+	if run.count() != 2 {
+		t.Fatal("a script that isn't the state's ran")
+	}
+	if err := os.WriteFile(copyOf, script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The hour passed (the server's clock too): it runs again, as "action-<id>"
+	srv.Advance(2 * time.Hour)
+	a.Client.Now = func() time.Time { return time.Now().Add(2 * time.Hour) } // its requests signed at the server's time
+	defer func() { a.Client.Now = nil }()
+	id7, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if run.count() != 3 || run.runs[2].ID != "action-"+id7 {
+		t.Fatalf("after the hour: %d run", run.count())
+	}
+
+	// A run cut short (the agent stopped hard: a restart with no delay): told when it starts again
+	a.Clock = nil
+	id3, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Client.StartRunOf(ctx, client.Actions, id3); err != nil {
+		t.Fatal(err)
+	}
+	var kept jobsKept
+	if err := read(a.Dir, JobsFile, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept.Running == nil {
+		kept.Running = map[string]time.Time{}
+	}
+	kept.Running["action:"+id3] = time.Now()
+	if err := write(a.Dir, JobsFile, &kept); err != nil {
+		t.Fatal(err)
+	}
+	a2, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2.Client, a2.Runner, a2.Managed = a.Client, run, a.Managed
+	if _, err := a2.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := srv.ActionRun(acme.id, id3, a.Identity.Computer); r.Status != "failed" || !strings.Contains(r.Reason, "cut short") {
+		t.Fatalf("an action's run cut short: %+v", r)
+	}
+	var after jobsKept
+	if err := read(a.Dir, JobsFile, &after); err != nil || len(after.Running) != 0 {
+		t.Fatalf("still running in the record: %v %v", after.Running, err)
 	}
 }

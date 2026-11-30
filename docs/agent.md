@@ -338,9 +338,12 @@ not taken in an hour expires. The agent runs one only when, by its verified stat
 POST /api/agent/v1/actions/<id>/start | output | end      as a job's run's
 ```
 
-It runs as a job does (SYSTEM or the person signed in, its time limit the state's), its parameters as
-`WMANAGER_PARAM_<NAME>` in its environment; one refused is told with why. The panel shows the company's newest runs
-to its members, reloading while one just started may change. The library's actions (`library/actions`): `restart` (a
+The run's id isn't signed: the agent takes only the server's kind (128 random bits in hex; anything else is not even
+told), and the run's files are named `action-<id>`, apart from the jobs'. It runs as a job does (SYSTEM or the person
+signed in, its time limit the state's), in the jobs' slots (`MaxRunning`: long actions wait with the jobs), its
+parameters as `WMANAGER_PARAM_<NAME>` in its environment; one refused is told with why. One running when the agent
+stopped (a restart with no delay, say) is in `jobs.json` and told cut short when it starts again, as a job's run. The panel shows the company's newest runs
+to its members, reloading while one just started may change (10 minutes at most, as a job's page). The library's actions (`library/actions`): `restart` (a
 delay of 0 to 240 minutes, the person signed in told in Windows' language), `defender-scan` (quick or full),
 `inventory-refresh` (the inventory now: the server takes one an hour) and `update-now` (the scheduled update).
 

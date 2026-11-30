@@ -1,5 +1,5 @@
 {{define "title"}}{{t "actionruns.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
-{{define "scripts"}}{{if .Data.Refresh}}<meta http-equiv="refresh" content="5">{{end}}{{end}}
+{{define "scripts"}}{{if .Data.Refresh}}<meta http-equiv="refresh" content="5;url=/c/{{.Data.Company.ID}}/actions?started={{.Data.Started}}&amp;r={{.Data.Next}}">{{end}}{{end}}
 {{define "content"}}
 {{with .Data}}
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
@@ -7,6 +7,8 @@
 <p class="muted">{{t "actionruns.intro"}}</p>
 {{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
 {{if .Started}}<p class="ok" role="status">{{t "actionruns.started"}}</p>{{end}}
+{{if .Refresh}}<p class="muted">{{t "jobs.refresh"}}</p>{{end}}
+{{if .Stopped}}<p class="muted">{{t "jobs.reloadstopped"}}</p>{{end}}
 {{if .IsAdmin}}{{$id := .Company.ID}}
 {{range .Actions}}
 <h2>{{.Name}}</h2>

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
@@ -26,6 +27,10 @@ type actionRecord struct {
 	Runs  map[string][]time.Time `json:"runs,omitempty"`
 	Taken map[string]time.Time   `json:"taken,omitempty"`
 }
+
+// runID is a run's id as the server makes one: 128 random bits in hex. It isn't signed, so nothing else is taken: it
+// names the run's files.
+var runID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func (a *Agent) actionsAfter() int64 {
 	if a.Runner == nil {
@@ -49,6 +54,10 @@ func (a *Agent) takeActions(ctx context.Context, ds []client.ActionDelivery) {
 			j.actions = d.Seq
 		}
 		j.mu.Unlock()
+		if !runID.MatchString(d.ID) { // not the server's id: not even told (it names the run's place)
+			a.Log.Warn("an action's run with an id that isn't one: refused", "action", d.Action)
+			continue
+		}
 		act, script, why := a.checkAction(d)
 		if act == nil {
 			if why != "" {
@@ -114,7 +123,7 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 	if rec.Taken == nil {
 		rec.Taken = map[string]time.Time{}
 	}
-	now := time.Now()
+	now := a.now()
 	if _, ok := rec.Taken[d.ID]; ok {
 		return nil, nil, ""
 	}
@@ -123,11 +132,14 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 			delete(rec.Taken, id)
 		}
 	}
-	var recent []time.Time
+	var recent []time.Time // the hour's, and any the clock went back past (counted: they ran)
 	for _, t := range rec.Runs[act.Name] {
-		if now.Sub(t) < time.Hour && !t.After(now) {
+		if now.Sub(t) < time.Hour {
 			recent = append(recent, t)
 		}
+	}
+	if len(recent) > 60 {
+		recent = recent[len(recent)-60:]
 	}
 	if len(recent) >= act.PerHour {
 		rec.Runs[act.Name] = recent
@@ -135,6 +147,10 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 	}
 	rec.Runs[act.Name] = append(recent, now)
 	rec.Taken[d.ID] = now
+	if j.kept.Running == nil {
+		j.kept.Running = map[string]time.Time{}
+	}
+	j.kept.Running["action:"+d.ID] = now.UTC() // told cut short if the agent stops before its end
 	if err := write(a.Dir, JobsFile, &j.kept); err != nil {
 		return nil, nil, "the agent couldn't keep its record: " + err.Error()
 	}
@@ -145,6 +161,17 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *verify.Action, script []byte) {
 	start := time.Now()
 	tell := context.WithoutCancel(ctx)
+	defer func() { // ended (or never started): no longer cut short
+		j := a.jobsState()
+		j.mu.Lock()
+		delete(j.kept.Running, "action:"+d.ID)
+		if j.broken == nil {
+			if err := write(a.Dir, JobsFile, &j.kept); err != nil {
+				a.Log.Warn("couldn't keep the jobs' record", "err", err)
+			}
+		}
+		j.mu.Unlock()
+	}()
 	if err := a.Client.StartRunOf(ctx, client.Actions, d.ID); client.Status(err) == http.StatusConflict {
 		a.Log.Warn("an action the server no longer has waiting: not run", "action", act.Name)
 		return
@@ -153,7 +180,7 @@ func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *ver
 	}
 	a.Log.Info("an action runs", "action", act.Name, "params", d.Params)
 	out := newRunOutputOf(a, tell, client.Actions, d.ID, nil)
-	code, err := a.Runner.Run(ctx, JobRun{ID: d.ID, Script: script, RunAs: act.RunAs, Secrets: map[string]string{},
+	code, err := a.Runner.Run(ctx, JobRun{ID: "action-" + d.ID, Script: script, RunAs: act.RunAs, Secrets: map[string]string{},
 		Limit: time.Duration(act.Limit) * time.Second, Expires: time.Now().Add(time.Duration(act.Limit) * time.Second),
 		Params: d.Params}, out.add)
 	out.close()

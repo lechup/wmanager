@@ -3636,7 +3636,7 @@ func TestActionRuns(t *testing.T) {
 		t.Fatalf("the action's form: %.3000s", owner.last)
 	}
 	for form, want := range map[string]string{
-		"computers=" + pcs[1].id + "&param_delay=5": "Choose computers the action is for",
+		"computers=" + pcs[1].id + "&param_delay=5":  "Choose computers the action is for",
 		"computers=" + pcs[0].id + "&param_delay=61": "within the bounds",
 	} {
 		owner.get("/c/" + acme + "/actions")
@@ -3649,6 +3649,20 @@ func TestActionRuns(t *testing.T) {
 	if code, _ := owner.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"5"}}); code != http.StatusOK ||
 		!strings.Contains(owner.last, "Started") || !strings.Contains(owner.last, "delay=5") || !strings.Contains(owner.last, "waiting") {
 		t.Fatalf("started: %d %.3000s", code, owner.last)
+	}
+	// The same computer twice: one run; the page reloads while it waits, MaxReloads times at most
+	owner.get("/c/" + acme + "/actions")
+	if code, _ := owner.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id, pcs[0].id}, "param_delay": {"1"}}); code != http.StatusOK ||
+		strings.Count(owner.last, "delay=1") != 1 || !strings.Contains(owner.last, `http-equiv="refresh"`) {
+		t.Fatalf("the same computer twice: %d %.3000s", code, owner.last)
+	}
+	m := regexp.MustCompile(`started=([0-9a-f]{32})`).FindStringSubmatch(owner.last)
+	if m == nil {
+		t.Fatal("no run started on the page")
+	}
+	owner.get("/c/" + acme + "/actions?started=" + m[1] + "&r=" + strconv.Itoa(MaxReloads))
+	if strings.Contains(owner.last, `http-equiv="refresh"`) {
+		t.Fatal("reloads past MaxReloads")
 	}
 	// A person sees the runs, starts none
 	person := e.person(owner, "person@example.com", acme, "person")
