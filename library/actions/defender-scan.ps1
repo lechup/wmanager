@@ -6,8 +6,8 @@
 # wmanager-action-limit: 86400
 $ErrorActionPreference = 'Stop'
 $started = Get-Date
+if ($env:WMANAGER_PARAM_TYPE -notin @('quick', 'full')) { Write-Output 'No scan type given: no scan.'; exit 2 }
 $type = @{ quick = 'QuickScan'; full = 'FullScan' }[$env:WMANAGER_PARAM_TYPE]
-if (-not $type) { Write-Output 'No scan type given: no scan.'; exit 2 }
 Start-MpScan -ScanType $type
 # Found now, or found before and seen again by this scan
 $found = @(Get-MpThreatDetection -ErrorAction SilentlyContinue |

@@ -11,6 +11,7 @@ $root = Join-Path $env:ProgramData 'wmanager'
 . (Join-Path $root 'lib\Common.ps1')
 Initialize-WmLanguage
 $message = Get-WmText -Key 'action.restart_message' -Arguments @($delay)
+if ($message -like '`[action.*') { $message = "wmanager: this computer restarts in $delay minutes. Save your work." }   # a payload without the text
 # /f: programs left open don't hold it back (with a delay, the person signed in has it to save their work)
 & shutdown.exe /r /f /t ($delay * 60) /d p:4:1 /c $message
 if ($LASTEXITCODE -eq 1190) { Write-Output 'A restart or shutdown is already pending: this one is not added.'; exit 1190 }
