@@ -25,6 +25,7 @@
  "err.token": "El servidor no acepta este token: es erróneo, está agotado, terminado o caducado. Escríbalo de nuevo, o cree uno nuevo en la página de la empresa.",
  "err.toomany": "Demasiados tokens erróneos desde esta dirección: espere un minuto y vuelva a ejecutarlo.",
  "err.unreachable": "No se puede llegar al servidor, o lo ha rechazado: %s",
+ "isolation.defaults": "Aislamiento levantado, sin su registro: los perfiles del firewall quedan como los configura Windows (activados, bloqueando lo entrante, dejando salir lo saliente); las reglas que desactivó siguen desactivadas.",
  "isolation.lifted": "Aislamiento levantado: el firewall está como antes.",
  "isolation.none": "Este equipo no está aislado.",
  "isolation.notlifted": "No se ha podido levantar el aislamiento: %s",
@@ -42,7 +43,7 @@
  "uninstall.cancelled": "No se ha quitado nada.",
  "uninstall.confirm": "¿Quitar wmanager-agent de este equipo: su servicio, su clave y su carpeta? Habrá que registrarlo de nuevo. Escriba %s para quitarlo:",
  "uninstall.done": "Quitado. Quite también el equipo en la página de la empresa.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server dirección] [-lang código]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server dirección] [-lang código]",
  "word.y": "s",
  "word.yes": "sí"
 }

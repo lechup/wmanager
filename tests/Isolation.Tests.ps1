@@ -1,5 +1,6 @@
-﻿# Tests for isolating a computer (lib\Isolation.ps1), against a firewall kept in memory: Windows' own is the VM
-# test's (agent/internal/e2e). To run (Pester 5):
+﻿# Tests for isolating a computer (lib\Isolation.ps1) and lifting it (agent/internal/winagent/lift.ps1, built into
+# wmanager-agent), against a firewall kept in memory: Windows' own is the VM test's (agent/internal/e2e). To run
+# (Pester 5):
 #   Install-Module Pester -MinimumVersion 5.0 -Scope CurrentUser
 #   Invoke-Pester .\tests
 
@@ -7,46 +8,52 @@ BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path $root 'lib\Common.ps1')
     . (Join-Path $root 'lib\Isolation.ps1')
+    . (Join-Path $root 'agent\internal\winagent\lift.ps1')
 
-    # The firewall: rules by name (enabled, action, and what made them), profiles by name
+    # The firewall: rules by name, profiles by name, Group Policy's rules and profiles
     function Reset-Fw {
         $script:Fw = @{
-            Rules    = [ordered]@{
+            Rules       = [ordered]@{
                 'RemoteDesktop-In' = @{ Enabled = 'True'; Action = 'Allow' }
                 'Chrome-Out'       = @{ Enabled = 'True'; Action = 'Allow' }
                 'Off-Already'      = @{ Enabled = 'False'; Action = 'Allow' }
                 'Block-Telnet'     = @{ Enabled = 'True'; Action = 'Block' }
+                'With[Bracket]'    = @{ Enabled = 'True'; Action = 'Allow' }
             }
-            Profiles = [ordered]@{
+            Profiles    = [ordered]@{
                 Domain  = @{ Enabled = 'True'; DefaultInboundAction = 'NotConfigured'; DefaultOutboundAction = 'NotConfigured' }
                 Private = @{ Enabled = 'True'; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' }
                 Public  = @{ Enabled = 'False'; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' }
             }
-            Gpo      = @()
+            Gpo         = @()
+            GpoProfiles = @()
+            Log         = New-Object System.Collections.ArrayList   # what was done, in order
         }
     }
     function ruleObj($n) { [pscustomobject]@{ Name = $n; DisplayName = $n; Enabled = $script:Fw.Rules[$n].Enabled; Action = $script:Fw.Rules[$n].Action } }
     function Get-NetFirewallRule {
-        param($PolicyStore, $Enabled, $Action, [string[]]$Name, $ErrorAction)
+        param($PolicyStore, $Enabled, $Action, $ErrorAction)
         if ($PolicyStore -eq 'RSOP') { return $script:Fw.Gpo }
         foreach ($n in @($script:Fw.Rules.Keys)) {
             $r = $script:Fw.Rules[$n]
-            if ($Name -and $Name -notcontains $n) { continue }
             if ($Enabled -and $r.Enabled -ne $Enabled) { continue }
             if ($Action -and $r.Action -ne $Action) { continue }
             ruleObj $n
         }
     }
     function New-NetFirewallRule {
-        param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $RemotePort, $LocalPort, $Program, $IcmpType, $Action, $Profile, $Enabled)
+        param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $RemotePort, $LocalPort, $Program, $Service, $IcmpType, $Action, $Profile, $Enabled)
+        if ($script:Fw.Rules.Contains($Name)) { throw "$Name exists" }
         $script:Fw.Rules[$Name] = @{ Enabled = 'True'; Action = $Action; Direction = $Direction; Protocol = $Protocol
-            RemoteAddress = $RemoteAddress; RemotePort = $RemotePort; Program = $Program; Group = $Group }
+            RemoteAddress = $RemoteAddress; RemotePort = $RemotePort; Program = $Program; Service = $Service; IcmpType = $IcmpType }
+        [void]$script:Fw.Log.Add("new $Name")
     }
-    function Remove-NetFirewallRule { param([Parameter(ValueFromPipeline)]$InputObject) process { $script:Fw.Rules.Remove($InputObject.Name) } }
+    function Remove-NetFirewallRule { param([Parameter(ValueFromPipeline)]$InputObject) process { $script:Fw.Rules.Remove($InputObject.Name); [void]$script:Fw.Log.Add("remove $($InputObject.Name)") } }
     function Disable-NetFirewallRule { param([Parameter(ValueFromPipeline)]$InputObject) process { $script:Fw.Rules[$InputObject.Name].Enabled = 'False' } }
     function Enable-NetFirewallRule { param([Parameter(ValueFromPipeline)]$InputObject) process { $script:Fw.Rules[$InputObject.Name].Enabled = 'True' } }
     function Get-NetFirewallProfile {
-        param($PolicyStore)
+        param($PolicyStore, $ErrorAction)
+        if ($PolicyStore -eq 'RSOP') { return $script:Fw.GpoProfiles }
         foreach ($n in @($script:Fw.Profiles.Keys)) {
             $p = $script:Fw.Profiles[$n]
             [pscustomobject]@{ Name = $n; Enabled = $p.Enabled; DefaultInboundAction = $p.DefaultInboundAction; DefaultOutboundAction = $p.DefaultOutboundAction }
@@ -59,7 +66,8 @@ BeforeAll {
             $script:Fw.Profiles[$n] = @{ Enabled = [string]$Enabled; DefaultInboundAction = [string]$DefaultInboundAction; DefaultOutboundAction = [string]$DefaultOutboundAction }
         }
     }
-    function Get-DnsClientServerAddress { param($ErrorAction) @([pscustomobject]@{ ServerAddresses = @('10.0.2.3') }, [pscustomobject]@{ ServerAddresses = @() }) }
+    function Own { @($script:Fw.Rules.Keys | Where-Object { $_ -like 'wmanager-isolation-*' }) }
+    function OwnRule($suffix) { $n = @(Own | Where-Object { $_ -like "*-$suffix" }); if ($n.Count -ne 1) { return $null }; $script:Fw.Rules[$n[0]] }
 
     $script:Agent = 'C:\Program Files\wmanager\wmanager-agent.exe'
 }
@@ -71,77 +79,106 @@ Describe 'Enable-WmIsolation and Disable-WmIsolation' {
         Remove-Item -LiteralPath $script:WmIsolationFile -ErrorAction SilentlyContinue
     }
 
-    It 'lets through only the server (for the agent), DNS, DHCP, IPv6 discovery and RustDesk; blocks the rest' {
-        $out = Enable-WmIsolation -Server 'https://10.0.2.2:8443' -RustDesk '192.0.2.7' -AgentExe $script:Agent
-        $r = $script:Fw.Rules
-        $r['wmanager-isolation-server'].RemoteAddress | Should -Be @('10.0.2.2')
-        $r['wmanager-isolation-server'].RemotePort | Should -Be '8443'
-        $r['wmanager-isolation-server'].Program | Should -Be $script:Agent
-        $r['wmanager-isolation-server'].Direction | Should -Be 'Outbound'
-        $r['wmanager-isolation-dns-udp'].RemoteAddress | Should -Be @('10.0.2.3')
-        $r['wmanager-isolation-rustdesk-tcp'].RemoteAddress | Should -Be @('192.0.2.7')
-        $r['wmanager-isolation-rustdesk-tcp'].RemotePort | Should -Be '21115-21119'
-        $r['wmanager-isolation-rustdesk-udp'].RemotePort | Should -Be '21116'
-        $r.Contains('wmanager-isolation-dhcp-in') | Should -BeTrue
-        $r.Contains('wmanager-isolation-icmpv6-in') | Should -BeTrue
-        # Every other rule that allowed something: off; a blocking one and one off already as they were
-        $r['RemoteDesktop-In'].Enabled | Should -Be 'False'
-        $r['Chrome-Out'].Enabled | Should -Be 'False'
-        $r['Block-Telnet'].Enabled | Should -Be 'True'
+    It 'lets through only the agent, DNS and the time through their services, DHCP, ICMP and RustDesk; blocks the rest' {
+        $out = Enable-WmIsolation -Server 'https://wm.example.com:8443' -RustDesk '192.0.2.7' -AgentExe $script:Agent
+        $a = OwnRule 'agent'
+        $a.Program | Should -Be $script:Agent
+        $a.RemoteAddress | Should -BeNullOrEmpty   # wherever it connects: a proxy, addresses that change
+        (OwnRule 'dns-udp').Service | Should -Be 'dnscache'
+        (OwnRule 'dns-udp').RemotePort | Should -Be '53'
+        (OwnRule 'time').Service | Should -Be 'w32time'
+        (OwnRule 'rustdesk-tcp').RemoteAddress | Should -Be @('192.0.2.7')
+        (OwnRule 'rustdesk-tcp').RemotePort | Should -Be '21115-21119'
+        (OwnRule 'rustdesk-udp').RemotePort | Should -Be '21116'
+        (OwnRule 'icmpv4-in').IcmpType | Should -Be @('3:4')
+        (OwnRule 'icmpv6-in').IcmpType | Should -Contain '135'
+        OwnRule 'dhcp-in' | Should -Not -BeNullOrEmpty
+        # Every other rule that allowed something: off (one with a wildcard's character too); a blocking one and one
+        # off already as they were
+        $script:Fw.Rules['RemoteDesktop-In'].Enabled | Should -Be 'False'
+        $script:Fw.Rules['With[Bracket]'].Enabled | Should -Be 'False'
+        $script:Fw.Rules['Block-Telnet'].Enabled | Should -Be 'True'
         foreach ($p in $script:Fw.Profiles.Values) {
             $p.Enabled | Should -Be 'True'; $p.DefaultInboundAction | Should -Be 'Block'; $p.DefaultOutboundAction | Should -Be 'Block'
         }
         ($out -join "`n") | Should -Match 'RustDesk server 192\.0\.2\.7'
-        (Get-WmIsolation).Server | Should -Be 'https://10.0.2.2:8443'
+        (Get-WmIsolation).Server | Should -Be 'https://wm.example.com:8443'
     }
 
     It 'lets no RustDesk through when the settings name none' {
         $out = Enable-WmIsolation -Server 'https://[2001:db8::1]/' -AgentExe $script:Agent
-        $script:Fw.Rules['wmanager-isolation-server'].RemoteAddress | Should -Be @('2001:db8::1')
-        $script:Fw.Rules['wmanager-isolation-server'].RemotePort | Should -Be '443'
-        @($script:Fw.Rules.Keys | Where-Object { $_ -like '*rustdesk*' }).Count | Should -Be 0
+        @(Own | Where-Object { $_ -like '*rustdesk*' }).Count | Should -Be 0
         ($out -join "`n") | Should -Match 'name no RustDesk server'
     }
 
-    It 'changes nothing when the server has no address' {
-        { Enable-WmIsolation -Server 'https://no-such-host.invalid' -AgentExe $script:Agent } | Should -Throw
+    It 'changes nothing when the RustDesk server has no address, or the server''s address isn''t one' {
+        { Enable-WmIsolation -Server 'https://wm.example.com' -RustDesk 'no-such-host.invalid' -AgentExe $script:Agent } | Should -Throw
+        { Enable-WmIsolation -Server 'http://wm.example.com' -AgentExe $script:Agent } | Should -Throw
         Test-Path -LiteralPath $script:WmIsolationFile | Should -BeFalse
+        @(Own).Count | Should -Be 0
         $script:Fw.Rules['Chrome-Out'].Enabled | Should -Be 'True'
         $script:Fw.Profiles['Private'].DefaultOutboundAction | Should -Be 'Allow'
-        { Enable-WmIsolation -Server 'http://10.0.2.2' -AgentExe $script:Agent } | Should -Throw
     }
 
-    It 'puts the firewall back as it was, even isolated twice with a rule made between' {
-        Enable-WmIsolation -Server 'https://10.0.2.2:8443' -RustDesk '192.0.2.7' -AgentExe $script:Agent | Out-Null
+    It 'changes nothing when Group Policy would cut the agent off or keep the computer from being isolated' {
+        foreach ($gp in @(
+                [pscustomobject]@{ Name = 'Domain'; AllowLocalFirewallRules = 'False'; Enabled = 'NotConfigured'; DefaultOutboundAction = 'NotConfigured' },
+                [pscustomobject]@{ Name = 'Domain'; AllowLocalFirewallRules = 'NotConfigured'; Enabled = 'NotConfigured'; DefaultOutboundAction = 'Allow' })) {
+            $script:Fw.GpoProfiles = @($gp)
+            { Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent } | Should -Throw '*nothing changed*'
+        }
+        Test-Path -LiteralPath $script:WmIsolationFile | Should -BeFalse
+        @(Own).Count | Should -Be 0
+    }
+
+    It 'makes its new rules before the old ones go, isolated again; puts the firewall back as it was' {
+        Enable-WmIsolation -Server 'https://wm.example.com' -RustDesk '192.0.2.7' -AgentExe $script:Agent | Out-Null
         $since = (Get-WmIsolation).Since
+        $first = @(Own)
         $script:Fw.Rules['Installer-Out'] = @{ Enabled = 'True'; Action = 'Allow' }   # made while isolated
-        Enable-WmIsolation -Server 'https://10.0.2.2:8443' -AgentExe $script:Agent | Out-Null   # again: refreshed
+        $script:Fw.Log.Clear()
+        Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent | Out-Null   # again: refreshed
+        $firstRemove = [array]::IndexOf(@($script:Fw.Log | ForEach-Object { $_ -like 'remove *' }), $true)
+        $lastNew = @($script:Fw.Log | Where-Object { $_ -like 'new *' }).Count - 1
+        $firstRemove | Should -BeGreaterThan $lastNew
+        @(Own | Where-Object { $first -contains $_ }).Count | Should -Be 0
         $script:Fw.Rules['Installer-Out'].Enabled | Should -Be 'False'
-        @($script:Fw.Rules.Keys | Where-Object { $_ -like '*rustdesk*' }).Count | Should -Be 0
+        @(Own | Where-Object { $_ -like '*rustdesk*' }).Count | Should -Be 0
         (Get-WmIsolation).Since | Should -Be $since   # the firewall as it was before the first
         $script:Fw.Rules.Remove('Chrome-Out')         # one removed meanwhile stays removed
 
-        $out = Disable-WmIsolation
-        ($out -join "`n") | Should -Match 'Isolation lifted'
+        Disable-WmIsolation -RecordFile $script:WmIsolationFile | Should -Be 'lifted'
         $script:Fw.Rules['RemoteDesktop-In'].Enabled | Should -Be 'True'
+        $script:Fw.Rules['With[Bracket]'].Enabled | Should -Be 'True'
         $script:Fw.Rules['Installer-Out'].Enabled | Should -Be 'True'
         $script:Fw.Rules['Off-Already'].Enabled | Should -Be 'False'
         $script:Fw.Rules.Contains('Chrome-Out') | Should -BeFalse
-        @($script:Fw.Rules.Keys | Where-Object { $_ -like 'wmanager-isolation-*' }).Count | Should -Be 0
+        @(Own).Count | Should -Be 0
         $script:Fw.Profiles['Domain'].DefaultInboundAction | Should -Be 'NotConfigured'
         $script:Fw.Profiles['Private'].DefaultOutboundAction | Should -Be 'Allow'
         $script:Fw.Profiles['Public'].Enabled | Should -Be 'False'
         Get-WmIsolation | Should -BeNullOrEmpty
     }
 
-    It 'lifts nothing when not isolated, and says so' {
-        (Disable-WmIsolation) -join "`n" | Should -Match 'Not isolated'
+    It 'lifts nothing when not isolated' {
+        Disable-WmIsolation -RecordFile $script:WmIsolationFile | Should -Be 'none'
         $script:Fw.Rules['Chrome-Out'].Enabled | Should -Be 'True'
+        $script:Fw.Profiles['Private'].DefaultOutboundAction | Should -Be 'Allow'
+    }
+
+    It 'never leaves the profiles blocking: without its record, Windows'' settings' {
+        Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent | Out-Null
+        Remove-Item -LiteralPath $script:WmIsolationFile
+        Disable-WmIsolation -RecordFile $script:WmIsolationFile | Should -Be 'defaults'
+        foreach ($p in $script:Fw.Profiles.Values) {
+            $p.Enabled | Should -Be 'True'; $p.DefaultInboundAction | Should -Be 'Block'; $p.DefaultOutboundAction | Should -Be 'Allow'
+        }
+        @(Own).Count | Should -Be 0
     }
 
     It 'tells of Group Policy''s rules that stay' {
         $script:Fw.Gpo = @([pscustomobject]@{ Name = 'gpo1'; DisplayName = 'Company VPN' })
-        $out = Enable-WmIsolation -Server 'https://10.0.2.2' -AgentExe $script:Agent
+        $out = Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent
         ($out -join "`n") | Should -Match 'Group Policy sets 1 rules.*Company VPN'
     }
 }

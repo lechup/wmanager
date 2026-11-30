@@ -25,6 +25,7 @@
  "err.token": "The server doesn't take this token: it is wrong, used up, ended or expired. Type it again, or make a new one on the company's page.",
  "err.toomany": "Too many wrong tokens from this address: wait a minute, then run it again.",
  "err.unreachable": "The server can't be reached, or it refused: %s",
+ "isolation.defaults": "Isolation lifted, without its record: the firewall's profiles are as Windows sets them (on, blocking what comes in, letting out what goes out); rules it had turned off stay off.",
  "isolation.lifted": "Isolation lifted: the firewall is as it was before.",
  "isolation.none": "This computer isn't isolated.",
  "isolation.notlifted": "The isolation couldn't be lifted: %s",
@@ -42,7 +43,7 @@
  "uninstall.cancelled": "Nothing was removed.",
  "uninstall.confirm": "Remove wmanager-agent from this computer: its service, its key and its folder? It will have to be enrolled again. Type %s to remove it:",
  "uninstall.done": "Removed. Remove the computer on the company's page too.",
- "usage": "Usage: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server address] [-lang code]",
+ "usage": "Usage: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server address] [-lang code]",
  "word.y": "y",
  "word.yes": "yes"
 }

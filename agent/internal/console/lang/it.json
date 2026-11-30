@@ -25,6 +25,7 @@
  "err.token": "Il server non accetta questo token: è errato, esaurito, chiuso o scaduto. Digitalo di nuovo, oppure creane uno nuovo nella pagina dell'azienda.",
  "err.toomany": "Troppi token errati da questo indirizzo: attendi un minuto, poi avvialo di nuovo.",
  "err.unreachable": "Il server non è raggiungibile, oppure ha rifiutato: %s",
+ "isolation.defaults": "Isolamento rimosso, senza la sua registrazione: i profili del firewall sono come li imposta Windows (attivi, bloccano il traffico in entrata, lasciano uscire quello in uscita); le regole che aveva disattivato restano disattivate.",
  "isolation.lifted": "Isolamento rimosso: il firewall è com'era prima.",
  "isolation.none": "Questo computer non è isolato.",
  "isolation.notlifted": "Non è stato possibile rimuovere l'isolamento: %s",
@@ -42,7 +43,7 @@
  "uninstall.cancelled": "Non è stato rimosso nulla.",
  "uninstall.confirm": "Rimuovere wmanager-agent da questo computer: il suo servizio, la sua chiave e la sua cartella? Andrà registrato di nuovo. Digita %s per rimuoverlo:",
  "uninstall.done": "Rimosso. Rimuovi il computer anche nella pagina dell'azienda.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server indirizzo] [-lang codice]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server indirizzo] [-lang codice]",
  "word.y": "s",
  "word.yes": "sì"
 }

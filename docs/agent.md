@@ -351,29 +351,39 @@ takes one an hour), `update-now` (the scheduled update), and `isolate` and `rele
 ## Isolating a computer
 
 Stage 5b-2 (requirement 28). When an infection is suspected, the action `isolate` cuts the computer off the network
-with Windows' firewall (`lib\Isolation.ps1`, the payload's), but for what keeps it managed and reachable:
+with Windows' firewall (`lib\Isolation.ps1`, the payload's), but for what keeps it managed, reachable and on time:
 
-- the wmanager server, for `wmanager-agent.exe` alone: its port, the addresses its name has when isolating;
-- DNS to the DNS servers the network adapters have, DHCP (v4 and v6), and IPv6's neighbor and router discovery;
-- the company's RustDesk server (TCP 21115-21119, UDP 21116), when the state's settings name one
-  (`rustdesk_server`), so a technician still reaches the computer through its relay (decided 2026-11-30).
+- `wmanager-agent.exe`, wherever it connects: its server directly, through a proxy, or at addresses its name gets
+  later. It only ever talks to the server it was enrolled with, and no other program may use the rule.
+- DNS through Windows' DNS client (the service Dnscache, to any server: a laptop moving between networks), the time
+  through Windows' time service (a clock drifting past the server's minutes would cut the agent off), DHCP (v4 and
+  v6), and the ICMP the network needs (IPv4's and IPv6's path MTU, IPv6's neighbor, router and multicast listener
+  discovery).
+- The company's RustDesk server (TCP 21115-21119, UDP 21116), when the state's settings name one
+  (`rustdesk_server`), so a technician still reaches the computer through its relay (decided 2026-11-30). Its
+  addresses are those its name has when isolating; isolating again refreshes them.
 
-The server and the RustDesk server are those of the verified state (`wmanager-agent verify`), never the request's:
-a hacked server can't widen an isolation. Everything else is blocked, both ways: the profiles on and blocking by
-default, every local rule that allows something turned off. The firewall as it was (the profiles' settings, the
-rules turned off) is written first, to `state\isolation.json`; isolating again refreshes the addresses and turns off
-the rules made since. `release` puts the firewall back as it was (a rule removed meanwhile stays removed). Nothing
-lifts it by itself: an infected computer comes back when a person decides (decided 2026-11-30). When the server
-can't (gone, or not to be trusted), an administrator at the computer runs `wmanager-agent isolation off`, which does
-what `release` does; `wmanager-agent status` says the computer is isolated, and `wmanager-agent uninstall` lifts it
-first (no agent would be left to). The inventory says it too (`security.isolated`).
+The RustDesk server is the verified state's (`wmanager-agent verify`), never the request's: a hacked server can't
+widen an isolation. Everything else is blocked, both ways: the profiles on and blocking by default, every rule of the
+local store (`PersistentStore`) that allows something turned off. Group Policy that would keep the agent's rule from
+counting (local rules not applied) or a profile from blocking refuses it before anything changes; Group Policy's
+rules that allow something stay, and are told. The firewall as it was (the profiles' settings, the rules turned off)
+is written first, to `state\isolation.json`; isolating again makes its rules anew before the old ones go, and turns
+off the rules made since.
 
-What it doesn't do:
+Lifting it is built into the agent (`wmanager-agent isolation off`, `agent/internal/winagent/lift.ps1`), so the way
+out depends neither on the payload nor on a file in ProgramData a person other than an administrator could have
+written: the record is used only when it and its folders are an administrator's, as the agent's folder is. It puts
+the firewall back as the record says it was (a rule removed meanwhile stays removed); without a record, its rules
+still there, the profiles are set as Windows has them, never left blocking. The action `release` runs it, and so
+can an administrator at the computer when the server can't (gone, or not to be trusted); `wmanager-agent status`
+and `isolation status` say the computer is isolated, and `uninstall` lifts it first (no agent would be left to).
+Nothing lifts it by itself: an infected computer comes back when a person decides (decided 2026-11-30). `release`,
+like `isolate`, is approved in advance: a hacked server can lift an isolation (the state signs that it may), never
+widen one. The inventory says it too (`security.isolated`).
 
-- Group Policy's firewall rules and profile settings aren't the computer's to change: `isolate` tells of those that
-  allow something, or keep a profile from blocking.
-- An address the server's name gets later isn't let through: run `isolate` again before such a change, or lift it.
-- It holds the network back, not a program running as an administrator, which can change the firewall itself.
+What it doesn't do: hold back a program running as an administrator, which can change the firewall itself, or DNS
+over HTTPS (Windows' own, to a server not otherwise let through).
 
 ## What the agent keeps
 

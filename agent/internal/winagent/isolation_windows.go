@@ -2,6 +2,8 @@ package winagent
 
 import (
 	"bytes"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,13 +12,22 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 )
 
-// Isolating a computer is the payload's (lib\Isolation.ps1, run by the actions isolate and release); the agent only
-// lifts it when an administrator at the computer asks (`wmanager-agent isolation off`: the server gone or not to be
-// trusted), and before it removes itself (an agent gone would leave the computer cut off for good).
+// Isolating a computer is the payload's (lib\Isolation.ps1, run by the action isolate); lifting it is the agent's
+// (lift.ps1, built in): `wmanager-agent isolation off`, which the action release runs and an administrator at the
+// computer can run when the server can't (gone, or not to be trusted), and `uninstall` first (an agent gone would
+// leave the computer cut off for good).
+
+//go:embed lift.ps1
+var liftScript string
+
+// ErrRecordNotTrusted is a record of an isolation that isn't an administrator's (a person could have made the folder):
+// not read, not acted on.
+var ErrRecordNotTrusted = errors.New("the isolation's record isn't an administrator's (its folder or file): not trusted")
 
 // Isolation is the payload's record of an isolation: when it began.
 type Isolation struct {
@@ -25,54 +36,94 @@ type Isolation struct {
 	RustDesk string    `json:"rustdesk"`
 }
 
-func payloadRoot() (string, error) {
+// recordFile is the payload's record, C:\ProgramData\wmanager\state\isolation.json, and the folders it is in.
+func recordFile() (file string, folders []string, err error) {
 	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	if err != nil {
-		return "", fmt.Errorf("ProgramData: %w", err)
+		return "", nil, fmt.Errorf("ProgramData: %w", err)
 	}
-	return filepath.Join(pd, "wmanager"), nil
+	root := filepath.Join(pd, "wmanager")
+	return filepath.Join(root, "state", "isolation.json"), []string{root, filepath.Join(root, "state")}, nil
 }
 
-// Isolated is the computer's isolation, or nil when it isn't isolated.
+// trustedRecord checks the record, and the folders it is in, are an administrator's (as the agent's folder is): none
+// a link, owned by SYSTEM or the administrators, nobody else may change them.
+func trustedRecord(file string, folders []string) error {
+	for _, p := range append(folders, file) {
+		if err := checkOne(p); err != nil {
+			return fmt.Errorf("%w: %w", ErrRecordNotTrusted, err)
+		}
+	}
+	return nil
+}
+
+// Isolated is the computer's isolation, or nil when it isn't isolated (ErrRecordNotTrusted for a record that isn't
+// an administrator's).
 func Isolated() (*Isolation, error) {
-	root, err := payloadRoot()
+	file, folders, err := recordFile()
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "state", "isolation.json"))
-	if errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
+	if err := trustedRecord(file, folders); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
 	var i Isolation
-	if err := json.Unmarshal(raw, &i); err != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")), &i); err != nil {
 		return nil, fmt.Errorf("isolation.json: %w", err)
 	}
 	return &i, nil
 }
 
-// LiftIsolation lifts the computer's isolation, as the action release does: the firewall put back as it was. It runs
-// the payload's lib\Isolation.ps1 (in ProgramData, which only administrators and SYSTEM may change), as the
-// administrator who asked.
-func LiftIsolation() error {
-	root, err := payloadRoot()
+// Lift results.
+const (
+	Lifted   = "lifted"   // the firewall as the record says it was
+	Defaults = "defaults" // isolation's rules without a record: the profiles as Windows has them
+	NotThere = "none"     // nothing to lift
+)
+
+// LiftIsolation lifts the computer's isolation (Lifted, Defaults or NotThere), with the script built in, as the
+// administrator (or SYSTEM) who asked; a record that isn't an administrator's is ErrRecordNotTrusted, and nothing is
+// done.
+func LiftIsolation() (string, error) {
+	file, folders, err := recordFile()
 	if err != nil {
-		return err
+		return "", err
 	}
-	lib := filepath.Join(root, "lib")
-	if _, err := os.Stat(filepath.Join(lib, "Isolation.ps1")); err != nil {
-		return fmt.Errorf("the payload has no lib\\Isolation.ps1: %w", err)
+	if _, err := os.Lstat(file); err == nil {
+		if err := trustedRecord(file, folders); err != nil {
+			return "", err
+		}
 	}
-	quote := func(p string) string { return "'" + strings.ReplaceAll(p, "'", "''") + "'" }
-	script := "$ErrorActionPreference = 'Stop'; . " + quote(filepath.Join(lib, "Common.ps1")) + "; . " +
-		quote(filepath.Join(lib, "Isolation.ps1")) + "; Disable-WmIsolation"
-	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
-	out, err := exec.Command(ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).CombinedOutput()
+	sys, err := windows.GetSystemDirectory()
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		return "", err
 	}
-	return nil
+	script := "$ErrorActionPreference = 'Stop'\r\n" + liftScript + "\r\nDisable-WmIsolation -RecordFile '" +
+		strings.ReplaceAll(file, "'", "''") + "'\r\n"
+	u := utf16.Encode([]rune(script))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
+	}
+	ps := filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`)
+	cmd := exec.Command(ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-EncodedCommand", base64.StdEncoding.EncodeToString(b))
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(errOut.String()+out.String()))
+	}
+	switch r := strings.TrimSpace(out.String()); r {
+	case Lifted, Defaults, NotThere:
+		return r, nil
+	default:
+		return "", fmt.Errorf("lifting said %q: %s", r, strings.TrimSpace(errOut.String()))
+	}
 }

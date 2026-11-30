@@ -25,6 +25,7 @@
  "err.token": "De server neemt dit token niet aan: het is fout, opgebruikt, beëindigd of verlopen. Typ het opnieuw, of maak een nieuw op de pagina van het bedrijf.",
  "err.toomany": "Te veel foute tokens vanaf dit adres: wacht een minuut en start het dan opnieuw.",
  "err.unreachable": "De server is niet bereikbaar, of heeft geweigerd: %s",
+ "isolation.defaults": "Isolatie opgeheven, zonder de registratie ervan: de profielen van de firewall zijn zoals Windows ze instelt (aan, inkomend verkeer geblokkeerd, uitgaand toegestaan); regels die ze had uitgeschakeld, blijven uit.",
  "isolation.lifted": "Isolatie opgeheven: de firewall is weer zoals voorheen.",
  "isolation.none": "Deze computer is niet geïsoleerd.",
  "isolation.notlifted": "De isolatie kon niet worden opgeheven: %s",
@@ -42,7 +43,7 @@
  "uninstall.cancelled": "Er is niets verwijderd.",
  "uninstall.confirm": "wmanager-agent van deze computer verwijderen: zijn service, zijn sleutel en zijn map? Hij moet daarna opnieuw geregistreerd worden. Typ %s om hem te verwijderen:",
  "uninstall.done": "Verwijderd. Verwijder de computer ook op de pagina van het bedrijf.",
- "usage": "Gebruik: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server adres] [-lang code]",
+ "usage": "Gebruik: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adres] [-lang code]",
  "word.y": "j",
  "word.yes": "ja"
 }

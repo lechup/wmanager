@@ -245,12 +245,21 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 	if st.JobTimeoutMinutes < 1 || st.JobTimeoutMinutes > 1440 {
 		return badSetting("job_timeout_minutes", "", "settings: the time limits are 1 to 1440 minutes")
 	}
-	if h := st.RustDeskServer; h != "" && !(len(h) <= 253 && hostName.MatchString(h)) {
-		if ip, err := netip.ParseAddr(h); err != nil || ip.Zone() != "" {
-			return badSetting("rustdesk_server", "", "settings: rustdesk_server %q is not a host's name or an address (no port: its usual ones)", clip(h))
-		}
+	if h := st.RustDeskServer; h != "" && !rustDeskHost(h) {
+		return badSetting("rustdesk_server", "", "settings: rustdesk_server %q is not a host's name or an address (no port: its usual ones)", clip(h))
 	}
 	return nil
+}
+
+// rustDeskHost says whether h is a host's name whose last label has a letter (a name of digits alone, "10.1", is an
+// address .NET reads loosely), or an address another computer can be (not unspecified, loopback or multicast; no
+// zone).
+func rustDeskHost(h string) bool {
+	if ip, err := netip.ParseAddr(h); err == nil {
+		return ip.Zone() == "" && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast()
+	}
+	labels := strings.Split(h, ".")
+	return len(h) <= 253 && hostName.MatchString(h) && strings.ContainsAny(strings.ToLower(labels[len(labels)-1]), "abcdefghijklmnopqrstuvwxyz")
 }
 
 // printable says whether s has no control, formatting or invisible character.

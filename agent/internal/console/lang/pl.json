@@ -25,6 +25,7 @@
  "err.token": "Serwer nie przyjmuje tego tokenu: jest błędny, zużyty, zakończony albo wygasł. Wpisz go ponownie albo utwórz nowy na stronie firmy.",
  "err.toomany": "Za dużo błędnych tokenów z tego adresu: odczekaj minutę i uruchom ponownie.",
  "err.unreachable": "Nie można połączyć się z serwerem albo odmówił: %s",
+ "isolation.defaults": "Izolacja zdjęta, ale bez jej zapisu: profile zapory są takie, jak ustawia je Windows (włączone, blokują ruch przychodzący, przepuszczają wychodzący); reguły, które wyłączyła, pozostają wyłączone.",
  "isolation.lifted": "Izolacja zdjęta: zapora jest taka jak przedtem.",
  "isolation.none": "Ten komputer nie jest izolowany.",
  "isolation.notlifted": "Nie udało się zdjąć izolacji: %s",
@@ -42,7 +43,7 @@
  "uninstall.cancelled": "Nic nie zostało usunięte.",
  "uninstall.confirm": "Usunąć wmanager-agent z tego komputera: usługę, klucz i folder? Trzeba go będzie zarejestrować ponownie. Wpisz %s, aby usunąć:",
  "uninstall.done": "Usunięto. Usuń też komputer na stronie firmy.",
- "usage": "Użycie: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server adres] [-lang kod]",
+ "usage": "Użycie: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adres] [-lang kod]",
  "word.y": "t",
  "word.yes": "tak"
 }

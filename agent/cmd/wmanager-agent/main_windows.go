@@ -3,6 +3,7 @@
 //	wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 //	wmanager-agent status        what the computer is enrolled as, and the service's state
 //	wmanager-agent isolation off lift the computer's isolation (as an administrator): the firewall as it was
+//	wmanager-agent isolation status  whether the computer is isolated
 //	wmanager-agent uninstall     remove the service, the computer's key and the agent's folder (the isolation lifted)
 //
 // Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
@@ -258,16 +259,18 @@ func uninstall(c *console.Console, dir string) int {
 		c.Say("uninstall.cancelled")
 		return 1
 	}
-	// An isolated computer is let out first: no agent would be left to lift it
-	if iso, err := winagent.Isolated(); err != nil || iso != nil {
-		if err == nil {
-			err = winagent.LiftIsolation()
+	// An isolated computer is let out first: no agent would be left to lift it. A record that isn't an
+	// administrator's isn't the payload's: told, and left alone
+	switch iso, err := winagent.Isolated(); {
+	case errors.Is(err, winagent.ErrRecordNotTrusted):
+		c.Say("err.generic", err.Error())
+	case err != nil:
+		c.Say("isolation.notlifted", err.Error())
+		return 1
+	case iso != nil:
+		if code := isolationOff(c); code != 0 {
+			return code
 		}
-		if err != nil {
-			c.Say("isolation.notlifted", err.Error())
-			return 1
-		}
-		c.Say("isolation.lifted")
 	}
 	var errs []error
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
@@ -305,20 +308,19 @@ func isolationOff(c *console.Console) int {
 	if !elevated(c) {
 		return 1
 	}
-	iso, err := winagent.Isolated()
+	r, err := winagent.LiftIsolation()
 	if err != nil {
-		c.Say("err.generic", err.Error())
-		return 1
-	}
-	if err := winagent.LiftIsolation(); err != nil {
 		c.Say("isolation.notlifted", err.Error())
 		return 1
 	}
-	if iso == nil {
+	switch r {
+	case winagent.Lifted:
+		c.Say("isolation.lifted")
+	case winagent.Defaults:
+		c.Say("isolation.defaults")
+	default:
 		c.Say("isolation.none")
-		return 0
 	}
-	c.Say("isolation.lifted")
 	return 0
 }
 
