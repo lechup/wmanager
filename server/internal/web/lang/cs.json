@@ -536,5 +536,10 @@
  "jobs.toomany": "Na wmanager-sign čeká příliš mnoho konceptů: nejprve některé podepište nebo odmítněte.",
  "jobs.start": "Začátek",
  "jobs.reloadstopped": "Tato stránka se přestala sama obnovovat: obnovte ji, abyste viděli víc.",
- "jobs.usernote": "(jako přihlášený uživatel: v další verzi)"
+ "jobs.usernote": "(jako přihlášený uživatel: v další verzi)",
+ "jobs.stop": "Zastavit",
+ "jobs.stopintro": "Běžící úlohu ukončí jen zastavení podepsané ve wmanager-sign: přerušit uprostřed aktualizaci firmwaru nebo změnu disku škodí. Na počítači, kde ještě nezačala, nezačne.",
+ "jobs.stopdraft": "Připravit koncept zastavení pro wmanager-sign",
+ "jobs.stopsaved": "Koncept zastavení čeká na wmanager-sign: podepište ho tam.",
+ "jobs.nostopcomputers": "Vyberte počítače, na kterých ji zastavit."
 }

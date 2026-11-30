@@ -23,6 +23,17 @@
 {{if .Reason}}<p class="error">{{.Reason}}</p>{{end}}
 {{if .Output}}<pre>{{.Output}}</pre>{{if .OutputCut}}<p class="muted">{{t "jobs.outputcut"}}</p>{{end}}{{end}}
 {{end}}
+{{if and .IsAdmin .Stoppable}}
+<h2>{{t "jobs.stop"}}</h2>
+<p class="muted">{{t "jobs.stopintro"}}</p>
+{{if .StopSaved}}<p class="ok" role="status">{{t "jobs.stopsaved"}}</p>{{end}}
+{{if .StopError}}<p class="error" role="alert">{{t .StopError}}</p>{{end}}
+<form method="post" action="/c/{{.Company.ID}}/jobs/{{.Job.ID}}/stop">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{range .Stoppable}}<label><input type="checkbox" name="computers" value="{{.Computer}}" checked> {{if .Name}}{{.Name}}{{else}}{{slice .Computer 0 8}}{{end}} ({{t (print "jobs.status." .Status)}})</label> {{end}}
+  <button>{{t "jobs.stopdraft"}}</button>
+</form>
+{{end}}
 <h2>{{t "jobs.script"}}</h2>
 {{if .Script}}<pre>{{.Script}}</pre>{{else}}<p class="muted"><code>{{.Job.Script}}</code></p>{{end}}
 {{end}}

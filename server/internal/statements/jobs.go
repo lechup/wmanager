@@ -133,6 +133,10 @@ func SubmitStop(ctx context.Context, s *store.Store, accountID, companyID string
 				return "", nil, fmt.Errorf("%w: the stop names a computer the job doesn't", ErrNoJob)
 			}
 		}
+		// Handed to its computers at their polls; a run still waiting here isn't handed any more
+		if err := addStops(ctx, tx, companyID, st, signed.Hash()); err != nil {
+			return "", nil, err
+		}
 		return st.Job, map[string]any{"job": st.Job, "computers": len(st.Computers)}, nil
 	})
 }

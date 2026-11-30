@@ -270,7 +270,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		heldHash = statementHash(*a.Held.State)
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
-		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter())
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter())
 	if err != nil {
 		return false, err
 	}
@@ -286,6 +286,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 	took, err := a.take(n)
 	// The jobs after what came with them (a new admin list, a state with the person's rights) is taken
 	a.takeJobs(ctx, n.Jobs)
+	a.takeStops(ctx, n.Stops)
 	return took, err
 }
 

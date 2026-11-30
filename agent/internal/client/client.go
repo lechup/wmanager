@@ -186,7 +186,9 @@ type News struct {
 	SendHeld bool `json:"send_held"`
 	// Jobs are the signed jobs waiting for the computer after the one handed last (Poll's jobsAfter), unchecked.
 	Jobs []Delivery `json:"jobs"`
-	Time time.Time  `json:"time"` // the server's, for logs only
+	// Stops are the signed stops naming the computer after the one handed last (Poll's stopsAfter), unchecked.
+	Stops []Delivery `json:"stops"`
+	Time  time.Time  `json:"time"` // the server's, for logs only
 }
 
 // Delivery is a job handed to the computer: its place in the order the jobs came (what the next poll asks after),
@@ -207,13 +209,13 @@ func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
 // list and serial), and of the one its verified copy has (for the panel): the server answers at once when it has
 // something newer, else after up to 50 seconds with nothing.
 // heldHash is the hash of the held state's statement ("" for none), which proves the report once the server has it.
-func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter int64) (*News, error) {
+func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter int64) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10)
-	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last
-		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10)
+	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last, and the stops
+		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10) + "&stops=" + strconv.FormatInt(stopsAfter, 10)
 	}
 	if heldHash != "" {
 		path += "&held_hash=" + heldHash

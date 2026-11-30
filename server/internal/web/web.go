@@ -149,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
 	mux.HandleFunc("GET /c/{company}/jobs/{job}", s.full(s.jobPage))
 	mux.HandleFunc("POST /c/{company}/jobs/draft", s.full(s.jobDraft))
+	mux.HandleFunc("POST /c/{company}/jobs/{job}/stop", s.full(s.jobStop))
 	mux.HandleFunc("GET /c/{company}/audit.json", s.full(s.auditExport))
 	mux.HandleFunc("GET /c/{company}/audit.csv", s.full(s.auditExport))
 	mux.HandleFunc("POST /c/{company}/token", s.full(s.newToken))

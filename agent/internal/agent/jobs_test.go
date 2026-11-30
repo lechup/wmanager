@@ -404,3 +404,105 @@ func TestPassing(t *testing.T) {
 		}
 	}
 }
+
+// A signed stop: a job running ended (told as stopped, by whom); one waiting for its start doesn't run when it comes;
+// a stop not naming this computer, or not signed by an administrator, does nothing.
+func TestSignedStops(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	block := &blockRunner{release: make(chan struct{})}
+	a.Runner = block
+	now := srv.Now().Truncate(time.Second)
+	clock := now
+	var clockMu sync.Mutex
+	a.Clock = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return clock }
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hash := srv.File(acme.admin, acme.id, []byte("Start-Sleep 600\n"))
+	job := func(start time.Time) (verify.Signed, string) {
+		id := make([]byte, 16)
+		rand.Read(id)
+		raw, _ := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID,
+			ID: hex.EncodeToString(id), Computers: []string{a.Identity.Computer}, Script: hash, RunAs: "system", Secrets: []string{},
+			StartAfter: start, Expires: now.Add(2 * time.Hour), Limit: 600})
+		s, _ := acme.key.SignStatement(raw, softkey.Options{})
+		return s, hex.EncodeToString(id)
+	}
+	stop := func(id string, computers []string, by *softkey.Key) verify.Signed {
+		raw, _ := verify.Marshal(verify.Stop{Format: verify.Format, Type: verify.TypeStop, SignedAt: now, Company: acme.chainID,
+			Job: id, Computers: computers})
+		s, _ := by.SignStatement(raw, softkey.Options{})
+		return s
+	}
+
+	// Running: ended
+	s1, id1 := job(now)
+	srv.SubmitJob(acme.admin, acme.id, s1)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for block.count() < 1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	// One signed by another key, and one not naming this computer: nothing
+	other, _ := softkey.New(verify.ES256)
+	a.takeStops(ctx, []client.Delivery{{Seq: 0, Signed: stop(id1, []string{a.Identity.Computer}, other)},
+		{Seq: 0, Signed: stop(id1, []string{strings.Repeat("e", 64)}, acme.key)}})
+	time.Sleep(200 * time.Millisecond)
+	if r := srv.JobRun(acme.id, id1, a.Identity.Computer); r.Status != "running" {
+		t.Fatalf("a stop that isn't one ended the job: %+v", r)
+	}
+	srv.SubmitStop(acme.admin, acme.id, stop(id1, []string{a.Identity.Computer}, acme.key))
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id1, a.Identity.Computer); r.Status != "stopped" || !strings.Contains(r.Reason, "Anna") {
+		t.Fatalf("the job stopped: %+v", r)
+	}
+
+	// Waiting for its start: the server stops its run; the agent, which has it, doesn't run it when it comes
+	s2, id2 := job(now.Add(time.Hour))
+	srv.SubmitJob(acme.admin, acme.id, s2)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	srv.SubmitStop(acme.admin, acme.id, stop(id2, []string{a.Identity.Computer}, acme.key))
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := srv.JobRun(acme.id, id2, a.Identity.Computer); r.Status != "stopped" {
+		t.Fatalf("a run waiting, stopped on the server: %+v", r)
+	}
+	clockMu.Lock()
+	clock = now.Add(61 * time.Minute)
+	clockMu.Unlock()
+	a.takeJob(ctx, s2) // its start come (as the timer would)
+	a.jobsState().wg.Wait()
+	if block.count() != 1 {
+		t.Fatal("a job stopped before its start ran")
+	}
+
+	// A stop before its job comes (the job handed later): kept, and the job doesn't run
+	s3, id3 := job(now)
+	a.takeStops(ctx, []client.Delivery{{Seq: 0, Signed: stop(id3, []string{a.Identity.Computer}, acme.key)}})
+	a.takeJob(ctx, s3)
+	a.jobsState().wg.Wait()
+	if block.count() != 1 {
+		t.Fatal("a job whose stop came first ran")
+	}
+	var kept jobsKept
+	if err := read(a.Dir, JobsFile, &kept); err != nil || kept.Stopped[id3].By != "Anna" {
+		t.Fatalf("the stop kept: %+v %v", kept.Stopped, err)
+	}
+}

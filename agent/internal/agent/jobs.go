@@ -70,7 +70,26 @@ type jobsKept struct {
 	// Running are the jobs started and not ended: one left here when the agent starts again was cut short (the
 	// computer shut down, the agent stopped or crashed), and the server is told so.
 	Running map[string]time.Time `json:"running,omitempty"`
+	// Stopped are the jobs a signed stop for this computer named before they ran (or came): refused when they do.
+	Stopped map[string]keptStop `json:"stopped,omitempty"`
 }
+
+// keptStop is who signed a stop (an administrator, or a person: their name), kept until the job it names can't run.
+type keptStop struct {
+	By     string    `json:"by"`
+	Person bool      `json:"person,omitempty"`
+	Until  time.Time `json:"until"`
+}
+
+func (k keptStop) signer() verify.Signer {
+	if k.Person {
+		return verify.Signer{Name: k.By, Person: &verify.Person{Name: k.By}}
+	}
+	return verify.Signer{Name: k.By}
+}
+
+// stoppedPrefix marks why a job doesn't run: a signed stop (its run told as stopped, not refused).
+const stoppedPrefix = "stopped: "
 
 // jobs is the agent's state of the jobs (under its own lock: a job runs while the agent polls).
 type jobs struct {
@@ -79,9 +98,13 @@ type jobs struct {
 	broken  error // JobsFile couldn't be read: no job runs (one could run twice)
 	orphans []string
 	kept    jobsKept
-	after   int64               // the seq of the job handed last
-	waiting map[string]bool     // ids whose start time hasn't come: a timer runs them
-	running map[string]struct{} // ids running now
+	after   int64                         // the seq of the job handed last
+	stops   int64                         // the seq of the stop handed last
+	signers map[string]verify.Signer      // who signed the jobs checked (for a person's stop: only their own jobs)
+	cancels map[string]context.CancelFunc // the jobs running: ended by a stop
+	stopped map[string]string             // the jobs running a stop ended: by whom
+	waiting map[string]bool               // ids whose start time hasn't come: a timer runs them
+	running map[string]struct{}           // ids running now
 	slots   chan struct{}
 	fetches chan struct{} // jobs fetching their script and secrets
 	wg      sync.WaitGroup
@@ -90,7 +113,8 @@ type jobs struct {
 func (a *Agent) jobsState() *jobs {
 	a.jobsOnce.Do(func() {
 		a.jobs = &jobs{waiting: map[string]bool{}, running: map[string]struct{}{}, slots: make(chan struct{}, MaxRunning),
-			fetches: make(chan struct{}, 2)}
+			fetches: make(chan struct{}, 2), signers: map[string]verify.Signer{}, cancels: map[string]context.CancelFunc{},
+			stopped: map[string]string{}}
 	})
 	return a.jobs
 }
@@ -123,6 +147,9 @@ func (a *Agent) loadJobs(j *jobs) {
 	}
 	if j.kept.Running == nil {
 		j.kept.Running = map[string]time.Time{}
+	}
+	if j.kept.Stopped == nil {
+		j.kept.Stopped = map[string]keptStop{}
 	}
 	for id := range j.kept.Running {
 		j.orphans = append(j.orphans, id)
@@ -164,6 +191,86 @@ func (a *Agent) jobsAfter() int64 {
 	return j.after
 }
 
+// stopsAfter is the seq of the stop handed last, for the poll (with jobsAfter).
+func (a *Agent) stopsAfter() int64 {
+	if a.Runner == nil {
+		return -1
+	}
+	j := a.jobsState()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.stops
+}
+
+// takeStops takes the signed stops a poll handed: each checked against the chain (an administrator's stops any job,
+// a person's only the jobs a person of their name signed: verify.MayStop), naming this computer. A job running is
+// ended (its run told as stopped); one waiting for its turn or start, or not come yet, doesn't run (the stop kept
+// until its job can't run any more).
+func (a *Agent) takeStops(ctx context.Context, ds []client.Delivery) {
+	if a.Runner == nil || len(ds) == 0 {
+		return
+	}
+	v := a.view.Load()
+	if v == nil || v.chain == nil {
+		return
+	}
+	j := a.jobsState()
+	for _, d := range ds {
+		j.mu.Lock()
+		if d.Seq > j.stops {
+			j.stops = d.Seq
+		}
+		j.mu.Unlock()
+		var stop *verify.Stop
+		var stopper verify.Signer
+		var err error
+		if v.state != nil {
+			stop, stopper, err = v.chain.VerifyStopFor(d.Signed, v.state)
+		} else {
+			stop, err = v.chain.VerifyStop(d.Signed, v.chain.AdminKeys())
+			stopper = v.chain.AdminKeys()[d.Signed.Key]
+		}
+		if err != nil {
+			a.Log.Warn("a stop refused", "why", err)
+			continue
+		}
+		if !slices.Contains(stop.Computers, a.Identity.Computer) {
+			continue
+		}
+		j.mu.Lock()
+		a.loadJobs(j)
+		if signer, known := j.signers[stop.Job]; known && !verify.MayStop(stopper, signer) {
+			j.mu.Unlock()
+			a.Log.Warn("a stop of a job its signer may not stop: refused", "job", stop.Job, "by", stopper.Name)
+			continue
+		}
+		cancel, running := j.cancels[stop.Job]
+		if running {
+			j.stopped[stop.Job] = stopper.Name
+		}
+		// Kept for a job to come; an administrator's stop isn't replaced by a person's (which stops less)
+		if had, ok := j.kept.Stopped[stop.Job]; j.broken == nil && !(ok && !had.Person && stopper.Person != nil) {
+			j.kept.Stopped[stop.Job] = keptStop{By: stopper.Name, Person: stopper.Person != nil,
+				Until: stop.SignedAt.Add(verify.MaxJobLife + ForgetAfter)}
+			for id, ks := range j.kept.Stopped {
+				if j.kept.Floor.After(ks.Until) {
+					delete(j.kept.Stopped, id)
+				}
+			}
+			if err := write(a.Dir, JobsFile, &j.kept); err != nil {
+				a.Log.Warn("couldn't keep a stop", "job", stop.Job, "err", err)
+			}
+		}
+		j.mu.Unlock()
+		if running {
+			a.Log.Info("a signed stop ends a job running", "job", stop.Job, "by", stopper.Name)
+			cancel()
+		} else {
+			a.Log.Info("a signed stop kept: the job doesn't run", "job", stop.Job, "by", stopper.Name)
+		}
+	}
+}
+
 // takeJobs takes the jobs a poll handed: each checked, then run (now, or when its time comes) or refused.
 func (a *Agent) takeJobs(ctx context.Context, ds []client.Delivery) {
 	if a.Runner == nil {
@@ -191,6 +298,11 @@ func (a *Agent) takeJob(ctx context.Context, s verify.Signed) {
 	switch {
 	case job == nil && why == "":
 		return // run here already, or running: nothing to tell
+	case job == nil && strings.HasPrefix(why, stoppedPrefix):
+		a.Log.Info("a job stopped before it ran", "why", why)
+		if id := jobID(s); id != "" {
+			a.endRun(ctx, id, client.RunEnd{Status: "stopped", Reason: strings.TrimPrefix(why, stoppedPrefix)})
+		}
 	case job == nil:
 		a.Log.Warn("a job refused", "why", why)
 		if id := jobID(s); id != "" {
@@ -246,11 +358,13 @@ func (a *Agent) checkJobAgain(s verify.Signed, again bool) (*verify.Job, time.Du
 	}
 	chain, st := v.chain, v.state
 	var job *verify.Job
+	var signer verify.Signer
 	var err error
 	if st != nil {
-		job, _, err = chain.VerifyJobFor(s, st)
+		job, signer, err = chain.VerifyJobFor(s, st)
 	} else {
 		job, err = chain.VerifyJob(s, chain.AdminKeys())
+		signer = chain.AdminKeys()[s.Key]
 	}
 	if err != nil {
 		return nil, 0, err.Error()
@@ -272,6 +386,10 @@ func (a *Agent) checkJobAgain(s verify.Signed, again bool) (*verify.Job, time.Du
 		if _, ok := j.kept.Seen[job.ID]; ok {
 			return nil, 0, ""
 		}
+	}
+	j.signers[job.ID] = signer
+	if ks, ok := j.kept.Stopped[job.ID]; ok && verify.MayStop(ks.signer(), signer) {
+		return nil, 0, stoppedPrefix + "a signed stop by " + ks.By + " came before it ran"
 	}
 	// The floor rises from what the agent verified, signed at most a day ahead of its clock: the job, and the state
 	// held
@@ -351,8 +469,12 @@ func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) 
 			again, wait, why := a.checkJobAgain(s, true)
 			if again == nil {
 				<-j.slots
-				a.Log.Warn("a job refused when its turn came", "job", job.ID, "why", why)
-				a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why})
+				status := "refused"
+				if strings.HasPrefix(why, stoppedPrefix) {
+					status, why = "stopped", strings.TrimPrefix(why, stoppedPrefix)
+				}
+				a.Log.Warn("a job not run when its turn came", "job", job.ID, "why", why)
+				a.endRun(tell, job.ID, client.RunEnd{Status: status, Reason: why})
 				return
 			}
 			if wait <= 0 {
@@ -373,9 +495,17 @@ func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) 
 
 // runJob runs a job checked and written down: the server told, its script and secrets fetched and checked, the
 // output given as it comes, the end told.
-func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
+func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job) {
 	start := time.Now()
-	tell := context.WithoutCancel(ctx) // the output and the end are told even as the agent stops
+	tell := context.WithoutCancel(parent) // the output and the end are told even as the agent stops
+	// From here a signed stop ends it (its fetching too; the last check below refuses it then)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	j := a.jobsState()
+	j.mu.Lock()
+	j.cancels[job.ID] = cancel
+	j.mu.Unlock()
+	defer func() { j.mu.Lock(); delete(j.cancels, job.ID); delete(j.stopped, job.ID); j.mu.Unlock() }()
 	fail := func(why string) {
 		a.Log.Warn("a job failed", "job", job.ID, "why", why)
 		a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: time.Since(start).Milliseconds()})
@@ -390,7 +520,7 @@ func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 	// server is busy
 	var script bytes.Buffer
 	var secrets map[string]string
-	j := a.jobsState()
+	// j: the jobs' state (above)
 	select {
 	case j.fetches <- struct{}{}:
 	case <-ctx.Done():
@@ -417,20 +547,35 @@ func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 	}
 	// Checked once more as it starts: the fetching may have taken until past its time
 	if again, wait, why := a.checkJobAgain(s, true); again == nil || wait > 0 {
-		if why == "" {
+		status := "refused"
+		switch {
+		case why == "":
 			why = "its start is to come again by this computer's time"
+		case strings.HasPrefix(why, stoppedPrefix):
+			status, why = "stopped", strings.TrimPrefix(why, stoppedPrefix)
 		}
-		a.Log.Warn("a job refused as it was to start", "job", job.ID, "why", why)
-		a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why, TookMs: time.Since(start).Milliseconds()})
+		a.Log.Warn("a job not run as it was to start", "job", job.ID, "why", why)
+		a.endRun(tell, job.ID, client.RunEnd{Status: status, Reason: why, TookMs: time.Since(start).Milliseconds()})
 		return
 	}
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
 	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
 		Limit: time.Duration(job.Limit) * time.Second}, out.add)
+	j.mu.Lock()
+	stoppedBy, stopped := j.stopped[job.ID]
+	delete(j.stopped, job.ID)
+	j.mu.Unlock()
 	out.close()
 	took := time.Since(start).Milliseconds()
-	if ctx.Err() != nil && code == nil { // the agent stopping ended it
+	if stopped && code == nil {
+		why := "a signed stop by " + stoppedBy + " ended it"
+		a.Log.Info("a job stopped", "job", job.ID, "by", stoppedBy)
+		a.endRun(tell, job.ID, client.RunEnd{Status: "stopped", Reason: why, TookMs: took})
+		a.jobLog(job, out.lines(), nil, why)
+		return
+	}
+	if parent.Err() != nil && code == nil { // the agent stopping ended it
 		err = errors.New("the agent stopped while it ran (the computer shutting down, or the agent stopped or updated): it was ended")
 	}
 	why := ""
