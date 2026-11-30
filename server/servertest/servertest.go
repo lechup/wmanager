@@ -6,9 +6,14 @@ package servertest
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/hex"
@@ -16,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,6 +37,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -279,6 +286,33 @@ func (s *Server) ActionFile(account, company, id, computer string) ([]byte, erro
 	var b bytes.Buffer
 	err := statements.WriteActionFile(context.Background(), s.Store, account, company, id, computer, s.Now(), func(int64) {}, &b)
 	return b.Bytes(), err
+}
+
+// Release keeps a release made here, as tools/sign-release.sh makes one (signed with a key of its own): its files by
+// name, and its release certificate's SHA-256.
+func (s *Server) Release(tag string) (map[string][]byte, string) {
+	s.t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager release " + tag},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	cert, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	files := map[string][]byte{"release-certificate.cer": cert, "wmanager-" + tag + ".zip": []byte("PK the payload of " + tag),
+		"wmanager-agent.exe": []byte("MZ the agent of " + tag)}
+	var sums strings.Builder
+	for _, name := range []string{"release-certificate.cer", "wmanager-" + tag + ".zip", "wmanager-agent.exe"} {
+		h := sha256.Sum256(files[name])
+		fmt.Fprintf(&sums, "%x  %s\n", h, name)
+	}
+	files["SHA256SUMS"] = []byte(sums.String())
+	d := sha256.Sum256(files["SHA256SUMS"])
+	files["SHA256SUMS.sig"], _ = ecdsa.SignASN1(rand.Reader, key, d[:])
+	if err := releases.Put(context.Background(), s.Store, tag, false, s.Now(), files, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+	return files, verify.CertHash(cert)
 }
 
 // Run is a run of a job on a computer, as the server keeps it.

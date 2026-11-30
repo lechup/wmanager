@@ -551,6 +551,14 @@ function Resolve-WmAgentContent {
         } catch { throw (New-WmError 'managed.file_error' @($path, (Get-WmErrorText $_))) }
     }
     $content = Resolve-WmComputerContent -Map @{} -Lists $lists -Files $view.Files -ComputerName $script:WmHostName -Groups $groups
+    # The version the state names, once the agent has its release's ZIP, checked against the state (stage 6c): the
+    # scheduled update installs it as its self-update did (lib\SelfUpdate.ps1), from the agent's folder
+    $wmanager = $null
+    if ($view.ReleaseZip -and $view.Version -and $view.Version.name) {
+        $zip = 'wmanager-{0}.zip' -f $view.Version.name
+        $wmanager = [pscustomobject]@{ Version = [string]$view.Version.name; Url = $view.ReleaseZip
+            Sha256 = [string]$view.Version.files.$zip; Group = '' }
+    }
     return [pscustomobject]@{
         Serial       = $view.Serial
         Groups       = $content.Groups
@@ -559,7 +567,7 @@ function Resolve-WmAgentContent {
         Jobs         = $content.Jobs
         LogonScripts = $content.LogonScripts
         EventScripts = $content.EventScripts
-        Wmanager     = $null
+        Wmanager     = $wmanager
     }
 }
 

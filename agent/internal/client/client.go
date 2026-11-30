@@ -536,3 +536,34 @@ func (p *progress) Read(b []byte) (int, error) {
 	}
 	return n, err
 }
+
+// MaxRelease is the largest file of a release fetched (the payload's ZIP, the agent).
+const MaxRelease = 64 << 20
+
+// ReleaseFile fetches a file of a release the server keeps (stage 6c) into w, as it comes (as File, StallTimeout at
+// most between two parts), up to max bytes. Nothing is checked here: the agent checks it against its signed state.
+func (c *Client) ReleaseFile(ctx context.Context, tag, name string, max int64, w io.Writer) (int64, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stall := time.AfterFunc(AnswerTimeout+StallTimeout, cancel)
+	defer stall.Stop()
+	resp, err := c.send(ctx, http.MethodGet, "releases/"+url.PathEscape(tag)+"/"+url.PathEscape(name), nil, false, true)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	stall.Reset(StallTimeout)
+	body := &progress{r: resp.Body, stall: stall}
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(body, 16<<10))
+		return 0, c.refusal(resp, raw)
+	}
+	if resp.ContentLength < 0 || resp.ContentLength > max {
+		return 0, fmt.Errorf("the release's file has no size, or is larger than %d bytes", max)
+	}
+	n, err := io.Copy(w, io.LimitReader(body, max+1))
+	if err == nil && n > max {
+		err = errors.New("the release's file is too large")
+	}
+	return n, err
+}

@@ -201,6 +201,8 @@ function Get-WmAgentView {
             Hash = [string]$j.hash; Admins = [long]$j.admins; Serial = [long]$j.serial; Name = [string]$j.name; Server = [string]$j.server
             Listed = [bool]$j.listed; Groups = [string[]]@($j.groups | ForEach-Object { [string]$_ }); Files = $files
             Settings = $j.settings; Secrets = $secrets; SecretsProblem = [string]$j.secrets_problem
+            # The version for this computer, and its release's ZIP the agent fetched and checked (stage 6c), or ''
+            Version = $j.version; ReleaseZip = [string]$j.release_zip
         }
         return $script:WmAgentView
     } catch {

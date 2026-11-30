@@ -1021,7 +1021,8 @@ Describe 'The state wmanager-agent applied' {
         }
         function New-View {
             param([hashtable]$Files, [string[]]$Groups = @('office'), [bool]$Listed = $true,
-                  [hashtable]$Secrets = @{ NexusPassword = 'n3xus-Pw'; Wifi = 'wifi-Pw'; Bad = "two`nlines" }, [string]$Problem = '')
+                  [hashtable]$Secrets = @{ NexusPassword = 'n3xus-Pw'; Wifi = 'wifi-Pw'; Bad = "two`nlines" }, [string]$Problem = '',
+                  [string]$ReleaseZip = '')
             $view = [ordered]@{ hash = ('c' * 64); admins = 2; serial = 7; computer = ('d' * 64); name = 'OFFICE-01'; listed = $Listed
                                 groups = $Groups; files = $Files; version = @{ name = 'v1.0.0'; files = @{} }
                                 settings = [ordered]@{ update_days = @('Monday', 'Friday'); update_time = '08:30'
@@ -1034,6 +1035,10 @@ Describe 'The state wmanager-agent applied' {
                                     admin_account = 'wmadmin'; log_retention_days = 30; script_timeout_minutes = 7; job_timeout_minutes = 3 }
                                 secrets = $Secrets }
             if ($Problem) { $view.secrets_problem = $Problem }
+            if ($ReleaseZip) {
+                $view.version = @{ name = 'v1.3.0'; files = @{ 'wmanager-v1.3.0.zip' = ('e' * 64); 'wmanager-agent.exe' = ('f' * 64) } }
+                $view.release_zip = $ReleaseZip
+            }
             return ($view | ConvertTo-Json -Depth 5)
         }
     }
@@ -1089,6 +1094,14 @@ Describe 'The state wmanager-agent applied' {
         # Once per run
         $null = Get-WmManagementSettings @{}
         Should -Invoke Invoke-WmAgentVerify -Times 1 -Exactly
+    }
+
+    It 'names the version the agent fetched the release of, for the scheduled update to install (stage 6c)' {
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -ReleaseZip 'C:\ProgramData\wmanager\state\agent\releases\v1.3.0\wmanager-v1.3.0.zip'); Errors = '' } }
+        $w = (Get-WmManagedContent -Config @{}).Wmanager
+        $w.Version | Should -Be 'v1.3.0'
+        $w.Url | Should -Be 'C:\ProgramData\wmanager\state\agent\releases\v1.3.0\wmanager-v1.3.0.zip'
+        $w.Sha256 | Should -Be ('e' * 64)
     }
 
     It 'gives a computer the state doesn''t list (default_new) no common list' {
