@@ -188,6 +188,9 @@ func (a *Agent) tellOrphans(ctx context.Context) {
 		if client.Status(err) == http.StatusConflict {
 			err = nil // the server has it ended already
 		}
+		if err != nil {
+			a.Log.Warn("couldn't tell the server of a run cut short; told at the next round", "kind", kind, "id", run, "err", err)
+		}
 		j.mu.Lock()
 		if err != nil || j.broken != nil { // told at the next round
 			j.orphans = append(j.orphans, id)

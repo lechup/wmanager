@@ -342,20 +342,21 @@ The run's id isn't signed: the agent takes only the server's kind (128 random bi
 told), and the run's files are named `action-<id>`, apart from the jobs'. It runs as a job does (SYSTEM or the person
 signed in, its time limit the state's), in the jobs' slots (`MaxRunning`: long actions wait with the jobs), its
 parameters as `WMANAGER_PARAM_<NAME>` in its environment; one refused is told with why. One running when the agent
-stopped (a restart with no delay, say) is in `jobs.json` and told cut short when it starts again, as a job's run. The panel shows the company's newest runs
-to its members, reloading while one just started may change (10 minutes at most, as a job's page). The library's actions (`library/actions`): `restart` (a
-delay of 0 to 240 minutes, the person signed in told in Windows' language), `defender-scan` (quick or full),
-`inventory-refresh` (the inventory now: the server takes one an hour) and `update-now` (the scheduled update).
+stopped (a restart with no delay, say) is in `jobs.json` and told cut short when it starts again, as a job's run. The
+panel shows the company's newest runs to its members, reloading while one just started may change (10 minutes at most,
+as a job's page). The library's actions (`library/actions`): `restart` (a delay of 0 to 240 minutes, the person signed
+in told in Windows' language), `defender-scan` (quick or full), `inventory-refresh` (the inventory now: the server
+takes one an hour) and `update-now` (the scheduled update).
 
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
 computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the
-newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied
-([The verified copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single
-jobs](#single-jobs), and the actions' runs in the last hour). The key isn't there: it is in the TPM. Everything in the folder is checked again when the agent
-starts: the chain from its first list, which is the company's id, the state against the chain, and the key against
-the computer's id.
+newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied ([The verified
+copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single jobs](#single-jobs), and
+the actions' runs in the last hour). The key isn't there: it is in the TPM. Everything in the folder is checked again
+when the agent starts: the chain from its first list, which is the company's id, the state against the chain, and the
+key against the computer's id.
 
 From a poll it takes:
 
