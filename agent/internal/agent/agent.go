@@ -333,6 +333,9 @@ func (a *Agent) take(n *client.News) (bool, error) {
 	return changed, nil
 }
 
+// StopJobsWait is how long Run waits, stopping, for the jobs running to end and tell the server.
+const StopJobsWait = 20 * time.Second
+
 // How long Run waits after a failure: a refused answer would come again at once, a server down or overloaded
 // shouldn't be asked again and again.
 var (
@@ -366,6 +369,8 @@ func sleep(ctx context.Context, d time.Duration) {
 // each poll while it isn't yet; one that can't be (a file the server withholds, a disk full) is tried again,
 // twice as long after each failure, while the polls go on: a newer state may come in its place.
 func (a *Agent) Run(ctx context.Context) error {
+	// Stopping, the jobs running are ended and tell it (a while for that)
+	defer a.waitJobs(StopJobsWait)
 	fails, applyFails := 0, 0
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once

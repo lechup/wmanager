@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -64,12 +65,17 @@ type JobRun struct {
 type jobsKept struct {
 	Floor time.Time            `json:"floor"`
 	Seen  map[string]time.Time `json:"seen"` // job id -> its expiry
+	// Running are the jobs started and not ended: one left here when the agent starts again was cut short (the
+	// computer shut down, the agent stopped or crashed), and the server is told so.
+	Running map[string]time.Time `json:"running,omitempty"`
 }
 
 // jobs is the agent's state of the jobs (under its own lock: a job runs while the agent polls).
 type jobs struct {
 	mu      sync.Mutex
 	loaded  bool
+	broken  error // JobsFile couldn't be read: no job runs (one could run twice)
+	orphans []string
 	kept    jobsKept
 	after   int64               // the seq of the job handed last
 	waiting map[string]bool     // ids whose start time hasn't come: a timer runs them
@@ -92,18 +98,48 @@ func (a *Agent) now() time.Time {
 	return time.Now()
 }
 
-// load reads JobsFile once (none: no floor, nothing run). Under j.mu.
+// loadJobs reads JobsFile once: none is no floor and nothing run; one that can't be read stops the jobs (a job run
+// before would run again). Under j.mu.
 func (a *Agent) loadJobs(j *jobs) {
 	if j.loaded {
 		return
 	}
+	j.loaded = true
 	if err := read(a.Dir, JobsFile, &j.kept); err != nil {
 		j.kept = jobsKept{}
+		if !errors.Is(err, os.ErrNotExist) {
+			j.broken = err
+			a.Log.Error("the jobs' record can't be read: no job runs until it can", "file", JobsFile, "err", err)
+		}
 	}
 	if j.kept.Seen == nil {
 		j.kept.Seen = map[string]time.Time{}
 	}
-	j.loaded = true
+	if j.kept.Running == nil {
+		j.kept.Running = map[string]time.Time{}
+	}
+	for id := range j.kept.Running {
+		j.orphans = append(j.orphans, id)
+	}
+}
+
+// tellOrphans tells the server of the jobs cut short when the agent last stopped (once each).
+func (a *Agent) tellOrphans(ctx context.Context) {
+	j := a.jobsState()
+	j.mu.Lock()
+	a.loadJobs(j)
+	orphans := j.orphans
+	j.orphans = nil
+	j.mu.Unlock()
+	for _, id := range orphans {
+		a.endRun(ctx, id, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
+		j.mu.Lock()
+		delete(j.kept.Running, id)
+		if err := write(a.Dir, JobsFile, &j.kept); err != nil {
+			a.Log.Warn("couldn't keep the jobs' record", "err", err)
+		}
+		j.mu.Unlock()
+	}
 }
 
 // jobsAfter is what the poll asks after: -1 without a Runner (the server hands such an agent no jobs).
@@ -119,9 +155,14 @@ func (a *Agent) jobsAfter() int64 {
 
 // takeJobs takes the jobs a poll handed: each checked, then run (now, or when its time comes) or refused.
 func (a *Agent) takeJobs(ctx context.Context, ds []client.Delivery) {
-	if a.Runner == nil || len(ds) == 0 {
+	if a.Runner == nil {
 		return
 	}
+	if len(ds) == 0 {
+		a.tellOrphans(ctx)
+		return
+	}
+	a.tellOrphans(ctx)
 	j := a.jobsState()
 	for _, d := range ds {
 		j.mu.Lock()
@@ -162,8 +203,15 @@ func (a *Agent) takeJob(ctx context.Context, s verify.Signed) {
 			}
 		})
 	default:
-		a.startJob(ctx, job)
+		a.startJob(ctx, s, job)
 	}
+}
+
+func stateSigned(st *verify.State) time.Time {
+	if st == nil {
+		return time.Time{}
+	}
+	return st.SignedAt
 }
 
 func jobID(s verify.Signed) string {
@@ -176,6 +224,11 @@ func jobID(s verify.Signed) string {
 // checkJob checks a job against the chain and the state held: the job to run (and how long until its start), or why
 // it is refused ("" with no job: it ran here already, or runs now).
 func (a *Agent) checkJob(s verify.Signed) (*verify.Job, time.Duration, string) {
+	return a.checkJobAgain(s, false)
+}
+
+// checkJobAgain is checkJob; again (a job written down, about to run) leaves out that it ran here.
+func (a *Agent) checkJobAgain(s verify.Signed, again bool) (*verify.Job, time.Duration, string) {
 	v := a.view.Load()
 	if v == nil || v.chain == nil {
 		return nil, 0, "no chain held"
@@ -198,15 +251,27 @@ func (a *Agent) checkJob(s verify.Signed) (*verify.Job, time.Duration, string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	a.loadJobs(j)
-	if _, ok := j.running[job.ID]; ok {
-		return nil, 0, ""
+	if j.broken != nil {
+		return nil, 0, "the agent can't read its record of the jobs run (" + JobsFile + "): " + j.broken.Error()
 	}
-	if _, ok := j.kept.Seen[job.ID]; ok {
-		return nil, 0, ""
+	if !again {
+		if _, ok := j.running[job.ID]; ok {
+			return nil, 0, ""
+		}
+		if _, ok := j.kept.Seen[job.ID]; ok {
+			return nil, 0, ""
+		}
 	}
+	// The floor rises from what the agent verified, signed at most a day ahead of its clock: the job, and the state
+	// held
 	clock := a.now()
-	if job.SignedAt.After(j.kept.Floor) && !job.SignedAt.After(clock.Add(FloorAhead)) {
-		j.kept.Floor = job.SignedAt
+	raised := false
+	for _, at := range []time.Time{job.SignedAt, stateSigned(st)} {
+		if at.After(j.kept.Floor) && !at.After(clock.Add(FloorAhead)) {
+			j.kept.Floor, raised = at, true
+		}
+	}
+	if raised {
 		if err := write(a.Dir, JobsFile, &j.kept); err != nil {
 			a.Log.Warn("couldn't keep the jobs' time floor", "err", err)
 		}
@@ -224,8 +289,9 @@ func (a *Agent) checkJob(s verify.Signed) (*verify.Job, time.Duration, string) {
 	return job, 0, ""
 }
 
-// startJob writes the job's id down, then runs it on its own (at most MaxRunning at once).
-func (a *Agent) startJob(ctx context.Context, job *verify.Job) {
+// startJob writes the job's id down, then runs it on its own (at most MaxRunning at once), checked again once its
+// turn comes: a job waiting for a free place may have expired meanwhile, or its signer been removed.
+func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 	j := a.jobsState()
 	j.mu.Lock()
 	a.loadJobs(j)
@@ -234,6 +300,7 @@ func (a *Agent) startJob(ctx context.Context, job *verify.Job) {
 		return
 	}
 	j.kept.Seen[job.ID] = job.Expires
+	j.kept.Running[job.ID] = time.Now().UTC()
 	for id, exp := range j.kept.Seen { // the ids the floor is long past
 		if j.kept.Floor.Sub(exp) > ForgetAfter {
 			delete(j.kept.Seen, id)
@@ -242,6 +309,7 @@ func (a *Agent) startJob(ctx context.Context, job *verify.Job) {
 	err := write(a.Dir, JobsFile, &j.kept)
 	if err != nil {
 		delete(j.kept.Seen, job.ID)
+		delete(j.kept.Running, job.ID)
 		j.mu.Unlock()
 		a.Log.Error("a job not run: its id couldn't be written down", "job", job.ID, "err", err)
 		a.endRun(ctx, job.ID, client.RunEnd{Status: "failed", Reason: "the agent couldn't write the job's id down: " + err.Error()})
@@ -252,11 +320,26 @@ func (a *Agent) startJob(ctx context.Context, job *verify.Job) {
 	j.mu.Unlock()
 	go func() {
 		defer j.wg.Done()
-		defer func() { j.mu.Lock(); delete(j.running, job.ID); j.mu.Unlock() }()
+		defer func() {
+			j.mu.Lock()
+			delete(j.running, job.ID)
+			delete(j.kept.Running, job.ID)
+			if err := write(a.Dir, JobsFile, &j.kept); err != nil {
+				a.Log.Warn("couldn't keep the jobs' record", "err", err)
+			}
+			j.mu.Unlock()
+		}()
+		tell := context.WithoutCancel(ctx) // the end is told even as the agent stops
 		select {
 		case j.slots <- struct{}{}:
 			defer func() { <-j.slots }()
 		case <-ctx.Done():
+			a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: "the agent stopped before it ran"})
+			return
+		}
+		if again, _, why := a.checkJobAgain(s, true); again == nil {
+			a.Log.Warn("a job refused when its turn came", "job", job.ID, "why", why)
+			a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why})
 			return
 		}
 		a.runJob(ctx, job)
@@ -267,9 +350,10 @@ func (a *Agent) startJob(ctx context.Context, job *verify.Job) {
 // output given as it comes, the end told.
 func (a *Agent) runJob(ctx context.Context, job *verify.Job) {
 	start := time.Now()
+	tell := context.WithoutCancel(ctx) // the output and the end are told even as the agent stops
 	fail := func(why string) {
 		a.Log.Warn("a job failed", "job", job.ID, "why", why)
-		a.endRun(ctx, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: time.Since(start).Milliseconds()})
+		a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: time.Since(start).Milliseconds()})
 	}
 	if err := a.Client.StartRun(ctx, job.ID); client.Status(err) == http.StatusConflict {
 		a.Log.Warn("a job the server no longer has waiting: not run", "job", job.ID)
@@ -292,22 +376,30 @@ func (a *Agent) runJob(ctx context.Context, job *verify.Job) {
 		return
 	}
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
-	out := newRunOutput(a, ctx, job.ID, secrets)
+	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
 		Limit: time.Duration(job.Limit) * time.Second}, out.add)
 	out.close()
 	took := time.Since(start).Milliseconds()
+	if ctx.Err() != nil && code == nil { // the agent stopping ended it
+		err = errors.New("the agent stopped while it ran (the computer shutting down, or the agent stopped or updated): it was ended")
+	}
+	why := ""
+	if err != nil {
+		why = mask(err.Error(), secrets)
+	}
 	switch {
 	case code != nil:
 		a.Log.Info("a job ended", "job", job.ID, "exit_code", *code)
-		a.endRun(ctx, job.ID, client.RunEnd{Status: "done", ExitCode: code, TookMs: took})
+		a.endRun(tell, job.ID, client.RunEnd{Status: "done", ExitCode: code, TookMs: took})
 	case err != nil:
-		a.Log.Warn("a job failed", "job", job.ID, "err", err)
-		a.endRun(ctx, job.ID, client.RunEnd{Status: "failed", Reason: mask(err.Error(), secrets), TookMs: took})
+		a.Log.Warn("a job failed", "job", job.ID, "why", why)
+		a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: took})
 	default:
-		a.endRun(ctx, job.ID, client.RunEnd{Status: "failed", Reason: "it didn't end", TookMs: took})
+		why = "it didn't end"
+		a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: took})
 	}
-	a.jobLog(job, out.lines(), code, err)
+	a.jobLog(job, out.lines(), code, why)
 }
 
 // jobSecrets are the values of the secrets the job names, fetched and each checked against the hash of the state
@@ -351,9 +443,11 @@ func (a *Agent) endRun(ctx context.Context, job string, e client.RunEnd) {
 	}
 }
 
-// mask hides the secrets' values in text.
+// mask hides the secrets' values in text, the longest first (one may hold another).
 func mask(text string, secrets map[string]string) string {
-	for _, v := range secrets {
+	values := slices.Collect(maps.Values(secrets))
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	for _, v := range values {
 		if v != "" {
 			text = strings.ReplaceAll(text, v, "***")
 		}
@@ -361,19 +455,28 @@ func mask(text string, secrets map[string]string) string {
 	return text
 }
 
-// runOutput gathers a run's output and gives it to the server: whole lines, secrets masked, at least every
-// flushEvery or flushAt bytes.
+// The most of a run's output the agent keeps for the log (Loki): past it, the lines are counted only.
+const (
+	logLines = 20_000
+	logBytes = 2 << 20
+)
+
+// runOutput gathers a run's output and gives it to the server, in order: whole lines, secrets masked, at least every
+// flushEvery or flushAt bytes; once the server keeps no more (its 1 MB), or can't be reached, only the log has them.
 type runOutput struct {
 	a       *Agent
 	ctx     context.Context
 	job     string
 	secrets map[string]string
+	send    sync.Mutex // one flush at a time: the chunks reach the server in order
 	mu      sync.Mutex
 	partial string   // a line not ended yet
 	ready   []string // whole lines, masked, not given yet
 	size    int
-	all     []string // every line, masked, for the log
-	cut     bool     // the server took no more (or couldn't be reached): the rest is only logged
+	all     []string // the lines for the log, masked, up to logLines and logBytes
+	allSize int
+	more    int  // the lines past those
+	cut     bool // the server takes no more: the rest is only logged
 	stop    chan struct{}
 	done    chan struct{}
 }
@@ -422,13 +525,22 @@ func (o *runOutput) add(text string) {
 // line keeps one line, masked. Under o.mu.
 func (o *runOutput) line(l string) {
 	l = mask(strings.TrimRight(l, "\r"), o.secrets)
-	o.ready = append(o.ready, l)
-	o.all = append(o.all, l)
-	o.size += len(l) + 1
+	if !o.cut {
+		o.ready = append(o.ready, l)
+		o.size += len(l) + 1
+	}
+	if len(o.all) < logLines && o.allSize+len(l) <= logBytes {
+		o.all = append(o.all, l)
+		o.allSize += len(l) + 1
+	} else {
+		o.more++
+	}
 }
 
 // flush gives the server the lines waiting (with the last part of a line too, at the end).
 func (o *runOutput) flush(last bool) {
+	o.send.Lock()
+	defer o.send.Unlock()
 	o.mu.Lock()
 	if last && o.partial != "" {
 		o.line(o.partial)
@@ -447,10 +559,19 @@ func (o *runOutput) flush(last bool) {
 		for n < len(text) && !utf8.RuneStart(text[n]) {
 			n--
 		}
-		if err := o.a.Client.RunOutput(o.ctx, o.job, text[:n]); err != nil {
+		err := o.a.Client.RunOutput(o.ctx, o.job, text[:n])
+		if client.Status(err) == http.StatusRequestEntityTooLarge { // the server keeps no more of it
+			o.mu.Lock()
+			o.cut = true
+			o.ready, o.size = nil, 0
+			o.mu.Unlock()
+			return
+		}
+		if err != nil {
 			o.a.Log.Warn("couldn't give the server a job's output; the rest goes to the log only", "job", o.job, "err", err)
 			o.mu.Lock()
 			o.cut = true
+			o.ready, o.size = nil, 0
 			o.mu.Unlock()
 			return
 		}
@@ -463,27 +584,30 @@ func (o *runOutput) close() {
 	<-o.done
 }
 
+// lines are the lines for the log, and a last one saying how many more there were.
 func (o *runOutput) lines() []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return slices.Clone(o.all)
+	out := slices.Clone(o.all)
+	if o.more > 0 {
+		out = append(out, fmt.Sprintf("(%d more lines, not logged)", o.more))
+	}
+	return out
 }
 
 // jobLog leaves a job's output and end in the outbox as a Loki batch, as a group job's lines go (labels job
-// "signed-job", task the job's id): the agent gives it the server with the payload's.
-func (a *Agent) jobLog(job *verify.Job, lines []string, code *int, err error) {
+// "signed-job", task the job's id): the agent gives it the server with the payload's. why is why it failed (masked).
+func (a *Agent) jobLog(job *verify.Job, lines []string, code *int, why string) {
 	if a.Outbox == "" {
 		return
 	}
-	end := "End: it didn't end"
+	end := "End: " + why
 	level := "error"
 	switch {
 	case code != nil && *code == 0:
 		end, level = "End: exit code 0", "info"
 	case code != nil:
 		end = fmt.Sprintf("End: exit code %d", *code)
-	case err != nil:
-		end = "End: " + err.Error()
 	}
 	now := time.Now()
 	type stream struct {
@@ -511,12 +635,24 @@ func (a *Agent) jobLog(job *verify.Job, lines []string, code *int, err error) {
 	if merr != nil {
 		return
 	}
-	name := now.UTC().Format("20060102150405.000") + "-signed-job.json"
-	name = strings.Replace(name, ".", "", 1)
+	name := strings.Replace(now.UTC().Format("20060102150405.000"), ".", "", 1) + "-signed-job.json"
 	if err := os.MkdirAll(a.Outbox, 0o700); err != nil {
 		return
 	}
 	if err := writeRaw(a.Outbox, name, b); err != nil {
 		a.Log.Warn("couldn't leave a job's lines for the logs", "job", job.ID, "err", err)
+	}
+}
+
+// waitJobs waits up to d for the jobs running to end (the agent stopping: they are ended, and tell it).
+func (a *Agent) waitJobs(d time.Duration) {
+	if a.jobs == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() { a.jobs.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(d):
 	}
 }

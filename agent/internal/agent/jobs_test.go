@@ -5,10 +5,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lechup/wmanager/agent/internal/client"
 
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
@@ -168,5 +174,178 @@ func TestSignedJobs(t *testing.T) {
 	wait()
 	if r := srv.JobRun(acme.id, id4, a.Identity.Computer); r.Status != "done" {
 		t.Fatalf("a job when its time came: %+v", r)
+	}
+}
+
+// blockRunner runs until it is let go.
+type blockRunner struct {
+	mu      sync.Mutex
+	started []string
+	release chan struct{}
+}
+
+func (b *blockRunner) Run(ctx context.Context, r JobRun, out func(string)) (*int, error) {
+	b.mu.Lock()
+	b.started = append(b.started, r.ID)
+	b.mu.Unlock()
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	code := 0
+	return &code, nil
+}
+
+func (b *blockRunner) count() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.started) }
+
+// The record of the jobs, and what the review asked of them: a job waiting for a free place checked again when its
+// turn comes; the floor not raised from a day ahead; the record kept across a restart, a run cut short told then, and
+// a record that can't be read running nothing; a secret that doesn't check, or another computer, getting nothing.
+func TestSignedJobsRecord(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	b := enrolled(t, acme) // another computer of the company
+	block := &blockRunner{release: make(chan struct{})}
+	a.Runner = block
+	now := srv.Now().Truncate(time.Second)
+	clock := now
+	var clockMu sync.Mutex
+	setClock := func(t time.Time) { clockMu.Lock(); clock = t; clockMu.Unlock() }
+	a.Clock = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return clock }
+	salt := bytes.Repeat([]byte{1}, 16)
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}},
+			{ID: b.Identity.Computer, Name: "OFFICE-04", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{"Wifi": verify.SecretHash(acme.chainID, "Wifi", salt, []byte("wifi-pw"))}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitStateSecrets(acme.admin, acme.id, st, []servertest.Secret{{Name: "Wifi", Salt: salt, Value: []byte("wifi-pw")}})
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hash := srv.File(acme.admin, acme.id, []byte("Write-Output 1\n"))
+	job := func(signedAt, expires time.Time, secrets []string) (verify.Signed, string) {
+		id := make([]byte, 16)
+		rand.Read(id)
+		raw, _ := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: signedAt, Company: acme.chainID,
+			ID: hex.EncodeToString(id), Computers: []string{a.Identity.Computer}, Script: hash, RunAs: "system", Secrets: secrets,
+			StartAfter: signedAt, Expires: expires, Limit: 60})
+		s, _ := acme.key.SignStatement(raw, softkey.Options{})
+		return s, hex.EncodeToString(id)
+	}
+	waitFor := func(n int) {
+		deadline := time.Now().Add(10 * time.Second)
+		for block.count() < n && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if block.count() != n {
+			t.Fatalf("%d jobs started, not %d", block.count(), n)
+		}
+	}
+
+	// Four run (MaxRunning); the fifth waits for a place, and is past its time when it comes
+	var ids []string
+	for range MaxRunning {
+		s, id := job(now, now.Add(time.Hour), nil)
+		srv.SubmitJob(acme.admin, acme.id, s)
+		ids = append(ids, id)
+	}
+	late, lateID := job(now, now.Add(time.Minute), nil)
+	srv.SubmitJob(acme.admin, acme.id, late)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(MaxRunning)
+	// Another computer of the company: none of a's runs, script or secrets
+	if err := b.Client.StartRun(ctx, ids[0]); client.Status(err) != http.StatusConflict {
+		t.Fatalf("another computer starts a's run: %v", err)
+	}
+	if err := b.Client.RunOutput(ctx, ids[0], "x"); client.Status(err) != http.StatusConflict {
+		t.Fatalf("another computer writes a's output: %v", err)
+	}
+	if _, err := b.Client.JobSecrets(ctx, ids[0]); client.Status(err) != http.StatusNotFound {
+		t.Fatalf("another computer reads a's job's secrets: %v", err)
+	}
+	if _, err := b.Client.File(ctx, hash, io.Discard); err == nil {
+		t.Fatal("another computer fetches a's job's script")
+	}
+	setClock(now.Add(2 * time.Minute))
+	close(block.release)
+	a.jobsState().wg.Wait()
+	if block.count() != MaxRunning {
+		t.Fatal("a job past its time when its turn came ran")
+	}
+	if r := srv.JobRun(acme.id, lateID, a.Identity.Computer); r.Status != "refused" || !strings.Contains(r.Reason, "expired") {
+		t.Fatalf("the late job: %+v", r)
+	}
+
+	// A job signed more than a day ahead doesn't raise the floor (it waits for its start)
+	ahead, _ := job(now.Add(30*time.Hour), now.Add(40*time.Hour), nil)
+	a.takeJob(ctx, ahead)
+	a.jobsState().mu.Lock()
+	floor := a.jobsState().kept.Floor
+	a.jobsState().mu.Unlock()
+	if floor.After(now.Add(2 * time.Minute).Add(FloorAhead)) {
+		t.Fatalf("the floor raised to %s from a job signed a day and more ahead", floor)
+	}
+
+	// A secret whose value doesn't check: the job doesn't run
+	block.release = make(chan struct{})
+	srv.SpoilSecret(acme.id, "Wifi", []byte("not-the-value"))
+	setClock(now)
+	spoiled, spoiledID := job(now, now.Add(time.Hour), []string{"Wifi"})
+	srv.SubmitJob(acme.admin, acme.id, spoiled)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, spoiledID, a.Identity.Computer); r.Status != "failed" || !strings.Contains(r.Reason, "no value that checks") {
+		t.Fatalf("a job with a secret that doesn't check: %+v", r)
+	}
+
+	// Started, then the agent stopped: told when it starts again; the record kept (not run again)
+	s1, id1 := job(now, now.Add(time.Hour), nil)
+	srv.SubmitJob(acme.admin, acme.id, s1)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(MaxRunning + 1)
+	stop()
+	a.waitJobs(10 * time.Second)
+	if r := srv.JobRun(acme.id, id1, a.Identity.Computer); r.Status != "failed" || !strings.Contains(r.Reason, "agent stopped") {
+		t.Fatalf("a job the agent stopped: %+v", r)
+	}
+	a2, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2.Client, a2.Runner, a2.Clock = a.Client, block, a.Clock
+	a2.takeJob(context.Background(), s1)
+	a2.jobsState().wg.Wait()
+	if block.count() != MaxRunning+1 {
+		t.Fatal("a job run again after the agent started again")
+	}
+	// A record that can't be read: nothing runs
+	if err := os.WriteFile(filepath.Join(a.Dir, JobsFile), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a3, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a3.Client, a3.Runner, a3.Clock = a.Client, block, a.Clock
+	s2, id2 := job(now, now.Add(time.Hour), nil)
+	srv.SubmitJob(acme.admin, acme.id, s2)
+	if _, err := a3.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a3.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id2, a.Identity.Computer); r.Status != "refused" || !strings.Contains(r.Reason, "can't read its record") {
+		t.Fatalf("a job with the record unreadable: %+v", r)
 	}
 }
