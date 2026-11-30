@@ -2,7 +2,6 @@ package winagent
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -21,9 +20,6 @@ import (
 // (lift.ps1, built in): `wmanager-agent isolation off`, which the action release runs and an administrator at the
 // computer can run when the server can't (gone, or not to be trusted), and `uninstall` first (an agent gone would
 // leave the computer cut off for good).
-
-//go:embed lift.ps1
-var liftScript string
 
 // ErrRecordNotTrusted is a record of an isolation that isn't an administrator's (a person could have made the folder):
 // not read, not acted on.
@@ -105,9 +101,7 @@ func LiftIsolation() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	script := "$ErrorActionPreference = 'Stop'\r\n" + liftScript + "\r\nDisable-WmIsolation -RecordFile '" +
-		strings.ReplaceAll(file, "'", "''") + "'\r\n"
-	u := utf16.Encode([]rune(script))
+	u := utf16.Encode([]rune(liftCommand(file)))
 	b := make([]byte, 2*len(u))
 	for i, c := range u {
 		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
