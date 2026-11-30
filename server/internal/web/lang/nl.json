@@ -482,5 +482,7 @@
  "invlist.defender": "Defender in realtime",
  "invlist.reported": "Gemeld",
  "invlist.noinv": "nog geen inventaris",
- "invlist.notready": "niet gereed"
+ "invlist.notready": "niet gereed",
+ "inv.made": "Gemaakt op de computer %s.",
+ "inv.many": "%s waarden tegelijk gewijzigd: te veel om elk te bewaren"
 }

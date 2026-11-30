@@ -37,6 +37,7 @@ $null = Invoke-WmStep 'step.inventory' { Invoke-WmInventory -Hours 20 }
 # are for the state to come
 if (Test-WmAgentWaiting) {
     Write-WmLog -Key 'managed.agent_waiting' -Level warn
+    Send-WmLokiLog -Config $config   # for the agent to give the server, with the inventory's warnings
     Exit-WmLock $lock
     exit 0
 }

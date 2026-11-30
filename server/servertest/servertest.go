@@ -85,6 +85,7 @@ func NewAt(t *testing.T, host string) *Server {
 		t.Fatal(err)
 	}
 	panel.PollFor = PollFor
+	panel.InventoryEvery = time.Nanosecond // each report taken (SetInventoryEvery for the server's own)
 	srv.panel = panel
 	h := httptest.NewTLSServer(panel.Handler())
 	t.Cleanup(h.Close)
@@ -249,6 +250,9 @@ func (s *Server) SpoilSecret(company, name string, value []byte) {
 		s.t.Fatal(err)
 	}
 }
+
+// SetInventoryEvery is how often at most a computer's inventory is taken (0: the server's own, inventory.Every).
+func (s *Server) SetInventoryEvery(d time.Duration) { s.panel.InventoryEvery = d }
 
 // SetLoki is where the server passes the computers' logs on ("" for nowhere).
 func (s *Server) SetLoki(url string) { s.panel.LokiURL = url }

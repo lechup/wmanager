@@ -482,5 +482,7 @@
  "invlist.defender": "Defender v reálném čase",
  "invlist.reported": "Nahlášeno",
  "invlist.noinv": "zatím žádný inventář",
- "invlist.notready": "není připraven"
+ "invlist.notready": "není připraven",
+ "inv.made": "Vytvořeno na počítači %s.",
+ "inv.many": "Najednou se změnilo %s hodnot: příliš mnoho na uložení každé"
 }

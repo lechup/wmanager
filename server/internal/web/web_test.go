@@ -1850,12 +1850,24 @@ func TestInstaller(t *testing.T) {
 	if code, _ := person.get("/c/" + acme + "/computer/" + strings.Repeat("f", 64)); code != http.StatusNotFound {
 		t.Fatalf("no such computer: %d", code)
 	}
+	// Under another company of the owner's: not there
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Globex"}})
+	globex := owner.idOf("Globex")
+	owner.post("/admin/member", url.Values{"company": {globex}, "account": {me}, "role": {"admin"}})
+	if code, _ := owner.get("/c/" + globex + "/computer/" + pc.id); code != http.StatusNotFound {
+		t.Fatalf("a computer under another company: %d", code)
+	}
+	if code, _ := person.get("/c/" + globex + "/computer/" + pc.id); code != http.StatusNotFound {
+		t.Fatalf("a company not the person's: %d", code)
+	}
 
 	// The company's list, with its filter: a second computer, its report a string where an object should be
 	pc2 := newAgent(t, e)
 	if code, _ := pc2.enroll(tag.Token, "OFFICE-04", e.clock.now()); code != http.StatusOK {
 		t.Fatalf("enrolling a second: %d", code)
 	}
+	e.panel.InventoryEvery = time.Nanosecond // each report taken (the server takes one in 6 hours)
 	send := func(a *fakeAgent, report string) {
 		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, strings.NewReader(report))
 		req.Header.Set("Authorization", a.authorization(http.MethodPost, path, e.clock.now(), []byte(report)))
@@ -1897,7 +1909,7 @@ func TestInstaller(t *testing.T) {
 	if b := list("admins=Administrator"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, `<strong class="error">AzureAD\JanKowalski</strong>`) {
 		t.Fatalf("a stranger among the administrators: %.3000s", b)
 	}
-	if code, _ := person.get("/c/" + strings.Repeat("0", 8) + "-0000-4000-8000-000000000000/inventory"); code != http.StatusNotFound {
+	if code, _ := person.get("/c/" + globex + "/inventory"); code != http.StatusNotFound {
 		t.Fatalf("another company's list: %d", code)
 	}
 }

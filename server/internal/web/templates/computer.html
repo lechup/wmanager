@@ -8,7 +8,7 @@
 <h2>{{t "inv.title"}}</h2>
 {{if not .Report}}<p class="muted">{{t "inv.none"}}</p>
 {{else}}
-<p>{{t "inv.reported" (time .Report.ReportedAt) (time .Report.FirstAt)}}</p>
+<p>{{t "inv.reported" (time .Report.ReportedAt) (time .Report.FirstAt)}}{{if not .Report.SaidAt.IsZero}} {{t "inv.made" (time .Report.SaidAt)}}{{end}}</p>
 <p class="muted">{{t "inv.untrusted"}}</p>
 {{if .Errors}}<h3>{{t "inv.errors"}}</h3>
 <table>
@@ -30,9 +30,9 @@
 {{if .Changes}}
 <table>
   <thead><tr><th>{{t "audit.when"}}</th><th>{{t "inv.what"}}</th><th>{{t "inv.was"}}</th><th>{{t "inv.is"}}</th></tr></thead>
-  <tbody>{{range .Changes}}<tr><td>{{time .At}}</td><td>{{.Path}}</td>
+  <tbody>{{range .Changes}}<tr><td>{{time .At}}</td>{{if eq .Kind "many"}}<td colspan="3">{{t "inv.many" .New.Text}}</td>{{else}}<td>{{.Path}}</td>
   <td>{{if eq .Kind "added"}}<span class="muted">{{t "inv.added"}}</span>{{else}}{{template "invvalue" .Old}}{{end}}</td>
-  <td>{{if eq .Kind "removed"}}<span class="muted">{{t "inv.removed"}}</span>{{else}}{{template "invvalue" .New}}{{end}}</td></tr>{{end}}</tbody>
+  <td>{{if eq .Kind "removed"}}<span class="muted">{{t "inv.removed"}}</span>{{else}}{{template "invvalue" .New}}{{end}}</td>{{end}}</tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "inv.nochanges"}}</p>{{end}}
 {{end}}

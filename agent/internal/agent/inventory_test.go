@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,34 @@ func TestInventoryThroughServer(t *testing.T) {
 		if c.Kind == "changed" && c.Path[0] == "programs" && (c.Old != "24.08" || c.New != "24.09") {
 			t.Fatalf("the change: %+v", c)
 		}
+	}
+
+	// A section it couldn't read keeps its values, even when the report has some of them (an error only written)
+	write(`{"version":1,"at":"2026-12-02T12:00:00Z","inventory":{"system":{"build":""},"programs":{"7-Zip 24.08 (x64)":{"version":"24.09","publisher":"Igor Pavlov"}},`+
+		`"local_admins":["PC\\Administrator","PC\\jan"]},"errors":{"system":"WMI"}}`, day.Add(36*time.Hour))
+	a.shipInventory(ctx)
+	if r, ch := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); len(ch) != 3 || r.Inventory["system"].(map[string]any)["build"] != "26100.2314" {
+		t.Fatalf("a section in errors: %v %v", r.Inventory["system"], len(ch))
+	}
+
+	// The server's own pace: one report in inventory.Every, the same one again not kept either
+	srv.SetInventoryEvery(0)
+	write(`{"version":1,"at":"2026-12-03T12:00:00Z","inventory":{"local_admins":[]},"errors":{}}`, day.Add(40*time.Hour))
+	a.shipInventory(ctx)
+	if r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); r.Inventory["local_admins"] == nil || !a.reported.Equal(day.Add(40*time.Hour)) {
+		t.Fatal("a report sooner than the server takes them: kept, or given again")
+	}
+	srv.SetInventoryEvery(time.Nanosecond)
+
+	// Many changes at once: one change says how many
+	var many []string
+	for i := range 2100 {
+		many = append(many, fmt.Sprintf(`"p%d":{"version":"1"}`, i))
+	}
+	write(`{"version":1,"at":"2026-12-04T12:00:00Z","inventory":{"programs":{`+strings.Join(many, ",")+`}},"errors":{}}`, day.Add(44*time.Hour))
+	a.shipInventory(ctx)
+	if _, ch := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); ch[0].Kind != "many" || ch[0].New != float64(2100+5) {
+		t.Fatalf("many changes: %+v", ch[0])
 	}
 
 	// A report the server won't take: not given again until the payload writes another

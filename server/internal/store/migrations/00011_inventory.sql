@@ -19,7 +19,7 @@ CREATE TABLE inventory_changes (
     company_id  uuid NOT NULL REFERENCES companies ON DELETE CASCADE,
     at          timestamptz NOT NULL,
     path        text[] NOT NULL,
-    kind        text NOT NULL CHECK (kind IN ('added', 'changed', 'removed')),
+    kind        text NOT NULL CHECK (kind IN ('added', 'changed', 'removed', 'many')), -- many: past what one report keeps
     old         jsonb,
     new         jsonb
 );

@@ -329,7 +329,9 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
   those computers too. A person's `stop` is accepted only for a job that person
   signed; an administrator stops any. A person's key signs nothing else: no state and no admin list.
 - **Groups are resolved on the computer.** A server that moves a computer into a person's group in the panel widens
-  nothing: the computer goes by the groups in its signed state.
+  nothing: the computer goes by the groups in its signed state. A computer the state doesn't list is in no one's
+  units, whatever `default_new` holds: it may be one enrolled with a leaked token, and a person's job would bring it
+  their secrets (an administrator's job may still name it).
 - **Taking rights away** is a new state. A hacked server can withhold it, as it can an admin list that removes a key.
 
 ### What a hacked server can and can't do

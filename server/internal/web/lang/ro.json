@@ -482,5 +482,7 @@
  "invlist.defender": "Defender în timp real",
  "invlist.reported": "Raportat",
  "invlist.noinv": "încă niciun inventar",
- "invlist.notready": "nepregătit"
+ "invlist.notready": "nepregătit",
+ "inv.made": "Făcut pe calculator %s.",
+ "inv.many": "%s valori schimbate deodată: prea multe pentru a le păstra pe fiecare"
 }

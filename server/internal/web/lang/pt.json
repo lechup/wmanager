@@ -482,5 +482,7 @@
  "invlist.defender": "Defender em tempo real",
  "invlist.reported": "Comunicado",
  "invlist.noinv": "ainda sem inventário",
- "invlist.notready": "não está pronto"
+ "invlist.notready": "não está pronto",
+ "inv.made": "Feito no computador %s.",
+ "inv.many": "%s valores alterados de uma vez: demasiados para guardar cada um"
 }

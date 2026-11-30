@@ -18,6 +18,8 @@ Describe 'Compare-WmVersion' {
         Compare-WmVersion '131.0.6778.86' '131.0.6778.109' | Should -Be -1
         Compare-WmVersion '2.0b' '2.0a' | Should -Be 1
         Compare-WmVersion '99999999999999999999.1' '99999999999999999999.2' | Should -Be -1
+        Compare-WmVersion ('9' * 39) ('1' + '0' * 39) | Should -Be -1
+        Compare-WmVersion ('0' * 5 + '12') '9' | Should -Be 1
     }
 }
 
@@ -55,6 +57,28 @@ Describe 'Get-WmInventory' {
         # The report as JSON: objects, so each value has a path
         $json = $r | ConvertTo-Json -Depth 8 -Compress
         ($json | ConvertFrom-Json).inventory.last_user | Should -Be 'AzureAD\JanKowalski'
+    }
+
+    It 'takes an error a command only writes as its section''s, not as empty or false values' {
+        $saved = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'   # as the jobs task has it
+            if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) { function global:Get-CimInstance { } }   # not on Linux
+            Mock Get-CimInstance { Write-Error 'WMI hiccup' }
+            Mock Get-WmLastUser { 'jan' }
+            $r = Get-WmInventory
+            foreach ($section in @('system', 'disks', 'bitlocker')) {
+                $r.errors[$section] | Should -Match 'WMI hiccup' -Because $section
+                $r.inventory.Contains($section) | Should -BeFalse -Because $section
+            }
+            $r.inventory.last_user | Should -Be 'jan'
+        } finally { $ErrorActionPreference = $saved }
+    }
+
+    It 'keeps the programs as they were when a profile can''t be read' {
+        Mock Get-WmProgramEntries { $script:WmHiveSkipped = @('C:\Users\jan'); [pscustomobject]@{ DisplayName = 'A'; DisplayVersion = '1' } }
+        $r = Get-WmInventory
+        $r.errors.programs | Should -Be 'profiles not read: C:\Users\jan'
     }
 }
 

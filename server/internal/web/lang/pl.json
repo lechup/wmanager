@@ -482,5 +482,7 @@
  "invlist.defender": "Defender w czasie rzeczywistym",
  "invlist.reported": "Raport",
  "invlist.noinv": "brak inwentaryzacji",
- "invlist.notready": "niegotowy"
+ "invlist.notready": "niegotowy",
+ "inv.made": "Zrobiony na komputerze %s.",
+ "inv.many": "Naraz zmieniło się %s wartości: za dużo, by zapisać każdą"
 }
