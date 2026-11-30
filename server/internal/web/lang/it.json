@@ -575,5 +575,11 @@
  "settings.rustdesk": "Server RustDesk dell'azienda",
  "settings.rustdesk.help": "Il suo nome o indirizzo, senza porta: un computer isolato lo lascia passare (ID e relay, porte 21115-21119), così un tecnico può ancora collegarsi al computer. Vuoto per nessuno.",
  "settings.bad.rustdesk_server": "Server RustDesk: un nome host o un indirizzo IP, senza porta né https://.",
- "actionruns.file": "Scarica il file che ha lasciato (%s, conservato 14 giorni)"
+ "actionruns.file": "Scarica il file che ha lasciato (%s, conservato 14 giorni)",
+ "version.known": "Il server conserva questo rilascio, firmato con il certificato del rilascio dello stato: la versione indica i suoi file (lo ZIP del payload e l'agente), che i computer controllano.",
+ "version.unknown": "Il server non conserva alcun rilascio con questo nome firmato con il certificato del rilascio dello stato: la versione non indica file e i computer non la prenderanno finché uno stato non li indica.",
+ "version.unknownshort": "(nessun file: il server non ha questo rilascio)",
+ "version.newer": "È uscito un rilascio più recente, firmato con il certificato del rilascio dello stato: %s. Indicalo qui (prima per un gruppo pilota) e firma lo stato successivo.",
+ "company.newrelease": "È uscito un nuovo rilascio di wmanager, firmato con il certificato del rilascio del tuo stato: %s.",
+ "company.newreleaselink": "Indicalo nello stato successivo"
 }

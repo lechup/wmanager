@@ -102,6 +102,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/output", a.signed(a.runOutput(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/end", a.signed(a.runEnd(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/file", a.fileSlot(a.signed(a.filePart)))
+	mux.HandleFunc("GET "+Prefix+"releases/{tag}/{name}", a.signed(a.release))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/file/end", a.signed(a.fileEnd))
 	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",

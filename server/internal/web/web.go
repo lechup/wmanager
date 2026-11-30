@@ -36,6 +36,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/notify"
+	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/signapi"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -753,6 +754,7 @@ type CompanyPage struct {
 	NewToken    string            // an enrollment token just made, shown once
 	TokenError  string
 	HasAgent    bool           // the release's agent is there: installers can be made
+	NewRelease  string         // a release newer than the newest state's version, signed with its release certificate
 	Logs        bool           // the server passes the computers' logs to Loki, in the company's tenant (its id)
 	Entries     []audit.Record // newest first, at most 100
 	Total       int
@@ -808,6 +810,11 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		}
 		p.HasAgent = s.agentExe() != "" && s.PublicURL != ""
 		p.Logs = s.LokiURL != ""
+		if st, err := s.newestState(r, ses, c.ID); err == nil && st != nil {
+			if i, ok, err := releases.Newest(r.Context(), s.Store, st.Release, st.Version.Name); err == nil && ok {
+				p.NewRelease = i.Tag
+			}
+		}
 	}
 	p.Chain, err = chains.Summarize(r.Context(), s.Store, ses.AccountID, c.ID)
 	switch {

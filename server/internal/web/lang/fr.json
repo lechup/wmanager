@@ -575,5 +575,11 @@
  "settings.rustdesk": "Serveur RustDesk de l'entreprise",
  "settings.rustdesk.help": "Son nom ou son adresse, sans port : un ordinateur isolé le laisse passer (ID et relais, ports 21115-21119), pour qu'un technicien puisse toujours se connecter à l'ordinateur. Vide pour aucun.",
  "settings.bad.rustdesk_server": "Serveur RustDesk : un nom d'hôte ou une adresse IP, sans port ni https://.",
- "actionruns.file": "Télécharger le fichier laissé (%s, conservé 14 jours)"
+ "actionruns.file": "Télécharger le fichier laissé (%s, conservé 14 jours)",
+ "version.known": "Le serveur conserve cette publication, signée avec le certificat de la publication de l'état : la version nomme ses fichiers (le ZIP de la charge utile et l'agent), que les ordinateurs vérifient.",
+ "version.unknown": "Le serveur ne conserve aucune publication de ce nom signée avec le certificat de la publication de l'état : la version ne nomme aucun fichier, et les ordinateurs ne la prendront pas tant qu'un état ne les nomme pas.",
+ "version.unknownshort": "(aucun fichier : le serveur n'a pas cette publication)",
+ "version.newer": "Une publication plus récente est sortie, signée avec le certificat de la publication de l'état : %s. Nommez-la ici (d'abord pour un groupe pilote) et signez l'état suivant.",
+ "company.newrelease": "Une nouvelle publication de wmanager est sortie, signée avec le certificat de la publication de votre état : %s.",
+ "company.newreleaselink": "La nommer dans l'état suivant"
 }

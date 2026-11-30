@@ -503,8 +503,8 @@ func SetRelease(d *verify.StateDraft, hash string) error {
 	return nil
 }
 
-// SetVersion sets wmanager's version of every computer without one of its own groups'. A version's files are
-// the release's; until stage 6 fills them in, a new version has none.
+// SetVersion sets wmanager's version of every computer without one of its own groups'. A new version has no files
+// until FillVersionFiles gives it the release's.
 func SetVersion(d *verify.StateDraft, name string) error {
 	if err := verify.CheckVersion(name); err != nil {
 		return err
@@ -513,6 +513,23 @@ func SetVersion(d *verify.StateDraft, name string) error {
 		d.Version.Name, d.Version.Files = name, map[string]string{}
 	}
 	return nil
+}
+
+// FillVersionFiles gives the draft's versions (the company's, the groups') the files of their releases signed with
+// the draft's release certificate, as files says them (nil: the server has no such release, and the version has no
+// files: its computers take none until a state names them). Stage 6b: the server's releases, checked as the agent
+// checks them; wmanager-sign checks them again before it signs.
+func FillVersionFiles(d *verify.StateDraft, files func(name, release string) map[string]string) {
+	of := func(name string) map[string]string {
+		if f := files(name, d.Release); f != nil {
+			return maps.Clone(f)
+		}
+		return map[string]string{}
+	}
+	d.Version.Files = of(d.Version.Name)
+	for g, v := range d.Version.Groups {
+		d.Version.Groups[g] = verify.GroupVersion{Name: v.Name, Files: of(v.Name)}
+	}
 }
 
 // SetGroupVersion gives a group a version of its own, as today's version.psd1 Groups do: a group may be named

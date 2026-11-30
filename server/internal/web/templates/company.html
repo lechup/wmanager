@@ -2,6 +2,7 @@
 {{define "content"}}
 {{with .Data}}
 <h1>{{.Company.Name}}</h1>
+{{with .NewRelease}}<p class="ok" role="status">{{t "company.newrelease" .}} <a href="/c/{{$.Data.Company.ID}}/state/version">{{t "company.newreleaselink"}}</a></p>{{end}}
 <h2>{{t "company.chain"}}</h2>
 {{if .ChainBroken}}<p class="error" role="alert">{{t "company.chainbroken" .ChainBroken}}</p>
 {{else if .Chain}}

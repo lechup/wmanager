@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/lechup/wmanager/server/internal/releases"
 	"net/netip"
 	"net/url"
 	"os"
@@ -46,6 +47,10 @@ type Config struct {
 	// (WMANAGER_AGENT_DIR, an absolute path; the kit's agent/, fetched by selfhosted.sh agent). Without it, the
 	// panel makes no installer.
 	AgentDir string
+	// Releases is where the server lists wmanager's releases to keep (WMANAGER_RELEASES: a GitHub-like API's
+	// releases, GitHub's by default; "off" for none, a server that can't reach it), each Every (6 hours).
+	Releases      string
+	ReleasesEvery time.Duration
 }
 
 // Load reads the settings. getenv is os.Getenv outside tests.
@@ -112,6 +117,15 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, errors.New("config: WMANAGER_AGENT_DIR must be an absolute path")
 		}
 		c.AgentDir = filepath.Clean(v)
+	}
+	c.Releases, c.ReleasesEvery = releases.GitHub, 6*time.Hour
+	switch v := getenv("WMANAGER_RELEASES"); {
+	case v == "off":
+		c.Releases = ""
+	case v != "" && !strings.HasPrefix(v, "https://"):
+		return Config{}, errors.New("config: WMANAGER_RELEASES must be an https:// address, or off")
+	case v != "":
+		c.Releases = v
 	}
 	if v := getenv("WMANAGER_LOKI_HEAD_EVERY"); v != "" {
 		d, err := time.ParseDuration(v)

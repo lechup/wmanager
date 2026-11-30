@@ -404,6 +404,8 @@ SHA-256:
 ```
 POST /api/agent/v1/actions/<id>/file?part=<n>    a part (the agent's are 1 MB; the server takes up to 4 MB)
 POST /api/agent/v1/actions/<id>/file/end         {"size": ..., "sha256": "<hex>"}
+GET  /api/agent/v1/releases/<tag>/<name>        a release the server keeps (stage 6c): its ZIP, the agent,
+                                                SHA256SUMS, SHA256SUMS.sig, release-certificate.cer
 ```
 
 The server takes the parts of a run running on that computer, in their order (part 0 begins the file anew), at most
