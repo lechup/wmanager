@@ -209,6 +209,13 @@ first state, whatever the company's state says. It is the daily system report of
   saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
   the report has. The computer's page in the panel shows
   the report, when each value last changed (or the first report), and the newest changes.
+- **The company's list** (the panel's "The computers' inventory", for its members): each computer's Windows and
+  build, BitLocker by drive, the TPM, Secure Boot, Defender in real time, the local administrators, the last user
+  and when it reported, with a filter: a program (the computer's, or a user's) whose name contains a text, older
+  than a version (compared by its numbers, part by part: 1.10 is above 1.9); a drive without BitLocker on; the
+  administrators allowed (a name with `\` is that account, one without any account of that name, e.g.
+  `Administrator` whatever the computer's name), the others shown in red. A computer without a report is shown
+  only without a filter.
 - **Reporting needs no signature:** the computer only tells. A hacked computer can show false values of its own, a
   hacked server false values of any, like anything else in the panel; nothing runs from them.
 

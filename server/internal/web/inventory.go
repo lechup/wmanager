@@ -169,3 +169,96 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 	}
 	s.render(w, r, http.StatusOK, "computer", &ses, Page{Data: p})
 }
+
+// InventoryPage is the company's computers by their inventory, with a filter.
+type InventoryPage struct {
+	Company accounts.Company
+	Filter  inventory.Filter
+	Admins  string // the filter's administrators as typed
+	Rows    []InvListRow
+	Total   int
+}
+
+// InvListRow is a computer as the list shows it.
+type InvListRow struct {
+	inventory.Row
+	Windows, TPM, SecureBoot, BitLocker, Defender InvValue
+	TPMNotReady                                   bool     // a TPM there, not ready
+	Strangers                                     []string // its administrators the filter doesn't allow
+}
+
+func invText(parts ...any) InvValue {
+	var out []string
+	for _, p := range parts {
+		if v := invValue(p); v.IsBool {
+			continue
+		} else if v.Text != "" {
+			out = append(out, v.Text)
+		}
+	}
+	return InvValue{Text: strings.Join(out, " ")}
+}
+
+func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	q := r.URL.Query()
+	p := InventoryPage{Company: c, Admins: strings.TrimSpace(q.Get("admins"))}
+	p.Filter = inventory.Filter{Program: strings.TrimSpace(q.Get("program")), Older: strings.TrimSpace(q.Get("older")),
+		BitLockerOff: q.Get("bitlocker") == "off"}
+	for _, a := range strings.FieldsFunc(p.Admins, func(r rune) bool { return r == ',' || r == '\n' || r == ';' }) {
+		if a = strings.TrimSpace(a); a != "" {
+			p.Filter.Admins = append(p.Filter.Admins, a)
+		}
+	}
+	if p.Filter.Program == "" {
+		p.Filter.Older = ""
+	}
+	rows, total, err := inventory.List(r.Context(), s.Store, ses.AccountID, c.ID, p.Filter)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	p.Total = total
+	for _, row := range rows {
+		lr := InvListRow{Row: row}
+		lr.Windows = invText(row.System["os"], row.System["version"], row.System["build"])
+		lr.SecureBoot = invValue(row.Security["secure_boot"])
+		if present, ok := row.Security["tpm_present"].(bool); ok {
+			// none: "no"; there: its version (or "yes"), and whether it isn't ready
+			if lr.TPM = invText(row.Security["tpm_version"]); !present || lr.TPM.Text == "" {
+				lr.TPM = InvValue{IsBool: true, Bool: present}
+			}
+			ready, _ := row.Security["tpm_ready"].(bool)
+			lr.TPMNotReady = present && !ready
+		}
+		var drives []string
+		for _, d := range slices.Sorted(func(yield func(string) bool) {
+			for k := range row.BitLocker {
+				if !yield(k) {
+					return
+				}
+			}
+		}) {
+			v, _ := row.BitLocker[d].(map[string]any)
+			pr, _ := v["protection"].(string)
+			drives = append(drives, d+" "+pr)
+		}
+		lr.BitLocker = InvValue{Text: strings.Join(drives, ", ")}
+		if rt, ok := row.Defender["realtime"].(bool); ok {
+			lr.Defender = InvValue{IsBool: true, Bool: rt}
+		}
+		if len(p.Filter.Admins) > 0 {
+			lr.Strangers = p.Filter.Strangers(row.Admins)
+		}
+		p.Rows = append(p.Rows, lr)
+	}
+	s.render(w, r, http.StatusOK, "inventory", &ses, Page{Data: p})
+}

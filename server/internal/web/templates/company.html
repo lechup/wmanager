@@ -19,6 +19,7 @@
 </table>
 <h2>{{t "company.computers"}}</h2>
 {{if .Computers}}
+<p><a href="/c/{{.Company.ID}}/inventory">{{t "company.inventory"}}</a></p>
 <table>
   <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "company.enrolled"}}</th><th>{{t "company.lastcontact"}}</th><th>{{t "company.state"}}</th>{{if .IsAdmin}}<th></th>{{end}}</tr></thead>
   <tbody>{{range .Computers}}<tr><td><a href="/c/{{$.Data.Company.ID}}/computer/{{.ID}}">{{.Name}}</a></td><td><code>{{slice .ID 0 8}}</code></td><td>{{time .EnrolledAt}}</td><td>{{if .LastContact.IsZero}}{{t "company.notyet"}}{{else}}{{time .LastContact}}{{end}}</td>
