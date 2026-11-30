@@ -10,12 +10,17 @@
 #                                          (a write token for the computers, a read token for tools/wm.ps1 status;
 #                                          only their hashes are kept), a Grafana data source and its alert rules,
 #                                          and a place for its management source (as "source")
+#   ./selfhosted.sh add-company <name> <id>
+#                                          a company of wmanager-server: its Loki tenant is its id there (the panel's
+#                                          company page, "Logs"), where the server passes its computers' logs; a
+#                                          Grafana data source and its alert rules, no logins and no source (the
+#                                          computers hold none)
 #   ./selfhosted.sh source <name>          the place for the company's management source, for a company added
 #                                          without one: sources/<name>, served at https://<logs name>/source/<name>/
 #                                          to the computers with a login of its own (Management.AuthHeader)
 #   ./selfhosted.sh address <name>         where the computers read the company's source, and its folder here (for
 #                                          tools/wm.ps1 <company> target, over ssh)
-#   ./selfhosted.sh list                   the companies, their tenant numbers and source addresses
+#   ./selfhosted.sh list                   the companies, their tenants and source addresses
 #   ./selfhosted.sh create-owner <e-mail>  the owner of wmanager-server, once it runs; asks for the password (or reads
 #                                          one line from a pipe)
 #   ./selfhosted.sh backup                 a dump of wmanager-server's database, and a tar of the files added with
@@ -47,6 +52,8 @@ slug() { printf '%s' "$1" | tr 'A-Z._' 'a-z--'; }
 # The name as tools/wm.ps1 takes it
 valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$ && $1 =~ [A-Za-z] && $1 != *. ]]; }
 known() { [[ -f $tenants ]] && awk -v n="$1" '$1 == n { found = 1 } END { exit !found }' "$tenants"; }
+# A company of wmanager-server: its tenant is its id there (a v0 company's is a number)
+of_server() { awk -v n="$1" '$1 == n && $2 ~ /-/ { found = 1 } END { exit !found }' "$tenants"; }
 domain() { sed -n 's/^LOKI_DOMAIN=//p' .env; }
 
 # The database's passwords and connection strings, as Docker secrets: a folder only you can open, with files the
@@ -245,23 +252,49 @@ hash_token() {
 }
 
 cmd_add_company() {
-    local name=$1
+    local name=$1 server_id=${2:-}
     valid_name "$name" || die "a company name: 2 to 40 letters, digits, . _ -, with a letter, as tools/wm.ps1 takes it ('$name')"
     [[ -f .env && -f $tenants ]] || die "run ./selfhosted.sh init first"
     local id
     id=$(slug "$name")
     awk -v s="$id" '{ n = tolower($1); gsub(/[._]/, "-", n) } n == s { found = 1 } END { exit !found }' "$tenants" &&
         die "there is a company $name already (or one whose name differs only in case, . or _)"
+    if [[ -n $server_id ]]; then
+        # A company of wmanager-server: the server passes its computers' logs to the tenant of its id
+        server_id=$(printf '%s' "$server_id" | tr 'A-F' 'a-f')
+        [[ $server_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+            die "the company's id on wmanager-server, as its page in the panel gives it (Logs): 8-4-4-4-12 hex digits ('$2')"
+        awk -v t="$server_id" '$2 == t { found = 1 } END { exit !found }' "$tenants" &&
+            die "the tenant $server_id is another company's already (./selfhosted.sh list)"
+        echo "$name $server_id" >> "$tenants"
+        grafana_company "$name" "$id" "$server_id"
+        echo "Company $name of wmanager-server: Loki tenant $server_id, where the server passes its computers' logs"
+        echo "(WMANAGER_LOKI_URL, set by this kit). No logins nor source: the computers hold none."
+        echo "Then: docker compose restart grafana"
+        return
+    fi
     local tenant
-    tenant=$(awk 'BEGIN { max = 1000 } $2 > max { max = $2 } END { print max + 1 }' "$tenants")
+    tenant=$(awk 'BEGIN { max = 1000 } $2 ~ /^[0-9]+$/ && $2 > max { max = $2 } END { print max + 1 }' "$tenants")
     local write reader
     write=$(openssl rand -hex 24)
     reader=$(openssl rand -hex 24)
     echo "$tenant $(hash_token "$write")" >> caddy/push-users
     echo "$tenant $(hash_token "$reader")" >> caddy/read-users
     echo "$name $tenant" >> "$tenants"
+    grafana_company "$name" "$id" "$tenant"
+    echo "Company $name: Loki tenant $tenant."
+    echo "Its configuration (pwsh tools/wm.ps1 $name config, the Loki questions):"
+    echo "  LokiUrl   https://$(domain)"
+    echo "  LokiUser  $tenant"
+    echo "  LokiToken $write"
+    echo "Read-only, for pwsh tools/wm.ps1 $name monitoring (the Grafana Cloud token question): $reader"
+    cmd_source "$name" quiet
+    echo "The tokens are shown only now (the server keeps their hashes). Then: docker compose restart caddy grafana"
+}
 
-    # Grafana: a Loki data source of the company's tenant, and the alert rules of ../grafana on it
+# Grafana: a Loki data source of the company's tenant, and the alert rules of ../grafana on it
+grafana_company() {
+    local name=$1 id=$2 tenant=$3
     cat > "grafana/provisioning/datasources/$id.yaml" <<EOF
 # The Loki tenant of $name (selfhosted.sh add-company)
 apiVersion: 1
@@ -309,14 +342,6 @@ for block in re.split(r'\n\s*- alert: ', text)[1:]:
             f'        annotations: {{summary: {q(summary)}}}']
 open(target, 'w').write('\n'.join(out) + '\n')
 PY
-    echo "Company $name: Loki tenant $tenant."
-    echo "Its configuration (pwsh tools/wm.ps1 $name config, the Loki questions):"
-    echo "  LokiUrl   https://$(domain)"
-    echo "  LokiUser  $tenant"
-    echo "  LokiToken $write"
-    echo "Read-only, for pwsh tools/wm.ps1 $name monitoring (the Grafana Cloud token question): $reader"
-    cmd_source "$name" quiet
-    echo "The tokens are shown only now (the server keeps their hashes). Then: docker compose restart caddy grafana"
 }
 
 # The company's management source: a folder the helper fills (rsync over ssh), served by Caddy to the computers with
@@ -324,6 +349,7 @@ PY
 cmd_source() {
     local name=$1 quiet=${2:-}
     known "$name" || die "no company $name here (./selfhosted.sh list)"
+    of_server "$name" && die "$name is a company of wmanager-server: its computers get what they run from the server, not a source"
     local id snippet
     id=$(slug "$name")
     snippet=caddy/sources/$id.caddy
@@ -437,6 +463,7 @@ cmd_list() {
         id=$(slug "$name")
         where="no source here (./selfhosted.sh source $name)"
         [[ -e caddy/sources/$id.caddy ]] && where="source https://$(domain)/source/$id"
+        of_server "$name" && where="of wmanager-server, its logs through the server"
         printf '%-20s Loki tenant %s, %s\n' "$name" "$tenant" "$where"
     done < "$tenants"
 }
@@ -445,7 +472,7 @@ cmd_list() {
 cmd=$1; shift
 case $cmd in
     init)        [[ $# -eq 0 ]] || die "usage: $0 init"; cmd_init ;;
-    add-company) [[ $# -eq 1 ]] || die "usage: $0 add-company <name>"; cmd_add_company "$1" ;;
+    add-company) [[ $# -ge 1 && $# -le 2 ]] || die "usage: $0 add-company <name> [<id on wmanager-server>]"; cmd_add_company "$@" ;;
     source)      [[ $# -eq 1 ]] || die "usage: $0 source <name>"; [[ -f .env ]] || die "run ./selfhosted.sh init first"; cmd_source "$1" ;;
     address)     [[ $# -eq 1 ]] || die "usage: $0 address <name>"; [[ -f .env ]] || die "run ./selfhosted.sh init first"; cmd_address "$1" ;;
     list)        cmd_list ;;
