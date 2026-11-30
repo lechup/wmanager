@@ -554,5 +554,6 @@
  "actions.update": "In de volgende staat wijzigen",
  "actions.remove": "Uit de volgende staat verwijderen",
  "actions.bounds": "Grenzen binnen die van de bibliotheek, 1 tot 60 uitvoeringen per uur en minstens één keuze uit elke lijst.",
- "actions.nogroups": "Kies de groepen waarvan de computers haar mogen uitvoeren."
+ "actions.nogroups": "Kies de groepen waarvan de computers haar mogen uitvoeren.",
+ "actions.notlibrary": "niet uit de bibliotheek van deze wmanager: ze kan alleen worden verwijderd"
 }

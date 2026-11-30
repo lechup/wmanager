@@ -13,7 +13,8 @@ func TestActions(t *testing.T) {
 		Params: []ActionParam{{Name: "delay", Min: n(0), Max: n(240)}}, PerHour: 2, Limit: 120}
 	scan := Action{Name: "defender-scan", Script: "actions/defender-scan.ps1", Groups: []string{"office"}, RunAs: "system",
 		Params: []ActionParam{{Name: "type", Choices: []string{"quick", "full"}}}, PerHour: 2, Limit: 14400}
-	files := map[string]string{"actions/restart.ps1": strings.Repeat("a", 64), "actions/defender-scan.ps1": strings.Repeat("b", 64)}
+	files := map[string]string{"actions/restart.ps1": strings.Repeat("a", 64), "actions/defender-scan.ps1": strings.Repeat("b", 64),
+		"groups/finance/x.ps1": strings.Repeat("c", 64)}
 	good := State{Actions: []Action{restart, scan}, Files: files}
 	if err := checkActions(&good); err != nil {
 		t.Fatal(err)
@@ -38,6 +39,8 @@ func TestActions(t *testing.T) {
 		"neither":                      func(a *Action) { a.Params[0].Min, a.Params[0].Max = nil, nil },
 		"a choice of free text":        func(a *Action) { a.Params = []ActionParam{{Name: "m", Choices: []string{"hello world"}}} },
 		"a parameter twice":            func(a *Action) { a.Params = append(a.Params, a.Params[0]) },
+		"another group's file":         func(a *Action) { a.Script = "groups/finance/x.ps1" },
+		"a choice like an option":      func(a *Action) { a.Params = []ActionParam{{Name: "m", Choices: []string{"-Force"}}} },
 	} {
 		if bad(edit) == nil {
 			t.Errorf("%s: taken", name)
@@ -72,7 +75,7 @@ func TestActions(t *testing.T) {
 	if f := st.FilesOf(View{Groups: []string{"office"}}); f["actions/restart.ps1"] == "" || f["actions/defender-scan.ps1"] != "" {
 		t.Errorf("the files of a computer of office: %v", f)
 	}
-	if f := st.FilesOf(View{Groups: []string{"finance"}}); len(f) != 0 {
+	if f := st.FilesOf(View{Groups: []string{"finance"}}); f["actions/restart.ps1"] != "" {
 		t.Errorf("the files of a computer of finance: %v", f)
 	}
 }

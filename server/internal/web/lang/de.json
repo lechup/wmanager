@@ -554,5 +554,6 @@
  "actions.update": "Im nächsten Zustand ändern",
  "actions.remove": "Aus dem nächsten Zustand entfernen",
  "actions.bounds": "Grenzen im Rahmen der Bibliothek, 1 bis 60 Läufe pro Stunde und mindestens eine Auswahl aus jeder Liste.",
- "actions.nogroups": "Wählen Sie die Gruppen, deren Computer sie ausführen dürfen."
+ "actions.nogroups": "Wählen Sie die Gruppen, deren Computer sie ausführen dürfen.",
+ "actions.notlibrary": "nicht aus der Bibliothek dieses wmanager: sie kann nur entfernt werden"
 }

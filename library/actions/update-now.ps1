@@ -4,5 +4,5 @@
 # wmanager-action-per-hour: 2
 # wmanager-action-limit: 60
 $ErrorActionPreference = 'Stop'
-Start-ScheduledTask -TaskName 'wmanager-Update'
+Start-ScheduledTask -TaskPath '\wmanager\' -TaskName 'wmanager-Update'
 Write-Output 'The update is started (wmanager-Update): its log is the computer''s update log.'

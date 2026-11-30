@@ -553,8 +553,9 @@ func (a *App) action(x verify.Action) string {
 	if x.RunAs == "user" {
 		runAs = a.t("state.action.user")
 	}
-	return show.Visible(a.t("state.action", x.Name, runAs, strings.Join(x.Groups, ", "), strings.Join(params, "; "), x.PerHour,
-		(time.Duration(x.Limit) * time.Second).String(), x.Script))
+	// What the state says shown with its letters visible; the sentence around it as translated
+	return a.t("state.action", show.Visible(x.Name), runAs, show.Visible(strings.Join(x.Groups, ", ")),
+		show.Visible(strings.Join(params, "; ")), x.PerHour, (time.Duration(x.Limit) * time.Second).String(), show.Visible(x.Script))
 }
 
 // keysOf is each person's keys in a state (none for no state), by the person's name: those shown by their

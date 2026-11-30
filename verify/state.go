@@ -499,7 +499,7 @@ func (d StateDraft) Check() error {
 	st := State{Format: Format, Type: TypeState, SignedAt: time.Unix(1, 0).UTC(), Company: zero, Admins: 1, Serial: 1,
 		Server: "https://wmanager.invalid", Release: d.Release, Computers: d.Computers, Default: d.Default,
 		DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings, Secrets: map[string]string{},
-		People: d.People}
+		People: d.People, Actions: d.Actions}
 	if st.Release == "" {
 		st.Release = zero
 	}

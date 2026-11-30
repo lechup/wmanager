@@ -554,5 +554,6 @@
  "actions.update": "Změnit v dalším stavu",
  "actions.remove": "Odebrat z dalšího stavu",
  "actions.bounds": "Meze v rámci knihovny, 1 až 60 spuštění za hodinu a aspoň jedna volba z každého seznamu.",
- "actions.nogroups": "Vyberte skupiny, jejichž počítače ji smějí spustit."
+ "actions.nogroups": "Vyberte skupiny, jejichž počítače ji smějí spustit.",
+ "actions.notlibrary": "není z knihovny tohoto wmanageru: lze ji jen odebrat"
 }

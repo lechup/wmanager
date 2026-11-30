@@ -554,5 +554,6 @@
  "actions.update": "Schimbă în starea următoare",
  "actions.remove": "Elimină din starea următoare",
  "actions.bounds": "Limite în cadrul celor ale bibliotecii, între 1 și 60 de rulări pe oră și cel puțin o alegere din fiecare listă.",
- "actions.nogroups": "Alege grupurile ale căror calculatoare o pot rula."
+ "actions.nogroups": "Alege grupurile ale căror calculatoare o pot rula.",
+ "actions.notlibrary": "nu e din biblioteca acestui wmanager: o poți doar elimina"
 }

@@ -554,5 +554,6 @@
  "actions.update": "Zmień w następnym stanie",
  "actions.remove": "Usuń z następnego stanu",
  "actions.bounds": "Granice w zakresie biblioteki, od 1 do 60 uruchomień na godzinę i co najmniej jeden wybór z każdej listy.",
- "actions.nogroups": "Wybierz grupy, których komputery mogą ją uruchomić."
+ "actions.nogroups": "Wybierz grupy, których komputery mogą ją uruchomić.",
+ "actions.notlibrary": "nie z biblioteki tego wmanagera: można ją tylko usunąć"
 }

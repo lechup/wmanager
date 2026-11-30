@@ -25,6 +25,7 @@ type ActionsPage struct {
 	Company accounts.Company
 	Next    statements.Next
 	Actions []verify.Action // in the next state
+	Other   []verify.Action // in the next state, not of this release's library (removable only)
 	Library []ActionChoice  // the library's, each with its bounds and, when in the state, its settings
 	Groups  []string        // the next state's
 	Flash   *Flash
@@ -37,6 +38,13 @@ type ActionChoice struct {
 	Widest verify.Action // the library's: the widest bounds
 	Now    verify.Action // as the next state has it, or the library's
 	There  bool
+	Params []ParamChoice // each of the library's parameters with what the next state gives it
+}
+
+// ParamChoice is a library action's parameter, with the bounds or choices the next state gives it (the library's
+// when it gives none).
+type ParamChoice struct {
+	Widest, Now verify.ActionParam
 }
 
 func (s *Server) actionsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -71,7 +79,21 @@ func (s *Server) showActions(w http.ResponseWriter, r *http.Request, ses auth.Se
 				ch.Now, ch.There = a, true
 			}
 		}
+		for _, wp := range widest.Params {
+			pc := ParamChoice{Widest: wp, Now: wp}
+			for _, np := range ch.Now.Params {
+				if np.Name == wp.Name && (np.Min != nil) == (wp.Min != nil) {
+					pc.Now = np
+				}
+			}
+			ch.Params = append(ch.Params, pc)
+		}
 		p.Library = append(p.Library, ch)
+	}
+	for _, a := range n.Draft.Actions {
+		if !slices.ContainsFunc(p.Library, func(ch ActionChoice) bool { return ch.Widest.Name == a.Name }) {
+			p.Other = append(p.Other, a)
+		}
 	}
 	s.render(w, r, f.status(), "state_actions", &ses, Page{Data: p})
 }

@@ -554,5 +554,6 @@
  "actions.update": "Modifica nello stato successivo",
  "actions.remove": "Rimuovi dallo stato successivo",
  "actions.bounds": "Limiti entro quelli della libreria, da 1 a 60 esecuzioni all'ora e almeno una scelta per ogni elenco.",
- "actions.nogroups": "Scegli i gruppi i cui computer possono eseguirla."
+ "actions.nogroups": "Scegli i gruppi i cui computer possono eseguirla.",
+ "actions.notlibrary": "non della libreria di questo wmanager: puoi solo rimuoverla"
 }

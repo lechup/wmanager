@@ -554,5 +554,6 @@
  "actions.update": "Alterar no próximo estado",
  "actions.remove": "Remover do próximo estado",
  "actions.bounds": "Limites dentro dos da biblioteca, de 1 a 60 execuções por hora e pelo menos uma escolha de cada lista.",
- "actions.nogroups": "Escolha os grupos cujos computadores a podem executar."
+ "actions.nogroups": "Escolha os grupos cujos computadores a podem executar.",
+ "actions.notlibrary": "não é da biblioteca deste wmanager: só pode ser removida"
 }

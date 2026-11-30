@@ -59,6 +59,9 @@ func (s *Server) showLibrary(w http.ResponseWriter, r *http.Request, ses auth.Se
 	}
 	p := LibraryPage{Company: c, Next: n, Group: g, Flash: f}
 	for _, it := range library.Items() {
+		if it.Kind == "action" { // the state's actions approved in advance, not a group's file
+			continue
+		}
 		row := LibraryRow{Item: it}
 		if cp, ok := copies[strings.ToLower(it.Name)]; ok {
 			row.Copy, row.Revision = cp.path, cp.revision

@@ -554,5 +554,6 @@
  "actions.update": "Change it in the next state",
  "actions.remove": "Remove it from the next state",
  "actions.bounds": "Bounds within the library's, 1 to 60 runs an hour, and at least one choice of each list.",
- "actions.nogroups": "Choose the groups whose computers may run it."
+ "actions.nogroups": "Choose the groups whose computers may run it.",
+ "actions.notlibrary": "not of this wmanager's library: it can only be removed"
 }

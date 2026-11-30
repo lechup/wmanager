@@ -13,7 +13,7 @@
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
   <input type="hidden" name="name" value="{{.Item.Name}}">
   <p>{{t "actions.groups"}} {{range $groups}}<label><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $it.Now.Groups .}} checked{{end}}> {{.}}</label> {{end}}</p>
-  {{range $i, $p := .Widest.Params}}{{$now := index $it.Now.Params $i}}
+  {{range .Params}}{{$p := .Widest}}{{$now := .Now}}
   <p>{{$p.Name}}: {{if $p.Min}}<label>{{t "actions.from"}} <input type="number" name="min_{{$p.Name}}" value="{{deref $now.Min}}" min="{{deref $p.Min}}" max="{{deref $p.Max}}"></label>
     <label>{{t "actions.to"}} <input type="number" name="max_{{$p.Name}}" value="{{deref $now.Max}}" min="{{deref $p.Min}}" max="{{deref $p.Max}}"></label>
   {{else}}{{range $p.Choices}}<label><input type="checkbox" name="choice_{{$p.Name}}" value="{{.}}"{{if has $now.Choices .}} checked{{end}}> {{.}}</label> {{end}}{{end}}</p>{{end}}
@@ -22,6 +22,11 @@
 </form>
 {{if .There}}<form method="post" action="/c/{{$id}}/state/action/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
   <input type="hidden" name="name" value="{{.Item.Name}}"><button>{{t "actions.remove"}}</button></form>{{end}}
+{{end}}
+{{range .Other}}
+<h2>{{.Name}} <span class="error">{{t "actions.notlibrary"}}</span></h2>
+<form method="post" action="/c/{{$id}}/state/action/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <input type="hidden" name="name" value="{{.Name}}"><button>{{t "actions.remove"}}</button></form>
 {{end}}
 {{end}}
 {{end}}

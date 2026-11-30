@@ -13,6 +13,7 @@
     'step.jobs_times'               = 'Orele sarcinilor'
     'step.event_tasks'              = 'Sarcinile scripturilor de eveniment'
     'step.inventory'                = 'Inventar'
+    'action.restart_message'        = 'wmanager: acest calculator repornește în {0} minute. Salvează-ți munca.'
     'step.packages'                 = 'Pachete'
     'step.privacy'                  = 'Confidențialitate'
     'step.group_scripts'            = 'Scripturile grupurilor'

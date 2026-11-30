@@ -554,5 +554,6 @@
  "actions.update": "Cambiar en el siguiente estado",
  "actions.remove": "Eliminar del siguiente estado",
  "actions.bounds": "Límites dentro de los de la biblioteca, de 1 a 60 ejecuciones por hora y al menos una opción de cada lista.",
- "actions.nogroups": "Elija los grupos cuyos equipos pueden ejecutarla."
+ "actions.nogroups": "Elija los grupos cuyos equipos pueden ejecutarla.",
+ "actions.notlibrary": "no es de la biblioteca de este wmanager: solo se puede eliminar"
 }

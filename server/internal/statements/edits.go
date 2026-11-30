@@ -78,6 +78,11 @@ func Groups(d verify.StateDraft) []Group {
 			get(g)
 		}
 	}
+	for _, a := range d.Actions {
+		for _, g := range a.Groups {
+			get(g)
+		}
+	}
 	for _, path := range slices.Sorted(maps.Keys(d.Files)) {
 		name, rest, ok := groupPath(path)
 		if !ok {
@@ -160,6 +165,9 @@ func RenameGroup(d *verify.StateDraft, from, to string) error {
 	for i := range d.People {
 		d.People[i].Groups = rename(d.People[i].Groups)
 	}
+	for i := range d.Actions {
+		d.Actions[i].Groups = rename(d.Actions[i].Groups)
+	}
 	files := map[string]string{}
 	for p, h := range d.Files {
 		if g, rest, ok := groupPath(p); ok && strings.EqualFold(g, from) {
@@ -194,6 +202,15 @@ func RemoveGroup(d *verify.StateDraft, name string) error {
 	}
 	for i := range d.People {
 		d.People[i].Groups = drop(d.People[i].Groups)
+	}
+	// An action approved in advance keeps its other groups; one left without any goes, with its script
+	for _, a := range slices.Clone(d.Actions) {
+		if left := drop(a.Groups); len(left) > 0 {
+			i := slices.IndexFunc(d.Actions, func(x verify.Action) bool { return x.Name == a.Name })
+			d.Actions[i].Groups = left
+		} else if err := RemoveAction(d, a.Name); err != nil {
+			return err
+		}
 	}
 	for p := range d.Files {
 		if g, _, ok := groupPath(p); ok && strings.EqualFold(g, name) {

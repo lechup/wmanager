@@ -44,7 +44,7 @@ const (
 var (
 	actionName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	paramName  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	choiceText = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,40}$`)
+	choiceText = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`)
 )
 
 // CheckActions checks a state's actions, as ParseState does (for the panel and the library's tests).
@@ -62,6 +62,9 @@ func checkActions(s *State) error {
 			return bad("state: an action's name %q bad or twice", a.Name)
 		}
 		seen[a.Name] = true
+		if a.Script != "actions/"+a.Name+".ps1" { // its own file: not another group's, which would reach its computers
+			return bad("state: action %s: its script is actions/%s.ps1, not %q", a.Name, a.Name, a.Script)
+		}
 		if _, ok := s.Files[a.Script]; !ok {
 			return bad("state: action %s: its script %q isn't among the files", a.Name, a.Script)
 		}
