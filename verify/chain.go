@@ -26,6 +26,8 @@ func (c *Chain) Current() *Admins { return c.Lists[len(c.Lists)-1] }
 type Signer struct {
 	Key  PublicKey
 	Name string
+	// Person is the state's person whose key it is, nil for an administrator's.
+	Person *Person
 }
 
 // checkSignedBy is checks 3 to 5 with a set of allowed keys: the assertion over the statement's hash, by one of
