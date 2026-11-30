@@ -81,12 +81,14 @@ type jobs struct {
 	waiting map[string]bool     // ids whose start time hasn't come: a timer runs them
 	running map[string]struct{} // ids running now
 	slots   chan struct{}
+	fetches chan struct{} // jobs fetching their script and secrets
 	wg      sync.WaitGroup
 }
 
 func (a *Agent) jobsState() *jobs {
 	a.jobsOnce.Do(func() {
-		a.jobs = &jobs{waiting: map[string]bool{}, running: map[string]struct{}{}, slots: make(chan struct{}, MaxRunning)}
+		a.jobs = &jobs{waiting: map[string]bool{}, running: map[string]struct{}{}, slots: make(chan struct{}, MaxRunning),
+			fetches: make(chan struct{}, 2)}
 	})
 	return a.jobs
 }
@@ -99,19 +101,21 @@ func (a *Agent) now() time.Time {
 }
 
 // loadJobs reads JobsFile once: none is no floor and nothing run; one that can't be read stops the jobs (a job run
-// before would run again). Under j.mu.
+// before would run again), and is read again at the next check (a lock held a while, say). Under j.mu.
 func (a *Agent) loadJobs(j *jobs) {
-	if j.loaded {
+	if j.loaded && j.broken == nil {
 		return
 	}
 	j.loaded = true
-	if err := read(a.Dir, JobsFile, &j.kept); err != nil {
-		j.kept = jobsKept{}
-		if !errors.Is(err, os.ErrNotExist) {
-			j.broken = err
+	var kept jobsKept
+	if err := read(a.Dir, JobsFile, &kept); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if j.broken == nil {
 			a.Log.Error("the jobs' record can't be read: no job runs until it can", "file", JobsFile, "err", err)
 		}
+		j.broken, j.kept = err, jobsKept{}
+		return
 	}
+	j.broken, j.kept = nil, kept
 	if j.kept.Seen == nil {
 		j.kept.Seen = map[string]time.Time{}
 	}
@@ -132,8 +136,13 @@ func (a *Agent) tellOrphans(ctx context.Context) {
 	j.orphans = nil
 	j.mu.Unlock()
 	for _, id := range orphans {
-		a.endRun(ctx, id, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
+		err := a.endRun(ctx, id, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
 		j.mu.Lock()
+		if err != nil || j.broken != nil { // told at the next round
+			j.orphans = append(j.orphans, id)
+			j.mu.Unlock()
+			continue
+		}
 		delete(j.kept.Running, id)
 		if err := write(a.Dir, JobsFile, &j.kept); err != nil {
 			a.Log.Warn("couldn't keep the jobs' record", "err", err)
@@ -295,7 +304,7 @@ func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) 
 	j := a.jobsState()
 	j.mu.Lock()
 	a.loadJobs(j)
-	if _, ok := j.kept.Seen[job.ID]; ok {
+	if _, ok := j.kept.Seen[job.ID]; ok || j.broken != nil {
 		j.mu.Unlock()
 		return
 	}
@@ -337,10 +346,22 @@ func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) 
 			a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: "the agent stopped before it ran"})
 			return
 		}
-		if again, _, why := a.checkJobAgain(s, true); again == nil {
-			a.Log.Warn("a job refused when its turn came", "job", job.ID, "why", why)
-			a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why})
-			return
+		for {
+			again, wait, why := a.checkJobAgain(s, true)
+			if again == nil {
+				a.Log.Warn("a job refused when its turn came", "job", job.ID, "why", why)
+				a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why})
+				return
+			}
+			if wait <= 0 {
+				break
+			}
+			select { // its start hasn't come (the clock went back meanwhile): it waits for it
+			case <-ctx.Done():
+				a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: "the agent stopped before it ran"})
+				return
+			case <-time.After(min(wait, time.Minute)):
+			}
 		}
 		a.runJob(ctx, job)
 	}()
@@ -361,16 +382,31 @@ func (a *Agent) runJob(ctx context.Context, job *verify.Job) {
 	} else if err != nil {
 		a.Log.Warn("couldn't tell the server a job starts; it runs", "job", job.ID, "err", err)
 	}
+	// Its script and secrets, 2 jobs' at a time (the server gives a computer 2 files at once), asked again while the
+	// server is busy
 	var script bytes.Buffer
-	if _, err := a.Client.File(ctx, job.Script, &script); err != nil {
-		fail("its script couldn't be fetched: " + err.Error())
+	var secrets map[string]string
+	j := a.jobsState()
+	select {
+	case j.fetches <- struct{}{}:
+	case <-ctx.Done():
+		fail("the agent stopped before it ran")
 		return
 	}
-	if h := sha256.Sum256(script.Bytes()); hex.EncodeToString(h[:]) != job.Script {
-		fail("its script isn't the one the job names")
-		return
+	err := a.retry(ctx, job, func() error {
+		script.Reset()
+		_, err := a.Client.File(ctx, job.Script, &script)
+		return err
+	})
+	switch h := sha256.Sum256(script.Bytes()); {
+	case err != nil:
+		err = fmt.Errorf("its script couldn't be fetched: %w", err)
+	case hex.EncodeToString(h[:]) != job.Script:
+		err = errors.New("its script isn't the one the job names")
+	default:
+		secrets, err = a.jobSecrets(ctx, job)
 	}
-	secrets, err := a.jobSecrets(ctx, job)
+	<-j.fetches
 	if err != nil {
 		fail(err.Error())
 		return
@@ -416,7 +452,12 @@ func (a *Agent) jobSecrets(ctx context.Context, job *verify.Job) (map[string]str
 	if st == nil {
 		return nil, errors.New("its secrets: no state held to check them against")
 	}
-	given, err := a.Client.JobSecrets(ctx, job.ID)
+	var given []client.Secret
+	err := a.retry(ctx, job, func() error {
+		var err error
+		given, err = a.Client.JobSecrets(ctx, job.ID)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("its secrets couldn't be fetched: %w", err)
 	}
@@ -437,9 +478,37 @@ func (a *Agent) jobSecrets(ctx context.Context, job *verify.Job) (map[string]str
 	return out, nil
 }
 
-func (a *Agent) endRun(ctx context.Context, job string, e client.RunEnd) {
-	if err := a.Client.EndRun(ctx, job, e); err != nil && client.Status(err) != http.StatusConflict {
+// endRun tells the server how a run ended: an error when it couldn't be told (not when the server has no such run).
+func (a *Agent) endRun(ctx context.Context, job string, e client.RunEnd) error {
+	err := a.Client.EndRun(ctx, job, e)
+	if err != nil && client.Status(err) != http.StatusConflict {
 		a.Log.Warn("couldn't tell the server how a job ended", "job", job, "err", err)
+		return err
+	}
+	return nil
+}
+
+// retry calls fn until it is done, or fails for good: a server busy (429), down (5xx) or out of reach is asked again,
+// a while later each time, until the job expires (by the agent's time) or the agent stops. A job's id is written down
+// before it runs: one failed for a passing reason would never run.
+func (a *Agent) retry(ctx context.Context, job *verify.Job, fn func() error) error {
+	wait := 2 * time.Second
+	for {
+		err := fn()
+		st := client.Status(err)
+		if err == nil || (st != 0 && st != http.StatusTooManyRequests && st < 500) {
+			return err
+		}
+		if !a.now().Add(wait).Before(job.Expires) {
+			return fmt.Errorf("%w (asked again until it expired)", err)
+		}
+		a.Log.Info("the server can't give a job's part now; asking again", "job", job.ID, "err", err, "in", wait)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(jitter(wait)):
+		}
+		wait = min(2*wait, time.Minute)
 	}
 }
 
@@ -476,13 +545,17 @@ type runOutput struct {
 	all     []string // the lines for the log, masked, up to logLines and logBytes
 	allSize int
 	more    int  // the lines past those
+	longest int  // the longest secret's value, in bytes
 	cut     bool // the server takes no more: the rest is only logged
 	stop    chan struct{}
 	done    chan struct{}
 }
 
 func newRunOutput(a *Agent, ctx context.Context, job string, secrets map[string]string) *runOutput {
-	o := &runOutput{a: a, ctx: ctx, job: job, secrets: secrets, stop: make(chan struct{}), done: make(chan struct{})}
+	o := &runOutput{a: a, ctx: ctx, job: job, secrets: secrets, stop: make(chan struct{}), done: make(chan struct{}), longest: 1}
+	for _, v := range secrets {
+		o.longest = max(o.longest, len(v))
+	}
 	go func() {
 		defer close(o.done)
 		t := time.NewTicker(flushEvery)
@@ -511,9 +584,16 @@ func (o *runOutput) add(text string) {
 		o.line(o.partial[:i])
 		o.partial = o.partial[i+1:]
 	}
-	if len(o.partial) > flushAt { // a line that doesn't end: given in parts
-		o.line(o.partial)
-		o.partial = ""
+	if len(o.partial) > flushAt { // a line that doesn't end: given in parts, a secret's value not cut in two
+		m := mask(o.partial, o.secrets)
+		cut := len(m) - (o.longest - 1)
+		for cut > 0 && cut < len(m) && !utf8.RuneStart(m[cut]) {
+			cut--
+		}
+		if cut > 0 {
+			o.line(m[:cut])
+			o.partial = m[cut:]
+		}
 	}
 	big := o.size >= flushAt
 	o.mu.Unlock()

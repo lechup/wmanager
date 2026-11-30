@@ -256,7 +256,7 @@ runs a job only when:
   for it (checked again then);
 - it hasn't run its id before: the id is written to `jobs.json` before the job starts (a job not written down
   doesn't run), and forgotten only when the floor is 60 days past the job's expiry. A `jobs.json` that can't be read
-  (only one that isn't there is empty) runs no job: one run before could run again.
+  (only one that isn't there is empty) runs no job: one run before could run again; it is read again at each check.
 
 A job waiting for one of the 4 places is checked again when its turn comes (it may have expired meanwhile, or its
 signer been removed).
@@ -270,7 +270,10 @@ POST /api/agent/v1/jobs/<id>/end         {"status": "done" | "failed" | "refused
 ```
 
 The script is checked against the job's hash, and each secret against the state held (a job without all its
-secrets doesn't run). At most 4 jobs run at once. On Windows (`winagent.JobRunner`) a job run as SYSTEM is Windows
+secrets doesn't run). They are fetched for 2 jobs at a time (the server gives a computer 2 files at once), and asked
+again while the server is busy (429), down (5xx) or out of reach, a while later each time, until the job expires: a
+job's id is written down before it runs, so one failed for a passing reason would never run. A job whose start the
+clock went back before while it waited for its place waits for it. At most 4 jobs run at once. On Windows (`winagent.JobRunner`) a job run as SYSTEM is Windows
 PowerShell on the script (written to the agent's folder for the run, with its BOM), its secrets as
 `WMANAGER_SECRET_<NAME>` in its environment (never on its command line), with `WMANAGER_JOB`; its output, standard
 and error as they come, read by lines in the console's code page, given the server at least every 2 seconds, whole
