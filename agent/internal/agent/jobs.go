@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -339,37 +341,39 @@ func (a *Agent) startJob(ctx context.Context, s verify.Signed, job *verify.Job) 
 			j.mu.Unlock()
 		}()
 		tell := context.WithoutCancel(ctx) // the end is told even as the agent stops
-		select {
-		case j.slots <- struct{}{}:
-			defer func() { <-j.slots }()
-		case <-ctx.Done():
-			a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: "the agent stopped before it ran"})
-			return
-		}
 		for {
+			select {
+			case j.slots <- struct{}{}:
+			case <-ctx.Done():
+				a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: "the agent stopped before it ran"})
+				return
+			}
 			again, wait, why := a.checkJobAgain(s, true)
 			if again == nil {
+				<-j.slots
 				a.Log.Warn("a job refused when its turn came", "job", job.ID, "why", why)
 				a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why})
 				return
 			}
 			if wait <= 0 {
-				break
+				a.runJob(ctx, s, job)
+				<-j.slots
+				return
 			}
-			select { // its start hasn't come (the clock went back meanwhile): it waits for it
+			<-j.slots // its start hasn't come (the clock went back meanwhile): it waits for it, its place free
+			select {
 			case <-ctx.Done():
 				a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: "the agent stopped before it ran"})
 				return
 			case <-time.After(min(wait, time.Minute)):
 			}
 		}
-		a.runJob(ctx, job)
 	}()
 }
 
 // runJob runs a job checked and written down: the server told, its script and secrets fetched and checked, the
 // output given as it comes, the end told.
-func (a *Agent) runJob(ctx context.Context, job *verify.Job) {
+func (a *Agent) runJob(ctx context.Context, s verify.Signed, job *verify.Job) {
 	start := time.Now()
 	tell := context.WithoutCancel(ctx) // the output and the end are told even as the agent stops
 	fail := func(why string) {
@@ -409,6 +413,15 @@ func (a *Agent) runJob(ctx context.Context, job *verify.Job) {
 	<-j.fetches
 	if err != nil {
 		fail(err.Error())
+		return
+	}
+	// Checked once more as it starts: the fetching may have taken until past its time
+	if again, wait, why := a.checkJobAgain(s, true); again == nil || wait > 0 {
+		if why == "" {
+			why = "its start is to come again by this computer's time"
+		}
+		a.Log.Warn("a job refused as it was to start", "job", job.ID, "why", why)
+		a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why, TookMs: time.Since(start).Milliseconds()})
 		return
 	}
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
@@ -488,6 +501,29 @@ func (a *Agent) endRun(ctx context.Context, job string, e client.RunEnd) error {
 	return nil
 }
 
+// passing says whether an error may pass: the server busy (429), down (5xx), or out of reach. A file that isn't its
+// hash, or too large, or any other answer, won't.
+func passing(err error) bool {
+	if st := client.Status(err); st != 0 {
+		return st == http.StatusTooManyRequests || st >= 500
+	}
+	var ue *url.Error
+	var ne net.Error
+	return errors.As(err, &ue) || errors.As(err, &ne)
+}
+
+// jobTime is the agent's time for its jobs: its clock, or its floor when that is later.
+func (a *Agent) jobTime() time.Time {
+	now := a.now()
+	j := a.jobsState()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.kept.Floor.After(now) {
+		return j.kept.Floor
+	}
+	return now
+}
+
 // retry calls fn until it is done, or fails for good: a server busy (429), down (5xx) or out of reach is asked again,
 // a while later each time, until the job expires (by the agent's time) or the agent stops. A job's id is written down
 // before it runs: one failed for a passing reason would never run.
@@ -495,11 +531,10 @@ func (a *Agent) retry(ctx context.Context, job *verify.Job, fn func() error) err
 	wait := 2 * time.Second
 	for {
 		err := fn()
-		st := client.Status(err)
-		if err == nil || (st != 0 && st != http.StatusTooManyRequests && st < 500) {
+		if err == nil || !passing(err) {
 			return err
 		}
-		if !a.now().Add(wait).Before(job.Expires) {
+		if !a.jobTime().Add(wait).Before(job.Expires) {
 			return fmt.Errorf("%w (asked again until it expired)", err)
 		}
 		a.Log.Info("the server can't give a job's part now; asking again", "job", job.ID, "err", err, "in", wait)
