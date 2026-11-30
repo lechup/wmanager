@@ -1,0 +1,237 @@
+package statements
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+)
+
+// The runs of the signed jobs (stage 5a, docs/agent.md "Single jobs"): one for each computer a job names, made
+// when it is kept (SubmitJob), handed to the computer at its poll while it waits, and told by the computer as it
+// goes. What the computer tells is only shown: it runs a job only when the job's signature and times check out.
+
+// MaxOutput is how much of a run's output the server keeps; the rest is cut (and said to be).
+const MaxOutput = 1 << 20
+
+// MaxDelivered is how many jobs a poll hands out at once (the rest at the next).
+const MaxDelivered = 20
+
+// The ends of a run as a computer tells them.
+const (
+	RunDone    = "done"    // it ran, exit code 0 or not
+	RunFailed  = "failed"  // it ran out of time, or couldn't be run
+	RunRefused = "refused" // the computer didn't run it: a check failed (the reason says which)
+)
+
+// ErrNoRun is a run that isn't this computer's, or isn't in the state the call needs.
+var ErrNoRun = errors.New("statements: no such run of a job for this computer")
+
+// Delivery is a job handed to a computer: its place in the order the jobs came, and the job, signed.
+type Delivery struct {
+	Seq    int64         `json:"seq"`
+	Signed verify.Signed `json:"signed"`
+}
+
+// addRuns makes the runs of a job being kept, one for each of its computers the company has.
+func addRuns(ctx context.Context, tx pgx.Tx, companyID string, j *verify.Job) error {
+	script, err := hex.DecodeString(j.Script)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script)
+	                       SELECT $1, $2, id, $3, $4 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
+		companyID, j.ID, j.Expires, script, j.Computers)
+	return err
+}
+
+// WaitingJobs are the jobs waiting for the computer, after the one it was handed last (after: its seq), not
+// expired by the server's clock (the computer checks with its own); a run whose time is past is marked expired.
+func WaitingJobs(ctx context.Context, s *store.Store, companyID, computerID string, after int64, now time.Time) ([]Delivery, error) {
+	out := []Delivery{}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'expired' WHERE company_id = $1 AND computer_id = $2
+		                             AND status = 'waiting' AND expires <= $3`, companyID, computerID, now); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT r.seq, st.signed FROM job_runs r
+		                            JOIN statements st ON st.company_id = r.company_id AND st.type = 'job' AND st.job = r.job
+		                            WHERE r.company_id = $1 AND r.computer_id = $2 AND r.status = 'waiting' AND r.seq > $3
+		                            ORDER BY r.seq LIMIT $4`, companyID, computerID, after, MaxDelivered)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d Delivery
+			var raw []byte
+			if err := rows.Scan(&d.Seq, &raw); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(raw, &d.Signed); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// StartRun is the computer telling it starts the run.
+func StartRun(ctx context.Context, s *store.Store, companyID, computerID, job string, now time.Time) error {
+	return runUpdate(ctx, s, `UPDATE job_runs SET status = 'running', started_at = $4
+	                            WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'waiting'`,
+		companyID, computerID, job, now)
+}
+
+// ErrOutputFull is a run whose output the server keeps no more of (MaxOutput): the computer stops giving it.
+var ErrOutputFull = errors.New("statements: the server keeps no more of this run's output")
+
+// RunOutput adds to the run's output what the computer says the script wrote (secrets masked on the computer), up to
+// MaxOutput: ErrOutputFull once it is cut (the part that fits kept).
+func RunOutput(ctx context.Context, s *store.Store, companyID, computerID, job, text string) error {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "?")
+	full := false // told after the transaction: the part that fits, and the mark, are kept
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var cut bool
+		err := tx.QueryRow(ctx, `UPDATE job_runs SET output = output || left($4, greatest(0, $5 - length(output))),
+		                           output_cut = length(output) + length($4) > $5
+		                         WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'running' AND NOT output_cut
+		                         RETURNING output_cut`, companyID, computerID, job, text, MaxOutput).Scan(&cut)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err := tx.QueryRow(ctx, `SELECT output_cut FROM job_runs WHERE company_id = $1 AND computer_id = $2 AND job = $3
+			                           AND status = 'running'`, companyID, computerID, job).Scan(&cut)
+			if err == nil && cut {
+				full = true
+				return nil
+			}
+			return ErrNoRun
+		}
+		full = cut
+		return err
+	})
+	if err == nil && full {
+		return ErrOutputFull
+	}
+	return err
+}
+
+// RunEnd is how a run ended, as the computer tells it.
+type RunEnd struct {
+	Status   string `json:"status"`              // RunDone, RunFailed or RunRefused
+	ExitCode *int   `json:"exit_code,omitempty"` // when it ran to its end
+	TookMs   int64  `json:"took_ms"`
+	Reason   string `json:"reason,omitempty"` // why it was refused, or failed
+}
+
+// EndRun is the computer telling how the run ended: refused before it started, or done or failed once it did (or
+// before the server heard it start).
+func EndRun(ctx context.Context, s *store.Store, companyID, computerID, job string, e RunEnd, now time.Time) error {
+	switch e.Status {
+	case RunDone, RunFailed, RunRefused:
+	default:
+		return fmt.Errorf("%w: a run ends done, failed or refused", ErrNoRun)
+	}
+	if e.TookMs < 0 {
+		e.TookMs = 0
+	}
+	reason := e.Reason
+	if len(reason) > 2000 {
+		reason = reason[:2000]
+	}
+	reason = strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", ""), "?")
+	return runUpdate(ctx, s, `UPDATE job_runs SET status = $4, exit_code = $5, took_ms = $6, reason = $7, ended_at = $8
+	                            WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status IN ('waiting', 'running')`,
+		companyID, computerID, job, e.Status, e.ExitCode, e.TookMs, reason, now)
+}
+
+func runUpdate(ctx context.Context, s *store.Store, sql string, args ...any) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, sql, args...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNoRun
+		}
+		return nil
+	})
+}
+
+// jobScript says whether the computer may fetch the file as the script of one of its jobs waiting or running.
+func jobScript(ctx context.Context, s *store.Store, companyID, computerID string, hash [32]byte) (bool, error) {
+	var ok bool
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job_runs WHERE company_id = $1 AND computer_id = $2 AND script = $3
+		                          AND status IN ('waiting', 'running'))`, companyID, computerID, hash[:]).Scan(&ok)
+	})
+	return ok, err
+}
+
+// JobSecrets are the values of the secrets a job of the computer's names (waiting or running): ErrNoRun for
+// another. The computer checks each against the hash its verified state has.
+func JobSecrets(ctx context.Context, s *store.Store, companyID, computerID, job string) ([]Secret, error) {
+	out := []Secret{}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT st.signed FROM job_runs r
+		                         JOIN statements st ON st.company_id = r.company_id AND st.type = 'job' AND st.job = r.job
+		                         WHERE r.company_id = $1 AND r.computer_id = $2 AND r.job = $3 AND r.status IN ('waiting', 'running')`,
+			companyID, computerID, job).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoRun
+		}
+		if err != nil {
+			return err
+		}
+		var signed verify.Signed
+		if err := json.Unmarshal(raw, &signed); err != nil {
+			return err
+		}
+		j, err := verify.ParseJob(signed.Statement)
+		if err != nil {
+			return err
+		}
+		// The values by the hashes the newest state has for these names (the computer checks them against its own)
+		var stRaw []byte
+		err = tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+		                          AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
+		                        ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&stRaw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		st, err := parsedState(stRaw)
+		if err != nil {
+			return err
+		}
+		for _, name := range j.Secrets {
+			h, err := hex.DecodeString(st.Secrets[name])
+			if err != nil || len(h) == 0 {
+				continue
+			}
+			sec := Secret{Name: name}
+			err = tx.QueryRow(ctx, `SELECT salt, value FROM secrets WHERE company_id = $1 AND hash = $2`, companyID, h).Scan(&sec.Salt, &sec.Value)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			out = append(out, sec)
+		}
+		return nil
+	})
+	return out, err
+}

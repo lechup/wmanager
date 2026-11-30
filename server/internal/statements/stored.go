@@ -181,7 +181,8 @@ func StoreFile(ctx context.Context, s *store.Store, dir, accountID, companyID st
 }
 
 // ComputerFile opens a file for a computer of the company: one the newest state (under the newest admin list, the
-// one the server offers) gives it (verify.State.FilesOf), from the database or, added with add-file, from dir. Any
+// one the server offers) gives it (verify.State.FilesOf), or the script of one of its jobs waiting or running, from
+// the database or, added with add-file, from dir. Any
 // other answers ErrNoFile, the same for a file the server doesn't have: a computer, or a key taken from one, gets
 // only its groups' files. It returns the file's size. The state is parsed once and kept (newestParsed): a computer
 // applying a state of many files asks for each.
@@ -192,19 +193,27 @@ func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerI
 		                           AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
 		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNoFile
+			return nil
 		}
 		return err
 	})
 	if err != nil {
 		return nil, 0, err
 	}
-	st, err := parsedState(raw)
-	if err != nil {
-		return nil, 0, err
+	given := false
+	if raw != nil {
+		st, err := parsedState(raw)
+		if err != nil {
+			return nil, 0, err
+		}
+		given = slices.Contains(slices.Collect(maps.Values(st.FilesOf(st.ViewOf(computerID)))), hex.EncodeToString(hash[:]))
 	}
-	want := hex.EncodeToString(hash[:])
-	if !slices.Contains(slices.Collect(maps.Values(st.FilesOf(st.ViewOf(computerID)))), want) {
+	if !given { // or the script of one of its jobs
+		if given, err = jobScript(ctx, s, companyID, computerID, hash); err != nil {
+			return nil, 0, err
+		}
+	}
+	if !given {
 		return nil, 0, ErrNoFile
 	}
 	var content []byte

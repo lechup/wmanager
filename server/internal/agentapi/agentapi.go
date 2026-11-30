@@ -94,6 +94,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
 	mux.HandleFunc("GET "+Prefix+"secrets", a.signed(a.secrets))
+	mux.HandleFunc("POST "+Prefix+"jobs/{job}/start", a.signed(a.runStart))
+	mux.HandleFunc("POST "+Prefix+"jobs/{job}/output", a.signed(a.runOutput))
+	mux.HandleFunc("POST "+Prefix+"jobs/{job}/end", a.signed(a.runEnd))
 	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
 		a.signed(a.inventory)))
@@ -114,6 +117,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"inventory" { // a day's report
 			limit = inventory.MaxSize
+		}
+		if pattern == "POST "+Prefix+"jobs/{job}/output" { // a chunk of a run's output
+			limit = MaxOutputChunk
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
@@ -398,11 +404,21 @@ type news struct {
 	Lists    []verify.Signed `json:"lists"`
 	State    *verify.Signed  `json:"state"`
 	SendHeld bool            `json:"send_held,omitzero"`
-	Time     time.Time       `json:"time"`
+	// Jobs are the signed jobs waiting for the computer, after the one it was handed last (the poll's "jobs"; only
+	// for an agent that says it, which runs them)
+	Jobs []statements.Delivery `json:"jobs,omitzero"`
+	Time time.Time             `json:"time"`
 }
 
-func (a *API) news(ctx context.Context, company string, lists int, held verify.Position) (news, bool, error) {
+func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter int64) (news, bool, error) {
+	company := c.Company
 	n := news{Lists: []verify.Signed{}}
+	if jobsAfter >= 0 {
+		var err error
+		if n.Jobs, err = statements.WaitingJobs(ctx, a.Store, company, c.ID, jobsAfter, a.Auth.Now()); err != nil {
+			return n, false, err
+		}
+	}
 	after, err := chains.After(ctx, a.Store, company, lists)
 	if err != nil {
 		return n, false, err
@@ -413,7 +429,7 @@ func (a *API) news(ctx context.Context, company string, lists int, held verify.P
 	if n.State, err = statements.NewerThan(ctx, a.Store, company, held); err != nil {
 		return n, false, err
 	}
-	return n, len(n.Lists) > 0 || n.State != nil, nil
+	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0, nil
 }
 
 // poll answers at once with news for the computer's company, or after PollFor with nothing new.
@@ -427,6 +443,13 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	held := verify.Position{Admins: admins, Serial: serial}
+	jobsAfter := int64(-1) // an agent that doesn't say "jobs" runs none: it is handed none
+	if q.Has("jobs") {
+		if jobsAfter, err1 = strconv.ParseInt(q.Get("jobs"), 10, 64); err1 != nil || jobsAfter < 0 {
+			fail(w, http.StatusBadRequest, "jobs is a number")
+			return
+		}
+	}
 	release, ok := a.pollSlot(c.ID)
 	if !ok {
 		fail(w, http.StatusTooManyRequests, "this computer has its polls waiting already")
@@ -463,7 +486,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		n, any, err := a.news(r.Context(), c.Company, lists, held)
+		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter)
 		if err != nil {
 			a.failErr(w, r, err)
 			return
@@ -614,7 +637,17 @@ func (a *API) secrets(w http.ResponseWriter, r *http.Request, c computers.Comput
 		a.secretsNow--
 		a.mu.Unlock()
 	}()
-	list, err := statements.ComputerSecrets(r.Context(), a.Store, c.Company, c.ID)
+	var list []statements.Secret
+	var err error
+	if job := r.URL.Query().Get("job"); job != "" { // the secrets a job of the computer's names
+		list, err = statements.JobSecrets(r.Context(), a.Store, c.Company, c.ID, job)
+	} else {
+		list, err = statements.ComputerSecrets(r.Context(), a.Store, c.Company, c.ID)
+	}
+	if errors.Is(err, statements.ErrNoRun) {
+		fail(w, http.StatusNotFound, "no such job of this computer's waiting or running")
+		return
+	}
 	if err != nil {
 		a.failErr(w, r, err)
 		return

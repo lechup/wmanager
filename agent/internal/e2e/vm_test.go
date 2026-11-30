@@ -287,6 +287,30 @@ func TestOnWindowsVM(t *testing.T) {
 		t.Fatalf("the inventory: %+v", inv)
 	}
 
+	// A signed job, as SYSTEM: handed at the poll, run with its secret; its output (masked, an accented letter read
+	// through the console's code page) and its exit code on the server
+	jobScript := srv.File(admin, company, []byte("Write-Output \"job as $env:USERNAME, the secret: $env:WMANAGER_SECRET_WIFI\"\n"+
+		"Write-Output 'café'\nWrite-Error 'to the error stream'\nexit 7\n"))
+	jobID := strings.Repeat("ab", 16)
+	jobAt := srv.Now().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: jobAt, Company: companyHex, ID: jobID,
+		Computers: []string{computer}, Script: jobScript, RunAs: "system", Secrets: []string{"Wifi"}, StartAfter: jobAt,
+		Expires: jobAt.Add(time.Hour), Limit: 120})
+	js, _ := key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(admin, company, js)
+	var jr servertest.Run
+	for i := 0; i < 60; i++ {
+		if jr = srv.JobRun(company, jobID, computer); jr.Status == "done" || jr.Status == "failed" || jr.Status == "refused" {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Logf("the job: %s %v %q %s", jr.Status, jr.ExitCode, jr.Output, jr.Reason)
+	if jr.Status != "done" || jr.ExitCode == nil || *jr.ExitCode != 7 || !strings.Contains(jr.Output, "the secret: ***") ||
+		strings.Contains(jr.Output, "wifi-from-the-state") || !strings.Contains(jr.Output, "café") || !strings.Contains(jr.Output, "to the error stream") {
+		t.Fatalf("the signed job: %+v", jr)
+	}
+
 	// An older copy put back is refused: state 3 applied, then state 2's put back
 	ssh(`Copy-Item "$env:ProgramData\wmanager\state\managed\state.json" C:\wmtest\state2.json`)
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),

@@ -223,6 +223,41 @@ func (s *Server) SubmitState(account, company string, signed verify.Signed) {
 	s.panel.Hub.Notify(company)
 }
 
+// SubmitJob keeps a job of the company signed by one of its administrators, as wmanager-sign sends it (its runs made
+// for its computers), and wakes the agents' polls.
+func (s *Server) SubmitJob(account, company string, signed verify.Signed) {
+	s.t.Helper()
+	if err := statements.SubmitJob(context.Background(), s.Store, account, company, signed, ""); err != nil {
+		s.t.Fatal(err)
+	}
+	s.panel.Hub.Notify(company)
+}
+
+// Run is a run of a job on a computer, as the server keeps it.
+type Run struct {
+	Status, Reason, Output string
+	ExitCode               *int
+}
+
+// JobRun is the run of the job on the computer ("" Status: none).
+func (s *Server) JobRun(company, job, computer string) Run {
+	s.t.Helper()
+	var r Run
+	err := s.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(context.Background(), `SELECT status, reason, output, exit_code FROM job_runs
+		                                          WHERE company_id = $1 AND job = $2 AND computer_id = $3`, company, job, computer).
+			Scan(&r.Status, &r.Reason, &r.Output, &r.ExitCode)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r
+}
+
 // Secret is a secret's value as wmanager-sign gives it, with its salt.
 type Secret struct {
 	Name        string

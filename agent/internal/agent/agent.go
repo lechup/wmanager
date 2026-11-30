@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
@@ -143,12 +144,35 @@ type Agent struct {
 	// nil keeps them as they are.
 	Protect   func([]byte) ([]byte, error)
 	Unprotect func([]byte) ([]byte, error)
+	// Runner runs the signed jobs (stage 5a); nil runs none, and the server hands none.
+	Runner Runner
+	// Clock is the agent's time for the jobs' checks (time.Now when nil; tests set it).
+	Clock func() time.Time
 
 	shipAt   time.Time  // when the outbox was last given the server
 	reported time.Time  // the time of the inventory last given the server (its file's)
 	mu       sync.Mutex // one Step at a time
 	chain    *verify.Chain
 	sentHeld string // the held state given to the server when it asked, once each
+	// view is the chain and the state held, for the jobs' checks without the poll's lock
+	view     atomic.Pointer[heldView]
+	jobsOnce sync.Once
+	jobs     *jobs
+}
+
+// heldView is the chain and the state held (nil when none), as last taken.
+type heldView struct {
+	chain *verify.Chain
+	state *verify.State
+}
+
+// setView keeps the chain and the state held for the jobs' checks.
+func (a *Agent) setView(chain *verify.Chain, held Held) {
+	v := &heldView{chain: chain}
+	if held.State != nil {
+		v.state, _ = verify.ParseState(held.State.Statement)
+	}
+	a.view.Store(v)
 }
 
 // Load reads the agent's folder and checks what it holds again: the chain from its first list (the company's id),
@@ -190,6 +214,7 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 		}
 	}
 	a.chain = chain
+	a.setView(chain, a.Held)
 	c, err := client.New(a.Identity.Server, key)
 	if err != nil {
 		return nil, err
@@ -245,7 +270,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		heldHash = statementHash(*a.Held.State)
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
-		verify.Position{Admins: ap.Admins, Serial: ap.Serial})
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter())
 	if err != nil {
 		return false, err
 	}
@@ -258,7 +283,10 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 			a.sentHeld = heldHash
 		}
 	}
-	return a.take(n)
+	took, err := a.take(n)
+	// The jobs after what came with them (a new admin list, a state with the person's rights) is taken
+	a.takeJobs(ctx, n.Jobs)
+	return took, err
 }
 
 // take takes the news that checks, and keeps it: the chain and what is held change only once it is written.
@@ -297,12 +325,16 @@ func (a *Agent) take(n *client.News) (bool, error) {
 			a.Log.Info("state taken", "serial", held.Serial, "admins", held.Admins)
 		}
 		a.chain, a.Held = chain, held
+		a.setView(chain, held)
 	}
 	if len(refused) > 0 {
 		return changed, fmt.Errorf("%w: %w", ErrRefused, errors.Join(refused...))
 	}
 	return changed, nil
 }
+
+// StopJobsWait is how long Run waits, stopping, for the jobs running to end and tell the server.
+const StopJobsWait = 20 * time.Second
 
 // How long Run waits after a failure: a refused answer would come again at once, a server down or overloaded
 // shouldn't be asked again and again.
@@ -337,6 +369,8 @@ func sleep(ctx context.Context, d time.Duration) {
 // each poll while it isn't yet; one that can't be (a file the server withholds, a disk full) is tried again,
 // twice as long after each failure, while the polls go on: a newer state may come in its place.
 func (a *Agent) Run(ctx context.Context) error {
+	// Stopping, the jobs running are ended and tell it (a while for that)
+	defer a.waitJobs(StopJobsWait)
 	fails, applyFails := 0, 0
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once

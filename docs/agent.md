@@ -93,13 +93,15 @@ by another that has the same key enrolled.
 GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin list>&serial=<its serial>
     &held_hash=<the SHA-256 of its statement>
     &applied_admins=<the admin list of the state its verified copy has>&applied_serial=<its serial>
+    &jobs=<the seq of the job handed last>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
 held, a state after the one held: under a later admin list, or the same with a higher serial; only one under the
 newest list, the only kind the computer takes), else after up to 50 seconds, with nothing new. A computer has at most two polls
 waiting at once. The answer is
-`{"lists": [...], "state": <signed state or null>, "time": "<server time>"}`. The agent checks everything in it
+`{"lists": [...], "state": <signed state or null>, "jobs": [{"seq": <n>, "signed": <signed job>}], "time": "<server time>"}`
+(`jobs` only to an agent that says `jobs`: [Single jobs](#single-jobs)). The agent checks everything in it
 itself; the server's time is only for the agent's display and logs. Each request marks the computer's **last
 contact**, which the panel shows and Grafana watches. What the computer says it holds and has applied is kept (only
 when it changes, every 10 seconds at most) and shown on the company's page ("holds 3, runs 2" for a computer that
@@ -237,12 +239,62 @@ doesn't check (a newer state's, or a hacked server's), isn't text, or that the s
 logged once, and a script that declares it doesn't run; a value kept for the state before that the new one names
 unchanged stays. A server that doesn't know this request (an older one) gives none.
 
+## Single jobs
+
+Stage 5a (docs/architecture.md, Single jobs). When a job is kept (`wmanager-sign`'s `job`), the server makes its
+**runs**, one for each computer it names, and hands each computer its jobs waiting at its polls, after the `seq` the
+agent asks after (a poll with them answers at once; the next asks after them; an agent started anew asks after 0, and
+is handed those still waiting). A run's time past by the server's clock is marked expired and not handed. The agent
+runs a job only when:
+
+- it checks against the chain held: signed under the newest admin list by an administrator, or by a person with the
+  right `jobs` whose units hold every computer it names, and who may use every secret it names (the state held);
+- it names this computer;
+- its time has come and isn't past: the agent's time is at least the newest signing time of the jobs it has checked
+  and of the state it holds (its **floor**, in `jobs.json`), so a clock set back doesn't bring an expired job back;
+  the floor rises only from what was signed at most 24 hours ahead of the clock. A job whose start hasn't come waits
+  for it (checked again then);
+- it hasn't run its id before: the id is written to `jobs.json` before the job starts (a job not written down
+  doesn't run), and forgotten only when the floor is 60 days past the job's expiry. A `jobs.json` that can't be read
+  (only one that isn't there is empty) runs no job: one run before could run again; it is read again at each check.
+
+A job waiting for one of the 4 places is checked again when its turn comes (it may have expired meanwhile, or its
+signer been removed).
+
+```
+POST /api/agent/v1/jobs/<id>/start       409: the server doesn't have it waiting (the job isn't run)
+GET  /api/agent/v1/files/<script hash>   the job's script (a computer fetches a job's while it waits or runs)
+GET  /api/agent/v1/secrets?job=<id>      the values of the secrets it names
+POST /api/agent/v1/jobs/<id>/output      its output as it comes (text, at most 64 KB at once)
+POST /api/agent/v1/jobs/<id>/end         {"status": "done" | "failed" | "refused", "exit_code": n, "took_ms": n, "reason": "..."}
+```
+
+The script is checked against the job's hash, and each secret against the state held (a job without all its
+secrets doesn't run). They are fetched for 2 jobs at a time (the server gives a computer 2 files at once), and asked
+again while the server is busy (429), down (5xx) or out of reach, a while later each time, until the job expires: a
+job's id is written down before it runs, so one failed for a passing reason would never run. A job whose start the
+clock went back before while it waited for its place waits for it. At most 4 jobs run at once. On Windows (`winagent.JobRunner`) a job run as SYSTEM is Windows
+PowerShell on the script (written to the agent's folder for the run, with its BOM), its secrets as
+`WMANAGER_SECRET_<NAME>` in its environment (never on its command line), with `WMANAGER_JOB`; its output, standard
+and error as they come, read by lines in the console's code page, given the server at least every 2 seconds, whole
+lines with the secrets' values masked (`***`, the longest first, and as the console's code page writes them);
+at its time limit the script and what it started are ended
+(`taskkill /T`): "failed". A job run as the signed-in user isn't run by this version yet ("failed", saying so). The
+end is told with the exit code ("done", whatever the code) and the time taken; a job refused says why (the check
+that failed). The server keeps 1 MB of a run's output, then answers 413 and the agent gives no more. The output (up to 20,000
+lines or 2 MB) and the end go to Loki too, as a group job's lines (`job="signed-job"`, `task` the job's id). The
+agent stopping (the computer shutting down, the agent stopped or updated) ends the jobs running and waits 20 seconds
+for them to tell it ("failed", saying so); a job it couldn't tell of (a crash) is told when the agent starts again
+(the jobs started are in `jobs.json` until they end). What the computer tells is only shown; it is the signature that the
+agent checks.
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
 computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the
 newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied
-([The verified copy](#the-verified-copy)). The key isn't there: it is in the TPM. Everything in the folder is checked again when the agent
+([The verified copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single
+jobs](#single-jobs)). The key isn't there: it is in the TPM. Everything in the folder is checked again when the agent
 starts: the chain from its first list, which is the company's id, the state against the chain, and the key against
 the computer's id.
 
