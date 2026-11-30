@@ -70,6 +70,7 @@ type JobRun struct {
 	Script  []byte            // checked against the job's hash
 	RunAs   string            // "system" or "user"
 	Expires time.Time         // a job run as the user waits for a person to sign in until then
+	Params  map[string]string // an action's parameters, checked: WMANAGER_PARAM_<NAME> in its environment
 	Secrets map[string]string // by the state's names, checked against its hashes
 	Limit   time.Duration
 }
@@ -82,6 +83,8 @@ type jobsKept struct {
 	Running map[string]time.Time `json:"running,omitempty"`
 	// Stopped are the jobs a signed stop for this computer named before they ran (or came): refused when they do.
 	Stopped map[string]keptStop `json:"stopped,omitempty"`
+	// Actions are the runs of the actions approved in advance: each one's in the last hour, the requests taken.
+	Actions actionRecord `json:"actions,omitzero"`
 }
 
 // keptStop is who signed a stop (an administrator, or a person: their name), kept until the job it names can't run.
@@ -110,6 +113,7 @@ type jobs struct {
 	kept     jobsKept
 	after    int64                         // the seq of the job handed last
 	stops    int64                         // the seq of the stop handed last
+	actions  int64                         // the seq of the action handed last
 	signers  map[string]verify.Signer      // who signed the jobs checked (for a person's stop: only their own jobs)
 	cancels  map[string]context.CancelFunc // the jobs running: ended by a stop
 	stopped  map[string]string             // the jobs running a stop ended: by whom
@@ -176,7 +180,17 @@ func (a *Agent) tellOrphans(ctx context.Context) {
 	j.orphans = nil
 	j.mu.Unlock()
 	for _, id := range orphans {
-		err := a.endRun(ctx, id, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
+		kind, run := client.Jobs, id
+		if rest, ok := strings.CutPrefix(id, "action:"); ok { // an action's run
+			kind, run = client.Actions, rest
+		}
+		err := a.Client.EndRunOf(ctx, kind, run, client.RunEnd{Status: "failed", Reason: "the agent stopped while it ran (the computer shut down, or the agent was stopped or updated): it was cut short"})
+		if client.Status(err) == http.StatusConflict {
+			err = nil // the server has it ended already
+		}
+		if err != nil {
+			a.Log.Warn("couldn't tell the server of a run cut short; told at the next round", "kind", kind, "id", run, "err", err)
+		}
 		j.mu.Lock()
 		if err != nil || j.broken != nil { // told at the next round
 			j.orphans = append(j.orphans, id)
@@ -755,6 +769,7 @@ const (
 type runOutput struct {
 	a       *Agent
 	ctx     context.Context
+	kind    string // client.Jobs or client.Actions
 	job     string
 	secrets map[string]string
 	send    sync.Mutex // one flush at a time: the chunks reach the server in order
@@ -772,7 +787,12 @@ type runOutput struct {
 }
 
 func newRunOutput(a *Agent, ctx context.Context, job string, secrets map[string]string) *runOutput {
-	o := &runOutput{a: a, ctx: ctx, job: job, secrets: secrets, stop: make(chan struct{}), done: make(chan struct{}), longest: 1}
+	return newRunOutputOf(a, ctx, client.Jobs, job, secrets)
+}
+
+// newRunOutputOf is newRunOutput for a run of the kind (a job's or an action's).
+func newRunOutputOf(a *Agent, ctx context.Context, kind, job string, secrets map[string]string) *runOutput {
+	o := &runOutput{a: a, ctx: ctx, kind: kind, job: job, secrets: secrets, stop: make(chan struct{}), done: make(chan struct{}), longest: 1}
 	for _, v := range secrets {
 		o.longest = max(o.longest, len(v))
 	}
@@ -859,7 +879,7 @@ func (o *runOutput) flush(last bool) {
 		for n < len(text) && !utf8.RuneStart(text[n]) {
 			n--
 		}
-		err := o.a.Client.RunOutput(o.ctx, o.job, text[:n])
+		err := o.a.Client.RunOutputOf(o.ctx, o.kind, o.job, text[:n])
 		if client.Status(err) == http.StatusRequestEntityTooLarge { // the server keeps no more of it
 			o.mu.Lock()
 			o.cut = true

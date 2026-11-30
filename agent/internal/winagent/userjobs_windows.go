@@ -88,6 +88,9 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	for name, v := range j.Secrets {
 		env = append(env, "WMANAGER_SECRET_"+strings.ToUpper(name)+"="+v)
 	}
+	for name, v := range j.Params { // an action's, checked against its signed bounds
+		env = append(env, "WMANAGER_PARAM_"+strings.ToUpper(name)+"="+v)
+	}
 	var block []uint16
 	for _, kv := range env {
 		block = append(block, utf16.Encode([]rune(kv))...)

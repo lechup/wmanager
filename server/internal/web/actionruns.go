@@ -1,0 +1,178 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/verify"
+)
+
+// The actions approved in advance started from the panel (stage 5b): for an administrator, each action of the newest
+// state with the computers it is for and its parameters' bounds, started with one click, without a key; the
+// company's newest runs of them, for its members.
+
+// ActionRunsPage is the actions to start and the newest runs.
+type ActionRunsPage struct {
+	Company accounts.Company
+	IsAdmin bool
+	Actions []ActionStart
+	Runs    []ActionRunRow
+	Started string // a run just started: its id
+	Error   string
+	Refresh bool
+	Next    int  // the reload's count, for the next
+	Stopped bool // reloaded MaxReloads times: no more
+}
+
+// ActionStart is an action of the newest state, with the computers it is for.
+type ActionStart struct {
+	verify.Action
+	Computers []verify.Computer
+}
+
+// ActionRunRow is a run with its computer's name and its parameters as shown.
+type ActionRunRow struct {
+	statements.ActionRun
+	Name, Params, Took, Exit string
+}
+
+func (s *Server) actionRunsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	started := r.URL.Query().Get("started")
+	if len(started) != 32 || strings.Trim(started, "0123456789abcdef") != "" {
+		started = ""
+	}
+	s.showActionRuns(w, r, ses, ActionRunsPage{Started: started, Error: r.URL.Query().Get("error")})
+}
+
+func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth.Session, p ActionRunsPage) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	p.Company, p.IsAdmin = c, c.Role == "admin"
+	if !slices.Contains([]string{"", "actionruns.notforthem", "actionruns.badparams", "actionruns.toooften", "actionruns.noaction"}, p.Error) {
+		p.Error = ""
+	}
+	if p.IsAdmin {
+		if st, err := s.newestState(r, ses, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		} else if st != nil {
+			for _, a := range st.Actions {
+				as := ActionStart{Action: a}
+				for _, pc := range st.Computers {
+					if a.MayRun(st.ViewOf(pc.ID).Groups) {
+						as.Computers = append(as.Computers, pc)
+					}
+				}
+				slices.SortFunc(as.Computers, func(x, y verify.Computer) int { return strings.Compare(x.Name, y.Name) })
+				p.Actions = append(p.Actions, as)
+			}
+		}
+	}
+	runs, err := statements.ActionRunsOf(r.Context(), s.Store, ses.AccountID, c.ID, "", s.Auth.Now())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	names := map[string]string{}
+	if list, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID); err == nil {
+		for _, pc := range list {
+			names[pc.ID] = pc.Name
+		}
+	}
+	for _, ru := range runs {
+		row := ActionRunRow{ActionRun: ru, Name: names[ru.Computer]}
+		var ps []string
+		for _, k := range slices.Sorted(func(yield func(string) bool) {
+			for k := range ru.Params {
+				if !yield(k) {
+					return
+				}
+			}
+		}) {
+			ps = append(ps, k+"="+ru.Params[k])
+		}
+		row.Params = strings.Join(ps, " ")
+		if ru.TookMs != nil && ru.EndedAt != nil {
+			row.Took = strconv.FormatFloat(float64(*ru.TookMs)/1000, 'f', 1, 64) + " s"
+		}
+		if ru.ExitCode != nil {
+			row.Exit = strconv.Itoa(*ru.ExitCode)
+		}
+		// The run just started reloads the page while it may change: not past its wait and the longest time limit
+		// (a computer gone silent leaves its run running), MaxReloads times at most
+		if (ru.Status == "waiting" || ru.Status == "running") && ru.ID == p.Started &&
+			s.Auth.Now().Before(ru.RequestedAt.Add(statements.ActionWait+24*time.Hour)) {
+			p.Refresh = true
+		}
+		p.Runs = append(p.Runs, row)
+	}
+	reloads, _ := strconv.Atoi(r.URL.Query().Get("r"))
+	if p.Refresh && reloads >= MaxReloads {
+		p.Refresh, p.Stopped = false, true
+	}
+	p.Next = reloads + 1
+	s.render(w, r, http.StatusOK, "actions", &ses, Page{Data: p})
+}
+
+// startAction starts an action of the newest state on the computers chosen, with the parameters given (the server's
+// checks spare the computers a request they would refuse; they check it all again).
+func (s *Server) startAction(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	if c.Role != "admin" {
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	params := map[string]string{}
+	for k, v := range r.PostForm {
+		if name, ok := strings.CutPrefix(k, "param_"); ok && len(v) == 1 {
+			params[name] = strings.TrimSpace(v[0])
+		}
+	}
+	back := "/c/" + c.ID + "/actions"
+	id, err := statements.StartAction(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("action"), r.PostForm["computers"],
+		params, s.Auth.Now())
+	switch {
+	case errors.Is(err, statements.ErrNotForThem):
+		http.Redirect(w, r, back+"?error=actionruns.notforthem", http.StatusSeeOther)
+	case errors.Is(err, statements.ErrActionParam):
+		http.Redirect(w, r, back+"?error=actionruns.badparams", http.StatusSeeOther)
+	case errors.Is(err, statements.ErrTooOften):
+		http.Redirect(w, r, back+"?error=actionruns.toooften", http.StatusSeeOther)
+	case errors.Is(err, statements.ErrNoStateAction):
+		http.Redirect(w, r, back+"?error=actionruns.noaction", http.StatusSeeOther)
+	case errors.Is(err, statements.ErrNotAdmin), errors.Is(err, statements.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		s.Hub.Notify(c.ID) // the computers' polls: at once
+		http.Redirect(w, r, back+"?started="+id, http.StatusSeeOther)
+	}
+}

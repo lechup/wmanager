@@ -555,5 +555,20 @@
  "actions.remove": "Elimină din starea următoare",
  "actions.bounds": "Limite în cadrul celor ale bibliotecii, între 1 și 60 de rulări pe oră și cel puțin o alegere din fiecare listă.",
  "actions.nogroups": "Alege grupurile ale căror calculatoare o pot rula.",
- "actions.notlibrary": "nu e din biblioteca acestui wmanager: o poți doar elimina"
+ "actions.notlibrary": "nu e din biblioteca acestui wmanager: o poți doar elimina",
+ "company.actions": "Acțiuni aprobate dinainte: repornire, scanare, reîmprospătare, dintr-un clic",
+ "actionruns.title": "Acțiuni aprobate dinainte",
+ "actionruns.intro": "Fiecare acțiune pe care o enumeră starea firmei, pornită dintr-un clic, fără cheie: un calculator o rulează doar pentru grupurile sale, cu parametri în limitele semnate în stare și nu mai des decât permit rulările ei pe oră.",
+ "actionruns.started": "Pornită: calculatoarele o preiau la următoarea lor interogare.",
+ "actionruns.limits": "Rulări pe oră pe un calculator: cel mult %d.",
+ "actionruns.run": "Rulează-o",
+ "actionruns.nocomputers": "Niciun calculator al stării nu e în grupurile ei.",
+ "actionruns.noactions": "Starea firmei nu enumeră nicio acțiune: adaugă-le pe pagina „Acțiuni aprobate dinainte” a stării următoare și semneaz-o.",
+ "actionruns.runs": "Cele mai noi rulări",
+ "actionruns.action": "Acțiune",
+ "actionruns.none": "Încă nu a fost pornită nicio acțiune.",
+ "actionruns.notforthem": "Alege calculatoare cărora le este destinată acțiunea (din grupurile ei).",
+ "actionruns.badparams": "Parametrii nu sunt în limitele pe care le semnează starea.",
+ "actionruns.toooften": "Pe unul dintre calculatoare, acțiunea a rulat deja în ora aceasta de câte ori poate.",
+ "actionruns.noaction": "Cea mai nouă stare a firmei nu are o astfel de acțiune."
 }

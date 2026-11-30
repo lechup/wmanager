@@ -555,5 +555,20 @@
  "actions.remove": "Rimuovi dallo stato successivo",
  "actions.bounds": "Limiti entro quelli della libreria, da 1 a 60 esecuzioni all'ora e almeno una scelta per ogni elenco.",
  "actions.nogroups": "Scegli i gruppi i cui computer possono eseguirla.",
- "actions.notlibrary": "non della libreria di questo wmanager: puoi solo rimuoverla"
+ "actions.notlibrary": "non della libreria di questo wmanager: puoi solo rimuoverla",
+ "company.actions": "Azioni approvate in anticipo: riavvio, scansione, aggiornamento, con un clic",
+ "actionruns.title": "Azioni approvate in anticipo",
+ "actionruns.intro": "Ogni azione elencata nello stato dell'azienda, avviata con un clic, senza chiave: un computer la esegue solo per i suoi gruppi, con parametri entro i limiti firmati nello stato, e non più spesso di quanto consentano le sue esecuzioni all'ora.",
+ "actionruns.started": "Avviata: i computer la prendono alla loro prossima interrogazione.",
+ "actionruns.limits": "Esecuzioni all'ora su un computer: al massimo %d.",
+ "actionruns.run": "Eseguila",
+ "actionruns.nocomputers": "Nessun computer dello stato è nei suoi gruppi.",
+ "actionruns.noactions": "Lo stato dell'azienda non elenca alcuna azione: aggiungile nella pagina «Azioni approvate in anticipo» dello stato successivo e firmalo.",
+ "actionruns.runs": "Le esecuzioni più recenti",
+ "actionruns.action": "Azione",
+ "actionruns.none": "Ancora nessuna azione avviata.",
+ "actionruns.notforthem": "Scegli computer a cui è destinata l'azione (nei suoi gruppi).",
+ "actionruns.badparams": "I parametri non sono entro i limiti che lo stato firma.",
+ "actionruns.toooften": "Su uno dei computer l'azione è già stata eseguita in quest'ora tante volte quante può.",
+ "actionruns.noaction": "Lo stato più recente dell'azienda non ha questa azione."
 }

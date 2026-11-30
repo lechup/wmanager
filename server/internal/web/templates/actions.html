@@ -1,0 +1,38 @@
+{{define "title"}}{{t "actionruns.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "scripts"}}{{if .Data.Refresh}}<meta http-equiv="refresh" content="5;url=/c/{{.Data.Company.ID}}/actions?started={{.Data.Started}}&amp;r={{.Data.Next}}">{{end}}{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "actionruns.title"}}</h1>
+<p class="muted">{{t "actionruns.intro"}}</p>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Started}}<p class="ok" role="status">{{t "actionruns.started"}}</p>{{end}}
+{{if .Refresh}}<p class="muted">{{t "jobs.refresh"}}</p>{{end}}
+{{if .Stopped}}<p class="muted">{{t "jobs.reloadstopped"}}</p>{{end}}
+{{if .IsAdmin}}{{$id := .Company.ID}}
+{{range .Actions}}
+<h2>{{.Name}}</h2>
+{{if .Computers}}
+<form method="post" action="/c/{{$id}}/actions/run">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="{{.Name}}">
+  <p>{{range .Computers}}<label><input type="checkbox" name="computers" value="{{.ID}}"> {{.Name}}</label> {{end}}</p>
+  {{range .Params}}<p><label>{{.Name}}:
+    {{if .Min}}<input type="number" name="param_{{.Name}}" min="{{deref .Min}}" max="{{deref .Max}}" value="{{deref .Min}}" required>
+    {{else}}<select name="param_{{.Name}}">{{range .Choices}}<option>{{.}}</option>{{end}}</select>{{end}}</label></p>{{end}}
+  <p class="muted">{{t "actionruns.limits" .PerHour}}</p>
+  <button>{{t "actionruns.run"}}</button>
+</form>
+{{else}}<p class="muted">{{t "actionruns.nocomputers"}}</p>{{end}}
+{{else}}<p class="muted">{{t "actionruns.noactions"}}</p>{{end}}
+{{end}}
+<h2>{{t "actionruns.runs"}}</h2>
+{{if .Runs}}
+<table>
+  <thead><tr><th>{{t "audit.when"}}</th><th>{{t "actionruns.action"}}</th><th>{{t "company.computer"}}</th><th>{{t "jobs.runs"}}</th></tr></thead>
+  <tbody>{{range .Runs}}<tr><td>{{time .RequestedAt}}</td><td>{{.Action}} <code>{{.Params}}</code></td><td>{{if .Name}}{{.Name}}{{else}}<code>{{slice .Computer 0 8}}</code>{{end}}</td>
+  <td>{{t (print "jobs.status." .Status)}}{{if .Exit}}, {{t "jobs.exitcode" .Exit}}{{end}}{{if .Took}} ({{.Took}}){{end}}
+  {{if .Reason}}<br><span class="error">{{.Reason}}</span>{{end}}{{if .Output}}<pre>{{.Output}}</pre>{{end}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="muted">{{t "actionruns.none"}}</p>{{end}}
+{{end}}
+{{end}}

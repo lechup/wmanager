@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -36,7 +37,13 @@ var (
 	procWideCharToMultiByte = kernel32.NewProc("WideCharToMultiByte")
 )
 
+// runName is a run's id as it may name its files: a job's (hex) or an action's ("action-" and hex).
+var runName = regexp.MustCompile(`^(action-)?[0-9a-f]{32}$`)
+
 func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (*int, error) {
+	if !runName.MatchString(j.ID) {
+		return nil, errors.New("a run's id that isn't one: not run")
+	}
 	if j.RunAs == "user" {
 		return r.runAsUser(ctx, j, out)
 	}
@@ -64,6 +71,9 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	env = append(env, "WMANAGER_JOB="+j.ID, "WMANAGER_COMPUTER="+os.Getenv("COMPUTERNAME"))
 	for name, v := range j.Secrets {
 		env = append(env, "WMANAGER_SECRET_"+strings.ToUpper(name)+"="+v)
+	}
+	for name, v := range j.Params { // an action's, checked against its signed bounds
+		env = append(env, "WMANAGER_PARAM_"+strings.ToUpper(name)+"="+v)
 	}
 	cmd.Env = env
 	pr, pw, err := os.Pipe()

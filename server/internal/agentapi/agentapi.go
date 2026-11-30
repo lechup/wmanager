@@ -94,9 +94,12 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
 	mux.HandleFunc("GET "+Prefix+"secrets", a.signed(a.secrets))
-	mux.HandleFunc("POST "+Prefix+"jobs/{job}/start", a.signed(a.runStart))
-	mux.HandleFunc("POST "+Prefix+"jobs/{job}/output", a.signed(a.runOutput))
-	mux.HandleFunc("POST "+Prefix+"jobs/{job}/end", a.signed(a.runEnd))
+	mux.HandleFunc("POST "+Prefix+"jobs/{job}/start", a.signed(a.runStart(statements.JobRuns, "job")))
+	mux.HandleFunc("POST "+Prefix+"jobs/{job}/output", a.signed(a.runOutput(statements.JobRuns, "job")))
+	mux.HandleFunc("POST "+Prefix+"jobs/{job}/end", a.signed(a.runEnd(statements.JobRuns, "job")))
+	mux.HandleFunc("POST "+Prefix+"actions/{id}/start", a.signed(a.runStart(statements.ActionRuns, "id")))
+	mux.HandleFunc("POST "+Prefix+"actions/{id}/output", a.signed(a.runOutput(statements.ActionRuns, "id")))
+	mux.HandleFunc("POST "+Prefix+"actions/{id}/end", a.signed(a.runEnd(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
 		a.signed(a.inventory)))
@@ -118,7 +121,7 @@ func (a *API) Handler() http.Handler {
 		if pattern == "POST "+Prefix+"inventory" { // a day's report
 			limit = inventory.MaxSize
 		}
-		if pattern == "POST "+Prefix+"jobs/{job}/output" { // a chunk of a run's output
+		if pattern == "POST "+Prefix+"jobs/{job}/output" || pattern == "POST "+Prefix+"actions/{id}/output" { // a chunk of a run's output
 			limit = MaxOutputChunk
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -409,15 +412,24 @@ type news struct {
 	Jobs []statements.Delivery `json:"jobs,omitzero"`
 	// Stops are the signed stops naming the computer, after the one handed last (the poll's "stops")
 	Stops []statements.Delivery `json:"stops,omitzero"`
-	Time  time.Time             `json:"time"`
+	// Actions are the runs of the actions approved in advance waiting for the computer, after the one handed last
+	// (the poll's "actions")
+	Actions []statements.ActionDelivery `json:"actions,omitzero"`
+	Time    time.Time                   `json:"time"`
 }
 
-func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter int64) (news, bool, error) {
+func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter, actionsAfter int64) (news, bool, error) {
 	company := c.Company
 	n := news{Lists: []verify.Signed{}}
 	if jobsAfter >= 0 {
 		var err error
 		if n.Jobs, err = statements.WaitingJobs(ctx, a.Store, company, c.ID, jobsAfter, a.Auth.Now()); err != nil {
+			return n, false, err
+		}
+	}
+	if actionsAfter >= 0 {
+		var err error
+		if n.Actions, err = statements.WaitingActions(ctx, a.Store, company, c.ID, actionsAfter, a.Auth.Now()); err != nil {
 			return n, false, err
 		}
 	}
@@ -437,7 +449,7 @@ func (a *API) news(ctx context.Context, c computers.Computer, lists int, held ve
 	if n.State, err = statements.NewerThan(ctx, a.Store, company, held); err != nil {
 		return n, false, err
 	}
-	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0, nil
+	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0 || len(n.Actions) > 0, nil
 }
 
 // poll answers at once with news for the computer's company, or after PollFor with nothing new.
@@ -455,6 +467,13 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	if q.Has("jobs") {
 		if jobsAfter, err1 = strconv.ParseInt(q.Get("jobs"), 10, 64); err1 != nil || jobsAfter < 0 {
 			fail(w, http.StatusBadRequest, "jobs is a number")
+			return
+		}
+	}
+	actionsAfter := int64(-1)
+	if q.Has("actions") {
+		if actionsAfter, err1 = strconv.ParseInt(q.Get("actions"), 10, 64); err1 != nil || actionsAfter < 0 {
+			fail(w, http.StatusBadRequest, "actions is a number")
 			return
 		}
 	}
@@ -501,7 +520,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter)
+		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter, actionsAfter)
 		if err != nil {
 			a.failErr(w, r, err)
 			return

@@ -555,5 +555,20 @@
  "actions.remove": "Uit de volgende staat verwijderen",
  "actions.bounds": "Grenzen binnen die van de bibliotheek, 1 tot 60 uitvoeringen per uur en minstens één keuze uit elke lijst.",
  "actions.nogroups": "Kies de groepen waarvan de computers haar mogen uitvoeren.",
- "actions.notlibrary": "niet uit de bibliotheek van deze wmanager: ze kan alleen worden verwijderd"
+ "actions.notlibrary": "niet uit de bibliotheek van deze wmanager: ze kan alleen worden verwijderd",
+ "company.actions": "Vooraf goedgekeurde acties: herstarten, scannen, vernieuwen, met één klik",
+ "actionruns.title": "Vooraf goedgekeurde acties",
+ "actionruns.intro": "Elke actie die de staat van het bedrijf noemt, met één klik gestart, zonder sleutel: een computer voert haar alleen uit voor zijn groepen, met parameters binnen de in de staat ondertekende grenzen, en niet vaker dan haar uitvoeringen per uur toestaan.",
+ "actionruns.started": "Gestart: de computers halen haar op bij hun volgende bevraging.",
+ "actionruns.limits": "Uitvoeringen per uur op een computer: hoogstens %d.",
+ "actionruns.run": "Uitvoeren",
+ "actionruns.nocomputers": "Geen computer van de staat zit in haar groepen.",
+ "actionruns.noactions": "De staat van het bedrijf noemt geen actie: voeg ze toe op de pagina “Vooraf goedgekeurde acties” van de volgende staat en onderteken die.",
+ "actionruns.runs": "De nieuwste uitvoeringen",
+ "actionruns.action": "Actie",
+ "actionruns.none": "Nog geen actie gestart.",
+ "actionruns.notforthem": "Kies computers waarvoor de actie bedoeld is (in haar groepen).",
+ "actionruns.badparams": "De parameters liggen niet binnen de grenzen die de staat ondertekent.",
+ "actionruns.toooften": "Op een van de computers is de actie dit uur al zo vaak uitgevoerd als mag.",
+ "actionruns.noaction": "De nieuwste staat van het bedrijf heeft zo'n actie niet."
 }

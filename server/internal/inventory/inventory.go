@@ -46,9 +46,9 @@ const (
 // KeepChanges is how long the changes of a computer's values are kept.
 const KeepChanges = 2 * 365 * 24 * time.Hour
 
-// Every is how often at most a computer's report is taken (the payload makes one a day): one sooner is answered
-// as taken, and not kept.
-const Every = 6 * time.Hour
+// Every is how often at most a computer's report is taken (the payload makes one a day, the action
+// inventory-refresh one more): one sooner is answered as taken, and not kept.
+const Every = time.Hour
 
 // ErrNotMember is a computer that isn't of a company of the account's (or no such computer).
 var ErrNotMember = errors.New("no such computer in the account's companies")

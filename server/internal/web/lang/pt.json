@@ -555,5 +555,20 @@
  "actions.remove": "Remover do próximo estado",
  "actions.bounds": "Limites dentro dos da biblioteca, de 1 a 60 execuções por hora e pelo menos uma escolha de cada lista.",
  "actions.nogroups": "Escolha os grupos cujos computadores a podem executar.",
- "actions.notlibrary": "não é da biblioteca deste wmanager: só pode ser removida"
+ "actions.notlibrary": "não é da biblioteca deste wmanager: só pode ser removida",
+ "company.actions": "Ações aprovadas antecipadamente: reinício, análise, atualização, com um clique",
+ "actionruns.title": "Ações aprovadas antecipadamente",
+ "actionruns.intro": "Cada ação que o estado da empresa lista, iniciada com um clique, sem chave: um computador só a executa para os seus grupos, com parâmetros dentro dos limites assinados no estado, e não mais vezes do que as suas execuções por hora permitem.",
+ "actionruns.started": "Iniciada: os computadores tomam-na na sua próxima consulta.",
+ "actionruns.limits": "Execuções por hora num computador: no máximo %d.",
+ "actionruns.run": "Executá-la",
+ "actionruns.nocomputers": "Nenhum computador do estado está nos seus grupos.",
+ "actionruns.noactions": "O estado da empresa não lista nenhuma ação: adicione-as na página «Ações aprovadas antecipadamente» do próximo estado e assine-o.",
+ "actionruns.runs": "As execuções mais recentes",
+ "actionruns.action": "Ação",
+ "actionruns.none": "Ainda não foi iniciada nenhuma ação.",
+ "actionruns.notforthem": "Escolha computadores a que a ação se destina (nos seus grupos).",
+ "actionruns.badparams": "Os parâmetros não estão dentro dos limites que o estado assina.",
+ "actionruns.toooften": "Num dos computadores, a ação já foi executada nesta hora tantas vezes quantas pode.",
+ "actionruns.noaction": "O estado mais recente da empresa não tem essa ação."
 }

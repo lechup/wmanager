@@ -372,6 +372,41 @@ func TestOnWindowsVM(t *testing.T) {
 		t.Fatalf("the copy not written again:\n%s", view)
 	}
 
+	// An action approved in advance (a state with one), started from the panel without a key: run with its parameter
+	actScript := srv.File(admin, company, []byte("Write-Output \"action n=$env:WMANAGER_PARAM_N as $env:USERNAME\"\n"))
+	lo, hi := int64(0), int64(9)
+	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+		Company: companyHex, Admins: 1, Serial: 4, Server: srv.URL, Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
+		Files:     map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script, "actions/vmtest.ps1": actScript},
+		Version:   verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets:   map[string]string{"Wifi": verify.SecretHash(companyHex, "Wifi", wifiSalt, []byte("wifi-from-the-state"))},
+		Actions: []verify.Action{{Name: "vmtest", Script: "actions/vmtest.ps1", Groups: []string{"office"}, RunAs: "system",
+			Params: []verify.ActionParam{{Name: "n", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 60}}})
+	st, _ = key.SignStatement(raw, softkey.Options{})
+	srv.SubmitStateSecrets(admin, company, st, []servertest.Secret{{Name: "Wifi", Salt: wifiSalt, Value: []byte("wifi-from-the-state")}})
+	for i := 0; i < 30; i++ {
+		if view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`); strings.Contains(view, `"serial":4`) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	actID, err := srv.StartAction(admin, company, "vmtest", []string{computer}, map[string]string{"n": "7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ar servertest.Run
+	for i := 0; i < 60; i++ {
+		if ar = srv.ActionRun(company, actID, computer); ar.Status == "done" || ar.Status == "failed" || ar.Status == "refused" {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Logf("the action: %s %q %s", ar.Status, ar.Output, ar.Reason)
+	if ar.Status != "done" || !strings.Contains(ar.Output, "action n=7") {
+		t.Fatalf("the action: %+v", ar)
+	}
+
 	// Removed: the service, the key, the folder
 	out = ssh(`'yes' | & 'C:\Program Files\wmanager\wmanager-agent.exe' uninstall -lang en; "exit $LASTEXITCODE"`)
 	if !strings.Contains(out, "Removed.") || !strings.Contains(out, "exit 0") {

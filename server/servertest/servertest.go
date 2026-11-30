@@ -242,6 +242,36 @@ func (s *Server) SubmitStop(account, company string, signed verify.Signed) {
 	s.panel.Hub.Notify(company)
 }
 
+// StartAction starts an action of the company's newest state on the computers, as the panel does, and wakes the
+// polls: the run's id.
+func (s *Server) StartAction(account, company, action string, computers []string, params map[string]string) (string, error) {
+	s.t.Helper()
+	id, err := statements.StartAction(context.Background(), s.Store, account, company, action, computers, params, s.Now())
+	if err == nil {
+		s.panel.Hub.Notify(company)
+	}
+	return id, err
+}
+
+// ActionRun is the run of the action on the computer ("" Status: none).
+func (s *Server) ActionRun(company, id, computer string) Run {
+	s.t.Helper()
+	var r Run
+	err := s.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(context.Background(), `SELECT status, reason, output, exit_code FROM action_runs
+		                                          WHERE company_id = $1 AND id = $2 AND computer_id = $3`, company, id, computer).
+			Scan(&r.Status, &r.Reason, &r.Output, &r.ExitCode)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r
+}
+
 // Run is a run of a job on a computer, as the server keeps it.
 type Run struct {
 	Status, Reason, Output string

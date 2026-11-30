@@ -188,7 +188,19 @@ type News struct {
 	Jobs []Delivery `json:"jobs"`
 	// Stops are the signed stops naming the computer after the one handed last (Poll's stopsAfter), unchecked.
 	Stops []Delivery `json:"stops"`
-	Time  time.Time  `json:"time"` // the server's, for logs only
+	// Actions are the runs of actions approved in advance waiting for the computer (Poll's actionsAfter), unchecked.
+	Actions []ActionDelivery `json:"actions"`
+	Time    time.Time        `json:"time"` // the server's, for logs only
+}
+
+// ActionDelivery is a run of an action approved in advance handed to the computer: its place in the order, its id,
+// the action's name and its parameters, as the panel asked (the agent checks them against its verified state).
+type ActionDelivery struct {
+	Seq         int64             `json:"seq"`
+	ID          string            `json:"id"`
+	Action      string            `json:"action"`
+	Params      map[string]string `json:"params"`
+	RequestedAt time.Time         `json:"requested_at"`
 }
 
 // Delivery is a job handed to the computer: its place in the order the jobs came (what the next poll asks after),
@@ -209,13 +221,14 @@ func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
 // list and serial), and of the one its verified copy has (for the panel): the server answers at once when it has
 // something newer, else after up to 50 seconds with nothing.
 // heldHash is the hash of the held state's statement ("" for none), which proves the report once the server has it.
-func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter int64) (*News, error) {
+func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter, actionsAfter int64) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10)
 	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last, and the stops
-		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10) + "&stops=" + strconv.FormatInt(stopsAfter, 10)
+		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10) + "&stops=" + strconv.FormatInt(stopsAfter, 10) +
+			"&actions=" + strconv.FormatInt(actionsAfter, 10)
 	}
 	if heldHash != "" {
 		path += "&held_hash=" + heldHash
@@ -296,15 +309,29 @@ type RunEnd struct {
 
 // StartRun tells the server the computer starts running a job: Status 409 when the server doesn't have it waiting
 // (expired there, or not this computer's).
-func (c *Client) StartRun(ctx context.Context, job string) error {
-	return c.post(ctx, "jobs/"+url.PathEscape(job)+"/start", []byte("{}"))
+func (c *Client) StartRun(ctx context.Context, job string) error { return c.StartRunOf(ctx, Jobs, job) }
+
+// The kinds of runs a computer tells of: a signed job's, or an action's approved in advance.
+const (
+	Jobs    = "jobs"
+	Actions = "actions"
+)
+
+// StartRunOf tells the server the computer starts a run of the kind.
+func (c *Client) StartRunOf(ctx context.Context, kind, id string) error {
+	return c.post(ctx, kind+"/"+url.PathEscape(id)+"/start", []byte("{}"))
 }
 
 // RunOutput gives the server output of a job's run (at most 64 KB at once).
 func (c *Client) RunOutput(ctx context.Context, job, text string) error {
+	return c.RunOutputOf(ctx, Jobs, job, text)
+}
+
+// RunOutputOf gives the server output of a run of the kind.
+func (c *Client) RunOutputOf(ctx context.Context, kind, id, text string) error {
 	ctx, cancel := context.WithTimeout(ctx, AnswerTimeout+StallTimeout)
 	defer cancel()
-	resp, err := c.send(ctx, http.MethodPost, "jobs/"+url.PathEscape(job)+"/output", []byte(text), false, true)
+	resp, err := c.send(ctx, http.MethodPost, kind+"/"+url.PathEscape(id)+"/output", []byte(text), false, true)
 	if err != nil {
 		return err
 	}
@@ -321,8 +348,13 @@ func (c *Client) RunOutput(ctx context.Context, job, text string) error {
 
 // EndRun tells the server how a run of a job ended.
 func (c *Client) EndRun(ctx context.Context, job string, e RunEnd) error {
+	return c.EndRunOf(ctx, Jobs, job, e)
+}
+
+// EndRunOf tells the server how a run of the kind ended.
+func (c *Client) EndRunOf(ctx context.Context, kind, id string, e RunEnd) error {
 	var out struct{}
-	return c.call(ctx, http.MethodPost, "jobs/"+url.PathEscape(job)+"/end", e, true, &out)
+	return c.call(ctx, http.MethodPost, kind+"/"+url.PathEscape(id)+"/end", e, true, &out)
 }
 
 // call sends a request (signed when sign is set) and reads its JSON answer into out.
