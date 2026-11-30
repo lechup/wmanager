@@ -348,7 +348,10 @@ type Copy struct {
 	Groups   []string            `json:"groups"` // in the order their content runs
 	Files    map[string]string   `json:"files"`  // by path, under <copy>\files, with their SHA-256
 	Version  verify.GroupVersion `json:"version"`
-	Settings verify.Settings     `json:"settings"`
+	// ReleaseZip is the payload's ZIP of the version, fetched and checked (stage 6c), for the payload to install at
+	// its next update; "" while there is none
+	ReleaseZip string          `json:"release_zip,omitempty"`
+	Settings   verify.Settings `json:"settings"`
 	// Secrets are the values kept for the state applied, by name, when asked for (VerifySecrets): the payload's
 	// only, read on a pipe, each script getting those it declares. SecretsProblem says why there are none when they
 	// can't be read (unsealed by another account than SYSTEM's, say): the rest of the view stands.
@@ -411,6 +414,7 @@ func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte)
 	if c.Groups == nil {
 		c.Groups = []string{}
 	}
+	c.ReleaseZip = keptRelease(dir, v.Version)
 	for _, co := range st.Computers {
 		if co.ID == id.Computer {
 			c.Name = co.Name

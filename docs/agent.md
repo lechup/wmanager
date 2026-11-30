@@ -414,6 +414,25 @@ parts'. The run's output says what became of it. Only the company's administrato
 download it (the audit log names each download, `action.file_downloaded`); the server keeps it 14 days, and removes a
 file never completed after a day. A run as the person signed in is given no place for one.
 
+## Updates
+
+Stage 6c (docs/architecture.md "Updates"): a version reaches a computer only when a state an administrator signed
+names it for the computer (its own groups' version first, then the company's), with its files' SHA-256, which the
+panel fills in from the release the server keeps ([Releases](server.md#releases)).
+
+**The payload.** Each round, the agent fetches the payload's ZIP of that version from the server
+(`GET releases/<tag>/...`) once it isn't kept yet, and keeps it (`releases\<tag>\` in its own folder, where only
+administrators and SYSTEM write; the ZIPs of other versions go) only when:
+
+- the release certificate the server gives is the one the state names (its SHA-256);
+- `SHA256SUMS` is signed with that certificate's key (`SHA256SUMS.sig`, `verify.VerifyRelease`);
+- the ZIP is the one the state names, and the one `SHA256SUMS` names.
+
+One that doesn't check is tried again an hour later (the log says why). `wmanager-agent verify` names the kept ZIP
+(`release_zip`) as long as it is whole, and the payload's scheduled update installs it as its self-update installed
+one before (`lib\SelfUpdate.ps1`: unpacked, the new version's `Update-Packages.ps1 -SelfInstall` copies itself in),
+the version named in its logs.
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the

@@ -148,6 +148,9 @@ type Agent struct {
 	Runner Runner
 	// Clock is the agent's time for the jobs' checks (time.Now when nil; tests set it).
 	Clock func() time.Time
+	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
+	releaseFor string
+	releaseAt  time.Time
 
 	shipAt   time.Time  // when the outbox was last given the server
 	reported time.Time  // the time of the inventory last given the server (its file's)
@@ -398,6 +401,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		a.shipLogs(ctx)
 		a.shipInventory(ctx)
+		a.prepareRelease(ctx)
 		start := time.Now()
 		took, err := a.Step(ctx)
 		var wait time.Duration
