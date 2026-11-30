@@ -317,6 +317,7 @@ function Invoke-WmInventory {
     [IO.File]::WriteAllText("$file.tmp", $json, (New-Object System.Text.UTF8Encoding($false)))
     Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
     foreach ($name in $report.errors.Keys) {
+        if ($name -like 'user_programs/*') { continue }   # a profile not signed in: as it should be, no warning
         Write-WmLog -Key 'managed.inventory_failed' -Arguments @($name, $report.errors[$name]) -Level warn
     }
     $true

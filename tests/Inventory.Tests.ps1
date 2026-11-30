@@ -99,7 +99,7 @@ Describe 'Invoke-WmInventory' {
     BeforeEach {
         $script:WmInventoryFile = Join-Path $TestDrive 'state\inventory.json'
         Remove-Item -LiteralPath $script:WmInventoryFile -ErrorAction SilentlyContinue
-        Mock Get-WmInventory { [ordered]@{ version = 1; at = '2026-11-30T12:00:00Z'; inventory = [ordered]@{ last_user = 'jan' }; now = [ordered]@{}; errors = [ordered]@{ programs = 'denied' } } }
+        Mock Get-WmInventory { [ordered]@{ version = 1; at = '2026-11-30T12:00:00Z'; inventory = [ordered]@{ last_user = 'jan' }; now = [ordered]@{}; errors = [ordered]@{ programs = 'denied'; 'user_programs/C:\Users\jan' = 'not signed in' } } }
         $script:log = New-Object System.Collections.Generic.List[string]
         Mock Write-WmLog { [void]$script:log.Add((Get-WmText -Key $Key -Arguments $Arguments -English)) }
     }
@@ -110,6 +110,7 @@ Describe 'Invoke-WmInventory' {
         ([IO.File]::ReadAllText($script:WmInventoryFile) | ConvertFrom-Json).inventory.last_user | Should -Be 'jan'
         Test-Path -LiteralPath "$($script:WmInventoryFile).tmp" | Should -BeFalse
         $script:log | Should -Contain "The inventory couldn't read programs: denied"
+        @($script:log | Where-Object { $_ -like '*user_programs*' }).Count | Should -Be 0   # a profile not signed in: no warning
         Invoke-WmInventory -Hours 20 | Should -BeFalse
         (Get-Item -LiteralPath $script:WmInventoryFile).LastWriteTime = (Get-Date).AddHours(-21)
         Invoke-WmInventory -Hours 20 | Should -BeTrue
