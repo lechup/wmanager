@@ -108,7 +108,7 @@ draft starts with the settings of today's example `provision.config.psd1` (`veri
   value.
 - `people` (requirement 24): each name and key once (neither an administrator's name nor a key of the admin list), their
   computers and secrets the state's, their rights among `jobs` and a session's `screen`, `keyboard`, `files` and
-  `privacy`. `wmanager-sign` signs none until stage 4a-5, where each key comes with its fingerprint typed.
+  `privacy`. `wmanager-sign` takes a person's new key only with its fingerprint typed, as the person's own `wmanager-sign` shows it.
 
 - A secret's hash is the SHA-256 of `wmanager secret v1`, a zero byte, then the company's id (hex), the name, the
   salt (128 random bits, made in `wmanager-sign` for each value) and the value, each with its length first as 4

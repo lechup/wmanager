@@ -199,7 +199,7 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 		a.say("state.minevsother", name, got.Serial, show.Visible(ch.AdminKeys()[srv.Key].Name))
 	default:
 		a.say("state.new", got.Serial, show.Visible(ch.AdminKeys()[srv.Key].Name), got.SignedAt.Local().Format("2006-01-02 15:04"))
-		lines, _ := a.describeState(ctx, s, c, h, cur.st, got, false)
+		lines, _ := a.describeState(ctx, s, c, h, cur.st, got, false, keysOf(cur.st))
 		for _, l := range lines {
 			a.say("line", l)
 		}
@@ -327,7 +327,8 @@ func isText(b []byte) bool { return utf8.Valid(b) && !bytes.ContainsRune(b, 0) }
 // every new or changed file is shown: a text file whole when new and as its changed lines otherwise, its content
 // fetched from the server and checked against its hash; without, only which files change. It is false when a
 // file couldn't be shown: such a state isn't signed.
-func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *home.Company, old, next *verify.State, full bool) ([]string, bool) {
+func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *home.Company, old, next *verify.State, full bool,
+	known map[string]map[string]bool) ([]string, bool) {
 	var out []string
 	shown := true
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
@@ -487,9 +488,9 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 		now, _ := verify.Marshal(p)
 		switch {
 		case !ok:
-			ppl = append(ppl, "+ "+show.Visible(p.Name)+": "+a.person(p, next.Computers))
+			ppl = append(ppl, "+ "+show.Visible(p.Name)+": "+a.person(p, next.Computers, known[p.Name]))
 		case !bytes.Equal(was, now):
-			ppl = append(ppl, "~ "+show.Visible(p.Name)+": "+a.person(p, next.Computers))
+			ppl = append(ppl, "~ "+show.Visible(p.Name)+": "+a.person(p, next.Computers, known[p.Name]))
 		}
 		delete(before, p.Name)
 	}
@@ -508,9 +509,26 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 	return out, shown
 }
 
+// keysOf is each person's keys in a state (none for no state), by the person's name: those shown by their
+// fingerprints, and taken without one typed.
+func keysOf(st *verify.State) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	if st == nil {
+		return out
+	}
+	for _, p := range st.People {
+		out[p.Name] = map[string]bool{}
+		for _, k := range p.Keys {
+			out[p.Name][k.ID] = true
+		}
+	}
+	return out
+}
+
 // person is a person's rights, units, secrets and keys, as one line: each computer by its name and the start of
-// its id, each key by its whole fingerprint.
-func (a *App) person(p verify.Person, computers []verify.Computer) string {
+// its id, each key known (the person's in the state held) by its whole fingerprint, another only said: its
+// fingerprint is typed to sign it, read from the person's own wmanager-sign, not copied from this screen.
+func (a *App) person(p verify.Person, computers []verify.Computer, known map[string]bool) string {
 	list := func(xs []string) string {
 		if len(xs) == 0 {
 			return a.t("state.none")
@@ -527,7 +545,11 @@ func (a *App) person(p verify.Person, computers []verify.Computer) string {
 	}
 	keys := make([]string, 0, len(p.Keys))
 	for _, k := range p.Keys {
-		keys = append(keys, idFingerprint(k.ID))
+		if known[k.ID] {
+			keys = append(keys, idFingerprint(k.ID))
+		} else {
+			keys = append(keys, a.t("state.newkey"))
+		}
 	}
 	return a.t("state.person", list(p.Rights), list(p.Groups), list(cs), list(p.Secrets), list(keys))
 }
@@ -851,10 +873,6 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	if err := json.Unmarshal(d.Body, &dr, json.RejectUnknownMembers(true)); err != nil {
 		return a.fail("err.baddraft", show.Clip(err.Error(), 200))
 	}
-	if len(dr.People) > 0 {
-		// Their keys come only with their fingerprints typed (4a-5): until then, none is signed
-		return a.fail("err.people")
-	}
 	held := b.st
 	if b.foreign {
 		// Nothing of a removed key's state is taken as known: every computer's id is typed, every secret's value
@@ -871,6 +889,17 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
 		Secrets: map[string]string{}, People: []verify.Person{}}
+	for _, p := range dr.People {
+		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
+			if *xs == nil {
+				*xs = []string{}
+			}
+		}
+		if p.Keys == nil {
+			p.Keys = []verify.Key{}
+		}
+		next.People = append(next.People, p)
+	}
 	if next.Computers == nil {
 		next.Computers = []verify.Computer{}
 	}
@@ -912,7 +941,11 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	if err != nil {
 		return err
 	}
-	if _, err := verify.ParseState(raw); err != nil {
+	parsed, err := verify.ParseState(raw)
+	if err != nil {
+		return a.fail("err.badstate", err.Error())
+	}
+	if err := ch.PeopleApart(parsed); err != nil {
 		return a.fail("err.badstate", err.Error())
 	}
 	if len(raw) > verify.MaxSize[verify.TypeState] {
@@ -942,6 +975,24 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		}
 		if !strings.EqualFold(strings.TrimSpace(got), co.ID[:8]) {
 			return a.fail("err.idmismatch", show.Visible(co.Name))
+		}
+	}
+	// A person's new key is taken only with its fingerprint typed, as the person's own wmanager-sign shows it: the
+	// server can't give a person a key of its own (whose jobs would run as SYSTEM on that person's computers).
+	had := keysOf(held)
+	for _, p := range next.People {
+		for _, k := range p.Keys {
+			if had[p.Name][k.ID] {
+				continue
+			}
+			got, err := a.ask("state.typekey", show.Visible(p.Name))
+			if err != nil {
+				return err
+			}
+			id, _ := hex.DecodeString(k.ID) // checked: the SHA-256 of the key's COSE form (verify.ParseState)
+			if len(id) != 32 || !verify.MatchesFingerprint([32]byte(id), got) {
+				return a.fail("err.keymismatch", show.Visible(p.Name))
+			}
 		}
 	}
 	// New secrets' values, typed twice, each with a salt of its own.
@@ -1014,13 +1065,16 @@ func (a *App) showNext(ctx context.Context, s *session, c api.Company, h *home.C
 		a.say("state.foreignbase", b.st.Serial, show.Visible(b.foreignBy))
 		from = nil
 	}
-	lines, shown := a.describeState(ctx, s, c, h, from, next, true)
+	// A person's key is shown by its fingerprint only when the state held gives it to them: one it doesn't is typed
+	// to be signed, read from the person, not copied from a screen, whichever state the next is shown against
+	known := keysOf(from)
+	lines, shown := a.describeState(ctx, s, c, h, from, next, true, known)
 	for _, l := range lines {
 		a.say("line", l)
 	}
 	for _, o := range b.others {
 		a.say("state.alsofrom", o.why)
-		lines, ok := a.describeState(ctx, s, c, h, o.st, next, true)
+		lines, ok := a.describeState(ctx, s, c, h, o.st, next, true, known)
 		for _, l := range lines {
 			a.say("line", l)
 		}

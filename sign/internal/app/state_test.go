@@ -111,12 +111,12 @@ func TestStates(t *testing.T) {
 		t.Errorf("what doesn't change is shown as a change:\n%s", out)
 	}
 
-	// People's rights aren't signed yet: their keys come with their fingerprints typed (4a-5)
+	// A person with no key isn't signed (TestPeopleKeys signs one with a key, its fingerprint typed)
 	d["people"] = []verify.Person{{Name: "Ewa", Keys: []verify.Key{}, Groups: []string{}, Computers: []string{},
 		Rights: []string{"jobs"}, Secrets: []string{}}}
 	srv.Draft(w.anna.account, acme, "state", d)
-	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "doesn't sign them yet") {
-		t.Fatalf("a draft with people: %v", err)
+	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "1 to 20 keys") {
+		t.Fatalf("a person with no key: %v", err)
 	}
 	delete(d, "people")
 
@@ -570,5 +570,136 @@ func TestLibraryCopy(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q:\n%.6000s", want, out)
 		}
+	}
+}
+
+// A person's new key is signed only with its fingerprint typed, read from the person's own wmanager-sign: not shown
+// before it is, refused when it isn't the key's, asked once (a key the person had stays without it).
+func TestPeopleKeys(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	ewa, _ := softkey.New(verify.ES256)
+	fp := verify.Fingerprint(sha256.Sum256(ewa.COSEKey()))
+	person := func(name string, keys ...verify.Key) map[string]any {
+		return map[string]any{"name": name, "keys": keys, "groups": []string{"office"}, "computers": []string{},
+			"rights": []string{"jobs"}, "secrets": []string{}}
+	}
+	withPeople := func(people ...map[string]any) map[string]any {
+		d := draft(nil, map[string]string{})
+		d["people"] = people
+		return d
+	}
+	srv.Draft(w.anna.account, acme, "state", withPeople(person("Ewa", ewa.ListKey())))
+	out, err := w.anna.run("1\n0000-0000-0000-0000-0000-0000-0000-0000\nyes\n", "sign", "Acme")
+	if err == nil || !strings.Contains(err.Error(), "isn't the one of the key the draft gives Ewa") {
+		t.Fatalf("a wrong fingerprint signed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, fp) {
+		t.Fatalf("the new key's fingerprint shown before it is typed:\n%s", out)
+	}
+	if !strings.Contains(out, "+ Ewa: ") || !strings.Contains(out, "a key not in the state held (not shown: its fingerprint is typed to sign it)") {
+		t.Fatalf("the person isn't shown:\n%s", out)
+	}
+	out = w.anna.must("1\n"+strings.ToLower(fp)+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "Ewa gets a new key: type its fingerprint") || !strings.Contains(out, "is signed") {
+		t.Fatalf("signed with the fingerprint typed:\n%s", out)
+	}
+	// Changed, the key kept: no fingerprint asked, the key shown; another person with an administrator's name
+	// refused before anything is typed
+	p := person("Ewa", ewa.ListKey())
+	p["groups"] = []string{"office", "finance"}
+	srv.Draft(w.anna.account, acme, "state", withPeople(p))
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	if strings.Contains(out, "gets a new key") || !strings.Contains(out, "~ Ewa: ") || !strings.Contains(out, fp) {
+		t.Fatalf("a key kept:\n%s", out)
+	}
+	other, _ := softkey.New(verify.ES256)
+	srv.Draft(w.anna.account, acme, "state", withPeople(p, person("Anna", other.ListKey())))
+	if out, err := w.anna.run("1\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "an administrator's name") {
+		t.Fatalf("a person with an administrator's name: %v\n%s", err, out)
+	}
+	// An administrator's key given to a person is refused too
+	annaCOSE := mustCOSE(t, w.anna)
+	srv.Draft(w.anna.account, acme, "state", withPeople(p, person("Zoe", verify.Key{ID: verify.KeyID(annaCOSE), COSE: annaCOSE})))
+	// (the draft before, refused, still waits first)
+	if out, err := w.anna.run("2\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "an administrator's key") {
+		t.Fatalf("a person with an administrator's key: %v\n%s", err, out)
+	}
+}
+
+// A key another administrator's state gave a person (one since removed: perhaps stolen) isn't shown by its
+// fingerprint against that state either, before it is typed; a key moved from one person to another is asked again.
+func TestPeopleKeysOtherStates(t *testing.T) {
+	w := setup(t)
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	srv, acme := w.srv, w.company
+	person := func(name string, keys ...verify.Key) map[string]any {
+		return map[string]any{"name": name, "keys": keys, "groups": []string{"office"}, "computers": []string{},
+			"rights": []string{"jobs"}, "secrets": []string{}}
+	}
+	withPeople := func(people ...map[string]any) map[string]any {
+		d := draft(nil, map[string]string{})
+		d["people"] = people
+		return d
+	}
+	k, _ := softkey.New(verify.ES256)
+	fp := verify.Fingerprint(sha256.Sum256(k.COSEKey()))
+	srv.Draft(w.bob.account, acme, "state", withPeople(person("Ewa", k.ListKey())))
+	w.bob.must("1\n"+fp+"\nyes\n", "sign", "Acme")
+	w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	srv.Draft(w.anna.account, acme, "state", withPeople(person("Ewa", k.ListKey())))
+	out := w.anna.must("1\n"+fp+"\nyes\n", "sign", "Acme")
+	i := strings.Index(out, "gets a new key")
+	if i < 0 || strings.Contains(out[:i], fp) {
+		t.Fatalf("the key's fingerprint shown before it is typed (or not asked):\n%s", out)
+	}
+	// Moved to Jan: asked again for him
+	k2, _ := softkey.New(verify.ES256)
+	srv.Draft(w.anna.account, acme, "state", withPeople(person("Ewa", k2.ListKey()), person("Jan", k.ListKey())))
+	if _, err := w.anna.run("1\nyes\n", "sign", "Acme"); err == nil {
+		t.Fatal("a key moved to another person signed without its fingerprint typed")
+	}
+}
+
+// An administrator added while a person of the state held has their name is refused: no state could be signed.
+func TestAdminWhoIsAPerson(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	k, _ := softkey.New(verify.ES256)
+	fp := verify.Fingerprint(sha256.Sum256(k.COSEKey()))
+	d := draft(nil, map[string]string{})
+	d["people"] = []map[string]any{{"name": "Bob", "keys": []verify.Key{k.ListKey()}, "groups": []string{"office"},
+		"computers": []string{}, "rights": []string{"jobs"}, "secrets": []string{}}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	w.anna.must("1\n"+fp+"\nyes\n", "sign", "Acme")
+	if _, err := w.anna.run("Bob\n"+w.bobKey+"\nyes\n", "admins", "add", "Acme"); err == nil ||
+		!strings.Contains(err.Error(), "take them out of the people") {
+		t.Fatalf("an administrator who is a person: %v", err)
+	}
+}
+
+// A person taken out of the people in a newer state another administrator signed may be made an administrator: the
+// older state signed here no longer counts.
+func TestAdminOnceAPerson(t *testing.T) {
+	w := setup(t)
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	srv, acme := w.srv, w.company
+	k, _ := softkey.New(verify.ES256)
+	fp := verify.Fingerprint(sha256.Sum256(k.COSEKey()))
+	d := draft(nil, map[string]string{})
+	d["people"] = []map[string]any{{"name": "Carl", "keys": []verify.Key{k.ListKey()}, "groups": []string{"office"},
+		"computers": []string{}, "rights": []string{"jobs"}, "secrets": []string{}}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	w.anna.must("1\n"+fp+"\nyes\n", "sign", "Acme")
+	w.bob.must("", "")
+	srv.Draft(w.bob.account, acme, "state", draft(nil, map[string]string{}))
+	w.bob.must("1\nyes\n", "sign", "Acme")
+	w.anna.must("", "") // Anna takes Bob's state 2, without Carl
+	carl := newPerson(t, srv, srv.Person("carl@example.com", acme, "admin"))
+	carl.connect()
+	if _, err := w.anna.run("Carl\n"+carl.newKey()+"\nyes\nyes\n", "admins", "add", "Acme"); err != nil { // the list, then the state signed again under it
+		t.Fatalf("an administrator no longer a person, the state signed here older: %v", err)
 	}
 }

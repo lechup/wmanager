@@ -390,7 +390,6 @@
  "state.nocomputers": "Zatím není uveden žádný počítač.",
  "state.nofiles": "Zatím žádné soubory.",
  "state.none": "žádné",
- "state.nopeople": "Dává osobám práva: wmanager-sign je zatím nepodepisuje.",
  "state.norelease": "Neuvádí certifikát vydání ani verzi wmanageru: server nemá agenta (selfhosted.sh agent).",
  "state.problem": "V této podobě ho nelze podepsat: %s",
  "state.release": "Vydání wmanageru",
