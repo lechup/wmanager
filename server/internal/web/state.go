@@ -86,8 +86,6 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	switch err := d.Check(); {
 	case d.Release == "" || d.Version.Name == "":
 		p.Problem = "state.norelease"
-	case len(d.People) > 0:
-		p.Problem = "state.nopeople"
 	case err != nil:
 		p.Problem = err.Error()
 	}
@@ -123,7 +121,7 @@ func (s *Server) sendState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.showState(w, r, ses, StatePage{Error: "state.changed"})
 	case errors.Is(err, statements.ErrTooMany):
 		s.showState(w, r, ses, StatePage{Error: "state.toomany"})
-	case errors.Is(err, statements.ErrNoRelease), errors.Is(err, statements.ErrPeople), errors.Is(err, verify.ErrStatement):
+	case errors.Is(err, statements.ErrNoRelease), errors.Is(err, verify.ErrStatement):
 		s.showState(w, r, ses, StatePage{Error: "state.cantsend"})
 	case errors.Is(err, statements.ErrUnreadable):
 		s.showState(w, r, ses, StatePage{})

@@ -358,7 +358,6 @@
  "state.nocomputers": "Niciun calculator în listă încă.",
  "state.nofiles": "Încă nu sunt fișiere.",
  "state.none": "niciunul",
- "state.nopeople": "Dă drepturi unor persoane: wmanager-sign nu le semnează încă.",
  "state.norelease": "Nu indică niciun certificat de lansare și nicio versiune wmanager: serverul nu are agent (selfhosted.sh agent).",
  "state.problem": "Nu poate fi semnată așa cum e: %s",
  "state.release": "Lansarea wmanager",

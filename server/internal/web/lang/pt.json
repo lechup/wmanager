@@ -358,7 +358,6 @@
  "state.nocomputers": "Ainda nenhum computador listado.",
  "state.nofiles": "Ainda não há ficheiros.",
  "state.none": "nenhum",
- "state.nopeople": "Dá direitos a pessoas: o wmanager-sign ainda não os assina.",
  "state.norelease": "Não indica nenhum certificado de lançamento nem versão do wmanager: o servidor não tem agente (selfhosted.sh agent).",
  "state.problem": "Não pode ser assinado como está: %s",
  "state.release": "Lançamento do wmanager",

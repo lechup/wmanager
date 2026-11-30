@@ -145,6 +145,11 @@ Files:
 - A change of wmanager's version or of the release certificate is shown with the new hashes; until stage 6
   `wmanager-sign` doesn't check them against the signed releases, and says so.
 - **A new computer** is added only with the first 8 characters of its id typed, as its installer showed them.
+- **A person's new key** (a key the person didn't have in the state held) is taken only with its fingerprint typed,
+  as the person's own `wmanager-sign` shows it (`wmanager-sign key`): the server can't give a person a key of its own,
+  whose single jobs would run as SYSTEM on that person's computers. Until then the key isn't shown by its
+  fingerprint, only said new, so that it is read from the person, not copied from the screen. A person with an
+  administrator's key or name is refused before anything is typed.
 - **A new secret's value** is typed here, twice; `wmanager-sign` makes its salt and puts its hash into the state,
   and gives the value and the salt to the server.
 - The serial is one more than the highest it knows under the newest admin list, 1 for the first state under it:

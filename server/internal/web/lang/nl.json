@@ -358,7 +358,6 @@
  "state.nocomputers": "Nog geen computer vermeld.",
  "state.nofiles": "Nog geen bestanden.",
  "state.none": "geen",
- "state.nopeople": "Hij geeft personen rechten: wmanager-sign ondertekent ze nog niet.",
  "state.norelease": "Hij noemt geen releasecertificaat en geen wmanager-versie: de server heeft geen agent (selfhosted.sh agent).",
  "state.problem": "Zo kan hij niet ondertekend worden: %s",
  "state.release": "Release van wmanager",

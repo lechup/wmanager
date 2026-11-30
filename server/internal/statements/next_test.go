@@ -113,7 +113,7 @@ func TestNextState(t *testing.T) {
 		t.Fatalf("one draft too many: %v", err)
 	}
 
-	// People's rights aren't sent yet (4a-5)
+	// People's rights are sent: their new keys are taken in wmanager-sign with their fingerprints typed
 	e2 := setup(t)
 	n2, _ := NextState(ctx, e2.s, e2.admin, e2.company, def)
 	if n2, err = EditNext(ctx, e2.s, e2.admin, e2.company, n2.Seen, def, func(d *verify.StateDraft) error {
@@ -123,8 +123,8 @@ func TestNextState(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SendNext(ctx, e2.s, e2.admin, e2.company, n2.Seen, def); !errors.Is(err, ErrPeople) {
-		t.Fatalf("a draft with people sent: %v", err)
+	if _, err := SendNext(ctx, e2.s, e2.admin, e2.company, n2.Seen, def); err != nil {
+		t.Fatalf("a draft with people not sent: %v", err)
 	}
 
 	// Without the agent's release and version, nothing is sent; once the server has its agent, a saved draft that
