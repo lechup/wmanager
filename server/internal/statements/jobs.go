@@ -96,6 +96,10 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 		} else if err != nil {
 			return "", nil, err
 		}
+		// Its runs, one for each of its computers: handed to them at their polls
+		if err := addRuns(ctx, tx, companyID, j); err != nil {
+			return "", nil, err
+		}
 		return j.ID, map[string]any{"job": j.ID, "computers": len(j.Computers), "run_as": j.RunAs, "expires": j.Expires}, nil
 	})
 }

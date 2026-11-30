@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -182,8 +183,17 @@ type News struct {
 	Lists []verify.Signed `json:"lists"`
 	State *verify.Signed  `json:"state"`
 	// SendHeld asks for the state the computer holds, which the server doesn't have (SendHeld).
-	SendHeld bool      `json:"send_held"`
-	Time     time.Time `json:"time"` // the server's, for logs only
+	SendHeld bool `json:"send_held"`
+	// Jobs are the signed jobs waiting for the computer after the one handed last (Poll's jobsAfter), unchecked.
+	Jobs []Delivery `json:"jobs"`
+	Time time.Time  `json:"time"` // the server's, for logs only
+}
+
+// Delivery is a job handed to the computer: its place in the order the jobs came (what the next poll asks after),
+// and the job, signed.
+type Delivery struct {
+	Seq    int64         `json:"seq"`
+	Signed verify.Signed `json:"signed"`
 }
 
 // SendHeld gives the server the state the computer holds, signed, when it asked for it: checked there against the
@@ -197,11 +207,14 @@ func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
 // list and serial), and of the one its verified copy has (for the panel): the server answers at once when it has
 // something newer, else after up to 50 seconds with nothing.
 // heldHash is the hash of the held state's statement ("" for none), which proves the report once the server has it.
-func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position) (*News, error) {
+func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter int64) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10)
+	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last
+		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10)
+	}
 	if heldHash != "" {
 		path += "&held_hash=" + heldHash
 	}
@@ -258,6 +271,56 @@ func (c *Client) Secrets(ctx context.Context) ([]Secret, error) {
 		return nil, err
 	}
 	return out.Secrets, nil
+}
+
+// JobSecrets are the values of the secrets a job of the computer's names, unchecked.
+func (c *Client) JobSecrets(ctx context.Context, job string) ([]Secret, error) {
+	var out struct {
+		Secrets []Secret `json:"secrets"`
+	}
+	if err := c.call(ctx, http.MethodGet, "secrets?job="+url.QueryEscape(job), nil, true, &out); err != nil {
+		return nil, err
+	}
+	return out.Secrets, nil
+}
+
+// RunEnd is how a run of a job ended, as the computer tells the server.
+type RunEnd struct {
+	Status   string `json:"status"` // done, failed or refused
+	ExitCode *int   `json:"exit_code,omitempty"`
+	TookMs   int64  `json:"took_ms"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// StartRun tells the server the computer starts running a job: Status 409 when the server doesn't have it waiting
+// (expired there, or not this computer's).
+func (c *Client) StartRun(ctx context.Context, job string) error {
+	return c.post(ctx, "jobs/"+url.PathEscape(job)+"/start", []byte("{}"))
+}
+
+// RunOutput gives the server output of a job's run (at most 64 KB at once).
+func (c *Client) RunOutput(ctx context.Context, job, text string) error {
+	ctx, cancel := context.WithTimeout(ctx, AnswerTimeout+StallTimeout)
+	defer cancel()
+	resp, err := c.send(ctx, http.MethodPost, "jobs/"+url.PathEscape(job)+"/output", []byte(text), false, true)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return c.refusal(resp, raw)
+	}
+	return nil
+}
+
+// EndRun tells the server how a run of a job ended.
+func (c *Client) EndRun(ctx context.Context, job string, e RunEnd) error {
+	var out struct{}
+	return c.call(ctx, http.MethodPost, "jobs/"+url.PathEscape(job)+"/end", e, true, &out)
 }
 
 // call sends a request (signed when sign is set) and reads its JSON answer into out.
