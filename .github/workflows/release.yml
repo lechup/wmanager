@@ -1,7 +1,8 @@
-# Release: pushing a tag vX.Y.Z (from main) builds wmanager-vX.Y.Z.zip, install.ps1, the signed wmanager-agent.exe,
-# its release-certificate.cer and SHA256SUMS (tools/build-release.sh) and publishes them as a GitHub release. The one-liner of the README installs
-# the latest release:  irm https://github.com/<owner>/wmanager/releases/latest/download/install.ps1 | iex
-# A tag with a suffix (v1.2.0-rc1) becomes a pre-release, which "latest" skips.
+# Release: pushing a tag vX.Y.Z (from main) builds the release's files, unsigned, in the pinned image
+# (tools/build-release.sh) and puts them in a draft release. The maintainer then builds them again, compares them
+# byte for byte, signs them with the release key and publishes the release (tools/sign-release.sh, docs/releases.md):
+# the release key never comes here (decided 2026-11-30). A tag with a suffix (v1.2.0-rc1) becomes a pre-release, which
+# "latest" skips.
 name: release
 
 on:
@@ -24,15 +25,7 @@ jobs:
       - name: The tag must be on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-
-      # The agent is signed with a self-signed test certificate until releases are signed for good (stage 6)
-      - name: Tools
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends osslsigncode
-
-      - name: Build
+      - name: Build, unsigned
         run: tools/build-release.sh "$GITHUB_REF_NAME" dist
 
       - name: Publish
@@ -41,4 +34,4 @@ jobs:
         run: |
           pre=()
           [[ $GITHUB_REF_NAME == *-* ]] && pre=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "wmanager $GITHUB_REF_NAME" --generate-notes "${pre[@]}"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft --title "wmanager $GITHUB_REF_NAME" --generate-notes "${pre[@]}"
