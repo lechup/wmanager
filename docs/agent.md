@@ -276,6 +276,14 @@ that failed). The server keeps 1 MB of a run's output. The output and the end go
 (`job="signed-job"`, `task` the job's id). What the computer tells is only shown; it is the signature that the
 agent checks.
 
+**In the panel** (the company's page, "Single jobs"): the company's jobs with how their runs stand; a job's page
+with its runs (status, exit code, time taken, why it was refused or failed, its output) and its script, reloading
+itself while a run waits or runs; and, for an administrator, a new job's draft: computers or groups of the newest
+state (`wmanager-sign` turns a group into its computers when it signs), a script from the library or typed (kept
+with Windows' line ends), run as SYSTEM or the signed-in user, its secrets, valid for 1 to 168 hours, a time limit of
+1 to 1440 minutes, and a start if not at once. The draft waits for `wmanager-sign`, which shows the computers by name
+and the whole script before it signs.
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the

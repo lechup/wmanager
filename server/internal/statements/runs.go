@@ -213,3 +213,71 @@ func JobSecrets(ctx context.Context, s *store.Store, companyID, computerID, job 
 	})
 	return out, err
 }
+
+// RunInfo is a run of a job as the panel shows it, to one of the company's members.
+type RunInfo struct {
+	Computer           string
+	Status             string // waiting, running, done, failed, expired, refused, stopped
+	Expires            time.Time
+	StartedAt, EndedAt *time.Time
+	ExitCode           *int
+	TookMs             *int64
+	Reason, Output     string
+	OutputCut          bool
+}
+
+// Runs are a job's runs, for one of the company's members: a run still waiting past its time shows expired.
+func Runs(ctx context.Context, s *store.Store, accountID, companyID, job string, now time.Time) ([]RunInfo, error) {
+	var out []RunInfo
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT computer_id, status, expires, started_at, ended_at, exit_code, took_ms, reason, output, output_cut
+		                            FROM job_runs WHERE company_id = $1 AND job = $2 ORDER BY computer_id`, companyID, job)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RunInfo, error) {
+			var ri RunInfo
+			err := r.Scan(&ri.Computer, &ri.Status, &ri.Expires, &ri.StartedAt, &ri.EndedAt, &ri.ExitCode, &ri.TookMs, &ri.Reason,
+				&ri.Output, &ri.OutputCut)
+			if ri.Status == "waiting" && !now.Before(ri.Expires) {
+				ri.Status = "expired"
+			}
+			return ri, err
+		})
+		return err
+	})
+	return out, err
+}
+
+// RunCounts are, for each of the company's jobs, how many of its runs are in each status (as Runs shows them), for
+// one of its members.
+func RunCounts(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time) (map[string]map[string]int, error) {
+	out := map[string]map[string]int{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT job, CASE WHEN status = 'waiting' AND expires <= $2 THEN 'expired' ELSE status END, count(*)
+		                            FROM job_runs WHERE company_id = $1 GROUP BY 1, 2`, companyID, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var job, status string
+			var n int
+			if err := rows.Scan(&job, &status, &n); err != nil {
+				return err
+			}
+			if out[job] == nil {
+				out[job] = map[string]int{}
+			}
+			out[job][status] = n
+		}
+		return rows.Err()
+	})
+	return out, err
+}
