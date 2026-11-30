@@ -18,24 +18,33 @@ function Get-WmGb { param($Bytes) if ($null -eq $Bytes) { return $null }; [math]
 # One value: $null when it can't be read, so the rest of its section still gets reported
 function Get-WmInventoryValue {
     param([scriptblock]$Body)
+    $ErrorActionPreference = 'Stop'   # an error it only writes (a WMI hiccup) is none too: no value, not a false one
     try { & $Body } catch { $null }
 }
 
 # The installed programs, as Apps & features lists them: the uninstall keys of the computer (64 and 32 bit) and of
-# the users signed in now. Entries: objects with DisplayName, DisplayVersion, Publisher, SystemComponent,
-# ParentKeyName, ReleaseType.
+# every user's profile (signed in or not: each hive loaded as provisioning does, so a program installed for one user
+# doesn't come and go with their sign-ins). Entries: objects with DisplayName, DisplayVersion, Publisher,
+# SystemComponent, ParentKeyName, ReleaseType. A profile it couldn't read is in $script:WmHiveSkipped.
 function Get-WmProgramEntries {
-    $roots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
-               'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
-    foreach ($hive in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue |
-                        Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
-        $roots += "Registry::HKEY_USERS\$($hive.PSChildName)\Software\Microsoft\Windows\CurrentVersion\Uninstall"
-    }
-    foreach ($root in $roots) {
-        foreach ($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
-            Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+    # reg.exe's messages (2>&1 in Invoke-WmForEachUserHive) would stop it under Stop in Windows PowerShell 5.1: a
+    # profile not loaded is told by $LASTEXITCODE, and in $script:WmHiveSkipped
+    $ErrorActionPreference = 'Continue'
+    $entries = New-Object System.Collections.Generic.List[object]
+    $read = {
+        param([string]$Root)
+        foreach ($key in @(Get-ChildItem -LiteralPath $Root -ErrorAction SilentlyContinue)) {
+            $e = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+            if ($e) { $entries.Add($e) }
         }
     }
+    & $read 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    & $read 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    Invoke-WmForEachUserHive -Action {
+        param($root, $name, $sid)
+        if ($sid) { & $read "$root\Software\Microsoft\Windows\CurrentVersion\Uninstall" }   # not the Default profile
+    }
+    $entries.ToArray()
 }
 
 # The programs by name: { name: { version, publisher } }, without the system's components and updates. A name
@@ -49,6 +58,7 @@ function ConvertTo-WmProgramList {
         if (-not $name.Trim()) { continue }
         if ([string]$e.SystemComponent -eq '1' -or $e.ParentKeyName -or [string]$e.ReleaseType -match 'Update|Hotfix') { continue }
         $name = $name.Trim()
+        if ($name.Length -gt 250) { $name = $name.Substring(0, 250) }   # the server keeps names of 300 bytes
         $version = ([string]$e.DisplayVersion).Trim()
         $one = [ordered]@{ version = $(if ($version) { $version } else { $null }); publisher = $(if ($e.Publisher) { ([string]$e.Publisher).Trim() } else { $null }) }
         if (-not $byName.ContainsKey($name)) { $byName[$name] = $one; continue }
@@ -73,7 +83,10 @@ function Compare-WmVersion {
         if ($i -ge $pb.Count) { return 1 }
         $x = $pa[$i]; $y = $pb[$i]
         if ($x -match '^\d+$' -and $y -match '^\d+$') {
-            $c = ([decimal]$x).CompareTo([decimal]$y)
+            # Numbers of any length: without their leading zeros, the longer is larger, then digit by digit
+            $x = $x.TrimStart('0'); $y = $y.TrimStart('0')
+            $c = $x.Length.CompareTo($y.Length)
+            if ($c -eq 0) { $c = [string]::CompareOrdinal($x, $y) }
         } else {
             $c = [string]::CompareOrdinal($x, $y)
         }
@@ -104,6 +117,9 @@ function Get-WmLocalAdmins {
 
 # The report, read from this computer
 function Get-WmInventory {
+    # An error a command only writes (a WMI hiccup) stops its section, as one it throws: the section is in errors and
+    # the server keeps what it had of it, rather than values made empty, or "off", by the error
+    $ErrorActionPreference = 'Stop'
     $inv = [ordered]@{}
     $now = [ordered]@{}
     $errors = [ordered]@{}
@@ -228,7 +244,11 @@ function Get-WmInventory {
 
     & $section 'local_admins' { $inv.local_admins = @(Get-WmLocalAdmins) }
     & $section 'last_user' { $inv.last_user = Get-WmLastUser }
-    & $section 'programs' { $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries) }
+    & $section 'programs' {
+        $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries)
+        # A profile not read would make its programs look removed: the section is kept as it was
+        if (@($script:WmHiveSkipped).Count -gt 0) { $errors['programs'] = 'profiles not read: ' + (@($script:WmHiveSkipped) -join ', ') }
+    }
 
     & $section 'physical_disks' {
         $disks = [ordered]@{}; $wear = [ordered]@{}

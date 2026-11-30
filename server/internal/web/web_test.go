@@ -1850,6 +1850,17 @@ func TestInstaller(t *testing.T) {
 	if code, _ := person.get("/c/" + acme + "/computer/" + strings.Repeat("f", 64)); code != http.StatusNotFound {
 		t.Fatalf("no such computer: %d", code)
 	}
+	// Under another company of the owner's: not there
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Globex"}})
+	globex := owner.idOf("Globex")
+	owner.post("/admin/member", url.Values{"company": {globex}, "account": {me}, "role": {"admin"}})
+	if code, _ := owner.get("/c/" + globex + "/computer/" + pc.id); code != http.StatusNotFound {
+		t.Fatalf("a computer under another company: %d", code)
+	}
+	if code, _ := person.get("/c/" + globex + "/computer/" + pc.id); code != http.StatusNotFound {
+		t.Fatalf("a company not the person's: %d", code)
+	}
 }
 
 func TestNextStatePage(t *testing.T) {

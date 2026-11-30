@@ -469,5 +469,7 @@
  "inv.s.disks": "Schijven",
  "inv.s.physical_disks": "Fysieke schijven",
  "inv.s.battery": "Batterij",
- "inv.s.programs": "Programma's"
+ "inv.s.programs": "Programma's",
+ "inv.made": "Gemaakt op de computer %s.",
+ "inv.many": "%s waarden tegelijk gewijzigd: te veel om elk te bewaren"
 }

@@ -61,6 +61,8 @@ type API struct {
 	FilesDir func() string
 	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
 	Stop <-chan struct{}
+	// InventoryEvery gives how often at most a computer's inventory is taken (inventory.Every when nil or 0).
+	InventoryEvery func() time.Duration
 	// LokiURL gives where the computers' logs go, each company in its tenant ("" passes none on: kept on them).
 	LokiURL func() string
 

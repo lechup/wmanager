@@ -3,6 +3,7 @@ package agentapi
 import (
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
@@ -13,7 +14,8 @@ import (
 const MaxReports = 8
 
 // inventory takes the computer's daily report (requirement 12, docs/agent.md "The inventory"): the newest kept, and
-// when each value changed. 400 for one the server will never take, so the computer doesn't give it again.
+// when each value changed, at most one in inventory.Every. 400 for one the server will never take, so the computer
+// doesn't give it again.
 func (a *API) inventory(w http.ResponseWriter, r *http.Request, c computers.Computer) {
 	raw, err := io.ReadAll(r.Body) // read whole by signed, at most inventory.MaxSize (Handler)
 	if err != nil {
@@ -25,9 +27,17 @@ func (a *API) inventory(w http.ResponseWriter, r *http.Request, c computers.Comp
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := inventory.Take(r.Context(), a.Store, c, g, a.Auth.Now()); err != nil {
+	every := time.Duration(0)
+	if a.InventoryEvery != nil {
+		every = a.InventoryEvery()
+	}
+	taken, err := inventory.Take(r.Context(), a.Store, c, g, a.Auth.Now(), every)
+	if err != nil {
 		a.failErr(w, r, err)
 		return
 	}
-	out(w, http.StatusOK, struct{}{})
+	// One given sooner than the server takes them, or the same again: answered as taken, so it isn't given again
+	out(w, http.StatusOK, struct {
+		Kept bool `json:"kept"`
+	}{taken})
 }

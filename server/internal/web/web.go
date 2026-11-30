@@ -53,12 +53,14 @@ type Server struct {
 	Store     *store.Store
 	Auth      *auth.Service
 	Log       *slog.Logger
-	PublicURL string        // e.g. https://wm.example.com; "" means the request's host
-	FilesDir  string        // where files added with wmanager-sign add-file are kept; "" refuses them
-	AgentDir  string        // where the release's signed wmanager-agent.exe is, for installers; "" makes none
-	LokiURL   string        // where the computers' logs go, each company in its tenant (its id); "" passes none on
-	Hub       notify.Hub    // wakes the agents' long polls when something new is kept
-	PollFor   time.Duration // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
+	PublicURL string // e.g. https://wm.example.com; "" means the request's host
+	FilesDir  string // where files added with wmanager-sign add-file are kept; "" refuses them
+	AgentDir  string // where the release's signed wmanager-agent.exe is, for installers; "" makes none
+	LokiURL   string // where the computers' logs go, each company in its tenant (its id); "" passes none on
+	// InventoryEvery is how often at most a computer's inventory is taken (inventory.Every when 0; tests shorten it)
+	InventoryEvery time.Duration
+	Hub            notify.Hub    // wakes the agents' long polls when something new is kept
+	PollFor        time.Duration // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
 
 	stop           chan struct{} // closed when the server shuts down: the agents' polls answer at once
 	stopOnce       sync.Once
@@ -197,7 +199,8 @@ func (s *Server) Handler() http.Handler {
 	top.Handle(signapi.Prefix, api.Handler())
 	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
-		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL }}
+		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL },
+		InventoryEvery: func() time.Duration { return s.InventoryEvery }}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }

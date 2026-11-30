@@ -469,5 +469,7 @@
  "inv.s.disks": "Discuri",
  "inv.s.physical_disks": "Discuri fizice",
  "inv.s.battery": "Baterie",
- "inv.s.programs": "Programe"
+ "inv.s.programs": "Programe",
+ "inv.made": "Făcut pe calculator %s.",
+ "inv.many": "%s valori schimbate deodată: prea multe pentru a le păstra pe fiecare"
 }

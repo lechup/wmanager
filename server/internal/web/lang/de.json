@@ -469,5 +469,7 @@
  "inv.s.disks": "Laufwerke",
  "inv.s.physical_disks": "Physische Datenträger",
  "inv.s.battery": "Akku",
- "inv.s.programs": "Programme"
+ "inv.s.programs": "Programme",
+ "inv.made": "Auf dem Computer erstellt %s.",
+ "inv.many": "%s Werte auf einmal geändert: zu viele, um jeden zu behalten"
 }

@@ -469,5 +469,7 @@
  "inv.s.disks": "Discos",
  "inv.s.physical_disks": "Discos físicos",
  "inv.s.battery": "Batería",
- "inv.s.programs": "Programas"
+ "inv.s.programs": "Programas",
+ "inv.made": "Hecho en el ordenador %s.",
+ "inv.many": "%s valores cambiados a la vez: demasiados para guardar cada uno"
 }
