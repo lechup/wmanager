@@ -470,8 +470,8 @@ the local administrators and the last signed-in user. It is today's daily system
 - **The agent runs a job only when** all the checks of [Signed statements](#signed-statements) pass, and also:
   - it names the computer's id;
   - the time is between its start and its expiry. The agent counts the time as at least the time of the newest
-    statement it has verified, so a clock that went back can't revive an expired job. It raises that floor only from
-    statements at most 24 hours ahead of its own clock;
+    statement it has verified (a job, or the state it holds), so a clock that went back can't revive an expired job.
+    It raises that floor only from statements at most 24 hours ahead of its own clock;
   - the computer hasn't run this id before, and no `stop` for it has arrived. The agent writes the id down before it
     starts the job. It forgets an id only when that floor is 60 days past the job's expiry, so a clock thrown forward
     and then set back doesn't make it forget too early.

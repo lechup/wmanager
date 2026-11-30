@@ -42,7 +42,11 @@ func (a *API) runOutput(w http.ResponseWriter, r *http.Request, c computers.Comp
 		fail(w, http.StatusRequestEntityTooLarge, "output in chunks of at most 64 KB")
 		return
 	}
-	if err := statements.RunOutput(r.Context(), a.Store, c.Company, c.ID, r.PathValue("job"), string(b)); err != nil {
+	switch err := statements.RunOutput(r.Context(), a.Store, c.Company, c.ID, r.PathValue("job"), string(b)); {
+	case errors.Is(err, statements.ErrOutputFull):
+		fail(w, http.StatusRequestEntityTooLarge, "the server keeps no more of this run's output (1 MB)")
+		return
+	case err != nil:
 		a.runFail(w, r, err)
 		return
 	}

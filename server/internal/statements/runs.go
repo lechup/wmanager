@@ -93,14 +93,36 @@ func StartRun(ctx context.Context, s *store.Store, companyID, computerID, job st
 		companyID, computerID, job, now)
 }
 
+// ErrOutputFull is a run whose output the server keeps no more of (MaxOutput): the computer stops giving it.
+var ErrOutputFull = errors.New("statements: the server keeps no more of this run's output")
+
 // RunOutput adds to the run's output what the computer says the script wrote (secrets masked on the computer), up to
-// MaxOutput.
+// MaxOutput: ErrOutputFull once it is cut (the part that fits kept).
 func RunOutput(ctx context.Context, s *store.Store, companyID, computerID, job, text string) error {
 	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "?")
-	return runUpdate(ctx, s, `UPDATE job_runs SET output = output || left($4, greatest(0, $5 - length(output))),
-	                            output_cut = output_cut OR length(output) + length($4) > $5
-	                            WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'running'`,
-		companyID, computerID, job, text, MaxOutput)
+	full := false // told after the transaction: the part that fits, and the mark, are kept
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var cut bool
+		err := tx.QueryRow(ctx, `UPDATE job_runs SET output = output || left($4, greatest(0, $5 - length(output))),
+		                           output_cut = length(output) + length($4) > $5
+		                         WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'running' AND NOT output_cut
+		                         RETURNING output_cut`, companyID, computerID, job, text, MaxOutput).Scan(&cut)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err := tx.QueryRow(ctx, `SELECT output_cut FROM job_runs WHERE company_id = $1 AND computer_id = $2 AND job = $3
+			                           AND status = 'running'`, companyID, computerID, job).Scan(&cut)
+			if err == nil && cut {
+				full = true
+				return nil
+			}
+			return ErrNoRun
+		}
+		full = cut
+		return err
+	})
+	if err == nil && full {
+		return ErrOutputFull
+	}
+	return err
 }
 
 // RunEnd is how a run ended, as the computer tells it.

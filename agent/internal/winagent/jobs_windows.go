@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -30,7 +30,11 @@ type JobRunner struct {
 	Dir string // the agent's folder: the scripts go to its jobs folder for their runs
 }
 
-var procGetOEMCP = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetOEMCP")
+var (
+	kernel32                = windows.NewLazySystemDLL("kernel32.dll")
+	procGetOEMCP            = kernel32.NewProc("GetOEMCP")
+	procWideCharToMultiByte = kernel32.NewProc("WideCharToMultiByte")
+)
 
 func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (*int, error) {
 	if j.RunAs != "system" {
@@ -81,28 +85,46 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	}
 	pw.Close()
 	cp, _, _ := procGetOEMCP.Call()
+	// A secret's value the console's code page can't write comes out with ? for its letters: masked as that too
+	masked := map[string]string{}
+	for name, v := range j.Secrets {
+		if w := encodeOEM(uint32(cp), v); w != v && strings.Trim(w, "?") != "" {
+			masked[name] = w
+		}
+	}
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
-		sc := bufio.NewReader(pr)
+		rd := bufio.NewReaderSize(pr, 64<<10)
 		for {
-			line, err := sc.ReadBytes('\n')
+			line, err := rd.ReadSlice('\n') // a line longer than the buffer comes in parts
 			if len(line) > 0 {
-				out(decodeOEM(uint32(cp), line))
-			}
-			if err != nil {
-				if !errors.Is(err, io.EOF) {
-					out("(the output couldn't be read further: " + err.Error() + ")\n")
+				text := decodeOEM(uint32(cp), line)
+				for _, w := range masked {
+					text = strings.ReplaceAll(text, w, "***")
 				}
-				return
+				out(text)
+			}
+			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+				return // the end of the output (or the pipe closed below)
 			}
 		}
 	}()
 	werr := cmd.Wait()
+	// What it wrote is read to its end; a process it started that still holds the pipe gets a while, then the pipe
+	// is closed
+	select {
+	case <-read:
+	case <-time.After(10 * time.Second):
+		pr.Close()
+		<-read
+	}
 	pr.Close()
-	<-read
-	if ctx.Err() == context.DeadlineExceeded {
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
 		return nil, fmt.Errorf("its time limit (%s) was up: ended", j.Limit)
+	case context.Canceled:
+		return nil, errors.New("the agent stopped while it ran: ended")
 	}
 	var exit *exec.ExitError
 	if werr != nil && !errors.As(werr, &exit) {
@@ -110,6 +132,21 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	}
 	code := cmd.ProcessState.ExitCode()
 	return &code, nil
+}
+
+// encodeOEM is s as it comes back from the code page cp: its letters the page can't write as ?.
+func encodeOEM(cp uint32, s string) string {
+	w, err := windows.UTF16FromString(s)
+	if err != nil || len(w) <= 1 {
+		return s
+	}
+	n, _, _ := procWideCharToMultiByte.Call(uintptr(cp), 0, uintptr(unsafe.Pointer(&w[0])), uintptr(len(w)-1), 0, 0, 0, 0)
+	if n == 0 {
+		return s
+	}
+	b := make([]byte, n)
+	procWideCharToMultiByte.Call(uintptr(cp), 0, uintptr(unsafe.Pointer(&w[0])), uintptr(len(w)-1), uintptr(unsafe.Pointer(&b[0])), n, 0, 0)
+	return decodeOEM(cp, b)
 }
 
 // decodeOEM is text in the code page cp (the console's OEM one) as a string.

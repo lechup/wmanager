@@ -251,10 +251,15 @@ runs a job only when:
   right `jobs` whose units hold every computer it names, and who may use every secret it names (the state held);
 - it names this computer;
 - its time has come and isn't past: the agent's time is at least the newest signing time of the jobs it has checked
-  (its **floor**, in `jobs.json`), so a clock set back doesn't bring an expired job back; the floor rises only from a
-  job signed at most 24 hours ahead of the clock. A job whose start hasn't come waits for it (checked again then);
+  and of the state it holds (its **floor**, in `jobs.json`), so a clock set back doesn't bring an expired job back;
+  the floor rises only from what was signed at most 24 hours ahead of the clock. A job whose start hasn't come waits
+  for it (checked again then);
 - it hasn't run its id before: the id is written to `jobs.json` before the job starts (a job not written down
-  doesn't run), and forgotten only when the floor is 60 days past the job's expiry.
+  doesn't run), and forgotten only when the floor is 60 days past the job's expiry. A `jobs.json` that can't be read
+  (only one that isn't there is empty) runs no job: one run before could run again.
+
+A job waiting for one of the 4 places is checked again when its turn comes (it may have expired meanwhile, or its
+signer been removed).
 
 ```
 POST /api/agent/v1/jobs/<id>/start       409: the server doesn't have it waiting (the job isn't run)
@@ -269,11 +274,15 @@ secrets doesn't run). At most 4 jobs run at once. On Windows (`winagent.JobRunne
 PowerShell on the script (written to the agent's folder for the run, with its BOM), its secrets as
 `WMANAGER_SECRET_<NAME>` in its environment (never on its command line), with `WMANAGER_JOB`; its output, standard
 and error as they come, read by lines in the console's code page, given the server at least every 2 seconds, whole
-lines with the secrets' values masked (`***`); at its time limit the script and what it started are ended
+lines with the secrets' values masked (`***`, the longest first, and as the console's code page writes them);
+at its time limit the script and what it started are ended
 (`taskkill /T`): "failed". A job run as the signed-in user isn't run by this version yet ("failed", saying so). The
 end is told with the exit code ("done", whatever the code) and the time taken; a job refused says why (the check
-that failed). The server keeps 1 MB of a run's output. The output and the end go to Loki too, as a group job's lines
-(`job="signed-job"`, `task` the job's id). What the computer tells is only shown; it is the signature that the
+that failed). The server keeps 1 MB of a run's output, then answers 413 and the agent gives no more. The output (up to 20,000
+lines or 2 MB) and the end go to Loki too, as a group job's lines (`job="signed-job"`, `task` the job's id). The
+agent stopping (the computer shutting down, the agent stopped or updated) ends the jobs running and waits 20 seconds
+for them to tell it ("failed", saying so); a job it couldn't tell of (a crash) is told when the agent starts again
+(the jobs started are in `jobs.json` until they end). What the computer tells is only shown; it is the signature that the
 agent checks.
 
 ## What the agent keeps
