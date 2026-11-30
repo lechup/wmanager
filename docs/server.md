@@ -71,7 +71,9 @@ party id no web page can claim.
   the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions), and the
   **secrets' names** (each with the scripts that declare it and the package source whose password it is, if one; the
   names the scripts declare that the state hasn't, each added in one click; one a source's password is not removed;
-  their values typed in `wmanager-sign`).
+  their values typed in `wmanager-sign`), and the **people** (those who aren't administrators: their rights, units
+  and the secrets their jobs may use, and their keys, chosen among those the company's members registered from their
+  own `wmanager-sign`; the server's word only, as `wmanager-sign` asks for each new key's fingerprint).
 - **States** are signed in `wmanager-sign` from the drafts waiting, with the files they
   name kept by their hash and the secrets' values given with them; the server checks each against the company's
   chain and the newest state before it keeps it. The secrets' values are read only by the server's own work, never

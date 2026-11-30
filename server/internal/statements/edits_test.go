@@ -290,3 +290,40 @@ func TestVersionEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPeopleEdits(t *testing.T) {
+	d := verify.StateDraft{Settings: verify.DefaultSettings()}.Filled()
+	bob := verify.Person{Name: "Bob", Rights: []string{"jobs"}}
+	if err := SetPerson(&d, "", bob); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPerson(&d, "", verify.Person{Name: "BOB", Rights: []string{"jobs"}}); !errors.Is(err, ErrPersonTaken) {
+		t.Fatalf("a name twice regardless of case: %v", err)
+	}
+	if err := SetPerson(&d, "", verify.Person{Name: " Ann", Rights: []string{"jobs"}}); err == nil {
+		t.Fatal("a name with a space around it")
+	}
+	if err := SetPerson(&d, "", verify.Person{Name: "ann", Rights: []string{"jobs"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Renamed and changed in place, sorted by name; the empty lists written as empty
+	if err := SetPerson(&d, "Bob", verify.Person{Name: "Robert", Rights: []string{"jobs"}, Groups: []string{"office"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.People) != 2 || d.People[0].Name != "ann" || d.People[1].Name != "Robert" || d.People[1].Groups[0] != "office" ||
+		d.People[0].Computers == nil || d.People[0].Keys == nil || d.People[0].Secrets == nil {
+		t.Fatalf("%+v", d.People)
+	}
+	if err := SetPerson(&d, "Bob", bob); !errors.Is(err, ErrNoPerson) {
+		t.Fatalf("one no longer there: %v", err)
+	}
+	if err := SetPerson(&d, "Robert", verify.Person{Name: "ANN", Rights: []string{"jobs"}}); !errors.Is(err, ErrPersonTaken) {
+		t.Fatalf("renamed onto another: %v", err)
+	}
+	if err := RemovePerson(&d, "ann"); err != nil || len(d.People) != 1 {
+		t.Fatalf("%v %+v", err, d.People)
+	}
+	if err := RemovePerson(&d, "ann"); !errors.Is(err, ErrNoPerson) {
+		t.Fatalf("removed twice: %v", err)
+	}
+}

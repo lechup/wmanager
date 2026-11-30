@@ -3093,3 +3093,99 @@ func TestVersionEditor(t *testing.T) {
 		t.Fatal("no agent isn't said")
 	}
 }
+
+func TestPeopleEditor(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com" // what a key's proof names
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	ctx := context.Background()
+	// Bob, a person of the company, registers a key from his wmanager-sign
+	person := e.person(owner, "bob@example.com", acme, "person")
+	key, _ := softkey.New(verify.ES256)
+	tok, bob := person.signIn()
+	if code, out := e.registerKey(tok, bob, key); code != http.StatusOK {
+		t.Fatalf("registering Bob's key: %d %s", code, out)
+	}
+	keyID := key.ID()
+	base := "/c/" + acme + "/state"
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		form.Set("seen", seenRe.FindStringSubmatch(owner.last)[1])
+		return owner.post(base+path, form)
+	}
+	draft := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	owner.get(base + "/groups")
+	post("/groups/new", url.Values{"name": {"office"}})
+	owner.get(base + "/people")
+	if !strings.Contains(owner.last, "The state gives no one rights") {
+		t.Fatal("no people")
+	}
+	owner.get(base + "/person")
+	fp := keyFingerprint(keyID)
+	if !strings.Contains(owner.last, fp) || !strings.Contains(owner.last, "bob@example.com") {
+		t.Fatalf("the registered key isn't offered:\n%.3000s", owner.last)
+	}
+	// Refused: no key, no right, a key no member registered, a bad name
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"name": {"Bob"}, "rights": {"jobs"}}, "Give the person a key"},
+		{url.Values{"name": {"Bob"}, "keys": {keyID}}, "Give the person a right"},
+		{url.Values{"name": {"Bob"}, "rights": {"jobs"}, "keys": {strings.Repeat("ab", 32)}}, "isn&#39;t one the company&#39;s members registered"},
+		{url.Values{"name": {"Bo\u200bb"}, "rights": {"jobs"}, "keys": {keyID}}, "A person&#39;s name"},
+	} {
+		owner.get(base + "/person")
+		if code, _ := post("/person", c.form); code != http.StatusBadRequest || !strings.Contains(owner.last, c.want) {
+			t.Fatalf("%v: %d", c.form, code)
+		}
+	}
+	if len(draft().People) != 0 {
+		t.Fatal("a refused person saved")
+	}
+	// Saved: his key, his group, his right
+	owner.get(base + "/person")
+	if code, _ := post("/person", url.Values{"name": {"Bob"}, "rights": {"jobs"}, "keys": {keyID}, "groups": {"office"}}); code != http.StatusOK {
+		t.Fatalf("saved: %d %.2000s", code, owner.last)
+	}
+	d := draft()
+	if len(d.People) != 1 || d.People[0].Name != "Bob" || d.People[0].Keys[0].ID != keyID || !bytes.Equal(d.People[0].Keys[0].COSE, key.COSEKey()) ||
+		!slices.Equal(d.People[0].Groups, []string{"office"}) || !slices.Equal(d.People[0].Rights, []string{"jobs"}) {
+		t.Fatalf("%+v", d.People)
+	}
+	if !strings.Contains(owner.last, fp+" (bob@example.com)") || !strings.Contains(owner.last, "Single jobs") {
+		t.Fatalf("the list:\n%.3000s", owner.last)
+	}
+	// Renamed, a second one refused by name regardless of case, removed
+	owner.get(base + "/person?name=Bob")
+	post("/person", url.Values{"was": {"Bob"}, "name": {"Robert"}, "rights": {"jobs"}, "keys": {keyID}})
+	if d := draft(); len(d.People) != 1 || d.People[0].Name != "Robert" || len(d.People[0].Groups) != 0 {
+		t.Fatalf("renamed: %+v", d.People)
+	}
+	owner.get(base + "/person")
+	if code, _ := post("/person", url.Values{"name": {"ROBERT"}, "rights": {"jobs"}, "keys": {keyID}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "has a person of this name already") {
+		t.Fatalf("a name twice: %d", code)
+	}
+	owner.get(base + "/people")
+	post("/person/remove", url.Values{"name": {"Robert"}})
+	if len(draft().People) != 0 {
+		t.Fatal("not removed")
+	}
+	// A person sees nothing
+	if code, _ := person.get(base + "/people"); code != http.StatusForbidden {
+		t.Fatalf("a person sees the people: %d", code)
+	}
+}

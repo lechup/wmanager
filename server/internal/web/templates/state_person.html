@@ -1,0 +1,34 @@
+{{define "title"}}{{t "people.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a> · <a href="/c/{{.Company.ID}}/state/people">{{t "people.title"}}</a></p>
+<h1>{{if .Was}}{{.Was}}{{else}}{{t "people.new"}}{{end}}</h1>
+{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else}}{{t .Key}}{{end}}</p>{{end}}
+{{$f := .Form}}
+<form method="post" action="/c/{{.Company.ID}}/state/person" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="seen" value="{{.Next.Seen}}"><input type="hidden" name="was" value="{{.Was}}">
+<label>{{t "people.name"}} <input name="name" value="{{$f.Name}}" maxlength="100" required></label>
+
+<fieldset><legend>{{t "people.rights"}}</legend>
+{{range .Rights}}<label class="check"><input type="checkbox" name="rights" value="{{.}}"{{if has $f.Rights .}} checked{{end}}> {{t (print "people.right." .)}}</label>{{end}}
+<p class="muted">{{t "people.rights.help"}}</p></fieldset>
+
+<fieldset><legend>{{t "people.units"}}</legend>
+<p class="muted">{{t "people.units.help"}}</p>
+<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if has $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}</div>
+<div class="row">{{range .Computers}}<label class="check"><input type="checkbox" name="computers" value="{{.ID}}"{{if has $f.Computers .ID}} checked{{end}}> {{.Name}} <code>{{slice .ID 0 8}}</code></label>{{else}}<span class="muted">{{t "state.nocomputers"}}</span>{{end}}</div>
+</fieldset>
+
+<fieldset><legend>{{t "people.secrets"}}</legend>
+<p class="muted">{{t "people.secrets.help"}}</p>
+<div class="row">{{range .Secrets}}<label class="check"><input type="checkbox" name="secrets" value="{{.}}"{{if has $f.Secrets .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "state.none"}}</span>{{end}}</div>
+</fieldset>
+
+<fieldset><legend>{{t "people.keys"}}</legend>
+<p class="muted">{{t "people.keys.help"}}</p>
+{{range .Keys}}{{$k := .}}<label class="check"><input type="checkbox" name="keys" value="{{.ID}}"{{range $f.Keys}}{{if eq .ID $k.ID}} checked{{end}}{{end}}> <code>{{.Fingerprint}}</code> {{if .Email}}<span class="muted">{{.Email}}</span>{{end}}</label>{{else}}<p class="muted">{{t "people.nokeysregistered"}}</p>{{end}}
+</fieldset>
+<p><button>{{t "people.save"}}</button></p>
+</form>
+{{end}}
+{{end}}

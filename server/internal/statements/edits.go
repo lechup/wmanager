@@ -575,3 +575,59 @@ func RemoveSecret(d *verify.StateDraft, name string) error {
 	d.Secrets = slices.Delete(slices.Clone(d.Secrets), i, i+1)
 	return nil
 }
+
+// --- people (4a-5): those who aren't administrators, with the rights the computers check
+
+// Errors of the people.
+var (
+	ErrNoPerson    = errors.New("statements: no such person")
+	ErrPersonTaken = errors.New("statements: a person of that name is in the state")
+)
+
+// SetPerson puts a person in the draft: a new one (was ""), or the one named was, renamed or changed. Names are
+// told apart regardless of case; the rest is checked with the draft (verify: their keys each once among them all,
+// their units and secrets the state's, a right at least), and wmanager-sign asks for each new key's fingerprint.
+func SetPerson(d *verify.StateDraft, was string, p verify.Person) error {
+	if err := verify.CheckPersonName(p.Name); err != nil {
+		return err
+	}
+	at := -1
+	for i, q := range d.People {
+		switch {
+		case was != "" && q.Name == was:
+			at = i
+		case strings.EqualFold(q.Name, p.Name):
+			return ErrPersonTaken
+		}
+	}
+	if was != "" && at < 0 {
+		return ErrNoPerson
+	}
+	for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
+		if *xs == nil {
+			*xs = []string{}
+		}
+	}
+	if p.Keys == nil {
+		p.Keys = []verify.Key{}
+	}
+	people := slices.Clone(d.People)
+	if at < 0 {
+		people = append(people, p)
+	} else {
+		people[at] = p
+	}
+	slices.SortFunc(people, func(a, b verify.Person) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	d.People = people
+	return nil
+}
+
+// RemovePerson takes a person out of the draft: the computers no longer take what their keys sign.
+func RemovePerson(d *verify.StateDraft, name string) error {
+	i := slices.IndexFunc(d.People, func(p verify.Person) bool { return p.Name == name })
+	if i < 0 {
+		return ErrNoPerson
+	}
+	d.People = slices.Delete(slices.Clone(d.People), i, i+1)
+	return nil
+}
