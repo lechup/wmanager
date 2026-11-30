@@ -249,6 +249,9 @@ func (s *Server) SpoilSecret(company, name string, value []byte) {
 	}
 }
 
+// SetLoki is where the server passes the computers' logs on ("" for nowhere).
+func (s *Server) SetLoki(url string) { s.panel.LokiURL = url }
+
 // Lists is the company's admin lists as the server keeps them.
 func (s *Server) Lists(company string) []verify.Signed {
 	s.t.Helper()

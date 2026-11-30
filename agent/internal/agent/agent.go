@@ -133,11 +133,15 @@ type Agent struct {
 	Managed  string
 	MakeDir  func(string) error
 	SwapLock func() (func(), error)
+	// Outbox is where the payload leaves its runs' lines as Loki batches (logs\outbox), for the agent to give the
+	// server ("" gives none).
+	Outbox string
 	// Protect and Unprotect seal and unseal the secrets' values kept in the folder (DPAPI, SYSTEM's, on Windows);
 	// nil keeps them as they are.
 	Protect   func([]byte) ([]byte, error)
 	Unprotect func([]byte) ([]byte, error)
 
+	shipAt   time.Time  // when the outbox was last given the server
 	mu       sync.Mutex // one Step at a time
 	chain    *verify.Chain
 	sentHeld string // the held state given to the server when it asked, once each
@@ -352,6 +356,7 @@ func (a *Agent) Run(ctx context.Context) error {
 				applyFails = 0
 			}
 		}
+		a.shipLogs(ctx)
 		start := time.Now()
 		took, err := a.Step(ctx)
 		var wait time.Duration

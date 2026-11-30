@@ -168,4 +168,5 @@ those it declares, masked in its output. A Chocolatey source's password is such 
 7. **4b-3 secrets:** the values served by the computer's groups, kept with DPAPI, given to the scripts.
 8. **4a-5 people and their rights:** their keys and rights in the panel and `wmanager-sign` (a person's new key signed
    only with its fingerprint typed), and the agent's check of a person's job or stop (stage 5 runs them).
-9. **4b-4 the logs and the inventory**, the way the open question on the logs is decided.
+9. **4b-4 the logs and the inventory:** the logs through the server (decided 2026-11-30), each company in its tenant
+   in Loki (the company's id); the inventory from the daily system report.

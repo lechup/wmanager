@@ -760,7 +760,7 @@ Each will be asked before the stage it belongs to. The first option is the propo
 | Where releases are signed (stage 6) | by the maintainer, after checking that the CI build is reproducible / in CI, with the key or a signing service reached from GitHub |
 | Automatic updates (stage 6) | an administrator signs each version (a reminder when one comes out) / a signed rule "follow the releases, N days after the pilot group", which lets the release key reach the computers alone |
 | New computers (stage 3) | decided (2026-11-28), changed (2026-11-29): two lists, `default` for every computer the state lists (first, as today's `Default`) and `default_new` for a computer it doesn't list yet, empty by default, so a computer enrolled with a leaked token gets nothing until a signed state lists it ([A computer's groups](state.md#what-a-state-holds)) |
-| Logs (stage 4) | through the server / straight to Loki as today |
+| Logs (stage 4) | decided (2026-11-30): through the server, each company in its own tenant in Loki, the company's id on the server ([The payload's logs](agent.md#the-payloads-logs)) |
 | Signing keys (stage 2) | done in stage 2 as the proposal: trust what the key reports (*backup eligible*). Checking its attestation against a list of allowed models, which keeps out passkey managers that lie about it but needs that list kept up to date, can come later |
 
 ## License

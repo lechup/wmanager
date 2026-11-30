@@ -45,6 +45,16 @@ func ManagedFolder() (string, error) {
 	return filepath.Join(pd, "wmanager", "state", "managed"), nil
 }
 
+// LogOutbox is where the payload leaves its runs' lines for the agent to give the server:
+// C:\ProgramData\wmanager\logs\outbox.
+func LogOutbox() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", fmt.Errorf("ProgramData: %w", err)
+	}
+	return filepath.Join(pd, "wmanager", "logs", "outbox"), nil
+}
+
 // CheckCopy checks the verified copy's folder and its state before its view is given: neither a link, each owned
 // by SYSTEM or the administrators, and only they may change them. Its files are checked against their hashes by
 // what reads them.

@@ -134,6 +134,23 @@ or, added with `wmanager-sign add-file`, from the server's disk, for as long as 
 minute). The agent writes it as it comes and checks its SHA-256 against the state before it uses it
 (`client.File`); a file that doesn't match is refused.
 
+## The payload's logs
+
+```
+POST /api/agent/v1/logs
+```
+
+Signed like every request, with a batch of the payload's lines in Loki's push format, as the payload writes one for
+each run in `C:\ProgramData\wmanager\logs\outbox` (`Send-WmLokiLog`): on a computer with the agent the payload
+sends nothing itself, and holds no Loki token. The agent gives the outbox once a minute, at most 20 batches of at
+most 4 MB each, oldest first, and removes each the server takes; one it will never take (400, 413) goes to
+`outbox\rejected`; on anything else the rest waits (and the payload drops what is older than 30 days, as today).
+The server keeps the labels the payload writes (`service_name`, `job`, `level`, `task`) and sets `host` (the
+computer's name, lower case) and `computer` (its id) itself, whatever the batch says, then passes the batch to the
+company's tenant in Loki (`X-Scope-OrgID`: the company's id, decided 2026-11-30), so today's dashboards and alerts
+read it as before. Without Loki (`WMANAGER_LOKI_URL`) it answers 503, and the computer keeps its lines. A computer's
+lines are its own words, as today; Healthchecks.io isn't pinged: each connection of the agent is its sign of life.
+
 ## Fetching the secrets' values
 
 ```

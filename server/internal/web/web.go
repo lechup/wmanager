@@ -56,6 +56,7 @@ type Server struct {
 	PublicURL string        // e.g. https://wm.example.com; "" means the request's host
 	FilesDir  string        // where files added with wmanager-sign add-file are kept; "" refuses them
 	AgentDir  string        // where the release's signed wmanager-agent.exe is, for installers; "" makes none
+	LokiURL   string        // where the computers' logs go, each company in its tenant (its id); "" passes none on
 	Hub       notify.Hub    // wakes the agents' long polls when something new is kept
 	PollFor   time.Duration // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
 
@@ -195,7 +196,7 @@ func (s *Server) Handler() http.Handler {
 	top.Handle(signapi.Prefix, api.Handler())
 	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
-		FilesDir: func() string { return s.FilesDir }}
+		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL }}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }

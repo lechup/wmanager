@@ -1224,6 +1224,23 @@ Describe 'The state wmanager-agent applied' {
         @($script:log | Where-Object { $_ -like 'wmanager-agent can''t give the secrets'' values*' }).Count | Should -Be 2
     }
 
+    It 'leaves its lines for the agent to give the server, and sends nothing itself' {
+        $script:WmLogDir = Join-Path $TestDrive 'logs'
+        $script:WmJob = 'update'
+        $saved = $script:WmLogBuffer
+        try {
+            $script:WmLogBuffer = New-Object System.Collections.Generic.List[object]
+            $script:WmLogBuffer.Add([pscustomobject]@{ Time = [DateTime]::UtcNow; Level = 'info'; Task = ''; Line = 'hello' })
+            Mock Invoke-RestMethod { throw 'sent' }
+            Send-WmLokiLog -Config @{ LokiUrl = 'https://logs.example.com'; LokiUser = '1'; LokiToken = 'x' }
+            Send-WmHealthcheck -Config @{ HealthchecksPingKey = 'k' } -Signal start
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+            $files = @(Get-ChildItem -LiteralPath (Join-Path $script:WmLogDir 'outbox') -Filter '*.json')
+            $files.Count | Should -Be 1
+            [IO.File]::ReadAllText($files[0].FullName) | Should -Match '"hello"'
+        } finally { $script:WmLogBuffer = $saved }
+    }
+
     It 'leaves a computer without the agent to its configuration' {
         Mock Test-WmAgentMode { $false }
         $own = @{ UpdateTime = '06:00' }
