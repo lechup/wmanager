@@ -574,5 +574,6 @@
  "settings.isolation": "Isolamento di un computer",
  "settings.rustdesk": "Server RustDesk dell'azienda",
  "settings.rustdesk.help": "Il suo nome o indirizzo, senza porta: un computer isolato lo lascia passare (ID e relay, porte 21115-21119), così un tecnico può ancora collegarsi al computer. Vuoto per nessuno.",
- "settings.bad.rustdesk_server": "Server RustDesk: un nome host o un indirizzo IP, senza porta né https://."
+ "settings.bad.rustdesk_server": "Server RustDesk: un nome host o un indirizzo IP, senza porta né https://.",
+ "actionruns.file": "Scarica il file che ha lasciato (%s, conservato 14 giorni)"
 }

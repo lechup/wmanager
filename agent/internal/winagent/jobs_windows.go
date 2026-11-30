@@ -75,6 +75,9 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	for name, v := range j.Params { // an action's, checked against its signed bounds
 		env = append(env, "WMANAGER_PARAM_"+strings.ToUpper(name)+"="+v)
 	}
+	if j.File != "" { // where an action may leave a file for the server (the diagnostics bundle)
+		env = append(env, "WMANAGER_ACTION_FILE="+j.File)
+	}
 	cmd.Env = env
 	pr, pw, err := os.Pipe()
 	if err != nil {

@@ -574,5 +574,6 @@
  "settings.isolation": "Isolatie van een computer",
  "settings.rustdesk": "RustDesk-server van het bedrijf",
  "settings.rustdesk.help": "De naam of het adres, zonder poort: een geïsoleerde computer laat hem door (ID en relay, poorten 21115-21119), zodat een technicus de computer nog steeds kan bereiken. Leeg voor geen.",
- "settings.bad.rustdesk_server": "RustDesk-server: een hostnaam of een IP-adres, zonder poort en zonder https://."
+ "settings.bad.rustdesk_server": "RustDesk-server: een hostnaam of een IP-adres, zonder poort en zonder https://.",
+ "actionruns.file": "Het achtergelaten bestand downloaden (%s, 14 dagen bewaard)"
 }

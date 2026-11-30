@@ -155,6 +155,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
 	mux.HandleFunc("GET /c/{company}/actions", s.full(s.actionRunsPage))
 	mux.HandleFunc("POST /c/{company}/actions/run", s.full(s.startAction))
+	mux.HandleFunc("GET /c/{company}/actions/{id}/{computer}/file", s.full(s.actionFile))
 	mux.HandleFunc("GET /c/{company}/jobs/{job}", s.full(s.jobPage))
 	mux.HandleFunc("POST /c/{company}/jobs/draft", s.full(s.jobDraft))
 	mux.HandleFunc("POST /c/{company}/jobs/{job}/stop", s.full(s.jobStop))

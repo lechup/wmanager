@@ -5,6 +5,7 @@
 package e2e
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -515,6 +516,60 @@ foreach ($to in @(@($u.Host, $u.Port), @('1.1.1.1', 443))) {
 	if after := ssh(firewall); after != before {
 		t.Fatalf("the firewall after isolation off:\n%s\nbefore:\n%s", after, before)
 	}
+	// The diagnostics bundle (5b-3): collected as SYSTEM, given to the server in parts, a zip with its parts
+	diagState := func() {
+		raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+			Company: companyHex, Admins: 1, Serial: 6, Server: srv.URL, Release: strings.Repeat("ab", 32), Settings: settings,
+			Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
+			Files: map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script,
+				"actions/diagnostics.ps1": libFile("diagnostics.ps1")},
+			Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+			Secrets: map[string]string{"Wifi": verify.SecretHash(companyHex, "Wifi", wifiSalt, []byte("wifi-from-the-state"))},
+			Actions: []verify.Action{system("diagnostics", 2)}})
+		st, _ = key.SignStatement(raw, softkey.Options{})
+		srv.SubmitStateSecrets(admin, company, st, []servertest.Secret{{Name: "Wifi", Salt: wifiSalt, Value: []byte("wifi-from-the-state")}})
+		for i := 0; i < 30; i++ {
+			if view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`); strings.Contains(view, `"serial":6`) {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}
+	diagState()
+	diagID, err := srv.StartAction(admin, company, "diagnostics", []string{computer}, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dr servertest.Run
+	for i := 0; i < 300; i++ {
+		if dr = srv.ActionRun(company, diagID, computer); dr.Status == "done" || dr.Status == "failed" || dr.Status == "refused" {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Logf("the diagnostics: %s %q %s", dr.Status, dr.Output, dr.Reason)
+	if dr.Status != "done" || dr.ExitCode == nil || *dr.ExitCode != 0 || !strings.Contains(dr.Output, "is given to the server") {
+		t.Fatalf("the diagnostics: %+v", dr)
+	}
+	zipped, err := srv.ActionFile(admin, company, diagID, computer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
+	if err != nil {
+		t.Fatalf("the bundle isn't a zip: %v", err)
+	}
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+	}
+	t.Logf("the bundle (%d bytes): %v", len(zipped), names)
+	for _, want := range []string{"manifest.txt", "events-system.csv", "systeminfo.txt", "ipconfig.txt", "disks.txt"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("the bundle has no %s: %v", want, names)
+		}
+	}
+
 	if !strings.Contains(libThere, "True") {
 		ssh(`Remove-Item "$env:ProgramData\wmanager\lib", "$env:ProgramData\wmanager\lang" -Recurse -Force`)
 	}

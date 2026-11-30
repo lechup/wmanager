@@ -788,7 +788,7 @@ Describe 'library and enable' {
             $names.ContainsKey($f.BaseName) | Should -BeFalse
             $names[$f.BaseName] = $true
         }
-        $names.Count | Should -Be 15   # 9 of the groups', and 6 actions approved in advance (wmanager-server's state only)
+        $names.Count | Should -Be 16   # 9 of the groups', and 7 actions approved in advance (wmanager-server's state only)
     }
 
     It 'puts the network-drive sign-in script in the group''s logon folder; its shared login is off until one line changes' {

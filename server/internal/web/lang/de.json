@@ -574,5 +574,6 @@
  "settings.isolation": "Isolierung eines Computers",
  "settings.rustdesk": "RustDesk-Server der Firma",
  "settings.rustdesk.help": "Sein Name oder seine Adresse, ohne Port: Ein isolierter Computer lässt ihn durch (ID und Relay, Ports 21115-21119), sodass ein Techniker den Computer weiterhin erreichen kann. Leer für keinen.",
- "settings.bad.rustdesk_server": "RustDesk-Server: ein Hostname oder eine IP-Adresse, ohne Port und ohne https://."
+ "settings.bad.rustdesk_server": "RustDesk-Server: ein Hostname oder eine IP-Adresse, ohne Port und ohne https://.",
+ "actionruns.file": "Die hinterlassene Datei herunterladen (%s, 14 Tage aufbewahrt)"
 }

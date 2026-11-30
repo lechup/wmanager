@@ -574,5 +574,6 @@
  "settings.isolation": "Aislamiento de un equipo",
  "settings.rustdesk": "Servidor RustDesk de la empresa",
  "settings.rustdesk.help": "Su nombre o su dirección, sin puerto: un equipo aislado lo deja pasar (ID y relay, puertos 21115-21119), para que un técnico pueda seguir conectándose al equipo. Vacío para ninguno.",
- "settings.bad.rustdesk_server": "Servidor RustDesk: un nombre de host o una dirección IP, sin puerto ni https://."
+ "settings.bad.rustdesk_server": "Servidor RustDesk: un nombre de host o una dirección IP, sin puerto ni https://.",
+ "actionruns.file": "Descargar el archivo que dejó (%s, se guarda 14 días)"
 }

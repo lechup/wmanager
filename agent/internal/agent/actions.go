@@ -4,14 +4,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -180,9 +184,24 @@ func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *ver
 	}
 	a.Log.Info("an action runs", "action", act.Name, "params", d.Params)
 	out := newRunOutputOf(a, tell, client.Actions, d.ID, nil)
+	file := ""
+	if act.RunAs == "system" && a.Dir != "" { // where it may leave a file: the agent's folder, its own
+		file = filepath.Join(a.Dir, "action-files", "action-"+d.ID+".zip")
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			a.Log.Warn("no folder for an action's file", "err", err)
+			file = ""
+		}
+		os.Remove(file)
+	}
 	code, err := a.Runner.Run(ctx, JobRun{ID: "action-" + d.ID, Script: script, RunAs: act.RunAs, Secrets: map[string]string{},
 		Limit: time.Duration(act.Limit) * time.Second, Expires: time.Now().Add(time.Duration(act.Limit) * time.Second),
-		Params: d.Params}, out.add)
+		Params: d.Params, File: file}, out.add)
+	if file != "" {
+		if said := a.giveFile(tell, d.ID, file); said != "" {
+			out.add(said + "\n")
+		}
+		os.Remove(file)
+	}
 	out.close()
 	took := time.Since(start).Milliseconds()
 	switch {
@@ -193,6 +212,56 @@ func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *ver
 	default:
 		a.endRunOf(tell, client.Actions, d.ID, client.RunEnd{Status: "failed", Reason: "it didn't end", TookMs: took})
 	}
+}
+
+// giveFile gives the server the file a run left (none: ""), in parts while the run is still running, then its size
+// and SHA-256; what became of it, for the run's output.
+func (a *Agent) giveFile(ctx context.Context, id, file string) string {
+	f, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		return "wmanager: the file it left couldn't be read: " + err.Error()
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return "wmanager: the file it left isn't one to give"
+	}
+	mb := func(n int64) string { return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB" }
+	if fi.Size() > agentproto.MaxActionFile {
+		return "wmanager: the file it left (" + mb(fi.Size()) + ") is more than the server takes (" + mb(agentproto.MaxActionFile) + "): not given"
+	}
+	h := sha256.New()
+	buf := make([]byte, client.FilePart)
+	var size int64
+	for n := 0; ; n++ {
+		k, err := io.ReadFull(f, buf)
+		if k > 0 {
+			h.Write(buf[:k])
+			size += int64(k)
+			if size > agentproto.MaxActionFile { // grown since
+				return "wmanager: the file it left grew past what the server takes: not given"
+			}
+			if err := a.Client.PutFilePart(ctx, id, n, buf[:k]); err != nil {
+				return "wmanager: the file it left couldn't be given to the server: " + err.Error()
+			}
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			break
+		}
+		if err != nil {
+			return "wmanager: the file it left couldn't be read: " + err.Error()
+		}
+	}
+	if size == 0 {
+		return "wmanager: the file it left is empty: not given"
+	}
+	if err := a.Client.EndFile(ctx, id, size, hex.EncodeToString(h.Sum(nil))); err != nil {
+		return "wmanager: the file it left couldn't be given to the server: " + err.Error()
+	}
+	return "wmanager: the file it left (" + mb(size) + ") is given to the server: the company's administrators download it from the run"
 }
 
 // endRunOf tells the server how a run of the kind ended.

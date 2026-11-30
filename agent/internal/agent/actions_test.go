@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,5 +183,102 @@ func TestActions(t *testing.T) {
 	var after jobsKept
 	if err := read(a.Dir, JobsFile, &after); err != nil || len(after.Running) != 0 {
 		t.Fatalf("still running in the record: %v %v", after.Running, err)
+	}
+}
+
+// The file an action leaves (the diagnostics bundle): given to the server in parts while the run runs, checked by its
+// size and SHA-256, downloaded by the company's administrators only; none for a run as the user; the server refusing
+// a part out of order or for a run not running.
+func TestActionFile(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Managed = filepath.Join(t.TempDir(), "managed")
+	bundle := make([]byte, 2*client.FilePart+12345) // three parts
+	for i := range bundle {
+		bundle[i] = byte(i * 7)
+	}
+	run := &fakeRunner{out: []string{"collected\n"}, code: 0, file: bundle}
+	a.Runner = run
+	now := srv.Now().Truncate(time.Second)
+	script := []byte("Compress-Archive ... $env:WMANAGER_ACTION_FILE\r\n")
+	hash := srv.File(acme.admin, acme.id, script)
+	diag := verify.Action{Name: "diagnostics", Script: "actions/diagnostics.ps1", Groups: []string{"office"}, RunAs: "system", PerHour: 2, Limit: 900}
+	asUser := verify.Action{Name: "mine", Script: "actions/mine.ps1", Groups: []string{"office"}, RunAs: "user", PerHour: 2, Limit: 900}
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{"actions/diagnostics.ps1": hash, "actions/mine.ps1": hash}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{}, Actions: []verify.Action{diag, asUser}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	me := []string{a.Identity.Computer}
+	id, err := srv.StartAction(acme.admin, acme.id, "diagnostics", me, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	r := srv.ActionRun(acme.id, id, a.Identity.Computer)
+	if r.Status != "done" || !strings.Contains(r.Output, "is given to the server") {
+		t.Fatalf("the run: %+v", r)
+	}
+	got, err := srv.ActionFile(acme.admin, acme.id, id, a.Identity.Computer)
+	if err != nil || !bytes.Equal(got, bundle) {
+		t.Fatalf("the file downloaded: %d bytes, %v", len(got), err)
+	}
+	if _, err := os.Stat(run.runs[0].File); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the file left on the computer after it was given")
+	}
+	person := srv.Person("person@example.com", acme.id, "person")
+	if _, err := srv.ActionFile(person, acme.id, id, a.Identity.Computer); err == nil {
+		t.Fatal("a person downloaded the file")
+	}
+	// A run as the user is given no place for a file
+	id2, err := srv.StartAction(acme.admin, acme.id, "mine", me, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if len(run.runs) > 1 && run.runs[1].File != "" {
+		t.Fatal("a run as the user given a place for a file")
+	}
+	if _, err := srv.ActionFile(acme.admin, acme.id, id2, a.Identity.Computer); err == nil {
+		t.Fatal("a file of a run as the user")
+	}
+	// The server: a part for a run not running, out of order
+	if err := a.Client.PutFilePart(ctx, id, 0, []byte("x")); client.Status(err) != http.StatusConflict {
+		t.Fatalf("a part for a run ended: %v", err)
+	}
+	id3, err := srv.StartAction(acme.admin, acme.id, "diagnostics", me, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Client.StartRunOf(ctx, client.Actions, id3); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Client.PutFilePart(ctx, id3, 1, []byte("x")); client.Status(err) != http.StatusConflict {
+		t.Fatalf("a part out of order: %v", err)
+	}
+	if err := a.Client.PutFilePart(ctx, id3, 0, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Client.EndFile(ctx, id3, 3, strings.Repeat("0", 64)); client.Status(err) != http.StatusConflict {
+		t.Fatalf("a file whose SHA-256 isn't its parts': %v", err)
+	}
+	if _, err := srv.ActionFile(acme.admin, acme.id, id3, a.Identity.Computer); err == nil {
+		t.Fatal("a file whose SHA-256 wasn't its parts' kept")
 	}
 }

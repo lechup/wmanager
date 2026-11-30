@@ -74,6 +74,7 @@ type API struct {
 	sends      map[string]int  // files being sent, by computer
 	sending    int             // files being sent, on the whole server
 	logSends   int             // batches of logs being taken, on the whole server
+	fileSends  int             // parts of actions' files being taken, on the whole server
 	logsOf     map[string]bool // computers whose batch is being taken
 	reports    int             // inventory reports being taken, on the whole server
 	secretsNow int             // answers of the secrets being worked out, on the whole server
@@ -100,6 +101,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/start", a.signed(a.runStart(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/output", a.signed(a.runOutput(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/end", a.signed(a.runEnd(statements.ActionRuns, "id")))
+	mux.HandleFunc("POST "+Prefix+"actions/{id}/file", a.fileSlot(a.signed(a.filePart)))
+	mux.HandleFunc("POST "+Prefix+"actions/{id}/file/end", a.signed(a.fileEnd))
 	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
 		a.signed(a.inventory)))
@@ -120,6 +123,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"inventory" { // a day's report
 			limit = inventory.MaxSize
+		}
+		if pattern == "POST "+Prefix+"actions/{id}/file" { // a part of the file a run left
+			limit = statements.MaxActionFilePart
 		}
 		if pattern == "POST "+Prefix+"jobs/{job}/output" || pattern == "POST "+Prefix+"actions/{id}/output" { // a chunk of a run's output
 			limit = MaxOutputChunk

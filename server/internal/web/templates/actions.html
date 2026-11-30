@@ -31,7 +31,8 @@
   <thead><tr><th>{{t "audit.when"}}</th><th>{{t "actionruns.action"}}</th><th>{{t "company.computer"}}</th><th>{{t "jobs.runs"}}</th></tr></thead>
   <tbody>{{range .Runs}}<tr><td>{{time .RequestedAt}}</td><td>{{.Action}} <code>{{.Params}}</code></td><td>{{if .Name}}{{.Name}}{{else}}<code>{{slice .Computer 0 8}}</code>{{end}}</td>
   <td>{{t (print "jobs.status." .Status)}}{{if .Exit}}, {{t "jobs.exitcode" .Exit}}{{end}}{{if .Took}} ({{.Took}}){{end}}
-  {{if .Reason}}<br><span class="error">{{.Reason}}</span>{{end}}{{if .Output}}<pre>{{.Output}}</pre>{{end}}</td></tr>{{end}}</tbody>
+  {{if .Reason}}<br><span class="error">{{.Reason}}</span>{{end}}{{if .Output}}<pre>{{.Output}}</pre>{{end}}
+  {{if .File}}<p><a href="/c/{{$.Data.Company.ID}}/actions/{{.ID}}/{{.Computer}}/file" download>{{t "actionruns.file" .File}}</a></p>{{end}}</td></tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "actionruns.none"}}</p>{{end}}
 {{end}}

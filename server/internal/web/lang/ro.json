@@ -574,5 +574,6 @@
  "settings.isolation": "Izolarea unui calculator",
  "settings.rustdesk": "Serverul RustDesk al firmei",
  "settings.rustdesk.help": "Numele sau adresa lui, fără port: un calculator izolat îl lasă să treacă (ID și relay, porturile 21115-21119), ca un tehnician să se poată conecta în continuare la calculator. Gol pentru niciunul.",
- "settings.bad.rustdesk_server": "Serverul RustDesk: numele unei gazde sau o adresă IP, fără port și fără https://."
+ "settings.bad.rustdesk_server": "Serverul RustDesk: numele unei gazde sau o adresă IP, fără port și fără https://.",
+ "actionruns.file": "Descarcă fișierul lăsat (%s, păstrat 14 zile)"
 }
