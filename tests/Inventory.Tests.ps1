@@ -75,10 +75,23 @@ Describe 'Get-WmInventory' {
         } finally { $ErrorActionPreference = $saved }
     }
 
-    It 'keeps the programs as they were when a profile can''t be read' {
-        Mock Get-WmProgramEntries { $script:WmHiveSkipped = @('C:\Users\jan'); [pscustomobject]@{ DisplayName = 'A'; DisplayVersion = '1' } }
+    It 'reads the programs of the users signed in, and tells the others for the server to keep' {
+        Mock Get-WmProgramEntries { [pscustomobject]@{ DisplayName = 'Machine'; DisplayVersion = '1' } }
+        Mock Get-WmUserProgramEntries {
+            [pscustomobject]@{ Profiles = [ordered]@{ 'C:\Users\anna' = @([pscustomobject]@{ DisplayName = 'Zoom'; DisplayVersion = '6.2' }) }
+                               NotRead = @('C:\Users\jan') }
+        }
         $r = Get-WmInventory
-        $r.errors.programs | Should -Be 'profiles not read: C:\Users\jan'
+        $r.inventory.programs.Machine.version | Should -Be '1'
+        $r.inventory.user_programs['C:\Users\anna'].Zoom.version | Should -Be '6.2'
+        $r.inventory.user_programs.Contains('C:\Users\jan') | Should -BeFalse
+        $r.errors['user_programs/C:\Users\jan'] | Should -Match 'not signed in'
+        $r.errors.Contains('user_programs') | Should -BeFalse
+    }
+
+    It 'cuts a program''s name to 250 bytes' {
+        $list = ConvertTo-WmProgramList -Entries @([pscustomobject]@{ DisplayName = ([string][char]0x6F22) * 120; DisplayVersion = '1' })
+        [Text.Encoding]::UTF8.GetByteCount(@($list.Keys)[0]) | Should -BeLessOrEqual 250
     }
 }
 

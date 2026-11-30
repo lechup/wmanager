@@ -471,5 +471,6 @@
  "inv.s.battery": "Baterie",
  "inv.s.programs": "Programy",
  "inv.made": "Vytvořeno na počítači %s.",
- "inv.many": "Najednou se změnilo %s hodnot: příliš mnoho na uložení každé"
+ "inv.many": "Najednou se změnilo %s hodnot: příliš mnoho na uložení každé",
+ "inv.s.user_programs": "Programy uživatelů"
 }

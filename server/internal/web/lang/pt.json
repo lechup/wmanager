@@ -471,5 +471,6 @@
  "inv.s.battery": "Bateria",
  "inv.s.programs": "Programas",
  "inv.made": "Feito no computador %s.",
- "inv.many": "%s valores alterados de uma vez: demasiados para guardar cada um"
+ "inv.many": "%s valores alterados de uma vez: demasiados para guardar cada um",
+ "inv.s.user_programs": "Programas dos utilizadores"
 }

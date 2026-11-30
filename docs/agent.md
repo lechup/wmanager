@@ -183,15 +183,17 @@ first state, whatever the company's state says. It is the daily system report of
                  "bitlocker": { "C:": { "protection": "on", "status": "encrypted" } },
                  "defender": { ... }, "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
                  "physical_disks": { ... }, "battery": { ... },
-                 "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } } },
+                 "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } },
+                 "user_programs": { "C:\\Users\\anna": { "Zoom Workplace": { "version": "6.2.11" } } } },
   "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } }, ... },
-  "errors": { "programs": "Access denied" } }
+  "errors": { "programs": "Access denied", "user_programs/C:\\Users\\jan": "not signed in: its programs as last read" } }
 ```
 
 - **The payload** reads each section under `Stop`: an error a command only writes (a WMI hiccup) puts the section in
-  errors, rather than values made empty or "off" by it. The programs are those of the computer and of every user's
-  profile (each hive loaded as provisioning does, so one user's programs don't come and go with their sign-ins); a
-  profile it couldn't read puts the programs in errors.
+  errors, rather than values made empty or "off" by it. The programs are the computer's (`programs`) and, by the
+  profile's folder, those of each user signed in at the time (`user_programs`): no hive is loaded for it (a user
+  signing in meanwhile would get a temporary profile), and a profile not signed in is named in errors
+  (`user_programs/C:\Users\jan`), so the server keeps its programs as it last read them.
 - **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
@@ -204,7 +206,8 @@ first state, whatever the company's state says. It is the daily system report of
   hours (`inventory.Every`), not the same one again (an agent started anew), and answers either as taken. It keeps
   the newest, and each value's change from the one before (added, changed, removed, with its old and new value),
   for two years (the first report's time moves with them); more than 2,000 changes of one report are kept as one,
-  saying how many. A section in errors keeps what the server had of it, whatever of it the report has. The computer's page in the panel shows
+  saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
+  the report has. The computer's page in the panel shows
   the report, when each value last changed (or the first report), and the newest changes.
 - **Reporting needs no signature:** the computer only tells. A hacked computer can show false values of its own, a
   hacked server false values of any, like anything else in the panel; nothing runs from them.
