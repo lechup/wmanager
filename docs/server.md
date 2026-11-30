@@ -53,9 +53,9 @@ party id no web page can claim.
   `WMANAGER_AGENT_DIR` (those two also for a draft saved without them; the version's page sets them). Each edit and the send
   name what the administrator saw (the hash of the draft as shown): when another administrator, a new state or
   another agent changed it meanwhile, nothing is done and the page says so. It is checked as its state will be, but
-  for what only the admin list tells (a person's key or name an administrator's: `wmanager-sign` checks those);
-  "Send to wmanager-sign" makes it a waiting draft (in the audit log as `state.sent`), not while it gives people
-  rights (stage 4a-5). A state kept that is the next one makes the next one again from it; one that isn't leaves it,
+  for what only the admin list tells (a person's key or name an administrator's: the page says it of the newest list
+  kept here, and `wmanager-sign` checks it); "Send to wmanager-sign" makes it a waiting draft (in the audit log as
+  `state.sent`). A state kept that is the next one makes the next one again from it; one that isn't leaves it,
   and the page says it is behind. Its editors so far: **groups and computers** (make, rename, remove a group with
   its files; the default groups; each enrolled computer listed or not, with its groups in order) and **package
   lists** (the common one and each group's, refused as the payload refuses them, read by the same rules,

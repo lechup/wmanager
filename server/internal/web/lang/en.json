@@ -390,7 +390,6 @@
  "state.nocomputers": "No computer listed yet.",
  "state.nofiles": "No files yet.",
  "state.none": "none",
- "state.nopeople": "It gives people rights: wmanager-sign doesn't sign them yet.",
  "state.norelease": "It names no release certificate or wmanager version: the server has no agent (selfhosted.sh agent).",
  "state.problem": "It can't be signed as it is: %s",
  "state.release": "wmanager's release",

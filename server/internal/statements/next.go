@@ -27,7 +27,6 @@ import (
 var (
 	ErrChanged    = errors.New("statements: the next state was changed meanwhile")
 	ErrNoRelease  = errors.New("statements: the next state names no release certificate or no wmanager version")
-	ErrPeople     = errors.New("statements: the next state gives people rights, which wmanager-sign doesn't sign yet")
 	ErrUnreadable = errors.New("statements: the newest state can't be read")
 )
 
@@ -185,8 +184,8 @@ func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 }
 
 // SendNext sends the company's next state, as the administrator saw it (seen), to wmanager-sign as a waiting draft,
-// and returns the draft's id. It must name a release certificate and a version, and give no person rights yet
-// (4a-5): ErrNoRelease, ErrPeople; ErrChanged when it isn't as seen any more.
+// and returns the draft's id. It must name a release certificate and a version: ErrNoRelease; ErrChanged when it
+// isn't as seen any more. Its people's new keys are taken in wmanager-sign with their fingerprints typed.
 func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults) (string, error) {
 	var id string
 	// As the server itself, for the audit log; the account's role is checked first
@@ -203,8 +202,6 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 			return ErrChanged
 		case n.Draft.Release == "" || n.Draft.Version.Name == "":
 			return ErrNoRelease
-		case len(n.Draft.People) > 0:
-			return ErrPeople
 		}
 		if err := n.Draft.Check(); err != nil {
 			return err

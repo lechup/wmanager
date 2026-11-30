@@ -390,7 +390,6 @@
  "state.nocomputers": "Żaden komputer nie jest jeszcze wymieniony.",
  "state.nofiles": "Jeszcze nie ma plików.",
  "state.none": "brak",
- "state.nopeople": "Nadaje osobom prawa: wmanager-sign jeszcze ich nie podpisuje.",
  "state.norelease": "Nie wskazuje certyfikatu wydania ani wersji wmanagera: serwer nie ma agenta (selfhosted.sh agent).",
  "state.problem": "Nie da się go podpisać w tej postaci: %s",
  "state.release": "Wydanie wmanagera",

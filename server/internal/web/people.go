@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -250,6 +251,32 @@ func (s *Server) adminNames(r *http.Request, ses auth.Session, c accounts.Compan
 		}
 	}
 	return out
+}
+
+// peopleAdmins is why a draft's people can't be signed under the admin list l, in the check's words: a person with
+// an administrator's name or key ("" for none).
+func peopleAdmins(d verify.StateDraft, l *verify.Admins) string {
+	if l == nil {
+		return ""
+	}
+	names, keys := map[string]bool{}, map[string]bool{}
+	for _, ad := range l.Administrators {
+		names[strings.ToLower(ad.Name)] = true
+		for _, k := range ad.Keys {
+			keys[k.ID] = true
+		}
+	}
+	for _, p := range d.People {
+		if names[strings.ToLower(p.Name)] {
+			return "the person " + strconv.Quote(p.Name) + " has an administrator's name"
+		}
+		for _, k := range p.Keys {
+			if keys[k.ID] {
+				return p.Name + " has an administrator's key"
+			}
+		}
+	}
+	return ""
 }
 
 // adminList is the newest admin list the server keeps, unchecked (nil before the first, or one it can't read).

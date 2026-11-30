@@ -87,6 +87,13 @@ func (a *App) signWith(d fido.Device, pin string, raw []byte, allowed map[string
 
 // signAsAdmin signs a statement's bytes with a key of the newest admin list on the security key.
 func (a *App) signAsAdmin(s *session, ch *verify.Chain, raw []byte) (verify.Signed, error) {
+	// A state with a person who has an administrator's key or name is refused here, whatever signs it (a draft, a
+	// state signed again, a secret's or a file's), before the key is asked for: the computers refuse it
+	if st, err := verify.ParseState(raw); err == nil {
+		if err := ch.PeopleApart(st); err != nil {
+			return verify.Signed{}, a.fail("err.badstate", err.Error())
+		}
+	}
 	d, pin, err := a.device()
 	if err != nil {
 		return verify.Signed{}, err
