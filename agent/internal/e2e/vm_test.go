@@ -94,6 +94,9 @@ func TestOnWindowsVM(t *testing.T) {
 		$h = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object { $_ -notlike '*# wmanager e2e' } | Set-Content $h
 		Remove-Item -Recurse -Force C:\wmtest`
 	t.Cleanup(func() { exec.Command(vmsh, "ssh", vm, cleanup).Run() })
+	// The payload's records of a run before (a script done, the inventory made): the VM isn't reverted between runs
+	ssh(`$s = "$env:ProgramData\wmanager\state"
+		Remove-Item "$s\scripts-done.txt", "$s\scripts-failed.txt", "$s\jobs-state.txt", "$s\inventory.json" -Force -ErrorAction SilentlyContinue`)
 	ssh(`$ErrorActionPreference = 'Stop'
 		Import-Certificate -FilePath C:\wmtest\server.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + "`r`n" + hostsLine + `"`)
