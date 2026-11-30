@@ -536,7 +536,7 @@
  "jobs.toomany": "Te veel concepten wachten op wmanager-sign: onderteken of weiger er eerst een paar.",
  "jobs.start": "Start",
  "jobs.reloadstopped": "Deze pagina laadt zichzelf niet meer opnieuw: laad haar opnieuw om meer te zien.",
- "jobs.usernote": "(als de aangemelde gebruiker: in de volgende versie)",
+ "jobs.usernote": "Als de gebruiker: de persoon die op de computer is aangemeld; is niemand aangemeld, dan wacht ze tot haar vervaldatum op een aanmelding.",
  "jobs.stop": "Stoppen",
  "jobs.stopintro": "Een lopende taak wordt alleen beëindigd door een stop die in wmanager-sign is ondertekend: een firmware-update of een schijfwijziging halverwege afbreken doet schade. Op een computer waar ze nog niet begonnen is, begint ze niet.",
  "jobs.stopdraft": "Maak het concept van de stop voor wmanager-sign",

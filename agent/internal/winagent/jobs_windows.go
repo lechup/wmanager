@@ -37,8 +37,8 @@ var (
 )
 
 func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (*int, error) {
-	if j.RunAs != "system" {
-		return nil, errors.New("a job run as the signed-in user isn't run by this version of the agent yet")
+	if j.RunAs == "user" {
+		return r.runAsUser(ctx, j, out)
 	}
 	dir := filepath.Join(r.Dir, "jobs")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -84,10 +84,30 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 		return nil, fmt.Errorf("Windows PowerShell didn't start: %w", err)
 	}
 	pw.Close()
+	read := readOutput(pr, j.Secrets, out)
+	werr := cmd.Wait()
+	drain(pr, read)
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
+		return nil, fmt.Errorf("its time limit (%s) was up: ended", j.Limit)
+	case context.Canceled:
+		return nil, errors.New("the agent stopped while it ran: ended")
+	}
+	var exit *exec.ExitError
+	if werr != nil && !errors.As(werr, &exit) {
+		return nil, werr
+	}
+	code := cmd.ProcessState.ExitCode()
+	return &code, nil
+}
+
+// readOutput reads a script's output from pr by lines (or parts of a long one), in the console's OEM code page, and
+// gives it to out: a secret's value the code page can't write (with ? for its letters) masked as it comes out. The
+// channel closes at the output's end.
+func readOutput(pr *os.File, secrets map[string]string, out func(string)) <-chan struct{} {
 	cp, _, _ := procGetOEMCP.Call()
-	// A secret's value the console's code page can't write comes out with ? for its letters: masked as that too
 	masked := map[string]string{}
-	for name, v := range j.Secrets {
+	for name, v := range secrets {
 		if w := encodeOEM(uint32(cp), v); w != v && strings.Trim(w, "?") != "" {
 			masked[name] = w
 		}
@@ -106,13 +126,16 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 				out(text)
 			}
 			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-				return // the end of the output (or the pipe closed below)
+				return // the end of the output (or the pipe closed by drain)
 			}
 		}
 	}()
-	werr := cmd.Wait()
-	// What it wrote is read to its end; a process it started that still holds the pipe gets a while, then the pipe
-	// is closed
+	return read
+}
+
+// drain lets the output be read to its end once the script ended: a process it started that still holds the pipe
+// gets a while, then the pipe is closed.
+func drain(pr *os.File, read <-chan struct{}) {
 	select {
 	case <-read:
 	case <-time.After(10 * time.Second):
@@ -120,18 +143,6 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 		<-read
 	}
 	pr.Close()
-	switch ctx.Err() {
-	case context.DeadlineExceeded:
-		return nil, fmt.Errorf("its time limit (%s) was up: ended", j.Limit)
-	case context.Canceled:
-		return nil, errors.New("the agent stopped while it ran: ended")
-	}
-	var exit *exec.ExitError
-	if werr != nil && !errors.As(werr, &exit) {
-		return nil, werr
-	}
-	code := cmd.ProcessState.ExitCode()
-	return &code, nil
 }
 
 // encodeOEM is s as it comes back from the code page cp: its letters the page can't write as ?.

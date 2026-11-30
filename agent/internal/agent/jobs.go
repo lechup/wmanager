@@ -60,6 +60,7 @@ type JobRun struct {
 	ID      string
 	Script  []byte            // checked against the job's hash
 	RunAs   string            // "system" or "user"
+	Expires time.Time         // a job run as the user waits for a person to sign in until then
 	Secrets map[string]string // by the state's names, checked against its hashes
 	Limit   time.Duration
 }
@@ -561,7 +562,7 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
 	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
-		Limit: time.Duration(job.Limit) * time.Second}, out.add)
+		Limit: time.Duration(job.Limit) * time.Second, Expires: job.Expires}, out.add)
 	j.mu.Lock()
 	stoppedBy, stopped := j.stopped[job.ID]
 	delete(j.stopped, job.ID)

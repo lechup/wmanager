@@ -32,7 +32,9 @@
   <label>{{t "jobs.scripttext"}}<br><textarea name="script" rows="10" cols="80" spellcheck="false">{{.Form.Script}}</textarea></label>
   </fieldset>
   <fieldset><legend>{{t "jobs.how"}}</legend>
-  <input type="hidden" name="run_as" value="system"><p>{{t "jobs.runas"}}: {{t "jobs.as.system"}} <span class="muted">{{t "jobs.usernote"}}</span></p>
+  <label><input type="radio" name="run_as" value="system"{{if ne .Form.RunAs "user"}} checked{{end}}> {{t "jobs.as.system"}}</label>
+  <label><input type="radio" name="run_as" value="user"{{if eq .Form.RunAs "user"}} checked{{end}}> {{t "jobs.as.user"}}</label>
+  <p class="muted">{{t "jobs.usernote"}}</p>
   {{if .Secrets}}<p>{{t "jobs.secrets"}} {{range .Secrets}}<label><input type="checkbox" name="secrets" value="{{.}}"{{if has $.Data.Form.Secrets .}} checked{{end}}> {{.}}</label> {{end}}</p>{{end}}
   <label>{{t "jobs.validhours"}} <input type="number" name="valid_hours" min="1" max="168" value="{{.Form.ValidHours}}" required></label>
   <label>{{t "jobs.limitminutes"}} <input type="number" name="limit_minutes" min="1" max="1440" value="{{.Form.LimitMinutes}}" required></label>
