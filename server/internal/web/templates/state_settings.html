@@ -53,6 +53,9 @@
 <h2>{{t "settings.accounts"}}</h2>
 <label>{{t "settings.adminaccount"}} <input name="admin_account" value="{{$f.AdminAccount}}" maxlength="20"><span class="muted">{{t "settings.adminaccount.help"}}</span></label>
 
+<h2>{{t "settings.isolation"}}</h2>
+<label>{{t "settings.rustdesk"}} <input name="rustdesk_server" value="{{$f.RustDesk}}" maxlength="253" spellcheck="false"><span class="muted">{{t "settings.rustdesk.help"}}</span></label>
+
 <h2>{{t "settings.logs"}}</h2>
 <label>{{t "settings.logdays"}} <input name="log_days" value="{{$f.LogDays}}" inputmode="numeric" required><span class="muted">{{t "settings.default" $d.LogDays}}</span></label>
 <label>{{t "settings.scripttimeout"}} <input name="script_timeout" value="{{$f.ScriptTimeout}}" inputmode="numeric" required><span class="muted">{{t "settings.scripttimeout.help"}} {{t "settings.default" $d.ScriptTimeout}}</span></label>

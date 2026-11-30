@@ -245,6 +245,8 @@ function Get-WmInventory {
             secure_boot = $secureBoot
             firewall    = $firewall
             uac         = $uac
+            # lib\Isolation.ps1's record: the firewall lets through only the server, DNS, DHCP and RustDesk
+            isolated    = (Test-Path -LiteralPath (Join-Path $script:WmStateDir 'isolation.json') -PathType Leaf)
         }
     }
 

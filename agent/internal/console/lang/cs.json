@@ -25,6 +25,10 @@
  "err.token": "Server tento token nepřijímá: je chybný, vyčerpaný, ukončený nebo vypršel. Zadejte ho znovu, nebo vytvořte nový na stránce firmy.",
  "err.toomany": "Příliš mnoho chybných tokenů z této adresy: počkejte minutu a pak to spusťte znovu.",
  "err.unreachable": "Server není dostupný, nebo odmítl: %s",
+ "isolation.lifted": "Izolace zrušena: brána firewall je taková jako předtím.",
+ "isolation.none": "Tento počítač není izolován.",
+ "isolation.notlifted": "Izolaci se nepodařilo zrušit: %s",
+ "isolation.on": "Tento počítač je izolován (od %s): jeho brána firewall propouští jen server wmanager, DNS, DHCP a server RustDesk firmy. Ke zrušení izolace spusťte jako správce: wmanager-agent isolation off",
  "key.software": "Tento počítač nemá použitelný TPM: jeho klíč uchovává Windows softwarově, kde se k němu dostanou jeho správci.",
  "key.tpm": "Klíč počítače vzniká v jeho TPM (%s) a nikdy ho neopustí.",
  "press.enter": "Stiskněte Enter pro zavření.",
@@ -38,7 +42,7 @@
  "uninstall.cancelled": "Nic nebylo odebráno.",
  "uninstall.confirm": "Odebrat wmanager-agent z tohoto počítače: jeho službu, klíč a složku? Bude nutné ho znovu zaregistrovat. Zadejte %s pro odebrání:",
  "uninstall.done": "Odebráno. Odeberte počítač i na stránce firmy.",
- "usage": "Použití: wmanager-agent [enroll | status | verify | uninstall] [-server adresa] [-lang kód]",
+ "usage": "Použití: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server adresa] [-lang kód]",
  "word.y": "a",
  "word.yes": "ano"
 }

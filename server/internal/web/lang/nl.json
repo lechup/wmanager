@@ -570,5 +570,9 @@
  "actionruns.notforthem": "Kies computers waarvoor de actie bedoeld is (in haar groepen).",
  "actionruns.badparams": "De parameters liggen niet binnen de grenzen die de staat ondertekent.",
  "actionruns.toooften": "Op een van de computers is de actie dit uur al zo vaak uitgevoerd als mag.",
- "actionruns.noaction": "De nieuwste staat van het bedrijf heeft zo'n actie niet."
+ "actionruns.noaction": "De nieuwste staat van het bedrijf heeft zo'n actie niet.",
+ "settings.isolation": "Isolatie van een computer",
+ "settings.rustdesk": "RustDesk-server van het bedrijf",
+ "settings.rustdesk.help": "De naam of het adres, zonder poort: een geïsoleerde computer laat hem door (ID en relay, poorten 21115-21119), zodat een technicus de computer nog steeds kan bereiken. Leeg voor geen.",
+ "settings.bad.rustdesk_server": "RustDesk-server: een hostnaam of een IP-adres, zonder poort en zonder https://."
 }

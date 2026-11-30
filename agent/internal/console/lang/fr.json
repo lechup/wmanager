@@ -25,6 +25,10 @@
  "err.token": "Le serveur n'accepte pas ce jeton : il est erroné, épuisé, clos ou expiré. Saisissez-le à nouveau, ou créez-en un nouveau sur la page de l'entreprise.",
  "err.toomany": "Trop de jetons erronés depuis cette adresse : attendez une minute, puis relancez.",
  "err.unreachable": "Le serveur est injoignable, ou il a refusé : %s",
+ "isolation.lifted": "Isolement levé : le pare-feu est comme avant.",
+ "isolation.none": "Cet ordinateur n'est pas isolé.",
+ "isolation.notlifted": "L'isolement n'a pas pu être levé : %s",
+ "isolation.on": "Cet ordinateur est isolé (depuis %s) : son pare-feu ne laisse passer que le serveur wmanager, le DNS, le DHCP et le serveur RustDesk de l'entreprise. Pour lever l'isolement, en tant qu'administrateur : wmanager-agent isolation off",
  "key.software": "Cet ordinateur n'a pas de TPM utilisable : sa clé est gardée par Windows en logiciel, où ses administrateurs peuvent l'atteindre.",
  "key.tpm": "La clé de l'ordinateur est créée dans son TPM (%s) et ne le quitte jamais.",
  "press.enter": "Appuyez sur Entrée pour fermer.",
@@ -38,7 +42,7 @@
  "uninstall.cancelled": "Rien n'a été retiré.",
  "uninstall.confirm": "Retirer wmanager-agent de cet ordinateur : son service, sa clé et son dossier ? Il faudra l'inscrire à nouveau. Saisissez %s pour le retirer :",
  "uninstall.done": "Retiré. Retirez aussi l'ordinateur sur la page de l'entreprise.",
- "usage": "Utilisation : wmanager-agent [enroll | status | verify | uninstall] [-server adresse] [-lang code]",
+ "usage": "Utilisation : wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server adresse] [-lang code]",
  "word.y": "o",
  "word.yes": "oui"
 }

@@ -41,6 +41,7 @@ type settingsForm struct {
 	RemoveAppx                                   string // a pattern per line
 	BrowserPackage, BrowserName, BrowserProgID   string
 	AdminAccount                                 string
+	RustDesk                                     string
 	LogDays, ScriptTimeout, JobTimeout           string
 }
 
@@ -64,7 +65,7 @@ func formOf(st verify.Settings) settingsForm {
 		SkipRunning: st.SkipRunningPackages, RerunDebloat: st.RerunDebloat, RemoveApps: st.Debloat.RemoveApps,
 		OneDrive: st.Debloat.OneDrive, Policies: st.Debloat.Policies, Edge: st.Debloat.Edge, Privacy: st.Privacy,
 		RemoveAppx: strings.Join(st.RemoveAppx, "\n"), BrowserPackage: st.DefaultBrowser.Package,
-		BrowserName: st.DefaultBrowser.Name, BrowserProgID: st.DefaultBrowser.ProgID, AdminAccount: st.AdminAccount,
+		BrowserName: st.DefaultBrowser.Name, BrowserProgID: st.DefaultBrowser.ProgID, AdminAccount: st.AdminAccount, RustDesk: st.RustDeskServer,
 		LogDays: strconv.Itoa(st.LogRetentionDays), ScriptTimeout: strconv.Itoa(st.ScriptTimeoutMinutes),
 		JobTimeout: strconv.Itoa(st.JobTimeoutMinutes)}
 	for _, d := range st.UpdateDays {
@@ -90,7 +91,7 @@ func readSettingsForm(r *http.Request) settingsForm {
 		Processes: v("processes"), RerunDebloat: on("rerun_debloat"), RemoveApps: on("remove_apps"),
 		OneDrive: on("onedrive"), Policies: on("policies"), Edge: on("edge"), Privacy: on("privacy"),
 		RemoveAppx: v("remove_appx"), BrowserPackage: v("browser_package"), BrowserName: v("browser_name"),
-		BrowserProgID: v("browser_progid"), AdminAccount: v("admin_account"), LogDays: v("log_days"),
+		BrowserProgID: v("browser_progid"), AdminAccount: v("admin_account"), RustDesk: v("rustdesk_server"), LogDays: v("log_days"),
 		ScriptTimeout: v("script_timeout"), JobTimeout: v("job_timeout")}
 	for _, d := range r.PostForm["days"] {
 		f.Days[d] = true
@@ -121,6 +122,7 @@ func (f settingsForm) settings() (verify.Settings, *verify.SettingsError) {
 		SkipRunningPackages: f.SkipRunning, RunningProcessMap: map[string][]string{}, RerunDebloat: f.RerunDebloat,
 		Debloat: verify.Debloat{RemoveApps: f.RemoveApps, OneDrive: f.OneDrive, Policies: f.Policies, Edge: f.Edge},
 		Privacy: f.Privacy, RemoveAppx: []string{}, AdminAccount: strings.TrimSpace(f.AdminAccount),
+		RustDeskServer: strings.TrimSpace(f.RustDesk),
 		DefaultBrowser: verify.DefaultBrowser{Package: strings.TrimSpace(f.BrowserPackage),
 			Name: strings.TrimSpace(f.BrowserName), ProgID: strings.TrimSpace(f.BrowserProgID)}}
 	for _, d := range verify.Days {

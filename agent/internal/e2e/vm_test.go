@@ -6,6 +6,7 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -405,6 +406,107 @@ func TestOnWindowsVM(t *testing.T) {
 	t.Logf("the action: %s %q %s", ar.Status, ar.Output, ar.Reason)
 	if ar.Status != "done" || !strings.Contains(ar.Output, "action n=7") {
 		t.Fatalf("the action: %+v", ar)
+	}
+
+	// Isolating the computer (5b-2): the library's isolate and release, with the payload's lib where the real one has
+	// it; a probe run as an action (ssh is cut off while isolated), and the local way out run as one too
+	runAction := func(name string, params map[string]string) servertest.Run {
+		t.Helper()
+		id, err := srv.StartAction(admin, company, name, []string{computer}, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r servertest.Run
+		for i := 0; i < 150; i++ {
+			if r = srv.ActionRun(company, id, computer); r.Status == "done" || r.Status == "failed" || r.Status == "refused" {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+		t.Logf("the action %s: %s %q %s", name, r.Status, r.Output, r.Reason)
+		return r
+	}
+	libThere := ssh(`Test-Path "$env:ProgramData\wmanager\lib"`)
+	ssh(`foreach ($d in 'lib', 'lang') { New-Item -ItemType Directory -Force "$env:ProgramData\wmanager\$d" | Out-Null
+			Copy-Item "C:\wmtest\payload\$d\*" "$env:ProgramData\wmanager\$d" -Recurse -Force }`)
+	firewall := `Get-NetFirewallProfile -PolicyStore PersistentStore | ForEach-Object { "$($_.Name) $($_.Enabled) $($_.DefaultInboundAction) $($_.DefaultOutboundAction)" }
+		"allowing: " + @(Get-NetFirewallRule -PolicyStore PersistentStore -Enabled True -Action Allow).Count
+		"isolated: " + (Test-Path "$env:ProgramData\wmanager\state\isolation.json")`
+	before := ssh(firewall)
+	libFile := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(root, "library", "actions", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return srv.File(admin, company, b)
+	}
+	probe := srv.File(admin, company, []byte(`$u = [Uri]'`+srv.URL+`'
+foreach ($to in @(@($u.Host, $u.Port), @('1.1.1.1', 443))) {
+    $c = New-Object Net.Sockets.TcpClient
+    try { $ok = $c.ConnectAsync($to[0], $to[1]).Wait(3000) -and $c.Connected } catch { $ok = $false } finally { $c.Close() }
+    "$($to[0]):$($to[1]) $(if ($ok) { 'open' } else { 'blocked' })"
+}
+`))
+	lift := srv.File(admin, company, []byte("& 'C:\\Program Files\\wmanager\\wmanager-agent.exe' isolation off -lang en\n"))
+	settings := verify.DefaultSettings()
+	settings.RustDeskServer = "192.0.2.7"
+	system := func(name string, perHour int) verify.Action {
+		return verify.Action{Name: name, Script: "actions/" + name + ".ps1", Groups: []string{"office"}, RunAs: "system", PerHour: perHour, Limit: 300}
+	}
+	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+		Company: companyHex, Admins: 1, Serial: 5, Server: srv.URL, Release: strings.Repeat("ab", 32), Settings: settings,
+		Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
+		Files: map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script,
+			"actions/isolate.ps1": libFile("isolate.ps1"), "actions/release.ps1": libFile("release.ps1"),
+			"actions/vmprobe.ps1": probe, "actions/vmlift.ps1": lift},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{"Wifi": verify.SecretHash(companyHex, "Wifi", wifiSalt, []byte("wifi-from-the-state"))},
+		Actions: []verify.Action{system("isolate", 4), system("release", 4), system("vmprobe", 5), system("vmlift", 2)}})
+	st, _ = key.SignStatement(raw, softkey.Options{})
+	srv.SubmitStateSecrets(admin, company, st, []servertest.Secret{{Name: "Wifi", Salt: wifiSalt, Value: []byte("wifi-from-the-state")}})
+	for i := 0; i < 30; i++ {
+		if view = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' verify; "exit $LASTEXITCODE"`); strings.Contains(view, `"serial":5`) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	host := strings.TrimPrefix(srv.URL, "https://")
+	if r := runAction("vmprobe", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, host+" open") {
+		t.Fatalf("the probe before: %+v", r)
+	}
+	if r := runAction("isolate", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolated: only the wmanager server") ||
+		!strings.Contains(r.Output, "RustDesk server 192.0.2.7") {
+		t.Fatalf("isolate: %+v", r)
+	}
+	// Cut off: ssh doesn't get in; a program other than the agent doesn't reach the server
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	cut, err := exec.CommandContext(ctx, vmsh, "ssh", vm, "'in'").CombinedOutput()
+	cancel()
+	if err == nil {
+		t.Fatalf("ssh got in while isolated:\n%s", cut)
+	}
+	if r := runAction("vmprobe", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, host+" blocked") ||
+		!strings.Contains(r.Output, "1.1.1.1:443 blocked") {
+		t.Fatalf("the probe while isolated: %+v", r)
+	}
+	if r := runAction("release", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolation lifted") {
+		t.Fatalf("release: %+v", r)
+	}
+	if after := ssh(firewall); after != before {
+		t.Fatalf("the firewall after release:\n%s\nbefore:\n%s", after, before)
+	}
+	// Isolated again, and let out by wmanager-agent isolation off (run as SYSTEM here: an administrator's at the computer)
+	if r := runAction("isolate", map[string]string{}); r.Status != "done" {
+		t.Fatalf("isolate again: %+v", r)
+	}
+	if r := runAction("vmlift", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolation lifted") {
+		t.Fatalf("isolation off: %+v", r)
+	}
+	if after := ssh(firewall); after != before {
+		t.Fatalf("the firewall after isolation off:\n%s\nbefore:\n%s", after, before)
+	}
+	if !strings.Contains(libThere, "True") {
+		ssh(`Remove-Item "$env:ProgramData\wmanager\lib", "$env:ProgramData\wmanager\lang" -Recurse -Force`)
 	}
 
 	// Removed: the service, the key, the folder

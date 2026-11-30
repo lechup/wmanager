@@ -48,6 +48,9 @@ in a dot), compared regardless of case; secret names as the scripts declare them
 setting the computers would act on. Every key is written out (as every member of the state is,
 [Statements](statements.md#state)), and a new company's draft starts with today's example settings. `AdminAccount` names the account made at
 provisioning; the computer keeps the name it was provisioned with (a later restore of a backup reads it).
+`rustdesk_server` (wmanager-server's settings only, not today's file) is the company's RustDesk server, a host's
+name or an address without a port, or "": what an isolated computer lets through besides the wmanager server
+([Isolating a computer](agent.md#isolating-a-computer)), signed so a hacked server can't widen an isolation.
 
 ## Editing in the panel
 

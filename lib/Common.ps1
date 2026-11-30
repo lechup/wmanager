@@ -198,7 +198,7 @@ function Get-WmAgentView {
         $secrets = @{}
         if ($j.secrets) { foreach ($p in @($j.secrets.PSObject.Properties)) { $secrets[$p.Name] = [string]$p.Value } }
         $script:WmAgentView = [pscustomobject]@{
-            Hash = [string]$j.hash; Admins = [long]$j.admins; Serial = [long]$j.serial; Name = [string]$j.name
+            Hash = [string]$j.hash; Admins = [long]$j.admins; Serial = [long]$j.serial; Name = [string]$j.name; Server = [string]$j.server
             Listed = [bool]$j.listed; Groups = [string[]]@($j.groups | ForEach-Object { [string]$_ }); Files = $files
             Settings = $j.settings; Secrets = $secrets; SecretsProblem = [string]$j.secrets_problem
         }

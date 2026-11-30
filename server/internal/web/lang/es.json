@@ -570,5 +570,9 @@
  "actionruns.notforthem": "Elija equipos a los que va destinada la acción (en sus grupos).",
  "actionruns.badparams": "Los parámetros no están dentro de los límites que firma el estado.",
  "actionruns.toooften": "En uno de los equipos, la acción ya se ejecutó en esta hora tantas veces como puede.",
- "actionruns.noaction": "El estado más reciente de la empresa no tiene esa acción."
+ "actionruns.noaction": "El estado más reciente de la empresa no tiene esa acción.",
+ "settings.isolation": "Aislamiento de un equipo",
+ "settings.rustdesk": "Servidor RustDesk de la empresa",
+ "settings.rustdesk.help": "Su nombre o su dirección, sin puerto: un equipo aislado lo deja pasar (ID y relay, puertos 21115-21119), para que un técnico pueda seguir conectándose al equipo. Vacío para ninguno.",
+ "settings.bad.rustdesk_server": "Servidor RustDesk: un nombre de host o una dirección IP, sin puerto ni https://."
 }

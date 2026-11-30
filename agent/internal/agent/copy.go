@@ -342,6 +342,7 @@ type Copy struct {
 	Admins   int64               `json:"admins"`
 	Serial   int64               `json:"serial"`
 	Computer string              `json:"computer"`
+	Server   string              `json:"server"` // the server's address, as the state names it (the agent's)
 	Name     string              `json:"name"`   // the computer's, as the state lists it ("" when it doesn't yet)
 	Listed   bool                `json:"listed"` // the state lists it: it gets the common list, and its own groups
 	Groups   []string            `json:"groups"` // in the order their content runs
@@ -405,7 +406,7 @@ func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte)
 		return nil, fmt.Errorf("%w: it isn't the state applied (an older copy put back?)", ErrCopy)
 	}
 	v := st.ViewOf(id.Computer)
-	c := &Copy{Hash: ap.Hash, Admins: st.Admins, Serial: st.Serial, Computer: id.Computer, Listed: v.Listed,
+	c := &Copy{Hash: ap.Hash, Admins: st.Admins, Serial: st.Serial, Computer: id.Computer, Server: st.Server, Listed: v.Listed,
 		Groups: v.Groups, Files: st.FilesOf(v), Version: v.Version, Settings: st.Settings}
 	if c.Groups == nil {
 		c.Groups = []string{}

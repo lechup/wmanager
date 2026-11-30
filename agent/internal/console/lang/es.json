@@ -25,6 +25,10 @@
  "err.token": "El servidor no acepta este token: es erróneo, está agotado, terminado o caducado. Escríbalo de nuevo, o cree uno nuevo en la página de la empresa.",
  "err.toomany": "Demasiados tokens erróneos desde esta dirección: espere un minuto y vuelva a ejecutarlo.",
  "err.unreachable": "No se puede llegar al servidor, o lo ha rechazado: %s",
+ "isolation.lifted": "Aislamiento levantado: el firewall está como antes.",
+ "isolation.none": "Este equipo no está aislado.",
+ "isolation.notlifted": "No se ha podido levantar el aislamiento: %s",
+ "isolation.on": "Este equipo está aislado (desde %s): su firewall solo deja pasar el servidor de wmanager, DNS, DHCP y el servidor RustDesk de la empresa. Para levantar el aislamiento, como administrador: wmanager-agent isolation off",
  "key.software": "Este equipo no tiene un TPM que se pueda usar: su clave la guarda Windows en software, donde sus administradores pueden llegar a ella.",
  "key.tpm": "La clave del equipo se crea en su TPM (%s) y nunca sale de él.",
  "press.enter": "Pulse Intro para cerrar.",
@@ -38,7 +42,7 @@
  "uninstall.cancelled": "No se ha quitado nada.",
  "uninstall.confirm": "¿Quitar wmanager-agent de este equipo: su servicio, su clave y su carpeta? Habrá que registrarlo de nuevo. Escriba %s para quitarlo:",
  "uninstall.done": "Quitado. Quite también el equipo en la página de la empresa.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | uninstall] [-server dirección] [-lang código]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off | uninstall] [-server dirección] [-lang código]",
  "word.y": "s",
  "word.yes": "sí"
 }
