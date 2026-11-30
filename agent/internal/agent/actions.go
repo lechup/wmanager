@@ -197,7 +197,7 @@ func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *ver
 		Limit: time.Duration(act.Limit) * time.Second, Expires: time.Now().Add(time.Duration(act.Limit) * time.Second),
 		Params: d.Params, File: file}, out.add)
 	if file != "" {
-		if said := a.giveFile(tell, d.ID, file); said != "" {
+		if said := a.giveFile(ctx, d.ID, file); said != "" { // not past the agent's stop: the run's end is told still
 			out.add(said + "\n")
 		}
 		os.Remove(file)

@@ -23,6 +23,16 @@ function Add-Part {
     }
 }
 
+# A file copied as it is now, though another program writes it (the agent's log, a payload's run's): read shared
+function Copy-Shared {
+    param([string]$Path, [string]$To)
+    $in = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
+    try {
+        $out = [IO.File]::Create((Join-Path $To ([IO.Path]::GetFileName($Path))))
+        try { $in.CopyTo($out) } finally { $out.Dispose() }
+    } finally { $in.Dispose() }
+}
+
 # Windows' events of a log: the last 7 days' errors and warnings (critical too), the newest 5000
 function Get-Events {
     param([string]$Log)
@@ -39,15 +49,13 @@ try {
     # wmanager's logs (the payload's runs of the last 7 days, the agent's own), copied: they are open while they're written
     $logs = Join-Path $work 'wmanager-logs'
     New-Item -ItemType Directory -Path $logs | Out-Null
-    try {
-        Get-ChildItem -LiteralPath (Join-Path $root 'logs') -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.LastWriteTime -ge $since } | Copy-Item -Destination $logs
-        foreach ($f in 'agent.log', 'agent.log.1') {
-            $p = Join-Path $root "state\agent\$f"
-            if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $logs }
-        }
-        [void]$parts.Add('wmanager-logs')
-    } catch { [void]$problems.Add("wmanager-logs: $($_.Exception.Message)") }
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $root 'logs') -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $since } |
+            ForEach-Object { $_.FullName })
+    $files += @('agent.log', 'agent.log.1' | ForEach-Object { Join-Path $root "state\agent\$_" } | Where-Object { Test-Path -LiteralPath $_ })
+    foreach ($f in $files) {
+        try { Copy-Shared -Path $f -To $logs } catch { [void]$problems.Add("wmanager-logs\$([IO.Path]::GetFileName($f)): $($_.Exception.Message)") }
+    }
+    [void]$parts.Add('wmanager-logs')
 
     Add-Part 'events-system.csv' { Get-Events 'System' }
     Add-Part 'events-application.csv' { Get-Events 'Application' }

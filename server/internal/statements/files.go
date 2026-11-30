@@ -186,18 +186,20 @@ func ActionFilesOf(ctx context.Context, s *store.Store, accountID, companyID str
 var ErrNoActionFile = errors.New("statements: no such file")
 
 // WriteActionFile writes a run's complete file, for one of the company's administrators, the download in the audit log:
-// first calls begin with its size (to set the response's headers) before anything is written.
+// first calls begin with its size (to set the response's headers) before anything is written. Each part is read in a
+// transaction of its own: a slow download holds none open.
 func WriteActionFile(ctx context.Context, s *store.Store, accountID, companyID, id, computerID string, now time.Time,
 	begin func(size int64), w io.Writer) error {
-	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+	var parts int
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
 		var size int64
 		var action string
-		err := tx.QueryRow(ctx, `SELECT f.size, r.action FROM action_files f JOIN action_runs r USING (company_id, id, computer_id)
+		err := tx.QueryRow(ctx, `SELECT f.size, f.parts, r.action FROM action_files f JOIN action_runs r USING (company_id, id, computer_id)
 		                         WHERE f.company_id = $1 AND f.id = $2 AND f.computer_id = $3 AND f.complete AND f.expires > $4`,
-			companyID, id, computerID, now).Scan(&size, &action)
+			companyID, id, computerID, now).Scan(&size, &parts, &action)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoActionFile
 		}
@@ -209,6 +211,22 @@ func WriteActionFile(ctx context.Context, s *store.Store, accountID, companyID, 
 			return err
 		}
 		begin(size)
-		return copyParts(ctx, tx, companyID, id, computerID, w)
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	for n := range parts {
+		var data []byte
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT data FROM action_file_parts WHERE company_id = $1 AND id = $2 AND computer_id = $3 AND n = $4`,
+				companyID, id, computerID, n).Scan(&data)
+		}); err != nil {
+			return err
+		}
+		if _, err := w.Write(data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
