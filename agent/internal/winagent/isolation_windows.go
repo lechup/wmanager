@@ -2,7 +2,6 @@ package winagent
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -21,9 +20,6 @@ import (
 // (lift.ps1, built in): `wmanager-agent isolation off`, which the action release runs and an administrator at the
 // computer can run when the server can't (gone, or not to be trusted), and `uninstall` first (an agent gone would
 // leave the computer cut off for good).
-
-//go:embed lift.ps1
-var liftScript string
 
 // ErrRecordNotTrusted is a record of an isolation that isn't an administrator's (a person could have made the folder):
 // not read, not acted on.
@@ -46,11 +42,19 @@ func recordFile() (file string, folders []string, err error) {
 	return filepath.Join(root, "state", "isolation.json"), []string{root, filepath.Join(root, "state")}, nil
 }
 
-// trustedRecord checks the record, and the folders it is in, are an administrator's (as the agent's folder is): none
-// a link, owned by SYSTEM or the administrators, nobody else may change them.
+// trustedRecord checks the record, and the folders it is in, are an administrator's: none a link, owned by SYSTEM or
+// the administrators, nobody else may change them. Others may read them: the payload's folder lets users read it (its
+// scripts run as the person signed in too).
 func trustedRecord(file string, folders []string) error {
 	for _, p := range append(folders, file) {
-		if err := checkOne(p); err != nil {
+		err := notLink(p)
+		if err == nil {
+			err = ownedByAdmins(p, false)
+		}
+		if err == nil {
+			err = othersCantChange(p)
+		}
+		if err != nil {
 			return fmt.Errorf("%w: %w", ErrRecordNotTrusted, err)
 		}
 	}
@@ -105,9 +109,7 @@ func LiftIsolation() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	script := "$ErrorActionPreference = 'Stop'\r\n" + liftScript + "\r\nDisable-WmIsolation -RecordFile '" +
-		strings.ReplaceAll(file, "'", "''") + "'\r\n"
-	u := utf16.Encode([]rune(script))
+	u := utf16.Encode([]rune(liftCommand(file)))
 	b := make([]byte, 2*len(u))
 	for i, c := range u {
 		b[2*i], b[2*i+1] = byte(c), byte(c>>8)

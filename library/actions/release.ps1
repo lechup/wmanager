@@ -2,13 +2,9 @@
 # Lifts the isolation the action isolate made: the firewall is put back as it was before (wmanager-agent isolation off, built into the agent).
 # Action approved in advance: started from the panel without a key.
 # wmanager-action-per-hour: 4
-# wmanager-action-limit: 300
+# wmanager-action-limit: 900
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:ProgramData 'wmanager'
 . (Join-Path $root 'lib\Common.ps1')
 & $script:WmAgentExe isolation off -lang en
-$code = $LASTEXITCODE
-
-# The inventory read again now, its isolation in it (the server takes one an hour: a refresh soon after is kept later)
-try { . (Join-Path $root 'lib\Inventory.ps1'); Initialize-WmLanguage -Lang 'en'; $null = Invoke-WmInventory -Hours 0 } catch { Write-Output "The inventory isn't read again now: $($_.Exception.Message)" }
-exit $code
+exit $LASTEXITCODE
