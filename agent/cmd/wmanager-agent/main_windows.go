@@ -64,7 +64,9 @@ func main() {
 	}
 	c.Lang = console.Language(*lang)
 	code := run(c, cmd, *server, *withSecrets)
-	pauseIfOwnConsole(c)
+	if cmd != "update-check" { // a task runs it, with a console nobody sees
+		pauseIfOwnConsole(c)
+	}
 	os.Exit(code)
 }
 
@@ -89,6 +91,12 @@ func run(c *console.Console, cmd, server string, withSecrets bool) int {
 		return uninstall(c, dir)
 	case "verify":
 		return verifyCmd(dir, withSecrets)
+	case "update-check": // the task an update made runs it, from the old program (docs/agent.md "Updates")
+		if err := winagent.UpdateCheck(); err != nil {
+			fmt.Fprintln(os.Stderr, "wmanager-agent update-check:", err)
+			return 1
+		}
+		return 0
 	case "isolation off":
 		return isolationOff(c)
 	case "isolation status", "isolation ":
