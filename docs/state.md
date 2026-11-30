@@ -170,4 +170,5 @@ those it declares, masked in its output. A Chocolatey source's password is such 
    only with its fingerprint typed), and the agent's check of a person's job or stop (stage 5 runs them:
    `verify.Chain.VerifyJobFor`, `VerifyStopFor` and `MayStop`).
 9. **4b-4 the logs and the inventory:** the logs through the server (decided 2026-11-30), each company in its tenant
-   in Loki (the company's id); the inventory from the daily system report.
+   in Loki (the company's id); the inventory built into the payload (decided 2026-11-30), kept with its changes,
+   on each computer's page, then the company's list with filters.

@@ -1817,6 +1817,50 @@ func TestInstaller(t *testing.T) {
 	if strings.Contains(person.last, "Make an installer") {
 		t.Fatal("a person sees the installer's form")
 	}
+
+	// The computer's inventory, on its page, for the company's members
+	person.get("/c/" + acme + "/computer/" + pc.id)
+	if !strings.Contains(person.last, "No inventory yet") {
+		t.Fatal("the computer's page before its inventory")
+	}
+	report := []byte(`{"version":1,"at":"2026-11-30T12:00:00Z","inventory":{"system":{"build":"26100.2314"},` +
+		`"last_user":"AzureAD\\JanKowalski","programs":{"7-Zip":{"version":"24.08"}}},"now":{"uptime_days":2},"errors":{"bitlocker":"Access denied"}}`)
+	path := "/api/agent/v1/inventory"
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, bytes.NewReader(report))
+	req.Header.Set("Authorization", pc.authorization(http.MethodPost, path, e.clock.now(), report))
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the inventory: %d", resp.StatusCode)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "/c/"+acme+"/computer/"+pc.id) {
+		t.Fatal("the company page doesn't link the computer's page")
+	}
+	person.get("/c/" + acme + "/computer/" + pc.id)
+	for _, want := range []string{"26100.2314", `AzureAD\JanKowalski`, "Last signed-in user", "7-Zip › version", "24.08", "Access denied",
+		"No change since the first report", "a hacked computer can show false values"} {
+		if !strings.Contains(person.last, want) {
+			t.Fatalf("the computer's page lacks %q", want)
+		}
+	}
+	if code, _ := person.get("/c/" + acme + "/computer/" + strings.Repeat("f", 64)); code != http.StatusNotFound {
+		t.Fatalf("no such computer: %d", code)
+	}
+	// Under another company of the owner's: not there
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Globex"}})
+	globex := owner.idOf("Globex")
+	owner.post("/admin/member", url.Values{"company": {globex}, "account": {me}, "role": {"admin"}})
+	if code, _ := owner.get("/c/" + globex + "/computer/" + pc.id); code != http.StatusNotFound {
+		t.Fatalf("a computer under another company: %d", code)
+	}
+	if code, _ := person.get("/c/" + globex + "/computer/" + pc.id); code != http.StatusNotFound {
+		t.Fatalf("a company not the person's: %d", code)
+	}
 }
 
 func TestNextStatePage(t *testing.T) {

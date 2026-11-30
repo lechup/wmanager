@@ -133,6 +133,9 @@ type Agent struct {
 	Managed  string
 	MakeDir  func(string) error
 	SwapLock func() (func(), error)
+	// Inventory is where the payload writes the computer's daily inventory (state\inventory.json), for the agent to
+	// give the server ("" gives none).
+	Inventory string
 	// Outbox is where the payload leaves its runs' lines as Loki batches (logs\outbox), for the agent to give the
 	// server ("" gives none).
 	Outbox string
@@ -142,6 +145,7 @@ type Agent struct {
 	Unprotect func([]byte) ([]byte, error)
 
 	shipAt   time.Time  // when the outbox was last given the server
+	reported time.Time  // the time of the inventory last given the server (its file's)
 	mu       sync.Mutex // one Step at a time
 	chain    *verify.Chain
 	sentHeld string // the held state given to the server when it asked, once each
@@ -357,6 +361,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 		}
 		a.shipLogs(ctx)
+		a.shipInventory(ctx)
 		start := time.Now()
 		took, err := a.Step(ctx)
 		var wait time.Duration

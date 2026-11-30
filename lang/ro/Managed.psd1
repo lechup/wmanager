@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Starea {0} a companiei (lista administratorilor {1}), așa cum a verificat-o wmanager-agent: {2} fișiere.'
     'managed.agent_no_copy'              = 'Nicio stare a companiei verificată de wmanager-agent: nu rulează nimic din ea.'
     'managed.agent_waiting'              = 'wmanager-agent nu a aplicat încă nicio stare a companiei (calculatorul tocmai a fost înscris sau starea nu îl numește încă): nimic de rulat.'
+    'managed.inventory_failed'           = 'Inventarul nu a putut citi {0}: {1}'
     'managed.agent_settings'             = 'Se folosesc setările stării {0} a companiei, nu cele din configurație.'
     'managed.agent_settings_none'        = 'Încă nicio stare a companiei: se folosesc setările din configurație până vine una.'
     'managed.agent_settings_last'        = 'Copia wmanager-agent nu are acum o stare: se folosesc setările ultimei stări aplicate.'

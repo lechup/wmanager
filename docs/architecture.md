@@ -457,6 +457,9 @@ the local administrators and the last signed-in user. It is today's daily system
   off, or a local administrator who shouldn't be one.
 - Reporting needs no signature: the computer only tells. A hacked server can show false values, like anything else in
   the panel.
+- Decided 2026-11-30: the inventory is built into the payload (every computer with the agent reports it, whatever
+  the company's state), and the panel has a computer's page (the report, when each value changed) and the company's
+  list of computers with filters ([The inventory](agent.md#the-inventory)).
 
 ## Single jobs
 

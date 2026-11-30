@@ -29,6 +29,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -84,6 +85,7 @@ func NewAt(t *testing.T, host string) *Server {
 		t.Fatal(err)
 	}
 	panel.PollFor = PollFor
+	panel.InventoryEvery = time.Nanosecond // each report taken (SetInventoryEvery for the server's own)
 	srv.panel = panel
 	h := httptest.NewTLSServer(panel.Handler())
 	t.Cleanup(h.Close)
@@ -249,8 +251,20 @@ func (s *Server) SpoilSecret(company, name string, value []byte) {
 	}
 }
 
+// SetInventoryEvery is how often at most a computer's inventory is taken (0: the server's own, inventory.Every).
+func (s *Server) SetInventoryEvery(d time.Duration) { s.panel.InventoryEvery = d }
+
 // SetLoki is where the server passes the computers' logs on ("" for nowhere).
 func (s *Server) SetLoki(url string) { s.panel.LokiURL = url }
+
+// Inventory is a computer's newest inventory and its newest changes, as a member of its company sees them.
+func (s *Server) Inventory(account, company, id string) (*inventory.Report, []inventory.Change) {
+	r, ch, _, err := inventory.Of(context.Background(), s.Store, account, company, id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r, ch
+}
 
 // Lists is the company's admin lists as the server keeps them.
 func (s *Server) Lists(company string) []verify.Signed {

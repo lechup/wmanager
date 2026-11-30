@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Estado {0} da empresa (lista de administradores {1}), tal como o wmanager-agent o verificou: {2} ficheiros.'
     'managed.agent_no_copy'              = 'Nenhum estado da empresa verificado pelo wmanager-agent: nada dele é executado.'
     'managed.agent_waiting'              = 'O wmanager-agent ainda não aplicou nenhum estado da empresa (o computador acabou de ser inscrito, ou o estado ainda não o indica): nada a executar.'
+    'managed.inventory_failed'           = 'O inventário não conseguiu ler {0}: {1}'
     'managed.agent_settings'             = 'São usadas as definições do estado {0} da empresa, não as da configuração.'
     'managed.agent_settings_none'        = 'Ainda não há estado da empresa: usam-se as definições da configuração até chegar um.'
     'managed.agent_settings_last'        = 'A cópia do wmanager-agent não tem estado agora: usam-se as definições do último estado aplicado.'

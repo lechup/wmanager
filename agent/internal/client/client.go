@@ -211,12 +211,22 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	return &out, nil
 }
 
+// SendInventory gives the server the computer's daily inventory, as the payload writes it (lib\Inventory.ps1).
+func (c *Client) SendInventory(ctx context.Context, report []byte) error {
+	return c.post(ctx, "inventory", report)
+}
+
 // SendLogs gives the server a batch of the payload's lines, in Loki's push format as the payload writes it: the
 // server passes it to the company's tenant in Loki, the host and computer labels its own.
 func (c *Client) SendLogs(ctx context.Context, batch []byte) error {
+	return c.post(ctx, "logs", batch)
+}
+
+// post gives the server a JSON body, signed, and takes its answer of nothing.
+func (c *Client) post(ctx context.Context, path string, body []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, AnswerTimeout+StallTimeout)
 	defer cancel()
-	resp, err := c.send(ctx, http.MethodPost, "logs", batch, true, true)
+	resp, err := c.send(ctx, http.MethodPost, path, body, true, true)
 	if err != nil {
 		return err
 	}

@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,11 @@ func TestOnWindowsVM(t *testing.T) {
 		$h = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object { $_ -notlike '*# wmanager e2e' } | Set-Content $h
 		Remove-Item -Recurse -Force C:\wmtest`
 	t.Cleanup(func() { exec.Command(vmsh, "ssh", vm, cleanup).Run() })
+	// The payload's records of a run before (a script done, the inventory made): the VM isn't reverted between runs
+	ssh(`$s = "$env:ProgramData\wmanager\state"
+		foreach ($f in 'scripts-done.txt', 'scripts-failed.txt', 'jobs-state.txt', 'inventory.json') {
+			if (Test-Path "$s\$f") { Remove-Item "$s\$f" -Force }
+		}`)
 	ssh(`$ErrorActionPreference = 'Stop'
 		Import-Certificate -FilePath C:\wmtest\server.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 		Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "` + "`r`n" + hostsLine + `"`)
@@ -226,6 +232,9 @@ func TestOnWindowsVM(t *testing.T) {
         Invoke-WmGroupScripts -Config @{}
         "done=" + (Get-Content "$env:ProgramData\wmanager\state\scripts-done.txt" -Raw)
         "secret=" + (Get-Content C:\wmtest\secret.txt -Raw).Trim()
+        . C:\wmtest\payload\lib\Inventory.ps1
+        $started = Get-Date
+        "inventory=$(Invoke-WmInventory -Hours 20) seconds=$([int]((Get-Date) - $started).TotalSeconds)"
     } catch { "error: " + $_ }
 } *>&1 | Out-File C:\wmtest\payload\out.txt -Encoding utf8
 '@
@@ -253,6 +262,29 @@ func TestOnWindowsVM(t *testing.T) {
 	}
 	if strings.Contains(ran, "error:") {
 		t.Fatalf("the payload on the agent's copy:\n%s", ran)
+	}
+	// The inventory the payload wrote, as SYSTEM, given the server by the agent at its next round
+	inv, _ := srv.Inventory(admin, company, computer)
+	for i := 0; i < 60 && inv == nil; i++ {
+		time.Sleep(2 * time.Second)
+		inv, _ = srv.Inventory(admin, company, computer)
+	}
+	if inv == nil {
+		t.Fatalf("no inventory reached the server:\n%s", ran)
+	}
+	sys, _ := inv.Inventory["system"].(map[string]any)
+	progs, _ := inv.Inventory["programs"].(map[string]any)
+	sec, _ := inv.Inventory["security"].(map[string]any)
+	var sections []string
+	for k := range inv.Inventory {
+		sections = append(sections, k)
+	}
+	slices.Sort(sections)
+	t.Logf("the inventory: sections %v, errors %v, build %v, %d programs, last user %v, admins %v, secure boot %v",
+		sections, inv.Errors, sys["build"], len(progs), inv.Inventory["last_user"], inv.Inventory["local_admins"], sec["secure_boot"])
+	if !strings.Contains(ran, "inventory=True") || sys["build"] == nil || sys["serial"] == nil || len(progs) == 0 ||
+		inv.Inventory["local_admins"] == nil || sec == nil || inv.Errors["system"] != "" || inv.Errors["programs"] != "" {
+		t.Fatalf("the inventory: %+v", inv)
 	}
 
 	// An older copy put back is refused: state 3 applied, then state 2's put back

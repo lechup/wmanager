@@ -58,6 +58,7 @@
     'managed.agent_state'                = 'Staat {0} van het bedrijf (beheerderslijst {1}), zoals wmanager-agent die heeft gecontroleerd: {2} bestanden.'
     'managed.agent_no_copy'              = 'Geen staat van het bedrijf die wmanager-agent heeft gecontroleerd: er draait niets van.'
     'managed.agent_waiting'              = 'wmanager-agent heeft nog geen staat van het bedrijf toegepast (de computer is net ingeschreven, of de staat noemt hem nog niet): niets uit te voeren.'
+    'managed.inventory_failed'           = 'De inventaris kon {0} niet lezen: {1}'
     'managed.agent_settings'             = 'De instellingen van staat {0} van het bedrijf worden gebruikt, niet die van de configuratie.'
     'managed.agent_settings_none'        = 'Nog geen staat van het bedrijf: de instellingen van de configuratie worden gebruikt tot er een komt.'
     'managed.agent_settings_last'        = 'De kopie van wmanager-agent heeft nu geen staat: de instellingen van de laatst toegepaste staat worden gebruikt.'

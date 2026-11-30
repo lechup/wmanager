@@ -163,6 +163,55 @@ connection of the agent is its sign of life.
 A computer's lines are its own words, as today: a hacked computer can write false lines, in its own company's tenant
 only, under its own name.
 
+## The inventory
+
+```
+POST /api/agent/v1/inventory
+```
+
+Requirement 12 (decided 2026-11-30: built into the payload). On a computer with the agent, the payload's hourly jobs
+task (`Invoke-Jobs.ps1`, `lib\Inventory.ps1`) writes the computer's report once in 20 hours to
+`C:\ProgramData\wmanager\state\inventory.json` (whole: `.tmp`, then renamed), also while the copy waits for its
+first state, whatever the company's state says. It is the daily system report of the library
+(`library/jobs/daily/system-report.ps1`, which stays for Loki), with the programs and the last signed-in user:
+
+```json
+{ "version": 1, "at": "2026-11-30T12:00:00Z",
+  "inventory": { "system": { "os": "...", "version": "24H2", "build": "26100.2314", "serial": "...", ... },
+                 "last_user": "AzureAD\\JanKowalski", "local_admins": ["PC\\Administrator"],
+                 "security": { "tpm_present": true, "secure_boot": "on", "firewall": { "Domain": true }, ... },
+                 "bitlocker": { "C:": { "protection": "on", "status": "encrypted" } },
+                 "defender": { ... }, "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
+                 "physical_disks": { ... }, "battery": { ... },
+                 "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } },
+                 "user_programs": { "C:\\Users\\anna": { "Zoom Workplace": { "version": "6.2.11" } } } },
+  "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } }, ... },
+  "errors": { "programs": "Access denied", "user_programs/C:\\Users\\jan": "not signed in: its programs as last read" } }
+```
+
+- **The payload** reads each section under `Stop`: an error a command only writes (a WMI hiccup) puts the section in
+  errors, rather than values made empty or "off" by it. The programs are the computer's (`programs`) and, by the
+  profile's folder, those of each user signed in at the time (`user_programs`): no hive is loaded for it (a user
+  signing in meanwhile would get a temporary profile), and a profile not signed in is named in errors
+  (`user_programs/C:\Users\jan`), so the server keeps its programs as it last read them.
+- **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
+  value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
+  its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
+  Defender's signatures, wear), kept only as last seen. **errors** names the sections it couldn't read.
+- **The agent** gives each new file (its time changed) at its next round; one the server will never take (400) not
+  again, until the payload writes another; on anything else it tries again.
+- **The server** refuses a report of more than 1 MB, 50,000 values (counted before it is read) or 6 levels; an odd
+  value it cleans instead (texts cut to 4 KB, names of more than 300 bytes or lists of objects left out, NUL taken
+  out), so one value doesn't keep a computer's inventory away for good. It takes one report of a computer in 6
+  hours (`inventory.Every`), not the same one again (an agent started anew), and answers either as taken. It keeps
+  the newest, and each value's change from the one before (added, changed, removed, with its old and new value),
+  for two years (the first report's time moves with them); more than 2,000 changes of one report are kept as one,
+  saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
+  the report has. The computer's page in the panel shows
+  the report, when each value last changed (or the first report), and the newest changes.
+- **Reporting needs no signature:** the computer only tells. A hacked computer can show false values of its own, a
+  hacked server false values of any, like anything else in the panel; nothing runs from them.
+
 ## Fetching the secrets' values
 
 ```

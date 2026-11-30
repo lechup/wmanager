@@ -12,6 +12,7 @@
     'step.group_jobs'               = 'Lucrările grupurilor'
     'step.jobs_times'               = 'Orele sarcinilor'
     'step.event_tasks'              = 'Sarcinile scripturilor de eveniment'
+    'step.inventory'                = 'Inventar'
     'step.packages'                 = 'Pachete'
     'step.privacy'                  = 'Confidențialitate'
     'step.group_scripts'            = 'Scripturile grupurilor'

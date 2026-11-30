@@ -24,6 +24,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -60,6 +61,8 @@ type API struct {
 	FilesDir func() string
 	// Stop, when closed, ends the polls waiting, with nothing new: the server shuts down.
 	Stop <-chan struct{}
+	// InventoryEvery gives how often at most a computer's inventory is taken (inventory.Every when nil or 0).
+	InventoryEvery func() time.Duration
 	// LokiURL gives where the computers' logs go, each company in its tenant ("" passes none on: kept on them).
 	LokiURL func() string
 
@@ -72,6 +75,7 @@ type API struct {
 	sending    int             // files being sent, on the whole server
 	logSends   int             // batches of logs being taken, on the whole server
 	logsOf     map[string]bool // computers whose batch is being taken
+	reports    int             // inventory reports being taken, on the whole server
 	secretsNow int             // answers of the secrets being worked out, on the whole server
 	failed     map[string]*window
 	failSwp    time.Time
@@ -91,6 +95,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
 	mux.HandleFunc("GET "+Prefix+"secrets", a.signed(a.secrets))
 	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
+	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
+		a.signed(a.inventory)))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -105,6 +111,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"logs" { // a batch of a run's lines
 			limit = MaxLogBatch
+		}
+		if pattern == "POST "+Prefix+"inventory" { // a day's report
+			limit = inventory.MaxSize
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)

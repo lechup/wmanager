@@ -45,6 +45,16 @@ func ManagedFolder() (string, error) {
 	return filepath.Join(pd, "wmanager", "state", "managed"), nil
 }
 
+// InventoryFile is where the payload writes the computer's daily inventory:
+// C:\ProgramData\wmanager\state\inventory.json.
+func InventoryFile() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", fmt.Errorf("ProgramData: %w", err)
+	}
+	return filepath.Join(pd, "wmanager", "state", "inventory.json"), nil
+}
+
 // LogOutbox is where the payload leaves its runs' lines for the agent to give the server:
 // C:\ProgramData\wmanager\logs\outbox.
 func LogOutbox() (string, error) {
