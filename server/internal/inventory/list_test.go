@@ -37,6 +37,15 @@ func TestFilter(t *testing.T) {
 		t.Fatal("not older than itself")
 	}
 	r = row()
+	r.Programs = []Program{{"Tool", "v1.2"}}
+	if !(Filter{Program: "tool", Older: "Version 1.3"}).choose(&r) {
+		t.Fatal("v1.2 is older than 1.3")
+	}
+	r = row()
+	if !(Filter{Program: "mozilla", Older: "abc"}).choose(&r) || len(r.Programs) != 2 {
+		t.Fatal("an Older without a digit: no version given")
+	}
+	r = row()
 	if !(Filter{BitLockerOff: true}).choose(&r) {
 		t.Fatal("a drive off")
 	}

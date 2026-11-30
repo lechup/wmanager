@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +37,7 @@ type Program struct{ Name, Version string }
 // none is set.
 type Filter struct {
 	Program string // a program whose name contains this (case aside), the computer's or a user's
-	Older   string // and whose version is older than this
+	Older   string // and whose version is older than this (both from their first digit: v1.2 is 1.2; none without one)
 	// BitLockerOff: a drive without BitLocker's protection on (or none reported)
 	BitLockerOff bool
 	// Admins: the local administrators allowed; a computer with another is shown. A name with \ is the account
@@ -102,6 +103,9 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			}
 			for name, v := range object(progs) {
 				version, _ := v.(string)
+				if n, ok := v.(float64); ok { // a version given as a number
+					version = strconv.FormatFloat(n, 'f', -1, 64)
+				}
 				r.Programs = append(r.Programs, Program{name, version})
 			}
 			slices.SortFunc(r.Programs, func(a, b Program) int { return strings.Compare(a.Name, b.Name) })
@@ -139,9 +143,10 @@ func (f Filter) choose(r *Row) bool {
 		return false
 	}
 	if f.Program != "" {
-		if f.Older != "" {
+		if older := fromDigit(f.Older); older != "" {
 			r.Programs = slices.DeleteFunc(r.Programs, func(p Program) bool {
-				return p.Version == "" || CompareVersions(p.Version, f.Older) >= 0
+				v := fromDigit(p.Version)
+				return v == "" || CompareVersions(v, older) >= 0
 			})
 		}
 		if len(r.Programs) == 0 {
@@ -183,6 +188,15 @@ func (f Filter) Strangers(admins []string) []string {
 }
 
 var versionPart = regexp.MustCompile(`\d+|[^\d.]+`)
+
+// fromDigit is a version from its first digit ("v1.2", "Version 1.2": "1.2"); "" for one without a digit, which
+// is older than none (Filter.Older: no version given).
+func fromDigit(v string) string {
+	if i := strings.IndexAny(v, "0123456789"); i >= 0 {
+		return v[i:]
+	}
+	return ""
+}
 
 // CompareVersions compares two versions as the payload does (lib\Inventory.ps1 Compare-WmVersion): by their
 // numbers, part by part (1.10 is above 1.9), text after them as text. -1, 0 or 1.
