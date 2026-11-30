@@ -42,11 +42,19 @@ func recordFile() (file string, folders []string, err error) {
 	return filepath.Join(root, "state", "isolation.json"), []string{root, filepath.Join(root, "state")}, nil
 }
 
-// trustedRecord checks the record, and the folders it is in, are an administrator's (as the agent's folder is): none
-// a link, owned by SYSTEM or the administrators, nobody else may change them.
+// trustedRecord checks the record, and the folders it is in, are an administrator's: none a link, owned by SYSTEM or
+// the administrators, nobody else may change them. Others may read them: the payload's folder lets users read it (its
+// scripts run as the person signed in too).
 func trustedRecord(file string, folders []string) error {
 	for _, p := range append(folders, file) {
-		if err := checkOne(p); err != nil {
+		err := notLink(p)
+		if err == nil {
+			err = ownedByAdmins(p, false)
+		}
+		if err == nil {
+			err = othersCantChange(p)
+		}
+		if err != nil {
 			return fmt.Errorf("%w: %w", ErrRecordNotTrusted, err)
 		}
 	}

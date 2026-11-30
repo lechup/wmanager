@@ -57,8 +57,25 @@ func TestOnWindowsVM(t *testing.T) {
 		}
 	}
 
-	// The server, a company with its first admin list, and a token
+	// The server, a company with its first admin list, and a token; its clock keeps up with the machine's (the test
+	// takes longer than a signed request's minutes)
 	srv := servertest.NewAt(t, "example.com")
+	stopClock := make(chan struct{})
+	t.Cleanup(func() { close(stopClock) })
+	go func() {
+		last := time.Now()
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stopClock:
+				return
+			case now := <-tick.C:
+				srv.Advance(now.Sub(last))
+				last = now
+			}
+		}
+	}()
 	company := srv.Company("Acme")
 	admin := srv.Person("admin@example.com", company, "admin")
 	key, _ := softkey.New(verify.ES256)
@@ -95,6 +112,8 @@ func TestOnWindowsVM(t *testing.T) {
 		$h = "$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object { $_ -notlike '*# wmanager e2e' } | Set-Content $h
 		Remove-Item -Recurse -Force C:\wmtest`
 	t.Cleanup(func() { exec.Command(vmsh, "ssh", vm, cleanup).Run() })
+	// An agent a run cut short left (its cleanup refused, say): removed by this one first
+	ssh(`if (Test-Path 'C:\Program Files\wmanager\wmanager-agent.exe') { 'yes' | & C:\wmtest\wmanager-agent.exe uninstall -lang en }`)
 	// The payload's records of a run before (a script done, the inventory made): the VM isn't reverted between runs
 	ssh(`$s = "$env:ProgramData\wmanager\state"
 		foreach ($f in 'scripts-done.txt', 'scripts-failed.txt', 'jobs-state.txt', 'inventory.json') {
@@ -417,7 +436,7 @@ func TestOnWindowsVM(t *testing.T) {
 			t.Fatal(err)
 		}
 		var r servertest.Run
-		for i := 0; i < 150; i++ {
+		for i := 0; i < 450; i++ { // turning a couple of hundred rules off or on takes Windows minutes
 			if r = srv.ActionRun(company, id, computer); r.Status == "done" || r.Status == "failed" || r.Status == "refused" {
 				break
 			}
@@ -458,7 +477,7 @@ foreach ($to in @(@($u.Host, $u.Port), @('1.1.1.1', 443))) {
 	settings := verify.DefaultSettings()
 	settings.RustDeskServer = "192.0.2.7"
 	system := func(name string, perHour int) verify.Action {
-		return verify.Action{Name: name, Script: "actions/" + name + ".ps1", Groups: []string{"office"}, RunAs: "system", PerHour: perHour, Limit: 600}
+		return verify.Action{Name: name, Script: "actions/" + name + ".ps1", Groups: []string{"office"}, RunAs: "system", PerHour: perHour, Limit: 900}
 	}
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
 		Company: companyHex, Admins: 1, Serial: 5, Server: srv.URL, Release: strings.Repeat("ab", 32), Settings: settings,
@@ -481,6 +500,21 @@ foreach ($to in @(@($u.Host, $u.Port), @('1.1.1.1', 443))) {
 	if r := runAction("vmprobe", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, host+" open") {
 		t.Fatalf("the probe before: %+v", r)
 	}
+	// A run cut short while the machine is isolated (ssh cut off) lets it out through the server first
+	isolated := false
+	t.Cleanup(func() {
+		if !isolated {
+			return
+		}
+		id, err := srv.StartAction(admin, company, "release", []string{computer}, map[string]string{})
+		for i := 0; err == nil && i < 450; i++ {
+			if r := srv.ActionRun(company, id, computer); r.Status == "done" || r.Status == "failed" || r.Status == "refused" {
+				return
+			}
+			time.Sleep(2 * time.Second)
+		}
+	})
+	isolated = true
 	for range 2 { // isolated twice in a row: the second refreshes it, its rules made anew before the old ones go
 		if r := runAction("isolate", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolated: only wmanager-agent") ||
 			!strings.Contains(r.Output, "RustDesk server 192.0.2.7") {
@@ -499,19 +533,22 @@ foreach ($to in @(@($u.Host, $u.Port), @('1.1.1.1', 443))) {
 		!strings.Contains(r.Output, "1.1.1.1:443 blocked") || !strings.Contains(r.Output, "dns resolves") {
 		t.Fatalf("the probe while isolated: %+v", r)
 	}
-	if r := runAction("release", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolation lifted") {
+	if r := runAction("release", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolation lifted: the firewall is as it was") {
 		t.Fatalf("release: %+v", r)
 	}
+	isolated = false
 	if after := ssh(firewall); after != before {
 		t.Fatalf("the firewall after release:\n%s\nbefore:\n%s", after, before)
 	}
 	// Isolated again, and let out by wmanager-agent isolation off (run as SYSTEM here: an administrator's at the computer)
+	isolated = true
 	if r := runAction("isolate", map[string]string{}); r.Status != "done" {
 		t.Fatalf("isolate again: %+v", r)
 	}
-	if r := runAction("vmlift", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolation lifted") {
+	if r := runAction("vmlift", map[string]string{}); r.Status != "done" || !strings.Contains(r.Output, "Isolation lifted: the firewall is as it was") {
 		t.Fatalf("isolation off: %+v", r)
 	}
+	isolated = false
 	if after := ssh(firewall); after != before {
 		t.Fatalf("the firewall after isolation off:\n%s\nbefore:\n%s", after, before)
 	}
