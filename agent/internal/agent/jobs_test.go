@@ -255,12 +255,15 @@ func TestSignedJobsRecord(t *testing.T) {
 		srv.SubmitJob(acme.admin, acme.id, s)
 		ids = append(ids, id)
 	}
-	late, lateID := job(now, now.Add(time.Minute), nil)
-	srv.SubmitJob(acme.admin, acme.id, late)
 	if _, err := a.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(MaxRunning)
+	late, lateID := job(now, now.Add(time.Minute), nil) // handed once the four run: it waits for a place
+	srv.SubmitJob(acme.admin, acme.id, late)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
 	// Another computer of the company: none of a's runs, script or secrets
 	if err := b.Client.StartRun(ctx, ids[0]); client.Status(err) != http.StatusConflict {
 		t.Fatalf("another computer starts a's run: %v", err)
@@ -330,6 +333,39 @@ func TestSignedJobsRecord(t *testing.T) {
 	if block.count() != MaxRunning+1 {
 		t.Fatal("a job run again after the agent started again")
 	}
+	// A run started and not ended when the agent stopped hard (a crash): told when it starts again
+	s3, id3 := job(now, now.Add(time.Hour), nil)
+	srv.SubmitJob(acme.admin, acme.id, s3)
+	if err := a.Client.StartRun(context.Background(), id3); err != nil {
+		t.Fatal(err)
+	}
+	var kept jobsKept
+	if err := read(a.Dir, JobsFile, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept.Running == nil {
+		kept.Running = map[string]time.Time{}
+	}
+	kept.Running[id3], kept.Seen[id3] = time.Now(), now.Add(time.Hour)
+	if err := write(a.Dir, JobsFile, &kept); err != nil {
+		t.Fatal(err)
+	}
+	a4, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a4.Client, a4.Runner, a4.Clock = a.Client, block, a.Clock
+	if _, err := a4.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r := srv.JobRun(acme.id, id3, a.Identity.Computer); r.Status != "failed" || !strings.Contains(r.Reason, "cut short") {
+		t.Fatalf("a run cut short by a crash: %+v", r)
+	}
+	var after jobsKept // a fresh one: reading into kept would keep its map
+	if err := read(a.Dir, JobsFile, &after); err != nil || len(after.Running) != 0 {
+		t.Fatalf("the record after telling it: running %v %v", after.Running, err)
+	}
+
 	// A record that can't be read: nothing runs
 	if err := os.WriteFile(filepath.Join(a.Dir, JobsFile), []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
