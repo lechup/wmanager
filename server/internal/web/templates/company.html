@@ -53,6 +53,11 @@
   <button>{{t "company.makeinstaller"}}</button>
 </form>
 {{else}}<p class="muted">{{t "company.noagent"}}</p>{{end}}
+<h3>{{t "company.logs"}}</h3>
+{{if .Logs}}<p>{{t "company.logstext"}} <code>{{.Company.ID}}</code></p>
+<p class="muted">{{t "company.logskit"}}</p>
+<p><code>./selfhosted.sh add-company NAME {{.Company.ID}}</code></p>
+{{else}}<p class="muted">{{t "company.nologs"}}</p>{{end}}
 {{end}}
 <h2>{{t "audit.title"}}</h2>
 {{if .Broken}}<p class="error" role="alert">{{t "audit.broken" .Broken}}</p>

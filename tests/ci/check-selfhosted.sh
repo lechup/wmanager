@@ -45,7 +45,16 @@ for f in postgres-password owner-password server-password database-url migrate-d
 done
 ./selfhosted.sh add-company acme > acme.txt
 ./selfhosted.sh add-company globex > globex.txt
-./selfhosted.sh list
+# A company of wmanager-server: its tenant is its id there, as the panel gives it (here in capitals: kept in lower case)
+initech_id=0c000000-0000-4000-8000-0000000000aa
+./selfhosted.sh add-company initech "${initech_id^^}" > initech.txt
+./selfhosted.sh list | tee list.txt
+grep -qx "initech $initech_id" caddy/tenants && [[ $(wc -l < caddy/push-users) == 2 && ! -e caddy/sources/initech.caddy ]] &&
+    ! grep -q LokiToken initech.txt && grep -q 'initech .*of wmanager-server' list.txt ||
+    { cat initech.txt caddy/tenants; echo "ERROR: add-company with an id made logins or a source, or no tenant of the id" >&2; exit 1; }
+! ./selfhosted.sh source initech 2>/dev/null && ! ./selfhosted.sh add-company other "$initech_id" 2>/dev/null &&
+    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null ||
+    { echo "ERROR: a source for a company of the server, a tenant taken twice, or a bad id was taken" >&2; exit 1; }
 token() { sed -n "s/^  LokiToken //p" "$1"; }
 reader() { sed -n 's/^Read-only, for .*question): //p' "$1"; }
 user() { sed -n "s/^  LokiUser  //p" "$1"; }
@@ -99,6 +108,11 @@ code() { loki -o /dev/null -w '%{http_code}' "$@"; }
 [[ $(code -u "$acme_user:$acme_read" -X POST --data 'query={host="office-acme"}' "https://loki.localhost:$https_port/loki/api/v1/query") == 404 ]] &&
     ok 'reading is GET only' || fail 'reading takes POST'
 [[ $(code "https://loki.localhost:$https_port/") == 404 ]] && ok 'nothing else is served' || fail 'other paths answer'
+# What wmanager-server passes on for a computer of initech: in the tenant of initech's id, from inside (no login)
+ns=$(python3 -c 'import time; print(int(time.time() * 1e9))')
+docker compose -p "$project" exec -T grafana wget -qO- --header "X-Scope-OrgID: $initech_id" --header 'Content-Type: application/json' \
+    --post-data "{\"streams\":[{\"stream\":{\"service_name\":\"wmanager\",\"host\":\"office-initech\",\"job\":\"update\",\"level\":\"info\"},\"values\":[[\"$ns\",\"End: warnings 0, errors 0.\"]]}]}" \
+    http://loki:3100/loki/api/v1/push >/dev/null && ok "the server's way: a line in the tenant of initech's id" || fail "a line in initech's tenant"
 sleep 2
 [[ $(hosts "$acme_user:$acme_read") == office-acme ]] && ok 'acme reads only its own computers (tools/wm.ps1 status)' || fail "acme reads $(hosts "$acme_user:$acme_read")"
 [[ $(hosts "$globex_user:$globex_read") == office-globex ]] && ok 'globex reads only its own' || fail "globex reads $(hosts "$globex_user:$globex_read")"
@@ -121,7 +135,8 @@ src="https://loki.localhost:$https_port/source"
 password=$(sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' .env)
 g() { grafana -u "admin:$password" -H 'Content-Type: application/json' "$@"; }
 ds=$(g "https://grafana.localhost:$https_port/api/datasources")
-echo "$ds" | grep -q '"uid":"loki-acme"' && echo "$ds" | grep -q '"uid":"loki-globex"' && ok 'a data source per company' || fail "data sources: $ds"
+echo "$ds" | grep -q '"uid":"loki-acme"' && echo "$ds" | grep -q '"uid":"loki-globex"' && echo "$ds" | grep -q '"uid":"loki-initech"' &&
+    ok 'a data source per company' || fail "data sources: $ds"
 count_in() {   # <data source uid> <host>: how many lines of that host it reads in the last hour
     g -X POST "https://grafana.localhost:$https_port/api/ds/query" --data \
         "{\"from\":\"now-1h\",\"to\":\"now\",\"queries\":[{\"refId\":\"A\",\"datasource\":{\"uid\":\"$1\"},\"expr\":\"sum(count_over_time({service_name=\\\"wmanager\\\", host=\\\"$2\\\"}[1h]))\",\"queryType\":\"instant\"}]}" |
@@ -133,11 +148,14 @@ print(int(sum(values)) if values else 0)'
 }
 [[ $(count_in loki-acme office-acme) -ge 1 ]] && ok "Grafana reads acme's lines through acme's data source" || fail "acme's data source reads $(count_in loki-acme office-acme)"
 [[ $(count_in loki-globex office-acme) == 0 ]] && ok "globex's data source doesn't see acme's computers" || fail "globex sees acme"
+[[ $(count_in loki-initech office-initech) -ge 1 ]] && ok "initech's data source reads the tenant of its id" || fail "initech's data source reads $(count_in loki-initech office-initech)"
+[[ $(count_in loki-acme office-initech) == 0 && $(count_in loki-initech office-acme) == 0 ]] &&
+    ok "initech's lines and acme's stay apart" || fail "initech and acme see each other"
 [[ $(g -o /dev/null -w '%{http_code}' "https://grafana.localhost:$https_port/api/dashboards/uid/wmanager") == 200 ]] && ok 'the dashboard is there' || fail 'no dashboard'
 rules=$(g "https://grafana.localhost:$https_port/api/v1/provisioning/alert-rules")
 n=$(echo "$rules" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))')
-want=$(( 2 * $(grep -c -- '- alert:' ../grafana/wmanager-alerts.yaml) + 1 ))   # and wmanager-server's computers
-[[ $n == "$want" ]] && ok "the alert rules of both companies, and of the computers ($n)" || fail "alert rules: $n, not $want"
+want=$(( 3 * $(grep -c -- '- alert:' ../grafana/wmanager-alerts.yaml) + 1 ))   # and wmanager-server's computers
+[[ $n == "$want" ]] && ok "the alert rules of the three companies, and of the computers ($n)" || fail "alert rules: $n, not $want"
 echo "$rules" | grep -q '"uid":"wmanager-computers-silent"' && ok "the rule of the computers' last contact" || fail 'no rule of the computers'
 # wmanager-server's database through Grafana's own role: the computers' last contact, and nothing else
 sql() {   # <SQL>: the answer of Grafana's data source of wmanager-server's database

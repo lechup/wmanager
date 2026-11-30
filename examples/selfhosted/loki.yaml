@@ -25,6 +25,8 @@ schema_config:
         period: 24h
 limits_config:
   retention_period: 90d
+  # A computer keeps its lines 30 days when it can't give them (off, or the server without Loki): take them as old
+  reject_old_samples_max_age: 30d
   # No deletion over the API: nothing inside the network may take back an audit head (the retention still deletes)
   deletion_mode: disabled
 compactor:

@@ -731,6 +731,7 @@ type CompanyPage struct {
 	NewToken    string            // an enrollment token just made, shown once
 	TokenError  string
 	HasAgent    bool           // the release's agent is there: installers can be made
+	Logs        bool           // the server passes the computers' logs to Loki, in the company's tenant (its id)
 	Entries     []audit.Record // newest first, at most 100
 	Total       int
 	Head        string
@@ -784,6 +785,7 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 			return
 		}
 		p.HasAgent = s.agentExe() != "" && s.PublicURL != ""
+		p.Logs = s.LokiURL != ""
 	}
 	p.Chain, err = chains.Summarize(r.Context(), s.Store, ses.AccountID, c.ID)
 	switch {
