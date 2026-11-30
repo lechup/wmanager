@@ -55,11 +55,21 @@ type Runner interface {
 	Run(ctx context.Context, r JobRun, out func(string)) (exitCode *int, err error)
 }
 
+// UserRunner is a Runner that runs jobs as the person signed in: SignedIn says whether there is one now. A job run
+// as the user waits for one before it is written down and takes a place (checked again when one signs in).
+type UserRunner interface {
+	SignedIn() bool
+}
+
+// UserWait is how often a job run as the user looks for a person signed in, while it waits for one.
+var UserWait = 30 * time.Second
+
 // JobRun is a job as the Runner runs it.
 type JobRun struct {
 	ID      string
 	Script  []byte            // checked against the job's hash
 	RunAs   string            // "system" or "user"
+	Expires time.Time         // a job run as the user waits for a person to sign in until then
 	Secrets map[string]string // by the state's names, checked against its hashes
 	Limit   time.Duration
 }
@@ -93,28 +103,29 @@ const stoppedPrefix = "stopped: "
 
 // jobs is the agent's state of the jobs (under its own lock: a job runs while the agent polls).
 type jobs struct {
-	mu      sync.Mutex
-	loaded  bool
-	broken  error // JobsFile couldn't be read: no job runs (one could run twice)
-	orphans []string
-	kept    jobsKept
-	after   int64                         // the seq of the job handed last
-	stops   int64                         // the seq of the stop handed last
-	signers map[string]verify.Signer      // who signed the jobs checked (for a person's stop: only their own jobs)
-	cancels map[string]context.CancelFunc // the jobs running: ended by a stop
-	stopped map[string]string             // the jobs running a stop ended: by whom
-	waiting map[string]bool               // ids whose start time hasn't come: a timer runs them
-	running map[string]struct{}           // ids running now
-	slots   chan struct{}
-	fetches chan struct{} // jobs fetching their script and secrets
-	wg      sync.WaitGroup
+	mu       sync.Mutex
+	loaded   bool
+	broken   error // JobsFile couldn't be read: no job runs (one could run twice)
+	orphans  []string
+	kept     jobsKept
+	after    int64                         // the seq of the job handed last
+	stops    int64                         // the seq of the stop handed last
+	signers  map[string]verify.Signer      // who signed the jobs checked (for a person's stop: only their own jobs)
+	cancels  map[string]context.CancelFunc // the jobs running: ended by a stop
+	stopped  map[string]string             // the jobs running a stop ended: by whom
+	saidWait map[string]bool               // the jobs waiting for a sign-in said in the log
+	waiting  map[string]bool               // ids whose start time hasn't come: a timer runs them
+	running  map[string]struct{}           // ids running now
+	slots    chan struct{}
+	fetches  chan struct{} // jobs fetching their script and secrets
+	wg       sync.WaitGroup
 }
 
 func (a *Agent) jobsState() *jobs {
 	a.jobsOnce.Do(func() {
 		a.jobs = &jobs{waiting: map[string]bool{}, running: map[string]struct{}{}, slots: make(chan struct{}, MaxRunning),
 			fetches: make(chan struct{}, 2), signers: map[string]verify.Signer{}, cancels: map[string]context.CancelFunc{},
-			stopped: map[string]string{}}
+			stopped: map[string]string{}, saidWait: map[string]bool{}}
 	})
 	return a.jobs
 }
@@ -325,9 +336,38 @@ func (a *Agent) takeJob(ctx context.Context, s verify.Signed) {
 				a.takeJob(ctx, s) // checked again at its time
 			}
 		})
+	case job.RunAs == "user" && !a.userSignedIn():
+		// Nobody signed in: it waits for a person, not yet written down nor taking a place, checked again whole
+		j := a.jobsState()
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if j.waiting[job.ID] {
+			return
+		}
+		j.waiting[job.ID] = true
+		if !j.saidWait[job.ID] { // once: it looks again every 30 seconds
+			j.saidWait[job.ID] = true
+			a.Log.Info("a job waits for a person to sign in", "job", job.ID, "until", job.Expires)
+		}
+		time.AfterFunc(UserWait, func() {
+			j.mu.Lock()
+			delete(j.waiting, job.ID)
+			j.mu.Unlock()
+			if ctx.Err() == nil {
+				a.takeJob(ctx, s)
+			}
+		})
 	default:
 		a.startJob(ctx, s, job)
 	}
+}
+
+// userSignedIn says whether a person is signed in to run a job as (a Runner that can't tell: as if one were).
+func (a *Agent) userSignedIn() bool {
+	if ur, ok := a.Runner.(UserRunner); ok {
+		return ur.SignedIn()
+	}
+	return true
 }
 
 func stateSigned(st *verify.State) time.Time {
@@ -561,7 +601,7 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
 	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
-		Limit: time.Duration(job.Limit) * time.Second}, out.add)
+		Limit: time.Duration(job.Limit) * time.Second, Expires: job.Expires}, out.add)
 	j.mu.Lock()
 	stoppedBy, stopped := j.stopped[job.ID]
 	delete(j.stopped, job.ID)

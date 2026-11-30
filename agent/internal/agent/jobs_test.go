@@ -506,3 +506,63 @@ func TestSignedStops(t *testing.T) {
 		t.Fatalf("the stop kept: %+v %v", kept.Stopped, err)
 	}
 }
+
+// signRunner is a fake Runner that runs jobs as the person signed in, when there is one.
+type signRunner struct {
+	fakeRunner
+	mu     sync.Mutex
+	signed bool
+}
+
+func (s *signRunner) SignedIn() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.signed }
+
+// A job run as the user, nobody signed in: it waits, not written down nor taking a place, and runs once a person signs
+// in (checked again then).
+func TestJobWaitsForSignIn(t *testing.T) {
+	ctx := context.Background()
+	was := UserWait
+	UserWait = 50 * time.Millisecond
+	defer func() { UserWait = was }()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	run := &signRunner{fakeRunner: fakeRunner{code: 0}}
+	a.Runner = run
+	now := srv.Now().Truncate(time.Second)
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hash := srv.File(acme.admin, acme.id, []byte("Write-Output $env:USERNAME\n"))
+	id := strings.Repeat("ef", 16)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID, ID: id,
+		Computers: []string{a.Identity.Computer}, Script: hash, RunAs: "user", Secrets: []string{}, StartAfter: now,
+		Expires: now.Add(time.Hour), Limit: 60})
+	js, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, js)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	var kept jobsKept
+	read(a.Dir, JobsFile, &kept)
+	if run.count() != 0 || kept.Seen[id] != (time.Time{}) || srv.JobRun(acme.id, id, a.Identity.Computer).Status != "waiting" {
+		t.Fatalf("a job run as the user with nobody signed in: %d run, seen %v", run.count(), kept.Seen)
+	}
+	run.mu.Lock()
+	run.signed = true
+	run.mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for run.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id, a.Identity.Computer); r.Status != "done" || run.count() != 1 {
+		t.Fatalf("once a person signed in: %+v", r)
+	}
+}

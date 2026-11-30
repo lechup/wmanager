@@ -311,6 +311,30 @@ func TestOnWindowsVM(t *testing.T) {
 		t.Fatalf("the signed job: %+v", jr)
 	}
 
+	// A signed job run as the person signed in (the test's VM signs one in at start): in their session, as them
+	userScript := srv.File(admin, company, []byte("Write-Output \"user=$env:USERNAME session=$((Get-Process -Id $PID).SessionId) secret=$env:WMANAGER_SECRET_WIFI\"\n"+
+		"Set-Content relative.txt 'written where it runs' -ErrorAction Stop\nGet-Content relative.txt\n"))
+	userJobID := strings.Repeat("cd", 16)
+	userAt := srv.Now().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: userAt, Company: companyHex, ID: userJobID,
+		Computers: []string{computer}, Script: userScript, RunAs: "user", Secrets: []string{"Wifi"}, StartAfter: userAt,
+		Expires: userAt.Add(4 * time.Minute), Limit: 120})
+	us, _ := key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(admin, company, us)
+	var ur servertest.Run
+	for i := 0; i < 150; i++ {
+		if ur = srv.JobRun(company, userJobID, computer); ur.Status == "done" || ur.Status == "failed" || ur.Status == "refused" {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Logf("the job as the user: %s %q %s", ur.Status, ur.Output, ur.Reason)
+	if ur.Status != "done" || ur.ExitCode == nil || *ur.ExitCode != 0 || !strings.Contains(ur.Output, "user=tester ") ||
+		strings.Contains(ur.Output, "session=0 ") || !strings.Contains(ur.Output, "secret=***") || strings.Contains(ur.Output, "wifi-from-the-state") ||
+		!strings.Contains(ur.Output, `(as `) || !strings.Contains(ur.Output, "written where it runs") {
+		t.Fatalf("the job as the user: %+v", ur)
+	}
+
 	// An older copy put back is refused: state 3 applied, then state 2's put back
 	ssh(`Copy-Item "$env:ProgramData\wmanager\state\managed\state.json" C:\wmtest\state2.json`)
 	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),

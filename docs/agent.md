@@ -279,7 +279,16 @@ PowerShell on the script (written to the agent's folder for the run, with its BO
 and error as they come, read by lines in the console's code page, given the server at least every 2 seconds, whole
 lines with the secrets' values masked (`***`, the longest first, and as the console's code page writes them);
 at its time limit the script and what it started are ended
-(`taskkill /T`): "failed". A job run as the signed-in user isn't run by this version yet ("failed", saying so). The
+(`taskkill /T`): "failed". A job run as the signed-in user (decided 2026-11-30) runs once, in the session of the person
+signed in at the computer (the console; on a computer without one, its only session signed in, e.g. a single RDP
+session), started with their token on their desktop (`winsta0\default`): its script in a folder of its own only they
+(with SYSTEM and the administrators) may read, its secrets in its environment (theirs to read, as a group script run
+as the user), the writing end of its output's pipe the only handle it inherits; its output says who it runs as; its working folder one of its own they may write to (not their %TEMP%, which they set: a path to another host
+would make the computer's account sign in there). A person signed in who is an administrator
+runs it with their filtered token (not elevated, as their own programs run). With nobody signed in the job waits
+for a sign-in (looking every 30 seconds) before it is written down or takes a place (the server shows it waiting), and
+is checked again whole when one signs in, until it expires; one who signs out between that and its start leaves it
+failed. Its time limit counts from its start. The
 end is told with the exit code ("done", whatever the code) and the time taken; a job refused says why (the check
 that failed). The server keeps 1 MB of a run's output, then answers 413 and the agent gives no more. The output (up to 20,000
 lines or 2 MB) and the end go to Loki too, as a group job's lines (`job="signed-job"`, `task` the job's id). The
@@ -303,7 +312,7 @@ itself every 5 seconds while a run waits or runs (until the job's expiry and tim
 open tab doesn't keep the session for days); and, for an administrator, a new job's draft: computers or groups of
 the newest state (`wmanager-sign` turns a group into its computers when it signs), a script from the library or
 typed (kept with Windows' line ends; `wmanager-sign` shows it without them, nor the BOM, as letters), run as SYSTEM
-(as the signed-in user: the next version), its secrets, valid for 1 to 168 hours, a time limit of
+or as the person signed in, its secrets, valid for 1 to 168 hours, a time limit of
 1 to 1440 minutes, and a start if not at once. The draft waits for `wmanager-sign`, which shows the computers by name
 and the whole script before it signs.
 

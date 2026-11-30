@@ -536,7 +536,7 @@
  "jobs.toomany": "Zu viele Entwürfe warten auf wmanager-sign: Signieren oder lehnen Sie zuerst einige ab.",
  "jobs.start": "Start",
  "jobs.reloadstopped": "Diese Seite lädt sich nicht mehr selbst neu: Laden Sie sie neu, um mehr zu sehen.",
- "jobs.usernote": "(als angemeldeter Benutzer: in der nächsten Version)",
+ "jobs.usernote": "Als Benutzer: die am Computer angemeldete Person; ist niemand angemeldet, wartet der Job bis zu seinem Ablauf auf eine Anmeldung.",
  "jobs.stop": "Anhalten",
  "jobs.stopintro": "Ein laufender Job wird nur durch einen in wmanager-sign signierten Stopp beendet: Eine Firmware-Aktualisierung oder eine Festplattenänderung mittendrin abzubrechen, schadet. Auf einem Computer, auf dem er noch nicht begonnen hat, beginnt er nicht.",
  "jobs.stopdraft": "Den Entwurf des Stopps für wmanager-sign erstellen",

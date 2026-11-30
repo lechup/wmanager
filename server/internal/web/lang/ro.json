@@ -536,7 +536,7 @@
  "jobs.toomany": "Prea multe ciorne așteaptă wmanager-sign: semnează sau refuză mai întâi câteva.",
  "jobs.start": "Început",
  "jobs.reloadstopped": "Această pagină nu se mai reîncarcă singură: reîncarc-o ca să vezi mai mult.",
- "jobs.usernote": "(ca utilizatorul conectat: în versiunea următoare)",
+ "jobs.usernote": "Ca utilizator: persoana conectată la calculator; dacă nu e nimeni conectat, așteaptă o conectare până la expirare.",
  "jobs.stop": "Oprește-o",
  "jobs.stopintro": "O sarcină în desfășurare este încheiată doar de o oprire semnată în wmanager-sign: întreruperea la jumătate a unei actualizări de firmware sau a unei schimbări de disc face rău. Pe un calculator unde nu a început, nu va începe.",
  "jobs.stopdraft": "Pregătește ciorna opririi pentru wmanager-sign",

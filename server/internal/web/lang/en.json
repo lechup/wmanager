@@ -536,7 +536,7 @@
  "jobs.toomany": "Too many drafts wait for wmanager-sign: sign or refuse some first.",
  "jobs.start": "Start",
  "jobs.reloadstopped": "This page stopped reloading itself: reload it to see more.",
- "jobs.usernote": "(as the signed-in user: in the next version)",
+ "jobs.usernote": "As the user: the person signed in at the computer; with nobody signed in, it waits for a sign-in until it expires.",
  "jobs.stop": "Stop it",
  "jobs.stopintro": "A job running is ended only by a stop signed in wmanager-sign: ending a firmware update or a disk change midway does harm. On a computer where it hasn't started, it won't.",
  "jobs.stopdraft": "Make the stop's draft for wmanager-sign",
