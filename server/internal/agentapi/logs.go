@@ -3,10 +3,13 @@ package agentapi
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,8 +27,16 @@ import (
 // smaller.
 const MaxLogBatch = 4 << 20
 
-// MaxLogSends is how many batches the server passes on at once, for all its computers.
-const MaxLogSends = 16
+// MaxLogSends is how many batches the server takes at once, for all its computers: each read whole before its
+// signature is checked.
+const MaxLogSends = 8
+
+// MaxLogLines is the most lines a batch gives, and MaxLogLine the longest line (Loki's own default): reading a batch
+// costs the server a little more than its lines.
+const (
+	MaxLogLines = 50_000
+	MaxLogLine  = 256 << 10
+)
 
 // logBatch is a batch in Loki's push format, as the payload writes it.
 type logBatch struct {
@@ -44,6 +55,12 @@ var logLabels = map[string]bool{"service_name": true, "job": true, "level": true
 // checkBatch reads a batch and makes it the server's to pass on: the labels the payload gives (each short, one
 // line), with the computer's name and id from the server; each line text, each time a number.
 func checkBatch(raw []byte, c computers.Computer) ([]byte, error) {
+	// Counted before it is read: many short strings would cost far more than the batch's size
+	if n, err := countStrings(raw); err != nil {
+		return nil, fmt.Errorf("not a batch of lines: %w", err)
+	} else if n > 2*MaxLogLines+25_000 {
+		return nil, fmt.Errorf("more than %d lines", MaxLogLines)
+	}
 	var b logBatch
 	if err := json.Unmarshal(raw, &b); err != nil {
 		return nil, fmt.Errorf("not a batch of lines: %w", err)
@@ -51,7 +68,14 @@ func checkBatch(raw []byte, c computers.Computer) ([]byte, error) {
 	if len(b.Streams) == 0 || len(b.Streams) > 1000 {
 		return nil, fmt.Errorf("a batch of 1 to 1000 streams")
 	}
+	lines := 0
 	for i, s := range b.Streams {
+		if len(s.Stream) > 10 {
+			return nil, fmt.Errorf("a stream of more than 10 labels")
+		}
+		if lines += len(s.Values); lines > MaxLogLines {
+			return nil, fmt.Errorf("more than %d lines", MaxLogLines)
+		}
 		labels := map[string]string{}
 		for k, v := range s.Stream {
 			if !logLabels[k] {
@@ -67,11 +91,11 @@ func checkBatch(raw []byte, c computers.Computer) ([]byte, error) {
 			labels["service_name"] = "wmanager"
 		}
 		for _, v := range s.Values {
-			if v[0] == "" || len(v[0]) > 20 || strings.Trim(v[0], "0123456789") != "" {
+			if ns, err := strconv.ParseInt(v[0], 10, 64); err != nil || ns <= 0 || strings.Trim(v[0], "0123456789") != "" {
 				return nil, fmt.Errorf("a line's time isn't nanoseconds")
 			}
-			if !utf8.ValidString(v[1]) {
-				return nil, fmt.Errorf("a line isn't text")
+			if len(v[1]) > MaxLogLine || !utf8.ValidString(v[1]) {
+				return nil, fmt.Errorf("a line isn't text of at most %d bytes", MaxLogLine)
 			}
 		}
 		b.Streams[i].Stream = labels
@@ -79,8 +103,47 @@ func checkBatch(raw []byte, c computers.Computer) ([]byte, error) {
 	return json.Marshal(b)
 }
 
-// logs takes a batch of the computer's lines and passes it to its company's tenant in Loki. 503 when the server
-// passes logs nowhere (no Loki): the computer keeps them for later, as when the server can't be reached.
+// countStrings counts the strings of a JSON text, names included, reading it only once and keeping none.
+func countStrings(raw []byte) (int, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	n := 0
+	for {
+		tok, err := dec.ReadToken()
+		if errors.Is(err, io.EOF) {
+			return n, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if tok.Kind() == '"' {
+			n++
+		}
+	}
+}
+
+// logSlot takes one of the server's MaxLogSends places for a batch, before its body is read and its signature
+// checked.
+func (a *API) logSlot(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		if a.logSends >= MaxLogSends {
+			a.mu.Unlock()
+			fail(w, http.StatusTooManyRequests, "the server is taking many computers' logs: ask again later")
+			return
+		}
+		a.logSends++
+		a.mu.Unlock()
+		defer func() { a.mu.Lock(); a.logSends--; a.mu.Unlock() }()
+		h(w, r)
+	}
+}
+
+// errLokiRefused is Loki's refusal of a batch, which it will never take (400, 413): too old, too large.
+var errLokiRefused = errors.New("refused by Loki")
+
+// logs takes a batch of the computer's lines and passes it to its company's tenant in Loki: 400 for a batch it or
+// Loki will never take (the computer puts it aside); 429 and 503 for one to give again later (no Loki on the server,
+// Loki not there, or busy), so the computer keeps it, as when the server can't be reached.
 func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer) {
 	url := ""
 	if a.LokiURL != nil {
@@ -91,18 +154,17 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	a.mu.Lock()
-	if a.logSends >= MaxLogSends {
+	if a.logsOf[c.ID] { // one batch of a computer at a time
 		a.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "the server is passing many computers' logs on: ask again")
+		fail(w, http.StatusTooManyRequests, "the server is taking another batch of this computer: ask again later")
 		return
 	}
-	a.logSends++
+	if a.logsOf == nil {
+		a.logsOf = map[string]bool{}
+	}
+	a.logsOf[c.ID] = true
 	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		a.logSends--
-		a.mu.Unlock()
-	}()
+	defer func() { a.mu.Lock(); delete(a.logsOf, c.ID); a.mu.Unlock() }()
 	raw, err := io.ReadAll(r.Body) // read whole by signed, at most MaxLogBatch (Handler)
 	if err != nil {
 		a.failErr(w, r, err)
@@ -113,7 +175,12 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := pushLoki(r.Context(), url, c.Company, body); err != nil {
+	switch err := pushLoki(r.Context(), url, c.Company, body); {
+	case errors.Is(err, errLokiRefused):
+		a.Log.Warn("agent api: Loki refused a computer's batch", "computer", c.ID, "err", err)
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
 		a.Log.Warn("agent api: passing a computer's logs to Loki", "computer", c.ID, "err", err)
 		fail(w, http.StatusServiceUnavailable, "Loki can't be reached: kept for later")
 		return
@@ -135,9 +202,13 @@ func pushLoki(ctx context.Context, url, tenant string, body []byte) error {
 	if err != nil {
 		return err
 	}
+	why, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("Loki answered %s", resp.Status)
+	switch {
+	case resp.StatusCode/100 == 2:
+		return nil
+	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge:
+		return fmt.Errorf("%w (%s): %s", errLokiRefused, resp.Status, strings.ToValidUTF8(strings.TrimSpace(string(why)), "?"))
 	}
-	return nil
+	return fmt.Errorf("Loki answered %s", resp.Status)
 }

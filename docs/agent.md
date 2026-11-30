@@ -141,15 +141,27 @@ POST /api/agent/v1/logs
 ```
 
 Signed like every request, with a batch of the payload's lines in Loki's push format, as the payload writes one for
-each run in `C:\ProgramData\wmanager\logs\outbox` (`Send-WmLokiLog`): on a computer with the agent the payload
-sends nothing itself, and holds no Loki token. The agent gives the outbox once a minute, at most 20 batches of at
-most 4 MB each, oldest first, and removes each the server takes; one it will never take (400, 413) goes to
-`outbox\rejected`; on anything else the rest waits (and the payload drops what is older than 30 days, as today).
-The server keeps the labels the payload writes (`service_name`, `job`, `level`, `task`) and sets `host` (the
-computer's name, lower case) and `computer` (its id) itself, whatever the batch says, then passes the batch to the
-company's tenant in Loki (`X-Scope-OrgID`: the company's id, decided 2026-11-30), so today's dashboards and alerts
-read it as before. Without Loki (`WMANAGER_LOKI_URL`) it answers 503, and the computer keeps its lines. A computer's
-lines are its own words, as today; Healthchecks.io isn't pinged: each connection of the agent is its sign of life.
+each run in `C:\ProgramData\wmanager\logs\outbox` (`Send-WmLokiLog`, whole: written as `.tmp`, then renamed). On
+a computer with the agent the payload sends nothing itself and holds no Loki token, nor pings Healthchecks.io: each
+connection of the agent is its sign of life.
+
+- **The agent** gives the outbox between its polls, at most once a minute: at most 20 batches and a minute at a time,
+  oldest first, files of their own (not links) of at most 4 MB. It removes each the server takes; one it will never
+  take (400, 413) goes to `outbox\rejected`; on anything else (429, 503, no answer) the rest waits for the next round.
+  The payload drops what is older than 30 days, as today.
+- **The server** takes at most 8 batches at once (before their signatures are checked) and one of each computer, of
+  at most 1000 streams of at most 10 labels, 50,000 lines and 256 KB a line, each time in nanoseconds. It keeps the
+  labels the payload writes (`service_name`, `job`, `level`, `task`), sets `host` (the computer's name on the server,
+  lower case, as enrolled) and `computer` (its id) itself, whatever the batch says, and passes the batch to the
+  company's tenant in Loki, `X-Scope-OrgID` the company's id (decided 2026-11-30). Loki's refusal (400, 413: a line
+  older than it takes, a week by default, or too long) comes back as 400; without Loki (`WMANAGER_LOKI_URL`) or with
+  Loki down the answer is 503, and the computer keeps its lines.
+- **The dashboard and alerts** of today read the tenant once it has a Grafana data source: with the self-hosting kit,
+  `./selfhosted.sh add-company <name> <id>`, the id from the company's page in the panel (Logs)
+  ([Hosting Grafana and Loki yourself](monitoring.md#hosting-grafana-and-loki-yourself)).
+
+A computer's lines are its own words, as today: a hacked computer can write false lines, in its own company's tenant
+only, under its own name.
 
 ## Fetching the secrets' values
 

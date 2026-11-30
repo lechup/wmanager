@@ -21,9 +21,11 @@ import (
 const (
 	// maxLogBatch is the largest batch given: the server takes no larger.
 	maxLogBatch = 4 << 20
-	// shipEvery is how often the outbox is given, shipMost how many batches at a time.
+	// shipEvery is how often at most the outbox is given (between the polls), shipMost how many batches at a time,
+	// and shipFor how long, so the polls aren't kept waiting.
 	shipEvery = time.Minute
 	shipMost  = 20
+	shipFor   = time.Minute
 )
 
 func (a *Agent) shipLogs(ctx context.Context) {
@@ -31,6 +33,7 @@ func (a *Agent) shipLogs(ctx context.Context) {
 		return
 	}
 	a.shipAt = time.Now()
+	until := a.shipAt.Add(shipFor)
 	entries, err := os.ReadDir(a.Outbox)
 	if err != nil {
 		return
@@ -38,10 +41,10 @@ func (a *Agent) shipLogs(ctx context.Context) {
 	slices.SortFunc(entries, func(x, y os.DirEntry) int { return strings.Compare(x.Name(), y.Name()) })
 	sent := 0
 	for _, e := range entries {
-		if sent >= shipMost || ctx.Err() != nil {
+		if sent >= shipMost || ctx.Err() != nil || time.Now().After(until) {
 			return
 		}
-		if !strings.HasSuffix(e.Name(), ".json") {
+		if !strings.HasSuffix(e.Name(), ".json") { // the payload writes .tmp, then renames it
 			continue
 		}
 		p := filepath.Join(a.Outbox, e.Name())

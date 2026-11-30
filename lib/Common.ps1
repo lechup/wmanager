@@ -1091,13 +1091,18 @@ function Send-WmLokiLog {
         }
         $json = '{"streams":[' + ($streams -join ',') + ']}'
         $file = Join-Path $outbox ('{0}-{1}.json' -f (Get-Date -Format 'yyyyMMddHHmmssfff'), $script:WmJob)
-        [IO.File]::WriteAllText($file, $json, (New-Object System.Text.UTF8Encoding($false)))
+        # Whole or not at all: the agent takes *.json only, so it never reads one half written
+        [IO.File]::WriteAllText("$file.tmp", $json, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
     }
 
     if ($viaAgent) {
-        # Backlog older than 30 days is no longer worth giving either
+        # Backlog older than 30 days is no longer worth giving either; nor what a run left half written
         Get-ChildItem -LiteralPath $outbox -Filter '*.json' -File -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $outbox -Filter '*.tmp' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
             Remove-Item -Force -ErrorAction SilentlyContinue
         return
     }

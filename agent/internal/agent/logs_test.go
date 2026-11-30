@@ -23,6 +23,7 @@ func TestLogsThroughServer(t *testing.T) {
 	a := enrolled(t, acme)
 	a.Outbox = t.TempDir()
 	var mu sync.Mutex
+	answer := http.StatusNoContent
 	var got []struct {
 		tenant string
 		body   []byte
@@ -30,12 +31,16 @@ func TestLogsThroughServer(t *testing.T) {
 	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
+		defer mu.Unlock()
+		if answer != http.StatusNoContent {
+			http.Error(w, "entry too far behind", answer)
+			return
+		}
 		got = append(got, struct {
 			tenant string
 			body   []byte
 		}{r.Header.Get("X-Scope-OrgID"), b})
-		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(answer)
 	}))
 	defer loki.Close()
 	write := func(name, body string) string {
@@ -64,7 +69,6 @@ func TestLogsThroughServer(t *testing.T) {
 		t.Fatal("a batch the server won't take isn't put aside")
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if len(got) != 1 || got[0].tenant != acme.id {
 		t.Fatalf("pushed: %d %+v", len(got), got)
 	}
@@ -81,5 +85,32 @@ func TestLogsThroughServer(t *testing.T) {
 	if l["host"] != "office-03" || l["computer"] != a.Identity.Computer || l["job"] != "update" || l["extra"] != "" ||
 		pushed.Streams[0].Values[0][1] != "hello" {
 		t.Fatalf("the labels as passed on: %v", pushed.Streams[0])
+	}
+
+	// Loki down: kept; Loki's refusal (too old): put aside, the next not stuck behind it
+	answer = http.StatusInternalServerError
+	mu.Unlock()
+	old := write("20261130120002000-update.json", batch)
+	a.shipAt = a.shipAt.AddDate(0, 0, -1)
+	a.shipLogs(ctx)
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal("a batch lost while Loki is down")
+	}
+	mu.Lock()
+	answer = http.StatusBadRequest
+	mu.Unlock()
+	a.shipAt = a.shipAt.AddDate(0, 0, -1)
+	a.shipLogs(ctx)
+	if _, err := os.Stat(filepath.Join(a.Outbox, "rejected", filepath.Base(old))); err != nil {
+		t.Fatal("a batch Loki refuses isn't put aside")
+	}
+	mu.Lock()
+	answer = http.StatusNoContent
+	mu.Unlock()
+	next := write("20261130120003000-update.json", batch)
+	a.shipAt = a.shipAt.AddDate(0, 0, -1)
+	a.shipLogs(ctx)
+	if _, err := os.Stat(next); !os.IsNotExist(err) {
+		t.Fatal("the next batch is stuck")
 	}
 }

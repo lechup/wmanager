@@ -66,12 +66,13 @@ type API struct {
 	mu         sync.Mutex
 	seen       map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
 	swept      time.Time
-	polls      map[string]int // polls waiting, by computer
-	helds      int            // states held being taken (POST held), on the whole server
-	sends      map[string]int // files being sent, by computer
-	sending    int            // files being sent, on the whole server
-	logSends   int            // batches of logs being passed on, on the whole server
-	secretsNow int            // answers of the secrets being worked out, on the whole server
+	polls      map[string]int  // polls waiting, by computer
+	helds      int             // states held being taken (POST held), on the whole server
+	sends      map[string]int  // files being sent, by computer
+	sending    int             // files being sent, on the whole server
+	logSends   int             // batches of logs being taken, on the whole server
+	logsOf     map[string]bool // computers whose batch is being taken
+	secretsNow int             // answers of the secrets being worked out, on the whole server
 	failed     map[string]*window
 	failSwp    time.Time
 }
@@ -89,7 +90,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"poll", a.signed(a.poll))
 	mux.HandleFunc("GET "+Prefix+"files/{hash}", a.signed(a.file))
 	mux.HandleFunc("GET "+Prefix+"secrets", a.signed(a.secrets))
-	mux.HandleFunc("POST "+Prefix+"logs", a.signed(a.logs))
+	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

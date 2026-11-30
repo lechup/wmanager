@@ -1235,9 +1235,19 @@ Describe 'The state wmanager-agent applied' {
             Send-WmLokiLog -Config @{ LokiUrl = 'https://logs.example.com'; LokiUser = '1'; LokiToken = 'x' }
             Send-WmHealthcheck -Config @{ HealthchecksPingKey = 'k' } -Signal start
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly
-            $files = @(Get-ChildItem -LiteralPath (Join-Path $script:WmLogDir 'outbox') -Filter '*.json')
+            $outbox = Join-Path $script:WmLogDir 'outbox'
+            $files = @(Get-ChildItem -LiteralPath $outbox -Filter '*.json')
             $files.Count | Should -Be 1
             [IO.File]::ReadAllText($files[0].FullName) | Should -Match '"hello"'
+            @(Get-ChildItem -LiteralPath $outbox -Filter '*.tmp').Count | Should -Be 0
+            # What is older than 30 days goes, and what a run left half written a day ago
+            (Get-Item -LiteralPath $files[0].FullName).LastWriteTime = (Get-Date).AddDays(-31)
+            $half = Join-Path $outbox 'half.json.tmp'
+            Set-Content -LiteralPath $half -Value '{'
+            (Get-Item -LiteralPath $half).LastWriteTime = (Get-Date).AddDays(-2)
+            $script:WmLogBuffer.Clear()
+            Send-WmLokiLog -Config @{}
+            @(Get-ChildItem -LiteralPath $outbox -File).Count | Should -Be 0
         } finally { $script:WmLogBuffer = $saved }
     }
 
