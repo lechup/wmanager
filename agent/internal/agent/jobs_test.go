@@ -28,6 +28,7 @@ type fakeRunner struct {
 	runs []JobRun
 	out  []string
 	code int
+	file []byte // left where a run may leave one (JobRun.File)
 }
 
 func (f *fakeRunner) Run(ctx context.Context, r JobRun, out func(string)) (*int, error) {
@@ -35,7 +36,13 @@ func (f *fakeRunner) Run(ctx context.Context, r JobRun, out func(string)) (*int,
 	f.runs = append(f.runs, r)
 	lines := f.out
 	code := f.code
+	file := f.file
 	f.mu.Unlock()
+	if file != nil && r.File != "" {
+		if err := os.WriteFile(r.File, file, 0o600); err != nil {
+			return nil, err
+		}
+	}
 	for _, l := range lines {
 		out(l)
 	}

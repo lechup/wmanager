@@ -346,7 +346,7 @@ stopped (a restart with no delay, say) is in `jobs.json` and told cut short when
 panel shows the company's newest runs to its members, reloading while one just started may change (10 minutes at most,
 as a job's page). The library's actions (`library/actions`): `restart` (a delay of 0 to 240 minutes, the person signed
 in told in Windows' language), `defender-scan` (quick or full), `inventory-refresh` (the inventory now: the server
-takes one an hour), `update-now` (the scheduled update), and `isolate` and `release` (below).
+takes one an hour), `update-now` (the scheduled update), `isolate` and `release`, and `diagnostics` (below).
 
 ## Isolating a computer
 
@@ -388,6 +388,29 @@ widen one. The inventory says it too (`security.isolated`).
 
 What it doesn't do: hold back a program running as an administrator, which can change the firewall itself, or DNS
 over HTTPS (Windows' own, to a server not otherwise let through).
+
+## Diagnostics bundle
+
+Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided
+2026-11-30): wmanager's logs (the payload's runs of the last 7 days, the agent's own), Windows' System and
+Application events of the last 7 days (errors and warnings, the newest 5000 of each), `systeminfo`, `ipconfig /all`,
+Defender's and Windows Update's state, and the disks' free space; no secrets, no users' files. A manifest names the
+parts, and those that couldn't be collected.
+
+Any action run as SYSTEM may leave one file: the agent tells it where (`WMANAGER_ACTION_FILE`, in its own folder),
+and after the script ends, while the run is still running, gives it to the server in parts, then its size and
+SHA-256:
+
+```
+POST /api/agent/v1/actions/<id>/file?part=<n>    a part (the agent's are 1 MB; the server takes up to 4 MB)
+POST /api/agent/v1/actions/<id>/file/end         {"size": ..., "sha256": "<hex>"}
+```
+
+The server takes the parts of a run running on that computer, in their order (part 0 begins the file anew), at most
+50 MB in all and two parts at once on the whole server; the end completes it only when the size and SHA-256 are its
+parts'. The run's output says what became of it. Only the company's administrators see the link on the run, and
+download it (the audit log names each download, `action.file_downloaded`); the server keeps it 14 days, and removes a
+file never completed after a day. A run as the person signed in is given no place for one.
 
 ## What the agent keeps
 

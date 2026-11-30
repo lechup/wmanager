@@ -38,10 +38,11 @@ type ActionStart struct {
 	Computers []verify.Computer
 }
 
-// ActionRunRow is a run with its computer's name and its parameters as shown.
+// ActionRunRow is a run with its computer's name and its parameters as shown, and the size of the file it left (an
+// administrator's page only: "" without one).
 type ActionRunRow struct {
 	statements.ActionRun
-	Name, Params, Took, Exit string
+	Name, Params, Took, Exit, File string
 }
 
 func (s *Server) actionRunsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -88,6 +89,13 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 		s.internal(w, r, err)
 		return
 	}
+	files := map[[2]string]statements.ActionFileInfo{}
+	if p.IsAdmin {
+		if files, err = statements.ActionFilesOf(r.Context(), s.Store, ses.AccountID, c.ID, s.Auth.Now()); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	names := map[string]string{}
 	if list, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID); err == nil {
 		for _, pc := range list {
@@ -96,6 +104,9 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 	}
 	for _, ru := range runs {
 		row := ActionRunRow{ActionRun: ru, Name: names[ru.Computer]}
+		if f, ok := files[[2]string{ru.ID, ru.Computer}]; ok {
+			row.File = strconv.FormatFloat(float64(f.Size)/(1<<20), 'f', 1, 64) + " MB"
+		}
 		var ps []string
 		for _, k := range slices.Sorted(func(yield func(string) bool) {
 			for k := range ru.Params {
@@ -127,6 +138,61 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 	}
 	p.Next = reloads + 1
 	s.render(w, r, http.StatusOK, "actions", &ses, Page{Data: p})
+}
+
+// actionFile downloads the file a run left (the diagnostics bundle), for one of the company's administrators; the
+// audit log names the download.
+func (s *Server) actionFile(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	if c.Role != "admin" {
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	}
+	id, computer := r.PathValue("id"), r.PathValue("computer")
+	name := computer
+	if len(name) > 8 {
+		name = name[:8]
+	}
+	if list, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID); err == nil {
+		for _, pc := range list {
+			if pc.ID == computer {
+				name = pc.Name
+			}
+		}
+	}
+	// A name for the file: the computer's, its letters and digits only
+	clean := strings.Map(func(r rune) rune {
+		if r < 128 && (r == '-' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') {
+			return r
+		}
+		return '_'
+	}, name)
+	began := false
+	err = statements.WriteActionFile(r.Context(), s.Store, ses.AccountID, c.ID, id, computer, s.Auth.Now(), func(size int64) {
+		began = true
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		w.Header().Set("Content-Disposition", `attachment; filename="wmanager-`+clean+"-"+id[:8]+`.zip"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+	}, w)
+	switch {
+	case began: // written, or cut short: nothing more to say
+	case errors.Is(err, statements.ErrNoActionFile):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case errors.Is(err, statements.ErrNotAdmin), errors.Is(err, statements.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case err != nil:
+		s.internal(w, r, err)
+	}
 }
 
 // startAction starts an action of the newest state on the computers chosen, with the parameters given (the server's

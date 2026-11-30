@@ -574,5 +574,6 @@
  "settings.isolation": "Izolowanie komputera",
  "settings.rustdesk": "Serwer RustDesk firmy",
  "settings.rustdesk.help": "Jego nazwa albo adres, bez portu: izolowany komputer go przepuszcza (ID i przekaźnik, porty 21115-21119), więc technik nadal może się z nim połączyć. Puste, jeśli żadnego.",
- "settings.bad.rustdesk_server": "Serwer RustDesk: nazwa hosta albo adres IP, bez portu i bez https://."
+ "settings.bad.rustdesk_server": "Serwer RustDesk: nazwa hosta albo adres IP, bez portu i bez https://.",
+ "actionruns.file": "Pobierz plik, który zostawiła (%s, trzymany 14 dni)"
 }

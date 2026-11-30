@@ -137,3 +137,7 @@ func ParseTag(b []byte) (*Tag, error) {
 	}
 	return &t, nil
 }
+
+// MaxActionFile is the largest file a run of an action approved in advance may leave for the server (the diagnostics
+// bundle, decided 2026-11-30).
+const MaxActionFile = 50 << 20

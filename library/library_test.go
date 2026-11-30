@@ -97,7 +97,7 @@ func TestHeaderAndCopy(t *testing.T) {
 // The library's actions, as the state lists them before their groups: each checks in a state.
 func TestActions(t *testing.T) {
 	want := map[string]bool{"restart": true, "defender-scan": true, "inventory-refresh": true, "update-now": true,
-		"isolate": true, "release": true}
+		"isolate": true, "release": true, "diagnostics": true}
 	for _, it := range Items() {
 		if it.Kind != "action" {
 			continue

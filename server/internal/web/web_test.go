@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -3667,11 +3668,53 @@ func TestActionRuns(t *testing.T) {
 	if strings.Contains(owner.last, `http-equiv="refresh"`) {
 		t.Fatal("reloads past MaxReloads")
 	}
-	// A person sees the runs, starts none
+	// The file a run left (the diagnostics bundle): its link and download for administrators; the server's limits
+	run := m[1]
+	if err := statements.ActionRuns.Start(ctx, e.panel.Store, acme, pcs[0].id, run, e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	bundle := []byte("PK\x03\x04 a zip, as far as the panel knows")
+	sum := sha256.Sum256(bundle)
+	if err := statements.PutActionFilePart(ctx, e.panel.Store, acme, pcs[0].id, run, 0, bundle, e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := statements.EndActionFile(ctx, e.panel.Store, acme, pcs[0].id, run, int64(len(bundle)), hex.EncodeToString(sum[:])); err != nil {
+		t.Fatal(err)
+	}
+	fileURL := "/c/" + acme + "/actions/" + run + "/" + pcs[0].id + "/file"
+	owner.get("/c/" + acme + "/actions")
+	if !strings.Contains(owner.last, fileURL) || !strings.Contains(owner.last, "Download the file it left") {
+		t.Fatalf("no link to the file: %.3000s", owner.last)
+	}
+	if code, _ := owner.get(fileURL); code != http.StatusOK || owner.last != string(bundle) {
+		t.Fatalf("the download: %d %q", code, owner.last)
+	}
+	// Past MaxActionFile, in parts of MaxActionFilePart: refused
+	big := make([]byte, statements.MaxActionFilePart)
+	var err2 error
+	for n := 0; err2 == nil && n <= statements.MaxActionFile/statements.MaxActionFilePart; n++ {
+		err2 = statements.PutActionFilePart(ctx, e.panel.Store, acme, pcs[0].id, run, n, big, e.clock.now())
+	}
+	if !errors.Is(err2, statements.ErrActionFile) {
+		t.Fatalf("a file past its limit: %v", err2)
+	}
+	// Kept 14 days
+	later := e.clock.now().Add(statements.ActionFileKeep + time.Minute)
+	if files, err := statements.ActionFilesOf(ctx, e.panel.Store, me, acme, later); err != nil || len(files) != 0 {
+		t.Fatalf("a file past its time listed: %v %v", files, err)
+	}
+	if err := statements.WriteActionFile(ctx, e.panel.Store, me, acme, run, pcs[0].id, later, func(int64) {}, io.Discard); !errors.Is(err, statements.ErrNoActionFile) {
+		t.Fatalf("a file past its time downloaded: %v", err)
+	}
+
+	// A person sees the runs, starts none, downloads no file
 	person := e.person(owner, "person@example.com", acme, "person")
 	person.get("/c/" + acme + "/actions")
 	if !strings.Contains(person.last, "delay=5") || strings.Contains(person.last, `name="param_delay"`) {
 		t.Fatal("a person's page")
+	}
+	if code, _ := person.get(fileURL); code != http.StatusForbidden {
+		t.Fatalf("a person downloads the file: %d", code)
 	}
 	if code, _ := person.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"5"}}); code != http.StatusForbidden {
 		t.Fatalf("a person starts an action: %d", code)

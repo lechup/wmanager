@@ -4,6 +4,7 @@
 package servertest
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha1"
@@ -270,6 +271,14 @@ func (s *Server) ActionRun(company, id, computer string) Run {
 		s.t.Fatal(err)
 	}
 	return r
+}
+
+// ActionFile is the file a run of an action left, as the panel gives it to the account (an administrator's only).
+func (s *Server) ActionFile(account, company, id, computer string) ([]byte, error) {
+	s.t.Helper()
+	var b bytes.Buffer
+	err := statements.WriteActionFile(context.Background(), s.Store, account, company, id, computer, s.Now(), func(int64) {}, &b)
+	return b.Bytes(), err
 }
 
 // Run is a run of a job on a computer, as the server keeps it.

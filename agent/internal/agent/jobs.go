@@ -71,6 +71,9 @@ type JobRun struct {
 	RunAs   string            // "system" or "user"
 	Expires time.Time         // a job run as the user waits for a person to sign in until then
 	Params  map[string]string // an action's parameters, checked: WMANAGER_PARAM_<NAME> in its environment
+	// File is where an action run as SYSTEM may leave a file for the server (WMANAGER_ACTION_FILE: the diagnostics
+	// bundle), or "".
+	File    string
 	Secrets map[string]string // by the state's names, checked against its hashes
 	Limit   time.Duration
 }

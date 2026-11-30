@@ -574,5 +574,6 @@
  "settings.isolation": "Izolace počítače",
  "settings.rustdesk": "Server RustDesk firmy",
  "settings.rustdesk.help": "Jeho název nebo adresa, bez portu: izolovaný počítač ho propouští (ID a relay, porty 21115-21119), takže se technik k počítači stále může připojit. Prázdné pro žádný.",
- "settings.bad.rustdesk_server": "Server RustDesk: název hostitele nebo adresa IP, bez portu a bez https://."
+ "settings.bad.rustdesk_server": "Server RustDesk: název hostitele nebo adresa IP, bez portu a bez https://.",
+ "actionruns.file": "Stáhnout soubor, který zanechala (%s, uchováván 14 dní)"
 }

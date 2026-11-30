@@ -346,6 +346,39 @@ func (c *Client) RunOutputOf(ctx context.Context, kind, id, text string) error {
 	return nil
 }
 
+// FilePart is how much of an action's file one call gives (the server takes up to 4 MB): small enough for a slow link
+// within a call's time.
+const FilePart = 1 << 20
+
+// PutFilePart gives the server part n of the file a run of an action left (the diagnostics bundle), while it runs.
+func (c *Client) PutFilePart(ctx context.Context, id string, n int, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, AnswerTimeout+StallTimeout)
+	defer cancel()
+	resp, err := c.send(ctx, http.MethodPost, Actions+"/"+url.PathEscape(id)+"/file?part="+strconv.Itoa(n), data, false, true)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return c.refusal(resp, raw)
+	}
+	return nil
+}
+
+// EndFile tells the server the file's size and SHA-256 (hex), which it checks against the parts given.
+func (c *Client) EndFile(ctx context.Context, id string, size int64, sha256 string) error {
+	var out struct{}
+	return c.call(ctx, http.MethodPost, Actions+"/"+url.PathEscape(id)+"/file/end",
+		struct {
+			Size   int64  `json:"size"`
+			SHA256 string `json:"sha256"`
+		}{size, sha256}, true, &out)
+}
+
 // EndRun tells the server how a run of a job ended.
 func (c *Client) EndRun(ctx context.Context, job string, e RunEnd) error {
 	return c.EndRunOf(ctx, Jobs, job, e)
