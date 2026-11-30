@@ -126,13 +126,11 @@ func (r *JobRunner) runAsUser(ctx context.Context, j agent.JobRun, out func(stri
 	}
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmdline, _ := windows.UTF16PtrFromString(`"` + ps + `" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` + script + `"`)
-	work := dir // their own %TEMP% to write to, as a SYSTEM job has Windows' (the script's folder only theirs to read)
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "TEMP="); ok && v != "" {
-			if fi, err := os.Stat(v); err == nil && fi.IsDir() {
-				work = v
-			}
-		}
+	// Its working folder: one of its own the person may write to, made here (not their %TEMP%, which they set: a
+	// path to another host would make the computer's account sign in there)
+	work := filepath.Join(dir, "work")
+	if err := makeDir(work, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;"+sid+")"); err != nil {
+		return nil, err
 	}
 	cwd, _ := windows.UTF16PtrFromString(work)
 	var pi windows.ProcessInformation

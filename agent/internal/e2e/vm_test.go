@@ -313,7 +313,7 @@ func TestOnWindowsVM(t *testing.T) {
 
 	// A signed job run as the person signed in (the test's VM signs one in at start): in their session, as them
 	userScript := srv.File(admin, company, []byte("Write-Output \"user=$env:USERNAME session=$((Get-Process -Id $PID).SessionId) secret=$env:WMANAGER_SECRET_WIFI\"\n"+
-		"Set-Content relative.txt 'written where it runs'\n"))
+		"Set-Content relative.txt 'written where it runs' -ErrorAction Stop\nGet-Content relative.txt\n"))
 	userJobID := strings.Repeat("cd", 16)
 	userAt := srv.Now().Truncate(time.Second)
 	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: userAt, Company: companyHex, ID: userJobID,
@@ -331,7 +331,7 @@ func TestOnWindowsVM(t *testing.T) {
 	t.Logf("the job as the user: %s %q %s", ur.Status, ur.Output, ur.Reason)
 	if ur.Status != "done" || ur.ExitCode == nil || *ur.ExitCode != 0 || !strings.Contains(ur.Output, "user=tester ") ||
 		strings.Contains(ur.Output, "session=0 ") || !strings.Contains(ur.Output, "secret=***") || strings.Contains(ur.Output, "wifi-from-the-state") ||
-		!strings.Contains(ur.Output, `(as `) {
+		!strings.Contains(ur.Output, `(as `) || !strings.Contains(ur.Output, "written where it runs") {
 		t.Fatalf("the job as the user: %+v", ur)
 	}
 

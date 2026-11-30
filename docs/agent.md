@@ -283,7 +283,8 @@ at its time limit the script and what it started are ended
 signed in at the computer (the console; on a computer without one, its only session signed in, e.g. a single RDP
 session), started with their token on their desktop (`winsta0\default`): its script in a folder of its own only they
 (with SYSTEM and the administrators) may read, its secrets in its environment (theirs to read, as a group script run
-as the user), the writing end of its output's pipe the only handle it inherits; its output says who it runs as; its working folder is their %TEMP%. A person signed in who is an administrator
+as the user), the writing end of its output's pipe the only handle it inherits; its output says who it runs as; its working folder one of its own they may write to (not their %TEMP%, which they set: a path to another host
+would make the computer's account sign in there). A person signed in who is an administrator
 runs it with their filtered token (not elevated, as their own programs run). With nobody signed in the job waits
 for a sign-in (looking every 30 seconds) before it is written down or takes a place (the server shows it waiting), and
 is checked again whole when one signs in, until it expires; one who signs out between that and its start leaves it
