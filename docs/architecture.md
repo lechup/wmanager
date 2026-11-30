@@ -491,9 +491,10 @@ the local administrators and the last signed-in user. It is today's daily system
 ### Actions approved in advance
 
 Some actions are needed often and do no harm beyond their timing: restart, a Defender scan, an inventory refresh, the
-update now, a diagnostics bundle, and isolating a computer (the firewall lets through only the wmanager server) and
-lifting that. Wake-on-LAN joins them in v1.4 (requirement 17). They are started from the panel with one click,
-without a key:
+update now, a diagnostics bundle, and isolating a computer (the firewall lets through only the wmanager server, DNS,
+DHCP and the company's RustDesk server named in the signed settings: [Isolating a
+computer](agent.md#isolating-a-computer)) and lifting that. Wake-on-LAN joins them in v1.4 (requirement 17). They are
+started from the panel with one click, without a key:
 
 - **The state lists them.** Each action has its script (from the library), the groups that may run it, run as SYSTEM
   or the user, and the limits of its parameters. A parameter is only a number within bounds or a choice from a fixed

@@ -570,5 +570,9 @@
  "actionruns.notforthem": "Vyberte počítače, pro které je akce určena (z jejích skupin).",
  "actionruns.badparams": "Parametry nejsou v mezích, které stav podepisuje.",
  "actionruns.toooften": "Na jednom z počítačů se akce v této hodině spustila už tolikrát, kolikrát smí.",
- "actionruns.noaction": "Nejnovější stav firmy takovou akci nemá."
+ "actionruns.noaction": "Nejnovější stav firmy takovou akci nemá.",
+ "settings.isolation": "Izolace počítače",
+ "settings.rustdesk": "Server RustDesk firmy",
+ "settings.rustdesk.help": "Jeho název nebo adresa, bez portu: izolovaný počítač ho propouští (ID a relay, porty 21115-21119), takže se technik k počítači stále může připojit. Prázdné pro žádný.",
+ "settings.bad.rustdesk_server": "Server RustDesk: název hostitele nebo adresa IP, bez portu a bez https://."
 }

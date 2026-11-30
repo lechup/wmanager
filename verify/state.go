@@ -2,6 +2,7 @@ package verify
 
 import (
 	"maps"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -29,6 +30,10 @@ type Settings struct {
 	LogRetentionDays     int                 `json:"log_retention_days"`
 	ScriptTimeoutMinutes int                 `json:"script_timeout_minutes"`
 	JobTimeoutMinutes    int                 `json:"job_timeout_minutes"`
+	// RustDeskServer is the company's RustDesk server (a name or an address, its ID and relay on their usual ports),
+	// or "": what an isolated computer lets through besides the wmanager server (lib\Isolation.ps1), signed here so a
+	// server can't widen an isolation.
+	RustDeskServer string `json:"rustdesk_server"`
 }
 
 // ChocolateySource is a package source. Its password is never in the state: PasswordSecret names the secret that
@@ -104,6 +109,8 @@ var (
 	processName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,99}$`)
 	// accountName is today's rule for the administrator account (Test-WmAccountName)
 	accountName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$`)
+	// a host's name (letters, digits, -, dots between) or an IPv4 address; an IPv6 one is checked apart
+	hostName = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 	// sourceURL is a Chocolatey source: an address, or a folder on the computer or a share
 	sourceURL   = regexp.MustCompile(`^(https?://[^\s"<>]+|[A-Za-z]:\\[^\r\n"<>]+|\\\\[^\\\s"<>]+\\[^\r\n"<>]+)$`)
 	appxPattern = regexp.MustCompile(`^[A-Za-z0-9.*?_-]{1,200}$`)
@@ -238,7 +245,22 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 	if st.JobTimeoutMinutes < 1 || st.JobTimeoutMinutes > 1440 {
 		return badSetting("job_timeout_minutes", "", "settings: the time limits are 1 to 1440 minutes")
 	}
+	if h := st.RustDeskServer; h != "" && !rustDeskHost(h) {
+		return badSetting("rustdesk_server", "", "settings: rustdesk_server %q is not a host's name or an address (no port: its usual ones)", clip(h))
+	}
 	return nil
+}
+
+// rustDeskHost says whether h is a host's name whose last label starts with a letter (one of digits, "10.1", or in hex,
+// "1.2.3.0xa", is an address .NET reads loosely), or an address another computer can be (not unspecified, loopback or
+// multicast; no zone).
+func rustDeskHost(h string) bool {
+	if ip, err := netip.ParseAddr(h); err == nil {
+		return ip.Zone() == "" && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast()
+	}
+	labels := strings.Split(h, ".")
+	last := strings.ToLower(labels[len(labels)-1])
+	return len(h) <= 253 && hostName.MatchString(h) && last != "" && last[0] >= 'a' && last[0] <= 'z'
 }
 
 // printable says whether s has no control, formatting or invisible character.

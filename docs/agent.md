@@ -346,7 +346,48 @@ stopped (a restart with no delay, say) is in `jobs.json` and told cut short when
 panel shows the company's newest runs to its members, reloading while one just started may change (10 minutes at most,
 as a job's page). The library's actions (`library/actions`): `restart` (a delay of 0 to 240 minutes, the person signed
 in told in Windows' language), `defender-scan` (quick or full), `inventory-refresh` (the inventory now: the server
-takes one an hour) and `update-now` (the scheduled update).
+takes one an hour), `update-now` (the scheduled update), and `isolate` and `release` (below).
+
+## Isolating a computer
+
+Stage 5b-2 (requirement 28). When an infection is suspected, the action `isolate` cuts the computer off the network
+with Windows' firewall (`lib\Isolation.ps1`, the payload's), but for what keeps it managed, reachable and on time:
+
+- The agent's service, wherever it connects: its server directly, through a proxy, or at addresses its name gets
+  later. It only ever talks to the server it was enrolled with, and the rule is for its program running as the
+  service `wmanager`, with the service's own SID in its token (`ServiceSidType`, set when it is installed): a copy of
+  the program started otherwise, by malware say, isn't let out. An agent installed before it had one refuses to be
+  isolated until it is updated, rather than be cut off.
+- DNS through Windows' DNS client (the service Dnscache, to any server: a laptop moving between networks), the time
+  through Windows' time service (a clock drifting past the server's minutes would cut the agent off), DHCP (v4 and
+  v6), and the ICMP the network needs (IPv4's and IPv6's path MTU, IPv6's neighbor, router and multicast listener
+  discovery).
+- The company's RustDesk server (TCP 21115-21119, UDP 21116), when the state's settings name one
+  (`rustdesk_server`), so a technician still reaches the computer through its relay (decided 2026-11-30). Its
+  addresses are those its name has when isolating; isolating again refreshes them.
+
+The RustDesk server is the verified state's (`wmanager-agent verify`), never the request's: a hacked server can't
+widen an isolation. Everything else is blocked, both ways: the profiles on and blocking by default, every rule of the
+local store (`PersistentStore`) that allows something turned off. Group Policy that would keep the agent's rule from
+counting (local rules not applied) or a profile from blocking refuses it before anything changes; Group Policy's
+rules that allow something stay, and are told. The firewall as it was (the profiles' settings, the rules turned off)
+is written first, to `state\isolation.json`; isolating again makes its rules anew before the old ones go, and turns
+off the rules made since.
+
+Lifting it is built into the agent (`wmanager-agent isolation off`, `agent/internal/winagent/lift.ps1`), so the way
+out depends neither on the payload nor on a file in ProgramData a person other than an administrator could have
+written: the record is used only when it and its folders are an administrator's, as the agent's folder is. It puts
+the firewall back as the record says it was (a rule removed meanwhile stays removed); without a record (or with one
+not to be trusted, which is told, and neither read nor removed), its rules still there, the profiles are set as
+Windows has them, never left blocking. The action `release` runs it, and so
+can an administrator at the computer when the server can't (gone, or not to be trusted); `wmanager-agent status`
+and `isolation status` say the computer is isolated, and `uninstall` lifts it first (no agent would be left to).
+Nothing lifts it by itself: an infected computer comes back when a person decides (decided 2026-11-30). `release`,
+like `isolate`, is approved in advance: a hacked server can lift an isolation (the state signs that it may), never
+widen one. The inventory says it too (`security.isolated`).
+
+What it doesn't do: hold back a program running as an administrator, which can change the firewall itself, or DNS
+over HTTPS (Windows' own, to a server not otherwise let through).
 
 ## What the agent keeps
 

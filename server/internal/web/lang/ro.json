@@ -570,5 +570,9 @@
  "actionruns.notforthem": "Alege calculatoare cărora le este destinată acțiunea (din grupurile ei).",
  "actionruns.badparams": "Parametrii nu sunt în limitele pe care le semnează starea.",
  "actionruns.toooften": "Pe unul dintre calculatoare, acțiunea a rulat deja în ora aceasta de câte ori poate.",
- "actionruns.noaction": "Cea mai nouă stare a firmei nu are o astfel de acțiune."
+ "actionruns.noaction": "Cea mai nouă stare a firmei nu are o astfel de acțiune.",
+ "settings.isolation": "Izolarea unui calculator",
+ "settings.rustdesk": "Serverul RustDesk al firmei",
+ "settings.rustdesk.help": "Numele sau adresa lui, fără port: un calculator izolat îl lasă să treacă (ID și relay, porturile 21115-21119), ca un tehnician să se poată conecta în continuare la calculator. Gol pentru niciunul.",
+ "settings.bad.rustdesk_server": "Serverul RustDesk: numele unei gazde sau o adresă IP, fără port și fără https://."
 }

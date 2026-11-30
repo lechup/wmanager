@@ -25,6 +25,11 @@
  "err.token": "Serverul nu acceptă acest token: este greșit, epuizat, încheiat sau expirat. Tastați-l din nou sau creați unul nou pe pagina firmei.",
  "err.toomany": "Prea multe tokenuri greșite de la această adresă: așteptați un minut, apoi rulați din nou.",
  "err.unreachable": "Serverul nu poate fi contactat sau a refuzat: %s",
+ "isolation.defaults": "Izolarea a fost ridicată, fără înregistrarea ei: profilurile firewall-ului sunt cum le setează Windows (pornite, blochează traficul de intrare, îl lasă pe cel de ieșire); regulile pe care le oprise rămân oprite.",
+ "isolation.lifted": "Izolarea a fost ridicată: firewall-ul este ca înainte.",
+ "isolation.none": "Acest calculator nu este izolat.",
+ "isolation.notlifted": "Izolarea nu a putut fi ridicată: %s",
+ "isolation.on": "Acest calculator este izolat (de la %s): firewall-ul său lasă să treacă doar serverul wmanager, DNS, DHCP și serverul RustDesk al firmei. Pentru a ridica izolarea, ca administrator: wmanager-agent isolation off",
  "key.software": "Acest calculator nu are un TPM utilizabil: cheia sa este păstrată de Windows în software, unde administratorii săi o pot accesa.",
  "key.tpm": "Cheia calculatorului este creată în TPM-ul său (%s) și nu îl părăsește niciodată.",
  "press.enter": "Apăsați Enter pentru a închide.",
@@ -38,7 +43,7 @@
  "uninstall.cancelled": "Nu s-a eliminat nimic.",
  "uninstall.confirm": "Eliminați wmanager-agent de pe acest calculator: serviciul, cheia și folderul său? Va trebui înregistrat din nou. Tastați %s pentru a-l elimina:",
  "uninstall.done": "Eliminat. Eliminați calculatorul și pe pagina firmei.",
- "usage": "Utilizare: wmanager-agent [enroll | status | verify | uninstall] [-server adresă] [-lang cod]",
+ "usage": "Utilizare: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adresă] [-lang cod]",
  "word.y": "d",
  "word.yes": "da"
 }

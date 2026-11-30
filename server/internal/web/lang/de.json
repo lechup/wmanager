@@ -570,5 +570,9 @@
  "actionruns.notforthem": "Wählen Sie Computer, für die die Aktion gilt (in ihren Gruppen).",
  "actionruns.badparams": "Die Parameter liegen nicht in den Grenzen, die der Zustand signiert.",
  "actionruns.toooften": "Die Aktion lief auf einem der Computer in dieser Stunde schon so oft, wie sie darf.",
- "actionruns.noaction": "Der neueste Zustand der Firma hat keine solche Aktion."
+ "actionruns.noaction": "Der neueste Zustand der Firma hat keine solche Aktion.",
+ "settings.isolation": "Isolierung eines Computers",
+ "settings.rustdesk": "RustDesk-Server der Firma",
+ "settings.rustdesk.help": "Sein Name oder seine Adresse, ohne Port: Ein isolierter Computer lässt ihn durch (ID und Relay, Ports 21115-21119), sodass ein Techniker den Computer weiterhin erreichen kann. Leer für keinen.",
+ "settings.bad.rustdesk_server": "RustDesk-Server: ein Hostname oder eine IP-Adresse, ohne Port und ohne https://."
 }

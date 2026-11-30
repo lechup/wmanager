@@ -2,7 +2,9 @@
 //
 //	wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 //	wmanager-agent status        what the computer is enrolled as, and the service's state
-//	wmanager-agent uninstall     remove the service, the computer's key and the agent's folder
+//	wmanager-agent isolation off lift the computer's isolation (as an administrator): the firewall as it was
+//	wmanager-agent isolation status  whether the computer is isolated
+//	wmanager-agent uninstall     remove the service, the computer's key and the agent's folder (the isolation lifted)
 //
 // Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
 // starts it as the service "wmanager", as SYSTEM. Nothing secret is taken on its command line: the token is typed.
@@ -48,6 +50,13 @@ func main() {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
+	if cmd == "isolation" { // isolation off | status
+		sub := ""
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			sub, args = args[0], args[1:]
+		}
+		cmd += " " + sub
+	}
 	c := console.New("")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
 		c.Say("usage")
@@ -80,6 +89,10 @@ func run(c *console.Console, cmd, server string, withSecrets bool) int {
 		return uninstall(c, dir)
 	case "verify":
 		return verifyCmd(dir, withSecrets)
+	case "isolation off":
+		return isolationOff(c)
+	case "isolation status", "isolation ":
+		return isolationStatus(c)
 	case "service":
 		c.Say("usage") // only Windows starts the service
 		return 2
@@ -230,6 +243,9 @@ func status(c *console.Console, dir string) int {
 	c.Say("status.enrolled", show.Visible(id.Name), id.Computer[:8], fingerprint, show.Visible(id.Server))
 	c.Say("status.held", lists, held)
 	c.Say("status.service", winagent.ServiceName, winagent.ServiceState())
+	if iso, err := winagent.Isolated(); err == nil && iso != nil {
+		c.Say("isolation.on", iso.At.Local().Format("2006-01-02 15:04"))
+	}
 	return 0
 }
 
@@ -243,6 +259,10 @@ func uninstall(c *console.Console, dir string) int {
 		c.Say("uninstall.cancelled")
 		return 1
 	}
+	// An isolated computer is let out first (its record lost too): no agent would be left to lift it
+	if code := liftIsolation(c, true); code != 0 {
+		return code
+	}
 	var errs []error
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
 	if managed, err := winagent.ManagedFolder(); err != nil {
@@ -255,6 +275,54 @@ func uninstall(c *console.Console, dir string) int {
 		return 1
 	}
 	c.Say("uninstall.done")
+	return 0
+}
+
+// isolationStatus says whether the computer is isolated, and how to lift it.
+func isolationStatus(c *console.Console) int {
+	iso, err := winagent.Isolated()
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	if iso == nil {
+		c.Say("isolation.none")
+		return 0
+	}
+	c.Say("isolation.on", iso.At.Local().Format("2006-01-02 15:04"))
+	return 0
+}
+
+// isolationOff lifts the computer's isolation, for an administrator at it: the way out when the server can't (gone,
+// or not to be trusted) (decided 2026-11-30).
+func isolationOff(c *console.Console) int {
+	if !elevated(c) {
+		return 1
+	}
+	return liftIsolation(c, false)
+}
+
+// liftIsolation lifts the isolation, saying what it did (quiet: nothing when there was none). A record that isn't
+// an administrator's is told, and not read.
+func liftIsolation(c *console.Console, quiet bool) int {
+	if _, err := winagent.Isolated(); errors.Is(err, winagent.ErrRecordNotTrusted) {
+		c.Say("err.generic", err.Error())
+	}
+	r, err := winagent.LiftIsolation()
+	if err != nil {
+		c.Say("isolation.notlifted", err.Error())
+		return 1
+	}
+	switch r {
+	case winagent.Lifted:
+		c.Say("isolation.lifted")
+	case winagent.Defaults:
+		c.Say("isolation.defaults")
+	default:
+		if !quiet {
+			c.Say("isolation.none")
+		}
+	}
 	return 0
 }
 

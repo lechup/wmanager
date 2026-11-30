@@ -570,5 +570,9 @@
  "actionruns.notforthem": "Wybierz komputery, dla których jest akcja (z jej grup).",
  "actionruns.badparams": "Parametry wychodzą poza granice podpisane w stanie.",
  "actionruns.toooften": "Na którymś z komputerów akcja uruchomiła się już tyle razy, ile może w tej godzinie.",
- "actionruns.noaction": "Najnowszy stan firmy nie ma takiej akcji."
+ "actionruns.noaction": "Najnowszy stan firmy nie ma takiej akcji.",
+ "settings.isolation": "Izolowanie komputera",
+ "settings.rustdesk": "Serwer RustDesk firmy",
+ "settings.rustdesk.help": "Jego nazwa albo adres, bez portu: izolowany komputer go przepuszcza (ID i przekaźnik, porty 21115-21119), więc technik nadal może się z nim połączyć. Puste, jeśli żadnego.",
+ "settings.bad.rustdesk_server": "Serwer RustDesk: nazwa hosta albo adres IP, bez portu i bez https://."
 }

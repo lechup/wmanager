@@ -2920,6 +2920,7 @@ func TestSettingsEditor(t *testing.T) {
 	f.Set("browser_name", "")
 	f.Set("browser_progid", "")
 	f.Set("admin_account", "wmadmin")
+	f.Set("rustdesk_server", "rd.example.com")
 	f.Set("log_days", "30")
 	f.Set("script_timeout", "20")
 	f.Set("job_timeout", "5")
@@ -2935,6 +2936,7 @@ func TestSettingsEditor(t *testing.T) {
 	want.RemoveAppx = []string{"Microsoft.BingNews", "Microsoft.Xbox*"}
 	want.DefaultBrowser = verify.DefaultBrowser{}
 	want.AdminAccount, want.LogRetentionDays, want.ScriptTimeoutMinutes, want.JobTimeoutMinutes = "wmadmin", 30, 20, 5
+	want.RustDeskServer = "rd.example.com"
 	if got := settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the settings saved:\n%+v\nwant\n%+v", got, want)
 	}
@@ -2954,6 +2956,7 @@ func TestSettingsEditor(t *testing.T) {
 		{func(v url.Values) { v.Set("remove_appx", "a b") }, []string{"Apps to remove", "<code>a b</code>"}},
 		{func(v url.Values) { v.Set("browser_name", "Chrome") }, []string{"Default browser: its package, name and ProgId"}},
 		{func(v url.Values) { v.Set("admin_account", "admin.") }, []string{"Administrator account"}},
+		{func(v url.Values) { v.Set("rustdesk_server", "rd.example.com:21116") }, []string{"The RustDesk server: a host"}},
 		{func(v url.Values) { v.Set("log_days", "ninety") }, []string{"Days the logs are kept: a whole number"}},
 		{func(v url.Values) { v.Set("job_timeout", "0") }, []string{"A job&#39;s time limit"}},
 	} {

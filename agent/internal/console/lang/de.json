@@ -25,6 +25,11 @@
  "err.token": "Der Server nimmt dieses Token nicht an: Es ist falsch, aufgebraucht, beendet oder abgelaufen. Geben Sie es erneut ein oder erstellen Sie auf der Seite der Firma ein neues.",
  "err.toomany": "Zu viele falsche Tokens von dieser Adresse: Warten Sie eine Minute und starten Sie es dann erneut.",
  "err.unreachable": "Der Server ist nicht erreichbar oder hat abgelehnt: %s",
+ "isolation.defaults": "Isolierung aufgehoben, ohne ihre Aufzeichnung: Die Profile der Firewall sind so, wie Windows sie einstellt (eingeschaltet, eingehender Verkehr blockiert, ausgehender erlaubt); Regeln, die sie ausgeschaltet hatte, bleiben aus.",
+ "isolation.lifted": "Isolierung aufgehoben: Die Firewall ist wieder wie vorher.",
+ "isolation.none": "Dieser Computer ist nicht isoliert.",
+ "isolation.notlifted": "Die Isolierung konnte nicht aufgehoben werden: %s",
+ "isolation.on": "Dieser Computer ist isoliert (seit %s): Seine Firewall lässt nur den wmanager-Server, DNS, DHCP und den RustDesk-Server der Firma durch. Um die Isolierung aufzuheben, als Administrator: wmanager-agent isolation off",
  "key.software": "Dieser Computer hat kein nutzbares TPM: Sein Schlüssel wird von Windows in Software aufbewahrt, wo seine Administratoren ihn erreichen können.",
  "key.tpm": "Der Schlüssel des Computers wird in seinem TPM (%s) erzeugt und verlässt es nie.",
  "press.enter": "Drücken Sie die Eingabetaste, um zu schließen.",
@@ -38,7 +43,7 @@
  "uninstall.cancelled": "Es wurde nichts entfernt.",
  "uninstall.confirm": "wmanager-agent von diesem Computer entfernen: seinen Dienst, seinen Schlüssel und seinen Ordner? Er muss danach erneut registriert werden. Geben Sie %s ein, um ihn zu entfernen:",
  "uninstall.done": "Entfernt. Entfernen Sie den Computer auch auf der Seite der Firma.",
- "usage": "Aufruf: wmanager-agent [enroll | status | verify | uninstall] [-server Adresse] [-lang Code]",
+ "usage": "Aufruf: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server Adresse] [-lang Code]",
  "word.y": "j",
  "word.yes": "ja"
 }

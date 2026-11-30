@@ -127,9 +127,11 @@ func Install(self *os.File) error {
 			return fmt.Errorf("putting the program in %s: %w", dir, err)
 		}
 	}
+	// SidType: the service's own SID in its token, which an isolated computer's firewall lets out (a copy of the
+	// program started otherwise has none: lib\Isolation.ps1)
 	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager agent",
 		Description:  "Takes the company's signed state from its wmanager server and checks it (wmanager-agent).",
-		ErrorControl: mgr.ErrorNormal}
+		ErrorControl: mgr.ErrorNormal, SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED}
 	if s == nil {
 		s, err = m.CreateService(ServiceName, dst, cfg, "service")
 		if err != nil {
@@ -144,7 +146,7 @@ func Install(self *os.File) error {
 		cur.BinaryPathName = `"` + dst + `" service`
 		cur.StartType, cur.DisplayName, cur.Description = cfg.StartType, cfg.DisplayName, cfg.Description
 		cur.ServiceStartName, cur.ServiceType, cur.ErrorControl = "LocalSystem", windows.SERVICE_WIN32_OWN_PROCESS, cfg.ErrorControl
-		cur.Dependencies, cur.DelayedAutoStart = nil, false
+		cur.Dependencies, cur.DelayedAutoStart, cur.SidType = nil, false, cfg.SidType
 		if err := s.UpdateConfig(cur); err != nil {
 			s.Close()
 			return fmt.Errorf("updating the service: %w", err)
