@@ -353,8 +353,11 @@ takes one an hour), `update-now` (the scheduled update), and `isolate` and `rele
 Stage 5b-2 (requirement 28). When an infection is suspected, the action `isolate` cuts the computer off the network
 with Windows' firewall (`lib\Isolation.ps1`, the payload's), but for what keeps it managed, reachable and on time:
 
-- `wmanager-agent.exe`, wherever it connects: its server directly, through a proxy, or at addresses its name gets
-  later. It only ever talks to the server it was enrolled with, and no other program may use the rule.
+- The agent's service, wherever it connects: its server directly, through a proxy, or at addresses its name gets
+  later. It only ever talks to the server it was enrolled with, and the rule is for its program running as the
+  service `wmanager`, with the service's own SID in its token (`ServiceSidType`, set when it is installed): a copy of
+  the program started otherwise, by malware say, isn't let out. An agent installed before it had one refuses to be
+  isolated until it is updated, rather than be cut off.
 - DNS through Windows' DNS client (the service Dnscache, to any server: a laptop moving between networks), the time
   through Windows' time service (a clock drifting past the server's minutes would cut the agent off), DHCP (v4 and
   v6), and the ICMP the network needs (IPv4's and IPv6's path MTU, IPv6's neighbor, router and multicast listener
@@ -374,8 +377,9 @@ off the rules made since.
 Lifting it is built into the agent (`wmanager-agent isolation off`, `agent/internal/winagent/lift.ps1`), so the way
 out depends neither on the payload nor on a file in ProgramData a person other than an administrator could have
 written: the record is used only when it and its folders are an administrator's, as the agent's folder is. It puts
-the firewall back as the record says it was (a rule removed meanwhile stays removed); without a record, its rules
-still there, the profiles are set as Windows has them, never left blocking. The action `release` runs it, and so
+the firewall back as the record says it was (a rule removed meanwhile stays removed); without a record (or with one
+not to be trusted, which is told, and neither read nor removed), its rules still there, the profiles are set as
+Windows has them, never left blocking. The action `release` runs it, and so
 can an administrator at the computer when the server can't (gone, or not to be trusted); `wmanager-agent status`
 and `isolation status` say the computer is isolated, and `uninstall` lifts it first (no agent would be left to).
 Nothing lifts it by itself: an infected computer comes back when a person decides (decided 2026-11-30). `release`,

@@ -89,16 +89,16 @@ const (
 )
 
 // LiftIsolation lifts the computer's isolation (Lifted, Defaults or NotThere), with the script built in, as the
-// administrator (or SYSTEM) who asked; a record that isn't an administrator's is ErrRecordNotTrusted, and nothing is
-// done.
+// administrator (or SYSTEM) who asked. A record that isn't an administrator's isn't read (nor removed): isolation's
+// rules are removed and the profiles set as Windows has them, as without one.
 func LiftIsolation() (string, error) {
 	file, folders, err := recordFile()
 	if err != nil {
 		return "", err
 	}
 	if _, err := os.Lstat(file); err == nil {
-		if err := trustedRecord(file, folders); err != nil {
-			return "", err
+		if trustedRecord(file, folders) != nil {
+			file = ""
 		}
 	}
 	sys, err := windows.GetSystemDirectory()

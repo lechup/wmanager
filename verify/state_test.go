@@ -77,6 +77,7 @@ func TestStateMembers(t *testing.T) {
 		"a RustDesk server with a space":     func(s *verify.State) { s.Settings.RustDeskServer = "rd example.com" },
 		"a RustDesk server with a zone":      func(s *verify.State) { s.Settings.RustDeskServer = "fe80::1%eth0" },
 		"a RustDesk server of digits":        func(s *verify.State) { s.Settings.RustDeskServer = "10.1" },
+		"a RustDesk server in hex":           func(s *verify.State) { s.Settings.RustDeskServer = "1.2.3.0xa" },
 		"a RustDesk server on loopback":      func(s *verify.State) { s.Settings.RustDeskServer = "127.0.0.1" },
 		"a RustDesk server unspecified":      func(s *verify.State) { s.Settings.RustDeskServer = "::" },
 		"a browser's name with markup":       func(s *verify.State) { s.Settings.DefaultBrowser.Name = `x" /><Association Identifier=".pdf` },

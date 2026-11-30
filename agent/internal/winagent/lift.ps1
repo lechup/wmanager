@@ -8,9 +8,9 @@
 # Without a record but with isolation's rules, the profiles are set as Windows has them (on, blocking what comes in,
 # letting out what goes): never left blocking. It returns what it did: lifted, defaults or none.
 function Disable-WmIsolation {
-    param([Parameter(Mandatory)][string]$RecordFile)
+    param([string]$RecordFile = '')   # none: a record not to be trusted, not read
     $rec = $null
-    if (Test-Path -LiteralPath $RecordFile -PathType Leaf) {
+    if ($RecordFile -and (Test-Path -LiteralPath $RecordFile -PathType Leaf)) {
         $rec = Get-Content -LiteralPath $RecordFile -Raw -Encoding UTF8 | ConvertFrom-Json
     }
     $own = @(Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'wmanager-isolation-*' })

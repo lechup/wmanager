@@ -251,15 +251,16 @@ func checkSettings(st *Settings, secrets map[string]string) error {
 	return nil
 }
 
-// rustDeskHost says whether h is a host's name whose last label has a letter (a name of digits alone, "10.1", is an
-// address .NET reads loosely), or an address another computer can be (not unspecified, loopback or multicast; no
-// zone).
+// rustDeskHost says whether h is a host's name whose last label starts with a letter (one of digits, "10.1", or in hex,
+// "1.2.3.0xa", is an address .NET reads loosely), or an address another computer can be (not unspecified, loopback or
+// multicast; no zone).
 func rustDeskHost(h string) bool {
 	if ip, err := netip.ParseAddr(h); err == nil {
 		return ip.Zone() == "" && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast()
 	}
 	labels := strings.Split(h, ".")
-	return len(h) <= 253 && hostName.MatchString(h) && strings.ContainsAny(strings.ToLower(labels[len(labels)-1]), "abcdefghijklmnopqrstuvwxyz")
+	last := strings.ToLower(labels[len(labels)-1])
+	return len(h) <= 253 && hostName.MatchString(h) && last != "" && last[0] >= 'a' && last[0] <= 'z'
 }
 
 // printable says whether s has no control, formatting or invisible character.

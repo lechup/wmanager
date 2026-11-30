@@ -259,18 +259,9 @@ func uninstall(c *console.Console, dir string) int {
 		c.Say("uninstall.cancelled")
 		return 1
 	}
-	// An isolated computer is let out first: no agent would be left to lift it. A record that isn't an
-	// administrator's isn't the payload's: told, and left alone
-	switch iso, err := winagent.Isolated(); {
-	case errors.Is(err, winagent.ErrRecordNotTrusted):
-		c.Say("err.generic", err.Error())
-	case err != nil:
-		c.Say("isolation.notlifted", err.Error())
-		return 1
-	case iso != nil:
-		if code := isolationOff(c); code != 0 {
-			return code
-		}
+	// An isolated computer is let out first (its record lost too): no agent would be left to lift it
+	if code := liftIsolation(c, true); code != 0 {
+		return code
 	}
 	var errs []error
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
@@ -308,6 +299,15 @@ func isolationOff(c *console.Console) int {
 	if !elevated(c) {
 		return 1
 	}
+	return liftIsolation(c, false)
+}
+
+// liftIsolation lifts the isolation, saying what it did (quiet: nothing when there was none). A record that isn't
+// an administrator's is told, and not read.
+func liftIsolation(c *console.Console, quiet bool) int {
+	if _, err := winagent.Isolated(); errors.Is(err, winagent.ErrRecordNotTrusted) {
+		c.Say("err.generic", err.Error())
+	}
 	r, err := winagent.LiftIsolation()
 	if err != nil {
 		c.Say("isolation.notlifted", err.Error())
@@ -319,7 +319,9 @@ func isolationOff(c *console.Console) int {
 	case winagent.Defaults:
 		c.Say("isolation.defaults")
 	default:
-		c.Say("isolation.none")
+		if !quiet {
+			c.Say("isolation.none")
+		}
 	}
 	return 0
 }

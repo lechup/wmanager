@@ -1,7 +1,8 @@
 ﻿# Isolating a computer (stage 5b-2, requirement 28, docs/agent.md "Isolating a computer"): Windows' firewall cuts it
 # off the network but for what keeps it managed, reachable and on time:
-# - wmanager-agent.exe, wherever it connects (its server, through a proxy, at addresses that change): it only ever talks
-#   to the server it was enrolled with, and no other program may use the rule;
+# - the agent's service, wherever it connects (its server, through a proxy, at addresses that change): it only ever
+#   talks to the server it was enrolled with, and the rule is for its program running as the service wmanager (its own
+#   SID in its token): a copy of the program started otherwise, by malware say, isn't let out;
 # - DNS through Windows' DNS client (the service Dnscache: any server, a laptop moving between networks), DHCP (v4, v6),
 #   the time through Windows' time service (a clock drifting past the server's minutes would cut the agent off), and
 #   the ICMP that IPv4 and IPv6 need (path MTU, IPv6's neighbor, router and multicast listener discovery);
@@ -56,6 +57,13 @@ function Get-WmIsolationPolicyProblems {
     return $why
 }
 
+# Whether the agent's service has a SID of its own (ServiceSidType: unrestricted, or restricted), which the agent's rule
+# needs: without it the rule would let the agent out no more, and the computer would be cut off its management.
+function Test-WmAgentServiceSid {
+    $t = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wmanager' -Name ServiceSidType -ErrorAction SilentlyContinue).ServiceSidType
+    return ($t -eq 1 -or $t -eq 3)
+}
+
 # What isolation lets through, worked out before anything changes: an error here leaves the firewall as it is.
 function Get-WmIsolationTargets {
     param([Parameter(Mandatory)][string]$Server, [string]$RustDesk = '', [Parameter(Mandatory)][string]$AgentExe)
@@ -74,7 +82,7 @@ function Get-WmIsolationRules {
     $p = "$($script:WmIsolationPrefix)$Generation-"
     $icmp6 = @('1', '2', '3', '4', '130', '131', '132', '133', '134', '135', '136', '143')
     $rules = @(
-        @{ Name = "${p}agent"; Direction = 'Outbound'; Protocol = 'TCP'; Program = $Targets.AgentExe }
+        @{ Name = "${p}agent"; Direction = 'Outbound'; Protocol = 'TCP'; Program = $Targets.AgentExe; Service = 'wmanager' }
         @{ Name = "${p}dns-udp"; Direction = 'Outbound'; Protocol = 'UDP'; RemotePort = '53'; Program = $script:WmSvchost; Service = 'dnscache' }
         @{ Name = "${p}dns-tcp"; Direction = 'Outbound'; Protocol = 'TCP'; RemotePort = '53'; Program = $script:WmSvchost; Service = 'dnscache' }
         @{ Name = "${p}time"; Direction = 'Outbound'; Protocol = 'UDP'; RemotePort = '123'; Program = $script:WmSvchost; Service = 'w32time' }
@@ -113,6 +121,7 @@ function Write-WmIsolationRecord {
 function Enable-WmIsolation {
     param([Parameter(Mandatory)][string]$Server, [string]$RustDesk = '', [Parameter(Mandatory)][string]$AgentExe)
     $problems = @(Get-WmIsolationPolicyProblems)
+    if (-not (Test-WmAgentServiceSid)) { $problems += "the service wmanager has no SID of its own (an agent installed before it had one: update the agent)" }
     if ($problems.Count -gt 0) { throw "Not isolated (nothing changed): $($problems -join '; ')" }
     $t = Get-WmIsolationTargets -Server $Server -RustDesk $RustDesk -AgentExe $AgentExe
     $rec = $null
@@ -143,7 +152,7 @@ function Enable-WmIsolation {
     if ($off.Count -gt 0) { $off | Disable-NetFirewallRule }
     Set-NetFirewallProfile -PolicyStore PersistentStore -All -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Block
 
-    Write-Output "Isolated: only wmanager-agent (to its server $Server), DNS and the time through Windows' services, DHCP and the ICMP the network needs are let through."
+    Write-Output "Isolated: only wmanager-agent's service (to its server $Server), DNS and the time through Windows' services, DHCP and the ICMP the network needs are let through."
     if ($t.RustDesk) { Write-Output "The company's RustDesk server $($t.RustDesk) ($($t.RustDeskAddresses -join ', ')) is let through too." }
     else { Write-Output "The state's settings name no RustDesk server: none is let through." }
     Write-Output "$($off.Count) rules that allowed something turned off now ($(@($rec.disabled).Count) in all, turned back on when it is lifted)."

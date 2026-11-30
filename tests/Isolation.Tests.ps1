@@ -70,6 +70,8 @@ BeforeAll {
     function OwnRule($suffix) { $n = @(Own | Where-Object { $_ -like "*-$suffix" }); if ($n.Count -ne 1) { return $null }; $script:Fw.Rules[$n[0]] }
 
     $script:Agent = 'C:\Program Files\wmanager\wmanager-agent.exe'
+    $script:ServiceSid = $true
+    function Test-WmAgentServiceSid { $script:ServiceSid }   # the service's registry key, on Windows
 }
 
 Describe 'Enable-WmIsolation and Disable-WmIsolation' {
@@ -83,6 +85,7 @@ Describe 'Enable-WmIsolation and Disable-WmIsolation' {
         $out = Enable-WmIsolation -Server 'https://wm.example.com:8443' -RustDesk '192.0.2.7' -AgentExe $script:Agent
         $a = OwnRule 'agent'
         $a.Program | Should -Be $script:Agent
+        $a.Service | Should -Be 'wmanager'         # its service only: a copy of the program started otherwise isn't let out
         $a.RemoteAddress | Should -BeNullOrEmpty   # wherever it connects: a proxy, addresses that change
         (OwnRule 'dns-udp').Service | Should -Be 'dnscache'
         (OwnRule 'dns-udp').RemotePort | Should -Be '53'
@@ -131,6 +134,15 @@ Describe 'Enable-WmIsolation and Disable-WmIsolation' {
         @(Own).Count | Should -Be 0
     }
 
+    It 'changes nothing when the agent''s service has no SID of its own (its rule would let it out no more)' {
+        $script:ServiceSid = $false
+        try {
+            { Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent } | Should -Throw '*no SID of its own*'
+        } finally { $script:ServiceSid = $true }
+        Test-Path -LiteralPath $script:WmIsolationFile | Should -BeFalse
+        @(Own).Count | Should -Be 0
+    }
+
     It 'makes its new rules before the old ones go, isolated again; puts the firewall back as it was' {
         Enable-WmIsolation -Server 'https://wm.example.com' -RustDesk '192.0.2.7' -AgentExe $script:Agent | Out-Null
         $since = (Get-WmIsolation).Since
@@ -158,6 +170,13 @@ Describe 'Enable-WmIsolation and Disable-WmIsolation' {
         $script:Fw.Profiles['Private'].DefaultOutboundAction | Should -Be 'Allow'
         $script:Fw.Profiles['Public'].Enabled | Should -Be 'False'
         Get-WmIsolation | Should -BeNullOrEmpty
+    }
+
+    It 'lifts without reading a record not to be trusted' {
+        Enable-WmIsolation -Server 'https://wm.example.com' -AgentExe $script:Agent | Out-Null
+        Disable-WmIsolation | Should -Be 'defaults'
+        @(Own).Count | Should -Be 0
+        Test-Path -LiteralPath $script:WmIsolationFile | Should -BeTrue   # not read, not removed
     }
 
     It 'lifts nothing when not isolated' {
