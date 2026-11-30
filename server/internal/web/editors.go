@@ -234,6 +234,10 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "editor.secrettaken"}
 	case errors.Is(err, statements.ErrNoSecret):
 		return &Flash{Key: "editor.nosecret"}
+	case errors.Is(err, statements.ErrNoPerson):
+		return &Flash{Key: "people.noperson"}
+	case errors.Is(err, statements.ErrPersonTaken):
+		return &Flash{Key: "people.taken"}
 	case errors.As(err, &inUse):
 		return &Flash{Key: "editor.secretinuse", Text: inUse.Source}
 	case errors.Is(err, verify.ErrStatement):
