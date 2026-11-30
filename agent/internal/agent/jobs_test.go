@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -383,5 +385,22 @@ func TestSignedJobsRecord(t *testing.T) {
 	a3.jobsState().wg.Wait()
 	if r := srv.JobRun(acme.id, id2, a.Identity.Computer); r.Status != "refused" || !strings.Contains(r.Reason, "can't read its record") {
 		t.Fatalf("a job with the record unreadable: %+v", r)
+	}
+}
+
+// What is asked again: a server busy, down or out of reach; not a file that isn't its hash, nor a refusal.
+func TestPassing(t *testing.T) {
+	for err, want := range map[error]bool{
+		&client.Error{Status: http.StatusTooManyRequests}:    true,
+		&client.Error{Status: http.StatusServiceUnavailable}: true,
+		&client.Error{Status: http.StatusNotFound}:           false,
+		&client.Error{Status: http.StatusConflict}:           false,
+		client.ErrFileHash: false,
+		&url.Error{Op: "Get", URL: "https://x", Err: io.EOF}:           true,
+		fmt.Errorf("fetching: %w", &url.Error{Op: "Get", Err: io.EOF}): true,
+	} {
+		if passing(err) != want {
+			t.Errorf("%v: %v", err, !want)
+		}
 	}
 }
