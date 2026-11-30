@@ -1850,6 +1850,56 @@ func TestInstaller(t *testing.T) {
 	if code, _ := person.get("/c/" + acme + "/computer/" + strings.Repeat("f", 64)); code != http.StatusNotFound {
 		t.Fatalf("no such computer: %d", code)
 	}
+
+	// The company's list, with its filter: a second computer, its report a string where an object should be
+	pc2 := newAgent(t, e)
+	if code, _ := pc2.enroll(tag.Token, "OFFICE-04", e.clock.now()); code != http.StatusOK {
+		t.Fatalf("enrolling a second: %d", code)
+	}
+	send := func(a *fakeAgent, report string) {
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, strings.NewReader(report))
+		req.Header.Set("Authorization", a.authorization(http.MethodPost, path, e.clock.now(), []byte(report)))
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("a report: %d", resp.StatusCode)
+		}
+	}
+	send(pc, `{"version":1,"inventory":{"system":{"os":"Windows 11 Pro","build":"26100.2314"},"local_admins":["OFFICE-03\\Administrator","AzureAD\\JanKowalski"],`+
+		`"bitlocker":{"C:":{"protection":"off"}},"security":{"tpm_present":true,"tpm_ready":false,"tpm_version":"2.0","secure_boot":"on"},`+
+		`"programs":{"Mozilla Firefox":{"version":"128.5.1"},"7-Zip":{"version":"24.08"}}}}`)
+	send(pc2, `{"version":1,"inventory":{"system":"not an object","programs":"nor this","local_admins":["OFFICE-04\\Administrator"],`+
+		`"bitlocker":{"C:":{"protection":"on"}}}}`)
+	list := func(query string) string {
+		code, body := person.get("/c/" + acme + "/inventory?" + query)
+		if code != http.StatusOK {
+			t.Fatalf("the list %s: %d", query, code)
+		}
+		return body
+	}
+	if b := list(""); !strings.Contains(b, "2 of 2 computers") || !strings.Contains(b, "Windows 11 Pro 26100.2314") ||
+		!strings.Contains(b, "not ready") || !strings.Contains(b, "C: off") {
+		t.Fatalf("the whole list: %.2000s", b)
+	}
+	if b := list("program=firefox&older=133"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, "Mozilla Firefox 128.5.1") ||
+		strings.Contains(b, "7-Zip") || strings.Contains(b, "OFFICE-04") {
+		t.Fatalf("firefox older than 133: %.2000s", b)
+	}
+	if b := list("program=firefox&older=128"); !strings.Contains(b, "0 of 2 computers") {
+		t.Fatal("firefox older than 128")
+	}
+	if b := list("bitlocker=off"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") {
+		t.Fatal("BitLocker off")
+	}
+	if b := list("admins=Administrator"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, `<strong class="error">AzureAD\JanKowalski</strong>`) {
+		t.Fatalf("a stranger among the administrators: %.3000s", b)
+	}
+	if code, _ := person.get("/c/" + strings.Repeat("0", 8) + "-0000-4000-8000-000000000000/inventory"); code != http.StatusNotFound {
+		t.Fatalf("another company's list: %d", code)
+	}
 }
 
 func TestNextStatePage(t *testing.T) {

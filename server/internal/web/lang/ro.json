@@ -469,5 +469,18 @@
  "inv.s.disks": "Discuri",
  "inv.s.physical_disks": "Discuri fizice",
  "inv.s.battery": "Baterie",
- "inv.s.programs": "Programe"
+ "inv.s.programs": "Programe",
+ "company.inventory": "Inventarul calculatoarelor: caută după program, BitLocker, administratori",
+ "invlist.title": "Inventarul calculatoarelor",
+ "invlist.program": "Un program al cărui nume conține",
+ "invlist.older": "mai vechi decât versiunea",
+ "invlist.bitlocker": "BitLocker neactivat pe un disc",
+ "invlist.admins": "Administratori permiși (separați prin virgule; un nume fără \\ este orice cont cu acel nume)",
+ "invlist.search": "Caută",
+ "invlist.count": "%d din %d calculatoare",
+ "invlist.windows": "Windows",
+ "invlist.defender": "Defender în timp real",
+ "invlist.reported": "Raportat",
+ "invlist.noinv": "încă niciun inventar",
+ "invlist.notready": "nepregătit"
 }

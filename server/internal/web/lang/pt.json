@@ -469,5 +469,18 @@
  "inv.s.disks": "Discos",
  "inv.s.physical_disks": "Discos físicos",
  "inv.s.battery": "Bateria",
- "inv.s.programs": "Programas"
+ "inv.s.programs": "Programas",
+ "company.inventory": "Inventário dos computadores: procurar por programa, BitLocker, administradores",
+ "invlist.title": "Inventário dos computadores",
+ "invlist.program": "Um programa cujo nome contém",
+ "invlist.older": "mais antigo que a versão",
+ "invlist.bitlocker": "BitLocker não ativado num disco",
+ "invlist.admins": "Administradores permitidos (separados por vírgulas; um nome sem \\ é qualquer conta com esse nome)",
+ "invlist.search": "Procurar",
+ "invlist.count": "%d de %d computadores",
+ "invlist.windows": "Windows",
+ "invlist.defender": "Defender em tempo real",
+ "invlist.reported": "Comunicado",
+ "invlist.noinv": "ainda sem inventário",
+ "invlist.notready": "não está pronto"
 }

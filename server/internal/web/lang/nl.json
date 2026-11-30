@@ -469,5 +469,18 @@
  "inv.s.disks": "Schijven",
  "inv.s.physical_disks": "Fysieke schijven",
  "inv.s.battery": "Batterij",
- "inv.s.programs": "Programma's"
+ "inv.s.programs": "Programma's",
+ "company.inventory": "Inventaris van de computers: zoeken op programma, BitLocker, beheerders",
+ "invlist.title": "Inventaris van de computers",
+ "invlist.program": "Een programma waarvan de naam bevat",
+ "invlist.older": "ouder dan versie",
+ "invlist.bitlocker": "BitLocker niet aan op een schijf",
+ "invlist.admins": "Toegestane beheerders (gescheiden door komma's; een naam zonder \\ is elk account met die naam)",
+ "invlist.search": "Zoeken",
+ "invlist.count": "%d van %d computers",
+ "invlist.windows": "Windows",
+ "invlist.defender": "Defender in realtime",
+ "invlist.reported": "Gemeld",
+ "invlist.noinv": "nog geen inventaris",
+ "invlist.notready": "niet gereed"
 }
