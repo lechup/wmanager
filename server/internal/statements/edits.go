@@ -227,6 +227,10 @@ func SetComputer(d *verify.StateDraft, id, name string, listed bool, groups []st
 	if !listed {
 		if at >= 0 {
 			d.Computers = slices.Delete(d.Computers, at, at+1)
+			// A person's units narrow with it (wmanager-sign shows them)
+			for i := range d.People {
+				d.People[i].Computers = slices.DeleteFunc(slices.Clone(d.People[i].Computers), func(c string) bool { return c == id })
+			}
 		}
 		return nil
 	}
@@ -572,7 +576,11 @@ func RemoveSecret(d *verify.StateDraft, name string) error {
 			return &SecretInUse{Source: src.Name}
 		}
 	}
+	name = d.Secrets[i]
 	d.Secrets = slices.Delete(slices.Clone(d.Secrets), i, i+1)
+	for j := range d.People { // their jobs no longer get it (wmanager-sign shows them)
+		d.People[j].Secrets = slices.DeleteFunc(slices.Clone(d.People[j].Secrets), func(s string) bool { return s == name })
+	}
 	return nil
 }
 

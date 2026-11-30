@@ -95,6 +95,9 @@ var funcs = template.FuncMap{
 	"join": func(xs []string) string { return strings.Join(xs, ", ") },
 	"list": func(xs ...string) []string { return xs },
 	"has":  func(xs []string, x string) bool { return slices.Contains(xs, x) },
+	"hasFold": func(xs []string, x string) bool {
+		return slices.ContainsFunc(xs, func(y string) bool { return strings.EqualFold(y, x) })
+	},
 	"keyfp": func(id string) string {
 		if len(id) < 32 {
 			return id

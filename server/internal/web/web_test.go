@@ -3129,7 +3129,7 @@ func TestPeopleEditor(t *testing.T) {
 	owner.get(base + "/groups")
 	post("/groups/new", url.Values{"name": {"office"}})
 	owner.get(base + "/people")
-	if !strings.Contains(owner.last, "The state gives no one rights") {
+	if !strings.Contains(owner.last, "No people yet.") {
 		t.Fatal("no people")
 	}
 	owner.get(base + "/person")
@@ -3174,8 +3174,10 @@ func TestPeopleEditor(t *testing.T) {
 	if d := draft(); len(d.People) != 1 || d.People[0].Name != "Robert" || len(d.People[0].Groups) != 0 {
 		t.Fatalf("renamed: %+v", d.People)
 	}
+	key2, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, bob, key2)
 	owner.get(base + "/person")
-	if code, _ := post("/person", url.Values{"name": {"ROBERT"}, "rights": {"jobs"}, "keys": {keyID}}); code != http.StatusBadRequest ||
+	if code, _ := post("/person", url.Values{"name": {"ROBERT"}, "rights": {"jobs"}, "keys": {key2.ID()}}); code != http.StatusBadRequest ||
 		!strings.Contains(owner.last, "has a person of this name already") {
 		t.Fatalf("a name twice: %d", code)
 	}
@@ -3184,8 +3186,48 @@ func TestPeopleEditor(t *testing.T) {
 	if len(draft().People) != 0 {
 		t.Fatal("not removed")
 	}
-	// A person sees nothing
+	// The administrators' keys aren't offered, nor taken; nor their names; nor one person's key for another
+	owner.get("/account")
+	annaKey, _ := softkey.New(verify.ES256)
+	tok2, ownerAccount := owner.signIn()
+	e.registerKey(tok2, ownerAccount, annaKey)
+	first := firstList(t, annaKey, e.clock.now().UTC())
+	if code, out := e.api("POST", "companies/"+acme+"/chain", tok2, first); code != http.StatusOK {
+		t.Fatalf("the first admin list: %d %s", code, out)
+	}
+	owner.get(base + "/person")
+	if strings.Contains(owner.last, keyFingerprint(annaKey.ID())) {
+		t.Fatal("an administrator's key offered to a person")
+	}
+	if code, _ := post("/person", url.Values{"name": {"Zoe"}, "rights": {"jobs"}, "keys": {annaKey.ID()}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "an administrator&#39;s, or another person&#39;s") {
+		t.Fatalf("an administrator's key taken: %d", code)
+	}
+	owner.get(base + "/person")
+	if code, _ := post("/person", url.Values{"name": {"OWNER"}, "rights": {"jobs"}, "keys": {keyID}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "An administrator has this name") {
+		t.Fatalf("an administrator's name taken: %d", code)
+	}
+	owner.get(base + "/person")
+	post("/person", url.Values{"name": {"Bob"}, "rights": {"jobs"}, "keys": {keyID}, "groups": {"office"}})
+	owner.get(base + "/person")
+	if strings.Contains(owner.last, `value="`+keyID+`"`) {
+		t.Fatal("another person's key offered")
+	}
+	if code, _ := post("/person", url.Values{"name": {"Ann"}, "rights": {"jobs"}, "keys": {keyID}}); code != http.StatusBadRequest {
+		t.Fatalf("one person's key for another: %d", code)
+	}
+	// A group ticked regardless of case: the defaults spelling it otherwise don't drop it from Bob
+	owner.get(base + "/person?name=Bob")
+	if !regexp.MustCompile(`name="groups" value="office" checked`).MatchString(owner.last) {
+		t.Fatal("Bob's group isn't ticked")
+	}
+	// A person sees nothing, and saves nothing
 	if code, _ := person.get(base + "/people"); code != http.StatusForbidden {
 		t.Fatalf("a person sees the people: %d", code)
+	}
+	if code, _ := person.post(base+"/person", url.Values{"name": {"Mallory"}, "rights": {"jobs"}, "keys": {keyID},
+		"seen": {seenRe.FindStringSubmatch(owner.last)[1]}}); code != http.StatusForbidden {
+		t.Fatalf("a person saves a person: %d", code)
 	}
 }

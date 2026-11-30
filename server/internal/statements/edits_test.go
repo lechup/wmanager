@@ -320,6 +320,16 @@ func TestPeopleEdits(t *testing.T) {
 	if err := SetPerson(&d, "Robert", verify.Person{Name: "ANN", Rights: []string{"jobs"}}); !errors.Is(err, ErrPersonTaken) {
 		t.Fatalf("renamed onto another: %v", err)
 	}
+	// A computer unlisted and a secret removed narrow the people who named them
+	d.Computers = []verify.Computer{{ID: strings.Repeat("c", 64), Name: "PC", Groups: []string{}}}
+	d.Secrets = []string{"Wifi"}
+	d.People[0].Computers, d.People[0].Secrets = []string{strings.Repeat("c", 64)}, []string{"Wifi"}
+	if err := SetComputer(&d, strings.Repeat("c", 64), "PC", false, nil); err != nil || len(d.People[0].Computers) != 0 {
+		t.Fatalf("unlisted: %v %+v", err, d.People[0])
+	}
+	if err := RemoveSecret(&d, "WIFI"); err != nil || len(d.People[0].Secrets) != 0 {
+		t.Fatalf("a secret removed: %v %+v", err, d.People[0])
+	}
 	if err := RemovePerson(&d, "ann"); err != nil || len(d.People) != 1 {
 		t.Fatalf("%v %+v", err, d.People)
 	}

@@ -142,8 +142,12 @@ func (s *Server) showPerson(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.internal(w, r, err)
 		return
 	}
+	taken := s.takenKeys(r, ses, c, n.Draft, was)
 	seen := map[string]bool{}
 	for _, k := range keys {
+		if taken[k.ID] {
+			continue // an administrator's, or another person's: the state takes neither
+		}
 		p.Keys = append(p.Keys, KeyChoice{ID: k.ID, Fingerprint: keyFingerprint(k.ID), Email: k.Email})
 		seen[k.ID] = true
 	}
@@ -193,9 +197,16 @@ func (s *Server) savePerson(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		}
 		p.Keys = append(p.Keys, verify.Key{ID: id, COSE: cose})
 	}
+	taken := s.takenKeys(r, ses, c, n.Draft, was)
 	switch {
 	case verify.CheckPersonName(p.Name) != nil:
 		show(&Flash{Key: "people.badname"})
+		return
+	case s.adminNames(r, ses, c)[strings.ToLower(p.Name)]:
+		show(&Flash{Key: "people.adminname"})
+		return
+	case slices.ContainsFunc(p.Keys, func(k verify.Key) bool { return taken[k.ID] }):
+		show(&Flash{Key: "people.keytaken"})
 		return
 	case len(p.Keys) == 0:
 		show(&Flash{Key: "people.nokeys"})
@@ -207,6 +218,51 @@ func (s *Server) savePerson(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	s.editNext(w, r, ses, "/state/people", show, func(d *verify.StateDraft) error {
 		return statements.SetPerson(d, was, p)
 	})
+}
+
+// takenKeys are the keys a person (other than was) can't be given: the administrators' (the newest admin list the
+// server keeps: its word, wmanager-sign checks them against the list it verified) and the other people's.
+func (s *Server) takenKeys(r *http.Request, ses auth.Session, c accounts.Company, d verify.StateDraft, was string) map[string]bool {
+	out := map[string]bool{}
+	if l := s.adminList(r, ses, c); l != nil {
+		for _, ad := range l.Administrators {
+			for _, k := range ad.Keys {
+				out[k.ID] = true
+			}
+		}
+	}
+	for _, p := range d.People {
+		if p.Name != was {
+			for _, k := range p.Keys {
+				out[k.ID] = true
+			}
+		}
+	}
+	return out
+}
+
+// adminNames are the administrators' names, in lower case: a person can't have one.
+func (s *Server) adminNames(r *http.Request, ses auth.Session, c accounts.Company) map[string]bool {
+	out := map[string]bool{}
+	if l := s.adminList(r, ses, c); l != nil {
+		for _, ad := range l.Administrators {
+			out[strings.ToLower(ad.Name)] = true
+		}
+	}
+	return out
+}
+
+// adminList is the newest admin list the server keeps, unchecked (nil before the first, or one it can't read).
+func (s *Server) adminList(r *http.Request, ses auth.Session, c accounts.Company) *verify.Admins {
+	lists, err := chains.Load(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil || len(lists) == 0 {
+		return nil
+	}
+	l, err := verify.ParseAdmins(lists[len(lists)-1].Statement)
+	if err != nil {
+		return nil
+	}
+	return l
 }
 
 func (s *Server) removePerson(w http.ResponseWriter, r *http.Request, ses auth.Session) {

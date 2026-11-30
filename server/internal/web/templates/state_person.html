@@ -15,7 +15,7 @@
 
 <fieldset><legend>{{t "people.units"}}</legend>
 <p class="muted">{{t "people.units.help"}}</p>
-<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if has $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}</div>
+<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}</div>
 <div class="row">{{range .Computers}}<label class="check"><input type="checkbox" name="computers" value="{{.ID}}"{{if has $f.Computers .ID}} checked{{end}}> {{.Name}} <code>{{slice .ID 0 8}}</code></label>{{else}}<span class="muted">{{t "state.nocomputers"}}</span>{{end}}</div>
 </fieldset>
 
