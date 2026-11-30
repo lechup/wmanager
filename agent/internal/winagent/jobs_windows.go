@@ -65,6 +65,9 @@ func (r *JobRunner) Run(ctx context.Context, j agent.JobRun, out func(string)) (
 	for name, v := range j.Secrets {
 		env = append(env, "WMANAGER_SECRET_"+strings.ToUpper(name)+"="+v)
 	}
+	for name, v := range j.Params { // an action's, checked against its signed bounds
+		env = append(env, "WMANAGER_PARAM_"+strings.ToUpper(name)+"="+v)
+	}
 	cmd.Env = env
 	pr, pw, err := os.Pipe()
 	if err != nil {

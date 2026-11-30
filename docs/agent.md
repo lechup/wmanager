@@ -94,6 +94,7 @@ GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin l
     &held_hash=<the SHA-256 of its statement>
     &applied_admins=<the admin list of the state its verified copy has>&applied_serial=<its serial>
     &jobs=<the seq of the job handed last>&stops=<the seq of the stop handed last>
+    &actions=<the seq of the action's run handed last>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
@@ -204,8 +205,8 @@ first state, whatever the company's state says. It is the daily system report of
   again, until the payload writes another; on anything else it tries again.
 - **The server** refuses a report of more than 1 MB, 50,000 values (counted before it is read) or 6 levels; an odd
   value it cleans instead (texts cut to 4 KB, names of more than 300 bytes or lists of objects left out, NUL taken
-  out), so one value doesn't keep a computer's inventory away for good. It takes one report of a computer in 6
-  hours (`inventory.Every`), not the same one again (an agent started anew), and answers either as taken. It keeps
+  out), so one value doesn't keep a computer's inventory away for good. It takes one report of a computer an
+  hour (`inventory.Every`), not the same one again (an agent started anew), and answers either as taken. It keeps
   the newest, and each value's change from the one before (added, changed, removed, with its old and new value),
   for two years (the first report's time moves with them); more than 2,000 changes of one report are kept as one,
   saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
@@ -316,13 +317,40 @@ or as the person signed in, its secrets, valid for 1 to 168 hours, a time limit 
 1 to 1440 minutes, and a start if not at once. The draft waits for `wmanager-sign`, which shows the computers by name
 and the whole script before it signs.
 
+## Actions approved in advance
+
+Stage 5b (requirement 18, docs/architecture.md "Actions approved in advance"). The state lists them, signed once
+([statements](statements.md#state)); an administrator starts one from the panel's "Actions approved in advance" page
+on the computers chosen, with its parameters, without a key. The server checks the request as the computers will
+(the newest state's action, a computer of its groups, the parameters within their bounds, its runs on the computer in
+the last hour fewer than its limit) only to spare them one they would refuse, keeps a run for each computer (the
+audit log names it), and hands each computer its runs at its polls (`"actions"`, after the `seq` asked after); one
+not taken in an hour expires. The agent runs one only when, by its verified state:
+
+- the action is in it, for one of the computer's groups;
+- the parameters are each of its own once, nothing else, a whole number within its bounds (written plainly) or one
+  of its choices: never free text;
+- its runs on this computer in the last hour are fewer than its limit (kept in `jobs.json`, as are the requests
+  taken: one request runs once);
+- its script is in the verified copy, its hash the state's.
+
+```
+POST /api/agent/v1/actions/<id>/start | output | end      as a job's run's
+```
+
+It runs as a job does (SYSTEM or the person signed in, its time limit the state's), its parameters as
+`WMANAGER_PARAM_<NAME>` in its environment; one refused is told with why. The panel shows the company's newest runs
+to its members, reloading while one just started may change. The library's actions (`library/actions`): `restart` (a
+delay of 0 to 240 minutes, the person signed in told in Windows' language), `defender-scan` (quick or full),
+`inventory-refresh` (the inventory now: the server takes one an hour) and `update-now` (the scheduled update).
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
 computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the
 newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied
 ([The verified copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single
-jobs](#single-jobs)). The key isn't there: it is in the TPM. Everything in the folder is checked again when the agent
+jobs](#single-jobs), and the actions' runs in the last hour). The key isn't there: it is in the TPM. Everything in the folder is checked again when the agent
 starts: the chain from its first list, which is the company's id, the state against the chain, and the key against
 the computer's id.
 

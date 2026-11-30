@@ -131,11 +131,30 @@ func WaitingJobs(ctx context.Context, s *store.Store, companyID, computerID stri
 	return out, err
 }
 
-// StartRun is the computer telling it starts the run.
+// RunKind is the kind of run a computer tells of: a signed job's, or an action's approved in advance.
+type RunKind struct{ table, key string }
+
+// The kinds of runs: their table, and the column of their id.
+var (
+	JobRuns    = RunKind{"job_runs", "job"}
+	ActionRuns = RunKind{"action_runs", "id"}
+)
+
+// q is a query on the kind's table and id (written {runs} and {key}: never anything a request gives).
+func (k RunKind) q(sql string) string {
+	return strings.NewReplacer("{runs}", k.table, "{key}", k.key).Replace(sql)
+}
+
+// StartRun is the computer telling it starts the job's run.
 func StartRun(ctx context.Context, s *store.Store, companyID, computerID, job string, now time.Time) error {
-	return runUpdate(ctx, s, `UPDATE job_runs SET status = 'running', started_at = $4
-	                            WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'waiting'`,
-		companyID, computerID, job, now)
+	return JobRuns.Start(ctx, s, companyID, computerID, job, now)
+}
+
+// Start is the computer telling it starts the run.
+func (k RunKind) Start(ctx context.Context, s *store.Store, companyID, computerID, id string, now time.Time) error {
+	return runUpdate(ctx, s, k.q(`UPDATE {runs} SET status = 'running', started_at = $4
+	                               WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status = 'waiting'`),
+		companyID, computerID, id, now)
 }
 
 // ErrOutputFull is a run whose output the server keeps no more of (MaxOutput): the computer stops giving it.
@@ -144,17 +163,22 @@ var ErrOutputFull = errors.New("statements: the server keeps no more of this run
 // RunOutput adds to the run's output what the computer says the script wrote (secrets masked on the computer), up to
 // MaxOutput: ErrOutputFull once it is cut (the part that fits kept).
 func RunOutput(ctx context.Context, s *store.Store, companyID, computerID, job, text string) error {
+	return JobRuns.Output(ctx, s, companyID, computerID, job, text)
+}
+
+// Output adds to the run's output (RunOutput).
+func (k RunKind) Output(ctx context.Context, s *store.Store, companyID, computerID, job, text string) error {
 	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "?")
 	full := false // told after the transaction: the part that fits, and the mark, are kept
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var cut bool
-		err := tx.QueryRow(ctx, `UPDATE job_runs SET output = output || left($4, greatest(0, $5 - length(output))),
+		err := tx.QueryRow(ctx, k.q(`UPDATE {runs} SET output = output || left($4, greatest(0, $5 - length(output))),
 		                           output_cut = length(output) + length($4) > $5
-		                         WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'running' AND NOT output_cut
-		                         RETURNING output_cut`, companyID, computerID, job, text, MaxOutput).Scan(&cut)
+		                         WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status = 'running' AND NOT output_cut
+		                         RETURNING output_cut`), companyID, computerID, job, text, MaxOutput).Scan(&cut)
 		if errors.Is(err, pgx.ErrNoRows) {
-			err := tx.QueryRow(ctx, `SELECT output_cut FROM job_runs WHERE company_id = $1 AND computer_id = $2 AND job = $3
-			                           AND status = 'running'`, companyID, computerID, job).Scan(&cut)
+			err := tx.QueryRow(ctx, k.q(`SELECT output_cut FROM {runs} WHERE company_id = $1 AND computer_id = $2 AND {key} = $3
+			                           AND status = 'running'`), companyID, computerID, job).Scan(&cut)
 			if err == nil && cut {
 				full = true
 				return nil
@@ -181,8 +205,13 @@ type RunEnd struct {
 // EndRun is the computer telling how the run ended: refused before it started, or done or failed once it did (or
 // before the server heard it start).
 func EndRun(ctx context.Context, s *store.Store, companyID, computerID, job string, e RunEnd, now time.Time) error {
-	switch e.Status {
-	case RunDone, RunFailed, RunRefused, RunStopped:
+	return JobRuns.End(ctx, s, companyID, computerID, job, e, now)
+}
+
+// End is the computer telling how the run ended (EndRun); an action's run isn't stopped (it has no stop).
+func (k RunKind) End(ctx context.Context, s *store.Store, companyID, computerID, job string, e RunEnd, now time.Time) error {
+	switch {
+	case e.Status == RunDone, e.Status == RunFailed, e.Status == RunRefused, e.Status == RunStopped && k == JobRuns:
 	default:
 		return fmt.Errorf("%w: a run ends done, failed, refused or stopped", ErrNoRun)
 	}
@@ -194,8 +223,8 @@ func EndRun(ctx context.Context, s *store.Store, companyID, computerID, job stri
 		reason = reason[:2000]
 	}
 	reason = strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", ""), "?")
-	return runUpdate(ctx, s, `UPDATE job_runs SET status = $4, exit_code = $5, took_ms = $6, reason = $7, ended_at = $8
-	                            WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status IN ('waiting', 'running')`,
+	return runUpdate(ctx, s, k.q(`UPDATE {runs} SET status = $4, exit_code = $5, took_ms = $6, reason = $7, ended_at = $8
+	                               WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status IN ('waiting', 'running')`),
 		companyID, computerID, job, e.Status, e.ExitCode, e.TookMs, reason, now)
 }
 

@@ -555,5 +555,20 @@
  "actions.remove": "Odebrat z dalšího stavu",
  "actions.bounds": "Meze v rámci knihovny, 1 až 60 spuštění za hodinu a aspoň jedna volba z každého seznamu.",
  "actions.nogroups": "Vyberte skupiny, jejichž počítače ji smějí spustit.",
- "actions.notlibrary": "není z knihovny tohoto wmanageru: lze ji jen odebrat"
+ "actions.notlibrary": "není z knihovny tohoto wmanageru: lze ji jen odebrat",
+ "company.actions": "Akce schválené předem: restart, skenování, obnovení, jedním kliknutím",
+ "actionruns.title": "Akce schválené předem",
+ "actionruns.intro": "Každá akce, kterou uvádí stav firmy, spuštěná jedním kliknutím, bez klíče: počítač ji spustí jen pro své skupiny, s parametry v mezích podepsaných ve stavu a ne častěji, než dovolí její počet spuštění za hodinu.",
+ "actionruns.started": "Spuštěna: počítače ji převezmou při svém příštím dotazu.",
+ "actionruns.limits": "Spuštění za hodinu na počítači: nejvýše %d.",
+ "actionruns.run": "Spustit",
+ "actionruns.nocomputers": "Žádný počítač stavu není v jejích skupinách.",
+ "actionruns.noactions": "Stav firmy neuvádí žádnou akci: přidejte je na stránce „Akce schválené předem“ dalšího stavu a podepište ho.",
+ "actionruns.runs": "Nejnovější spuštění",
+ "actionruns.action": "Akce",
+ "actionruns.none": "Zatím nebyla spuštěna žádná akce.",
+ "actionruns.notforthem": "Vyberte počítače, pro které je akce určena (z jejích skupin).",
+ "actionruns.badparams": "Parametry nejsou v mezích, které stav podepisuje.",
+ "actionruns.toooften": "Na jednom z počítačů se akce v této hodině spustila už tolikrát, kolikrát smí.",
+ "actionruns.noaction": "Nejnovější stav firmy takovou akci nemá."
 }

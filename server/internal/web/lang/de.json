@@ -555,5 +555,20 @@
  "actions.remove": "Aus dem nächsten Zustand entfernen",
  "actions.bounds": "Grenzen im Rahmen der Bibliothek, 1 bis 60 Läufe pro Stunde und mindestens eine Auswahl aus jeder Liste.",
  "actions.nogroups": "Wählen Sie die Gruppen, deren Computer sie ausführen dürfen.",
- "actions.notlibrary": "nicht aus der Bibliothek dieses wmanager: sie kann nur entfernt werden"
+ "actions.notlibrary": "nicht aus der Bibliothek dieses wmanager: sie kann nur entfernt werden",
+ "company.actions": "Vorab genehmigte Aktionen: Neustart, Scan, Aktualisierung, mit einem Klick",
+ "actionruns.title": "Vorab genehmigte Aktionen",
+ "actionruns.intro": "Jede Aktion, die der Zustand der Firma nennt, mit einem Klick gestartet, ohne Schlüssel: Ein Computer führt sie nur für seine Gruppen aus, mit Parametern in den im Zustand signierten Grenzen und nicht öfter, als ihre Läufe pro Stunde zulassen.",
+ "actionruns.started": "Gestartet: Die Computer übernehmen sie bei ihrer nächsten Abfrage.",
+ "actionruns.limits": "Läufe pro Stunde auf einem Computer: höchstens %d.",
+ "actionruns.run": "Ausführen",
+ "actionruns.nocomputers": "Kein Computer des Zustands ist in ihren Gruppen.",
+ "actionruns.noactions": "Der Zustand der Firma nennt keine Aktion: Fügen Sie sie auf der Seite „Vorab genehmigte Aktionen“ des nächsten Zustands hinzu und signieren Sie ihn.",
+ "actionruns.runs": "Die neuesten Läufe",
+ "actionruns.action": "Aktion",
+ "actionruns.none": "Noch wurde keine Aktion gestartet.",
+ "actionruns.notforthem": "Wählen Sie Computer, für die die Aktion gilt (in ihren Gruppen).",
+ "actionruns.badparams": "Die Parameter liegen nicht in den Grenzen, die der Zustand signiert.",
+ "actionruns.toooften": "Die Aktion lief auf einem der Computer in dieser Stunde schon so oft, wie sie darf.",
+ "actionruns.noaction": "Der neueste Zustand der Firma hat keine solche Aktion."
 }

@@ -1,0 +1,109 @@
+package agent
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/server/servertest"
+	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
+)
+
+// An action approved in advance, started from the panel without a key: run with its parameters from the verified
+// copy's script; one not for the computer's groups, out of its bounds, or past its runs an hour refused; one request
+// run once.
+func TestActions(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Managed = filepath.Join(t.TempDir(), "managed")
+	run := &fakeRunner{out: []string{"restarting\n"}, code: 0}
+	a.Runner = run
+	now := srv.Now().Truncate(time.Second)
+	script := []byte("shutdown.exe /r /t ($env:WMANAGER_PARAM_DELAY * 60)\r\n")
+	hash := srv.File(acme.admin, acme.id, script)
+	lo, hi := int64(0), int64(60)
+	restart := verify.Action{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"}, RunAs: "system",
+		Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 120}
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{"actions/restart.ps1": hash}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{}, Actions: []verify.Action{restart}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	me := []string{a.Identity.Computer}
+
+	// Started, run once with its parameter, from the copy's script
+	id, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.ActionRun(acme.id, id, a.Identity.Computer); r.Status != "done" || r.Output != "restarting\n" {
+		t.Fatalf("the action's run: %+v", r)
+	}
+	if run.count() != 1 || run.runs[0].Params["delay"] != "5" || string(run.runs[0].Script) != string(script) || run.runs[0].Limit != 2*time.Minute {
+		t.Fatalf("the run: %+v", run.runs)
+	}
+	// The same request again (a hacked server): not run again
+	a.takeActions(ctx, []client.ActionDelivery{{ID: id, Action: "restart", Params: map[string]string{"delay": "5"}}})
+	a.jobsState().wg.Wait()
+	if run.count() != 1 {
+		t.Fatal("a request run twice")
+	}
+
+	// The server refuses what the computer would: out of bounds, not its action
+	if _, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "61"}); err == nil {
+		t.Fatal("out of bounds: started")
+	}
+	if _, err := srv.StartAction(acme.admin, acme.id, "update-now", me, map[string]string{}); err == nil {
+		t.Fatal("an action the state hasn't: started")
+	}
+	// The computer refuses them itself, whatever a server hands it
+	for _, d := range []client.ActionDelivery{
+		{ID: strings.Repeat("1", 32), Action: "restart", Params: map[string]string{"delay": "61"}},
+		{ID: strings.Repeat("2", 32), Action: "restart", Params: map[string]string{"delay": "5", "extra": "x"}},
+		{ID: strings.Repeat("3", 32), Action: "update-now", Params: map[string]string{}},
+	} {
+		a.takeActions(ctx, []client.ActionDelivery{d})
+	}
+	a.jobsState().wg.Wait()
+	if run.count() != 1 {
+		t.Fatal("an action refused ran")
+	}
+	// Its runs an hour (2): the second runs; a third the agent refuses itself, and the server won't start one
+	id2, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.ActionRun(acme.id, id2, a.Identity.Computer); r.Status != "done" || run.count() != 2 {
+		t.Fatalf("the second run: %+v, %d run", r, run.count())
+	}
+	a.takeActions(ctx, []client.ActionDelivery{{ID: strings.Repeat("4", 32), Action: "restart", Params: map[string]string{"delay": "0"}}})
+	a.jobsState().wg.Wait()
+	if run.count() != 2 {
+		t.Fatal("a third run in the hour")
+	}
+	if _, err := srv.StartAction(acme.admin, acme.id, "restart", me, map[string]string{"delay": "1"}); err == nil {
+		t.Fatal("the server started a third this hour")
+	}
+}

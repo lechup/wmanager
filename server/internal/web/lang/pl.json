@@ -555,5 +555,20 @@
  "actions.remove": "Usuń z następnego stanu",
  "actions.bounds": "Granice w zakresie biblioteki, od 1 do 60 uruchomień na godzinę i co najmniej jeden wybór z każdej listy.",
  "actions.nogroups": "Wybierz grupy, których komputery mogą ją uruchomić.",
- "actions.notlibrary": "nie z biblioteki tego wmanagera: można ją tylko usunąć"
+ "actions.notlibrary": "nie z biblioteki tego wmanagera: można ją tylko usunąć",
+ "company.actions": "Akcje zatwierdzone z góry: restart, skan, odświeżenie, jednym kliknięciem",
+ "actionruns.title": "Akcje zatwierdzone z góry",
+ "actionruns.intro": "Każda akcja ze stanu firmy, uruchamiana jednym kliknięciem, bez klucza: komputer uruchamia ją tylko dla swoich grup, z parametrami w granicach podpisanych w stanie i nie częściej, niż pozwala limit na godzinę.",
+ "actionruns.started": "Uruchomiona: komputery wezmą ją przy najbliższym odpytaniu.",
+ "actionruns.limits": "Najwyżej %d uruchomień na godzinę na komputerze.",
+ "actionruns.run": "Uruchom",
+ "actionruns.nocomputers": "Żaden komputer stanu nie jest w jej grupach.",
+ "actionruns.noactions": "Stan firmy nie wymienia żadnej akcji: dodaj je na stronie następnego stanu „Akcje zatwierdzone z góry” i podpisz go.",
+ "actionruns.runs": "Najnowsze uruchomienia",
+ "actionruns.action": "Akcja",
+ "actionruns.none": "Nie uruchomiono jeszcze żadnej akcji.",
+ "actionruns.notforthem": "Wybierz komputery, dla których jest akcja (z jej grup).",
+ "actionruns.badparams": "Parametry wychodzą poza granice podpisane w stanie.",
+ "actionruns.toooften": "Na którymś z komputerów akcja uruchomiła się już tyle razy, ile może w tej godzinie.",
+ "actionruns.noaction": "Najnowszy stan firmy nie ma takiej akcji."
 }

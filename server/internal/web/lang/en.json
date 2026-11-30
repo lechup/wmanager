@@ -555,5 +555,20 @@
  "actions.remove": "Remove it from the next state",
  "actions.bounds": "Bounds within the library's, 1 to 60 runs an hour, and at least one choice of each list.",
  "actions.nogroups": "Choose the groups whose computers may run it.",
- "actions.notlibrary": "not of this wmanager's library: it can only be removed"
+ "actions.notlibrary": "not of this wmanager's library: it can only be removed",
+ "company.actions": "Actions approved in advance: restart, scan, refresh, with one click",
+ "actionruns.title": "Actions approved in advance",
+ "actionruns.intro": "Each action the company's state lists, started with one click, without a key: a computer runs it only for its groups, with parameters within the bounds signed in the state, and no more often than its runs an hour.",
+ "actionruns.started": "Started: the computers take it at their next poll.",
+ "actionruns.limits": "At most %d runs an hour on a computer.",
+ "actionruns.run": "Run it",
+ "actionruns.nocomputers": "No computer of the state is in its groups.",
+ "actionruns.noactions": "The company's state lists no action: add them on the next state's page \"Actions approved in advance\" and sign it.",
+ "actionruns.runs": "The newest runs",
+ "actionruns.action": "Action",
+ "actionruns.none": "No action was started yet.",
+ "actionruns.notforthem": "Choose computers the action is for (in its groups).",
+ "actionruns.badparams": "The parameters aren't within the bounds the state signs.",
+ "actionruns.toooften": "The action ran as often as it may this hour on one of the computers.",
+ "actionruns.noaction": "The company's newest state has no such action."
 }

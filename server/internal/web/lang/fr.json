@@ -555,5 +555,20 @@
  "actions.remove": "Supprimer de l'état suivant",
  "actions.bounds": "Des limites dans celles de la bibliothèque, de 1 à 60 exécutions par heure, et au moins un choix dans chaque liste.",
  "actions.nogroups": "Choisissez les groupes dont les ordinateurs peuvent l'exécuter.",
- "actions.notlibrary": "pas de la bibliothèque de ce wmanager : elle ne peut qu'être supprimée"
+ "actions.notlibrary": "pas de la bibliothèque de ce wmanager : elle ne peut qu'être supprimée",
+ "company.actions": "Actions approuvées à l'avance : redémarrage, analyse, actualisation, en un clic",
+ "actionruns.title": "Actions approuvées à l'avance",
+ "actionruns.intro": "Chaque action que liste l'état de l'entreprise, lancée en un clic, sans clé : un ordinateur ne l'exécute que pour ses groupes, avec des paramètres dans les limites signées dans l'état, et pas plus souvent que ne le permettent ses exécutions par heure.",
+ "actionruns.started": "Lancée : les ordinateurs la prennent à leur prochaine interrogation.",
+ "actionruns.limits": "Exécutions par heure sur un ordinateur : %d au plus.",
+ "actionruns.run": "L'exécuter",
+ "actionruns.nocomputers": "Aucun ordinateur de l'état n'est dans ses groupes.",
+ "actionruns.noactions": "L'état de l'entreprise ne liste aucune action : ajoutez-les sur la page « Actions approuvées à l'avance » de l'état suivant et signez-le.",
+ "actionruns.runs": "Les exécutions les plus récentes",
+ "actionruns.action": "Action",
+ "actionruns.none": "Aucune action n'a encore été lancée.",
+ "actionruns.notforthem": "Choisissez des ordinateurs auxquels l'action est destinée (dans ses groupes).",
+ "actionruns.badparams": "Les paramètres ne sont pas dans les limites que l'état signe.",
+ "actionruns.toooften": "Sur l'un des ordinateurs, l'action s'est déjà exécutée cette heure-ci aussi souvent qu'elle le peut.",
+ "actionruns.noaction": "L'état le plus récent de l'entreprise n'a pas cette action."
 }

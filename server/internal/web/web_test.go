@@ -3588,3 +3588,75 @@ func TestActionsEditor(t *testing.T) {
 		t.Fatalf("removed: %+v %v", d.Actions, d.Files)
 	}
 }
+
+// The actions approved in advance started from the panel: for an administrator, each action of the newest state
+// with the computers it is for; started on the computers chosen with its parameters, refused out of its bounds or
+// for a computer not of its groups; the runs shown to the company's members.
+func TestActionRuns(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+	ctx := context.Background()
+	pcs := []*fakeAgent{newAgent(t, e), newAgent(t, e)}
+	tokOf, err := computers.CreateToken(ctx, e.panel.Store, me, acme, 24*time.Hour, 2, e.clock.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, pc := range pcs {
+		if code, _ := pc.enroll(tokOf, fmt.Sprintf("OFFICE-0%d", i+3), e.clock.now()); code != http.StatusOK {
+			t.Fatalf("enrolling: %d", code)
+		}
+	}
+	h, _ := statements.PutFile(ctx, e.panel.Store, me, acme, []byte("shutdown /r\r\n"))
+	company := hex.EncodeToString(func() []byte { x := first.Hash(); return x[:] }())
+	lo, hi := int64(0), int64(60)
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pcs[0].id, Name: "OFFICE-03", Groups: []string{"office"}},
+			{ID: pcs[1].id, Name: "OFFICE-04", Groups: []string{"finance"}}},
+		Files: map[string]string{"actions/restart.ps1": hex.EncodeToString(h[:])}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{}, Actions: []verify.Action{{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"},
+			RunAs: "system", Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 120}}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("the state: %d %s", code, out)
+	}
+	owner.get("/c/" + acme + "/actions")
+	if !strings.Contains(owner.last, "OFFICE-03") || strings.Contains(owner.last, "OFFICE-04") || !strings.Contains(owner.last, `name="param_delay"`) {
+		t.Fatalf("the action's form: %.3000s", owner.last)
+	}
+	for form, want := range map[string]string{
+		"computers=" + pcs[1].id + "&param_delay=5": "Choose computers the action is for",
+		"computers=" + pcs[0].id + "&param_delay=61": "within the bounds",
+	} {
+		owner.get("/c/" + acme + "/actions")
+		v, _ := url.ParseQuery(form + "&action=restart")
+		if code, _ := owner.post("/c/"+acme+"/actions/run", v); code != http.StatusOK || !strings.Contains(owner.last, want) {
+			t.Errorf("%s: %d", form, code)
+		}
+	}
+	owner.get("/c/" + acme + "/actions")
+	if code, _ := owner.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"5"}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Started") || !strings.Contains(owner.last, "delay=5") || !strings.Contains(owner.last, "waiting") {
+		t.Fatalf("started: %d %.3000s", code, owner.last)
+	}
+	// A person sees the runs, starts none
+	person := e.person(owner, "person@example.com", acme, "person")
+	person.get("/c/" + acme + "/actions")
+	if !strings.Contains(person.last, "delay=5") || strings.Contains(person.last, `name="param_delay"`) {
+		t.Fatal("a person's page")
+	}
+	if code, _ := person.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"5"}}); code != http.StatusForbidden {
+		t.Fatalf("a person starts an action: %d", code)
+	}
+}
