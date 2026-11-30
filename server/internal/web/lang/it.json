@@ -536,5 +536,10 @@
  "jobs.toomany": "Troppe bozze attendono wmanager-sign: firmane o rifiutane prima alcune.",
  "jobs.start": "Inizio",
  "jobs.reloadstopped": "Questa pagina ha smesso di ricaricarsi da sola: ricaricala per vedere di più.",
- "jobs.usernote": "(come l'utente connesso: nella prossima versione)"
+ "jobs.usernote": "(come l'utente connesso: nella prossima versione)",
+ "jobs.stop": "Fermala",
+ "jobs.stopintro": "Un'attività in corso viene terminata solo da un arresto firmato in wmanager-sign: interrompere a metà un aggiornamento del firmware o una modifica del disco fa danni. Su un computer dove non è ancora iniziata, non inizierà.",
+ "jobs.stopdraft": "Prepara la bozza dell'arresto per wmanager-sign",
+ "jobs.stopsaved": "La bozza dell'arresto aspetta wmanager-sign: firmala lì.",
+ "jobs.nostopcomputers": "Scegli i computer su cui fermarla."
 }

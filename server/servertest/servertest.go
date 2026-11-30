@@ -233,6 +233,15 @@ func (s *Server) SubmitJob(account, company string, signed verify.Signed) {
 	s.panel.Hub.Notify(company)
 }
 
+// SubmitStop keeps a stop of one of the company's jobs signed by one of its administrators, and wakes the polls.
+func (s *Server) SubmitStop(account, company string, signed verify.Signed) {
+	s.t.Helper()
+	if err := statements.SubmitStop(context.Background(), s.Store, account, company, signed, ""); err != nil {
+		s.t.Fatal(err)
+	}
+	s.panel.Hub.Notify(company)
+}
+
 // Run is a run of a job on a computer, as the server keeps it.
 type Run struct {
 	Status, Reason, Output string

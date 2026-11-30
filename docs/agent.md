@@ -93,7 +93,7 @@ by another that has the same key enrolled.
 GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin list>&serial=<its serial>
     &held_hash=<the SHA-256 of its statement>
     &applied_admins=<the admin list of the state its verified copy has>&applied_serial=<its serial>
-    &jobs=<the seq of the job handed last>
+    &jobs=<the seq of the job handed last>&stops=<the seq of the stop handed last>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
@@ -288,8 +288,17 @@ for them to tell it ("failed", saying so); a job it couldn't tell of (a crash) i
 (the jobs started are in `jobs.json` until they end). What the computer tells is only shown; it is the signature that the
 agent checks.
 
+**A signed stop** (`wmanager-sign`'s stop of a job on some of its computers; the server keeps one only for a job it
+has): a run still waiting on the server is stopped there at once (not handed); each computer it names is handed it
+at its polls (`"stops"`, after the `seq` asked after), whatever its run's state. The agent checks it against the chain
+(an administrator's stops any job; a person's only the jobs a person of their name signed: `verify.MayStop`) and that
+it names this computer; then a job running is ended (as at its time limit: the script and what it started) and told
+as "stopped", by whom; a job waiting for its place or its start, or not come yet, doesn't run (the stop kept in
+`jobs.json` until its job can't run any more), told as "stopped" too.
+
 **In the panel** (the company's page, "Single jobs"): the company's jobs with how their runs stand; a job's page
-with its runs (status, exit code, time taken, why it was refused or failed, its output) and its script, reloading
+with its runs (status, exit code, time taken, why it was refused or failed, its output), for an administrator a
+stop's draft of those still waiting or running (signed in `wmanager-sign`), and its script, reloading
 itself every 5 seconds while a run waits or runs (until the job's expiry and time limit, and 10 minutes at most: an
 open tab doesn't keep the session for days); and, for an administrator, a new job's draft: computers or groups of
 the newest state (`wmanager-sign` turns a group into its computers when it signs), a script from the library or

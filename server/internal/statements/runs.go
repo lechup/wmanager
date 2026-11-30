@@ -30,6 +30,7 @@ const (
 	RunDone    = "done"    // it ran, exit code 0 or not
 	RunFailed  = "failed"  // it ran out of time, or couldn't be run
 	RunRefused = "refused" // the computer didn't run it: a check failed (the reason says which)
+	RunStopped = "stopped" // a signed stop ended it, or kept it from running
 )
 
 // ErrNoRun is a run that isn't this computer's, or isn't in the state the call needs.
@@ -39,6 +40,48 @@ var ErrNoRun = errors.New("statements: no such run of a job for this computer")
 type Delivery struct {
 	Seq    int64         `json:"seq"`
 	Signed verify.Signed `json:"signed"`
+}
+
+// addStops makes a stop's deliveries, one for each computer it names the company has, and stops the runs of the job
+// still waiting on those (not handed any more; one handed already is the agent's to refuse).
+func addStops(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Stop, hash [32]byte) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO job_stops (company_id, job, computer_id, stop)
+	                           SELECT $1, $2, id, $3 FROM computers WHERE company_id = $1 AND id = ANY($4)
+	                           ON CONFLICT DO NOTHING`, companyID, st.Job, hash[:], st.Computers); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'stopped', ended_at = now(), reason = 'stopped before it started'
+	                        WHERE company_id = $1 AND job = $2 AND computer_id = ANY($3) AND status = 'waiting'`,
+		companyID, st.Job, st.Computers)
+	return err
+}
+
+// WaitingStops are the signed stops naming the computer, after the one it was handed last (after: its seq).
+func WaitingStops(ctx context.Context, s *store.Store, companyID, computerID string, after int64) ([]Delivery, error) {
+	out := []Delivery{}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT s.seq, st.signed FROM job_stops s
+		                            JOIN statements st ON st.company_id = s.company_id AND st.type = 'stop' AND st.hash = s.stop
+		                            WHERE s.company_id = $1 AND s.computer_id = $2 AND s.seq > $3
+		                            ORDER BY s.seq LIMIT $4`, companyID, computerID, after, MaxDelivered)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d Delivery
+			var raw []byte
+			if err := rows.Scan(&d.Seq, &raw); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(raw, &d.Signed); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // addRuns makes the runs of a job being kept, one for each of its computers the company has.
@@ -127,7 +170,7 @@ func RunOutput(ctx context.Context, s *store.Store, companyID, computerID, job, 
 
 // RunEnd is how a run ended, as the computer tells it.
 type RunEnd struct {
-	Status   string `json:"status"`              // RunDone, RunFailed or RunRefused
+	Status   string `json:"status"`              // RunDone, RunFailed, RunRefused or RunStopped
 	ExitCode *int   `json:"exit_code,omitempty"` // when it ran to its end
 	TookMs   int64  `json:"took_ms"`
 	Reason   string `json:"reason,omitempty"` // why it was refused, or failed
@@ -137,9 +180,9 @@ type RunEnd struct {
 // before the server heard it start).
 func EndRun(ctx context.Context, s *store.Store, companyID, computerID, job string, e RunEnd, now time.Time) error {
 	switch e.Status {
-	case RunDone, RunFailed, RunRefused:
+	case RunDone, RunFailed, RunRefused, RunStopped:
 	default:
-		return fmt.Errorf("%w: a run ends done, failed or refused", ErrNoRun)
+		return fmt.Errorf("%w: a run ends done, failed, refused or stopped", ErrNoRun)
 	}
 	if e.TookMs < 0 {
 		e.TookMs = 0

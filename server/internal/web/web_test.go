@@ -2058,6 +2058,41 @@ func TestInstaller(t *testing.T) {
 	if strings.Contains(person.last, `http-equiv="refresh"`) || !strings.Contains(person.last, "stopped reloading itself") {
 		t.Fatal("the page reloads itself for ever")
 	}
+	// A stop's draft, by an administrator, of the runs that may still change
+	if strings.Contains(person.last, "Make the stop") {
+		t.Fatal("a person sees the stop's form")
+	}
+	owner.get("/c/" + acme + "/jobs/" + jobID)
+	if !strings.Contains(owner.last, "Make the stop&#39;s draft") || !strings.Contains(owner.last, `value="`+pc2.id+`" checked`) ||
+		strings.Contains(owner.last, `value="`+pc.id+`" checked`) {
+		t.Fatalf("the stop's form: %.3000s", owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/jobs/"+jobID+"/stop", url.Values{"computers": {pc.id}}); code != http.StatusBadRequest {
+		t.Fatalf("a stop of a run done: %d", code)
+	}
+	owner.get("/c/" + acme + "/jobs/" + jobID)
+	if code, _ := owner.post("/c/"+acme+"/jobs/"+jobID+"/stop", url.Values{}); code != http.StatusOK || !strings.Contains(owner.last, "Choose the computers") {
+		t.Fatalf("a stop of none: %d", code)
+	}
+	if code, _ := owner.post("/c/"+acme+"/jobs/"+jobID+"/stop", url.Values{"computers": {pc2.id}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "The stop&#39;s draft waits") {
+		t.Fatalf("the stop's draft: %d %.2000s", code, owner.last)
+	}
+	drafts, _ = statements.Drafts(context.Background(), e.panel.Store, account, acme)
+	var stopBody string
+	for _, d := range drafts {
+		if d.Type == "stop" {
+			full, _ := statements.DraftBody(context.Background(), e.panel.Store, account, acme, d.ID)
+			stopBody = string(full.Body)
+		}
+	}
+	if stopBody != `{"computers":["`+pc2.id+`"],"job":"`+jobID+`"}` && stopBody != `{"job":"`+jobID+`","computers":["`+pc2.id+`"]}` {
+		t.Fatalf("the stop's draft: %s", stopBody)
+	}
+	person.get("/c/" + acme + "/jobs/" + jobID)
+	if code, _ := person.post("/c/"+acme+"/jobs/"+jobID+"/stop", url.Values{"computers": {pc2.id}}); code != http.StatusForbidden {
+		t.Fatalf("a person's stop: %d", code)
+	}
 	if code, _ := person.get("/c/" + globex + "/jobs/" + jobID); code != http.StatusNotFound {
 		t.Fatalf("a job under another company: %d", code)
 	}

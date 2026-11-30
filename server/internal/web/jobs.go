@@ -61,6 +61,10 @@ type JobPage struct {
 	Refresh      bool // a run waits or runs: the page reloads itself (Next: the reload's count)
 	Next         int
 	Stopped      bool // it reloaded itself MaxReloads times: no more (an open tab doesn't keep the session for days)
+	IsAdmin      bool
+	Stoppable    []JobRunRow // the runs a stop may still change (waiting or running), for an administrator's stop
+	StopSaved    bool        // a stop's draft just made
+	StopError    string
 }
 
 // MaxReloads is how many times a job's page reloads itself (10 minutes): then it says to reload it.
@@ -319,7 +323,8 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		s.internal(w, r, err)
 		return
 	}
-	p := JobPage{Company: c, Job: j, LimitMinutes: j.Limit / 60}
+	p := JobPage{Company: c, Job: j, LimitMinutes: j.Limit / 60, IsAdmin: c.Role == "admin",
+		StopSaved: r.URL.Query().Get("stopsaved") == "1", StopError: r.URL.Query().Get("stoperror")}
 	reloads, _ := strconv.Atoi(r.URL.Query().Get("r"))
 	if h, err := hex.DecodeString(j.Script); err == nil && len(h) == 32 {
 		if text, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h)); err == nil && utf8.Valid(text) {
@@ -356,9 +361,86 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		}
 	}
 	slices.SortStableFunc(p.Runs, func(a, b JobRunRow) int { return strings.Compare(a.Name, b.Name) })
+	for _, ru := range p.Runs {
+		if ru.Status == "waiting" || ru.Status == "running" {
+			p.Stoppable = append(p.Stoppable, ru)
+		}
+	}
+	if p.StopError != "jobs.nostopcomputers" && p.StopError != "jobs.toomany" {
+		p.StopError = ""
+	}
 	if p.Refresh && reloads >= MaxReloads {
 		p.Refresh, p.Stopped = false, true
 	}
 	p.Next = reloads + 1
 	s.render(w, r, http.StatusOK, "job", &ses, Page{Data: p})
+}
+
+// jobStop makes a stop's draft of the job for the computers chosen (those its runs wait or run on), for
+// wmanager-sign: a job running is ended only by a signed stop (killing a firmware update or a disk change midway
+// does harm); one not started yet doesn't run.
+func (s *Server) jobStop(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	if c.Role != "admin" {
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	}
+	id := r.PathValue("job")
+	runs, err := statements.Runs(r.Context(), s.Store, ses.AccountID, c.ID, id, s.Auth.Now())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if len(runs) == 0 {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	may := map[string]bool{}
+	for _, ru := range runs {
+		if ru.Status == "waiting" || ru.Status == "running" {
+			may[ru.Computer] = true
+		}
+	}
+	var chosen []string
+	for _, pc := range r.PostForm["computers"] {
+		if !may[pc] {
+			s.fail(w, r, http.StatusBadRequest, "error.badinput")
+			return
+		}
+		if !slices.Contains(chosen, pc) {
+			chosen = append(chosen, pc)
+		}
+	}
+	back := "/c/" + c.ID + "/jobs/" + id
+	if len(chosen) == 0 {
+		http.Redirect(w, r, back+"?stoperror=jobs.nostopcomputers", http.StatusSeeOther)
+		return
+	}
+	body, err := json.Marshal(map[string]any{"job": id, "computers": chosen})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	switch _, err := statements.SaveDraft(r.Context(), s.Store, ses.AccountID, c.ID, verify.TypeStop, body); {
+	case errors.Is(err, statements.ErrTooMany):
+		http.Redirect(w, r, back+"?stoperror=jobs.toomany", http.StatusSeeOther)
+	case errors.Is(err, statements.ErrNotAdmin), errors.Is(err, statements.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		http.Redirect(w, r, back+"?stopsaved=1", http.StatusSeeOther)
+	}
 }

@@ -407,15 +407,23 @@ type news struct {
 	// Jobs are the signed jobs waiting for the computer, after the one it was handed last (the poll's "jobs"; only
 	// for an agent that says it, which runs them)
 	Jobs []statements.Delivery `json:"jobs,omitzero"`
-	Time time.Time             `json:"time"`
+	// Stops are the signed stops naming the computer, after the one handed last (the poll's "stops")
+	Stops []statements.Delivery `json:"stops,omitzero"`
+	Time  time.Time             `json:"time"`
 }
 
-func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter int64) (news, bool, error) {
+func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter int64) (news, bool, error) {
 	company := c.Company
 	n := news{Lists: []verify.Signed{}}
 	if jobsAfter >= 0 {
 		var err error
 		if n.Jobs, err = statements.WaitingJobs(ctx, a.Store, company, c.ID, jobsAfter, a.Auth.Now()); err != nil {
+			return n, false, err
+		}
+	}
+	if stopsAfter >= 0 {
+		var err error
+		if n.Stops, err = statements.WaitingStops(ctx, a.Store, company, c.ID, stopsAfter); err != nil {
 			return n, false, err
 		}
 	}
@@ -429,7 +437,7 @@ func (a *API) news(ctx context.Context, c computers.Computer, lists int, held ve
 	if n.State, err = statements.NewerThan(ctx, a.Store, company, held); err != nil {
 		return n, false, err
 	}
-	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0, nil
+	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0, nil
 }
 
 // poll answers at once with news for the computer's company, or after PollFor with nothing new.
@@ -447,6 +455,13 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	if q.Has("jobs") {
 		if jobsAfter, err1 = strconv.ParseInt(q.Get("jobs"), 10, 64); err1 != nil || jobsAfter < 0 {
 			fail(w, http.StatusBadRequest, "jobs is a number")
+			return
+		}
+	}
+	stopsAfter := int64(-1)
+	if q.Has("stops") {
+		if stopsAfter, err1 = strconv.ParseInt(q.Get("stops"), 10, 64); err1 != nil || stopsAfter < 0 {
+			fail(w, http.StatusBadRequest, "stops is a number")
 			return
 		}
 	}
@@ -486,7 +501,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter)
+		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter)
 		if err != nil {
 			a.failErr(w, r, err)
 			return

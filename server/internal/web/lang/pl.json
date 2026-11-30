@@ -536,5 +536,10 @@
  "jobs.toomany": "Na wmanager-sign czeka za dużo szkiców: najpierw podpisz albo odrzuć część.",
  "jobs.start": "Start",
  "jobs.reloadstopped": "Ta strona przestała się odświeżać: odśwież ją, by zobaczyć więcej.",
- "jobs.usernote": "(jako zalogowany użytkownik: w następnej wersji)"
+ "jobs.usernote": "(jako zalogowany użytkownik: w następnej wersji)",
+ "jobs.stop": "Zatrzymaj",
+ "jobs.stopintro": "Trwające zadanie kończy tylko zatrzymanie podpisane w wmanager-sign: przerwanie aktualizacji firmware'u albo zmiany dysku w połowie szkodzi. Na komputerze, na którym jeszcze nie ruszyło, nie ruszy.",
+ "jobs.stopdraft": "Zrób szkic zatrzymania dla wmanager-sign",
+ "jobs.stopsaved": "Szkic zatrzymania czeka na wmanager-sign: podpisz go tam.",
+ "jobs.nostopcomputers": "Wybierz komputery, na których je zatrzymać."
 }

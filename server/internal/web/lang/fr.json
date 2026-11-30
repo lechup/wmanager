@@ -536,5 +536,10 @@
  "jobs.toomany": "Trop de brouillons attendent wmanager-sign : signez ou refusez-en d'abord quelques-uns.",
  "jobs.start": "Début",
  "jobs.reloadstopped": "Cette page ne se recharge plus d'elle-même : rechargez-la pour en voir plus.",
- "jobs.usernote": "(en tant qu'utilisateur connecté : dans la prochaine version)"
+ "jobs.usernote": "(en tant qu'utilisateur connecté : dans la prochaine version)",
+ "jobs.stop": "L'arrêter",
+ "jobs.stopintro": "Une tâche en cours n'est terminée que par un arrêt signé dans wmanager-sign : interrompre une mise à jour du firmware ou une modification de disque en plein milieu cause des dégâts. Sur un ordinateur où elle n'a pas commencé, elle ne commencera pas.",
+ "jobs.stopdraft": "Préparer le brouillon de l'arrêt pour wmanager-sign",
+ "jobs.stopsaved": "Le brouillon de l'arrêt attend wmanager-sign : signez-le là.",
+ "jobs.nostopcomputers": "Choisissez les ordinateurs sur lesquels l'arrêter."
 }

@@ -536,5 +536,10 @@
  "jobs.toomany": "Demasiados rascunhos esperam pelo wmanager-sign: assine ou recuse alguns primeiro.",
  "jobs.start": "Início",
  "jobs.reloadstopped": "Esta página deixou de se recarregar sozinha: recarregue-a para ver mais.",
- "jobs.usernote": "(como o utilizador com sessão iniciada: na próxima versão)"
+ "jobs.usernote": "(como o utilizador com sessão iniciada: na próxima versão)",
+ "jobs.stop": "Pará-la",
+ "jobs.stopintro": "Uma tarefa em curso só termina com uma paragem assinada no wmanager-sign: interromper a meio uma atualização de firmware ou uma alteração de disco causa danos. Num computador onde ainda não começou, não começará.",
+ "jobs.stopdraft": "Preparar o rascunho da paragem para o wmanager-sign",
+ "jobs.stopsaved": "O rascunho da paragem aguarda o wmanager-sign: assine-o lá.",
+ "jobs.nostopcomputers": "Escolha os computadores em que pará-la."
 }

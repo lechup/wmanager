@@ -536,5 +536,10 @@
  "jobs.toomany": "Demasiados borradores esperan a wmanager-sign: firme o rechace algunos primero.",
  "jobs.start": "Inicio",
  "jobs.reloadstopped": "Esta página dejó de recargarse sola: recárguela para ver más.",
- "jobs.usernote": "(como el usuario que ha iniciado sesión: en la próxima versión)"
+ "jobs.usernote": "(como el usuario que ha iniciado sesión: en la próxima versión)",
+ "jobs.stop": "Detenerla",
+ "jobs.stopintro": "Una tarea en curso solo termina con una detención firmada en wmanager-sign: interrumpir una actualización de firmware o un cambio de disco a mitad causa daños. En un equipo donde no ha empezado, no empezará.",
+ "jobs.stopdraft": "Preparar el borrador de la detención para wmanager-sign",
+ "jobs.stopsaved": "El borrador de la detención espera a wmanager-sign: fírmelo allí.",
+ "jobs.nostopcomputers": "Elija los equipos en los que detenerla."
 }
