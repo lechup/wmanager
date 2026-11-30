@@ -148,6 +148,10 @@ type Agent struct {
 	Runner Runner
 	// Clock is the agent's time for the jobs' checks (time.Now when nil; tests set it).
 	Clock func() time.Time
+	// SelfUpdate replaces the agent's program with the one at the path given and arranges its restart and check
+	// (winagent); SelfHash is the running program's SHA-256. Without them the agent doesn't update itself.
+	SelfUpdate func(path string, u *Update) error
+	SelfHash   string
 	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
 	releaseFor string
 	releaseAt  time.Time
@@ -370,6 +374,9 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// ErrUpdated ends Run when the agent's program was replaced: the platform starts the new one (stage 6c).
+var ErrUpdated = errors.New("the agent's program was replaced: start it again")
+
 // Run asks for news until ctx ends, and logs what it takes and what it refuses. A state held is applied before
 // each poll while it isn't yet; one that can't be (a file the server withholds, a disk full) is tried again,
 // twice as long after each failure, while the polls go on: a newer state may come in its place.
@@ -402,6 +409,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipLogs(ctx)
 		a.shipInventory(ctx)
 		a.prepareRelease(ctx)
+		if a.prepareSelfUpdate(ctx) {
+			return ErrUpdated // the platform starts the new program
+		}
 		start := time.Now()
 		took, err := a.Step(ctx)
 		var wait time.Duration

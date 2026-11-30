@@ -292,6 +292,12 @@ func (s *Server) ActionFile(account, company, id, computer string) ([]byte, erro
 // name, and its release certificate's SHA-256.
 func (s *Server) Release(tag string) (map[string][]byte, string) {
 	s.t.Helper()
+	return s.ReleaseOf(tag, []byte("MZ the agent of "+tag), []byte("PK the payload of "+tag))
+}
+
+// ReleaseOf keeps a release made here of the agent and the payload's ZIP given, as Release.
+func (s *Server) ReleaseOf(tag string, agentExe, zip []byte) (map[string][]byte, string) {
+	s.t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager release " + tag},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
@@ -299,8 +305,7 @@ func (s *Server) Release(tag string) (map[string][]byte, string) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	files := map[string][]byte{"release-certificate.cer": cert, "wmanager-" + tag + ".zip": []byte("PK the payload of " + tag),
-		"wmanager-agent.exe": []byte("MZ the agent of " + tag)}
+	files := map[string][]byte{"release-certificate.cer": cert, "wmanager-" + tag + ".zip": zip, "wmanager-agent.exe": agentExe}
 	var sums strings.Builder
 	for _, name := range []string{"release-certificate.cer", "wmanager-" + tag + ".zip", "wmanager-agent.exe"} {
 		h := sha256.Sum256(files[name])

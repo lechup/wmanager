@@ -83,6 +83,23 @@ func (a *Agent) prepareRelease(ctx context.Context) {
 }
 
 func (a *Agent) fetchRelease(ctx context.Context, st *verify.State, ver verify.GroupVersion) error {
+	if err := a.fetchReleaseFile(ctx, st, ver, ReleaseZip(ver.Name)); err != nil {
+		return err
+	}
+	// The releases of versions before go: one is kept, the state's
+	entries, _ := os.ReadDir(filepath.Join(a.Dir, ReleasesFolder))
+	for _, e := range entries {
+		if e.Name() != ver.Name {
+			os.RemoveAll(filepath.Join(a.Dir, ReleasesFolder, e.Name()))
+		}
+	}
+	return nil
+}
+
+// fetchReleaseFile fetches a file of the version's release into ReleasesFolder\<tag>\, kept only when the release
+// certificate is the one the state names, SHA256SUMS is signed with its key, and the file is the one the state and
+// SHA256SUMS name.
+func (a *Agent) fetchReleaseFile(ctx context.Context, st *verify.State, ver verify.GroupVersion, file string) error {
 	small := map[string][]byte{}
 	for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig", "release-certificate.cer"} {
 		var b bytes.Buffer
@@ -99,9 +116,9 @@ func (a *Agent) fetchRelease(ctx context.Context, st *verify.State, ver verify.G
 	if err != nil {
 		return err
 	}
-	zip, want := ReleaseZip(ver.Name), ver.Files[ReleaseZip(ver.Name)]
-	if sums[zip] != want {
-		return errors.New("the release's SHA256SUMS doesn't name the ZIP the state names")
+	zip, want := file, ver.Files[file]
+	if want == "" || sums[zip] != want {
+		return fmt.Errorf("the release's SHA256SUMS doesn't name the %s the state names", file)
 	}
 	dir := filepath.Join(a.Dir, ReleasesFolder, ver.Name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -118,21 +135,11 @@ func (a *Agent) fetchRelease(ctx context.Context, st *verify.State, ver verify.G
 		err = cerr
 	}
 	if err == nil && hex.EncodeToString(h.Sum(nil)) != want {
-		err = errors.New("the ZIP the server sent isn't the one the state names")
+		err = fmt.Errorf("the %s the server sent isn't the one the state names", file)
 	}
 	if err != nil {
 		os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, releasePath(a.Dir, ver.Name)); err != nil {
-		return err
-	}
-	// The releases of versions before go: one is kept, the state's
-	entries, _ := os.ReadDir(filepath.Join(a.Dir, ReleasesFolder))
-	for _, e := range entries {
-		if e.Name() != ver.Name {
-			os.RemoveAll(filepath.Join(a.Dir, ReleasesFolder, e.Name()))
-		}
-	}
-	return nil
+	return os.Rename(tmp, filepath.Join(dir, file))
 }

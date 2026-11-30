@@ -433,6 +433,22 @@ One that doesn't check is tried again an hour later (the log says why). `wmanage
 one before (`lib\SelfUpdate.ps1`: unpacked, the new version's `Update-Packages.ps1 -SelfInstall` copies itself in),
 the version named in its logs.
 
+**The agent itself.** When the state names another agent than the one running (its SHA-256), the agent fetches it
+the same way and checks it the same three ways, then records the update (`update.json`: from, to, the version, a
+deadline 10 minutes on, "trying") and puts it in place: on Windows the new program is copied beside the running one,
+the running one renamed aside (`wmanager-agent.old.exe`; Windows lets a running program's file be renamed, not
+overwritten), the new one renamed into its place, and a scheduled task made (`\wmanager\wmanager-agent-rollback`,
+SYSTEM, after the deadline and at a start of the computer) that runs the old program's `update-check`. Then the
+service ends and Windows starts it again a minute later (its recovery): the new program.
+
+The new program checks itself at its start, before anything else: it started (its key, its folder, its record), it
+verifies the state applied, and the payload reads the state through it (`Get-WmAgentView`, when the payload is
+there). Reaching the server is not part of it, so a server can't cause a rollback (docs/architecture.md). Passed,
+the update is done: the task and the old program go. Failed, it puts the old program back at once and ends, and
+Windows starts the old one. One that doesn't start or hangs is put back by the task after the deadline (the service
+stopped, the programs swapped back, the service started). Either way the record says "failed" and why, and that
+version's agent isn't tried again until the state names another. `wmanager-agent uninstall` removes the task too.
+
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the

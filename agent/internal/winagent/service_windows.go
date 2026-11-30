@@ -174,6 +174,7 @@ func Install(self *os.File) error {
 
 // Uninstall stops and removes the service, and the program in Program Files (at the next restart when it runs).
 func Uninstall() error {
+	removeRollback() // an update under way: its task goes with the service
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("the service manager: %w", err)
@@ -331,12 +332,23 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		log.Warn("no inventory file", "err", err)
 	}
 	a.Runner = &JobRunner{Dir: a.Dir} // the signed jobs
+	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
+	// the service again, the old one
+	if a.SelfHash, err = SelfHash(); err != nil {
+		log.Warn("the program's own hash: it doesn't update itself", "err", err)
+	} else {
+		a.SelfUpdate = SelfUpdate
+	}
+	if CheckUpdate(a, log) {
+		return true, 4
+	}
 	log.Info("started", "server", a.Identity.Server, "computer", a.Identity.Computer, "lists", len(a.Held.Lists),
-		"serial", a.Held.Serial)
+		"serial", a.Held.Serial, "program", a.SelfHash)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
-	go func() { a.Run(ctx); close(done) }()
+	var runErr error
+	go func() { runErr = a.Run(ctx); close(done) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for {
 		select {
@@ -355,6 +367,10 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				return false, 0
 			}
 		case <-done:
+			if errors.Is(runErr, agent.ErrUpdated) { // ended for Windows to start it again (its recovery): the new program
+				log.Info("the agent's program is replaced: Windows starts the service again")
+				return true, 5
+			}
 			log.Error("the agent ended")
 			return true, 3
 		}

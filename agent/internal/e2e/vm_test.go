@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -605,6 +606,66 @@ foreach ($to in @(@($u.Host, $u.Port), @('1.1.1.1', 443))) {
 		if !slices.Contains(names, want) {
 			t.Fatalf("the bundle has no %s: %v", want, names)
 		}
+	}
+
+	// The agent's own update (6c): the state names a release's agent (another build of it), which passes its check
+	// on the computer and stays; then one that fails it (failUpdateCheck), which is put back and not tried again
+	buildAgent := func(fail string) []byte {
+		out := filepath.Join(work, "agent-"+fail+".exe")
+		b := exec.Command("go", "build", "-ldflags", "-X github.com/lechup/wmanager/agent/internal/winagent.failUpdateCheck="+fail,
+			"-o", out, "./agent/cmd/wmanager-agent")
+		b.Dir, b.Env = root, append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
+		if o, err := b.CombinedOutput(); err != nil {
+			t.Fatalf("build: %v %s", err, o)
+		}
+		exe, _ := os.ReadFile(out)
+		return exe
+	}
+	hashOf := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	updateTo := func(serial int64, tag string, exe []byte) {
+		rel, releaseCert := srv.ReleaseOf(tag, exe, []byte("PK the payload of "+tag))
+		raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+			Company: companyHex, Admins: 1, Serial: serial, Server: srv.URL, Release: releaseCert, Settings: settings,
+			Computers: []verify.Computer{{ID: computer, Name: "WM-TEST", Groups: []string{"office"}}},
+			Files:     map[string]string{"choco-reqs.txt": list, "groups/office/scripts/10-hello.ps1": script},
+			Version: verify.Version{Name: tag, Files: map[string]string{"wmanager-" + tag + ".zip": hashOf(rel["wmanager-"+tag+".zip"]),
+				"wmanager-agent.exe": hashOf(exe)}},
+			Secrets: map[string]string{"Wifi": verify.SecretHash(companyHex, "Wifi", wifiSalt, []byte("wifi-from-the-state"))},
+			Actions: []verify.Action{}})
+		st, _ = key.SignStatement(raw, softkey.Options{})
+		srv.SubmitStateSecrets(admin, company, st, []servertest.Secret{{Name: "Wifi", Salt: wifiSalt, Value: []byte("wifi-from-the-state")}})
+	}
+	program := `$u = Get-Content "$env:ProgramData\wmanager\state\agent\update.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+		"program=" + (Get-FileHash 'C:\Program Files\wmanager\wmanager-agent.exe' -Algorithm SHA256).Hash.ToLower()
+		"state=$($u.state) to=$($u.to) why=$($u.why)"
+		"task=" + [bool](Get-ScheduledTask -TaskPath '\wmanager\' -TaskName 'wmanager-agent-rollback' -ErrorAction SilentlyContinue)`
+	waitFor := func(what string, done func(string) bool) string {
+		t.Helper()
+		var out string
+		for i := 0; i < 100; i++ { // a poll, the swap, Windows starting the service again a minute later, the check
+			if out = ssh(program); done(out) {
+				return out
+			}
+			time.Sleep(6 * time.Second)
+		}
+		t.Fatalf("%s:\n%s", what, out)
+		return out
+	}
+	good, bad := buildAgent("0"), buildAgent("1")
+	updateTo(7, "v9.0.0", good)
+	out = waitFor("the update to a release's agent", func(o string) bool {
+		return strings.Contains(o, "program="+hashOf(good)) && strings.Contains(o, "state=passed") && strings.Contains(o, "task=False")
+	})
+	t.Logf("updated:\n%s", out)
+	updateTo(8, "v9.0.1", bad)
+	out = waitFor("an agent that fails its check put back", func(o string) bool {
+		return strings.Contains(o, "program="+hashOf(good)) && strings.Contains(o, "state=failed to="+hashOf(bad)) &&
+			strings.Contains(o, "on purpose") && strings.Contains(o, "task=False")
+	})
+	t.Logf("put back:\n%s", out)
+	time.Sleep(2 * time.Minute) // a few polls: not tried again
+	if out = ssh(program); !strings.Contains(out, "program="+hashOf(good)) || !strings.Contains(out, "state=failed") {
+		t.Fatalf("a version that failed tried again:\n%s", out)
 	}
 
 	if !strings.Contains(libThere, "True") {
