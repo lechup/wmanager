@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1 (the company's state, group scripts and jobs).
 @{
 
-    'managed.groups_unknown_key'         = "groups.psd1: unknown key '{0}' (allowed: Default, Computers)"
-    'managed.groups_computers_not_table' = "groups.psd1: Computers must be a table @{{ 'NAME' = @('group') }}"
-    'managed.groups_empty_computer'      = 'groups.psd1: empty computer name'
-    'managed.groups_bad_group'           = "groups.psd1: invalid group name '{0}'"
 
     'managed.common_list'                = 'common list'
     'managed.package_group_replaces'     = 'Package {0}: the entry of group {1} replaces the entry of the common list.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Job {0}: ended with exit code {1}.'
     'managed.job_done'                   = 'Job {0}: done.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1: unknown key ''{0}'' (allowed: Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1: {0} is missing (a version needs Version, Url and Sha256)'
-    'managed.version_bad_tag'          = 'version.psd1: {0} is not a wmanager release such as v0.2.0: {1}'
-    'managed.version_bad_url'          = 'version.psd1: {0} must be an https:// address or a path (C:\..., \\server\share\...): {1}'
-    'managed.version_bad_hash'         = 'version.psd1: {0} is not a SHA256 (64 hexadecimal digits)'
-    'managed.version_bad_group'        = 'version.psd1: invalid group name in Groups: ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1: Groups must give each group its own Version, Url and Sha256'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets: ''{0}'' is not a secret''s name (letters, digits and _, starting with a letter, at most 64)'

@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# CI: checks examples/selfhosted end to end with Docker: init, two companies, docker compose up (certificates of
-# Caddy's own instead of Let's Encrypt), then the logins and the tenants as the computers and tools/wm.ps1 meet them
-# (a write token only sends, a read token only reads and can't delete, a company sees only its own lines, a wrong login
-# and other paths are refused), the management sources (each company's computers read only theirs, with its header,
-# GET only, no listing, no way out with ..), and Grafana: the data source of each company reads its tenant only, the
-# dashboard and the alert rules are provisioned. And wmanager-server: built from this repository, behind Caddy, with its
-# PostgreSQL roles; the owner made with selfhosted.sh, a sign-in, its headers, the audit heads in Loki, a backup and a
-# restore.
+# CI: checks examples/selfhosted end to end with Docker: init, two companies of wmanager-server, docker compose up
+# (certificates of Caddy's own instead of Let's Encrypt), then the tenants as the server fills them (each company's
+# lines in the tenant of its id) and Grafana: the data source of each company reads its tenant only, the dashboards and
+# the alert rules are provisioned. And wmanager-server: built from this repository, behind Caddy, with its PostgreSQL
+# roles; the owner made with selfhosted.sh, a sign-in, its headers, the audit heads in Loki, a backup and a restore.
 #
 # Usage: tests/ci/check-selfhosted.sh            (needs docker with compose, curl, openssl and python3)
 set -euo pipefail
@@ -36,106 +33,51 @@ http_port=$(free_port)
 https_port=$(free_port)
 export CADDY_HTTP_PORT=$http_port CADDY_HTTPS_PORT=$https_port CADDY_GLOBAL=local_certs
 export PANEL_PORT_SUFFIX=":$https_port" WMANAGER_LOKI_HEAD_EVERY=3s
-LOKI_DOMAIN=loki.localhost GRAFANA_DOMAIN=grafana.localhost PANEL_DOMAIN=panel.localhost ACME_EMAIL=ci@example.test \
+GRAFANA_DOMAIN=grafana.localhost PANEL_DOMAIN=panel.localhost ACME_EMAIL=ci@example.test \
     ./selfhosted.sh init
 [[ $(stat -c %a secrets) == 700 ]] || { echo "ERROR: secrets/ can be opened by others" >&2; exit 1; }
 for f in postgres-password owner-password server-password database-url migrate-database-url grafana-db-password; do
     [[ -s secrets/$f && $(stat -c %a "secrets/$f") == 444 ]] || { echo "ERROR: secrets/$f missing or not 444" >&2; exit 1; }
     grep -qF "$(cat "secrets/$f")" .env && { echo "ERROR: secrets/$f is in .env" >&2; exit 1; }
 done
-./selfhosted.sh add-company acme > acme.txt
-./selfhosted.sh add-company globex > globex.txt
-# A company of wmanager-server: its tenant is its id there, as the panel gives it (here in capitals: kept in lower case)
-initech_id=0c000000-0000-4000-8000-0000000000aa
-./selfhosted.sh add-company initech "${initech_id^^}" > initech.txt
+grep -q '^LOKI_DOMAIN=' .env && { echo "ERROR: init asked for a name for Loki, which isn't served" >&2; exit 1; }
+# Companies of wmanager-server: the tenant is the id there, as the panel gives it (in capitals: kept in lower case)
+acme_id=0c000000-0000-4000-8000-0000000000aa
+globex_id=0c000000-0000-4000-8000-0000000000bb
+./selfhosted.sh add-company acme "${acme_id^^}" > acme.txt
+./selfhosted.sh add-company globex "$globex_id" > globex.txt
 ./selfhosted.sh list | tee list.txt
-grep -qx "initech $initech_id" caddy/tenants && [[ $(wc -l < caddy/push-users) == 2 && ! -e caddy/sources/initech.caddy ]] &&
-    ! grep -q LokiToken initech.txt && grep -q 'initech .*of wmanager-server' list.txt ||
-    { cat initech.txt caddy/tenants; echo "ERROR: add-company with an id made logins or a source, or no tenant of the id" >&2; exit 1; }
-! ./selfhosted.sh source initech 2>/dev/null && ! ./selfhosted.sh add-company other "$initech_id" 2>/dev/null &&
-    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null ||
-    { echo "ERROR: a source for a company of the server, a tenant taken twice, or a bad id was taken" >&2; exit 1; }
-token() { sed -n "s/^  LokiToken //p" "$1"; }
-reader() { sed -n 's/^Read-only, for .*question): //p' "$1"; }
-user() { sed -n "s/^  LokiUser  //p" "$1"; }
-acme_user=$(user acme.txt); acme_write=$(token acme.txt); acme_read=$(reader acme.txt)
-globex_user=$(user globex.txt); globex_write=$(token globex.txt); globex_read=$(reader globex.txt)
-[[ $acme_user == 1001 && $globex_user == 1002 && -n $acme_write && -n $acme_read && $acme_write != "$acme_read" ]] ||
-    { cat acme.txt globex.txt; echo "ERROR: add-company didn't give the tenants and tokens" >&2; exit 1; }
-grep -q "$acme_write" caddy/push-users && { echo "ERROR: a token is kept in the clear" >&2; exit 1; }
-header() { sed -n "s/^  AuthHeader //p" "$1"; }
-acme_header=$(header acme.txt); globex_header=$(header globex.txt)
-[[ $acme_header == Basic\ * && $globex_header == Basic\ * && $acme_header != "$globex_header" ]] ||
-    { echo "ERROR: add-company didn't give the source logins" >&2; exit 1; }
-[[ $(./selfhosted.sh address acme) == $'source https://loki.localhost/source/acme\nfolder sources/acme' ]] ||
-    { ./selfhosted.sh address acme; echo "ERROR: address doesn't say where acme's source is" >&2; exit 1; }
-# What tools/wm.ps1 sync would have sent (rsync into the folder "address" names)
-printf '@{ Serial = 7 }\r\n' > sources/acme/manifest.psd1
-mkdir -p sources/acme/groups/all && printf 'Write-Output 1\r\n' > sources/acme/groups/all/job.ps1
-printf '@{ Serial = 3 }\r\n' > sources/globex/manifest.psd1
+grep -qx "acme $acme_id" companies && grep -q "^acme .*Loki tenant $acme_id" list.txt ||
+    { cat acme.txt companies list.txt; echo "ERROR: add-company didn't keep the tenant of the id" >&2; exit 1; }
+! ./selfhosted.sh add-company other 2>/dev/null && ! ./selfhosted.sh add-company other "$acme_id" 2>/dev/null &&
+    ! ./selfhosted.sh add-company other 0c000000-0000-4000-8000 2>/dev/null && ! ./selfhosted.sh add-company ACME "$globex_id" 2>/dev/null ||
+    { echo "ERROR: a company without an id, a tenant taken twice, a bad id or a name taken twice was taken" >&2; exit 1; }
+# An older kit's list, in caddy/, is taken over
+mkdir -p caddy && mv companies caddy/tenants && ./selfhosted.sh list > /dev/null
+[[ -f companies && ! -e caddy/tenants ]] || { echo "ERROR: the list in caddy/ wasn't taken over" >&2; exit 1; }
 
 docker compose -p "$project" up -d --build
-loki() { curl -sk --resolve "loki.localhost:$https_port:127.0.0.1" "$@"; }
 grafana() { curl -sk --resolve "grafana.localhost:$https_port:127.0.0.1" "$@"; }
-for _ in $(seq 1 120); do
-    [[ $(loki -o /dev/null -w '%{http_code}' "https://loki.localhost:$https_port/loki/api/v1/labels" -u "$acme_user:$acme_read") == 200 ]] && break
-    sleep 1
-done
+inside() { docker compose -p "$project" exec -T grafana wget -qO- "$@"; }   # from Grafana's container, as the server
+for _ in $(seq 1 120); do [[ $(inside http://loki:3100/ready 2>/dev/null) == ready ]] && break; sleep 1; done
 for _ in $(seq 1 120); do grafana -f "https://grafana.localhost:$https_port/api/health" >/dev/null 2>&1 && break; sleep 1; done
 
-push() {   # <user:token> <host label>: one line, as Send-WmLokiLog sends it; prints the HTTP status
+push() {   # <tenant> <host label>: one line, as wmanager-server passes a computer's to the tenant of its company's id
     local ns
     ns=$(python3 -c 'import time; print(int(time.time() * 1e9))')
-    loki -o /dev/null -w '%{http_code}' -u "$1" -H 'Content-Type: application/json' \
-        --data "{\"streams\":[{\"stream\":{\"service_name\":\"wmanager\",\"host\":\"$2\",\"job\":\"update\",\"level\":\"info\"},\"values\":[[\"$ns\",\"End: warnings 0, errors 0.\"]]}]}" \
-        "https://loki.localhost:$https_port/loki/api/v1/push"
+    inside --header "X-Scope-OrgID: $1" --header 'Content-Type: application/json' \
+        --post-data "{\"streams\":[{\"stream\":{\"service_name\":\"wmanager\",\"host\":\"$2\",\"job\":\"update\",\"level\":\"info\"},\"values\":[[\"$ns\",\"End: warnings 0, errors 0.\"]]}]}" \
+        http://loki:3100/loki/api/v1/push >/dev/null
 }
-hosts() {   # <user:token>: the hosts that user's tenant has
-    loki -u "$1" "https://loki.localhost:$https_port/loki/api/v1/label/host/values" |
-        python3 -c 'import json, sys; d = json.load(sys.stdin); print(",".join(sorted(d.get("data") or [])))' 2>/dev/null
-}
-code() { loki -o /dev/null -w '%{http_code}' "$@"; }
-
-# --- Loki through Caddy: the logins --------------------------------------------------------------------------
-[[ $(push "$acme_user:$acme_write" office-acme) == 204 ]] && ok 'a computer of acme sends with its write token' || fail 'acme write token sends'
-[[ $(push "$globex_user:$globex_write" office-globex) == 204 ]] && ok 'a computer of globex sends' || fail 'globex sends'
-[[ $(push "$acme_user:$acme_read" office-acme) == 401 ]] && ok 'a read token does not send' || fail 'a read token sends'
-[[ $(push "$acme_user:wrong" office-acme) == 401 ]] && ok 'a wrong token does not send' || fail 'a wrong token sends'
-[[ $(push "$globex_user:$acme_write" office-acme) == 401 ]] && ok "acme's token is not globex's login" || fail "acme's token works as globex"
-[[ $(code -u "$acme_user:$acme_write" "https://loki.localhost:$https_port/loki/api/v1/labels") == 401 ]] && ok 'a write token does not read' || fail 'a write token reads'
-[[ $(code -u "$acme_user:$acme_read" -X POST "https://loki.localhost:$https_port/loki/api/v1/delete?query=%7Bhost%3D%22office-acme%22%7D&start=1") == 404 ]] &&
-    ok 'a read token does not delete' || fail 'a read token reaches the delete API'
-[[ $(code -u "$acme_user:$acme_read" -X POST --data 'query={host="office-acme"}' "https://loki.localhost:$https_port/loki/api/v1/query") == 404 ]] &&
-    ok 'reading is GET only' || fail 'reading takes POST'
-[[ $(code "https://loki.localhost:$https_port/") == 404 ]] && ok 'nothing else is served' || fail 'other paths answer'
-# What wmanager-server passes on for a computer of initech: in the tenant of initech's id, from inside (no login)
-ns=$(python3 -c 'import time; print(int(time.time() * 1e9))')
-docker compose -p "$project" exec -T grafana wget -qO- --header "X-Scope-OrgID: $initech_id" --header 'Content-Type: application/json' \
-    --post-data "{\"streams\":[{\"stream\":{\"service_name\":\"wmanager\",\"host\":\"office-initech\",\"job\":\"update\",\"level\":\"info\"},\"values\":[[\"$ns\",\"End: warnings 0, errors 0.\"]]}]}" \
-    http://loki:3100/loki/api/v1/push >/dev/null && ok "the server's way: a line in the tenant of initech's id" || fail "a line in initech's tenant"
+push "$acme_id" office-acme && push "$globex_id" office-globex && ok "the server's way: a line in the tenant of each company's id" ||
+    fail 'lines in the tenants'
 sleep 2
-[[ $(hosts "$acme_user:$acme_read") == office-acme ]] && ok 'acme reads only its own computers (tools/wm.ps1 status)' || fail "acme reads $(hosts "$acme_user:$acme_read")"
-[[ $(hosts "$globex_user:$globex_read") == office-globex ]] && ok 'globex reads only its own' || fail "globex reads $(hosts "$globex_user:$globex_read")"
-
-# --- The management sources, as the computers read them (Management.Source and AuthHeader) ---------------------
-src="https://loki.localhost:$https_port/source"
-[[ $(loki -H "Authorization: $acme_header" "$src/acme/manifest.psd1") == $'@{ Serial = 7 }\r' ]] &&
-    ok "acme's computers read its source, byte for byte" || fail "acme's source with its header"
-[[ $(code -H "Authorization: $acme_header" "$src/acme/groups/all/job.ps1") == 200 ]] && ok 'and the files under it' || fail 'a file in a subfolder'
-[[ $(code "$src/acme/manifest.psd1") == 401 ]] && ok 'not without the header' || fail 'the source without a login'
-[[ $(code -H "Authorization: $globex_header" "$src/acme/manifest.psd1") == 401 ]] && ok "not with globex's header" || fail "globex reads acme's source"
-[[ $(code -H "Authorization: $acme_header" "$src/globex/manifest.psd1") == 401 ]] && ok "acme's header doesn't read globex's" || fail "acme reads globex's source"
-[[ $(code --path-as-is -H "Authorization: $acme_header" "$src/acme/../globex/manifest.psd1") != 200 ]] && ok 'no way out of the folder with ..' || fail 'acme reaches globex with ..'
-[[ $(code -H "Authorization: $acme_header" "$src/acme/") == 404 ]] && ok 'no folder listing' || fail 'a folder is listed'
-[[ $(code -H "Authorization: $acme_header" -X PUT --data x "$src/acme/manifest.psd1") == 404 ]] && ok 'reading only (GET)' || fail 'the source takes PUT'
-[[ $(code -H "Authorization: $acme_header" "$src/nobody/manifest.psd1") == 404 ]] && ok 'no other company' || fail 'an unknown company answers'
-[[ $(code -u "$acme_user:$acme_read" "$src/acme/manifest.psd1") == 401 ]] && ok "Loki's read token is not the source login" || fail 'the Loki token reads the source'
 
 # --- Grafana ---------------------------------------------------------------------------------------------------
 password=$(sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' .env)
 g() { grafana -u "admin:$password" -H 'Content-Type: application/json' "$@"; }
 ds=$(g "https://grafana.localhost:$https_port/api/datasources")
-echo "$ds" | grep -q '"uid":"loki-acme"' && echo "$ds" | grep -q '"uid":"loki-globex"' && echo "$ds" | grep -q '"uid":"loki-initech"' &&
+echo "$ds" | grep -q '"uid":"loki-acme"' && echo "$ds" | grep -q '"uid":"loki-globex"' &&
     ok 'a data source per company' || fail "data sources: $ds"
 count_in() {   # <data source uid> <host>: how many lines of that host it reads in the last hour
     g -X POST "https://grafana.localhost:$https_port/api/ds/query" --data \
@@ -147,15 +89,14 @@ values = [v for f in d["results"]["A"].get("frames", []) for v in (f["data"]["va
 print(int(sum(values)) if values else 0)'
 }
 [[ $(count_in loki-acme office-acme) -ge 1 ]] && ok "Grafana reads acme's lines through acme's data source" || fail "acme's data source reads $(count_in loki-acme office-acme)"
-[[ $(count_in loki-globex office-acme) == 0 ]] && ok "globex's data source doesn't see acme's computers" || fail "globex sees acme"
-[[ $(count_in loki-initech office-initech) -ge 1 ]] && ok "initech's data source reads the tenant of its id" || fail "initech's data source reads $(count_in loki-initech office-initech)"
-[[ $(count_in loki-acme office-initech) == 0 && $(count_in loki-initech office-acme) == 0 ]] &&
-    ok "initech's lines and acme's stay apart" || fail "initech and acme see each other"
+[[ $(count_in loki-globex office-globex) -ge 1 ]] && ok "and globex's through globex's" || fail "globex's data source reads $(count_in loki-globex office-globex)"
+[[ $(count_in loki-acme office-globex) == 0 && $(count_in loki-globex office-acme) == 0 ]] &&
+    ok "acme's lines and globex's stay apart" || fail "acme and globex see each other"
 [[ $(g -o /dev/null -w '%{http_code}' "https://grafana.localhost:$https_port/api/dashboards/uid/wmanager") == 200 ]] && ok 'the dashboard is there' || fail 'no dashboard'
 rules=$(g "https://grafana.localhost:$https_port/api/v1/provisioning/alert-rules")
 n=$(echo "$rules" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))')
-want=$(( 3 * $(grep -c -- '- alert:' ../grafana/wmanager-alerts.yaml) + 1 ))   # and wmanager-server's computers
-[[ $n == "$want" ]] && ok "the alert rules of the three companies, and of the computers ($n)" || fail "alert rules: $n, not $want"
+want=$(( 2 * $(grep -c -- '- alert:' ../grafana/wmanager-alerts.yaml) + 1 ))   # and wmanager-server's computers
+[[ $n == "$want" ]] && ok "the alert rules of the two companies, and of the computers ($n)" || fail "alert rules: $n, not $want"
 echo "$rules" | grep -q '"uid":"wmanager-computers-silent"' && ok "the rule of the computers' last contact" || fail 'no rule of the computers'
 # wmanager-server's database through Grafana's own role: the computers' last contact, and nothing else
 sql() {   # <SQL>: the answer of Grafana's data source of wmanager-server's database

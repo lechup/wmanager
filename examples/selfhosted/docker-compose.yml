@@ -3,16 +3,18 @@
 # repository):
 #   ./selfhosted.sh init                  the names, the e-mail for the certificates, the passwords (again after an
 #                                         update of the kit: it adds what a newer kit needs)
-#   ./selfhosted.sh add-company <name>    a Loki tenant for the company, its logins, a Grafana data source and alerts,
-#                                         a place for its management source
 #   docker compose up -d --build
 #   ./selfhosted.sh create-owner <e-mail> the owner of wmanager-server (asks for the password)
-# Caddy gets the certificates (Let's Encrypt) and checks the logins; Loki keeps each company apart (a tenant each).
+#   ./selfhosted.sh add-company <name> <id>
+#                                         a company of the server in Grafana: its Loki tenant, a data source, alerts
+# Caddy gets the certificates (Let's Encrypt); Loki keeps each company apart (a tenant each), and only the server
+# writes to it.
 #
 # Networks keep the parts apart: only Caddy reaches wmanager-server (network "front", where Caddy has the fixed
 # address the server trusts for X-Forwarded-For); only the server and its migrations reach PostgreSQL ("data", no way
 # out); Grafana reaches PostgreSQL alone, with a role that reads the computers' last contact ("monitor", no way out);
-# the server reaches Loki for the audit heads ("heads", no way out); Caddy, Loki and Grafana share "logs".
+# the server reaches Loki for the computers' logs and the audit heads ("heads", no way out); Caddy reaches Grafana, and
+# Grafana Loki, on "logs".
 # The migrations run once at each start, as the owner of the tables, in a container of their own: the server never
 # holds that password.
 services:
@@ -27,15 +29,12 @@ services:
         ipv4_address: 172.31.250.2
       logs: {}
     environment:
-      LOKI_DOMAIN: ${LOKI_DOMAIN}
       GRAFANA_DOMAIN: ${GRAFANA_DOMAIN}
       PANEL_DOMAIN: "${PANEL_DOMAIN:?PANEL_DOMAIN is not in .env - run ./selfhosted.sh init after updating the kit}"
       ACME_EMAIL: ${ACME_EMAIL}
       CADDY_GLOBAL: ${CADDY_GLOBAL:-}   # local_certs: certificates of Caddy's own (a test without public names)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./caddy:/etc/caddy/companies:ro
-      - ./sources:/srv/sources:ro        # the companies' management sources (tools/wm.ps1 sync sends them here)
       - caddy-data:/data
   loki:
     image: grafana/loki:3.3.2

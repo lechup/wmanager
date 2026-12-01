@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1: the company's state, group scripts and jobs (Italian).
 @{
 
-    'managed.groups_unknown_key'         = 'groups.psd1: chiave sconosciuta ''{0}'' (consentite: Default, Computers)'
-    'managed.groups_computers_not_table' = 'groups.psd1: Computers deve essere una tabella @{{ ''NOME'' = @(''gruppo'') }}'
-    'managed.groups_empty_computer'      = 'groups.psd1: nome del computer vuoto'
-    'managed.groups_bad_group'           = 'groups.psd1: nome del gruppo ''{0}'' non valido'
 
     'managed.common_list'                = 'elenco comune'
     'managed.package_group_replaces'     = 'Pacchetto {0}: la voce del gruppo {1} sostituisce quella dell''elenco comune.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Job {0}: terminato con codice di uscita {1}.'
     'managed.job_done'                   = 'Job {0}: completato.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1: chiave sconosciuta ''{0}'' (consentite: Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1: manca {0} (una versione richiede Version, Url e Sha256)'
-    'managed.version_bad_tag'          = 'version.psd1: {0} non è una versione di wmanager come v0.2.0: {1}'
-    'managed.version_bad_url'          = 'version.psd1: {0} deve essere un indirizzo https:// o un percorso (C:\..., \\server\condivisione\...): {1}'
-    'managed.version_bad_hash'         = 'version.psd1: {0} non è uno SHA256 (64 cifre esadecimali)'
-    'managed.version_bad_group'        = 'version.psd1: nome di gruppo non valido in Groups: ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1: Groups deve dare a ogni gruppo i propri Version, Url e Sha256'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets: ''{0}'' non è un nome di segreto (lettere, cifre e _, iniziando con una lettera, al massimo 64)'

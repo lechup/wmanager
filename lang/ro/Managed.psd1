@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1: the company's state, group scripts and jobs (Romanian).
 @{
 
-    'managed.groups_unknown_key'         = "groups.psd1: cheie necunoscută '{0}' (permise: Default, Computers)"
-    'managed.groups_computers_not_table' = "groups.psd1: Computers trebuie să fie un tabel @{{ 'NUME' = @('grup') }}"
-    'managed.groups_empty_computer'      = 'groups.psd1: nume de computer gol'
-    'managed.groups_bad_group'           = "groups.psd1: nume de grup nevalid '{0}'"
 
     'managed.common_list'                = 'lista comună'
     'managed.package_group_replaces'     = 'Pachetul {0}: intrarea grupului {1} înlocuiește intrarea din lista comună.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Lucrarea {0}: s-a încheiat cu codul de ieșire {1}.'
     'managed.job_done'                   = 'Lucrarea {0}: gata.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1: cheie necunoscută ''{0}'' (permise: Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1: lipsește {0} (o versiune are nevoie de Version, Url și Sha256)'
-    'managed.version_bad_tag'          = 'version.psd1: {0} nu este o versiune wmanager precum v0.2.0: {1}'
-    'managed.version_bad_url'          = 'version.psd1: {0} trebuie să fie o adresă https:// sau o cale (C:\..., \\server\partajare\...): {1}'
-    'managed.version_bad_hash'         = 'version.psd1: {0} nu este un SHA256 (64 de cifre hexazecimale)'
-    'managed.version_bad_group'        = 'version.psd1: nume de grup nevalid în Groups: ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1: Groups trebuie să dea fiecărui grup propriile Version, Url și Sha256'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets: ''{0}'' nu este un nume de secret (litere, cifre și _, începând cu o literă, cel mult 64)'

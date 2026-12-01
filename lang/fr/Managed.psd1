@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1: the company's state, group scripts and jobs (French).
 @{
 
-    'managed.groups_unknown_key'         = "groups.psd1 : clé inconnue '{0}' (autorisées : Default, Computers)"
-    'managed.groups_computers_not_table' = "groups.psd1 : Computers doit être une table @{{ 'NOM' = @('groupe') }}"
-    'managed.groups_empty_computer'      = 'groups.psd1 : nom d''ordinateur vide'
-    'managed.groups_bad_group'           = "groups.psd1 : nom de groupe non valide '{0}'"
 
     'managed.common_list'                = 'liste commune'
     'managed.package_group_replaces'     = 'Package {0} : l''entrée du groupe {1} remplace celle de la liste commune.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Travail {0} : terminé avec le code de sortie {1}.'
     'managed.job_done'                   = 'Travail {0} : terminé.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1 : clé inconnue ''{0}'' (autorisées : Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1 : {0} manque (une version demande Version, Url et Sha256)'
-    'managed.version_bad_tag'          = 'version.psd1 : {0} n''est pas une version de wmanager comme v0.2.0 : {1}'
-    'managed.version_bad_url'          = 'version.psd1 : {0} doit être une adresse https:// ou un chemin (C:\..., \\serveur\partage\...) : {1}'
-    'managed.version_bad_hash'         = 'version.psd1 : {0} n''est pas un SHA256 (64 chiffres hexadécimaux)'
-    'managed.version_bad_group'        = 'version.psd1 : nom de groupe non valide dans Groups : ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1 : Groups doit donner à chaque groupe ses propres Version, Url et Sha256'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets : ''{0}'' n''est pas un nom de secret (lettres, chiffres et _, commençant par une lettre, 64 au plus)'

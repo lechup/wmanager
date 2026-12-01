@@ -1,8 +1,8 @@
-﻿# Content of a management source without system dependencies: paths, the group map, package lists and how they
-# combine, the scripts and jobs of a computer's groups, the wmanager version (version.psd1), computer names. Platform-neutral: lib\Managed.ps1 and
-# lib\Choco.ps1 load it on the computers, tools/groups.ps1 on the administrator's machine (also Linux), so both
-# read a source the same way. Needs lib\Lang.ps1 (New-WmError). Merge-WmRequirements reports through
-# Write-WmManagedNote and Write-WmManagedWarning, which the caller defines.
+﻿# The company's state's content without system dependencies: paths, package lists and how they combine, the scripts
+# and jobs of a computer's groups, the scripts' declarations (secrets, run as, times, events), computer names.
+# Platform-neutral (the tests run on Linux too); lib\Managed.ps1 and lib\Choco.ps1 load it. Needs lib\Lang.ps1
+# (New-WmError). Merge-WmRequirements reports through Write-WmManagedNote and Write-WmManagedWarning, which the caller
+# defines.
 # Tested in tests\Managed.Tests.ps1, tests\Requirements.Tests.ps1 and tests\Groups.Tests.ps1.
 
 function Test-WmComputerName {
@@ -18,7 +18,7 @@ function Test-WmAccountName {
     return ($Name -match '^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$' -and $Name -notmatch '\.$')
 }
 
-# A path from the manifest: relative, '/' separated, letters, digits, '.', '-', '_' only.
+# A path of the state's files: relative, '/' separated, letters, digits, '.', '-', '_' only.
 # No '.' or '..' segments, no segment ending with a dot (Windows drops it) and no device names (NUL, COM1...).
 function Test-WmManagedPath {
     param([AllowEmptyString()][string]$Path)
@@ -33,43 +33,6 @@ function Test-WmManagedPath {
 function Test-WmGroupName {
     param([AllowEmptyString()][string]$Name)
     return ($Name -match '^[A-Za-z0-9_-][A-Za-z0-9._-]*$' -and (Test-WmManagedPath $Name))
-}
-
-# groups.psd1: @{ Default = @('group'); Computers = @{ 'OFFICE-01' = @('group', ...) } }. Throws when invalid.
-function Assert-WmGroupMap {
-    param([Parameter(Mandatory = $true)][hashtable]$Map)
-    foreach ($k in $Map.Keys) {
-        if (@('Default', 'Computers') -notcontains $k) { throw (New-WmError 'managed.groups_unknown_key' @($k)) }
-    }
-    $all = @($Map.Default)
-    if ($null -ne $Map.Computers) {
-        if (-not ($Map.Computers -is [hashtable])) { throw (New-WmError 'managed.groups_computers_not_table') }
-        foreach ($k in $Map.Computers.Keys) {
-            if (-not [string]$k) { throw (New-WmError 'managed.groups_empty_computer') }
-            $all += @($Map.Computers[$k])
-        }
-    }
-    foreach ($g in $all) {
-        if ($null -eq $g) { continue }
-        if (-not (Test-WmGroupName ([string]$g))) { throw (New-WmError 'managed.groups_bad_group' @($g)) }
-    }
-}
-
-# Groups of one computer: Default (all computers), then its own entry in Computers. The computer name
-# is compared without regard to case; each group appears once, in that order.
-function Get-WmComputerGroups {
-    param([Parameter(Mandatory = $true)][hashtable]$Map, [Parameter(Mandatory = $true)][string]$ComputerName)
-    $own = @()
-    if ($Map.Computers -is [hashtable]) {
-        foreach ($k in $Map.Computers.Keys) { if ([string]$k -ieq $ComputerName) { $own = @($Map.Computers[$k]) } }
-    }
-    $result = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($g in (@($Map.Default) + $own)) {
-        if ($null -eq $g -or -not [string]$g) { continue }
-        $name = [string]$g
-        if (-not ($result | Where-Object { $_ -ieq $name })) { $result.Add($name) }
-    }
-    return ,$result.ToArray()
 }
 
 function Get-WmRequirementSpec {
@@ -109,7 +72,7 @@ function Merge-WmRequirements {
     return ,@($merged.Values)
 }
 
-# The .ps1 files directly in $Folder ('/' at the end) of the manifest, sorted by name (ordinal).
+# The .ps1 files directly in $Folder ('/' at the end) of the state's files, sorted by name (ordinal).
 function Get-WmManagedScriptPaths {
     param([Parameter(Mandatory = $true)][hashtable]$Files, [Parameter(Mandatory = $true)][string]$Folder)
     $paths = @($Files.Keys | Where-Object {
@@ -345,7 +308,7 @@ function Hide-WmSecrets {
     return $Text
 }
 
-# Which list a path of the source is: '' for the common choco-reqs.txt, the group for groups/<group>/choco-reqs.txt,
+# Which list a path of the state is: '' for the common choco-reqs.txt, the group for groups/<group>/choco-reqs.txt,
 # $null for any other file
 function Get-WmListOwner {
     param([string]$Path)
@@ -354,124 +317,19 @@ function Get-WmListOwner {
     return $null
 }
 
-# ---------------------------------------------------------------------------
-# version.psd1: the wmanager version the computers of the source run (tools/groups.ps1 set-version writes it)
-#   @{ Version = 'v0.2.0'; Url = 'https://.../wmanager-v0.2.0.zip'; Sha256 = '<64 hex>'
-#      Groups  = @{ 'test' = @{ Version = ...; Url = ...; Sha256 = ... } } }
-# Both parts are optional; a version always comes with the address of its release ZIP and the ZIP's SHA256.
-# ---------------------------------------------------------------------------
-
-# A release tag: v1.2.3, optionally with a suffix (v1.2.3-rc1)
-function Test-WmReleaseTag {
-    param([AllowEmptyString()][string]$Tag)
-    return ($Tag.Length -le 64 -and $Tag -match '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$')
-}
-
-# Where the computers fetch a release ZIP: an https:// address or a path (C:\..., \\server\share\...)
-function Test-WmReleaseUrl {
-    param([AllowEmptyString()][string]$Url)
-    return ($Url -match '^https://[^\s]+$' -or $Url -match '^[A-Za-z]:\\[^\r\n]+$' -or $Url -match '^\\\\[^\\\s]+\\[^\r\n]+$')
-}
-
-# One version entry ($Prefix names it in errors: '' or 'Groups.<group>.')
-function ConvertFrom-WmVersionEntry {
-    param([Parameter(Mandatory = $true)][hashtable]$Data, [string]$Prefix = '')
-    foreach ($k in $Data.Keys) {
-        if (@('Version', 'Url', 'Sha256') -notcontains $k) { throw (New-WmError 'managed.version_unknown_key' @("$Prefix$k")) }
-    }
-    foreach ($k in @('Version', 'Url', 'Sha256')) {
-        if (-not $Data.ContainsKey($k) -or -not [string]$Data[$k]) { throw (New-WmError 'managed.version_missing' @("$Prefix$k")) }
-    }
-    $version = [string]$Data.Version
-    $url = [string]$Data.Url
-    $sha = [string]$Data.Sha256
-    if (-not (Test-WmReleaseTag $version)) { throw (New-WmError 'managed.version_bad_tag' @("${Prefix}Version", $version)) }
-    if (-not (Test-WmReleaseUrl $url)) { throw (New-WmError 'managed.version_bad_url' @("${Prefix}Url", $url)) }
-    if ($sha -notmatch '^[0-9A-Fa-f]{64}$') { throw (New-WmError 'managed.version_bad_hash' @("${Prefix}Sha256")) }
-    return [pscustomobject]@{ Version = $version; Url = $url; Sha256 = $sha.ToUpperInvariant() }
-}
-
-# The data of version.psd1, checked. Returns Default (the entry for every computer, or $null) and Groups
-# (group -> entry, names compared without regard to case). Throws when invalid.
-function ConvertFrom-WmVersionData {
-    param([Parameter(Mandatory = $true)][hashtable]$Data)
-    $own = @{}
-    foreach ($k in $Data.Keys) {
-        if ($k -eq 'Groups') { continue }
-        if (@('Version', 'Url', 'Sha256') -notcontains $k) { throw (New-WmError 'managed.version_unknown_key' @($k)) }
-        $own[$k] = $Data[$k]
-    }
-    $default = $null
-    if ($own.Count -gt 0) { $default = ConvertFrom-WmVersionEntry -Data $own }
-    $groups = @{}
-    if ($null -ne $Data.Groups) {
-        if (-not ($Data.Groups -is [hashtable])) { throw (New-WmError 'managed.version_groups_not_table') }
-        foreach ($g in $Data.Groups.Keys) {
-            $name = [string]$g
-            if (-not (Test-WmGroupName $name)) { throw (New-WmError 'managed.version_bad_group' @($name)) }
-            if (-not ($Data.Groups[$g] -is [hashtable])) { throw (New-WmError 'managed.version_groups_not_table') }
-            $groups[$name] = ConvertFrom-WmVersionEntry -Data $Data.Groups[$g] -Prefix "Groups.$name."
-        }
-    }
-    return [pscustomobject]@{ Default = $default; Groups = $groups }
-}
-
-# The version for a computer in these groups (in the order they are tried): the entry of the first group that has
-# one, otherwise the default. Returns Version, Url, Sha256 and Group ('' = the default), or $null when the source
-# names none for it. Groups is case-insensitive, like group names everywhere.
-function Get-WmWantedVersion {
-    param($Versions, [string[]]$Groups = @())
-    if ($null -eq $Versions) { return $null }
-    foreach ($g in $Groups) {
-        if ($Versions.Groups.ContainsKey($g)) {
-            $e = $Versions.Groups[$g]
-            return [pscustomobject]@{ Version = $e.Version; Url = $e.Url; Sha256 = $e.Sha256; Group = $g }
-        }
-    }
-    if ($Versions.Default) {
-        $e = $Versions.Default
-        return [pscustomobject]@{ Version = $e.Version; Url = $e.Url; Sha256 = $e.Sha256; Group = '' }
-    }
-    return $null
-}
-
-# Does version.psd1 give this group a version of its own? (Such a group needs no folder.)
-function Test-WmGroupHasVersion {
-    param($Versions, [string]$Group)
-    if ($null -eq $Versions) { return $false }
-    return $Versions.Groups.ContainsKey($Group)
-}
-
-# For the version a computer's own groups come before the default ones (Default, every computer): the more specific
-# group wins, so a pilot group still gets its version when a default group has one too.
-function Get-WmVersionGroupOrder {
-    param([Parameter(Mandatory = $true)][hashtable]$Map, [string[]]$Groups = @())
-    $default = @($Map.Default | Where-Object { $_ } | ForEach-Object { [string]$_ })
-    $own = @(); $shared = @()
-    foreach ($g in $Groups) {
-        if ($default | Where-Object { $_ -ieq $g }) { $shared += $g } else { $own += $g }
-    }
-    return ,@($own + $shared)
-}
-
-# What a computer gets from a source: its groups, the common list and its groups' lists merged, the scripts and
-# jobs of its groups, and the wmanager version it should run (Wmanager: the version of its own groups first, in their
-# order, then of the default groups, then the one for every computer; see Get-WmWantedVersion). $Files: the paths
-# of the source (the manifest's Files); $Lists: '' = the common list, otherwise group -> its parsed list; $Versions:
-# ConvertFrom-WmVersionData of version.psd1, or $null. A group without files is reported (Write-WmManagedWarning)
-# and skipped, unless version.psd1 gives it a version: a group may exist only for that.
+# What a computer gets from the company's state: the common list and its groups' lists merged, the scripts and jobs
+# of its groups. $Files: the paths of the state's files; $Lists: '' = the common list, otherwise group -> its parsed
+# list; $Groups: the computer's groups, in the order their content runs. A group without files is reported
+# (Write-WmManagedWarning) and skipped.
 function Resolve-WmComputerContent {
-    param([Parameter(Mandatory = $true)][hashtable]$Map, [Parameter(Mandatory = $true)][hashtable]$Lists,
-          [Parameter(Mandatory = $true)][hashtable]$Files, [Parameter(Mandatory = $true)][string]$ComputerName,
-          $Versions = $null, [AllowEmptyCollection()][string[]]$Groups)
-    # -Groups: the groups as given (the agent's view of the company's state), not from the map
-    if ($PSBoundParameters.ContainsKey('Groups')) { $groups = @($Groups) }
-    else { $groups = Get-WmComputerGroups -Map $Map -ComputerName $ComputerName }
+    param([Parameter(Mandatory = $true)][hashtable]$Lists, [Parameter(Mandatory = $true)][hashtable]$Files,
+          [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$Groups)
+    $groups = @($Groups)
     $toMerge = @([pscustomobject]@{ Label = (New-WmText 'managed.common_list'); IsGroup = $false; Items = @($Lists['']) })
     foreach ($g in $groups) {
         $hasFiles = @($Files.Keys | Where-Object { $_.StartsWith("groups/$g/", [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
         if (-not $hasFiles) {
-            if (-not (Test-WmGroupHasVersion $Versions $g)) { Write-WmManagedWarning -Key 'managed.group_no_files' -Arguments @($g) }
+            Write-WmManagedWarning -Key 'managed.group_no_files' -Arguments @($g)
             continue
         }
         if ($Lists.ContainsKey($g)) { $toMerge += [pscustomobject]@{ Label = $g; IsGroup = $true; Items = @($Lists[$g]) } }
@@ -484,7 +342,6 @@ function Resolve-WmComputerContent {
         LogonScripts = (Get-WmGroupLogonScripts -Files $Files -Groups $groups)
         StartupScripts = (Get-WmGroupStartupScripts -Files $Files -Groups $groups)
         EventScripts = (Get-WmGroupEventScripts -Files $Files -Groups $groups)
-        Wmanager     = (Get-WmWantedVersion -Versions $Versions -Groups (Get-WmVersionGroupOrder -Map $Map -Groups $groups))
     }
 }
 

@@ -27,7 +27,7 @@ function Write-WmManagedNote {
     if (-not $script:WmManagedQuiet) { Write-WmLog -Key $Key -Arguments $Arguments }
 }
 
-# Warnings about the content of the source (e.g. a group without files): reported by the scheduled update,
+# Warnings about the content of the state (e.g. a group without files): reported by the scheduled update,
 # not again every hour.
 function Write-WmManagedWarning {
     param([Parameter(Mandatory = $true)][string]$Key, [object[]]$Arguments = @())
@@ -132,7 +132,7 @@ function Resolve-WmAgentContent {
             $lists[$group] = ConvertFrom-WmRequirements -Text $text
         } catch { throw (New-WmError 'managed.file_error' @($path, (Get-WmErrorText $_))) }
     }
-    $content = Resolve-WmComputerContent -Map @{} -Lists $lists -Files $view.Files -ComputerName $script:WmHostName -Groups $groups
+    $content = Resolve-WmComputerContent -Lists $lists -Files $view.Files -Groups $groups
     # The version the state names, once the agent has its release's ZIP, checked against the state (stage 6c): the
     # scheduled update installs it as its self-update did (lib\SelfUpdate.ps1), from the agent's folder
     $wmanager = $null
@@ -153,8 +153,8 @@ function Resolve-WmAgentContent {
     }
 }
 
-# Where a file of the content is (a path of the state or the source, with /): under the agent's copy's files\, or
-# in the copy of the source itself.
+# Where a file of the content is (a path of the state, with /): under the agent's copy's files\, or in the folder a
+# test gives.
 function Get-WmContentPath {
     param([Parameter(Mandatory = $true)][string]$Path)
     $dir = $script:WmContentDir
@@ -311,8 +311,8 @@ function Add-WmScriptSecrets {
 # A script or job that runs as the user runs in the session of every person signed in when the run comes (from SYSTEM,
 # lib\UserSession.ps1): a script once per person and content, a job on its schedule per person. Its state is kept
 # per person (key "<path>|<SID>"). Nobody signed in: it waits; the wmanager-Logon task starts wmanager-Jobs after a
-# sign-in, so a new person gets it within a minute. It runs from a copy in state\user-run (the copy of the source is
-# private) checked against the manifest's hash, without WMANAGER_GROUP_DIR, which the person can't read.
+# sign-in, so a new person gets it within a minute. It runs from a copy in state\user-run (the agent's copy is
+# private) checked against the state's hash, without WMANAGER_GROUP_DIR, which the person can't read.
 
 $script:WmUserRunDir = Join-Path $script:WmStateDir 'user-run'
 $script:WmRunSessions = $null
@@ -548,7 +548,7 @@ function Invoke-WmGroupJobs {
 # The wmanager-Logon task (SYSTEM, at every sign-in, Invoke-Logon.ps1) runs them in the user's session
 # (lib\UserSession.ps1), hidden, with the secrets they name in that process's environment only, and logs their output
 # (secrets as ***). They read the verified copy without the lock, which the scheduled update may hold for long: the
-# manifest's signature as always, then the hash of each file. The copy itself is private, so each script runs from
+# agent's check of the copy as always, then the hash of each file. The copy itself is private, so each script runs from
 # state\logon, a copy the users can read but only administrators change. A sign-in is served once (its LogonId).
 # Then, when the computer's scripts or jobs include some that run as the user, it starts wmanager-Jobs, so the
 # person gets them now rather than at the next hour.
@@ -608,8 +608,8 @@ function Get-WmLogonContent {
     return [pscustomobject]@{ Scripts = @($logon); UserRuns = $userRuns }
 }
 
-# Copies of the scripts in $Dir, each checked against the hash the manifest gives it (from the bytes written, so
-# nothing changes between the check and the copy): Copies (path in the source -> copy) and Errors (path -> why not).
+# Copies of the scripts in $Dir, each checked against the hash the state gives it (from the bytes written, so
+# nothing changes between the check and the copy): Copies (path in the state -> copy) and Errors (path -> why not).
 # Without -Keep, copies of other scripts there are removed.
 function Copy-WmCheckedScripts {
     param([AllowEmptyCollection()][object[]]$Scripts, [Parameter(Mandatory = $true)][string]$Dir, [switch]$Keep)
@@ -702,7 +702,7 @@ function Invoke-WmLogonScripts {
 # down", after which the boot trigger doesn't fire). A start is served once: by the record of that event. Like the
 # sign-in scripts they read the verified copy without the lock (a scheduled update that catches up at startup may hold
 # it for long, and may be swapping the copy: waited for, up to 2 minutes) and run from copies checked against the
-# manifest, in state\startup. Exit code 0 = done, 3010 = done (no restart is made at startup), anything else (or
+# state, in state\startup. Exit code 0 = done, 3010 = done (no restart is made at startup), anything else (or
 # ScriptTimeoutMinutes) is an error in the log; the next start runs them again anyway.
 
 $script:WmStartupDir = Join-Path $script:WmStateDir 'startup'
@@ -749,7 +749,7 @@ function Invoke-WmStartupScripts {
     if (-not $verified) { Write-WmLog -Key 'startup.no_copy' -Level warn; return }
     $list = Get-WmGroupStartupScripts -Files $verified.Files -Groups ([string[]]$verified.Groups)
     $scripts = @($list)
-    # Also with none: copies of scripts removed from the source go
+    # Also with none: copies of scripts removed from the state go
     $checked = Copy-WmCheckedScripts -Scripts $scripts -Dir $script:WmStartupDir
     if ($scripts.Count -eq 0) { return }
     $timeout = Get-WmScriptTimeout $verified.Settings
@@ -779,7 +779,7 @@ function Invoke-WmStartupScripts {
 # Event scripts (groups/<group>/events/*.ps1): as SYSTEM when the events they name happen
 # ---------------------------------------------------------------------------
 # Each event a script names (Get-WmEventSpecs) has its own task (lib\Task.ps1), which the hourly run keeps as the
-# source says (Get-WmEventTaskList, Sync-WmEventTasks). The task runs Invoke-Event.ps1 with the script and which of its
+# state says (Get-WmEventTaskList, Sync-WmEventTasks). The task runs Invoke-Event.ps1 with the script and which of its
 # events it is. Like startup scripts they read the verified copy without the lock and run from checked copies (in
 # state\events). One event script runs at a time, on the whole computer (a second one waits, up to 30 minutes), and a
 # script doesn't run again within its gap (5 minutes by default) after its last run, whichever of its events comes:
@@ -876,9 +876,9 @@ function Invoke-WmEventScript {
         $list = Get-WmGroupEventScripts -Files $verified.Files -Groups ([string[]]$verified.Groups)
         $scripts = @($list)
         $s = $scripts | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
-        # Gone from the source, or the computer left its group: the hourly run removes its tasks
+        # Gone from the state, or the computer left its group: the hourly run removes its tasks
         if (-not $s) { Write-WmLog -Key 'events.not_here' -Arguments @($Name) -Task $Name; return }
-        # All of them: copies of scripts removed from the source go
+        # All of them: copies of scripts removed from the state go
         $checked = Copy-WmCheckedScripts -Scripts $scripts -Dir $script:WmEventsDir
         if ($checked.Errors.ContainsKey($s.Path)) {
             Write-WmLog -Key 'events.script_not_run' -Arguments @($s.Name, $checked.Errors[$s.Path]) -Level error -Task $s.Name

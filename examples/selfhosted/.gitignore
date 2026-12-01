@@ -1,6 +1,7 @@
-# What selfhosted.sh writes: settings with the Grafana password, the companies' logins (hashes), their data sources,
-# the management sources tools/wm.ps1 sends, the database's passwords and its dumps
+# What selfhosted.sh writes: settings with the Grafana password, the companies and their data sources, the
+# database's passwords and its dumps (caddy/ and sources/: an older kit's logins and management sources)
 .env
+companies
 caddy/
 grafana/dashboards/
 grafana/provisioning/datasources/
