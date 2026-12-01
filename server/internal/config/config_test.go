@@ -53,6 +53,14 @@ func TestPublicURL(t *testing.T) {
 	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_RELEASES": "off"})); err != nil || c.Releases != "" {
 		t.Fatalf("no releases: %q %v", c.Releases, err)
 	}
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_RELEASES": "file:///srv/releases"})); err != nil || c.Releases != "file:///srv/releases" {
+		t.Fatalf("a folder of releases: %q %v", c.Releases, err)
+	}
+	for _, bad := range []string{"file://releases", "file:///srv/../etc", "file:///srv/releases/"} {
+		if _, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_RELEASES": bad})); err == nil {
+			t.Fatalf("%s taken", bad)
+		}
+	}
 	if _, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_RELEASES": "http://example.com"})); err == nil {
 		t.Fatal("releases over http")
 	}

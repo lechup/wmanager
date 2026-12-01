@@ -147,7 +147,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)); without it, the computers keep their logs |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
-| `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, or `off` (a server that can't reach it) |
+| `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
 | `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
 
 ## Releases

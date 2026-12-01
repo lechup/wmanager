@@ -18,6 +18,8 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +146,62 @@ func TestFetch(t *testing.T) {
 	}
 	if err := releases.WriteFile(ctx, s, "v1.0.0", "wmanager-agent.exe", func(int64) {}, io.Discard); !errors.Is(err, releases.ErrNoRelease) {
 		t.Fatalf("a file of a release not kept: %v", err)
+	}
+}
+
+// A folder of releases, as tools/sign-release.sh writes one and a server without the internet is given: listed newest
+// first, fetched and checked as GitHub's; no file read from outside it, nor through a link.
+func TestDirSource(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	dir := t.TempDir()
+	write := func(tag string, files map[string][]byte) {
+		os.MkdirAll(filepath.Join(dir, tag), 0o755)
+		for name, b := range files {
+			os.WriteFile(filepath.Join(dir, tag, name), b, 0o644)
+		}
+	}
+	write("v1.1.0", release(t, key, "v1.1.0", map[string]int{"wmanager-v1.1.0.zip": 10, "wmanager-agent.exe": 10}))
+	write("v1.10.0-rc1", release(t, key, "v1.10.0-rc1", map[string]int{"wmanager-v1.10.0-rc1.zip": 10, "wmanager-agent.exe": 10}))
+	write("v1.2.0", release(t, key, "v1.2.0", map[string]int{"wmanager-v1.2.0.zip": 10, "wmanager-agent.exe": 10}))
+	os.MkdirAll(filepath.Join(dir, "not-a-tag"), 0o755)
+	os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("not a release's"), 0o644)
+	src := releases.DirSource{Dir: dir}
+	listed, err := src.List(ctx)
+	var tags []string
+	for _, l := range listed {
+		tags = append(tags, fmt.Sprintf("%s:%v", l.Tag, l.Prerelease))
+	}
+	if err != nil || strings.Join(tags, ",") != "v1.10.0-rc1:true,v1.2.0:false,v1.1.0:false" {
+		t.Fatalf("listed: %v %v", tags, err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if got, err := releases.Fetch(ctx, s, src, time.Now(), log); err != nil || strings.Join(got, ",") != "v1.10.0-rc1,v1.2.0,v1.1.0" {
+		t.Fatalf("fetched: %v %v", got, err)
+	}
+	for _, url := range []string{"file://" + filepath.Join(dir, "v1.2.0", "..", "secret.txt"), "file:///etc/passwd",
+		"https://example.com/x", "file://" + dir + "/../x"} {
+		if _, err := src.Get(ctx, url, 1<<20); err == nil {
+			t.Fatalf("%s read", url)
+		}
+	}
+	link := filepath.Join(dir, "v1.2.0", "link")
+	os.Symlink(filepath.Join(dir, "secret.txt"), link)
+	if _, err := src.Get(ctx, "file://"+link, 1<<20); err == nil {
+		t.Fatal("a link read")
+	}
+	if _, err := src.Get(ctx, "file://"+filepath.Join(dir, "v1.2.0", "wmanager-agent.exe"), 5); err == nil {
+		t.Fatal("a file larger than its limit read")
+	}
+	if b, err := src.Get(ctx, "file://"+filepath.Join(dir, "v1.2.0", "wmanager-agent.exe"), 10); err != nil || len(b) != 10 {
+		t.Fatalf("a file of the release: %d %v", len(b), err)
+	}
+	if _, ok := releases.SourceOf("file://" + dir).(releases.DirSource); !ok {
+		t.Fatal("file:// isn't a folder")
+	}
+	if _, ok := releases.SourceOf(releases.GitHub).(releases.HTTPSource); !ok {
+		t.Fatal("https:// isn't a list")
 	}
 }
 

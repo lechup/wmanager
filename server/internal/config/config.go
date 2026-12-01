@@ -48,7 +48,8 @@ type Config struct {
 	// panel makes no installer.
 	AgentDir string
 	// Releases is where the server lists wmanager's releases to keep (WMANAGER_RELEASES: a GitHub-like API's
-	// releases, GitHub's by default; "off" for none, a server that can't reach it), each Every (6 hours).
+	// releases, GitHub's by default; a folder of releases, file:///path, for a server that can't reach it; "off" for
+	// none), each Every (6 hours).
 	Releases      string
 	ReleasesEvery time.Duration
 }
@@ -122,8 +123,14 @@ func Load(getenv func(string) string) (Config, error) {
 	switch v := getenv("WMANAGER_RELEASES"); {
 	case v == "off":
 		c.Releases = ""
+	case strings.HasPrefix(v, "file://"):
+		// A folder of releases (releases.DirSource): an absolute path, as Docker mounts one
+		if dir := strings.TrimPrefix(v, "file://"); !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+			return Config{}, errors.New("config: WMANAGER_RELEASES file:// must name an absolute, clean path")
+		}
+		c.Releases = v
 	case v != "" && !strings.HasPrefix(v, "https://"):
-		return Config{}, errors.New("config: WMANAGER_RELEASES must be an https:// address, or off")
+		return Config{}, errors.New("config: WMANAGER_RELEASES must be an https:// address, a file:// folder, or off")
 	case v != "":
 		c.Releases = v
 	}
