@@ -148,8 +148,4 @@
     LokiUser  = ''   # numeric User from Grafana Cloud
     LokiToken = ''   # token with the logs:write scope only
 
-    # Healthchecks.io. Empty key = don't ping.
-    HealthchecksBaseUrl    = 'https://hc-ping.com'
-    HealthchecksPingKey    = ''
-    HealthchecksSlugPrefix = ''   # e.g. 'wm-' -> check "wm-office-01"
 }

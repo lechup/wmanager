@@ -189,7 +189,6 @@ try {
 Initialize-WmLog 'provision'
 Write-WmLog -Key 'provision.start' -Arguments @((Get-WmName), $os.Caption, $os.BuildNumber, $env:COMPUTERNAME)
 $failed = $false
-$hcStarted = $false
 
 try {
     # Internet for Chocolatey and the package list, checked before anything changes.
@@ -253,9 +252,6 @@ try {
     } else {
         Write-WmLog -Key 'provision.name_unchanged' -Arguments @($env:COMPUTERNAME)
     }
-    # Pinged only once the final name is known, so start and end go to the same check
-    Send-WmHealthcheck -Config $config -Signal start
-    $hcStarted = $true
 
     # A separate administrator account, the person signed in a standard user (AdminAccount; lib\Accounts.ps1)
     if ($accounts) { $null = Invoke-WmStep 'step.accounts' { Set-WmAccounts -Plan $accounts } }
@@ -291,13 +287,6 @@ try {
     Add-WmRunRecord -Job 'provision'
     Remove-WmOldLogs -Days ([int](Get-WmSetting $config 'LogRetentionDays' 90))
     Send-WmLokiLog -Config $config
-    # Stopped before the name was settled: no ping. The person at the console sees the result, and a
-    # ping under the old name would create (?create=1) a check that never hears from this computer again.
-    if ($hcStarted) {
-        $signal = 'success'
-        if ($failed) { $signal = 'fail' }
-        Send-WmHealthcheck -Config $config -Signal $signal -Body (Get-WmLogTail 60)
-    }
     Exit-WmLock $lock
 }
 
