@@ -159,6 +159,22 @@ Files:
   by a key removed since is kept apart: the next state is shown against it too, and has a higher serial. When the
   newest state is under an earlier list than the newest, it says so, with the command that signs it again.
 
+### Versions
+
+Stage 6d (decided 2026-12-01). Before it signs a state whose versions (the company's, the groups') change their
+files, or whose release certificate changes, `wmanager-sign` fetches each such version's `SHA256SUMS`,
+`SHA256SUMS.sig` and `release-certificate.cer` from GitHub's releases (`https://github.com/lechup/wmanager/releases/download/<tag>/`),
+never from the server, and checks that:
+
+- the release certificate is the one the state names (its SHA-256);
+- `SHA256SUMS` is signed with its key (`verify.VerifyRelease`);
+- every file the version names has the SHA-256 `SHA256SUMS` gives it.
+
+A change it can't check (GitHub unreachable, a release not there, another certificate's, a file that doesn't match)
+isn't signed, and it says why: a hacked server can't have a version's files swapped under an administrator's
+signature. A version that names no files (the server doesn't keep its release) is only said: its computers take
+none. A version signed before, unchanged, isn't fetched again.
+
 ## Jobs and secrets
 
 A single job's draft (from the panel, stage 4a; when a computer runs it is stage 5) is signed the same way, with

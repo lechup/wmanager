@@ -190,7 +190,6 @@
  "state.signed": "Starea %d (lista de administratori %d) a firmei %s este semnată și se află pe server. Calculatoarele o preiau data viitoare când îl contactează.",
  "state.typeid": "%s este un calculator nou: tastați primele 8 caractere ale ID-ului său, așa cum le-a afișat programul de instalare:",
  "state.typekey": "%s primește o cheie nouă: tastează-i amprenta, așa cum o arată propriul wmanager-sign al persoanei (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign nu verifică încă certificatul versiunilor și versiunea wmanager față de versiunile semnate (etapa 6): semnați această schimbare doar dacă o așteptați.",
  "state.underold": "Cea mai nouă stare, %d, este semnată sub lista de administratori %d: calculatoarele o păstrează și nu acceptă altă stare până când nu este semnată una sub lista %d (wmanager-sign restate %s).",
  "state.version": "Versiunea wmanager: %s -> %s",
  "state.versionfirst": "Versiunea wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Acțiuni aprobate dinainte (panoul le pornește fără cheie):",
  "state.action": "%s, ca %s, pe grupurile %s, parametri %s, cel mult %d rulări pe oră, limită %s; scriptul %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "persoana conectată"
+ "state.action.user": "persoana conectată",
+ "state.versionnofiles": "Versiunea wmanager %s nu numește fișiere: serverul nu are lansarea ei (semnată cu certificatul lansării din stare), iar calculatoarele nu o vor prelua.",
+ "state.releasechecked": "Fișierele versiunilor sunt verificate cu SHA256SUMS ale lansărilor lor de pe GitHub, semnate cu certificatul lansării din stare (%s; %s...).",
+ "err.release": "Versiunea wmanager %s nu poate fi verificată cu lansarea ei semnată de pe GitHub, deci această stare nu se semnează: %s",
+ "err.releasefile": "Versiunea wmanager %s numește %s cu alt SHA-256 decât lansarea ei semnată de pe GitHub: această stare nu se semnează (serverul poate să o fi schimbat)."
 }

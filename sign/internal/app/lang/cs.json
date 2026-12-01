@@ -190,7 +190,6 @@
  "state.signed": "Stav %d (seznam správců %d) firmy %s je podepsaný a na serveru. Počítače si ho převezmou při příštím kontaktu se serverem.",
  "state.typeid": "%s je nový počítač: zadejte prvních 8 znaků jeho ID, jak je zobrazil instalátor:",
  "state.typekey": "%s dostává nový klíč: zadejte jeho otisk tak, jak ho ukazuje vlastní wmanager-sign této osoby (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign zatím neověřuje certifikát verzí a verzi wmanager proti podepsaným verzím (etapa 6): tuto změnu podepište, jen pokud ji čekáte.",
  "state.underold": "Nejnovější stav, %d, je podepsán pod seznamem správců %d: počítače si ho ponechají a nepřijmou jiný stav, dokud nebude podepsán stav pod seznamem %d (wmanager-sign restate %s).",
  "state.version": "Verze wmanager: %s -> %s",
  "state.versionfirst": "Verze wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Akce schválené předem (panel je spouští bez klíče):",
  "state.action": "%s, jako %s, na skupinách %s, parametry %s, nejvýše %d spuštění za hodinu, limit %s; skript %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "přihlášená osoba"
+ "state.action.user": "přihlášená osoba",
+ "state.versionnofiles": "Verze wmanageru %s neuvádí žádné soubory: server nemá její vydání (podepsané certifikátem vydání ze stavu) a počítače ji nepřevezmou.",
+ "state.releasechecked": "Soubory verzí jsou zkontrolovány proti SHA256SUMS jejich vydání na GitHubu, podepsaným certifikátem vydání ze stavu (%s; %s...).",
+ "err.release": "Verzi wmanageru %s nelze zkontrolovat proti jejímu podepsanému vydání na GitHubu, takže tento stav se nepodepíše: %s",
+ "err.releasefile": "Verze wmanageru %s uvádí %s s jiným SHA-256 než její podepsané vydání na GitHubu: tento stav se nepodepíše (server ho mohl změnit)."
 }

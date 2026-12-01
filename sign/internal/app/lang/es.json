@@ -190,7 +190,6 @@
  "state.signed": "El estado %d (lista de administradores %d) de %s está firmado y en el servidor. Los ordenadores lo obtienen la próxima vez que lo contacten.",
  "state.typeid": "%s es un ordenador nuevo: escriba los 8 primeros caracteres de su identificador, tal como los mostró su instalador:",
  "state.typekey": "%s recibe una clave nueva: escriba su huella, tal como la muestra su propio wmanager-sign (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign todavía no comprueba el certificado de publicación y la versión de wmanager frente a las versiones publicadas firmadas (etapa 6): firme este cambio solo si lo espera.",
  "state.underold": "El estado más reciente, %d, está firmado bajo la lista de administradores %d: los ordenadores lo conservan y no aceptan otro estado hasta que se firme uno bajo la lista %d (wmanager-sign restate %s).",
  "state.version": "Versión de wmanager: %s -> %s",
  "state.versionfirst": "Versión de wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Acciones aprobadas de antemano (el panel las inicia sin clave):",
  "state.action": "%s, como %s, en los grupos %s, parámetros %s, como máximo %d ejecuciones por hora, límite %s; script %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "la persona que ha iniciado sesión"
+ "state.action.user": "la persona que ha iniciado sesión",
+ "state.versionnofiles": "La versión de wmanager %s no nombra archivos: el servidor no tiene su publicación (firmada con el certificado de la publicación del estado) y los equipos no la tomarán.",
+ "state.releasechecked": "Los archivos de las versiones se comprueban con los SHA256SUMS de sus publicaciones en GitHub, firmados con el certificado de la publicación del estado (%s; %s...).",
+ "err.release": "La versión de wmanager %s no se puede comprobar con su publicación firmada en GitHub, así que este estado no se firma: %s",
+ "err.releasefile": "La versión de wmanager %s nombra %s con otro SHA-256 que su publicación firmada en GitHub: este estado no se firma (puede que el servidor lo haya cambiado)."
 }

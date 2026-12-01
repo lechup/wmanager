@@ -1,11 +1,20 @@
 package app
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"fmt"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/sign/internal/home"
@@ -24,7 +33,7 @@ func draft(computers []verify.Computer, files map[string]string, secrets ...stri
 		secrets = []string{}
 	}
 	return map[string]any{"computers": computers, "files": files,
-		"version": verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("cd", 32)}},
+		"version": verify.Version{Name: "v1.0.0", Files: map[string]string{}},
 		"release": strings.Repeat("ab", 32), "secrets": secrets, "settings": verify.DefaultSettings()}
 }
 
@@ -46,7 +55,7 @@ func TestStates(t *testing.T) {
 	for _, want := range []string{"State 1 (admin list 2) of Acme", "The first state", "+ OFFICE-03 (" + office3.ID[:8] + "), groups: office",
 		"+ groups/office/hello.ps1 (2 lines)", "1 + Write-Output 'hello'", "2 + Write-Output 'evil<U+202E>txt'",
 		"+ groups/office/choco-reqs.txt (1 lines)", "+ WifiOffice", "wmanager's version: v1.0.0",
-		"+ Provision.ps1 " + strings.Repeat("cd", 32), "doesn't check the release certificate", "Settings:",
+		"wmanager's version v1.0.0 names no files", "Settings:",
 		`update_time: "12:00"`, `debloat: {"remove_apps":true,"onedrive":true,"policies":true,"edge":true}`,
 		"State 1 (admin list 2) of Acme is signed"} {
 		if !strings.Contains(out, want) {
@@ -95,14 +104,14 @@ func TestStates(t *testing.T) {
 	set.RemoveAppx = append(set.RemoveAppx[1:], "Microsoft.Paint")
 	set.Debloat.Edge = false
 	d["settings"] = set
-	d["version"] = verify.Version{Name: "v1.0.0", Files: map[string]string{"Provision.ps1": strings.Repeat("cd", 32)},
+	d["version"] = verify.Version{Name: "v1.0.0", Files: map[string]string{},
 		Groups: map[string]verify.GroupVersion{"pilot": {Name: "v1.1.0", Files: map[string]string{}}}}
 	srv.Draft(w.anna.account, acme, "state", d)
 	out = w.anna.must("1\nyes\n", "sign", "Acme")
 	for _, want := range []string{"Groups of every computer listed, before its own: all",
 		"Groups of a computer not listed yet (just enrolled): new", "reaches every computer enrolled", "Settings:",
 		`update_time: "12:00" -> "13:30"`, "remove_appx: +Microsoft.Paint -MSTeams", "debloat.edge: true -> false",
-		"The groups' own wmanager versions:", "+ pilot: v1.1.0", "doesn't check the release certificate"} {
+		"The groups' own wmanager versions:", "+ pilot: v1.1.0", "wmanager's version v1.1.0 names no files"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the defaults' change doesn't show %q:\n%s", want, out)
 		}
@@ -120,13 +129,13 @@ func TestStates(t *testing.T) {
 	}
 	delete(d, "people")
 
-	// A new version of wmanager: each changed file's new hash, and that it isn't checked yet.
-	d["version"] = verify.Version{Name: "v1.1.0", Files: map[string]string{"Provision.ps1": strings.Repeat("ef", 32)},
+	// A new version of wmanager without files (the server doesn't keep its release): said, signed
+	d["version"] = verify.Version{Name: "v1.1.0", Files: map[string]string{},
 		Groups: map[string]verify.GroupVersion{"pilot": {Name: "v1.1.0", Files: map[string]string{}}}}
 	srv.Draft(w.anna.account, acme, "state", d)
 	out = w.anna.must("2\nyes\n", "sign", "Acme") // 1 is the draft with people, still waiting
-	if !strings.Contains(out, "wmanager's version: v1.0.0 -> v1.1.0") || !strings.Contains(out, "~ Provision.ps1 "+strings.Repeat("ef", 32)) ||
-		!strings.Contains(out, "doesn't check the release certificate") || strings.Contains(out, "The release certificate the computers accept changes") {
+	if !strings.Contains(out, "wmanager's version: v1.0.0 -> v1.1.0") || !strings.Contains(out, "wmanager's version v1.1.0 names no files") ||
+		strings.Contains(out, "The release certificate the computers accept changes") {
 		t.Fatalf("a new version: %s", out)
 	}
 }
@@ -723,6 +732,68 @@ func TestStateActions(t *testing.T) {
 		}
 	}
 	if st := srv.NewestState(acme); st == nil || len(st.Actions) != 1 || st.Actions[0].PerHour != 2 {
+		t.Fatalf("the state signed: %+v", st)
+	}
+}
+
+// A state's version checked before it is signed (stage 6d, decided 2026-12-01): its files against its release's
+// SHA256SUMS fetched from the releases (GitHub's; here a test's), signed with the release certificate the state
+// names; a file the release doesn't name so, another certificate's release, or one that can't be fetched: not signed.
+func TestStateVersionChecked(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager release"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	cert, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	hash := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	zip, agentExe := []byte("PK the payload"), []byte("MZ the agent")
+	sums := fmt.Sprintf("%s  wmanager-v2.0.0.zip\n%s  wmanager-agent.exe\n%s  release-certificate.cer\n", hash(zip), hash(agentExe), hash(cert))
+	d := sha256.Sum256([]byte(sums))
+	sig, _ := ecdsa.SignASN1(rand.Reader, key, d[:])
+	files := map[string][]byte{"SHA256SUMS": []byte(sums), "SHA256SUMS.sig": sig, "release-certificate.cer": cert}
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if b, ok := files[strings.TrimPrefix(r.URL.Path, "/releases/v2.0.0/")]; ok && strings.HasPrefix(r.URL.Path, "/releases/v2.0.0/") {
+			rw.Write(b)
+			return
+		}
+		http.NotFound(rw, r)
+	}))
+	defer ts.Close()
+	w.anna.releases, w.anna.releasesHTTP = ts.URL+"/releases", ts.Client()
+	certHash := hash(cert)
+	state := func(name, release string, versionFiles map[string]string) {
+		dr := draft(nil, map[string]string{})
+		dr["version"] = verify.Version{Name: name, Files: versionFiles}
+		dr["release"] = release
+		srv.Draft(w.anna.account, acme, "state", dr)
+	}
+	good := map[string]string{"wmanager-v2.0.0.zip": hash(zip), "wmanager-agent.exe": hash(agentExe)}
+	for name, c := range map[string]struct {
+		version, release string
+		files            map[string]string
+		want             string
+	}{
+		"a file not as its release names it": {"v2.0.0", certHash, map[string]string{"wmanager-agent.exe": strings.Repeat("0", 64)}, "names wmanager-agent.exe with another SHA-256"},
+		"another certificate's release":      {"v2.0.0", strings.Repeat("ab", 32), good, "isn't the one the state names"},
+		"a release not there":                {"v3.0.0", certHash, map[string]string{"wmanager-v3.0.0.zip": hash(zip)}, "can't be checked against its signed release"},
+	} {
+		state(c.version, c.release, c.files)
+		out, err := w.anna.run("1\nyes\n", "sign", "Acme")
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		srv.ClearDrafts(acme)
+	}
+	if st := srv.NewestState(acme); st != nil {
+		t.Fatal("a state signed with a version not checked")
+	}
+	state("v2.0.0", certHash, good)
+	out := w.anna.must("1\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "checked against their releases' SHA256SUMS on GitHub") || !strings.Contains(out, "is signed") {
+		t.Fatalf("the version checked:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st == nil || st.Version.Files["wmanager-agent.exe"] != hash(agentExe) {
 		t.Fatalf("the state signed: %+v", st)
 	}
 }

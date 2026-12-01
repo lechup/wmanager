@@ -38,6 +38,9 @@ type App struct {
 	Now        func() time.Time
 	Lang       string
 	Server     string // -server, or "" for the one set up last
+	// Releases is where a release's signed SHA256SUMS is fetched (GitHub's when ""), with ReleasesHTTP (tests)
+	Releases     string
+	ReleasesHTTP *http.Client
 }
 
 // ErrUsage is a command line that isn't one.

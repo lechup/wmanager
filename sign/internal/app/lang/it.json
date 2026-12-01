@@ -190,7 +190,6 @@
  "state.signed": "Lo stato %d (elenco degli amministratori %d) di %s è firmato e si trova sul server. I computer lo riceveranno al prossimo contatto con il server.",
  "state.typeid": "%s è un nuovo computer: digita i primi 8 caratteri del suo id, come li ha mostrati il programma di installazione:",
  "state.typekey": "%s riceve una nuova chiave: digita la sua impronta, come la mostra il suo wmanager-sign (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign non verifica ancora il certificato delle release e la versione di wmanager rispetto alle release firmate (fase 6): firma questa modifica solo se te la aspetti.",
  "state.underold": "Lo stato più recente, %d, è firmato sotto l'elenco degli amministratori %d: i computer lo mantengono e non accettano altri stati finché non ne viene firmato uno sotto l'elenco %d (wmanager-sign restate %s).",
  "state.version": "Versione di wmanager: %s -> %s",
  "state.versionfirst": "Versione di wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Azioni approvate in anticipo (il pannello le avvia senza chiave):",
  "state.action": "%s, come %s, sui gruppi %s, parametri %s, al massimo %d esecuzioni all'ora, limite %s; script %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "la persona connessa"
+ "state.action.user": "la persona connessa",
+ "state.versionnofiles": "La versione di wmanager %s non indica file: il server non ha il suo rilascio (firmato con il certificato del rilascio dello stato) e i computer non la prenderanno.",
+ "state.releasechecked": "I file delle versioni sono controllati con gli SHA256SUMS dei loro rilasci su GitHub, firmati con il certificato del rilascio dello stato (%s; %s...).",
+ "err.release": "La versione di wmanager %s non si può controllare con il suo rilascio firmato su GitHub, quindi questo stato non viene firmato: %s",
+ "err.releasefile": "La versione di wmanager %s indica %s con un altro SHA-256 rispetto al suo rilascio firmato su GitHub: questo stato non viene firmato (il server potrebbe averlo cambiato)."
 }

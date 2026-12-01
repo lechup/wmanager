@@ -264,6 +264,9 @@ func (a *App) restate(ctx context.Context, s *session, c api.Company, h *home.Co
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
 	}
+	if err := a.checkVersions(ctx, b.st, &next); err != nil {
+		return err
+	}
 	if !ask { // asked already when offered after a new list
 		if ok, err := a.confirm("sign.confirm"); err != nil || !ok {
 			if err == nil {
@@ -347,10 +350,8 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 	if old.Server != next.Server {
 		add("%s", a.t("state.server", show.Visible(next.Server)))
 	}
-	unchecked := false
 	if old.Release != next.Release {
 		add("%s", a.t("state.release", next.Release))
-		unchecked = true
 	}
 	if old.Version.Name != next.Version.Name || !maps.Equal(old.Version.Files, next.Version.Files) {
 		if old.Version.Name == "" {
@@ -361,17 +362,12 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 		for _, l := range pathChanges(old.Version.Files, next.Version.Files, full) {
 			add("    %s", l)
 		}
-		unchecked = true
 	}
 	if lines := groupVersionChanges(old.Version.Groups, next.Version.Groups, full); len(lines) > 0 {
 		add("%s", a.t("state.groupversions"))
 		for _, l := range lines {
 			add("  %s", l)
 		}
-		unchecked = true
-	}
-	if unchecked && full {
-		add("%s", a.t("state.unchecked"))
 	}
 
 	// Computers, by id.
@@ -1004,6 +1000,9 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	a.say("state.next", serial, ch.Current().Sequence, show.Visible(h.Name), verify.Fingerprint(ch.Company))
 	if !a.showNext(ctx, s, c, h, b, &next) {
 		return a.fail("err.unshown")
+	}
+	if err := a.checkVersions(ctx, held, &next); err != nil {
+		return err
 	}
 
 	// A new computer is added only with the start of its id typed, as its installer showed it: the server can't
