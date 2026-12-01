@@ -248,8 +248,12 @@ function Use-WmAgentConfig {
         Write-WmLog -Key 'managed.agent_settings_none' -Level warn
         return
     }
+    # The settings' only secrets are package sources' passwords: asked for only when a source names one, so that a
+    # run without SYSTEM's values (provisioning, by an administrator) doesn't say it hasn't them for nothing
     $secrets = @{}
-    try { $secrets = Get-WmSecrets $Config } catch { }
+    if (@($settings.chocolatey_sources | Where-Object { $_ -and $_.password_secret }).Count -gt 0) {
+        try { $secrets = Get-WmSecrets $Config } catch { }
+    }
     $from = ConvertTo-WmStateConfig -Settings $settings -Secrets $secrets
     foreach ($k in @($from.Keys)) { $Config[$k] = $from[$k] }
 }
