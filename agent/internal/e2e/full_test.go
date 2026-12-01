@@ -285,6 +285,11 @@ networks:
 	if v := versionOn(); v != tags[0] {
 		t.Fatalf("the payload installed: %q", v)
 	}
+	// Restarted, as provisioning says: the new name takes effect, the service starts again by itself
+	run(root, nil, vmsh, "restart", vm)
+	if name := strings.TrimSpace(ssh(`$env:COMPUTERNAME`)); name != "WM-E2E" {
+		t.Fatalf("the computer's name after the restart: %q", name)
+	}
 
 	// --- A change of state: the computer in a group with a script and an hourly job ----------------------------
 	scriptFile := srv.File(admin, company, []byte("Set-Content C:\\wm-e2e\\script.txt \"$env:WMANAGER_COMPUTER as $env:USERNAME\"\n"))

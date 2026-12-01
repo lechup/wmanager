@@ -138,7 +138,7 @@ func Connect(t *testing.T, runtime, super, url string) *Server {
 func (s *Server) superuser() *pgx.Conn {
 	s.t.Helper()
 	if s.superURL == "" {
-		return s.superuser()
+		return storetest.Superuser(s.t, s.Store)
 	}
 	c, err := pgx.Connect(context.Background(), s.superURL)
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Server) superuser() *pgx.Conn {
 // notify wakes the agents' polls of the company, on a server of its own.
 func (s *Server) notify(company string) {
 	if s.panel != nil {
-		s.notify(company)
+		s.panel.Hub.Notify(company)
 	}
 }
 
