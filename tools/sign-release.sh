@@ -36,14 +36,14 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 programs=(wmanager-agent.exe wmanager-sign.exe)
-files=("wmanager-$tag.zip" install.ps1 wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64)
+files=("wmanager-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64)
 
 if [[ $# -eq 1 ]]; then
     command -v gh >/dev/null || die "gh not found"
     in=$work/ci out=$work/signed
     gh release view "$tag" --json isDraft -q .isDraft | grep -qx true || die "$tag is not a draft release (CI makes one on the tag)"
     echo "The draft's files, as CI built them:"
-    gh release download "$tag" -D "$in" -p 'wmanager-*' -p install.ps1 -p unsigned.sha256
+    gh release download "$tag" -D "$in" -p 'wmanager-*' -p unsigned.sha256
     (cd "$in" && sha256sum -c --quiet unsigned.sha256) || die "the draft's files don't match its own unsigned.sha256"
     echo "Built again here, from the tag:"
     git -C "$root" fetch -q --tags origin

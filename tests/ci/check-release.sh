@@ -28,7 +28,7 @@ grep -q "checkrelease: SHA256SUMS signed by the release certificate" "$work/sign
     ok "SHA256SUMS signed, checked as the agent will" || fail "checkrelease: $(cat "$work/sign.txt")"
 
 (cd "$rel" && sha256sum -c --quiet SHA256SUMS) && ok "SHA256SUMS of the release" || fail "SHA256SUMS"
-for f in "wmanager-$tag.zip" install.ps1 wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 release-certificate.cer; do
+for f in "wmanager-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 release-certificate.cer; do
     grep -q "  $f\$" "$rel/SHA256SUMS" || fail "$f not in SHA256SUMS"
 done
 cp -r "$rel" "$work/changed"

@@ -8,7 +8,6 @@
 # Creates in output-folder, the same bytes on every machine for the same tag:
 #   wmanager-<tag>.zip         the files of the tag, without tests/ and .github/, plus VERSION; the folder inside is
 #                              wmanager/
-#   install.ps1                the installer the one-liner downloads (also in the ZIP)
 #   wmanager-agent.exe         v1's agent, unsigned: tools/sign-release.sh signs it (Authenticode)
 #   wmanager-sign.exe          wmanager-sign for Windows (Windows' WebAuthn), unsigned
 #   wmanager-sign-linux-amd64  wmanager-sign for Linux (libfido2)
@@ -45,7 +44,6 @@ find "$work/wmanager" -exec touch -h -d "@$stamp" {} +
 rm -f "$out/wmanager-$tag.zip"
 # zip stores local time: TZ=UTC makes the ZIP the same on every machine
 (cd "$work" && find wmanager -print | LC_ALL=C sort | TZ=UTC zip -qX -@ "$out/wmanager-$tag.zip")
-cp "$work/wmanager/install.ps1" "$out/install.ps1"
 
 # The programs, from the tag's own files, in the pinned image: no paths, no build id, no VCS stamp, the baseline amd64;
 # GOENV=off: no settings of the builder's own take part. The image's apt gives libfido2 (its version is printed).
@@ -66,5 +64,5 @@ for f in wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64; do
     cp "$work/bin/$f" "$out/$f"
 done
 chmod 755 "$out/wmanager-sign-linux-amd64"
-(cd "$out" && sha256sum "wmanager-$tag.zip" install.ps1 wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 > unsigned.sha256)
-echo "Done, unsigned: $out/wmanager-$tag.zip, install.ps1, wmanager-agent.exe, wmanager-sign.exe, wmanager-sign-linux-amd64, unsigned.sha256"
+(cd "$out" && sha256sum "wmanager-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 > unsigned.sha256)
+echo "Done, unsigned: $out/wmanager-$tag.zip, wmanager-agent.exe, wmanager-sign.exe, wmanager-sign-linux-amd64, unsigned.sha256"
