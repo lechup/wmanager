@@ -105,24 +105,12 @@ function Get-WmSetting {
     return $Default
 }
 
-# The Management section (computer groups, see lib\Managed.ps1), or $null when no source is set.
-# Throws when the source is neither an https:// address nor a full folder path, or SourceId is missing.
+# The management settings: the state wmanager-agent applied (Get-WmAgentSettings), or $null on a computer without the
+# agent (the serverless mode's management source is gone, stage 7b).
 function Get-WmManagementSettings {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
-    # A computer with wmanager-agent is managed by the company's state, whatever the configuration names
     if (Test-WmAgentMode) { return (Get-WmAgentSettings) }
-    $m = Get-WmSetting $Config 'Management' $null
-    if (-not ($m -is [hashtable]) -or -not $m.Source) { return $null }
-    $src = [string]$m.Source
-    if ($src -match '^[A-Za-z][A-Za-z0-9+.-]*://') {
-        if ($src -notmatch '^https://') { throw (New-WmError 'common.mgmt_source_https' @($src)) }
-    } elseif (-not [IO.Path]::IsPathRooted($src)) {
-        throw (New-WmError 'common.mgmt_source_full_path' @($src))
-    }
-    if ([string]$m.SourceId -notmatch '^[A-Za-z0-9._-]{8,64}$') {
-        throw (New-WmError 'common.mgmt_source_id')
-    }
-    return $m
+    return $null
 }
 
 # ---------------------------------------------------------------------------
@@ -340,17 +328,6 @@ function Invoke-WmAgentVerify {
     } finally {
         $p.Dispose()
     }
-}
-
-# File name of the public signing certificate, kept next to the configuration file; $null without a management source.
-function Get-WmCertificateFileName {
-    param([Parameter(Mandatory = $true)][hashtable]$Config)
-    $m = Get-WmManagementSettings $Config
-    if (-not $m -or $m.Agent) { return $null }
-    $name = [string]$m.Certificate
-    if (-not $name) { $name = 'wmanager-signing.cer' }
-    if ($name -ne (Split-Path $name -Leaf)) { throw (New-WmError 'common.mgmt_certificate_name' @($name)) }
-    return $name
 }
 
 # ---------------------------------------------------------------------------
