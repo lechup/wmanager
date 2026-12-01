@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1: the company's state, group scripts and jobs (Czech).
 @{
 
-    'managed.groups_unknown_key'         = "groups.psd1: neznámý klíč '{0}' (povoleno: Default, Computers)"
-    'managed.groups_computers_not_table' = "groups.psd1: Computers musí být tabulka @{{ 'NÁZEV' = @('skupina') }}"
-    'managed.groups_empty_computer'      = 'groups.psd1: prázdný název počítače'
-    'managed.groups_bad_group'           = "groups.psd1: neplatný název skupiny '{0}'"
 
     'managed.common_list'                = 'společný seznam'
     'managed.package_group_replaces'     = 'Balíček {0}: záznam skupiny {1} nahrazuje záznam ze společného seznamu.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Úkol {0}: skončil s ukončovacím kódem {1}.'
     'managed.job_done'                   = 'Úkol {0}: hotovo.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1: neznámý klíč ''{0}'' (povoleno: Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1: chybí {0} (verze potřebuje Version, Url a Sha256)'
-    'managed.version_bad_tag'          = 'version.psd1: {0} není verze wmanager jako v0.2.0: {1}'
-    'managed.version_bad_url'          = 'version.psd1: {0} musí být adresa https:// nebo cesta (C:\..., \\server\sdílení\...): {1}'
-    'managed.version_bad_hash'         = 'version.psd1: {0} není SHA256 (64 šestnáctkových číslic)'
-    'managed.version_bad_group'        = 'version.psd1: neplatný název skupiny v Groups: ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1: Groups musí každé skupině dát vlastní Version, Url a Sha256'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets: ''{0}'' není název tajemství (písmena, číslice a _, na začátku písmeno, nejvýše 64)'

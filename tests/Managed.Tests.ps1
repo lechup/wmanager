@@ -25,106 +25,22 @@ Describe 'Test-WmManagedPath' {
     }
 }
 
-Describe 'Assert-WmGroupMap' {
-    It 'accepts a valid map' {
-        { Assert-WmGroupMap @{ Default = @('all'); Computers = @{ 'OFFICE-01' = @('accounting', 'floor-1') } } } | Should -Not -Throw
-        { Assert-WmGroupMap @{} } | Should -Not -Throw
-    }
-
-    It 'rejects unknown keys and bad group names' {
-        { Assert-WmGroupMap @{ Computer = @{} } } | Should -Throw
-        { Assert-WmGroupMap @{ Computers = @{ 'OFFICE-01' = @('../x') } } } | Should -Throw
-        { Assert-WmGroupMap @{ Default = @('a b') } } | Should -Throw
-        { Assert-WmGroupMap @{ Computers = @('OFFICE-01') } } | Should -Throw "groups.psd1: Computers must be a table @{ 'NAME' = @('group') }"
-    }
-}
-
-Describe 'ConvertFrom-WmVersionData and Get-WmWantedVersion' {
-    BeforeAll {
-        $e = @{ Version = 'v0.2.0'; Url = 'https://example.com/wmanager-v0.2.0.zip'; Sha256 = ('a' * 64) }
-    }
-
-    It 'reads the version for every computer and for groups' {
-        $v = ConvertFrom-WmVersionData @{ Version = 'v0.2.0'; Url = $e.Url; Sha256 = $e.Sha256
-                                          Groups = @{ test = @{ Version = 'v0.3.0-rc1'; Url = '\\srv\share\wmanager-v0.3.0-rc1.zip'; Sha256 = ('b' * 64) } } }
-        $v.Default.Version | Should -Be 'v0.2.0'
-        $v.Default.Sha256 | Should -Be ('A' * 64)
-        $v.Groups['TEST'].Url | Should -Be '\\srv\share\wmanager-v0.3.0-rc1.zip'
-        (ConvertFrom-WmVersionData @{ Groups = @{ test = $e } }).Default | Should -BeNullOrEmpty
-        (ConvertFrom-WmVersionData @{ Version = 'v1.0.0'; Url = 'C:\rel\wmanager-v1.0.0.zip'; Sha256 = $e.Sha256 }).Default.Url | Should -Be 'C:\rel\wmanager-v1.0.0.zip'
-    }
-
-    It 'rejects what a computer could not use' {
-        { ConvertFrom-WmVersionData @{ Version = 'v0.2.0' } } | Should -Throw 'version.psd1: Url is missing*'
-        { ConvertFrom-WmVersionData @{ Version = '0.2.0'; Url = $e.Url; Sha256 = $e.Sha256 } } | Should -Throw '*Version is not a wmanager release*'
-        { ConvertFrom-WmVersionData @{ Version = 'v0.2.0'; Url = 'http://example.com/x.zip'; Sha256 = $e.Sha256 } } | Should -Throw '*Url must be an https:// address*'
-        { ConvertFrom-WmVersionData @{ Version = 'v0.2.0'; Url = 'wmanager.zip'; Sha256 = $e.Sha256 } } | Should -Throw '*Url must be*'
-        { ConvertFrom-WmVersionData @{ Version = 'v0.2.0'; Url = $e.Url; Sha256 = 'abc' } } | Should -Throw '*Sha256 is not a SHA256*'
-        { ConvertFrom-WmVersionData @{ Versoin = 'v0.2.0' } } | Should -Throw "*unknown key 'Versoin'*"
-        { ConvertFrom-WmVersionData @{ Groups = @{ test = @{ Version = 'v0.2.0'; Url = $e.Url } } } } | Should -Throw '*Groups.test.Sha256 is missing*'
-        { ConvertFrom-WmVersionData @{ Groups = @{ '../x' = $e } } } | Should -Throw '*invalid group name*'
-        { ConvertFrom-WmVersionData @{ Groups = @('test') } } | Should -Throw '*Groups must*'
-    }
-
-    It 'gives a computer the version of its first group that has one, otherwise the default' {
-        $v = ConvertFrom-WmVersionData @{ Version = 'v0.2.0'; Url = $e.Url; Sha256 = $e.Sha256
-                                          Groups = @{ test  = @{ Version = 'v0.3.0'; Url = $e.Url; Sha256 = $e.Sha256 }
-                                                      pilot = @{ Version = 'v0.4.0'; Url = $e.Url; Sha256 = $e.Sha256 } } }
-        $w = Get-WmWantedVersion -Versions $v -Groups @('all', 'accounting')
-        $w.Version | Should -Be 'v0.2.0'
-        $w.Group | Should -Be ''
-        $w = Get-WmWantedVersion -Versions $v -Groups @('all', 'PILOT', 'test')
-        $w.Version | Should -Be 'v0.4.0'
-        $w.Group | Should -Be 'PILOT'
-        Get-WmWantedVersion -Versions $null -Groups @('all') | Should -BeNullOrEmpty
-        Get-WmWantedVersion -Versions (ConvertFrom-WmVersionData @{ Groups = @{ test = $e } }) -Groups @('all') | Should -BeNullOrEmpty
-    }
-}
-
 Describe 'Resolve-WmComputerContent' {
-    It 'names the wmanager version, and a group that exists only for its version is no warning' {
+    It 'merges the lists of the groups that have files, in order, and says which have none' {
         $script:WmLogBuffer.Clear()
-        $v = ConvertFrom-WmVersionData @{ Groups = @{ pilot = @{ Version = 'v0.3.0'; Url = 'C:\rel\w.zip'; Sha256 = ('d' * 64) } } }
-        $c = Resolve-WmComputerContent -Map @{ Computers = @{ 'PC-1' = @('pilot', 'ghost') } } -Lists @{ '' = @() } `
-                                       -Files @{ 'choco-reqs.txt' = $hashA } -ComputerName 'pc-1' -Versions $v
-        $c.Wmanager.Version | Should -Be 'v0.3.0'
-        $c.Wmanager.Group | Should -Be 'pilot'
+        $files = @{ 'choco-reqs.txt' = $hashA; 'groups/pilot/choco-reqs.txt' = $hashA; 'groups/pilot/scripts/10-a.ps1' = $hashA }
+        # As the agent's content reads them: the parser's list as it is (@() would nest it)
+        $lists = @{ '' = (ConvertFrom-WmRequirements -Text "7zip`nvlc"); 'pilot' = (ConvertFrom-WmRequirements -Text 'vlc@3.0.20') }
+        $c = Resolve-WmComputerContent -Lists $lists -Files $files -Groups @('pilot', 'ghost')
+        @($c.Groups) | Should -Be @('pilot', 'ghost')
+        ($c.Requirements | Where-Object Name -eq 'vlc').Version | Should -Be '3.0.20'
+        @($c.Scripts | ForEach-Object Path) | Should -Be @('groups/pilot/scripts/10-a.ps1')
         $warn = @($script:WmLogBuffer | Where-Object { $_.Level -eq 'warn' } | ForEach-Object { $_.Line }) -join "`n"
         $warn | Should -Match 'Group ghost has no files'
         $warn | Should -Not -Match 'Group pilot'
-    }
-
-    It 'lets a computer''s own group win over a default group for the version' {
-        $v = ConvertFrom-WmVersionData @{ Groups = @{ all   = @{ Version = 'v0.2.0'; Url = 'C:\rel\a.zip'; Sha256 = ('d' * 64) }
-                                                      pilot = @{ Version = 'v0.3.0'; Url = 'C:\rel\b.zip'; Sha256 = ('e' * 64) } } }
-        $map = @{ Default = @('all'); Computers = @{ 'PC-1' = @('pilot'); 'PC-2' = @('accounting') } }
-        $files = @{ 'groups/all/x.txt' = $hashA; 'groups/pilot/x.txt' = $hashA; 'groups/accounting/x.txt' = $hashA }
-        (Resolve-WmComputerContent -Map $map -Lists @{ '' = @() } -Files $files -ComputerName 'PC-1' -Versions $v).Wmanager.Version | Should -Be 'v0.3.0'
-        (Resolve-WmComputerContent -Map $map -Lists @{ '' = @() } -Files $files -ComputerName 'PC-2' -Versions $v).Wmanager.Version | Should -Be 'v0.2.0'
-        $order = Get-WmVersionGroupOrder -Map $map -Groups @('all', 'pilot', 'floor-1')   # one array, not its items
-        $order | Should -Be @('pilot', 'floor-1', 'all')
+        (Resolve-WmComputerContent -Lists @{ '' = @() } -Files @{} -Groups @()).Scripts.Count | Should -Be 0
     }
 }
-
-Describe 'Get-WmComputerGroups' {
-    BeforeAll {
-        $map = @{ Default = @('all'); Computers = @{ 'OFFICE-01' = @('accounting', 'ALL') } }
-    }
-
-    It 'puts the default groups first and matches the name without regard to case' {
-        $g = Get-WmComputerGroups -Map $map -ComputerName 'office-01'
-        $g | Should -Be @('all', 'accounting')
-    }
-
-    It 'gives an unknown computer only the default groups' {
-        Get-WmComputerGroups -Map $map -ComputerName 'OFFICE-99' | Should -Be @('all')
-    }
-
-    It 'returns an empty list without groups' {
-        (Get-WmComputerGroups -Map @{} -ComputerName 'X').Count | Should -Be 0
-    }
-}
-
 Describe 'Merge-WmRequirements' {
     BeforeAll {
         # the logged messages, in English

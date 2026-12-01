@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1: the company's state, group scripts and jobs (Dutch).
 @{
 
-    'managed.groups_unknown_key'         = "groups.psd1: onbekende sleutel '{0}' (toegestaan: Default, Computers)"
-    'managed.groups_computers_not_table' = "groups.psd1: Computers moet een tabel zijn @{{ 'NAAM' = @('groep') }}"
-    'managed.groups_empty_computer'      = 'groups.psd1: lege computernaam'
-    'managed.groups_bad_group'           = "groups.psd1: ongeldige groepsnaam '{0}'"
 
     'managed.common_list'                = 'gemeenschappelijke lijst'
     'managed.package_group_replaces'     = 'Pakket {0}: de vermelding van groep {1} vervangt de vermelding van de gemeenschappelijke lijst.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Opdracht {0}: beëindigd met afsluitcode {1}.'
     'managed.job_done'                   = 'Opdracht {0}: voltooid.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1: onbekende sleutel ''{0}'' (toegestaan: Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1: {0} ontbreekt (een versie heeft Version, Url en Sha256 nodig)'
-    'managed.version_bad_tag'          = 'version.psd1: {0} is geen wmanager-versie zoals v0.2.0: {1}'
-    'managed.version_bad_url'          = 'version.psd1: {0} moet een https://-adres of een pad zijn (C:\..., \\server\share\...): {1}'
-    'managed.version_bad_hash'         = 'version.psd1: {0} is geen SHA256 (64 hexadecimale cijfers)'
-    'managed.version_bad_group'        = 'version.psd1: ongeldige groepsnaam in Groups: ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1: Groups moet elke groep een eigen Version, Url en Sha256 geven'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets: ''{0}'' is geen naam van een geheim (letters, cijfers en _, beginnend met een letter, hoogstens 64)'

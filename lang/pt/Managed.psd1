@@ -1,10 +1,6 @@
 ﻿# Messages of lib\Managed.ps1: the company's state, group scripts and jobs (Portuguese).
 @{
 
-    'managed.groups_unknown_key'         = 'groups.psd1: chave desconhecida ''{0}'' (permitidas: Default, Computers)'
-    'managed.groups_computers_not_table' = 'groups.psd1: Computers tem de ser uma tabela @{{ ''NOME'' = @(''grupo'') }}'
-    'managed.groups_empty_computer'      = 'groups.psd1: nome de computador vazio'
-    'managed.groups_bad_group'           = 'groups.psd1: nome de grupo inválido ''{0}'''
 
     'managed.common_list'                = 'lista comum'
     'managed.package_group_replaces'     = 'Pacote {0}: a entrada do grupo {1} substitui a entrada da lista comum.'
@@ -58,13 +54,6 @@
     'managed.job_exit_code'              = 'Trabalho {0}: terminou com o código de saída {1}.'
     'managed.job_done'                   = 'Trabalho {0}: concluído.'
     # version.psd1 ({0}: the entry, e.g. Groups.test.Url; {1}: its value)
-    'managed.version_unknown_key'      = 'version.psd1: chave desconhecida ''{0}'' (permitidas: Version, Url, Sha256, Groups)'
-    'managed.version_missing'          = 'version.psd1: falta {0} (uma versão precisa de Version, Url e Sha256)'
-    'managed.version_bad_tag'          = 'version.psd1: {0} não é uma versão do wmanager como v0.2.0: {1}'
-    'managed.version_bad_url'          = 'version.psd1: {0} tem de ser um endereço https:// ou um caminho (C:\..., \\servidor\partilha\...): {1}'
-    'managed.version_bad_hash'         = 'version.psd1: {0} não é um SHA256 (64 dígitos hexadecimais)'
-    'managed.version_bad_group'        = 'version.psd1: nome de grupo inválido em Groups: ''{0}'''
-    'managed.version_groups_not_table' = 'version.psd1: Groups tem de dar a cada grupo a sua própria Version, Url e Sha256'
 
     # Secrets for scripts and jobs (Secrets in the configuration, # wmanager-secrets: in a script)
     'managed.secret_name_bad'            = 'wmanager-secrets: ''{0}'' não é um nome de segredo (letras, dígitos e _, começando por uma letra, no máximo 64)'
