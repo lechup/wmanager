@@ -15,21 +15,23 @@ import (
 	"github.com/lechup/wmanager/verify"
 )
 
-// The actions approved in advance started from the panel (stage 5b): for an administrator, each action of the newest
-// state with the computers it is for and its parameters' bounds, started with one click, without a key; the
-// company's newest runs of them, for its members.
+// The actions approved in advance started from the panel (stage 5b): for an administrator, or a person with the right
+// "actions" (the computers of their units), each action of the newest state with the computers it is for and its
+// parameters' bounds, started with one click, without a key; the company's newest runs of them, for its members (a
+// person: on the computers of their units with the right "data").
 
 // ActionRunsPage is the actions to start and the newest runs.
 type ActionRunsPage struct {
-	Company accounts.Company
-	IsAdmin bool
-	Actions []ActionStart
-	Runs    []ActionRunRow
-	Started string // a run just started: its id
-	Error   string
-	Refresh bool
-	Next    int  // the reload's count, for the next
-	Stopped bool // reloaded MaxReloads times: no more
+	Company  accounts.Company
+	IsAdmin  bool
+	CanStart bool // an administrator, or a person with the right "actions" for some computer
+	Actions  []ActionStart
+	Runs     []ActionRunRow
+	Started  string // a run just started: its id
+	Error    string
+	Refresh  bool
+	Next     int  // the reload's count, for the next
+	Stopped  bool // reloaded MaxReloads times: no more
 }
 
 // ActionStart is an action of the newest state, with the computers it is for.
@@ -67,7 +69,12 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 	if !slices.Contains([]string{"", "actionruns.notforthem", "actionruns.badparams", "actionruns.toooften", "actionruns.noaction"}, p.Error) {
 		p.Error = ""
 	}
-	if p.IsAdmin {
+	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.CanStart = sc.Any(statements.RightActions); p.CanStart {
 		if st, err := s.newestState(r, ses, c.ID); err != nil {
 			s.internal(w, r, err)
 			return
@@ -75,7 +82,7 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 			for _, a := range st.Actions {
 				as := ActionStart{Action: a}
 				for _, pc := range st.Computers {
-					if a.MayRun(st.ViewOf(pc.ID).Groups) {
+					if a.MayRun(st.ViewOf(pc.ID).Groups) && sc.May(statements.RightActions, pc.ID) {
 						as.Computers = append(as.Computers, pc)
 					}
 				}
@@ -103,6 +110,9 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 		}
 	}
 	for _, ru := range runs {
+		if !sc.May(statements.RightData, ru.Computer) { // a person: the runs on their units' computers
+			continue
+		}
 		row := ActionRunRow{ActionRun: ru, Name: names[ru.Computer]}
 		if f, ok := files[[2]string{ru.ID, ru.Computer}]; ok {
 			row.File = strconv.FormatFloat(float64(f.Size)/(1<<20), 'f', 1, 64) + " MB"
@@ -207,10 +217,7 @@ func (s *Server) startAction(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	if c.Role != "admin" {
-		s.fail(w, r, http.StatusForbidden, "error.forbidden")
-		return
-	}
+	// An administrator, or a person with the right "actions" for these computers: StartAction checks it
 	if err := r.ParseForm(); err != nil {
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
 		return

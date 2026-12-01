@@ -1821,9 +1821,9 @@ func TestInstaller(t *testing.T) {
 		t.Fatal("a person sees the installer's form")
 	}
 
-	// The computer's inventory, on its page, for the company's members
-	person.get("/c/" + acme + "/computer/" + pc.id)
-	if !strings.Contains(person.last, "No inventory yet") {
+	// The computer's inventory, on its page, for an administrator (a person's rights: TestActionRuns)
+	owner.get("/c/" + acme + "/computer/" + pc.id)
+	if !strings.Contains(owner.last, "No inventory yet") {
 		t.Fatal("the computer's page before its inventory")
 	}
 	report := []byte(`{"version":1,"at":"2026-11-30T12:00:00Z","inventory":{"system":{"build":"26100.2314"},` +
@@ -1843,14 +1843,14 @@ func TestInstaller(t *testing.T) {
 	if !strings.Contains(owner.last, "/c/"+acme+"/computer/"+pc.id) {
 		t.Fatal("the company page doesn't link the computer's page")
 	}
-	person.get("/c/" + acme + "/computer/" + pc.id)
+	owner.get("/c/" + acme + "/computer/" + pc.id)
 	for _, want := range []string{"26100.2314", `AzureAD\JanKowalski`, "Last signed-in user", "7-Zip › version", "24.08", "Access denied",
 		"No change since the first report", "a hacked computer can show false values"} {
-		if !strings.Contains(person.last, want) {
+		if !strings.Contains(owner.last, want) {
 			t.Fatalf("the computer's page lacks %q", want)
 		}
 	}
-	if code, _ := person.get("/c/" + acme + "/computer/" + strings.Repeat("f", 64)); code != http.StatusNotFound {
+	if code, _ := owner.get("/c/" + acme + "/computer/" + strings.Repeat("f", 64)); code != http.StatusNotFound {
 		t.Fatalf("no such computer: %d", code)
 	}
 	// Under another company of the owner's: not there
@@ -1889,7 +1889,7 @@ func TestInstaller(t *testing.T) {
 	send(pc2, `{"version":1,"inventory":{"system":"not an object","programs":"nor this","user_programs":{"C:\\Users\\x":"nor this","C:\\Users\\y":{"Zoom":"a string","Zoom 2":{"version":5}}},"local_admins":["OFFICE-04\\Administrator"],`+
 		`"bitlocker":{"C:":{"protection":"on"}}}}`)
 	list := func(query string) string {
-		code, body := person.get("/c/" + acme + "/inventory?" + query)
+		code, body := owner.get("/c/" + acme + "/inventory?" + query)
 		if code != http.StatusOK {
 			t.Fatalf("the list %s: %d", query, code)
 		}
@@ -2044,6 +2044,13 @@ func TestInstaller(t *testing.T) {
 	}
 	if code := agentPost(pc, "jobs/"+jobID+"/output", "late\n"); code != http.StatusConflict {
 		t.Fatalf("output after the end: %d", code)
+	}
+	// The person sees the job and its runs with the right "data" for its computers (a person's rights: TestActionRuns)
+	owner.get("/admin")
+	personID := owner.idOf("person@example.com")
+	owner.get("/c/" + acme + "/member/" + personID)
+	if code, _ := owner.post("/c/"+acme+"/member/"+personID, url.Values{"rights": {"data"}, "computers": {pc.id, pc2.id}}); code != http.StatusOK {
+		t.Fatalf("the person's rights: %d", code)
 	}
 	person.get("/c/" + acme + "/jobs")
 	if !strings.Contains(person.last, "done: 1") || !strings.Contains(person.last, "waiting: 1") {
@@ -3631,7 +3638,7 @@ func TestActionRuns(t *testing.T) {
 			{ID: pcs[1].id, Name: "OFFICE-04", Groups: []string{"finance"}}},
 		Files: map[string]string{"actions/restart.ps1": hex.EncodeToString(h[:])}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
 		Secrets: map[string]string{}, Actions: []verify.Action{{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"},
-			RunAs: "system", Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 2, Limit: 120}}})
+			RunAs: "system", Params: []verify.ActionParam{{Name: "delay", Min: &lo, Max: &hi}}, PerHour: 3, Limit: 120}}})
 	st, _ := anna.SignStatement(raw, softkey.Options{})
 	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
 		t.Fatalf("the state: %d %s", code, out)
@@ -3708,17 +3715,74 @@ func TestActionRuns(t *testing.T) {
 		t.Fatalf("a file past its time downloaded: %v", err)
 	}
 
-	// A person sees the runs, starts none, downloads no file
+	// A person without rights in the panel sees no runs and no computers, starts nothing, downloads no file
 	person := e.person(owner, "person@example.com", acme, "person")
 	person.get("/c/" + acme + "/actions")
-	if !strings.Contains(person.last, "delay=5") || strings.Contains(person.last, `name="param_delay"`) {
-		t.Fatal("a person's page")
+	if strings.Contains(person.last, "delay=5") || strings.Contains(person.last, `name="param_delay"`) {
+		t.Fatalf("a person's page without rights: %.3000s", person.last)
 	}
 	if code, _ := person.get(fileURL); code != http.StatusForbidden {
 		t.Fatalf("a person downloads the file: %d", code)
 	}
 	if code, _ := person.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"5"}}); code != http.StatusForbidden {
 		t.Fatalf("a person starts an action: %d", code)
+	}
+	if code, _ := person.get("/c/" + acme + "/computer/" + pcs[0].id); code != http.StatusNotFound {
+		t.Fatalf("a person without rights sees a computer: %d", code)
+	}
+	person.get("/c/" + acme)
+	if strings.Contains(person.last, "/computer/"+pcs[0].id) {
+		t.Fatal("a person without rights sees the computers")
+	}
+
+	// Their rights in the panel (decided 2026-12-01), from an administrator: "data" and "actions" for the group
+	// office, so OFFICE-03 (OFFICE-04 is in finance); a right that isn't one refused
+	owner.get("/admin")
+	pid := owner.idOf("person@example.com")
+	owner.get("/c/" + acme + "/member/" + pid)
+	if !strings.Contains(owner.last, `value="office"`) || !strings.Contains(owner.last, "OFFICE-04") {
+		t.Fatalf("the rights' page: %.3000s", owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/member/"+pid, url.Values{"rights": {"everything"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "isn&#39;t one") {
+		t.Fatalf("a right that isn't one: %d", code)
+	}
+	if code, _ := owner.post("/c/"+acme+"/member/"+pid, url.Values{"rights": {"data", "actions"}, "groups": {"office"}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Saved.") {
+		t.Fatalf("the rights saved: %d %.2000s", code, owner.last)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "Seeing the data") || !strings.Contains(owner.last, "member.rights") {
+		t.Fatalf("the company's page: the person's rights, the audit log: %.4000s", owner.last)
+	}
+	if code, _ := person.get("/c/" + acme + "/member/" + pid); code != http.StatusForbidden {
+		t.Fatalf("a person's rights changed by a person: %d", code)
+	}
+	person.get("/c/" + acme + "/actions")
+	if !strings.Contains(person.last, "delay=5") || !strings.Contains(person.last, `name="param_delay"`) || !strings.Contains(person.last, pcs[0].id) {
+		t.Fatalf("a person's page with rights: %.3000s", person.last)
+	}
+	if code, _ := person.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[0].id}, "param_delay": {"7"}}); code != http.StatusOK ||
+		!strings.Contains(person.last, "delay=7") {
+		t.Fatalf("a person starts an action on their unit's computer: %d", code)
+	}
+	person.get("/c/" + acme + "/actions")
+	if code, _ := person.post("/c/"+acme+"/actions/run", url.Values{"action": {"restart"}, "computers": {pcs[1].id}, "param_delay": {"7"}}); code != http.StatusOK ||
+		!strings.Contains(person.last, "Choose computers the action is for") {
+		t.Fatalf("a person starts an action outside their units: %d", code)
+	}
+	if code, _ := person.get(fileURL); code != http.StatusForbidden {
+		t.Fatalf("a person with rights downloads the file: %d", code)
+	}
+	if code, _ := person.get("/c/" + acme + "/computer/" + pcs[0].id); code != http.StatusOK {
+		t.Fatalf("a person's unit's computer: %d", code)
+	}
+	if code, _ := person.get("/c/" + acme + "/computer/" + pcs[1].id); code != http.StatusNotFound {
+		t.Fatalf("a computer outside the person's units: %d", code)
+	}
+	person.get("/c/" + acme)
+	if !strings.Contains(person.last, "/computer/"+pcs[0].id) || strings.Contains(person.last, "/computer/"+pcs[1].id) {
+		t.Fatal("the company's computers as a person sees them")
 	}
 }
 

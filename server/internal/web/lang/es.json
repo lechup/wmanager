@@ -581,5 +581,13 @@
  "version.unknownshort": "(sin archivos: el servidor no tiene esta publicación)",
  "version.newer": "Ha salido una publicación más reciente, firmada con el certificado de la publicación del estado: %s. Nómbrela aquí (primero para un grupo piloto) y firme el siguiente estado.",
  "company.newrelease": "Ha salido una nueva publicación de wmanager, firmada con el certificado de la publicación de su estado: %s.",
- "company.newreleaselink": "Nombrarla en el siguiente estado"
+ "company.newreleaselink": "Nombrarla en el siguiente estado",
+ "memberrights.title": "Permisos en el panel",
+ "memberrights.intro": "Los permisos que solo comprueba el servidor: lo que esta persona ve e inicia en el panel, en los equipos de sus unidades. Los equipos de un grupo son los que el estado más reciente de la empresa pone en él; un equipo que no figura en él no está en las unidades de nadie. Los permisos que comprueban los equipos (tareas puntuales) se ajustan en las Personas del siguiente estado.",
+ "memberrights.right.data": "Ver los datos: el inventario y las ejecuciones de tareas y acciones",
+ "memberrights.right.actions": "Iniciar las acciones aprobadas de antemano",
+ "memberrights.units.help": "Sus unidades: grupos (con los equipos que el estado más reciente pone en ellos, también por sus grupos predeterminados) y equipos sueltos.",
+ "memberrights.saved": "Guardado.",
+ "memberrights.bad": "Un permiso, grupo o equipo que no lo es.",
+ "memberrights.edit": "Cambiar"
 }

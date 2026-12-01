@@ -58,12 +58,17 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 		return "", err
 	}
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+		// An administrator, or a person with the right "actions", for the computers of their units only
+		sc, err := scopeOf(ctx, tx, accountID, companyID)
+		if err != nil {
 			return err
 		}
+		if !sc.Any(RightActions) {
+			return ErrNotAdmin
+		}
 		var signed []byte // the newest state, as NewestState (the panel's page) has it
-		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
-		                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&signed)
+		err = tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+		                        ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&signed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoStateAction
 		}
@@ -86,7 +91,8 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 			return ErrNotForThem
 		}
 		for _, c := range computers {
-			if !slices.ContainsFunc(st.Computers, func(x verify.Computer) bool { return x.ID == c }) || !a.MayRun(st.ViewOf(c).Groups) {
+			if !slices.ContainsFunc(st.Computers, func(x verify.Computer) bool { return x.ID == c }) || !a.MayRun(st.ViewOf(c).Groups) ||
+				!sc.May(RightActions, c) {
 				return ErrNotForThem
 			}
 			var n int

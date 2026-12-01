@@ -581,5 +581,13 @@
  "version.unknownshort": "(fără fișiere: serverul nu are această lansare)",
  "version.newer": "A apărut o lansare mai nouă, semnată cu certificatul lansării din stare: %s. Numește-o aici (întâi pentru un grup pilot) și semnează starea următoare.",
  "company.newrelease": "A apărut o nouă lansare wmanager, semnată cu certificatul lansării din starea ta: %s.",
- "company.newreleaselink": "Numește-o în starea următoare"
+ "company.newreleaselink": "Numește-o în starea următoare",
+ "memberrights.title": "Drepturi în panou",
+ "memberrights.intro": "Drepturile pe care le verifică doar serverul: ce vede și pornește această persoană în panou, pe computerele unităților sale. Computerele unui grup sunt cele pe care cea mai nouă stare a companiei le pune în el; un computer pe care nu îl listează nu este în unitățile nimănui. Drepturile pe care le verifică computerele (sarcini individuale) se setează la Persoanele stării următoare.",
+ "memberrights.right.data": "Vizualizarea datelor: inventarul și rulările sarcinilor și acțiunilor",
+ "memberrights.right.actions": "Pornirea acțiunilor aprobate în prealabil",
+ "memberrights.units.help": "Unitățile sale: grupuri (cu computerele pe care cea mai nouă stare le pune în ele, și prin grupurile implicite) și computere individuale.",
+ "memberrights.saved": "Salvat.",
+ "memberrights.bad": "Un drept, grup sau computer care nu este unul.",
+ "memberrights.edit": "Modifică"
 }

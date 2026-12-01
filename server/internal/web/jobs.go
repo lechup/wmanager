@@ -111,8 +111,15 @@ func (s *Server) showJobs(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		s.internal(w, r, err)
 		return
 	}
+	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	for _, sj := range signed {
-		if j, err := verify.ParseJob(sj.Statement); err == nil {
+		if j, err := verify.ParseJob(sj.Statement); err == nil && slices.ContainsFunc(j.Computers, func(pc string) bool {
+			return sc.May(statements.RightData, pc)
+		}) {
 			p.Jobs = append(p.Jobs, JobRow{Job: j, Counts: counts[j.ID]})
 		}
 	}
@@ -341,6 +348,17 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		for _, pc := range list {
 			names[pc.ID] = pc.Name
 		}
+	}
+	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	// A person: the runs on the computers of their units with the right "data"; a job with none isn't theirs to see
+	runs = slices.DeleteFunc(runs, func(ru statements.RunInfo) bool { return !sc.May(statements.RightData, ru.Computer) })
+	if !sc.All && len(runs) == 0 {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
 	}
 	for _, ru := range runs {
 		row := JobRunRow{RunInfo: ru, Name: names[ru.Computer]}

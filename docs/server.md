@@ -164,6 +164,22 @@ release certificate (decided 2026-11-30: no version reaches the computers withou
 An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
 the ZIP, the agent, `SHA256SUMS`, its signature, the certificate).
 
+## People's rights in the panel
+
+A company's administrators may do everything in it. A person (a member who isn't one) gets, from an administrator on
+the company's page ("Rights in the panel", decided 2026-12-01, requirement 24), the rights only the server checks:
+
+- **data**: seeing the computers of their units, their inventory, and the jobs' and actions' runs on them;
+- **actions**: starting the actions approved in advance on the computers of their units (the computers still check
+  the action's own limits; the diagnostics bundle is downloaded by administrators only).
+
+Their units are groups and single computers. A group's computers are those the company's newest state puts in it, its
+default groups too; a computer the newest state doesn't list (one just enrolled) is in no one's units. The rights are
+kept on the server (`member_rights`), not signed: a hacked server shows its data anyway. Each change is in the
+company's audit log (`member.rights`). The company's audit log itself is every member's to read. The rights the
+computers check, single jobs signed with the person's own key, are the signed state's ([The company's
+state](state.md#editing-in-the-panel), People), with units of their own.
+
 ## Computers that are off
 
 Grafana's dashboard "wmanager-server: computers" (folder wmanager) lists every company's computers, the longest

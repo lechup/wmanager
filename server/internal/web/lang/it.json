@@ -581,5 +581,13 @@
  "version.unknownshort": "(nessun file: il server non ha questo rilascio)",
  "version.newer": "È uscito un rilascio più recente, firmato con il certificato del rilascio dello stato: %s. Indicalo qui (prima per un gruppo pilota) e firma lo stato successivo.",
  "company.newrelease": "È uscito un nuovo rilascio di wmanager, firmato con il certificato del rilascio del tuo stato: %s.",
- "company.newreleaselink": "Indicalo nello stato successivo"
+ "company.newreleaselink": "Indicalo nello stato successivo",
+ "memberrights.title": "Permessi nel pannello",
+ "memberrights.intro": "I permessi che controlla solo il server: ciò che questa persona vede e avvia nel pannello, sui computer delle sue unità. I computer di un gruppo sono quelli che lo stato più recente dell'azienda vi colloca; un computer che non vi figura non è nelle unità di nessuno. I permessi che controllano i computer (singoli lavori) si impostano nelle Persone dello stato successivo.",
+ "memberrights.right.data": "Vedere i dati: l'inventario e le esecuzioni di lavori e azioni",
+ "memberrights.right.actions": "Avviare le azioni approvate in anticipo",
+ "memberrights.units.help": "Le sue unità: gruppi (con i computer che lo stato più recente vi colloca, anche tramite i gruppi predefiniti) e singoli computer.",
+ "memberrights.saved": "Salvato.",
+ "memberrights.bad": "Un permesso, gruppo o computer che non lo è.",
+ "memberrights.edit": "Modifica"
 }

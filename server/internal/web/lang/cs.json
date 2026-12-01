@@ -581,5 +581,13 @@
  "version.unknownshort": "(bez souborů: server toto vydání nemá)",
  "version.newer": "Vyšlo novější vydání podepsané certifikátem vydání ze stavu: %s. Uveďte ho zde (nejprve pro pilotní skupinu) a podepište další stav.",
  "company.newrelease": "Vyšlo nové vydání wmanageru podepsané certifikátem vydání z vašeho stavu: %s.",
- "company.newreleaselink": "Uvést ho v dalším stavu"
+ "company.newreleaselink": "Uvést ho v dalším stavu",
+ "memberrights.title": "Oprávnění v panelu",
+ "memberrights.intro": "Oprávnění, která kontroluje jen server: co tato osoba vidí a spouští v panelu, na počítačích svých jednotek. Počítače skupiny jsou ty, které do ní dává nejnovější stav firmy; počítač, který v něm není, nepatří do ničích jednotek. Oprávnění, která kontrolují počítače (jednotlivé úlohy), se nastavují v Osobách dalšího stavu.",
+ "memberrights.right.data": "Vidět data: inventář a běhy úloh a akcí",
+ "memberrights.right.actions": "Spouštět předem schválené akce",
+ "memberrights.units.help": "Její jednotky: skupiny (s počítači, které do nich dává nejnovější stav, i přes výchozí skupiny) a jednotlivé počítače.",
+ "memberrights.saved": "Uloženo.",
+ "memberrights.bad": "Oprávnění, skupina nebo počítač, které jimi nejsou.",
+ "memberrights.edit": "Změnit"
 }

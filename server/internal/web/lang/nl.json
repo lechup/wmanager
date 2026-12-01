@@ -581,5 +581,13 @@
  "version.unknownshort": "(geen bestanden: de server heeft deze release niet)",
  "version.newer": "Er is een nieuwere release uit, ondertekend met het releasecertificaat van de staat: %s. Noem haar hier (eerst voor een pilotgroep) en onderteken de volgende staat.",
  "company.newrelease": "Er is een nieuwe release van wmanager uit, ondertekend met het releasecertificaat van uw staat: %s.",
- "company.newreleaselink": "Noem haar in de volgende staat"
+ "company.newreleaselink": "Noem haar in de volgende staat",
+ "memberrights.title": "Rechten in het paneel",
+ "memberrights.intro": "De rechten die alleen de server controleert: wat deze persoon in het paneel ziet en start, op de computers van diens eenheden. De computers van een groep zijn die welke de nieuwste staat van het bedrijf erin plaatst; een computer die er niet in staat, hoort bij niemands eenheden. De rechten die de computers controleren (losse taken) stel je in bij Personen van de volgende staat.",
+ "memberrights.right.data": "De gegevens zien: de inventaris en de uitvoeringen van taken en acties",
+ "memberrights.right.actions": "Vooraf goedgekeurde acties starten",
+ "memberrights.units.help": "Diens eenheden: groepen (met de computers die de nieuwste staat erin plaatst, ook via de standaardgroepen) en losse computers.",
+ "memberrights.saved": "Opgeslagen.",
+ "memberrights.bad": "Een recht, groep of computer die er geen is.",
+ "memberrights.edit": "Wijzigen"
 }

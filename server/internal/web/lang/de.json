@@ -581,5 +581,13 @@
  "version.unknownshort": "(keine Dateien: der Server hat diese Release nicht)",
  "version.newer": "Eine neuere Release ist erschienen, signiert mit dem Release-Zertifikat des Zustands: %s. Nennen Sie sie hier (zuerst einer Pilotgruppe) und signieren Sie den nächsten Zustand.",
  "company.newrelease": "Eine neue Release von wmanager ist erschienen, signiert mit dem Release-Zertifikat Ihres Zustands: %s.",
- "company.newreleaselink": "Im nächsten Zustand nennen"
+ "company.newreleaselink": "Im nächsten Zustand nennen",
+ "memberrights.title": "Rechte im Panel",
+ "memberrights.intro": "Die Rechte, die nur der Server prüft: was diese Person im Panel sieht und startet, auf den Computern ihrer Einheiten. Die Computer einer Gruppe sind die, die der neueste Zustand des Unternehmens in sie setzt; ein Computer, den er nicht aufführt, gehört zu niemandes Einheiten. Die Rechte, die die Computer prüfen (einzelne Aufträge), werden unter Personen des nächsten Zustands gesetzt.",
+ "memberrights.right.data": "Daten sehen: das Inventar sowie die Läufe der Aufträge und Aktionen",
+ "memberrights.right.actions": "Vorab genehmigte Aktionen starten",
+ "memberrights.units.help": "Ihre Einheiten: Gruppen (mit den Computern, die der neueste Zustand in sie setzt, auch über die Standardgruppen) und einzelne Computer.",
+ "memberrights.saved": "Gespeichert.",
+ "memberrights.bad": "Ein Recht, eine Gruppe oder ein Computer, die keine sind.",
+ "memberrights.edit": "Ändern"
 }

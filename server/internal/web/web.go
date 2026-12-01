@@ -166,6 +166,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/token-end", s.full(s.endToken))
 	mux.HandleFunc("POST /c/{company}/installer", s.full(s.installer))
 	mux.HandleFunc("POST /c/{company}/computer-remove", s.full(s.removeComputer))
+	mux.HandleFunc("GET /c/{company}/member/{account}", s.full(s.memberRightsPage))
+	mux.HandleFunc("POST /c/{company}/member/{account}", s.full(s.saveMemberRights))
 	mux.HandleFunc("GET /c/{company}/state", s.full(s.statePage))
 	mux.HandleFunc("POST /c/{company}/state/send", s.full(s.sendState))
 	mux.HandleFunc("GET /c/{company}/state/groups", s.full(s.groupsPage))
@@ -749,6 +751,7 @@ type CompanyPage struct {
 	Company     accounts.Company
 	IsAdmin     bool
 	Members     []accounts.Member
+	Rights      map[string]statements.MemberRights // the people's rights in the panel, by account (for an administrator)
 	Computers   []computers.Computer
 	Tokens      []computers.Token // for an administrator
 	NewToken    string            // an enrollment token just made, shown once
@@ -803,7 +806,17 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.internal(w, r, err)
 		return
 	}
+	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	p.Computers = slices.DeleteFunc(p.Computers, func(pc computers.Computer) bool { return !sc.May(statements.RightData, pc.ID) })
 	if p.IsAdmin {
+		if p.Rights, err = statements.MemberRightsOf(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 		if p.Tokens, err = computers.Tokens(r.Context(), s.Store, ses.AccountID, c.ID, s.Auth.Now()); err != nil {
 			s.internal(w, r, err)
 			return
