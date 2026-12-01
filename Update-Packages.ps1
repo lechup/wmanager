@@ -110,7 +110,6 @@ if ($fullRun -and -not $SelfInstall) {
 }
 
 $failed = $false
-if ($fullRun) { Send-WmHealthcheck -Config $config -Signal start }
 
 try {
     # Stages run independently (see Invoke-WmStep). Install-WmChocolatey also repairs a machine
@@ -166,11 +165,6 @@ try {
     Add-WmRunRecord -Job $job
     Remove-WmOldLogs -Days ([int](Get-WmSetting $config 'LogRetentionDays' 90))
     Send-WmLokiLog -Config $config
-    if ($fullRun) {
-        $signal = 'success'
-        if ($failed) { $signal = 'fail' }
-        Send-WmHealthcheck -Config $config -Signal $signal -Body (Get-WmLogTail 60)
-    }
     Exit-WmLock $lock
     # The hourly jobs skip their turn while the update holds the lock, and so does a job's time: they run now rather
     # than at the next hour. Only once the lock is free (it would find it busy), and only with the task (a management

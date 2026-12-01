@@ -1155,7 +1155,6 @@ Describe 'The state wmanager-agent applied' {
             $script:WmLogBuffer.Add([pscustomobject]@{ Time = [DateTime]::UtcNow; Level = 'info'; Task = ''; Line = 'hello' })
             Mock Invoke-RestMethod { throw 'sent' }
             Send-WmLokiLog -Config @{ LokiUrl = 'https://logs.example.com'; LokiUser = '1'; LokiToken = 'x' }
-            Send-WmHealthcheck -Config @{ HealthchecksPingKey = 'k' } -Signal start
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly
             $outbox = Join-Path $script:WmLogDir 'outbox'
             $files = @(Get-ChildItem -LiteralPath $outbox -Filter '*.json')

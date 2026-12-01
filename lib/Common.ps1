@@ -1,4 +1,4 @@
-﻿# Shared functions: paths, configuration, logs, registry, Loki, Healthchecks.
+﻿# Shared functions: paths, configuration, logs, registry, Loki.
 # Compatible with Windows PowerShell 5.1.
 
 # Messages in the user's language: Get-WmText, New-WmError, Write-WmLog -Key (docs/languages.md)
@@ -385,7 +385,7 @@ function Write-WmLog {
     }
 }
 
-# A note about sending the log itself (Loki, Healthchecks): on the screen and in the log file, not in the batch
+# A note about sending the log itself (Loki): on the screen and in the log file, not in the batch
 # being sent.
 function Write-WmSendNote {
     param([Parameter(Mandatory = $true)][string]$Key, [object[]]$Arguments = @())
@@ -1117,36 +1117,6 @@ function Send-WmLokiLog {
     Get-ChildItem -LiteralPath $outbox -Filter '*.json' -File -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
         Remove-Item -Force -ErrorAction SilentlyContinue
-}
-
-# ---------------------------------------------------------------------------
-# Healthchecks.io
-# ---------------------------------------------------------------------------
-
-function Send-WmHealthcheck {
-    param(
-        [Parameter(Mandatory = $true)][hashtable]$Config,
-        [Parameter(Mandatory = $true)][ValidateSet('start', 'success', 'fail')][string]$Signal,
-        [string]$Body = ''
-    )
-    $key = Get-WmSetting $Config 'HealthchecksPingKey' ''
-    if (-not $key) { return }
-    # A computer with wmanager-agent: each connection of the agent is its sign of life, on the server
-    if (Test-WmAgentMode) { return }
-    $base   = (Get-WmSetting $Config 'HealthchecksBaseUrl' 'https://hc-ping.com').TrimEnd('/')
-    $prefix = Get-WmSetting $Config 'HealthchecksSlugPrefix' ''
-    $slug   = ($prefix + $script:WmHostName).ToLower() -replace '[^a-z0-9_-]', '-'
-    $suffix = ''
-    if ($Signal -eq 'start') { $suffix = '/start' }
-    if ($Signal -eq 'fail')  { $suffix = '/fail' }
-    $url = '{0}/{1}/{2}{3}?create=1' -f $base, $key, $slug, $suffix
-    if ($Body.Length -gt 90000) { $Body = $Body.Substring($Body.Length - 90000) }
-    try {
-        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Body)
-        Invoke-RestMethod -Uri $url -Method Post -Body $bytes -ContentType 'text/plain; charset=utf-8' -TimeoutSec 15 -UseBasicParsing | Out-Null
-    } catch {
-        Write-WmSendNote -Key 'common.healthchecks_failed' -Arguments @($Signal, $_.Exception.Message)
-    }
 }
 
 # Runs $ScriptBlock in a new PowerShell process and waits at most $TimeoutSeconds: a Windows component that stops
