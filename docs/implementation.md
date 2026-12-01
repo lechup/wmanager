@@ -237,7 +237,12 @@ in the same console; CI's integration tests run the payload on a fake agent):
 ### Stage 8: a full test on a virtual machine
 
 The server in Docker on the host. A clean Windows 11 goes through the installer, provisioning, a change of state, a
-single job, an update and going back.
+single job, an update and going back. Decided 2026-12-01: the server is the self-hosting kit; the test signs with a
+key in memory; two test releases are built and signed as the maintainer does, with a throwaway release certificate,
+and given to the server as a folder ([Tests](testing.md#test-virtual-machines)).
+
+- **8a:** the server takes releases from a folder too (`WMANAGER_RELEASES=file:///path`, [Settings](server.md#settings)).
+- **8b:** `servertest.Connect` on the kit's database, and the test (`TestFullOnWindowsVM`).
 
 ## Decisions during the work
 

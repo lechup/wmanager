@@ -89,6 +89,25 @@ left, the copy neither. A second test runs a tagged installer, as the panel make
 Only the fingerprint and the computer's name are typed, and the copy installed under Program Files must be the
 signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
 
+**The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 4h -v
+./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
+
+- two releases of this repository (the second's agent changed by a line), built with `tools/build-release.sh` and
+  signed with `tools/sign-release.sh` and a throwaway release certificate (`WMANAGER_RELEASE_TEST`);
+  `WMANAGER_E2E_RELEASES=<folder>` keeps them for the next run;
+- the self-hosting kit in Docker as the server (Caddy's own certificates, which the machine trusts; the releases
+  given as a folder, `WMANAGER_RELEASES=file://`; its database reachable from the test through a compose file of
+  the test's own, `servertest.Connect`), and the company made in it, its first admin list and states signed by the
+  test with a key in memory;
+- the machine reverted to its saved state `clean` and started (4096 MB): the company's installer enrolls it and
+  provisions it with the first release (the real `Provision.ps1`); a state puts it in a group with a script and an
+  hourly job, which run; a signed job runs; its lines are in the company's tenant in Loki; a state names the second
+  release, and the agent updates itself, then the payload at its scheduled update; a state names the first again,
+  and both go back. The machine is stopped at the end, the kit taken down.
+
+It needs docker with compose, git, go, openssl, osslsigncode and zip, and the memory of the kit and the machine
+together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs).
+
 `start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
 that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and
 returns once the new one answers (it first waits for the old one to stop answering, which it still does right after
