@@ -176,6 +176,36 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         Test-Path -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))) | Should -BeTrue
     }
 
+    It 'runs a script that says run-as user in the session of the signed-in person, from SYSTEM (when the runner has one)' {
+        # Run as an administrator above, it found nobody: it waits for the run of SYSTEM
+        (Read-WmTabState $script:WmScriptsState).Keys | Where-Object { $_ -like 'groups/ci/scripts/40-user.ps1*' } | Should -BeNullOrEmpty
+        $configFile = Join-Path $root 'provision.config.psd1'
+        Set-Content -LiteralPath $configFile -Value '@{ }' -Encoding UTF8   # as provisioning leaves it
+        $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $root 'Invoke-Jobs.ps1')`""
+        $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName 'wm-ci-jobs-system' -Action $action -Principal $principal -Force | Out-Null
+        try {
+            Start-ScheduledTask -TaskName 'wm-ci-jobs-system'
+            $deadline = (Get-Date).AddMinutes(4)
+            do { Start-Sleep -Seconds 3 } while ((Get-Date) -lt $deadline -and (Get-ScheduledTask -TaskName 'wm-ci-jobs-system').State -eq 'Running')
+            Write-Host "Invoke-Jobs.ps1 as SYSTEM: $((Get-ScheduledTaskInfo -TaskName 'wm-ci-jobs-system').LastTaskResult)"
+        } finally {
+            Unregister-ScheduledTask -TaskName 'wm-ci-jobs-system' -Confirm:$false
+            Remove-Item -LiteralPath $configFile -Force
+        }
+        $log = Get-Content -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))) | Where-Object { $_ -like '*40-user*' -or $_ -like '*ran as*' }
+        $log | ForEach-Object { Write-Host $_ }
+        $sessions = @(Get-ChildItem -LiteralPath 'C:\wm-ci' -Filter 'user-*.txt' -ErrorAction SilentlyContinue)
+        if ($sessions.Count -eq 0 -and -not ($log -match '40-user')) { Set-ItResult -Skipped -Because 'nobody is signed in on this runner'; return }
+        $text = Get-Content -LiteralPath $sessions[0].FullName
+        Write-Host $text
+        $text | Should -Not -Match 'nt authority'
+        $text | Should -Match '\|ci\|False$'
+        ($log -join "`n") | Should -Match 'groups/ci/scripts/40-user\.ps1 \(.+\): done'
+        @((Read-WmTabState $script:WmScriptsState).Keys | Where-Object { $_ -like 'groups/ci/scripts/40-user.ps1|S-1-5-*' }).Count | Should -Be 1
+    }
+
     It 'registers the hourly jobs task, the sign-in task and the startup task' {
         Reset-WmRun
         Register-WmTasks -Config @{}
@@ -203,5 +233,131 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         $text = [IO.File]::ReadAllText($log.FullName)
         $text | Should -Match 'startup secret: \*\*\*'
         $text | Should -Not -Match $secretValue
+    }
+    It 'compiles the session launcher in Windows PowerShell 5.1, and runs Invoke-Logon.ps1 from start to end' {
+        . (Join-Path $root 'lib\UserSession.ps1')
+        # Not SYSTEM here: no user token, so no sessions, and nothing to run
+        { $null = Get-WmUserSessions } | Should -Not -Throw
+        $configFile = Join-Path $root 'provision.config.psd1'
+        Set-Content -LiteralPath $configFile -Value '@{ }' -Encoding UTF8   # as provisioning leaves it
+        try {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Logon.ps1')
+            $LASTEXITCODE | Should -Be 0
+        } finally {
+            Remove-Item -LiteralPath $configFile -Force
+        }
+    }
+
+    It 'registers a task for each event an event script names, and changes or removes them as the state does' {
+        $list = @(Get-WmEventTaskList -Content (Get-WmManagedContent -Config @{} -CachedOnly))
+        $list.Count | Should -Be 1
+        $list[0].Script | Should -Be 'ci/on-test'
+        $lockSpec = (Get-WmEventSpecs '# wmanager-event: lock').Events[0]
+        $wanted = @($list[0], [pscustomobject]@{ Script = 'ci/on-test'; Index = 2; Key = (Get-WmEventKey 'lock'); Spec = $lockSpec
+                                                 Description = 'wmanager: event script ci/on-test, at "lock" (v1)' })
+        Sync-WmEventTasks -Wanted $wanted
+        $byEvent = Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName 'wmanager-Event-ci+on-test-1'
+        $trigger = $byEvent.Triggers | Select-Object -First 1
+        $trigger.CimClass.CimClassName | Should -Be 'MSFT_TaskEventTrigger'
+        $trigger.Subscription | Should -Match 'Path="Application"'
+        $trigger.Subscription | Should -Match ([regex]::Escape("Provider[@Name='wmanager-ci'] and EventID=4242"))
+        @($trigger.ValueQueries | ForEach-Object { "$($_.Name)=$($_.Value)" } | Sort-Object) |
+            Should -Be @('Log=Event/System/Channel', 'Record=Event/System/EventRecordID')
+        $byEvent.Actions[0].Arguments | Should -BeLike ('*Invoke-Event.ps1" -Script "ci/on-test" -Key {0} -Record "$(Record)" -Log "$(Log)"' -f (Get-WmEventKey 'Application 4242 wmanager-ci'))
+        $byEvent.Principal.UserId | Should -Be 'SYSTEM'
+        $byEvent.Settings.MultipleInstances | Should -Be 'IgnoreNew'
+        $byLock = Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName 'wmanager-Event-ci+on-test-2'
+        $trigger = $byLock.Triggers | Select-Object -First 1
+        $trigger.CimClass.CimClassName | Should -Be 'MSFT_TaskSessionStateChangeTrigger'
+        [int]$trigger.StateChange | Should -Be 7
+        [string]$trigger.UserId | Should -BeNullOrEmpty
+        $byLock.Actions[0].Arguments | Should -BeLike ('*Invoke-Event.ps1" -Script "ci/on-test" -Key {0} -Session' -f (Get-WmEventKey 'lock'))
+        # The same again changes nothing; one event less removes its task
+        Mock Register-ScheduledTask { }
+        Sync-WmEventTasks -Wanted $wanted
+        Should -Invoke Register-ScheduledTask -Times 0
+        Sync-WmEventTasks -Wanted @($list[0])
+        Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName 'wmanager-Event-ci+on-test-2' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName 'wmanager-Event-ci+on-test-1' | Should -Not -BeNullOrEmpty
+    }
+
+    It 'runs the event script from its task at its event, as SYSTEM: the event''s log and record, the secret hidden in the log' {
+        # The task runs the installed copy, with its configuration
+        . (Join-Path $root 'lib\SelfUpdate.ps1')
+        Copy-WmProgramFiles -From $root -To $script:WmRoot
+        $configFile = Join-Path $script:WmRoot 'provision.config.psd1'
+        Set-Content -LiteralPath $configFile -Value '@{ }' -Encoding UTF8   # as provisioning leaves it
+        $file = 'C:\wm-ci\event.txt'
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+        $task = 'wmanager-Event-ci+on-test-1'
+        Reset-WmRun
+        try {
+            Sync-WmEventTasks -Wanted (Get-WmEventTaskList -Content (Get-WmManagedContent -Config @{} -CachedOnly))
+            if (-not [Diagnostics.EventLog]::SourceExists('wmanager-ci')) { New-EventLog -LogName Application -Source 'wmanager-ci' }
+            Write-EventLog -LogName Application -Source 'wmanager-ci' -EventId 4242 -EntryType Information -Message 'wmanager CI: an event for an event script'
+            $record = (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'wmanager-ci'; Id = 4242 } -MaxEvents 1).RecordId
+            for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath $file); $i++) { Start-Sleep -Seconds 2 }
+            for ($i = 0; $i -lt 30 -and (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $task).State -eq 'Running'; $i++) { Start-Sleep -Seconds 2 }
+            $info = Get-ScheduledTaskInfo -TaskPath $script:WmTaskPath -TaskName $task
+            Write-Host "Task: last run $($info.LastRunTime), result $($info.LastTaskResult)"
+            @(Get-Content -LiteralPath $file) | Should -Be @("ci|Application 4242 wmanager-ci|Application|$record|$secretValue")
+            $info.LastTaskResult | Should -Be 0
+            $log = Get-ChildItem -LiteralPath $script:WmLogDir -Filter 'events-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1
+            $text = [IO.File]::ReadAllText($log.FullName)
+            $text | Should -Match 'ci/on-test \(Application 4242 wmanager-ci\): starting'
+            $text | Should -Match 'event secret: \*\*\*'
+            $text | Should -Match 'ci/on-test: done'
+            $text | Should -Not -Match ([regex]::Escape($secretValue))
+        } finally {
+            Remove-Item -LiteralPath $configFile -Force -ErrorAction SilentlyContinue
+            Sync-WmEventTasks -Wanted @()
+        }
+    }
+
+    It 'runs a program from SYSTEM in the session of the signed-in user, with variables, output and exit code' {
+        $dir = 'C:\wm-ci\logon'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $result = Join-Path $dir 'result.txt'
+        Remove-Item -LiteralPath $result -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath (Join-Path $dir 'user.ps1') -Value @(
+            '"user: $(whoami)"'
+            '"variable: $env:WMANAGER_SECRET_CI"'
+            '"stdin: [$([Console]::In.ReadLine())]"'
+            '[Console]::Error.WriteLine("on stderr")'
+            'exit 7')
+        Set-Content -LiteralPath (Join-Path $dir 'probe.ps1') -Value @(
+            ". '$(Join-Path $root 'lib\UserSession.ps1')'"
+            "`$out = '$result'"
+            '$s = @(Get-WmUserSessions)'
+            '"sessions: $($s.Count)" | Set-Content $out'
+            'foreach ($x in $s) { "session $($x.SessionId) $($x.Domain)\$($x.User) $($x.LogonId)" | Add-Content $out }'
+            'if ($s.Count -gt 0) {'
+            "    `$r = Invoke-WmUserScript -SessionId `$s[0].SessionId -File '$(Join-Path $dir 'user.ps1')' -Environment @{ WMANAGER_SECRET_CI = 'ci-logon-4711' } -TimeoutMinutes 2"
+            '    "exit: $($r.ExitCode)" | Add-Content $out'
+            '    "output: $($r.Output.Trim() -replace ''\s*\r?\n\s*'', '' | '')" | Add-Content $out'
+            '    "errors: $($r.Errors.Trim())" | Add-Content $out'
+            '}'
+            '"end" | Add-Content $out')
+        $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'probe.ps1')`""
+        $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName 'wm-ci-logon-probe' -Action $action -Principal $principal -Force | Out-Null
+        try {
+            Start-ScheduledTask -TaskName 'wm-ci-logon-probe'
+            $deadline = (Get-Date).AddMinutes(3)
+            while ((Get-Date) -lt $deadline -and -not ((Test-Path -LiteralPath $result) -and (Get-Content -LiteralPath $result) -contains 'end')) { Start-Sleep -Seconds 2 }
+        } finally {
+            Unregister-ScheduledTask -TaskName 'wm-ci-logon-probe' -Confirm:$false
+        }
+        $text = (Get-Content -LiteralPath $result) -join "`n"
+        Write-Host $text
+        $text | Should -Match '(?m)^end$'
+        if ($text -match 'sessions: 0') { Set-ItResult -Skipped -Because 'nobody is signed in on this runner (the VM test covers it)'; return }
+        $text | Should -Match 'exit: 7'
+        $text | Should -Match 'variable: ci-logon-4711'
+        $text | Should -Match 'errors: on stderr'
+        # Its input is empty: what reads it gets nothing at once instead of waiting
+        $text | Should -Match 'stdin: \[\]'
+        $text | Should -Not -Match 'user: nt authority'
     }
 }
