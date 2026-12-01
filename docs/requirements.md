@@ -1,7 +1,8 @@
 # Requirements of v1
 
 > The requirements for wmanager v1 (server and agent). The list is closed (2026-11-27): a new idea goes to a later
-> release, as requirement 43 went to v2. The design that meets them is [Architecture of v1](architecture.md), and the order of the work is the
+> release, as requirement 43 went to v2. Written before v1: "today" in it means the serverless version, which stage 7
+> removed. The design that meets them is [Architecture of v1](architecture.md), and the order of the work is the
 > [Implementation plan](implementation.md), with what each release brings.
 
 ## Requirements

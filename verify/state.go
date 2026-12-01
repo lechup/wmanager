@@ -11,9 +11,9 @@ import (
 	"unicode"
 )
 
-// Settings are the company's part of today's provision.config.psd1, by the same names (docs/state.md): what the
-// payload does on every computer besides the groups' content. Every member is written out; a new company's draft
-// starts with DefaultSettings.
+// Settings are the company's part of the serverless version's provision.config.psd1, by its names (docs/state.md):
+// what the payload does on every computer besides the groups' content. Every member is written out; a new company's
+// draft starts with DefaultSettings.
 type Settings struct {
 	UpdateDays           []string            `json:"update_days"` // Monday to Sunday, as today's UpdateDays
 	UpdateTime           string              `json:"update_time"` // HH:mm, the computer's local time
@@ -65,7 +65,7 @@ type DefaultBrowser struct {
 // Days are the days of the week as the settings name them.
 var Days = []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
 
-// DefaultSettings are today's example provision.config.psd1's, which a new company's draft starts with.
+// DefaultSettings are the serverless version's example provision.config.psd1's, which a new company's draft starts with.
 func DefaultSettings() Settings {
 	return Settings{
 		UpdateDays:           slices.Clone(Days),

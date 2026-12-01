@@ -343,7 +343,7 @@
  "settings.filldefaults": "Completează cu valorile implicite de azi",
  "settings.filled": "Formularul afișează valorile implicite de azi, nesalvate încă: salvați pentru a le păstra.",
  "settings.installurl": "Scriptul de instalare Chocolatey",
- "settings.intro": "Setările pe care le primește fiecare computer al companiei, provision.config.psd1 de azi. Fiecare salvare intră în starea următoare; computerele o primesc după ce este semnată în wmanager-sign.",
+ "settings.intro": "Setările pe care le primește fiecare computer al companiei. Fiecare salvare intră în starea următoare; computerele o primesc după ce este semnată în wmanager-sign.",
  "settings.jobtimeout": "Limita de timp a unui job, în minute",
  "settings.jobtimeout.help": "Rularea orară a joburilor se oprește în total după 1 oră.",
  "settings.logdays": "Zilele de păstrare a jurnalelor",

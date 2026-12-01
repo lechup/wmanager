@@ -343,7 +343,7 @@
  "settings.filldefaults": "Compila con i valori predefiniti attuali",
  "settings.filled": "Il modulo mostra i valori predefiniti attuali, non ancora salvati: salvare per conservarli.",
  "settings.installurl": "Script di installazione di Chocolatey",
- "settings.intro": "Le impostazioni che riceve ogni computer dell'azienda, l'attuale provision.config.psd1. Ogni salvataggio entra nello stato successivo; i computer lo ricevono quando viene firmato in wmanager-sign.",
+ "settings.intro": "Le impostazioni che riceve ogni computer dell'azienda. Ogni salvataggio entra nello stato successivo; i computer lo ricevono quando viene firmato in wmanager-sign.",
  "settings.jobtimeout": "Limite di tempo di un job, in minuti",
  "settings.jobtimeout.help": "L'esecuzione oraria dei job si interrompe dopo 1 ora in totale.",
  "settings.logdays": "Giorni di conservazione dei log",

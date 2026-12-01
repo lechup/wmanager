@@ -1,4 +1,4 @@
-// Package scriptlines reads the comment lines of a group's scripts as today's payload does (lib/Groups.ps1:
+// Package scriptlines reads the comment lines of a group's scripts as the payload does (lib/Groups.ps1:
 // Get-WmScriptSecretNames, Get-WmScriptRunAs, Get-WmJobAt, Get-WmEventSpecs), so that the panel shows what a script
 // will do before anything is signed:
 //

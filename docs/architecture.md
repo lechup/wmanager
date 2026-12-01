@@ -1,7 +1,9 @@
 # Architecture of wmanager v1: server and agent
 
-> **Status: a design for review. Nothing in it is built yet.** wmanager today works as the other documents describe.
-> This document is the plan for v1 and the releases after it; the stages and what each release brings are in the
+> **Status: the design of v1, built in stages 1 to 7.** It was written before the work: "today" in it means the
+> serverless version it replaced, which stage 7 removed (2026-12-01). How each part was built is in its own document
+> ([wmanager-server](server.md), [the agent](agent.md), [wmanager-sign](sign.md), [the company's state](state.md)).
+> This document is also the plan for the releases after v1; the stages and what each release brings are in the
 > [Implementation plan](implementation.md). The requirements it must meet are in [Requirements of v1](requirements.md);
 > those marked "to design" there are not covered here yet.
 

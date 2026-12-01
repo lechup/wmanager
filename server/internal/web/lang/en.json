@@ -343,7 +343,7 @@
  "settings.filldefaults": "Fill in today's defaults",
  "settings.filled": "The form shows today's defaults, not saved yet: save to keep them.",
  "settings.installurl": "Chocolatey's install script",
- "settings.intro": "The settings every computer of the company takes, today's provision.config.psd1. Each save goes into the next state; the computers take it once it is signed in wmanager-sign.",
+ "settings.intro": "The settings every computer of the company takes. Each save goes into the next state; the computers take it once it is signed in wmanager-sign.",
  "settings.jobtimeout": "Time limit of a job, in minutes",
  "settings.jobtimeout.help": "The hourly jobs' run stops after 1 hour in all.",
  "settings.logdays": "Days the logs are kept",

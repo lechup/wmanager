@@ -1,36 +1,47 @@
 # Provisioning
 
-What a run does to a computer, the administrator account, the backup and how to undo it, the package list and the
+What a run does to a computer, the administrator account, the backup and how to undo it, the package lists and the
 scheduled update.
+
+The company's installer provisions a computer right after enrolling it, in the same console, with the payload of the
+version the company's state names ([Enrolling](agent.md#provisioning)); `wmanager-agent provision`, as an
+administrator, runs it again. Without wmanager-agent it stops at once: wmanager does nothing without its server. What
+it does follows the state's settings (the panel's settings form, signed with the state): the setting names below are
+the state's (`admin_account`, `update_time`...). Provisioning is meant for a person at the console: when a safety
+step fails (restore point, backup, no internet), it asks whether to continue; without a console the answer is "no"
+and it stops before changing anything.
 
 ## Provisioning steps
 
-1. Check for Windows 11 and administrator rights, the management settings and signing certificate (if set),
-   determine the computer name. With `AdminAccount` set, ask the passwords of the accounts (see
-   [Administrator account](#administrator-account)): all questions come first, so the run can be left alone afterwards.
-2. Check that the Chocolatey, package-list and management servers answer. Without internet the script asks whether
-   to go on without installing programs (Enter = stop, nothing changed yet); the scheduled update installs them later.
+1. Check for Windows 11, administrator rights and wmanager-agent, determine the computer name. With
+   `admin_account` set, ask the passwords of the accounts (see [Administrator account](#administrator-account)): all
+   questions come first, so the run can be left alone afterwards.
+2. Check that the Chocolatey servers answer. Without internet the script asks whether to go on without installing
+   programs (Enter = stop, nothing changed yet); the scheduled update installs them later.
 3. System restore point. If it can't be created, the script asks whether to go on without it (Enter = stop).
-   `run.cmd -SkipRestorePoint` skips the restore point and the question.
+   `Provision.ps1 -SkipRestorePoint` (run by hand) skips the restore point and the question.
 4. Backup of Store apps and the registry, and the start of the undo journal (see [Backup and restore](#backup-and-restore)).
    If it fails, the script asks the same way.
 5. Copy files to `C:\ProgramData\wmanager` and set permissions.
 6. Rename the computer (if a name was given; takes effect after a restart).
-   Then, with `AdminAccount`, the administrator account and the person signed in made a standard user.
-7. Debloat: apps from the `RemoveAppx` list (from the system image and for all users), OneDrive, policies, Edge.
+   Then, with `admin_account`, the administrator account and the person signed in made a standard user.
+7. Debloat: apps from the `remove_appx` list (from the system image and for all users), OneDrive, policies, Edge.
    For DevHome and the new Outlook it also removes the Windows Update entries (`UScheduler_Oobe`) that would install
    them again minutes after removal. An installation Windows has already started (in the first minutes after setup)
    can still finish once; the next scheduled update removes the app again.
 8. Privacy: telemetry, the `DiagTrack` and `dmwappushservice` services, ads, suggestions, local-only search.
-9. Chocolatey, package sources, installing the packages from the list (with a management source: the common list
-   plus the lists of the computer's groups).
-10. Chrome as the default browser for new accounts (DISM); existing users get the Settings page once.
-11. Register the scheduled tasks (folder `\wmanager\`; `wmanager-Jobs`, `wmanager-Logon` and `wmanager-Startup` only
-    with a management source; the `wmanager-Event-*` tasks of the event scripts come with the first run of
-    `wmanager-Jobs`).
+9. Chocolatey, package sources, installing the packages: the common list plus the lists of the computer's groups
+   ([Package lists](#package-lists)).
+10. The default browser for new accounts (`default_browser`, Chrome by default; DISM); existing users get the
+    Settings page once.
+11. Register the scheduled tasks (folder `\wmanager\`: `wmanager-Update`, `wmanager-Retry`, `wmanager-Notify`,
+    `wmanager-Jobs`, `wmanager-Logon` and `wmanager-Startup`; the `wmanager-Event-*` tasks of the event scripts come
+    with the first run of `wmanager-Jobs`).
 
-With a management source, provisioning doesn't run the group scripts itself: it runs as the person at the console,
-and scripts must run as SYSTEM. `wmanager-Jobs` runs them a few minutes after provisioning (or right after the restart).
+Provisioning doesn't run the group scripts itself: it runs as the person at the console, and scripts must run as
+SYSTEM. `wmanager-Jobs` runs them a few minutes after provisioning (or right after the restart). A computer the
+company's state doesn't list yet gets only the groups of `default_new` ([Groups](groups.md)) until an administrator
+adds it to the state.
 
 User settings are applied to every existing profile and to the default profile (new accounts).
 
@@ -42,8 +53,8 @@ and writes a warning to the log.
 
 ## Administrator account
 
-With `AdminAccount = 'name'` in `provision.config.psd1` (the wizard asks for it; empty = off), provisioning gives the
-computer a separate local administrator account, and the person signed in at the computer becomes a standard user:
+With the state's setting `admin_account` (a name; empty = off), provisioning gives the computer a separate local
+administrator account, and the person signed in at the computer becomes a standard user:
 what needs administrator rights then asks for the administrator account (the UAC prompt).
 
 At the start, before anything changes, it asks at the computer (passwords are not shown, typed twice, kept nowhere:
@@ -51,7 +62,7 @@ not in the configuration, the log or Loki):
 
 1. The password of the administrator account. A new account needs one, and so does an account that exists but is
    disabled or has no password; otherwise Enter keeps its password (and anything else typed sets it anew). Accounts
-   Windows makes itself (Administrator, Guest, DefaultAccount, WDAGUtilityAccount) are refused as `AdminAccount`,
+   Windows makes itself (Administrator, Guest, DefaultAccount, WDAGUtilityAccount) are refused as `admin_account`,
    whatever they are called.
 2. Whether the person signed in (the user of the computer's screen, not the account provisioning runs as after UAC)
    becomes a standard user, Enter = yes. Not asked when they are a standard user already.
@@ -125,7 +136,6 @@ an empty key changes nothing) for the computer and for every profile that still 
 keys are left alone. It also restores the default apps for new accounts from the first backup (or the Windows defaults
 if there were none), lists Store apps
 removed since then, and offers to disable the wmanager tasks (otherwise the scheduled update applies debloat again).
-With the tasks disabled it also removes the wmanager signing certificate from the trusted root store.
 Restart the computer afterwards.
 
 It asks whether to make the people provisioning made standard users administrators again (see
@@ -135,7 +145,11 @@ Not undone: removed Store apps (reinstall from the Store) and OneDrive (reinstal
 Chocolatey packages, what group scripts changed, the computer name, the administrator account (it stays), passwords and automatic sign-in turned off with them. Settings the scheduled update applies to profiles created after provisioning
 are not in the journal, nor are `UScheduler_Oobe` entries that Windows created after provisioning and the scheduled update deleted. Programs and system files can be rolled back with the system restore point.
 
-## choco-reqs.txt
+## Package lists
+
+The company's state holds a common list (`choco-reqs.txt`, every computer the state lists) and each group's
+(`groups/<group>/choco-reqs.txt`), edited in the panel ([Groups](groups.md)); `examples/choco-reqs.txt` is a list to
+start from. A line per package:
 
 ```
 googlechrome !noupdate        # install the latest, don't update (it updates itself)
@@ -149,7 +163,10 @@ firefox !signer="Mozilla Corporation"   # a download whose checksum doesn't matc
 - Write a pinned version exactly as `choco list` shows it (e.g. `24.8.0`).
 - Changing the version number in the list changes the installed version on the next run (downgrades too).
 - A new package on the list is installed on the next run. Packages removed from the list are not uninstalled.
-- The list is validated before use; an invalid line (unknown option, duplicate) rejects the whole source and the script moves on to the next one.
+- The panel checks a list as the payload parses it (an unknown option, a package twice) and shows the merge's result
+  per computer; `wmanager-sign` checks it again before it signs.
+- A list is part of the signed state, so only what an administrator signed reaches the computers. The part after
+  `|` goes to choco as it is (even `--source` pointing to another server): read it before you sign.
 
 ### A checksum that doesn't match
 
@@ -174,37 +191,27 @@ pinned one, so the package is not installed and the log says why. Nor when the l
 `|`. The checksum given applies to every download of the package, so a package that downloads several files, one of
 them still matching the package, fails the second run too: then nothing is installed.
 
-The list sources (`ReqsSources`) are tried in order: URL, share, file next to the script.
-The last valid copy is kept in `C:\ProgramData\wmanager\state\choco-reqs.cache.txt` and is used when no source responds.
-
-> Anyone who can change the list behind the URL can install programs as SYSTEM on every computer
-> (the part after `|` goes straight to choco, so even `--source` pointing to their own server).
-> Use HTTPS only, and a repository with restricted write access, or better a signed management source:
-> with `Management.Source` set, `ReqsSources` is not used.
-
 ## Scheduled update
 
-- `wmanager-Update` (SYSTEM): scheduled by `UpdateDays` and `UpdateTime`, every day at 12:00 by default
-  (`UpdateDays = @('Monday')` makes it weekly), in local time, also after the clocks change for summer or winter.
+- `wmanager-Update` (SYSTEM): scheduled by `update_days` and `update_time`, every day at 12:00 by default
+  (Monday alone makes it weekly), in local time, also after the clocks change for summer or winter.
   After a missed run it starts right after boot, so a computer that was off for a few days catches up with one run.
-  It installs Chocolatey if it is missing, fetches the list, installs new packages, upgrades packages that are neither pinned nor `!noupdate`,
-  reruns debloat and the privacy settings (`RerunDebloat`; the older name `RerunDebloatWeekly` still works) and
-  updates its own schedule if the configuration changed.
-- Computers set up before the daily default keep `UpdateDays = @('Monday')` in their `provision.config.psd1`; they
-  switch when that file gets the new `UpdateDays` (or loses it), at their next update.
-- A computer that is usually off at `UpdateTime` runs the missed update about 10 minutes after every boot (Windows waits
-  that long with missed tasks), next to the hourly jobs. Pick an `UpdateTime` when the computers are usually on.
-- A package whose program is running (`RunningProcessMap`) is deferred; `wmanager-Retry` tries again 2 minutes after sign-in.
+  It installs Chocolatey if it is missing, installs new packages of the lists, upgrades packages that are neither
+  pinned nor `!noupdate`, reruns debloat and the privacy settings (`rerun_debloat`), sets the default browser, and
+  updates its own schedule if the state's changed.
+- A computer that is usually off at `update_time` runs the missed update about 10 minutes after every boot (Windows waits
+  that long with missed tasks), next to the hourly jobs. Pick an `update_time` when the computers are usually on.
+- A package whose program is running (`running_process_map`) is deferred; `wmanager-Retry` tries again 2 minutes after sign-in.
   An empty process list (as for `rustdesk`, which always runs as a service) means the package is never deferred.
 - When a restart is needed, `wmanager-Notify` shows the user a notification. The computer never restarts on its own.
-- With a management source it also fetches and checks the source and runs the group scripts whose content changed
-  or that failed before (after debloat). When the source names another wmanager version, it first switches to it
-  (see [Updating wmanager](groups.md#updating-wmanager)).
+- It also runs the group scripts whose content changed or that failed before (after debloat). When the state names
+  another wmanager version for the computer, it first switches to it: the release wmanager-agent fetched and checked
+  ([Updates](agent.md#updates)).
 - Runs never overlap. When the hourly `wmanager-Jobs` is busy (e.g. both start after a boot), the update waits up
   to 50 minutes for it; if it is still busy, `wmanager-Retry` does the full run at the next sign-in. The hourly
-  run skips its turn when another run is busy, and provisioning waits up to 10 minutes. With a management source the
-  update starts `wmanager-Jobs` when it ends, so what came due meanwhile (a job's turn or its time) runs right after.
-- Without internet (the Chocolatey, package-list or management servers don't answer) the update changes nothing
+  run skips its turn when another run is busy, and provisioning waits up to 10 minutes. The update starts
+  `wmanager-Jobs` when it ends, so what came due meanwhile (a job's turn or its time) runs right after.
+- Without internet (the Chocolatey servers don't answer) the update changes nothing
   and reports nothing; `wmanager-Retry` does the full run at the next sign-in.
 
 Manual run: `Start-ScheduledTask -TaskPath '\wmanager\' -TaskName 'wmanager-Update'`.

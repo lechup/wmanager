@@ -13,8 +13,8 @@ import (
 	"github.com/lechup/wmanager/verify"
 )
 
-// The settings in the panel (stage 4a-4, docs/state.md): a form of the state's settings, today's
-// provision.config.psd1 keys, with today's defaults shown. What it saves is checked as a state's settings are
+// The settings in the panel (stage 4a-4, docs/state.md): a form of the state's settings, with the defaults
+// shown. What it saves is checked as a state's settings are
 // (verify.CheckSettings), and a setting at fault is said by its field, the form keeping what was typed.
 
 // SettingsPage is the settings' form.

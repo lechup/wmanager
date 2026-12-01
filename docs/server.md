@@ -1,17 +1,17 @@
 # wmanager-server
 
-> The server of wmanager v1 ([Architecture of v1](architecture.md)). It is being built
-> ([Implementation plan](implementation.md)): today it has the panel with its accounts and companies, the
-> mandatory second factor and the audit log. Computers, statements and jobs come in the next stages.
+> The server of wmanager v1 ([Architecture](architecture.md)): the panel with its accounts and companies, the
+> mandatory second factor and the audit log, the companies' computers, their signed statements, jobs and actions, the
+> releases it keeps, and the computers' logs it passes to Loki.
 
 ## Running it
 
 The self-hosting kit in `examples/selfhosted/` runs it with Docker, next to Loki and Grafana
 ([Hosting Grafana and Loki yourself](monitoring.md#hosting-grafana-and-loki-yourself)), behind Caddy, which gets
-the certificates. Until releases publish the image (stage 6), Docker builds it from this repository
-(`server/Dockerfile`), so keep the kit in its place in the checkout.
+the certificates. Docker builds the server's image from the repository (`server/Dockerfile`), so keep the kit in its
+place: in the release's ZIP (unpacked) or a checkout.
 
-On a server with Docker, three names pointing to it (logs, Grafana, the panel) and ports 80 and 443 open:
+On a server with Docker, two names pointing to it (Grafana, the panel) and ports 80 and 443 open:
 
 ```bash
 cd examples/selfhosted
@@ -49,7 +49,7 @@ party id no web page can claim.
   wmanager-sign everywhere" ends every token of the account and a code still waiting.
 - **The next state** of each company is what its administrators edit in the panel ("The next state", from the
   company's page; [The company's state](state.md)): one draft, made from the newest state the server has, or for a
-  company without one from today's example settings and the release certificate and version of the agent in
+  company without one from the default settings and the release certificate and version of the agent in
   `WMANAGER_AGENT_DIR` (those two also for a draft saved without them; the version's page sets them). Each edit and the send
   name what the administrator saw (the hash of the draft as shown): when another administrator, a new state or
   another agent changed it meanwhile, nothing is done and the page says so. It is checked as its state will be, but
@@ -63,9 +63,8 @@ party id no web page can claim.
   **scripts** (each group's files by folder, scripts, jobs, sign-in, startup and event scripts, with what their
   comment lines say read as the payload reads them, `internal/scriptlines`; saved as Windows PowerShell 5.1 reads a
   script, UTF-8 with a BOM and CRLF line ends), and the **library** (the items of this release's `library/`, built
-  into the server, each copied into a group where `tools/groups.ps1 enable` would put it; a group's copy of an older
-  revision said so), and the **settings** (a form of the state's `settings`, today's `provision.config.psd1` keys,
-  with today's defaults shown and a link that fills them in; checked as a state's are, `verify.CheckSettings`, a
+  into the server, each copied into a group at its place; a group's copy of an older revision said so), and the
+  **settings** (a form of the state's `settings`, with the defaults shown and a link that fills them in; checked as a state's are, `verify.CheckSettings`, a
   setting at fault said by its field with what was typed kept), and the **version and the release** (the release
   certificate the computers accept: the server's own in one click, or another by its certificate or its SHA-256,
   the page saying when it isn't the server's agent's; wmanager's version and the groups' own versions), and the
@@ -99,16 +98,16 @@ party id no web page can claim.
 
 | Container | What it is |
 | --- | --- |
-| `caddy` | HTTPS for all three names. The only one with ports; at a fixed address in the network `front` |
+| `caddy` | HTTPS for Grafana and the panel. The only one with ports; at a fixed address in the network `front` |
 | `roles` | the database roles a newer kit adds (Grafana's), at each start; then it ends |
 | `migrate` | the migrations, as the owner of the tables, once at each start; then it ends |
 | `wmanager` | `wmanager-server serve`, as an unprivileged user in a distroless image, without capabilities, read-only |
 | `postgres` | PostgreSQL 17, with the server's database `wmanager` |
-| `loki`, `grafana` | as for today's version; Loki also gets the heads of the server's audit log, and takes no deletions; Grafana also reads the computers' last contact from PostgreSQL |
+| `loki`, `grafana` | the computers' logs, each company's in its tenant ([Logs and monitoring](monitoring.md)), and the heads of the server's audit log; Loki takes no deletions and isn't served outside; Grafana also reads the computers' last contact from PostgreSQL |
 
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
-PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the heads (`heads`),
-and Caddy, Loki and Grafana share `logs`. `data`, `monitor` and `heads` have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
+PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the logs and the
+heads (`heads`), and Caddy reaches Grafana, and Grafana Loki, on `logs`. `data`, `monitor` and `heads` have no way out. Caddy replaces any `X-Forwarded-For` a browser sends, and the server believes it from
 Caddy's address only. Clients that reach Docker over IPv6 come in through Docker's proxy, all from one address, and
 share the limits per address: use an A record only, or give Docker's networks IPv6.
 

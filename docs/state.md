@@ -2,21 +2,21 @@
 
 > Stage 4 of the [Implementation plan](implementation.md): what a company's computers have, edited in the panel,
 > signed in `wmanager-sign`, checked and written by the agent, and read by the payload. The design behind it is
-> [The company's state](architecture.md#the-company-s-state), [People and their rights](architecture.md#people-and-their-rights)
+> [The company's state](architecture.md#the-companys-state), [People and their rights](architecture.md#people-and-their-rights)
 > and [Signed statements](statements.md). Decided 2026-11-29: the content is edited in **editors of the panel** (not
 > imported from a folder); the agent writes the verified copy in a **new JSON format**, which the PowerShell payload
 > is changed to read; and the default groups are **two lists**, `default` and `default_new` (below).
 
 ## What a state holds
 
-The state is today's management source and the company's part of `provision.config.psd1`, as one signed JSON
-statement (`verify.State`, [Statements](statements.md#state)) and the files it names by their SHA-256:
+The state took the place of the serverless version's management source and the company's part of its
+`provision.config.psd1` (both gone in stage 7): one signed JSON statement (`verify.State`, [Statements](statements.md#state)) and the files it names by their SHA-256:
 
-| Today | In the state |
+| Before v1 (gone in stage 7) | In the state |
 | --- | --- |
 | `groups.psd1`: `Default` and `Computers` | `default`, `default_new` and `computers` (below) |
-| `choco-reqs.txt` (common), `groups/<g>/choco-reqs.txt` | files of those paths, in today's line format |
-| `groups/<g>/{scripts,jobs/hourly,jobs/daily,jobs/weekly,logon,startup,events}/*.ps1`, other files of a group | files of those paths, with today's comment lines (`wmanager-secrets`, `wmanager-run-as`, `wmanager-at`, `wmanager-event`, `wmanager-event-gap`) |
+| `choco-reqs.txt` (common), `groups/<g>/choco-reqs.txt` | files of those paths, in the same line format |
+| `groups/<g>/{scripts,jobs/hourly,jobs/daily,jobs/weekly,logon,startup,events}/*.ps1`, other files of a group | files of those paths, with the same comment lines (`wmanager-secrets`, `wmanager-run-as`, `wmanager-at`, `wmanager-event`, `wmanager-event-gap`) |
 | `version.psd1`, its version per group | `version`, and a version per group (`version.groups`); stage 6 checks them against the signed releases |
 | `provision.config.psd1`: `UpdateDays`, `UpdateTime`, `ChocolateyInstallUrl`, `ChocolateySources`, `SkipRunningPackages`, `RunningProcessMap`, `RerunDebloat`, `Debloat`, `Privacy`, `RemoveAppx`, `DefaultBrowser`, `AdminAccount`, `LogRetentionDays`, `Management.ScriptTimeoutMinutes` and `JobTimeoutMinutes` | `settings` (new): the same keys, as JSON. A Chocolatey source's password is the name of a secret, never a value |
 | its `Secrets` | `secrets`: each name with the salted hash of its value; the values on the server ([Secrets](#secrets)) |
@@ -28,7 +28,7 @@ statement (`verify.State`, [Statements](statements.md#state)) and the files it n
 a member added later would make agents that don't know it refuse every state.
 
 **A computer's groups** (decided 2026-11-29): a computer the state lists gets the common package list, then
-`default`, then its own groups, each once, in that order, as today's common list, `Default` and `Computers`. A
+`default`, then its own groups, each once, in that order, as the common list, `Default` and `Computers` did. A
 computer the state doesn't list yet (just enrolled) gets the groups of `default_new` only, which is empty unless an
 administrator fills it, and not the common list: a computer enrolled with a leaked token holds the signed statement
 (as every computer of the company does: it has no secret in it) and gets nothing to run until a signed state lists
@@ -36,19 +36,19 @@ it. The panel says that whatever `default_new` holds, its secrets included, reac
 anyone holding a token. The same Go code resolves the groups on the computer and, for what it serves, on the
 server.
 
-**Names and paths** follow today's rules, and `verify` checks them, so a server can't make two files of one path on
+**Names and paths** follow the payload's rules, and `verify` checks them, so a server can't make two files of one path on
 NTFS: paths of letters, digits, `.`, `_` and `-`, segments joined by `/`, no device name (`CON`, `NUL`, `COM1`...),
 no segment ending in a dot, and unique regardless of case (`groups/Office/x.ps1` and `groups/office/x.ps1` are one
-file on the computer); group names as today (`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, at most 63 characters, not ending
+file on the computer); group names as the payload takes them (`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, at most 63 characters, not ending
 in a dot), compared regardless of case; secret names as the scripts declare them
 (`^[A-Za-z][A-Za-z0-9_]{0,63}$`), unique regardless of case, since each becomes the variable
 `WMANAGER_SECRET_<NAME>`. Only the `.ps1` files directly in a group's folders run; the rest are its payload files.
 
 `settings` is checked member by member (an unknown member refuses the state), so a hacked server can't slip in a
 setting the computers would act on. Every key is written out (as every member of the state is,
-[Statements](statements.md#state)), and a new company's draft starts with today's example settings. `AdminAccount` names the account made at
+[Statements](statements.md#state)), and a new company's draft starts with the default settings. `AdminAccount` names the account made at
 provisioning; the computer keeps the name it was provisioned with (a later restore of a backup reads it).
-`rustdesk_server` (wmanager-server's settings only, not today's file) is the company's RustDesk server, a host's
+`rustdesk_server` (in wmanager-server's settings only) is the company's RustDesk server, a host's
 name or an address without a port, or "": what an isolated computer lets through besides the wmanager server
 ([Isolating a computer](agent.md#isolating-a-computer)), signed so a hacked server can't widen an isolation.
 
@@ -69,15 +69,15 @@ from `wmanager-sign add-file`. The editors:
 - **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment
   lines checked as the payload reads them, and shown as fields (run as, at, events, secrets).
 - **The library:** the items of the release's `library/`, with their summary and revision; adding one to a group
-  copies it in (UTF-8 with BOM, CRLF, a script with its `NN-` prefix), as `tools/groups.ps1 enable` does today, with
+  copies it in (UTF-8 with BOM, CRLF, a script with its `NN-` prefix), with
   its settings (the variables at its top) edited there. The server's copy of the library is only its word:
   `wmanager-sign`, which carries the library of its own release, shows a group's item as its changes from that
   library's revision (its settings, mostly), not as a new file.
-- **Settings:** a form of `settings`, with today's defaults shown.
+- **Settings:** a form of `settings`, with the defaults shown.
 - **The version and the release** (the full editor now, decided 2026-11-29, rather than in stage 6): the release
   certificate the computers accept, the server's own (`WMANAGER_AGENT_DIR`) in one click or another given by its
   certificate or its SHA-256, the page saying when it isn't the server's agent's; wmanager's version and the groups'
-  own versions (today's `version.psd1` Groups). A version names its release's files (the payload's ZIP and the
+  own versions. A version names its release's files (the payload's ZIP and the
   agent, with their SHA-256) when the server keeps that release signed with the state's release certificate (stage
   6b, [Releases](server.md#releases)); none else, and its computers take none until a state names them. The page
   says which, and of a newer release. And **the secrets' names** (their values are typed in `wmanager-sign`).
@@ -109,7 +109,7 @@ The agent takes a state only as [The agent's protocol](agent.md#what-the-agent-k
 (checked, kept in `held.json`) and the state it has **applied** (its files fetched, checked and written) are two
 things: the agent fetches the files of a state held (`GET /api/agent/v1/files/<hash>`, signed like every request),
 checks each against its hash, and only then writes the **verified copy** to `C:\ProgramData\wmanager\state\managed`
-(SYSTEM's and the administrators'), staged in `managed.new` and swapped, as today, and records it applied in its own
+(SYSTEM's and the administrators'), staged in `managed.new` and swapped, and records it applied in its own
 folder (`state\agent\applied.json`: the statement's hash and position), where putting an old copy of `managed` back
 can't change the record. A server that withholds the files keeps the computer on the state it applied before, and
 the agent asks again, also after a restart. Its poll says both positions (held and applied, a change of
@@ -122,36 +122,34 @@ state\managed\state.json     the signed state as the agent took it: the statemen
 state\managed\files\<path>   each file of the state the computer's groups name, by its path
 ```
 
-Instead of `manifest.psd1` and `groups.psd1`, the payload asks the agent: `wmanager-agent verify` checks
+The payload asks the agent: `wmanager-agent verify` checks
 `state.json`'s statement under the admin list it names (as the agent checks a state held: a later list may drop its
 signer), that it is the state applied (its hash, against `applied.json`), and prints **the computer's view** of it
 as JSON: the statement's hash, the computer's groups in order (from the statement and the computer's identity), the
 files it has with their hashes, and the settings. The payload acts on that view only, not on `state.json` read again
 (which could be a newer state's by then), and checks each file's hash as it reads it, since the folder could change
-after `verify`. A computer is the agent's when its program is in `C:\Program Files\wmanager`: the configuration's
-management source isn't read then, whatever happens to the agent's copy, nor wmanager updated by it (the state's
-version, stage 6). The view is read under the lock the agent swaps its copy under; before the agent has applied a
+after `verify`. A computer is the agent's when its program is in `C:\Program Files\wmanager`; without it the payload does
+nothing (stage 7). The view is read under the lock the agent swaps its copy under; before the agent has applied a
 state, nothing runs. The package lists are read checked, a group script is checked before it runs as SYSTEM, the
-sign-in, startup and event scripts run from checked copies as today. The state's settings are the configuration's
-keys for the stages (`Use-WmAgentConfig`, each time the configuration is read, in provisioning and the scheduled
-update): the update's days and time (the task follows them), Chocolatey's sources (a source's password the value of
+sign-in, startup and event scripts run from checked copies. The state's settings are the configuration the stages
+read, by the keys `provision.config.psd1` had (`Use-WmAgentConfig`, in every run): the update's days and time (the task follows them), Chocolatey's sources (a source's password the value of
 the secret it names, the state's; one the computer hasn't said), the running packages, debloat, privacy, the
 apps removed, the default browser (set again at each update), the administrator account, the logs' days and the time
 limits. While the agent's copy has no state to give (a swap under way, a copy it refuses), those of the state
 applied last (`state\agent-settings.json`), so the computer doesn't go back and forth between the company's
-settings and the configuration's; before any state, the configuration's own, said so. The secrets' values are the
+settings and the defaults; before any state, the defaults, said so. The secrets' values are the
 state's too, from the agent (`verify -secrets`,
-[The agent's protocol](agent.md#fetching-the-secrets-values)), not the configuration's `Secrets`: a script gets those
-it declares, as today, and one whose value the agent hasn't (withheld by the server, or none it could unseal, said)
+[The agent's protocol](agent.md#fetching-the-secrets-values)): a script gets those
+it declares, and one whose value the agent hasn't (withheld by the server, or none it could unseal, said)
 doesn't run. They are SYSTEM's, for wmanager's scheduled runs: provisioning, run by an administrator, has none, and
 leaves a package source whose password is one as it is, for the next scheduled update to set. What the payload does with the content (packages, scripts, jobs,
 triggers, events, logon and startup scripts, and their state files: `scripts-done.txt`, `jobs-state.txt`, the
-user-run scripts' state per person) stays as today.
+user-run scripts' state per person) is as it was before v1.
 
 ## Secrets
 
 The values a computer's scripts declare are fetched with their salts, checked against their hashes in the state, and
-kept for SYSTEM with DPAPI, as [The company's state](architecture.md#the-company-s-state) says; a script gets only
+kept for SYSTEM with DPAPI, as [The company's state](architecture.md#the-companys-state) says; a script gets only
 those it declares, masked in its output. A Chocolatey source's password is such a secret, named in `settings`.
 
 ## The parts, one pull request or more each

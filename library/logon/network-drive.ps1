@@ -1,4 +1,4 @@
-﻿# wmanager library: network-drive, revision 1
+﻿# wmanager library: network-drive, revision 2
 # Network drives at every sign-in: with each person's own login (asked once, then remembered) or a shared one.
 #
 # Sign-in script: wmanager runs it at every sign-in, as the person who signs in, hidden, at most 5 minutes. A drive
@@ -9,9 +9,9 @@
 #   (ticked: the login is kept in the person's Credential Manager, and the drive is mapped without asking from then
 #   on). Cancelled: the next sign-in asks again; not answered within the 5 minutes: the window closes, the log has an
 #   error, and the next sign-in asks again (sign-in scripts after this one wait for it meanwhile).
-# - One shared login from the company's secrets: delete "off: " in the line below, then add them on your computer:
-#   pwsh tools/wm.ps1 <company> secret ShareUser (and SharePassword). Every user of these computers can read them,
-#   so give that login access to these shares only.
+# - One shared login from the company's secrets: delete "off: " in the line below, add the two secrets' names in the
+#   panel and their values with wmanager-sign secret set <company> ShareUser (and SharePassword). Every user of these
+#   computers can read them, so give that login access to these shares only.
 # off: wmanager-secrets: ShareUser, SharePassword
 $ErrorActionPreference = 'Stop'
 

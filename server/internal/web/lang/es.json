@@ -343,7 +343,7 @@
  "settings.filldefaults": "Rellenar con los valores predeterminados actuales",
  "settings.filled": "El formulario muestra los valores predeterminados actuales, aún sin guardar: guarde para conservarlos.",
  "settings.installurl": "Script de instalación de Chocolatey",
- "settings.intro": "La configuración que recibe cada equipo de la empresa, el actual provision.config.psd1. Cada guardado pasa al siguiente estado; los equipos lo reciben cuando se firma en wmanager-sign.",
+ "settings.intro": "La configuración que recibe cada equipo de la empresa. Cada guardado pasa al siguiente estado; los equipos lo reciben cuando se firma en wmanager-sign.",
  "settings.jobtimeout": "Límite de tiempo de una tarea, en minutos",
  "settings.jobtimeout.help": "La ejecución horaria de las tareas se detiene tras 1 hora en total.",
  "settings.logdays": "Días que se conservan los registros",

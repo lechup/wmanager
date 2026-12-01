@@ -79,7 +79,7 @@ func TestHeaderAndCopy(t *testing.T) {
 		t.Fatalf("%q %d %q %v", name, rev, summary, ok)
 	}
 	if _, _, _, ok := Header([]byte("# WMANAGER LIBRARY: power, revision 1")); !ok {
-		t.Error("the first line in capitals not read, as tools/groups.ps1 reads it")
+		t.Error("the first line in capitals not read, as the payload reads it")
 	}
 	for _, bad := range []string{"# wmanager library: a b, revision 1", "# wmanager library: power", "Write-Output 1"} {
 		if _, _, _, ok := Header([]byte(bad)); ok {

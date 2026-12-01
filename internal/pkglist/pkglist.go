@@ -1,4 +1,4 @@
-// Package pkglist reads a package list (choco-reqs.txt) as today's payload does (ConvertFrom-WmRequirements and
+// Package pkglist reads a package list (choco-reqs.txt) as the payload does (ConvertFrom-WmRequirements and
 // Merge-WmRequirements in lib/Groups.ps1), so that the panel shows what a computer will install before anything is
 // signed. Each line is `name[@version|@latest] [!noupdate] [!signer="Publisher"] [| choco arguments]`, and # starts
 // a comment at the start of a line or after white space. The cases both implementations must agree on are in

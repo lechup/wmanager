@@ -1,128 +1,107 @@
 # wmanager
 
-Provisioning for Windows 11 (Home and Pro) office computers:
+Management of Windows 11 (Home and Pro) office computers, by a server no one can turn against them: a hacked
+server can't make an enrolled computer run anything its company's administrators didn't sign with their security
+keys.
+
+On each computer it:
 
 - removes Microsoft bloatware and services (Teams, OneDrive, Copilot, Widgets, Xbox, Outlook (new) and more),
 - turns off telemetry (down to the minimum the edition allows), ads, suggestions and Bing in search,
-- installs Chocolatey and the packages from `choco-reqs.txt`,
+- installs Chocolatey and the packages of the company's lists,
 - optionally gives the computer a hidden administrator account and makes the person signed in a standard user,
   with both passwords typed at the computer (see [Administrator account](docs/provisioning.md#administrator-account)),
-- optionally puts computers into groups from a signed management source: extra packages, scripts and scheduled jobs
-  (e.g. a daily system report to Loki) per group (see [Computer groups](docs/groups.md)),
-- registers a package update, every day at 12:00 by default,
-- sends logs to Grafana Cloud Loki and pings Healthchecks.io.
+- puts the computer into groups: extra packages, scripts, sign-in, startup and event scripts, and scheduled jobs per
+  group (e.g. a daily system report), from a ready [library](library/) or the company's own,
+- runs single jobs, and actions approved in advance (restart, a Defender scan, isolating the computer, a diagnostics
+  bundle) started from the panel,
+- keeps its packages, and wmanager itself, up to date, a version only once an administrator signs it.
 
-The script is safe to run repeatedly: every run brings the computer to the state defined in the configuration.
 It speaks English, German, French, Spanish, Italian, Polish, Dutch, Portuguese, Romanian and Czech (see
-[Languages](docs/languages.md)).
-Microsoft Store, Edge, Defender and Windows Update stay.
+[Languages](docs/languages.md)). Microsoft Store, Edge, Defender and Windows Update stay.
+
+## The parts
+
+- **wmanager-server** ([docs/server.md](docs/server.md)): the panel, the companies and their accounts, the
+  computers, the signed statements, the jobs' and actions' results, the inventory, the logs passed to Loki. Run with
+  the self-hosting kit (`examples/selfhosted`: the server, PostgreSQL, Loki, Grafana and Caddy, with Docker).
+- **wmanager-sign** ([docs/sign.md](docs/sign.md)): the program each administrator signs with, with a security key
+  (FIDO2) or Windows Hello: the company's admin list, its state (what its computers have), single jobs. It shows
+  everything before it signs, as it will act.
+- **wmanager-agent** ([docs/agent.md](docs/agent.md)): a Windows service on each computer, as SYSTEM. It takes the
+  company's signed state from the server, checks it against the admin list it trusts, keeps a verified copy for the
+  payload, runs the signed jobs and the actions, gives the server the logs and the inventory, and updates itself.
+- **The payload**: the PowerShell code of this repository (`Provision.ps1`, `lib\`, `lang\`, `Invoke-*.ps1`), which
+  provisions the computer and runs the state's groups, as the agent's verified copy names them.
+
+How they trust one another: [Architecture](docs/architecture.md).
 
 ## Quick start
 
-From a USB drive or a network share:
+1. **The server.** Set it up with the self-hosting kit ([docs/server.md](docs/server.md#running-it)) on a host with
+   a domain name; Caddy gets its certificate. The kit fetches the release's signed agent for the installers.
+2. **The company.** In the panel, the server's owner makes the company and its administrators' accounts. Each
+   administrator installs `wmanager-sign` (from the release, checked as [Releases](docs/releases.md) says), connects
+   with a code from the panel, and makes a signing key on a security key; the first signs the company's first admin
+   list and writes down its fingerprint ([docs/sign.md](docs/sign.md#first-steps)).
+3. **The state.** In the panel the administrators edit the next state: groups, package lists, the library's scripts
+   and jobs, settings, secrets' names, the wmanager version; one of them signs it in `wmanager-sign`, which shows the
+   changes first ([docs/state.md](docs/state.md)).
+4. **The computers.** The company's page makes an installer (the release's signed agent, tagged with the server, a
+   token and the company's chain). A person at the computer runs it as an administrator, types the company's
+   fingerprint, and the computer is enrolled, its key in the TPM; then it is provisioned in the same console, with
+   the payload of the version the state names ([docs/agent.md](docs/agent.md#enrolling)). An administrator adds it to
+   its groups by its id in the next state.
 
-1. Download wmanager: the ZIP of the latest release (`wmanager-vX.Y.Z.zip` under **Releases** on GitHub), or
-   `git clone`, and unpack it.
-2. Optionally edit `choco-reqs.txt`, the list of programs (see [choco-reqs.txt](docs/provisioning.md#choco-reqstxt)).
-3. Run the configuration wizard: `init.cmd` on Windows, or `pwsh ./init.ps1` on Linux or macOS (PowerShell 7).
-   It asks for the update time, Grafana Cloud Loki, Healthchecks.io and the management source of computer groups,
-   checks them (a test line to Loki, an optional test ping, the signed manifest of the source) and writes
-   `provision.config.psd1`. Every answer is optional; without the file at all, provisioning uses the example
-   configuration (no Loki, no Healthchecks). Other settings (apps to remove, default browser, Chocolatey sources)
-   are edited in the file by hand.
-4. Put the whole folder on a USB drive or a network share. `provision.config.psd1` holds the tokens: keep the drive
-   under control.
-5. On the computer, run `run.cmd` (it asks for administrator rights by itself) and enter a computer name, or press
-   Enter to keep the current one.
-6. The first run takes about half an hour, mostly downloading the programs. Restart the computer when it finishes.
-   From then on it updates itself every day at 12:00; logs are in `C:\ProgramData\wmanager\logs`.
-
-You can also pass the name up front: `run.cmd -ComputerName OFFICE-03`.
-
-**Several companies** on one USB drive: put each company's configuration in `configs\<company>\` next to `run.cmd`
-(`configs\acme\provision.config.psd1`, with its certificate when it has a management source) instead of
-`provision.config.psd1`. `run.cmd` then asks which company the computer is for; `run.cmd -ConfigPath <file>` picks one
-without asking. On Linux, `pwsh tools/wm.ps1` keeps the companies and prepares the drive for you; see
-[Several companies](docs/companies.md).
-
-Straight from the internet, without a USB drive: prepare `provision.config.psd1` with the wizard (steps 2-3) and put it
-on a share or at an https:// address (e.g. a private repository; with a management source, the certificate next to
-it). Then, on the computer, in PowerShell started as administrator:
-
-```powershell
-irm https://github.com/lechup/wmanager/releases/latest/download/install.ps1 | iex
-```
-
-It downloads the latest release, checks the ZIP against the release's SHA-256 sums (a complete, intact download),
-asks where the configuration is (a path, also one pasted in quotes, a folder with the configurations of several
-companies, which then asks which one, or an https:// address with an optional `Authorization` header; Enter = the
-example configuration) and runs provisioning the way `run.cmd` does, in Windows
-PowerShell 5.1. It uses the download links, not the GitHub API (60 requests an hour per address). With parameters:
-
-```powershell
-& ([scriptblock]::Create((irm https://github.com/lechup/wmanager/releases/latest/download/install.ps1))) -ComputerName OFFICE-03 -Config \\server\share\wmanager\provision.config.psd1
-```
-
-Provisioning is meant to be run by a person at the console: when a safety step fails (restore point, backup,
-no internet), it asks whether to continue. Without a console the answer is "no" and provisioning stops before
-changing anything.
+From then on the computer updates its packages every day at the state's time, runs its groups' scripts and jobs,
+and takes each new state, job and action as soon as the server has it; its logs are in
+`C:\ProgramData\wmanager\logs` and in Grafana.
 
 ## Documentation
 
-- [Provisioning](docs/provisioning.md): what a run does, backup and restore, `choco-reqs.txt`, the scheduled update
-- [Computer groups](docs/groups.md): the signed management source: groups, packages, scripts and jobs, where to keep
-  it, setting it up, making a change, the library, updating wmanager
-- [Several companies](docs/companies.md): `tools/wm.ps1`, the companies' configurations, keys, sources and the USB
-  drive
-- [Logs and monitoring](docs/monitoring.md): Loki, Grafana Cloud, the dashboard and alerts, hosting Grafana and Loki
-  yourself, Healthchecks.io
+- [Provisioning](docs/provisioning.md): what a run does, backup and restore, package lists, the scheduled update
+- [Groups](docs/groups.md): what a group's files do: packages, scripts, jobs, sign-in, startup and event scripts, the
+  library
+- [wmanager-server](docs/server.md): running it, its settings, the releases it keeps, the audit log, backups
+- [wmanager-sign](docs/sign.md): connecting, signing keys, the admin lists, signing states and jobs, versions
+- [The company's state](docs/state.md) and [Signed statements](docs/statements.md): what computers have, and its
+  format
+- [The agent](docs/agent.md): enrolling, the protocol, jobs, actions, isolation, updates
+- [Logs and monitoring](docs/monitoring.md): the logs through the server to Loki, Grafana's dashboard and alerts
+- [Releases](docs/releases.md): building, signing and publishing a version
 - [Languages](docs/languages.md): the languages, how one is chosen, adding a message or a language
-- [Tests](docs/testing.md): Pester, CI, test virtual machines
-- [Releases](docs/releases.md): publishing a version
-- [wmanager-server](docs/server.md): the server of v1, as far as it is built (the panel, accounts, companies, the
-  audit log), run with the self-hosting kit
-- [The agent's protocol](docs/agent.md): how a computer enrolls and talks to the server
-- [The company's state](docs/state.md): what computers have, edited in the panel, signed, and held by the agent
-- [wmanager-sign](docs/sign.md): the signer of v1, as far as it is built (connecting, signing keys, the companies'
-  admin lists)
-- [Architecture of v1](docs/architecture.md): the planned wmanager-server and wmanager-agent, with signing in
-  `wmanager-sign` (a design, not built yet), its [requirements](docs/requirements.md) and the
+- [Tests](docs/testing.md): Go and Pester tests, CI, test virtual machines
+- [Architecture](docs/architecture.md), its [requirements](docs/requirements.md) and the
   [implementation plan](docs/implementation.md)
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `run.cmd` | Double-click launcher; elevates and passes parameters through |
-| `install.ps1` | Install from the internet: the latest release, checked, then provisioning (see [Quick start](#quick-start)) |
-| `init.cmd`, `init.ps1` | Configuration wizard: writes and checks `provision.config.psd1` (Windows PowerShell 5.1 or PowerShell 7, also on Linux) |
-| `Provision.ps1` | Main script |
+| `server/` | wmanager-server (Go) |
+| `sign/` | wmanager-sign (Go) |
+| `agent/` | wmanager-agent (Go) |
+| `verify/` | The signed statements' formats and checks, shared by the three |
+| `Provision.ps1` | Provisioning: the agent's installer runs it at the console |
 | `Update-Packages.ps1` | Scheduled update, daily by default (`wmanager-Update` task), and retry at sign-in (`wmanager-Retry`) |
-| `Invoke-Jobs.ps1` | Group jobs, every hour (`wmanager-Jobs`, only with a management source) |
-| `Invoke-Logon.ps1` | The groups' sign-in scripts, as the user who signs in (`wmanager-Logon`, only with a management source) |
-| `Invoke-Startup.ps1` | The groups' startup scripts, as SYSTEM at every start (`wmanager-Startup`, only with a management source) |
-| `Invoke-Event.ps1` | The groups' event scripts, as SYSTEM at their events (`wmanager-Event-*`, only with a management source) |
+| `Invoke-Jobs.ps1` | The groups' scripts and jobs, every hour (`wmanager-Jobs`) |
+| `Invoke-Logon.ps1` | The groups' sign-in scripts, as the user who signs in (`wmanager-Logon`) |
+| `Invoke-Startup.ps1` | The groups' startup scripts, as SYSTEM at every start (`wmanager-Startup`) |
+| `Invoke-Event.ps1` | The groups' event scripts, as SYSTEM at their events (`wmanager-Event-*`) |
 | `Notify-User.ps1` | Restart notification and a one-time prompt to set the default browser (`wmanager-Notify`) |
 | `Restore-Backup.ps1` | Undoes the registry changes made by provisioning (see [Backup and restore](docs/provisioning.md#backup-and-restore)) |
-| `provision.config.example.psd1` | Configuration template; the real `provision.config.psd1` stays out of the repo |
-| `choco-reqs.txt` | Package list (when there is no management source) |
 | `lang\<code>\*.psd1` | Messages in each language (see [Languages](docs/languages.md)) |
-| `lib\*.ps1` | Stages: shared functions, backup and undo journal, debloat, privacy, local accounts, Chocolatey, computer groups, wmanager's own updates, scheduled tasks, the configuration wizard |
-| `tools/` | For the management source: `groups.ps1` (show, check and edit groups, packages, scripts, jobs and the wmanager version, switch on library items; PowerShell 7 or 5.1), and Linux scripts `new-signing-cert.sh` (once) and `publish.sh` (after every change); `wm.ps1`, a menu over all of them for several companies (see [Several companies](docs/companies.md)); `build-release.sh` and `sign-release.sh`, with `release-image` and `checkrelease` (see [Releases](docs/releases.md)) |
-| `configs\<company>\` | Optional, on the USB drive: the configuration of each company; `run.cmd` asks which one (see [Several companies](docs/companies.md)) |
-| `library/` | Ready group scripts and jobs to switch on with `tools/groups.ps1 enable` (see [Library](docs/groups.md#library-of-ready-scripts-and-jobs)) |
-| `examples/grafana/` | A Grafana dashboard and Loki alert rules for the computers' lines (see [Grafana dashboard and alerts](docs/monitoring.md#grafana-dashboard-and-alerts)) |
-| `examples/selfhosted/` | Loki, Grafana and Caddy of your own with Docker, a tenant per company (see [Hosting Grafana and Loki yourself](docs/monitoring.md#hosting-grafana-and-loki-yourself)) |
-| `examples/management/` | Template of a management source (group map, lists, an example script, the daily system report from the library) |
-| `docs/` | The documentation (see [Documentation](#documentation)) |
-| `tests\` | Pester tests (list parser, management source checks, app removal, configuration wizard), integration tests, CI scripts, test virtual machines (`tests/vm/`) |
-| `.github/workflows/tests.yml` | CI on a GitHub-hosted Windows runner (see [Tests](docs/testing.md)) |
-| `.github/workflows/release.yml` | Publishes a release when a `vX.Y.Z` tag is pushed (see [Releases](docs/releases.md)) |
+| `lib\*.ps1` | Stages: shared functions, backup and undo journal, debloat, privacy, local accounts, Chocolatey, groups, isolation, inventory, wmanager's own updates, scheduled tasks |
+| `library/` | Ready group scripts, jobs and actions, built into the server and wmanager-sign |
+| `examples/selfhosted/` | The self-hosting kit: the server, PostgreSQL, Loki, Grafana and Caddy with Docker |
+| `examples/grafana/` | A Grafana dashboard and Loki alert rules for the computers' lines |
+| `examples/choco-reqs.txt` | An example package list, to paste into the panel |
+| `tools/` | Building and signing releases (`build-release.sh`, `sign-release.sh`, see [Releases](docs/releases.md)) |
+| `tests/` | Go and Pester tests, integration tests, CI scripts, test virtual machines (`tests/vm/`) |
+| `.github/workflows/` | CI (see [Tests](docs/testing.md)) and the release's draft (see [Releases](docs/releases.md)) |
 
-On the computer everything lands in `C:\ProgramData\wmanager`:
-only Administrators and SYSTEM can write there, and only they can read `provision.config.psd1` (which holds the tokens).
-If that folder already exists but is a link or is not owned by Administrators or SYSTEM (any user can create folders
-in `C:\ProgramData`), provisioning moves it aside to `wmanager.untrusted-<timestamp>` and starts with a fresh one.
+On the computer everything lands in `C:\ProgramData\wmanager` (the payload, its logs and state) and
+`C:\Program Files\wmanager` (the agent): only Administrators and SYSTEM can write there.
 
 ## Limitations
 
@@ -130,3 +109,7 @@ in `C:\ProgramData`), provisioning moves it aside to `wmanager.untrusted-<timest
 - Blocking the system from reinstalling apps works only in Enterprise/Education, so debloat repeats with every scheduled update.
 - Windows 11 doesn't let a script set the default browser for existing users; they get the Settings page once.
 - Requires Chocolatey 2.x (installed automatically).
+
+## License
+
+GPL v3 (see [LICENSE](LICENSE) and [Architecture](docs/architecture.md#license)).

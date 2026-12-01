@@ -15,7 +15,7 @@ import (
 )
 
 // The library in the panel (stage 4a-4, docs/state.md): the items of this release's library (built in, package
-// library), each copied into a group as tools/groups.ps1 enable copies one, its settings then edited in the copy.
+// library), each copied into a group at its place, its settings then edited in the copy.
 // A group's copies are found by their first line, with their revision: one older than the library's is said so.
 
 // LibraryPage is the library, for one group.
@@ -99,7 +99,7 @@ func (s *Server) copies(r *http.Request, ses auth.Session, c accounts.Company, d
 }
 
 // addLibrary copies an item into a group: once (a copy of it there, of any revision, refuses it), as UTF-8 with a
-// BOM and CRLF line ends, where tools/groups.ps1 enable would put it.
+// BOM and CRLF line ends, at its place in the group.
 func (s *Server) addLibrary(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	group := r.PostFormValue("group")
 	show := func(f *Flash) { s.showLibrary(w, r, ses, group, f) }

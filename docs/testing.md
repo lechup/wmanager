@@ -7,36 +7,27 @@ Install-Module Pester -MinimumVersion 5.0 -Scope CurrentUser
 Invoke-Pester .\tests
 ```
 
-The integration tests (`tests\Managed.Integration.Tests.ps1`) change the computer (trusted root store,
-`C:\ProgramData\wmanager`, scheduled tasks), so they are skipped unless `WM_CI_SOURCES` is set; they run in CI.
+The integration tests change the computer (local accounts, `C:\Program Files\wmanager`, `C:\ProgramData\wmanager`,
+scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT` is set; they run in CI.
 
 **CI** (`.github/workflows/tests.yml`, every push and pull request, free on a public repository):
 
-1. Linux: `bash -n` and shellcheck of the shell scripts; `tests/ci/build-sources.sh` builds test management sources
-   from `examples/management` and `tests/fixtures/management` and signs them with `tools/publish.sh` and a throwaway key
-   (timestamped by DigiCert or Sectigo; without a server that answers it signs without one and warns, `WM_TSA=none`
-   doesn't ask one), and one more with a certificate that expired yesterday, timestamped by a test server while it
-   was valid; `tools/new-signing-cert.sh` makes a key with a passphrase and a certificate valid for 20 years, and
-   `publish.sh` signs with that key (a wrong passphrase signs nothing).
-2. Windows Server 2025, Windows PowerShell 5.1: every `.ps1`/`.psd1` parsed (and checked for a BOM), the Pester tests,
-   then the integration tests: Windows accepts the osslsigncode signature and its timestamp, keeps a timestamped
-   signature of an expired certificate valid and rejects one without a timestamp, rejects an older manifest, a
-   manifest of another source, a changed file and a changed manifest; a script runs once per content and a failing one
-   every time;
-   jobs run when due, their JSON lines reach the Loki batch with the `task` label; the example system report runs;
-   the hourly task is registered; the wizard accepts the manifest signed with the source certificate and names
-   another signer; a key change: the next certificate is trusted, forgotten when the source stops naming it, and
-   becomes the computer's own when the source comes signed with it, while a source signed with a key the computer was
-   never told about is rejected.
-3. Linux, Docker: the Grafana dashboard and the alert rules against a real Loki and Grafana, and the self-hosting
+1. Windows Server 2025, Windows PowerShell 5.1: every `.ps1`/`.psd1` parsed (and checked for a BOM), the Pester tests,
+   the integration tests of the accounts and of Chocolatey, then the payload with wmanager-agent
+   (`tests\Agent.Integration.Tests.ps1`): CI builds a fake agent (`tests/ci/fakeagent`, whose `verify` prints a view
+   the test writes, as the real one prints the computer's view of the state), and the payload's real code runs on
+   it: group scripts once per content and a failing one again, the secrets given and hidden in the log, jobs when
+   due with their JSON lines in the Loki batch, the scheduled tasks, `Invoke-Jobs.ps1`, `Invoke-Logon.ps1` and
+   `Invoke-Startup.ps1` from start to end, a script as the user, an event script from its task, a new state.
+2. Linux, Docker: the Grafana dashboard and the alert rules against a real Loki and Grafana, and the self-hosting
    kit end to end, wmanager-server in it (built from the repository, behind Caddy, its owner, a sign-in, the audit
    heads in Loki, a backup and a restore).
-4. Linux, PowerShell 7: the tests of the configuration wizard (`init.ps1` also runs there), the languages,
-   `tools/groups.ps1` and `tools/wm.ps1` (a new company signed with osslsigncode, when the runner's version can sign
-   PowerShell files), and the package lists' cases shared with Go (below).
-5. Linux, Go: the Go code of v1 ([Implementation plan](implementation.md)): `gofmt`, `go vet` (also for Windows),
-   `go test -race`, the Windows build, `govulncheck`, and `go-licenses`, which fails on a dependency whose license
-   doesn't fit GPL v3.
+3. Linux, Go: the Go code ([Implementation plan](implementation.md)): `gofmt`, `go vet` (also for Windows),
+   `go test -race`, `wmanager-sign` with libfido2, the Windows build, `govulncheck`, `go-licenses` (fails on a
+   dependency whose license doesn't fit GPL v3), the installer's tag keeping osslsigncode's signature valid, and the
+   release: built twice the same, signed, checked ([Releases](releases.md)). Windows, Go: the tests that need
+   Windows (the service, the TPM's absence, the folder's security).
+4. Linux, PowerShell 7: the languages, the groups' content, and the cases shared with Go (below).
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both
 read are tested from the same cases: `tests/fixtures/package-lists.json` is read by the payload's parser and merge
@@ -52,10 +43,8 @@ Before rolling out to computers: Windows 11 Home and Pro virtual machines (with 
 (the second run must not report errors), a manual run of the task, a missed schedule, the restart notification,
 then one pilot computer for a week.
 
-With a management source, also check on the virtual machine that `Get-AuthenticodeSignature` reports `Valid` for a
-manifest signed by `publish.sh` (the signature is made with osslsigncode on Linux), that a changed file and an older
-manifest are rejected, and that a script runs once, not again in the next run, and again after it changes; that
-`wmanager-Jobs` repeats every hour and the daily report reaches Loki.
+Also check on the virtual machine, with the agent enrolled (below), that a script runs once, not again in the next
+run, and again after it changes; that `wmanager-Jobs` repeats every hour and the daily report reaches Loki.
 
 ## Test virtual machines
 
@@ -71,13 +60,13 @@ tests/vm/vm.sh create pro ~/Downloads/Win11_pl.iso    # 30-60 min; done when: te
 tests/vm/vm.sh installed pro                          # boot from the disk only from now on
 tests/vm/vm.sh stop pro && tests/vm/vm.sh snapshot pro clean
 tests/vm/vm.sh start pro                              # waits for SSH; or with less memory: tests/vm/vm.sh start pro 4096
-tests/vm/vm.sh deploy pro                             # working tree + example config -> C:\wmanager
+tests/vm/vm.sh deploy pro                             # the working tree -> C:\wmanager
 tests/vm/vm.sh run pro Provision.ps1 -ComputerName WM-TEST-PRO
 tests/vm/vm.sh stop pro && tests/vm/vm.sh revert pro clean
 ```
 
-`deploy` copies the repository as it is on disk (uncommitted changes included) and `provision.config.example.psd1`,
-or the configuration given as the second parameter (with the `.cer` files next to it).
+`deploy` copies the repository as it is on disk (uncommitted changes included). The payload runs only with
+wmanager-agent, so a machine is set up for it by the agent's test below, which enrolls it and provisions it.
 
 A machine gets 6144 MB by default: give another amount as the last parameter of `start` or `create` (e.g.
 `tests/vm/vm.sh start pro 4096`) or in `WM_VM_MEMORY`; at least 4096, which Windows 11 needs (provisioning works there
