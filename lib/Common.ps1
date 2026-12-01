@@ -38,9 +38,8 @@ $script:WmVersion = & {
     if (Test-Path -LiteralPath $file) { ([IO.File]::ReadAllText($file)).Trim() } else { '' }
 }
 
-# Fetches a file: an https:// address (with an optional Authorization header) or a path. Used for the management
-# source and by the installer from the internet (lib\Install.ps1); the wizard has its own copy, since it also runs
-# outside Windows without this file.
+# Fetches a file: an https:// address (with an optional Authorization header) or a path (the release the agent
+# fetched and checked, for the self-update).
 function Get-WmRemoteFile {
     param(
         [Parameter(Mandatory = $true)][string]$Location,

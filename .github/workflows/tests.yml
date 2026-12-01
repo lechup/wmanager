@@ -8,8 +8,8 @@
 #   self-hosting kit of examples/selfhosted end to end (Docker)
 # - go: the Go code of v1 (gofmt, vet, tests, the Windows build, govulncheck, the licenses of the dependencies,
 #   the installer's tag against osslsigncode); go-windows: its Windows-only code (the computer's key, NCrypt)
-# - wizard-linux: the tests of the configuration wizard, the languages, the group tool and the companies helper
-#   (tools/wm.ps1) in PowerShell 7 on Linux (init.ps1 and lib/Lang.ps1 run there too)
+# - wizard-linux: the tests of the languages, the group tool and the package lists in PowerShell 7 on Linux
+#   (lib/Lang.ps1 runs there too)
 # It is Windows Server, not Windows 11 Home/Pro: debloat, privacy, notifications and Restore-Backup.ps1 still
 # need a Windows 11 virtual machine (see docs/testing.md).
 name: tests
@@ -187,25 +187,21 @@ jobs:
           go test -v ./agent/internal/winagent/...
 
   wizard-linux:
-    name: Configuration wizard (PowerShell 7, Linux)
+    name: The payload's tools (PowerShell 7, Linux)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      # tools/wm.ps1 signs a new company's source; its test is skipped where osslsigncode can't sign PowerShell files
-      - name: Install osslsigncode
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends osslsigncode rsync
-
-      # The Ubuntu runner has PowerShell 7 (pwsh); the wizard must not depend on Windows
-      - name: Wizard tests
+      # The Ubuntu runner has PowerShell 7 (pwsh); these must not depend on Windows
+      - name: Tests
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
           Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
           Import-Module Pester -MinimumVersion 5.5.0
           $config = New-PesterConfiguration
-          $config.Run.Path = @('tests/Init.Tests.ps1', 'tests/Lang.Tests.ps1', 'tests/Groups.Tests.ps1', 'tests/Wm.Tests.ps1',
-            'tests/PackageLists.Tests.ps1', 'tests/ScriptLines.Tests.ps1')
+          $config.Run.Path = @('tests/Lang.Tests.ps1', 'tests/Groups.Tests.ps1', 'tests/PackageLists.Tests.ps1',
+            'tests/ScriptLines.Tests.ps1')
           $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           Invoke-Pester -Configuration $config
