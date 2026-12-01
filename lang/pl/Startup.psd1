@@ -7,5 +7,5 @@
     'startup.script_not_run'     = '{0}: nie uruchomiony: {1}.'
     'startup.run_failed'         = 'Skrypty startowe zatrzymane: {0}'
     'startup.script_restart'     = '{0}: gotowe; prosi o restart, którego przy starcie się nie robi.'
-    'startup.no_copy'            = 'Brak sprawdzonej kopii źródła: skrypty startowe się nie uruchomiły.'
+    'startup.no_copy'            = 'Brak stanu firmy od wmanager-agent: skrypty startowe się nie uruchomiły.'
 }

@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = 'Linha {0}: o pacote ''{1}'' aparece pela segunda vez (a primeira na linha {2})'
     'choco.line_bad_signer'          = 'Linha {0}: !signer precisa do nome do editor, uma só vez, entre aspas se tiver espaços (p. ex. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'ficheiro não encontrado: {0}'
-    'choco.reqs_loaded'              = 'Lista de pacotes carregada de: {0}'
-    'choco.reqs_source_failed'       = 'Origem da lista de pacotes indisponível ou inválida ({0}): {1}'
-    'choco.reqs_using_cache'         = 'A usar a última cópia da lista transferida corretamente.'
-    'choco.reqs_none'                = 'Nenhuma lista de pacotes disponível (nenhuma origem responde e não há cópia).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'O Chocolatey já está instalado.'

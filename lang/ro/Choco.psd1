@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = "Linia {0}: pachetul '{1}' apare a doua oară (prima dată în linia {2})"
     'choco.line_bad_signer'          = 'Linia {0}: !signer necesită numele editorului, o singură dată, între ghilimele dacă are spații (de ex. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'fișierul nu a fost găsit: {0}'
-    'choco.reqs_loaded'              = 'Lista de pachete a fost încărcată din: {0}'
-    'choco.reqs_source_failed'       = 'Sursa listei de pachete nu este disponibilă sau nu este validă ({0}): {1}'
-    'choco.reqs_using_cache'         = 'Se folosește ultima copie descărcată corect a listei.'
-    'choco.reqs_none'                = 'Nu este disponibilă nicio listă de pachete (nicio sursă nu răspunde și nu există o copie).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'Chocolatey este deja instalat.'

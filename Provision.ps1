@@ -4,18 +4,15 @@
     wmanager: Windows 11 provisioning for office work.
 
 .DESCRIPTION
-    Removes Microsoft bloatware and services, turns off telemetry and ads, installs Chocolatey
-    and the packages from choco-reqs.txt (or from the signed management source, with the packages,
-    scripts and jobs of the computer's groups), and registers a daily update. Safe to run
-    repeatedly: every run brings the computer to the state defined in the configuration.
+    Removes Microsoft bloatware and services, turns off telemetry and ads, installs Chocolatey and the packages of
+    the company's state wmanager-agent applied (the common list and the computer's groups'), and registers the
+    scheduled tasks: the groups' scripts and jobs, and the daily update. wmanager-agent's installer runs it at the
+    console after enrolling (`wmanager-agent provision` runs it again); without the agent it stops. Safe to run
+    repeatedly: every run brings the computer to the company's state.
 
 .PARAMETER ComputerName
     New computer name. Without it the script asks (Enter = keep current);
     without a console the question is skipped and the name stays.
-
-.PARAMETER ConfigPath
-    Path to the configuration file. Defaults to provision.config.psd1 next to the script; without it, when
-    configs\<company>\provision.config.psd1 exist (tools/wm.ps1 usb), the script asks which company.
 
 .PARAMETER SkipRestorePoint
     Don't create a system restore point. Without it, a failed restore point stops provisioning
@@ -33,7 +30,6 @@
 [CmdletBinding()]
 param(
     [string]$ComputerName,
-    [string]$ConfigPath,
     [switch]$SkipRestorePoint,
     [string]$Lang
 )
@@ -113,21 +109,13 @@ function New-WmRestorePoint {
 }
 
 function Install-WmFiles {
-    param([string]$ConfigFile, [hashtable]$Config)
     $src = (Resolve-Path -LiteralPath $here).Path.TrimEnd('\')
     $dst = (Resolve-Path -LiteralPath $script:WmRoot).Path.TrimEnd('\')
     if ($src -ne $dst) {
         Copy-WmProgramFiles -From $src -To $dst
         Write-WmLog -Key 'provision.files_copied' -Arguments @($dst)
     }
-    # The config is copied whenever it comes from elsewhere, also when running from $dst itself with -ConfigPath
-    $dstConfig = Join-Path $dst 'provision.config.psd1'
-    $srcConfig = (Resolve-Path -LiteralPath $ConfigFile).Path
-    if ($srcConfig -ne $dstConfig) {
-        Copy-Item -LiteralPath $srcConfig -Destination $dstConfig -Force -ErrorAction Stop
-        Write-WmLog -Key 'provision.config_copied' -Arguments @($srcConfig)
-    }
-    Set-WmFolderAcl -Path $dst -ConfigFile (Join-Path $dst 'provision.config.psd1')
+    Set-WmFolderAcl -Path $dst
 }
 
 # ---------------------------------------------------------------------------
@@ -140,28 +128,15 @@ if ([int]$os.BuildNumber -lt 22000) {
     exit 2
 }
 
-if (-not $ConfigPath) {
-    # provision.config.psd1 next to this script, or the chosen company's from configs\ (docs/companies.md)
-    try { $ConfigPath = Find-WmConfig -Folder $here }
-    catch { Write-Host (Format-WmErrorText $_) -ForegroundColor Red; exit 2 }
-    if (-not $ConfigPath) { $ConfigPath = Join-Path $here 'provision.config.psd1' }
-}
-if (-not (Test-Path -LiteralPath $ConfigPath)) {
-    $example = Join-Path $here 'provision.config.example.psd1'
-    Write-Host (Get-WmText 'provision.config_example' @($ConfigPath)) -ForegroundColor Yellow
-    Copy-Item -LiteralPath $example -Destination $ConfigPath
-}
-$config = Import-WmConfig $ConfigPath
-# On a computer with wmanager-agent, the settings of the company's state (the administrator account's included,
-# asked for below): its view only, before the folder is checked; again, with the settings kept, once it is
-Use-WmAgentConfig $config -LiveOnly
-# A mistake in the management settings stops provisioning before anything changes
-try {
-    Test-WmManagementConfig -Config $config -ConfigDir (Split-Path (Resolve-Path -LiteralPath $ConfigPath).Path -Parent)
-} catch {
-    Write-Host (Get-WmText 'provision.management_config_error' @(Get-WmErrorText $_)) -ForegroundColor Red
+# Without wmanager-agent, wmanager does nothing (lib\Common.ps1): the company's installer sets a computer up
+if (-not (Test-WmAgentMode)) {
+    Write-Host (Get-WmText 'provision.no_agent') -ForegroundColor Red
     exit 2
 }
+# The settings of the company's state (the administrator account's included, asked for below): the agent's view
+# only, before the folder is checked; again, with the settings kept, once it is
+$config = @{}
+Use-WmAgentConfig $config -LiveOnly
 
 try {
     $newName = Resolve-WmComputerName -Requested $ComputerName -Prompt ([bool](Get-WmSetting $config 'PromptComputerName' $true))
@@ -237,8 +212,8 @@ try {
     }
 
     # The scheduled tasks run the copied files, so if copying fails the run stops here
-    Install-WmFiles -ConfigFile $ConfigPath -Config $config
-    $config = Import-WmConfig (Join-Path $script:WmRoot 'provision.config.psd1')
+    Install-WmFiles
+    $config = @{}
     Use-WmAgentConfig $config   # read again: the state's settings for every stage after it
 
     if ($newName -ne $env:COMPUTERNAME) {
@@ -265,7 +240,7 @@ try {
         Write-WmLog -Key 'provision.skip_programs_offline' -Level warn
     } elseif (Invoke-WmStep 'step.chocolatey' { Install-WmChocolatey -Config $config }) {
         $null = Invoke-WmStep 'step.packages' {
-            $reqs = Get-WmRequirements -Config $config -BaseDir $here
+            $reqs = Get-WmRequirements -Config $config
             $null = Sync-WmPackages -Requirements $reqs -ProcessMap (Get-WmSetting $config 'RunningProcessMap' @{})
         }
     }
@@ -274,9 +249,7 @@ try {
     $null = Invoke-WmStep 'step.notify_settings' { Write-WmPublicState -Config $config }
     $null = Invoke-WmStep 'step.schedule' { Register-WmTasks -Config $config }
     # Group scripts must run as SYSTEM, and provisioning runs as the person at the console
-    if (Get-WmManagementSettings $config) {
-        Write-WmLog -Key 'provision.group_jobs_later'
-    }
+    Write-WmLog -Key 'provision.group_jobs_later'
 } catch {
     $failed = $true
     Write-WmLog -Key 'provision.stopped' -Arguments @(Get-WmErrorText $_) -Level error

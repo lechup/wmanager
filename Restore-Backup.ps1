@@ -10,8 +10,7 @@
 
     Also restores the default apps for new accounts from the first backup, lists Store apps removed
     since then (they have to be reinstalled from the Store) and offers to disable the wmanager tasks,
-    because otherwise the scheduled update applies debloat again. With the tasks disabled, the wmanager
-    signing certificate is also removed from the computer's trusted root store.
+    because otherwise the scheduled update applies debloat again.
 
     The people provisioning made standard users (AdminAccount) become administrators again; the administrator
     account it created stays.
@@ -51,11 +50,9 @@ if (-not $lock) {
 if (-not $lock) { Write-Host (Get-WmText 'restore.lock_busy') -ForegroundColor Red; exit 3 }
 
 Initialize-WmLog 'restore'
+# The settings of the company's state (the administrator account's name), with the agent
 $config = @{}
-$configFile = Join-Path $script:WmRoot 'provision.config.psd1'
-if (Test-Path -LiteralPath $configFile) {
-    try { $config = Import-WmConfig $configFile } catch { }
-}
+Use-WmAgentConfig $config
 # Read and confirm before anything changes
 try {
     $journal = @(Read-WmJournal)
@@ -130,24 +127,14 @@ try {
         Write-WmLog -Key 'restore.admin_account_stays' -Arguments @($admin)
     }
 
-    # --- Scheduled tasks and the signing certificate (the scheduled update needs it) ------
-    $tasksOff = $true
+    # --- Scheduled tasks ---------------------------------------------------------------------
     $tasks = @(Get-ScheduledTask -TaskPath $script:WmTaskPath -ErrorAction SilentlyContinue)
     if ($tasks.Count -gt 0) {
         if (Confirm-WmContinue 'restore.confirm_disable_tasks' -DefaultYes) {
             $tasks | Disable-ScheduledTask -ErrorAction Stop | Out-Null
             Write-WmLog -Key 'restore.tasks_disabled' -Arguments @($tasks.Count)
         } else {
-            $tasksOff = $false
             Write-WmLog -Key 'restore.tasks_kept' -Level warn
-        }
-    }
-    if ($tasksOff) {
-        try {
-            $n = Remove-WmSigningCertificates
-            if ($n -gt 0) { Write-WmLog -Key 'restore.certificate_removed' -Arguments @($n) }
-        } catch {
-            Write-WmLog -Key 'restore.certificate_remove_failed' -Arguments @(Get-WmErrorText $_) -Level warn
         }
     }
 } catch {

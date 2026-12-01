@@ -7,7 +7,7 @@
     'events.script_not_run'    = '{0}: nu a rulat: {1}.'
     'events.script_restart'    = '{0}: gata; cere o repornire, care nu se face la un eveniment.'
     'events.run_failed'        = 'Scriptul de eveniment {0} s-a oprit: {1}'
-    'events.no_copy'           = 'Nicio copie verificată a sursei: scriptul de eveniment {0} nu a rulat.'
+    'events.no_copy'           = 'Nicio stare a companiei de la wmanager-agent: scriptul de eveniment {0} nu a rulat.'
     'events.busy'              = 'Scriptul de eveniment {0} nu a rulat: altul încă rula după {1} min.'
     'events.not_here'          = '{0}: nu mai este un script de eveniment al acestui computer; următoarea rulare orară îi șterge sarcinile.'
     'events.changed'           = '{0}: evenimentele sale s-au schimbat; următoarea rulare orară îi creează sarcinile din nou.'

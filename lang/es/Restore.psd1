@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = '¿Deshabilitar las tareas de wmanager? Si no, la actualización programada volverá a quitar las aplicaciones y a cambiar la configuración.'
     'restore.tasks_disabled'            = 'Tareas de wmanager deshabilitadas ({0}).'
     'restore.tasks_kept'                = 'Las tareas de wmanager siguen habilitadas; la actualización programada volverá a aplicar la configuración.'
-    'restore.certificate_removed'       = 'Certificado de firma de wmanager quitado del almacén de confianza ({0}).'
-    'restore.certificate_remove_failed' = 'No se pudo quitar el certificado de firma de wmanager del almacén de confianza: {0}'
     'restore.stopped'                   = 'Restauración detenida: {0}'
     'restore.summary'                   = 'Listo: {0} advertencias, {1} errores. Registro: {2}'
     'restore.finished_with_errors'      = 'La restauración terminó con errores. Revisa el registro de arriba.'

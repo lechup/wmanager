@@ -81,7 +81,6 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     }
     AfterAll {
         Remove-Item -LiteralPath $script:WmAgentExe -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath (Join-Path $root 'provision.config.psd1') -Force -ErrorAction SilentlyContinue
         $script:WmAgentMode = $null
     }
 
@@ -168,8 +167,6 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     }
 
     It 'runs Invoke-Jobs.ps1 from start to end' {
-        # As provisioning leaves it (7b-2b drops the file): a configuration with nothing of its own
-        Set-Content -LiteralPath (Join-Path $root 'provision.config.psd1') -Value '@{ }' -Encoding UTF8
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Jobs.ps1')
         $LASTEXITCODE | Should -Be 0
         Test-Path -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))) | Should -BeTrue
@@ -178,8 +175,6 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     It 'runs a script that says run-as user in the session of the signed-in person, from SYSTEM (when the runner has one)' {
         # Run as an administrator above, it found nobody: it waits for the run of SYSTEM
         (Read-WmTabState $script:WmScriptsState).Keys | Where-Object { $_ -like 'groups/ci/scripts/40-user.ps1*' } | Should -BeNullOrEmpty
-        $configFile = Join-Path $root 'provision.config.psd1'
-        Set-Content -LiteralPath $configFile -Value '@{ }' -Encoding UTF8   # as provisioning leaves it
         $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $root 'Invoke-Jobs.ps1')`""
         $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
@@ -191,7 +186,6 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
             Write-Host "Invoke-Jobs.ps1 as SYSTEM: $((Get-ScheduledTaskInfo -TaskName 'wm-ci-jobs-system').LastTaskResult)"
         } finally {
             Unregister-ScheduledTask -TaskName 'wm-ci-jobs-system' -Confirm:$false
-            Remove-Item -LiteralPath $configFile -Force
         }
         $log = Get-Content -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))) | Where-Object { $_ -like '*40-user*' -or $_ -like '*ran as*' }
         $log | ForEach-Object { Write-Host $_ }
@@ -224,7 +218,6 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         Remove-Item -LiteralPath $startupMarker -ErrorAction SilentlyContinue
         # Once a start: what ran at this one before (the source's tests on this runner) not counted
         Remove-Item -LiteralPath $script:WmStartupServed -ErrorAction SilentlyContinue
-        Set-Content -LiteralPath (Join-Path $root 'provision.config.psd1') -Value '@{ }' -Encoding UTF8
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Startup.ps1')
         $LASTEXITCODE | Should -Be 0
         [IO.File]::ReadAllText($startupMarker) | Should -BeExactly ('ci|{0}|{1}' -f $env:COMPUTERNAME, $secretValue)
@@ -237,14 +230,8 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         . (Join-Path $root 'lib\UserSession.ps1')
         # Not SYSTEM here: no user token, so no sessions, and nothing to run
         { $null = Get-WmUserSessions } | Should -Not -Throw
-        $configFile = Join-Path $root 'provision.config.psd1'
-        Set-Content -LiteralPath $configFile -Value '@{ }' -Encoding UTF8   # as provisioning leaves it
-        try {
-            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Logon.ps1')
-            $LASTEXITCODE | Should -Be 0
-        } finally {
-            Remove-Item -LiteralPath $configFile -Force
-        }
+        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Logon.ps1')
+        $LASTEXITCODE | Should -Be 0
     }
 
     It 'registers a task for each event an event script names, and changes or removes them as the state does' {
@@ -281,11 +268,9 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     }
 
     It 'runs the event script from its task at its event, as SYSTEM: the event''s log and record, the secret hidden in the log' {
-        # The task runs the installed copy, with its configuration
+        # The task runs the installed copy
         . (Join-Path $root 'lib\SelfUpdate.ps1')
         Copy-WmProgramFiles -From $root -To $script:WmRoot
-        $configFile = Join-Path $script:WmRoot 'provision.config.psd1'
-        Set-Content -LiteralPath $configFile -Value '@{ }' -Encoding UTF8   # as provisioning leaves it
         $file = 'C:\wm-ci\event.txt'
         Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
         $task = 'wmanager-Event-ci+on-test-1'
@@ -308,7 +293,6 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
             $text | Should -Match 'ci/on-test: done'
             $text | Should -Not -Match ([regex]::Escape($secretValue))
         } finally {
-            Remove-Item -LiteralPath $configFile -Force -ErrorAction SilentlyContinue
             Sync-WmEventTasks -Wanted @()
         }
     }

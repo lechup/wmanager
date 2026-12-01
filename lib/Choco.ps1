@@ -1,7 +1,6 @@
-﻿# Chocolatey: installation, sources, the choco-reqs.txt list and package sync.
+﻿# Chocolatey: installation, sources and package sync.
 
 $script:WmChocoExe = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
-$script:WmReqsCache = Join-Path $script:WmStateDir 'choco-reqs.cache.txt'
 # Publishers whose signature vouches for a package's download when its checksum doesn't match, for packages without
 # !signer on their line: Google publishes every Chrome at the same address, so the package's checksum is often behind
 $script:WmKnownSigners = @{ 'googlechrome' = 'Google LLC' }
@@ -12,43 +11,6 @@ $script:WmChocoOutput = @()
 . (Join-Path $PSScriptRoot 'Groups.ps1')
 
 
-
-# ---------------------------------------------------------------------------
-# Fetching the list
-# ---------------------------------------------------------------------------
-
-function Get-WmRequirementsText {
-    param([Parameter(Mandatory = $true)][hashtable]$Config, [Parameter(Mandatory = $true)][string]$BaseDir)
-
-    foreach ($src in @(Get-WmSetting $Config 'ReqsSources' @('choco-reqs.txt'))) {
-        if (-not $src) { continue }
-        try {
-            if ($src -match '^https?://') {
-                $resp = Invoke-WebRequest -Uri $src -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
-                $text = $resp.Content
-                if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
-            } else {
-                $path = $src
-                if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $BaseDir $path }
-                if (-not (Test-Path -LiteralPath $path)) { throw (New-WmError 'choco.reqs_file_missing' @($path)) }
-                $text = Get-Content -LiteralPath $path -Raw -Encoding UTF8
-            }
-            $null = ConvertFrom-WmRequirements -Text $text   # validate before caching the copy
-            New-Item -ItemType Directory -Force -Path $script:WmStateDir | Out-Null
-            [IO.File]::WriteAllText($script:WmReqsCache, $text, (New-Object System.Text.UTF8Encoding($false)))
-            Write-WmLog -Key 'choco.reqs_loaded' -Arguments @($src)
-            return $text
-        } catch {
-            Write-WmLog -Key 'choco.reqs_source_failed' -Arguments @($src, (Get-WmErrorText $_)) -Level warn
-        }
-    }
-
-    if (Test-Path -LiteralPath $script:WmReqsCache) {
-        Write-WmLog -Key 'choco.reqs_using_cache' -Level warn
-        return (Get-Content -LiteralPath $script:WmReqsCache -Raw -Encoding UTF8)
-    }
-    throw (New-WmError 'choco.reqs_none')
-}
 
 # ---------------------------------------------------------------------------
 # Chocolatey

@@ -19,11 +19,6 @@
     'step.group_scripts'            = 'Scripts de grupo'
     'step.notify_settings'          = 'Configuración para notificaciones'
 
-    'common.config_missing'         = 'No se encuentra el archivo de configuración: {0}'
-    'common.mgmt_source_https'      = 'Management.Source: solo se permite una dirección https:// (''{0}'')'
-    'common.mgmt_source_full_path'  = 'Management.Source: indica la carpeta con una ruta completa (''{0}'')'
-    'common.mgmt_source_id'         = 'Management.SourceId: falta el identificador del origen o no es válido (tools/publish.sh lo escribe en source-id.txt)'
-    'common.mgmt_certificate_name'  = 'Management.Certificate: solo un nombre de archivo junto al archivo de configuración, sin ruta (''{0}'')'
     'common.step_failed'            = 'Se detuvo el paso ''{0}'': {1}'
     'common.registry_hive_unsupported' = 'Subárbol del Registro no compatible: {0}'
     'common.journal_not_saved'      = 'Diario de cambios: no se guardó el estado de {0} (la restauración no lo deshará): {1}'
@@ -41,17 +36,10 @@
     'common.icacls_reset_failed'    = 'icacls /reset devolvió {0} para {1}'
     'common.acl_extra_access'       = 'otros también tienen acceso: {0}'
     'common.secure_failed'          = 'No se pudo proteger {0} : {1}'
-    'common.loki_rejected'          = 'Loki rechazó {0} (HTTP {1}); movido a outbox\rejected: {2}'
-    'common.loki_send_failed'       = 'Error al enviar a Loki ({0}); se reintentará en la próxima ejecución: {1}'
     'common.answer_yes_no'        = 'Responde s o n.'
     'common.unknown_language'     = 'Idioma desconocido ''{0}''; se usa {1}. Disponibles: {2}.'
     'common.timed_out'            = 'sin resultado tras {0} s; se dejó de esperar'
 
-    'common.company_question'       = 'Esta carpeta contiene las configuraciones de varias empresas. ¿Para cuál es este equipo?'
-    'common.company_prompt'         = 'Empresa (número o nombre)'
-    'common.company_unknown'        = 'Escribe un número del 1 al {0}, o el nombre de la empresa.'
-    'common.company_config'         = 'Configuración de {0}: {1}'
-    'common.company_no_console'     = '{0} contiene las configuraciones de varias empresas y no hay nadie en la consola para elegir una; indícala con -ConfigPath.'
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
     'step.accounts'                              = 'Cuentas'

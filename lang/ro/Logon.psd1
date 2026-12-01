@@ -6,6 +6,6 @@
     'logon.script_timeout'       = '{0}: timp depășit ({1} min), oprit.'
     'logon.script_not_run'       = '{0}: nu a rulat: {1}.'
     'logon.start_failed'         = '{0}: nu a putut porni pentru {1}: {2}'
-    'logon.file_changed'         = 'fișierul nu corespunde copiei verificate a sursei'
+    'logon.file_changed'         = 'fișierul nu corespunde stării aplicate de wmanager-agent'
     'logon.run_failed'           = 'Scripturile de conectare s-au oprit: {0}'
 }

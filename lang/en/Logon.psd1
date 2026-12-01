@@ -6,6 +6,6 @@
     'logon.script_timeout'       = '{0}: timed out ({1} min), stopped.'
     'logon.script_not_run'       = '{0}: didn''t run: {1}.'
     'logon.start_failed'         = '{0}: couldn''t start for {1}: {2}'
-    'logon.file_changed'         = 'its file doesn''t match the verified copy of the source'
+    'logon.file_changed'         = 'its file doesn''t match the state wmanager-agent applied'
     'logon.run_failed'           = 'The sign-in scripts stopped: {0}'
 }

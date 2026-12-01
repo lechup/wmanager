@@ -1,5 +1,5 @@
 ﻿# Tests for the self-update (lib\SelfUpdate.ps1): copying a version into the installed folder, preparing the release
-# the management source names, and handing over to it. Windows PowerShell 5.1 (Expand-Archive, powershell.exe).
+# the company's state names (the agent's ZIP), and handing over to it. Windows PowerShell 5.1 (Expand-Archive, powershell.exe).
 # The whole switch, with the scheduled task, is tested on a Windows 11 virtual machine (docs/testing.md).
 # To run (Pester 5):
 #   Invoke-Pester .\tests\SelfUpdate.Tests.ps1
@@ -31,7 +31,7 @@ BeforeAll {
         return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
     }
 
-    # What the management source names for this computer (the cache Get-WmManagedContent returns)
+    # What the company's state names for this computer (the cache Get-WmManagedContent returns)
     function Set-Wanted {
         param([string]$Version, [string]$Url, [string]$Sha256, [string]$Group = '')
         $want = $null
@@ -50,7 +50,7 @@ BeforeAll {
         New-Item -ItemType File -Force -Path $Path -Value $Text | Out-Null
     }
 
-    $config = @{ Management = @{ Source = 'C:\wm-nowhere'; SourceId = 'test-source-0001' } }
+    $config = @{ Management = @{ Agent = $true } }
 }
 
 Describe 'Copy-WmProgramFiles' {
@@ -58,7 +58,7 @@ Describe 'Copy-WmProgramFiles' {
         $from = Join-Path $TestDrive 'new'
         $to = Join-Path $TestDrive 'installed'
         foreach ($f in @('lang\en\Common.psd1', 'lib\Common.ps1', 'Update-Packages.ps1', 'VERSION')) { New-TestFile (Join-Path $from $f) "new $f" }
-        foreach ($f in @('lang\en\Common.psd1', 'lang\en\Gone.psd1', 'lib\Common.ps1', 'VERSION', 'provision.config.psd1', 'state\x.txt')) {
+        foreach ($f in @('lang\en\Common.psd1', 'lang\en\Gone.psd1', 'lib\Common.ps1', 'VERSION', 'other.txt', 'state\x.txt')) {
             New-TestFile (Join-Path $to $f) "old $f"
         }
         Copy-WmProgramFiles -From $from -To $to
@@ -67,7 +67,7 @@ Describe 'Copy-WmProgramFiles' {
         Get-Content -LiteralPath (Join-Path $to 'Update-Packages.ps1') -Raw | Should -Be 'new Update-Packages.ps1'
         Get-Content -LiteralPath (Join-Path $to 'lang\en\Common.psd1') -Raw | Should -Be 'new lang\en\Common.psd1'
         Test-Path -LiteralPath (Join-Path $to 'lang\en\Gone.psd1') | Should -BeFalse
-        Get-Content -LiteralPath (Join-Path $to 'provision.config.psd1') -Raw | Should -Be 'old provision.config.psd1'
+        Get-Content -LiteralPath (Join-Path $to 'other.txt') -Raw | Should -Be 'old other.txt'
         Get-Content -LiteralPath (Join-Path $to 'state\x.txt') -Raw | Should -Be 'old state\x.txt'
     }
 
@@ -128,7 +128,7 @@ Describe 'Get-WmSelfUpdateRelease' {
         $script:WmLogBuffer.Clear()
     }
 
-    It 'does nothing without a management source, without a version or with the one running' {
+    It 'does nothing without the agent, without a version or with the one running' {
         Get-WmSelfUpdateRelease -Config @{} | Should -BeNullOrEmpty
         Set-Wanted
         Get-WmSelfUpdateRelease -Config $config | Should -BeNullOrEmpty
@@ -160,7 +160,7 @@ Describe 'Get-WmSelfUpdateRelease' {
         $null = New-TestRelease $zip @{ 'VERSION' = 'v0.3.0'; 'Update-Packages.ps1' = 'param([switch]$SelfInstall)' }
         Set-Wanted -Version 'v0.3.0' -Url $zip -Sha256 ('B' * 64)
         Get-WmSelfUpdateRelease -Config $config | Should -BeNullOrEmpty
-        (Get-Logged -Level 'error') -join "`n" | Should -Match 'the management source names B{64}; not installed'
+        (Get-Logged -Level 'error') -join "`n" | Should -Match 'the company''s state names B{64}; not installed'
         Test-Path -LiteralPath $script:WmSelfUpdateDir | Should -BeFalse   # nothing stays behind
     }
 

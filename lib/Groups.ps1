@@ -328,21 +328,12 @@ function Get-WmJobAt {
     return [pscustomobject]@{ Time = $time.ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture); Days = @($days); Text = $at }
 }
 
-# The Secrets of a configuration, checked: an empty table without the setting. Throws when it isn't a table, a name
-# isn't one, or a value isn't text on one line.
+# The secrets' values for the scripts: those of the state wmanager-agent applied (Get-WmAgentSecrets, lib\Common.ps1),
+# by name; none without the agent.
 function Get-WmSecrets {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
-    # On a computer with wmanager-agent, the values of the state it applied, not the configuration's (lib\Common.ps1)
     if ((Get-Command Get-WmAgentSecrets -ErrorAction SilentlyContinue) -and (Test-WmAgentMode)) { return (Get-WmAgentSecrets) }
-    $s = $Config['Secrets']
-    if ($null -eq $s) { return @{} }
-    if (-not ($s -is [hashtable])) { throw (New-WmError 'managed.secrets_not_table') }
-    foreach ($k in @($s.Keys)) {
-        if (-not (Test-WmSecretName ([string]$k))) { throw (New-WmError 'managed.secrets_bad_name' @($k)) }
-        $v = $s[$k]
-        if (-not ($v -is [string]) -or $v -eq '' -or $v -match '[\r\n]') { throw (New-WmError 'managed.secrets_bad_value' @($k)) }
-    }
-    return $s
+    return @{}
 }
 
 # The text with every value replaced by ***, the longest first: what a script prints doesn't put a secret into the

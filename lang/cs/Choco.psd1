@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = "Řádek {0}: balíček '{1}' se vyskytuje podruhé (poprvé na řádku {2})"
     'choco.line_bad_signer'          = 'Řádek {0}: !signer potřebuje jméno vydavatele, jednou, v uvozovkách, pokud obsahuje mezery (např. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'soubor nenalezen: {0}'
-    'choco.reqs_loaded'              = 'Seznam balíčků načten z: {0}'
-    'choco.reqs_source_failed'       = 'Zdroj seznamu balíčků je nedostupný nebo neplatný ({0}): {1}'
-    'choco.reqs_using_cache'         = 'Použije se poslední správně stažená kopie seznamu.'
-    'choco.reqs_none'                = 'Není k dispozici žádný seznam balíčků (žádný zdroj neodpovídá a kopie neexistuje).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'Chocolatey je již nainstalováno.'

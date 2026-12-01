@@ -1,4 +1,4 @@
-# Chocolatey package list for wmanager
+# An example common package list for wmanager: paste it into the panel (the company's common list, or a group's)
 #
 # Format (one package per line):
 #   name                      latest version, kept up to date

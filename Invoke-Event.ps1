@@ -1,7 +1,7 @@
 ﻿# Event scripts (the wmanager-Event-<group>+<name>-<n> tasks, SYSTEM account, at the event a script names), from the
-# management source: the script groups/<group>/events/<name>.ps1 of this computer's groups, as SYSTEM, with the
-# secrets it names (# wmanager-secrets:) in its environment only, and the event that started it. Uses the verified
-# copy of the source as it is (it never fetches). Output goes to the daily log logs\events-YYYY-MM-DD.log and to Loki.
+# company's state: the script groups/<group>/events/<name>.ps1 of this computer's groups, as SYSTEM, with the secrets
+# it names (# wmanager-secrets:) in its environment only, and the event that started it. Uses the agent's verified
+# copy. Output goes to the daily log logs\events-YYYY-MM-DD.log and, through the agent, to Loki.
 # -Script: group/name; -Key: which of the script's events (lib\Managed.ps1, Get-WmEventKey); -Record and -Log: the
 # event's record number and log, which Task Scheduler fills in for an event of a log; -Session: a lock or unlock.
 [CmdletBinding()]
@@ -22,14 +22,9 @@ function Remove-EventTasks {
 if (-not (Get-Command Invoke-WmEventScript -ErrorAction SilentlyContinue)) { Remove-EventTasks; exit 0 }
 Initialize-WmLanguage -Lang $Lang
 
-$config = Import-WmConfig (Join-Path $here 'provision.config.psd1')
-try {
-    # The configuration lost its management source: no wmanager-Jobs run removes them any more
-    if (-not (Get-WmManagementSettings $config)) { Remove-EventTasks; exit 0 }
-} catch {
-    Write-Host (Get-WmText 'jobs.management_settings_error' @(Get-WmErrorText $_))
-    exit 1
-}
+# Without wmanager-agent, nothing (lib\Common.ps1), and no wmanager-Jobs run removes the tasks any more
+if (-not (Test-WmAgentMode)) { Remove-EventTasks; exit 0 }
+$config = @{}
 
 # No lock: the scheduled update may hold it for long, and these only read the verified copy
 Initialize-WmLog 'events' -Daily

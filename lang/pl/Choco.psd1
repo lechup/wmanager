@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = "Linia {0}: paczka '{1}' występuje drugi raz (pierwszy raz w linii {2})"
     'choco.line_bad_signer'          = 'Linia {0}: !signer wymaga nazwy wydawcy, raz, w cudzysłowie, gdy ma spacje (np. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'brak pliku {0}'
-    'choco.reqs_loaded'              = 'Lista paczek pobrana z: {0}'
-    'choco.reqs_source_failed'       = 'Źródło listy niedostępne lub błędne ({0}): {1}'
-    'choco.reqs_using_cache'         = 'Używam ostatniej poprawnie pobranej kopii listy.'
-    'choco.reqs_none'                = 'Brak dostępnej listy paczek (żadne źródło nie odpowiada i nie ma kopii).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'Chocolatey już zainstalowany.'

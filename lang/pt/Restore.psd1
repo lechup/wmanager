@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Desativar as tarefas do wmanager? Caso contrário, a atualização agendada vai voltar a remover as aplicações e a alterar as definições.'
     'restore.tasks_disabled'            = 'Tarefas do wmanager desativadas ({0}).'
     'restore.tasks_kept'                = 'As tarefas do wmanager continuam ativas; a atualização agendada vai voltar a aplicar as definições.'
-    'restore.certificate_removed'       = 'Certificado de assinatura do wmanager removido do arquivo de certificados fidedignos ({0}).'
-    'restore.certificate_remove_failed' = 'Não foi possível remover o certificado de assinatura do wmanager do arquivo de certificados fidedignos: {0}'
     'restore.stopped'                   = 'Restauro interrompido: {0}'
     'restore.summary'                   = 'Concluído: {0} avisos, {1} erros. Registo: {2}'
     'restore.finished_with_errors'      = 'O restauro terminou com erros. Verifique o registo acima.'

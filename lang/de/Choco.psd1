@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = "Zeile {0}: Paket '{1}' kommt ein zweites Mal vor (zuerst in Zeile {2})"
     'choco.line_bad_signer'          = 'Zeile {0}: !signer braucht den Namen des Herausgebers, einmal, in Anführungszeichen, wenn er Leerzeichen enthält (z. B. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'Datei nicht gefunden: {0}'
-    'choco.reqs_loaded'              = 'Paketliste geladen aus: {0}'
-    'choco.reqs_source_failed'       = 'Quelle der Paketliste nicht verfügbar oder ungültig ({0}): {1}'
-    'choco.reqs_using_cache'         = 'Die zuletzt korrekt heruntergeladene Kopie der Liste wird verwendet.'
-    'choco.reqs_none'                = 'Keine Paketliste verfügbar (keine Quelle antwortet und es gibt keine Kopie).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'Chocolatey ist bereits installiert.'

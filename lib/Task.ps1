@@ -188,7 +188,7 @@ function Get-WmUpdateDays {
 # The times of the jobs that declare one (Get-WmJobTimes) as extra triggers of wmanager-Jobs, after its hourly one,
 # so such a job starts at its time rather than at the next hour, in local time (New-WmWeeklyTrigger). Changed only when
 # the set of times differs, or a trigger still has a UTC offset (the task runs this itself: changing its triggers
-# doesn't stop the run). Without the task (no management source) nothing.
+# doesn't stop the run). Without the task nothing.
 function Sync-WmJobsTaskTimes {
     param([AllowEmptyCollection()][object[]]$Times = @())
     $task = Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskJobs -ErrorAction SilentlyContinue
@@ -261,30 +261,20 @@ function Register-WmTasks {
     Register-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskNotify -Action $a3 -Trigger $t3 `
         -Settings $s3 -Principal $users -Description 'wmanager: restart prompt and default browser setup' -Force -ErrorAction Stop | Out-Null
 
-    # 4. Group scripts and jobs every hour (SYSTEM), only with a management source. The first run is a few
-    #    minutes after provisioning (or right after a restart: StartWhenAvailable). Without -RepetitionDuration
-    #    the repetition never ends (Windows 10 and later).
-    if (Get-WmManagementSettings $Config) {
-        $jobs = Join-Path $script:WmRoot 'Invoke-Jobs.ps1'
-        $a4 = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$jobs`""
-        $t4 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Hours 1)
-        $s4 = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-                -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskJobs -Action $a4 -Trigger $t4 `
-            -Settings $s4 -Principal $system -Description 'wmanager: group scripts and jobs from the management source (hourly)' -Force -ErrorAction Stop | Out-Null
-        # 5. The groups' sign-in scripts, at every sign-in; 6. their startup scripts, at every start. (The tasks of
-        #    their event scripts follow the source at every run of wmanager-Jobs: Sync-WmEventTasks.)
-        Register-WmLogonTask
-        Register-WmStartupTask
-    } else {
-        foreach ($name in @($script:WmTaskJobs, $script:WmTaskLogon, $script:WmTaskStartup)) {
-            if (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $name -ErrorAction SilentlyContinue) {
-                Unregister-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $name -Confirm:$false -ErrorAction Stop
-                if ($name -eq $script:WmTaskJobs) { Write-WmLog -Key 'task.jobs_removed' }
-            }
-        }
-        Sync-WmEventTasks -Wanted @()
-    }
+    # 4. Group scripts and jobs every hour (SYSTEM). The first run is a few minutes after provisioning (or right
+    #    after a restart: StartWhenAvailable). Without -RepetitionDuration the repetition never ends (Windows 10 and
+    #    later).
+    $jobs = Join-Path $script:WmRoot 'Invoke-Jobs.ps1'
+    $a4 = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$jobs`""
+    $t4 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Hours 1)
+    $s4 = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskJobs -Action $a4 -Trigger $t4 `
+        -Settings $s4 -Principal $system -Description 'wmanager: group scripts and jobs of the company''s state (hourly)' -Force -ErrorAction Stop | Out-Null
+    # 5. The groups' sign-in scripts, at every sign-in; 6. their startup scripts, at every start. (The tasks of their
+    #    event scripts follow the state at every run of wmanager-Jobs: Sync-WmEventTasks.)
+    Register-WmLogonTask
+    Register-WmStartupTask
 
     $days = Format-WmUpdateDays (Get-WmUpdateDays $Config)
     Write-WmLog -Key 'task.registered' -Arguments @($days, (Get-WmSetting $Config 'UpdateTime' '12:00'))
@@ -297,14 +287,12 @@ function Update-WmTaskSchedule {
     $task = Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskUpdate -ErrorAction SilentlyContinue
     if (-not $task) { return }
     # A computer that updated itself from a version without sign-in scripts gets their task here
-    if ((Get-WmManagementSettings $Config) -and
-            -not (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskLogon -ErrorAction SilentlyContinue)) {
+    if (-not (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskLogon -ErrorAction SilentlyContinue)) {
         Register-WmLogonTask
         Write-WmLog -Key 'task.logon_registered'
     }
     # ... and the one of the startup scripts
-    if ((Get-WmManagementSettings $Config) -and
-            -not (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskStartup -ErrorAction SilentlyContinue)) {
+    if (-not (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskStartup -ErrorAction SilentlyContinue)) {
         Register-WmStartupTask
         Write-WmLog -Key 'task.startup_registered'
     }

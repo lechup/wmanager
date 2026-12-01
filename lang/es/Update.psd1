@@ -10,10 +10,10 @@
     'update.run_failed'        = 'Ejecución detenida: {0}'
     'update.summary'           = 'Fin: advertencias {0}, errores {1}.'
     # Self-update ({0} of self_update, self_installed and {2} of download_failed, self_update_failed: wmanager and its version)
-    'update.self_update'                 = '{0} -> wmanager {1}: el origen de administración indica esta versión; descargando {2}'
-    'update.self_update_group'           = '{0} -> wmanager {1} (grupo {2}): el origen de administración indica esta versión; descargando {3}'
+    'update.self_update'                 = '{0} -> wmanager {1}: el estado de la empresa indica esta versión; instalando desde {2}'
+    'update.self_update_group'           = '{0} -> wmanager {1} (grupo {2}): el estado de la empresa indica esta versión; instalando desde {3}'
     'update.self_update_download_failed' = 'No se puede descargar wmanager {0}: {1}. Se mantiene {2}; la próxima actualización lo reintentará.'
-    'update.self_update_bad_hash'        = 'wmanager {0}: el archivo descargado tiene SHA256 {1}, pero el origen de administración indica {2}; no se instala.'
+    'update.self_update_bad_hash'        = 'wmanager {0}: el archivo descargado tiene SHA256 {1}, pero el estado de la empresa indica {2}; no se instala.'
     'update.self_update_not_release'     = 'el archivo no es la versión {0} de wmanager (falta wmanager\VERSION o indica otra versión)'
     'update.self_update_error'           = 'No se puede preparar wmanager {0}: {1}'
     'update.self_update_handover'        = 'Esta ejecución pasa a wmanager {0}.'

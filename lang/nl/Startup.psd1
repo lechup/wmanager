@@ -7,5 +7,5 @@
     'startup.script_not_run'     = '{0}: niet uitgevoerd: {1}.'
     'startup.run_failed'         = 'De opstartscripts zijn gestopt: {0}'
     'startup.script_restart'     = '{0}: klaar; het vraagt een herstart, die bij het opstarten niet gebeurt.'
-    'startup.no_copy'            = 'Geen gecontroleerde kopie van de bron: de opstartscripts zijn niet uitgevoerd.'
+    'startup.no_copy'            = 'Geen staat van het bedrijf van wmanager-agent: de opstartscripts zijn niet uitgevoerd.'
 }

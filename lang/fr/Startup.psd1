@@ -7,5 +7,5 @@
     'startup.script_not_run'     = '{0} : n''a pas été lancé : {1}.'
     'startup.run_failed'         = 'Les scripts de démarrage se sont arrêtés : {0}'
     'startup.script_restart'     = '{0} : terminé ; il demande un redémarrage, qui n''est pas fait au démarrage.'
-    'startup.no_copy'            = 'Aucune copie vérifiée de la source : les scripts de démarrage n''ont pas été lancés.'
+    'startup.no_copy'            = 'Aucun état de l''entreprise de wmanager-agent : les scripts de démarrage n''ont pas été lancés.'
 }

@@ -7,5 +7,5 @@
     'startup.script_not_run'     = '{0}: nicht ausgeführt: {1}.'
     'startup.run_failed'         = 'Die Startskripte wurden abgebrochen: {0}'
     'startup.script_restart'     = '{0}: erledigt; es verlangt einen Neustart, der beim Start nicht gemacht wird.'
-    'startup.no_copy'            = 'Keine geprüfte Kopie der Quelle: die Startskripte liefen nicht.'
+    'startup.no_copy'            = 'Kein Zustand des Unternehmens von wmanager-agent: die Startskripte liefen nicht.'
 }

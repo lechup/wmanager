@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Désactiver les tâches wmanager ? Sinon, la mise à jour planifiée supprimera de nouveau les applications et modifiera de nouveau les paramètres.'
     'restore.tasks_disabled'            = 'Tâches wmanager désactivées ({0}).'
     'restore.tasks_kept'                = 'Les tâches wmanager restent activées ; la mise à jour planifiée appliquera de nouveau les paramètres.'
-    'restore.certificate_removed'       = 'Certificat de signature wmanager supprimé du magasin de confiance ({0}).'
-    'restore.certificate_remove_failed' = 'Impossible de supprimer le certificat de signature wmanager du magasin de confiance : {0}'
     'restore.stopped'                   = 'Restauration interrompue : {0}'
     'restore.summary'                   = 'Terminé : avertissements {0}, erreurs {1}. Journal : {2}'
     'restore.finished_with_errors'      = 'Restauration terminée avec des erreurs. Consultez le journal ci-dessus.'

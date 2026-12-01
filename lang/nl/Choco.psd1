@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = "Regel {0}: pakket '{1}' komt een tweede keer voor (eerst in regel {2})"
     'choco.line_bad_signer'          = 'Regel {0}: !signer heeft de naam van de uitgever nodig, één keer, tussen aanhalingstekens als die spaties bevat (bijv. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'bestand niet gevonden: {0}'
-    'choco.reqs_loaded'              = 'Pakketlijst geladen van: {0}'
-    'choco.reqs_source_failed'       = 'Bron van de pakketlijst niet beschikbaar of ongeldig ({0}): {1}'
-    'choco.reqs_using_cache'         = 'De laatste correct gedownloade kopie van de lijst wordt gebruikt.'
-    'choco.reqs_none'                = 'Geen pakketlijst beschikbaar (geen enkele bron antwoordt en er is geen kopie).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'Chocolatey is al geïnstalleerd.'

@@ -89,8 +89,8 @@ Describe 'ConvertFrom-WmRequirements' {
         Get-WmRequirementSpec $a[0] | Should -Not -Be (Get-WmRequirementSpec $b[0])
     }
 
-    It 'reads the bundled choco-reqs.txt without errors' {
-        $text = Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'choco-reqs.txt') -Raw -Encoding UTF8
+    It 'reads the example list, examples/choco-reqs.txt, without errors' {
+        $text = Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'examples\choco-reqs.txt') -Raw -Encoding UTF8
         $r = ConvertFrom-WmRequirements -Text $text
         $r.Count | Should -BeGreaterThan 0
         ($r | Where-Object Name -eq 'googlechrome').NoUpdate | Should -BeTrue

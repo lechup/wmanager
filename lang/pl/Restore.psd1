@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Wyłączyć zadania wmanager? Inaczej zaplanowana aktualizacja znowu usunie aplikacje i zmieni ustawienia.'
     'restore.tasks_disabled'            = 'Zadania wmanager wyłączone ({0}).'
     'restore.tasks_kept'                = 'Zadania wmanager zostają włączone; zaplanowana aktualizacja znowu zastosuje ustawienia.'
-    'restore.certificate_removed'       = 'Certyfikat podpisu wmanager usunięty z zaufanych ({0}).'
-    'restore.certificate_remove_failed' = 'Nie udało się usunąć certyfikatu podpisu wmanager z zaufanych: {0}'
     'restore.stopped'                   = 'Przywracanie przerwane: {0}'
     'restore.summary'                   = 'Koniec: ostrzeżenia {0}, błędy {1}. Log: {2}'
     'restore.finished_with_errors'      = 'Przywracanie zakończone z błędami. Sprawdź log powyżej.'
