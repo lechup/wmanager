@@ -77,6 +77,20 @@ jobs:
           WM_CI_SOURCES: ${{ runner.temp }}\sources
         run: .\tests\ci\Invoke-Tests.ps1 -Kind Integration
 
+      # The payload with wmanager-agent: a fake agent (tests/ci/fakeagent) whose verify gives the test's view
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Integration tests with the agent
+        shell: powershell
+        env:
+          WM_CI_AGENT: ${{ runner.temp }}\fakeagent.exe
+        run: |
+          go build -o "$env:WM_CI_AGENT" ./tests/ci/fakeagent
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\tests\ci\Invoke-Tests.ps1 -Kind Integration -Path tests\Agent.Integration.Tests.ps1
+
   grafana:
     name: Grafana dashboard, alerts and self-hosting (Docker)
     runs-on: ubuntu-24.04

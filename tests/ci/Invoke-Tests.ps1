@@ -2,7 +2,8 @@
 #   -Kind Unit          everything except the integration tests (default)
 #   -Kind Integration   tests\Managed.Integration.Tests.ps1: they change the computer (root store, ProgramData,
 #                       scheduled tasks), so only on a throwaway CI runner, with WM_CI_SOURCES set
-param([ValidateSet('Unit', 'Integration')][string]$Kind = 'Unit')
+#   -Path               only these tests (the agent's integration tests run in a step of their own)
+param([ValidateSet('Unit', 'Integration')][string]$Kind = 'Unit', [string[]]$Path)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -14,6 +15,7 @@ Import-Module Pester -MinimumVersion 5.5.0
 
 $config = New-PesterConfiguration
 $config.Run.Path = Split-Path $PSScriptRoot -Parent
+if ($Path) { $config.Run.Path = $Path }
 $config.Run.Exit = $true
 $config.Output.Verbosity = 'Detailed'
 if ($Kind -eq 'Integration') { $config.Filter.Tag = 'Integration' } else { $config.Filter.ExcludeTag = 'Integration' }
