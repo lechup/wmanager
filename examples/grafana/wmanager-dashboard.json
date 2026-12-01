@@ -106,7 +106,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 8,
         "h": 4
       },
       "id": 1,
@@ -118,7 +118,7 @@
     {
       "type": "stat",
       "title": "Computers with errors (24 h)",
-      "description": "Computers with an error line in the last 24 hours: updates, provisioning, the hourly run (group scripts, the source) and jobs.",
+      "description": "Computers with an error line in the last 24 hours: updates, provisioning, the hourly run (group scripts) and jobs.",
       "targets": [
         {
           "refId": "A",
@@ -161,9 +161,9 @@
         "overrides": []
       },
       "gridPos": {
-        "x": 6,
+        "x": 8,
         "y": 0,
-        "w": 6,
+        "w": 8,
         "h": 4
       },
       "id": 2,
@@ -218,56 +218,12 @@
         "overrides": []
       },
       "gridPos": {
-        "x": 12,
+        "x": 16,
         "y": 0,
-        "w": 6,
+        "w": 8,
         "h": 4
       },
       "id": 3,
-      "datasource": {
-        "type": "loki",
-        "uid": "${datasource}"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Key change: computers that trust the next certificate",
-      "description": "During a key change (tools/wm.ps1 rotate-key): computers whose last run (24 h) names a next certificate. Run records exist from wmanager v0.3.0 on.",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "expr": "sum(max by (host) (last_over_time({service_name=\"wmanager\", job=~\"update|retry|provision\", host=~\"$host\"} |~ `^\\{\"wmanager_run\"` | json | __error__=\"\" | label_format has_next=`{{ if .next }}1{{ else }}0{{ end }}` | keep host, has_next | unwrap has_next [24h])))",
-          "queryType": "instant",
-          "editorMode": "code"
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "colorMode": "value",
-        "graphMode": "none"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "noValue": "0"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 0,
-        "w": 6,
-        "h": 4
-      },
-      "id": 4,
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
@@ -460,7 +416,7 @@
     {
       "type": "table",
       "title": "Failed group jobs, and errors of the hourly run (24 h)",
-      "description": "Error lines of the hourly task (wmanager-Jobs): a job by its task label (group/name); without one, the group scripts and the management source of that run.",
+      "description": "Error lines of the hourly task (wmanager-Jobs): a job by its task label (group/name); without one, the group scripts of that run.",
       "targets": [
         {
           "refId": "A",
@@ -482,7 +438,7 @@
             },
             "renameByName": {
               "host": "Computer",
-              "task": "Job (empty: scripts, source)",
+              "task": "Job (empty: scripts)",
               "Value": "Error lines"
             }
           }

@@ -106,7 +106,7 @@ def msg(key, *args): return catalog[key].format(*args)
 common = open(f'{root}/lib/Common.ps1', encoding='utf-8-sig').read()
 record_fn = common[common.index('function Add-WmRunRecord'):]
 record_fn = record_fn[:record_fn.index('\n}')]
-for field in ['"wmanager_run":', '"job":', '"warnings":', '"errors":', '"cert":', '"next":']:
+for field in ['"wmanager_run":', '"job":', '"warnings":', '"errors":']:
     check(f'Add-WmRunRecord writes {field}', field in record_fn)
 
 now = time.time()
@@ -114,32 +114,30 @@ H = 3600
 def ns(seconds_ago): return str(int((now - seconds_ago) * 1e9))
 def line(seconds_ago, level, text):
     return [ns(seconds_ago), time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - seconds_ago)) + f' [{level.upper()}] ' + text]
-def record(seconds_ago, version, w, e, nxt=''):
-    return [ns(seconds_ago - 1), json.dumps({'wmanager_run': version, 'job': 'update', 'warnings': w, 'errors': e, 'cert': 'OLD', 'next': nxt}, separators=(',', ':'))]
+def record(seconds_ago, version, w, e):
+    return [ns(seconds_ago - 1), json.dumps({'wmanager_run': version, 'job': 'update', 'warnings': w, 'errors': e}, separators=(',', ':'))]
 def stream(host, job, level, values, task=None):
     labels = {'service_name': 'wmanager', 'host': host, 'job': job, 'level': level}
     if task: labels['task'] = task
     return {'stream': labels, 'values': values}
-def run(host, ago, version, w, e, nxt=''):
+def run(host, ago, version, w, e):
     return stream(host, 'update', 'info', [line(ago + 300, 'info', msg('update.start', f'wmanager {version}', 'update', host.upper())),
-                                           line(ago, 'info', msg('update.summary', w, e)), record(ago, version, w, e, nxt)])
+                                           line(ago, 'info', msg('update.summary', w, e)), record(ago, version, w, e)])
 streams = [
     # office-01: a clean update
     run('office-01', H, 'v0.3.0', 0, 0),
-    # office-02: errors, a refused source, an expiring certificate, a failed job, a group script that failed hourly
+    # office-02: errors, a state the agent refused, a failed job, a group script that failed hourly
     run('office-02', 2 * H, 'v0.3.0', 1, 2),
-    stream('office-02', 'update', 'error', [line(2 * H + 200, 'error', msg('managed.new_version_rejected', 'invalid manifest signature (NotSigned): x')),
+    stream('office-02', 'update', 'error', [line(2 * H + 200, 'error', msg('managed.agent_refused', 'the copy does not match its state')),
                                             line(2 * H + 100, 'error', 'choco upgrade vlc ended with exit code 1')]),
-    stream('office-02', 'update', 'warn', [line(2 * H + 250, 'warn', msg('managed.cert_expiring', '2026-12-20'))]),
     stream('office-02', 'jobs', 'error', [line(3 * H, 'error', 'Job all/check-disk-space ended with exit code 1')], task='all/check-disk-space'),
     stream('office-02', 'jobs', 'error', [line(3 * H + 60, 'error', msg('managed.script_exit_code', 'groups/all/scripts/10-power.ps1', 1, 'tried again in 20 hours'))]),
-    # office-03: a run with errors, then a clean one on a newer version that names the next certificate
-    stream('office-03', 'update', 'info', [record(20 * H, 'v0.3.0', 0, 3), record(4 * H, 'v0.4.0', 0, 0, nxt='NEXT')]),
-    # office-04: a self-update whose download fails, a certificate change that failed, an expired certificate
+    # office-03: a run with errors, then a clean one on a newer version
+    stream('office-03', 'update', 'info', [record(20 * H, 'v0.3.0', 0, 3), record(4 * H, 'v0.4.0', 0, 0)]),
+    # office-04: a self-update whose release can't be copied, then one whose file doesn't match the state
     run('office-04', H, 'v0.3.0', 1, 1),
-    stream('office-04', 'update', 'warn', [line(H + 200, 'warn', msg('update.self_update_download_failed', 'v0.4.0', 'timeout', 'wmanager v0.3.0')),
-                                           line(H + 150, 'warn', msg('managed.cert_expired', '2026-11-01'))]),
-    stream('office-04', 'update', 'error', [line(H + 100, 'error', msg('managed.cert_change_failed', 'access denied'))]),
+    stream('office-04', 'update', 'warn', [line(H + 200, 'warn', msg('update.self_update_download_failed', 'v0.4.0', 'timeout', 'wmanager v0.3.0'))]),
+    stream('office-04', 'update', 'error', [line(H + 100, 'error', msg('update.self_update_bad_hash', 'v0.4.0', 'A' * 64, 'B' * 64))]),
     # office-05: an hourly job's own output mentions wmanager_run, which is not a run record
     stream('office-05', 'jobs', 'info', [line(2 * H, 'info', 'report: wmanager_run is the field of the run record')], task='all/system-report'),
     # office-silent: last lines five days ago
@@ -179,7 +177,7 @@ for panel in dash['panels']:
         results[(panel['title'], t['refId'])] = data
 def panel(prefix, ref='A'):
     return next(v for (title, r), v in results.items() if title.startswith(prefix) and r == ref)
-for prefix, want in [('Computers that reported', 5), ('Computers with errors', 2), ('Silent computers', 1), ('Key change', 1)]:
+for prefix, want in [('Computers that reported', 5), ('Computers with errors', 2), ('Silent computers', 1)]:
     check(f'dashboard "{prefix}" = {want}', scalar(panel(prefix)) == want, f'got {scalar(panel(prefix))}')
 last = panel('Last run of each computer', 'A')
 got = {r['metric']['host']: r['metric']['wmanager_run'] for r in last['result']}
@@ -203,10 +201,8 @@ want = {
     'WmanagerRunErrors': [('office-02', None), ('office-04', None)],
     'WmanagerJobErrors': [('office-02', 'all/check-disk-space')],
     'WmanagerSilent': [('office-silent', None)],
-    'WmanagerSourceRejected': [('office-02', None)],
+    'WmanagerStateRefused': [('office-02', None)],
     'WmanagerSelfUpdateFailed': [('office-04', None)],
-    'WmanagerCertificateExpiring': [(None, None)],
-    'WmanagerCertificateExpired': [(None, None)],
 }
 check('the rules are the expected ones', sorted(rules) == sorted(want), f'got {sorted(rules)}')
 for name, expr in rules.items():
