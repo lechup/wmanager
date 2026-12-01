@@ -82,6 +82,7 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     }
     AfterAll {
         Remove-Item -LiteralPath $script:WmAgentExe -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $root 'provision.config.psd1') -Force -ErrorAction SilentlyContinue
         $script:WmAgentMode = $null
     }
 
@@ -168,6 +169,8 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     }
 
     It 'runs Invoke-Jobs.ps1 from start to end' {
+        # As provisioning leaves it (7b-2b drops the file): a configuration with nothing of its own
+        Set-Content -LiteralPath (Join-Path $root 'provision.config.psd1') -Value '@{ }' -Encoding UTF8
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Jobs.ps1')
         $LASTEXITCODE | Should -Be 0
         Test-Path -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))) | Should -BeTrue
@@ -190,6 +193,7 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     It 'runs Invoke-Startup.ps1 from start to end: the group''s startup script with its secret, hidden in the log' {
         $startupMarker = 'C:\wm-ci\startup.txt'
         Remove-Item -LiteralPath $startupMarker -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath (Join-Path $root 'provision.config.psd1') -Value '@{ }' -Encoding UTF8
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Startup.ps1')
         $LASTEXITCODE | Should -Be 0
         [IO.File]::ReadAllText($startupMarker) | Should -BeExactly ('ci|{0}|{1}' -f $env:COMPUTERNAME, $secretValue)
