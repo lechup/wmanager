@@ -118,6 +118,10 @@ Describe 'Install-WmProgramFiles' {
 }
 
 Describe 'Get-WmSelfUpdateRelease' {
+    BeforeAll {
+        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
+    }
     BeforeEach {
         $script:WmSelfUpdateDir = Join-Path $TestDrive ('self-update-' + [guid]::NewGuid().ToString('N'))
         $script:WmVersion = 'v0.2.0'
