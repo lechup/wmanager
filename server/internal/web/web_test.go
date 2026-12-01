@@ -3911,3 +3911,63 @@ func TestServerReleases(t *testing.T) {
 		t.Fatalf("unsigned: %d", code)
 	}
 }
+
+// A company's own Loki on its page (Grafana Cloud, decided 2026-12-01): an administrator's form, refused as typed
+// wrong or when the test line doesn't go through, kept when it does and shown without its token; a person neither
+// sees nor sets it; back to the server's Loki.
+func TestOwnLokiPage(t *testing.T) {
+	e := setup(t)
+	e.panel.LokiURL = "http://loki:3100"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	answer := http.StatusUnauthorized
+	cloud := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answer != http.StatusNoContent {
+			http.Error(w, "invalid credentials", answer)
+			return
+		}
+		w.WriteHeader(answer)
+	}))
+	defer cloud.Close()
+	e.panel.LokiClient = cloud.Client()
+
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, `action="/c/`+acme+`/loki"`) || !strings.Contains(owner.last, "in the company&#39;s tenant") {
+		t.Fatalf("the logs' part: %.3000s", owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/loki", url.Values{"url": {"http://logs.example.com"}, "user": {"1"}, "token": {"t"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "An https:// address") {
+		t.Fatalf("an address that isn't https: %d", code)
+	}
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/loki", url.Values{"url": {cloud.URL}, "user": {"123456"}, "token": {"glc_wrong"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "didn&#39;t take the test line") || !strings.Contains(owner.last, "401") || strings.Contains(owner.last, "glc_wrong") ||
+		!strings.Contains(owner.last, `value="123456"`) {
+		t.Fatalf("a test line refused: %d %.3000s", code, owner.last)
+	}
+	answer = http.StatusNoContent
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/loki", url.Values{"url": {cloud.URL}, "user": {"123456"}, "token": {"glc_right"}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Kept: the test line reached that Loki") || !strings.Contains(owner.last, cloud.URL) ||
+		!strings.Contains(owner.last, "user 123456") || strings.Contains(owner.last, "glc_right") {
+		t.Fatalf("kept: %d %.3000s", code, owner.last)
+	}
+	person := e.person(owner, "person@example.com", acme, "person")
+	person.get("/c/" + acme)
+	// (its address and user are in the audit log, every member's to read; the token nowhere)
+	if strings.Contains(person.last, `/loki"`) || strings.Contains(person.last, "user 123456") || strings.Contains(person.last, "glc_right") {
+		t.Fatal("a person sees the company's own Loki's part")
+	}
+	if code, _ := person.post("/c/"+acme+"/loki", url.Values{"url": {cloud.URL}, "user": {"1"}, "token": {"x"}}); code != http.StatusForbidden {
+		t.Fatalf("a person sets it: %d", code)
+	}
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/loki-clear", nil); code != http.StatusOK || !strings.Contains(owner.last, "go to this server&#39;s Loki again") ||
+		strings.Contains(owner.last, "user 123456") {
+		t.Fatalf("back to the server's: %d", code)
+	}
+}

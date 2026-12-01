@@ -589,5 +589,17 @@
  "memberrights.units.help": "Sus unidades: grupos (con los equipos que el estado más reciente pone en ellos, también por sus grupos predeterminados) y equipos sueltos.",
  "memberrights.saved": "Guardado.",
  "memberrights.bad": "Un permiso, grupo o equipo que no lo es.",
- "memberrights.edit": "Cambiar"
+ "memberrights.edit": "Cambiar",
+ "company.ownloki": "Los registros de los equipos van al Loki propio de la empresa, %s (usuario %s), no al de este servidor.",
+ "company.ownlokiform": "Loki propio de la empresa (Grafana Cloud)",
+ "company.ownlokihelp": "En lugar del Loki de este servidor, el propio de la empresa: el de Grafana Cloud, por ejemplo (Connections > Loki: su URL y su User; un token de una Cloud access policy que solo puede escribir registros). Antes de guardarlo se envía una línea de prueba; el token no vuelve a mostrarse.",
+ "company.lokiurl": "Dirección de Loki (https://)",
+ "company.lokiuser": "Usuario",
+ "company.lokitoken": "Token (solo logs:write)",
+ "company.lokisave": "Guardar tras una línea de prueba",
+ "company.lokiclear": "Volver al Loki de este servidor",
+ "company.lokibad": "Una dirección https:// (sin inicio de sesión ni consulta), un usuario y un token, por favor.",
+ "company.lokitestfailed": "Loki no aceptó la línea de prueba: %s. No se ha guardado nada.",
+ "company.lokisaved": "Guardado: la línea de prueba llegó a ese Loki, y los registros de los equipos van allí desde ahora.",
+ "company.lokicleared": "Los registros de los equipos vuelven a ir al Loki de este servidor."
 }

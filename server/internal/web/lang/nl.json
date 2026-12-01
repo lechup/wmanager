@@ -589,5 +589,17 @@
  "memberrights.units.help": "Diens eenheden: groepen (met de computers die de nieuwste staat erin plaatst, ook via de standaardgroepen) en losse computers.",
  "memberrights.saved": "Opgeslagen.",
  "memberrights.bad": "Een recht, groep of computer die er geen is.",
- "memberrights.edit": "Wijzigen"
+ "memberrights.edit": "Wijzigen",
+ "company.ownloki": "De logs van de computers gaan naar de eigen Loki van het bedrijf, %s (gebruiker %s), niet naar die van deze server.",
+ "company.ownlokiform": "Eigen Loki van het bedrijf (Grafana Cloud)",
+ "company.ownlokihelp": "In plaats van de Loki van deze server die van het bedrijf zelf: die van Grafana Cloud, bijvoorbeeld (Connections > Loki: de URL en User; een token van een Cloud access policy die alleen logs mag schrijven). Voor het opslaan wordt een testregel verzonden; het token wordt daarna niet meer getoond.",
+ "company.lokiurl": "Adres van Loki (https://)",
+ "company.lokiuser": "Gebruiker",
+ "company.lokitoken": "Token (alleen logs:write)",
+ "company.lokisave": "Opslaan na een testregel",
+ "company.lokiclear": "Terug naar de Loki van deze server",
+ "company.lokibad": "Een https://-adres (zonder aanmelding of query), een gebruiker en een token, graag.",
+ "company.lokitestfailed": "Loki nam de testregel niet aan: %s. Niets opgeslagen.",
+ "company.lokisaved": "Opgeslagen: de testregel bereikte die Loki, en de logs van de computers gaan er voortaan heen.",
+ "company.lokicleared": "De logs van de computers gaan weer naar de Loki van deze server."
 }

@@ -589,5 +589,17 @@
  "memberrights.units.help": "Unitățile sale: grupuri (cu computerele pe care cea mai nouă stare le pune în ele, și prin grupurile implicite) și computere individuale.",
  "memberrights.saved": "Salvat.",
  "memberrights.bad": "Un drept, grup sau computer care nu este unul.",
- "memberrights.edit": "Modifică"
+ "memberrights.edit": "Modifică",
+ "company.ownloki": "Jurnalele computerelor merg la Loki-ul propriu al companiei, %s (utilizator %s), nu la cel al acestui server.",
+ "company.ownlokiform": "Loki-ul propriu al companiei (Grafana Cloud)",
+ "company.ownlokihelp": "În locul Loki-ului acestui server, cel propriu al companiei: cel din Grafana Cloud, de exemplu (Connections > Loki: URL-ul și User; un token al unei Cloud access policy care poate doar să scrie jurnale). Înainte de salvare se trimite o linie de test; tokenul nu mai este afișat.",
+ "company.lokiurl": "Adresa Loki (https://)",
+ "company.lokiuser": "Utilizator",
+ "company.lokitoken": "Token (doar logs:write)",
+ "company.lokisave": "Salvează după o linie de test",
+ "company.lokiclear": "Înapoi la Loki-ul acestui server",
+ "company.lokibad": "O adresă https:// (fără autentificare sau interogare), un utilizator și un token, vă rog.",
+ "company.lokitestfailed": "Loki nu a acceptat linia de test: %s. Nu s-a salvat nimic.",
+ "company.lokisaved": "Salvat: linia de test a ajuns la acel Loki, iar jurnalele computerelor merg acolo de acum.",
+ "company.lokicleared": "Jurnalele computerelor merg din nou la Loki-ul acestui server."
 }

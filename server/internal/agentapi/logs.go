@@ -2,7 +2,6 @@ package agentapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -11,15 +10,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/loki"
 )
 
 // The computers' logs (stage 4b-4, docs/architecture.md "Logs and monitoring", decided 2026-11-30): the payload
 // writes each run's lines as a Loki batch, as today; the agent gives it to the server, which passes it to the
-// company's tenant in Loki (X-Scope-OrgID: the company's id), so the computers hold no Loki token. The lines are
+// company's tenant in Loki (X-Scope-OrgID: the company's id), or to the company's own Loki (Grafana Cloud, with its
+// user and token: decided 2026-12-01), so the computers hold no Loki token. The lines are
 // the computer's words, as today; which computer they are of is the server's: the host and computer labels are set
 // here, from the computer the request is signed by, whatever the batch says.
 
@@ -142,18 +142,21 @@ func (a *API) slot(n *int, most int, busy string, h http.HandlerFunc) http.Handl
 	}
 }
 
-// errLokiRefused is Loki's refusal of a batch, which it will never take (400, 413): too old, too large.
-var errLokiRefused = errors.New("refused by Loki")
-
 // logs takes a batch of the computer's lines and passes it to its company's tenant in Loki: 400 for a batch it or
 // Loki will never take (the computer puts it aside); 429 and 503 for one to give again later (no Loki on the server,
 // Loki not there, or busy), so the computer keeps it, as when the server can't be reached.
 func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer) {
-	url := ""
+	server := ""
 	if a.LokiURL != nil {
-		url = a.LokiURL()
+		server = a.LokiURL()
 	}
-	if url == "" {
+	// The company's own Loki, else the server's in the company's tenant
+	target, ok, err := loki.TargetOf(r.Context(), a.Store, c.Company, server)
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	if !ok {
 		fail(w, http.StatusServiceUnavailable, "the server passes no logs on (WMANAGER_LOKI_URL): kept for later")
 		return
 	}
@@ -179,8 +182,12 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	switch err := pushLoki(r.Context(), url, c.Company, body); {
-	case errors.Is(err, errLokiRefused):
+	var client *http.Client
+	if a.LokiClient != nil {
+		client = a.LokiClient()
+	}
+	switch err := loki.Push(r.Context(), client, target, body); {
+	case errors.Is(err, loki.ErrRefused):
 		a.Log.Warn("agent api: Loki refused a computer's batch", "computer", c.ID, "err", err)
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -190,29 +197,4 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	out(w, http.StatusOK, struct{}{})
-}
-
-// pushLoki gives a batch to Loki, in the company's tenant.
-func pushLoki(ctx context.Context, url, tenant string, body []byte) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(url, "/")+"/loki/api/v1/push", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Scope-OrgID", tenant)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	why, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	resp.Body.Close()
-	switch {
-	case resp.StatusCode/100 == 2:
-		return nil
-	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge:
-		return fmt.Errorf("%w (%s): %s", errLokiRefused, resp.Status, strings.ToValidUTF8(strings.TrimSpace(string(why)), "?"))
-	}
-	return fmt.Errorf("Loki answered %s", resp.Status)
 }

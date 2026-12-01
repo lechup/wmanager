@@ -165,7 +165,8 @@ payload sends nothing itself and holds no Loki token: each connection of the age
   at most 1000 streams of at most 10 labels, 50,000 lines and 256 KB a line, each time in nanoseconds. It keeps the
   labels the payload writes (`service_name`, `job`, `level`, `task`), sets `host` (the computer's name on the server,
   lower case, as enrolled) and `computer` (its id) itself, whatever the batch says, and passes the batch to the
-  company's tenant in Loki, `X-Scope-OrgID` the company's id (decided 2026-11-30). Loki's refusal (400, 413: a line
+  company's tenant in Loki, `X-Scope-OrgID` the company's id (decided 2026-11-30), or to the company's own Loki
+  with its user and token ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead), decided 2026-12-01). Loki's refusal (400, 413: a line
   older than it takes, 30 days in the kit's Loki, a week by Loki's default, or too long) comes back as 400; without Loki (`WMANAGER_LOKI_URL`) or with
   Loki down the answer is 503, and the computer keeps its lines.
 - **The dashboard and alerts** (`examples/grafana`) read the tenant once it has a Grafana data source: with the self-hosting kit,
