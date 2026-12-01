@@ -25,34 +25,6 @@ Describe 'Test-WmManagedPath' {
     }
 }
 
-Describe 'ConvertFrom-WmManifestData' {
-    It 'returns the source, the serial and upper-case hashes' {
-        $m = ConvertFrom-WmManifestData @{ SourceId = $sid; Serial = 20261114120000; Files = @{ 'groups.psd1' = ('a' * 64) } } -SourceId $sid
-        $m.SourceId | Should -Be $sid
-        $m.Serial | Should -Be 20261114120000
-        $m.Files['groups.psd1'] | Should -Be $hashA
-    }
-
-    It 'rejects a manifest of another source or without one' {
-        { ConvertFrom-WmManifestData @{ SourceId = 'other-source-01'; Serial = 1; Files = @{} } -SourceId $sid } |
-            Should -Throw "manifest belongs to another source (other-source-01), not to $sid from the configuration"
-        { ConvertFrom-WmManifestData @{ Serial = 1; Files = @{} } } | Should -Throw
-        { ConvertFrom-WmManifestData @{ SourceId = 'short'; Serial = 1; Files = @{} } } | Should -Throw
-    }
-
-    It 'rejects a missing or invalid serial' {
-        { ConvertFrom-WmManifestData @{ SourceId = $sid; Files = @{} } } | Should -Throw
-        { ConvertFrom-WmManifestData @{ SourceId = $sid; Serial = 'abc'; Files = @{} } } | Should -Throw
-        { ConvertFrom-WmManifestData @{ SourceId = $sid; Serial = 0; Files = @{} } } | Should -Throw
-    }
-
-    It 'rejects bad paths, bad hashes and the manifest itself' {
-        { ConvertFrom-WmManifestData @{ SourceId = $sid; Serial = 1; Files = @{ '../x' = $hashA } } } | Should -Throw
-        { ConvertFrom-WmManifestData @{ SourceId = $sid; Serial = 1; Files = @{ 'x.txt' = 'abc' } } } | Should -Throw
-        { ConvertFrom-WmManifestData @{ SourceId = $sid; Serial = 1; Files = @{ 'manifest.psd1' = $hashA } } } | Should -Throw
-    }
-}
-
 Describe 'Assert-WmGroupMap' {
     It 'accepts a valid map' {
         { Assert-WmGroupMap @{ Default = @('all'); Computers = @{ 'OFFICE-01' = @('accounting', 'floor-1') } } } | Should -Not -Throw
@@ -196,29 +168,6 @@ Describe 'Merge-WmRequirements' {
     }
 }
 
-Describe 'Test-WmManagementConfig and Write-WmCertificateExpiry' {
-    BeforeAll {
-        $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid; Certificate = 'wmanager-signing.cer' } }
-        function New-FakeCert { param([int]$Days) [pscustomobject]@{ Subject = 'CN=t'; Thumbprint = 'AB12'; NotAfter = (Get-Date).AddDays($Days) } }
-    }
-    It 'names the source before provisioning starts, but leaves the expiry to the run (the log file is not open yet)' {
-        Mock Get-WmSigningCertificate { New-FakeCert 10 }
-        Mock Write-WmLog { }
-        Test-WmManagementConfig -Config $cfg -ConfigDir 'C:\cfg'
-        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.source_info' }
-        Should -Invoke Write-WmLog -Times 0 -Exactly -ParameterFilter { $Key -like 'managed.cert_exp*' }
-    }
-    It 'warns of a certificate that expires within 60 days, and of one that expired' {
-        Mock Write-WmLog { }
-        Write-WmCertificateExpiry (New-FakeCert 10)
-        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.cert_expiring' -and $Level -eq 'warn' }
-        Write-WmCertificateExpiry (New-FakeCert -1)
-        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.cert_expired' -and $Level -eq 'warn' }
-        Write-WmCertificateExpiry (New-FakeCert 400)
-        Should -Invoke Write-WmLog -Times 2 -Exactly
-    }
-}
-
 Describe 'Add-WmScriptSecrets' {
     BeforeAll {
         $file = Join-Path $TestDrive 'share.ps1'
@@ -248,7 +197,7 @@ Describe 'Add-WmScriptSecrets' {
 
 Describe 'Test-WmManagementConfig and the secrets' {
     It 'stops provisioning on Secrets the computers could not use' {
-        Mock Get-WmSigningCertificate { [pscustomobject]@{ Subject = 'CN=t'; Thumbprint = 'AB12'; NotAfter = (Get-Date).AddDays(400) } }
+        Mock Get-WmManagementSettings { @{ Agent = $true } }
         Mock Write-WmLog { }
         $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid }; Secrets = @{ A = '' } }
         { Test-WmManagementConfig -Config $cfg -ConfigDir 'C:\cfg' } | Should -Throw '*value of A*'
@@ -259,6 +208,8 @@ Describe 'Test-WmManagementConfig and the secrets' {
 
 Describe 'Invoke-WmLogonScripts' {
     BeforeAll {
+        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
         # lib\UserSession.ps1 (Windows API, SYSTEM) is replaced by mocks; these stand in so they can be mocked
         function Get-WmUserSessions { }
         function Invoke-WmUserScript { param([int]$SessionId, [string]$File, [hashtable]$Environment, [int]$TimeoutMinutes) }
@@ -365,10 +316,7 @@ Describe 'Invoke-WmLogonScripts' {
         $plain = Add-LogonScript 'groups/all/scripts/10-plain.ps1' "exit 0`r`n"
         $files = @{ 'groups.psd1' = 'X'; 'groups/all/logon/10-a.ps1' = $a.Hash; 'groups/all/logon/20-b.ps1' = $b.Hash
                     'groups/other/logon/10-c.ps1' = $other.Hash; 'groups/all/scripts/10-plain.ps1' = $plain.Hash }
-        Mock Get-WmSigningCertificate { [pscustomobject]@{ Thumbprint = 'AB' } }
-        Mock Get-WmNextCertificate { $null }
-        Mock Get-WmManagedManifest { [pscustomobject]@{ Files = $files } }
-        Mock Read-WmManagedSnapshot { [pscustomobject]@{ Map = @{ Default = @('all') } } }
+        Mock Get-WmVerifiedGroups { [pscustomobject]@{ Files = $files; Groups = @('all'); Settings = @{} } }
         $savedHost = $script:WmHostName
         $script:WmHostName = 'OFFICE-01'
         try {
@@ -394,6 +342,8 @@ Describe 'Invoke-WmLogonScripts' {
 
 Describe 'Invoke-WmStartupScripts' {
     BeforeAll {
+        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
         $script:WmManagedDir = Join-Path $TestDrive 'managed-startup'
         $script:WmStartupDir = Join-Path $TestDrive 'startup'
         $script:WmStartupServed = Join-Path $TestDrive 'startup-served.txt'
@@ -510,6 +460,8 @@ Describe 'Invoke-WmStartupScripts' {
 
 Describe 'scripts and jobs that run as the user' {
     BeforeAll {
+        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
         function Get-WmUserSessions { }
         function Invoke-WmUserScript { param([int]$SessionId, [string]$File, [hashtable]$Environment, [int]$TimeoutMinutes) }
         $script:WmManagedDir = Join-Path $TestDrive 'managed'
@@ -675,50 +627,6 @@ Describe 'Get-WmRequirements without a management source' {
     }
 }
 
-Describe 'Read-WmManagedSnapshot' {
-    It 'reads the map and the lists as flat lists' {
-        $dir = Join-Path $TestDrive 'managed'
-        New-Item -ItemType Directory -Path (Join-Path $dir 'groups\acc') -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path $dir 'groups.psd1') -Value "@{ Default = @('acc') }" -Encoding UTF8
-        Set-Content -LiteralPath (Join-Path $dir 'choco-reqs.txt') -Value "vlc`r`n7zip" -Encoding UTF8
-        Set-Content -LiteralPath (Join-Path $dir 'groups\acc\choco-reqs.txt') -Value 'adobereader' -Encoding UTF8
-        $manifest = [pscustomobject]@{ Files = @{ 'groups.psd1' = $hashA; 'choco-reqs.txt' = $hashA; 'groups/acc/choco-reqs.txt' = $hashA } }
-        $snap = Read-WmManagedSnapshot -Dir $dir -Manifest $manifest
-        $snap.Map.Default | Should -Be @('acc')
-        $snap.Lists[''].Count | Should -Be 2
-        $snap.Lists[''][1].Name | Should -Be '7zip'
-        $snap.Lists['acc'][0].Name | Should -Be 'adobereader'
-    }
-
-    It 'rejects an invalid list' {
-        $dir = Join-Path $TestDrive 'bad'
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path $dir 'choco-reqs.txt') -Value 'vlc !cos' -Encoding UTF8
-        { Read-WmManagedSnapshot -Dir $dir -Manifest ([pscustomobject]@{ Files = @{ 'choco-reqs.txt' = $hashA } }) } | Should -Throw
-    }
-}
-
-Describe 'Read-WmManagedSnapshot with version.psd1' {
-    It 'reads the version and rejects an invalid one' {
-        $dir = Join-Path $TestDrive 'ver'
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        $file = Join-Path $dir 'version.psd1'
-        $manifest = [pscustomobject]@{ Files = @{ 'version.psd1' = $hashA } }
-        Set-Content -LiteralPath $file -Value "@{ Version = 'v0.2.0'; Url = 'C:\rel\wmanager-v0.2.0.zip'; Sha256 = '$('c' * 64)' }" -Encoding UTF8
-        (Read-WmManagedSnapshot -Dir $dir -Manifest $manifest).Versions.Default.Version | Should -Be 'v0.2.0'
-        Set-Content -LiteralPath $file -Value "@{ Version = 'v0.2.0' }" -Encoding UTF8
-        { Read-WmManagedSnapshot -Dir $dir -Manifest $manifest } | Should -Throw 'version.psd1: Url is missing*'
-        Set-Content -LiteralPath $file -Value "@{ Version = (Get-Date) }" -Encoding UTF8
-        { Read-WmManagedSnapshot -Dir $dir -Manifest $manifest } | Should -Throw 'version.psd1: *'
-    }
-
-    It 'has no version without the file' {
-        $dir = Join-Path $TestDrive 'nover'
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        (Read-WmManagedSnapshot -Dir $dir -Manifest ([pscustomobject]@{ Files = @{} })).Versions | Should -BeNullOrEmpty
-    }
-}
-
 Describe 'Get-WmGroupScripts' {
     It 'lists scripts of the given groups in group order, then by name' {
         $files = @{
@@ -867,6 +775,8 @@ Describe 'Get-WmEventSpecs' {
 
 Describe 'Event scripts' {
     BeforeAll {
+        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
         $script:WmManagedDir = Join-Path $TestDrive 'managed-events'
         $script:WmEventsDir = Join-Path $TestDrive 'events'
         $script:WmEventsState = Join-Path $TestDrive 'events-state.txt'
@@ -1074,7 +984,6 @@ Describe 'The state wmanager-agent applied' {
         $m.ScriptTimeoutMinutes | Should -Be 7
         $m.JobTimeoutMinutes | Should -Be 3
         $m.Source | Should -BeNullOrEmpty
-        Get-WmCertificateFileName @{} | Should -BeNullOrEmpty
         { Test-WmManagementConfig -Config @{} -ConfigDir $TestDrive } | Should -Not -Throw
     }
 

@@ -127,19 +127,6 @@ function Install-WmFiles {
         Copy-Item -LiteralPath $srcConfig -Destination $dstConfig -Force -ErrorAction Stop
         Write-WmLog -Key 'provision.config_copied' -Arguments @($srcConfig)
     }
-    # The signing certificate travels with the config; the scheduled update and the hourly run check the source with it
-    $cert = Get-WmCertificateFileName $Config
-    if ($cert) {
-        $srcCert = Join-Path (Split-Path $srcConfig -Parent) $cert
-        $dstCert = Join-Path $dst $cert
-        if ($srcCert -ne $dstCert) {
-            Copy-Item -LiteralPath $srcCert -Destination $dstCert -Force -ErrorAction Stop
-            Write-WmLog -Key 'provision.certificate_copied' -Arguments @($srcCert)
-            # The configuration's certificate is what the computer trusts now: a next certificate learned before (from
-            # this or another source, maybe named with a key that leaked) is forgotten
-            Remove-Item -LiteralPath $script:WmNextCertFile -Force -ErrorAction SilentlyContinue
-        }
-    }
     Set-WmFolderAcl -Path $dst -ConfigFile (Join-Path $dst 'provision.config.psd1')
 }
 

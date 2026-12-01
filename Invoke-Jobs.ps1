@@ -44,7 +44,7 @@ if (Test-WmAgentWaiting) {
 $script:WmManagedQuiet = $true
 $failed = $false
 try {
-    $content = Get-WmManagedContent -Config $config -CachedOnly:(-not (Test-WmManagedRefreshDue -Hours 20))
+    $content = Get-WmManagedContent -Config $config
     $null = Invoke-WmStep 'step.group_scripts' { Invoke-WmGroupScripts -Config $config -RetryFailedAfterHours 20 }
     $null = Invoke-WmStep 'step.group_jobs' { Invoke-WmGroupJobs -Config $config -Content $content }
     # The jobs with a time start at it: their times as triggers of this task
