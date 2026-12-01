@@ -1,7 +1,7 @@
 ﻿# Tests for the administrator account and the person made a standard user (lib\Accounts.ps1). Windows only.
 # - the questions and the order of the changes, with the accounts mocked (nothing on the computer changes)
 # - Integration: real local accounts (created, changed and removed again), only on a throwaway CI runner
-#   (WM_CI_SOURCES set, see tests\ci\Invoke-Tests.ps1)
+#   (WM_CI_INTEGRATION set, see tests\ci\Invoke-Tests.ps1)
 
 BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
@@ -393,7 +393,7 @@ Describe 'Set-WmAccounts, when something fails' {
     }
 }
 
-Describe 'Local accounts on Windows' -Tag 'Integration' -Skip:(-not $env:WM_CI_SOURCES) {
+Describe 'Local accounts on Windows' -Tag 'Integration' -Skip:(-not $env:WM_CI_INTEGRATION) {
     BeforeAll {
         # First: until then these name the computer's own automatic sign-in, which AfterAll would remove after a
         # failure below

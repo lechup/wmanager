@@ -270,13 +270,14 @@ Describe 'Invoke-WmChocoPackage' {
     }
 }
 
-# Real choco, with a package of its own whose download has a checksum that doesn't match: a file signed by the CI's
-# throwaway key (tests/ci/build-sources.sh, "wmanager CI"), trusted in the root store for the test
-Describe 'A download whose checksum does not match, with real choco' -Tag 'Integration' -Skip:(-not $env:WM_CI_SOURCES) {
+# Real choco, with a package of its own whose download has a checksum that doesn't match: a file signed here with a
+# throwaway code-signing certificate ("wmanager CI"), trusted in the root store for the test
+Describe 'A download whose checksum does not match, with real choco' -Tag 'Integration' -Skip:(-not $env:WM_CI_INTEGRATION) {
     BeforeAll {
         Mock Write-WmLog { if ($Key) { [void]$script:log.Add((Get-WmText -Key $Key -Arguments $Arguments -English)) } }
         $script:log = New-Object System.Collections.Generic.List[string]
-        $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $env:WM_CI_SOURCES 'wmanager-signing.cer')
+        $signing = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=wmanager CI' -CertStoreLocation 'Cert:\LocalMachine\My' -NotAfter (Get-Date).AddDays(2)
+        $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (,$signing.RawData)
         $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
         $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
         $script:addedCert = -not ($store.Certificates | Where-Object Thumbprint -eq $cert.Thumbprint)
@@ -287,7 +288,8 @@ Describe 'A download whose checksum does not match, with real choco' -Tag 'Integ
         $work = 'C:\wm-ci\choco-signed'
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         New-Item -ItemType Directory -Force -Path "$work\pkg\tools", "$work\repo" | Out-Null
-        Copy-Item -LiteralPath (Join-Path $env:WM_CI_SOURCES 'v1\manifest.psd1') -Destination "$work\signed.psd1"
+        Set-Content -LiteralPath "$work\signed.psd1" -Value '@{ Signed = $true }' -Encoding UTF8
+        $null = Set-AuthenticodeSignature -FilePath "$work\signed.psd1" -Certificate $signing -HashAlgorithm SHA256
         $script:installed = "$work\installed.psd1"
         # The download over http, as choco keeps and reuses only those (a file:// one is always copied again)
         $port = 8765
@@ -329,6 +331,7 @@ Copy-Item -LiteralPath `$file -Destination '$($script:installed)' -Force
     AfterAll {
         & $script:WmChocoExe uninstall wmci-signed -y --skip-autouninstaller | Out-Null
         if ($script:server) { Stop-Job $script:server; Remove-Job $script:server -Force }
+        Remove-Item -LiteralPath "Cert:\LocalMachine\My\$($script:cert.Thumbprint)" -ErrorAction SilentlyContinue
         if ($script:addedCert) {
             $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
             $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)

@@ -32,12 +32,11 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         Initialize-WmRoot
         Initialize-WmLog 'ci'
 
-        # The state's files: the example's common list and group all, CI's group ci
+        # The state's files: the common list, group all (the daily system report) and CI's group ci
         $script:sources = @{}
-        $examples = Join-Path $root 'examples\management'
         $fixtures = Join-Path $root 'tests\fixtures\management'
-        $script:sources['choco-reqs.txt'] = Join-Path $examples 'choco-reqs.txt'
-        foreach ($base in @(@{ Dir = (Join-Path $examples 'groups\all'); Prefix = 'groups/all/' }, @{ Dir = (Join-Path $fixtures 'groups\ci'); Prefix = 'groups/ci/' })) {
+        $script:sources['choco-reqs.txt'] = Join-Path $fixtures 'choco-reqs.txt'
+        foreach ($base in @(@{ Dir = (Join-Path $fixtures 'groups\all'); Prefix = 'groups/all/' }, @{ Dir = (Join-Path $fixtures 'groups\ci'); Prefix = 'groups/ci/' })) {
             foreach ($f in @(Get-ChildItem -LiteralPath $base.Dir -Recurse -File)) {
                 $script:sources[$base.Prefix + $f.FullName.Substring($base.Dir.Length + 1).Replace('\', '/')] = $f.FullName
             }

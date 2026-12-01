@@ -1,7 +1,8 @@
 ﻿# CI: runs the Pester tests in Windows PowerShell 5.1.
 #   -Kind Unit          everything except the integration tests (default)
-#   -Kind Integration   tests\Managed.Integration.Tests.ps1: they change the computer (root store, ProgramData,
-#                       scheduled tasks), so only on a throwaway CI runner, with WM_CI_SOURCES set
+#   -Kind Integration   the tests tagged Integration: they change the computer (root store, ProgramData, scheduled
+#                       tasks, local accounts), so only on a throwaway CI runner, with WM_CI_INTEGRATION (and, for the
+#                       agent's, WM_CI_AGENT) set
 #   -Path               only these tests (the agent's integration tests run in a step of their own)
 param([ValidateSet('Unit', 'Integration')][string]$Kind = 'Unit', [string[]]$Path)
 

@@ -1,5 +1,5 @@
 // Package library is wmanager's library of ready scripts and jobs (library/), built into the server and
-// wmanager-sign of the release it comes with: the panel copies an item into a group, as tools/groups.ps1 enable does
+// wmanager-sign of the release it comes with: the panel copies an item into a group, as the management source's group tool once did
 // today, and wmanager-sign shows a group's copy as its changes from the item of its own release (its settings,
 // mostly), not as a new file it would have to read whole.
 //

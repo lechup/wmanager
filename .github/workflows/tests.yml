@@ -1,9 +1,7 @@
 # Tests on a throwaway GitHub-hosted Windows runner (free for public repositories):
-# - sign: builds and signs test management sources on Linux with tools/publish.sh (osslsigncode, throwaway key,
-#   timestamped by DigiCert or Sectigo) and checks its timestamps
-# - windows: Windows PowerShell 5.1: parses every script, runs the Pester tests, then the integration tests
-#   (the osslsigncode signature and its timestamp on Windows, also of an expired certificate, the checks of a new
-#   version, group scripts, jobs, the hourly task).
+# - windows: Windows PowerShell 5.1: parses every script, runs the Pester tests, then the integration tests (local
+#   accounts, a signed download with real choco), then the payload's with a fake wmanager-agent (group scripts, jobs,
+#   the scheduled tasks, startup, sign-in and event scripts).
 # - grafana: the dashboard and the alert rules of examples/grafana against a real Loki and Grafana, and the
 #   self-hosting kit of examples/selfhosted end to end (Docker)
 # - go: the Go code of v1 (gofmt, vet, tests, the Windows build, govulncheck, the licenses of the dependencies,
@@ -23,45 +21,11 @@ permissions:
   contents: read
 
 jobs:
-  sign:
-    name: Sign test sources (Linux)
-    runs-on: ubuntu-24.04
-    # osslsigncode signs PowerShell files only in newer versions; 26.04 has the same 2.13 the setup in docs/groups.md uses
-    container: ubuntu:26.04
-    steps:
-      - name: Install tools
-        run: |
-          apt-get update -q
-          apt-get install -y -q --no-install-recommends osslsigncode openssl shellcheck git ca-certificates
-          osslsigncode --version
-
-      - uses: actions/checkout@v7
-
-      - name: Check shell scripts
-        run: |
-          bash -n tools/*.sh tests/ci/*.sh tests/vm/*.sh
-          shellcheck -S error tools/*.sh tests/ci/*.sh tests/vm/*.sh
-
-      - name: Build and sign test sources
-        run: tests/ci/build-sources.sh ci-sources
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: management-sources
-          path: ci-sources
-          retention-days: 3
-
   windows:
     name: Windows PowerShell 5.1
-    needs: sign
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: management-sources
-          path: ${{ runner.temp }}/sources
 
       - name: Parse all scripts
         shell: powershell
@@ -74,7 +38,7 @@ jobs:
       - name: Integration tests
         shell: powershell
         env:
-          WM_CI_SOURCES: ${{ runner.temp }}\sources
+          WM_CI_INTEGRATION: '1'
         run: .\tests\ci\Invoke-Tests.ps1 -Kind Integration
 
       # The payload with wmanager-agent: a fake agent (tests/ci/fakeagent) whose verify gives the test's view
