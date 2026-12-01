@@ -119,6 +119,14 @@ openssl x509 -in given.pem -outform DER -out given.cer
 cmp -s given.cer given/release-certificate.cer && osslsigncode verify -CAfile given.pem -in given/wmanager-agent.exe > /dev/null 2>&1 &&
     grep -q "checkrelease: SHA256SUMS signed" sign2.txt &&
     ok "signed with an ECDSA key given, again over the same folder" || fail "the key given: $(cat sign2.txt)"
+# A release naming the next release certificate (a new release key): in SHA256SUMS, signed with this one
+if WMANAGER_RELEASE_TEST=1 WMANAGER_NEXT_RELEASE_CERT="$work/given.pem" "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" \
+    "$work/next" > next.txt 2>&1 && grep -q "  next-release-certificate.cer\$" "$work/next/SHA256SUMS" &&
+    cmp -s given.cer "$work/next/next-release-certificate.cer" && grep -q "checkrelease: SHA256SUMS signed" next.txt; then
+    ok "a release names the next release certificate"
+else
+    fail "the next release certificate: $(cat next.txt)"
+fi
 # Without a key: nothing signed
 WMANAGER_RELEASE_CERT= WMANAGER_RELEASE_KEY= "$work/repo/tools/sign-release.sh" "$tag" "$work/unsigned" "$work/nokey" > nokey.txt 2>&1 &&
     fail "signed without a key" || ok "no key, nothing signed"

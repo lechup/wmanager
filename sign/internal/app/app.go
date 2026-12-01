@@ -41,6 +41,11 @@ type App struct {
 	// Releases is where a release's signed SHA256SUMS is fetched (GitHub's when ""), with ReleasesHTTP (tests)
 	Releases     string
 	ReleasesHTTP *http.Client
+	// ReleasesAPI, TrustedRelease and Exe stand for GitHub's newest release, the compiled-in release certificate and
+	// this program in the tests of its own update ("": GitHub's, ReleaseCert, os.Executable)
+	ReleasesAPI    string
+	TrustedRelease string
+	Exe            string
 }
 
 // ErrUsage is a command line that isn't one.
@@ -173,6 +178,10 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	case "secret":
 		if len(args) == 3 && args[0] == "set" {
 			return a.setSecret(ctx, args[1], args[2])
+		}
+	case "update": // its own program, the newest release's (docs/sign.md "Updating wmanager-sign")
+		if len(args) == 0 {
+			return a.update(ctx)
 		}
 	case "help", "-h", "-help", "--help":
 		a.say("usage")
