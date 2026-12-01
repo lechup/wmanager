@@ -9,7 +9,7 @@
 {{if .Started}}<p class="ok" role="status">{{t "actionruns.started"}}</p>{{end}}
 {{if .Refresh}}<p class="muted">{{t "jobs.refresh"}}</p>{{end}}
 {{if .Stopped}}<p class="muted">{{t "jobs.reloadstopped"}}</p>{{end}}
-{{if .IsAdmin}}{{$id := .Company.ID}}
+{{if .CanStart}}{{$id := .Company.ID}}
 {{range .Actions}}
 <h2>{{.Name}}</h2>
 {{if .Computers}}

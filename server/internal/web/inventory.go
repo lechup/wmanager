@@ -11,6 +11,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/statements"
 )
 
 // The inventory in the panel (requirement 12, docs/agent.md "The inventory"): a computer's page, with its newest
@@ -138,7 +139,12 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	i := slices.IndexFunc(list, func(pc computers.Computer) bool { return pc.ID == r.PathValue("computer") })
-	if i < 0 {
+	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if i < 0 || !sc.May(statements.RightData, list[i].ID) {
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
@@ -225,6 +231,15 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !sc.All { // a person: the computers of their units with the right "data"
+		rows = slices.DeleteFunc(rows, func(row inventory.Row) bool { return !sc.May(statements.RightData, row.Computer) })
+		total = sc.Count(statements.RightData)
 	}
 	p.Total = total
 	for _, row := range rows {

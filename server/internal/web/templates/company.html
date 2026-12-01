@@ -15,8 +15,9 @@
 {{else}}<p class="muted">{{t "company.nochain"}}</p>{{end}}
 <h2>{{t "company.people"}}</h2>
 <table>
-  <thead><tr><th>{{t "admin.email"}}</th><th>{{t "admin.name"}}</th><th>{{t "admin.role"}}</th></tr></thead>
-  <tbody>{{range .Members}}<tr><td>{{.Email}}</td><td>{{.Name}}</td><td>{{t (print "role." .Role)}}</td></tr>{{end}}</tbody>
+  <thead><tr><th>{{t "admin.email"}}</th><th>{{t "admin.name"}}</th><th>{{t "admin.role"}}</th>{{if .IsAdmin}}<th>{{t "memberrights.title"}}</th>{{end}}</tr></thead>
+  <tbody>{{range .Members}}<tr><td>{{.Email}}</td><td>{{.Name}}</td><td>{{t (print "role." .Role)}}</td>
+  {{if $.Data.IsAdmin}}<td>{{if eq .Role "person"}}{{$mr := index $.Data.Rights .AccountID}}{{if $mr.Rights}}{{range $mr.Rights}}{{t (print "memberrights.right." .)}}<br>{{end}}{{else}}<span class="muted">{{t "people.nounits"}}</span><br>{{end}}<a href="/c/{{$.Data.Company.ID}}/member/{{.AccountID}}">{{t "memberrights.edit"}}</a>{{end}}</td>{{end}}</tr>{{end}}</tbody>
 </table>
 <h2>{{t "company.computers"}}</h2>
 {{if .Computers}}

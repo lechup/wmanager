@@ -81,7 +81,7 @@ from `wmanager-sign add-file`. The editors:
   agent, with their SHA-256) when the server keeps that release signed with the state's release certificate (stage
   6b, [Releases](server.md#releases)); none else, and its computers take none until a state names them. The page
   says which, and of a newer release. And **the secrets' names** (their values are typed in `wmanager-sign`).
-- **People** (4a-5): who, their units and rights, their keys (registered from their own `wmanager-sign`, added by
+- **People** (4a-5): who, their units and the rights the computers check (single jobs), their keys (registered from their own `wmanager-sign`, added by
   an administrator after typing the fingerprint, as for administrators), the secrets their jobs may use.
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the

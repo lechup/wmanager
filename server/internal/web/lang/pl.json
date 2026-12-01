@@ -581,5 +581,13 @@
  "version.unknownshort": "(bez plików: serwer nie ma tego wydania)",
  "version.newer": "Jest nowsze wydanie podpisane certyfikatem wydań ze stanu: %s. Wskaż je tutaj (najpierw grupie pilotażowej) i podpisz następny stan.",
  "company.newrelease": "Wyszło nowe wydanie wmanager, podpisane certyfikatem wydań z Twojego stanu: %s.",
- "company.newreleaselink": "Wskaż je w następnym stanie"
+ "company.newreleaselink": "Wskaż je w następnym stanie",
+ "memberrights.title": "Uprawnienia w panelu",
+ "memberrights.intro": "Uprawnienia sprawdzane tylko przez serwer: co ta osoba widzi i uruchamia w panelu, na komputerach swoich jednostek. Komputery grupy to te, które najnowszy stan firmy w niej umieszcza; komputer, którego stan nie wymienia, nie należy do niczyich jednostek. Uprawnienia sprawdzane przez komputery (pojedyncze zadania) ustawia się w Osobach następnego stanu.",
+ "memberrights.right.data": "Wgląd w dane: inwentaryzacja oraz przebiegi zadań i akcji",
+ "memberrights.right.actions": "Uruchamianie zatwierdzonych akcji",
+ "memberrights.units.help": "Jednostki osoby: grupy (z komputerami, które najnowszy stan w nich umieszcza, także przez grupy domyślne) i pojedyncze komputery.",
+ "memberrights.saved": "Zapisano.",
+ "memberrights.bad": "Uprawnienie, grupa lub komputer, które nimi nie są.",
+ "memberrights.edit": "Zmień"
 }

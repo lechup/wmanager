@@ -1,0 +1,22 @@
+{{define "title"}}{{t "memberrights.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "memberrights.title"}}: {{.Member.Email}}</h1>
+<p class="muted">{{t "memberrights.intro"}}</p>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Saved}}<p class="ok" role="status">{{t "memberrights.saved"}}</p>{{end}}
+{{$f := .Form}}
+<form method="post" action="/c/{{.Company.ID}}/member/{{.Member.AccountID}}" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset><legend>{{t "people.rights"}}</legend>
+{{range .Rights}}<label class="check"><input type="checkbox" name="rights" value="{{.}}"{{if has $f.Rights .}} checked{{end}}> {{t (print "memberrights.right." .)}}</label>{{end}}
+</fieldset>
+<fieldset><legend>{{t "people.units"}}</legend>
+<p class="muted">{{t "memberrights.units.help"}}</p>
+<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}</div>
+<div class="row">{{range .Computers}}<label class="check"><input type="checkbox" name="computers" value="{{.ID}}"{{if has $f.Computers .ID}} checked{{end}}> {{.Name}} <code>{{slice .ID 0 8}}</code></label>{{else}}<span class="muted">{{t "state.nocomputers"}}</span>{{end}}</div>
+</fieldset>
+<p><button>{{t "people.save"}}</button></p>
+</form>
+{{end}}
+{{end}}

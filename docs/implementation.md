@@ -197,7 +197,9 @@ editors in the panel, and a new JSON copy on the computer, which the payload rea
   - editing in the panel: groups, files, package lists, scripts, jobs, triggers, settings, the library;
   - signing in `wmanager-sign`, and the agent's check;
   - the rights of people (requirement 24), with the secrets granted to each person and the `stop` of their own
-    jobs.
+    jobs; and (decided 2026-12-01, after stage 8) the rights only the server checks, seeing the data and starting
+    the actions approved in advance in a person's units, set in the panel ([People's rights in the
+    panel](server.md#peoples-rights-in-the-panel)).
 - **4b, the payload, secrets and logs:**
   - the agent writes the verified copy as JSON (decided 2026-11-29: `state.json` and the files, [On the
     computer](state.md#on-the-computer)), and `wmanager-agent verify` lets the payload check that copy;

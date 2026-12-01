@@ -581,5 +581,13 @@
  "version.unknownshort": "(aucun fichier : le serveur n'a pas cette publication)",
  "version.newer": "Une publication plus récente est sortie, signée avec le certificat de la publication de l'état : %s. Nommez-la ici (d'abord pour un groupe pilote) et signez l'état suivant.",
  "company.newrelease": "Une nouvelle publication de wmanager est sortie, signée avec le certificat de la publication de votre état : %s.",
- "company.newreleaselink": "La nommer dans l'état suivant"
+ "company.newreleaselink": "La nommer dans l'état suivant",
+ "memberrights.title": "Droits dans le panneau",
+ "memberrights.intro": "Les droits que seul le serveur vérifie : ce que cette personne voit et lance dans le panneau, sur les ordinateurs de ses unités. Les ordinateurs d'un groupe sont ceux que l'état le plus récent de l'entreprise y place ; un ordinateur qu'il ne liste pas n'est dans les unités de personne. Les droits que les ordinateurs vérifient (tâches ponctuelles) se règlent dans les Personnes de l'état suivant.",
+ "memberrights.right.data": "Voir les données : l'inventaire, et les exécutions des tâches et des actions",
+ "memberrights.right.actions": "Lancer les actions approuvées à l'avance",
+ "memberrights.units.help": "Ses unités : des groupes (avec les ordinateurs que l'état le plus récent y place, y compris par ses groupes par défaut) et des ordinateurs seuls.",
+ "memberrights.saved": "Enregistré.",
+ "memberrights.bad": "Un droit, un groupe ou un ordinateur qui n'en est pas un.",
+ "memberrights.edit": "Modifier"
 }

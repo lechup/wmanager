@@ -581,5 +581,13 @@
  "version.unknownshort": "(no files: the server hasn't this release)",
  "version.newer": "A newer release is out, signed with the state's release certificate: %s. Name it here (a pilot group first) and sign the next state.",
  "company.newrelease": "A new release of wmanager is out, signed with your state's release certificate: %s.",
- "company.newreleaselink": "Name it in the next state"
+ "company.newreleaselink": "Name it in the next state",
+ "memberrights.title": "Rights in the panel",
+ "memberrights.intro": "The rights only the server checks: what this person sees and starts in the panel, on the computers of their units. A group's computers are those the company's newest state puts in it; a computer it doesn't list is in no one's units. The rights the computers check (single jobs) are set in the next state's People.",
+ "memberrights.right.data": "Seeing the data: the inventory, and the jobs' and actions' runs",
+ "memberrights.right.actions": "Starting the actions approved in advance",
+ "memberrights.units.help": "Their units: groups (with the computers the newest state puts in them, its default groups too) and single computers.",
+ "memberrights.saved": "Saved.",
+ "memberrights.bad": "A right, group or computer that isn't one.",
+ "memberrights.edit": "Change"
 }

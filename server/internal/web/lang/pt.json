@@ -581,5 +581,13 @@
  "version.unknownshort": "(sem ficheiros: o servidor não tem este lançamento)",
  "version.newer": "Saiu um lançamento mais recente, assinado com o certificado do lançamento do estado: %s. Indique-o aqui (primeiro para um grupo piloto) e assine o estado seguinte.",
  "company.newrelease": "Saiu um novo lançamento do wmanager, assinado com o certificado do lançamento do seu estado: %s.",
- "company.newreleaselink": "Indicá-lo no estado seguinte"
+ "company.newreleaselink": "Indicá-lo no estado seguinte",
+ "memberrights.title": "Permissões no painel",
+ "memberrights.intro": "As permissões que só o servidor verifica: o que esta pessoa vê e inicia no painel, nos computadores das suas unidades. Os computadores de um grupo são os que o estado mais recente da empresa lá coloca; um computador que ele não lista não está nas unidades de ninguém. As permissões que os computadores verificam (tarefas avulsas) definem-se nas Pessoas do estado seguinte.",
+ "memberrights.right.data": "Ver os dados: o inventário e as execuções de tarefas e ações",
+ "memberrights.right.actions": "Iniciar as ações aprovadas com antecedência",
+ "memberrights.units.help": "As suas unidades: grupos (com os computadores que o estado mais recente lá coloca, também pelos grupos predefinidos) e computadores avulsos.",
+ "memberrights.saved": "Guardado.",
+ "memberrights.bad": "Uma permissão, grupo ou computador que não o é.",
+ "memberrights.edit": "Alterar"
 }
