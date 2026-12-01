@@ -7,11 +7,6 @@
     'choco.line_duplicate'           = "Line {0}: package '{1}' appears a second time (first in line {2})"
     'choco.line_bad_signer'          = 'Line {0}: !signer needs the publisher''s name, once, in quotes when it has spaces (e.g. !signer="Google LLC")'
 
-    'choco.reqs_file_missing'        = 'file not found: {0}'
-    'choco.reqs_loaded'              = 'Package list loaded from: {0}'
-    'choco.reqs_source_failed'       = 'Package list source unavailable or invalid ({0}): {1}'
-    'choco.reqs_using_cache'         = 'Using the last correctly downloaded copy of the list.'
-    'choco.reqs_none'                = 'No package list available (no source answers and there is no copy).'
 
     'choco.section'                  = '--- Chocolatey ---'
     'choco.already_installed'        = 'Chocolatey is already installed.'

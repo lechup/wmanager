@@ -19,11 +19,6 @@
     'step.group_scripts'            = 'Scripturile grupurilor'
     'step.notify_settings'          = 'Setări pentru notificări'
 
-    'common.config_missing'         = 'Fișierul de configurare nu a fost găsit: {0}'
-    'common.mgmt_source_https'      = "Management.Source: este permisă doar o adresă https:// ('{0}')"
-    'common.mgmt_source_full_path'  = "Management.Source: indicați folderul printr-o cale completă ('{0}')"
-    'common.mgmt_source_id'         = 'Management.SourceId: identificatorul sursei lipsește sau nu este valid (tools/publish.sh îl scrie în source-id.txt)'
-    'common.mgmt_certificate_name'  = "Management.Certificate: doar numele unui fișier aflat lângă fișierul de configurare, fără cale ('{0}')"
     'common.step_failed'            = "Etapa '{0}' s-a oprit: {1}"
     'common.registry_hive_unsupported' = 'Ramură de registry neacceptată: {0}'
     'common.journal_not_saved'      = 'Jurnalul de anulare: starea {0} nu a fost salvată (restaurarea nu va anula această modificare): {1}'
@@ -41,17 +36,10 @@
     'common.icacls_reset_failed'    = 'icacls /reset a returnat {0} pentru {1}'
     'common.acl_extra_access'       = 'au acces și alții: {0}'
     'common.secure_failed'          = 'Nu s-a putut securiza {0} : {1}'
-    'common.loki_rejected'          = 'Loki a respins {0} (HTTP {1}), mutat în outbox\rejected: {2}'
-    'common.loki_send_failed'       = 'Trimiterea către Loki a eșuat ({0}), se va reîncerca la următoarea rulare: {1}'
     'common.answer_yes_no'        = 'Răspundeți cu d sau n.'
     'common.unknown_language'     = 'Limbă necunoscută ''{0}''; se folosește {1}. Disponibile: {2}.'
     'common.timed_out'            = 'niciun rezultat după {0} s; așteptarea a fost oprită'
 
-    'common.company_question'       = 'Acest dosar conține configurațiile mai multor firme. Pentru care este acest calculator?'
-    'common.company_prompt'         = 'Firma (număr sau nume)'
-    'common.company_unknown'        = 'Introduceți un număr de la 1 la {0} sau numele firmei.'
-    'common.company_config'         = 'Configurația firmei {0}: {1}'
-    'common.company_no_console'     = '{0} conține configurațiile mai multor firme și nu este nimeni la consolă care să aleagă una; indicați-o cu -ConfigPath.'
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
     'step.accounts'                              = 'Conturi'

@@ -6,6 +6,6 @@
     'logon.script_timeout'       = '{0}: tempo scaduto ({1} min), interrotto.'
     'logon.script_not_run'       = '{0}: non eseguito: {1}.'
     'logon.start_failed'         = '{0}: impossibile avviare per {1}: {2}'
-    'logon.file_changed'         = 'il file non corrisponde alla copia verificata dell''origine'
+    'logon.file_changed'         = 'il file non corrisponde allo stato applicato da wmanager-agent'
     'logon.run_failed'           = 'Gli script di accesso si sono interrotti: {0}'
 }

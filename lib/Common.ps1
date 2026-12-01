@@ -20,7 +20,7 @@ $script:WmPublicState = Join-Path $script:WmStateDir 'public.json'
 $script:WmMutexName   = 'Global\wmanager-run'
 
 $script:WmBackupDir   = Join-Path $script:WmStateDir 'backup'
-$script:WmManagedDir  = Join-Path $script:WmStateDir 'managed'   # verified copy of the management source (lib\Managed.ps1)
+$script:WmManagedDir  = Join-Path $script:WmStateDir 'managed'   # wmanager-agent's verified copy of the state (lib\Managed.ps1)
 $script:WmJournalFile = Join-Path $script:WmBackupDir 'journal.jsonl'
 $script:WmJournalOn   = $false  # undo journal records only during provisioning (see lib\Backup.ps1)
 $script:WmJournalSeen = @{}     # value id -> $true
@@ -38,44 +38,19 @@ $script:WmVersion = & {
     if (Test-Path -LiteralPath $file) { ([IO.File]::ReadAllText($file)).Trim() } else { '' }
 }
 
-# Fetches a file: an https:// address (with an optional Authorization header) or a path (the release the agent
-# fetched and checked, for the self-update).
-function Get-WmRemoteFile {
-    param(
-        [Parameter(Mandatory = $true)][string]$Location,
-        [Parameter(Mandatory = $true)][string]$Destination,
-        [string]$AuthHeader
-    )
-    $ProgressPreference = 'SilentlyContinue'   # the progress bar slows Invoke-WebRequest down a lot in 5.1
-    $dir = Split-Path $Destination -Parent
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null }
-    if ($Location -match '^https://') {
-        $headers = @{}
-        if ($AuthHeader) { $headers['Authorization'] = $AuthHeader }
-        Invoke-WebRequest -Uri $Location -OutFile $Destination -Headers $headers -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
-    } else {
-        Copy-Item -LiteralPath $Location -Destination $Destination -Force -ErrorAction Stop
-    }
-}
-
 # 'wmanager v1.2.0' for the first line of a log, or just 'wmanager' without a VERSION file
 function Get-WmName {
     if ($script:WmVersion) { return "wmanager $script:WmVersion" }
     return 'wmanager'
 }
 
-# The end of a run as one JSON line for Loki only (not on the screen or in the log file), read by tools/wm.ps1 status:
-# the version that finished the run (after a self-update that failed, the old one, though the new one logged its
-# start), the run's warnings and errors, and the signing certificates the computer trusts (its own, and the next one
-# during a key change: lib\Managed.ps1), so the administrator sees which computers are ready to switch. Sent with
-# the rest of the run by Send-WmLokiLog.
+# The end of a run as one JSON line for Loki only (not on the screen or in the log file): the version that finished
+# the run (after a self-update that failed, the old one, though the new one logged its start), the run's warnings and
+# errors. Given to the agent with the rest of the run by Send-WmLokiLog.
 function Add-WmRunRecord {
     param([Parameter(Mandatory = $true)][string]$Job)
-    $current = [string](Get-Variable -Name WmCertCurrent -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
-    $next = [string](Get-Variable -Name WmCertNext -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
     $line = '{"wmanager_run":' + (ConvertTo-WmJsonString ([string]$script:WmVersion)) + ',"job":' + (ConvertTo-WmJsonString $Job) +
-            ',"warnings":' + [int]$script:WmWarnings + ',"errors":' + [int]$script:WmErrors +
-            ',"cert":' + (ConvertTo-WmJsonString $current) + ',"next":' + (ConvertTo-WmJsonString $next) + '}'
+            ',"warnings":' + [int]$script:WmWarnings + ',"errors":' + [int]$script:WmErrors + '}'
     $script:WmLogBuffer.Add([pscustomobject]@{ Time = Get-Date; Level = 'info'; Line = $line; Task = '' })
 }
 
@@ -83,13 +58,9 @@ function Add-WmRunRecord {
 # Configuration
 # ---------------------------------------------------------------------------
 
-function Import-WmConfig {
-    param([Parameter(Mandatory = $true)][string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) {
-        throw (New-WmError 'common.config_missing' @($Path))
-    }
-    return Import-PowerShellDataFile -LiteralPath $Path
-}
+# The configuration the stages read (Get-WmSetting) is a table under the names provision.config.psd1 had: the
+# settings of the company's state wmanager-agent applied (Use-WmAgentConfig), empty before its first state. Without
+# the agent wmanager does nothing (docs/architecture.md): every entry script stops at once (Test-WmAgentMode).
 
 function Get-WmSetting {
     param(
@@ -106,7 +77,7 @@ function Get-WmSetting {
 }
 
 # The management settings: the state wmanager-agent applied (Get-WmAgentSettings), or $null on a computer without the
-# agent (the serverless mode's management source is gone, stage 7b).
+# agent.
 function Get-WmManagementSettings {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     if (Test-WmAgentMode) { return (Get-WmAgentSettings) }
@@ -118,7 +89,7 @@ function Get-WmManagementSettings {
 # ---------------------------------------------------------------------------
 # A computer with wmanager-agent runs what the state the agent applied names (docs/state.md): the agent writes the
 # verified copy to state\managed (its files under files\), and `wmanager-agent verify` checks the copy and prints the
-# computer's view of it, which is all the payload acts on; the management source of the configuration isn't read.
+# computer's view of it, which is all the payload acts on.
 
 # The 64-bit Program Files, also from a 32-bit PowerShell; Program Files is the administrators' only, so the program
 # there is the agent's
@@ -129,13 +100,12 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 $script:WmContentDir = $null   # where the content's files are: the copy itself, or the agent's copy's files\
 $script:WmAgentMode = $null
 # The settings of the state applied last, for a run while the agent's copy has none (a swap under way, a copy it
-# refuses): the company's settings stay, not the configuration's in between. SYSTEM's and the administrators' only,
-# as the configuration is (the sources' addresses and users, the administrator account's name).
+# refuses): the company's settings stay, not the defaults in between. SYSTEM's and the administrators' only (the
+# sources' addresses and users, the administrator account's name).
 $script:WmAgentSettingsFile = Join-Path $script:WmStateDir 'agent-settings.json'
 
-# Whether wmanager-agent manages this computer: its program installed. Then nothing of the configuration's source
-# runs, whatever happens to the agent's copy: `verify` checks the agent's folder and the copy, and when they don't
-# check, nothing runs.
+# Whether wmanager-agent manages this computer: its program installed. Without it nothing runs; with it, only what
+# `verify` gives: it checks the agent's folder and the copy, and when they don't check, nothing runs.
 function Test-WmAgentMode {
     if ($null -eq $script:WmAgentMode) {
         $script:WmAgentMode = [bool]($script:WmAgentExe -and (Test-Path -LiteralPath $script:WmAgentExe -PathType Leaf))
@@ -245,11 +215,10 @@ function ConvertTo-WmStateConfig {
     }
 }
 
-# On a computer with wmanager-agent, the configuration takes the settings of the state it applied, in place: what
-# the stages read is the company's signed settings, not the ones written at the computer. While the agent's copy has
-# none to give (a swap under way, a copy it refuses), those of the state applied last: the computer doesn't go back
-# and forth between the company's settings and the configuration's (an app removed can't be put back). Before any
-# state, the configuration's own, said so.
+# The configuration takes the settings of the state wmanager-agent applied, in place: what the stages read is the
+# company's signed settings. While the agent's copy has none to give (a swap under way, a copy it refuses), those of
+# the state applied last: the computer doesn't go back and forth between the company's settings and the defaults (an
+# app removed can't be put back). Before any state, the stages' defaults, said so.
 function Use-WmAgentConfig {
     # -LiveOnly: the agent's view only, not the settings kept (provisioning, before its folder is checked)
     param([Parameter(Mandatory = $true)][hashtable]$Config, [switch]$LiveOnly)
@@ -412,23 +381,13 @@ function Get-WmLogTail {
 # Network
 # ---------------------------------------------------------------------------
 
-# Servers the run needs: the Chocolatey install script, the enabled package sources, and the management
-# source (or, without one, the package-list URLs). Returns the hosts that did not answer at all
-# (empty = online). Any HTTP answer, even an error status, counts as reachable.
+# Servers the run needs: the Chocolatey install script and the enabled package sources. Returns the hosts that did
+# not answer at all (empty = online). Any HTTP answer, even an error status, counts as reachable.
 function Get-WmUnreachableHosts {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     $urls = @(Get-WmSetting $Config 'ChocolateyInstallUrl' 'https://community.chocolatey.org/install.ps1')
     foreach ($s in @(Get-WmSetting $Config 'ChocolateySources' @())) {
         if ($s.Url -and $s.Enabled -ne $false) { $urls += $s.Url }
-    }
-    $mg = $null
-    try { $mg = Get-WmManagementSettings $Config } catch { }   # an invalid setting is reported by the stage using it
-    if ($mg) {
-        if ([string]$mg.Source -match '^https://') { $urls += [string]$mg.Source }
-    } else {
-        foreach ($s in @(Get-WmSetting $Config 'ReqsSources' @())) {
-            if ($s -match '^https?://') { $urls += $s }
-        }
     }
     $bad = @()
     $checked = @{}
@@ -858,10 +817,10 @@ function Get-WmAclItems {
 
 # Folder: owned by Administrators; only SYSTEM and Administrators can write; Users can read and execute.
 # Everything inside only inherits the folder's ACL (explicit entries are removed).
-# Configuration file (tokens), state\backup and state\managed: SYSTEM and Administrators only.
+# state\backup, state\managed and the state's settings kept: SYSTEM and Administrators only.
 # Checked after setting; a failure is an error.
 function Set-WmFolderAcl {
-    param([Parameter(Mandatory = $true)][string]$Path, [string]$ConfigFile)
+    param([Parameter(Mandatory = $true)][string]$Path)
     # The agent's folders are left as it made them (it refuses one changed): the owner and the inherited ACL are set
     # on everything else, one item at a time around them
     $agent = @(Get-WmAgentPaths)
@@ -887,11 +846,9 @@ function Set-WmFolderAcl {
         & icacls.exe $i.Path /reset @tree /C /Q 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { Write-WmLog -Key 'common.icacls_reset_failed' -Arguments @($LASTEXITCODE, $i.Path) -Level warn }
     }
-    # Private: the config (tokens), the backups (other users' settings), the management copy (group scripts),
-    # also an old copy left behind by a swap (managed.old-*); the agent's copy is its own, as it made it
-    $oldCopies = @(Get-ChildItem -LiteralPath $script:WmStateDir -Directory -Filter 'managed.*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    foreach ($private in @(@($ConfigFile, (Join-Path $Path 'provision.config.psd1'), $script:WmBackupDir, $script:WmManagedDir,
-                             $script:WmAgentSettingsFile) + $oldCopies) | Select-Object -Unique) {
+    # Private: the backups (other users' settings), the management copy (group scripts), the state's settings kept
+    # (the sources' addresses and users); the agent's copy is its own, as it made it
+    foreach ($private in @($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile)) {
         if (-not $private -or -not (Test-Path -LiteralPath $private)) { continue }
         if (@($agent | Where-Object { $_ -ieq $private }).Count -gt 0) { continue }
         try {
@@ -922,64 +879,6 @@ function Confirm-WmContinue {
     param([Parameter(Mandatory = $true)][string]$Question, [object[]]$Arguments = @(), [switch]$DefaultYes)
     if (-not (Test-WmInteractive)) { return [bool]$DefaultYes }
     return Read-WmYesNo -Prompt (Get-WmText -Key $Question -Arguments $Arguments) -Default ([bool]$DefaultYes)
-}
-
-# ---------------------------------------------------------------------------
-# Configurations of several companies (docs/companies.md)
-# ---------------------------------------------------------------------------
-
-# The configurations of several companies in a folder: configs\<company>\provision.config.psd1 (a wmanager folder
-# prepared by tools/wm.ps1 usb), or else <company>\provision.config.psd1 (a folder of configurations). Name and Path
-# of each, by name. [IO.Path], not Join-Path: that looks the drive up (a USB drive letter or a share may not be mapped).
-function Get-WmCompanyConfigs {
-    param([Parameter(Mandatory = $true)][string]$Folder)
-    foreach ($parent in @([IO.Path]::Combine($Folder, 'configs'), $Folder)) {
-        if (-not [IO.Directory]::Exists($parent)) { continue }
-        $found = @(foreach ($dir in [IO.Directory]::GetDirectories($parent)) {
-            $file = [IO.Path]::Combine($dir, 'provision.config.psd1')
-            if ([IO.File]::Exists($file)) { [pscustomobject]@{ Name = [IO.Path]::GetFileName($dir); Path = $file } }
-        })
-        if ($found.Count -gt 0) { return @($found | Sort-Object Name) }
-    }
-    return @()
-}
-
-# The configuration in a folder: its provision.config.psd1, or, when the folder holds the configurations of several
-# companies, the one chosen at the console (a single company's without a question). $null when the folder has none.
-# Throws when there is nobody to choose (no console): provisioning must not guess the company.
-function Find-WmConfig {
-    param([Parameter(Mandatory = $true)][string]$Folder)
-    $single = [IO.Path]::Combine($Folder, 'provision.config.psd1')
-    if ([IO.File]::Exists($single)) { return $single }
-    $companies = @(Get-WmCompanyConfigs $Folder)
-    if ($companies.Count -eq 0) { return $null }
-    $chosen = $companies[0]
-    if ($companies.Count -gt 1) {
-        if (-not (Test-WmInteractive)) { throw (New-WmError 'common.company_no_console' @($Folder)) }
-        $chosen = Read-WmCompany -Companies $companies -Folder $Folder
-    }
-    Write-Host ('  ' + (Get-WmText 'common.company_config' @($chosen.Name, $chosen.Path)))
-    return $chosen.Path
-}
-
-# Which company: its name or its number on the list, asked again until the answer is one of them.
-function Read-WmCompany {
-    param([Parameter(Mandatory = $true)][object[]]$Companies, [Parameter(Mandatory = $true)][string]$Folder)
-    Write-Host ''
-    Write-Host (Get-WmText 'common.company_question')
-    for ($i = 0; $i -lt $Companies.Count; $i++) { Write-Host ('  {0}) {1}' -f ($i + 1), $Companies[$i].Name) }
-    while ($true) {
-        $answer = Read-Host (Get-WmText 'common.company_prompt')
-        # The end of redirected input: nobody is there to choose
-        if ($null -eq $answer) { throw (New-WmError 'common.company_no_console' @($Folder)) }
-        $answer = $answer.Trim()
-        # The name first: a folder named with digits must not stand for another company's place on the list
-        $named = @($Companies | Where-Object { $_.Name -eq $answer })
-        if ($named.Count -eq 1) { return $named[0] }
-        $n = 0
-        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $Companies.Count) { return $Companies[$n - 1] }
-        Write-Host ('  ' + (Get-WmText 'common.company_unknown' @($Companies.Count))) -ForegroundColor Yellow
-    }
 }
 
 # ---------------------------------------------------------------------------
@@ -1025,20 +924,14 @@ function ConvertTo-WmJsonString {
 }
 
 # ---------------------------------------------------------------------------
-# Grafana Cloud Loki
+# Loki, through the agent
 # ---------------------------------------------------------------------------
 
+# The run's lines, as Loki's push batch, into logs\outbox: the agent gives the outbox to the server, which passes it
+# to the company's tenant in Loki (no Loki token on the computer).
 function Send-WmLokiLog {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
-
-    $url   = Get-WmSetting $Config 'LokiUrl' ''
-    $user  = Get-WmSetting $Config 'LokiUser' ''
-    $token = Get-WmSetting $Config 'LokiToken' ''
-    # A computer with wmanager-agent sends none itself: the agent gives the outbox to the server, which passes it to
-    # the company's tenant in Loki (no Loki token on the computer)
-    $viaAgent = Test-WmAgentMode
-    if (-not $viaAgent -and (-not $url -or -not $token)) { return }
-    if ($url -notmatch '/loki/api/v1/push$') { $url = $url.TrimEnd('/') + '/loki/api/v1/push' }
+    if (-not (Test-WmAgentMode)) { return }
 
     $outbox = Join-Path $script:WmLogDir 'outbox'
     New-Item -ItemType Directory -Force -Path $outbox | Out-Null
@@ -1076,46 +969,12 @@ function Send-WmLokiLog {
         Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
     }
 
-    if ($viaAgent) {
-        # Backlog older than 30 days is no longer worth giving either; nor what a run left half written
-        Get-ChildItem -LiteralPath $outbox -Filter '*.json' -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
-            Remove-Item -Force -ErrorAction SilentlyContinue
-        Get-ChildItem -LiteralPath $outbox -Filter '*.tmp' -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
-            Remove-Item -Force -ErrorAction SilentlyContinue
-        return
-    }
-
-    $pair = '{0}:{1}' -f $user, $token
-    $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($pair)) }
-
-    foreach ($f in (Get-ChildItem -LiteralPath $outbox -Filter '*.json' -File | Sort-Object Name)) {
-        try {
-            $body = [IO.File]::ReadAllBytes($f.FullName)
-            Invoke-RestMethod -Uri $url -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 30 -UseBasicParsing | Out-Null
-            Remove-Item -LiteralPath $f.FullName -Force
-        } catch {
-            $err = $_
-            $status = 0
-            if ($err.Exception.Response) { try { $status = [int]$err.Exception.Response.StatusCode } catch { } }
-            if ($status -eq 400 -or $status -eq 413) {
-                # Loki will never accept this batch (e.g. entries too old, too large): move it aside
-                # so newer batches are not stuck behind it. Other errors (auth, 429, 5xx, network) keep the queue.
-                $rejected = Join-Path $outbox 'rejected'
-                New-Item -ItemType Directory -Force -Path $rejected | Out-Null
-                Move-Item -LiteralPath $f.FullName -Destination $rejected -Force -ErrorAction SilentlyContinue
-                Write-WmSendNote -Key 'common.loki_rejected' -Arguments @($f.Name, $status, $err.Exception.Message)
-                continue
-            }
-            Write-WmSendNote -Key 'common.loki_send_failed' -Arguments @($f.Name, $err.Exception.Message)
-            break
-        }
-    }
-
-    # Backlog older than 30 days is no longer worth sending
+    # Backlog older than 30 days is no longer worth giving; nor what a run left half written
     Get-ChildItem -LiteralPath $outbox -Filter '*.json' -File -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $outbox -Filter '*.tmp' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } |
         Remove-Item -Force -ErrorAction SilentlyContinue
 }
 

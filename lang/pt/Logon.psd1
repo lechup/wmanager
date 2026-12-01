@@ -6,6 +6,6 @@
     'logon.script_timeout'       = '{0}: tempo esgotado ({1} min), parado.'
     'logon.script_not_run'       = '{0}: não executado: {1}.'
     'logon.start_failed'         = '{0}: não foi possível iniciar para {1}: {2}'
-    'logon.file_changed'         = 'o ficheiro não corresponde à cópia verificada da origem'
+    'logon.file_changed'         = 'o ficheiro não corresponde ao estado aplicado pelo wmanager-agent'
     'logon.run_failed'           = 'Os scripts de início de sessão pararam: {0}'
 }

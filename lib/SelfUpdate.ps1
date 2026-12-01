@@ -1,11 +1,10 @@
-﻿# wmanager updates itself: the signed management source names the version the computers run (version.psd1, read
-# by lib\Groups.ps1), and the scheduled update switches to it:
-#   1. Get-WmSelfUpdateRelease downloads the release ZIP into state\self-update (Administrators and SYSTEM only),
-#      checks its SHA256 against the one in the signed source and unpacks it;
+﻿# wmanager updates itself: the company's signed state names the version the computers run, wmanager-agent fetches
+# its release's ZIP and checks it (docs/agent.md#updates), and the scheduled update switches to it:
+#   1. Get-WmSelfUpdateRelease copies the agent's ZIP into state\self-update (Administrators and SYSTEM only),
+#      checks its SHA256 against the state's once more and unpacks it;
 #   2. Invoke-WmSelfInstall runs the new version's Update-Packages.ps1 -SelfInstall, which copies the new version
 #      into the installed folder (Copy-WmProgramFiles of the new version) and does the scheduled update itself.
-# The new version installs itself, so a release that adds or moves files needs no help from the old one. Releases
-# without -SelfInstall (v0.1.0) can't be installed this way; tools/groups.ps1 set-version refuses them.
+# The new version installs itself, so a release that adds or moves files needs no help from the old one.
 # Needs lib\Common.ps1 and lib\Managed.ps1.
 
 $script:WmSelfUpdateDir = Join-Path $script:WmStateDir 'self-update'
@@ -27,7 +26,7 @@ function Copy-WmProgramFiles {
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $To 'lib') -ErrorAction Stop | Out-Null
     Copy-Item -Path (Join-Path $From 'lib\*.ps1') -Destination (Join-Path $To 'lib') -Force -ErrorAction Stop
-    foreach ($f in @('Provision.ps1', 'Update-Packages.ps1', 'Invoke-Jobs.ps1', 'Invoke-Logon.ps1', 'Invoke-Startup.ps1', 'Invoke-Event.ps1', 'Notify-User.ps1', 'Restore-Backup.ps1', 'choco-reqs.txt')) {
+    foreach ($f in @('Provision.ps1', 'Update-Packages.ps1', 'Invoke-Jobs.ps1', 'Invoke-Logon.ps1', 'Invoke-Startup.ps1', 'Invoke-Event.ps1', 'Notify-User.ps1', 'Restore-Backup.ps1')) {
         $p = Join-Path $From $f
         if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $To -Force -ErrorAction Stop }
     }
@@ -66,12 +65,12 @@ function Get-WmInstalledVersion {
 }
 
 # The release this computer should switch to, ready to install: Version and Folder (the unpacked wmanager folder).
-# $null when there is no management source, the source can't be read (the package stage reports that), it names no
-# version for this computer or names the one running, or the release can't be prepared (logged: a download that
-# fails is a warning and is tried again at the next update; a file that doesn't match is an error).
+# $null without the agent's state (the package stage reports a copy it refuses), when the state names no version for
+# this computer or names the one running, or the release can't be prepared (logged: a copy that fails is a warning
+# and is tried again at the next update; a file that doesn't match is an error).
 function Get-WmSelfUpdateRelease {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
-    # An invalid setting or an unreadable source is reported by the package stage, which uses them too
+    # A copy the agent refuses is reported by the package stage, which reads it too
     try {
         if (-not (Get-WmManagementSettings $Config)) { return $null }
         $content = Get-WmManagedContent -Config $Config
@@ -98,8 +97,7 @@ function Get-WmSelfUpdateRelease {
     $ready = $false
     try {
         try {
-            # Without Management.AuthHeader: that login is for the management source, not for the release server
-            Get-WmRemoteFile -Location $want.Url -Destination $zip
+            Copy-Item -LiteralPath $want.Url -Destination $zip -Force -ErrorAction Stop
         } catch {
             Write-WmLog -Key 'update.self_update_download_failed' -Arguments @($want.Version, (Get-WmErrorText $_), (Get-WmName)) -Level warn
             return $null

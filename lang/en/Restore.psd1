@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Disable the wmanager tasks? Otherwise the scheduled update will remove the apps and change the settings again.'
     'restore.tasks_disabled'            = 'wmanager tasks disabled ({0}).'
     'restore.tasks_kept'                = 'The wmanager tasks stay enabled; the scheduled update will apply the settings again.'
-    'restore.certificate_removed'       = 'wmanager signing certificate removed from the trusted store ({0}).'
-    'restore.certificate_remove_failed' = 'Could not remove the wmanager signing certificate from the trusted store: {0}'
     'restore.stopped'                   = 'Restore stopped: {0}'
     'restore.summary'                   = 'Done: {0} warnings, {1} errors. Log: {2}'
     'restore.finished_with_errors'      = 'Restore finished with errors. Check the log above.'

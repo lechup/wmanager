@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Die wmanager-Aufgaben deaktivieren? Andernfalls entfernt die geplante Aktualisierung die Apps erneut und ändert die Einstellungen wieder.'
     'restore.tasks_disabled'            = 'wmanager-Aufgaben deaktiviert ({0}).'
     'restore.tasks_kept'                = 'Die wmanager-Aufgaben bleiben aktiviert; die geplante Aktualisierung wendet die Einstellungen erneut an.'
-    'restore.certificate_removed'       = 'wmanager-Signaturzertifikat aus dem Speicher vertrauenswürdiger Zertifikate entfernt ({0}).'
-    'restore.certificate_remove_failed' = 'Das wmanager-Signaturzertifikat konnte nicht aus dem Speicher vertrauenswürdiger Zertifikate entfernt werden: {0}'
     'restore.stopped'                   = 'Wiederherstellung abgebrochen: {0}'
     'restore.summary'                   = 'Fertig: {0} Warnungen, {1} Fehler. Protokoll: {2}'
     'restore.finished_with_errors'      = 'Die Wiederherstellung wurde mit Fehlern abgeschlossen. Prüfen Sie das Protokoll oben.'

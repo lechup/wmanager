@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Dezactivați activitățile wmanager? Altfel, actualizarea programată va elimina aplicațiile și va modifica setările din nou.'
     'restore.tasks_disabled'            = 'Activitățile wmanager au fost dezactivate ({0}).'
     'restore.tasks_kept'                = 'Activitățile wmanager rămân activate; actualizarea programată va aplica din nou setările.'
-    'restore.certificate_removed'       = 'Certificatul de semnare wmanager a fost eliminat din depozitul de certificate de încredere ({0}).'
-    'restore.certificate_remove_failed' = 'Nu s-a putut elimina certificatul de semnare wmanager din depozitul de certificate de încredere: {0}'
     'restore.stopped'                   = 'Restaurarea s-a oprit: {0}'
     'restore.summary'                   = 'Gata. Avertismente: {0}, erori: {1}. Jurnal: {2}'
     'restore.finished_with_errors'      = 'Restaurarea s-a încheiat cu erori. Verificați jurnalul de mai sus.'

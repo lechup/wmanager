@@ -1,10 +1,10 @@
-﻿# Group scripts and jobs (wmanager-Jobs task, SYSTEM account, every hour), from the management source:
+﻿# Group scripts and jobs (wmanager-Jobs task, SYSTEM account, every hour), from the company's state wmanager-agent
+# applied (lib\Managed.ps1):
 # - scripts (groups/<group>/scripts/*.ps1) whose content changed since their last successful run;
 #   a failed one is tried again after 20 hours, or at once when its content changes;
 # - jobs (groups/<group>/jobs/hourly|daily|weekly/*.ps1) whose time has come;
-# - with wmanager-agent, the daily inventory (lib\Inventory.ps1).
-# Uses the verified copy of the source and fetches a new version at most once every 20 hours (the scheduled
-# update fetches too). Output goes to the daily log logs\jobs-YYYY-MM-DD.log and to Loki.
+# - the daily inventory (lib\Inventory.ps1).
+# Output goes to the daily log logs\jobs-YYYY-MM-DD.log and, through the agent, to Loki.
 [CmdletBinding()]
 param([string]$Lang)
 
@@ -17,13 +17,9 @@ $here = $PSScriptRoot
 . (Join-Path $here 'lib\Inventory.ps1')
 Initialize-WmLanguage -Lang $Lang
 
-$config = Import-WmConfig (Join-Path $here 'provision.config.psd1')
-try {
-    if (-not (Get-WmManagementSettings $config)) { exit 0 }
-} catch {
-    Write-Host (Get-WmText 'jobs.management_settings_error' @(Get-WmErrorText $_))
-    exit 1
-}
+# Without wmanager-agent, nothing (lib\Common.ps1): the settings and the content are the company's state's
+if (-not (Test-WmAgentMode)) { exit 0 }
+$config = @{}
 
 # Provisioning or the scheduled update is busy (and may be replacing state\managed): the next hour tries again
 $lock = Enter-WmLock
@@ -49,7 +45,7 @@ try {
     $null = Invoke-WmStep 'step.group_jobs' { Invoke-WmGroupJobs -Config $config -Content $content }
     # The jobs with a time start at it: their times as triggers of this task
     $null = Invoke-WmStep 'step.jobs_times' { Sync-WmJobsTaskTimes -Times (Get-WmJobTimes -Content $content) }
-    # The event scripts start at their events: a task for each, as the source says
+    # The event scripts start at their events: a task for each, as the state says
     $null = Invoke-WmStep 'step.event_tasks' { Sync-WmEventTasks -Wanted (Get-WmEventTaskList -Content $content) }
     if ($script:WmScriptsNeedReboot) {
         Set-WmRebootFlag

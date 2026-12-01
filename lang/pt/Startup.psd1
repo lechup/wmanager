@@ -7,5 +7,5 @@
     'startup.script_not_run'     = '{0}: não foi executado: {1}.'
     'startup.run_failed'         = 'Os scripts de arranque pararam: {0}'
     'startup.script_restart'     = '{0}: feito; pede um reinício, que não é feito no arranque.'
-    'startup.no_copy'            = 'Não há cópia verificada da fonte: os scripts de arranque não foram executados.'
+    'startup.no_copy'            = 'Não há estado da empresa do wmanager-agent: os scripts de arranque não foram executados.'
 }

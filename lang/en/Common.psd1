@@ -19,11 +19,6 @@
     'step.group_scripts'            = 'Group scripts'
     'step.notify_settings'          = 'Notification settings'
 
-    'common.config_missing'         = 'Configuration file not found: {0}'
-    'common.mgmt_source_https'      = "Management.Source: only an https:// address is allowed ('{0}')"
-    'common.mgmt_source_full_path'  = "Management.Source: give the folder as a full path ('{0}')"
-    'common.mgmt_source_id'         = 'Management.SourceId: missing or invalid source identifier (tools/publish.sh writes it to source-id.txt)'
-    'common.mgmt_certificate_name'  = "Management.Certificate: only a file name next to the configuration file, without a path ('{0}')"
     'common.step_failed'            = "Step '{0}' stopped: {1}"
     'common.registry_hive_unsupported' = 'Unsupported registry hive: {0}'
     'common.journal_not_saved'      = 'Undo journal: the state of {0} was not saved (restore will not undo it): {1}'
@@ -41,17 +36,10 @@
     'common.icacls_reset_failed'    = 'icacls /reset returned {0} for {1}'
     'common.acl_extra_access'       = 'others have access too: {0}'
     'common.secure_failed'          = 'Could not secure {0} : {1}'
-    'common.loki_rejected'          = 'Loki rejected {0} (HTTP {1}), moved to outbox\rejected: {2}'
-    'common.loki_send_failed'       = 'Sending to Loki failed ({0}), will try at the next run: {1}'
     'common.answer_yes_no'        = 'Answer y or n.'
     'common.unknown_language'     = 'Unknown language ''{0}''; using {1}. Available: {2}.'
     'common.timed_out'            = 'no result after {0} s; stopped waiting'
 
-    'common.company_question'       = 'This folder holds the configurations of several companies. Which one is this computer for?'
-    'common.company_prompt'         = 'Company (number or name)'
-    'common.company_unknown'        = 'Type a number from 1 to {0}, or the name of the company.'
-    'common.company_config'         = 'Configuration of {0}: {1}'
-    'common.company_no_console'     = '{0} holds the configurations of several companies and nobody is at the console to choose one; give it with -ConfigPath.'
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
     'step.accounts'                              = 'Accounts'

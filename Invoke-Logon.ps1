@@ -1,8 +1,8 @@
-﻿# Sign-in scripts (wmanager-Logon task, SYSTEM account, at every sign-in), from the management source: the scripts in
+﻿# Sign-in scripts (wmanager-Logon task, SYSTEM account, at every sign-in), from the company's state: the scripts in
 # groups/<group>/logon/ of this computer's groups run as the user who signed in, in that user's session, hidden, with
 # the secrets they name (# wmanager-secrets:) in their environment only. Each sign-in is served once; a user who
-# signs in again gets them again. Uses the verified copy of the source as it is (it never fetches). Output goes to the
-# daily log logs\logon-YYYY-MM-DD.log and to Loki.
+# signs in again gets them again. Uses the agent's verified copy. Output goes to the daily log
+# logs\logon-YYYY-MM-DD.log and, through the agent, to Loki.
 [CmdletBinding()]
 param([string]$Lang)
 
@@ -14,13 +14,9 @@ $here = $PSScriptRoot
 . (Join-Path $here 'lib\Task.ps1')
 Initialize-WmLanguage -Lang $Lang
 
-$config = Import-WmConfig (Join-Path $here 'provision.config.psd1')
-try {
-    if (-not (Get-WmManagementSettings $config)) { exit 0 }
-} catch {
-    Write-Host (Get-WmText 'jobs.management_settings_error' @(Get-WmErrorText $_))
-    exit 1
-}
+# Without wmanager-agent, nothing (lib\Common.ps1): the settings and the content are the company's state's
+if (-not (Test-WmAgentMode)) { exit 0 }
+$config = @{}
 
 # No lock: the scheduled update may hold it for long, and these only read the verified copy (lib\Managed.ps1)
 Initialize-WmLog 'logon' -Daily

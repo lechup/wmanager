@@ -195,21 +195,12 @@ Describe 'Add-WmScriptSecrets' {
     }
 }
 
-Describe 'Test-WmManagementConfig and the secrets' {
-    It 'stops provisioning on Secrets the computers could not use' {
-        Mock Get-WmManagementSettings { @{ Agent = $true } }
-        Mock Write-WmLog { }
-        $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid }; Secrets = @{ A = '' } }
-        { Test-WmManagementConfig -Config $cfg -ConfigDir 'C:\cfg' } | Should -Throw '*value of A*'
-        $cfg.Secrets = @{ A = 'x' }
-        { Test-WmManagementConfig -Config $cfg -ConfigDir 'C:\cfg' } | Should -Not -Throw
-    }
-}
-
 Describe 'Invoke-WmLogonScripts' {
     BeforeAll {
-        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
+        # computer)
         Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
+        Mock Get-WmSecrets { $s = $Config['Secrets']; if ($s -is [hashtable]) { $s } else { @{} } }
         # lib\UserSession.ps1 (Windows API, SYSTEM) is replaced by mocks; these stand in so they can be mocked
         function Get-WmUserSessions { }
         function Invoke-WmUserScript { param([int]$SessionId, [string]$File, [hashtable]$Environment, [int]$TimeoutMinutes) }
@@ -342,8 +333,10 @@ Describe 'Invoke-WmLogonScripts' {
 
 Describe 'Invoke-WmStartupScripts' {
     BeforeAll {
-        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
+        # computer)
         Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
+        Mock Get-WmSecrets { $s = $Config['Secrets']; if ($s -is [hashtable]) { $s } else { @{} } }
         $script:WmManagedDir = Join-Path $TestDrive 'managed-startup'
         $script:WmStartupDir = Join-Path $TestDrive 'startup'
         $script:WmStartupServed = Join-Path $TestDrive 'startup-served.txt'
@@ -460,8 +453,10 @@ Describe 'Invoke-WmStartupScripts' {
 
 Describe 'scripts and jobs that run as the user' {
     BeforeAll {
-        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
+        # computer)
         Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
+        Mock Get-WmSecrets { $s = $Config['Secrets']; if ($s -is [hashtable]) { $s } else { @{} } }
         function Get-WmUserSessions { }
         function Invoke-WmUserScript { param([int]$SessionId, [string]$File, [hashtable]$Environment, [int]$TimeoutMinutes) }
         $script:WmManagedDir = Join-Path $TestDrive 'managed'
@@ -617,10 +612,11 @@ Describe 'scripts and jobs that run as the user' {
     }
 }
 
-Describe 'Get-WmRequirements without a management source' {
+Describe 'Get-WmRequirements' {
     It 'returns a flat list, not a list nested in an array' {
-        Mock Get-WmRequirementsText { "vlc`n7zip" }
-        $r = Get-WmRequirements -Config @{} -BaseDir 'C:\x'
+        Mock Test-WmAgentWaiting { $false }
+        Mock Get-WmManagedContent { [pscustomobject]@{ Requirements = (ConvertFrom-WmRequirements -Text "vlc`n7zip") } }
+        $r = Get-WmRequirements -Config @{}
         $r.Count | Should -Be 2
         $r[0].Name | Should -Be 'vlc'
         $r[0].Pinned | Should -BeFalse
@@ -775,8 +771,10 @@ Describe 'Get-WmEventSpecs' {
 
 Describe 'Event scripts' {
     BeforeAll {
-        # The management settings as the test's configuration gives them (the agent's state's, on a computer)
+        # The management settings and the secrets as the test's configuration gives them (the agent's state's, on a
+        # computer)
         Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
+        Mock Get-WmSecrets { $s = $Config['Secrets']; if ($s -is [hashtable]) { $s } else { @{} } }
         $script:WmManagedDir = Join-Path $TestDrive 'managed-events'
         $script:WmEventsDir = Join-Path $TestDrive 'events'
         $script:WmEventsState = Join-Path $TestDrive 'events-state.txt'
@@ -984,7 +982,6 @@ Describe 'The state wmanager-agent applied' {
         $m.ScriptTimeoutMinutes | Should -Be 7
         $m.JobTimeoutMinutes | Should -Be 3
         $m.Source | Should -BeNullOrEmpty
-        { Test-WmManagementConfig -Config @{} -ConfigDir $TestDrive } | Should -Not -Throw
     }
 
     It 'runs the content of the agent''s view: its groups in order, the lists merged, the files under the copy''s files\' {
@@ -1039,7 +1036,7 @@ Describe 'The state wmanager-agent applied' {
         Mock Invoke-WmScriptProcess { [pscustomobject]@{ ExitCode = 0; Output = ''; Errors = '' } }
         # No content at all, rather than an empty one
         { Get-WmManagedContent -Config @{} } | Should -Throw 'wmanager-agent has applied no state*'
-        (Get-WmRequirements -Config @{} -BaseDir $TestDrive).Count | Should -Be 0   # one list, as its callers take it
+        (Get-WmRequirements -Config @{}).Count | Should -Be 0   # one list, as its callers take it
         Invoke-WmGroupScripts -Config @{}
         (Read-WmTabState $script:WmScriptsState).Count | Should -Be 1   # the scripts done aren't forgotten
         Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
@@ -1099,13 +1096,13 @@ Describe 'The state wmanager-agent applied' {
         Use-WmAgentConfig $live -LiveOnly
         $live.UpdateTime | Should -Be '06:00'
         $script:log | Should -Contain 'wmanager-agent''s copy has no state now: the settings of the state applied last are used.'
-        # Before any state: the configuration's own, said so
+        # Before any state: the defaults, said so
         Remove-Item -LiteralPath $script:WmAgentSettingsFile
         Remove-Item -LiteralPath (Join-Path $script:WmManagedDir 'state.json')
         $own = @{ UpdateTime = '06:00' }
         Use-WmAgentConfig $own
         $own.Keys.Count | Should -Be 1
-        $script:log | Should -Contain 'No state of the company yet: the configuration''s settings are used until one comes.'
+        $script:log | Should -Contain 'No state of the company yet: the defaults are used until one comes.'
     }
 
     It 'says a source''s password the computer hasn''t' {
@@ -1172,7 +1169,7 @@ Describe 'The state wmanager-agent applied' {
         } finally { $script:WmLogBuffer = $saved }
     }
 
-    It 'leaves a computer without the agent to its configuration' {
+    It 'reads nothing on a computer without the agent' {
         Mock Test-WmAgentMode { $false }
         $own = @{ UpdateTime = '06:00' }
         Use-WmAgentConfig $own

@@ -52,10 +52,6 @@ if (-not $lock) { Write-Host (Get-WmText 'restore.lock_busy') -ForegroundColor R
 
 Initialize-WmLog 'restore'
 $config = @{}
-$configFile = Join-Path $script:WmRoot 'provision.config.psd1'
-if (Test-Path -LiteralPath $configFile) {
-    try { $config = Import-WmConfig $configFile } catch { }
-}
 # Read and confirm before anything changes
 try {
     $journal = @(Read-WmJournal)
@@ -140,14 +136,6 @@ try {
         } else {
             $tasksOff = $false
             Write-WmLog -Key 'restore.tasks_kept' -Level warn
-        }
-    }
-    if ($tasksOff) {
-        try {
-            $n = Remove-WmSigningCertificates
-            if ($n -gt 0) { Write-WmLog -Key 'restore.certificate_removed' -Arguments @($n) }
-        } catch {
-            Write-WmLog -Key 'restore.certificate_remove_failed' -Arguments @(Get-WmErrorText $_) -Level warn
         }
     }
 } catch {

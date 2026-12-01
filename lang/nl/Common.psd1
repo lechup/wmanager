@@ -19,11 +19,6 @@
     'step.group_scripts'            = 'Groepsscripts'
     'step.notify_settings'          = 'Instellingen voor meldingen'
 
-    'common.config_missing'         = 'Configuratiebestand niet gevonden: {0}'
-    'common.mgmt_source_https'      = "Management.Source: alleen een https://-adres is toegestaan ('{0}')"
-    'common.mgmt_source_full_path'  = "Management.Source: geef de map op als volledig pad ('{0}')"
-    'common.mgmt_source_id'         = 'Management.SourceId: bron-ID ontbreekt of is ongeldig (tools/publish.sh schrijft deze naar source-id.txt)'
-    'common.mgmt_certificate_name'  = "Management.Certificate: alleen een bestandsnaam naast het configuratiebestand, zonder pad ('{0}')"
     'common.step_failed'            = "Stap '{0}' gestopt: {1}"
     'common.registry_hive_unsupported' = 'Niet-ondersteunde registercomponent: {0}'
     'common.journal_not_saved'      = 'Wijzigingsjournaal: de status van {0} is niet opgeslagen (herstellen maakt dit niet ongedaan): {1}'
@@ -41,17 +36,10 @@
     'common.icacls_reset_failed'    = 'icacls /reset retourneerde {0} voor {1}'
     'common.acl_extra_access'       = 'ook anderen hebben toegang: {0}'
     'common.secure_failed'          = 'Kan {0} niet beveiligen: {1}'
-    'common.loki_rejected'          = 'Loki heeft {0} geweigerd (HTTP {1}), verplaatst naar outbox\rejected: {2}'
-    'common.loki_send_failed'       = 'Verzenden naar Loki is mislukt ({0}), nieuwe poging bij de volgende uitvoering: {1}'
     'common.answer_yes_no'        = 'Antwoord met j of n.'
     'common.unknown_language'     = 'Onbekende taal ''{0}''; {1} wordt gebruikt. Beschikbaar: {2}.'
     'common.timed_out'            = 'geen resultaat na {0} s; wachten gestopt'
 
-    'common.company_question'       = 'Deze map bevat de configuraties van meerdere bedrijven. Voor welk bedrijf is deze computer?'
-    'common.company_prompt'         = 'Bedrijf (nummer of naam)'
-    'common.company_unknown'        = 'Typ een nummer van 1 tot {0}, of de naam van het bedrijf.'
-    'common.company_config'         = 'Configuratie van {0}: {1}'
-    'common.company_no_console'     = '{0} bevat de configuraties van meerdere bedrijven en er is niemand aan de console om er een te kiezen; geef die op met -ConfigPath.'
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
     'step.accounts'                              = 'Accounts'

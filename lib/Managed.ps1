@@ -8,7 +8,6 @@
 #   groups/<group>/startup/*.ps1           run as SYSTEM at every start of the computer (Invoke-Startup.ps1)
 #   groups/<group>/events/*.ps1            run as SYSTEM when the events they name happen (Invoke-Event.ps1)
 #   groups/<group>/...                     any other files the scripts use
-# The serverless mode's signed management source is gone (stage 7b).
 
 . (Join-Path $PSScriptRoot 'Groups.ps1')   # content checks without system dependencies
 . (Join-Path $PSScriptRoot 'UserSession.ps1')   # scripts and jobs run in a person's session
@@ -16,7 +15,6 @@
 $script:WmScriptsState      = Join-Path $script:WmStateDir 'scripts-done.txt'
 $script:WmScriptsFailed     = Join-Path $script:WmStateDir 'scripts-failed.txt'   # path -> hash|time of the last failure
 $script:WmJobsState         = Join-Path $script:WmStateDir 'jobs-state.txt'
-$script:WmCertFriendlyName  = 'wmanager-signing'   # the certificate the serverless mode added to the root store (Restore-Backup removes it)
 $script:WmManaged           = $null                # content resolved in this run (Get-WmManagedContent)
 $script:WmManagedError      = $null
 $script:WmManagedQuiet      = $false               # the hourly job run logs only warnings and errors
@@ -97,43 +95,11 @@ function Test-WmJobDue {
 }
 
 # ---------------------------------------------------------------------------
-# Signing certificate
-# ---------------------------------------------------------------------------
-
-# --- Key change ---------------------------------------------------------------------------------------------------
-# The source names its next signing certificate in next-certificate.cer while it is still signed with the current
-# key; a computer that reads it (in a copy signed with a key it trusts) keeps it in state\signing-next.cer and trusts
-# both. When the source comes signed with the next certificate, that one becomes the computer's own: it replaces the
-# certificate file next to the installed configuration, and the old one leaves the root store. A source that no
-# longer names it (a key change called off) makes the computer forget it. tools/wm.ps1 rotate-key does the other side.
-
-$script:WmNextCertName = 'next-certificate.cer'
-$script:WmNextCertFile = Join-Path $script:WmStateDir 'signing-next.cer'
-$script:WmCertCurrent = ''
-$script:WmCertNext = ''
-
-# Removes the certificates wmanager added to the root store, and forgets a next certificate. Returns how many.
-function Remove-WmSigningCertificates {
-    Remove-Item -LiteralPath $script:WmNextCertFile -Force -ErrorAction SilentlyContinue
-    $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
-    $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-    $n = 0
-    try {
-        foreach ($c in @($store.Certificates)) {
-            if ($c.FriendlyName -eq $script:WmCertFriendlyName) { $store.Remove($c); $n++ }
-        }
-    } finally {
-        $store.Close()
-    }
-    return $n
-}
-
-# ---------------------------------------------------------------------------
 # Fetching
 # ---------------------------------------------------------------------------
 
-# The content of this computer: the state wmanager-agent applied (Resolve-WmAgentContent); the management source of
-# today's serverless mode is gone (stage 7b). -CachedOnly is kept for its callers: the agent's copy is always local.
+# The content of this computer: the state wmanager-agent applied (Resolve-WmAgentContent). -CachedOnly is kept for
+# its callers: the agent's copy is always local.
 function Resolve-WmManagedContent {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [switch]$CachedOnly)
     if (-not (Get-WmManagementSettings $Config)) { throw (New-WmError 'managed.no_source') }
@@ -221,31 +187,15 @@ function Get-WmManagedContent {
     }
 }
 
-# The package list for this run: from the management source when one is configured, otherwise from
-# ReqsSources ($BaseDir resolves their relative paths).
+# The package list for this run: the common list and the computer's groups' lists of the state the agent applied.
 function Get-WmRequirements {
-    param([Parameter(Mandatory = $true)][hashtable]$Config, [Parameter(Mandatory = $true)][string]$BaseDir)
-    if (Get-WmManagementSettings $Config) {
-        if (Test-WmAgentWaiting) {
-            # Nothing installed or upgraded until the state comes (nothing is removed either way)
-            Write-WmLog -Key 'managed.agent_waiting' -Level warn
-            return ,@()
-        }
-        return ,@((Get-WmManagedContent -Config $Config).Requirements)
+    param([Parameter(Mandatory = $true)][hashtable]$Config)
+    if (Test-WmAgentWaiting) {
+        # Nothing installed or upgraded until the state comes (nothing is removed either way)
+        Write-WmLog -Key 'managed.agent_waiting' -Level warn
+        return ,@()
     }
-    # Not @(...): the parser already returns the list as one object, and @() would nest it in another array
-    $items = ConvertFrom-WmRequirements -Text (Get-WmRequirementsText -Config $Config -BaseDir $BaseDir)
-    return ,$items
-}
-
-# Checked before provisioning changes anything: settings, the secrets for scripts and the certificate next to the
-# config ($ConfigDir). The log file isn't open yet, so it doesn't warn of the certificate's expiry: reading the
-# source does, in the log.
-function Test-WmManagementConfig {
-    param([Parameter(Mandatory = $true)][hashtable]$Config, [Parameter(Mandatory = $true)][string]$ConfigDir)
-    $settings = Get-WmManagementSettings $Config
-    if (-not $settings) { return }
-    $null = Get-WmSecrets $Config
+    return ,@((Get-WmManagedContent -Config $Config).Requirements)
 }
 
 # ---------------------------------------------------------------------------

@@ -1,9 +1,9 @@
 ﻿# Scheduled package update, debloat and group scripts (wmanager-Update task, SYSTEM account, every day by default).
 # With -OnlyIfPending (wmanager-Retry task at sign-in): runs only when something was deferred.
-# When the management source names another wmanager version (version.psd1), a full run first switches to it
-# (lib\SelfUpdate.ps1): it unpacks that release and hands over to its Update-Packages.ps1 -SelfInstall, which
-# copies the new version into the installed folder and does the run. Keep -SelfInstall in every later version:
-# the version before it calls it.
+# When the company's state names another wmanager version for this computer, a full run first switches to it
+# (lib\SelfUpdate.ps1): it unpacks the release wmanager-agent fetched and checked, and hands over to its
+# Update-Packages.ps1 -SelfInstall, which copies the new version into the installed folder and does the run. Keep
+# -SelfInstall in every later version: the version before it calls it.
 [CmdletBinding()]
 param([switch]$OnlyIfPending, [switch]$SelfInstall, [string]$Lang)
 
@@ -38,11 +38,9 @@ if ($OnlyIfPending -and -not $SelfInstall) {
     if ($marks -contains 'full' -or $marks -contains 'offline') { $fullRun = $true }
 }
 
-# -SelfInstall runs from the unpacked new version; the configuration (and the base of relative ReqsSources) is the
-# installed one
-$base = $here
-if ($SelfInstall) { $base = $script:WmRoot }
-$config = Import-WmConfig (Join-Path $base 'provision.config.psd1')
+# Without wmanager-agent, nothing (lib\Common.ps1): the settings and the package lists are the company's state's
+if (-not (Test-WmAgentMode)) { exit 0 }
+$config = @{}
 $job = 'update'
 if (-not $fullRun) { $job = 'retry' }
 
@@ -58,7 +56,7 @@ if (-not $lock) {
 }
 
 Initialize-WmLog $job
-# On a computer with wmanager-agent, the settings of the company's state
+# The settings of the company's state
 Use-WmAgentConfig $config
 Write-WmLog -Key 'update.start' -Arguments @((Get-WmName), $job, $script:WmHostName)
 
@@ -84,7 +82,7 @@ if ($unreachable.Count -gt 0) {
     exit 0
 }
 
-# Another wmanager version named by the management source: hand the run over to it. When it doesn't install itself,
+# Another wmanager version named by the company's state: hand the run over to it. When it doesn't install itself,
 # this run goes on with the version already installed, and the next scheduled update tries again.
 if ($fullRun -and -not $SelfInstall) {
     $release = Get-WmSelfUpdateRelease -Config $config
@@ -117,7 +115,7 @@ try {
     $script:WmDeferred = $null
     if (Invoke-WmStep 'step.chocolatey' { Install-WmChocolatey -Config $config }) {
         $null = Invoke-WmStep 'step.packages' {
-            $reqs = Get-WmRequirements -Config $config -BaseDir $base
+            $reqs = Get-WmRequirements -Config $config
             $script:WmDeferred = Sync-WmPackages -Requirements $reqs -Upgrade `
                                     -SkipRunning:([bool](Get-WmSetting $config 'SkipRunningPackages' $true)) `
                                     -ProcessMap (Get-WmSetting $config 'RunningProcessMap' @{})
@@ -144,11 +142,9 @@ try {
         # run would mean twice a day), and not at sign-in
         $null = Invoke-WmStep 'step.group_scripts' { Invoke-WmGroupScripts -Config $config -RetryFailedAfterHours 20 }
         $null = Invoke-WmStep 'step.schedule' { Update-WmTaskSchedule -Config $config }
-        if (Test-WmAgentMode) {
-            # The state's default browser may change: set at provisioning from the configuration, here from the state
-            $null = Invoke-WmStep 'step.default_browser' { Set-WmDefaultBrowser -Config $config }
-            $null = Invoke-WmStep 'step.notify_settings' { Write-WmPublicState -Config $config }
-        }
+        # The state's default browser may change
+        $null = Invoke-WmStep 'step.default_browser' { Set-WmDefaultBrowser -Config $config }
+        $null = Invoke-WmStep 'step.notify_settings' { Write-WmPublicState -Config $config }
     }
 
     if ($script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or (Test-WmPendingReboot)) {

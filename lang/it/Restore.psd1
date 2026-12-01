@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Vuoi disattivare le attività di wmanager? Altrimenti l''aggiornamento pianificato rimuoverà di nuovo le app e modificherà le impostazioni.'
     'restore.tasks_disabled'            = 'Attività di wmanager disattivate ({0}).'
     'restore.tasks_kept'                = 'Le attività di wmanager restano attive; l''aggiornamento pianificato applicherà di nuovo le impostazioni.'
-    'restore.certificate_removed'       = 'Certificato di firma di wmanager rimosso dall''archivio dei certificati attendibili ({0}).'
-    'restore.certificate_remove_failed' = 'Impossibile rimuovere il certificato di firma di wmanager dall''archivio dei certificati attendibili: {0}'
     'restore.stopped'                   = 'Ripristino interrotto: {0}'
     'restore.summary'                   = 'Fatto: {0} avvisi, {1} errori. Log: {2}'
     'restore.finished_with_errors'      = 'Ripristino terminato con errori. Controlla il log qui sopra.'

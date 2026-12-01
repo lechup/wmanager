@@ -15,7 +15,7 @@
 #   tests/vm/vm.sh ssh <vm> [command]                  PowerShell over SSH as "tester" (administrator)
 #   tests/vm/vm.sh copy <vm> <local-path> <win-path>   copy files into the machine (scp -r)
 #   tests/vm/vm.sh copyout <vm> <win-path> <local-path>  copy a file out of the machine (scp)
-#   tests/vm/vm.sh deploy <vm> [config.psd1]           working tree of the repo + configuration -> C:\wmanager
+#   tests/vm/vm.sh deploy <vm>                         working tree of the repo -> C:\wmanager
 #   tests/vm/vm.sh run <vm> <script.ps1> [params]      run a script from C:\wmanager, e.g. Provision.ps1 -ComputerName X
 #   tests/vm/vm.sh screenshot <vm> <file.png>          what the screen shows now
 #   tests/vm/vm.sh snapshot <vm> <name>                save the state of a stopped machine (disk, UEFI, TPM)
@@ -343,28 +343,24 @@ cmd_copy() {
     scp -q -r "${ssh_opts[@]}" -P "$ssh_port" "$2" "tester@127.0.0.1:$3"
 }
 
-# The working tree of the repository (tracked and new files, uncommitted changes included, without tests/) and a
-# configuration go to C:\wmanager; the folder is replaced. The configuration defaults to the example (no tokens);
-# .cer files next to the given configuration go along (the management source certificate).
+# The working tree of the repository (tracked and new files, uncommitted changes included, without tests/) goes to
+# C:\wmanager; the folder is replaced.
 cmd_deploy() {
     vm_conf "$1"
-    local config=${2:-$repo/provision.config.example.psd1} stage f cer
-    [[ -f $config ]] || die "configuration file $config not found"
+    local stage f
     stage=$(mktemp -d)
-    trap "rm -rf $(printf '%q' "$stage")" EXIT   # also when ssh or scp fails: the copy holds the configuration
+    trap "rm -rf $(printf '%q' "$stage")" EXIT
     mkdir "$stage/wmanager"
     while IFS= read -r -d '' f; do
         [[ $f == tests/* || ! -f $repo/$f ]] && continue
         mkdir -p "$stage/wmanager/$(dirname "$f")"
         cp "$repo/$f" "$stage/wmanager/$f"
     done < <(git -C "$repo" ls-files -z --cached --others --exclude-standard)
-    cp "$config" "$stage/wmanager/provision.config.psd1"
-    for cer in "$(dirname "$config")"/*.cer; do [[ -f $cer ]] && cp "$cer" "$stage/wmanager/"; done
     set_ssh_opts
     ssh "${ssh_opts[@]}" -p "$ssh_port" tester@127.0.0.1 \
         'if (Test-Path C:\wmanager) { Remove-Item C:\wmanager -Recurse -Force }' </dev/null
     scp -q -r "${ssh_opts[@]}" -P "$ssh_port" "$stage/wmanager" "tester@127.0.0.1:C:/"
-    echo "Machine $1: wmanager in C:\wmanager (configuration: $config)."
+    echo "Machine $1: wmanager in C:\wmanager."
 }
 
 # Runs a wmanager script from C:\wmanager as administrator over SSH (no console: default answers, as in a scheduled
@@ -455,7 +451,7 @@ case $cmd in
     ssh)        [[ $# -ge 1 ]] || die "usage: $0 ssh <vm> [command]"; cmd_ssh "$@" ;;
     copy)       [[ $# -eq 3 ]] || die "usage: $0 copy <vm> <local-path> <win-path>"; cmd_copy "$@" ;;
     copyout)    [[ $# -eq 3 ]] || die "usage: $0 copyout <vm> <win-path> <local-path>"; cmd_copyout "$@" ;;
-    deploy)     [[ $# -ge 1 && $# -le 2 ]] || die "usage: $0 deploy <vm> [provision.config.psd1]"; cmd_deploy "$@" ;;
+    deploy)     [[ $# -eq 1 ]] || die "usage: $0 deploy <vm>"; cmd_deploy "$@" ;;
     run)        [[ $# -ge 2 ]] || die "usage: $0 run <vm> <script.ps1> [params]"; cmd_run "$@" ;;
     screenshot) [[ $# -eq 2 ]] || die "usage: $0 screenshot <vm> <file.png>"; cmd_screenshot "$@" ;;
     snapshot)   [[ $# -eq 2 ]] || die "usage: $0 snapshot <vm> <name>"; cmd_snapshot "$@" ;;

@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'Zakázat úlohy wmanager? Jinak plánovaná aktualizace znovu odebere aplikace a změní nastavení.'
     'restore.tasks_disabled'            = 'Úlohy wmanager zakázány ({0}).'
     'restore.tasks_kept'                = 'Úlohy wmanager zůstávají povolené; plánovaná aktualizace nastavení znovu použije.'
-    'restore.certificate_removed'       = 'Podpisový certifikát wmanager odebrán z důvěryhodného úložiště ({0}).'
-    'restore.certificate_remove_failed' = 'Nepodařilo se odebrat podpisový certifikát wmanager z důvěryhodného úložiště: {0}'
     'restore.stopped'                   = 'Obnovení přerušeno: {0}'
     'restore.summary'                   = 'Hotovo. Upozornění: {0}, chyby: {1}. Protokol: {2}'
     'restore.finished_with_errors'      = 'Obnovení skončilo s chybami. Zkontrolujte protokol výše.'

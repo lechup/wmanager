@@ -14,8 +14,6 @@
     'restore.confirm_disable_tasks'     = 'De wmanager-taken uitschakelen? Anders verwijdert de geplande update de apps weer en wijzigt hij de instellingen opnieuw.'
     'restore.tasks_disabled'            = 'wmanager-taken uitgeschakeld ({0}).'
     'restore.tasks_kept'                = 'De wmanager-taken blijven ingeschakeld; de geplande update past de instellingen opnieuw toe.'
-    'restore.certificate_removed'       = 'Ondertekeningscertificaat van wmanager verwijderd uit het vertrouwde certificaatarchief ({0}).'
-    'restore.certificate_remove_failed' = 'Kan het ondertekeningscertificaat van wmanager niet verwijderen uit het vertrouwde certificaatarchief: {0}'
     'restore.stopped'                   = 'Herstel gestopt: {0}'
     'restore.summary'                   = 'Klaar: {0} waarschuwingen, {1} fouten. Logboek: {2}'
     'restore.finished_with_errors'      = 'Herstel voltooid met fouten. Controleer het logboek hierboven.'

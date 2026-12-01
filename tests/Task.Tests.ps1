@@ -22,9 +22,8 @@ Describe 'New-WmUpdateTrigger' {
         ([datetime]$t.StartBoundary).ToString('HH:mm') | Should -Be '07:30'
     }
 
-    It 'gets every day from the example configuration' {
-        $example = Import-PowerShellDataFile (Join-Path $root 'provision.config.example.psd1')
-        [int](New-WmUpdateTrigger $example).DaysOfWeek | Should -Be 127
+    It 'gets every day without the setting' {
+        [int](New-WmUpdateTrigger @{}).DaysOfWeek | Should -Be 127
     }
 
     It 'keeps its time in local time, without a UTC offset (which would move it an hour when the clocks change)' {

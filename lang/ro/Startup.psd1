@@ -7,5 +7,5 @@
     'startup.script_not_run'     = '{0}: nu a rulat: {1}.'
     'startup.run_failed'         = 'Scripturile de pornire s-au oprit: {0}'
     'startup.script_restart'     = '{0}: gata; cere o repornire, care nu se face la pornire.'
-    'startup.no_copy'            = 'Nicio copie verificată a sursei: scripturile de pornire nu au rulat.'
+    'startup.no_copy'            = 'Nicio stare a companiei de la wmanager-agent: scripturile de pornire nu au rulat.'
 }

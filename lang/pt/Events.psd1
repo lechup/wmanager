@@ -7,7 +7,7 @@
     'events.script_not_run'    = '{0}: não foi executado: {1}.'
     'events.script_restart'    = '{0}: feito; pede um reinício, que não é feito por um evento.'
     'events.run_failed'        = 'O script de evento {0} parou: {1}'
-    'events.no_copy'           = 'Não há cópia verificada da fonte: o script de evento {0} não foi executado.'
+    'events.no_copy'           = 'Não há estado da empresa do wmanager-agent: o script de evento {0} não foi executado.'
     'events.busy'              = 'O script de evento {0} não foi executado: outro ainda estava a correr após {1} min.'
     'events.not_here'          = '{0}: já não é um script de evento deste computador; a próxima execução horária remove as suas tarefas.'
     'events.changed'           = '{0}: os seus eventos mudaram; a próxima execução horária cria as suas tarefas de novo.'
