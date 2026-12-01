@@ -71,6 +71,16 @@ POST /api/agent/v1/enroll
 - An administrator removes a computer on the company's page: it can't ask for anything any more, and enrolls again
   only with a valid token. A computer that came with a token that may have leaked: end the token too.
 
+### Provisioning
+
+Stage 7a (architecture step 5, decided 2026-12-01). Once the service is installed, the installer provisions the
+computer in the same console: it waits (10 minutes at most) until the service has applied the company's state and
+fetched the payload's ZIP of the version the state names, checked three ways ([Updates](#updates)), then unpacks it
+in the agent's folder and runs its `Provision.ps1` (the computer's name, the language), which copies itself into
+`C:\ProgramData\wmanager` and asks what it asks, as it did from a USB drive. A state that names no files of its
+version stops it, saying to name a release the server keeps on the panel's version page and sign the next state;
+`wmanager-agent provision` (as an administrator) runs it again later, or again on a computer provisioned before.
+
 ## Every request after it
 
 Each request carries the computer's signature:

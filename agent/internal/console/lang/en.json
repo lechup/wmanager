@@ -33,6 +33,10 @@
  "key.software": "This computer has no TPM that can be used: its key is kept by Windows in software, where its administrators can reach it.",
  "key.tpm": "The computer's key is made in its TPM (%s) and never leaves it.",
  "press.enter": "Press Enter to close.",
+ "provision.nofiles": "The company's state names no files of wmanager's version %s (the server doesn't keep its release): on the panel's version page name a release the server keeps, sign the next state, then run wmanager-agent provision.",
+ "provision.running": "Provisioning with wmanager %s, checked against the company's signed state:",
+ "provision.timeout": "The company's state or its wmanager version didn't come within 10 minutes (%s): run wmanager-agent provision again later.",
+ "provision.waiting": "Waiting for the company's state and its wmanager version, checked (a few minutes at most)...",
  "service.installed": "The service %s is installed and running: the computer now waits for its company's state.",
  "status.enrolled": "Enrolled as %s (id %s) in the company %s, on %s.",
  "status.held": "Admin lists held: %d. State held: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "Nothing was removed.",
  "uninstall.confirm": "Remove wmanager-agent from this computer: its service, its key and its folder? It will have to be enrolled again. Type %s to remove it:",
  "uninstall.done": "Removed. Remove the computer on the company's page too.",
- "usage": "Usage: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server address] [-lang code]",
+ "usage": "Usage: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server address] [-lang code]",
  "word.y": "y",
  "word.yes": "yes"
 }

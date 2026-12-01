@@ -33,6 +33,10 @@
  "key.software": "Questo computer non ha un TPM utilizzabile: la sua chiave è conservata da Windows via software, dove i suoi amministratori possono raggiungerla.",
  "key.tpm": "La chiave del computer viene creata nel suo TPM (%s) e non lo lascia mai.",
  "press.enter": "Premi Invio per chiudere.",
+ "provision.nofiles": "Lo stato dell'azienda non indica file della versione di wmanager %s (il server non ha il suo rilascio): nella pagina della versione del pannello indica un rilascio che il server ha, firma lo stato successivo, poi esegui wmanager-agent provision.",
+ "provision.running": "Preparazione con wmanager %s, controllato con lo stato firmato dell'azienda:",
+ "provision.timeout": "Lo stato dell'azienda o la sua versione di wmanager non è arrivato entro 10 minuti (%s): esegui di nuovo wmanager-agent provision più tardi.",
+ "provision.waiting": "In attesa dello stato dell'azienda e della sua versione di wmanager, controllata (al massimo qualche minuto)...",
  "service.installed": "Il servizio %s è installato e in esecuzione: il computer ora attende lo stato della sua azienda.",
  "status.enrolled": "Registrato come %s (identificativo %s) nell'azienda %s, su %s.",
  "status.held": "Liste di amministratori: %d. Stato: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "Non è stato rimosso nulla.",
  "uninstall.confirm": "Rimuovere wmanager-agent da questo computer: il suo servizio, la sua chiave e la sua cartella? Andrà registrato di nuovo. Digita %s per rimuoverlo:",
  "uninstall.done": "Rimosso. Rimuovi il computer anche nella pagina dell'azienda.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server indirizzo] [-lang codice]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server indirizzo] [-lang codice]",
  "word.y": "s",
  "word.yes": "sì"
 }

@@ -2,6 +2,8 @@
 //
 //	wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 //	wmanager-agent status        what the computer is enrolled as, and the service's state
+//	wmanager-agent provision     provision the computer (as an administrator): the payload of the state's version,
+//	                             its Provision.ps1 in this console (enroll runs it at its end)
 //	wmanager-agent isolation off lift the computer's isolation (as an administrator): the firewall as it was
 //	wmanager-agent isolation status  whether the computer is isolated
 //	wmanager-agent uninstall     remove the service, the computer's key and the agent's folder (the isolation lifted)
@@ -17,7 +19,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -97,6 +101,12 @@ func run(c *console.Console, cmd, server string, withSecrets bool) int {
 			return 1
 		}
 		return 0
+	case "provision":
+		name := ""
+		if id, err := agent.ReadIdentity(dir); err == nil {
+			name = id.Name
+		}
+		return provisionCmd(c, dir, name)
 	case "isolation off":
 		return isolationOff(c)
 	case "isolation status", "isolation ":
@@ -214,7 +224,69 @@ func enrollCmd(c *console.Console, dir, server string) int {
 		c.Say("err.generic", err.Error())
 		return 1
 	}
-	return install(c, self)
+	if code := install(c, self); code != 0 {
+		return code
+	}
+	// Then the computer is provisioned, in this console (architecture step 5)
+	id, err := agent.ReadIdentity(dir)
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	return provisionCmd(c, dir, id.Name)
+}
+
+// provisionCmd provisions the computer (stage 7a, decided 2026-12-01): once the service has applied the company's
+// state and fetched its version's payload, checked three ways (10 minutes at most), the payload is unpacked in the
+// agent's folder and its Provision.ps1 runs in this console. A state that names no files of its version stops it.
+func provisionCmd(c *console.Console, dir, name string) int {
+	if !elevated(c) {
+		return 1
+	}
+	managed, err := winagent.ManagedFolder()
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	c.Say("provision.waiting")
+	var cp *agent.Copy
+	for deadline := time.Now().Add(10 * time.Minute); ; time.Sleep(3 * time.Second) {
+		err = winagent.CheckFolder(dir)
+		if err == nil {
+			err = winagent.CheckCopy(managed)
+		}
+		if err == nil {
+			cp, err = agent.Verify(dir, managed)
+		}
+		if err == nil && cp.ReleaseZip != "" {
+			break
+		}
+		if err == nil && cp.Version.Files[agent.ReleaseZip(cp.Version.Name)] == "" {
+			c.Say("provision.nofiles", show.Visible(cp.Version.Name))
+			return 1
+		}
+		if time.Now().After(deadline) {
+			why := "the payload isn't fetched yet"
+			if err != nil {
+				why = err.Error()
+			}
+			c.Say("provision.timeout", show.Clip(why, 300))
+			return 1
+		}
+	}
+	dest := filepath.Join(filepath.Dir(cp.ReleaseZip), "unpacked")
+	if err := winagent.Unpack(cp.ReleaseZip, dest); err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	defer os.RemoveAll(dest)
+	c.Say("provision.running", show.Visible(cp.Version.Name))
+	code, err := winagent.RunProvision(dest, name, string(c.Lang))
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	return code
 }
 
 func install(c *console.Console, self *os.File) int {

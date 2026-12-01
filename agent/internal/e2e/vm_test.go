@@ -131,14 +131,35 @@ func TestOnWindowsVM(t *testing.T) {
 			if (Test-Path $p) { 'yes' | & $p uninstall -lang en }`).Run()
 	})
 
+	// The company's first state, before the computer is enrolled: its version's payload is a release the server
+	// keeps (here one whose Provision.ps1 only says it ran), which the installer provisions the computer with (7a)
+	var stub bytes.Buffer
+	zw := zip.NewWriter(&stub)
+	pw, _ := zw.Create("wmanager/Provision.ps1")
+	pw.Write([]byte("param([string]$ComputerName, [string]$Lang)\r\n\"provisioned name=$ComputerName lang=$Lang\" | Set-Content C:\\wmtest\\provisioned.txt\r\nexit 0\r\n"))
+	zw.Close()
+	stubRel, stubCert := srv.ReleaseOf("v0.9.0", []byte("MZ not taken: the state names no agent"), stub.Bytes())
+	stubZipHash := sha256.Sum256(stubRel["wmanager-v0.9.0.zip"])
+	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
+		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 1, Server: srv.URL,
+		Release: stubCert, Settings: verify.DefaultSettings(), Computers: []verify.Computer{}, Files: map[string]string{},
+		Version: verify.Version{Name: "v0.9.0", Files: map[string]string{"wmanager-v0.9.0.zip": hex.EncodeToString(stubZipHash[:])}},
+		Secrets: map[string]string{}})
+	st, _ := key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(admin, company, st)
+
 	// Enrolled at the console, its key in the TPM, the service installed as SYSTEM
 	out := ssh(`Get-Content C:\wmtest\answers.txt | & C:\wmtest\wmanager-agent.exe enroll -lang en -server ` + srv.URL + `; Remove-Item C:\wmtest\answers.txt; "exit $LASTEXITCODE"`)
 	t.Log(out)
 	for _, want := range []string{"says the token is for the company Acme", "The fingerprint matches", "made in its TPM",
-		"Its id begins with", "The service wmanager is installed and running", "exit 0"} {
+		"Its id begins with", "The service wmanager is installed and running", "Provisioning with wmanager v0.9.0", "exit 0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("enrolling: no %q", want)
 		}
+	}
+	// ... and provisioned in the same console, with the payload the state names
+	if got := ssh(`Get-Content C:\wmtest\provisioned.txt; Remove-Item C:\wmtest\provisioned.txt`); !strings.Contains(got, "provisioned name=VM-E2E lang=en") {
+		t.Fatalf("provisioned: %q", got)
 	}
 	if got := ssh(`(Get-CimInstance Win32_Service -Filter "Name='wmanager'").StartName`); !strings.Contains(got, "LocalSystem") {
 		t.Fatalf("the service runs as %q", got)
@@ -161,13 +182,7 @@ func TestOnWindowsVM(t *testing.T) {
 		}
 	}
 
-	// A state kept on the server reaches the service
-	raw, _ = verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
-		Company: hex.EncodeToString(func() []byte { h := first.Hash(); return h[:] }()), Admins: 1, Serial: 1, Server: srv.URL,
-		Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(), Computers: []verify.Computer{}, Files: map[string]string{},
-		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
-	st, _ := key.SignStatement(raw, softkey.Options{})
-	srv.SubmitState(admin, company, st)
+	// A state kept on the server reaches the service (the first, signed before the computer was enrolled)
 	status := ""
 	for i := 0; i < 30; i++ {
 		status = ssh(`& 'C:\Program Files\wmanager\wmanager-agent.exe' status -lang en`)

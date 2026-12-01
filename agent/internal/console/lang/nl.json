@@ -33,6 +33,10 @@
  "key.software": "Deze computer heeft geen bruikbare TPM: zijn sleutel wordt door Windows in software bewaard, waar zijn beheerders erbij kunnen.",
  "key.tpm": "De sleutel van de computer wordt in zijn TPM (%s) gemaakt en verlaat het nooit.",
  "press.enter": "Druk op Enter om te sluiten.",
+ "provision.nofiles": "De staat van het bedrijf noemt geen bestanden van wmanager-versie %s (de server heeft haar release niet): noem op de versiepagina van het paneel een release die de server heeft, onderteken de volgende staat en voer daarna wmanager-agent provision uit.",
+ "provision.running": "Inrichten met wmanager %s, gecontroleerd met de ondertekende staat van het bedrijf:",
+ "provision.timeout": "De staat van het bedrijf of zijn wmanager-versie kwam niet binnen 10 minuten (%s): voer later opnieuw wmanager-agent provision uit.",
+ "provision.waiting": "Wachten op de staat van het bedrijf en zijn wmanager-versie, gecontroleerd (hooguit een paar minuten)...",
  "service.installed": "De service %s is geïnstalleerd en draait: de computer wacht nu op de status van zijn bedrijf.",
  "status.enrolled": "Geregistreerd als %s (id %s) bij het bedrijf %s, op %s.",
  "status.held": "Beheerderslijsten: %d. Status: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "Er is niets verwijderd.",
  "uninstall.confirm": "wmanager-agent van deze computer verwijderen: zijn service, zijn sleutel en zijn map? Hij moet daarna opnieuw geregistreerd worden. Typ %s om hem te verwijderen:",
  "uninstall.done": "Verwijderd. Verwijder de computer ook op de pagina van het bedrijf.",
- "usage": "Gebruik: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adres] [-lang code]",
+ "usage": "Gebruik: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adres] [-lang code]",
  "word.y": "j",
  "word.yes": "ja"
 }
