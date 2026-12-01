@@ -33,6 +33,10 @@
  "key.software": "Tento počítač nemá použitelný TPM: jeho klíč uchovává Windows softwarově, kde se k němu dostanou jeho správci.",
  "key.tpm": "Klíč počítače vzniká v jeho TPM (%s) a nikdy ho neopustí.",
  "press.enter": "Stiskněte Enter pro zavření.",
+ "provision.nofiles": "Stav firmy neuvádí žádné soubory verze wmanageru %s (server nemá její vydání): na stránce verze v panelu uveďte vydání, které server má, podepište další stav a pak spusťte wmanager-agent provision.",
+ "provision.running": "Příprava s wmanagerem %s, zkontrolovaným proti podepsanému stavu firmy:",
+ "provision.timeout": "Stav firmy nebo jeho verze wmanageru nepřišly do 10 minut (%s): spusťte později znovu wmanager-agent provision.",
+ "provision.waiting": "Čekám na stav firmy a jeho verzi wmanageru, zkontrolovanou (nejvýš pár minut)...",
  "service.installed": "Služba %s je nainstalovaná a běží: počítač nyní čeká na stav své firmy.",
  "status.enrolled": "Zaregistrován jako %s (identifikátor %s) ve firmě %s, na %s.",
  "status.held": "Seznamy správců: %d. Stav: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "Nic nebylo odebráno.",
  "uninstall.confirm": "Odebrat wmanager-agent z tohoto počítače: jeho službu, klíč a složku? Bude nutné ho znovu zaregistrovat. Zadejte %s pro odebrání:",
  "uninstall.done": "Odebráno. Odeberte počítač i na stránce firmy.",
- "usage": "Použití: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adresa] [-lang kód]",
+ "usage": "Použití: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adresa] [-lang kód]",
  "word.y": "a",
  "word.yes": "ano"
 }

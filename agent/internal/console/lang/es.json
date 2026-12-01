@@ -33,6 +33,10 @@
  "key.software": "Este equipo no tiene un TPM que se pueda usar: su clave la guarda Windows en software, donde sus administradores pueden llegar a ella.",
  "key.tpm": "La clave del equipo se crea en su TPM (%s) y nunca sale de él.",
  "press.enter": "Pulse Intro para cerrar.",
+ "provision.nofiles": "El estado de la empresa no nombra archivos de la versión de wmanager %s (el servidor no tiene su publicación): en la página de versión del panel, nombre una publicación que el servidor tenga, firme el siguiente estado y luego ejecute wmanager-agent provision.",
+ "provision.running": "Preparación con wmanager %s, comprobado con el estado firmado de la empresa:",
+ "provision.timeout": "El estado de la empresa o su versión de wmanager no llegó en 10 minutos (%s): vuelva a ejecutar wmanager-agent provision más tarde.",
+ "provision.waiting": "Esperando el estado de la empresa y su versión de wmanager, comprobada (unos minutos como mucho)...",
  "service.installed": "El servicio %s está instalado y en marcha: el equipo espera ahora el estado de su empresa.",
  "status.enrolled": "Registrado como %s (identificador %s) en la empresa %s, en %s.",
  "status.held": "Listas de administradores: %d. Estado: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "No se ha quitado nada.",
  "uninstall.confirm": "¿Quitar wmanager-agent de este equipo: su servicio, su clave y su carpeta? Habrá que registrarlo de nuevo. Escriba %s para quitarlo:",
  "uninstall.done": "Quitado. Quite también el equipo en la página de la empresa.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server dirección] [-lang código]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server dirección] [-lang código]",
  "word.y": "s",
  "word.yes": "sí"
 }

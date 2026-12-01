@@ -33,6 +33,10 @@
  "key.software": "Ten komputer nie ma modułu TPM, którego można użyć: jego klucz przechowuje Windows programowo, gdzie mają do niego dostęp jego administratorzy.",
  "key.tpm": "Klucz komputera powstaje w jego module TPM (%s) i nigdy go nie opuszcza.",
  "press.enter": "Naciśnij Enter, aby zamknąć.",
+ "provision.nofiles": "Stan firmy nie wskazuje plików wersji wmanager %s (serwer nie ma jej wydania): na stronie wersji w panelu wskaż wydanie, które serwer ma, podpisz następny stan, potem uruchom wmanager-agent provision.",
+ "provision.running": "Provisioning z wmanager %s, sprawdzonym z podpisanym stanem firmy:",
+ "provision.timeout": "Stan firmy albo jego wersja wmanager nie przyszły w ciągu 10 minut (%s): uruchom później ponownie wmanager-agent provision.",
+ "provision.waiting": "Czekam na stan firmy i jego wersję wmanager, sprawdzoną (najwyżej kilka minut)...",
  "service.installed": "Usługa %s jest zainstalowana i działa: komputer czeka teraz na stan swojej firmy.",
  "status.enrolled": "Zarejestrowany jako %s (identyfikator %s) w firmie %s, na serwerze %s.",
  "status.held": "Listy administratorów: %d. Stan: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "Nic nie zostało usunięte.",
  "uninstall.confirm": "Usunąć wmanager-agent z tego komputera: usługę, klucz i folder? Trzeba go będzie zarejestrować ponownie. Wpisz %s, aby usunąć:",
  "uninstall.done": "Usunięto. Usuń też komputer na stronie firmy.",
- "usage": "Użycie: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adres] [-lang kod]",
+ "usage": "Użycie: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adres] [-lang kod]",
  "word.y": "t",
  "word.yes": "tak"
 }

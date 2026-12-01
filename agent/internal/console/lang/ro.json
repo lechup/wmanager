@@ -33,6 +33,10 @@
  "key.software": "Acest calculator nu are un TPM utilizabil: cheia sa este păstrată de Windows în software, unde administratorii săi o pot accesa.",
  "key.tpm": "Cheia calculatorului este creată în TPM-ul său (%s) și nu îl părăsește niciodată.",
  "press.enter": "Apăsați Enter pentru a închide.",
+ "provision.nofiles": "Starea firmei nu numește fișiere ale versiunii wmanager %s (serverul nu are lansarea ei): pe pagina versiunii din panou numește o lansare pe care serverul o are, semnează starea următoare, apoi rulează wmanager-agent provision.",
+ "provision.running": "Pregătire cu wmanager %s, verificat cu starea semnată a firmei:",
+ "provision.timeout": "Starea firmei sau versiunea ei de wmanager nu a venit în 10 minute (%s): rulează din nou wmanager-agent provision mai târziu.",
+ "provision.waiting": "Aștept starea firmei și versiunea ei de wmanager, verificată (cel mult câteva minute)...",
  "service.installed": "Serviciul %s este instalat și rulează: calculatorul așteaptă acum starea firmei sale.",
  "status.enrolled": "Înregistrat ca %s (identificator %s) în firma %s, pe %s.",
  "status.held": "Liste de administratori: %d. Stare: %s.",
@@ -43,7 +47,7 @@
  "uninstall.cancelled": "Nu s-a eliminat nimic.",
  "uninstall.confirm": "Eliminați wmanager-agent de pe acest calculator: serviciul, cheia și folderul său? Va trebui înregistrat din nou. Tastați %s pentru a-l elimina:",
  "uninstall.done": "Eliminat. Eliminați calculatorul și pe pagina firmei.",
- "usage": "Utilizare: wmanager-agent [enroll | status | verify | isolation off|status | uninstall] [-server adresă] [-lang cod]",
+ "usage": "Utilizare: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adresă] [-lang cod]",
  "word.y": "d",
  "word.yes": "da"
 }
