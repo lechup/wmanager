@@ -193,6 +193,8 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
     It 'runs Invoke-Startup.ps1 from start to end: the group''s startup script with its secret, hidden in the log' {
         $startupMarker = 'C:\wm-ci\startup.txt'
         Remove-Item -LiteralPath $startupMarker -ErrorAction SilentlyContinue
+        # Once a start: what ran at this one before (the source's tests on this runner) not counted
+        Remove-Item -LiteralPath $script:WmStartupServed -ErrorAction SilentlyContinue
         Set-Content -LiteralPath (Join-Path $root 'provision.config.psd1') -Value '@{ }' -Encoding UTF8
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Invoke-Startup.ps1')
         $LASTEXITCODE | Should -Be 0
