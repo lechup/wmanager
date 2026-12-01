@@ -1036,6 +1036,17 @@ Describe 'The state wmanager-agent applied' {
         @($script:chocoCalls | Where-Object { $_ -like 'source disable -n chocolatey*' }).Count | Should -Be 1
     }
 
+    It 'asks for no secret when no package source names one, so a run that can''t unseal them says nothing of it' {
+        $script:WmAgentView = $null; $script:WmAgentSecretsSaid = $false
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Errors = ''
+            Output = ((New-View $script:stateFiles -Secrets @{} -Problem 'unsealing the secrets: not SYSTEM') -replace '"password_secret":\s*"NexusPassword"', '"password_secret": ""') } }
+        $cfg = @{}
+        Use-WmAgentConfig $cfg
+        $cfg.UpdateTime | Should -Be '08:30'
+        $cfg.ChocolateySources[1].PasswordMissing | Should -BeFalse
+        @($script:log | Where-Object { $_ -like 'wmanager-agent can''t give the secrets'' values*' }).Count | Should -Be 0
+    }
+
     It 'gives the scripts the secrets of the state the agent applied, not the configuration''s' {
         $s = Get-WmSecrets @{ Secrets = @{ Wifi = 'local-Wifi'; Only = 'local' } }
         $s['Wifi'] | Should -Be 'wifi-Pw'
