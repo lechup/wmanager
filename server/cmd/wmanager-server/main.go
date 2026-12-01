@@ -204,7 +204,7 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		return fmt.Errorf("WMANAGER_FILES_DIR: %w", err)
 	}
 	if cfg.Releases != "" { // wmanager's releases kept here, for the computers and the panel (docs/server.md)
-		go releases.Loop(ctx, s, releases.HTTPSource{URL: cfg.Releases}, cfg.ReleasesEvery, time.Now, log)
+		go releases.Loop(ctx, s, releases.SourceOf(cfg.Releases), cfg.ReleasesEvery, time.Now, log)
 	}
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}

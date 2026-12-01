@@ -16,6 +16,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -136,6 +138,76 @@ func (h HTTPSource) Get(ctx context.Context, url string, max int64) ([]byte, err
 		return nil, fmt.Errorf("releases: %s is larger than %d bytes", url, max)
 	}
 	return b, nil
+}
+
+// DirSource is a folder of releases, a folder each, named by its tag and holding its files as its release page does
+// (tools/sign-release.sh's folder): for a server that can't reach GitHub, given the releases by hand, and for the
+// tests. Newest first, by their tags; a tag with a suffix (v1.2.0-rc1) is a pre-release.
+type DirSource struct{ Dir string }
+
+func (d DirSource) List(ctx context.Context) ([]Listed, error) {
+	dirs, err := os.ReadDir(d.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("releases: %w", err)
+	}
+	var out []Listed
+	for _, e := range dirs {
+		if !e.IsDir() || !Tag.MatchString(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, fmt.Errorf("releases: %w", err)
+		}
+		files, err := os.ReadDir(filepath.Join(d.Dir, e.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("releases: %w", err)
+		}
+		l := Listed{Tag: e.Name(), Prerelease: strings.Contains(e.Name(), "-"), PublishedAt: info.ModTime().UTC(),
+			Assets: map[string]string{}}
+		for _, f := range files {
+			if f.Type().IsRegular() {
+				l.Assets[f.Name()] = "file://" + filepath.Join(d.Dir, e.Name(), f.Name())
+			}
+		}
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b Listed) int { return Compare(b.Tag, a.Tag) })
+	return out, nil
+}
+
+// Get reads a file of a release in the folder (<tag>/<name>, a file of its own, not a link), no larger than max.
+func (d DirSource) Get(ctx context.Context, url string, max int64) ([]byte, error) {
+	path, ok := strings.CutPrefix(url, "file://")
+	rel, err := filepath.Rel(d.Dir, path)
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if !ok || err != nil || filepath.Clean(path) != path || len(parts) != 2 || !Tag.MatchString(parts[0]) {
+		return nil, fmt.Errorf("releases: %s isn't a release's file in %s", url, d.Dir)
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("releases: %s isn't a file of its own", url)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("releases: %w", err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, fmt.Errorf("releases: %w", err)
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("releases: %s is larger than %d bytes", url, max)
+	}
+	return b, nil
+}
+
+// SourceOf is the source WMANAGER_RELEASES names: a folder (file:///path) or a GitHub-like list (https://).
+func SourceOf(where string) Source {
+	if dir, ok := strings.CutPrefix(where, "file://"); ok {
+		return DirSource{Dir: dir}
+	}
+	return HTTPSource{URL: where}
 }
 
 // Fetch fetches the newest releases (Keep) the server doesn't have yet, each checked whole: its SHA256SUMS signed
