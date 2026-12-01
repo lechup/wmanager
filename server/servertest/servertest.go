@@ -60,13 +60,15 @@ type Server struct {
 	Store       *store.Store
 	Owner       string // the owner's account id
 
-	t       *testing.T
-	auth    *auth.Service
-	panel   *web.Server
-	mu      sync.Mutex
-	now     time.Time
-	secrets map[string][]byte // TOTP secrets by account id
-	emails  map[string]string
+	t        *testing.T
+	auth     *auth.Service
+	panel    *web.Server // nil for Connect's
+	superURL string      // Connect's superuser; "" for storetest's
+	live     bool        // the real clock (Connect)
+	mu       sync.Mutex
+	now      time.Time
+	secrets  map[string][]byte // TOTP secrets by account id
+	emails   map[string]string
 }
 
 // New starts a server.
@@ -106,8 +108,62 @@ func NewAt(t *testing.T, host string) *Server {
 	return srv
 }
 
+// Connect is a Server on the database of a server that runs elsewhere (the self-hosting kit's, the stage 8 test):
+// runtime the server's role's connection string (in wmanager_runtime, as the server's own), super the superuser's
+// (what a test reads and changes that no role of the server may), url that server's public address. Nothing is
+// served here: what it keeps reaches that server's agents at their next poll, which nothing wakes, and Client,
+// Certificate and the panel's settings are none. Its clock is the real one. It makes the owner, as NewAt does.
+func Connect(t *testing.T, runtime, super, url string) *Server {
+	t.Helper()
+	ctx := context.Background()
+	s, err := store.Open(ctx, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	owner, err := accounts.CreateAccount(ctx, s, accounts.SystemActor, "owner@example.com", "Owner", Password, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{Store: s, Owner: owner, t: t, superURL: super, live: true, now: time.Now().UTC(),
+		secrets: map[string][]byte{}, emails: map[string]string{owner: "owner@example.com"}, URL: url, LocalURL: url}
+	a := auth.New(s)
+	a.Now = srv.Now
+	a.Log = slog.New(slog.DiscardHandler)
+	srv.auth = a
+	return srv
+}
+
+// superuser connects to the server's database as the superuser.
+func (s *Server) superuser() *pgx.Conn {
+	s.t.Helper()
+	if s.superURL == "" {
+		return s.superuser()
+	}
+	c, err := pgx.Connect(context.Background(), s.superURL)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { c.Close(context.Background()) })
+	return c
+}
+
+// notify wakes the agents' polls of the company, on a server of its own.
+func (s *Server) notify(company string) {
+	if s.panel != nil {
+		s.notify(company)
+	}
+}
+
 // Now is the server's clock.
-func (s *Server) Now() time.Time { s.mu.Lock(); defer s.mu.Unlock(); return s.now }
+func (s *Server) Now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.live {
+		return time.Now().UTC()
+	}
+	return s.now
+}
 
 // Advance moves the server's clock.
 func (s *Server) Advance(d time.Duration) { s.mu.Lock(); s.now = s.now.Add(d); s.mu.Unlock() }
@@ -218,7 +274,7 @@ func (s *Server) AppendList(account, company string, next verify.Signed) {
 	if _, err := chains.Append(context.Background(), s.Store, account, company, next); err != nil {
 		s.t.Fatal(err)
 	}
-	s.panel.Hub.Notify(company)
+	s.notify(company)
 }
 
 // SubmitState keeps a state of the company signed by one of its administrators (naming this server), as
@@ -228,7 +284,7 @@ func (s *Server) SubmitState(account, company string, signed verify.Signed) {
 	if _, err := statements.SubmitState(context.Background(), s.Store, s.URL, account, company, signed, "", nil); err != nil {
 		s.t.Fatal(err)
 	}
-	s.panel.Hub.Notify(company)
+	s.notify(company)
 }
 
 // SubmitJob keeps a job of the company signed by one of its administrators, as wmanager-sign sends it (its runs made
@@ -238,7 +294,7 @@ func (s *Server) SubmitJob(account, company string, signed verify.Signed) {
 	if err := statements.SubmitJob(context.Background(), s.Store, account, company, signed, ""); err != nil {
 		s.t.Fatal(err)
 	}
-	s.panel.Hub.Notify(company)
+	s.notify(company)
 }
 
 // SubmitStop keeps a stop of one of the company's jobs signed by one of its administrators, and wakes the polls.
@@ -247,7 +303,7 @@ func (s *Server) SubmitStop(account, company string, signed verify.Signed) {
 	if err := statements.SubmitStop(context.Background(), s.Store, account, company, signed, ""); err != nil {
 		s.t.Fatal(err)
 	}
-	s.panel.Hub.Notify(company)
+	s.notify(company)
 }
 
 // StartAction starts an action of the company's newest state on the computers, as the panel does, and wakes the
@@ -256,7 +312,7 @@ func (s *Server) StartAction(account, company, action string, computers []string
 	s.t.Helper()
 	id, err := statements.StartAction(context.Background(), s.Store, account, company, action, computers, params, s.Now())
 	if err == nil {
-		s.panel.Hub.Notify(company)
+		s.notify(company)
 	}
 	return id, err
 }
@@ -361,23 +417,61 @@ func (s *Server) SubmitStateSecrets(account, company string, signed verify.Signe
 	if _, err := statements.SubmitState(context.Background(), s.Store, s.URL, account, company, signed, "", given); err != nil {
 		s.t.Fatal(err)
 	}
-	s.panel.Hub.Notify(company)
+	s.notify(company)
 }
 
 // SpoilSecret changes the value the server keeps for a secret's hash, as a hacked server could.
 func (s *Server) SpoilSecret(company, name string, value []byte) {
 	s.t.Helper()
-	if _, err := storetest.Superuser(s.t, s.Store).Exec(context.Background(),
+	if _, err := s.superuser().Exec(context.Background(),
 		`UPDATE secrets SET value = $3 WHERE company_id = $1 AND name = $2`, company, name, value); err != nil {
 		s.t.Fatal(err)
 	}
 }
 
 // SetInventoryEvery is how often at most a computer's inventory is taken (0: the server's own, inventory.Every).
-func (s *Server) SetInventoryEvery(d time.Duration) { s.panel.InventoryEvery = d }
+func (s *Server) SetInventoryEvery(d time.Duration) { s.ownPanel().InventoryEvery = d }
 
 // SetLoki is where the server passes the computers' logs on ("" for nowhere).
-func (s *Server) SetLoki(url string) { s.panel.LokiURL = url }
+func (s *Server) SetLoki(url string) { s.ownPanel().LokiURL = url }
+
+// ownPanel is the panel of a server of its own (not Connect's, whose settings are that server's).
+func (s *Server) ownPanel() *web.Server {
+	s.t.Helper()
+	if s.panel == nil {
+		s.t.Fatal("servertest: a setting of a server that runs elsewhere")
+	}
+	return s.panel
+}
+
+// ReleaseFiles is a release the server keeps signed with the release certificate (its SHA-256): its computers'
+// files by name with their SHA-256, as the version's page fills a state in; nil while it isn't kept.
+func (s *Server) ReleaseFiles(tag, certHash string) map[string]string {
+	s.t.Helper()
+	files, err := releases.FilesFor(context.Background(), s.Store, tag, certHash)
+	if errors.Is(err, releases.ErrNoRelease) {
+		return nil
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return files
+}
+
+// Computer is the id of the company's computer of that name, as enrolled ("" for none).
+func (s *Server) Computer(company, name string) string {
+	s.t.Helper()
+	var id string
+	err := s.superuser().QueryRow(context.Background(), `SELECT id FROM computers WHERE company_id = $1 AND lower(name) = lower($2)`,
+		company, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ""
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return id
+}
 
 // Inventory is a computer's newest inventory and its newest changes, as a member of its company sees them.
 func (s *Server) Inventory(account, company, id string) (*inventory.Report, []inventory.Change) {
@@ -403,7 +497,7 @@ func (s *Server) Lists(company string) []verify.Signed {
 func (s *Server) NewestState(company string) *verify.State {
 	s.t.Helper()
 	var raw []byte
-	err := storetest.Superuser(s.t, s.Store).QueryRow(context.Background(), `SELECT signed FROM statements
+	err := s.superuser().QueryRow(context.Background(), `SELECT signed FROM statements
 	    WHERE company_id = $1 AND type = 'state' ORDER BY admins DESC, serial DESC LIMIT 1`, company).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -432,7 +526,7 @@ func (s *Server) Installer(account, company string, agent []byte, uses int) []by
 		s.t.Fatal(err)
 	}
 	var name string
-	if err := storetest.Superuser(s.t, s.Store).QueryRow(ctx, `SELECT name FROM companies WHERE id = $1`, company).Scan(&name); err != nil {
+	if err := s.superuser().QueryRow(ctx, `SELECT name FROM companies WHERE id = $1`, company).Scan(&name); err != nil {
 		s.t.Fatal(err)
 	}
 	out, err := computers.MakeInstaller(ctx, s.Store, account, company, name, s.URL, lists, agent, computers.DefaultTokenLife,
@@ -464,7 +558,7 @@ func (s *Server) LastContact(id string) time.Time {
 // ForgetLists removes a company's admin lists after the first keep, as restoring an older backup would.
 func (s *Server) ForgetLists(company string, keep int64) {
 	s.t.Helper()
-	c := storetest.Superuser(s.t, s.Store)
+	c := s.superuser()
 	if _, err := c.Exec(context.Background(), `DELETE FROM admin_lists WHERE company_id = $1 AND sequence > $2`, company, keep); err != nil {
 		s.t.Fatal(err)
 	}
@@ -507,7 +601,7 @@ func (s *Server) Drafts(account, company string) int {
 // ClearDrafts removes every draft of the company.
 func (s *Server) ClearDrafts(company string) {
 	s.t.Helper()
-	c := storetest.Superuser(s.t, s.Store)
+	c := s.superuser()
 	if _, err := c.Exec(context.Background(), `DELETE FROM drafts WHERE company_id = $1`, company); err != nil {
 		s.t.Fatal(err)
 	}
@@ -534,7 +628,7 @@ func (s *Server) Report(id string) (held, applied int64, proven bool) {
 // the computers' reports.
 func (s *Server) LoseStates(company string) {
 	s.t.Helper()
-	c := storetest.Superuser(s.t, s.Store)
+	c := s.superuser()
 	ctx := context.Background()
 	if _, err := c.Exec(ctx, `DELETE FROM statements WHERE company_id = $1 AND type = 'state'`, company); err != nil {
 		s.t.Fatal(err)
