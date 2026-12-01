@@ -446,7 +446,7 @@ func RemoveFile(d *verify.StateDraft, group, path string) error {
 // ErrNoRoom is a group's folder whose scripts' numbers reach 99: one more would sort before the rest.
 var ErrNoRoom = errors.New("statements: the folder's scripts' numbers reach 99")
 
-// LibraryPath is where a group's copy of a library item goes, as tools/groups.ps1 enable puts it: a script, sign-in
+// LibraryPath is where a group's copy of a library item goes: a script, sign-in
 // or startup script with the next number of tens in its folder (10-, 20-, ...: they run in name order), a job in its
 // schedule's folder (every, or the item's own), an event script by its name.
 func LibraryPath(d verify.StateDraft, group, kind, every, name, folder string) (string, error) {

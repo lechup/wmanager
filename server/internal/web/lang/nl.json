@@ -343,7 +343,7 @@
  "settings.filldefaults": "Vullen met de huidige standaardwaarden",
  "settings.filled": "Het formulier toont de huidige standaardwaarden, nog niet opgeslagen: sla op om ze te behouden.",
  "settings.installurl": "Installatiescript van Chocolatey",
- "settings.intro": "De instellingen die elke computer van het bedrijf ontvangt, de huidige provision.config.psd1. Elke opslag komt in de volgende staat; de computers ontvangen die zodra deze in wmanager-sign is ondertekend.",
+ "settings.intro": "De instellingen die elke computer van het bedrijf ontvangt. Elke opslag komt in de volgende staat; de computers ontvangen die zodra deze in wmanager-sign is ondertekend.",
  "settings.jobtimeout": "Tijdslimiet van een taak, in minuten",
  "settings.jobtimeout.help": "De uurlijkse uitvoering van taken stopt in totaal na 1 uur.",
  "settings.logdays": "Dagen dat de logboeken worden bewaard",

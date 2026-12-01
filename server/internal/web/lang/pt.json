@@ -343,7 +343,7 @@
  "settings.filldefaults": "Preencher com os valores predefinidos atuais",
  "settings.filled": "O formulário mostra os valores predefinidos atuais, ainda não guardados: guarde para os manter.",
  "settings.installurl": "Script de instalação do Chocolatey",
- "settings.intro": "As definições que cada computador da empresa recebe, o atual provision.config.psd1. Cada gravação entra no estado seguinte; os computadores recebem-no depois de assinado em wmanager-sign.",
+ "settings.intro": "As definições que cada computador da empresa recebe. Cada gravação entra no estado seguinte; os computadores recebem-no depois de assinado em wmanager-sign.",
  "settings.jobtimeout": "Limite de tempo de uma tarefa, em minutos",
  "settings.jobtimeout.help": "A execução horária das tarefas termina ao fim de 1 hora no total.",
  "settings.logdays": "Dias de conservação dos registos",

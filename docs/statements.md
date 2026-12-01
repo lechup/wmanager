@@ -82,7 +82,7 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
 The members are those of [The company's state](state.md#what-a-state-holds). **Every member is written out**,
 nested ones too, and none is null (`verify` compares the state with what it writes for it, as canonical JSON): what
 a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. A new company's
-draft starts with the settings of today's example `provision.config.psd1` (`verify.DefaultSettings`).
+draft starts with the default settings (`verify.DefaultSettings`), the serverless version's example ones.
 
 - `admins` is the sequence of the admin list it is signed under, and it is signed by a key of that list. A computer
   takes a state only under the newest list it holds, and only after the one it has: states are ordered by `admins`
@@ -97,14 +97,14 @@ draft starts with the settings of today's example `provision.config.psd1` (`veri
   `default_new` is the groups of a computer not listed, and nothing else (`verify.State.ViewOf`, decided
   2026-11-29). A computer takes the version of the first of its own groups that has one in `version.groups`, then of
   its default groups, then `version`'s.
-- Group names are today's (a letter, digit, `_` or `-`, then up to 62 of letters, digits, `.`, `_` and `-`), not
+- Group names are the payload's (a letter, digit, `_` or `-`, then up to 62 of letters, digits, `.`, `_` and `-`), not
   ending in a dot and not a device's name (`CON`, `NUL`, `COM1`...), each once regardless of case. Secret names are
   those scripts declare (a letter, then up to 63 of letters, digits and `_`), each once regardless of case: each is
   the variable `WMANAGER_SECRET_<NAME>`.
-- File paths are today's: segments of letters, digits, `.`, `_` and `-` joined by `/`, none ending in a dot or a
+- File paths are the payload's: segments of letters, digits, `.`, `_` and `-` joined by `/`, none ending in a dot or a
   device's name, no two the same regardless of case (they are one file on the computer), and no file where another
-  path has a folder. Versions are release tags, `vX.Y.Z` with an optional `-suffix` (today's `Test-WmReleaseTag`).
-- `settings` are checked value by value as today's payload takes them: `admin_account` as `Test-WmAccountName`; a
+  path has a folder. Versions are release tags, `vX.Y.Z` with an optional `-suffix` .
+- `settings` are checked value by value as the payload takes them: `admin_account` as `Test-WmAccountName`; a
   Chocolatey source an address, a folder or a share; the default browser's name with nothing XML would read as
   markup (it is written into Windows' default associations); the packages of `running_process_map` once regardless
   of case. A Chocolatey source's password is the name of one of the state's secrets (`password_secret`), never a

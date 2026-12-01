@@ -20,7 +20,8 @@ designed when its turn comes, so its details are decided with what the releases 
 Remote support waits for v2 because it is the largest part: a fork in Rust and Flutter, kept up with RustDesk's
 releases for good.
 
-Today's version, without a server, gets bug fixes only, until stage 7 removes it.
+The serverless version got bug fixes only until stage 7 removed it (2026-12-01). "Today" in the stages below means
+it, as it was when they were planned.
 
 ## How we work
 
@@ -224,8 +225,14 @@ editors in the panel, and a new JSON copy on the computer, which the payload rea
 
 ### Stage 7: without the serverless mode
 
-Removing `run.cmd`, `install.ps1`, the wizard, the management source and its tools, and Healthchecks. The
-documentation and the ten languages.
+Done (2026-12-01; decided before it: the installer installs the payload of the state's version only, then provisions
+in the same console; CI's integration tests run the payload on a fake agent):
+
+- **7a:** the installer installs the payload and provisions the computer ([Provisioning](agent.md#provisioning)).
+- **7b:** removed `run.cmd`, `install.ps1`, the wizard and `tools/wm.ps1`; the management source with its tools,
+  signing certificates and the payload's source mode; Healthchecks; the payload's own configuration file (the
+  settings are the state's, and without the agent nothing runs); Loki straight from the computers; the self-hosting
+  kit's Loki logins and sources. The documentation and the messages in the ten languages.
 
 ### Stage 8: a full test on a virtual machine
 

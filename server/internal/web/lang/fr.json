@@ -343,7 +343,7 @@
  "settings.filldefaults": "Remplir avec les valeurs par défaut actuelles",
  "settings.filled": "Le formulaire affiche les valeurs par défaut actuelles, non encore enregistrées : enregistrez pour les conserver.",
  "settings.installurl": "Script d'installation de Chocolatey",
- "settings.intro": "Les paramètres que reçoit chaque ordinateur de l'entreprise, l'actuel provision.config.psd1. Chaque enregistrement entre dans l'état suivant ; les ordinateurs le reçoivent une fois signé dans wmanager-sign.",
+ "settings.intro": "Les paramètres que reçoit chaque ordinateur de l'entreprise. Chaque enregistrement entre dans l'état suivant ; les ordinateurs le reçoivent une fois signé dans wmanager-sign.",
  "settings.jobtimeout": "Délai d'une tâche, en minutes",
  "settings.jobtimeout.help": "L'exécution horaire des tâches s'arrête au bout d'1 heure au total.",
  "settings.logdays": "Jours de conservation des journaux",

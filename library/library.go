@@ -47,7 +47,7 @@ var places = []struct{ kind, every, dir string }{
 // header is the first line, regardless of case as tools/groups.ps1 matches it
 var header = regexp.MustCompile(`(?i)^# wmanager library: ([A-Za-z0-9._-]+), revision ([0-9]+)\s*$`)
 
-// Header reads an item's first lines, as tools/groups.ps1 does (Get-LibraryHeader): its name, revision and summary;
+// Header reads an item's first lines: its name, revision and summary;
 // ok false for a file that isn't one (a group's script of its own, say).
 func Header(text []byte) (name string, revision int, summary string, ok bool) {
 	lines := regexp.MustCompile(`\r?\n`).Split(strings.TrimPrefix(string(text), "\ufeff"), 3)

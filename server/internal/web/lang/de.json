@@ -343,7 +343,7 @@
  "settings.filldefaults": "Mit den heutigen Standardwerten füllen",
  "settings.filled": "Das Formular zeigt die heutigen Standardwerte, noch nicht gespeichert: Speichern Sie, um sie zu behalten.",
  "settings.installurl": "Installationsskript von Chocolatey",
- "settings.intro": "Die Einstellungen, die jeder Computer des Unternehmens übernimmt, die heutige provision.config.psd1. Jedes Speichern fließt in den nächsten Zustand ein; die Computer übernehmen ihn, sobald er in wmanager-sign signiert ist.",
+ "settings.intro": "Die Einstellungen, die jeder Computer des Unternehmens übernimmt. Jedes Speichern fließt in den nächsten Zustand ein; die Computer übernehmen ihn, sobald er in wmanager-sign signiert ist.",
  "settings.jobtimeout": "Zeitlimit eines Auftrags in Minuten",
  "settings.jobtimeout.help": "Der stündliche Lauf der Aufträge wird insgesamt nach 1 Stunde beendet.",
  "settings.logdays": "Tage, die die Protokolle aufbewahrt werden",

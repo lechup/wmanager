@@ -343,7 +343,7 @@
  "settings.filldefaults": "Wypełnij dzisiejszymi domyślnymi",
  "settings.filled": "Formularz pokazuje dzisiejsze wartości domyślne, jeszcze niezapisane: zapisz, żeby je zachować.",
  "settings.installurl": "Skrypt instalacyjny Chocolatey",
- "settings.intro": "Ustawienia, które dostaje każdy komputer firmy, dzisiejszy provision.config.psd1. Każdy zapis trafia do następnego stanu; komputery dostają go, gdy zostanie podpisany w wmanager-sign.",
+ "settings.intro": "Ustawienia, które dostaje każdy komputer firmy. Każdy zapis trafia do następnego stanu; komputery dostają go, gdy zostanie podpisany w wmanager-sign.",
  "settings.jobtimeout": "Limit czasu zadania, w minutach",
  "settings.jobtimeout.help": "Godzinowe uruchomienie zadań kończy się łącznie po 1 godzinie.",
  "settings.logdays": "Dni przechowywania logów",

@@ -343,7 +343,7 @@
  "settings.filldefaults": "Vyplnit dnešními výchozími hodnotami",
  "settings.filled": "Formulář zobrazuje dnešní výchozí hodnoty, zatím neuložené: uložte je, abyste je zachovali.",
  "settings.installurl": "Instalační skript Chocolatey",
- "settings.intro": "Nastavení, které přebírá každý počítač firmy, dnešní provision.config.psd1. Každé uložení přejde do dalšího stavu; počítače ho převezmou, jakmile je podepsán ve wmanager-sign.",
+ "settings.intro": "Nastavení, které přebírá každý počítač firmy. Každé uložení přejde do dalšího stavu; počítače ho převezmou, jakmile je podepsán ve wmanager-sign.",
  "settings.jobtimeout": "Časový limit úlohy v minutách",
  "settings.jobtimeout.help": "Hodinové spuštění úloh se celkově zastaví po 1 hodině.",
  "settings.logdays": "Počet dnů uchování protokolů",

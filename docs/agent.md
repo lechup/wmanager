@@ -77,7 +77,7 @@ Stage 7a (architecture step 5, decided 2026-12-01). Once the service is installe
 computer in the same console: it waits (10 minutes at most) until the service has applied the company's state and
 fetched the payload's ZIP of the version the state names, checked three ways ([Updates](#updates)), then unpacks it
 in the agent's folder and runs its `Provision.ps1` (the computer's name, the language), which copies itself into
-`C:\ProgramData\wmanager` and asks what it asks, as it did from a USB drive. A state that names no files of its
+`C:\ProgramData\wmanager` and asks what it asks (the computer's name, the administrator account's passwords). A state that names no files of its
 version stops it, saying to name a release the server keeps on the panel's version page and sign the next state;
 `wmanager-agent provision` (as an administrator) runs it again later, or again on a computer provisioned before.
 
@@ -154,14 +154,13 @@ POST /api/agent/v1/logs
 ```
 
 Signed like every request, with a batch of the payload's lines in Loki's push format, as the payload writes one for
-each run in `C:\ProgramData\wmanager\logs\outbox` (`Send-WmLokiLog`, whole: written as `.tmp`, then renamed). On
-a computer with the agent the payload sends nothing itself and holds no Loki token, nor pings Healthchecks.io: each
-connection of the agent is its sign of life.
+each run in `C:\ProgramData\wmanager\logs\outbox` (`Send-WmLokiLog`, whole: written as `.tmp`, then renamed). The
+payload sends nothing itself and holds no Loki token: each connection of the agent is the computer's sign of life.
 
 - **The agent** gives the outbox between its polls, at most once a minute: at most 20 batches and a minute at a time,
   oldest first, files of their own (not links) of at most 4 MB. It removes each the server takes; one it will never
   take (400, 413) goes to `outbox\rejected`; on anything else (429, 503, no answer) the rest waits for the next round.
-  The payload drops what is older than 30 days, as today.
+  The payload drops what is older than 30 days.
 - **The server** takes at most 8 batches at once (before their signatures are checked) and one of each computer, of
   at most 1000 streams of at most 10 labels, 50,000 lines and 256 KB a line, each time in nanoseconds. It keeps the
   labels the payload writes (`service_name`, `job`, `level`, `task`), sets `host` (the computer's name on the server,
@@ -169,11 +168,11 @@ connection of the agent is its sign of life.
   company's tenant in Loki, `X-Scope-OrgID` the company's id (decided 2026-11-30). Loki's refusal (400, 413: a line
   older than it takes, 30 days in the kit's Loki, a week by Loki's default, or too long) comes back as 400; without Loki (`WMANAGER_LOKI_URL`) or with
   Loki down the answer is 503, and the computer keeps its lines.
-- **The dashboard and alerts** of today read the tenant once it has a Grafana data source: with the self-hosting kit,
+- **The dashboard and alerts** (`examples/grafana`) read the tenant once it has a Grafana data source: with the self-hosting kit,
   `./selfhosted.sh add-company <name> <id>`, the id from the company's page in the panel (Logs)
   ([Hosting Grafana and Loki yourself](monitoring.md#hosting-grafana-and-loki-yourself)).
 
-A computer's lines are its own words, as today: a hacked computer can write false lines, in its own company's tenant
+A computer's lines are its own words: a hacked computer can write false lines, in its own company's tenant
 only, under its own name.
 
 ## The inventory
@@ -501,8 +500,8 @@ with `state.json`, the signed state as taken. Then, under the payload's lock (`G
 minutes at most), it is put in the place of `managed`, whole: the one before set aside as `managed.old-<time>` and
 removed if it can be (a program started from it may still hold it; it is removed later), a swap cut short put back
 first. It is recorded in the agent's folder as `applied.json` (the statement's SHA-256 and position), where putting
-an old copy back can't change the record; a copy removed, or not the one recorded (put in its place by today's
-payload, say), is written again. A file that can't be fetched (a server withholding it, a disk full) leaves the copy
+an old copy back can't change the record; a copy removed, or not the one recorded (put in its place by hand,
+say), is written again. A file that can't be fetched (a server withholding it, a disk full) leaves the copy
 before as it was, and the files fetched before it in `managed.new` for the next attempt (each checked again as it
 is taken): a server withholding one file can't have the others fetched again and again. The next attempt comes
 after the poll under way, at the earliest 5 seconds later, twice as long each time up to 5 minutes, at once for a
