@@ -190,7 +190,6 @@
  "state.signed": "State %d (admin list %d) of %s is signed and with the server. Computers take it the next time they contact it.",
  "state.typeid": "%s is a new computer: type the first 8 characters of its id, as its installer showed them:",
  "state.typekey": "%s gets a new key: type its fingerprint, as their own wmanager-sign shows it (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign doesn't check the release certificate and wmanager's version against the signed releases yet (stage 6): sign this change only if you expect it.",
  "state.underold": "The newest state, %d, is signed under admin list %d: the computers keep it, and take no other state until one is signed under list %d (wmanager-sign restate %s).",
  "state.version": "wmanager's version: %s -> %s",
  "state.versionfirst": "wmanager's version: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Actions approved in advance (the panel starts them without a key):",
  "state.action": "%s, as %s, on the groups %s, parameters %s, %d runs an hour at most, a limit of %s; its script %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "the person signed in"
+ "state.action.user": "the person signed in",
+ "state.versionnofiles": "wmanager's version %s names no files: the server doesn't keep its release (signed with the state's release certificate), and the computers won't take it.",
+ "state.releasechecked": "The versions' files are checked against their releases' SHA256SUMS on GitHub, signed with the state's release certificate (%s; %s...).",
+ "err.release": "wmanager's version %s can't be checked against its signed release on GitHub, so this state isn't signed: %s",
+ "err.releasefile": "wmanager's version %s names %s with another SHA-256 than its signed release on GitHub: this state isn't signed (the server may have changed it)."
 }

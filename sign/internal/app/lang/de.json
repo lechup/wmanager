@@ -190,7 +190,6 @@
  "state.signed": "Zustand %d (Administratorenliste %d) von %s ist signiert und auf dem Server. Die Computer übernehmen ihn, wenn sie sich das nächste Mal bei ihm melden.",
  "state.typeid": "%s ist ein neuer Computer: Geben Sie die ersten 8 Zeichen seiner ID ein, wie sein Installationsprogramm sie angezeigt hat:",
  "state.typekey": "%s erhält einen neuen Schlüssel: Geben Sie seinen Fingerabdruck ein, wie ihn deren eigenes wmanager-sign zeigt (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign prüft das Release-Zertifikat und die Version von wmanager noch nicht gegen die signierten Releases (Stufe 6): Signieren Sie diese Änderung nur, wenn Sie sie erwarten.",
  "state.underold": "Der neueste Zustand, %d, ist unter der Administratorenliste %d signiert: Die Computer behalten ihn und nehmen keinen anderen Zustand an, bis einer unter der Liste %d signiert ist (wmanager-sign restate %s).",
  "state.version": "Version von wmanager: %s -> %s",
  "state.versionfirst": "Version von wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Im Voraus genehmigte Aktionen (das Panel startet sie ohne Schlüssel):",
  "state.action": "%s, als %s, auf den Gruppen %s, Parameter %s, höchstens %d Läufe pro Stunde, Zeitlimit %s; Skript %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "die angemeldete Person"
+ "state.action.user": "die angemeldete Person",
+ "state.versionnofiles": "Die wmanager-Version %s nennt keine Dateien: Der Server hat ihre Release nicht (signiert mit dem Release-Zertifikat des Zustands), und die Computer übernehmen sie nicht.",
+ "state.releasechecked": "Die Dateien der Versionen sind gegen die SHA256SUMS ihrer Releases auf GitHub geprüft, signiert mit dem Release-Zertifikat des Zustands (%s; %s...).",
+ "err.release": "Die wmanager-Version %s lässt sich nicht gegen ihre signierte Release auf GitHub prüfen, daher wird dieser Zustand nicht signiert: %s",
+ "err.releasefile": "Die wmanager-Version %s nennt %s mit einem anderen SHA-256 als ihre signierte Release auf GitHub: Dieser Zustand wird nicht signiert (der Server hat ihn vielleicht geändert)."
 }

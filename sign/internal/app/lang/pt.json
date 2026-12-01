@@ -190,7 +190,6 @@
  "state.signed": "O estado %d (lista de administradores %d) de %s está assinado e já está no servidor. Os computadores recebem-no da próxima vez que o contactarem.",
  "state.typeid": "%s é um computador novo: escreva os primeiros 8 caracteres do seu ID, tal como o instalador os mostrou:",
  "state.typekey": "%s recebe uma chave nova: escreva a sua impressão digital, tal como a mostra o wmanager-sign dessa pessoa (wmanager-sign key list):",
- "state.unchecked": "O wmanager-sign ainda não verifica o certificado das versões nem a versão do wmanager em relação às versões assinadas (etapa 6): assine esta alteração só se estiver à espera dela.",
  "state.underold": "O estado mais recente, %d, está assinado sob a lista de administradores %d: os computadores mantêm-no e não aceitam outro estado até que um seja assinado sob a lista %d (wmanager-sign restate %s).",
  "state.version": "Versão do wmanager: %s -> %s",
  "state.versionfirst": "Versão do wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Ações aprovadas antecipadamente (o painel inicia-as sem chave):",
  "state.action": "%s, como %s, nos grupos %s, parâmetros %s, no máximo %d execuções por hora, limite %s; script %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "a pessoa com sessão iniciada"
+ "state.action.user": "a pessoa com sessão iniciada",
+ "state.versionnofiles": "A versão do wmanager %s não indica ficheiros: o servidor não tem o seu lançamento (assinado com o certificado do lançamento do estado) e os computadores não a tomarão.",
+ "state.releasechecked": "Os ficheiros das versões são verificados com os SHA256SUMS dos seus lançamentos no GitHub, assinados com o certificado do lançamento do estado (%s; %s...).",
+ "err.release": "A versão do wmanager %s não pode ser verificada com o seu lançamento assinado no GitHub, por isso este estado não é assinado: %s",
+ "err.releasefile": "A versão do wmanager %s indica %s com outro SHA-256 que o seu lançamento assinado no GitHub: este estado não é assinado (o servidor pode tê-lo alterado)."
 }

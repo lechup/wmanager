@@ -190,7 +190,6 @@
  "state.signed": "Stan %d (lista administratorów %d) firmy %s jest podpisany i jest już na serwerze. Komputery przyjmą go, gdy następnym razem połączą się z serwerem.",
  "state.typeid": "%s to nowy komputer: wpisz pierwsze 8 znaków jego identyfikatora, tak jak pokazał je instalator:",
  "state.typekey": "%s dostaje nowy klucz: wpisz jego odcisk tak, jak pokazuje go własny wmanager-sign tej osoby (wmanager-sign key list):",
- "state.unchecked": "wmanager-sign nie sprawdza jeszcze certyfikatu wydań ani wersji wmanager względem podpisanych wydań (etap 6): podpisz tę zmianę tylko wtedy, gdy się jej spodziewasz.",
  "state.underold": "Najnowszy stan, %d, jest podpisany pod listą administratorów %d: komputery go zachowują i nie przyjmą innego stanu, dopóki nie zostanie podpisany stan pod listą %d (wmanager-sign restate %s).",
  "state.version": "Wersja wmanager: %s -> %s",
  "state.versionfirst": "Wersja wmanager: %s",
@@ -212,5 +211,9 @@
  "state.actions": "Akcje zatwierdzone z góry (panel uruchamia je bez klucza):",
  "state.action": "%s, jako %s, na grupach %s, parametry %s, najwyżej %d uruchomień na godzinę, limit %s; skrypt %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "osoba zalogowana"
+ "state.action.user": "osoba zalogowana",
+ "state.versionnofiles": "Wersja wmanager %s nie wskazuje plików: serwer nie ma jej wydania (podpisanego certyfikatem wydań ze stanu) i komputery jej nie wezmą.",
+ "state.releasechecked": "Pliki wersji sprawdzone z SHA256SUMS ich wydań na GitHubie, podpisanymi certyfikatem wydań ze stanu (%s; %s...).",
+ "err.release": "Wersji wmanager %s nie da się sprawdzić z jej podpisanym wydaniem na GitHubie, więc ten stan nie zostaje podpisany: %s",
+ "err.releasefile": "Wersja wmanager %s wskazuje %s z innym SHA-256 niż jej podpisane wydanie na GitHubie: ten stan nie zostaje podpisany (serwer mógł go zmienić)."
 }

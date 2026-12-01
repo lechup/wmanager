@@ -190,7 +190,6 @@
  "state.signed": "L'état %d (liste des administrateurs %d) de %s est signé et sur le serveur. Les ordinateurs le récupèrent la prochaine fois qu'ils le contactent.",
  "state.typeid": "%s est un nouvel ordinateur : saisissez les 8 premiers caractères de son identifiant, tels que son installateur les a affichés :",
  "state.typekey": "%s reçoit une nouvelle clé : saisissez son empreinte, telle que son propre wmanager-sign l'affiche (wmanager-sign key list) :",
- "state.unchecked": "wmanager-sign ne vérifie pas encore le certificat de publication et la version de wmanager par rapport aux versions publiées signées (étape 6) : ne signez ce changement que si vous l'attendez.",
  "state.underold": "Le dernier état, %d, est signé sous la liste des administrateurs %d : les ordinateurs le gardent, et n'en prennent aucun autre tant qu'un état n'est pas signé sous la liste %d (wmanager-sign restate %s).",
  "state.version": "Version de wmanager : %s -> %s",
  "state.versionfirst": "Version de wmanager : %s",
@@ -212,5 +211,9 @@
  "state.actions": "Actions approuvées à l'avance (le panneau les lance sans clé) :",
  "state.action": "%s, en tant que %s, sur les groupes %s, paramètres %s, %d exécutions par heure au plus, limite %s ; script %s",
  "state.action.system": "SYSTEM",
- "state.action.user": "la personne connectée"
+ "state.action.user": "la personne connectée",
+ "state.versionnofiles": "La version de wmanager %s ne nomme aucun fichier : le serveur n'a pas sa publication (signée avec le certificat de la publication de l'état), et les ordinateurs ne la prendront pas.",
+ "state.releasechecked": "Les fichiers des versions sont vérifiés avec les SHA256SUMS de leurs publications sur GitHub, signés avec le certificat de la publication de l'état (%s ; %s...).",
+ "err.release": "La version de wmanager %s ne peut pas être vérifiée avec sa publication signée sur GitHub, donc cet état n'est pas signé : %s",
+ "err.releasefile": "La version de wmanager %s nomme %s avec un autre SHA-256 que sa publication signée sur GitHub : cet état n'est pas signé (le serveur l'a peut-être modifié)."
 }

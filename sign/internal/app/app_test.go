@@ -34,6 +34,9 @@ type person struct {
 	skew    time.Duration
 	secrets []string
 	out     bytes.Buffer
+	// releases is where the person's wmanager-sign fetches a release's signed SHA256SUMS (a test's https server)
+	releases     string
+	releasesHTTP *http.Client
 	// A server that lies: rewrite changes its answers to GET .../chain (the path given), rewriteMe its list of
 	// companies, and alias lists a company under another id (alias[0] for alias[1]).
 	rewrite   func(lists []verify.Signed) []verify.Signed
@@ -181,6 +184,10 @@ func (p *person) run(input string, args ...string) (string, error) {
 		HTTP:       &http.Client{Transport: lying{p, p.srv.Client.Transport}},
 		Now:        func() time.Time { return p.srv.Now().Add(p.skew) },
 		Lang:       "en",
+		Releases:   p.releases, ReleasesHTTP: p.releasesHTTP,
+	}
+	if a.Releases == "" {
+		a.Releases = "https://127.0.0.1:1/releases" // no release is fetched from GitHub in a test
 	}
 	err := a.Run(context.Background(), args)
 	if testing.Verbose() {
