@@ -37,6 +37,8 @@ type person struct {
 	// releases is where the person's wmanager-sign fetches a release's signed SHA256SUMS (a test's https server)
 	releases     string
 	releasesHTTP *http.Client
+	// its own update's: the newest release, the release certificate compiled in, the program
+	releasesAPI, trustedRelease, exe string
 	// A server that lies: rewrite changes its answers to GET .../chain (the path given), rewriteMe its list of
 	// companies, and alias lists a company under another id (alias[0] for alias[1]).
 	rewrite   func(lists []verify.Signed) []verify.Signed
@@ -185,6 +187,7 @@ func (p *person) run(input string, args ...string) (string, error) {
 		Now:        func() time.Time { return p.srv.Now().Add(p.skew) },
 		Lang:       "en",
 		Releases:   p.releases, ReleasesHTTP: p.releasesHTTP,
+		ReleasesAPI: p.releasesAPI, TrustedRelease: p.trustedRelease, Exe: p.exe,
 	}
 	if a.Releases == "" {
 		a.Releases = "https://127.0.0.1:1/releases" // no release is fetched from GitHub in a test

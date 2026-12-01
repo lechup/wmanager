@@ -13,6 +13,8 @@
 # The release key: WMANAGER_RELEASE_CERT (PEM: the certificate, then its chain) and WMANAGER_RELEASE_KEY (PEM, its
 # passphrase asked here once, if it has one). WMANAGER_RELEASE_TEST=1 instead: a self-signed test certificate made for
 # this release only, "wmanager test release <tag> (not a publisher's)", which no company should trust.
+# WMANAGER_NEXT_RELEASE_CERT (PEM) names the next release certificate (a new release key): written as
+# next-release-certificate.cer, in SHA256SUMS signed with this key, so wmanager-sign trusts it from then on.
 #
 # Writes, besides the files of the release:
 #   wmanager-agent.exe, wmanager-sign.exe   signed with Authenticode
@@ -91,7 +93,14 @@ for f in "${files[@]}"; do
     fi
 done
 openssl x509 -in "$cert" -outform DER -out "$out/release-certificate.cer"
-(cd "$out" && sha256sum "${files[@]}" release-certificate.cer > SHA256SUMS)
+extra=()
+if [[ -n ${WMANAGER_NEXT_RELEASE_CERT:-} ]]; then
+    openssl x509 -in "$WMANAGER_NEXT_RELEASE_CERT" -outform DER -out "$out/next-release-certificate.cer" ||
+        die "WMANAGER_NEXT_RELEASE_CERT isn't a certificate"
+    extra=(next-release-certificate.cer)
+    echo "Naming the next release certificate: $(sha256sum < "$out/next-release-certificate.cer" | cut -d' ' -f1)"
+fi
+(cd "$out" && sha256sum "${files[@]}" release-certificate.cer "${extra[@]}" > SHA256SUMS)
 openssl dgst -sha256 -sign "$key" "${passin[@]}" -out "$out/SHA256SUMS.sig" "$out/SHA256SUMS" ||
     die "couldn't sign SHA256SUMS"
 # What the agent and wmanager-sign will check, checked here first
@@ -100,7 +109,7 @@ echo "Signed: $out (the release certificate's SHA-256: $(sha256sum < "$out/relea
 
 if [[ $# -eq 1 ]]; then
     gh release upload "$tag" --clobber "$out"/wmanager-agent.exe "$out"/wmanager-sign.exe "$out"/release-certificate.cer \
-        "$out"/SHA256SUMS "$out"/SHA256SUMS.sig
+        "$out"/SHA256SUMS "$out"/SHA256SUMS.sig "${extra[@]/#/$out/}"
     gh release delete-asset "$tag" unsigned.sha256 -y
     gh release edit "$tag" --draft=false
     echo "Published: $(gh release view "$tag" --json url -q .url)"

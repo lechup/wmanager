@@ -175,6 +175,15 @@ isn't signed, and it says why: a hacked server can't have a version's files swap
 signature. A version that names no files (the server doesn't keep its release) is only said: its computers take
 none. A version signed before, unchanged, isn't fetched again.
 
+### Updating wmanager-sign
+
+`wmanager-sign update` takes the newest release's `wmanager-sign` from GitHub (decided 2026-12-01): only when its
+`SHA256SUMS` is signed with the release certificate it trusts, the one compiled in (`ReleaseCert`, published in the
+README and [Releases](releases.md)) or one a release signed with it named next, and the program is the one
+`SHA256SUMS` names. It is put in place of the running one (on Windows the running one renamed aside first). A next
+release certificate a release names is kept in its folder (`release-certificate`) and trusted from then on. Until a
+release certificate is compiled in, it refuses: the first download is checked by hand.
+
 ## Jobs and secrets
 
 A single job's draft (from the panel, stage 4a; when a computer runs it is stage 5) is signed the same way, with
