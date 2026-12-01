@@ -589,5 +589,17 @@
  "memberrights.units.help": "Ses unités : des groupes (avec les ordinateurs que l'état le plus récent y place, y compris par ses groupes par défaut) et des ordinateurs seuls.",
  "memberrights.saved": "Enregistré.",
  "memberrights.bad": "Un droit, un groupe ou un ordinateur qui n'en est pas un.",
- "memberrights.edit": "Modifier"
+ "memberrights.edit": "Modifier",
+ "company.ownloki": "Les journaux des ordinateurs vont au Loki propre de l'entreprise, %s (utilisateur %s), pas à celui de ce serveur.",
+ "company.ownlokiform": "Loki propre de l'entreprise (Grafana Cloud)",
+ "company.ownlokihelp": "Au lieu du Loki de ce serveur, celui de l'entreprise : celui de Grafana Cloud, par exemple (Connections > Loki : son URL et son User ; un jeton d'une Cloud access policy qui ne peut qu'écrire des journaux). Une ligne de test est envoyée avant l'enregistrement ; le jeton n'est plus affiché ensuite.",
+ "company.lokiurl": "Adresse de Loki (https://)",
+ "company.lokiuser": "Utilisateur",
+ "company.lokitoken": "Jeton (logs:write seulement)",
+ "company.lokisave": "Enregistrer après une ligne de test",
+ "company.lokiclear": "Revenir au Loki de ce serveur",
+ "company.lokibad": "Une adresse https:// (sans identifiant ni requête), un utilisateur et un jeton, s'il vous plaît.",
+ "company.lokitestfailed": "Loki n'a pas accepté la ligne de test : %s. Rien n'est enregistré.",
+ "company.lokisaved": "Enregistré : la ligne de test a atteint ce Loki, et les journaux des ordinateurs y vont désormais.",
+ "company.lokicleared": "Les journaux des ordinateurs vont de nouveau au Loki de ce serveur."
 }

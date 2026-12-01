@@ -589,5 +589,17 @@
  "memberrights.units.help": "Ihre Einheiten: Gruppen (mit den Computern, die der neueste Zustand in sie setzt, auch über die Standardgruppen) und einzelne Computer.",
  "memberrights.saved": "Gespeichert.",
  "memberrights.bad": "Ein Recht, eine Gruppe oder ein Computer, die keine sind.",
- "memberrights.edit": "Ändern"
+ "memberrights.edit": "Ändern",
+ "company.ownloki": "Die Logs der Computer gehen an das eigene Loki des Unternehmens, %s (Benutzer %s), nicht an das dieses Servers.",
+ "company.ownlokiform": "Eigenes Loki des Unternehmens (Grafana Cloud)",
+ "company.ownlokihelp": "Statt des Loki dieses Servers das eigene des Unternehmens, etwa das von Grafana Cloud (Connections > Loki: URL und User; ein Token einer Cloud Access Policy, die nur Logs schreiben darf). Vor dem Speichern wird eine Testzeile gesendet; das Token wird danach nicht mehr angezeigt.",
+ "company.lokiurl": "Adresse von Loki (https://)",
+ "company.lokiuser": "Benutzer",
+ "company.lokitoken": "Token (nur logs:write)",
+ "company.lokisave": "Nach einer Testzeile speichern",
+ "company.lokiclear": "Zurück zum Loki dieses Servers",
+ "company.lokibad": "Bitte eine https://-Adresse (ohne Anmeldung oder Abfrage), einen Benutzer und ein Token.",
+ "company.lokitestfailed": "Loki hat die Testzeile nicht angenommen: %s. Nichts gespeichert.",
+ "company.lokisaved": "Gespeichert: Die Testzeile hat dieses Loki erreicht, und die Logs der Computer gehen ab jetzt dorthin.",
+ "company.lokicleared": "Die Logs der Computer gehen wieder an das Loki dieses Servers."
 }

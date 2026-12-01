@@ -35,6 +35,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/signapi"
@@ -58,6 +59,8 @@ type Server struct {
 	FilesDir  string // where files added with wmanager-sign add-file are kept; "" refuses them
 	AgentDir  string // where the release's signed wmanager-agent.exe is, for installers; "" makes none
 	LokiURL   string // where the computers' logs go, each company in its tenant (its id); "" passes none on
+	// LokiClient is the client the logs and a company's own Loki's test line go with (http.DefaultClient when nil)
+	LokiClient *http.Client
 	// InventoryEvery is how often at most a computer's inventory is taken (inventory.Every when 0; tests shorten it)
 	InventoryEvery time.Duration
 	Hub            notify.Hub    // wakes the agents' long polls when something new is kept
@@ -166,6 +169,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/token-end", s.full(s.endToken))
 	mux.HandleFunc("POST /c/{company}/installer", s.full(s.installer))
 	mux.HandleFunc("POST /c/{company}/computer-remove", s.full(s.removeComputer))
+	mux.HandleFunc("POST /c/{company}/loki", s.full(s.saveLoki))
+	mux.HandleFunc("POST /c/{company}/loki-clear", s.full(s.clearLoki))
 	mux.HandleFunc("GET /c/{company}/member/{account}", s.full(s.memberRightsPage))
 	mux.HandleFunc("POST /c/{company}/member/{account}", s.full(s.saveMemberRights))
 	mux.HandleFunc("GET /c/{company}/state", s.full(s.statePage))
@@ -220,7 +225,7 @@ func (s *Server) Handler() http.Handler {
 	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
 		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL },
-		InventoryEvery: func() time.Duration { return s.InventoryEvery }}
+		LokiClient: func() *http.Client { return s.LokiClient }, InventoryEvery: func() time.Duration { return s.InventoryEvery }}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }
@@ -756,13 +761,74 @@ type CompanyPage struct {
 	Tokens      []computers.Token // for an administrator
 	NewToken    string            // an enrollment token just made, shown once
 	TokenError  string
-	HasAgent    bool           // the release's agent is there: installers can be made
-	NewRelease  string         // a release newer than the newest state's version, signed with its release certificate
-	Logs        bool           // the server passes the computers' logs to Loki, in the company's tenant (its id)
+	HasAgent    bool      // the release's agent is there: installers can be made
+	NewRelease  string    // a release newer than the newest state's version, signed with its release certificate
+	Logs        bool      // the server passes the computers' logs to Loki, in the company's tenant (its id)
+	OwnLoki     *loki.Own // the company's own Loki, where its logs go instead (for an administrator)
+	LokiForm    LokiForm  // the own Loki's form as typed, after an error
+	LokiError   string    // why the own Loki wasn't kept: a message's key
+	LokiWhy     string    // and what Loki said
+	LokiSaved   bool      // kept, the test line through
+	LokiCleared bool
 	Entries     []audit.Record // newest first, at most 100
 	Total       int
 	Head        string
 	Broken      string
+}
+
+// LokiForm is a company's own Loki as typed (never its token).
+type LokiForm struct{ URL, User string }
+
+// saveLoki keeps the company's own Loki (Grafana Cloud's, say) once a test line went through, as one of its
+// administrators asks: its computers' logs go there instead of the server's Loki.
+func (s *Server) saveLoki(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	form := LokiForm{URL: r.PostFormValue("url"), User: strings.TrimSpace(r.PostFormValue("user"))}
+	err = loki.SetOwn(r.Context(), s.Store, s.LokiClient, ses.AccountID, c.ID, form.URL, form.User,
+		strings.TrimSpace(r.PostFormValue("token")), s.Auth.Now())
+	switch {
+	case errors.Is(err, loki.ErrNotAdmin), errors.Is(err, chains.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, loki.ErrBadOwn):
+		s.companyPage(w, r, ses, CompanyPage{LokiForm: form, LokiError: "company.lokibad"})
+	case errors.Is(err, loki.ErrTest):
+		s.Log.Warn("a company's own Loki refused the test line", "company", c.ID, "err", err)
+		s.companyPage(w, r, ses, CompanyPage{LokiForm: form, LokiError: "company.lokitestfailed",
+			LokiWhy: strings.TrimPrefix(err.Error(), loki.ErrTest.Error()+": ")})
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"?loki=saved#logs", http.StatusSeeOther)
+	}
+}
+
+// clearLoki forgets the company's own Loki: its logs go to the server's again.
+func (s *Server) clearLoki(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	switch err := loki.ClearOwn(r.Context(), s.Store, ses.AccountID, c.ID); {
+	case errors.Is(err, loki.ErrNotAdmin), errors.Is(err, chains.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"?loki=cleared#logs", http.StatusSeeOther)
+	}
 }
 
 // companyOf finds the company among the account's own: another company's id is "not found", the same as one
@@ -823,6 +889,12 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		}
 		p.HasAgent = s.agentExe() != "" && s.PublicURL != ""
 		p.Logs = s.LokiURL != ""
+		if p.OwnLoki, err = loki.OwnOf(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		q := r.URL.Query()
+		p.LokiSaved, p.LokiCleared = q.Get("loki") == "saved", q.Get("loki") == "cleared"
 		if st, err := s.newestState(r, ses, c.ID); err == nil && st != nil {
 			if i, ok, err := releases.Newest(r.Context(), s.Store, st.Release, st.Version.Name); err == nil && ok {
 				p.NewRelease = i.Tag
@@ -856,7 +928,11 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 	for i := len(recs) - 1; i >= 0 && len(p.Entries) < 100; i-- {
 		p.Entries = append(p.Entries, recs[i])
 	}
-	s.render(w, r, http.StatusOK, "company", &ses, Page{Data: p, NoLang: p.NewToken != ""})
+	status := http.StatusOK
+	if p.LokiError != "" {
+		status = http.StatusBadRequest
+	}
+	s.render(w, r, status, "company", &ses, Page{Data: p, NoLang: p.NewToken != ""})
 }
 
 // newToken makes an enrollment token for the company, shown once on its page.

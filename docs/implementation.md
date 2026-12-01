@@ -205,7 +205,9 @@ editors in the panel, and a new JSON copy on the computer, which the payload rea
     computer](state.md#on-the-computer)), and `wmanager-agent verify` lets the payload check that copy;
   - the settings of today's `provision.config.psd1` taken from the state;
   - secrets checked against their hashes and kept for SYSTEM;
-  - logs (requirement 19), the way the open question decides (the proposal: through the server);
+  - logs (requirement 19), the way the open question decides (the proposal: through the server); and (decided
+    2026-12-01) a company's own Loki, Grafana Cloud's, as the option the requirement names
+    ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead));
   - the inventory (requirement 12) from today's daily system report, which the payload runs, and its search in the
     panel.
 

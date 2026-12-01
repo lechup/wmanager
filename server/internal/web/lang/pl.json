@@ -589,5 +589,17 @@
  "memberrights.units.help": "Jednostki osoby: grupy (z komputerami, które najnowszy stan w nich umieszcza, także przez grupy domyślne) i pojedyncze komputery.",
  "memberrights.saved": "Zapisano.",
  "memberrights.bad": "Uprawnienie, grupa lub komputer, które nimi nie są.",
- "memberrights.edit": "Zmień"
+ "memberrights.edit": "Zmień",
+ "company.ownloki": "Logi komputerów trafiają do własnego Loki firmy, %s (użytkownik %s), nie do Loki tego serwera.",
+ "company.ownlokiform": "Własne Loki firmy (Grafana Cloud)",
+ "company.ownlokihelp": "Zamiast Loki tego serwera własne Loki firmy, np. Grafana Cloud (Connections > Loki: URL i User; token zasady Cloud access policy, która może tylko zapisywać logi). Przed zapisaniem wysyłana jest linia testowa; token nie jest potem pokazywany.",
+ "company.lokiurl": "Adres Loki (https://)",
+ "company.lokiuser": "Użytkownik",
+ "company.lokitoken": "Token (tylko logs:write)",
+ "company.lokisave": "Zapisz po linii testowej",
+ "company.lokiclear": "Wróć do Loki tego serwera",
+ "company.lokibad": "Podaj adres https:// (bez loginu i zapytania), użytkownika i token.",
+ "company.lokitestfailed": "Loki nie przyjęło linii testowej: %s. Nic nie zapisano.",
+ "company.lokisaved": "Zapisano: linia testowa dotarła do tego Loki, a logi komputerów trafiają tam od teraz.",
+ "company.lokicleared": "Logi komputerów znów trafiają do Loki tego serwera."
 }

@@ -37,6 +37,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -434,6 +435,16 @@ func (s *Server) SetInventoryEvery(d time.Duration) { s.ownPanel().InventoryEver
 
 // SetLoki is where the server passes the computers' logs on ("" for nowhere).
 func (s *Server) SetLoki(url string) { s.ownPanel().LokiURL = url }
+
+// OwnLoki keeps the company's own Loki, as one of its administrators sets it in the panel (a test line sent with
+// client first), and the server's logs go there with that client from now on.
+func (s *Server) OwnLoki(account, company, url, user, token string, client *http.Client) {
+	s.t.Helper()
+	s.ownPanel().LokiClient = client
+	if err := loki.SetOwn(context.Background(), s.Store, client, account, company, url, user, token, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+}
 
 // ownPanel is the panel of a server of its own (not Connect's, whose settings are that server's).
 func (s *Server) ownPanel() *web.Server {

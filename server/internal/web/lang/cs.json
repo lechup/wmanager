@@ -589,5 +589,17 @@
  "memberrights.units.help": "Její jednotky: skupiny (s počítači, které do nich dává nejnovější stav, i přes výchozí skupiny) a jednotlivé počítače.",
  "memberrights.saved": "Uloženo.",
  "memberrights.bad": "Oprávnění, skupina nebo počítač, které jimi nejsou.",
- "memberrights.edit": "Změnit"
+ "memberrights.edit": "Změnit",
+ "company.ownloki": "Logy počítačů jdou do vlastního Loki firmy, %s (uživatel %s), ne do Loki tohoto serveru.",
+ "company.ownlokiform": "Vlastní Loki firmy (Grafana Cloud)",
+ "company.ownlokihelp": "Místo Loki tohoto serveru vlastní Loki firmy, třeba z Grafana Cloud (Connections > Loki: jeho URL a User; token Cloud access policy, která smí jen zapisovat logy). Před uložením se odešle testovací řádek; token se pak už nezobrazí.",
+ "company.lokiurl": "Adresa Loki (https://)",
+ "company.lokiuser": "Uživatel",
+ "company.lokitoken": "Token (jen logs:write)",
+ "company.lokisave": "Uložit po testovacím řádku",
+ "company.lokiclear": "Zpět k Loki tohoto serveru",
+ "company.lokibad": "Zadejte adresu https:// (bez přihlášení a dotazu), uživatele a token.",
+ "company.lokitestfailed": "Loki nepřijalo testovací řádek: %s. Nic se neuložilo.",
+ "company.lokisaved": "Uloženo: testovací řádek do toho Loki došel a logy počítačů tam od teď jdou.",
+ "company.lokicleared": "Logy počítačů jdou opět do Loki tohoto serveru."
 }

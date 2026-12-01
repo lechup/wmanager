@@ -6,7 +6,8 @@
   `C:\ProgramData\chocolatey\logs`).
 - **Loki, through the server:** at the end of a run the payload writes its lines as Loki's push batch into
   `logs\outbox`; wmanager-agent gives the outbox to wmanager-server, which passes each batch to the company's tenant
-  in Loki, the company's id ([The payload's logs](agent.md#the-payloads-logs)). The computers hold no Loki login.
+  in Loki, the company's id ([The payload's logs](agent.md#the-payloads-logs)), or to the company's own Loki
+  ([Grafana Cloud instead](#grafana-cloud-instead)). The computers hold no Loki login.
   Labels: `service_name="wmanager"`, `host` (the computer's name, set by the server), `computer` (its id), `job`
   (`provision`, `update`, `retry`, `jobs`, `logon`, `startup`, `events`), `level`, and `task` (`<group>/<name>`) for
   the output of group jobs. Without Loki, or with it down, the computers keep their lines and give them later; what is
@@ -48,6 +49,23 @@ CI checks both against a real Loki and Grafana (`tests/ci/check-grafana.sh`): li
 from the English messages in `lang/en` (a reworded message that a rule reads fails there) and the run record's fields;
 every query runs, each rule fires for the computers it should and no other, the panels count the right computers and
 show the last run, the ruler loads the rules, Grafana imports the dashboard.
+
+## Grafana Cloud instead
+
+A company may send its computers' logs to a Loki of its own instead of the server's: Grafana Cloud's, say (decided
+2026-12-01, requirement 19). On the company's page in the panel (Logs), an administrator gives:
+
+1. Loki's address and user: in Grafana Cloud, Connections > Loki (the URL, e.g. `https://logs-prod-012.grafana.net`,
+   and the numeric User);
+2. a token of a Cloud access policy with the `logs:write` scope only (Administration > Cloud access policies).
+
+The server sends a test line first (`{job="check", host="wmanager-server"}`) and keeps them only when Loki takes
+it; the panel never shows the token again, and the audit log names the address and the user (`loki.set`), not the
+token. From then on the server passes that company's batches there, with that login and no tenant header; "Back to
+this server's Loki" undoes it (`loki.cleared`). In that Grafana, import `wmanager-dashboard.json` and make the alert
+rules of `wmanager-alerts.yaml` (above). The computers' last contact (`wmanager-server-dashboard.json` and its rule)
+needs the server's database, so it stays with the kit's Grafana. The token is kept in the server's database, as the
+secrets' values are: a hacked server could read it, and send lines to that Loki under it.
 
 ## Hosting Grafana and Loki yourself
 

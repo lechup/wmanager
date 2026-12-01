@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -112,5 +113,34 @@ func TestLogsThroughServer(t *testing.T) {
 	a.shipLogs(ctx)
 	if _, err := os.Stat(next); !os.IsNotExist(err) {
 		t.Fatal("the next batch is stuck")
+	}
+
+	// The company's own Loki (Grafana Cloud, decided 2026-12-01): the test line first, then the computers' batches
+	// go there, with its user and token and no tenant; none to the server's
+	var own []string
+	cloud := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		user, token, _ := r.BasicAuth()
+		mu.Lock()
+		own = append(own, user+":"+token+" tenant="+r.Header.Get("X-Scope-OrgID")+" "+string(b))
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer cloud.Close()
+	acme.srv.OwnLoki(acme.admin, acme.id, cloud.URL, "123456", "glc_secret", cloud.Client())
+	mu.Lock()
+	before := len(got)
+	mu.Unlock()
+	last := write("20261130120004000-update.json", batch)
+	a.shipAt = a.shipAt.AddDate(0, 0, -1)
+	a.shipLogs(ctx)
+	if _, err := os.Stat(last); !os.IsNotExist(err) {
+		t.Fatal("a batch for the company's own Loki not taken")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(own) != 2 || !strings.HasPrefix(own[0], "123456:glc_secret tenant= ") || !strings.Contains(own[0], "a test line") ||
+		!strings.HasPrefix(own[1], "123456:glc_secret tenant= ") || !strings.Contains(own[1], `"office-03"`) || len(got) != before {
+		t.Fatalf("the company's own Loki: %q, the server's: %d more", own, len(got)-before)
 	}
 }

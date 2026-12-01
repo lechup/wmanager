@@ -63,8 +63,11 @@ type API struct {
 	Stop <-chan struct{}
 	// InventoryEvery gives how often at most a computer's inventory is taken (inventory.Every when nil or 0).
 	InventoryEvery func() time.Duration
-	// LokiURL gives where the computers' logs go, each company in its tenant ("" passes none on: kept on them).
+	// LokiURL gives where the computers' logs go, each company in its tenant ("" passes none on: kept on them),
+	// unless the company has its own Loki (loki.TargetOf).
 	LokiURL func() string
+	// LokiClient gives the client the logs go to Loki with (http.DefaultClient when it, or what it gives, is nil).
+	LokiClient func() *http.Client
 
 	mu         sync.Mutex
 	seen       map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge

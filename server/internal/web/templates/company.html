@@ -56,11 +56,24 @@
   <button>{{t "company.makeinstaller"}}</button>
 </form>
 {{else}}<p class="muted">{{t "company.noagent"}}</p>{{end}}
-<h3>{{t "company.logs"}}</h3>
-{{if .Logs}}<p>{{t "company.logstext"}} <code>{{.Company.ID}}</code></p>
+<h3 id="logs">{{t "company.logs"}}</h3>
+{{if .LokiSaved}}<p class="ok" role="status">{{t "company.lokisaved"}}</p>{{end}}
+{{if .LokiCleared}}<p class="ok" role="status">{{t "company.lokicleared"}}</p>{{end}}
+{{if .OwnLoki}}<p>{{t "company.ownloki" .OwnLoki.URL .OwnLoki.User}}</p>
+<form method="post" action="/c/{{.Company.ID}}/loki-clear" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "company.lokiclear"}}</button></form>
+{{else if .Logs}}<p>{{t "company.logstext"}} <code>{{.Company.ID}}</code></p>
 <p class="muted">{{t "company.logskit"}}</p>
 <p><code>./selfhosted.sh add-company NAME {{.Company.ID}}</code></p>
 {{else}}<p class="muted">{{t "company.nologs"}}</p>{{end}}
+<h4>{{t "company.ownlokiform"}}</h4>
+<p class="muted">{{t "company.ownlokihelp"}}</p>
+{{if .LokiError}}<p class="error" role="alert">{{if .LokiWhy}}{{t .LokiError .LokiWhy}}{{else}}{{t .LokiError}}{{end}}</p>{{end}}
+<form method="post" action="/c/{{.Company.ID}}/loki" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label>{{t "company.lokiurl"}} <input name="url" type="url" value="{{.LokiForm.URL}}" placeholder="https://logs-prod-012.grafana.net" required></label>
+  <label>{{t "company.lokiuser"}} <input name="user" value="{{.LokiForm.User}}" autocomplete="off" required></label>
+  <label>{{t "company.lokitoken"}} <input name="token" type="password" autocomplete="off" required></label>
+  <button>{{t "company.lokisave"}}</button>
+</form>
 {{end}}
 <h2>{{t "audit.title"}}</h2>
 {{if .Broken}}<p class="error" role="alert">{{t "audit.broken" .Broken}}</p>

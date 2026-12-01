@@ -589,5 +589,17 @@
  "memberrights.units.help": "Their units: groups (with the computers the newest state puts in them, its default groups too) and single computers.",
  "memberrights.saved": "Saved.",
  "memberrights.bad": "A right, group or computer that isn't one.",
- "memberrights.edit": "Change"
+ "memberrights.edit": "Change",
+ "company.ownloki": "The computers' logs go to the company's own Loki, %s (user %s), not to this server's.",
+ "company.ownlokiform": "The company's own Loki (Grafana Cloud)",
+ "company.ownlokihelp": "Instead of this server's Loki, the company's own: Grafana Cloud's, say (Connections > Loki: its URL and User; a token of a Cloud access policy that may only write logs). A test line is sent before it is kept; the token isn't shown again.",
+ "company.lokiurl": "Loki's address (https://)",
+ "company.lokiuser": "User",
+ "company.lokitoken": "Token (logs:write only)",
+ "company.lokisave": "Keep it, after a test line",
+ "company.lokiclear": "Back to this server's Loki",
+ "company.lokibad": "An https:// address (without a login or a query), a user and a token, please.",
+ "company.lokitestfailed": "Loki didn't take the test line: %s. Nothing kept.",
+ "company.lokisaved": "Kept: the test line reached that Loki, and the computers' logs go there from now on.",
+ "company.lokicleared": "The computers' logs go to this server's Loki again."
 }

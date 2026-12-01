@@ -589,5 +589,17 @@
  "memberrights.units.help": "Le sue unità: gruppi (con i computer che lo stato più recente vi colloca, anche tramite i gruppi predefiniti) e singoli computer.",
  "memberrights.saved": "Salvato.",
  "memberrights.bad": "Un permesso, gruppo o computer che non lo è.",
- "memberrights.edit": "Modifica"
+ "memberrights.edit": "Modifica",
+ "company.ownloki": "I log dei computer vanno al Loki proprio dell'azienda, %s (utente %s), non a quello di questo server.",
+ "company.ownlokiform": "Loki proprio dell'azienda (Grafana Cloud)",
+ "company.ownlokihelp": "Al posto del Loki di questo server, quello dell'azienda: quello di Grafana Cloud, per esempio (Connections > Loki: il suo URL e User; un token di una Cloud access policy che può solo scrivere log). Prima del salvataggio viene inviata una riga di prova; il token non viene più mostrato.",
+ "company.lokiurl": "Indirizzo di Loki (https://)",
+ "company.lokiuser": "Utente",
+ "company.lokitoken": "Token (solo logs:write)",
+ "company.lokisave": "Salva dopo una riga di prova",
+ "company.lokiclear": "Torna al Loki di questo server",
+ "company.lokibad": "Un indirizzo https:// (senza accesso né query), un utente e un token, per favore.",
+ "company.lokitestfailed": "Loki non ha accettato la riga di prova: %s. Nulla è stato salvato.",
+ "company.lokisaved": "Salvato: la riga di prova ha raggiunto quel Loki, e i log dei computer vanno lì da ora.",
+ "company.lokicleared": "I log dei computer vanno di nuovo al Loki di questo server."
 }
