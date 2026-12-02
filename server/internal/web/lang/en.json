@@ -627,5 +627,6 @@
  "health.certificate": "The certificate %[1]s expires on %[2]s",
  "invlist.health": "Only those with something wrong",
  "inv.s.activation": "Windows' activation",
- "inv.s.certificates": "The computer's certificates"
+ "inv.s.certificates": "The computer's certificates",
+ "health.expired": "The certificate %[1]s expired on %[2]s"
 }

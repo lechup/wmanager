@@ -215,9 +215,10 @@ first state, whatever the company's state says. It is the daily system report of
   Defender's signatures, wear), kept only as last seen. **errors** names the sections it couldn't read.
 - **Health** (v1.1, requirement 37): the panel reads from the newest report what is wrong (`inventory.HealthOf`): a
   physical disk Windows doesn't call healthy or worn 90 % or more, a battery holding less than half its design
-  capacity, Windows not activated, a certificate of the computer's (`LocalMachine\My`, the 50 that expire first)
-  expiring within 30 days. The company's list shows it per computer and filters "only those with something wrong";
-  the computer's page has it on top. Alerts (13) are made of it.
+  capacity, Windows not activated (its own licence, not an add-on's), a certificate of the computer's
+  (`LocalMachine\My`, the 50 that expire first, without those expired over 30 days ago) expiring within 30 days or
+  expired within them. The company's list shows it per computer and filters "only those with something wrong"; the
+  computer's page has it on top. The alerts of v1.1 (requirement 13) will be made of it.
 - **The agent** gives each new file (its time changed) at its next round; one the server will never take (400) not
   again, until the payload writes another; on anything else it tries again.
 - **The server** refuses a report of more than 1 MB, 50,000 values (counted before it is read) or 6 levels; an odd

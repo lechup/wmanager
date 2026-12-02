@@ -627,5 +627,6 @@
  "health.certificate": "Het certificaat %[1]s verloopt op %[2]s",
  "invlist.health": "Alleen die waarmee iets mis is",
  "inv.s.activation": "Activering van Windows",
- "inv.s.certificates": "De certificaten van de computer"
+ "inv.s.certificates": "De certificaten van de computer",
+ "health.expired": "Het certificaat %[1]s is verlopen op %[2]s"
 }

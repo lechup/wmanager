@@ -627,5 +627,6 @@
  "health.certificate": "Il certificato %[1]s scade il %[2]s",
  "invlist.health": "Solo quelli con qualche problema",
  "inv.s.activation": "Attivazione di Windows",
- "inv.s.certificates": "I certificati del computer"
+ "inv.s.certificates": "I certificati del computer",
+ "health.expired": "Il certificato %[1]s è scaduto il %[2]s"
 }

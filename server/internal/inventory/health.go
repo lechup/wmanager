@@ -18,8 +18,9 @@ const (
 	CertificateDays = 30 // a certificate of the computer's expiring within this many days, or expired
 )
 
-// Issue is one thing wrong: its kind (disk, wear, battery, activation, certificate), what it is of (a disk's name, a
-// certificate's subject; "" for the computer), and its value (the disk's health, its wear in %, the battery's %, the
+// Issue is one thing wrong: its kind (disk, wear, battery, activation, certificate; expired for a certificate whose
+// time has passed, within CertificateDays), what it is of (a disk's name, a certificate's subject or, without one,
+// its thumbprint; "" for the computer), and its value (the disk's health, its wear in %, the battery's %, the
 // certificate's expiry as a date).
 type Issue struct {
 	Kind, Of, Value string
@@ -49,21 +50,33 @@ func HealthOf(inv, now map[string]any, at time.Time) []Issue {
 	if l, ok := section(inv, "activation")["licensed"].(bool); ok && !l {
 		out = append(out, Issue{"activation", "", ""})
 	}
-	for _, v := range section(inv, "certificates") {
+	for thumbprint, v := range section(inv, "certificates") {
 		c, _ := v.(map[string]any)
 		s, _ := c["not_after"].(string)
 		t, err := time.Parse(time.RFC3339, s)
-		if err == nil && t.Before(at.AddDate(0, 0, CertificateDays)) {
-			subject, _ := c["subject"].(string)
-			out = append(out, Issue{"certificate", subject, t.UTC().Format("2006-01-02")})
+		// Expired long ago: a leftover, not news (the payload leaves those out too)
+		if err != nil || !t.Before(at.AddDate(0, 0, CertificateDays)) || t.Before(at.AddDate(0, 0, -CertificateDays)) {
+			continue
 		}
+		subject, _ := c["subject"].(string)
+		if strings.TrimSpace(subject) == "" {
+			subject = thumbprint
+		}
+		kind := "certificate"
+		if t.Before(at) {
+			kind = "expired"
+		}
+		out = append(out, Issue{kind, subject, t.UTC().Format("2006-01-02")})
 	}
-	kinds := []string{"disk", "wear", "battery", "activation", "certificate"}
+	kinds := []string{"disk", "wear", "battery", "activation", "expired", "certificate"}
 	slices.SortFunc(out, func(a, b Issue) int {
 		if k := slices.Index(kinds, a.Kind) - slices.Index(kinds, b.Kind); k != 0 {
 			return k
 		}
-		return strings.Compare(a.Of, b.Of)
+		if c := strings.Compare(a.Of, b.Of); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Value, b.Value)
 	})
 	return out
 }

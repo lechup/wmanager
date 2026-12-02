@@ -627,5 +627,6 @@
  "health.certificate": "Certifikát %[1]s vyprší %[2]s",
  "invlist.health": "Jen ty, se kterými je něco v nepořádku",
  "inv.s.activation": "Aktivace Windows",
- "inv.s.certificates": "Certifikáty počítače"
+ "inv.s.certificates": "Certifikáty počítače",
+ "health.expired": "Certifikát %[1]s vypršel %[2]s"
 }

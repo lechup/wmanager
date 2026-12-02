@@ -489,7 +489,7 @@ func TestLanguages(t *testing.T) {
 	}
 }
 
-var placeholder = regexp.MustCompile(`%[sdv]`)
+var placeholder = regexp.MustCompile(`%(\[\d+\])?[sdv]`)
 var templateKey = regexp.MustCompile(`\{\{t "([a-z.]+)"`)
 
 // Every language has every message, with the same placeholders, and every message a template uses exists.

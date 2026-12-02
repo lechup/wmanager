@@ -627,5 +627,6 @@
  "health.certificate": "Certificatul %[1]s expiră la %[2]s",
  "invlist.health": "Doar cele cu o problemă",
  "inv.s.activation": "Activarea Windows",
- "inv.s.certificates": "Certificatele computerului"
+ "inv.s.certificates": "Certificatele computerului",
+ "health.expired": "Certificatul %[1]s a expirat la %[2]s"
 }
