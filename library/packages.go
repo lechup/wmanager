@@ -24,10 +24,10 @@ var packages = []Package{
 	{"7zip", "7-Zip", "7zip", "archive"},
 	{"rustdesk", "RustDesk", "rustdesk", "remote"},
 	{"keepassxc", "KeePassXC", "keepassxc", "security"},
-	{"notepadplusplus", "Notepad++", "notepadplusplus", "tools"},
 	{"greenshot", "Greenshot", "greenshot", "tools"},
-	{"paint.net", "Paint.NET", "paint.net", "tools"},
 	{"irfanview", "IrfanView", "irfanview", "tools"},
+	{"notepadplusplus", "Notepad++", "notepadplusplus", "tools"},
+	{"paint.net", "Paint.NET", "paint.net", "tools"},
 }
 
 // Packages is the catalog, by kind in Kinds' order, then by name.

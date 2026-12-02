@@ -2360,6 +2360,18 @@ func TestStateEditors(t *testing.T) {
 		t.Fatalf("its editor: %d", code)
 	}
 	want("its editor", "came with wmanager-sign add-file")
+	// ... and nothing added to it from the catalog, which would replace it with one line
+	if strings.Contains(owner.last, `name="package"`) {
+		t.Fatal("the catalog offered for a list not kept as text")
+	}
+	if code, _ := post("/list/add", url.Values{"group": {""}, "package": {"vlc"}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "came with wmanager-sign add-file") {
+		t.Fatalf("a package added to a list not kept as text: %d", code)
+	}
+	if n, err := statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults()); err != nil ||
+		n.Draft.Files["Choco-Reqs.txt"] != strings.Repeat("ab", 32) {
+		t.Fatalf("the list not kept as text replaced: %v %v", n.Draft.Files, err)
+	}
 
 	// A person of the company neither sees nor edits it
 	person := e.person(owner, "person@example.com", acme, "person")
@@ -2369,8 +2381,9 @@ func TestStateEditors(t *testing.T) {
 		}
 	}
 	person.get("/c/" + acme)
-	for _, path := range []string{"/groups/new", "/groups/rename", "/groups/remove", "/groups/defaults", "/computer", "/list"} {
-		if code, _ := person.post(base+path, url.Values{"name": {"x"}, "group": {"sales"}, "confirm": {"sales"}, "seen": {"x"}}); code != http.StatusForbidden {
+	for _, path := range []string{"/groups/new", "/groups/rename", "/groups/remove", "/groups/defaults", "/computer", "/list", "/list/add"} {
+		if code, _ := person.post(base+path, url.Values{"name": {"x"}, "group": {"sales"}, "confirm": {"sales"}, "seen": {"x"},
+			"package": {"nothing"}}); code != http.StatusForbidden {
 			t.Errorf("a person posts %s: %d", path, code)
 		}
 	}

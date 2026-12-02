@@ -9,10 +9,10 @@ import (
 )
 
 // Each package of the catalog: a line the payload reads, naming its own id once, of a kind there is; ids each once;
-// the kinds in their order; the requirement's packages there.
+// the kinds in their order, by name within each; the requirement's packages there.
 func TestPackages(t *testing.T) {
 	seen := map[string]bool{}
-	last := -1
+	last, lastName := -1, ""
 	for _, p := range Packages() {
 		got, err := pkglist.Parse(p.Line + "\n")
 		if err != nil || len(got) != 1 || got[0].Name != p.ID {
@@ -26,7 +26,10 @@ func TestPackages(t *testing.T) {
 		if k < 0 || k < last {
 			t.Errorf("%s: kind %q out of order", p.ID, p.Kind)
 		}
-		last = k
+		if k == last && strings.ToLower(p.Name) < strings.ToLower(lastName) {
+			t.Errorf("%s: not by name within its kind", p.ID)
+		}
+		last, lastName = k, p.Name
 		if p.Name == "" {
 			t.Errorf("%s has no name", p.ID)
 		}

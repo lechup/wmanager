@@ -97,6 +97,7 @@ type ListPage struct {
 	Current string // the list as it is now, when it changed while the administrator typed
 	Flash   *Flash
 	Catalog []CatalogRow // the ready list of packages (requirement 41), by kind
+	NotText bool         // the list came with wmanager-sign add-file: nothing is added to it from the catalog
 }
 
 // CatalogRow is a package of the catalog, and whether the list names it already.
@@ -449,6 +450,7 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
 		switch {
 		case errors.Is(err, statements.ErrNoFile): // came with add-file: what is typed replaces it, as said
+			p.NotText = true
 			if f == nil {
 				p.Flash = &Flash{Key: "editor.listnottext", Status: http.StatusOK}
 			}
@@ -485,13 +487,13 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 func (s *Server) addFromCatalog(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	group := r.PostFormValue("group")
 	show := func(f *Flash) { s.showList(w, r, ses, group, nil, f) }
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
 	pk, ok := library.PackageOf(r.PostFormValue("package"))
 	if !ok {
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
-		return
-	}
-	c, ok := s.adminCompany(w, r, ses)
-	if !ok {
 		return
 	}
 	n, ok := s.nextOf(w, r, ses, c)
@@ -502,7 +504,11 @@ func (s *Server) addFromCatalog(w http.ResponseWriter, r *http.Request, ses auth
 	if path, has := statements.ListOf(n.Draft, group); has {
 		h, _ := hex.DecodeString(n.Draft.Files[path])
 		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
-		if err != nil && !errors.Is(err, statements.ErrNoFile) {
+		if errors.Is(err, statements.ErrNoFile) { // came with add-file: not replaced by one line
+			show(&Flash{Key: "editor.listnottext", Status: http.StatusConflict})
+			return
+		}
+		if err != nil {
 			s.internal(w, r, err)
 			return
 		}

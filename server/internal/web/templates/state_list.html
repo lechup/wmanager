@@ -16,7 +16,7 @@
 <table>
   <thead><tr><th>{{t "catalog.kind"}}</th><th>{{t "catalog.package"}}</th><th>{{t "catalog.line"}}</th><th></th></tr></thead>
   <tbody>{{range .Catalog}}<tr><td>{{t (print "catalog.kind." .Kind)}}</td><td>{{.Name}}</td><td><code>{{.Line}}</code></td>
-  <td>{{if .InList}}<span class="muted">{{t "catalog.inlist"}}</span>{{else}}<form method="post" action="/c/{{$.Data.Company.ID}}/state/list/add" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <td>{{if .InList}}<span class="muted">{{t "catalog.inlist"}}</span>{{else if not $.Data.NotText}}<form method="post" action="/c/{{$.Data.Company.ID}}/state/list/add" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
   <input type="hidden" name="seen" value="{{$.Data.Next.Seen}}"><input type="hidden" name="group" value="{{$.Data.Group}}"><input type="hidden" name="package" value="{{.ID}}"><button>{{t "catalog.add"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
 </table>
 {{end}}
