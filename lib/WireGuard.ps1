@@ -18,7 +18,7 @@ function Get-WmWireGuardAddress {
     param([AllowEmptyString()][string]$Addresses, [Parameter(Mandatory = $true)][string]$Computer)
     foreach ($e in ([string]$Addresses -split ';')) {
         $name, $value = $e.Split('=', 2)
-        if ($value -and $name.Trim() -ieq $Computer) { return (($value -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ', ') }
+        if ($value -and $name.Trim() -ieq $Computer) { return (($value -split '[,\s]+' | Where-Object { $_ }) -join ', ') }
     }
     return ''
 }
@@ -31,7 +31,7 @@ function Test-WmWireGuardNetworks {
     foreach ($n in $items) {
         $parts = $n.Split('/')
         $ip = $null
-        if ($parts.Count -ne 2 -or $parts[1] -notmatch '^\d{1,3}$' -or -not [System.Net.IPAddress]::TryParse($parts[0], [ref]$ip)) { return $false }
+        if ($parts.Count -ne 2 -or $parts[1] -notmatch '^(0|[1-9]\d{0,2})$' -or -not [System.Net.IPAddress]::TryParse($parts[0], [ref]$ip)) { return $false }   # 00 isn't 0
         $address, $length = $parts
         if ($ip.AddressFamily -eq 'InterNetwork' -and ($address -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or [int]$length -gt 32)) { return $false }
         if ([int]$length -gt 128) { return $false }

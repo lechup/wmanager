@@ -45,7 +45,7 @@ function Get-GroupFile {
     param([string]$Name, [string]$What)
     if (-not $Name) { throw "$What is needed" }
     $path = Join-Path $env:WMANAGER_GROUP_DIR $Name
-    if ($Name -match '[\\/]|\.\.' -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "$What $Name isn't in the group's folder" }
+    if ($Name -match '[\\/]|^\.\.?$' -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "$What $Name isn't in the group's folder" }
     return $path
 }
 

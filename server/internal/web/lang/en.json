@@ -849,5 +849,9 @@
  "vpn.f.vpn-openvpn.ConfigFile": "The .ovpn (its certificates inline)",
  "vpn.f.vpn-openvpn.Mode": "auto: run from the computer's start; user: listed in OpenVPN GUI",
  "vpn.f.vpn-openvpn.LoginUserSecret": "auto: an optional login's user secret",
- "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: its password's secret"
+ "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: its password's secret",
+ "vpn.listunread": "A package list doesn't read here (it came with wmanager-sign add-file, or has a mistake): add %[1]s to the group's list yourself, then save again.",
+ "vpn.ovpn.client": "The .ovpn is no client configuration (no client or remote line).%.0[1]s",
+ "vpn.ovpn.files": "The .ovpn names a file for %[1]s: put it inline (<%[1]s>...</%[1]s>), files beside it aren't copied.",
+ "vpn.ovpn.login": "The .ovpn asks a login and Mode auto has nobody to ask: choose the login's two secrets, or Mode user.%.0[1]s"
 }

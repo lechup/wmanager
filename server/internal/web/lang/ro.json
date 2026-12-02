@@ -849,5 +849,9 @@
  "vpn.f.vpn-openvpn.ConfigFile": "Fișierul .ovpn (cu certificatele incluse)",
  "vpn.f.vpn-openvpn.Mode": "auto: de la pornirea calculatorului; user: listat în OpenVPN GUI",
  "vpn.f.vpn-openvpn.LoginUserSecret": "auto: secretul utilizatorului unei autentificări opționale",
- "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: secretul parolei sale"
+ "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: secretul parolei sale",
+ "vpn.listunread": "O listă de pachete nu se citește aici (a venit prin wmanager-sign add-file sau are o greșeală): adăugați singur %[1]s în lista grupului, apoi salvați din nou.",
+ "vpn.ovpn.client": "Fișierul .ovpn nu este o configurație de client (fără linie client sau remote).%.0[1]s",
+ "vpn.ovpn.files": "Fișierul .ovpn numește un fișier pentru %[1]s: includeți-l (<%[1]s>...</%[1]s>), fișierele de lângă nu se copiază.",
+ "vpn.ovpn.login": "Fișierul .ovpn cere o autentificare și modul auto nu are pe cine întreba: alegeți cele două secrete ale autentificării, sau modul user.%.0[1]s"
 }

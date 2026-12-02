@@ -4804,6 +4804,12 @@ func TestVpnPage(t *testing.T) {
 		t.Fatalf("a /0: %d", code)
 	}
 	wg.Set("AllowedIPs", "10.8.0.0/24")
+	crafted := maps.Clone(wg)
+	crafted["addr_name"] = []string{"PC-01=10.8.0.99/32;X"}
+	crafted["addr_value"] = []string{"10.8.0.5/32"}
+	if code := save(crafted); code != http.StatusBadRequest || !strings.Contains(owner.last, "Addresses isn&#39;t valid") {
+		t.Fatalf("a crafted computer's name: %d", code)
+	}
 	if code := save(wg); code != http.StatusOK {
 		t.Fatalf("WireGuard: %d %.3000s", code, owner.last)
 	}
@@ -4862,6 +4868,43 @@ func TestVpnText(t *testing.T) {
 			if _, ok := v[f.Setting]; !ok {
 				t.Fatalf("%s has no setting %s", it.Name, f.Setting)
 			}
+		}
+	}
+}
+
+// The checks the computers would make: no /0 however written, a network's length as they take it, an address's row
+// only for a computer's name, an .ovpn's content.
+func TestVpnChecks(t *testing.T) {
+	wg, _ := vpnItemOf("vpn-wireguard")
+	base := map[string]string{"Name": "office", "PeerPublicKey": "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", "Endpoint": "v.example.com:51820",
+		"Keepalive": "25", "Addresses": "PC-01=10.8.0.2/32", "AllowedIPs": "10.8.0.0/24"}
+	for _, bad := range []string{"0.0.0.0/0;10.0.0.0/8", "0.0.0.0/0 10.0.0.0/8", "::/0;10.0.0.0/8", "0.0.0.0/00", "10.0.0.0/08"} {
+		v := maps.Clone(base)
+		v["AllowedIPs"] = bad
+		if setting, key := checkVpn(wg, v, nil, nil); setting != "AllowedIPs" || key != "vpn.invalid" {
+			t.Errorf("%q: %s %s", bad, setting, key)
+		}
+	}
+	v := maps.Clone(base)
+	v["AllowedIPs"] = "0.0.0.0/1, 128.0.0.0/1"
+	if _, key := checkVpn(wg, v, nil, nil); key != "" {
+		t.Fatalf("everything without a /0: %s", key)
+	}
+	v = maps.Clone(base)
+	v["Addresses"] = "PC-02=10.8.0.99/32;X=10.8.0.5/32 x"
+	if setting, _ := checkVpn(wg, v, nil, nil); setting != "Addresses" {
+		t.Fatalf("a crafted name: %s", setting)
+	}
+	for _, c := range []struct {
+		text, mode string
+		login      bool
+		want       string
+	}{{"client\nremote v 1194\n", "auto", false, ""}, {"dev tun\n", "user", false, "vpn.ovpn.client"},
+		{"client\nca ca.crt\n", "user", false, "vpn.ovpn.files"}, {"client\ntls-crypt [inline]\n", "user", false, ""},
+		{"client\nauth-user-pass\n", "auto", false, "vpn.ovpn.login"}, {"client\nauth-user-pass\n", "auto", true, ""},
+		{"client\nauth-user-pass\n", "user", false, ""}} {
+		if key, _ := checkOvpn(c.text, c.mode, c.login); key != c.want {
+			t.Errorf("%q %s: %s", c.text, c.mode, key)
 		}
 	}
 }

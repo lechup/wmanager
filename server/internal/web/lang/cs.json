@@ -849,5 +849,9 @@
  "vpn.f.vpn-openvpn.ConfigFile": "Soubor .ovpn (s vloženými certifikáty)",
  "vpn.f.vpn-openvpn.Mode": "auto: od startu počítače; user: v seznamu OpenVPN GUI",
  "vpn.f.vpn-openvpn.LoginUserSecret": "auto: tajemství s uživatelem volitelného přihlášení",
- "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: tajemství s jeho heslem"
+ "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: tajemství s jeho heslem",
+ "vpn.listunread": "Seznam balíčků zde nejde přečíst (přišel přes wmanager-sign add-file nebo má chybu): přidejte %[1]s do seznamu skupiny sami a uložte znovu.",
+ "vpn.ovpn.client": "Soubor .ovpn není konfigurace klienta (chybí řádek client nebo remote).%.0[1]s",
+ "vpn.ovpn.files": "Soubor .ovpn uvádí soubor pro %[1]s: vložte ho dovnitř (<%[1]s>...</%[1]s>), soubory vedle se nekopírují.",
+ "vpn.ovpn.login": "Soubor .ovpn žádá přihlášení a režim auto nemá koho se zeptat: vyberte dvě tajemství přihlášení, nebo režim user.%.0[1]s"
 }

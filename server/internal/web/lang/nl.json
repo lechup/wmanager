@@ -849,5 +849,9 @@
  "vpn.f.vpn-openvpn.ConfigFile": "De .ovpn (zijn certificaten erin)",
  "vpn.f.vpn-openvpn.Mode": "auto: vanaf het opstarten van de computer; user: vermeld in OpenVPN GUI",
  "vpn.f.vpn-openvpn.LoginUserSecret": "auto: het geheim van de gebruiker van een optionele login",
- "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: het geheim van het wachtwoord"
+ "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: het geheim van het wachtwoord",
+ "vpn.listunread": "Een pakketlijst is hier niet leesbaar (kwam met wmanager-sign add-file, of bevat een fout): voeg %[1]s zelf toe aan de lijst van de groep en sla opnieuw op.",
+ "vpn.ovpn.client": "De .ovpn is geen clientconfiguratie (geen client- of remote-regel).%.0[1]s",
+ "vpn.ovpn.files": "De .ovpn noemt een bestand voor %[1]s: zet het erin (<%[1]s>...</%[1]s>), bestanden ernaast worden niet gekopieerd.",
+ "vpn.ovpn.login": "De .ovpn vraagt om een login en Mode auto heeft niemand om het te vragen: kies de twee geheimen van de login, of Mode user.%.0[1]s"
 }

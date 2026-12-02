@@ -849,5 +849,9 @@
  "vpn.f.vpn-openvpn.ConfigFile": "Il .ovpn (i suoi certificati incorporati)",
  "vpn.f.vpn-openvpn.Mode": "auto: dall'avvio del computer; user: elencato in OpenVPN GUI",
  "vpn.f.vpn-openvpn.LoginUserSecret": "auto: il segreto dell'utente di un accesso facoltativo",
- "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: il segreto della sua password"
+ "vpn.f.vpn-openvpn.LoginPasswordSecret": "auto: il segreto della sua password",
+ "vpn.listunread": "Una lista di pacchetti non si legge qui (arrivata con wmanager-sign add-file o con un errore): aggiungi tu %[1]s alla lista del gruppo, poi salva di nuovo.",
+ "vpn.ovpn.client": "Il .ovpn non è una configurazione client (nessuna riga client o remote).%.0[1]s",
+ "vpn.ovpn.files": "Il .ovpn nomina un file per %[1]s: incorporalo (<%[1]s>...</%[1]s>), i file accanto non vengono copiati.",
+ "vpn.ovpn.login": "Il .ovpn chiede un accesso e la modalità auto non ha nessuno a cui chiederlo: scegli i due segreti dell'accesso, o la modalità user.%.0[1]s"
 }

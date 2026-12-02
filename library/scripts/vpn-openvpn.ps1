@@ -32,7 +32,7 @@ function Get-Secret {
     return $v
 }
 $user, $password = (Get-Secret $LoginUserSecret), (Get-Secret $LoginPasswordSecret)
-if ($ConfigFile -match '[\\/]|\.\.' -or -not $ConfigFile) { throw "ConfigFile must be a file's name in the group's folder" }
+if ($ConfigFile -match '[\\/]|^\.\.?$' -or -not $ConfigFile) { throw "ConfigFile must be a file's name in the group's folder" }
 $path = Join-Path $env:WMANAGER_GROUP_DIR $ConfigFile
 if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "$ConfigFile isn't in the group's folder" }
 $config = [IO.File]::ReadAllText($path)

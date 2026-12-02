@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/verify"
@@ -59,17 +61,35 @@ var (
 	vpnEndpoints = regexp.MustCompile(`^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]{1,253}):([0-9]{1,5})$`)
 )
 
+// prefixLength is a network's length as the computers take it (0 or a number without a leading zero: 00 isn't 0).
+var prefixLength = regexp.MustCompile(`/(0|[1-9][0-9]{0,2})$`)
+
 // networks says whether a list is of networks (address/length, an IPv4 one written in full), at least one.
 func networks(list string) bool {
 	items := slices.DeleteFunc(listSplit.Split(strings.TrimSpace(list), -1), func(s string) bool { return s == "" })
 	for _, n := range items {
 		ip, _, err := net.ParseCIDR(n)
-		if err != nil || ip.To4() != nil && strings.Count(strings.Split(n, "/")[0], ".") != 3 {
+		if err != nil || !prefixLength.MatchString(n) || ip.To4() != nil && strings.Count(strings.Split(n, "/")[0], ".") != 3 {
 			return false
 		}
 	}
 	return len(items) > 0
 }
+
+// everything says whether a list of networks has one of length 0 (WireGuard's kill switch).
+func everything(list string) bool {
+	for _, n := range listSplit.Split(strings.TrimSpace(list), -1) {
+		if _, nw, err := net.ParseCIDR(n); err == nil {
+			if ones, _ := nw.Mask.Size(); ones == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// computerName is a computer's name as an address's row may give it (none of = ; , or spaces: the list's own).
+var computerName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,63}$`)
 
 var vpnItems = []vpnItem{
 	{Name: "vpn-windows", Fields: []vpnField{
@@ -83,8 +103,8 @@ var vpnItems = []vpnItem{
 		{Setting: "DnsSuffix", Kind: "text", Form: regexp.MustCompile(`^[A-Za-z0-9.-]{0,253}$`)},
 		{Setting: "RememberCredential", Kind: "bool"},
 	}, check: func(v map[string]string) (string, string) {
-		if strings.TrimSpace(v["Name"]) != v["Name"] || strings.HasPrefix(v["Name"], ".") {
-			return "Name", "vpn.invalid"
+		if strings.TrimSpace(v["Name"]) != v["Name"] || strings.HasPrefix(v["Name"], ".") || len(utf16.Encode([]rune(v["Name"]))) > 64 {
+			return "Name", "vpn.invalid" // Windows counts UTF-16 units
 		}
 		if !hostName.MatchString(v["Server"]) && net.ParseIP(v["Server"]) == nil {
 			return "Server", "vpn.invalid"
@@ -117,7 +137,7 @@ var vpnItems = []vpnItem{
 		} else if p, _ := strconv.Atoi(m[2]); p < 1 || p > 65535 {
 			return "Endpoint", "vpn.invalid"
 		}
-		if !networks(v["AllowedIPs"]) || strings.Contains(v["AllowedIPs"]+",", "/0,") || strings.HasSuffix(strings.TrimSpace(v["AllowedIPs"]), "/0") {
+		if !networks(v["AllowedIPs"]) || everything(v["AllowedIPs"]) {
 			return "AllowedIPs", "vpn.invalid"
 		}
 		for _, d := range listSplit.Split(strings.TrimSpace(v["Dns"]), -1) {
@@ -129,7 +149,7 @@ var vpnItems = []vpnItem{
 			return "Keepalive", "vpn.invalid"
 		}
 		for _, e := range strings.Split(v["Addresses"], ";") {
-			if name, addr, ok := strings.Cut(e, "="); ok && (strings.TrimSpace(name) == "" || !networks(addr)) {
+			if name, addr, ok := strings.Cut(e, "="); ok && (!computerName.MatchString(strings.TrimSpace(name)) || !networks(addr)) {
 				return "Addresses", "vpn.invalid"
 			}
 		}
@@ -328,6 +348,31 @@ func (s *Server) vpnOf(r *http.Request, ses auth.Session, c accounts.Company, n 
 	return p, files, nil
 }
 
+// groupComputers are the group's computers: the state's whose groups have it, and those enrolled it doesn't list yet
+// that take it from the groups for new computers; their ids and names.
+func (s *Server) groupComputers(r *http.Request, ses auth.Session, c accounts.Company, n statements.Next, group string) ([][2]string, error) {
+	enrolled, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	st := verify.State{Computers: n.Draft.Computers, Default: n.Draft.Default, DefaultNew: n.Draft.DefaultNew}
+	var out [][2]string
+	add := func(id, name string) {
+		if slices.ContainsFunc(st.ViewOf(id).Groups, func(g string) bool { return strings.EqualFold(g, group) }) {
+			out = append(out, [2]string{id, name})
+		}
+	}
+	for _, dc := range n.Draft.Computers {
+		add(dc.ID, dc.Name)
+	}
+	for _, e := range enrolled {
+		if !slices.ContainsFunc(n.Draft.Computers, func(dc verify.Computer) bool { return dc.ID == e.ID }) {
+			add(e.ID, e.Name)
+		}
+	}
+	return out, nil
+}
+
 // vpnForm is the form of an item with values (nil: the item's own), its choices, and WireGuard's computers.
 func (s *Server) vpnForm(r *http.Request, ses auth.Session, c accounts.Company, n statements.Next, group string, it vpnItem,
 	path string, values map[string]string, files []string) (*VpnForm, error) {
@@ -363,14 +408,20 @@ func (s *Server) vpnForm(r *http.Request, ses auth.Session, c accounts.Company, 
 				order = append(order, strings.TrimSpace(name))
 			}
 		}
-		st := verify.State{Computers: n.Draft.Computers, Default: n.Draft.Default, DefaultNew: n.Draft.DefaultNew}
+		members, err := s.groupComputers(r, ses, c, n, group)
+		if err != nil {
+			return nil, err
+		}
 		seen := map[string]bool{}
-		for _, dc := range n.Draft.Computers {
-			if !slices.ContainsFunc(st.ViewOf(dc.ID).Groups, func(g string) bool { return strings.EqualFold(g, group) }) {
-				continue
+		for _, m := range members {
+			seen[strings.ToLower(m[1])] = true
+			key := ""
+			for tunnel, k := range keys[m[0]] { // the tunnel's file name, as Windows: regardless of case
+				if strings.EqualFold(tunnel, values["Name"]) {
+					key = k
+				}
 			}
-			seen[strings.ToLower(dc.Name)] = true
-			f.Computers = append(f.Computers, VpnComputer{Name: dc.Name, Key: keys[dc.ID][values["Name"]], Address: have[strings.ToLower(dc.Name)]})
+			f.Computers = append(f.Computers, VpnComputer{Name: m[1], Key: key, Address: have[strings.ToLower(m[1])]})
 		}
 		for _, name := range order { // in the list, not (or no more) of the group: kept
 			if !seen[strings.ToLower(name)] {
@@ -435,19 +486,18 @@ func (s *Server) saveVpn(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		return
 	}
 	v := map[string]string{}
-	var addrs []string
+	var rows [][2]string // WireGuard's addresses: each computer's name and address (empty ones left out)
 	for _, f := range it.Fields {
 		switch f.Kind {
 		case "bool":
 			v[f.Setting] = strconv.FormatBool(r.PostFormValue(f.Setting) != "")
-		case "addresses": // a row per computer: its name and address; empty ones left out
+		case "addresses":
 			names, values := r.PostForm["addr_name"], r.PostForm["addr_value"]
 			for i := range names {
 				if i < len(values) && strings.TrimSpace(values[i]) != "" {
-					addrs = append(addrs, strings.TrimSpace(names[i])+"="+strings.TrimSpace(values[i]))
+					rows = append(rows, [2]string{strings.TrimSpace(names[i]), strings.TrimSpace(values[i])})
 				}
 			}
-			v[f.Setting] = strings.Join(addrs, "; ")
 		default:
 			v[f.Setting] = strings.TrimSpace(r.PostFormValue(f.Setting))
 		}
@@ -471,13 +521,59 @@ func (s *Server) saveVpn(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		s.internal(w, r, err)
 		return
 	}
-	if path != "" && !slices.ContainsFunc(p.Connections, func(x VpnConnection) bool { return x.Path == path && x.Editable && x.Item == it.Name }) {
+	i := slices.IndexFunc(p.Connections, func(x VpnConnection) bool { return x.Path == path && x.Editable && x.Item == it.Name })
+	if path != "" && i < 0 {
 		show(&Flash{Key: "state.changed", Status: http.StatusConflict})
 		return
+	}
+	if len(rows) > 0 { // a row's name is one of the group's computers' or one the list has already: nothing else
+		members, err := s.groupComputers(r, ses, c, n, g)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		known := map[string]bool{}
+		for _, m := range members {
+			known[strings.ToLower(m[1])] = true
+		}
+		if i >= 0 {
+			for _, e := range strings.Split(p.Connections[i].Values["Addresses"], ";") {
+				if name, _, ok := strings.Cut(e, "="); ok {
+					known[strings.ToLower(strings.TrimSpace(name))] = true
+				}
+			}
+		}
+		var addrs []string
+		for _, row := range rows {
+			if !known[strings.ToLower(row[0])] || !computerName.MatchString(row[0]) {
+				show(&Flash{Key: "vpn.invalid", Text: "Addresses", Status: http.StatusBadRequest})
+				return
+			}
+			addrs = append(addrs, row[0]+"="+row[1])
+		}
+		v["Addresses"] = strings.Join(addrs, "; ")
 	}
 	if setting, key := checkVpn(it, v, n.Draft.Secrets, files); key != "" {
 		show(&Flash{Key: key, Text: setting, Status: http.StatusBadRequest})
 		return
+	}
+	if it.Name == "vpn-openvpn" { // its .ovpn, when kept as text, as the computer checks it
+		for path, hash := range n.Draft.Files {
+			if !strings.EqualFold(path, "groups/"+g+"/"+v["ConfigFile"]) {
+				continue
+			}
+			hb, _ := hex.DecodeString(hash)
+			content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(hb))
+			if err == nil {
+				if key, text := checkOvpn(string(content), v["Mode"], v["LoginUserSecret"] != ""); key != "" {
+					show(&Flash{Key: key, Text: text, Status: http.StatusBadRequest})
+					return
+				}
+			} else if !errors.Is(err, statements.ErrNoFile) {
+				s.internal(w, r, err)
+				return
+			}
+		}
 	}
 	for _, x := range p.Connections {
 		if x.Path != path && x.Item == it.Name && strings.EqualFold(x.Values["Name"], v["Name"]) {
@@ -505,18 +601,29 @@ func (s *Server) saveVpn(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 			if err != nil {
 				return false, "", err
 			}
-			got, _ := pkglist.Parse(string(content))
+			got, err := pkglist.Parse(string(content))
+			if err != nil {
+				return false, "", err
+			}
 			return slices.ContainsFunc(got, func(pk pkglist.Package) bool { return strings.EqualFold(pk.Name, it.Package) }), string(content), nil
 		}
 		inCommon, _, errCommon := names("")
 		inGroup, listText, errGroup := names(g)
+		var le *pkglist.Error
 		for _, e := range []error{errCommon, errGroup} {
-			if e != nil && !errors.Is(e, statements.ErrNoFile) {
+			switch {
+			case e == nil:
+			case errors.Is(e, statements.ErrNoFile) || errors.As(e, &le): // not read here: not guessed at
+				if !inCommon && !inGroup {
+					show(&Flash{Key: "vpn.listunread", Text: it.Package, Status: http.StatusConflict})
+					return
+				}
+			default:
 				s.internal(w, r, e)
 				return
 			}
 		}
-		if !inCommon && !inGroup && errGroup == nil { // a list that came with add-file isn't changed here
+		if !inCommon && !inGroup {
 			if listText != "" && !strings.HasSuffix(listText, "\n") {
 				listText += "\n"
 			}
@@ -542,6 +649,24 @@ func (s *Server) saveVpn(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		}
 		return nil
 	}, uploads...)
+}
+
+// checkOvpn is what the computer would refuse in an .ovpn (lib\OpenVpn.ps1 Test-WmOpenVpnSettings): no client
+// configuration, a file beside it named, a login asked in Mode auto without one.
+func checkOvpn(text, mode string, login bool) (string, string) {
+	line := func(pattern string) bool { return regexp.MustCompile(`(?m)^\s*` + pattern).MatchString(text) }
+	if !line(`client\s*$`) && !line(`remote\s+\S`) {
+		return "vpn.ovpn.client", "-"
+	}
+	for _, o := range []string{"ca", "cert", "key", "pkcs12", "tls-auth", "tls-crypt", "tls-crypt-v2", "secret", "crl-verify", "extra-certs", "capath"} {
+		if m := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(o) + `\s+(\S+)`).FindStringSubmatch(text); m != nil && m[1] != "[inline]" {
+			return "vpn.ovpn.files", o
+		}
+	}
+	if mode == "auto" && !login && line(`auth-user-pass\s*$`) && !strings.Contains(text, "<auth-user-pass>") {
+		return "vpn.ovpn.login", "-"
+	}
+	return "", ""
 }
 
 // removeVpn takes a connection's copy out of the group, its file's name typed: the computers then remove it.
