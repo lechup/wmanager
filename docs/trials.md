@@ -47,7 +47,7 @@ another hash it is refused.
 
 **Still open:** the same with a real security key (libfido2 on Linux, and through Windows' dialog): that it signs
 the client data hash we give it for the relying party `wmanager-sign.invalid`, and reports *user verified* and
-*backup eligible* as expected. The code is in `sign/internal/fido` (stage 2b); the try waits for a security key.
+*backup eligible* as expected. The code is in `sign/internal/fido` (stages 2b and 2c); the try waits for a security key.
 
 ## Trial 2: the tag in a signed exe
 

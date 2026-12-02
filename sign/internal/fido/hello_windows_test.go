@@ -1,6 +1,7 @@
 package fido
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -62,6 +63,10 @@ func TestWindowsHello(t *testing.T) {
 	}
 	if len(as) == 0 {
 		t.Fatal("no assertion")
+	}
+	// wmanager-sign finds the key by the credential the signature names (else it tries each key it allowed)
+	if !bytes.Equal(as[0].CredentialID, cred.ID) {
+		t.Fatalf("the signature names credential %x, not the key's %x", as[0].CredentialID, cred.ID)
 	}
 	a := verify.Assertion{AuthenticatorData: as[0].AuthenticatorData, ClientDataJSON: clientData, Signature: as[0].Signature}
 	if err := verify.CheckAssertion(h, a, pk); err != nil {
