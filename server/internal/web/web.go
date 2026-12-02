@@ -31,6 +31,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -158,6 +159,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/inventory", s.full(s.inventoryPage))
 	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
 	mux.HandleFunc("GET /c/{company}/actions", s.full(s.actionRunsPage))
+	mux.HandleFunc("GET /c/{company}/alerts", s.full(s.alertsPage))
+	mux.HandleFunc("POST /c/{company}/alerts/settings", s.full(s.saveAlerts))
 	mux.HandleFunc("POST /c/{company}/actions/run", s.full(s.startAction))
 	mux.HandleFunc("GET /c/{company}/actions/{id}/{computer}/file", s.full(s.actionFile))
 	mux.HandleFunc("GET /c/{company}/jobs/{job}", s.full(s.jobPage))
@@ -759,6 +762,7 @@ type CompanyPage struct {
 	Members     []accounts.Member
 	Rights      map[string]statements.MemberRights // the people's rights in the panel, by account (for an administrator)
 	Computers   []computers.Computer
+	Alerts      int               // the open alerts of the computers shown
 	Tokens      []computers.Token // for an administrator
 	NewToken    string            // an enrollment token just made, shown once
 	TokenError  string
@@ -879,6 +883,13 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	p.Computers = slices.DeleteFunc(p.Computers, func(pc computers.Computer) bool { return !sc.May(statements.RightData, pc.ID) })
+	open, _, err := alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return sc.May(statements.RightData, pc) },
+		s.Auth.Now(), 0)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	p.Alerts = len(open)
 	if p.IsAdmin {
 		if p.Rights, err = statements.MemberRightsOf(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
 			s.internal(w, r, err)

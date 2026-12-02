@@ -146,6 +146,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_PUBLIC_URL` | the panel's address, for the links it gives out (`https://host[:port]`) |
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)), unless the company has its own Loki ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)); without either, the computers keep their logs |
+| `WMANAGER_ALERTS_EVERY` | how often the companies' alerts are evaluated ([Alerts](#alerts)), 5 minutes by default, a minute or more |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
 | `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
 | `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
@@ -180,6 +181,30 @@ company's audit log (`member.rights`). The company's audit log itself is every m
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
 
+## Alerts
+
+v1.1, requirement 13 ([its design](v1.1.md#13-alerts), decided 2026-12-02: the server evaluates them). Every 5
+minutes (`WMANAGER_ALERTS_EVERY`) the server looks at each company's computers, from what it keeps, by the company's
+settings:
+
+| Alert | When | Default |
+| --- | --- | --- |
+| a computer not seen | its last contact (or its enrollment) is that old | 3 days |
+| low disk space | a drive with less free than both thresholds, in the newest inventory | 10 %, 15 GB |
+| a restart pending | the inventory says a restart is pending, and has said so that long (since that value last changed, or the first report) | 7 days |
+| Defender's signatures | older than that, when Defender is the antivirus (its mode normal, not passive) | 3 days |
+| hardware health | each issue of the health the panel shows ([37](v1.1.md#37-hardware-health): a disk not healthy or worn, a battery under 50 %, Windows not activated, a certificate expiring within 30 days or expired) | on |
+| a single job, an action | a run that failed or was refused since the company's alerts are evaluated (not one that expired or was stopped) | on |
+
+An alert opens once, with its value then (the free space, the date, the days, the exit code or the reason), and ends
+when what it is about is right again, or its kind is turned off; a run that failed is an alert that starts and ends at
+once. Each start and end is an event, for the sending (next: e-mail and webhooks, [its design](v1.1.md#13-alerts)).
+Ended alerts are kept 90 days. The company's page says how many are open, its "Alerts" page lists them and those
+ended in the last 30 days, a computer's page its own; a person sees those of the computers they may see the data of
+([People's rights](#peoples-rights-in-the-panel)). The company's administrators set which alerts and their
+thresholds on that page (`alert_settings`, in the audit log as `alerts.set`); they count from the next evaluation.
+The alerts are the server's own work, from its database: a hacked server can hide them, as it can any of its pages.
+
 ## Computers that are off
 
 Grafana's dashboard "wmanager-server: computers" (folder wmanager) lists every company's computers, the longest
@@ -189,7 +214,8 @@ computer enrolled and never heard of counts from its enrollment. The agent asks 
 means a computer off, or an agent that can't reach the server; remove the computers that are gone on the company's
 page. Outside the kit: make a login in `wmanager_monitor` (first a `NOLOGIN` role of that name, before the
 migrations), and give Grafana a PostgreSQL data source with the uid `pg-wmanager-server`, then
-`examples/grafana/wmanager-server-dashboard.json` and `wmanager-server-alerts.yaml`.
+`examples/grafana/wmanager-server-dashboard.json` and `wmanager-server-alerts.yaml`. The server's own alert of a
+computer not seen ([Alerts](#alerts)) is each company's, with its threshold, in the panel.
 
 ## The audit log off the server
 

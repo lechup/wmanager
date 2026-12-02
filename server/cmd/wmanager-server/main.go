@@ -36,6 +36,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/config"
@@ -206,6 +207,7 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	if cfg.Releases != "" { // wmanager's releases kept here, for the computers and the panel (docs/server.md)
 		go releases.Loop(ctx, s, releases.SourceOf(cfg.Releases), cfg.ReleasesEvery, time.Now, log)
 	}
+	go alerts.Loop(ctx, s, cfg.AlertsEvery, time.Now, log) // what is wrong with the computers (requirement 13)
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
 		go p.Run(ctx)

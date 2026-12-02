@@ -6,6 +6,9 @@
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
 <h1>{{.Computer.Name}}</h1>
 <p class="muted">{{t "company.computerid"}} <code>{{.Computer.ID}}</code></p>
+{{if .Alerts}}<h2>{{t "alerts.title"}}</h2>
+<ul>{{range .Alerts}}<li><span class="error">{{template "alert" .}}</span> <span class="muted">({{t "alerts.since"}} {{time .StartedAt}})</span></li>{{end}}</ul>
+<p><a href="/c/{{.Company.ID}}/alerts">{{t "alerts.all"}}</a></p>{{end}}
 <h2>{{t "inv.title"}}</h2>
 {{if not .Report}}<p class="muted">{{t "inv.none"}}</p>
 {{else}}

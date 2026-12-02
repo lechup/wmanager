@@ -1,0 +1,46 @@
+{{define "title"}}{{t "alerts.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "alerts.title"}}</h1>
+<p class="muted">{{t "alerts.intro"}}</p>
+<h2>{{t "alerts.open"}}</h2>
+{{if .Open}}
+<table>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th></tr></thead>
+  <tbody>{{range .Open}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a></td><td class="error">{{template "alert" .}}</td><td>{{time .StartedAt}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="muted">{{t "alerts.noopen"}}</p>{{end}}
+<h2>{{t "alerts.ended"}}</h2>
+{{if .Ended}}
+<table>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th><th>{{t "alerts.until"}}</th></tr></thead>
+  <tbody>{{range .Ended}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a></td><td>{{template "alert" .}}{{if eq .Kind "job"}} <a href="/c/{{$id}}/jobs/{{.Subject}}">›</a>{{end}}</td><td>{{time .StartedAt}}</td><td>{{if .EndedAt}}{{time .EndedAt}}{{end}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="muted">{{t "alerts.noended"}}</p>{{end}}
+{{if .IsAdmin}}
+<h2 id="settings">{{t "alerts.settings"}}</h2>
+{{if .Saved}}<p class="ok" role="status">{{t "alerts.saved"}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+<p class="muted">{{if .Settings.SetAt.IsZero}}{{t "alerts.defaults"}}{{else}}{{t "alerts.setat" (time .Settings.SetAt)}}{{end}}</p>
+{{with .Settings}}
+<form method="post" action="/c/{{$id}}/alerts/settings">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <p><label><input type="checkbox" name="kinds" value="off"{{if has .Kinds "off"}} checked{{end}}> {{t "alerts.k.off"}}</label>
+     <input type="number" name="off_days" min="1" max="90" value="{{.OffDays}}" required aria-label="{{t "alerts.days"}}"> {{t "alerts.days"}}</p>
+  <p><label><input type="checkbox" name="kinds" value="disk"{{if has .Kinds "disk"}} checked{{end}}> {{t "alerts.k.disk"}}</label>
+     <input type="number" name="disk_pct" min="1" max="50" value="{{.DiskPct}}" required aria-label="%"> {{t "alerts.k.diskand"}}
+     <input type="number" name="disk_gb" min="1" max="1000" value="{{.DiskGB}}" required aria-label="GB"> {{t "alerts.k.diskgb"}}</p>
+  <p><label><input type="checkbox" name="kinds" value="restart"{{if has .Kinds "restart"}} checked{{end}}> {{t "alerts.k.restart"}}</label>
+     <input type="number" name="restart_days" min="1" max="90" value="{{.RestartDays}}" required aria-label="{{t "alerts.days"}}"> {{t "alerts.days"}}</p>
+  <p><label><input type="checkbox" name="kinds" value="defender"{{if has .Kinds "defender"}} checked{{end}}> {{t "alerts.k.defender"}}</label>
+     <input type="number" name="defender_days" min="1" max="90" value="{{.DefenderDays}}" required aria-label="{{t "alerts.days"}}"> {{t "alerts.days"}}</p>
+  <p><label><input type="checkbox" name="kinds" value="health"{{if has .Kinds "health"}} checked{{end}}> {{t "alerts.k.health"}}</label></p>
+  <p><label><input type="checkbox" name="kinds" value="job"{{if has .Kinds "job"}} checked{{end}}> {{t "alerts.k.job"}}</label></p>
+  <p><label><input type="checkbox" name="kinds" value="action"{{if has .Kinds "action"}} checked{{end}}> {{t "alerts.k.action"}}</label></p>
+  <button>{{t "alerts.save"}}</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
+{{end}}

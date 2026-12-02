@@ -43,13 +43,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/internal/scriptlines"
 	"github.com/lechup/wmanager/library"
+
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -57,6 +60,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/signapi"
 	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -4020,5 +4024,77 @@ func TestOwnLokiPage(t *testing.T) {
 	if code, _ := owner.post("/c/"+acme+"/loki-clear", nil); code != http.StatusOK || !strings.Contains(owner.last, "go to this server&#39;s Loki again") ||
 		strings.Contains(owner.last, "user 123456") {
 		t.Fatalf("back to the server's: %d", code)
+	}
+}
+
+// The alerts in the panel (requirement 13): on the company's page how many are open, on their page the open and the
+// ended ones of the computers a member may see the data of (a person without rights: none), on a computer's page its
+// own; the settings an administrator's form, checked, counted from the next evaluation (a kind turned off ends its
+// alerts).
+func TestAlertsPage(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	person := e.person(owner, "person@example.com", acme, "person")
+	pcs := []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}
+	seen := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact)
+		                        VALUES ($1, $3, '\x00', 'OFFICE-01', $4), ($2, $3, '\x00', 'OFFICE-02', $4)`, pcs[0], pcs[1], acme, seen)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := alerts.Evaluate(ctx, e.panel.Store, seen.Add(4*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "Alerts: 2 open") {
+		t.Fatalf("the company's page: %.3000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/alerts")
+	if strings.Count(owner.last, "Not seen since 2026-11-20") != 2 || !strings.Contains(owner.last, `action="/c/`+acme+`/alerts/settings"`) ||
+		!strings.Contains(owner.last, "The defaults: none set yet.") {
+		t.Fatalf("the alerts' page: %.4000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/computer/" + pcs[0])
+	if !strings.Contains(owner.last, "Not seen since 2026-11-20") {
+		t.Fatalf("the computer's page: %.3000s", owner.last)
+	}
+
+	// A person without rights sees none, and no settings (the right "data" for some computers: alerts.List's may, as
+	// the other pages' scope)
+	person.get("/c/" + acme + "/alerts")
+	if strings.Contains(person.last, "Not seen since") || strings.Contains(person.last, "/alerts/settings") {
+		t.Fatalf("a person's page: %.3000s", person.last)
+	}
+	if code, _ := person.post("/c/"+acme+"/alerts/settings", url.Values{"kinds": {"disk"}, "off_days": {"3"}, "disk_pct": {"10"},
+		"disk_gb": {"15"}, "restart_days": {"7"}, "defender_days": {"3"}}); code != http.StatusForbidden {
+		t.Fatalf("a person's settings: %d", code)
+	}
+	// The settings: checked, kept, counted from the next evaluation
+	owner.get("/c/" + acme + "/alerts")
+	if code, _ := owner.post("/c/"+acme+"/alerts/settings", url.Values{"kinds": {"disk", "job"}, "off_days": {"0"}, "disk_pct": {"10"},
+		"disk_gb": {"15"}, "restart_days": {"7"}, "defender_days": {"3"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "Days 1 to 90") || !strings.Contains(owner.last, `name="off_days" min="1" max="90" value="0"`) {
+		t.Fatalf("0 days: %d %.3000s", code, owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/alerts/settings", url.Values{"kinds": {"disk", "job"}, "off_days": {"5"}, "disk_pct": {"10"},
+		"disk_gb": {"15"}, "restart_days": {"7"}, "defender_days": {"3"}}); code != http.StatusOK || !strings.Contains(owner.last, "Saved") ||
+		!strings.Contains(owner.last, `value="5"`) || strings.Contains(owner.last, `value="off" checked`) || !strings.Contains(owner.last, `value="disk" checked`) {
+		t.Fatalf("kept: %d %.4000s", code, owner.last)
+	}
+	if err := alerts.Evaluate(ctx, e.panel.Store, seen.Add(4*24*time.Hour+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "Alerts: 0 open") {
+		t.Fatalf("ended: %.3000s", owner.last)
 	}
 }

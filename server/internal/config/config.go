@@ -52,6 +52,9 @@ type Config struct {
 	// none), each Every (6 hours).
 	Releases      string
 	ReleasesEvery time.Duration
+	// AlertsEvery is how often the companies' alerts are evaluated (WMANAGER_ALERTS_EVERY, default 5m; a minute or
+	// more).
+	AlertsEvery time.Duration
 }
 
 // Load reads the settings. getenv is os.Getenv outside tests.
@@ -133,6 +136,14 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("config: WMANAGER_RELEASES must be an https:// address, a file:// folder, or off")
 	case v != "":
 		c.Releases = v
+	}
+	c.AlertsEvery = 5 * time.Minute
+	if v := getenv("WMANAGER_ALERTS_EVERY"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute {
+			return Config{}, errors.New("config: WMANAGER_ALERTS_EVERY must be a duration of a minute or more")
+		}
+		c.AlertsEvery = d
 	}
 	if v := getenv("WMANAGER_LOKI_HEAD_EVERY"); v != "" {
 		d, err := time.ParseDuration(v)
