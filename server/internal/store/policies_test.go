@@ -2,10 +2,14 @@ package store_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -31,20 +35,50 @@ func TestServerOnlyWrites(t *testing.T) {
 			admin, acme); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO company_loki (company_id, url, login, token, set_at) VALUES ($1, 'https://logs.example.com', '1', 't', $2)`,
-			acme, time.Now())
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO company_loki (company_id, url, login, token, set_at) VALUES ($1, 'https://logs.example.com', '1', 't', $2)`,
+			acme, time.Now()); err != nil {
+			return err
+		}
+		h := make([]byte, 32)
+		for _, q := range []string{
+			`INSERT INTO computers (id, company_id, public_key, name) VALUES (repeat('a', 64), $1, '\x00', 'PC')`,
+			`INSERT INTO admin_lists (company_id, sequence, list_hash, signed) VALUES ($1, 1, $2, '\x00')`,
+			`INSERT INTO statements (company_id, hash, type, job, signed, signed_by) VALUES ($1, $2, 'job', 'j', '\x00', 'k')`,
+			`INSERT INTO stored_files (company_id, hash, size) VALUES ($1, $2, 1)`,
+		} {
+			args := []any{acme}
+			if strings.Contains(q, "$2") {
+				args = append(args, h)
+			}
+			if _, err := tx.Exec(ctx, q, args...); err != nil {
+				return fmt.Errorf("%s: %w", q, err)
+			}
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
-		for _, table := range []string{"member_rights", "company_loki"} {
+		for _, table := range []string{"member_rights", "company_loki", "computers", "admin_lists", "statements", "stored_files"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)
 			}
-			if tag, err := tx.Exec(ctx, `DELETE FROM `+table); err != nil || tag.RowsAffected() != 0 {
-				t.Errorf("%s deleted: %v %v", table, tag, err)
+			// Nothing done: no row the policy shows, or no grant at all (a savepoint around the refusal)
+			for _, sql := range []string{`DELETE FROM ` + table, `UPDATE ` + table + ` SET company_id = company_id`} {
+				if _, err := tx.Exec(ctx, `SAVEPOINT try`); err != nil {
+					return err
+				}
+				tag, err := tx.Exec(ctx, sql)
+				var pe *pgconn.PgError
+				switch {
+				case errors.As(err, &pe) && pe.Code == "42501":
+					if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT try`); err != nil {
+						return err
+					}
+				case err != nil || tag.RowsAffected() != 0:
+					t.Errorf("%s: %v %v", sql, tag, err)
+				}
 			}
 		}
 		return nil
