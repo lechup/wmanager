@@ -37,10 +37,17 @@ authenticator that builds the authenticator data and the signature as a security
   `encoding/json` keeps the last of two members and binds `"SERIAL"` to `serial`, even with `DisallowUnknownFields`
   (checked with Go 1.27.4).
 
-**Still open:** the same with a real security key (libfido2 on Linux) and with Windows Hello (`webauthn.dll`), once
-there is a key: that a real key signs the client data hash we give it for the relying party `wmanager-sign.invalid`,
-and reports *user verified* and *backup eligible* as expected. The code for both is in `sign/internal/fido`
-(stages 2b and 2c); the tries wait for a security key, and for a virtual machine with Windows Hello set up.
+**Windows Hello, tried (2026-12-02):** on the test machine (Windows 11 Pro, its TPM swtpm's), a Windows Hello PIN
+set up, `TestWindowsHello` (`sign/internal/fido/hello_windows_test.go`, run in the session at the screen, the PIN
+typed on Windows' dialog through QEMU's keyboard) made a signing key as `wmanager-sign key` makes one: Windows'
+dialog "save a passkey for wmanager-sign.invalid, on this device", then the PIN; the key *user present* and *user
+verified*, not *backup eligible* (ES256, its COSE 77 bytes), so one `wmanager-sign` takes. It then signed a
+statement's hash (the PIN again), and the signature checked as the agent checks it (`verify.CheckAssertion`); for
+another hash it is refused.
+
+**Still open:** the same with a real security key (libfido2 on Linux, and through Windows' dialog): that it signs
+the client data hash we give it for the relying party `wmanager-sign.invalid`, and reports *user verified* and
+*backup eligible* as expected. The code is in `sign/internal/fido` (stages 2b and 2c); the try waits for a security key.
 
 ## Trial 2: the tag in a signed exe
 

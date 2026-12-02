@@ -298,8 +298,8 @@ Show and sign (1-2), quit (q)?
   and prints the fingerprint. It also checks an installer file (`wmanager-sign check-installer <file>`): the release
   signature and the chain in its tag.
 - **Keys:** on Linux, a FIDO2 security key over USB or NFC (libfido2). On Windows, Windows Hello or a security key,
-  through Windows' own WebAuthn API, which takes any relying party id and the client data from a desktop program. To
-  check on a VM in stage 2: that this works with Windows Hello. macOS comes later.
+  through Windows' own WebAuthn API, which takes any relying party id and the client data from a desktop program
+  (tried with Windows Hello, [Trial 1](trials.md#trial-1-fido2-signatures-from-go)). macOS comes later.
 - **Rights are shown as they change.** For a state, it shows how each person's rights change, also through a computer
   moved into or out of a group, so a change of groups can't widen someone's rights unseen.
 - **Remote sessions:** the viewer of [remote support](#remote-support) asks `wmanager-sign` to sign each session. It
