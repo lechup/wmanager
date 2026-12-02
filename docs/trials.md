@@ -142,6 +142,14 @@ On the same test machine, 2026-12-02, with Chocolatey 2.7.5 installed for it (an
 Windows PowerShell 5.1 gave `packages` `{"chocolatey":"2.7.5","jq":"1.8.2"}` and no section's error; `choco list`
 took 10 seconds, once a day. Without Chocolatey the section is an error, as meant.
 
+## Trial 8: the target version of Windows (v1.1)
+
+On the same test machine, 2026-12-02, the library's `windows-update` revision 2, run as an administrator:
+with `TargetVersion = '24H2'` it wrote `TargetReleaseVersion` 1, `TargetReleaseVersionInfo` 24H2 and
+`ProductVersion` Windows 11 under the Windows Update policies, and said so; run again without one, the three values
+were gone; `24h2` was refused (exit 1). Whether Windows then moves to a version named isn't tried (the machine has
+the newest it is offered); Microsoft documents the policy as the way to stay on a version or skip one.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
