@@ -379,10 +379,15 @@ func peopleApart(s *State, a *Admins) error {
 // v1.0 refuses a state with it (it parses strictly), so the panel offers it once every computer's agent takes it
 // (StateLevel).
 type Maintenance struct {
-	Restart       bool              `json:"restart"`        // a restart needed happens in the window, after the notice
-	NoticeMinutes int               `json:"notice_minutes"` // the notice before it (1 to 60)
-	DeadlineDays  int               `json:"deadline_days"`  // how long the user may postpone it (0 to 14 days)
-	Windows       map[string]Window `json:"windows"`        // by group; a computer without one has the company's
+	Restart       bool `json:"restart"`        // a restart needed happens in the window, after the notice
+	NoticeMinutes int  `json:"notice_minutes"` // the notice before it (1 to 60)
+	DeadlineDays  int  `json:"deadline_days"`  // how long the user may postpone it (0 to 14 days)
+	// InstallUpdates: Windows' updates installed in the window (requirement 15, decided 2026-12-02: security,
+	// critical, rollups, definitions and plain updates); UpdateDrivers: drivers too, with them only. Left out when
+	// false (a state of level 2, before them, has neither), each true one makes the state level 3's (StateLevel)
+	InstallUpdates bool              `json:"install_updates,omitzero"`
+	UpdateDrivers  bool              `json:"update_drivers,omitzero"`
+	Windows        map[string]Window `json:"windows"` // by group; a computer without one has the company's
 }
 
 // Window is a maintenance window: on each of its days (Days' names, in the week's order), from start to end (HH:mm,
@@ -394,14 +399,16 @@ type Window struct {
 }
 
 // StateLevel is the level of the state's format a computer must take for a state with Maintenance: its agent tells
-// the level it takes (an agent of v1.0 tells none: level 1).
-const StateLevel = 2
+// the level it takes (an agent of v1.0 tells none: level 1; 2 took the maintenance without Windows' updates, an
+// agent of v1.1 before them, which refuses a state naming them: 3).
+const StateLevel = 3
 
 // DefaultMaintenance is the maintenance a next state starts with once every computer of the company takes it
-// (decided 2026-12-02: the restart in the window on by default, which an administrator may turn off before
-// signing): a restart after a notice of 15 minutes, postponed 3 days at most, no group with a window of its own.
+// (decided 2026-12-02: the restart in the window and Windows' updates installed in it on by default, which an
+// administrator may turn off before signing): a restart after a notice of 15 minutes, postponed 3 days at most,
+// Windows' updates without drivers, no group with a window of its own.
 func DefaultMaintenance() *Maintenance {
-	return &Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Windows: map[string]Window{}}
+	return &Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, InstallUpdates: true, Windows: map[string]Window{}}
 }
 
 // CompanyWindow is the window of a computer whose groups have none: the scheduled update's days, from its time for
@@ -417,11 +424,13 @@ func CompanyWindow(st Settings) Window {
 // ComputerMaintenance is a computer's part of the maintenance: the restart's rule and its window (a group's, named
 // by WindowOf, or the company's: WindowOf "").
 type ComputerMaintenance struct {
-	Restart       bool
-	NoticeMinutes int
-	DeadlineDays  int
-	Window        Window
-	WindowOf      string
+	Restart        bool
+	NoticeMinutes  int
+	DeadlineDays   int
+	InstallUpdates bool
+	UpdateDrivers  bool
+	Window         Window
+	WindowOf       string
 }
 
 // checkWindow checks a window: its days each once in the week's order, its times HH:mm, not the same.
@@ -453,6 +462,9 @@ func checkMaintenance(m *Maintenance) error {
 	}
 	if m.DeadlineDays < 0 || m.DeadlineDays > 14 {
 		return bad("state: maintenance: deadline_days 0 to 14")
+	}
+	if m.UpdateDrivers && !m.InstallUpdates {
+		return bad("state: maintenance: update_drivers with install_updates only")
 	}
 	if len(m.Windows) > maxItems {
 		return bad("state: too many items")
@@ -524,7 +536,7 @@ func (s *State) ViewOf(id string) View {
 	}
 	if m := s.Maintenance; m != nil {
 		v.Maintenance = &ComputerMaintenance{Restart: m.Restart, NoticeMinutes: m.NoticeMinutes, DeadlineDays: m.DeadlineDays,
-			Window: CompanyWindow(s.Settings)}
+			InstallUpdates: m.InstallUpdates, UpdateDrivers: m.UpdateDrivers, Window: CompanyWindow(s.Settings)}
 	found:
 		for _, g := range order {
 			for name, w := range m.Windows {

@@ -13,6 +13,9 @@
   <label><input type="checkbox" name="restart" value="1"{{if .Restart}} checked{{end}}> {{t "maintenance.restarton"}}</label>
   <label>{{t "maintenance.notice"}} <input type="number" name="notice" min="1" max="60" value="{{.NoticeMinutes}}" required></label>
   <label>{{t "maintenance.deadline"}} <input type="number" name="deadline" min="0" max="14" value="{{.DeadlineDays}}" required></label>
+  <h3>{{t "maintenance.updatestitle"}}</h3>
+  <label><input type="checkbox" name="install_updates" value="1"{{if .InstallUpdates}} checked{{end}}> {{t "maintenance.updates"}}</label>
+  <label><input type="checkbox" name="update_drivers" value="1"{{if .UpdateDrivers}} checked{{end}}> {{t "maintenance.drivers"}}</label>
   <button>{{t "groups.save"}}</button>
 </form>
 <h2>{{t "maintenance.windows"}}</h2>

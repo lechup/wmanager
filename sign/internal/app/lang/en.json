@@ -223,5 +223,5 @@
  "update.nextcert": "Release %s names the next release certificate, which wmanager-sign trusts from now on: %s",
  "update.current": "wmanager-sign is the newest release's already (%s).",
  "update.done": "wmanager-sign is updated to release %s, checked against its signed SHA256SUMS. It runs as the new one from the next command.",
- "state.maintenance": "Maintenance windows and the restart in them (v1.1; none: no restart by itself):"
+ "state.maintenance": "Maintenance (v1.1): the windows, the restart and Windows' updates in them (none: as v1.0, no restart by itself):"
 }

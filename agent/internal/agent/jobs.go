@@ -109,23 +109,24 @@ const stoppedPrefix = "stopped: "
 
 // jobs is the agent's state of the jobs (under its own lock: a job runs while the agent polls).
 type jobs struct {
-	mu       sync.Mutex
-	loaded   bool
-	broken   error // JobsFile couldn't be read: no job runs (one could run twice)
-	orphans  []string
-	kept     jobsKept
-	after    int64                         // the seq of the job handed last
-	stops    int64                         // the seq of the stop handed last
-	actions  int64                         // the seq of the action handed last
-	signers  map[string]verify.Signer      // who signed the jobs checked (for a person's stop: only their own jobs)
-	cancels  map[string]context.CancelFunc // the jobs running: ended by a stop
-	stopped  map[string]string             // the jobs running a stop ended: by whom
-	saidWait map[string]bool               // the jobs waiting for a sign-in said in the log
-	waiting  map[string]bool               // ids whose start time hasn't come: a timer runs them
-	running  map[string]struct{}           // ids running now
-	slots    chan struct{}
-	fetches  chan struct{} // jobs fetching their script and secrets
-	wg       sync.WaitGroup
+	mu             sync.Mutex
+	loaded         bool
+	broken         error // JobsFile couldn't be read: no job runs (one could run twice)
+	orphans        []string
+	kept           jobsKept
+	after          int64                         // the seq of the job handed last
+	stops          int64                         // the seq of the stop handed last
+	actions        int64                         // the seq of the action handed last
+	signers        map[string]verify.Signer      // who signed the jobs checked (for a person's stop: only their own jobs)
+	cancels        map[string]context.CancelFunc // the jobs running: ended by a stop
+	stopped        map[string]string             // the jobs running a stop ended: by whom
+	saidWait       map[string]bool               // the jobs waiting for a sign-in said in the log
+	waiting        map[string]bool               // ids whose start time hasn't come: a timer runs them
+	running        map[string]struct{}           // ids running now
+	actionsRunning int                           // actions running now (the restart in the window waits for them)
+	slots          chan struct{}
+	fetches        chan struct{} // jobs fetching their script and secrets
+	wg             sync.WaitGroup
 }
 
 func (a *Agent) jobsState() *jobs {

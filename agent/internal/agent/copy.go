@@ -362,13 +362,16 @@ type Copy struct {
 	SecretsProblem string            `json:"secrets_problem,omitempty"`
 }
 
-// CopyMaintenance is a computer's maintenance as the payload reads it (verify.ComputerMaintenance).
+// CopyMaintenance is a computer's maintenance as the payload reads it: verify.ComputerMaintenance's members, in its
+// order, with their JSON names.
 type CopyMaintenance struct {
-	Restart       bool          `json:"restart"`
-	NoticeMinutes int           `json:"notice_minutes"`
-	DeadlineDays  int           `json:"deadline_days"`
-	Window        verify.Window `json:"window"`
-	WindowOf      string        `json:"window_of"` // the group whose window it is, "" for the company's
+	Restart        bool          `json:"restart"`
+	NoticeMinutes  int           `json:"notice_minutes"`
+	DeadlineDays   int           `json:"deadline_days"`
+	InstallUpdates bool          `json:"install_updates"` // the scheduled update installs Windows' updates
+	UpdateDrivers  bool          `json:"update_drivers"`  // drivers too
+	Window         verify.Window `json:"window"`
+	WindowOf       string        `json:"window_of"` // the group whose window it is, "" for the company's
 }
 
 // Verify checks the verified copy in managed for the payload, as the agent checks a state it holds: the agent's
@@ -424,8 +427,8 @@ func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte)
 	c := &Copy{Hash: ap.Hash, Admins: st.Admins, Serial: st.Serial, Computer: id.Computer, Server: st.Server, Listed: v.Listed,
 		Groups: v.Groups, Files: st.FilesOf(v), Version: v.Version, Settings: st.Settings}
 	if m := v.Maintenance; m != nil {
-		c.Maintenance = &CopyMaintenance{Restart: m.Restart, NoticeMinutes: m.NoticeMinutes, DeadlineDays: m.DeadlineDays,
-			Window: m.Window, WindowOf: m.WindowOf}
+		cm := CopyMaintenance(*m) // the same members: one added to one only doesn't compile
+		c.Maintenance = &cm
 	}
 	if c.Groups == nil {
 		c.Groups = []string{}

@@ -223,5 +223,5 @@
  "update.nextcert": "Vydání %s uvádí další certifikát vydání, kterému wmanager-sign od teď věří: %s",
  "update.current": "wmanager-sign už je z nejnovějšího vydání (%s).",
  "update.done": "wmanager-sign je aktualizován na vydání %s, zkontrolované proti jeho podepsaným SHA256SUMS. Od dalšího příkazu běží nová verze.",
- "state.maintenance": "Servisní okna a restart v nich (v1.1; none: žádný restart sám od sebe):"
+ "state.maintenance": "Údržba (v1.1): okna, restart a aktualizace Windows v nich (none: jako v1.0, žádný restart sám od sebe):"
 }

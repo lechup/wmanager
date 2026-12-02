@@ -9,6 +9,8 @@ $script:WmTaskJobs   = 'wmanager-Jobs'
 $script:WmTaskLogon  = 'wmanager-Logon'
 $script:WmTaskStartup = 'wmanager-Startup'
 $script:WmTaskEventPrefix = 'wmanager-Event-'
+# The scheduled update's time limit: Windows' updates are installed in its run in the maintenance window (v1.1)
+$script:WmUpdateTimeLimit = New-TimeSpan -Hours 6
 $script:WmAllDays    = @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
 
 # The sign-in scripts of the groups (Invoke-Logon.ps1): SYSTEM at every sign-in of any user, half a minute later
@@ -236,10 +238,11 @@ function Register-WmTasks {
 
     $system = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 
-    # 1. Scheduled update (SYSTEM), every day by default; after a missed run it starts after boot
+    # 1. Scheduled update (SYSTEM), every day by default; after a missed run it starts after boot; its time limit is
+    #    Windows' updates' too (installed in its run in the maintenance window)
     $a1 = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$update`""
     $s1 = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-            -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
+            -ExecutionTimeLimit $script:WmUpdateTimeLimit -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskUpdate -Action $a1 -Trigger (New-WmUpdateTrigger $Config) `
         -Settings $s1 -Principal $system -Description 'wmanager: scheduled update of packages, debloat and group scripts' -Force -ErrorAction Stop | Out-Null
 
@@ -286,6 +289,13 @@ function Update-WmTaskSchedule {
     param([Parameter(Mandatory = $true)][hashtable]$Config)
     $task = Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskUpdate -ErrorAction SilentlyContinue
     if (-not $task) { return }
+    # The scheduled update's time limit, longer since it installs Windows' updates (v1.1): an older one's raised
+    $limit = [System.Xml.XmlConvert]::ToString($script:WmUpdateTimeLimit)
+    if ($task.Settings.ExecutionTimeLimit -ne $limit) {
+        $task.Settings.ExecutionTimeLimit = $limit
+        Set-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskUpdate -Settings $task.Settings -ErrorAction Stop | Out-Null
+        $task = Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskUpdate -ErrorAction Stop
+    }
     # A computer that updated itself from a version without sign-in scripts gets their task here
     if (-not (Get-ScheduledTask -TaskPath $script:WmTaskPath -TaskName $script:WmTaskLogon -ErrorAction SilentlyContinue)) {
         Register-WmLogonTask

@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} did not install itself (exit code {1}); this run continues with {2}, and the next update tries again.'
     'update.self_install_restored'       = '{0}; the previous version was put back'
     'update.self_install_not_restored'   = '{0}; putting the previous version back failed too ({1}): run Provision.ps1 on this computer again'
+    'update.windows_updates_later'           = 'Windows'' updates wait for the computer''s maintenance window.'
+    'update.windows_updates_none'            = 'Windows Update has no update to install.'
+    'update.windows_updates_installed'       = 'Windows'' updates installed ({0}): {1}'
+    'update.windows_updates_failed'          = 'Windows'' updates not installed ({0}): {1}; the next window tries again.'
 }

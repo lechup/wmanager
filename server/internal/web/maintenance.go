@@ -64,7 +64,8 @@ func (s *Server) showMaintenance(w http.ResponseWriter, r *http.Request, ses aut
 	s.render(w, r, f.status(), "state_maintenance", &ses, Page{Data: p})
 }
 
-// saveMaintenance sets the restart's rule: on or off, the notice's minutes, the deadline's days.
+// saveMaintenance sets the restart's rule (on or off, the notice's minutes, the deadline's days) and Windows' updates
+// in the window (on or off, drivers too).
 func (s *Server) saveMaintenance(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	notice, err1 := strconv.Atoi(strings.TrimSpace(r.PostFormValue("notice")))
 	deadline, err2 := strconv.Atoi(strings.TrimSpace(r.PostFormValue("deadline")))
@@ -79,6 +80,9 @@ func (s *Server) saveMaintenance(w http.ResponseWriter, r *http.Request, ses aut
 		}
 		m := *d.Maintenance
 		m.Restart, m.NoticeMinutes, m.DeadlineDays = r.PostFormValue("restart") == "1", notice, deadline
+		// Drivers with the updates only (verify refuses them alone)
+		m.InstallUpdates = r.PostFormValue("install_updates") == "1"
+		m.UpdateDrivers = m.InstallUpdates && r.PostFormValue("update_drivers") == "1"
 		d.Maintenance = &m
 		return nil
 	})

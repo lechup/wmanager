@@ -30,6 +30,10 @@ const (
 	ChoiceNext = "next"
 )
 
+// WindowGrace is the start of each window in which nothing restarts: the scheduled update, which starts there, takes
+// the payload's lock (Busy) within it, and its run isn't killed before it begins.
+const WindowGrace = 5 * time.Minute
+
 // NeededGrace is how long a restart not needed any more keeps its record: a need that comes back within it (a flag
 // written again) keeps its deadline.
 const NeededGrace = time.Hour
@@ -159,8 +163,9 @@ func (r *Restarter) Step() {
 		}
 		return
 	}
-	if !in || now.Before(rec.PostponedUntil) || !rec.LastRestart.Before(windowStart(m.Window, now)) || r.busy() {
-		return // outside the window, postponed, restarted in this one already, or the update (a job) still running
+	start := windowStart(m.Window, now)
+	if !in || now.Sub(start) < WindowGrace || now.Before(rec.PostponedUntil) || !rec.LastRestart.Before(start) || r.busy() {
+		return // outside the window or at its start, postponed, restarted in this one already, the update (a job) running
 	}
 	if !r.SignedIn() {
 		r.restart(&rec, now, "in the maintenance window, nobody signed in")

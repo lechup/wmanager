@@ -701,7 +701,7 @@
  "alerts.err.timeout": "il destinatario non ha risposto in tempo",
  "alerts.err.connect": "il destinatario non è raggiungibile",
  "maintenance.title": "Finestre di manutenzione",
- "maintenance.intro": "Quando si possono disturbare i computer: nella sua finestra un computer si riavvia quando serve, dopo un avviso che l'utente connesso può rimandare fino alla scadenza. Un computer senza finestra dei suoi gruppi ha quella dell'azienda.",
+ "maintenance.intro": "Quando si possono disturbare i computer: nella sua finestra un computer si riavvia quando serve, dopo un avviso che l'utente connesso può rimandare fino alla scadenza, e installa gli aggiornamenti di Windows quando sono attivati qui sotto. Un computer senza finestra dei suoi gruppi ha quella dell'azienda.",
  "maintenance.notyet": "Disponibile quando ogni computer esegue wmanager v1.1 (un agente v1.0 rifiuterebbe uno stato che le contiene): ancora non %d computer su %d.",
  "maintenance.old": "%d computer su %d hanno un agente v1.0, che rifiuta uno stato con finestre di manutenzione: mantengono il loro stato finché non eseguono v1.1.",
  "maintenance.restart": "Riavvio",
@@ -742,5 +742,8 @@
  "updates.k.feature": "feature pack",
  "updates.k.upgrade": "nuova versione di Windows",
  "updates.k.other": "altro",
- "updates.unknown": "sconosciuto (un payload più vecchio, o la ricerca di Windows Update non è riuscita)"
+ "updates.unknown": "sconosciuto (un payload più vecchio, o la ricerca di Windows Update non è riuscita)",
+ "maintenance.updates": "Installa gli aggiornamenti di Windows nella finestra: sicurezza, critici, cumulativi, definizioni e aggiornamenti normali (né facoltativi né nuove versioni di Windows)",
+ "maintenance.drivers": "Anche i driver nell'installazione di wmanager (gli aggiornamenti automatici di Windows seguono il criterio sui driver dell'elemento windows-update)",
+ "maintenance.updatestitle": "Aggiornamenti di Windows"
 }

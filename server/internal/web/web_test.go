@@ -4299,7 +4299,7 @@ func TestMaintenancePage(t *testing.T) {
 		}
 		return m[1]
 	}
-	exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $3, '\x00', 'OFFICE-01', 2), ($2, $3, '\x00', 'OFFICE-02', 1)`,
+	exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $3, '\x00', 'OFFICE-01', 3), ($2, $3, '\x00', 'OFFICE-02', 2)`,
 		strings.Repeat("a", 64), strings.Repeat("b", 64), acme)
 	owner.get(base)
 	if !strings.Contains(owner.last, "1 of 2 computers don&#39;t yet") || next().Maintenance != nil {
@@ -4313,15 +4313,21 @@ func TestMaintenancePage(t *testing.T) {
 	}
 
 	// Both take it: the default, the restart on
-	exec(`UPDATE computers SET state_level = 2`)
+	exec(`UPDATE computers SET state_level = 3`)
 	owner.get(base)
-	if m := next().Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || !strings.Contains(owner.last, `name="restart" value="1" checked`) ||
+	if m := next().Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || !m.InstallUpdates || m.UpdateDrivers ||
+		!strings.Contains(owner.last, `name="restart" value="1" checked`) || !strings.Contains(owner.last, `name="install_updates" value="1" checked`) ||
 		!strings.Contains(owner.last, "The company&#39;s window: from 12:00 to 14:00") {
 		t.Fatalf("the default: %+v %.4000s", m, owner.last)
 	}
-	if code, _ := owner.post(base, url.Values{"seen": {seen()}, "notice": {"20"}, "deadline": {"5"}}); code != http.StatusOK || next().Maintenance.Restart ||
-		next().Maintenance.NoticeMinutes != 20 || next().Maintenance.DeadlineDays != 5 {
-		t.Fatalf("turned off: %d %+v", code, next().Maintenance)
+	// Drivers alone (without the updates): not kept
+	code, _ := owner.post(base, url.Values{"seen": {seen()}, "notice": {"20"}, "deadline": {"5"}, "update_drivers": {"1"}})
+	if m := next().Maintenance; code != http.StatusOK || m.Restart || m.InstallUpdates || m.UpdateDrivers || m.NoticeMinutes != 20 || m.DeadlineDays != 5 {
+		t.Fatalf("turned off: %d %+v", code, m)
+	}
+	code, _ = owner.post(base, url.Values{"seen": {seen()}, "notice": {"20"}, "deadline": {"5"}, "install_updates": {"1"}, "update_drivers": {"1"}})
+	if m := next().Maintenance; code != http.StatusOK || !m.InstallUpdates || !m.UpdateDrivers {
+		t.Fatalf("the updates with drivers: %d %+v", code, m)
 	}
 	if code, _ := owner.post(base, url.Values{"seen": {seen()}, "notice": {"0"}, "deadline": {"5"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "notice_minutes") {
 		t.Fatalf("a notice of 0: %d", code)

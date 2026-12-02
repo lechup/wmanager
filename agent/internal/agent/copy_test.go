@@ -323,7 +323,7 @@ func TestCopyMaintenance(t *testing.T) {
 		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
 		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
 		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{},
-		Maintenance: &verify.Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3,
+		Maintenance: &verify.Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, InstallUpdates: true, UpdateDrivers: true,
 			Windows: map[string]verify.Window{"office": {Days: []string{"Friday"}, Start: "22:00", End: "02:00"}}}}
 	raw, err := verify.Marshal(st)
 	if err != nil {
@@ -345,6 +345,7 @@ func TestCopyMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m := c.Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || m.WindowOf != "office" ||
+		!m.InstallUpdates || !m.UpdateDrivers ||
 		m.Window.Start != "22:00" || m.Window.End != "02:00" || !slices.Equal(m.Window.Days, []string{"Friday"}) {
 		t.Fatalf("the maintenance: %+v", c.Maintenance)
 	}

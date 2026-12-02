@@ -223,5 +223,5 @@
  "update.nextcert": "La publication %s nomme le certificat de publication suivant, auquel wmanager-sign se fie désormais : %s",
  "update.current": "wmanager-sign est déjà celui de la dernière publication (%s).",
  "update.done": "wmanager-sign est mis à jour vers la publication %s, vérifiée avec ses SHA256SUMS signés. La nouvelle version s'exécute dès la commande suivante.",
- "state.maintenance": "Fenêtres de maintenance et le redémarrage dedans (v1.1 ; none : pas de redémarrage de lui-même) :"
+ "state.maintenance": "Maintenance (v1.1) : les fenêtres, le redémarrage et les mises à jour de Windows dedans (none : comme v1.0, pas de redémarrage de lui-même) :"
 }

@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'O wmanager {0} não se instalou (código de saída {1}); esta execução continua com {2} e a próxima atualização tenta de novo.'
     'update.self_install_restored'       = '{0}; a versão anterior foi reposta'
     'update.self_install_not_restored'   = '{0}; também não foi possível repor a versão anterior ({1}): execute novamente o Provision.ps1 neste computador'
+    'update.windows_updates_later'           = 'As atualizações do Windows esperam pela janela de manutenção do computador.'
+    'update.windows_updates_none'            = 'O Windows Update não tem atualizações para instalar.'
+    'update.windows_updates_installed'       = 'Atualizações do Windows instaladas ({0}): {1}'
+    'update.windows_updates_failed'          = 'Atualizações do Windows não instaladas ({0}): {1}; a próxima janela tenta de novo.'
 }

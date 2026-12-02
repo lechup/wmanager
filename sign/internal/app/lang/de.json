@@ -223,5 +223,5 @@
  "update.nextcert": "Release %s nennt das nächste Release-Zertifikat, dem wmanager-sign ab jetzt vertraut: %s",
  "update.current": "wmanager-sign ist bereits das der neuesten Release (%s).",
  "update.done": "wmanager-sign ist auf Release %s aktualisiert, geprüft gegen ihre signierten SHA256SUMS. Ab dem nächsten Befehl läuft die neue Version.",
- "state.maintenance": "Wartungsfenster und der Neustart darin (v1.1; none: kein Neustart von selbst):"
+ "state.maintenance": "Wartung (v1.1): die Fenster, der Neustart und Windows-Updates darin (none: wie v1.0, kein Neustart von selbst):"
 }

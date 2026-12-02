@@ -693,7 +693,9 @@ func maintenanceChanges(old, next *verify.Maintenance, whole bool) []string {
 		of   func(*verify.Maintenance) string
 	}{{"restart", func(m *verify.Maintenance) string { return strconv.FormatBool(m.Restart) }},
 		{"notice_minutes", func(m *verify.Maintenance) string { return strconv.Itoa(m.NoticeMinutes) }},
-		{"deadline_days", func(m *verify.Maintenance) string { return strconv.Itoa(m.DeadlineDays) }}} {
+		{"deadline_days", func(m *verify.Maintenance) string { return strconv.Itoa(m.DeadlineDays) }},
+		{"install_updates", func(m *verify.Maintenance) string { return strconv.FormatBool(m.InstallUpdates) }},
+		{"update_drivers", func(m *verify.Maintenance) string { return strconv.FormatBool(m.UpdateDrivers) }}} {
 		w, n := val(old, f.of), val(next, f.of)
 		switch {
 		case whole:

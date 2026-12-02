@@ -748,7 +748,7 @@ func TestStateMaintenance(t *testing.T) {
 	d["maintenance"] = m
 	srv.Draft(w.anna.account, acme, "state", d)
 	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
-	for _, want := range []string{"Maintenance windows and the restart in them", "restart: true", "+ office: Friday 22:00-02:00"} {
+	for _, want := range []string{"Maintenance (v1.1): the windows, the restart and Windows' updates", "restart: true", "install_updates: true", "+ office: Friday 22:00-02:00"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("not shown %q:\n%s", want, out)
 		}
@@ -832,22 +832,22 @@ func TestMaintenanceChanges(t *testing.T) {
 		t.Fatalf("none: %q", got)
 	}
 	if got := maintenanceChanges(nil, def, false); !slices.Equal(got, []string{"restart: none -> true", "notice_minutes: none -> 15",
-		"deadline_days: none -> 3"}) {
+		"deadline_days: none -> 3", "install_updates: none -> true", "update_drivers: none -> false"}) {
 		t.Fatalf("added: %q", got)
 	}
-	next := &verify.Maintenance{Restart: false, NoticeMinutes: 15, DeadlineDays: 5, Windows: map[string]verify.Window{
+	next := &verify.Maintenance{Restart: false, NoticeMinutes: 15, DeadlineDays: 5, InstallUpdates: true, UpdateDrivers: true, Windows: map[string]verify.Window{
 		"office": w([]string{"Friday"}, "22:00", "02:00"), "lab": w([]string{"Monday"}, "18:00", "20:00")}}
-	old := &verify.Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Windows: map[string]verify.Window{
+	old := &verify.Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, InstallUpdates: true, Windows: map[string]verify.Window{
 		"office": w([]string{"Friday"}, "21:00", "02:00"), "gone": w([]string{"Sunday"}, "01:00", "02:00")}}
-	if got := maintenanceChanges(old, next, false); !slices.Equal(got, []string{"restart: true -> false", "deadline_days: 3 -> 5",
+	if got := maintenanceChanges(old, next, false); !slices.Equal(got, []string{"restart: true -> false", "deadline_days: 3 -> 5", "update_drivers: false -> true",
 		"+ lab: Monday 18:00-20:00", "~ office: Friday 21:00-02:00 -> Friday 22:00-02:00", "- gone"}) {
 		t.Fatalf("changed: %q", got)
 	}
 	if got := maintenanceChanges(def, nil, false); !slices.Equal(got, []string{"restart: true -> none", "notice_minutes: 15 -> none",
-		"deadline_days: 3 -> none"}) {
+		"deadline_days: 3 -> none", "install_updates: true -> none", "update_drivers: false -> none"}) {
 		t.Fatalf("removed: %q", got)
 	}
-	if got := maintenanceChanges(next, next, true); len(got) != 5 {
+	if got := maintenanceChanges(next, next, true); len(got) != 7 {
 		t.Fatalf("whole: %q", got)
 	}
 }

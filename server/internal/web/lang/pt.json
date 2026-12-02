@@ -701,7 +701,7 @@
  "alerts.err.timeout": "o recetor não respondeu a tempo",
  "alerts.err.connect": "não foi possível contactar o recetor",
  "maintenance.title": "Janelas de manutenção",
- "maintenance.intro": "Quando os computadores podem ser incomodados: na sua janela, um computador reinicia quando precisa, após um aviso que o utilizador com sessão iniciada pode adiar até ao prazo. Um computador sem janela dos seus grupos tem a da empresa.",
+ "maintenance.intro": "Quando os computadores podem ser incomodados: na sua janela, um computador reinicia quando precisa, após um aviso que o utilizador com sessão iniciada pode adiar até ao prazo, e instala as atualizações do Windows quando estão ativadas abaixo. Um computador sem janela dos seus grupos tem a da empresa.",
  "maintenance.notyet": "Disponível quando cada computador executar o wmanager v1.1 (um agente v1.0 recusaria um estado com elas): ainda não %d de %d computadores.",
  "maintenance.old": "%d de %d computadores têm um agente v1.0, que recusa um estado com janelas de manutenção: mantêm o seu estado até executarem v1.1.",
  "maintenance.restart": "Reinício",
@@ -742,5 +742,8 @@
  "updates.k.feature": "pacote de funcionalidades",
  "updates.k.upgrade": "nova versão do Windows",
  "updates.k.other": "outra",
- "updates.unknown": "desconhecido (uma carga mais antiga, ou a pesquisa do Windows Update falhou)"
+ "updates.unknown": "desconhecido (uma carga mais antiga, ou a pesquisa do Windows Update falhou)",
+ "maintenance.updates": "Instalar as atualizações do Windows na janela: segurança, críticas, cumulativas, definições e atualizações normais (nem opcionais nem novas versões do Windows)",
+ "maintenance.drivers": "Também controladores na instalação pelo wmanager (as atualizações automáticas do próprio Windows seguem a política de controladores do item windows-update)",
+ "maintenance.updatestitle": "Atualizações do Windows"
 }

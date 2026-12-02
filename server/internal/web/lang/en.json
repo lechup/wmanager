@@ -701,7 +701,7 @@
  "alerts.err.timeout": "the receiver didn't answer in time",
  "alerts.err.connect": "the receiver couldn't be reached",
  "maintenance.title": "Maintenance windows",
- "maintenance.intro": "When the computers may be disturbed: in its window a computer restarts when it needs to, after a notice the signed-in user may postpone until the deadline. A computer without a window of its groups has the company's.",
+ "maintenance.intro": "When the computers may be disturbed: in its window a computer restarts when it needs to, after a notice the signed-in user may postpone until the deadline, and installs Windows' updates when they are on below. A computer without a window of its groups has the company's.",
  "maintenance.notyet": "Offered once every computer runs wmanager v1.1 (an agent of v1.0 would refuse a state with them): %d of %d computers don't yet.",
  "maintenance.old": "%d of %d computers run an agent of v1.0, which refuses a state with maintenance windows: they keep their state until they run v1.1.",
  "maintenance.restart": "Restart",
@@ -742,5 +742,8 @@
  "updates.k.feature": "feature pack",
  "updates.k.upgrade": "new version of Windows",
  "updates.k.other": "other",
- "updates.unknown": "unknown (an older payload, or Windows Update's search failed)"
+ "updates.unknown": "unknown (an older payload, or Windows Update's search failed)",
+ "maintenance.updates": "Install Windows' updates in the window: security, critical, rollups, definitions and plain updates (not optional ones, nor new versions of Windows)",
+ "maintenance.drivers": "Drivers too, in wmanager's installing (Windows' own automatic updates follow the windows-update item's policy on drivers)",
+ "maintenance.updatestitle": "Windows' updates"
 }

@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} hat sich nicht installiert (Exitcode {1}); dieser Durchlauf geht mit {2} weiter, das nächste Update versucht es erneut.'
     'update.self_install_restored'       = '{0}; die vorherige Version wurde wiederhergestellt'
     'update.self_install_not_restored'   = '{0}; auch das Wiederherstellen der vorherigen Version ist fehlgeschlagen ({1}): Provision.ps1 auf diesem Computer erneut ausführen'
+    'update.windows_updates_later'           = 'Die Windows-Updates warten auf das Wartungsfenster des Computers.'
+    'update.windows_updates_none'            = 'Windows Update hat kein Update zu installieren.'
+    'update.windows_updates_installed'       = 'Windows-Updates installiert ({0}): {1}'
+    'update.windows_updates_failed'          = 'Nicht installierte Windows-Updates ({0}): {1}; das nächste Fenster versucht es erneut.'
 }

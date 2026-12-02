@@ -223,5 +223,5 @@
  "update.nextcert": "Release %s noemt het volgende releasecertificaat, dat wmanager-sign vanaf nu vertrouwt: %s",
  "update.current": "wmanager-sign is al dat van de nieuwste release (%s).",
  "update.done": "wmanager-sign is bijgewerkt naar release %s, gecontroleerd met haar ondertekende SHA256SUMS. Vanaf de volgende opdracht draait de nieuwe versie.",
- "state.maintenance": "Onderhoudsvensters en de herstart daarin (v1.1; none: geen herstart uit zichzelf):"
+ "state.maintenance": "Onderhoud (v1.1): de vensters, de herstart en Windows-updates daarin (none: als v1.0, geen herstart uit zichzelf):"
 }

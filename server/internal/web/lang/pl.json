@@ -701,7 +701,7 @@
  "alerts.err.timeout": "odbiorca nie odpowiedział na czas",
  "alerts.err.connect": "nie udało się połączyć z odbiorcą",
  "maintenance.title": "Okna serwisowe",
- "maintenance.intro": "Kiedy wolno przeszkadzać komputerom: w swoim oknie komputer restartuje się, gdy trzeba, po zapowiedzi, którą zalogowany użytkownik może odroczyć do terminu. Komputer bez okna swoich grup ma okno firmy.",
+ "maintenance.intro": "Kiedy wolno przeszkadzać komputerom: w swoim oknie komputer restartuje się, gdy trzeba, po zapowiedzi, którą zalogowany użytkownik może odroczyć do terminu, i instaluje aktualizacje Windows, gdy są włączone niżej. Komputer bez okna swoich grup ma okno firmy.",
  "maintenance.notyet": "Dostępne, gdy każdy komputer działa na wmanager v1.1 (agent v1.0 odrzuciłby stan z nimi): jeszcze nie działa %d z %d komputerów.",
  "maintenance.old": "%d z %d komputerów ma agenta v1.0, który odrzuca stan z oknami serwisowymi: zostają przy swoim stanie, dopóki nie przejdą na v1.1.",
  "maintenance.restart": "Restart",
@@ -742,5 +742,8 @@
  "updates.k.feature": "pakiet funkcji",
  "updates.k.upgrade": "nowa wersja Windows",
  "updates.k.other": "inna",
- "updates.unknown": "nieznane (starszy ładunek albo wyszukiwanie Windows Update się nie udało)"
+ "updates.unknown": "nieznane (starszy ładunek albo wyszukiwanie Windows Update się nie udało)",
+ "maintenance.updates": "Instaluj aktualizacje Windows w oknie: bezpieczeństwa, krytyczne, zbiorcze, definicje i zwykłe (bez opcjonalnych i nowych wersji Windows)",
+ "maintenance.drivers": "Także sterowniki przy instalacji przez wmanager (automatyczne aktualizacje samego Windows stosują zasadę sterowników z elementu windows-update)",
+ "maintenance.updatestitle": "Aktualizacje Windows"
 }

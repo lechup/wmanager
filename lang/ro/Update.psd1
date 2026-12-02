@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} nu s-a instalat (cod de ieșire {1}); această rulare continuă cu {2}, iar următoarea actualizare va reîncerca.'
     'update.self_install_restored'       = '{0}; versiunea anterioară a fost pusă la loc'
     'update.self_install_not_restored'   = '{0}; nici punerea la loc a versiunii anterioare nu a reușit ({1}): rulați din nou Provision.ps1 pe acest computer'
+    'update.windows_updates_later'           = 'Actualizările Windows așteaptă fereastra de mentenanță a calculatorului.'
+    'update.windows_updates_none'            = 'Windows Update nu are actualizări de instalat.'
+    'update.windows_updates_installed'       = 'Actualizări Windows instalate ({0}): {1}'
+    'update.windows_updates_failed'          = 'Actualizări Windows neinstalate ({0}): {1}; următoarea fereastră încearcă din nou.'
 }

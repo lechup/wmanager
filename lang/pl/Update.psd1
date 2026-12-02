@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} się nie zainstalował (kod wyjścia {1}); ten przebieg idzie dalej w {2}, następna aktualizacja spróbuje ponownie.'
     'update.self_install_restored'       = '{0}; przywrócono poprzednią wersję'
     'update.self_install_not_restored'   = '{0}; nie udało się też przywrócić poprzedniej wersji ({1}): uruchom ponownie Provision.ps1 na tym komputerze'
+    'update.windows_updates_later'           = 'Aktualizacje Windows czekają na okno serwisowe komputera.'
+    'update.windows_updates_none'            = 'Windows Update nie ma aktualizacji do zainstalowania.'
+    'update.windows_updates_installed'       = 'Zainstalowane aktualizacje Windows ({0}): {1}'
+    'update.windows_updates_failed'          = 'Niezainstalowane aktualizacje Windows ({0}): {1}; następne okno spróbuje ponownie.'
 }

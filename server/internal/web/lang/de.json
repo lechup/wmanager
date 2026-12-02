@@ -701,7 +701,7 @@
  "alerts.err.timeout": "der Empfänger antwortete nicht rechtzeitig",
  "alerts.err.connect": "der Empfänger war nicht erreichbar",
  "maintenance.title": "Wartungsfenster",
- "maintenance.intro": "Wann die Computer gestört werden dürfen: in seinem Fenster startet ein Computer neu, wenn nötig, nach einer Ankündigung, die der angemeldete Benutzer bis zur Frist aufschieben kann. Ein Computer ohne Fenster seiner Gruppen hat das der Firma.",
+ "maintenance.intro": "Wann die Computer gestört werden dürfen: in seinem Fenster startet ein Computer neu, wenn nötig, nach einer Ankündigung, die der angemeldete Benutzer bis zur Frist aufschieben kann, und installiert Windows-Updates, wenn sie unten eingeschaltet sind. Ein Computer ohne Fenster seiner Gruppen hat das der Firma.",
  "maintenance.notyet": "Verfügbar, sobald jeder Computer wmanager v1.1 ausführt (ein Agent von v1.0 würde einen Zustand damit ablehnen): %d von %d Computern noch nicht.",
  "maintenance.old": "%d von %d Computern haben einen Agenten von v1.0, der einen Zustand mit Wartungsfenstern ablehnt: sie behalten ihren Zustand, bis sie v1.1 ausführen.",
  "maintenance.restart": "Neustart",
@@ -742,5 +742,8 @@
  "updates.k.feature": "Featurepaket",
  "updates.k.upgrade": "neue Windows-Version",
  "updates.k.other": "andere",
- "updates.unknown": "unbekannt (ein älterer Payload, oder die Suche von Windows Update schlug fehl)"
+ "updates.unknown": "unbekannt (ein älterer Payload, oder die Suche von Windows Update schlug fehl)",
+ "maintenance.updates": "Windows-Updates im Fenster installieren: Sicherheit, kritische, Rollups, Definitionen und normale Updates (keine optionalen, keine neuen Windows-Versionen)",
+ "maintenance.drivers": "Auch Treiber bei der Installation durch wmanager (die automatischen Updates von Windows selbst folgen der Treiber-Richtlinie des Elements windows-update)",
+ "maintenance.updatestitle": "Windows-Updates"
 }

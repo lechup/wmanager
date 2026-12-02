@@ -380,7 +380,8 @@ stopped (a restart with no delay, say) is in `jobs.json` and told cut short when
 panel shows the company's newest runs to its members, reloading while one just started may change (10 minutes at most,
 as a job's page). The library's actions (`library/actions`): `restart` (a delay of 0 to 240 minutes, the person signed
 in told in Windows' language), `defender-scan` (quick or full), `inventory-refresh` (the inventory now: the server
-takes one an hour), `update-now` (the scheduled update), `isolate` and `release`, and `diagnostics` (below).
+takes one an hour), `update-now` (the scheduled update), `install-windows-updates` (below), `isolate` and `release`,
+and `diagnostics` (below).
 
 ## The restart in the maintenance window
 
@@ -391,8 +392,9 @@ flagged one of its own (a package's, a group script's, the computer's new name: 
 key `HKLM\SOFTWARE\wmanager\RebootRequired`; files waiting to be replaced, which some programs ask for after each
 update, only tell the user, as before). Its record is `restart.json` in its folder (since when one is needed, kept an
 hour after it isn't so a flag written again keeps its deadline; until when it is postponed; the notice under way;
-its last restart). Nothing happens while the payload runs (the scheduled update, at the window's start) or a job
-does: the update first, then the restart. In the computer's window (its group's, else the company's):
+its last restart). Nothing happens in the window's first 5 minutes (the scheduled update starts there and takes the
+payload's lock within them), nor while the payload runs, a job or an action (installing Windows' updates, say): the
+update first, then the restart. In the computer's window (its group's, else the company's):
 
 - with nobody signed in (at the screen or in a disconnected session), it restarts at once;
 - else it shows the notice in the session of the person signed in (the console's, as a job run as the user): the
@@ -410,6 +412,22 @@ shown again before the deadline, rather than restarted unseen. The restart is `s
 closed), at most once in each of the window's occurrences, so a restart Windows keeps asking for doesn't loop; one
 that failed is tried again. A restart no longer needed ends the notice. The payload's scheduled
 update starts at the start of the computer's group's window when it has one (the company's is the update's time).
+
+**Windows' updates in the window** (v1.1, requirement 15; decided 2026-12-02: on by default). With `install_updates`
+on, the scheduled update's step "Windows' updates" (`lib\WindowsUpdate.ps1`, `Invoke-WmWindowsUpdates`) searches
+Windows Update online, accepts the licences and downloads and installs what wmanager installs (security, critical,
+rollups, definitions and plain updates; drivers with `update_drivers`), started in the computer's window only: the
+scheduled update also runs at a start after a window missed or from the panel's update-now, and then it leaves them
+for the window (the retry at a sign-in never installs them). The window is looked at again once they downloaded: one
+gone by meanwhile leaves them, downloaded, for the next; an install begun goes on to its end (Windows' own isn't cut
+short). The scheduled update's time limit is 6 hours for them (2 before v1.1; an older task's raised at its next
+run). A restart they need is the payload's flag with its value `Restart`: the agent restarts in the window, after
+its notice. The library's action `install-windows-updates` installs the same now, from the panel (drivers when
+asked; at most 4 hours; one started while Windows installs others fails, Windows Update taking one install at a
+time). `update_drivers` is wmanager's own installing: Windows' own automatic updates follow the policies of the
+library's `windows-update` item, and with its drivers' exclusion on, Windows Update likely leaves drivers out of
+wmanager's search too, so the two are best not mixed. The inventory's updates waiting count drivers as installed by
+wmanager when the maintenance the last scheduled update kept says so.
 
 ## Isolating a computer
 
