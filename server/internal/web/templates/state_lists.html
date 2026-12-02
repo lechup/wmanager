@@ -4,6 +4,7 @@
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
 <h1>{{t "lists.title"}}</h1>
 <p class="muted">{{t "lists.intro"}}</p>
+<p><a href="/c/{{.Company.ID}}/state/rollouts">{{t "rollouts.title"}}</a>: {{t "rollouts.short"}}</p>
 {{$id := .Company.ID}}
 <table>
   <thead><tr><th>{{t "groups.list"}}</th><th>{{t "lists.count"}}</th><th></th></tr></thead>

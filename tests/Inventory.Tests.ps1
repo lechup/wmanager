@@ -150,3 +150,17 @@ Describe 'Invoke-WmInventory' {
         Test-Path -LiteralPath $script:WmInventoryFile | Should -BeFalse
     }
 }
+
+Describe 'Get-WmPackageInventory' {
+    It 'gives the Chocolatey packages by id, sorted; refuses Chocolatey older than 2 (its list is its feed)' {
+        Mock Get-WmChocoVersion { [version]'2.4' }
+        Mock Get-WmInstalledPackages { @{ 'vlc' = '3.0.21'; '7zip' = '24.08'; 'chocolatey' = '2.4.1' } }
+        $p = Get-WmPackageInventory
+        @($p.Keys) | Should -Be @('7zip', 'chocolatey', 'vlc')
+        $p.vlc | Should -Be '3.0.21'
+        Mock Get-WmChocoVersion { [version]'1.4' }
+        { Get-WmPackageInventory } | Should -Throw '*Chocolatey 2*'
+        Mock Get-WmChocoVersion { $null }
+        { Get-WmPackageInventory } | Should -Throw '*Chocolatey 2*'
+    }
+}

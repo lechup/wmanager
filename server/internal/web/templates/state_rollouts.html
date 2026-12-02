@@ -1,0 +1,25 @@
+{{define "title"}}{{t "rollouts.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$seen := .Next.Seen}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/state">{{t "state.title"}}</a> · <a href="/c/{{$id}}/state/lists">{{t "lists.title"}}</a></p>
+<h1>{{t "rollouts.title"}}</h1>
+<p class="muted">{{t "rollouts.intro"}}</p>
+{{template "flash" .Flash}}
+<p class="muted">{{t "rollouts.known" .Known .Computers}}</p>
+{{range .Unread}}<p class="error">{{if .}}{{t "rollouts.unread" .}}{{else}}{{t "rollouts.commonunread"}}{{end}}</p>{{end}}
+{{if .Rows}}<table>
+  <thead><tr><th>{{t "lists.package"}}</th><th>{{t "groups.list"}}</th><th>{{t "lists.version"}}</th><th>{{t "rollouts.runs"}}</th><th></th></tr></thead>
+  <tbody>{{range .Rows}}{{$row := .}}
+  {{with .Common}}<tr><td><code>{{$row.Package}}</code></td><td>{{t "lists.common"}}</td>
+    <td>{{if .Entry.Pinned}}<code>{{.Entry.Version}}</code>{{else}}{{t "lists.latest"}}{{end}}</td>
+    <td>{{template "runs" .}}</td><td></td></tr>{{end}}
+  {{range .Groups}}<tr><td><code>{{$row.Package}}</code></td><td>{{t "lists.group"}} <code>{{.Group}}</code></td>
+    <td>{{if .Entry.Pinned}}<code>{{.Entry.Version}}</code>{{else}}{{t "lists.latest"}}{{end}}</td>
+    <td>{{template "runs" .}}</td>
+    <td>{{if .Same}}<span class="muted">{{t "rollouts.same"}}</span>{{else if .NoRuns}}<span class="muted">{{t "rollouts.noruns"}}</span>{{else if .Promote}}<form method="post" action="/c/{{$id}}/state/rollouts/promote"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="package" value="{{$row.Package}}"><input type="hidden" name="version" value="{{.Promote}}"><button>{{if $row.Common}}{{t "rollouts.promote" .Promote}}{{else}}{{t "rollouts.add" .Promote}}{{end}}</button></form>{{end}}</td></tr>{{end}}
+  {{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "rollouts.none"}}</p>{{end}}
+{{end}}
+{{end}}
+{{define "runs"}}{{range .Runs}}{{if .Version}}<code>{{.Version}}</code>{{else}}{{t "rollouts.notinstalled"}}{{end}} ×{{.Computers}}<br>{{end}}{{if .Unknown}}<span class="muted">{{t "rollouts.unknown" .Unknown}}</span>{{end}}{{end}}
+{{define "flash"}}{{with .}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1) (index .Args 2)}}{{else}}{{t .Key}}{{end}}</p>{{end}}{{end}}
