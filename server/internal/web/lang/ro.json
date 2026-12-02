@@ -799,5 +799,9 @@
  "wifi.nopfx": "TLS are nevoie de certificatul calculatorului: un .pfx în folderul acestui grup.",
  "wifi.taken": "Grupul are deja o rețea cu acest nume.",
  "library.form": "Pe pagina Wi-Fi: una pe rețea",
- "wifi.older": "din revizia %[1]d a bibliotecii: editați-o în editorul scriptului"
+ "wifi.older": "din revizia %[1]d a bibliotecii: editați-o în editorul scriptului",
+ "wifi.signin.login": "o autentificare din secrete, pentru fiecare utilizator",
+ "wifi.loginuser": "Autentificare PEAP: secretul utilizatorului (DOMENIU\\utilizator)",
+ "wifi.loginpassword": "Autentificare PEAP: secretul parolei",
+ "wifi.nologin": "Autentificarea PEAP are nevoie de secretele utilizatorului și parolei."
 }

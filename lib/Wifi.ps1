@@ -28,7 +28,7 @@ function Test-WmWifiSettings {
         return ''
     }
     if ($Eap -cnotin @('PEAP', 'TLS')) { return "Eap must be PEAP or TLS" }
-    if ($Eap -eq 'PEAP' -and $SignIn -cnotin @('user', 'computer')) { return "PeapSignIn must be user or computer" }
+    if ($Eap -eq 'PEAP' -and $SignIn -cnotin @('user', 'computer', 'login')) { return "PeapSignIn must be user, computer or login" }
     if (-not $ServerNames.Trim()) { return 'an Enterprise network needs the RADIUS server''s name (ServerNames): its certificate is checked against it' }
     if ($RootThumbprint -notmatch '^[0-9A-Fa-f]{40}$') { return 'an Enterprise network needs the thumbprint of the root certificate of the RADIUS server''s certificate' }
     return ''
@@ -43,7 +43,9 @@ function ConvertTo-WmXmlText {
 # computer's certificate; the server's certificate checked (its names, its root), no prompt to trust another.
 function New-WmWifiEapXml {
     param([Parameter(Mandatory = $true)][string]$Eap, [Parameter(Mandatory = $true)][string]$ServerNames,
-          [Parameter(Mandatory = $true)][string]$RootThumbprint)
+          [Parameter(Mandatory = $true)][string]$RootThumbprint, [switch]$Login)
+    $winLogon = 'true'
+    if ($Login) { $winLogon = 'false' }   # a login from secrets (Set-WmWifiLogin), not the Windows sign-in
     $names = ConvertTo-WmXmlText (($ServerNames -split '[;,\s]+' | Where-Object { $_ }) -join ';')
     $root = (($RootThumbprint.ToLowerInvariant() -split '(..)' | Where-Object { $_ }) -join ' ')
     $validation = "<ServerValidation><DisableUserPromptForServerValidation>true</DisableUserPromptForServerValidation><ServerNames>$names</ServerNames><TrustedRootCA>$root</TrustedRootCA></ServerValidation>"
@@ -53,7 +55,7 @@ function New-WmWifiEapXml {
     if ($Eap -eq 'TLS') {
         $config = "<Eap xmlns=`"http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1`"><Type>13</Type><EapType xmlns=`"http://www.microsoft.com/provisioning/EapTlsConnectionPropertiesV1`"><CredentialsSource><CertificateStore><SimpleCertSelection>true</SimpleCertSelection></CertificateStore></CredentialsSource>$validation<DifferentUsername>false</DifferentUsername><PerformServerValidation xmlns=`"http://www.microsoft.com/provisioning/EapTlsConnectionPropertiesV2`">true</PerformServerValidation><AcceptServerName xmlns=`"http://www.microsoft.com/provisioning/EapTlsConnectionPropertiesV2`">true</AcceptServerName></EapType></Eap>"
     } else {
-        $config = "<Eap xmlns=`"http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1`"><Type>25</Type><EapType xmlns=`"http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV1`">$validation<FastReconnect>true</FastReconnect><InnerEapOptional>false</InnerEapOptional><Eap xmlns=`"http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1`"><Type>26</Type><EapType xmlns=`"http://www.microsoft.com/provisioning/MsChapV2ConnectionPropertiesV1`"><UseWinLogonCredentials>true</UseWinLogonCredentials></EapType></Eap><EnableQuarantineChecks>false</EnableQuarantineChecks><RequireCryptoBinding>false</RequireCryptoBinding><PeapExtensions><PerformServerValidation xmlns=`"http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2`">true</PerformServerValidation><AcceptServerName xmlns=`"http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2`">true</AcceptServerName></PeapExtensions></EapType></Eap>"
+        $config = "<Eap xmlns=`"http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1`"><Type>25</Type><EapType xmlns=`"http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV1`">$validation<FastReconnect>true</FastReconnect><InnerEapOptional>false</InnerEapOptional><Eap xmlns=`"http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1`"><Type>26</Type><EapType xmlns=`"http://www.microsoft.com/provisioning/MsChapV2ConnectionPropertiesV1`"><UseWinLogonCredentials>$winLogon</UseWinLogonCredentials></EapType></Eap><EnableQuarantineChecks>false</EnableQuarantineChecks><RequireCryptoBinding>false</RequireCryptoBinding><PeapExtensions><PerformServerValidation xmlns=`"http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2`">true</PerformServerValidation><AcceptServerName xmlns=`"http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2`">true</AcceptServerName></PeapExtensions></EapType></Eap>"
     }
     return "<EAPConfig><EapHostConfig xmlns=`"http://www.microsoft.com/provisioning/EapHostConfig`">$method<Config xmlns=`"http://www.microsoft.com/provisioning/EapHostConfig`">$config</Config></EapHostConfig></EAPConfig>"
 }
@@ -74,7 +76,7 @@ function New-WmWifiProfileXml {
     if ($s.OneX) {
         $authMode = 'user'
         if ($Eap -eq 'TLS' -or $SignIn -eq 'computer') { $authMode = 'machine' }
-        $key = "<OneX xmlns=`"http://www.microsoft.com/networking/OneX/v1`"><authMode>$authMode</authMode>$(New-WmWifiEapXml -Eap $Eap -ServerNames $ServerNames -RootThumbprint $RootThumbprint)</OneX>"
+        $key = "<OneX xmlns=`"http://www.microsoft.com/networking/OneX/v1`"><authMode>$authMode</authMode>$(New-WmWifiEapXml -Eap $Eap -ServerNames $ServerNames -RootThumbprint $RootThumbprint -Login:($Eap -eq 'PEAP' -and $SignIn -eq 'login'))</OneX>"
         $useOneX = 'true'
     } else {
         $key = "<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>$(ConvertTo-WmXmlText $Password)</keyMaterial></sharedKey>"
@@ -108,4 +110,65 @@ function Add-WmWifiProfile {
     } finally {
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
     }
+}
+
+# PEAP's login from secrets (v1.1, requirement 39b): the EAP user data of MSCHAPv2 inside PEAP, its user (DOMAIN\user
+# or user@domain or user) and password escaped.
+function New-WmWifiLoginXml {
+    param([Parameter(Mandatory = $true)][string]$User, [Parameter(Mandatory = $true)][string]$Password)
+    $domain, $name = '', $User
+    if ($User -match '^([^\\]+)\\(.+)$') { $domain, $name = $Matches[1], $Matches[2] }
+    $e = { param($t) [Security.SecurityElement]::Escape($t) }
+    return '<EapHostUserCredentials xmlns="http://www.microsoft.com/provisioning/EapHostUserCredentials" xmlns:eapCommon="http://www.microsoft.com/provisioning/EapCommon" xmlns:baseEap="http://www.microsoft.com/provisioning/BaseEapMethodUserCredentials">' +
+        '<EapMethod><eapCommon:Type>25</eapCommon:Type><eapCommon:AuthorId>0</eapCommon:AuthorId></EapMethod>' +
+        '<Credentials xmlns:eapUser="http://www.microsoft.com/provisioning/EapUserPropertiesV1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:baseEap="http://www.microsoft.com/provisioning/BaseEapUserPropertiesV1" xmlns:MsPeap="http://www.microsoft.com/provisioning/MsPeapUserPropertiesV1" xmlns:MsChapV2="http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1">' +
+        '<baseEap:Eap><baseEap:Type>25</baseEap:Type><MsPeap:EapType><MsPeap:RoutingIdentity>' + (& $e $User) + '</MsPeap:RoutingIdentity>' +
+        '<baseEap:Eap><baseEap:Type>26</baseEap:Type><MsChapV2:EapType><MsChapV2:Username>' + (& $e $name) + '</MsChapV2:Username>' +
+        '<MsChapV2:Password>' + (& $e $Password) + '</MsChapV2:Password><MsChapV2:LogonDomain>' + (& $e $domain) + '</MsChapV2:LogonDomain>' +
+        '</MsChapV2:EapType></baseEap:Eap></MsPeap:EapType></baseEap:Eap></Credentials></EapHostUserCredentials>'
+}
+
+# Sets the login for every user of the profile, on each Wi-Fi interface (WlanSetProfileEapXmlUserData with
+# WLAN_SET_EAPHOST_DATA_ALL_USERS); throws with Windows' error when one refuses it.
+function Set-WmWifiLogin {
+    param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Xml)
+    if (-not ('WmWlan' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WmWlan {
+    [DllImport("wlanapi.dll")] static extern uint WlanOpenHandle(uint version, IntPtr reserved, out uint negotiated, out IntPtr handle);
+    [DllImport("wlanapi.dll")] static extern uint WlanCloseHandle(IntPtr handle, IntPtr reserved);
+    [DllImport("wlanapi.dll")] static extern uint WlanEnumInterfaces(IntPtr handle, IntPtr reserved, out IntPtr list);
+    [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr memory);
+    [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)]
+    static extern uint WlanSetProfileEapXmlUserData(IntPtr handle, ref Guid iface, string profile, uint flags, string xml, IntPtr reserved);
+    // The interfaces' count and, for each, Windows' error (0: set)
+    public static uint[] SetForAllUsers(string profile, string xml) {
+        uint version; IntPtr handle, list;
+        uint e = WlanOpenHandle(2, IntPtr.Zero, out version, out handle);
+        if (e != 0) { return new uint[] { e }; }
+        try {
+            e = WlanEnumInterfaces(handle, IntPtr.Zero, out list);
+            if (e != 0) { return new uint[] { e }; }
+            try {
+                int count = Marshal.ReadInt32(list);
+                uint[] result = new uint[count];
+                for (int i = 0; i < count; i++) {
+                    // WLAN_INTERFACE_INFO: a GUID, a 256-character description, a state (532 bytes), after 8 bytes of counts
+                    IntPtr item = new IntPtr(list.ToInt64() + 8 + i * 532);
+                    Guid g = (Guid)Marshal.PtrToStructure(item, typeof(Guid));
+                    result[i] = WlanSetProfileEapXmlUserData(handle, ref g, profile, 1, xml, IntPtr.Zero);
+                }
+                return result;
+            } finally { WlanFreeMemory(list); }
+        } finally { WlanCloseHandle(handle, IntPtr.Zero); }
+    }
+}
+'@
+    }
+    $r = [WmWlan]::SetForAllUsers($Name, $Xml)
+    if (@($r).Count -eq 0) { throw 'no Wi-Fi interface to set the login on' }
+    $bad = @($r | Where-Object { $_ -ne 0 })
+    if ($bad.Count) { throw "Windows refused the login (error $($bad -join ', '))" }
 }

@@ -29,13 +29,13 @@ import (
 var (
 	wifiSecurities = []string{"WPA2-Personal", "WPA3-Personal", "WPA2-Enterprise", "WPA3-Enterprise"}
 	wifiEaps       = []string{"PEAP", "TLS"}
-	wifiSignIns    = []string{"user", "computer"}
+	wifiSignIns    = []string{"user", "computer", "login"}
 )
 
 // WifiForm is a network's settings as the form has them.
 type WifiForm struct {
-	Path, Ssid, Security, PasswordSecret, Eap, SignIn, ServerNames, RootCaFile, PfxFile, PfxSecret string
-	Hidden, Auto                                                                                   bool
+	Path, Ssid, Security, PasswordSecret, Eap, SignIn, LoginUser, LoginPassword, ServerNames, RootCaFile, PfxFile, PfxSecret string
+	Hidden, Auto                                                                                                             bool
 }
 
 // Enterprise says whether the network signs in through RADIUS.
@@ -77,7 +77,7 @@ func wifiFormOf(path string, text []byte) (WifiForm, bool) {
 		return f, false
 	}
 	str := map[string]*string{"Ssid": &f.Ssid, "Security": &f.Security, "PasswordSecret": &f.PasswordSecret, "Eap": &f.Eap,
-		"PeapSignIn": &f.SignIn, "ServerNames": &f.ServerNames, "RootCaFile": &f.RootCaFile, "PfxFile": &f.PfxFile,
+		"PeapSignIn": &f.SignIn, "LoginUserSecret": &f.LoginUser, "LoginPasswordSecret": &f.LoginPassword, "ServerNames": &f.ServerNames, "RootCaFile": &f.RootCaFile, "PfxFile": &f.PfxFile,
 		"PfxPasswordSecret": &f.PfxSecret}
 	boolean := map[string]*bool{"Hidden": &f.Hidden, "AutoConnect": &f.Auto}
 	for _, s := range got {
@@ -103,6 +103,7 @@ func normal(f WifiForm) WifiForm {
 	f.ServerNames = strings.TrimSpace(f.ServerNames)
 	if !f.Enterprise() {
 		f.Eap, f.SignIn, f.ServerNames, f.RootCaFile, f.PfxFile, f.PfxSecret = "PEAP", "user", "", "", "", ""
+		f.LoginUser, f.LoginPassword = "", ""
 		return f
 	}
 	f.PasswordSecret = ""
@@ -111,6 +112,9 @@ func normal(f WifiForm) WifiForm {
 	} else {
 		f.PfxFile, f.PfxSecret = "", ""
 	}
+	if f.Eap != "PEAP" || f.SignIn != "login" {
+		f.LoginUser, f.LoginPassword = "", ""
+	}
 	return f
 }
 
@@ -118,7 +122,8 @@ func normal(f WifiForm) WifiForm {
 func wifiText(f WifiForm) ([]byte, error) {
 	q := library.Quote
 	values := map[string]string{"Ssid": q(f.Ssid), "Security": q(f.Security), "PasswordSecret": q(f.PasswordSecret),
-		"Eap": q(f.Eap), "PeapSignIn": q(f.SignIn), "ServerNames": q(f.ServerNames), "RootCaFile": q(f.RootCaFile),
+		"Eap": q(f.Eap), "PeapSignIn": q(f.SignIn), "LoginUserSecret": q(f.LoginUser), "LoginPasswordSecret": q(f.LoginPassword),
+		"ServerNames": q(f.ServerNames), "RootCaFile": q(f.RootCaFile),
 		"PfxFile": q(f.PfxFile), "PfxPasswordSecret": q(f.PfxSecret), "Hidden": library.Bool(f.Hidden),
 		"AutoConnect": library.Bool(f.Auto)}
 	var secrets []string
@@ -127,6 +132,8 @@ func wifiText(f WifiForm) ([]byte, error) {
 		secrets = []string{f.PasswordSecret}
 	case f.Eap == "TLS":
 		secrets = []string{f.PfxSecret}
+	case f.SignIn == "login":
+		secrets = []string{f.LoginUser, f.LoginPassword}
 	}
 	return library.WithSettings(wifiItem().Text, values, secrets)
 }
@@ -168,6 +175,8 @@ func checkWifi(f *WifiForm, secrets, certs, pfxs []string, others []WifiNetwork)
 		return "wifi.nopfx"
 	case f.Enterprise() && f.Eap == "TLS" && !has(secrets, &f.PfxSecret):
 		return "wifi.nosecret"
+	case f.Enterprise() && f.Eap == "PEAP" && f.SignIn == "login" && (!has(secrets, &f.LoginUser) || !has(secrets, &f.LoginPassword)):
+		return "wifi.nologin"
 	}
 	for _, o := range others {
 		if o.Path != f.Path && strings.EqualFold(o.Form.Ssid, f.Ssid) {
@@ -259,6 +268,7 @@ func (s *Server) saveWifi(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	group := r.PostFormValue("group")
 	f := normal(WifiForm{Path: r.PostFormValue("path"), Ssid: r.PostFormValue("ssid"), Security: r.PostFormValue("security"),
 		PasswordSecret: r.PostFormValue("password_secret"), Eap: r.PostFormValue("eap"), SignIn: r.PostFormValue("signin"),
+		LoginUser: r.PostFormValue("login_user"), LoginPassword: r.PostFormValue("login_password"),
 		ServerNames: r.PostFormValue("server_names"), RootCaFile: r.PostFormValue("root_ca"), PfxFile: r.PostFormValue("pfx"),
 		PfxSecret: r.PostFormValue("pfx_secret"), Hidden: r.PostFormValue("hidden") != "", Auto: r.PostFormValue("auto") != ""})
 	show := func(fl *Flash) { s.showWifi(w, r, ses, group, "", &f, fl) }

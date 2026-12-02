@@ -799,5 +799,9 @@
  "wifi.nopfx": "TLS precisa do certificado do computador: um .pfx na pasta deste grupo.",
  "wifi.taken": "O grupo já tem uma rede com esse nome.",
  "library.form": "Na página Wi-Fi: uma por rede",
- "wifi.older": "da revisão %[1]d da biblioteca: edite-a no editor do script"
+ "wifi.older": "da revisão %[1]d da biblioteca: edite-a no editor do script",
+ "wifi.signin.login": "um início de sessão dos segredos, para cada utilizador",
+ "wifi.loginuser": "Início de sessão PEAP: o segredo do utilizador (DOMÍNIO\\utilizador)",
+ "wifi.loginpassword": "Início de sessão PEAP: o segredo da palavra-passe",
+ "wifi.nologin": "O início de sessão PEAP precisa dos segredos do utilizador e da palavra-passe."
 }

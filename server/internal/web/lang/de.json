@@ -799,5 +799,9 @@
  "wifi.nopfx": "TLS braucht das Zertifikat des Computers: eine .pfx im Ordner dieser Gruppe.",
  "wifi.taken": "Die Gruppe hat schon ein Netz dieses Namens.",
  "library.form": "Auf der WLAN-Seite: eine je Netz",
- "wifi.older": "aus Revision %[1]d der Bibliothek: im Editor des Skripts bearbeiten"
+ "wifi.older": "aus Revision %[1]d der Bibliothek: im Editor des Skripts bearbeiten",
+ "wifi.signin.login": "ein Login aus Geheimnissen, für jeden Benutzer",
+ "wifi.loginuser": "Login bei PEAP: das Geheimnis seines Benutzers (DOMÄNE\\Benutzer)",
+ "wifi.loginpassword": "Login bei PEAP: das Geheimnis seines Passworts",
+ "wifi.nologin": "Das Login bei PEAP braucht die Geheimnisse seines Benutzers und Passworts."
 }

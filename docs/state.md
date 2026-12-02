@@ -103,7 +103,8 @@ from `wmanager-sign add-file`. The editors:
   lines checked as the payload reads them, and shown as fields (run as, at, events, secrets).
 - **Wi-Fi networks** (v1.1, requirement 39; a group's scripts page links it): a form per network that writes the
   group's copy of the library's `wifi`, its settings from the fields and its secrets
-  line naming the secret it uses (the password's, or the `.pfx`'s for TLS; none for PEAP), checked against the
+  line naming the secrets it uses (the password's, the `.pfx`'s for TLS, the login's two for PEAP with a login; none
+  for PEAP with a sign-in), checked against the
   state: the secrets it names, the `.cer` and `.pfx` in the group's folder, a name the group hasn't for another
   network, 1 to 32 bytes without a double quote, the server's names host names; the names as the state spells them.
   Values are written as PowerShell literals with every kind of single quote doubled (an iPhone's "John’s iPhone"), no

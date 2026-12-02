@@ -31,8 +31,8 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(out)
-	if !strings.Contains(text, "$Ssid              = 'Biuro ''Główne''' # the network's name") ||
-		!strings.Contains(text, "$Hidden            = $true             # $true: the network") ||
+	if !strings.Contains(text, "$Ssid                = 'Biuro ''Główne'''   # the network's name") ||
+		!strings.Contains(text, "$Hidden              = $true                # $true: the network") ||
 		!strings.Contains(text, "\r\n# wmanager-secrets: OfficePass, Other\r\n") || !bytes.HasPrefix(out, []byte("\ufeff")) {
 		t.Fatalf("set:\n%s", text)
 	}
@@ -50,7 +50,7 @@ func TestSettings(t *testing.T) {
 	if _, err := WithSettings(it.Text, map[string]string{"Nope": "1"}, nil); err == nil {
 		t.Fatal("a setting the item hasn't")
 	}
-	bad := strings.Replace(string(it.Text), "$Hidden            = $false", "$Hidden            = Get-Thing", 1)
+	bad := strings.Replace(string(it.Text), "$Hidden              = $false", "$Hidden              = Get-Thing", 1)
 	if _, err := Settings([]byte(bad)); err == nil {
 		t.Fatal("a value that isn't a literal")
 	}
@@ -85,7 +85,7 @@ func TestQuoteInjection(t *testing.T) {
 		t.Fatal("a line break written")
 	}
 	// A literal ending at a typographic quote isn't one value
-	if _, err := Settings([]byte(strings.Replace(string(it.Text), "$Ssid              = 'Office'", "$Ssid              = 'a’ + (Get-Thing) + ’b'", 1))); err == nil {
+	if _, err := Settings([]byte(strings.Replace(string(it.Text), "$Ssid                = 'Office'", "$Ssid                = 'a’ + (Get-Thing) + ’b'", 1))); err == nil {
 		t.Fatal("an expression read as a literal")
 	}
 }
