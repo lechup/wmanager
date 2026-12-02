@@ -25,11 +25,24 @@ CREATE POLICY admin_lists_system ON admin_lists TO wmanager_runtime USING (wm_sy
 DROP POLICY statements_member ON statements;
 CREATE POLICY statements_read ON statements FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
 CREATE POLICY statements_system ON statements TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
+DROP POLICY enrollment_tokens_admin ON enrollment_tokens;
+CREATE POLICY enrollment_tokens_read ON enrollment_tokens FOR SELECT TO wmanager_runtime
+    USING (wm_system() OR EXISTS (SELECT 1 FROM memberships m JOIN accounts a ON a.id = m.account_id
+                                  WHERE m.company_id = enrollment_tokens.company_id AND m.account_id = wm_account()
+                                    AND m.role = 'admin' AND NOT a.disabled));
+CREATE POLICY enrollment_tokens_system ON enrollment_tokens TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 DROP POLICY stored_files_member ON stored_files;
 CREATE POLICY stored_files_read ON stored_files FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
 CREATE POLICY stored_files_system ON stored_files TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 
 -- +goose Down
+DROP POLICY enrollment_tokens_system ON enrollment_tokens;
+DROP POLICY enrollment_tokens_read ON enrollment_tokens;
+CREATE POLICY enrollment_tokens_admin ON enrollment_tokens TO wmanager_runtime
+    USING (wm_system() OR EXISTS (SELECT 1 FROM memberships m JOIN accounts a ON a.id = m.account_id
+                                  WHERE m.company_id = enrollment_tokens.company_id AND m.account_id = wm_account()
+                                    AND m.role = 'admin' AND NOT a.disabled))
+    WITH CHECK (wm_system());
 DROP POLICY stored_files_system ON stored_files;
 DROP POLICY stored_files_read ON stored_files;
 CREATE POLICY stored_files_member ON stored_files TO wmanager_runtime
