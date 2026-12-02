@@ -32,7 +32,11 @@ type LibraryRow struct {
 	library.Item
 	Copy     string // its path, "" for none
 	Revision int    // the copy's
+	Form     string // the page that makes its copies, for an item a group may have several of (wifi)
 }
+
+// forms are the items a page of their own makes copies of, one per network (v1.1, requirement 39), by the page.
+var forms = map[string]string{"wifi": "/state/wifi"}
 
 func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	s.showLibrary(w, r, ses, r.URL.Query().Get("group"), nil)
@@ -62,8 +66,8 @@ func (s *Server) showLibrary(w http.ResponseWriter, r *http.Request, ses auth.Se
 		if it.Kind == "action" { // the state's actions approved in advance, not a group's file
 			continue
 		}
-		row := LibraryRow{Item: it}
-		if cp, ok := copies[strings.ToLower(it.Name)]; ok {
+		row := LibraryRow{Item: it, Form: forms[it.Name]}
+		if cp, ok := copies[strings.ToLower(it.Name)]; ok && row.Form == "" {
 			row.Copy, row.Revision = cp.path, cp.revision
 		}
 		p.Items = append(p.Items, row)
@@ -104,7 +108,7 @@ func (s *Server) addLibrary(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	group := r.PostFormValue("group")
 	show := func(f *Flash) { s.showLibrary(w, r, ses, group, f) }
 	it, ok := library.Find(r.PostFormValue("name"))
-	if !ok {
+	if !ok || forms[it.Name] != "" { // one of those its page makes
 		show(&Flash{Key: "editor.noitem"})
 		return
 	}
