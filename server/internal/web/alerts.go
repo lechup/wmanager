@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,20 +23,52 @@ const (
 	AlertsShownMax = 300
 )
 
-// AlertsPage is the company's alerts, and its settings.
+// AlertsPage is the company's alerts, and its settings with where they are sent.
 type AlertsPage struct {
-	Company  accounts.Company
-	IsAdmin  bool
-	Open     []alerts.Alert
-	Ended    []alerts.Alert
-	Settings alerts.Settings // as kept, or as typed after an error
-	Kinds    []string
-	Saved    bool
-	Error    string // why the settings weren't kept: a message's key
+	Company   accounts.Company
+	IsAdmin   bool
+	Open      []alerts.Alert
+	Ended     []alerts.Alert
+	Settings  alerts.Settings // as kept, or as typed after an error
+	Kinds     []string
+	Languages []string
+	HasMail   bool // the server sends e-mail (WMANAGER_SMTP_HOST)
+	Webhooks  []alerts.Webhook
+	NewSecret string // a webhook just added: its secret, shown only now
+	Saved     bool
+	Error     string // why the settings or a webhook weren't kept: a message's key
+	Tested    bool   // a test sent
+	TestError string // why a test wasn't sent: a kept message (alerts.ErrorKey)
 }
 
+// AlertText is an alert in words, in a language of the panel (the e-mail's and the webhooks' text, as the panel's
+// "alert").
+func AlertText(lang string, a alerts.Alert) string {
+	switch {
+	case a.Kind == alerts.Test:
+		return translate(lang, "alerts.test")
+	case a.Kind == alerts.Health && a.HealthKind() == "activation":
+		return translate(lang, "health.activation")
+	case a.Kind == alerts.Health:
+		return translate(lang, "health."+a.HealthKind(), a.HealthOf(), a.Detail)
+	}
+	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
+}
+
+// keptMessage is a message kept as its key and what it names (alerts.ErrorKey), in a language.
+func keptMessage(lang, kept string) string {
+	if k, a := alerts.Message(kept); a != "" {
+		return translate(lang, k, a)
+	}
+	return translate(lang, kept)
+}
+
+// Words is a message of the panel in a language (the alerts' e-mail's words).
+func Words(lang, key string, args ...any) string { return translate(lang, key, args...) }
+
 func (s *Server) alertsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.showAlerts(w, r, ses, AlertsPage{Saved: r.URL.Query().Get("saved") == "1"})
+	q := r.URL.Query()
+	s.showAlerts(w, r, ses, AlertsPage{Saved: q.Get("saved") == "1"})
 }
 
 // mayData is the computers whose data the account may see in the company (an administrator: all).
@@ -57,7 +90,8 @@ func (s *Server) showAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	p.Company, p.IsAdmin, p.Kinds = c, c.Role == "admin", alerts.Kinds
+	p.Company, p.IsAdmin, p.Kinds, p.Languages = c, c.Role == "admin", alerts.Kinds, languages
+	p.HasMail = s.Alerts != nil && s.Alerts.Mail != nil
 	may, err := s.mayData(r, ses, c.ID)
 	if err != nil {
 		s.internal(w, r, err)
@@ -68,13 +102,23 @@ func (s *Server) showAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		return
 	}
 	status := http.StatusOK
-	if p.Error != "" {
+	switch {
+	case p.Error != "" || p.TestError != "":
 		status = http.StatusBadRequest
-	} else if p.Settings, err = alerts.SettingsOf(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
-		s.internal(w, r, err)
-		return
 	}
-	s.render(w, r, status, "alerts", &ses, Page{Data: p})
+	if p.Error != "alerts.bad" && p.Error != "alerts.bademails" { // else the settings as typed
+		if p.Settings, err = alerts.SettingsOf(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
+	if p.IsAdmin {
+		if p.Webhooks, err = alerts.Webhooks(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
+	s.render(w, r, status, "alerts", &ses, Page{Data: p, NoLang: p.NewSecret != ""})
 }
 
 // saveAlerts keeps the company's settings of its alerts, as one of its administrators asks.
@@ -100,18 +144,101 @@ func (s *Server) saveAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		return n
 	}
 	set := alerts.Settings{Kinds: r.PostForm["kinds"], OffDays: number("off_days"), DiskPct: number("disk_pct"),
-		DiskGB: number("disk_gb"), RestartDays: number("restart_days"), DefenderDays: number("defender_days")}
+		DiskGB: number("disk_gb"), RestartDays: number("restart_days"), DefenderDays: number("defender_days"),
+		Emails: strings.FieldsFunc(r.PostForm.Get("emails"), func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ' ' }),
+		Lang:   r.PostForm.Get("lang")}
 	if set.Kinds == nil {
 		set.Kinds = []string{}
+	}
+	if !slices.Contains(languages, set.Lang) {
+		set.Lang = "en"
 	}
 	switch err := alerts.SetSettings(r.Context(), s.Store, ses.AccountID, c.ID, set, s.Auth.Now()); {
 	case errors.Is(err, alerts.ErrNotAdmin), errors.Is(err, alerts.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 	case errors.Is(err, alerts.ErrBadSettings):
 		s.showAlerts(w, r, ses, AlertsPage{Settings: set, Error: "alerts.bad"})
+	case errors.Is(err, alerts.ErrBadEmails):
+		s.showAlerts(w, r, ses, AlertsPage{Settings: set, Error: "alerts.bademails"})
 	case err != nil:
 		s.internal(w, r, err)
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/alerts?saved=1#settings", http.StatusSeeOther)
+	}
+}
+
+// addWebhook adds a webhook to the company's alerts, as one of its administrators asks: its secret shown only now.
+func (s *Server) addWebhook(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	_, secret, err := alerts.AddWebhook(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("url"), s.Auth.Now())
+	switch {
+	case errors.Is(err, alerts.ErrNotAdmin), errors.Is(err, alerts.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, alerts.ErrBadWebhook), errors.Is(err, alerts.ErrTooManyWebhooks):
+		s.showAlerts(w, r, ses, AlertsPage{Error: "alerts.badwebhook"})
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		s.showAlerts(w, r, ses, AlertsPage{NewSecret: secret})
+	}
+}
+
+// removeWebhook removes a webhook of the company's alerts, as one of its administrators asks.
+func (s *Server) removeWebhook(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	switch err := alerts.RemoveWebhook(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("id")); {
+	case errors.Is(err, alerts.ErrNotAdmin), errors.Is(err, alerts.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, alerts.ErrNoWebhook):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"/alerts#webhooks", http.StatusSeeOther)
+	}
+}
+
+// testAlerts sends a test to the company's e-mail addresses (webhook "") or a webhook, as one of its administrators
+// asks, and says whether it went.
+func (s *Server) testAlerts(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	if s.Alerts == nil {
+		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(alerts.ErrNoMail)})
+		return
+	}
+	switch err := s.Alerts.SendTest(r.Context(), ses.AccountID, c.ID, r.PostFormValue("webhook"), s.Auth.Now()); {
+	case errors.Is(err, alerts.ErrNotAdmin), errors.Is(err, alerts.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, alerts.ErrNoWebhook):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.Log.Warn("an alerts' test wasn't sent", "company", c.ID, "err", err) // the detail for the server's log only
+		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(err)})
+	default:
+		s.showAlerts(w, r, ses, AlertsPage{Tested: true})
 	}
 }

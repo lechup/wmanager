@@ -5,7 +5,8 @@ package config
 import (
 	"errors"
 	"fmt"
-	"github.com/lechup/wmanager/server/internal/releases"
+	"net"
+	netmail "net/mail"
 	"net/netip"
 	"net/url"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/internal/serveraddr"
+	"github.com/lechup/wmanager/server/internal/mail"
+	"github.com/lechup/wmanager/server/internal/releases"
 )
 
 // Config is the server's settings.
@@ -55,6 +58,16 @@ type Config struct {
 	// AlertsEvery is how often the companies' alerts are evaluated (WMANAGER_ALERTS_EVERY, default 5m; a minute or
 	// more).
 	AlertsEvery time.Duration
+	// SMTP is the server's e-mail, the alerts' (WMANAGER_SMTP_HOST, host:port, port 587 when none is given;
+	// WMANAGER_SMTP_USER, WMANAGER_SMTP_PASSWORD or ..._FILE; WMANAGER_SMTP_FROM; WMANAGER_SMTP_TLS: starttls, the
+	// default, tls, the default on port 465, or none, for a relay on the server's network). Nil without the host or
+	// the sender, or with WMANAGER_SMTP_ENABLED=false (the kit's SMTP_ENABLED, Grafana's too).
+	SMTP *mail.Server
+	// Warnings are settings the server goes without (e-mail without a sender, say): for its log.
+	Warnings []string
+	// PrivateTargets lets the addresses a company's administrators give (a webhook of its alerts, its own Loki) be
+	// private ones, on the server's own network (WMANAGER_PRIVATE_TARGETS=allow). Without it, public ones only.
+	PrivateTargets bool
 }
 
 // Load reads the settings. getenv is os.Getenv outside tests.
@@ -136,6 +149,49 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("config: WMANAGER_RELEASES must be an https:// address, a file:// folder, or off")
 	case v != "":
 		c.Releases = v
+	}
+	host := strings.TrimSpace(getenv("WMANAGER_SMTP_HOST"))
+	switch enabled := strings.ToLower(getenv("WMANAGER_SMTP_ENABLED")); {
+	case enabled == "false":
+		host = ""
+	case enabled != "" && enabled != "true":
+		return Config{}, errors.New("config: WMANAGER_SMTP_ENABLED must be true or false")
+	}
+	if host != "" && strings.TrimSpace(getenv("WMANAGER_SMTP_FROM")) == "" {
+		// Grafana makes up a sender of its own: a kit with the host for Grafana only starts, without e-mail
+		c.Warnings = append(c.Warnings, "WMANAGER_SMTP_HOST without WMANAGER_SMTP_FROM: the alerts are sent by no e-mail")
+		host = ""
+	}
+	if host != "" {
+		if _, _, err := net.SplitHostPort(host); err != nil {
+			host = net.JoinHostPort(host, "587")
+		}
+		password, err := secret(getenv, "WMANAGER_SMTP_PASSWORD")
+		if err != nil {
+			return Config{}, err
+		}
+		m := &mail.Server{Addr: host, User: getenv("WMANAGER_SMTP_USER"), Password: password,
+			From: strings.TrimSpace(getenv("WMANAGER_SMTP_FROM")), TLS: strings.ToLower(getenv("WMANAGER_SMTP_TLS"))}
+		if u, err := url.Parse(c.PublicURL); err == nil && u.Hostname() != "" {
+			m.Hello = u.Hostname() // the name the server greets with: its own
+		}
+		if a, err := netmail.ParseAddress(m.From); err != nil || a.Address != m.From {
+			return Config{}, errors.New("config: WMANAGER_SMTP_FROM must be an e-mail address (name@example.com)")
+		}
+		if m.TLS != "" && m.TLS != mail.StartTLS && m.TLS != mail.TLS && m.TLS != mail.None {
+			return Config{}, errors.New("config: WMANAGER_SMTP_TLS must be starttls, tls or none")
+		}
+		if m.TLS == mail.None && m.User != "" {
+			return Config{}, errors.New("config: WMANAGER_SMTP_USER needs TLS (WMANAGER_SMTP_TLS starttls or tls)")
+		}
+		c.SMTP = m
+	}
+	switch v := getenv("WMANAGER_PRIVATE_TARGETS"); v {
+	case "allow":
+		c.PrivateTargets = true
+	case "":
+	default:
+		return Config{}, errors.New("config: WMANAGER_PRIVATE_TARGETS must be allow, or not set")
 	}
 	c.AlertsEvery = 5 * time.Minute
 	if v := getenv("WMANAGER_ALERTS_EVERY"); v != "" {

@@ -141,6 +141,14 @@ services:
       WMANAGER_FILES_DIR: /var/lib/wmanager/files
       # The signed agent of this kit's release, which it tags for the companies' installers (selfhosted.sh agent)
       WMANAGER_AGENT_DIR: /var/lib/wmanager/agent
+      # E-mail of the companies' alerts: the SMTP lines of .env, as Grafana's (with SMTP_ENABLED=true, SMTP_HOST and
+      # SMTP_FROM; SMTP_TLS none for a relay without STARTTLS)
+      WMANAGER_SMTP_ENABLED: ${SMTP_ENABLED:-false}
+      WMANAGER_SMTP_HOST: ${SMTP_HOST:-}
+      WMANAGER_SMTP_USER: ${SMTP_USER:-}
+      WMANAGER_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      WMANAGER_SMTP_FROM: ${SMTP_FROM:-}
+      WMANAGER_SMTP_TLS: ${SMTP_TLS:-}
     # The files added with wmanager-sign add-file (selfhosted.sh backup copies them next to the database's dump)
     volumes:
       - files-data:/var/lib/wmanager/files
