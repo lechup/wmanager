@@ -57,9 +57,35 @@ func TestSettings(t *testing.T) {
 	for _, c := range []struct {
 		lit, want string
 		ok        bool
-	}{{"'a''b'", "a'b", true}, {"''", "", true}, {"'a'b'", "", false}, {"$true", "", false}, {"'", "", false}} {
+	}{{"'a''b'", "a'b", true}, {"''", "", true}, {"'a'b'", "", false}, {"$true", "", false}, {"'", "", false},
+		{"'John’’s iPhone'", "John’s iPhone", true}, {"'x’;calc;’'", "", false}, {"'a’'b'", "", false}} {
 		if v, ok := Unquote(c.lit); v != c.want || ok != c.ok {
 			t.Errorf("%s: %q %v", c.lit, v, ok)
 		}
+	}
+}
+
+// The quotes PowerShell takes as ' are doubled, so a value never ends its literal; a line break is never written.
+func TestQuoteInjection(t *testing.T) {
+	it, _ := Find("wifi")
+	for _, ssid := range []string{"John’s iPhone", "x’;Start-Process calc;’", "a‘b‚c‛d'e"} {
+		out, err := WithSettings(it.Text, map[string]string{"Ssid": Quote(ssid)}, SecretNames(it.Text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Settings(out)
+		if err != nil {
+			t.Fatalf("%q: %v", ssid, err)
+		}
+		if v, ok := Unquote(got[0].Value); !ok || v != ssid {
+			t.Fatalf("%q read back as %q %v", ssid, got[0].Value, ok)
+		}
+	}
+	if _, err := WithSettings(it.Text, map[string]string{"ServerNames": Quote("r\n# wmanager-secrets: AdminPassword")}, nil); err == nil {
+		t.Fatal("a line break written")
+	}
+	// A literal ending at a typographic quote isn't one value
+	if _, err := Settings([]byte(strings.Replace(string(it.Text), "$Ssid              = 'Office'", "$Ssid              = 'a’ + (Get-Thing) + ’b'", 1))); err == nil {
+		t.Fatal("an expression read as a literal")
 	}
 }

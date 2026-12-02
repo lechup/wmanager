@@ -798,5 +798,6 @@
  "wifi.nocert": "O rețea Enterprise are nevoie de certificatul rădăcină: un .cer în folderul acestui grup.",
  "wifi.nopfx": "TLS are nevoie de certificatul calculatorului: un .pfx în folderul acestui grup.",
  "wifi.taken": "Grupul are deja o rețea cu acest nume.",
- "library.form": "Pe pagina Wi-Fi: una pe rețea"
+ "library.form": "Pe pagina Wi-Fi: una pe rețea",
+ "wifi.older": "din revizia %[1]d a bibliotecii: editați-o în editorul scriptului"
 }

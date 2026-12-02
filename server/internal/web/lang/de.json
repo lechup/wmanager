@@ -798,5 +798,6 @@
  "wifi.nocert": "Ein Enterprise-Netz braucht das Stammzertifikat: eine .cer im Ordner dieser Gruppe.",
  "wifi.nopfx": "TLS braucht das Zertifikat des Computers: eine .pfx im Ordner dieser Gruppe.",
  "wifi.taken": "Die Gruppe hat schon ein Netz dieses Namens.",
- "library.form": "Auf der WLAN-Seite: eine je Netz"
+ "library.form": "Auf der WLAN-Seite: eine je Netz",
+ "wifi.older": "aus Revision %[1]d der Bibliothek: im Editor des Skripts bearbeiten"
 }

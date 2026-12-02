@@ -3,11 +3,14 @@ package web
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -41,9 +44,11 @@ func (f WifiForm) Enterprise() bool { return strings.HasSuffix(f.Security, "-Ent
 // WifiNetwork is a copy of the item in the group.
 type WifiNetwork struct {
 	Path     string
+	Name     string // its file's name (typed to remove it)
 	Revision int
 	Form     WifiForm // its settings, when Editable
 	Editable bool     // the item with its settings and secrets, nothing else changed, of this release's revision
+	Older    bool     // of another revision than this release's: its script's editor edits it
 }
 
 // WifiPage is a group's networks, the form (Form.Path "" for a new one) and its choices.
@@ -92,8 +97,8 @@ func wifiFormOf(path string, text []byte) (WifiForm, bool) {
 	return f, err == nil && rev == it.Revision && string(want) == string(text)
 }
 
-// normal is the form with what its kind of network doesn't use set to the item's defaults, so a network's copy is
-// one text whatever was typed in fields it hides.
+// normal is the form with what its kind of network doesn't use set to fixed values (the item's defaults, but the
+// password's secret: none), so a network's copy is one text whatever was typed in fields it hides.
 func normal(f WifiForm) WifiForm {
 	f.ServerNames = strings.TrimSpace(f.ServerNames)
 	if !f.Enterprise() {
@@ -126,27 +131,42 @@ func wifiText(f WifiForm) ([]byte, error) {
 	return library.WithSettings(wifiItem().Text, values, secrets)
 }
 
+// serverNames are the RADIUS server's names as its certificate may have them: host names (a * in one), separated.
+var serverNames = regexp.MustCompile(`^[A-Za-z0-9*.-]+([;, ]+[A-Za-z0-9*.-]+)*$`)
+
+// spelling is a name of a list as the list writes it (the state's own, regardless of ASCII case; "" none).
+func spelling(list []string, v string) string {
+	for _, x := range list {
+		if v != "" && strings.EqualFold(x, v) && strings.ToLower(x) == strings.ToLower(v) { // not a Kelvin sign for k
+			return x
+		}
+	}
+	return ""
+}
+
 // checkWifi is what is wrong with a network's settings, as the page says it ("" nothing): what the item checks again
-// on the computer, and what only the state tells (the secrets and the group's files it names, a name taken).
-func checkWifi(f WifiForm, secrets, certs, pfxs []string, others []WifiNetwork) string {
-	has := func(list []string, v string) bool {
-		return v != "" && slices.ContainsFunc(list, func(x string) bool { return strings.EqualFold(x, v) })
+// on the computer, and what only the state tells (the secrets and the group's files it names, a name taken). The
+// names it takes are written as the state spells them.
+func checkWifi(f *WifiForm, secrets, certs, pfxs []string, others []WifiNetwork) string {
+	has := func(list []string, v *string) bool {
+		*v = spelling(list, *v)
+		return *v != ""
 	}
 	switch n := len(f.Ssid); {
-	case n < 1 || n > 32 || strings.ContainsFunc(f.Ssid, func(r rune) bool { return r == '"' || r < 0x20 }):
+	case n < 1 || n > 32 || strings.ContainsFunc(f.Ssid, func(r rune) bool { return r == '"' || unicode.IsControl(r) }):
 		return "wifi.badssid"
 	case !slices.Contains(wifiSecurities, f.Security), f.Enterprise() && !slices.Contains(wifiEaps, f.Eap),
 		f.Enterprise() && f.Eap == "PEAP" && !slices.Contains(wifiSignIns, f.SignIn):
 		return "error.badinput"
-	case !f.Enterprise() && !has(secrets, f.PasswordSecret):
+	case !f.Enterprise() && !has(secrets, &f.PasswordSecret):
 		return "wifi.nosecret"
-	case f.Enterprise() && f.ServerNames == "":
+	case f.Enterprise() && !serverNames.MatchString(f.ServerNames):
 		return "wifi.noserver"
-	case f.Enterprise() && !has(certs, f.RootCaFile):
+	case f.Enterprise() && !has(certs, &f.RootCaFile):
 		return "wifi.nocert"
-	case f.Enterprise() && f.Eap == "TLS" && !has(pfxs, f.PfxFile):
+	case f.Enterprise() && f.Eap == "TLS" && !has(pfxs, &f.PfxFile):
 		return "wifi.nopfx"
-	case f.Enterprise() && f.Eap == "TLS" && !has(secrets, f.PfxSecret):
+	case f.Enterprise() && f.Eap == "TLS" && !has(secrets, &f.PfxSecret):
 		return "wifi.nosecret"
 	}
 	for _, o := range others {
@@ -186,7 +206,8 @@ func (s *Server) wifiOf(r *http.Request, ses auth.Session, c accounts.Company, n
 			continue
 		}
 		form, editable := wifiFormOf(f.Path, contents[hashes[i]])
-		p.Networks = append(p.Networks, WifiNetwork{Path: f.Path, Revision: rev, Form: form, Editable: editable})
+		p.Networks = append(p.Networks, WifiNetwork{Path: f.Path, Name: f.Name, Revision: rev, Form: form, Editable: editable,
+			Older: rev != wifiItem().Revision})
 	}
 	return p, nil
 }
@@ -263,7 +284,7 @@ func (s *Server) saveWifi(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		show(&Flash{Key: "state.changed", Status: http.StatusConflict}) // gone, or changed by hand, since
 		return
 	}
-	if key := checkWifi(f, p.Secrets, p.Certs, p.Pfxs, p.Networks); key != "" {
+	if key := checkWifi(&f, p.Secrets, p.Certs, p.Pfxs, p.Networks); key != "" {
 		show(&Flash{Key: key, Status: http.StatusBadRequest})
 		return
 	}
@@ -275,10 +296,11 @@ func (s *Server) saveWifi(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	h := sha256.Sum256(text)
 	s.editNext(w, r, ses, "/state/wifi?group="+url.QueryEscape(g), show, func(d *verify.StateDraft) error {
 		path := f.Path
-		if path == "" {
-			var err error
-			if path, err = statements.LibraryPath(*d, g, "script", "", "wifi-"+slug(f.Ssid), "scripts"); err != nil {
-				return err
+		if path == "" { // 50-wifi-<name>.ps1, -2 and on for a name taken: the scripts' own numbers left to them
+			base := "groups/" + g + "/scripts/50-wifi-" + slug(f.Ssid)
+			path = base + ".ps1"
+			for i := 2; slices.ContainsFunc(slices.Collect(maps.Keys(d.Files)), func(p string) bool { return strings.EqualFold(p, path) }); i++ {
+				path = fmt.Sprintf("%s-%d.ps1", base, i)
 			}
 		}
 		return statements.SetFile(d, g, path, hex.EncodeToString(h[:]), f.Path == "")
@@ -307,8 +329,13 @@ func (s *Server) removeWifi(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.internal(w, r, err)
 		return
 	}
-	if !slices.ContainsFunc(p.Networks, func(x WifiNetwork) bool { return x.Path == path }) {
+	i := slices.IndexFunc(p.Networks, func(x WifiNetwork) bool { return x.Path == path })
+	if i < 0 {
 		show(&Flash{Key: "state.changed", Status: http.StatusConflict})
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(r.PostFormValue("confirm")), p.Networks[i].Name) { // as a script's removal
+		show(&Flash{Key: "editor.confirmremovefile"})
 		return
 	}
 	s.editNext(w, r, ses, "/state/wifi?group="+url.QueryEscape(g), show, func(d *verify.StateDraft) error {

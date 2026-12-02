@@ -798,5 +798,6 @@
  "wifi.nocert": "Una red Empresa necesita el certificado raíz: un .cer en la carpeta de este grupo.",
  "wifi.nopfx": "TLS necesita el certificado del equipo: un .pfx en la carpeta de este grupo.",
  "wifi.taken": "El grupo ya tiene una red con ese nombre.",
- "library.form": "En la página Wi-Fi: una por red"
+ "library.form": "En la página Wi-Fi: una por red",
+ "wifi.older": "de la revisión %[1]d de la biblioteca: edítela en el editor del script"
 }

@@ -798,5 +798,6 @@
  "wifi.nocert": "Een Enterprise-netwerk heeft het basiscertificaat nodig: een .cer in de map van deze groep.",
  "wifi.nopfx": "TLS heeft het certificaat van de computer nodig: een .pfx in de map van deze groep.",
  "wifi.taken": "De groep heeft al een netwerk met die naam.",
- "library.form": "Op de wifi-pagina: één per netwerk"
+ "library.form": "Op de wifi-pagina: één per netwerk",
+ "wifi.older": "uit revisie %[1]d van de bibliotheek: bewerk het in de editor van het script"
 }

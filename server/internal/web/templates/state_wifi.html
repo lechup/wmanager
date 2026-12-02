@@ -7,11 +7,12 @@
 {{template "flash" .Flash}}
 {{if .Networks}}<table>
   <thead><tr><th>{{t "wifi.ssid"}}</th><th>{{t "wifi.security"}}</th><th>{{t "wifi.file"}}</th><th></th></tr></thead>
-  <tbody>{{range .Networks}}<tr><td>{{if .Editable}}<code>{{.Form.Ssid}}</code>{{else}}<span class="muted">{{t "wifi.byhand"}}</span>{{end}}</td>
+  <tbody>{{range .Networks}}<tr><td>{{if .Editable}}<code>{{.Form.Ssid}}</code>{{else if .Older}}<span class="muted">{{t "wifi.older" .Revision}}</span>{{else}}<span class="muted">{{t "wifi.byhand"}}</span>{{end}}</td>
   <td>{{if .Editable}}{{.Form.Security}}{{if .Form.Enterprise}} · {{.Form.Eap}}{{end}}{{end}}</td>
   <td><a href="/c/{{$id}}/state/script?group={{$group}}&amp;path={{.Path}}">{{.Path}}</a></td>
   <td>{{if .Editable}}<a href="/c/{{$id}}/state/wifi?group={{$group}}&amp;path={{.Path}}">{{t "wifi.edit"}}</a>{{end}}
-    <form method="post" action="/c/{{$id}}/state/wifi/remove" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{$group}}"><input type="hidden" name="path" value="{{.Path}}"><button>{{t "wifi.remove"}}</button></form></td></tr>{{end}}</tbody>
+    <form method="post" action="/c/{{$id}}/state/wifi/remove" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{$group}}"><input type="hidden" name="path" value="{{.Path}}">
+    <label>{{t "scripts.removeconfirm"}} <input name="confirm" required maxlength="104" autocomplete="off" placeholder="{{.Name}}"></label><button>{{t "wifi.remove"}}</button></form></td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "wifi.none"}}</p>{{end}}
 {{with .Form}}
 <h2>{{if .Path}}{{t "wifi.editing" .Ssid}}{{else}}{{t "wifi.new"}}{{end}}</h2>

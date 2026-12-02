@@ -798,5 +798,6 @@
  "wifi.nocert": "Sieć Enterprise wymaga certyfikatu głównego: pliku .cer w folderze tej grupy.",
  "wifi.nopfx": "TLS wymaga certyfikatu komputera: pliku .pfx w folderze tej grupy.",
  "wifi.taken": "Grupa ma już sieć o tej nazwie.",
- "library.form": "Na stronie Wi-Fi: jedna na sieć"
+ "library.form": "Na stronie Wi-Fi: jedna na sieć",
+ "wifi.older": "z wersji %[1]d biblioteki: edytuj ją w edytorze skryptu"
 }

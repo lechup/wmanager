@@ -798,5 +798,6 @@
  "wifi.nocert": "Síť Enterprise potřebuje kořenový certifikát: soubor .cer ve složce této skupiny.",
  "wifi.nopfx": "TLS potřebuje certifikát počítače: soubor .pfx ve složce této skupiny.",
  "wifi.taken": "Skupina už má síť tohoto názvu.",
- "library.form": "Na stránce Wi-Fi: jedna na síť"
+ "library.form": "Na stránce Wi-Fi: jedna na síť",
+ "wifi.older": "z revize %[1]d knihovny: upravte ji v editoru skriptu"
 }

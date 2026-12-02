@@ -798,5 +798,6 @@
  "wifi.nocert": "An Enterprise network needs the root certificate: a .cer in this group's folder.",
  "wifi.nopfx": "TLS needs the computer's certificate: a .pfx in this group's folder.",
  "wifi.taken": "The group has a network of that name already.",
- "library.form": "On the Wi-Fi page: one per network"
+ "library.form": "On the Wi-Fi page: one per network",
+ "wifi.older": "of revision %[1]d of the library: edit it in its script's editor"
 }

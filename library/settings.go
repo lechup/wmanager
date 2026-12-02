@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // An item's settings (v1.1, requirements 39 and 40: the panel's forms): the lines between "# --- Settings" and the
@@ -44,18 +46,26 @@ func block(ls []string) (int, int, bool) {
 	return 0, 0, false
 }
 
+// quotes are the characters PowerShell takes for a single quote: ' and the typographic ones (an iPhone's hotspot is
+// "John’s iPhone"); in a single-quoted string two of them are one.
+const quotes = "'\u2018\u2019\u201a\u201b"
+
+func isQuote(r rune) bool { return strings.ContainsRune(quotes, r) }
+
 // literal reads a PowerShell literal at the start of s: its text and what follows it.
 func literal(s string) (string, string, bool) {
-	if strings.HasPrefix(s, "'") {
-		for i := 1; i < len(s); i++ {
-			if s[i] != '\'' {
+	if first, size := utf8.DecodeRuneInString(s); size > 0 && isQuote(first) {
+		for i := size; i < len(s); {
+			r, n := utf8.DecodeRuneInString(s[i:])
+			if !isQuote(r) {
+				i += n
 				continue
 			}
-			if i+1 < len(s) && s[i+1] == '\'' {
-				i++
+			if next, m := utf8.DecodeRuneInString(s[i+n:]); m > 0 && isQuote(next) {
+				i += n + m
 				continue
 			}
-			return s[:i+1], s[i+1:], true
+			return s[:i+n], s[i+n:], true
 		}
 		return "", "", false
 	}
@@ -141,7 +151,10 @@ func WithSettings(text []byte, values map[string]string, secrets []string) ([]by
 		return nil, ErrNoSettings
 	}
 	left := map[string]bool{}
-	for n := range values {
+	for n, v := range values {
+		if strings.ContainsFunc(v, unicode.IsControl) { // a line of its own (a secrets line, say) is never written
+			return nil, fmt.Errorf("library: a control character in the value of %s", n)
+		}
 		left[n] = true
 	}
 	for i := from; i < to; i++ {
@@ -181,19 +194,37 @@ func WithSettings(text []byte, values map[string]string, secrets []string) ([]by
 	return Copy([]byte(strings.Join(out, "\n"))), nil
 }
 
-// Quote is a text as a PowerShell literal ('...', a quote doubled).
-func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+// Quote is a text as a PowerShell literal ('...', each of the quotes doubled, as PowerShell's own escaping does).
+func Quote(s string) string {
+	var b strings.Builder
+	b.WriteByte('\'')
+	for _, r := range s {
+		b.WriteRune(r)
+		if isQuote(r) {
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
+}
 
-// Unquote is the text of a literal Quote writes ("", false for another).
+// Unquote is the text of a literal Quote writes ("", false for another: one whose quotes aren't doubled).
 func Unquote(lit string) (string, bool) {
 	if len(lit) < 2 || lit[0] != '\'' || lit[len(lit)-1] != '\'' {
 		return "", false
 	}
-	inner := lit[1 : len(lit)-1]
-	if strings.Contains(strings.ReplaceAll(inner, "''", ""), "'") {
-		return "", false
+	rs := []rune(lit[1 : len(lit)-1])
+	var b strings.Builder
+	for i := 0; i < len(rs); i++ {
+		if isQuote(rs[i]) {
+			if i+1 >= len(rs) || rs[i+1] != rs[i] {
+				return "", false
+			}
+			i++
+		}
+		b.WriteRune(rs[i])
 	}
-	return strings.ReplaceAll(inner, "''", "'"), true
+	return b.String(), true
 }
 
 // Bool is a yes or no as a PowerShell literal.
