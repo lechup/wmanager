@@ -200,7 +200,10 @@ first state, whatever the company's state says. It is the daily system report of
                  "certificates": { "<thumbprint>": { "subject": "CN=...", "issuer": "CN=...", "not_after": "2027-06-01T00:00:00Z" } },
                  "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } },
                  "user_programs": { "C:\\Users\\anna": { "Zoom Workplace": { "version": "6.2.11" } } } },
-  "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } }, ... },
+  "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } },
+           "updates": { "failed_30d": 0, "last_search": "2026-12-01T07:00:00Z",
+                        "waiting": { "<update id>": { "kb": "KB5046617", "title": "...", "kind": "security", "size_mb": 812.4,
+                                                      "optional": false, "wanted": true } } }, ... },
   "errors": { "programs": "Access denied", "user_programs/C:\\Users\\jan": "not signed in: its programs as last read" } }
 ```
 
@@ -213,6 +216,14 @@ first state, whatever the company's state says. It is the daily system report of
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
   Defender's signatures, wear), kept only as last seen. **errors** names the sections it couldn't read.
+- **The Windows updates waiting** (v1.1, requirement 15; `lib\WindowsUpdate.ps1`) are those Windows Update's last
+  search found and didn't install, read from its own API at once (no search of the inventory's: no network), by
+  their id: each with its KB, title, kind (from its classification, the same in every language: security,
+  critical, rollup, definition, update, driver, feature, upgrade, other), size (unknown past 4 GB, which Windows
+  gives a cumulative update as every way of getting it), whether Windows offers it as optional, and whether
+  wmanager installs it (decided 2026-12-02: security, critical, rollups, definitions and plain updates; not optional
+  ones, drivers unless the state includes them, or new versions of Windows). The panel shows them on the computer's
+  page and, as how many to install, in the list, which can choose the computers with some.
 - **Health** (v1.1, requirement 37): the panel reads from the newest report what is wrong (`inventory.HealthOf`): a
   physical disk Windows doesn't call healthy or worn 90 % or more, a battery holding less than half its design
   capacity, Windows not activated (its own licence, not an add-on's), a certificate of the computer's

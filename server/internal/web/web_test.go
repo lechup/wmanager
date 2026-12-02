@@ -1915,7 +1915,10 @@ func TestInstaller(t *testing.T) {
 		// Its health (requirement 37): a disk Windows warns of, not activated, a certificate expiring in 10 days, a worn battery
 		`"physical_disks":{"Samsung (0)":{"health":"Warning"}},"activation":{"licensed":false},`+
 		`"certificates":{"AA":{"subject":"CN=vpn","not_after":"`+e.clock.now().AddDate(0, 0, 10).UTC().Format(time.RFC3339)+`"}}},`+
-		`"now":{"battery":{"health_pct":41}}}`)
+		`"now":{"battery":{"health_pct":41},"updates":{"failed_30d":0,"last_search":"2026-12-01T07:00:00Z","waiting":{`+
+		// The Windows updates waiting (requirement 15), by their id: one wmanager installs, a driver it doesn't
+		`"5d0b8d2e-0f39-4c2e-9a49-8a0ea4f8c1a1":{"kb":"KB5046617","title":"2026-12 Cumulative Update","kind":"security","size_mb":812.4,"optional":false,"wanted":true},`+
+		`"0e6ad5d1-5c4f-4b13-a4a5-6f3d3f7c2b9e":{"kb":"","title":"Realtek - Audio","kind":"driver","size_mb":null,"optional":true,"wanted":false}}}}}`)
 	send(pc2, `{"version":1,"inventory":{"system":"not an object","programs":"nor this","user_programs":{"C:\\Users\\x":"nor this","C:\\Users\\y":{"Zoom":"a string","Zoom 2":{"version":5}}},"local_admins":["OFFICE-04\\Administrator"],`+
 		`"bitlocker":{"C:":{"protection":"on"}}}}`)
 	list := func(query string) string {
@@ -1942,6 +1945,15 @@ func TestInstaller(t *testing.T) {
 	}
 	if b := list("bitlocker=off"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") {
 		t.Fatal("BitLocker off")
+	}
+	if b := list("updates=waiting"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, "1 to install") || strings.Contains(b, "OFFICE-04") {
+		t.Fatalf("updates to install: %.3000s", b)
+	}
+	if code, b := owner.get("/c/" + acme + "/computer/" + pc.id); code != http.StatusOK || !strings.Contains(b, "Windows updates waiting") ||
+		!strings.Contains(b, "<td>KB5046617</td><td>2026-12 Cumulative Update</td>") || !strings.Contains(b, "<td>812.4</td>") ||
+		!strings.Contains(b, "Realtek - Audio <span class=\"muted\">(optional)</span>") || !strings.Contains(b, "2026-12-01T07:00:00Z") ||
+		strings.Contains(b, "waiting</td>") {
+		t.Fatalf("the computer's updates: %.6000s", b)
 	}
 	if b := list("admins=Administrator"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, `<strong class="error">AzureAD\JanKowalski</strong>`) {
 		t.Fatalf("a stranger among the administrators: %.3000s", b)

@@ -29,11 +29,15 @@ type ComputerPage struct {
 	Computer computers.Computer
 	Report   *inventory.Report // nil before its first
 	Health   []inventory.Issue // what its newest report says is wrong (requirement 37)
-	Alerts   []alerts.Alert    // its open alerts (requirement 13)
-	Sections []InvSection
-	Now      []InvSection
-	Errors   []InvRow
-	Changes  []InvChange
+	// Updates are the Windows updates waiting (requirement 15), those wmanager installs first; UpdatesSearched is when
+	// Windows last searched ("" unknown)
+	Updates         []inventory.WaitingUpdate
+	UpdatesSearched string
+	Alerts          []alerts.Alert // its open alerts (requirement 13)
+	Sections        []InvSection
+	Now             []InvSection
+	Errors          []InvRow
+	Changes         []InvChange
 }
 
 // InvSection is a section of the report: its rows.
@@ -167,7 +171,10 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		p.Sections = invSectionsOf(inventory.Leaves(report.Inventory), func(path []string) time.Time {
 			return inventory.Since(since, report, path)
 		})
-		p.Now = invSectionsOf(inventory.Leaves(report.Now), nil)
+		p.Updates, p.UpdatesSearched = inventory.UpdatesOf(report.Now)
+		p.Now = invSectionsOf(slices.DeleteFunc(inventory.Leaves(report.Now), func(l inventory.Leaf) bool {
+			return slices.Equal(l.Path, []string{"updates", "waiting"}) // shown as their own table
+		}), nil)
 		for _, k := range slices.Sorted(func(yield func(string) bool) {
 			for k := range report.Errors {
 				if !yield(k) {
@@ -202,6 +209,9 @@ type InvListRow struct {
 	Strangers                                     []string // its administrators the filter doesn't allow
 }
 
+// UpdatesWanted is how many Windows updates waiting wmanager installs (requirement 15).
+func (r InvListRow) UpdatesWanted() int { return inventory.Wanted(r.Updates) }
+
 func invText(parts ...any) InvValue {
 	var out []string
 	for _, p := range parts {
@@ -227,7 +237,7 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	q := r.URL.Query()
 	p := InventoryPage{Company: c, Admins: strings.TrimSpace(q.Get("admins"))}
 	p.Filter = inventory.Filter{Program: strings.TrimSpace(q.Get("program")), Older: strings.TrimSpace(q.Get("older")),
-		BitLockerOff: q.Get("bitlocker") == "off", Unhealthy: q.Get("health") == "issues"}
+		BitLockerOff: q.Get("bitlocker") == "off", Unhealthy: q.Get("health") == "issues", Updates: q.Get("updates") == "waiting"}
 	for _, a := range strings.FieldsFunc(p.Admins, func(r rune) bool { return r == ',' || r == '\n' || r == ';' }) {
 		if a = strings.TrimSpace(a); a != "" {
 			p.Filter.Admins = append(p.Filter.Admins, a)

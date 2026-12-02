@@ -12,6 +12,9 @@
 # it had of it.
 # Compatible with Windows PowerShell 5.1.
 
+# The waiting Windows updates' kinds (v1.1, requirement 15)
+. (Join-Path $PSScriptRoot 'WindowsUpdate.ps1')
+
 $script:WmInventoryFile = Join-Path $script:WmStateDir 'inventory.json'
 
 function Get-WmGb { param($Bytes) if ($null -eq $Bytes) { return $null }; [math]::Round([double]$Bytes / 1GB, 1) }
@@ -185,8 +188,18 @@ function Get-WmInventory {
             last_install_title = $(if ($ok) { [string]$ok.Title } else { $null })
             reboot_pending     = [bool]$pending
         }
+        # The updates waiting, as Windows' last search left them (none of ours: at once, no network), by Windows
+        # Update's id, each with its kind and whether wmanager installs it (v1.1, requirement 15;
+        # lib\WindowsUpdate.ps1); at most 100
+        $waiting = [ordered]@{}
+        foreach ($u in @(Find-WmUpdates | Select-Object -First 100)) {
+            $id = [string]$u.Identity.UpdateID
+            if ($id) { $waiting[$id] = ConvertTo-WmUpdateInfo $u }
+        }
         $now.updates = [ordered]@{
-            failed_30d = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) }).Count
+            failed_30d  = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) }).Count
+            last_search = Get-WmUpdateLastSearch
+            waiting     = $waiting
         }
     }
 
