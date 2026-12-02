@@ -778,7 +778,7 @@
  "wifi.personal": "Personnel : un mot de passe",
  "wifi.passwordsecret": "Le secret du mot de passe",
  "wifi.enterprise": "Entreprise : un serveur RADIUS",
- "wifi.eap.PEAP": "PEAP : la connexion Windows",
+ "wifi.eap.PEAP": "PEAP : un identifiant (la connexion Windows, ou un des secrets)",
  "wifi.eap.TLS": "TLS : le certificat de l'ordinateur",
  "wifi.signin": "Connexion PEAP",
  "wifi.signin.user": "celle de la personne",

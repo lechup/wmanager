@@ -72,7 +72,10 @@ Describe "PEAP's login from secrets" {
         $p = Read-Profile (New-WmWifiProfileXml -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb)
         $p.MSM.security.OneX.authMode | Should -BeExactly 'user'
         $p.OuterXml | Should -Match '<UseWinLogonCredentials>false</UseWinLogonCredentials>'
-        Test-WmWifiSettings -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb | Should -BeExactly ''
+        Test-WmWifiSettings -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb -LoginUser 'u' -LoginPassword 'p' |
+            Should -BeExactly ''
+        Test-WmWifiSettings -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb -LoginUser 'u' |
+            Should -Match "PEAP's login needs"
         $x = [xml](New-WmWifiLoginXml -User 'CORP\anna' -Password 'p<&>"''w')
         $ns = New-Object Xml.XmlNamespaceManager $x.NameTable
         $ns.AddNamespace('m', 'http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1')
