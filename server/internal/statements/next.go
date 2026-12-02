@@ -47,6 +47,9 @@ type Next struct {
 	Newest    verify.Position // the newest state the server has; zero for none
 	UpdatedBy string          // the email of the administrator who saved it last
 	UpdatedAt time.Time       // when
+	// Computers is how many computers the company has; Old how many of them have an agent that refuses a state with
+	// maintenance (v1.0's: verify.StateLevel)
+	Computers, Old int
 }
 
 // Behind says whether a newer state than the one it was made from is kept since: what that one changed isn't in it.
@@ -101,6 +104,16 @@ func nextState(ctx context.Context, tx pgx.Tx, companyID string, def Defaults, l
 			return n, fmt.Errorf("%w: %v", ErrUnreadable, err)
 		}
 		n.Draft, n.Base = verify.DraftOf(st), st.Position()
+	}
+	// Once every computer takes it (their agents v1.1's), the maintenance starts as the default, the restart in the
+	// window on (decided 2026-12-02), for an administrator to change before signing; none before: a computer of
+	// v1.0 would refuse the state
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE state_level < $2) FROM computers WHERE company_id = $1`,
+		companyID, verify.StateLevel).Scan(&n.Computers, &n.Old); err != nil {
+		return n, err
+	}
+	if n.Draft.Maintenance == nil && n.Computers > 0 && n.Old == 0 {
+		n.Draft.Maintenance = verify.DefaultMaintenance()
 	}
 	// What isn't named yet is the server's agent's, until the version's page sets it
 	if n.Draft.Release == "" {

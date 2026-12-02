@@ -222,5 +222,6 @@
  "err.updatecert": "Release %s ist mit einem anderen Release-Zertifikat (%s...) signiert als dem, dem wmanager-sign vertraut (%s...): nicht übernommen.",
  "update.nextcert": "Release %s nennt das nächste Release-Zertifikat, dem wmanager-sign ab jetzt vertraut: %s",
  "update.current": "wmanager-sign ist bereits das der neuesten Release (%s).",
- "update.done": "wmanager-sign ist auf Release %s aktualisiert, geprüft gegen ihre signierten SHA256SUMS. Ab dem nächsten Befehl läuft die neue Version."
+ "update.done": "wmanager-sign ist auf Release %s aktualisiert, geprüft gegen ihre signierten SHA256SUMS. Ab dem nächsten Befehl läuft die neue Version.",
+ "state.maintenance": "Wartungsfenster und der Neustart darin (v1.1; none: kein Neustart von selbst):"
 }

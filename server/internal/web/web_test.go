@@ -1432,6 +1432,24 @@ func TestAgentAPI(t *testing.T) {
 	if code, out := pc.poll(1, 0); code != http.StatusOK || !strings.Contains(string(out), `"lists":[]`) {
 		t.Fatalf("a poll with the list held: %d %s", code, out)
 	}
+	// The level of the state's format its agent takes: 1 for one that doesn't say (v1.0's), kept when it says
+	level := func() int {
+		t.Helper()
+		var l int
+		if err := e.panel.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), `SELECT state_level FROM computers WHERE id = $1`, pc.id).Scan(&l)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	if level() != 1 {
+		t.Fatalf("a v1.0 agent's level: %d", level())
+	}
+	lp := "/api/agent/v1/poll?lists=1&admins=0&serial=0&level=2"
+	if code, _ := e.agentCall(http.MethodGet, strings.TrimPrefix(lp, "/api/agent/v1/"), pc.authorization(http.MethodGet, lp, e.clock.now(), nil), nil); code != http.StatusOK || level() != 2 {
+		t.Fatalf("a v1.1 agent's level: %d %d", code, level())
+	}
 
 	// Refusals of a signed request: a replay, a time too far, another computer's key, an unknown computer.
 	path := "/api/agent/v1/poll?lists=1&admins=0&serial=0"
@@ -4225,5 +4243,97 @@ func TestAlertSendingPage(t *testing.T) {
 	owner.get("/c/" + acme + "/alerts")
 	if code, _ := owner.post("/c/"+acme+"/alerts/webhook/remove", url.Values{"id": {id[1]}}); code != http.StatusOK || strings.Contains(owner.last, rc.URL+"/hook") {
 		t.Fatalf("removed: %d", code)
+	}
+}
+
+// The maintenance page (requirement 34): offered once every computer's agent takes it, the next state then starting
+// with the default (the restart on); the restart's rule and the groups' windows set, checked; a computer of v1.0
+// enrolled after is warned of.
+func TestMaintenancePage(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state/maintenance"
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	seen := func() string {
+		t.Helper()
+		m := regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`).FindStringSubmatch(owner.last)
+		if m == nil {
+			return "00"
+		}
+		return m[1]
+	}
+	exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $3, '\x00', 'OFFICE-01', 2), ($2, $3, '\x00', 'OFFICE-02', 1)`,
+		strings.Repeat("a", 64), strings.Repeat("b", 64), acme)
+	owner.get(base)
+	if !strings.Contains(owner.last, "1 of 2 computers don&#39;t yet") || next().Maintenance != nil {
+		t.Fatalf("not yet: %.3000s", owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/state/maintenance", url.Values{"seen": {seen()}, "restart": {"1"}, "notice": {"15"}, "deadline": {"3"}}); code != http.StatusConflict && code != http.StatusOK {
+		t.Fatalf("set before: %d", code)
+	}
+	if next().Maintenance != nil {
+		t.Fatal("maintenance before every computer takes it")
+	}
+
+	// Both take it: the default, the restart on
+	exec(`UPDATE computers SET state_level = 2`)
+	owner.get(base)
+	if m := next().Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || !strings.Contains(owner.last, `name="restart" value="1" checked`) ||
+		!strings.Contains(owner.last, "The company&#39;s window: from 12:00 to 14:00") {
+		t.Fatalf("the default: %+v %.4000s", m, owner.last)
+	}
+	if code, _ := owner.post(base, url.Values{"seen": {seen()}, "notice": {"20"}, "deadline": {"5"}}); code != http.StatusOK || next().Maintenance.Restart ||
+		next().Maintenance.NoticeMinutes != 20 || next().Maintenance.DeadlineDays != 5 {
+		t.Fatalf("turned off: %d %+v", code, next().Maintenance)
+	}
+	if code, _ := owner.post(base, url.Values{"seen": {seen()}, "notice": {"0"}, "deadline": {"5"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "notice_minutes") {
+		t.Fatalf("a notice of 0: %d", code)
+	}
+	// A group's window: set (its days in the week's order), refused when wrong, removed
+	owner.get("/c/" + acme + "/state/groups")
+	owner.post("/c/"+acme+"/state/groups/new", url.Values{"seen": {seen()}, "name": {"office"}})
+	owner.get(base)
+	if code, _ := owner.post("/c/"+acme+"/state/window", url.Values{"seen": {seen()}, "group": {"office"}, "days": {"Saturday", "Friday"}, "start": {"22:00"},
+		"end": {"02:00"}}); code != http.StatusOK {
+		t.Fatalf("a window: %d", code)
+	}
+	if w := next().Maintenance.Windows["office"]; !slices.Equal(w.Days, []string{"Friday", "Saturday"}) || w.Start != "22:00" || w.End != "02:00" ||
+		!strings.Contains(owner.last, "Friday, Saturday: 22:00–02:00") {
+		t.Fatalf("the window: %+v %.4000s", w, owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/state/window", url.Values{"seen": {seen()}, "group": {"office"}, "start": {"22:00"}, "end": {"02:00"}}); code != http.StatusBadRequest {
+		t.Fatalf("no day: %d", code)
+	}
+	if code, _ := owner.post("/c/"+acme+"/state/window", url.Values{"seen": {seen()}, "group": {"nope"}, "days": {"Friday"}, "start": {"22:00"}, "end": {"02:00"}}); code == http.StatusOK && !strings.Contains(owner.last, "No such group") {
+		t.Fatalf("no such group: %d", code)
+	}
+	owner.get(base)
+	if code, _ := owner.post("/c/"+acme+"/state/window", url.Values{"seen": {seen()}, "group": {"office"}, "remove": {"1"}}); code != http.StatusOK || len(next().Maintenance.Windows) != 0 {
+		t.Fatalf("removed: %d", code)
+	}
+	// A computer of v1.0 enrolled after: warned of
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-03')`, strings.Repeat("c", 64), acme)
+	owner.get(base)
+	if !strings.Contains(owner.last, "1 of 3 computers run an agent of v1.0") {
+		t.Fatalf("the warning: %.3000s", owner.last)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -795,5 +796,34 @@ func TestStateVersionChecked(t *testing.T) {
 	}
 	if st := srv.NewestState(acme); st == nil || st.Version.Files["wmanager-agent.exe"] != hash(agentExe) {
 		t.Fatalf("the state signed: %+v", st)
+	}
+}
+
+// The maintenance's changes as wmanager-sign shows them: added (from none), changed, a window added, changed and
+// removed, removed; all of it with whole.
+func TestMaintenanceChanges(t *testing.T) {
+	w := func(days []string, start, end string) verify.Window { return verify.Window{Days: days, Start: start, End: end} }
+	def := verify.DefaultMaintenance()
+	if got := maintenanceChanges(nil, nil, false); got != nil {
+		t.Fatalf("none: %q", got)
+	}
+	if got := maintenanceChanges(nil, def, false); !slices.Equal(got, []string{"restart: none -> true", "notice_minutes: none -> 15",
+		"deadline_days: none -> 3"}) {
+		t.Fatalf("added: %q", got)
+	}
+	next := &verify.Maintenance{Restart: false, NoticeMinutes: 15, DeadlineDays: 5, Windows: map[string]verify.Window{
+		"office": w([]string{"Friday"}, "22:00", "02:00"), "lab": w([]string{"Monday"}, "18:00", "20:00")}}
+	old := &verify.Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Windows: map[string]verify.Window{
+		"office": w([]string{"Friday"}, "21:00", "02:00"), "gone": w([]string{"Sunday"}, "01:00", "02:00")}}
+	if got := maintenanceChanges(old, next, false); !slices.Equal(got, []string{"restart: true -> false", "deadline_days: 3 -> 5",
+		"+ lab: Monday 18:00-20:00", "~ office: Friday 21:00-02:00 -> Friday 22:00-02:00", "- gone"}) {
+		t.Fatalf("changed: %q", got)
+	}
+	if got := maintenanceChanges(def, nil, false); !slices.Equal(got, []string{"restart: true -> none", "notice_minutes: 15 -> none",
+		"deadline_days: 3 -> none"}) {
+		t.Fatalf("removed: %q", got)
+	}
+	if got := maintenanceChanges(next, next, true); len(got) != 5 {
+		t.Fatalf("whole: %q", got)
 	}
 }

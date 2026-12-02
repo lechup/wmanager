@@ -220,6 +220,19 @@ type Computer struct {
 	// copy has (zero for none). Shown; what it holds counts only Proven (the server has that state).
 	Held, Applied verify.Position
 	Proven        bool
+	// StateLevel is the level of the state's format its agent takes (1: v1.0's; verify.StateLevel and on: v1.1's)
+	StateLevel int
+}
+
+// TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.StateLevel): the
+// panel offers it only then, as an agent of v1.0 refuses such a state.
+func TakeMaintenance(list []Computer) bool {
+	for _, c := range list {
+		if c.StateLevel < verify.StateLevel {
+			return false
+		}
+	}
+	return true
 }
 
 // Behind says whether the computer holds a newer state than its copy has: one it couldn't apply yet.
@@ -398,11 +411,17 @@ var ErrNotHeld = errors.New("computers: not the state the computer holds, or not
 
 // Report keeps what a computer says it holds (its position and its statement's hash, nil for an agent that doesn't
 // say) and has applied (nil for an agent that doesn't say), written only when it changes, at most every
-// ReportEvery. What it holds is proven when the server has that state (kept, or sent by a computer before); when it
-// isn't, Report says so: the computer is asked for it (ProveHeld).
+// ReportEvery; and the level of the state's format its agent takes (verify.StateLevel; 0 for an agent that doesn't
+// say, of v1.0: 1), written when it changes. What it holds is proven when the server has that state (kept, or sent
+// by a computer before); when it isn't, Report says so: the computer is asked for it (ProveHeld).
 func Report(ctx context.Context, s *store.Store, c Computer, held verify.Position, heldHash []byte, applied *verify.Position,
-	now time.Time) (unproven bool, err error) {
+	level int, now time.Time) (unproven bool, err error) {
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if level >= 1 && level <= 100 {
+			if _, err := tx.Exec(ctx, `UPDATE computers SET state_level = $2 WHERE id = $1 AND state_level <> $2`, c.ID, level); err != nil {
+				return err
+			}
+		}
 		proven := false
 		if heldHash != nil {
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM statements WHERE company_id = $1 AND type = 'state'
@@ -491,7 +510,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, company_id, name, enrolled_at, last_contact, held_admins, held_serial,
-		                                   applied_admins, applied_serial, held_proven FROM computers
+		                                   applied_admins, applied_serial, held_proven, state_level FROM computers
 		                            WHERE company_id = $1 ORDER BY name, id`, companyID)
 		if err != nil {
 			return err
@@ -500,7 +519,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			var c Computer
 			var last *time.Time
 			err := r.Scan(&c.ID, &c.Company, &c.Name, &c.EnrolledAt, &last, &c.Held.Admins, &c.Held.Serial,
-				&c.Applied.Admins, &c.Applied.Serial, &c.Proven)
+				&c.Applied.Admins, &c.Applied.Serial, &c.Proven, &c.StateLevel)
 			if last != nil {
 				c.LastContact = *last
 			}

@@ -23,6 +23,8 @@ var (
 	ErrGroupTaken  = errors.New("statements: a group of that name exists")
 	ErrNotEnrolled = errors.New("statements: no such computer enrolled")
 	ErrNoAction    = errors.New("statements: no such action in the next state")
+	// ErrNoMaintenance is a window asked of a draft without maintenance: not every computer's agent takes it yet
+	ErrNoMaintenance = errors.New("statements: the next state has no maintenance windows yet")
 )
 
 // CommonList is the path of the common package list.
@@ -183,6 +185,15 @@ func RenameGroup(d *verify.StateDraft, from, to string) error {
 			d.Version.Groups[to] = v
 		}
 	}
+	if d.Maintenance != nil {
+		for _, g := range slices.Collect(maps.Keys(d.Maintenance.Windows)) {
+			if strings.EqualFold(g, from) {
+				w := d.Maintenance.Windows[g]
+				delete(d.Maintenance.Windows, g)
+				d.Maintenance.Windows[to] = w
+			}
+		}
+	}
 	return nil
 }
 
@@ -222,6 +233,40 @@ func RemoveGroup(d *verify.StateDraft, name string) error {
 			delete(d.Version.Groups, g)
 		}
 	}
+	if d.Maintenance != nil {
+		for g := range d.Maintenance.Windows {
+			if strings.EqualFold(g, name) {
+				delete(d.Maintenance.Windows, g)
+			}
+		}
+	}
+	return nil
+}
+
+// SetWindow sets a group's maintenance window, or with none (zero) removes it: a group the draft names, in a draft
+// with maintenance (ErrNoMaintenance without: its computers' agents don't all take it yet).
+func SetWindow(d *verify.StateDraft, group string, w *verify.Window) error {
+	group = strings.TrimSpace(group)
+	if d.Maintenance == nil {
+		return ErrNoMaintenance
+	}
+	if !hasGroup(d, group) {
+		return fmt.Errorf("%w: %q", ErrNoGroup, group)
+	}
+	m := *d.Maintenance
+	m.Windows = maps.Clone(m.Windows)
+	if m.Windows == nil {
+		m.Windows = map[string]verify.Window{}
+	}
+	for g := range m.Windows {
+		if strings.EqualFold(g, group) {
+			delete(m.Windows, g)
+		}
+	}
+	if w != nil {
+		m.Windows[group] = *w
+	}
+	d.Maintenance = &m
 	return nil
 }
 

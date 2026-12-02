@@ -516,10 +516,14 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			applied = &verify.Position{Admins: appliedAdmins, Serial: appliedSerial}
 		}
 	}
+	level, err := strconv.Atoi(q.Get("level")) // the level of the state's format it takes: none from an agent of v1.0
+	if err != nil {
+		level = 0
+	}
 	unproven := false
 	if heldHash != nil || held.Serial == 0 { // an agent before it says nothing that can be proven: left as it was
 		var err error
-		if unproven, err = computers.Report(r.Context(), a.Store, c, held, heldHash, applied, a.Auth.Now()); err != nil {
+		if unproven, err = computers.Report(r.Context(), a.Store, c, held, heldHash, applied, level, a.Auth.Now()); err != nil {
 			a.Log.Error("agent api: a computer's report", "err", err)
 		}
 	}

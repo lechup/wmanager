@@ -222,5 +222,6 @@
  "err.updatecert": "La publicación %s está firmada con otro certificado de publicación (%s...) que el que confía wmanager-sign (%s...): no se toma.",
  "update.nextcert": "La publicación %s nombra el siguiente certificado de publicación, en el que wmanager-sign confía desde ahora: %s",
  "update.current": "wmanager-sign ya es el de la última publicación (%s).",
- "update.done": "wmanager-sign se ha actualizado a la publicación %s, comprobada con sus SHA256SUMS firmados. La nueva versión se ejecuta desde el siguiente comando."
+ "update.done": "wmanager-sign se ha actualizado a la publicación %s, comprobada con sus SHA256SUMS firmados. La nueva versión se ejecuta desde el siguiente comando.",
+ "state.maintenance": "Ventanas de mantenimiento y el reinicio en ellas (v1.1; none: sin reinicio por sí mismo):"
 }

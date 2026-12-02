@@ -52,6 +52,25 @@ provisioning; the computer keeps the name it was provisioned with (a later resto
 name or an address without a port, or "": what an isolated computer lets through besides the wmanager server
 ([Isolating a computer](agent.md#isolating-a-computer)), signed so a hacked server can't widen an isolation.
 
+`maintenance` (v1.1, requirement 34, [its design](v1.1.md#34-maintenance-windows)) is the one member a state may
+leave out: without it the computers do as v1.0's did (none restarts by itself). With it:
+
+```json
+"maintenance": {"restart": true, "notice_minutes": 15, "deadline_days": 3,
+                "windows": {"office": {"days": ["Monday", "Friday"], "start": "18:00", "end": "22:00"}}}
+```
+
+`restart`: a computer that needs a restart restarts in its window, after a notice of `notice_minutes` (1 to 60) to
+the signed-in user, who may postpone it for `deadline_days` (0 to 14). `windows`: each group's, its days in the
+week's order, from `start` to `end` (HH:mm, the computer's time; an end not after the start is the next day's). A
+computer's window is that of the first of its groups that has one (its own before the default ones, as for the
+version), else the company's: the scheduled update's days, from its time for two hours. An agent of v1.0 parses a
+state strictly and refuses one with `maintenance`, so each agent tells the level of the format it takes
+(`verify.StateLevel`, 2 for v1.1; in its poll, kept by the server), and the panel offers the member once every
+computer of the company takes it; the next state then starts with it, the restart on (decided 2026-12-02), for an
+administrator to change before signing. A computer of v1.0 enrolled after is warned of: it keeps its state until it
+runs v1.1.
+
 ## Editing in the panel
 
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator
@@ -75,6 +94,8 @@ from `wmanager-sign add-file`. The editors:
   `wmanager-sign`, which carries the library of its own release, shows a group's item as its changes from that
   library's revision (its settings, mostly), not as a new file.
 - **Settings:** a form of `settings`, with the defaults shown.
+- **Maintenance windows** (v1.1): the restart's rule (on or off, the notice's minutes, the deadline's days) and each
+  group's window, once every computer takes them (above); shown by `wmanager-sign` as their changes.
 - **The version and the release** (the full editor now, decided 2026-11-29, rather than in stage 6): the release
   certificate the computers accept, the server's own (`WMANAGER_AGENT_DIR`) in one click or another given by its
   certificate or its SHA-256, the page saying when it isn't the server's agent's; wmanager's version and the groups'

@@ -34,6 +34,14 @@ func TestStateMembers(t *testing.T) {
 			s.People = []verify.Person{{Name: "Ewa", Keys: []verify.Key{newKey(t, verify.ES256).ListKey()},
 				Groups: []string{"office"}, Computers: []string{office}, Rights: []string{"jobs"}, Secrets: []string{"WifiOffice"}}}
 		},
+		"maintenance, the default": func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance() },
+		"maintenance without restart": func(s *verify.State) {
+			s.Maintenance = &verify.Maintenance{NoticeMinutes: 1, Windows: map[string]verify.Window{}}
+		},
+		"a window over midnight": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.Windows["office"] = verify.Window{Days: []string{"Friday", "Saturday"}, Start: "22:00", End: "02:00"}
+		},
 	}
 	for name, mod := range good {
 		t.Run(name, func(t *testing.T) {
@@ -57,11 +65,34 @@ func TestStateMembers(t *testing.T) {
 		"a secret's name with a dash":  func(s *verify.State) { s.Secrets = map[string]string{"wifi-office": h} },
 		"two secrets, one variable":    func(s *verify.State) { s.Secrets = map[string]string{"Wifi": h, "WIFI": h} },
 		"no update day":                func(s *verify.State) { s.Settings.UpdateDays = []string{} },
-		"a day twice":                  func(s *verify.State) { s.Settings.UpdateDays = []string{"Monday", "Monday"} },
-		"a day in Polish":              func(s *verify.State) { s.Settings.UpdateDays = []string{"poniedziałek"} },
-		"an update at 24:00":           func(s *verify.State) { s.Settings.UpdateTime = "24:00" },
-		"Chocolatey over http":         func(s *verify.State) { s.Settings.ChocolateyInstallURL = "http://example.com/install.ps1" },
-		"a password's unknown secret":  func(s *verify.State) { s.Settings.ChocolateySources[0].PasswordSecret = "Nope" },
+		"a notice of 0 minutes":        func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.NoticeMinutes = 0 },
+		"a notice of 61 minutes":       func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.NoticeMinutes = 61 },
+		"a deadline of 15 days":        func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.DeadlineDays = 15 },
+		"a window without a day": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.Windows["office"] = verify.Window{Days: []string{}, Start: "18:00", End: "22:00"}
+		},
+		"a window's days out of order": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.Windows["office"] = verify.Window{Days: []string{"Friday", "Monday"}, Start: "18:00", End: "22:00"}
+		},
+		"a window ending as it starts": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.Windows["office"] = verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "18:00"}
+		},
+		"a window's time not HH:mm": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.Windows["office"] = verify.Window{Days: []string{"Friday"}, Start: "6pm", End: "22:00"}
+		},
+		"a window of a bad group": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.Windows["../x"] = verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
+		},
+		"a day twice":                 func(s *verify.State) { s.Settings.UpdateDays = []string{"Monday", "Monday"} },
+		"a day in Polish":             func(s *verify.State) { s.Settings.UpdateDays = []string{"poniedziałek"} },
+		"an update at 24:00":          func(s *verify.State) { s.Settings.UpdateTime = "24:00" },
+		"Chocolatey over http":        func(s *verify.State) { s.Settings.ChocolateyInstallURL = "http://example.com/install.ps1" },
+		"a password's unknown secret": func(s *verify.State) { s.Settings.ChocolateySources[0].PasswordSecret = "Nope" },
 		"a source twice": func(s *verify.State) {
 			s.Settings.ChocolateySources = append(s.Settings.ChocolateySources, s.Settings.ChocolateySources[0])
 		},
@@ -123,12 +154,15 @@ func TestStateMembers(t *testing.T) {
 	// Every member written out, nested ones too: none left out, none null
 	raw := string(marshal(t, state(t, c, 1)))
 	for name, edit := range map[string][2]string{
-		"a setting left out":            {`"privacy":true,`, ``},
-		"a nested setting left out":     {`,"edge":true`, ``},
-		"a setting null":                {`"remove_appx":[`, `"remove_appx":null,"x":[`},
-		"the groups' versions left out": {`,"groups":{}`, ``},
-		"default_new left out":          {`"default_new":[],`, ``},
-		"people null":                   {`"people":[]`, `"people":null`},
+		"a setting left out":             {`"privacy":true,`, ``},
+		"a nested setting left out":      {`,"edge":true`, ``},
+		"a setting null":                 {`"remove_appx":[`, `"remove_appx":null,"x":[`},
+		"the groups' versions left out":  {`,"groups":{}`, ``},
+		"default_new left out":           {`"default_new":[],`, ``},
+		"people null":                    {`"people":[]`, `"people":null`},
+		"maintenance null":               {`"actions":[]`, `"actions":[],"maintenance":null`},
+		"maintenance's windows left out": {`"actions":[]`, `"actions":[],"maintenance":{"restart":true,"notice_minutes":15,"deadline_days":3}`},
+		"an unknown member":              {`"actions":[]`, `"actions":[],"maintenance2":{}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(raw, edit[0]) {
@@ -206,6 +240,30 @@ func TestViewOf(t *testing.T) {
 	s.DefaultNew = []string{}
 	if got := s.ViewOf(other); got.Listed || len(got.Groups) != 0 {
 		t.Fatalf("an empty default_new: %+v", got)
+	}
+
+	// Maintenance: none without it; the window of its own group first, then a default group's, then the company's
+	// (the update's days, its time for two hours, over midnight too)
+	if got := s.ViewOf(listed); got.Maintenance != nil {
+		t.Fatalf("no maintenance: %+v", got.Maintenance)
+	}
+	s.Settings = verify.Settings{UpdateDays: []string{"Monday", "Thursday"}, UpdateTime: "23:30"}
+	s.Maintenance = verify.DefaultMaintenance()
+	got = s.ViewOf(listed)
+	if m := got.Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || m.WindowOf != "" ||
+		!slices.Equal(m.Window.Days, []string{"Monday", "Thursday"}) || m.Window.Start != "23:30" || m.Window.End != "01:30" {
+		t.Fatalf("the company's window: %+v", got.Maintenance)
+	}
+	evening := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
+	night := verify.Window{Days: []string{"Saturday"}, Start: "01:00", End: "05:00"}
+	s.Maintenance.Windows = map[string]verify.Window{"ALL": evening}
+	if got := s.ViewOf(listed); got.Maintenance.WindowOf != "ALL" || got.Maintenance.Window.Start != "18:00" {
+		t.Fatalf("a default group's window: %+v", got.Maintenance)
+	}
+	s.Computers[0].Groups = []string{"office", "Pilot"}
+	s.Maintenance.Windows["pilot"] = night
+	if got := s.ViewOf(listed); got.Maintenance.WindowOf != "pilot" || got.Maintenance.Window.Start != "01:00" {
+		t.Fatalf("its own group's window first: %+v", got.Maintenance)
 	}
 }
 
@@ -336,5 +394,27 @@ func TestSettingsErrors(t *testing.T) {
 	st.ChocolateySources[0].PasswordSecret = "Present"
 	if err := verify.CheckSettings(st, []string{"Present"}); err != nil {
 		t.Fatalf("a secret of the state: %v", err)
+	}
+}
+
+// A draft carries the maintenance (its windows filled when none), checked as the state's.
+func TestDraftMaintenance(t *testing.T) {
+	c := newCompany(t)
+	s := state(t, c, 1)
+	s.Maintenance = &verify.Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3}
+	d := verify.DraftOf(&s)
+	if d.Maintenance == nil || d.Filled().Maintenance.Windows == nil {
+		t.Fatalf("%+v", d.Maintenance)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	d.Maintenance.NoticeMinutes = 0
+	if err := d.Check(); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a notice of 0: %v", err)
+	}
+	s.Maintenance = nil
+	if d := verify.DraftOf(&s); d.Maintenance != nil || d.Check() != nil {
+		t.Fatal("none")
 	}
 }

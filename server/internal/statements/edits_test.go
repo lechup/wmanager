@@ -368,3 +368,31 @@ func TestActionsFollowGroups(t *testing.T) {
 		t.Fatalf("removed: %+v %v", d.Actions, d.Files)
 	}
 }
+
+// A group's window: set and removed in a draft with maintenance only, of a group it names; carried by a rename,
+// gone with the group.
+func TestWindows(t *testing.T) {
+	d := verify.StateDraft{Default: []string{"office"}}
+	w := &verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
+	if err := SetWindow(&d, "office", w); !errors.Is(err, ErrNoMaintenance) {
+		t.Fatalf("without maintenance: %v", err)
+	}
+	d.Maintenance = verify.DefaultMaintenance()
+	if err := SetWindow(&d, "nope", w); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("no such group: %v", err)
+	}
+	if err := SetWindow(&d, "Office", w); err != nil || d.Maintenance.Windows["Office"].Start != "18:00" {
+		t.Fatalf("set: %v %+v", err, d.Maintenance)
+	}
+	if err := RenameGroup(&d, "office", "biuro"); err != nil || len(d.Maintenance.Windows) != 1 || d.Maintenance.Windows["biuro"].End != "22:00" {
+		t.Fatalf("renamed: %v %+v", err, d.Maintenance.Windows)
+	}
+	if err := RemoveGroup(&d, "biuro"); err != nil || len(d.Maintenance.Windows) != 0 {
+		t.Fatalf("removed with the group: %v %+v", err, d.Maintenance.Windows)
+	}
+	d.Default = []string{"office"}
+	_ = SetWindow(&d, "office", w)
+	if err := SetWindow(&d, "OFFICE", nil); err != nil || len(d.Maintenance.Windows) != 0 {
+		t.Fatalf("removed: %v %+v", err, d.Maintenance.Windows)
+	}
+}

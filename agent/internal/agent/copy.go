@@ -352,11 +352,23 @@ type Copy struct {
 	// its next update; "" while there is none
 	ReleaseZip string          `json:"release_zip,omitempty"`
 	Settings   verify.Settings `json:"settings"`
+	// Maintenance is the computer's window and the restart's rule (v1.1, requirement 34); none for a state without
+	// (v1.0's: no restart by itself)
+	Maintenance *CopyMaintenance `json:"maintenance,omitempty"`
 	// Secrets are the values kept for the state applied, by name, when asked for (VerifySecrets): the payload's
 	// only, read on a pipe, each script getting those it declares. SecretsProblem says why there are none when they
 	// can't be read (unsealed by another account than SYSTEM's, say): the rest of the view stands.
 	Secrets        map[string]string `json:"secrets,omitempty"`
 	SecretsProblem string            `json:"secrets_problem,omitempty"`
+}
+
+// CopyMaintenance is a computer's maintenance as the payload reads it (verify.ComputerMaintenance).
+type CopyMaintenance struct {
+	Restart       bool          `json:"restart"`
+	NoticeMinutes int           `json:"notice_minutes"`
+	DeadlineDays  int           `json:"deadline_days"`
+	Window        verify.Window `json:"window"`
+	WindowOf      string        `json:"window_of"` // the group whose window it is, "" for the company's
 }
 
 // Verify checks the verified copy in managed for the payload, as the agent checks a state it holds: the agent's
@@ -411,6 +423,10 @@ func VerifySecrets(dir, managed string, withSecrets bool, unprotect func([]byte)
 	v := st.ViewOf(id.Computer)
 	c := &Copy{Hash: ap.Hash, Admins: st.Admins, Serial: st.Serial, Computer: id.Computer, Server: st.Server, Listed: v.Listed,
 		Groups: v.Groups, Files: st.FilesOf(v), Version: v.Version, Settings: st.Settings}
+	if m := v.Maintenance; m != nil {
+		c.Maintenance = &CopyMaintenance{Restart: m.Restart, NoticeMinutes: m.NoticeMinutes, DeadlineDays: m.DeadlineDays,
+			Window: m.Window, WindowOf: m.WindowOf}
+	}
 	if c.Groups == nil {
 		c.Groups = []string{}
 	}

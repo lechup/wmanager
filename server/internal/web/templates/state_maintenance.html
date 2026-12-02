@@ -1,0 +1,38 @@
+{{define "title"}}{{t "maintenance.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$seen := .Next.Seen}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
+<h1>{{t "maintenance.title"}}</h1>
+<p class="muted">{{t "maintenance.intro"}}</p>
+{{template "flash" .Flash}}
+{{with .Next.Draft.Maintenance}}
+{{if $.Data.Next.Old}}<p class="error" role="alert">{{t "maintenance.old" $.Data.Next.Old $.Data.Next.Computers}}</p>{{end}}
+<h2>{{t "maintenance.restart"}}</h2>
+<form method="post" action="/c/{{$id}}/state/maintenance" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label><input type="checkbox" name="restart" value="1"{{if .Restart}} checked{{end}}> {{t "maintenance.restarton"}}</label>
+  <label>{{t "maintenance.notice"}} <input type="number" name="notice" min="1" max="60" value="{{.NoticeMinutes}}" required></label>
+  <label>{{t "maintenance.deadline"}} <input type="number" name="deadline" min="0" max="14" value="{{.DeadlineDays}}" required></label>
+  <button>{{t "groups.save"}}</button>
+</form>
+<h2>{{t "maintenance.windows"}}</h2>
+<p class="muted">{{t "maintenance.windowstext"}}</p>
+<p>{{t "maintenance.default" $.Data.Default.Start $.Data.Default.End}} {{range $i, $d := $.Data.Default.Days}}{{if $i}}, {{end}}{{t (print "day." $d)}}{{end}}</p>
+{{if $.Data.Windows}}<table>
+  <thead><tr><th>{{t "groups.name"}}</th><th>{{t "maintenance.window"}}</th><th></th></tr></thead>
+  <tbody>{{range $.Data.Windows}}<tr><td><code>{{.Group}}</code></td><td>{{range $i, $d := .Window.Days}}{{if $i}}, {{end}}{{t (print "day." $d)}}{{end}}: {{.Window.Start}}–{{.Window.End}}</td>
+  <td><form method="post" action="/c/{{$id}}/state/window"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="remove" value="1"><button>{{t "maintenance.remove"}}</button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "maintenance.nowindows"}}</p>{{end}}
+{{if $.Data.Groups}}<form method="post" action="/c/{{$id}}/state/window" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <label>{{t "maintenance.group"}} <select name="group">{{range $.Data.Groups}}<option>{{.}}</option>{{end}}</select></label>
+  <p>{{range $.Data.Days}}<label><input type="checkbox" name="days" value="{{.}}"> {{t (print "day." .)}}</label> {{end}}</p>
+  <label>{{t "maintenance.start"}} <input type="time" name="start" required></label>
+  <label>{{t "maintenance.end"}} <input type="time" name="end" required></label>
+  <p class="muted">{{t "maintenance.overnight"}}</p>
+  <button>{{t "maintenance.set"}}</button>
+</form>{{end}}
+{{else}}
+<p class="muted">{{t "maintenance.notyet" .Next.Old .Next.Computers}}</p>
+{{end}}
+{{end}}
+{{end}}
+{{define "flash"}}{{with .}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1) (index .Args 2)}}{{else}}{{t .Key}}{{end}}</p>{{end}}{{end}}

@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -417,6 +418,12 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
+	if lines := maintenanceChanges(old.Maintenance, next.Maintenance, whole); len(lines) > 0 {
+		add("%s", a.t("state.maintenance"))
+		for _, l := range lines {
+			add("  %s", l)
+		}
+	}
 
 	// Files, by path.
 	paths := slices.Sorted(maps.Keys(next.Files))
@@ -662,6 +669,61 @@ func settingChanges(old, next verify.Settings, whole bool) ([]string, bool) {
 		}
 	}
 	return out, true
+}
+
+// maintenanceChanges is what changes of the maintenance (v1.1: the restart in the window, its notice and deadline,
+// the groups' windows): each member from its old value to its new one, a window added (+), changed (~) or removed
+// (-); with whole, all of it. A state without it is v1.0's (no restart by itself): "none".
+func maintenanceChanges(old, next *verify.Maintenance, whole bool) []string {
+	if old == nil && next == nil {
+		return nil
+	}
+	val := func(m *verify.Maintenance, f func(*verify.Maintenance) string) string {
+		if m == nil {
+			return "none"
+		}
+		return f(m)
+	}
+	win := func(w verify.Window) string {
+		return show.Visible(strings.Join(w.Days, ",") + " " + w.Start + "-" + w.End)
+	}
+	var out []string
+	for _, f := range []struct {
+		name string
+		of   func(*verify.Maintenance) string
+	}{{"restart", func(m *verify.Maintenance) string { return strconv.FormatBool(m.Restart) }},
+		{"notice_minutes", func(m *verify.Maintenance) string { return strconv.Itoa(m.NoticeMinutes) }},
+		{"deadline_days", func(m *verify.Maintenance) string { return strconv.Itoa(m.DeadlineDays) }}} {
+		w, n := val(old, f.of), val(next, f.of)
+		switch {
+		case whole:
+			out = append(out, f.name+": "+n)
+		case w != n:
+			out = append(out, f.name+": "+w+" -> "+n)
+		}
+	}
+	var ow, nw map[string]verify.Window
+	if old != nil {
+		ow = old.Windows
+	}
+	if next != nil {
+		nw = next.Windows
+	}
+	for _, g := range slices.Sorted(maps.Keys(nw)) {
+		w, had := ow[g]
+		switch {
+		case whole || !had:
+			out = append(out, "+ "+show.Visible(g)+": "+win(nw[g]))
+		case !slices.Equal(w.Days, nw[g].Days) || w.Start != nw[g].Start || w.End != nw[g].End:
+			out = append(out, "~ "+show.Visible(g)+": "+win(w)+" -> "+win(nw[g]))
+		}
+	}
+	for _, g := range slices.Sorted(maps.Keys(ow)) {
+		if _, ok := nw[g]; !ok && !whole {
+			out = append(out, "- "+show.Visible(g))
+		}
+	}
+	return out
 }
 
 // groupVersionChanges is what changes among the groups' own versions; with hashes, their files' changes too.

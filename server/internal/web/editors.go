@@ -238,6 +238,8 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "editor.lastfile"}
 	case errors.Is(err, statements.ErrNoRoom):
 		return &Flash{Key: "editor.noroom"}
+	case errors.Is(err, statements.ErrNoMaintenance):
+		return &Flash{Key: "maintenance.none", Status: http.StatusConflict}
 	case errors.Is(err, statements.ErrNoVersion):
 		return &Flash{Key: "version.nogroupversion"}
 	case errors.As(err, &le):

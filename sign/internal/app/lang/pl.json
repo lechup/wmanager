@@ -222,5 +222,6 @@
  "err.updatecert": "Wydanie %s jest podpisane innym certyfikatem wydań (%s...) niż ten, któremu ufa wmanager-sign (%s...): nie zostaje przyjęte.",
  "update.nextcert": "Wydanie %s wskazuje następny certyfikat wydań, któremu wmanager-sign ufa od teraz: %s",
  "update.current": "wmanager-sign jest już z najnowszego wydania (%s).",
- "update.done": "wmanager-sign zaktualizowany do wydania %s, sprawdzonego z jego podpisanym SHA256SUMS. Od następnego polecenia działa nowa wersja."
+ "update.done": "wmanager-sign zaktualizowany do wydania %s, sprawdzonego z jego podpisanym SHA256SUMS. Od następnego polecenia działa nowa wersja.",
+ "state.maintenance": "Okna serwisowe i restart w nich (v1.1; none: bez samodzielnego restartu):"
 }
