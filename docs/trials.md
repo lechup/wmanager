@@ -136,6 +136,12 @@ said "installed", no restart needed, in 207 seconds. The first try found that Po
 collection returned from a function to nothing (`New-WmUpdateCollection`): returned whole now. `Test-WmInWindow`
 told a window over midnight as the agent does in Windows PowerShell 5.1.
 
+## Trial 7: the Chocolatey packages in the inventory (v1.1)
+
+On the same test machine, 2026-12-02, with Chocolatey 2.7.5 installed for it (and `jq`): `Get-WmInventory` in
+Windows PowerShell 5.1 gave `packages` `{"chocolatey":"2.7.5","jq":"1.8.2"}` and no section's error; `choco list`
+took 10 seconds, once a day. Without Chocolatey the section is an error, as meant.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

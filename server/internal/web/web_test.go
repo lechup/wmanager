@@ -4361,3 +4361,115 @@ func TestMaintenancePage(t *testing.T) {
 		t.Fatalf("the warning: %.3000s", owner.last)
 	}
 }
+
+// Versions and promoting (v1.1, requirement 32): the versions the computers taking each line have; promoting pins a
+// group's version in the common list (or adds the group's line there), the version shown checked again.
+func TestRollouts(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := func() string {
+		t.Helper()
+		m := regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`).FindStringSubmatch(owner.last)
+		if m == nil {
+			return "00"
+		}
+		return m[1]
+	}
+	commonList := func() string {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, _ := hex.DecodeString(n.Draft.Files[statements.CommonList])
+		b, err := statements.File(ctx, e.panel.Store, me, acme, [32]byte(h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	a, b, c := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $4, '\x00', 'PILOT-01'), ($2, $4, '\x00', 'OFFICE-01'), ($3, $4, '\x00', 'OFFICE-02')`,
+		a, b, c, acme)
+	owner.get(base + "/groups")
+	owner.post(base+"/groups/new", url.Values{"seen": {seen()}, "name": {"pilot"}})
+	owner.post(base+"/computer", url.Values{"seen": {seen()}, "computer": {a}, "listed": {"on"}, "groups": {"pilot"}})
+	owner.post(base+"/computer", url.Values{"seen": {seen()}, "computer": {b}, "listed": {"on"}})
+	owner.post(base+"/computer", url.Values{"seen": {seen()}, "computer": {c}, "listed": {"on"}})
+	owner.get(base + "/list?group=")
+	owner.post(base+"/list", url.Values{"seen": {seen()}, "group": {""}, "text": {"# Everyone\nvlc@3.0.20 !noupdate\n7zip\n"}})
+	owner.get(base + "/list?group=pilot")
+	owner.post(base+"/list", url.Values{"seen": {seen()}, "group": {"pilot"}, "text": {"vlc@3.0.21\nfirefox | --params \"/NoDesktopShortcut\"\n"}})
+	exec(`INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors) VALUES
+		($1, $3, now(), now(), '{"packages": {"vlc": "3.0.21", "firefox": "133.0", "7zip": "24.08"}}', '{}', '{}'),
+		($2, $3, now(), now(), '{"packages": {"vlc": "3.0.20", "7zip": "24.08"}}', '{}', '{}')`, a, b, acme)
+
+	if code, _ := owner.get(base + "/rollouts"); code != http.StatusOK ||
+		!strings.Contains(owner.last, "2 of 3 computers of the state report their packages") ||
+		!strings.Contains(owner.last, "Promote 3.0.21 to the common list") || !strings.Contains(owner.last, "Add to the common list at 133.0") ||
+		!strings.Contains(owner.last, "<code>3.0.20</code> ×1") || !strings.Contains(owner.last, "1 not known") {
+		t.Fatalf("the page: %d %.5000s", code, owner.last)
+	}
+	// A version not the one shown: shown again, nothing pinned
+	if code, _ := owner.post(base+"/rollouts/promote", url.Values{"seen": {seen()}, "group": {"pilot"}, "package": {"vlc"}, "version": {"3.0.22"}}); code != http.StatusConflict ||
+		!strings.Contains(commonList(), "vlc@3.0.20 !noupdate") {
+		t.Fatalf("another version: %d", code)
+	}
+	if code, _ := owner.post(base+"/rollouts/promote", url.Values{"seen": {seen()}, "group": {"pilot"}, "package": {"vlc"}, "version": {"3.0.21"}}); code != http.StatusOK ||
+		commonList() != "# Everyone\nvlc@3.0.21 !noupdate\n7zip\n" {
+		t.Fatalf("promoted: %d %q", code, commonList())
+	}
+	// The pilot's line without a version: the version its computers have, its line (arguments too) added
+	owner.post(base+"/rollouts/promote", url.Values{"seen": {seen()}, "group": {"pilot"}, "package": {"firefox"}, "version": {"133.0"}})
+	if got := commonList(); got != "# Everyone\nvlc@3.0.21 !noupdate\n7zip\nfirefox@133.0 | --params \"/NoDesktopShortcut\"\n" {
+		t.Fatalf("added: %q", got)
+	}
+	owner.get(base + "/rollouts")
+	if strings.Contains(owner.last, "rollouts/promote") || strings.Count(owner.last, "the common list pins it") != 2 {
+		t.Fatalf("both pinned: %.5000s", owner.last)
+	}
+	// The pilot's line pinned in the common list stays in the pilot's list
+	owner.get(base + "/list?group=pilot")
+	if !strings.Contains(owner.last, "vlc@3.0.21") {
+		t.Fatal("the pilot's line went")
+	}
+}
+
+// The rows: a computer's line is its first group's naming the package, else the common list's; promoting a line
+// without a version takes the version most of its computers have (of as many, the newest), none without any.
+func TestRolloutRows(t *testing.T) {
+	d := verify.StateDraft{Computers: []verify.Computer{
+		{ID: "1", Name: "A", Groups: []string{"pilot", "late"}}, {ID: "2", Name: "B", Groups: []string{"pilot"}},
+		{ID: "3", Name: "C", Groups: []string{"late"}}, {ID: "4", Name: "D", Groups: []string{"late"}}}}
+	lists := map[string][]pkglist.Package{
+		"pilot": {{Name: "app"}}, "late": {{Name: "app", Version: "1.0", Pinned: true}, {Name: "tool"}},
+	}
+	have := map[string]map[string]string{"1": {"app": "2.0"}, "2": {"app": "1.9"}, "3": {"app": "1.0"}}
+	rows := rollouts(d, lists, []string{"pilot", "late"}, have)
+	if len(rows) != 2 || rows[0].Package != "app" || rows[0].Common != nil || len(rows[0].Groups) != 2 {
+		t.Fatalf("the rows: %+v", rows)
+	}
+	pilot, late := rows[0].Groups[0], rows[0].Groups[1]
+	if pilot.Promote != "2.0" || len(pilot.Runs) != 2 || pilot.Runs[0].Version != "2.0" {
+		t.Fatalf("the pilot's (a tie: the newest): %+v", pilot)
+	}
+	if late.Promote != "1.0" || len(late.Runs) != 1 || late.Runs[0] != (VersionCount{"1.0", 1}) || late.Unknown != 1 {
+		t.Fatalf("late's (computer A takes the pilot's line): %+v", late)
+	}
+	if tool := rows[1].Groups[0]; !tool.NoRuns || tool.Promote != "" || tool.Runs[0] != (VersionCount{"", 2}) {
+		t.Fatalf("a package none has: %+v", tool)
+	}
+}

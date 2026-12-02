@@ -91,6 +91,13 @@ from `wmanager-sign add-file`. The editors:
   (`name[@version|@latest] [!noupdate] [!signer="CN"] [| choco arguments]`), with the merge's result shown per
   computer (a group's line replaces the common one; two groups differing: the first wins, with a warning). A
   catalog of packages wmanager suggests (v1.1, requirement 41) adds a package's line at the end of a list.
+- **Versions and promoting** (v1.1, requirement 32): each package of the lists, what each line says and the versions
+  the computers taking it have (their inventory's `packages`); a computer takes its first group's line naming the
+  package, else the common list's. "Promote" pins a group's version in the common list (its line's version changed,
+  the rest of the line as it was; or, when the common list doesn't name the package, the group's line added with
+  that version), in the next state, signed as always: the group's own version, or for a line without one the
+  version most of its computers have (of as many, the newest), the version shown checked again when saved. The
+  group's line stays (decided 2026-12-02).
 - **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment
   lines checked as the payload reads them, and shown as fields (run as, at, events, secrets).
 - **The library:** the items of the release's `library/`, with their summary and revision; adding one to a group

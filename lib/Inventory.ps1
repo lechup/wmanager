@@ -14,6 +14,8 @@
 
 # The waiting Windows updates' kinds (v1.1, requirement 15)
 . (Join-Path $PSScriptRoot 'WindowsUpdate.ps1')
+# The Chocolatey packages installed (v1.1, requirement 32)
+. (Join-Path $PSScriptRoot 'Choco.ps1')
 
 $script:WmInventoryFile = Join-Path $script:WmStateDir 'inventory.json'
 
@@ -54,6 +56,17 @@ function Get-WmUserProgramEntries {
         })
     }
     [pscustomobject]@{ Profiles = $read; NotRead = $notRead }
+}
+
+# The Chocolatey packages installed: { id: version }, by id (lower case). Chocolatey older than 2 (or none) is an
+# error: its "list" would give its feed's packages.
+function Get-WmPackageInventory {
+    $v = Get-WmChocoVersion
+    if (-not $v -or $v -lt [version]'2.0') { throw "no Chocolatey 2 to list the packages (found: $v)" }
+    $map = Get-WmInstalledPackages
+    $out = [ordered]@{}
+    foreach ($k in @($map.Keys | Sort-Object)) { $out[$k] = [string]$map[$k] }
+    return $out
 }
 
 # The programs by name: { name: { version, publisher } }, without the system's components and updates. A name
@@ -274,6 +287,9 @@ function Get-WmInventory {
     & $section 'local_admins' { $inv.local_admins = @(Get-WmLocalAdmins) }
     & $section 'last_user' { $inv.last_user = Get-WmLastUser }
     & $section 'programs' { $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries) }
+    # The Chocolatey packages installed, by id in lower case: their versions (v1.1, requirement 32: the panel's versions
+    # of the packages per group). Chocolatey 2 lists them (1.x lists its feed instead); without it, the section's error
+    & $section 'packages' { $inv.packages = Get-WmPackageInventory }
     & $section 'user_programs' {
         $u = Get-WmUserProgramEntries
         $up = [ordered]@{}

@@ -745,5 +745,22 @@
  "updates.unknown": "onbekend (een oudere payload, of de zoekactie van Windows Update mislukte)",
  "maintenance.updates": "Windows-updates in het venster installeren: beveiliging, kritieke, updatepakketten, definities en gewone updates (geen optionele, geen nieuwe Windows-versies)",
  "maintenance.drivers": "Ook stuurprogramma's bij de installatie door wmanager (de automatische updates van Windows zelf volgen het stuurprogrammabeleid van het item windows-update)",
- "maintenance.updatestitle": "Windows-updates"
+ "maintenance.updatestitle": "Windows-updates",
+ "rollouts.title": "Versies en promoveren",
+ "rollouts.short": "de versies die de computers van elke lijst hebben, en de versie van een groep vastgezet in de gemeenschappelijke lijst.",
+ "rollouts.intro": "Een nieuwe versie wordt eerst geprobeerd in een pilotgroep: haar lijst noemt hem (of de nieuwste). Elk pakket van de lijsten: wat elke regel zegt en welke versies de computers ervan hebben, uit hun inventaris (eenmaal per dag). „Promoveren” zet de versie van de groep vast in de gemeenschappelijke lijst, in de volgende staat, zoals altijd ondertekend; voor een groepsregel zonder versie de versie die de meeste van haar computers hebben. De regel van de groep blijft.",
+ "rollouts.known": "%[1]d van %[2]d computers van de staat melden hun pakketten (een payload van v1.1 doet dat).",
+ "rollouts.runs": "Computers hebben",
+ "rollouts.notinstalled": "niet geïnstalleerd",
+ "rollouts.unknown": "%[1]d onbekend (geen rapport van hun pakketten)",
+ "rollouts.promote": "%[1]s promoveren naar de gemeenschappelijke lijst",
+ "rollouts.add": "Aan de gemeenschappelijke lijst toevoegen op %[1]s",
+ "rollouts.same": "de gemeenschappelijke lijst zet hem vast",
+ "rollouts.noruns": "nog geen computer van de groep heeft het",
+ "rollouts.none": "Geen lijst noemt een pakket.",
+ "rollouts.unread": "De lijst van groep %[1]s is niet leesbaar (of kwam met wmanager-sign add-file): corrigeer hem in zijn editor; zijn pakketten worden niet getoond.",
+ "rollouts.commonunread": "De gemeenschappelijke lijst is niet leesbaar (of kwam met wmanager-sign add-file): corrigeer hem in zijn editor voor het promoveren.",
+ "rollouts.changed": "De te promoveren versie is intussen veranderd (een lijst bewerkt, of rapporten gekomen): bekijk hem opnieuw.",
+ "rollouts.noedit": "De regel van het pakket in de gemeenschappelijke lijst kan niet vanzelf worden gewijzigd: wijzig de versie in de editor van de lijst.",
+ "inv.s.packages": "Chocolatey-pakketten"
 }

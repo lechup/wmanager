@@ -745,5 +745,22 @@
  "updates.unknown": "inconnu (une charge plus ancienne, ou la recherche de Windows Update a échoué)",
  "maintenance.updates": "Installer les mises à jour de Windows dans la fenêtre : sécurité, critiques, cumulatives, définitions et mises à jour simples (ni facultatives, ni nouvelles versions de Windows)",
  "maintenance.drivers": "Les pilotes aussi, à l'installation par wmanager (les mises à jour automatiques de Windows suivent la stratégie de pilotes de l'élément windows-update)",
- "maintenance.updatestitle": "Mises à jour de Windows"
+ "maintenance.updatestitle": "Mises à jour de Windows",
+ "rollouts.title": "Versions et promotion",
+ "rollouts.short": "les versions qu'ont les ordinateurs de chaque liste, et la version d'un groupe fixée dans la liste commune.",
+ "rollouts.intro": "Une nouvelle version est d'abord essayée sur un groupe pilote : sa liste la nomme (ou la plus récente). Chaque paquet des listes : ce que dit chaque ligne et les versions qu'ont ses ordinateurs, d'après leur inventaire (une fois par jour). « Promouvoir » fixe la version du groupe dans la liste commune, dans le prochain état, signé comme toujours ; pour une ligne de groupe sans version, la version qu'a la plupart de ses ordinateurs. La ligne du groupe reste.",
+ "rollouts.known": "%[1]d sur %[2]d ordinateurs de l'état indiquent leurs paquets (une charge utile v1.1 le fait).",
+ "rollouts.runs": "Les ordinateurs ont",
+ "rollouts.notinstalled": "non installé",
+ "rollouts.unknown": "%[1]d inconnus (aucun rapport de leurs paquets)",
+ "rollouts.promote": "Promouvoir %[1]s dans la liste commune",
+ "rollouts.add": "Ajouter à la liste commune en %[1]s",
+ "rollouts.same": "la liste commune la fixe",
+ "rollouts.noruns": "aucun ordinateur du groupe ne l'a encore",
+ "rollouts.none": "Aucune liste ne nomme de paquet.",
+ "rollouts.unread": "La liste du groupe %[1]s ne se lit pas (ou est venue par wmanager-sign add-file) : corrigez-la dans son éditeur ; ses paquets ne sont pas affichés.",
+ "rollouts.commonunread": "La liste commune ne se lit pas (ou est venue par wmanager-sign add-file) : corrigez-la dans son éditeur avant de promouvoir.",
+ "rollouts.changed": "La version à promouvoir a changé entre-temps (une liste modifiée, ou des rapports arrivés) : regardez-la à nouveau.",
+ "rollouts.noedit": "La ligne du paquet dans la liste commune ne peut pas être changée d'elle-même : changez sa version dans l'éditeur de la liste.",
+ "inv.s.packages": "Paquets Chocolatey"
 }

@@ -745,5 +745,22 @@
  "updates.unknown": "neznámé (starší payload, nebo hledání Windows Update selhalo)",
  "maintenance.updates": "Instalovat aktualizace Windows v okně: zabezpečení, kritické, kumulativní, definice a běžné (ne volitelné ani nové verze Windows)",
  "maintenance.drivers": "Také ovladače při instalaci wmanagerem (automatické aktualizace samotných Windows se řídí zásadou ovladačů z položky windows-update)",
- "maintenance.updatestitle": "Aktualizace Windows"
+ "maintenance.updatestitle": "Aktualizace Windows",
+ "rollouts.title": "Verze a povýšení",
+ "rollouts.short": "verze, které mají počítače každého seznamu, a verze skupiny připnutá ve společném seznamu.",
+ "rollouts.intro": "Nová verze se nejdřív zkouší na pilotní skupině: její seznam ji uvádí (nebo nejnovější). Každý balíček ze seznamů: co říká každý řádek a jaké verze mají jeho počítače, z jejich inventáře (jednou denně). „Povýšit“ připne verzi skupiny ve společném seznamu, v příštím stavu, podepsaném jako vždy; pro řádek skupiny bez verze verzi, kterou má většina jejích počítačů. Řádek skupiny zůstává.",
+ "rollouts.known": "%[1]d z %[2]d počítačů stavu hlásí své balíčky (dělá to payload v1.1).",
+ "rollouts.runs": "Počítače mají",
+ "rollouts.notinstalled": "nenainstalováno",
+ "rollouts.unknown": "%[1]d neznámých (bez hlášení jejich balíčků)",
+ "rollouts.promote": "Povýšit %[1]s do společného seznamu",
+ "rollouts.add": "Přidat do společného seznamu ve verzi %[1]s",
+ "rollouts.same": "společný seznam ji připíná",
+ "rollouts.noruns": "žádný počítač skupiny ho zatím nemá",
+ "rollouts.none": "Žádný seznam neuvádí balíček.",
+ "rollouts.unread": "Seznam skupiny %[1]s nejde přečíst (nebo přišel přes wmanager-sign add-file): opravte ho v editoru; jeho balíčky nejsou zobrazeny.",
+ "rollouts.commonunread": "Společný seznam nejde přečíst (nebo přišel přes wmanager-sign add-file): opravte ho v editoru před povýšením.",
+ "rollouts.changed": "Verze k povýšení se mezitím změnila (někdo upravil seznam nebo přišla hlášení): podívejte se znovu.",
+ "rollouts.noedit": "Řádek balíčku ve společném seznamu nejde změnit automaticky: změňte verzi v editoru seznamu.",
+ "inv.s.packages": "Balíčky Chocolatey"
 }
