@@ -33,7 +33,9 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
 - **Scripts:** run by Windows PowerShell 5.1 as SYSTEM, in a separate process, group by group in the computer's
   order, files by name (number them: `10-`, `20-`). They are run by the hourly `wmanager-Jobs` task (first a few
   minutes after provisioning) and checked again by the scheduled update. A script runs once and again whenever its
-  content changes; it doesn't run for the same content again. Exit code `0` = done, `3010` = done and the computer
+  content changes, or the value of a secret it names does (v1.1: a password changed reaches the computers; the
+  record of its run keeps a hash of the values keyed by the computer's own key, `state\script-mark.key`, so it tells
+  nothing of them); it doesn't run for the same content again. Exit code `0` = done, `3010` = done and the computer
   needs a restart (the user gets the notification), anything else, an exception or the time limit (the state's
   `script_timeout_minutes`, 15 by default) = error: the hourly task and the scheduled update try a failed script
   again after 20 hours (at once if its content changes). A failed script doesn't stop the scripts after it. Output
@@ -99,7 +101,8 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   `WMANAGER_COMPUTER` and the secrets they name; exit code `0` or `3010` = done (no restart is made for an event),
   anything else is an error in the log (`logs\events-YYYY-MM-DD.log`, and Loki with `job="events"`).
 - **For both scripts and jobs:** the working folder is the system TEMP. Use `$PSScriptRoot` or `WMANAGER_GROUP_DIR`
-  (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`, `WMANAGER_COMPUTER`, and
+  (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`, `WMANAGER_COMPUTER`,
+  `WMANAGER_SCRIPT` for scripts (its path in the state, e.g. `groups/office/scripts/wifi.ps1`, v1.1) and
   `WMANAGER_JOB` for jobs. The group folders are replaced with every new state, so don't run programs or services
   from them: copy what has to stay (e.g. an agent) elsewhere first. The panel saves scripts as UTF-8 with BOM (5.1
   garbles letters outside ASCII otherwise). A file that isn't text (an installer, a driver) is added with
@@ -202,6 +205,7 @@ signed. `wmanager-sign` shows a copy as its changes from the library's revision,
 | Name | Kind | What it does | Settings (top of the file) |
 | --- | --- | --- | --- |
 | `windows-update` | script | Windows Update for Business policies: no automatic restart during active hours, new Windows versions (feature updates) deferred, monthly updates optionally deferred, drivers optionally excluded, and a target version of Windows to move to and stay on (v1.1: a rollout's pilot group names the new one, the others the one they have; promoting is setting it in their copies, and a copy moving at once sets the feature deferral to 0 too, which applies to the target as well). Its product is the computer's own unless named: `Windows 11` moves a Windows 10 computer to Windows 11, accepting its licence for the organization. Home ignores the deferrals. | active hours (7-19), feature deferral (90 days), quality deferral (0), exclude drivers (no), target version (none) and its product (the computer's own) |
+| `wifi` | script | A Wi-Fi network for every user (`netsh wlan add profile user=all`): WPA2 or WPA3, Personal (the password a secret) or Enterprise with PEAP (the Windows sign-in of the person, or of the computer in a domain) or TLS (the computer's certificate, a `.pfx` in the group's folder, its password a secret); for Enterprise the RADIUS server's name and its root certificate (a `.cer` in the group's folder, imported into the computer's trusted roots) are required, and Windows checks the server against them without asking anyone. Runs again when the password's secret changes; the profile is removed when the item leaves the group (or the computer the group), and the one before when the name changes. Certificates it imported stay. | the network's name, security, password's secret, EAP (PEAP or TLS), PEAP's sign-in, server name, root certificate, PFX and its password's secret, hidden, auto-connect |
 | `power` | script | Screen-off and sleep times, plugged in and on battery; Fast Startup off, so "Shut down" is a real one and pending updates get their restart | 15 / never, 5 / 20 min; Fast Startup off |
 | `defender-hardening` | script | Microsoft Defender: potentially unwanted apps blocked, network protection (malicious sites), 14 attack surface reduction rules in **audit mode** (they only record what they would block: event 1122 in the Defender log); after a few weeks without surprises set `$AsrAction = 'Enabled'`. Changes nothing when another antivirus is active; fails when Defender doesn't keep a rule (e.g. a policy overrules it). | PUA, network protection, ASR action, the list of rules |
 | `network-hardening` | script | SMBv1 off (exit 3010 when that needs a restart), LLMNR and NetBIOS name guessing off (a common way to capture passwords in an office network), firewall on in every profile. NetBIOS off can stop very old devices (an old NAS) from being found by name; it is set per network adapter present when the script runs. | each of the four on or off |
@@ -219,7 +223,11 @@ computer, a diagnostics bundle...), which the panel then starts without a signat
   `job="jobs"`, so one Grafana alert covers every check (`WmanagerJobErrors`,
   [Logs and monitoring](monitoring.md)). Its JSON lines (`| json | kind="check" | ok="false"`) say what and where.
 - **Scripts run once per content**, like every group script: changing a setting runs the script again on every
-  computer of the group. Removing a script or a computer leaving the group doesn't undo what it set.
+  computer of the group. Removing a script or a computer leaving the group doesn't undo what it set, except for the
+  network profiles of `wifi` (and the VPN items to come): those are recorded by the script that made them
+  (`HKLM\SOFTWARE\wmanager\Profiles`, by `WMANAGER_SCRIPT`), and the next run of the group scripts removes a profile
+  whose script the computer no longer has (decided 2026-12-02: the full cleanup); one that can't be removed then (the
+  Wi-Fi service stopped) is tried again at the next run.
 - **New revisions:** each library file starts with `# wmanager library: <name>, revision <n>`, kept in the group's
   copy. When a newer wmanager brings a newer revision, the library page says which copies are older; compare the two,
   carry the settings over and sign the state (the computers run the script again). Adding doesn't overwrite a copy.

@@ -63,4 +63,7 @@
     'managed.run_as_bad'                 = 'wmanager-run-as: ''{0}'' is geen user of system'
     'managed.run_as_twice'               = 'wmanager-run-as komt meer dan eens voor'
     'managed.sessions_failed'            = 'De aangemelde gebruikers kunnen niet worden gelezen, dus de scripts en opdrachten die als gebruiker draaien wachten: {0}'
+    'profiles.removed'                       = 'Het {0}-profiel {1} is verwijderd: zijn script {2} hoort niet meer bij deze computer.'
+    'profiles.remove_failed'                 = 'Het {0}-profiel {1} is niet verwijderd ({2}); de volgende run probeert het opnieuw.'
+    'profiles.read_failed'                   = 'De registratie van de netwerkprofielen die wmanager maakte is niet leesbaar ({0}); er wordt nu niets verwijderd.'
 }

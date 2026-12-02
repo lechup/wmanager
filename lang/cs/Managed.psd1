@@ -63,4 +63,7 @@
     'managed.run_as_bad'                 = 'wmanager-run-as: ''{0}'' není user ani system'
     'managed.run_as_twice'               = 'wmanager-run-as se vyskytuje víckrát'
     'managed.sessions_failed'            = 'Přihlášené uživatele nelze přečíst, takže skripty a úkoly spouštěné jako uživatel čekají: {0}'
+    'profiles.removed'                       = 'Odebrán profil {0} {1}: jeho skript {2} už k tomuto počítači nepatří.'
+    'profiles.remove_failed'                 = 'Profil {0} {1} nebyl odebrán ({2}); příští běh to zkusí znovu.'
+    'profiles.read_failed'                   = 'Záznam síťových profilů vytvořených wmanagerem nejde přečíst ({0}); teď se nic neodebírá.'
 }

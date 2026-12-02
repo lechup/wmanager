@@ -63,4 +63,7 @@
     'managed.run_as_bad'                 = 'wmanager-run-as: ''{0}'' non è né user né system'
     'managed.run_as_twice'               = 'wmanager-run-as compare più di una volta'
     'managed.sessions_failed'            = 'Impossibile leggere gli utenti connessi, quindi gli script e i job eseguiti come utente attendono: {0}'
+    'profiles.removed'                       = 'Rimosso il profilo {0} {1}: il suo script {2} non è più di questo computer.'
+    'profiles.remove_failed'                 = 'Il profilo {0} {1} non è stato rimosso ({2}); la prossima esecuzione riprova.'
+    'profiles.read_failed'                   = 'La registrazione dei profili di rete creati da wmanager non si legge ({0}); ora non ne viene rimosso nessuno.'
 }

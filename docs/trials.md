@@ -151,6 +151,15 @@ product named (Windows 10, 22H2) was written as named; run again without a versi
 `24h2` was refused (exit 1). Whether Windows then moves to a version named isn't tried (the machine has
 the newest it is offered); Microsoft documents the policy as the way to stay on a version or skip one.
 
+## Trial 9: the Wi-Fi item without a Wi-Fi card (v1.1)
+
+On the same test machine, 2026-12-02, which has no Wi-Fi card: the library's `wifi` (WPA2-Personal, its password
+from `WMANAGER_SECRET_WIFIPASSWORD`) in Windows PowerShell 5.1 loaded the payload's `lib\Common.ps1` and
+`lib\Wifi.ps1`, made its folder for the profile's file with SYSTEM and the administrators only (the file removed
+after), and failed with netsh's own words ("The Wireless AutoConfig Service (wlansvc) is not running."), exit 1,
+recording nothing; removing a profile then said the service isn't running (tried again at the next run). The trial
+with a Wi-Fi card (a USB one passed through to the machine) is the next.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
