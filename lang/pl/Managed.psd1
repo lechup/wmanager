@@ -66,4 +66,5 @@
     'profiles.removed'                       = 'Usunięto profil {0} {1}: jego skrypt {2} nie należy już do tego komputera.'
     'profiles.remove_failed'                 = 'Nie usunięto profilu {0} {1} ({2}); następny przebieg spróbuje ponownie.'
     'profiles.read_failed'                   = 'Nie da się odczytać zapisu profili sieci utworzonych przez wmanager ({0}); teraz nic nie jest usuwane.'
+    'profiles.kept'                          = 'Profil {0} {1} zostaje: jego skrypt {2} nie należy już do tego komputera, ale ma go inny skrypt.'
 }

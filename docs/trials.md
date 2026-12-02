@@ -160,6 +160,13 @@ after), and failed with netsh's own words ("The Wireless AutoConfig Service (wla
 recording nothing; removing a profile then said the service isn't running (tried again at the next run). The trial
 with a Wi-Fi card (a USB one passed through to the machine) is the next.
 
+## Trial 10: the profiles' records and cleanup (v1.1)
+
+On the same test machine, 2026-12-02, with the Wi-Fi service stopped and a profile's file of Windows for an
+interface the machine hasn't (as one unplugged): two scripts' records of one network; the cleanup with one script
+gone let go of its record and kept the profile (the other script has it); with both gone it removed the profile's
+file itself and the last record. A name is matched as it is (another case isn't the profile).
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

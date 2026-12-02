@@ -66,4 +66,5 @@
     'profiles.removed'                       = 'Odebrán profil {0} {1}: jeho skript {2} už k tomuto počítači nepatří.'
     'profiles.remove_failed'                 = 'Profil {0} {1} nebyl odebrán ({2}); příští běh to zkusí znovu.'
     'profiles.read_failed'                   = 'Záznam síťových profilů vytvořených wmanagerem nejde přečíst ({0}); teď se nic neodebírá.'
+    'profiles.kept'                          = 'Profil {0} {1} zůstává: jeho skript {2} už k tomuto počítači nepatří, ale má ho jiný skript.'
 }

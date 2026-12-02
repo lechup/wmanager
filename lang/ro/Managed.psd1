@@ -66,4 +66,5 @@
     'profiles.removed'                       = 'Profilul {0} {1} a fost eliminat: scriptul său {2} nu mai este al acestui calculator.'
     'profiles.remove_failed'                 = 'Profilul {0} {1} nu a fost eliminat ({2}); următoarea rulare încearcă din nou.'
     'profiles.read_failed'                   = 'Înregistrarea profilurilor de rețea create de wmanager nu se citește ({0}); acum nu se elimină niciunul.'
+    'profiles.kept'                          = 'Profilul {0} {1} rămâne: scriptul său {2} nu mai este al acestui calculator, dar îl are alt script.'
 }

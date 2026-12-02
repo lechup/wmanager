@@ -66,4 +66,5 @@
     'profiles.removed'                       = 'Removido o perfil {0} {1}: o seu script {2} já não é deste computador.'
     'profiles.remove_failed'                 = 'O perfil {0} {1} não foi removido ({2}); a próxima execução tenta de novo.'
     'profiles.read_failed'                   = 'O registo dos perfis de rede criados pelo wmanager não se lê ({0}); agora nenhum é removido.'
+    'profiles.kept'                          = 'O perfil {0} {1} fica: o seu script {2} já não é deste computador, mas outro script tem-no.'
 }

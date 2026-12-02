@@ -443,9 +443,11 @@ function Invoke-WmGroupScripts {
         foreach ($k in @($map.Keys)) { if (-not ($scripts | Where-Object { $_.Path -eq (Get-WmRunPath $k) })) { $map.Remove($k) } }
     }
     try { Save-WmTabState -Path $script:WmScriptsState -Map $done; Save-WmTabState -Path $script:WmScriptsFailed -Map $failed } catch { }
-    # The Wi-Fi and VPN profiles whose script the computer no longer has: removed (lib\Profiles.ps1)
-    Remove-WmStaleProfiles -Scripts @($scripts | ForEach-Object { [string]$_.Path })
-    if ($scripts.Count -eq 0) { Write-WmManagedNote -Key 'managed.no_scripts'; return }
+    if ($scripts.Count -eq 0) {
+        Remove-WmStaleProfiles -Scripts @()   # the Wi-Fi and VPN profiles of scripts gone (lib\Profiles.ps1)
+        Write-WmManagedNote -Key 'managed.no_scripts'
+        return
+    }
 
     $timeout = [int](Get-WmManagementSettings $Config).ScriptTimeoutMinutes   # the agent's state's, now that it is read
     if ($timeout -le 0) { $timeout = 15 }
@@ -457,7 +459,8 @@ function Invoke-WmGroupScripts {
         $file = Get-WmContentPath $s.Path
         $mark = Get-WmScriptMark -Item $s -File $file -Secrets $secrets
         foreach ($run in (Get-WmGroupRuns -Item $s -File $file)) {
-            if ($done[$run.Key] -eq $mark) {
+            # The same content: done (a secret it names not given now leaves the mark the hash alone: not run for that)
+            if ($done[$run.Key] -eq $mark -or ($mark -eq [string]$s.Hash -and ([string]$done[$run.Key]).StartsWith($mark + ':'))) {
                 if (-not $script:WmManagedQuiet) { Write-WmLog -Key 'managed.script_unchanged' -Arguments @($run.Label) -LocalOnly }
                 continue
             }
@@ -503,6 +506,8 @@ function Invoke-WmGroupScripts {
             }
         }
     }
+    # After the scripts (a script moved makes its profile again first): the Wi-Fi and VPN profiles of scripts gone
+    Remove-WmStaleProfiles -Scripts @($scripts | ForEach-Object { [string]$_.Path })
 }
 
 # The times of this computer's jobs that declare one (Get-WmJobAt), for the triggers of wmanager-Jobs

@@ -6,7 +6,9 @@
 # replacing one of that name. The password comes from the company's secrets: its name in PasswordSecret and in the
 # wmanager-secrets line below (its value: wmanager-sign secret set). The profile is recorded: removing this item from
 # the group, or the computer from the group, removes it at the next run; a new name removes the one before.
-# Certificates it imports (Enterprise) stay. The panel's Wi-Fi page fills the settings.
+# Certificates it imports (Enterprise) stay. The panel's Wi-Fi page fills the settings and the secrets line: by hand,
+# the line names the password's secret (Personal), the .pfx's (TLS) or none (PEAP: no line), as a script naming a
+# secret the company hasn't doesn't run. WPA3-Enterprise needs Windows 11. Needs the payload of v1.1 (lib\Wifi.ps1).
 # wmanager-secrets: WifiPassword
 $ErrorActionPreference = 'Stop'
 
@@ -43,6 +45,8 @@ function Get-GroupFile {
     return $path
 }
 
+# Recorded by its script, a group script's (lib\Profiles.ps1): not one of a job, a sign-in or another kind
+if ([string]$env:WMANAGER_SCRIPT -notmatch '^groups/[^/]+/scripts/[^/]+$') { throw 'the wifi item runs as a group script (in its scripts folder)' }
 $enterprise = $Security -like '*-Enterprise'
 $password = ''
 if (-not $enterprise) { $password = Get-Secret $PasswordSecret }
@@ -66,8 +70,8 @@ if ($enterprise) {
 }
 $xml = New-WmWifiProfileXml -Ssid $Ssid -Security $Security -Password $password -Eap $Eap -SignIn $PeapSignIn `
                             -ServerNames $ServerNames -RootThumbprint $root -Hidden:$Hidden -Manual:(-not $AutoConnect)
+Register-WmProfile -Kind wifi -Name $Ssid -Source $env:WMANAGER_SCRIPT   # first: never a profile without its record
 Add-WmWifiProfile -Xml $xml -Folder (Join-Path $script:WmStateDir 'wifi-profiles')
-Register-WmProfile -Kind wifi -Name $Ssid -Source $env:WMANAGER_SCRIPT
 Sync-WmProfiles -Kind wifi -Source $env:WMANAGER_SCRIPT -Keep @($Ssid)
 Write-Output "The Wi-Fi network $Ssid ($Security) is set for every user."
 exit 0

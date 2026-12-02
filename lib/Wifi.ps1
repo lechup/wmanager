@@ -19,6 +19,7 @@ function Test-WmWifiSettings {
           [string]$RootThumbprint)
     $len = [Text.Encoding]::UTF8.GetByteCount([string]$Ssid)
     if ($len -lt 1 -or $len -gt 32) { return "the network's name must be 1 to 32 bytes (it is $len)" }
+    if ($Ssid -match '["\x00-\x1F]') { return "the network's name can't have a double quote or a control character" }
     if (-not $script:WmWifiSecurity.ContainsKey([string]$Security)) { return "Security must be one of: $(($script:WmWifiSecurity.Keys | Sort-Object) -join ', ')" }
     if (-not $script:WmWifiSecurity[$Security].OneX) {
         if ($Password.Length -lt 8 -or $Password.Length -gt 63 -or $Password -notmatch '^[\x20-\x7E]+$') {
