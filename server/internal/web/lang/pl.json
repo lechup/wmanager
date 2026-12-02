@@ -617,5 +617,16 @@
  "catalog.kind.archive": "Archiwa",
  "catalog.kind.remote": "Zdalna pomoc",
  "catalog.kind.security": "Hasła",
- "catalog.kind.tools": "Narzędzia"
+ "catalog.kind.tools": "Narzędzia",
+ "health.title": "Zdrowie",
+ "health.ok": "bez zastrzeżeń",
+ "health.disk": "Dysk %[1]s: Windows ocenia go jako %[2]s",
+ "health.wear": "Dysk %[1]s: zużyty w %[2]s %%",
+ "health.battery": "Bateria mieści %[2]s %% pojemności fabrycznej",
+ "health.activation": "Windows nie jest aktywowany",
+ "health.certificate": "Certyfikat %[1]s wygasa %[2]s",
+ "invlist.health": "Tylko te, z którymi coś jest nie tak",
+ "inv.s.activation": "Aktywacja Windows",
+ "inv.s.certificates": "Certyfikaty komputera",
+ "health.expired": "Certyfikat %[1]s wygasł %[2]s"
 }

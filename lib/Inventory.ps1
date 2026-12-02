@@ -1,6 +1,7 @@
 ﻿# The inventory (requirement 12, docs/agent.md "The inventory"): on a computer with wmanager-agent, once a day, the
-# hardware, Windows, updates, Defender, BitLocker, the TPM, Secure Boot, the local administrators, the last signed-in
-# user and the programs with their versions (the computer's, and each signed-in user's), written to state\inventory.json for the agent to give the server. It is
+# hardware and its health, Windows and its activation, updates, Defender, BitLocker, the TPM, Secure Boot, the
+# computer's certificates, the local administrators, the last signed-in user and the programs with their versions
+# (the computer's, and each signed-in user's), written to state\inventory.json for the agent to give the server. It is
 # the daily system report of the library (library/jobs/daily/system-report.ps1, which stays as it is for Loki), and
 # always there, whatever the company's state.
 #
@@ -152,7 +153,7 @@ function Get-WmInventory {
             domain       = $(if ($cs.PartOfDomain) { [string]$cs.Domain } else { $null })
         }
         $now.ram_free_gb = Get-WmGb ($os.FreePhysicalMemory * 1KB)   # FreePhysicalMemory is in KB
-        $now.last_boot   = $os.LastBootUpTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        $now.last_boot   = $os.LastBootUpTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
         $now.uptime_days = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
     }
 
@@ -180,7 +181,7 @@ function Get-WmInventory {
         $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
                    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
         $inv.updates = [ordered]@{
-            last_install       = $(if ($ok) { $ok.Date.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { $null })
+            last_install       = $(if ($ok) { $ok.Date.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) } else { $null })
             last_install_title = $(if ($ok) { [string]$ok.Title } else { $null })
             reboot_pending     = [bool]$pending
         }
@@ -297,9 +298,34 @@ function Get-WmInventory {
         $now.battery = [ordered]@{ full_charge_mwh = $full; health_pct = $health; cycles = $cycles }
     }
 
+    & $section 'activation' {
+        # Windows' own licence (Windows' application id, not an add-on's such as an ESU key, which shares it): licensed
+        # or not, and its channel (Retail, OEM, Volume...). None found is an error of the section, not "not licensed"
+        $products = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Property LicenseStatus, ProductKeyChannel, Name -Filter `
+            "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL AND LicenseIsAddon = FALSE")
+        if ($products.Count -eq 0) { throw 'no licence of Windows found' }
+        $licensed = @($products | Where-Object { $_.LicenseStatus -eq 1 })
+        $p = @($licensed + $products)[0]
+        $inv.activation = [ordered]@{ licensed = ($licensed.Count -gt 0); channel = [string]$p.ProductKeyChannel; product = [string]$p.Name }
+    }
+
+    & $section 'certificates' {
+        # The computer's own certificates (LocalMachine\My: a VPN's, Wi-Fi's, a service's), by thumbprint, with when
+        # each expires; the 50 that expire first, without those expired over 30 days ago (leftovers many computers
+        # keep, which would mark it for good and push out one about to expire)
+        $certs = [ordered]@{}
+        $since = (Get-Date).AddDays(-30)
+        foreach ($c in @(Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' | Where-Object { $_.NotAfter -gt $since } |
+                         Sort-Object NotAfter | Select-Object -First 50)) {
+            $certs[[string]$c.Thumbprint] = [ordered]@{ subject = [string]$c.Subject; issuer = [string]$c.Issuer
+                not_after = $c.NotAfter.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) }
+        }
+        $inv.certificates = $certs
+    }
+
     [ordered]@{
         version   = 1
-        at        = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        at        = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
         inventory = $inv
         now       = $now
         errors    = $errors

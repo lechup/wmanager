@@ -617,5 +617,16 @@
  "catalog.kind.archive": "Archives",
  "catalog.kind.remote": "Remote support",
  "catalog.kind.security": "Passwords",
- "catalog.kind.tools": "Tools"
+ "catalog.kind.tools": "Tools",
+ "health.title": "Health",
+ "health.ok": "nothing wrong",
+ "health.disk": "Disk %[1]s: Windows calls it %[2]s",
+ "health.wear": "Disk %[1]s: worn %[2]s %%",
+ "health.battery": "The battery holds %[2]s %% of its design capacity",
+ "health.activation": "Windows is not activated",
+ "health.certificate": "The certificate %[1]s expires on %[2]s",
+ "invlist.health": "Only those with something wrong",
+ "inv.s.activation": "Windows' activation",
+ "inv.s.certificates": "The computer's certificates",
+ "health.expired": "The certificate %[1]s expired on %[2]s"
 }

@@ -1,3 +1,4 @@
+{{define "issues"}}{{range $i, $x := .}}{{if $i}}<br>{{end}}<span class="error">{{if eq $x.Kind "activation"}}{{t "health.activation"}}{{else}}{{t (print "health." $x.Kind) $x.Of $x.Value}}{{end}}</span>{{else}}<span class="muted">{{t "health.ok"}}</span>{{end}}{{end}}
 {{define "title"}}{{t "invlist.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
 {{define "invvalue"}}{{if .IsBool}}{{if .Bool}}{{t "inv.yes"}}{{else}}{{t "inv.no"}}{{end}}{{else if .Text}}{{.Text}}{{else}}<span class="muted">—</span>{{end}}{{end}}
 {{define "content"}}
@@ -9,17 +10,18 @@
   <label>{{t "invlist.program"}} <input name="program" value="{{.Filter.Program}}" maxlength="200"></label>
   <label>{{t "invlist.older"}} <input name="older" value="{{.Filter.Older}}" maxlength="100"></label>
   <label><input type="checkbox" name="bitlocker" value="off"{{if .Filter.BitLockerOff}} checked{{end}}> {{t "invlist.bitlocker"}}</label>
+  <label><input type="checkbox" name="health" value="issues"{{if .Filter.Unhealthy}} checked{{end}}> {{t "invlist.health"}}</label>
   <label>{{t "invlist.admins"}} <input name="admins" value="{{.Admins}}" maxlength="2000"></label>
   <button>{{t "invlist.search"}}</button>
 </form>
 <p>{{t "invlist.count" (len .Rows) .Total}}</p>
 {{if .Rows}}
 <table>
-  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "invlist.windows"}}</th><th>BitLocker</th><th>TPM</th><th>Secure Boot</th>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "health.title"}}</th><th>{{t "invlist.windows"}}</th><th>BitLocker</th><th>TPM</th><th>Secure Boot</th>
   <th>{{t "invlist.defender"}}</th><th>{{t "inv.s.local_admins"}}</th><th>{{t "inv.s.last_user"}}</th>{{if .Filter.Program}}<th>{{t "inv.s.programs"}}</th>{{end}}<th>{{t "invlist.reported"}}</th></tr></thead>
   <tbody>{{range .Rows}}<tr><td><a href="/c/{{$.Data.Company.ID}}/computer/{{.Computer}}">{{.Name}}</a></td>
-  {{if .ReportedAt.IsZero}}<td colspan="{{if $.Data.Filter.Program}}9{{else}}8{{end}}" class="muted">{{t "invlist.noinv"}}</td>
-  {{else}}<td>{{template "invvalue" .Windows}}</td><td>{{template "invvalue" .BitLocker}}</td><td>{{template "invvalue" .TPM}}{{if .TPMNotReady}} <span class="error">{{t "invlist.notready"}}</span>{{end}}</td>
+  {{if .ReportedAt.IsZero}}<td colspan="{{if $.Data.Filter.Program}}10{{else}}9{{end}}" class="muted">{{t "invlist.noinv"}}</td>
+  {{else}}<td>{{template "issues" .Health}}</td><td>{{template "invvalue" .Windows}}</td><td>{{template "invvalue" .BitLocker}}</td><td>{{template "invvalue" .TPM}}{{if .TPMNotReady}} <span class="error">{{t "invlist.notready"}}</span>{{end}}</td>
   <td>{{template "invvalue" .SecureBoot}}</td><td>{{template "invvalue" .Defender}}</td>
   <td>{{$row := .}}{{range $i, $a := .Admins}}{{if $i}}, {{end}}{{if hasFold $row.Strangers $a}}<strong class="error">{{$a}}</strong>{{else}}{{$a}}{{end}}{{end}}</td>
   <td>{{.LastUser}}</td>

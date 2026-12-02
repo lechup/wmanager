@@ -617,5 +617,16 @@
  "catalog.kind.archive": "Archivy",
  "catalog.kind.remote": "Vzdálená pomoc",
  "catalog.kind.security": "Hesla",
- "catalog.kind.tools": "Nástroje"
+ "catalog.kind.tools": "Nástroje",
+ "health.title": "Stav",
+ "health.ok": "vše v pořádku",
+ "health.disk": "Disk %[1]s: Windows ho hlásí jako %[2]s",
+ "health.wear": "Disk %[1]s: opotřebený z %[2]s %%",
+ "health.battery": "Baterie drží %[2]s %% původní kapacity",
+ "health.activation": "Windows není aktivován",
+ "health.certificate": "Certifikát %[1]s vyprší %[2]s",
+ "invlist.health": "Jen ty, se kterými je něco v nepořádku",
+ "inv.s.activation": "Aktivace Windows",
+ "inv.s.certificates": "Certifikáty počítače",
+ "health.expired": "Certifikát %[1]s vypršel %[2]s"
 }
