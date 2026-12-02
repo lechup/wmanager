@@ -720,5 +720,6 @@
  "maintenance.overnight": "An end before the start is the next day's (22:00 to 02:00).",
  "maintenance.set": "Set the group's window",
  "maintenance.none": "The next state has no maintenance windows yet: not every computer runs wmanager v1.1.",
- "maintenance.numbers": "The notice is 1 to 60 minutes, the deadline 0 to 14 days."
+ "maintenance.numbers": "The notice is 1 to 60 minutes, the deadline 0 to 14 days.",
+ "maintenance.sign": "Sign it with wmanager-sign v1.1 or later: an older one refuses a next state with maintenance windows."
 }

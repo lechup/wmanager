@@ -995,7 +995,7 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	next := verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: a.signedAt(), Company: ch.CompanyID(),
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
-		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions}
+		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions, Maintenance: dr.Filled().Maintenance}
 	for _, p := range dr.People {
 		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
 			if *xs == nil {

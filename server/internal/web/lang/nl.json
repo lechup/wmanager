@@ -720,5 +720,6 @@
  "maintenance.overnight": "Een einde vóór het begin is dat van de volgende dag (22:00 tot 02:00).",
  "maintenance.set": "Venster van de groep instellen",
  "maintenance.none": "De volgende staat heeft nog geen onderhoudsvensters: niet elke computer draait wmanager v1.1.",
- "maintenance.numbers": "De aankondiging is 1 tot 60 minuten, de deadline 0 tot 14 dagen."
+ "maintenance.numbers": "De aankondiging is 1 tot 60 minuten, de deadline 0 tot 14 dagen.",
+ "maintenance.sign": "Onderteken met wmanager-sign v1.1 of nieuwer: een ouder weigert een volgende staat met onderhoudsvensters."
 }

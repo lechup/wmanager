@@ -720,5 +720,6 @@
  "maintenance.overnight": "Un fin antes del inicio es del día siguiente (22:00 a 02:00).",
  "maintenance.set": "Fijar la ventana del grupo",
  "maintenance.none": "El próximo estado aún no tiene ventanas de mantenimiento: no todos los equipos ejecutan wmanager v1.1.",
- "maintenance.numbers": "El aviso es de 1 a 60 minutos, el plazo de 0 a 14 días."
+ "maintenance.numbers": "El aviso es de 1 a 60 minutos, el plazo de 0 a 14 días.",
+ "maintenance.sign": "Fírmalo con wmanager-sign v1.1 o posterior: uno anterior rechaza un próximo estado con ventanas de mantenimiento."
 }

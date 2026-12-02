@@ -7,6 +7,7 @@
 {{template "flash" .Flash}}
 {{with .Next.Draft.Maintenance}}
 {{if $.Data.Next.Old}}<p class="error" role="alert">{{t "maintenance.old" $.Data.Next.Old $.Data.Next.Computers}}</p>{{end}}
+<p class="muted">{{t "maintenance.sign"}}</p>
 <h2>{{t "maintenance.restart"}}</h2>
 <form method="post" action="/c/{{$id}}/state/maintenance" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
   <label><input type="checkbox" name="restart" value="1"{{if .Restart}} checked{{end}}> {{t "maintenance.restarton"}}</label>

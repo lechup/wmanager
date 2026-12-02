@@ -720,5 +720,6 @@
  "maintenance.overnight": "Konec před začátkem je následujícího dne (22:00 až 02:00).",
  "maintenance.set": "Nastavit okno skupiny",
  "maintenance.none": "Příští stav zatím nemá servisní okna: ne každý počítač běží na wmanager v1.1.",
- "maintenance.numbers": "Upozornění je 1 až 60 minut, termín 0 až 14 dní."
+ "maintenance.numbers": "Upozornění je 1 až 60 minut, termín 0 až 14 dní.",
+ "maintenance.sign": "Podepisuj wmanager-sign v1.1 nebo novějším: starší odmítne příští stav se servisními okny."
 }

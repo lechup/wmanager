@@ -720,5 +720,6 @@
  "maintenance.overnight": "Ein Ende vor dem Beginn ist das des nächsten Tages (22:00 bis 02:00).",
  "maintenance.set": "Fenster der Gruppe setzen",
  "maintenance.none": "Der nächste Zustand hat noch keine Wartungsfenster: nicht jeder Computer führt wmanager v1.1 aus.",
- "maintenance.numbers": "Die Ankündigung dauert 1 bis 60 Minuten, die Frist 0 bis 14 Tage."
+ "maintenance.numbers": "Die Ankündigung dauert 1 bis 60 Minuten, die Frist 0 bis 14 Tage.",
+ "maintenance.sign": "Mit wmanager-sign v1.1 oder neuer signieren: ein älteres lehnt einen nächsten Zustand mit Wartungsfenstern ab."
 }

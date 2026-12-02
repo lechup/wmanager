@@ -28,6 +28,7 @@ type env struct {
 	admin, person, outside string
 	key                    *softkey.Key
 	chain                  *verify.Chain
+	maintenance            *verify.Maintenance // of the states state() signs
 }
 
 func setup(t *testing.T) *env {
@@ -86,7 +87,7 @@ func (e *env) state(by *softkey.Key, serial int64, srv string, files map[string]
 	raw, err := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: time.Now().UTC().Truncate(time.Second),
 		Company: e.chain.CompanyID(), Admins: int64(len(e.chain.Lists)), Serial: serial, Server: srv, Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
 		Computers: []verify.Computer{}, Files: fs, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
-		Secrets: secrets})
+		Secrets: secrets, Maintenance: e.maintenance})
 	if err != nil {
 		e.t.Fatal(err)
 	}

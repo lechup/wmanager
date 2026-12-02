@@ -390,6 +390,13 @@ func TestWindows(t *testing.T) {
 	if err := RemoveGroup(&d, "biuro"); err != nil || len(d.Maintenance.Windows) != 0 {
 		t.Fatalf("removed with the group: %v %+v", err, d.Maintenance.Windows)
 	}
+	d.Maintenance.Windows["gone"] = *w // a group's left after it is gone: still removed
+	if err := SetWindow(&d, "gone", nil); err != nil || len(d.Maintenance.Windows) != 0 {
+		t.Fatalf("a gone group's: %v", err)
+	}
+	if err := SetWindow(&d, "gone", w); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("set for a gone group: %v", err)
+	}
 	d.Default = []string{"office"}
 	_ = SetWindow(&d, "office", w)
 	if err := SetWindow(&d, "OFFICE", nil); err != nil || len(d.Maintenance.Windows) != 0 {

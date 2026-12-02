@@ -250,7 +250,7 @@ func SetWindow(d *verify.StateDraft, group string, w *verify.Window) error {
 	if d.Maintenance == nil {
 		return ErrNoMaintenance
 	}
-	if !hasGroup(d, group) {
+	if w != nil && !hasGroup(d, group) { // a window left by a group gone may still be removed
 		return fmt.Errorf("%w: %q", ErrNoGroup, group)
 	}
 	m := *d.Maintenance

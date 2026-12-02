@@ -1450,6 +1450,9 @@ func TestAgentAPI(t *testing.T) {
 	if code, _ := e.agentCall(http.MethodGet, strings.TrimPrefix(lp, "/api/agent/v1/"), pc.authorization(http.MethodGet, lp, e.clock.now(), nil), nil); code != http.StatusOK || level() != 2 {
 		t.Fatalf("a v1.1 agent's level: %d %d", code, level())
 	}
+	if pc.poll(1, 0); level() != 1 { // put back to v1.0 (a disk image, say): it says none again
+		t.Fatalf("back to v1.0: %d", level())
+	}
 
 	// Refusals of a signed request: a replay, a time too far, another computer's key, an unknown computer.
 	path := "/api/agent/v1/poll?lists=1&admins=0&serial=0"

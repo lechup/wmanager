@@ -720,5 +720,6 @@
  "maintenance.overnight": "Koniec przed początkiem oznacza następny dzień (22:00 do 02:00).",
  "maintenance.set": "Ustaw okno grupy",
  "maintenance.none": "Następny stan nie ma jeszcze okien serwisowych: nie każdy komputer działa na wmanager v1.1.",
- "maintenance.numbers": "Zapowiedź to 1 do 60 minut, termin 0 do 14 dni."
+ "maintenance.numbers": "Zapowiedź to 1 do 60 minut, termin 0 do 14 dni.",
+ "maintenance.sign": "Podpisuj wmanager-sign v1.1 lub nowszym: starszy odrzuca następny stan z oknami serwisowymi."
 }

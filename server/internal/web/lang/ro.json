@@ -720,5 +720,6 @@
  "maintenance.overnight": "Un sfârșit înainte de început este al zilei următoare (22:00 la 02:00).",
  "maintenance.set": "Setează fereastra grupului",
  "maintenance.none": "Starea următoare nu are încă ferestre de mentenanță: nu fiecare calculator rulează wmanager v1.1.",
- "maintenance.numbers": "Anunțarea este de 1 la 60 de minute, termenul de 0 la 14 zile."
+ "maintenance.numbers": "Anunțarea este de 1 la 60 de minute, termenul de 0 la 14 zile.",
+ "maintenance.sign": "Semnează cu wmanager-sign v1.1 sau mai nou: unul mai vechi refuză o stare următoare cu ferestre de mentenanță."
 }

@@ -737,6 +737,28 @@ func TestStateActions(t *testing.T) {
 	}
 }
 
+// The maintenance (v1.1) signed as the draft has it, and shown before: the restart's rule and a group's window.
+func TestStateMaintenance(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	d := draft([]verify.Computer{office3}, map[string]string{})
+	m := verify.DefaultMaintenance()
+	m.Windows["office"] = verify.Window{Days: []string{"Friday"}, Start: "22:00", End: "02:00"}
+	d["maintenance"] = m
+	srv.Draft(w.anna.account, acme, "state", d)
+	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	for _, want := range []string{"Maintenance windows and the restart in them", "restart: true", "+ office: Friday 22:00-02:00"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("not shown %q:\n%s", want, out)
+		}
+	}
+	st := srv.NewestState(acme)
+	if st == nil || st.Maintenance == nil || !st.Maintenance.Restart || st.Maintenance.Windows["office"].Start != "22:00" {
+		t.Fatalf("the state signed: %+v", st)
+	}
+}
+
 // A state's version checked before it is signed (stage 6d, decided 2026-12-01): its files against its release's
 // SHA256SUMS fetched from the releases (GitHub's; here a test's), signed with the release certificate the state
 // names; a file the release doesn't name so, another certificate's release, or one that can't be fetched: not signed.
@@ -802,7 +824,9 @@ func TestStateVersionChecked(t *testing.T) {
 // The maintenance's changes as wmanager-sign shows them: added (from none), changed, a window added, changed and
 // removed, removed; all of it with whole.
 func TestMaintenanceChanges(t *testing.T) {
-	w := func(days []string, start, end string) verify.Window { return verify.Window{Days: days, Start: start, End: end} }
+	w := func(days []string, start, end string) verify.Window {
+		return verify.Window{Days: days, Start: start, End: end}
+	}
 	def := verify.DefaultMaintenance()
 	if got := maintenanceChanges(nil, nil, false); got != nil {
 		t.Fatalf("none: %q", got)

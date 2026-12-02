@@ -720,5 +720,6 @@
  "maintenance.overnight": "Une fin avant le début est celle du lendemain (22:00 à 02:00).",
  "maintenance.set": "Définir la fenêtre du groupe",
  "maintenance.none": "Le prochain état n'a pas encore de fenêtres de maintenance : tous les ordinateurs n'exécutent pas wmanager v1.1.",
- "maintenance.numbers": "L'avis dure 1 à 60 minutes, l'échéance 0 à 14 jours."
+ "maintenance.numbers": "L'avis dure 1 à 60 minutes, l'échéance 0 à 14 jours.",
+ "maintenance.sign": "Signez avec wmanager-sign v1.1 ou plus récent : un plus ancien refuse un prochain état avec des fenêtres de maintenance."
 }
