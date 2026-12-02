@@ -65,7 +65,8 @@ from `wmanager-sign add-file`. The editors:
   the first 8 characters of its id, which `wmanager-sign` asks for again.
 - **Package lists:** the common list and each group's, in a text box, checked as the payload parses them
   (`name[@version|@latest] [!noupdate] [!signer="CN"] [| choco arguments]`), with the merge's result shown per
-  computer (a group's line replaces the common one; two groups differing: the first wins, with a warning).
+  computer (a group's line replaces the common one; two groups differing: the first wins, with a warning). A
+  catalog of packages wmanager suggests (v1.1, requirement 41) adds a package's line at the end of a list.
 - **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment
   lines checked as the payload reads them, and shown as fields (run as, at, events, secrets).
 - **The library:** the items of the release's `library/`, with their summary and revision; adding one to a group

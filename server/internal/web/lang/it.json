@@ -601,5 +601,21 @@
  "company.lokibad": "Un indirizzo https:// (senza accesso né query), un utente e un token, per favore.",
  "company.lokitestfailed": "Loki non ha accettato la riga di prova: %s. Nulla è stato salvato.",
  "company.lokisaved": "Salvato: la riga di prova ha raggiunto quel Loki, e i log dei computer vanno lì da ora.",
- "company.lokicleared": "I log dei computer vanno di nuovo al Loki di questo server."
+ "company.lokicleared": "I log dei computer vanno di nuovo al Loki di questo server.",
+ "catalog.title": "Dal catalogo",
+ "catalog.help": "Pacchetti che wmanager suggerisce; non si installa nulla finché una lista non lo nomina. Aggiungi mette la riga del pacchetto in fondo a questa lista, nello stato successivo. !noupdate indica un programma che si aggiorna da solo.",
+ "catalog.kind": "Tipo",
+ "catalog.package": "Pacchetto",
+ "catalog.line": "Riga",
+ "catalog.inlist": "nella lista",
+ "catalog.add": "Aggiungi",
+ "catalog.kind.browser": "Browser",
+ "catalog.kind.office": "Ufficio",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "Posta",
+ "catalog.kind.media": "Multimedia",
+ "catalog.kind.archive": "Archivi",
+ "catalog.kind.remote": "Assistenza remota",
+ "catalog.kind.security": "Password",
+ "catalog.kind.tools": "Strumenti"
 }

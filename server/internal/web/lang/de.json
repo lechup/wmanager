@@ -601,5 +601,21 @@
  "company.lokibad": "Bitte eine https://-Adresse (ohne Anmeldung oder Abfrage), einen Benutzer und ein Token.",
  "company.lokitestfailed": "Loki hat die Testzeile nicht angenommen: %s. Nichts gespeichert.",
  "company.lokisaved": "Gespeichert: Die Testzeile hat dieses Loki erreicht, und die Logs der Computer gehen ab jetzt dorthin.",
- "company.lokicleared": "Die Logs der Computer gehen wieder an das Loki dieses Servers."
+ "company.lokicleared": "Die Logs der Computer gehen wieder an das Loki dieses Servers.",
+ "catalog.title": "Aus dem Katalog",
+ "catalog.help": "Pakete, die wmanager vorschlägt; nichts wird installiert, solange keine Liste es nennt. Hinzufügen setzt die Zeile des Pakets ans Ende dieser Liste, im nächsten Zustand. !noupdate kennzeichnet ein Programm, das sich selbst aktualisiert.",
+ "catalog.kind": "Art",
+ "catalog.package": "Paket",
+ "catalog.line": "Zeile",
+ "catalog.inlist": "in der Liste",
+ "catalog.add": "Hinzufügen",
+ "catalog.kind.browser": "Browser",
+ "catalog.kind.office": "Büro",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "E-Mail",
+ "catalog.kind.media": "Medien",
+ "catalog.kind.archive": "Archive",
+ "catalog.kind.remote": "Fernwartung",
+ "catalog.kind.security": "Passwörter",
+ "catalog.kind.tools": "Werkzeuge"
 }

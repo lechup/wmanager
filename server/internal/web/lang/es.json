@@ -601,5 +601,21 @@
  "company.lokibad": "Una dirección https:// (sin inicio de sesión ni consulta), un usuario y un token, por favor.",
  "company.lokitestfailed": "Loki no aceptó la línea de prueba: %s. No se ha guardado nada.",
  "company.lokisaved": "Guardado: la línea de prueba llegó a ese Loki, y los registros de los equipos van allí desde ahora.",
- "company.lokicleared": "Los registros de los equipos vuelven a ir al Loki de este servidor."
+ "company.lokicleared": "Los registros de los equipos vuelven a ir al Loki de este servidor.",
+ "catalog.title": "Del catálogo",
+ "catalog.help": "Paquetes que wmanager sugiere; no se instala nada hasta que una lista lo nombra. Añadir pone la línea del paquete al final de esta lista, en el siguiente estado. !noupdate marca un programa que se actualiza solo.",
+ "catalog.kind": "Tipo",
+ "catalog.package": "Paquete",
+ "catalog.line": "Línea",
+ "catalog.inlist": "en la lista",
+ "catalog.add": "Añadir",
+ "catalog.kind.browser": "Navegador",
+ "catalog.kind.office": "Ofimática",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "Correo",
+ "catalog.kind.media": "Multimedia",
+ "catalog.kind.archive": "Archivos comprimidos",
+ "catalog.kind.remote": "Asistencia remota",
+ "catalog.kind.security": "Contraseñas",
+ "catalog.kind.tools": "Herramientas"
 }

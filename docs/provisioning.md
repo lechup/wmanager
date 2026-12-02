@@ -148,8 +148,9 @@ are not in the journal, nor are `UScheduler_Oobe` entries that Windows created a
 ## Package lists
 
 The company's state holds a common list (`choco-reqs.txt`, every computer the state lists) and each group's
-(`groups/<group>/choco-reqs.txt`), edited in the panel ([Groups](groups.md)); `examples/choco-reqs.txt` is a list to
-start from. A line per package:
+(`groups/<group>/choco-reqs.txt`), edited in the panel ([Groups](groups.md)), whose catalog suggests packages with the
+flags they need (Chrome, LibreOffice, Acrobat Reader, 7-Zip, VLC, RustDesk...); nothing is installed until a list
+names it. `examples/choco-reqs.txt` is a list to start from. A line per package:
 
 ```
 googlechrome !noupdate        # install the latest, don't update (it updates itself)

@@ -2297,6 +2297,26 @@ func TestStateEditors(t *testing.T) {
 		t.Fatalf("the list saved: %q", content)
 	}
 
+	// From the catalog (requirement 41): a package's line at the end of the list, once; the list's own marked so;
+	// none that isn't the catalog's
+	owner.get(base + "/list?group=office")
+	want("the catalog", "From the catalog", "Google Chrome", "<code>googlechrome !noupdate</code>", "in the list", `name="package" value="googlechrome"`)
+	if strings.Contains(owner.last, `name="package" value="vlc"`) || strings.Contains(owner.last, `name="package" value="7zip"`) {
+		t.Fatal("a package of the list offered again")
+	}
+	post("/list/add", url.Values{"group": {"office"}, "package": {"googlechrome"}})
+	owner.get(base + "/list?group=office")
+	post("/list/add", url.Values{"group": {"office"}, "package": {"googlechrome"}})
+	n, _ = statements.NextState(context.Background(), e.panel.Store, me, acme, e.panel.draftDefaults())
+	h, _ = hex.DecodeString(n.Draft.Files["groups/office/choco-reqs.txt"])
+	if content, _ := statements.File(context.Background(), e.panel.Store, me, acme, [32]byte(h)); string(content) != "vlc\n7zip@24.8.0 !noupdate\ngooglechrome !noupdate\n" {
+		t.Fatalf("the list with the catalog's package: %q", content)
+	}
+	owner.get(base + "/list?group=office")
+	if code, _ := post("/list/add", url.Values{"group": {"office"}, "package": {"nothing"}}); code != http.StatusBadRequest {
+		t.Fatalf("a package not in the catalog: %d", code)
+	}
+
 	// Renamed: its list goes with it; removed only with its name typed
 	owner.get(base + "/groups")
 	post("/groups/rename", url.Values{"group": {"office"}, "name": {"sales"}})

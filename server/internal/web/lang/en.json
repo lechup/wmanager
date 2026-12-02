@@ -601,5 +601,21 @@
  "company.lokibad": "An https:// address (without a login or a query), a user and a token, please.",
  "company.lokitestfailed": "Loki didn't take the test line: %s. Nothing kept.",
  "company.lokisaved": "Kept: the test line reached that Loki, and the computers' logs go there from now on.",
- "company.lokicleared": "The computers' logs go to this server's Loki again."
+ "company.lokicleared": "The computers' logs go to this server's Loki again.",
+ "catalog.title": "From the catalog",
+ "catalog.help": "Packages wmanager suggests; nothing is installed until a list names it. Add puts the package's line at the end of this list, in the next state. !noupdate marks a program that updates itself.",
+ "catalog.kind": "Kind",
+ "catalog.package": "Package",
+ "catalog.line": "Line",
+ "catalog.inlist": "in the list",
+ "catalog.add": "Add",
+ "catalog.kind.browser": "Browser",
+ "catalog.kind.office": "Office",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "E-mail",
+ "catalog.kind.media": "Media",
+ "catalog.kind.archive": "Archives",
+ "catalog.kind.remote": "Remote support",
+ "catalog.kind.security": "Passwords",
+ "catalog.kind.tools": "Tools"
 }
