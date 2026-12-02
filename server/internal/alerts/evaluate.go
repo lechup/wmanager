@@ -32,7 +32,8 @@ type Facts struct {
 	Inventory   map[string]any // the parts of the newest report read; nil without a report
 	Now         map[string]any
 	// PendingSince is since when a restart is pending, as far as known: the last change of the report's
-	// updates.reboot_pending, or the first report
+	// updates.reboot_pending, or the first report; or the computer's last start (now.last_boot), when later: the
+	// reports are a day apart, so a restart and a restart needed again between two of them change nothing
 	PendingSince time.Time
 }
 
@@ -80,9 +81,16 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 			}
 		}
 	}
-	if pending, _ := section(f.Inventory, "updates")["reboot_pending"].(bool); s.On(Restart) && pending && !f.PendingSince.IsZero() &&
-		now.Sub(f.PendingSince) >= days(s.RestartDays) {
-		out = append(out, Condition{Restart, "", f.PendingSince.UTC().Format("2006-01-02")})
+	if pending, _ := section(f.Inventory, "updates")["reboot_pending"].(bool); s.On(Restart) && pending && !f.PendingSince.IsZero() {
+		since := f.PendingSince
+		if b, ok := f.Now["last_boot"].(string); ok {
+			if t, err := time.Parse(time.RFC3339, b); err == nil && t.After(since) && !t.After(now) {
+				since = t
+			}
+		}
+		if now.Sub(since) >= days(s.RestartDays) {
+			out = append(out, Condition{Restart, "", since.UTC().Format("2006-01-02")})
+		}
 	}
 	if mode, _ := section(f.Inventory, "defender")["mode"].(string); s.On(Defender) && strings.EqualFold(mode, "Normal") {
 		if age, ok := number(section(f.Now, "defender")["signature_age_days"]); ok && age > float64(s.DefenderDays) {
@@ -97,10 +105,80 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 	return out
 }
 
+// Known says whether the facts tell whether the condition of an alert of the kind and subject holds: a part the
+// newest report lacks (one the computer couldn't read: its "now" part isn't kept from before) or a value of another
+// kind tells nothing, and the alert stays open rather than end and start again with the next report. A drive or a
+// disk the report no longer has is gone: its alert ends.
+func Known(f Facts, kind, subject string) bool {
+	has := func(m map[string]any, name string) (map[string]any, bool) {
+		v, ok := m[name].(map[string]any)
+		return v, ok && v != nil
+	}
+	if kind == Off {
+		return true
+	}
+	if f.Inventory == nil {
+		return false
+	}
+	switch kind {
+	case Disk:
+		disks, ok := has(f.Now, "disks")
+		if !ok {
+			return false
+		}
+		d, there := disks[subject]
+		if !there {
+			return true
+		}
+		m, _ := d.(map[string]any)
+		_, ok1 := number(m["free_pct"])
+		_, ok2 := number(m["free_gb"])
+		return ok1 && ok2
+	case Restart:
+		_, ok := section(f.Inventory, "updates")["reboot_pending"].(bool)
+		return ok
+	case Defender:
+		mode, ok := section(f.Inventory, "defender")["mode"].(string)
+		if !ok || !strings.EqualFold(mode, "Normal") {
+			return ok
+		}
+		_, ok = number(section(f.Now, "defender")["signature_age_days"])
+		return ok
+	case Health:
+		var ok bool
+		switch k, _, _ := strings.Cut(subject, ":"); k {
+		case "wear":
+			_, ok = has(f.Now, "physical_disks")
+		case "battery":
+			_, ok = has(f.Now, "battery")
+		case "disk":
+			_, ok = has(f.Inventory, "physical_disks")
+		case "activation":
+			_, ok = section(f.Inventory, "activation")["licensed"].(bool)
+		case "certificate", "expired":
+			_, ok = has(f.Inventory, "certificates")
+		default:
+			ok = true
+		}
+		return ok
+	}
+	return true
+}
+
+// same is what an alert is matched by besides its computer and kind: its subject, but a certificate's alert is the
+// same before and after the certificate's expiry (its subject as when it started).
+func same(kind, subject string) string {
+	if of, ok := strings.CutPrefix(subject, "expired:"); ok && kind == Health {
+		return "certificate:" + of
+	}
+	return subject
+}
+
+// object is a part of a report as stored, nil when it has none (or one that isn't an object).
 func object(raw []byte) map[string]any {
 	var m map[string]any
-	if json.Unmarshal(raw, &m) != nil || m == nil {
-		return map[string]any{}
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
 	}
 	return m
 }
@@ -131,9 +209,10 @@ func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 type key struct{ computer, kind, subject string }
 
 // EvaluateCompany evaluates the company's alerts now, by its settings: an alert opens for each condition without one
-// open, an open alert ends when its condition is gone (or its kind turned off), and each run that failed since the
-// company's alerts are evaluated gets its alert, ended at once; each start and end an event. Ended alerts older than
-// Keep go. One server evaluates a company at a time.
+// open, an open alert ends when its condition is gone (not when the newest report doesn't tell, Known), its kind is
+// turned off or its computer removed, and each run that failed since the company's alerts are evaluated gets its
+// alert, ended at once; each start and end an event. Ended alerts older than Keep go. One server evaluates a company
+// at a time.
 func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var locked bool
@@ -154,8 +233,10 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 
 		// What is wrong now
 		want := map[key]Condition{}
+		facts := map[string]Facts{}
+		names := map[string]string{}
 		rows, err := tx.Query(ctx, `
-			SELECT c.id, coalesce(c.last_contact, c.enrolled_at), i.computer_id IS NOT NULL,
+			SELECT c.id, c.name, coalesce(c.last_contact, c.enrolled_at), i.computer_id IS NOT NULL, i.now->>'last_boot',
 			       i.inventory->'defender', i.now->'defender', i.now->'disks', i.inventory->'updates',
 			       i.inventory->'physical_disks', i.now->'physical_disks', i.now->'battery', i.inventory->'activation',
 			       i.inventory->'certificates',
@@ -169,11 +250,13 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		}
 		for rows.Next() {
 			var f Facts
+			var name string
 			var reported bool
+			var lastBoot *string
 			var def, defNow, disks, updates, pd, pdNow, bat, act, certs []byte
 			var pending *time.Time
-			if err := rows.Scan(&f.Computer, &f.LastContact, &reported, &def, &defNow, &disks, &updates, &pd, &pdNow, &bat, &act,
-				&certs, &pending); err != nil {
+			if err := rows.Scan(&f.Computer, &name, &f.LastContact, &reported, &lastBoot, &def, &defNow, &disks, &updates, &pd, &pdNow,
+				&bat, &act, &certs, &pending); err != nil {
 				rows.Close()
 				return err
 			}
@@ -182,12 +265,16 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 					"activation": object(act), "certificates": object(certs)}
 				f.Now = map[string]any{"defender": object(defNow), "disks": object(disks), "physical_disks": object(pdNow),
 					"battery": object(bat)}
+				if lastBoot != nil {
+					f.Now["last_boot"] = *lastBoot
+				}
 			}
 			if pending != nil {
 				f.PendingSince = *pending
 			}
+			facts[f.Computer], names[f.Computer] = f, name
 			for _, c := range Conditions(set, f, now) {
-				want[key{f.Computer, c.Kind, c.Subject}] = c
+				want[key{f.Computer, c.Kind, same(c.Kind, c.Subject)}] = c
 			}
 		}
 		rows.Close()
@@ -195,10 +282,10 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			return err
 		}
 
-		// The open alerts: those whose condition is gone end
+		// The open alerts: those whose condition is gone end, those the report doesn't tell of stay
 		open := map[key]bool{}
 		var gone []int64
-		rows, err = tx.Query(ctx, `SELECT id, computer_id, kind, subject FROM alerts
+		rows, err = tx.Query(ctx, `SELECT id, coalesce(computer_id, ''), kind, subject FROM alerts
 		                           WHERE company_id = $1 AND ended_at IS NULL AND kind <> ALL($2)`, companyID, []string{Job, Action})
 		if err != nil {
 			return err
@@ -206,11 +293,15 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		for rows.Next() {
 			var id int64
 			var k key
-			if err := rows.Scan(&id, &k.computer, &k.kind, &k.subject); err != nil {
+			var subject string
+			if err := rows.Scan(&id, &k.computer, &k.kind, &subject); err != nil {
 				rows.Close()
 				return err
 			}
-			if _, ok := want[k]; ok {
+			k.subject = same(k.kind, subject)
+			_, wanted := want[k]
+			f, there := facts[k.computer]
+			if wanted || there && set.On(k.kind) && !Known(f, k.kind, subject) {
 				open[k] = true
 			} else {
 				gone = append(gone, id)
@@ -241,11 +332,13 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 				strings.Compare(a.subject, b.subject))
 		})
 		for _, k := range starts {
+			c := want[k]
 			if _, err := tx.Exec(ctx, `
-				WITH a AS (INSERT INTO alerts (company_id, computer_id, kind, subject, detail, started_at) VALUES ($1, $2, $3, $4, $5, $6)
+				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
+				           VALUES ($1, $2, $3, $4, $5, $6, $7)
 				           ON CONFLICT (company_id, computer_id, kind, subject) WHERE ended_at IS NULL DO NOTHING RETURNING id)
-				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $6 FROM a`,
-				companyID, k.computer, k.kind, k.subject, want[k].Detail, now); err != nil {
+				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $7 FROM a`,
+				companyID, k.computer, names[k.computer], c.Kind, c.Subject, c.Detail, now); err != nil {
 				return err
 			}
 		}
@@ -258,30 +351,31 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		const why = `CASE WHEN r.exit_code IS NOT NULL THEN 'exit ' || r.exit_code WHEN r.reason <> '' THEN left(r.reason, 200) ELSE r.status END`
 		if set.On(Job) {
 			if _, err := tx.Exec(ctx, `
-				WITH a AS (INSERT INTO alerts (company_id, computer_id, kind, subject, detail, started_at, ended_at)
-				           SELECT r.company_id, r.computer_id, 'job', r.job, `+why+`, r.ended_at, r.ended_at FROM job_runs r
+				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)
+				           SELECT r.company_id, r.computer_id, c.name, 'job', r.job, `+why+`, r.ended_at, r.ended_at
+				           FROM job_runs r JOIN computers c ON c.id = r.computer_id
 				           WHERE r.company_id = $1 AND r.status IN ('failed', 'refused') AND r.ended_at >= $2
 				             AND NOT EXISTS (SELECT 1 FROM alerts x WHERE x.company_id = r.company_id AND x.computer_id = r.computer_id
 				                                                     AND x.kind = 'job' AND x.subject = r.job)
 				           ORDER BY r.ended_at, r.seq
-				           RETURNING id, started_at)
-				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, started_at FROM a ORDER BY id`,
-				companyID, from); err != nil {
+				           RETURNING id)
+				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $3 FROM a ORDER BY id`,
+				companyID, from, now); err != nil {
 				return err
 			}
 		}
 		if set.On(Action) {
 			if _, err := tx.Exec(ctx, `
-				WITH a AS (INSERT INTO alerts (company_id, computer_id, kind, subject, detail, started_at, ended_at)
-				           SELECT r.company_id, r.computer_id, 'action', r.id, r.action || ': ' || `+why+`, r.ended_at, r.ended_at
-				           FROM action_runs r
+				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)
+				           SELECT r.company_id, r.computer_id, c.name, 'action', r.id, r.action || ': ' || `+why+`, r.ended_at, r.ended_at
+				           FROM action_runs r JOIN computers c ON c.id = r.computer_id
 				           WHERE r.company_id = $1 AND r.status IN ('failed', 'refused') AND r.ended_at >= $2
 				             AND NOT EXISTS (SELECT 1 FROM alerts x WHERE x.company_id = r.company_id AND x.computer_id = r.computer_id
 				                                                     AND x.kind = 'action' AND x.subject = r.id)
 				           ORDER BY r.ended_at, r.seq
-				           RETURNING id, started_at)
-				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, started_at FROM a ORDER BY id`,
-				companyID, from); err != nil {
+				           RETURNING id)
+				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $3 FROM a ORDER BY id`,
+				companyID, from, now); err != nil {
 				return err
 			}
 		}

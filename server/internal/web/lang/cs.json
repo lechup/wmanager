@@ -661,5 +661,6 @@
  "alerts.k.defender": "Signatury Defenderu starší než",
  "alerts.k.health": "Stav hardwaru: disk vadný nebo opotřebený, slabá baterie, Windows neaktivovaný, končící certifikát",
  "alerts.k.job": "Jednorázová úloha, která selhala nebo byla odmítnuta",
- "alerts.k.action": "Akce, která selhala nebo byla odmítnuta"
+ "alerts.k.action": "Akce, která selhala nebo byla odmítnuta",
+ "alerts.removed": "odebrán"
 }

@@ -661,5 +661,6 @@
  "alerts.k.defender": "Firmas de Defender con más de",
  "alerts.k.health": "Estado del hardware: un disco dañado o desgastado, una batería débil, Windows sin activar, un certificado que caduca",
  "alerts.k.job": "Un trabajo único que falló o fue rechazado",
- "alerts.k.action": "Una acción que falló o fue rechazada"
+ "alerts.k.action": "Una acción que falló o fue rechazada",
+ "alerts.removed": "eliminado"
 }

@@ -661,5 +661,6 @@
  "alerts.k.defender": "Defenders Signaturen älter als",
  "alerts.k.health": "Hardware-Zustand: ein Datenträger nicht gesund oder abgenutzt, ein schwacher Akku, Windows nicht aktiviert, ein ablaufendes Zertifikat",
  "alerts.k.job": "Ein einzelner Auftrag, der fehlschlug oder abgelehnt wurde",
- "alerts.k.action": "Eine Aktion, die fehlschlug oder abgelehnt wurde"
+ "alerts.k.action": "Eine Aktion, die fehlschlug oder abgelehnt wurde",
+ "alerts.removed": "entfernt"
 }

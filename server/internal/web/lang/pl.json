@@ -661,5 +661,6 @@
  "alerts.k.defender": "Sygnatury Defendera starsze niż",
  "alerts.k.health": "Stan sprzętu: dysk niesprawny lub zużyty, słaba bateria, Windows nieaktywowany, wygasający certyfikat",
  "alerts.k.job": "Zadanie jednorazowe, które się nie powiodło lub zostało odrzucone",
- "alerts.k.action": "Akcja, która się nie powiodła lub została odrzucona"
+ "alerts.k.action": "Akcja, która się nie powiodła lub została odrzucona",
+ "alerts.removed": "usunięty"
 }

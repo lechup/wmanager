@@ -661,5 +661,6 @@
  "alerts.k.defender": "Semnăturile Defender mai vechi de",
  "alerts.k.health": "Starea hardware: un disc defect sau uzat, o baterie slabă, Windows neactivat, un certificat care expiră",
  "alerts.k.job": "O sarcină unică eșuată sau refuzată",
- "alerts.k.action": "O acțiune eșuată sau refuzată"
+ "alerts.k.action": "O acțiune eșuată sau refuzată",
+ "alerts.removed": "eliminat"
 }

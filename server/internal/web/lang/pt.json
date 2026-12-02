@@ -661,5 +661,6 @@
  "alerts.k.defender": "Assinaturas do Defender com mais de",
  "alerts.k.health": "Estado do hardware: um disco avariado ou gasto, uma bateria fraca, Windows não ativado, um certificado a expirar",
  "alerts.k.job": "Uma tarefa única que falhou ou foi recusada",
- "alerts.k.action": "Uma ação que falhou ou foi recusada"
+ "alerts.k.action": "Uma ação que falhou ou foi recusada",
+ "alerts.removed": "removido"
 }

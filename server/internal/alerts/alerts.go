@@ -72,7 +72,7 @@ func (s *Settings) Check() error {
 		!in(s.DefenderDays, 1, 90) {
 		return ErrBadSettings
 	}
-	var kinds []string
+	kinds := []string{} // none on: kept as none, not as NULL
 	for _, k := range Kinds {
 		if slices.Contains(s.Kinds, k) {
 			kinds = append(kinds, k)
@@ -154,7 +154,7 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 	})
 }
 
-// Alert is one alert: of which computer, its kind, what of the computer it is about (a drive, a health issue's kind
+// Alert is one alert: of which computer ("" once it was removed) and its name, its kind, what of the computer it is about (a drive, a health issue's kind
 // and what of, a job, an action's run; "" for the computer), its value when it started, and when it started and
 // ended (nil while open).
 type Alert struct {
@@ -175,8 +175,8 @@ func (a Alert) HealthKind() string { k, _, _ := strings.Cut(a.Subject, ":"); ret
 func (a Alert) HealthOf() string { _, of, _ := strings.Cut(a.Subject, ":"); return of }
 
 // List is the company's open alerts, and those that ended since the time (at most max of them, the newest), of the
-// computers may chooses (those a person may see the data of), for one of its members; by computer and kind, the
-// ended ones newest first.
+// computers may chooses (those a person may see the data of; "" a computer removed since), for one of its members;
+// by computer and kind, the ended ones newest first.
 func List(ctx context.Context, s *store.Store, accountID, companyID string, may func(computer string) bool, endedSince time.Time,
 	max int) (open, ended []Alert, err error) {
 	err = s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
@@ -201,8 +201,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, may 
 			}
 			return out, rows.Err()
 		}
-		const cols = `a.id, a.computer_id, c.name, a.kind, a.subject, a.detail, a.started_at, a.ended_at
-		              FROM alerts a JOIN computers c ON c.id = a.computer_id AND c.company_id = a.company_id`
+		const cols = `a.id, coalesce(a.computer_id, ''), a.computer_name, a.kind, a.subject, a.detail, a.started_at, a.ended_at
+		              FROM alerts a`
 		if open, err = scan(`SELECT `+cols+` WHERE a.company_id = $1 AND a.ended_at IS NULL`, companyID); err != nil {
 			return err
 		}

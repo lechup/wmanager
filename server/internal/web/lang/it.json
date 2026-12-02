@@ -661,5 +661,6 @@
  "alerts.k.defender": "Firme di Defender più vecchie di",
  "alerts.k.health": "Stato dell'hardware: un disco guasto o usurato, una batteria debole, Windows non attivato, un certificato in scadenza",
  "alerts.k.job": "Un lavoro singolo fallito o rifiutato",
- "alerts.k.action": "Un'azione fallita o rifiutata"
+ "alerts.k.action": "Un'azione fallita o rifiutata",
+ "alerts.removed": "rimosso"
 }

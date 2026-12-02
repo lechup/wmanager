@@ -661,5 +661,6 @@
  "alerts.k.defender": "Defender's signatures older than",
  "alerts.k.health": "Hardware health: a disk not healthy or worn, a weak battery, Windows not activated, a certificate expiring",
  "alerts.k.job": "A single job that failed or was refused",
- "alerts.k.action": "An action that failed or was refused"
+ "alerts.k.action": "An action that failed or was refused",
+ "alerts.removed": "removed"
 }

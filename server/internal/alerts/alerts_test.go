@@ -3,6 +3,7 @@ package alerts_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,35 @@ func TestConditions(t *testing.T) {
 	if got := alerts.Conditions(alerts.Defaults(), f, now); len(got) != 2 {
 		t.Fatalf("another antivirus, no restart pending: %v", got)
 	}
+	f = report()
+	f.Now["last_boot"] = now.Add(-2 * 24 * time.Hour).Format(time.RFC3339)
+	if got := alerts.Conditions(alerts.Defaults(), f, now); slices.ContainsFunc(got, func(c alerts.Condition) bool { return c.Kind == alerts.Restart }) {
+		t.Fatalf("restarted 2 days ago, pending again: %v", got)
+	}
+	f.Now["last_boot"] = now.Add(-9 * 24 * time.Hour).Format(time.RFC3339)
+	if got := alerts.Conditions(alerts.Defaults(), f, now); !slices.Contains(got, alerts.Condition{alerts.Restart, "", "2026-11-24"}) {
+		t.Fatalf("restarted before it was pending: %v", got)
+	}
+	// What the report tells of: a part it lacks, or a value of another kind, nothing; a drive gone, its end
+	f = report()
+	for _, c := range []struct {
+		kind, subject string
+		want          bool
+	}{{alerts.Off, "", true}, {alerts.Disk, "C:", true}, {alerts.Disk, "Z:", true}, {alerts.Disk, "F:", false},
+		{alerts.Restart, "", true}, {alerts.Defender, "", true}, {alerts.Health, "activation:", true},
+		{alerts.Health, "battery:", false}, {alerts.Health, "wear:Disk0", false}, {alerts.Health, "disk:Disk0", true}} {
+		if got := alerts.Known(f, c.kind, c.subject); got != c.want {
+			t.Errorf("known %s %s: %v", c.kind, c.subject, got)
+		}
+	}
+	f.Now = map[string]any{"defender": map[string]any{"signature_age_days": nil}}
+	if alerts.Known(f, alerts.Disk, "C:") || alerts.Known(f, alerts.Defender, "") || alerts.Known(alerts.Facts{}, alerts.Restart, "") {
+		t.Error("no disks, Defender's age none, no report: known")
+	}
+	f.Inventory["defender"] = map[string]any{"mode": "Passive mode"}
+	if !alerts.Known(f, alerts.Defender, "") {
+		t.Error("another antivirus: known")
+	}
 	set := alerts.Defaults()
 	set.Kinds = []string{alerts.Off}
 	if got := alerts.Conditions(set, report(), now); len(got) != 0 {
@@ -72,6 +102,10 @@ func TestConditions(t *testing.T) {
 		t.Fatalf("without a report: %v", got)
 	}
 	set = alerts.Defaults()
+	set.Kinds = nil
+	if err := set.Check(); err != nil || set.Kinds == nil || len(set.Kinds) != 0 {
+		t.Fatalf("none on: %#v %v", set.Kinds, err)
+	}
 	set.Kinds = []string{alerts.Action, alerts.Off, alerts.Off}
 	if err := set.Check(); err != nil || !slices.Equal(set.Kinds, []string{alerts.Off, alerts.Action}) {
 		t.Fatalf("the kinds in order, each once: %v %v", set.Kinds, err)
@@ -177,6 +211,28 @@ func TestEvaluate(t *testing.T) {
 	if err := alerts.Evaluate(ctx, s, now.Add(time.Minute)); err != nil || events() != 3 || len(open()) != 3 {
 		t.Fatalf("again: %v %d", err, events())
 	}
+	// A report without the disks' part (the computer couldn't read it): the drive's alert stays open
+	g, err := inventory.Parse([]byte(`{"version":1,"inventory":{"updates":{"reboot_pending":true}},"now":{},"errors":{"disks":"WMI"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.Take(ctx, s, computers.Computer{ID: pcA, Company: acme, Name: "x"}, g, now.Add(2*time.Minute), time.Nanosecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := alerts.Evaluate(ctx, s, now.Add(3*time.Minute)); err != nil || events() != 3 || len(open()) != 3 {
+		t.Fatalf("nothing told of the disks: %v %d %q", err, events(), open())
+	}
+	// A member's transaction neither changes nor removes alerts or settings (the server's own work)
+	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
+		for _, sql := range []string{`DELETE FROM alerts`, `UPDATE alerts SET detail = 'x'`, `DELETE FROM alert_settings`} {
+			if tag, err := tx.Exec(ctx, sql); err != nil || tag.RowsAffected() != 0 {
+				return fmt.Errorf("%s: %v %v", sql, tag, err)
+			}
+		}
+		return nil
+	}); err != nil || len(open()) != 3 {
+		t.Fatalf("a member's writes: %v", err)
+	}
 
 	// Space freed and restarted: those end; a job and an action fail, a job is refused, a job is done
 	later := now.Add(10 * time.Minute)
@@ -243,6 +299,18 @@ func TestEvaluate(t *testing.T) {
 		t.Fatalf("off turned off: %v %q %d", err, open(), events())
 	}
 
+	// None on: kept as none
+	if err := alerts.SetSettings(ctx, s, admin, acme, alerts.Settings{OffDays: 3, DiskPct: 10, DiskGB: 15, RestartDays: 7, DefenderDays: 3},
+		later); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := alerts.SettingsOf(ctx, s, person, acme); err != nil || got.Kinds == nil || len(got.Kinds) != 0 {
+		t.Fatalf("none on: %#v %v", got.Kinds, err)
+	}
+	if err := alerts.SetSettings(ctx, s, admin, acme, set, later); err != nil {
+		t.Fatal(err)
+	}
+
 	// A member sees the alerts of the computers chosen; another account none
 	if _, ended, err := alerts.List(ctx, s, person, acme, func(c string) bool { return c == pcB }, now, 100); err != nil || len(ended) != 3 {
 		t.Fatalf("OFFICE-02's: %d %v", len(ended), err)
@@ -268,5 +336,84 @@ func TestEvaluate(t *testing.T) {
 	}
 	if _, e, err := alerts.List(ctx, s, admin, acme, all, time.Time{}, 100); err != nil || len(e) != 0 {
 		t.Fatalf("kept %d: %v", len(e), err)
+	}
+}
+
+// A certificate's alert stays the same one past the certificate's expiry; a computer removed ends its open alerts
+// (an event each, for the sending), kept under its name for the administrators.
+func TestCertificateAndRemoved(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("c", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'OFFICE-09', $3)`,
+			pc, acme, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := inventory.Parse([]byte(`{"version":1,"inventory":{"certificates":{"AB12":{"subject":"CN=vpn","not_after":"` +
+		now.Add(10*24*time.Hour).Format(time.RFC3339) + `"}}},"now":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.Take(ctx, s, computers.Computer{ID: pc, Company: acme, Name: "x"}, g, now, time.Nanosecond); err != nil {
+		t.Fatal(err)
+	}
+	all := func(string) bool { return true }
+	list := func(at time.Time) (open, ended []alerts.Alert) {
+		t.Helper()
+		if err := alerts.Evaluate(ctx, s, at); err != nil {
+			t.Fatal(err)
+		}
+		open, ended, err := alerts.List(ctx, s, admin, acme, all, now.Add(-time.Hour), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return open, ended
+	}
+	open, _ := list(now.Add(time.Minute))
+	if len(open) != 1 || open[0].Subject != "certificate:CN=vpn" {
+		t.Fatalf("expiring: %+v", open)
+	}
+	// Past its expiry (the computer still seen): the same alert
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET last_contact = $1`, now.Add(11*24*time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if open2, ended := list(now.Add(11 * 24 * time.Hour)); len(open2) != 1 || open2[0].ID != open[0].ID || len(ended) != 0 {
+		t.Fatalf("expired: %+v %+v", open2, ended)
+	}
+	// Removed: its alert ends, kept under its name
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM computers WHERE id = $1`, pc)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	open3, ended := list(now.Add(11*24*time.Hour + time.Minute))
+	if len(open3) != 0 || len(ended) != 1 || ended[0].Computer != "" || ended[0].ComputerName != "OFFICE-09" {
+		t.Fatalf("removed: %+v %+v", open3, ended)
+	}
+	var n int
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM alert_events WHERE ended`).Scan(&n)
+	}); err != nil || n != 1 {
+		t.Fatalf("its end: %d %v", n, err)
+	}
+	if _, ended, err := alerts.List(ctx, s, admin, acme, func(c string) bool { return c != "" }, now.Add(-time.Hour), 100); err != nil || len(ended) != 0 {
+		t.Fatalf("a person's: %d %v", len(ended), err)
 	}
 }

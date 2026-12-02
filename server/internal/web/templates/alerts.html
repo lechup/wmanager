@@ -8,14 +8,14 @@
 {{if .Open}}
 <table>
   <thead><tr><th>{{t "company.computer"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th></tr></thead>
-  <tbody>{{range .Open}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a></td><td class="error">{{template "alert" .}}</td><td>{{time .StartedAt}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Open}}<tr><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a>{{else}}{{.ComputerName}}{{end}}</td><td class="error">{{template "alert" .}}</td><td>{{time .StartedAt}}</td></tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "alerts.noopen"}}</p>{{end}}
 <h2>{{t "alerts.ended"}}</h2>
 {{if .Ended}}
 <table>
   <thead><tr><th>{{t "company.computer"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th><th>{{t "alerts.until"}}</th></tr></thead>
-  <tbody>{{range .Ended}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a></td><td>{{template "alert" .}}{{if eq .Kind "job"}} <a href="/c/{{$id}}/jobs/{{.Subject}}">›</a>{{end}}</td><td>{{time .StartedAt}}</td><td>{{if .EndedAt}}{{time .EndedAt}}{{end}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Ended}}<tr><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a>{{else}}{{.ComputerName}} <span class="muted">({{t "alerts.removed"}})</span>{{end}}</td><td>{{template "alert" .}}{{if eq .Kind "job"}} <a href="/c/{{$id}}/jobs/{{.Subject}}">›</a>{{end}}</td><td>{{time .StartedAt}}</td><td>{{if .EndedAt}}{{time .EndedAt}}{{end}}</td></tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "alerts.noended"}}</p>{{end}}
 {{if .IsAdmin}}

@@ -661,5 +661,6 @@
  "alerts.k.defender": "Signatures de Defender plus vieilles que",
  "alerts.k.health": "Santé du matériel : un disque défaillant ou usé, une batterie faible, Windows non activé, un certificat qui expire",
  "alerts.k.job": "Une tâche unique qui a échoué ou a été refusée",
- "alerts.k.action": "Une action qui a échoué ou a été refusée"
+ "alerts.k.action": "Une action qui a échoué ou a été refusée",
+ "alerts.removed": "retiré"
 }

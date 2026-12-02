@@ -661,5 +661,6 @@
  "alerts.k.defender": "Handtekeningen van Defender ouder dan",
  "alerts.k.health": "Gezondheid van de hardware: een schijf niet gezond of versleten, een zwakke accu, Windows niet geactiveerd, een certificaat dat verloopt",
  "alerts.k.job": "Een losse taak die mislukte of werd geweigerd",
- "alerts.k.action": "Een actie die mislukte of werd geweigerd"
+ "alerts.k.action": "Een actie die mislukte of werd geweigerd",
+ "alerts.removed": "verwijderd"
 }

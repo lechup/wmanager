@@ -191,14 +191,16 @@ settings:
 | --- | --- | --- |
 | a computer not seen | its last contact (or its enrollment) is that old | 3 days |
 | low disk space | a drive with less free than both thresholds, in the newest inventory | 10 %, 15 GB |
-| a restart pending | the inventory says a restart is pending, and has said so that long (since that value last changed, or the first report) | 7 days |
+| a restart pending | the inventory says a restart is pending, and has said so that long (since that value last changed, or the first report, or the computer's last start when later) | 7 days |
 | Defender's signatures | older than that, when Defender is the antivirus (its mode normal, not passive) | 3 days |
 | hardware health | each issue of the health the panel shows ([37](v1.1.md#37-hardware-health): a disk not healthy or worn, a battery under 50 %, Windows not activated, a certificate expiring within 30 days or expired) | on |
 | a single job, an action | a run that failed or was refused since the company's alerts are evaluated (not one that expired or was stopped) | on |
 
 An alert opens once, with its value then (the free space, the date, the days, the exit code or the reason), and ends
-when what it is about is right again, or its kind is turned off; a run that failed is an alert that starts and ends at
-once. Each start and end is an event, for the sending (next: e-mail and webhooks, [its design](v1.1.md#13-alerts)).
+when what it is about is right again, its kind is turned off, or its computer is removed (kept under its name); a run
+that failed is an alert that starts and ends at once. A report that doesn't tell (a part the computer couldn't read)
+leaves an alert open, and a certificate's alert stays the one alert past the certificate's expiry (it ends when the
+certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending (next: e-mail and webhooks, [its design](v1.1.md#13-alerts)).
 Ended alerts are kept 90 days. The company's page says how many are open, its "Alerts" page lists them and those
 ended in the last 30 days, a computer's page its own; a person sees those of the computers they may see the data of
 ([People's rights](#peoples-rights-in-the-panel)). The company's administrators set which alerts and their

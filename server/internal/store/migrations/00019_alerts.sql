@@ -20,7 +20,8 @@ CREATE TABLE alert_settings (
 CREATE TABLE alerts (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     company_id  uuid NOT NULL REFERENCES companies ON DELETE CASCADE,
-    computer_id text NOT NULL REFERENCES computers ON DELETE CASCADE,
+    computer_id text REFERENCES computers ON DELETE SET NULL,   -- none once the computer is removed: its alerts end
+    computer_name text NOT NULL,              -- its name when the alert started
     kind        text NOT NULL,
     subject     text NOT NULL DEFAULT '',   -- what of the computer: a drive, a health issue, a job, an action's run
     detail      text NOT NULL DEFAULT '',   -- its value when it started: free space, a date, days, an exit code
@@ -48,15 +49,16 @@ CREATE TABLE alert_marks (
 );
 
 -- The company's members read its settings and alerts (the panel shows a person those of the computers they may see
--- the data of); the server writes them, the settings after its check that an administrator asked. The events and
--- the marks are the server's own.
+-- the data of); only the server writes them, the settings after its check that an administrator asked. The events
+-- and the marks are the server's own.
 ALTER TABLE alert_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_settings FORCE ROW LEVEL SECURITY;
-CREATE POLICY alert_settings_member ON alert_settings TO wmanager_runtime
-    USING (wm_member(company_id)) WITH CHECK (wm_system());
+CREATE POLICY alert_settings_read ON alert_settings FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
+CREATE POLICY alert_settings_system ON alert_settings TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 ALTER TABLE alerts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alerts FORCE ROW LEVEL SECURITY;
-CREATE POLICY alerts_member ON alerts TO wmanager_runtime USING (wm_member(company_id)) WITH CHECK (wm_system());
+CREATE POLICY alerts_read ON alerts FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
+CREATE POLICY alerts_system ON alerts TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 ALTER TABLE alert_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_events FORCE ROW LEVEL SECURITY;
 CREATE POLICY alert_events_system ON alert_events TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
