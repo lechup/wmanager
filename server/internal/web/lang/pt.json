@@ -701,7 +701,7 @@
  "alerts.err.timeout": "o recetor não respondeu a tempo",
  "alerts.err.connect": "não foi possível contactar o recetor",
  "maintenance.title": "Janelas de manutenção",
- "maintenance.intro": "Quando os computadores podem ser incomodados: na sua janela, um computador instala as atualizações do Windows e reinicia quando precisa, após um aviso que o utilizador com sessão iniciada pode adiar até ao prazo. Um computador sem janela dos seus grupos tem a da empresa.",
+ "maintenance.intro": "Quando os computadores podem ser incomodados: na sua janela, um computador reinicia quando precisa, após um aviso que o utilizador com sessão iniciada pode adiar até ao prazo, e instala as atualizações do Windows quando estão ativadas abaixo. Um computador sem janela dos seus grupos tem a da empresa.",
  "maintenance.notyet": "Disponível quando cada computador executar o wmanager v1.1 (um agente v1.0 recusaria um estado com elas): ainda não %d de %d computadores.",
  "maintenance.old": "%d de %d computadores têm um agente v1.0, que recusa um estado com janelas de manutenção: mantêm o seu estado até executarem v1.1.",
  "maintenance.restart": "Reinício",

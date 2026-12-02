@@ -701,7 +701,7 @@
  "alerts.err.timeout": "el receptor no respondió a tiempo",
  "alerts.err.connect": "no se pudo contactar con el receptor",
  "maintenance.title": "Ventanas de mantenimiento",
- "maintenance.intro": "Cuándo se puede molestar a los equipos: en su ventana, un equipo instala las actualizaciones de Windows y se reinicia cuando lo necesita, tras un aviso que el usuario conectado puede aplazar hasta el plazo. Un equipo sin ventana de sus grupos tiene la de la empresa.",
+ "maintenance.intro": "Cuándo se puede molestar a los equipos: en su ventana, un equipo se reinicia cuando lo necesita, tras un aviso que el usuario conectado puede aplazar hasta el plazo, e instala las actualizaciones de Windows cuando están activadas abajo. Un equipo sin ventana de sus grupos tiene la de la empresa.",
  "maintenance.notyet": "Disponible cuando todos los equipos ejecuten wmanager v1.1 (un agente v1.0 rechazaría un estado con ellas): aún no %d de %d equipos.",
  "maintenance.old": "%d de %d equipos tienen un agente v1.0, que rechaza un estado con ventanas de mantenimiento: conservan su estado hasta ejecutar v1.1.",
  "maintenance.restart": "Reinicio",

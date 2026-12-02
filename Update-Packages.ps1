@@ -142,8 +142,9 @@ try {
         # Failed scripts run again after 20 hours, as in the hourly task (with a daily update, retrying at every
         # run would mean twice a day), and not at sign-in
         $null = Invoke-WmStep 'step.group_scripts' { Invoke-WmGroupScripts -Config $config -RetryFailedAfterHours 20 }
-        # Windows' updates, in the computer's maintenance window when the state says so (v1.1, requirement 15)
-        $null = Invoke-WmStep 'step.windows_updates' { Invoke-WmWindowsUpdates -Config $config }
+        # Windows' updates, in the computer's maintenance window when the state says so (v1.1, requirement 15): from
+        # the scheduled update only (its time limit is theirs), not from the retry at a sign-in
+        if (-not $OnlyIfPending) { $null = Invoke-WmStep 'step.windows_updates' { Invoke-WmWindowsUpdates -Config $config } }
         $null = Invoke-WmStep 'step.schedule' { Update-WmTaskSchedule -Config $config }
         # The state's default browser may change
         $null = Invoke-WmStep 'step.default_browser' { Set-WmDefaultBrowser -Config $config }

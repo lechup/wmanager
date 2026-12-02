@@ -701,7 +701,7 @@
  "alerts.err.timeout": "destinatarul nu a răspuns la timp",
  "alerts.err.connect": "destinatarul nu a putut fi contactat",
  "maintenance.title": "Ferestre de mentenanță",
- "maintenance.intro": "Când pot fi deranjate calculatoarele: în fereastra sa, un calculator instalează actualizările Windows și repornește când are nevoie, după o anunțare pe care utilizatorul conectat o poate amâna până la termen. Un calculator fără fereastră a grupurilor sale o are pe a firmei.",
+ "maintenance.intro": "Când pot fi deranjate calculatoarele: în fereastra sa, un calculator repornește când are nevoie, după o anunțare pe care utilizatorul conectat o poate amâna până la termen, și instalează actualizările Windows când sunt activate mai jos. Un calculator fără fereastră a grupurilor sale o are pe a firmei.",
  "maintenance.notyet": "Disponibil când fiecare calculator rulează wmanager v1.1 (un agent v1.0 ar refuza o stare cu ele): încă nu %d din %d calculatoare.",
  "maintenance.old": "%d din %d calculatoare au un agent v1.0, care refuză o stare cu ferestre de mentenanță: își păstrează starea până rulează v1.1.",
  "maintenance.restart": "Repornire",

@@ -701,7 +701,7 @@
  "alerts.err.timeout": "de ontvanger antwoordde niet op tijd",
  "alerts.err.connect": "de ontvanger was niet bereikbaar",
  "maintenance.title": "Onderhoudsvensters",
- "maintenance.intro": "Wanneer de computers gestoord mogen worden: in zijn venster installeert een computer Windows-updates en herstart als het nodig is, na een aankondiging die de aangemelde gebruiker tot de deadline kan uitstellen. Een computer zonder venster van zijn groepen heeft dat van het bedrijf.",
+ "maintenance.intro": "Wanneer de computers gestoord mogen worden: in zijn venster herstart een computer als het nodig is, na een aankondiging die de aangemelde gebruiker tot de deadline kan uitstellen, en installeert Windows-updates als die hieronder aan staan. Een computer zonder venster van zijn groepen heeft dat van het bedrijf.",
  "maintenance.notyet": "Beschikbaar zodra elke computer wmanager v1.1 draait (een agent van v1.0 zou een staat ermee weigeren): %d van %d computers nog niet.",
  "maintenance.old": "%d van %d computers hebben een agent van v1.0, die een staat met onderhoudsvensters weigert: ze houden hun staat tot ze v1.1 draaien.",
  "maintenance.restart": "Herstart",

@@ -129,6 +129,15 @@ Describe 'Install-WmWindowsUpdates' {
         @($r.Failed) | Should -Be @('Not downloaded', 'Defender')
         $r.RebootRequired | Should -BeTrue
     }
+    It 'leaves them downloaded for the next window when its window went by while they downloaded' {
+        $a = New-Installable 'Cumulative'
+        $gone = [pscustomobject]@{ days = @(); start = '18:00'; end = '22:00' }
+        $r = Install-WmWindowsUpdates -Session (New-FakeSession -Updates @($a) -Codes @(2)) -Window $gone
+        $a.IsDownloaded | Should -BeTrue
+        $r.Later | Should -BeTrue
+        @($r.Installed).Count | Should -Be 0
+        @($r.Failed).Count | Should -Be 0
+    }
     It 'installs drivers when asked, and nothing when none is wanted' {
         $d = New-Installable 'A driver' $driver
         $r = Install-WmWindowsUpdates -Session (New-FakeSession -Updates @($d) -Codes @(2)) -Drivers
@@ -160,5 +169,18 @@ Describe 'Invoke-WmWindowsUpdates' {
         Should -Invoke Install-WmWindowsUpdates -Times 1 -Exactly -ParameterFilter { $Drivers }
         $script:logged | Should -Contain 'update.windows_updates_installed'
         $script:WmWindowsNeedsReboot | Should -BeTrue
+    }
+}
+
+Describe 'Test-WmUpdateDriversOn' {
+    It 'reads the maintenance the last update kept: drivers only with the updates; none or bad: no' {
+        $script:WmAgentSettingsFile = Join-Path $TestDrive 'agent-settings.json'
+        Test-WmUpdateDriversOn | Should -BeFalse
+        Set-Content $script:WmAgentSettingsFile '{"wm_maintenance":{"install_updates":true,"update_drivers":true}}'
+        Test-WmUpdateDriversOn | Should -BeTrue
+        Set-Content $script:WmAgentSettingsFile '{"wm_maintenance":{"update_drivers":true}}'
+        Test-WmUpdateDriversOn | Should -BeFalse
+        Set-Content $script:WmAgentSettingsFile '{not json'
+        Test-WmUpdateDriversOn | Should -BeFalse
     }
 }

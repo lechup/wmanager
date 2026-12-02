@@ -701,7 +701,7 @@
  "alerts.err.timeout": "le destinataire n'a pas répondu à temps",
  "alerts.err.connect": "le destinataire n'a pas pu être joint",
  "maintenance.title": "Fenêtres de maintenance",
- "maintenance.intro": "Quand les ordinateurs peuvent être dérangés : dans sa fenêtre, un ordinateur installe les mises à jour de Windows et redémarre quand il le faut, après un avis que l'utilisateur connecté peut reporter jusqu'à l'échéance. Un ordinateur sans fenêtre de ses groupes a celle de l'entreprise.",
+ "maintenance.intro": "Quand les ordinateurs peuvent être dérangés : dans sa fenêtre, un ordinateur redémarre quand il le faut, après un avis que l'utilisateur connecté peut reporter jusqu'à l'échéance, et installe les mises à jour de Windows quand elles sont activées ci-dessous. Un ordinateur sans fenêtre de ses groupes a celle de l'entreprise.",
  "maintenance.notyet": "Proposé dès que chaque ordinateur exécute wmanager v1.1 (un agent v1.0 refuserait un état qui en contient) : %d ordinateurs sur %d pas encore.",
  "maintenance.old": "%d ordinateurs sur %d ont un agent v1.0, qui refuse un état avec des fenêtres de maintenance : ils gardent leur état jusqu'à exécuter v1.1.",
  "maintenance.restart": "Redémarrage",

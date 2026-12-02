@@ -29,6 +29,8 @@ type fakeRunner struct {
 	out  []string
 	code int
 	file []byte // left where a run may leave one (JobRun.File)
+	// during is called while a run runs (nil: nothing)
+	during func()
 }
 
 func (f *fakeRunner) Run(ctx context.Context, r JobRun, out func(string)) (*int, error) {
@@ -37,7 +39,11 @@ func (f *fakeRunner) Run(ctx context.Context, r JobRun, out func(string)) (*int,
 	lines := f.out
 	code := f.code
 	file := f.file
+	during := f.during
 	f.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	if file != nil && r.File != "" {
 		if err := os.WriteFile(r.File, file, 0o600); err != nil {
 			return nil, err

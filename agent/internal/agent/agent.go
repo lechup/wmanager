@@ -189,7 +189,7 @@ func (a *Agent) JobsRunning() bool {
 	}
 	a.jobs.mu.Lock()
 	defer a.jobs.mu.Unlock()
-	return len(a.jobs.running) > 0
+	return len(a.jobs.running) > 0 || a.jobs.actionsRunning > 0
 }
 
 // Maintenance is the held state's maintenance for this computer: its window and the restart's rule (nil for a state

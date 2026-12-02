@@ -103,13 +103,15 @@ function New-WmUpdateCollection { Write-Output -NoEnumerate (New-Object -ComObje
 # Searches Windows Update now and installs what wmanager installs (Test-WmUpdateWanted; -Drivers: drivers too):
 # their licences accepted, downloaded, installed. What happened: how many it found to install, the titles installed
 # and failed, and whether Windows needs a restart for them. -Session: Windows Update's session (tests give another).
+# With -Window, checked again once downloaded: a window gone by while they downloaded leaves them, downloaded, for the
+# next (Later); an install begun goes on to its end (Windows' own isn't cut short).
 function Install-WmWindowsUpdates {
-    param([switch]$Drivers, $Session = $null)
+    param([switch]$Drivers, $Window = $null, $Session = $null)
     if (-not $Session) { $Session = New-Object -ComObject Microsoft.Update.Session }
     $searcher = $Session.CreateUpdateSearcher()
     $searcher.Online = $true
     $found = @($searcher.Search('IsInstalled=0 and IsHidden=0').Updates | Where-Object { Test-WmUpdateWanted $_ -Drivers:$Drivers })
-    $out = [pscustomobject]@{ Found = $found.Count; Installed = @(); Failed = @(); RebootRequired = $false }
+    $out = [pscustomobject]@{ Found = $found.Count; Installed = @(); Failed = @(); RebootRequired = $false; Later = $false }
     if ($found.Count -eq 0) { return $out }
     $coll = New-WmUpdateCollection
     foreach ($u in $found) {
@@ -126,6 +128,10 @@ function Install-WmWindowsUpdates {
     }
     $out.Failed = $notDownloaded
     if ($ready.Count -eq 0) { return $out }
+    if ($Window -and -not (Test-WmInWindow -Window $Window)) {
+        $out.Later = $true
+        return $out
+    }
     $installer = $Session.CreateUpdateInstaller()
     $installer.Updates = $ready
     $result = $installer.Install()
@@ -149,12 +155,23 @@ function Invoke-WmWindowsUpdates {
         Write-WmLog -Key 'update.windows_updates_later'
         return
     }
-    $r = Install-WmWindowsUpdates -Drivers:([bool](Get-WmSetting $Config 'WindowsUpdateDrivers' $false))
+    $window = Get-WmSetting $Config 'MaintenanceWindow' $null
+    $r = Install-WmWindowsUpdates -Drivers:([bool](Get-WmSetting $Config 'WindowsUpdateDrivers' $false)) -Window $window
     if ($r.Found -eq 0) {
         Write-WmLog -Key 'update.windows_updates_none'
         return
     }
     if (@($r.Installed).Count) { Write-WmLog -Key 'update.windows_updates_installed' -Arguments @(@($r.Installed).Count, (@($r.Installed) -join '; ')) }
     if (@($r.Failed).Count) { Write-WmLog -Key 'update.windows_updates_failed' -Arguments @(@($r.Failed).Count, (@($r.Failed) -join '; ')) -Level error }
+    if ($r.Later) { Write-WmLog -Key 'update.windows_updates_later' }
     if ($r.RebootRequired) { $script:WmWindowsNeedsReboot = $true }
+}
+
+# Whether the computer's maintenance installs drivers too (the inventory's "wanted"): the agent's settings the last
+# scheduled update kept (lib\Common.ps1, Use-WmAgentConfig); none or unreadable: no.
+function Test-WmUpdateDriversOn {
+    try {
+        $m = ([IO.File]::ReadAllText($script:WmAgentSettingsFile) | ConvertFrom-Json).wm_maintenance
+        return [bool]($m -and $m.install_updates -and $m.update_drivers)
+    } catch { return $false }
 }

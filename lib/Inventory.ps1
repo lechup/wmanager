@@ -196,9 +196,10 @@ function Get-WmInventory {
         # lib\WindowsUpdate.ps1); at most 100, those it installs first. On its own: one that can't be read leaves the
         # rest of the section (no "waiting": unknown, not none), its error said
         try {
+            $drivers = Test-WmUpdateDriversOn
             $infos = @(foreach ($u in @(Find-WmUpdates)) {
                 $id = [string]$u.Identity.UpdateID
-                if ($id) { [pscustomobject]@{ Id = $id; Info = ConvertTo-WmUpdateInfo $u } }
+                if ($id) { [pscustomobject]@{ Id = $id; Info = ConvertTo-WmUpdateInfo $u -Drivers:$drivers } }
             })
             $waiting = [ordered]@{}
             foreach ($x in @($infos | Sort-Object { -not $_.Info.wanted } | Select-Object -First 100)) { $waiting[$x.Id] = $x.Info }

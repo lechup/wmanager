@@ -165,9 +165,14 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *verify.Action, script []byte) {
 	start := time.Now()
 	tell := context.WithoutCancel(ctx)
+	j := a.jobsState()
+	j.mu.Lock()
+	j.actionsRunning++ // the restart in the window waits for it (JobsRunning)
+	j.mu.Unlock()
 	defer func() { // ended (or never started): no longer cut short
 		j := a.jobsState()
 		j.mu.Lock()
+		j.actionsRunning--
 		delete(j.kept.Running, "action:"+d.ID)
 		if j.broken == nil {
 			if err := write(a.Dir, JobsFile, &j.kept); err != nil {

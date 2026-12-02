@@ -70,8 +70,8 @@ computer's window is that of the first of its groups that has one (its own befor
 version), else the company's: the scheduled update's days, from its time for two hours. An agent of v1.0 parses a
 state strictly and refuses one with `maintenance`, so each agent tells the level of the format it takes
 (`verify.StateLevel`, 3 for v1.1; in its poll, kept by the server), and the panel offers the member once every
-computer of the company takes it; the next state then starts with it, the restart on (decided 2026-12-02), for an
-administrator to change before signing. A computer of v1.0 enrolled after is warned of (on the page and where the
+computer of the company takes it; the next state then starts with it, the restart and Windows' updates on (decided
+2026-12-02), for an administrator to change before signing. A computer of v1.0 enrolled after is warned of (on the page and where the
 state is sent): it keeps its state until it runs v1.1; an agent put back to v1.0 says no level again and counts as
 one. Signing it needs `wmanager-sign` v1.1: an older one reads drafts strictly too and refuses the member. A draft
 saved before the newest state had the member keeps the newest's, so none is dropped unseen.

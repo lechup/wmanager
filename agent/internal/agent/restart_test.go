@@ -111,18 +111,24 @@ func TestRestarter(t *testing.T) {
 	if len(f.shown)+len(f.restarted) != 0 {
 		t.Fatal("outside the window")
 	}
-	// Friday's window, past the deadline: a notice with no postponing, the choice of an hour left, the restart at its end
+	// Friday's window, past the deadline: a notice with no postponing, the choice of an hour left, the restart at its end;
+	// none in the window's first minutes (WindowGrace: the update starts there)
 	f.now = at(4, 18, 0)
 	r.Step()
-	if len(f.shown) != 1 || !f.shown[0].RestartAt.Equal(at(4, 18, 15)) || !f.shown[0].Deadline.IsZero() || !f.shown[0].NextWindow.Equal(at(11, 18, 0)) {
+	if len(f.shown) != 0 {
+		t.Fatal("a notice in the window's first minutes")
+	}
+	f.now = at(4, 18, 5)
+	r.Step()
+	if len(f.shown) != 1 || !f.shown[0].RestartAt.Equal(at(4, 18, 20)) || !f.shown[0].Deadline.IsZero() || !f.shown[0].NextWindow.Equal(at(11, 18, 0)) {
 		t.Fatalf("the notice past the deadline: %+v", f.shown)
 	}
-	f.now, f.choice = at(4, 18, 5), Choice1h
+	f.now, f.choice = at(4, 18, 6), Choice1h
 	r.Step()
 	if f.ended != 0 || len(f.restarted) != 0 {
 		t.Fatal("postponed past the deadline")
 	}
-	f.now = at(4, 18, 15)
+	f.now = at(4, 18, 20)
 	r.Step()
 	if len(f.restarted) != 1 || f.ended != 1 {
 		t.Fatalf("the notice's end: %q %d", f.restarted, f.ended)
@@ -139,7 +145,7 @@ func TestRestarter(t *testing.T) {
 	r.Step()
 	f.needed, f.now = true, at(4, 19, 30)
 	r.Step() // needed since now: past its window's restart, so nothing until the next window
-	f.now = at(11, 18, 0)
+	f.now = at(11, 18, 5)
 	r.Step()
 	if len(f.shown) != 2 || !f.shown[1].Deadline.Equal(at(7, 19, 30)) && !f.shown[1].Deadline.IsZero() {
 		t.Fatalf("the next window's notice: %+v", f.shown)
@@ -182,7 +188,7 @@ func TestRestarter(t *testing.T) {
 	}
 	// "Now", chosen: at once
 	r.save(restartRecord{NeededSince: at(18, 17, 0)})
-	f.signedIn, f.now = true, at(18, 18, 0)
+	f.signedIn, f.now = true, at(18, 18, 5)
 	r.Step()
 	f.choice = ChoiceNow
 	r.Step()
@@ -191,7 +197,7 @@ func TestRestarter(t *testing.T) {
 	}
 	// The notice failing before the deadline: tried again, not restarted
 	r.save(restartRecord{NeededSince: at(25, 17, 0)})
-	f.showErr, f.now = errors.New("no session"), at(25, 18, 0)
+	f.showErr, f.now = errors.New("no session"), at(25, 18, 5)
 	r.Step()
 	f.now = at(25, 18, 30)
 	r.Step()
@@ -223,9 +229,14 @@ func TestRestarter(t *testing.T) {
 func TestRestarterGuards(t *testing.T) {
 	friday := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
 	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, warsaw) }
-	f := &fakeRestart{now: at(4, 18, 0), needed: true, signedIn: true, busy: true,
+	f := &fakeRestart{now: at(4, 18, 0), needed: true, signedIn: false,
 		m: &verify.ComputerMaintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Window: friday}}
 	r := newRestarter(t, f)
+	r.Step()
+	if len(f.restarted) != 0 {
+		t.Fatal("restarted at the window's start, before the update took its lock")
+	}
+	f.signedIn, f.busy, f.now = true, true, at(4, 18, 5)
 	r.Step()
 	if len(f.shown) != 0 {
 		t.Fatal("a notice while the update runs")
@@ -235,7 +246,7 @@ func TestRestarterGuards(t *testing.T) {
 	if len(f.shown) != 1 {
 		t.Fatal("no notice once it ended")
 	}
-	f.busy, f.now = true, at(4, 18, 15)
+	f.busy, f.now = true, at(4, 18, 20)
 	r.Step()
 	if len(f.restarted) != 0 {
 		t.Fatal("restarted while a job runs")
@@ -262,11 +273,11 @@ func TestRestarterGuards(t *testing.T) {
 	}
 
 	// A notice gone before its time, before the deadline: shown again, not restarted unseen
-	f.now = at(18, 18, 0)
+	f.now = at(18, 18, 5)
 	r.save(restartRecord{NeededSince: at(17, 10, 0)})
 	r.Step()
 	shown := len(f.shown)
-	f.dead, f.now = true, at(18, 18, 1)
+	f.dead, f.now = true, at(18, 18, 6)
 	r.Step()
 	f.dead = false
 	r.Step()

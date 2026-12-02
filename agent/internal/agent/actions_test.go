@@ -27,6 +27,8 @@ func TestActions(t *testing.T) {
 	a := enrolled(t, acme)
 	a.Managed = filepath.Join(t.TempDir(), "managed")
 	run := &fakeRunner{out: []string{"restarting\n"}, code: 0}
+	busy := false
+	run.during = func() { busy = a.JobsRunning() } // the restart in the window waits for an action running
 	a.Runner = run
 	now := srv.Now().Truncate(time.Second)
 	script := []byte("shutdown.exe /r /t ($env:WMANAGER_PARAM_DELAY * 60)\r\n")
@@ -63,6 +65,9 @@ func TestActions(t *testing.T) {
 	}
 	if run.count() != 1 || run.runs[0].Params["delay"] != "5" || string(run.runs[0].Script) != string(script) || run.runs[0].Limit != 2*time.Minute {
 		t.Fatalf("the run: %+v", run.runs)
+	}
+	if !busy || a.JobsRunning() {
+		t.Fatalf("an action running isn't busy (%v), or is once ended (%v)", busy, a.JobsRunning())
 	}
 	// The same request again (a hacked server): not run again
 	a.takeActions(ctx, []client.ActionDelivery{{ID: id, Action: "restart", Params: map[string]string{"delay": "5"}}})
