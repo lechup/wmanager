@@ -145,9 +145,10 @@ took 10 seconds, once a day. Without Chocolatey the section is an error, as mean
 ## Trial 8: the target version of Windows (v1.1)
 
 On the same test machine, 2026-12-02, the library's `windows-update` revision 2, run as an administrator:
-with `TargetVersion = '24H2'` it wrote `TargetReleaseVersion` 1, `TargetReleaseVersionInfo` 24H2 and
-`ProductVersion` Windows 11 under the Windows Update policies, and said so; run again without one, the three values
-were gone; `24h2` was refused (exit 1). Whether Windows then moves to a version named isn't tried (the machine has
+with `TargetVersion = '24H2'` and no product it wrote `TargetReleaseVersion` 1, `TargetReleaseVersionInfo` 24H2
+and `ProductVersion` Windows 11 (the machine's own, by its build) under the Windows Update policies, and said so; a
+product named (Windows 10, 22H2) was written as named; run again without a version, the three values were gone;
+`24h2` was refused (exit 1). Whether Windows then moves to a version named isn't tried (the machine has
 the newest it is offered); Microsoft documents the policy as the way to stay on a version or skip one.
 
 ## What the trials decide

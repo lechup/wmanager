@@ -1,6 +1,5 @@
 ﻿# wmanager library: windows-update, revision 2
-# Windows Update: no automatic restart during working hours, new Windows versions later (or the version chosen),
-# drivers optional.
+# Windows Update: no automatic restart during working hours, new Windows versions later or as chosen, drivers optional.
 #
 # Group script: wmanager runs it as SYSTEM once, and again whenever this file changes (a setting below, or a
 # newer revision). It sets the Windows Update for Business policies in
@@ -17,10 +16,12 @@ $QualityDeferralDays = 0       # 0-30: the monthly updates wait this many days (
 $ExcludeDrivers      = $false  # $true: no drivers from Windows Update (when the vendor's tool updates them)
 # The version of Windows to move to and stay on ('' for none: Windows offers new versions after FeatureDeferralDays).
 # A rollout (v1.1, requirement 32): the pilot group's copy names the new version (e.g. '25H2'), the other groups'
-# copies the one they have (e.g. '24H2'); promoting is setting it in their copies. A copy that moves to a new version
-# at once sets FeatureDeferralDays to 0 too (Microsoft doesn't say whether a deferral still delays a target).
+# copies the one they have (e.g. '24H2'); promoting is setting it in their copies. The feature deferral applies to
+# the target too, so a copy that moves to a new version at once sets FeatureDeferralDays to 0.
 $TargetVersion       = ''
-$TargetProduct       = 'Windows 11'  # the product of TargetVersion: 'Windows 11' or 'Windows 10'
+# The product of TargetVersion: '' the computer's own (Windows 10 or 11, by its build), so a group with both stays on
+# each; 'Windows 11' moves a Windows 10 computer to Windows 11 (accepting its licence for the organization).
+$TargetProduct       = ''
 # ------------------------------------------------------------------------------------------------------------
 
 if ($ActiveHoursStart -notin 0..23 -or $ActiveHoursEnd -notin 0..23) { throw 'ActiveHoursStart and ActiveHoursEnd must be 0-23' }
@@ -29,7 +30,11 @@ if ($span -lt 1 -or $span -gt 18) { throw 'Active hours must last 1 to 18 hours'
 if ($FeatureDeferralDays -notin 0..365) { throw 'FeatureDeferralDays must be 0-365' }
 if ($QualityDeferralDays -notin 0..30) { throw 'QualityDeferralDays must be 0-30' }
 if ($TargetVersion -and $TargetVersion -cnotmatch '^\d{2}H[12]$') { throw "TargetVersion must be a version as 24H2 or 25H2, or '' for none" }
-if ($TargetProduct -cnotin @('Windows 11', 'Windows 10')) { throw "TargetProduct must be 'Windows 11' or 'Windows 10'" }
+if ($TargetProduct -cnotin @('', 'Windows 11', 'Windows 10')) { throw "TargetProduct must be '', 'Windows 11' or 'Windows 10'" }
+if (-not $TargetProduct) {
+    $TargetProduct = 'Windows 10'
+    if ([Environment]::OSVersion.Version.Build -ge 22000) { $TargetProduct = 'Windows 11' }
+}
 
 # New-Item -Force on an existing key would empty it, so only for a missing one
 function Set-Dword {
