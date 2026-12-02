@@ -182,6 +182,16 @@ func (a *Agent) setView(chain *verify.Chain, held Held) {
 	a.view.Store(v)
 }
 
+// JobsRunning says whether a signed job or an action runs now (the restart waits for it).
+func (a *Agent) JobsRunning() bool {
+	if a.jobs == nil {
+		return false
+	}
+	a.jobs.mu.Lock()
+	defer a.jobs.mu.Unlock()
+	return len(a.jobs.running) > 0
+}
+
 // Maintenance is the held state's maintenance for this computer: its window and the restart's rule (nil for a state
 // without, v1.0's, or none held).
 func (a *Agent) Maintenance() *verify.ComputerMaintenance {

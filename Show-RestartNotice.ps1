@@ -84,8 +84,8 @@ function New-WmLabel {
 }
 $left = New-WmLabel (Get-WmText 'notice.left' @(Format-WmLeft ($restartTime - (Get-Date)))) -Bold
 New-WmLabel (Get-WmText 'notice.text') | Out-Null
-if ($canPostpone) { New-WmLabel (Get-WmText 'notice.deadline' @(Format-WmWhen $deadlineTime)) | Out-Null }
-else { New-WmLabel (Get-WmText 'notice.no_postpone') | Out-Null }
+if ($canPostpone) { $until = New-WmLabel (Get-WmText 'notice.deadline' @(Format-WmWhen $deadlineTime)) }
+else { $until = New-WmLabel (Get-WmText 'notice.no_postpone') }
 
 $buttons = New-Object Windows.Forms.FlowLayoutPanel
 $buttons.AutoSize = $true
@@ -107,11 +107,18 @@ function Select-WmChoice {
     $script:chosen = $true
     $form.Close()
 }
+$script:postpone = @()   # the postponing's buttons: off once the deadline passes with the window open
 if ($canPostpone) {
     $in1h = New-WmButton (Get-WmText 'notice.1h')
     $in1h.Add_Click({ Select-WmChoice '1h' })
-    (New-WmButton (Get-WmText 'notice.4h')).Add_Click({ Select-WmChoice '4h' })
-    if ($nextTime) { (New-WmButton (Get-WmText 'notice.next' @(Format-WmWhen $nextTime))).Add_Click({ Select-WmChoice 'next' }) }
+    $in4h = New-WmButton (Get-WmText 'notice.4h')
+    $in4h.Add_Click({ Select-WmChoice '4h' })
+    $script:postpone = @($in1h, $in4h)
+    if ($nextTime) {
+        $inNext = New-WmButton (Get-WmText 'notice.next' @(Format-WmWhen $nextTime))
+        $inNext.Add_Click({ Select-WmChoice 'next' })
+        $script:postpone += $inNext
+    }
     $form.AcceptButton = $in1h
     $form.ActiveControl = $in1h
 }
@@ -139,6 +146,12 @@ $timer.Interval = 1000
 $timer.Add_Tick({
     $remaining = $restartTime - (Get-Date)
     $left.Text = Get-WmText 'notice.left' @(Format-WmLeft $remaining)
+    if ($canPostpone -and (Get-Date) -ge $deadlineTime) {   # past the deadline now: the agent would take none
+        $script:canPostpone = $false
+        foreach ($b in $script:postpone) { $b.Enabled = $false }
+        $form.AcceptButton = $null
+        $until.Text = Get-WmText 'notice.no_postpone'
+    }
     foreach ($m in @(5, 1)) {
         if (-not $script:back[$m] -and $remaining.TotalMinutes -le $m) {
             $script:back[$m] = $true

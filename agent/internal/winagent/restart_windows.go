@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -23,12 +23,16 @@ import (
 // in (as a job run as the user is started), who answers in a folder only they (with SYSTEM and the administrators)
 // may write to; the restart is shutdown.exe's.
 
-// rebootKeys are the keys whose presence says a restart is needed.
+// rebootKeys are Windows' keys whose presence says a restart is needed.
 var rebootKeys = []string{
-	`SOFTWARE\wmanager\RebootRequired`,
 	`SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending`,
 	`SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`,
 }
+
+// payloadKey is the payload's volatile key; its value Restart (1) is set for a restart of its own (a package's, a
+// group script's, the computer's new name), not for files waiting to be replaced (PendingFileRenameOperations),
+// which some programs ask for after each update: those get the user's notification only, no restart in the window.
+const payloadKey = `SOFTWARE\wmanager\RebootRequired`
 
 // RestartNeeded says whether the computer waits for a restart.
 func RestartNeeded() bool {
@@ -38,7 +42,36 @@ func RestartNeeded() bool {
 			return true
 		}
 	}
-	return false
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, payloadKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	v, _, err := key.GetIntegerValue("Restart")
+	return err == nil && v == 1
+}
+
+// PayloadRunning says whether a run of the payload holds its lock now (the scheduled update, say).
+func PayloadRunning() bool {
+	runtime.LockOSThread() // a mutex is its thread's: taken and released on the same one
+	defer runtime.UnlockOSThread()
+	name, err := windows.UTF16PtrFromString(RunMutex)
+	if err != nil {
+		return false
+	}
+	h, err := windows.CreateMutex(nil, false, name)
+	if h == 0 {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	switch ev, err := windows.WaitForSingleObject(h, 0); {
+	case err != nil:
+		return false
+	case ev == windows.WAIT_OBJECT_0, ev == windows.WAIT_ABANDONED:
+		windows.ReleaseMutex(h)
+		return false
+	}
+	return true
 }
 
 // Notice starts and ends the restart's notice in the person's session, and reads their choice.
@@ -72,7 +105,10 @@ func (n *Notice) Show(nt agent.Notice) error {
 		return err
 	}
 	dir := n.noticeDir()
-	os.RemoveAll(dir)
+	// A folder left by another person's notice goes first: one that can't (a file of theirs still open) isn't used
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("the notice's folder from before: %w", err)
+	}
 	if err := makeDir(dir, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;"+sid+")"); err != nil {
 		return err
 	}
@@ -143,20 +179,28 @@ func (n *Notice) Choice() (string, bool) {
 	return "", false
 }
 
-// End closes the notice (and what it started).
+// Alive says whether the notice started is still there (true when the agent didn't start it: one from before it
+// started again).
+func (n *Notice) Alive() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.process == 0 {
+		return true
+	}
+	var code uint32
+	return windows.GetExitCodeProcess(n.process, &code) == nil && code == 259 // STILL_ACTIVE
+}
+
+// End closes the notice: its process ended by its handle (no tree: nothing else's id taken by mistake).
 func (n *Notice) End() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.process == 0 {
 		return
 	}
-	var pid uint32
-	if id, err := windows.GetProcessId(n.process); err == nil {
-		pid = id
-	}
 	var code uint32
-	if windows.GetExitCodeProcess(n.process, &code) == nil && code == 259 && pid != 0 { // STILL_ACTIVE
-		exec.Command("taskkill.exe", "/PID", strconv.Itoa(int(pid)), "/T", "/F").Run()
+	if windows.GetExitCodeProcess(n.process, &code) == nil && code == 259 { // STILL_ACTIVE
+		windows.TerminateProcess(n.process, 1)
 	}
 	windows.CloseHandle(n.process)
 	n.process, n.choice = 0, ""
@@ -175,12 +219,25 @@ func Restart(reason string) error {
 	return nil
 }
 
-// SignedInPerson says whether a person is signed in to tell.
+// SignedInPerson says whether a person is signed in: at the screen, or in a session disconnected (a remote one, a
+// user switched away from), whose programs a restart would close too; when it can't be told, taken as yes (the
+// notice then can't be shown, and the restart waits for the deadline rather than close someone's work unseen).
 func SignedInPerson() bool {
-	t, err := signedIn()
-	if err != nil {
-		return false
+	var infos *windows.WTS_SESSION_INFO
+	var n uint32
+	if err := windows.WTSEnumerateSessions(0, 0, 1, &infos, &n); err != nil {
+		return true
 	}
-	t.Close()
-	return true
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(infos)))
+	for _, s := range unsafe.Slice(infos, n) {
+		if s.SessionID == 0 || s.State != windows.WTSActive && s.State != windows.WTSDisconnected {
+			continue
+		}
+		var t windows.Token
+		if windows.WTSQueryUserToken(s.SessionID, &t) == nil {
+			t.Close()
+			return true
+		}
+	}
+	return false
 }

@@ -30,10 +30,15 @@ const (
 	ChoiceNext = "next"
 )
 
-// restartRecord is since when a restart is needed, until when it is postponed, the notice under way, and the last
-// restart the agent made.
+// NeededGrace is how long a restart not needed any more keeps its record: a need that comes back within it (a flag
+// written again) keeps its deadline.
+const NeededGrace = time.Hour
+
+// restartRecord is since when a restart is needed (and since when not, for NeededGrace), until when it is postponed,
+// the notice under way, and the last restart the agent made.
 type restartRecord struct {
 	NeededSince    time.Time `json:"needed_since,omitzero"`
+	NotSince       time.Time `json:"not_since,omitzero"`
 	PostponedUntil time.Time `json:"postponed_until,omitzero"`
 	NoticeAt       time.Time `json:"notice_at,omitzero"`  // when the notice began (zero: none under way)
 	RestartAt      time.Time `json:"restart_at,omitzero"` // the notice's end: the restart
@@ -55,12 +60,15 @@ type Restarter struct {
 	// Maintenance is the held state's for this computer (nil: none, v1.0's: no restart by itself)
 	Maintenance func() *verify.ComputerMaintenance
 	Needed      func() bool           // a restart is needed
-	SignedIn    func() bool           // a person is signed in to tell
+	Busy        func() bool           // the payload runs, or a job: nothing until it ends (the update first)
+	SignedIn    func() bool           // a person is signed in (at the screen or disconnected)
 	Show        func(Notice) error    // the notice, in the person's session
+	Alive       func() bool           // the notice shown is still there (nil: taken to be)
 	Choice      func() (string, bool) // the person's choice, taken once
 	EndNotice   func()                // the notice closed
 	Restart     func(reason string) error
 	Log         *slog.Logger
+	saidErr     string // the notice's last error, said once until another
 }
 
 func (r *Restarter) record() restartRecord {
@@ -94,17 +102,29 @@ func (r *Restarter) Step() {
 		if !rec.NoticeAt.IsZero() {
 			r.EndNotice()
 		}
-		if !rec.NeededSince.IsZero() || !rec.NoticeAt.IsZero() || !rec.PostponedUntil.IsZero() {
-			r.save(restartRecord{LastRestart: rec.LastRestart}) // nothing needed now: what was postponed is done
+		switch {
+		case rec.NeededSince.IsZero():
+		case rec.NotSince.IsZero(): // not needed now: forgotten after NeededGrace, unless needed again
+			rec.NoticeAt, rec.RestartAt, rec.NotSince = time.Time{}, time.Time{}, now
+			r.save(rec)
+		case now.Sub(rec.NotSince) >= NeededGrace:
+			r.save(restartRecord{LastRestart: rec.LastRestart})
+		case !rec.NoticeAt.IsZero():
+			rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
+			r.save(rec)
 		}
 		return
 	}
-	if rec.NeededSince.IsZero() {
-		rec.NeededSince = now
+	if rec.NeededSince.IsZero() || !rec.NotSince.IsZero() {
+		if rec.NeededSince.IsZero() {
+			rec.NeededSince = now
+			r.Log.Info("a restart is needed: in the maintenance window", "window_of", m.WindowOf, "deadline_days", m.DeadlineDays)
+		}
+		rec.NotSince = time.Time{}
 		r.save(rec)
-		r.Log.Info("a restart is needed: in the maintenance window", "window_of", m.WindowOf, "deadline_days", m.DeadlineDays)
 	}
 	deadline := rec.NeededSince.Add(time.Duration(m.DeadlineDays) * 24 * time.Hour)
+	_, windowEnd, in := WindowAt(m.Window, now)
 
 	if !rec.NoticeAt.IsZero() { // the notice under way: the person's choice, or its end
 		if c, ok := r.Choice(); ok {
@@ -122,34 +142,67 @@ func (r *Restarter) Step() {
 				r.Log.Warn("a choice the notice doesn't offer now, left", "choice", c)
 			}
 		}
-		if !now.Before(rec.RestartAt) {
+		switch {
+		case !in: // a notice left from a window gone by (the computer asleep, say): none restarts outside its window
+			r.EndNotice()
+			rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
+			r.save(rec)
+			r.Log.Info("the notice outlived its window: the restart waits for the next")
+		case now.Before(rec.RestartAt.Add(-5*time.Second)) && r.Alive != nil && !r.Alive() && !deadline.Before(now):
+			// The notice went without a choice before its time (it failed to show): shown again, not restarted unseen
+			rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
+			r.save(rec)
+			r.sayErr("the notice ended before its time without a choice; showing it again")
+		case !now.Before(rec.RestartAt) && r.busy():
+		case !now.Before(rec.RestartAt):
 			r.restart(&rec, now, "the notice's time is up")
 		}
 		return
 	}
-	start, _, in := WindowAt(m.Window, now)
-	if !in || now.Before(rec.PostponedUntil) || !rec.LastRestart.Before(start) {
-		return // outside the window, postponed, or restarted in this one already
+	if !in || now.Before(rec.PostponedUntil) || !rec.LastRestart.Before(windowStart(m.Window, now)) || r.busy() {
+		return // outside the window, postponed, restarted in this one already, or the update (a job) still running
 	}
 	if !r.SignedIn() {
 		r.restart(&rec, now, "in the maintenance window, nobody signed in")
 		return
 	}
 	n := Notice{RestartAt: now.Add(time.Duration(m.NoticeMinutes) * time.Minute), NextWindow: NextWindow(m.Window, now)}
+	if n.RestartAt.After(windowEnd) {
+		return // the notice wouldn't end in the window: the next one
+	}
 	if now.Before(deadline) {
 		n.Deadline = deadline
 	}
 	if err := r.Show(n); err != nil {
 		if n.Deadline.IsZero() { // past the deadline: restarted without the notice rather than never
-			r.Log.Error("the notice couldn't be shown; past the deadline, restarting at its time anyway", "err", err)
+			r.sayErr("the notice couldn't be shown; past the deadline, restarting at its time anyway: " + err.Error())
 		} else {
-			r.Log.Error("the notice couldn't be shown; trying again", "err", err)
+			r.sayErr("the notice couldn't be shown; trying again: " + err.Error())
 			return
 		}
+	} else {
+		r.saidErr = ""
 	}
 	rec.NoticeAt, rec.RestartAt = now, n.RestartAt
 	r.save(rec)
 	r.Log.Info("the restart's notice shown", "restart_at", n.RestartAt, "deadline", deadline)
+}
+
+// windowStart is the start of the window's occurrence t is in (zero outside).
+func windowStart(w verify.Window, t time.Time) time.Time {
+	s, _, _ := WindowAt(w, t)
+	return s
+}
+
+// busy says whether the payload or a job runs: the restart waits for it.
+func (r *Restarter) busy() bool { return r.Busy != nil && r.Busy() }
+
+// sayErr says an error of the notice once, until another comes (it is tried every RestartEvery).
+func (r *Restarter) sayErr(msg string) {
+	if msg != r.saidErr {
+		r.saidErr = msg
+		r.Log.Error(msg)
+	}
 }
 
 // postponed is until when a choice postpones the restart: an hour, four, or the next window's start, at most until
@@ -180,10 +233,14 @@ func (r *Restarter) restart(rec *restartRecord, now time.Time, why string) {
 	if !rec.NoticeAt.IsZero() {
 		r.EndNotice()
 	}
+	before := *rec
 	*rec = restartRecord{LastRestart: now} // one needed after it is a new one, its deadline from then
 	r.save(*rec)
 	r.Log.Info("restarting the computer", "why", why)
 	if err := r.Restart("wmanager: " + why); err != nil {
-		r.Log.Error("the computer didn't restart", "err", err)
+		r.Log.Error("the computer didn't restart; trying again", "err", err)
+		before.NoticeAt, before.RestartAt = time.Time{}, time.Time{}
+		*rec = before // its deadline kept, the window's restart not counted
+		r.save(*rec)
 	}
 }

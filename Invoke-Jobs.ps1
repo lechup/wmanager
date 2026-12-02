@@ -48,7 +48,7 @@ try {
     # The event scripts start at their events: a task for each, as the state says
     $null = Invoke-WmStep 'step.event_tasks' { Sync-WmEventTasks -Wanted (Get-WmEventTaskList -Content $content) }
     if ($script:WmScriptsNeedReboot) {
-        Set-WmRebootFlag
+        Set-WmRebootFlag -Restart
         Write-WmLog -Key 'jobs.reboot_needed'
         Start-WmNotifyTask
     }

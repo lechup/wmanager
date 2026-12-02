@@ -124,6 +124,8 @@ A mistake the trial found first: PowerShell's names ignore case, so a variable n
 (`$restartAt` and `[string]$RestartAt`) is the parameter, a string; the script failed before its window. Fixed (the
 times' variables named otherwise), and its functions are in `tests/RestartNotice.Tests.ps1`. Not tried there: the
 restart itself (`shutdown.exe /r /f`) and the agent's whole loop, which `TestRestarter` covers with a clock of its own.
+After the review, a deadline passing while the notice is open was tried too: its postponing buttons went off and its
+text became "Odkładano go już tak długo, jak można".
 
 ## What the trials decide
 

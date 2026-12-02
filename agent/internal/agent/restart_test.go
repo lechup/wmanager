@@ -63,6 +63,9 @@ type fakeRestart struct {
 	choice    string
 	ended     int
 	restarted []string
+	busy      bool
+	dead      bool
+	failRst   error
 }
 
 func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
@@ -78,8 +81,16 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 		},
 		Choice:    func() (string, bool) { c := f.choice; f.choice = ""; return c, c != "" },
 		EndNotice: func() { f.ended++ },
-		Restart:   func(why string) error { f.restarted = append(f.restarted, why); return nil },
-		Log:       slog.New(slog.DiscardHandler)}
+		Busy:      func() bool { return f.busy },
+		Alive:     func() bool { return !f.dead },
+		Restart: func(why string) error {
+			if f.failRst != nil {
+				return f.failRst
+			}
+			f.restarted = append(f.restarted, why)
+			return nil
+		},
+		Log: slog.New(slog.DiscardHandler)}
 }
 
 // The restart: none without the maintenance's, off or not needed; in the window only, after the notice, postponed
@@ -193,10 +204,97 @@ func TestRestarter(t *testing.T) {
 	ended := f.ended
 	f.needed = false
 	r.Step()
-	if f.ended != ended+1 || !r.record().NeededSince.IsZero() {
+	if f.ended != ended+1 || r.record().NeededSince.IsZero() || r.record().NotSince.IsZero() {
 		t.Fatalf("no longer needed: %d %+v", f.ended, r.record())
+	}
+	f.now = f.now.Add(NeededGrace)
+	r.Step()
+	if !r.record().NeededSince.IsZero() {
+		t.Fatalf("forgotten after the grace: %+v", r.record())
 	}
 	if !slices.ContainsFunc(f.restarted, func(s string) bool { return s == "wmanager: restart now, chosen on the notice" }) {
 		t.Fatalf("the reasons: %q", f.restarted)
+	}
+}
+
+// The restart's guards: it waits for the update (a job) running; no notice that wouldn't end in the window; a
+// notice left from a window gone by restarts nothing; a notice gone before its time is shown again; a restart that
+// failed is tried again; a need gone a moment keeps its deadline.
+func TestRestarterGuards(t *testing.T) {
+	friday := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"}
+	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, warsaw) }
+	f := &fakeRestart{now: at(4, 18, 0), needed: true, signedIn: true, busy: true,
+		m: &verify.ComputerMaintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Window: friday}}
+	r := newRestarter(t, f)
+	r.Step()
+	if len(f.shown) != 0 {
+		t.Fatal("a notice while the update runs")
+	}
+	f.busy = false
+	r.Step()
+	if len(f.shown) != 1 {
+		t.Fatal("no notice once it ended")
+	}
+	f.busy, f.now = true, at(4, 18, 15)
+	r.Step()
+	if len(f.restarted) != 0 {
+		t.Fatal("restarted while a job runs")
+	}
+	f.busy = false
+	r.Step()
+	if len(f.restarted) != 1 {
+		t.Fatal("not restarted once it ended")
+	}
+
+	// Next Friday: too late in the window for the notice; then a notice outlived by the window (asleep)
+	r.save(restartRecord{NeededSince: at(11, 10, 0)})
+	f.now = at(11, 21, 50)
+	r.Step()
+	if len(f.shown) != 1 {
+		t.Fatal("a notice that wouldn't end in the window")
+	}
+	f.now = at(11, 20, 0)
+	r.Step()
+	f.now = at(12, 9, 0)
+	r.Step()
+	if len(f.restarted) != 1 || !r.record().NoticeAt.IsZero() {
+		t.Fatalf("restarted outside the window: %q", f.restarted)
+	}
+
+	// A notice gone before its time, before the deadline: shown again, not restarted unseen
+	f.now = at(18, 18, 0)
+	r.save(restartRecord{NeededSince: at(17, 10, 0)})
+	r.Step()
+	shown := len(f.shown)
+	f.dead, f.now = true, at(18, 18, 1)
+	r.Step()
+	f.dead = false
+	r.Step()
+	if len(f.shown) != shown+1 || len(f.restarted) != 1 {
+		t.Fatalf("shown again: %d %q", len(f.shown), f.restarted)
+	}
+
+	// A restart that failed: tried again
+	f.failRst, f.choice = errors.New("shutdown.exe: denied"), ChoiceNow
+	r.Step()
+	if rec := r.record(); !rec.LastRestart.Before(at(18, 0, 0)) {
+		t.Fatalf("a failed restart counted: %+v", rec)
+	}
+	f.failRst = nil
+	r.Step() // the notice again
+	f.choice = ChoiceNow
+	r.Step()
+	if len(f.restarted) != 2 {
+		t.Fatalf("not tried again: %q", f.restarted)
+	}
+
+	// A need gone a moment keeps its deadline
+	r.save(restartRecord{NeededSince: at(18, 10, 0)})
+	f.needed, f.now = false, at(25, 9, 0)
+	r.Step()
+	f.needed, f.now = true, at(25, 9, 30)
+	r.Step()
+	if rec := r.record(); !rec.NeededSince.Equal(at(18, 10, 0)) || !rec.NotSince.IsZero() {
+		t.Fatalf("the deadline moved: %+v", rec)
 	}
 }
