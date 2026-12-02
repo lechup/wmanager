@@ -56,17 +56,20 @@ name or an address without a port, or "": what an isolated computer lets through
 leave out: without it the computers do as v1.0's did (none restarts by itself). With it:
 
 ```json
-"maintenance": {"restart": true, "notice_minutes": 15, "deadline_days": 3,
+"maintenance": {"restart": true, "notice_minutes": 15, "deadline_days": 3, "install_updates": true,
                 "windows": {"office": {"days": ["Monday", "Friday"], "start": "18:00", "end": "22:00"}}}
 ```
 
 `restart`: a computer that needs a restart restarts in its window, after a notice of `notice_minutes` (1 to 60) to
-the signed-in user, who may postpone it for `deadline_days` (0 to 14). `windows`: each group's, its days in the
+the signed-in user, who may postpone it for `deadline_days` (0 to 14). `install_updates`: the scheduled update
+installs Windows' updates in the window (requirement 15: security, critical, rollups, definitions and plain
+updates), `update_drivers` drivers too, with them only; each is left out when false (so a state of level 2, before
+them, still reads), and a state naming them is level 3's (an agent of level 2 refuses it). `windows`: each group's, its days in the
 week's order, from `start` to `end` (HH:mm, the computer's time; an end not after the start is the next day's). A
 computer's window is that of the first of its groups that has one (its own before the default ones, as for the
 version), else the company's: the scheduled update's days, from its time for two hours. An agent of v1.0 parses a
 state strictly and refuses one with `maintenance`, so each agent tells the level of the format it takes
-(`verify.StateLevel`, 2 for v1.1; in its poll, kept by the server), and the panel offers the member once every
+(`verify.StateLevel`, 3 for v1.1; in its poll, kept by the server), and the panel offers the member once every
 computer of the company takes it; the next state then starts with it, the restart on (decided 2026-12-02), for an
 administrator to change before signing. A computer of v1.0 enrolled after is warned of (on the page and where the
 state is sent): it keeps its state until it runs v1.1; an agent put back to v1.0 says no level again and counts as

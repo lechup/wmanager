@@ -223,5 +223,5 @@
  "update.nextcert": "Il rilascio %s indica il prossimo certificato del rilascio, di cui wmanager-sign si fida da ora: %s",
  "update.current": "wmanager-sign è già quello dell'ultimo rilascio (%s).",
  "update.done": "wmanager-sign è aggiornato al rilascio %s, controllato con i suoi SHA256SUMS firmati. La nuova versione funziona dal prossimo comando.",
- "state.maintenance": "Finestre di manutenzione e il riavvio in esse (v1.1; none: nessun riavvio da sé):"
+ "state.maintenance": "Manutenzione (v1.1): le finestre, il riavvio e gli aggiornamenti di Windows in esse (none: come v1.0, nessun riavvio da sé):"
 }

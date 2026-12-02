@@ -35,6 +35,10 @@ func TestStateMembers(t *testing.T) {
 				Groups: []string{"office"}, Computers: []string{office}, Rights: []string{"jobs"}, Secrets: []string{"WifiOffice"}}}
 		},
 		"maintenance, the default": func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance() },
+		"the updates with drivers": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.UpdateDrivers = true
+		},
 		"maintenance without restart": func(s *verify.State) {
 			s.Maintenance = &verify.Maintenance{NoticeMinutes: 1, Windows: map[string]verify.Window{}}
 		},
@@ -68,6 +72,10 @@ func TestStateMembers(t *testing.T) {
 		"a notice of 0 minutes":        func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.NoticeMinutes = 0 },
 		"a notice of 61 minutes":       func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.NoticeMinutes = 61 },
 		"a deadline of 15 days":        func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.DeadlineDays = 15 },
+		"drivers without the updates": func(s *verify.State) {
+			s.Maintenance = verify.DefaultMaintenance()
+			s.Maintenance.InstallUpdates, s.Maintenance.UpdateDrivers = false, true
+		},
 		"a window without a day": func(s *verify.State) {
 			s.Maintenance = verify.DefaultMaintenance()
 			s.Maintenance.Windows["office"] = verify.Window{Days: []string{}, Start: "18:00", End: "22:00"}
@@ -154,15 +162,16 @@ func TestStateMembers(t *testing.T) {
 	// Every member written out, nested ones too: none left out, none null
 	raw := string(marshal(t, state(t, c, 1)))
 	for name, edit := range map[string][2]string{
-		"a setting left out":             {`"privacy":true,`, ``},
-		"a nested setting left out":      {`,"edge":true`, ``},
-		"a setting null":                 {`"remove_appx":[`, `"remove_appx":null,"x":[`},
-		"the groups' versions left out":  {`,"groups":{}`, ``},
-		"default_new left out":           {`"default_new":[],`, ``},
-		"people null":                    {`"people":[]`, `"people":null`},
-		"maintenance null":               {`"actions":[]`, `"actions":[],"maintenance":null`},
-		"maintenance's windows left out": {`"actions":[]`, `"actions":[],"maintenance":{"restart":true,"notice_minutes":15,"deadline_days":3}`},
-		"an unknown member":              {`"actions":[]`, `"actions":[],"maintenance2":{}`},
+		"a setting left out":              {`"privacy":true,`, ``},
+		"a nested setting left out":       {`,"edge":true`, ``},
+		"a setting null":                  {`"remove_appx":[`, `"remove_appx":null,"x":[`},
+		"the groups' versions left out":   {`,"groups":{}`, ``},
+		"default_new left out":            {`"default_new":[],`, ``},
+		"people null":                     {`"people":[]`, `"people":null`},
+		"maintenance null":                {`"actions":[]`, `"actions":[],"maintenance":null`},
+		"maintenance's windows left out":  {`"actions":[]`, `"actions":[],"maintenance":{"restart":true,"notice_minutes":15,"deadline_days":3,"install_updates":true}`},
+		"maintenance's false written out": {`"actions":[]`, `"actions":[],"maintenance":{"restart":true,"notice_minutes":15,"deadline_days":3,"install_updates":true,"update_drivers":false,"windows":{}}`},
+		"an unknown member":               {`"actions":[]`, `"actions":[],"maintenance2":{}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(raw, edit[0]) {
@@ -250,7 +259,7 @@ func TestViewOf(t *testing.T) {
 	s.Settings = verify.Settings{UpdateDays: []string{"Monday", "Thursday"}, UpdateTime: "23:30"}
 	s.Maintenance = verify.DefaultMaintenance()
 	got = s.ViewOf(listed)
-	if m := got.Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || m.WindowOf != "" ||
+	if m := got.Maintenance; m == nil || !m.Restart || m.NoticeMinutes != 15 || m.DeadlineDays != 3 || m.WindowOf != "" || !m.InstallUpdates || m.UpdateDrivers ||
 		!slices.Equal(m.Window.Days, []string{"Monday", "Thursday"}) || m.Window.Start != "23:30" || m.Window.End != "01:30" {
 		t.Fatalf("the company's window: %+v", got.Maintenance)
 	}
@@ -264,6 +273,10 @@ func TestViewOf(t *testing.T) {
 	s.Maintenance.Windows["pilot"] = night
 	if got := s.ViewOf(listed); got.Maintenance.WindowOf != "pilot" || got.Maintenance.Window.Start != "01:00" {
 		t.Fatalf("its own group's window first: %+v", got.Maintenance)
+	}
+	s.Maintenance.InstallUpdates, s.Maintenance.UpdateDrivers, s.Maintenance.Restart = false, true, false
+	if m := s.ViewOf(listed).Maintenance; m.InstallUpdates || !m.UpdateDrivers || m.Restart {
+		t.Fatalf("each member its own: %+v", m)
 	}
 }
 

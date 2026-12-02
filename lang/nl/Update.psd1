@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} heeft zichzelf niet geïnstalleerd (afsluitcode {1}); deze uitvoering gaat verder met {2} en de volgende update probeert het opnieuw.'
     'update.self_install_restored'       = '{0}; de vorige versie is teruggezet'
     'update.self_install_not_restored'   = '{0}; ook het terugzetten van de vorige versie is mislukt ({1}): voer Provision.ps1 opnieuw uit op deze computer'
+    'update.windows_updates_later'           = 'De Windows-updates wachten op het onderhoudsvenster van de computer.'
+    'update.windows_updates_none'            = 'Windows Update heeft geen update om te installeren.'
+    'update.windows_updates_installed'       = 'Windows-updates geïnstalleerd ({0}): {1}'
+    'update.windows_updates_failed'          = 'Niet geïnstalleerde Windows-updates ({0}): {1}; het volgende venster probeert het opnieuw.'
 }

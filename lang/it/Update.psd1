@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} non si è installato (codice di uscita {1}); questa esecuzione prosegue con {2} e il prossimo aggiornamento riproverà.'
     'update.self_install_restored'       = '{0}; la versione precedente è stata ripristinata'
     'update.self_install_not_restored'   = '{0}; anche il ripristino della versione precedente non è riuscito ({1}): eseguire di nuovo Provision.ps1 su questo computer'
+    'update.windows_updates_later'           = 'Gli aggiornamenti di Windows attendono la finestra di manutenzione del computer.'
+    'update.windows_updates_none'            = 'Windows Update non ha aggiornamenti da installare.'
+    'update.windows_updates_installed'       = 'Aggiornamenti di Windows installati ({0}): {1}'
+    'update.windows_updates_failed'          = 'Aggiornamenti di Windows non installati ({0}): {1}; la prossima finestra riprova.'
 }

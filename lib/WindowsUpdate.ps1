@@ -75,3 +75,86 @@ function Get-WmUpdateLastSearch {
     if (-not $when -or ([datetime]$when).Year -lt 2000) { return $null }
     return ([datetime]$when).ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
 }
+
+# Whether the time is in the window (its days in English, start and end HH:mm in local time; an end not after the
+# start is the next day's), as the agent tells it (agent/internal/agent/window.go): an occurrence that started that
+# day, or the day before and goes past midnight.
+function Test-WmInWindow {
+    param($Window, [datetime]$At = (Get-Date))   # no window: not in one
+    if (-not $Window -or -not $Window.start -or -not $Window.end) { return $false }
+    $start = [datetime]::ParseExact([string]$Window.start, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture).TimeOfDay
+    $end = [datetime]::ParseExact([string]$Window.end, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture).TimeOfDay
+    $days = @($Window.days | ForEach-Object { [string]$_ })
+    foreach ($back in 0, 1) {
+        $day = $At.Date.AddDays(-$back)
+        if ($days -notcontains $day.DayOfWeek.ToString()) { continue }
+        $from = $day + $start
+        $to = $day + $end
+        if ($to -le $from) { $to = $to.AddDays(1) }
+        if ($At -ge $from -and $At -lt $to) { return $true }
+    }
+    return $false
+}
+
+# An empty collection of updates for the downloader and the installer (its own function, so tests give another).
+# Not enumerated on its way out: PowerShell would unroll an empty collection to nothing (tried 2026-12-02).
+function New-WmUpdateCollection { Write-Output -NoEnumerate (New-Object -ComObject Microsoft.Update.UpdateColl) }
+
+# Searches Windows Update now and installs what wmanager installs (Test-WmUpdateWanted; -Drivers: drivers too):
+# their licences accepted, downloaded, installed. What happened: how many it found to install, the titles installed
+# and failed, and whether Windows needs a restart for them. -Session: Windows Update's session (tests give another).
+function Install-WmWindowsUpdates {
+    param([switch]$Drivers, $Session = $null)
+    if (-not $Session) { $Session = New-Object -ComObject Microsoft.Update.Session }
+    $searcher = $Session.CreateUpdateSearcher()
+    $searcher.Online = $true
+    $found = @($searcher.Search('IsInstalled=0 and IsHidden=0').Updates | Where-Object { Test-WmUpdateWanted $_ -Drivers:$Drivers })
+    $out = [pscustomobject]@{ Found = $found.Count; Installed = @(); Failed = @(); RebootRequired = $false }
+    if ($found.Count -eq 0) { return $out }
+    $coll = New-WmUpdateCollection
+    foreach ($u in $found) {
+        if (-not $u.EulaAccepted) { $u.AcceptEula() }
+        [void]$coll.Add($u)
+    }
+    $downloader = $Session.CreateUpdateDownloader()
+    $downloader.Updates = $coll
+    [void]$downloader.Download()
+    $ready = New-WmUpdateCollection
+    $notDownloaded = @()
+    foreach ($u in $found) {
+        if ($u.IsDownloaded) { [void]$ready.Add($u) } else { $notDownloaded += [string]$u.Title }
+    }
+    $out.Failed = $notDownloaded
+    if ($ready.Count -eq 0) { return $out }
+    $installer = $Session.CreateUpdateInstaller()
+    $installer.Updates = $ready
+    $result = $installer.Install()
+    for ($i = 0; $i -lt $ready.Count; $i++) {
+        $title = [string]$ready.Item($i).Title
+        # 2 succeeded, 3 succeeded with errors; 4 failed, 5 aborted
+        if (@(2, 3) -contains [int]$result.GetUpdateResult($i).ResultCode) { $out.Installed += $title } else { $out.Failed += $title }
+    }
+    $out.RebootRequired = [bool]$result.RebootRequired
+    return $out
+}
+
+# The scheduled update's step (v1.1, requirement 15): Windows' updates installed when the state says so, in the
+# computer's maintenance window only (the scheduled update also runs at a start after a window missed, at a sign-in,
+# or from the panel's update-now: not then); a restart they need flagged for the agent, which restarts in the window
+# after its notice.
+function Invoke-WmWindowsUpdates {
+    param([Parameter(Mandatory = $true)][hashtable]$Config, [datetime]$At = (Get-Date))
+    if (-not (Get-WmSetting $Config 'InstallWindowsUpdates' $false)) { return }
+    if (-not (Test-WmInWindow -Window (Get-WmSetting $Config 'MaintenanceWindow' $null) -At $At)) {
+        Write-WmLog -Key 'update.windows_updates_later'
+        return
+    }
+    $r = Install-WmWindowsUpdates -Drivers:([bool](Get-WmSetting $Config 'WindowsUpdateDrivers' $false))
+    if ($r.Found -eq 0) {
+        Write-WmLog -Key 'update.windows_updates_none'
+        return
+    }
+    if (@($r.Installed).Count) { Write-WmLog -Key 'update.windows_updates_installed' -Arguments @(@($r.Installed).Count, (@($r.Installed) -join '; ')) }
+    if (@($r.Failed).Count) { Write-WmLog -Key 'update.windows_updates_failed' -Arguments @(@($r.Failed).Count, (@($r.Failed) -join '; ')) -Level error }
+    if ($r.RebootRequired) { $script:WmWindowsNeedsReboot = $true }
+}

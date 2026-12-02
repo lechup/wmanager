@@ -53,3 +53,112 @@ Describe 'ConvertTo-WmUpdateInfo' {
         (ConvertTo-WmUpdateInfo (New-Update @($security) -Size (90GB))).size_mb | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Test-WmInWindow' {
+    It 'tells the window as the agent does: its days, over midnight' {
+        $night = [pscustomobject]@{ days = @('Friday', 'Saturday'); start = '22:00'; end = '02:00' }
+        Test-WmInWindow $night -At ([datetime]'2026-12-04 21:59') | Should -BeFalse   # a Friday
+        Test-WmInWindow $night -At ([datetime]'2026-12-04 22:00') | Should -BeTrue
+        Test-WmInWindow $night -At ([datetime]'2026-12-05 01:59') | Should -BeTrue
+        Test-WmInWindow $night -At ([datetime]'2026-12-05 02:00') | Should -BeFalse
+        Test-WmInWindow $night -At ([datetime]'2026-12-06 01:00') | Should -BeTrue    # Saturday's, past midnight
+        Test-WmInWindow $night -At ([datetime]'2026-12-07 01:00') | Should -BeFalse   # Sunday's: none
+        Test-WmInWindow $null | Should -BeFalse
+    }
+}
+
+Describe 'Install-WmWindowsUpdates' {
+    BeforeAll {
+        function New-FakeCollection {
+            $c = [pscustomobject]@{ List = New-Object System.Collections.ArrayList }
+            $c | Add-Member ScriptMethod Add { param($u) $this.List.Add($u) }
+            $c | Add-Member ScriptProperty Count { $this.List.Count }
+            $c | Add-Member ScriptMethod Item { param($i) $this.List[$i] }
+            return $c
+        }
+        function New-FakeSession {
+            param([object[]]$Updates, [string[]]$NotDownloaded = @(), [int[]]$Codes = @(), [bool]$Reboot = $false)
+            $state = @{ Updates = $Updates; NotDownloaded = $NotDownloaded; Codes = $Codes; Reboot = $Reboot; Online = $null }
+            $session = [pscustomobject]@{ State = $state }
+            $session | Add-Member ScriptMethod CreateUpdateSearcher {
+                $st = $this.State
+                $s = [pscustomobject]@{ Online = $false; State = $st }
+                $s | Add-Member ScriptMethod Search { param($criteria) $this.State.Online = $this.Online; [pscustomobject]@{ Updates = $this.State.Updates } }
+                return $s
+            }
+            $session | Add-Member ScriptMethod CreateUpdateDownloader {
+                $d = [pscustomobject]@{ Updates = $null; State = $this.State }
+                $d | Add-Member ScriptMethod Download {
+                    foreach ($u in $this.Updates.List) { if ($this.State.NotDownloaded -notcontains $u.Title) { $u.IsDownloaded = $true } }
+                }
+                return $d
+            }
+            $session | Add-Member ScriptMethod CreateUpdateInstaller {
+                $i = [pscustomobject]@{ Updates = $null; State = $this.State }
+                $i | Add-Member ScriptMethod Install {
+                    $r = [pscustomobject]@{ RebootRequired = $this.State.Reboot; Codes = $this.State.Codes }
+                    $r | Add-Member ScriptMethod GetUpdateResult { param($n) [pscustomobject]@{ ResultCode = $this.Codes[$n] } }
+                    return $r
+                }
+                return $i
+            }
+            return $session
+        }
+        function New-Installable {
+            param([string]$Title, [string]$Category = $security)
+            $u = New-Update @($Category) -Title $Title
+            $u | Add-Member NoteProperty EulaAccepted $false
+            $u | Add-Member NoteProperty IsDownloaded $false
+            $u | Add-Member ScriptMethod AcceptEula { $this.EulaAccepted = $true }
+            return $u
+        }
+        Mock New-WmUpdateCollection { New-FakeCollection }
+    }
+    It 'searches online, accepts the licences, installs what wmanager installs, and tells what happened' {
+        $a = New-Installable 'Cumulative'
+        $b = New-Installable 'Defender' 'e0789628-ce08-4437-be74-2495b842f43b'
+        $c = New-Installable 'Not downloaded'
+        $d = New-Installable 'A driver' $driver
+        $session = New-FakeSession -Updates @($a, $b, $c, $d) -NotDownloaded @('Not downloaded') -Codes @(2, 4) -Reboot $true
+        $r = Install-WmWindowsUpdates -Session $session
+        $session.State.Online | Should -BeTrue
+        $r.Found | Should -Be 3
+        $a.EulaAccepted | Should -BeTrue
+        $d.EulaAccepted | Should -BeFalse
+        @($r.Installed) | Should -Be @('Cumulative')
+        @($r.Failed) | Should -Be @('Not downloaded', 'Defender')
+        $r.RebootRequired | Should -BeTrue
+    }
+    It 'installs drivers when asked, and nothing when none is wanted' {
+        $d = New-Installable 'A driver' $driver
+        $r = Install-WmWindowsUpdates -Session (New-FakeSession -Updates @($d) -Codes @(2)) -Drivers
+        @($r.Installed) | Should -Be @('A driver')
+        $r = Install-WmWindowsUpdates -Session (New-FakeSession -Updates @((New-Installable 'A driver' $driver)))
+        $r.Found | Should -Be 0
+        @($r.Installed).Count | Should -Be 0
+    }
+}
+
+Describe 'Invoke-WmWindowsUpdates' {
+    BeforeAll {
+        function Get-WmSetting { param($Config, $Name, $Default) if ($Config.ContainsKey($Name)) { $Config[$Name] } else { $Default } }
+        function Write-WmLog { param($Key, $Arguments, $Level) $script:logged += $Key }
+    }
+    BeforeEach {
+        $script:logged = @()
+        $script:WmWindowsNeedsReboot = $false
+        Mock Install-WmWindowsUpdates { [pscustomobject]@{ Found = 1; Installed = @('Cumulative'); Failed = @(); RebootRequired = $true } }
+    }
+    It 'installs in the window only, when the state says so, and flags the restart' {
+        $window = [pscustomobject]@{ days = @('Friday'); start = '18:00'; end = '22:00' }
+        Invoke-WmWindowsUpdates -Config @{ InstallWindowsUpdates = $false; MaintenanceWindow = $window } -At ([datetime]'2026-12-04 19:00')
+        Should -Invoke Install-WmWindowsUpdates -Times 0 -Exactly
+        Invoke-WmWindowsUpdates -Config @{ InstallWindowsUpdates = $true; MaintenanceWindow = $window } -At ([datetime]'2026-12-04 23:00')
+        Should -Invoke Install-WmWindowsUpdates -Times 0 -Exactly
+        $script:logged | Should -Contain 'update.windows_updates_later'
+        Invoke-WmWindowsUpdates -Config @{ InstallWindowsUpdates = $true; WindowsUpdateDrivers = $true; MaintenanceWindow = $window } -At ([datetime]'2026-12-04 19:00')
+        Should -Invoke Install-WmWindowsUpdates -Times 1 -Exactly -ParameterFilter { $Drivers }
+        $script:logged | Should -Contain 'update.windows_updates_installed'
+        $script:WmWindowsNeedsReboot | Should -BeTrue
+    }
+}

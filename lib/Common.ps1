@@ -200,9 +200,14 @@ function ConvertTo-WmStateConfig {
                       ProgId = [string]$Settings.default_browser.prog_id }
     }
     $d = $Settings.debloat
+    # The scheduled update starts at the window of the computer's group when it has one (the company's is its time)
     $days, $time = $Settings.update_days, [string]$Settings.update_time
-    if ($Settings.wm_window -and $Settings.wm_window.start) { $days, $time = $Settings.wm_window.days, [string]$Settings.wm_window.start }
+    $m = $Settings.wm_maintenance
+    if ($m -and $m.window_of -and $m.window.start) { $days, $time = $m.window.days, [string]$m.window.start }
     return @{
+        MaintenanceWindow     = $(if ($m) { $m.window } else { $null })
+        InstallWindowsUpdates = [bool]($m -and $m.install_updates)
+        WindowsUpdateDrivers  = [bool]($m -and $m.update_drivers)
         UpdateDays           = [string[]]@($days | ForEach-Object { [string]$_ })
         UpdateTime           = $time
         ChocolateyInstallUrl = [string]$Settings.chocolatey_install_url
@@ -232,10 +237,10 @@ function Use-WmAgentConfig {
         try {
             $view = Get-WmAgentView -Again
             $settings = $view.Settings
-            # The window of this computer's group (v1.1): the scheduled update starts at its start; kept with the
-            # settings, so it stands when the agent's view can't be read
-            if ($view.Maintenance -and $view.Maintenance.window_of) {
-                $settings | Add-Member -NotePropertyName 'wm_window' -NotePropertyValue $view.Maintenance.window -Force
+            # The computer's maintenance (v1.1): its window, Windows' updates in it; kept with the settings, so it
+            # stands when the agent's view can't be read
+            if ($view.Maintenance) {
+                $settings | Add-Member -NotePropertyName 'wm_maintenance' -NotePropertyValue $view.Maintenance -Force
             }
             Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
             if (-not $LiveOnly) {

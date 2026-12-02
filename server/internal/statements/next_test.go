@@ -258,7 +258,7 @@ func TestNextStateMaintenance(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE computers SET state_level = 2`)
+	exec(`UPDATE computers SET state_level = 3`)
 	if n, _ := NextState(ctx, e.s, e.admin, e.company, def); n.Draft.Maintenance == nil || !n.Draft.Maintenance.Restart {
 		t.Fatalf("every computer takes it: %+v", n.Draft.Maintenance)
 	}

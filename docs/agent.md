@@ -411,6 +411,16 @@ closed), at most once in each of the window's occurrences, so a restart Windows 
 that failed is tried again. A restart no longer needed ends the notice. The payload's scheduled
 update starts at the start of the computer's group's window when it has one (the company's is the update's time).
 
+**Windows' updates in the window** (v1.1, requirement 15; decided 2026-12-02: on by default). With `install_updates`
+on, the scheduled update's step "Windows' updates" (`lib\WindowsUpdate.ps1`, `Invoke-WmWindowsUpdates`) searches
+Windows Update online, accepts the licences and downloads and installs what wmanager installs (security, critical,
+rollups, definitions and plain updates; drivers with `update_drivers`), in the computer's window only: the scheduled
+update also runs at a start after a window missed, at a sign-in, or from the panel's update-now, and then it leaves
+them for the window. A restart they need is the payload's flag with its value `Restart`: the agent restarts in the
+window, after its notice. The library's action `install-windows-updates` installs the same now, from the panel
+(drivers when asked; at most 4 hours). `update_drivers` is wmanager's own installing: Windows' own automatic
+updates follow the policies of the library's `windows-update` item (its drivers' exclusion).
+
 ## Isolating a computer
 
 Stage 5b-2 (requirement 28). When an infection is suspected, the action `isolate` cuts the computer off the network

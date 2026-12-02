@@ -15,6 +15,7 @@ $here = $PSScriptRoot
 . (Join-Path $here 'lib\Choco.ps1')
 . (Join-Path $here 'lib\Managed.ps1')
 . (Join-Path $here 'lib\Task.ps1')
+. (Join-Path $here 'lib\WindowsUpdate.ps1')
 . (Join-Path $here 'lib\SelfUpdate.ps1')
 Initialize-WmLanguage -Lang $Lang   # as SYSTEM (the task): the system's display language
 
@@ -141,14 +142,17 @@ try {
         # Failed scripts run again after 20 hours, as in the hourly task (with a daily update, retrying at every
         # run would mean twice a day), and not at sign-in
         $null = Invoke-WmStep 'step.group_scripts' { Invoke-WmGroupScripts -Config $config -RetryFailedAfterHours 20 }
+        # Windows' updates, in the computer's maintenance window when the state says so (v1.1, requirement 15)
+        $null = Invoke-WmStep 'step.windows_updates' { Invoke-WmWindowsUpdates -Config $config }
         $null = Invoke-WmStep 'step.schedule' { Update-WmTaskSchedule -Config $config }
         # The state's default browser may change
         $null = Invoke-WmStep 'step.default_browser' { Set-WmDefaultBrowser -Config $config }
         $null = Invoke-WmStep 'step.notify_settings' { Write-WmPublicState -Config $config }
     }
 
-    if ($script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or (Test-WmPendingReboot)) {
-        Set-WmRebootFlag -Restart:($script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or (Test-WmPendingReboot -NoFiles))
+    $own = $script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or $script:WmWindowsNeedsReboot
+    if ($own -or (Test-WmPendingReboot)) {
+        Set-WmRebootFlag -Restart:($own -or (Test-WmPendingReboot -NoFiles))
         Write-WmLog -Key 'update.reboot_pending'
         Start-WmNotifyTask
     }

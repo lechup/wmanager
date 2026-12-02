@@ -223,5 +223,5 @@
  "update.nextcert": "Lansarea %s numește următorul certificat al lansării, în care wmanager-sign are încredere de acum: %s",
  "update.current": "wmanager-sign este deja cel din cea mai nouă lansare (%s).",
  "update.done": "wmanager-sign este actualizat la lansarea %s, verificată cu SHA256SUMS ei semnate. De la următoarea comandă rulează noua versiune.",
- "state.maintenance": "Ferestre de mentenanță și repornirea în ele (v1.1; none: fără repornire de la sine):"
+ "state.maintenance": "Mentenanță (v1.1): ferestrele, repornirea și actualizările Windows în ele (none: ca v1.0, fără repornire de la sine):"
 }

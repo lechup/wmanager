@@ -127,6 +127,15 @@ restart itself (`shutdown.exe /r /f`) and the agent's whole loop, which `TestRes
 After the review, a deadline passing while the notice is open was tried too: its postponing buttons went off and its
 text became "Odkładano go już tak długo, jak można".
 
+## Trial 6: installing Windows' updates (v1.1)
+
+On the same test machine, 2026-12-02: `Install-WmWindowsUpdates` (`lib\WindowsUpdate.ps1`), run as SYSTEM from a
+scheduled task as the payload runs, searched Windows Update online, accepted the licence, downloaded and installed
+the update it was let choose for the trial (Defender's platform, KB4052623, 38 MB: the cumulative one is gigabytes),
+said "installed", no restart needed, in 207 seconds. The first try found that PowerShell unrolls an empty COM
+collection returned from a function to nothing (`New-WmUpdateCollection`): returned whole now. `Test-WmInWindow`
+told a window over midnight as the agent does in Windows PowerShell 5.1.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

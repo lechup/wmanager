@@ -22,4 +22,8 @@
     'update.self_update_failed'          = 'wmanager {0} se nenainstaloval (návratový kód {1}); tento běh pokračuje s {2} a další aktualizace to zkusí znovu.'
     'update.self_install_restored'       = '{0}; předchozí verze byla vrácena'
     'update.self_install_not_restored'   = '{0}; vrácení předchozí verze také selhalo ({1}): spusťte na tomto počítači znovu Provision.ps1'
+    'update.windows_updates_later'           = 'Aktualizace Windows čekají na servisní okno počítače.'
+    'update.windows_updates_none'            = 'Windows Update nemá žádnou aktualizaci k instalaci.'
+    'update.windows_updates_installed'       = 'Nainstalované aktualizace Windows ({0}): {1}'
+    'update.windows_updates_failed'          = 'Nenainstalované aktualizace Windows ({0}): {1}; příští okno to zkusí znovu.'
 }

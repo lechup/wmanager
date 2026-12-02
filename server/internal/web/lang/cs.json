@@ -701,7 +701,7 @@
  "alerts.err.timeout": "příjemce neodpověděl včas",
  "alerts.err.connect": "příjemce se nepodařilo zastihnout",
  "maintenance.title": "Servisní okna",
- "maintenance.intro": "Kdy smí být počítače rušeny: ve svém okně se počítač restartuje, když je potřeba, po upozornění, které přihlášený uživatel může odložit do termínu. Počítač bez okna svých skupin má okno firmy.",
+ "maintenance.intro": "Kdy smí být počítače rušeny: ve svém okně počítač instaluje aktualizace Windows a restartuje se, když je potřeba, po upozornění, které přihlášený uživatel může odložit do termínu. Počítač bez okna svých skupin má okno firmy.",
  "maintenance.notyet": "K dispozici, jakmile každý počítač běží na wmanager v1.1 (agent v1.0 by stav s nimi odmítl): zatím ne %d z %d počítačů.",
  "maintenance.old": "%d z %d počítačů má agenta v1.0, který stav se servisními okny odmítá: zůstávají u svého stavu, dokud nepřejdou na v1.1.",
  "maintenance.restart": "Restart",
@@ -742,5 +742,8 @@
  "updates.k.feature": "balíček funkcí",
  "updates.k.upgrade": "nová verze Windows",
  "updates.k.other": "jiná",
- "updates.unknown": "neznámé (starší payload, nebo hledání Windows Update selhalo)"
+ "updates.unknown": "neznámé (starší payload, nebo hledání Windows Update selhalo)",
+ "maintenance.updates": "Instalovat aktualizace Windows v okně: zabezpečení, kritické, kumulativní, definice a běžné (ne volitelné ani nové verze Windows)",
+ "maintenance.drivers": "Také ovladače při instalaci wmanagerem (automatické aktualizace samotných Windows se řídí zásadou ovladačů z položky windows-update)",
+ "maintenance.updatestitle": "Aktualizace Windows"
 }
