@@ -749,7 +749,7 @@
  "rollouts.title": "Versioni e promozione",
  "rollouts.short": "le versioni che hanno i computer di ogni lista, e la versione di un gruppo fissata nella lista comune.",
  "rollouts.intro": "Una nuova versione si prova prima su un gruppo pilota: la sua lista la nomina (o la più recente). Ogni pacchetto delle liste: cosa dice ogni riga e le versioni che hanno i suoi computer, dal loro inventario (una volta al giorno). «Promuovi» fissa la versione del gruppo nella lista comune, nel prossimo stato, firmato come sempre; per una riga di gruppo senza versione, la versione che ha la maggior parte dei suoi computer. La riga del gruppo resta.",
- "rollouts.known": "%[1]d di %[2]d computer dello stato riportano i loro pacchetti (un payload v1.1 lo fa).",
+ "rollouts.known": "%[1]d di %[2]d computer riportano i loro pacchetti (un payload v1.1 lo fa).",
  "rollouts.runs": "I computer hanno",
  "rollouts.notinstalled": "non installato",
  "rollouts.unknown": "%[1]d sconosciuti (nessun rapporto dei loro pacchetti)",
@@ -758,9 +758,10 @@
  "rollouts.same": "la lista comune la fissa",
  "rollouts.noruns": "nessun computer del gruppo lo ha ancora",
  "rollouts.none": "Nessuna lista nomina un pacchetto.",
- "rollouts.unread": "La lista del gruppo %[1]s non si legge (o è arrivata con wmanager-sign add-file): correggila nel suo editor; i suoi pacchetti non sono mostrati.",
+ "rollouts.unread": "La lista del gruppo %[1]s non si legge (o è arrivata con wmanager-sign add-file): correggila nel suo editor; i suoi pacchetti non sono mostrati, né i suoi computer contati.",
  "rollouts.commonunread": "La lista comune non si legge (o è arrivata con wmanager-sign add-file): correggila nel suo editor prima di promuovere.",
  "rollouts.changed": "La versione da promuovere è cambiata nel frattempo (una lista modificata, o rapporti arrivati): ricontrollala.",
  "rollouts.noedit": "La riga del pacchetto nella lista comune non si può cambiare da sola: cambia la versione nell'editor della lista.",
- "inv.s.packages": "Pacchetti Chocolatey"
+ "inv.s.packages": "Pacchetti Chocolatey",
+ "rollouts.noeditgroup": "La riga del pacchetto nella lista del gruppo non si può copiare da sola: aggiungi il pacchetto alla lista comune nel suo editor."
 }

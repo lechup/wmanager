@@ -749,7 +749,7 @@
  "rollouts.title": "Verze a povýšení",
  "rollouts.short": "verze, které mají počítače každého seznamu, a verze skupiny připnutá ve společném seznamu.",
  "rollouts.intro": "Nová verze se nejdřív zkouší na pilotní skupině: její seznam ji uvádí (nebo nejnovější). Každý balíček ze seznamů: co říká každý řádek a jaké verze mají jeho počítače, z jejich inventáře (jednou denně). „Povýšit“ připne verzi skupiny ve společném seznamu, v příštím stavu, podepsaném jako vždy; pro řádek skupiny bez verze verzi, kterou má většina jejích počítačů. Řádek skupiny zůstává.",
- "rollouts.known": "%[1]d z %[2]d počítačů stavu hlásí své balíčky (dělá to payload v1.1).",
+ "rollouts.known": "%[1]d z %[2]d počítačů hlásí své balíčky (dělá to payload v1.1).",
  "rollouts.runs": "Počítače mají",
  "rollouts.notinstalled": "nenainstalováno",
  "rollouts.unknown": "%[1]d neznámých (bez hlášení jejich balíčků)",
@@ -758,9 +758,10 @@
  "rollouts.same": "společný seznam ji připíná",
  "rollouts.noruns": "žádný počítač skupiny ho zatím nemá",
  "rollouts.none": "Žádný seznam neuvádí balíček.",
- "rollouts.unread": "Seznam skupiny %[1]s nejde přečíst (nebo přišel přes wmanager-sign add-file): opravte ho v editoru; jeho balíčky nejsou zobrazeny.",
+ "rollouts.unread": "Seznam skupiny %[1]s nejde přečíst (nebo přišel přes wmanager-sign add-file): opravte ho v editoru; jeho balíčky nejsou zobrazeny a jeho počítače se nepočítají.",
  "rollouts.commonunread": "Společný seznam nejde přečíst (nebo přišel přes wmanager-sign add-file): opravte ho v editoru před povýšením.",
  "rollouts.changed": "Verze k povýšení se mezitím změnila (někdo upravil seznam nebo přišla hlášení): podívejte se znovu.",
  "rollouts.noedit": "Řádek balíčku ve společném seznamu nejde změnit automaticky: změňte verzi v editoru seznamu.",
- "inv.s.packages": "Balíčky Chocolatey"
+ "inv.s.packages": "Balíčky Chocolatey",
+ "rollouts.noeditgroup": "Řádek balíčku ze seznamu skupiny nejde zkopírovat automaticky: přidejte balíček do společného seznamu v jeho editoru."
 }

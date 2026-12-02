@@ -43,8 +43,8 @@ func SetVersion(text, name, v string) (string, error) {
 		}
 		start := from + j
 		from = start + 1
-		if start > 0 && !isSpace(lastRune(raw[:start])) {
-			continue
+		if start > 0 && !isSpace(lastRune(raw[:start])) && !(at == 0 && strings.Trim(raw[:start], "\ufeff") == "") {
+			continue // not after white space, nor after the BOM the list may start with
 		}
 		end := start + len(before[i].Name)
 		if end < len(raw) && raw[end] == '@' {
@@ -81,5 +81,8 @@ func Line(text, name string) string {
 	if i < 0 {
 		return ""
 	}
-	return strings.TrimRight(strings.SplitAfter(text, "\n")[got[i].Line-1], "\r\n")
+	return strings.TrimLeft(strings.TrimRight(strings.SplitAfter(text, "\n")[got[i].Line-1], "\r\n"), "\ufeff")
 }
+
+// ValidVersion says whether a version is one a list's line may pin (as the payload reads it).
+func ValidVersion(v string) bool { return version.MatchString(v) }

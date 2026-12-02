@@ -749,7 +749,7 @@
  "rollouts.title": "Versões e promoção",
  "rollouts.short": "as versões que os computadores de cada lista têm, e a versão de um grupo fixada na lista comum.",
  "rollouts.intro": "Uma nova versão é experimentada primeiro num grupo piloto: a sua lista nomeia-a (ou a mais recente). Cada pacote das listas: o que diz cada linha e as versões que os seus computadores têm, do inventário deles (uma vez por dia). «Promover» fixa a versão do grupo na lista comum, no próximo estado, assinado como sempre; para uma linha de grupo sem versão, a versão que a maioria dos seus computadores tem. A linha do grupo fica.",
- "rollouts.known": "%[1]d de %[2]d computadores do estado indicam os seus pacotes (um payload v1.1 fá-lo).",
+ "rollouts.known": "%[1]d de %[2]d computadores indicam os seus pacotes (um payload v1.1 fá-lo).",
  "rollouts.runs": "Os computadores têm",
  "rollouts.notinstalled": "não instalado",
  "rollouts.unknown": "%[1]d desconhecidos (sem relatório dos seus pacotes)",
@@ -758,9 +758,10 @@
  "rollouts.same": "a lista comum fixa-a",
  "rollouts.noruns": "nenhum computador do grupo o tem ainda",
  "rollouts.none": "Nenhuma lista nomeia um pacote.",
- "rollouts.unread": "A lista do grupo %[1]s não se lê (ou veio com wmanager-sign add-file): corrija-a no seu editor; os seus pacotes não são mostrados.",
+ "rollouts.unread": "A lista do grupo %[1]s não se lê (ou veio com wmanager-sign add-file): corrija-a no seu editor; os seus pacotes não são mostrados, nem os seus computadores contados.",
  "rollouts.commonunread": "A lista comum não se lê (ou veio com wmanager-sign add-file): corrija-a no seu editor antes de promover.",
  "rollouts.changed": "A versão a promover mudou entretanto (uma lista editada, ou relatórios chegaram): veja-a de novo.",
  "rollouts.noedit": "A linha do pacote na lista comum não pode ser mudada por si: mude a versão no editor da lista.",
- "inv.s.packages": "Pacotes Chocolatey"
+ "inv.s.packages": "Pacotes Chocolatey",
+ "rollouts.noeditgroup": "A linha do pacote na lista do grupo não pode ser copiada por si: adicione o pacote à lista comum no seu editor."
 }

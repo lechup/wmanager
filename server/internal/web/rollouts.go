@@ -12,6 +12,7 @@ import (
 	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/verify"
@@ -28,7 +29,8 @@ type RolloutsPage struct {
 	Next    statements.Next
 	Rows    []RolloutRow
 	Unread  []string // the lists that don't read ("" the common one): fixed in their editors first
-	// Known is how many of the state's computers report their packages; Computers how many it lists
+	// Known is how many of the computers report their packages; Computers how many there are (the state's, and
+	// those enrolled it doesn't list yet, which take the groups for new computers)
 	Known, Computers int
 	Flash            *Flash
 }
@@ -59,15 +61,19 @@ type VersionCount struct {
 	Computers int
 }
 
-// rollouts are the rows of the page: the packages of the lists (by group in lower case, "" the common one), the
-// computers of the draft and their packages (by computer id; a computer not in it unknown).
-func rollouts(d verify.StateDraft, lists map[string][]pkglist.Package, groups []string, have map[string]map[string]string) []RolloutRow {
+// rollouts are the rows of the page: the packages of the lists (by group in lower case, "" the common one; unread
+// those that don't read), the computers (the state's view of each) and their packages (by computer id; a computer
+// not in it unknown). A computer one of whose lists doesn't read isn't counted: the payload takes none of its content.
+func rollouts(st verify.State, ids []string, lists map[string][]pkglist.Package, unread map[string]bool, groups []string,
+	have map[string]map[string]string) []RolloutRow {
 	type key struct{ pkg, list string } // lower case
 	runs := map[key]map[string]int{}
 	unknown := map[key]int{}
-	st := verify.State{Computers: d.Computers, Default: d.Default, DefaultNew: d.DefaultNew}
-	for _, dc := range d.Computers {
-		v := st.ViewOf(dc.ID)
+	for _, id := range ids {
+		v := st.ViewOf(id)
+		if v.Listed && unread[""] || slices.ContainsFunc(v.Groups, func(g string) bool { return unread[strings.ToLower(g)] }) {
+			continue
+		}
 		taken := map[string]string{} // package → the list whose line it takes (Merge's: the first group, else common)
 		for _, g := range v.Groups {
 			for _, p := range lists[strings.ToLower(g)] {
@@ -83,7 +89,7 @@ func rollouts(d verify.StateDraft, lists map[string][]pkglist.Package, groups []
 				}
 			}
 		}
-		pk, known := have[dc.ID]
+		pk, known := have[id]
 		for name, list := range taken {
 			k := key{name, list}
 			if !known {
@@ -129,8 +135,8 @@ func rollouts(d verify.StateDraft, lists map[string][]pkglist.Package, groups []
 			switch {
 			case p.Pinned:
 				l.Promote = p.Version
-			default: // the version most of its computers have (not "not installed"); of as many, the newest
-				if i := slices.IndexFunc(l.Runs, func(v VersionCount) bool { return v.Version != "" }); i >= 0 {
+			default: // the version most of its computers have (not "not installed", nor one a line can't pin); of as many, the newest
+				if i := slices.IndexFunc(l.Runs, func(v VersionCount) bool { return pkglist.ValidVersion(v.Version) }); i >= 0 {
 					l.Promote = l.Runs[i].Version
 				} else {
 					l.NoRuns = true
@@ -153,9 +159,10 @@ func rollouts(d verify.StateDraft, lists map[string][]pkglist.Package, groups []
 // rolloutsOf is the page's data for the next state: its lists read (the text of each, by group in lower case), the
 // computers' packages, the rows.
 func (s *Server) rolloutsOf(r *http.Request, ses auth.Session, c accounts.Company, n statements.Next) (RolloutsPage, map[string]string, error) {
-	p := RolloutsPage{Company: c, Next: n, Computers: len(n.Draft.Computers)}
+	p := RolloutsPage{Company: c, Next: n}
 	lists := map[string][]pkglist.Package{}
 	texts := map[string]string{}
+	unread := map[string]bool{}
 	groups := groupNames(n.Draft)
 	for _, group := range append([]string{""}, groups...) {
 		path, has := statements.ListOf(n.Draft, group)
@@ -165,7 +172,7 @@ func (s *Server) rolloutsOf(r *http.Request, ses auth.Session, c accounts.Compan
 		h, _ := hex.DecodeString(n.Draft.Files[path])
 		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
 		if errors.Is(err, statements.ErrNoFile) { // came with add-file: not kept as text, so not changed here
-			p.Unread = append(p.Unread, group)
+			p.Unread, unread[strings.ToLower(group)] = append(p.Unread, group), true
 			continue
 		}
 		if err != nil {
@@ -173,7 +180,7 @@ func (s *Server) rolloutsOf(r *http.Request, ses auth.Session, c accounts.Compan
 		}
 		got, err := pkglist.Parse(string(content))
 		if err != nil {
-			p.Unread = append(p.Unread, group)
+			p.Unread, unread[strings.ToLower(group)] = append(p.Unread, group), true
 			continue
 		}
 		lists[strings.ToLower(group)], texts[strings.ToLower(group)] = got, string(content)
@@ -182,12 +189,27 @@ func (s *Server) rolloutsOf(r *http.Request, ses auth.Session, c accounts.Compan
 	if err != nil {
 		return p, nil, err
 	}
+	enrolled, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		return p, nil, err
+	}
+	var ids []string
 	for _, dc := range n.Draft.Computers {
-		if _, ok := have[dc.ID]; ok {
+		ids = append(ids, dc.ID)
+	}
+	for _, e := range enrolled { // not in the state yet: the groups for new computers
+		if !slices.Contains(ids, e.ID) {
+			ids = append(ids, e.ID)
+		}
+	}
+	for _, id := range ids {
+		if _, ok := have[id]; ok {
 			p.Known++
 		}
 	}
-	p.Rows = rollouts(n.Draft, lists, groups, have)
+	p.Computers = len(ids)
+	st := verify.State{Computers: n.Draft.Computers, Default: n.Draft.Default, DefaultNew: n.Draft.DefaultNew}
+	p.Rows = rollouts(st, ids, lists, unread, groups, have)
 	return p, texts, nil
 }
 
@@ -245,8 +267,11 @@ func (s *Server) promote(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		}
 	}
 	switch {
-	case group == "" || line == nil:
+	case group == "" || name == "":
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	case line == nil: // the group's line gone, or its list not read, since the page was shown
+		show(&Flash{Key: "rollouts.changed", Status: http.StatusConflict})
 		return
 	case slices.Contains(p.Unread, ""):
 		show(&Flash{Key: "rollouts.commonunread", Status: http.StatusConflict})
@@ -260,18 +285,20 @@ func (s *Server) promote(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	}
 	text := texts[""]
 	if row.Common != nil {
-		text, err = pkglist.SetVersion(text, line.Entry.Name, version)
+		if text, err = pkglist.SetVersion(text, line.Entry.Name, version); err != nil {
+			show(&Flash{Key: "rollouts.noedit", Status: http.StatusConflict})
+			return
+		}
 	} else { // the group's line, with the version, at the common list's end
-		var added string
-		added, err = pkglist.SetVersion(pkglist.Line(texts[strings.ToLower(line.Group)], line.Entry.Name)+"\n", line.Entry.Name, version)
+		added, err := pkglist.SetVersion(pkglist.Line(texts[strings.ToLower(line.Group)], line.Entry.Name)+"\n", line.Entry.Name, version)
+		if err != nil {
+			show(&Flash{Key: "rollouts.noeditgroup", Status: http.StatusConflict})
+			return
+		}
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
 		}
 		text += added
-	}
-	if err != nil {
-		show(&Flash{Key: "rollouts.noedit", Status: http.StatusConflict})
-		return
 	}
 	h := sha256.Sum256([]byte(text))
 	s.editNext(w, r, ses, "/state/rollouts", show, func(d *verify.StateDraft) error {

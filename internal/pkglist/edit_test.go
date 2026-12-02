@@ -34,6 +34,13 @@ func TestSetVersion(t *testing.T) {
 	if _, err := SetVersion("vlc@1\nvlc@2\n", "vlc", "3"); !errors.As(err, &le) || le.Kind != "duplicate" {
 		t.Fatalf("a list that doesn't read: %v", err)
 	}
+	// A list starting with a BOM: its first line's package changed, the BOM kept; its line given without it
+	if got, err := SetVersion("\ufeffvlc@1.0\n7zip\n", "vlc", "2.0"); err != nil || got != "\ufeffvlc@2.0\n7zip\n" {
+		t.Fatalf("after a BOM: %q %v", got, err)
+	}
+	if got := Line("\ufeffvlc@1.0\n", "vlc"); got != "vlc@1.0" || !ValidVersion("1.0") || ValidVersion("1.0 x") {
+		t.Fatalf("the line after a BOM: %q", got)
+	}
 	if got := Line(list, "FIREFOX"); got != "!signer=\"vlc maker\" firefox@latest | --params \"/NoDesktopShortcut\"" {
 		t.Fatalf("the line: %q", got)
 	}

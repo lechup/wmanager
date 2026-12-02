@@ -749,7 +749,7 @@
  "rollouts.title": "Versiuni și promovare",
  "rollouts.short": "versiunile pe care le au calculatoarele fiecărei liste, și versiunea unui grup fixată în lista comună.",
  "rollouts.intro": "O versiune nouă se încearcă întâi pe un grup pilot: lista lui o numește (sau cea mai nouă). Fiecare pachet din liste: ce spune fiecare linie și versiunile pe care le au calculatoarele ei, din inventarul lor (o dată pe zi). „Promovează” fixează versiunea grupului în lista comună, în următoarea stare, semnată ca întotdeauna; pentru o linie de grup fără versiune, versiunea pe care o au cele mai multe calculatoare ale lui. Linia grupului rămâne.",
- "rollouts.known": "%[1]d din %[2]d calculatoare ale stării își raportează pachetele (un payload v1.1 o face).",
+ "rollouts.known": "%[1]d din %[2]d calculatoare își raportează pachetele (un payload v1.1 o face).",
  "rollouts.runs": "Calculatoarele au",
  "rollouts.notinstalled": "neinstalat",
  "rollouts.unknown": "%[1]d necunoscute (fără raport al pachetelor lor)",
@@ -758,9 +758,10 @@
  "rollouts.same": "lista comună o fixează",
  "rollouts.noruns": "niciun calculator al grupului nu îl are încă",
  "rollouts.none": "Nicio listă nu numește un pachet.",
- "rollouts.unread": "Lista grupului %[1]s nu se citește (sau a venit prin wmanager-sign add-file): corectați-o în editorul ei; pachetele ei nu sunt afișate.",
+ "rollouts.unread": "Lista grupului %[1]s nu se citește (sau a venit prin wmanager-sign add-file): corectați-o în editorul ei; pachetele ei nu sunt afișate, nici calculatoarele ei numărate.",
  "rollouts.commonunread": "Lista comună nu se citește (sau a venit prin wmanager-sign add-file): corectați-o în editorul ei înainte de promovare.",
  "rollouts.changed": "Versiunea de promovat s-a schimbat între timp (o listă editată sau au venit rapoarte): verificați-o din nou.",
  "rollouts.noedit": "Linia pachetului din lista comună nu poate fi schimbată de la sine: schimbați versiunea în editorul listei.",
- "inv.s.packages": "Pachete Chocolatey"
+ "inv.s.packages": "Pachete Chocolatey",
+ "rollouts.noeditgroup": "Linia pachetului din lista grupului nu poate fi copiată de la sine: adăugați pachetul în lista comună în editorul ei."
 }

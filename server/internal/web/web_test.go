@@ -4418,7 +4418,7 @@ func TestRollouts(t *testing.T) {
 		($2, $3, now(), now(), '{"packages": {"vlc": "3.0.20", "7zip": "24.08"}}', '{}', '{}')`, a, b, acme)
 
 	if code, _ := owner.get(base + "/rollouts"); code != http.StatusOK ||
-		!strings.Contains(owner.last, "2 of 3 computers of the state report their packages") ||
+		!strings.Contains(owner.last, "2 of 3 computers report their packages") ||
 		!strings.Contains(owner.last, "Promote 3.0.21 to the common list") || !strings.Contains(owner.last, "Add to the common list at 133.0") ||
 		!strings.Contains(owner.last, "<code>3.0.20</code> ×1") || !strings.Contains(owner.last, "1 not known") {
 		t.Fatalf("the page: %d %.5000s", code, owner.last)
@@ -4458,7 +4458,8 @@ func TestRolloutRows(t *testing.T) {
 		"pilot": {{Name: "app"}}, "late": {{Name: "app", Version: "1.0", Pinned: true}, {Name: "tool"}},
 	}
 	have := map[string]map[string]string{"1": {"app": "2.0"}, "2": {"app": "1.9"}, "3": {"app": "1.0"}}
-	rows := rollouts(d, lists, []string{"pilot", "late"}, have)
+	st := verify.State{Computers: d.Computers}
+	rows := rollouts(st, []string{"1", "2", "3", "4"}, lists, nil, []string{"pilot", "late"}, have)
 	if len(rows) != 2 || rows[0].Package != "app" || rows[0].Common != nil || len(rows[0].Groups) != 2 {
 		t.Fatalf("the rows: %+v", rows)
 	}
@@ -4471,5 +4472,13 @@ func TestRolloutRows(t *testing.T) {
 	}
 	if tool := rows[1].Groups[0]; !tool.NoRuns || tool.Promote != "" || tool.Runs[0] != (VersionCount{"", 2}) {
 		t.Fatalf("a package none has: %+v", tool)
+	}
+	// A version a line can't pin isn't promoted; a computer one of whose lists doesn't read isn't counted; one the
+	// state doesn't list takes the groups for new computers
+	have["2"]["app"], have["5"] = "1.9 beta", map[string]string{"app": "1.9 beta"}
+	st.DefaultNew = []string{"pilot"}
+	rows = rollouts(st, []string{"1", "2", "3", "4", "5"}, lists, map[string]bool{"late": true}, []string{"pilot", "late"}, have)
+	if pilot := rows[0].Groups[0]; pilot.Promote != "" || !pilot.NoRuns || len(pilot.Runs) != 1 || pilot.Runs[0] != (VersionCount{"1.9 beta", 2}) {
+		t.Fatalf("not counted, not pinned: %+v", pilot)
 	}
 }

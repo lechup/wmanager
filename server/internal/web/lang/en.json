@@ -749,7 +749,7 @@
  "rollouts.title": "Versions and promoting",
  "rollouts.short": "the versions the computers of each list have, and a group's version pinned in the common list.",
  "rollouts.intro": "A new version is tried on a pilot group first: its list names it (or the latest). Each package of the lists: what each line says and the versions its computers have, from their inventory (once a day). \"Promote\" pins the group's version in the common list, in the next state, signed as always; for a group's line without a version, the version most of its computers have. The group's line stays.",
- "rollouts.known": "%[1]d of %[2]d computers of the state report their packages (a payload of v1.1 does).",
+ "rollouts.known": "%[1]d of %[2]d computers report their packages (a payload of v1.1 does).",
  "rollouts.runs": "Computers have",
  "rollouts.notinstalled": "not installed",
  "rollouts.unknown": "%[1]d not known (no report of their packages)",
@@ -758,9 +758,10 @@
  "rollouts.same": "the common list pins it",
  "rollouts.noruns": "no computer of the group has it yet",
  "rollouts.none": "No list names a package.",
- "rollouts.unread": "The list of group %[1]s doesn't read (or came with wmanager-sign add-file): fix it in its editor; its packages aren't shown.",
+ "rollouts.unread": "The list of group %[1]s doesn't read (or came with wmanager-sign add-file): fix it in its editor; its packages aren't shown, nor its computers counted.",
  "rollouts.commonunread": "The common list doesn't read (or came with wmanager-sign add-file): fix it in its editor before promoting.",
  "rollouts.changed": "The version to promote changed meanwhile (a list was edited, or reports came): look at it again.",
  "rollouts.noedit": "The common list's line of the package can't be changed by itself: change its version in the list's editor.",
- "inv.s.packages": "Chocolatey packages"
+ "inv.s.packages": "Chocolatey packages",
+ "rollouts.noeditgroup": "The group's line of the package can't be copied by itself: add the package to the common list in its editor."
 }

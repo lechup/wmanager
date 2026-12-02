@@ -92,8 +92,9 @@ from `wmanager-sign add-file`. The editors:
   computer (a group's line replaces the common one; two groups differing: the first wins, with a warning). A
   catalog of packages wmanager suggests (v1.1, requirement 41) adds a package's line at the end of a list.
 - **Versions and promoting** (v1.1, requirement 32): each package of the lists, what each line says and the versions
-  the computers taking it have (their inventory's `packages`); a computer takes its first group's line naming the
-  package, else the common list's. "Promote" pins a group's version in the common list (its line's version changed,
+  the computers taking it have (their inventory's `packages`; the state's computers and those enrolled it doesn't
+  list yet, with the groups for new computers; not one one of whose lists doesn't read, which takes none of its
+  content); a computer takes its first group's line naming the package, else the common list's. "Promote" pins a group's version in the common list (its line's version changed,
   the rest of the line as it was; or, when the common list doesn't name the package, the group's line added with
   that version), in the next state, signed as always: the group's own version, or for a line without one the
   version most of its computers have (of as many, the newest), the version shown checked again when saved. The

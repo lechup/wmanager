@@ -749,7 +749,7 @@
  "rollouts.title": "Wersje i awans",
  "rollouts.short": "wersje, które mają komputery każdej listy, i przypięcie wersji grupy na wspólnej liście.",
  "rollouts.intro": "Nową wersję najpierw próbuje grupa pilotażowa: jej lista ją podaje (albo najnowszą). Każdy pakiet z list: co mówi każdy wiersz i jakie wersje mają jego komputery, z ich inwentarza (raz dziennie). „Awansuj” przypina wersję grupy na wspólnej liście, w następnym stanie, podpisywanym jak zawsze; dla wiersza grupy bez wersji — wersję, którą ma większość jej komputerów. Wiersz grupy zostaje.",
- "rollouts.known": "%[1]d z %[2]d komputerów stanu podaje swoje pakiety (robi to ładunek v1.1).",
+ "rollouts.known": "%[1]d z %[2]d komputerów podaje swoje pakiety (robi to ładunek v1.1).",
  "rollouts.runs": "Komputery mają",
  "rollouts.notinstalled": "niezainstalowany",
  "rollouts.unknown": "%[1]d nieznanych (bez raportu pakietów)",
@@ -758,9 +758,10 @@
  "rollouts.same": "wspólna lista ją przypina",
  "rollouts.noruns": "żaden komputer grupy jeszcze go nie ma",
  "rollouts.none": "Żadna lista nie podaje pakietu.",
- "rollouts.unread": "Lista grupy %[1]s się nie czyta (albo przyszła przez wmanager-sign add-file): popraw ją w edytorze; jej pakietów nie widać.",
+ "rollouts.unread": "Lista grupy %[1]s się nie czyta (albo przyszła przez wmanager-sign add-file): popraw ją w edytorze; jej pakietów nie widać, a jej komputerów nie liczymy.",
  "rollouts.commonunread": "Wspólna lista się nie czyta (albo przyszła przez wmanager-sign add-file): popraw ją w edytorze przed awansem.",
  "rollouts.changed": "Wersja do awansu zmieniła się w międzyczasie (ktoś edytował listę albo przyszły raporty): sprawdź ją jeszcze raz.",
  "rollouts.noedit": "Wiersza pakietu na wspólnej liście nie da się zmienić automatycznie: zmień wersję w edytorze listy.",
- "inv.s.packages": "Pakiety Chocolatey"
+ "inv.s.packages": "Pakiety Chocolatey",
+ "rollouts.noeditgroup": "Wiersza pakietu z listy grupy nie da się skopiować automatycznie: dodaj pakiet do wspólnej listy w jej edytorze."
 }
