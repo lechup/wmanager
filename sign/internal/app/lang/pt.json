@@ -222,5 +222,6 @@
  "err.updatecert": "O lançamento %s está assinado com outro certificado de lançamento (%s...) que o que o wmanager-sign confia (%s...): não é tomado.",
  "update.nextcert": "O lançamento %s indica o próximo certificado de lançamento, em que o wmanager-sign confia a partir de agora: %s",
  "update.current": "O wmanager-sign já é o do último lançamento (%s).",
- "update.done": "O wmanager-sign foi atualizado para o lançamento %s, verificado com os seus SHA256SUMS assinados. A nova versão funciona a partir do próximo comando."
+ "update.done": "O wmanager-sign foi atualizado para o lançamento %s, verificado com os seus SHA256SUMS assinados. A nova versão funciona a partir do próximo comando.",
+ "state.maintenance": "Janelas de manutenção e o reinício nelas (v1.1; none: sem reinício por si):"
 }

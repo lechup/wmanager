@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -226,6 +228,51 @@ func TestNextStateFromState(t *testing.T) {
 	}
 	if n, _ = NextState(ctx, e.s, e.admin, e.company, def); n.Revision == 0 || n.Base.Serial != 5 || n.Behind() {
 		t.Fatalf("the sent draft signed: %+v", n)
+	}
+}
+
+// The maintenance (v1.1): none while a computer's agent doesn't take it, the default once all do; a state signed
+// with it keeps it in a draft saved before, which settles by it; a computer of v1.0 after doesn't drop it.
+func TestNextStateMaintenance(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	def := Defaults{Release: strings.Repeat("ab", 32), Version: "v1.0.0"}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _ := NextState(ctx, e.s, e.admin, e.company, def); n.Draft.Maintenance != nil || n.Computers != 0 {
+		t.Fatalf("no computer: %+v", n.Draft.Maintenance)
+	}
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC')`, strings.Repeat("a", 64), e.company)
+	// A draft saved now, without it
+	n, _ := NextState(ctx, e.s, e.admin, e.company, def)
+	if n.Draft.Maintenance != nil || n.Old != 1 {
+		t.Fatalf("a computer of v1.0: %+v %d", n.Draft.Maintenance, n.Old)
+	}
+	if _, err := EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error {
+		d.Default = []string{"all"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE computers SET state_level = 2`)
+	if n, _ := NextState(ctx, e.s, e.admin, e.company, def); n.Draft.Maintenance == nil || !n.Draft.Maintenance.Restart {
+		t.Fatalf("every computer takes it: %+v", n.Draft.Maintenance)
+	}
+	// A state signed with it; the saved draft (without) reads with it, and the state from it settles it
+	e.maintenance = verify.DefaultMaintenance()
+	e.maintenance.Windows["office"] = verify.Window{Days: []string{"Friday"}, Start: "22:00", End: "02:00"}
+	exec(`UPDATE computers SET state_level = 1`)
+	signed := e.state(e.key, 1, server, nil, nil)
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, signed, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	n, _ = NextState(ctx, e.s, e.admin, e.company, def)
+	if m := n.Draft.Maintenance; m == nil || m.Windows["office"].Start != "22:00" || n.Revision == 0 {
+		t.Fatalf("the signed one's, a computer of v1.0 or not: %+v %d", m, n.Revision)
 	}
 }
 

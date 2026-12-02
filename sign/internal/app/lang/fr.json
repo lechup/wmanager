@@ -222,5 +222,6 @@
  "err.updatecert": "La publication %s est signée avec un autre certificat de publication (%s...) que celui auquel wmanager-sign se fie (%s...) : non prise.",
  "update.nextcert": "La publication %s nomme le certificat de publication suivant, auquel wmanager-sign se fie désormais : %s",
  "update.current": "wmanager-sign est déjà celui de la dernière publication (%s).",
- "update.done": "wmanager-sign est mis à jour vers la publication %s, vérifiée avec ses SHA256SUMS signés. La nouvelle version s'exécute dès la commande suivante."
+ "update.done": "wmanager-sign est mis à jour vers la publication %s, vérifiée avec ses SHA256SUMS signés. La nouvelle version s'exécute dès la commande suivante.",
+ "state.maintenance": "Fenêtres de maintenance et le redémarrage dedans (v1.1 ; none : pas de redémarrage de lui-même) :"
 }

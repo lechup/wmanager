@@ -225,7 +225,8 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
-		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10)
+		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10) +
+		"&level=" + strconv.Itoa(verify.StateLevel) // the state's format it takes: with maintenance (v1.1)
 	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last, and the stops
 		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10) + "&stops=" + strconv.FormatInt(stopsAfter, 10) +
 			"&actions=" + strconv.FormatInt(actionsAfter, 10)

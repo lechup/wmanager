@@ -83,6 +83,11 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 			p.Settings = append(p.Settings, Setting{name, string(value)})
 		}
 	}
+	if d.Maintenance != nil { // the state's own member (v1.1), shown with the settings
+		if raw, err := verify.Marshal(d.Maintenance); err == nil {
+			p.Settings = append(p.Settings, Setting{"maintenance", string(raw)})
+		}
+	}
 	switch err := d.Check(); {
 	case d.Release == "" || d.Version.Name == "":
 		p.Problem = "state.norelease"

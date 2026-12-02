@@ -373,18 +373,116 @@ func peopleApart(s *State, a *Admins) error {
 
 // --- a computer's view
 
+// Maintenance is when a company's computers may be disturbed (v1.1, requirements 34 and 15; docs/v1.1.md): the
+// groups' maintenance windows, and the restart a computer needs, in its window after a notice to the signed-in user,
+// who may postpone it until a deadline. A state without it is v1.0's: no computer restarts by itself. An agent of
+// v1.0 refuses a state with it (it parses strictly), so the panel offers it once every computer's agent takes it
+// (StateLevel).
+type Maintenance struct {
+	Restart       bool              `json:"restart"`        // a restart needed happens in the window, after the notice
+	NoticeMinutes int               `json:"notice_minutes"` // the notice before it (1 to 60)
+	DeadlineDays  int               `json:"deadline_days"`  // how long the user may postpone it (0 to 14 days)
+	Windows       map[string]Window `json:"windows"`        // by group; a computer without one has the company's
+}
+
+// Window is a maintenance window: on each of its days (Days' names, in the week's order), from start to end (HH:mm,
+// the computer's local time; an end not after the start is the next day's).
+type Window struct {
+	Days  []string `json:"days"`
+	Start string   `json:"start"`
+	End   string   `json:"end"`
+}
+
+// StateLevel is the level of the state's format a computer must take for a state with Maintenance: its agent tells
+// the level it takes (an agent of v1.0 tells none: level 1).
+const StateLevel = 2
+
+// DefaultMaintenance is the maintenance a next state starts with once every computer of the company takes it
+// (decided 2026-12-02: the restart in the window on by default, which an administrator may turn off before
+// signing): a restart after a notice of 15 minutes, postponed 3 days at most, no group with a window of its own.
+func DefaultMaintenance() *Maintenance {
+	return &Maintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Windows: map[string]Window{}}
+}
+
+// CompanyWindow is the window of a computer whose groups have none: the scheduled update's days, from its time for
+// two hours.
+func CompanyWindow(st Settings) Window {
+	end := st.UpdateTime
+	if t, err := time.Parse("15:04", st.UpdateTime); err == nil {
+		end = t.Add(2 * time.Hour).Format("15:04")
+	}
+	return Window{Days: slices.Clone(st.UpdateDays), Start: st.UpdateTime, End: end}
+}
+
+// ComputerMaintenance is a computer's part of the maintenance: the restart's rule and its window (a group's, named
+// by WindowOf, or the company's: WindowOf "").
+type ComputerMaintenance struct {
+	Restart       bool
+	NoticeMinutes int
+	DeadlineDays  int
+	Window        Window
+	WindowOf      string
+}
+
+// checkWindow checks a window: its days each once in the week's order, its times HH:mm, not the same.
+func checkWindow(what string, w Window) error {
+	if len(w.Days) == 0 {
+		return bad("%s: at least one day", what)
+	}
+	last := -1
+	for _, d := range w.Days {
+		i := slices.Index(Days, d)
+		if i <= last {
+			return bad("%s: day %q bad, twice or out of the week's order", what, clip(d))
+		}
+		last = i
+	}
+	if !clock.MatchString(w.Start) || !clock.MatchString(w.End) || w.Start == w.End {
+		return bad("%s: start and end are HH:mm, not the same", what)
+	}
+	return nil
+}
+
+// checkMaintenance checks a state's maintenance.
+func checkMaintenance(m *Maintenance) error {
+	if m == nil {
+		return nil
+	}
+	if m.NoticeMinutes < 1 || m.NoticeMinutes > 60 {
+		return bad("state: maintenance: notice_minutes 1 to 60")
+	}
+	if m.DeadlineDays < 0 || m.DeadlineDays > 14 {
+		return bad("state: maintenance: deadline_days 0 to 14")
+	}
+	if len(m.Windows) > maxItems {
+		return bad("state: too many items")
+	}
+	if err := checkNames("state: groups with a window", slices.Collect(maps.Keys(m.Windows)), maxItems); err != nil {
+		return err
+	}
+	for g, w := range m.Windows {
+		if err := checkWindow("state: window of group "+clip(g), w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // View is what a state gives one computer: its groups, in the order their content runs, whether the state lists
-// it (only a listed computer gets the common package list), and the wmanager version it takes.
+// it (only a listed computer gets the common package list), the wmanager version it takes, and its maintenance (nil
+// for a state without: v1.0's behaviour).
 type View struct {
-	Groups  []string
-	Listed  bool
-	Version GroupVersion
+	Groups      []string
+	Listed      bool
+	Version     GroupVersion
+	Maintenance *ComputerMaintenance
 }
 
 // ViewOf is the view of the computer with the id given (decided 2026-11-29): a computer the state lists gets the
 // default groups, then its own, each once (regardless of case), as today's Default and Computers; one it doesn't
 // list gets the groups of default_new only. Its version is the first that has one of its own groups that aren't
-// default groups too, then of the rest, then the state's (today's Get-WmVersionGroupOrder).
+// default groups too, then of the rest, then the state's (today's Get-WmVersionGroupOrder); its maintenance window
+// the first in that order too, then the company's (CompanyWindow).
 func (s *State) ViewOf(id string) View {
 	var own []string
 	v := View{}
@@ -417,10 +515,24 @@ func (s *State) ViewOf(id string) View {
 			then = append(then, g)
 		}
 	}
-	for _, g := range append(first, then...) {
+	order := append(first, then...)
+	for _, g := range order {
 		if gv, ok := s.groupVersion(g); ok {
 			v.Version = gv
 			break
+		}
+	}
+	if m := s.Maintenance; m != nil {
+		v.Maintenance = &ComputerMaintenance{Restart: m.Restart, NoticeMinutes: m.NoticeMinutes, DeadlineDays: m.DeadlineDays,
+			Window: CompanyWindow(s.Settings)}
+	found:
+		for _, g := range order {
+			for name, w := range m.Windows {
+				if strings.EqualFold(name, g) {
+					v.Maintenance.Window, v.Maintenance.WindowOf = w, name
+					break found
+				}
+			}
 		}
 	}
 	return v
@@ -452,6 +564,8 @@ type StateDraft struct {
 	Secrets    []string          `json:"secrets"`
 	People     []Person          `json:"people"`
 	Actions    []Action          `json:"actions"`
+	// Maintenance is v1.1's (nil: none, a state v1.0's agents take)
+	Maintenance *Maintenance `json:"maintenance,omitzero"`
 }
 
 // DraftOf is the draft of a state as it is: where the next one starts.
@@ -461,7 +575,8 @@ func DraftOf(s *State) StateDraft {
 		secrets = []string{}
 	}
 	return StateDraft{Computers: s.Computers, Default: s.Default, DefaultNew: s.DefaultNew, Files: s.Files,
-		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People, Actions: s.Actions}
+		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People, Actions: s.Actions,
+		Maintenance: s.Maintenance}
 }
 
 // Filled is the draft with every list and map it lacks made empty, as a state writes them.
@@ -508,6 +623,13 @@ func (d StateDraft) Filled() StateDraft {
 			d.Actions[i].Params = []ActionParam{}
 		}
 	}
+	if d.Maintenance != nil {
+		m := *d.Maintenance
+		if m.Windows == nil {
+			m.Windows = map[string]Window{}
+		}
+		d.Maintenance = &m
+	}
 	return d
 }
 
@@ -521,7 +643,7 @@ func (d StateDraft) Check() error {
 	st := State{Format: Format, Type: TypeState, SignedAt: time.Unix(1, 0).UTC(), Company: zero, Admins: 1, Serial: 1,
 		Server: "https://wmanager.invalid", Release: d.Release, Computers: d.Computers, Default: d.Default,
 		DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings, Secrets: map[string]string{},
-		People: d.People, Actions: d.Actions}
+		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance}
 	if st.Release == "" {
 		st.Release = zero
 	}

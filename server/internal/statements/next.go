@@ -47,6 +47,9 @@ type Next struct {
 	Newest    verify.Position // the newest state the server has; zero for none
 	UpdatedBy string          // the email of the administrator who saved it last
 	UpdatedAt time.Time       // when
+	// Computers is how many computers the company has; Old how many of them have an agent that refuses a state with
+	// maintenance (v1.0's: verify.StateLevel)
+	Computers, Old int
 }
 
 // Behind says whether a newer state than the one it was made from is kept since: what that one changed isn't in it.
@@ -102,6 +105,26 @@ func nextState(ctx context.Context, tx pgx.Tx, companyID string, def Defaults, l
 		}
 		n.Draft, n.Base = verify.DraftOf(st), st.Position()
 	}
+	// Once every computer takes it (their agents v1.1's), the maintenance starts as the default, the restart in the
+	// window on (decided 2026-12-02), for an administrator to change before signing; none before: a computer of
+	// v1.0 would refuse the state
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE state_level < $2) FROM computers WHERE company_id = $1`,
+		companyID, verify.StateLevel).Scan(&n.Computers, &n.Old); err != nil {
+		return n, err
+	}
+	if n.Draft.Maintenance == nil {
+		// A draft saved before the newest state had it keeps the newest's: none is dropped unseen
+		if raw != nil {
+			if m, err := maintenanceOf(raw); err != nil {
+				return n, err
+			} else if m != nil {
+				n.Draft.Maintenance = m
+			}
+		}
+		if n.Draft.Maintenance == nil && n.Computers > 0 && n.Old == 0 {
+			n.Draft.Maintenance = verify.DefaultMaintenance()
+		}
+	}
 	// What isn't named yet is the server's agent's, until the version's page sets it
 	if n.Draft.Release == "" {
 		n.Draft.Release = def.Release
@@ -117,6 +140,19 @@ func nextState(ctx context.Context, tx pgx.Tx, companyID string, def Defaults, l
 	h := sha256.Sum256(body)
 	n.Seen = hex.EncodeToString(h[:])
 	return n, nil
+}
+
+// maintenanceOf is the maintenance of a signed state as stored (nil for none).
+func maintenanceOf(raw []byte) (*verify.Maintenance, error) {
+	var signed verify.Signed
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		return nil, err
+	}
+	st, err := verify.ParseState(signed.Statement)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	return st.Maintenance, nil
 }
 
 // EditNext changes the company's next state, for one of its administrators who saw it as seen (Next.Seen): edit
@@ -248,6 +284,9 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	// As it was read: what it doesn't name yet, the state signed from it does
 	if d.Release == "" {
 		d.Release = st.Release
+	}
+	if d.Maintenance == nil {
+		d.Maintenance = st.Maintenance
 	}
 	if d.Version.Name == "" {
 		d.Version.Name = st.Version.Name

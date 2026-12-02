@@ -126,7 +126,7 @@ const MaxSerial = 1 << 53
 var members = map[string]struct{ required, optional []string }{
 	TypeAdmins: {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
 	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
-		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"}, nil},
+		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"}, []string{"maintenance"}},
 	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
@@ -429,6 +429,9 @@ type State struct {
 	People []Person `json:"people"`
 	// Actions are the actions approved in advance (requirement 18): started from the panel without a key.
 	Actions []Action `json:"actions"`
+	// Maintenance is the groups' maintenance windows and the restart in them (v1.1, requirement 34); none in a state
+	// an agent of v1.0 takes (StateLevel).
+	Maintenance *Maintenance `json:"maintenance,omitzero"`
 }
 
 // Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
@@ -535,6 +538,9 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	if err := checkActions(&s); err != nil {
+		return nil, err
+	}
+	if err := checkMaintenance(s.Maintenance); err != nil {
 		return nil, err
 	}
 	return &s, nil

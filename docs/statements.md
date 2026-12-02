@@ -81,7 +81,9 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
 
 The members are those of [The company's state](state.md#what-a-state-holds). **Every member is written out**,
 nested ones too, and none is null (`verify` compares the state with what it writes for it, as canonical JSON): what
-a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. A new company's
+a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. The one
+exception is `maintenance` (v1.1), left out of a state the agents of v1.0 take; when it is there, all of it is
+written out too. A new company's
 draft starts with the default settings (`verify.DefaultSettings`), the serverless version's example ones.
 
 - `admins` is the sequence of the admin list it is signed under, and it is signed by a key of that list. A computer
@@ -138,7 +140,7 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
  "secrets": ["WifiOffice"], "people": [], "actions": []}
 ```
 
-`wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one
+With `"maintenance": {...}` too once the company's computers take it (as in the state). `wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one
 more than the highest it knows under that list
 (the newest state it verified and the newest it signed; it signs nothing when the computers report a newer one); the
 server, the one it is connected to; and each secret's hash, kept from the state it holds or made from a value
