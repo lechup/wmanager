@@ -16,7 +16,7 @@ $script:WmWifiSecurity = @{
 # an Enterprise network needs.
 function Test-WmWifiSettings {
     param([string]$Ssid, [string]$Security, [string]$Password, [string]$Eap, [string]$SignIn, [string]$ServerNames,
-          [string]$RootThumbprint)
+          [string]$RootThumbprint, [string]$LoginUser, [string]$LoginPassword)
     $len = [Text.Encoding]::UTF8.GetByteCount([string]$Ssid)
     if ($len -lt 1 -or $len -gt 32) { return "the network's name must be 1 to 32 bytes (it is $len)" }
     if ($Ssid -match '["\x00-\x1F]') { return "the network's name can't have a double quote or a control character" }
@@ -29,6 +29,7 @@ function Test-WmWifiSettings {
     }
     if ($Eap -cnotin @('PEAP', 'TLS')) { return "Eap must be PEAP or TLS" }
     if ($Eap -eq 'PEAP' -and $SignIn -cnotin @('user', 'computer', 'login')) { return "PeapSignIn must be user, computer or login" }
+    if ($Eap -eq 'PEAP' -and $SignIn -eq 'login' -and (-not $LoginUser -or -not $LoginPassword)) { return "PEAP's login needs its user and password (LoginUserSecret, LoginPasswordSecret)" }
     if (-not $ServerNames.Trim()) { return 'an Enterprise network needs the RADIUS server''s name (ServerNames): its certificate is checked against it' }
     if ($RootThumbprint -notmatch '^[0-9A-Fa-f]{40}$') { return 'an Enterprise network needs the thumbprint of the root certificate of the RADIUS server''s certificate' }
     return ''

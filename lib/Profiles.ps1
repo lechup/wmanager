@@ -14,9 +14,12 @@ function Get-WmProfiles {
     $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($script:WmProfilesKey)
     if (-not $k) { return @() }
     try {
+        # Kind|Name|Source: a name may have a | of its own, a kind and a path (a state's) never do
         return @(foreach ($v in $k.GetValueNames()) {
-            $p = $v.Split([char[]]'|', 3)
-            if ($p.Count -eq 3) { [pscustomobject]@{ Kind = $p[0]; Name = $p[1]; Source = $p[2] } }
+            $first, $last = $v.IndexOf('|'), $v.LastIndexOf('|')
+            if ($first -gt 0 -and $last -gt $first) {
+                [pscustomobject]@{ Kind = $v.Substring(0, $first); Name = $v.Substring($first + 1, $last - $first - 1); Source = $v.Substring($last + 1) }
+            }
         })
     } finally { $k.Close() }
 }

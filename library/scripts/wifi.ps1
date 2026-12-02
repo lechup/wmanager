@@ -8,7 +8,8 @@
 # the group, or the computer from the group, removes it at the next run; a new name removes the one before.
 # Certificates it imports (Enterprise) stay. The panel's Wi-Fi page fills the settings and the secrets line: by hand,
 # the line names the password's secret (Personal), the .pfx's (TLS), the login's two (PEAP 'login', for every user of
-# the computer: it connects once someone signs in) or none (PEAP with a sign-in: no line), as a script naming a
+# the computer: it connects once someone signs in, not at the sign-in screen) or none (PEAP with a sign-in: no
+# line), as a script naming a
 # secret the company hasn't doesn't run. WPA3-Enterprise needs Windows 11. Needs the payload of v1.1 (lib\Wifi.ps1).
 # wmanager-secrets: WifiPassword
 $ErrorActionPreference = 'Stop'
@@ -53,13 +54,17 @@ if ([string]$env:WMANAGER_SCRIPT -notmatch '^groups/[^/]+/scripts/[^/]+$') { thr
 $enterprise = $Security -like '*-Enterprise'
 $password = ''
 if (-not $enterprise) { $password = Get-Secret $PasswordSecret }
+$loginUser, $loginPassword = '', ''
+if ($enterprise -and $Eap -eq 'PEAP' -and $PeapSignIn -eq 'login') {   # read before anything is set
+    $loginUser, $loginPassword = (Get-Secret $LoginUserSecret), (Get-Secret $LoginPasswordSecret)
+}
 $root = ''
 if ($enterprise) {
     $cer = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Get-GroupFile $RootCaFile 'RootCaFile')
     $root = $cer.Thumbprint
 }
 $problem = Test-WmWifiSettings -Ssid $Ssid -Security $Security -Password $password -Eap $Eap -SignIn $PeapSignIn `
-                               -ServerNames $ServerNames -RootThumbprint $root
+                               -ServerNames $ServerNames -RootThumbprint $root -LoginUser $loginUser -LoginPassword $loginPassword
 if ($problem) { throw $problem }
 
 if ($enterprise) {
@@ -76,8 +81,7 @@ $xml = New-WmWifiProfileXml -Ssid $Ssid -Security $Security -Password $password 
 Register-WmProfile -Kind wifi -Name $Ssid -Source $env:WMANAGER_SCRIPT   # first: never a profile without its record
 Add-WmWifiProfile -Xml $xml -Folder (Join-Path $script:WmStateDir 'wifi-profiles')
 if ($enterprise -and $Eap -eq 'PEAP' -and $PeapSignIn -eq 'login') {
-    $login = New-WmWifiLoginXml -User (Get-Secret $LoginUserSecret) -Password (Get-Secret $LoginPasswordSecret)
-    Set-WmWifiLogin -Name $Ssid -Xml $login
+    Set-WmWifiLogin -Name $Ssid -Xml (New-WmWifiLoginXml -User $loginUser -Password $loginPassword)
     Write-Output "The login of $Ssid is set for every user."
 }
 Sync-WmProfiles -Kind wifi -Source $env:WMANAGER_SCRIPT -Keep @($Ssid)

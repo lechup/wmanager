@@ -778,7 +778,7 @@
  "wifi.personal": "Personal: een wachtwoord",
  "wifi.passwordsecret": "Het geheim van het wachtwoord",
  "wifi.enterprise": "Enterprise: een RADIUS-server",
- "wifi.eap.PEAP": "PEAP: de Windows-aanmelding",
+ "wifi.eap.PEAP": "PEAP: een login (de Windows-aanmelding, of een uit geheimen)",
  "wifi.eap.TLS": "TLS: het certificaat van de computer",
  "wifi.signin": "Aanmelding bij PEAP",
  "wifi.signin.user": "die van de persoon",

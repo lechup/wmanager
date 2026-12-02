@@ -778,7 +778,7 @@
  "wifi.personal": "Personal: hasło",
  "wifi.passwordsecret": "Sekret z hasłem",
  "wifi.enterprise": "Enterprise: serwer RADIUS",
- "wifi.eap.PEAP": "PEAP: logowanie Windows",
+ "wifi.eap.PEAP": "PEAP: login (logowanie Windows albo z sekretów)",
  "wifi.eap.TLS": "TLS: certyfikat komputera",
  "wifi.signin": "Logowanie PEAP",
  "wifi.signin.user": "osoby",

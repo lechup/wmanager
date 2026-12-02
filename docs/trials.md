@@ -176,6 +176,14 @@ routes); run again with other routes, the connection was updated and its routes 
 added); without the key's secret it refused (exit 1); the cleanup with its script gone removed the connection and its
 record. No server was there: connecting isn't tried.
 
+## Trial 12: a VPN connection updated (v1.1)
+
+On the same test machine, 2026-12-02: `Set-WmVpnConnection` added an IKEv2 connection with a DNS suffix, then
+updated it to SSTP with MSChapv2 and no suffix (`Set-VpnConnection` took the new protocol, and an empty suffix
+cleared the old one); a connection without routes lists none (not a null); a name with a `|` is refused by Windows
+("The format of the specified profile name is incorrect"), so the item refuses the characters a file's name can't
+have; a record of such a name reads back whole (`Kind|Name|Source`, the name between the first and the last `|`).
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
