@@ -29,9 +29,10 @@ function Test-WmWireGuardNetworks {
     $items = @($List -split '[,;\s]+' | Where-Object { $_ })
     if ($items.Count -eq 0) { return $false }
     foreach ($n in $items) {
-        $address, $length = $n.Split('/')
+        $parts = $n.Split('/')
         $ip = $null
-        if (-not $length -or $length -notmatch '^\d{1,3}$' -or -not [System.Net.IPAddress]::TryParse($address, [ref]$ip)) { return $false }
+        if ($parts.Count -ne 2 -or $parts[1] -notmatch '^\d{1,3}$' -or -not [System.Net.IPAddress]::TryParse($parts[0], [ref]$ip)) { return $false }
+        $address, $length = $parts
         if ($ip.AddressFamily -eq 'InterNetwork' -and ($address -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or [int]$length -gt 32)) { return $false }
         if ([int]$length -gt 128) { return $false }
     }
@@ -44,11 +45,15 @@ function Test-WmWireGuardSettings {
           [string]$Address)
     if ($Name -cnotmatch '^[A-Za-z0-9_=+.-]{1,32}$') { return "the tunnel's name must be 1 to 32 of letters, digits and _ = + . -" }
     if ($PeerPublicKey -cnotmatch '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$') { return "the server's public key must be a WireGuard key (44 characters of base64)" }
-    if ($Endpoint -notmatch '^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]{1,253}):\d{1,5}$' -or [int]($Endpoint -replace '^.*:', '') -gt 65535) { return "the server's address must be host:port" }
-    if (-not (Test-WmWireGuardNetworks $AllowedIPs)) { return 'AllowedIPs must be networks as 10.8.0.0/24 (0.0.0.0/0 for everything)' }
-    foreach ($d in @($Dns -split '[,;\s]+' | Where-Object { $_ })) {
+    if ($Endpoint -notmatch '^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]{1,253}):\d{1,5}$' -or [int]($Endpoint -replace '^.*:', '') -notin 1..65535) { return "the server's address must be host:port" }
+    if (-not (Test-WmWireGuardNetworks $AllowedIPs)) { return 'AllowedIPs must be networks as 10.8.0.0/24' }
+    # A /0 turns WireGuard's kill switch on: nothing but the tunnel, wmanager's own connection blocked while it is down
+    if (@($AllowedIPs -split '[,;\s]+' | Where-Object { $_ -match '/0$' }).Count) {
+        return 'AllowedIPs with a /0 turns WireGuard''s kill switch on (wmanager and the LAN blocked while the tunnel is down): for everything use 0.0.0.0/1, 128.0.0.0/1'
+    }
+    foreach ($d in @($Dns -split '[,;\s]+' | Where-Object { $_ })) {   # servers, or search domains
         $ip = $null
-        if (-not [System.Net.IPAddress]::TryParse($d, [ref]$ip)) { return "Dns must be IP addresses: $d" }
+        if (-not [System.Net.IPAddress]::TryParse($d, [ref]$ip) -and $d -notmatch '^[A-Za-z0-9.-]{1,253}$') { return "Dns must be IP addresses or search domains: $d" }
     }
     if ($Keepalive -lt 0 -or $Keepalive -gt 65535) { return 'Keepalive must be 0 to 65535 seconds' }
     if ($Address -and -not (Test-WmWireGuardNetworks $Address)) { return "this computer's address must be networks as 10.8.0.2/32: $Address" }
@@ -59,10 +64,8 @@ function Test-WmWireGuardSettings {
 # inventory).
 function Get-WmWireGuardKey {
     param([Parameter(Mandatory = $true)][string]$Name)
-    if (-not (Test-Path -LiteralPath $script:WmWireGuardDir -PathType Container)) {
-        New-Item -ItemType Directory -Force -Path $script:WmWireGuardDir | Out-Null
-        Set-WmExplicitAcl -Path $script:WmWireGuardDir   # lib\Common.ps1: SYSTEM and the administrators only
-    }
+    New-Item -ItemType Directory -Force -Path $script:WmWireGuardDir | Out-Null
+    Set-WmExplicitAcl -Path $script:WmWireGuardDir   # lib\Common.ps1: SYSTEM and the administrators only, every time
     $key = Join-Path $script:WmWireGuardDir "$Name.key"
     if (-not (Test-Path -LiteralPath $key -PathType Leaf)) {
         $private = (& $script:WmWgExe genkey | Out-String).Trim()
@@ -114,6 +117,9 @@ function Set-WmWireGuardTunnel {
     } else {
         Invoke-WmWireGuard -Arguments @('/installtunnelservice', "`"$file`"") -Name $Name
     }
+    # Up, not only there: a server that doesn't resolve stops it (the script fails, and runs again later)
+    for ($i = 0; $i -lt 40 -and (Get-Service -Name "WireGuardTunnel`$$Name").Status -ne 'Running'; $i++) { Start-Sleep -Milliseconds 500 }
+    if ((Get-Service -Name "WireGuardTunnel`$$Name").Status -ne 'Running') { throw "the tunnel $Name didn't start (the server's address resolves? WireGuard's log says why)" }
 }
 
 # The tunnel removed (the cleanup): its service uninstalled and its file; the computer's key kept, so a computer that

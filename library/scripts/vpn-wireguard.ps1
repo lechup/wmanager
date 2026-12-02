@@ -9,7 +9,10 @@
 # AllowedIPs are the networks through it. WireGuard itself is the package wireguard (add it to this group's list).
 # A pre-shared key is a secret (its name in PresharedKeySecret and in a "# wmanager-secrets:" line under this header).
 # The tunnel is recorded: removing this item from the group, or the computer from the group, removes it at the next
-# run (the computer's key stays). Needs the payload of v1.1 (lib\WireGuard.ps1).
+# run (the computer's key stays). Needs the payload of v1.1 (lib\WireGuard.ps1). The key is the tunnel name's: a new
+# name is a new key on every computer. The first run may come before the daily update installs WireGuard (it is then
+# tried again after 20 hours); the panel's actions update-now and inventory-refresh bring it and the public key at
+# once. A computer is found in Addresses by its Windows name (after a rename, once it restarted).
 $ErrorActionPreference = 'Stop'
 
 # --- Settings -----------------------------------------------------------------------------------------------
@@ -18,7 +21,7 @@ $Addresses           = ''                   # each computer's address: PC-01=10.
 $Dns                 = ''                   # DNS servers through the tunnel ('' none: the computer's own)
 $PeerPublicKey       = ''                   # the server's public key (44 characters)
 $Endpoint            = 'vpn.example.com:51820' # the server's address and port
-$AllowedIPs          = '10.8.0.0/24'        # the networks through the tunnel (0.0.0.0/0: everything)
+$AllowedIPs          = '10.8.0.0/24'        # the networks through the tunnel (everything: 0.0.0.0/1, 128.0.0.0/1)
 $PresharedKeySecret  = ''                   # an optional pre-shared key's secret, named in a wmanager-secrets line
 $Keepalive           = 25                   # seconds between keepalives through a NAT (0: none)
 # ------------------------------------------------------------------------------------------------------------

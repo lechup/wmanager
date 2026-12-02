@@ -23,13 +23,16 @@ Describe 'Test-WmWireGuardSettings' {
         $ok = @{ Name = 'office'; PeerPublicKey = $server; Endpoint = 'vpn.example.com:51820'; AllowedIPs = '10.8.0.0/24, 192.168.1.0/24'; Dns = '10.8.0.1'; Keepalive = 25; Address = '10.8.0.2/32' }
         Test-WmWireGuardSettings @ok | Should -BeExactly ''
         $bad = @{ Name = 'office vpn' }, @{ PeerPublicKey = 'abc=' }, @{ Endpoint = 'vpn.example.com' }, @{ Endpoint = 'v:70000' },
-               @{ AllowedIPs = '10.8.0.0' }, @{ AllowedIPs = '' }, @{ Dns = 'dns.example.com' }, @{ Keepalive = 70000 }, @{ Address = '10.8.0.2' }
+               @{ AllowedIPs = '10.8.0.0' }, @{ AllowedIPs = '' }, @{ AllowedIPs = '0.0.0.0/0' }, @{ AllowedIPs = '10.0.0.0/24/5' },
+               @{ Dns = 'dns!example' }, @{ Keepalive = 70000 }, @{ Address = '10.8.0.2' }, @{ Endpoint = 'v:0' }
         foreach ($b in $bad) {
             $p = $ok.Clone(); foreach ($k in $b.Keys) { $p[$k] = $b[$k] }
             Test-WmWireGuardSettings @p | Should -Not -BeNullOrEmpty -Because ($b | Out-String)
         }
-        $p = $ok.Clone(); $p.Endpoint = '[2001:db8::1]:51820'; $p.Address = ''
+        $p = $ok.Clone(); $p.Endpoint = '[2001:db8::1]:51820'; $p.Address = ''; $p.AllowedIPs = '0.0.0.0/1, 128.0.0.0/1'; $p.Dns = '10.8.0.1, corp.example.com'
         Test-WmWireGuardSettings @p | Should -BeExactly ''
+        $p.AllowedIPs = '::/0'
+        Test-WmWireGuardSettings @p | Should -Match 'kill switch'
     }
 }
 
@@ -42,5 +45,24 @@ Describe 'New-WmWireGuardConfig' {
         $c = New-WmWireGuardConfig -PrivateKey 'k' -Address 'a' -PeerPublicKey 'p' -PresharedKey 'psk' -Endpoint 'e:1' -AllowedIPs '0.0.0.0/0'
         $c | Should -Match 'PresharedKey = psk'
         $c | Should -Not -Match 'DNS|PersistentKeepalive'
+    }
+}
+
+Describe 'Set-WmWireGuardTunnel' {
+    BeforeAll {
+        $script:WmWireGuardDir = Join-Path $TestDrive 'wireguard'
+        New-Item -ItemType Directory -Force $script:WmWireGuardDir | Out-Null
+        function Restart-Service { [CmdletBinding()] param($Name, [switch]$Force) }
+        function Get-Service { [CmdletBinding()] param([string]$Name) }   # none on Linux
+    }
+    It 'restarts a tunnel there, and says so when it stays stopped' {
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Restart-Service { }
+        Set-WmWireGuardTunnel -Name 'office' -Config "[Interface]`r`n"
+        Should -Invoke Restart-Service -Times 1 -Exactly
+        Get-Content (Join-Path $script:WmWireGuardDir 'office.conf') -Raw | Should -BeExactly "[Interface]`r`n"
+        Mock Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Start-Sleep { }
+        { Set-WmWireGuardTunnel -Name 'office' -Config "[Interface]`r`n" } | Should -Throw "*didn't start*"
     }
 }
