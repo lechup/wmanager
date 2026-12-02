@@ -512,7 +512,15 @@ started from the panel with one click, without a key:
 ## Remote support
 
 Requirement 42, planned for v2. It is here because it has to fit the same design. Who allows a session and where the
-viewer runs are decided; the rest is to design.
+viewer runs are decided; the rest is to design. Decided 2026-12-02 too, when asked about one-time passwords: the
+computer's agent makes a session's password itself, after a session signed by a person with the right to the unit
+(the statement `session`, [Statements](statements.md)), sets it in the remote support's client and gives it the
+person encrypted to their viewer's key, so the server passes it on without reading it (one the server made would
+open every computer to a hacked server); the session starts without anyone accepting it at the computer, but shows
+there, and each one is in the company's audit log (none hidden: that would be watching the person unseen); the
+technician connects with the desktop client, not a browser's (the self-hosted web client is RustDesk Server Pro's
+only, and one the server serves could be swapped by a hacked server); all of it in v2 as planned, no stopgap on
+RustDesk as it is.
 
 - **Our own fork of RustDesk** (AGPL-3.0), under a name of its own: RustDesk's name and logo aren't ours to use. The
   roles of its ID server and relay move into `wmanager-server`. On the computer it runs next to the agent, which

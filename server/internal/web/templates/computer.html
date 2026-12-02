@@ -16,6 +16,13 @@
 <p class="muted">{{t "inv.untrusted"}}</p>
 <h3>{{t "health.title"}}</h3>
 <p>{{template "issues" .Health}}</p>
+<h3>{{t "updates.title"}}</h3>
+{{if .UpdatesSearched}}<p class="muted">{{t "updates.searched" .UpdatesSearched}}</p>{{end}}
+{{if .Updates}}<table>
+  <thead><tr><th>KB</th><th>{{t "updates.name"}}</th><th>{{t "updates.kind"}}</th><th>MB</th><th>wmanager</th></tr></thead>
+  <tbody>{{range .Updates}}<tr><td>{{.KB}}</td><td>{{.Title}}{{if .Optional}} <span class="muted">({{t "updates.optional"}})</span>{{end}}</td>
+  <td>{{t (print "updates.k." .Kind)}}</td><td>{{.Size}}</td><td>{{if .Wanted}}{{t "updates.wanted"}}{{else}}<span class="muted">{{t "updates.notwanted"}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table>{{else if .UpdatesKnown}}<p class="muted">{{t "updates.none"}}</p>{{else}}<p class="muted">{{t "updates.unknown"}}</p>{{end}}
 {{if .Errors}}<h3>{{t "inv.errors"}}</h3>
 <table>
   <tbody>{{range .Errors}}<tr><td>{{.Path}}</td><td class="error">{{.Value.Text}}</td></tr>{{end}}</tbody>
