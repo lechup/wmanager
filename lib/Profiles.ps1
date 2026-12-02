@@ -73,6 +73,10 @@ function Remove-WmProfile {
             . (Join-Path $PSScriptRoot 'WireGuard.ps1')
             Remove-WmWireGuardTunnel -Name $Name
         }
+        'openvpn' {   # an OpenVPN configuration and its login's file (lib\OpenVpn.ps1)
+            . (Join-Path $PSScriptRoot 'OpenVpn.ps1')
+            Remove-WmOpenVpnConfig -Name $Name
+        }
         default { throw "a profile of an unknown kind: $Kind" }
     }
 }
