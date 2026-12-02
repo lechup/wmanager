@@ -4,7 +4,8 @@
 > registers signing keys, keeps and signs each company's chain of admin lists, and signs its states, single jobs and
 > stops, and new values of its secrets, and adds files from your own disk; it checks the companies' audit logs and
 > the versions a state names, and updates itself. On Windows it signs with
-> Windows Hello or a security key through Windows' own dialog (stage 2c; not yet tried on a real Windows Hello).
+> Windows Hello or a security key through Windows' own dialog (stage 2c; tried on Windows Hello, not yet with a
+> real security key).
 
 `wmanager-sign` runs on the administrator's own computer, never on the server. A server, even a hacked one, can't
 make it sign anything it didn't show, and can't make it take an admin list that doesn't follow the one it holds.
