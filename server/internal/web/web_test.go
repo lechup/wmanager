@@ -1885,7 +1885,11 @@ func TestInstaller(t *testing.T) {
 	}
 	send(pc, `{"version":1,"inventory":{"system":{"os":"Windows 11 Pro","build":"26100.2314"},"local_admins":["OFFICE-03\\Administrator","AzureAD\\JanKowalski"],`+
 		`"bitlocker":{"C:":{"protection":"off"}},"security":{"tpm_present":true,"tpm_ready":false,"tpm_version":"2.0","secure_boot":"on"},`+
-		`"programs":{"Mozilla Firefox":{"version":"128.5.1"},"7-Zip":{"version":"24.08"}},"user_programs":{"C:\\Users\\anna":{"Zoom":{"version":"5.17"}}}}}`)
+		`"programs":{"Mozilla Firefox":{"version":"128.5.1"},"7-Zip":{"version":"24.08"}},"user_programs":{"C:\\Users\\anna":{"Zoom":{"version":"5.17"}}},`+
+		// Its health (requirement 37): a disk Windows warns of, not activated, a certificate expiring in 10 days, a worn battery
+		`"physical_disks":{"Samsung (0)":{"health":"Warning"}},"activation":{"licensed":false},`+
+		`"certificates":{"AA":{"subject":"CN=vpn","not_after":"`+e.clock.now().AddDate(0, 0, 10).UTC().Format(time.RFC3339)+`"}}},`+
+		`"now":{"battery":{"health_pct":41}}}`)
 	send(pc2, `{"version":1,"inventory":{"system":"not an object","programs":"nor this","user_programs":{"C:\\Users\\x":"nor this","C:\\Users\\y":{"Zoom":"a string","Zoom 2":{"version":5}}},"local_admins":["OFFICE-04\\Administrator"],`+
 		`"bitlocker":{"C:":{"protection":"on"}}}}`)
 	list := func(query string) string {
@@ -1915,6 +1919,20 @@ func TestInstaller(t *testing.T) {
 	}
 	if b := list("admins=Administrator"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, `<strong class="error">AzureAD\JanKowalski</strong>`) {
 		t.Fatalf("a stranger among the administrators: %.3000s", b)
+	}
+	if b := list("health=issues"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") ||
+		!strings.Contains(b, "Windows is not activated") || !strings.Contains(b, "Disk Samsung (0): Windows calls it Warning") {
+		t.Fatalf("those with something wrong: %.3000s", b)
+	}
+	if b := list(""); !strings.Contains(b, "nothing wrong") {
+		t.Fatal("a computer with nothing wrong")
+	}
+	owner.get("/c/" + acme + "/computer/" + pc.id)
+	for _, want := range []string{"Health", "The battery holds 41 % of its design capacity", "The certificate CN=vpn expires on",
+		"Windows is not activated"} {
+		if !strings.Contains(owner.last, want) {
+			t.Fatalf("the computer's health lacks %q: %.3000s", want, owner.last)
+		}
 	}
 	if code, _ := person.get("/c/" + globex + "/inventory"); code != http.StatusNotFound {
 		t.Fatalf("another company's list: %d", code)

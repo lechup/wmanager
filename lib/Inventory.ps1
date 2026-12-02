@@ -1,6 +1,7 @@
 ﻿# The inventory (requirement 12, docs/agent.md "The inventory"): on a computer with wmanager-agent, once a day, the
-# hardware, Windows, updates, Defender, BitLocker, the TPM, Secure Boot, the local administrators, the last signed-in
-# user and the programs with their versions (the computer's, and each signed-in user's), written to state\inventory.json for the agent to give the server. It is
+# hardware and its health, Windows and its activation, updates, Defender, BitLocker, the TPM, Secure Boot, the
+# computer's certificates, the local administrators, the last signed-in user and the programs with their versions
+# (the computer's, and each signed-in user's), written to state\inventory.json for the agent to give the server. It is
 # the daily system report of the library (library/jobs/daily/system-report.ps1, which stays as it is for Loki), and
 # always there, whatever the company's state.
 #
@@ -295,6 +296,27 @@ function Get-WmInventory {
         if ($design -and $full) { $health = [math]::Round(100 * $full / $design) }
         $inv.battery = [ordered]@{ design_mwh = $design }
         $now.battery = [ordered]@{ full_charge_mwh = $full; health_pct = $health; cycles = $cycles }
+    }
+
+    & $section 'activation' {
+        # Windows' own licence (Windows' application id): licensed or not, and its channel (Retail, OEM, Volume...).
+        # None found is an error of the section, not "not licensed"
+        $products = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL")
+        if ($products.Count -eq 0) { throw 'no licence of Windows found' }
+        $licensed = @($products | Where-Object { $_.LicenseStatus -eq 1 })
+        $p = @($licensed + $products)[0]
+        $inv.activation = [ordered]@{ licensed = ($licensed.Count -gt 0); channel = [string]$p.ProductKeyChannel; product = [string]$p.Name }
+    }
+
+    & $section 'certificates' {
+        # The computer's own certificates (LocalMachine\My: a VPN's, Wi-Fi's, a service's), by thumbprint, with when
+        # each expires; the 50 that expire first
+        $certs = [ordered]@{}
+        foreach ($c in @(Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' | Sort-Object NotAfter | Select-Object -First 50)) {
+            $certs[[string]$c.Thumbprint] = [ordered]@{ subject = [string]$c.Subject; issuer = [string]$c.Issuer
+                not_after = $c.NotAfter.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) }
+        }
+        $inv.certificates = $certs
     }
 
     [ordered]@{

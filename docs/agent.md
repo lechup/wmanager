@@ -196,6 +196,8 @@ first state, whatever the company's state says. It is the daily system report of
                  "bitlocker": { "C:": { "protection": "on", "status": "encrypted" } },
                  "defender": { ... }, "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
                  "physical_disks": { ... }, "battery": { ... },
+                 "activation": { "licensed": true, "channel": "OEM:DM", "product": "Windows(R), Professional edition" },
+                 "certificates": { "<thumbprint>": { "subject": "CN=...", "issuer": "CN=...", "not_after": "2027-06-01T00:00:00Z" } },
                  "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } },
                  "user_programs": { "C:\\Users\\anna": { "Zoom Workplace": { "version": "6.2.11" } } } },
   "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } }, ... },
@@ -211,6 +213,11 @@ first state, whatever the company's state says. It is the daily system report of
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
   Defender's signatures, wear), kept only as last seen. **errors** names the sections it couldn't read.
+- **Health** (v1.1, requirement 37): the panel reads from the newest report what is wrong (`inventory.HealthOf`): a
+  physical disk Windows doesn't call healthy or worn 90 % or more, a battery holding less than half its design
+  capacity, Windows not activated, a certificate of the computer's (`LocalMachine\My`, the 50 that expire first)
+  expiring within 30 days. The company's list shows it per computer and filters "only those with something wrong";
+  the computer's page has it on top. Alerts (13) are made of it.
 - **The agent** gives each new file (its time changed) at its next round; one the server will never take (400) not
   again, until the payload writes another; on anything else it tries again.
 - **The server** refuses a report of more than 1 MB, 50,000 values (counted before it is read) or 6 levels; an odd

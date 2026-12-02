@@ -617,5 +617,15 @@
  "catalog.kind.archive": "Archivos comprimidos",
  "catalog.kind.remote": "Asistencia remota",
  "catalog.kind.security": "Contraseñas",
- "catalog.kind.tools": "Herramientas"
+ "catalog.kind.tools": "Herramientas",
+ "health.title": "Estado",
+ "health.ok": "sin problemas",
+ "health.disk": "Disco %[1]s: Windows lo da como %[2]s",
+ "health.wear": "Disco %[1]s: desgastado un %[2]s %%",
+ "health.battery": "La batería conserva el %[2]s %% de su capacidad de diseño",
+ "health.activation": "Windows no está activado",
+ "health.certificate": "El certificado %[1]s caduca el %[2]s",
+ "invlist.health": "Solo los que tienen algún problema",
+ "inv.s.activation": "Activación de Windows",
+ "inv.s.certificates": "Los certificados del equipo"
 }

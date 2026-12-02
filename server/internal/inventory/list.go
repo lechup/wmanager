@@ -28,6 +28,7 @@ type Row struct {
 	Admins         []string
 	LastUser       string
 	Programs       []Program // those the filter's program names, when it names one (a user's: "<profile> › <name>")
+	Health         []Issue   // what its newest report says is wrong (requirement 37)
 }
 
 // Program is a program a row has, with its version ("" for none).
@@ -40,17 +41,21 @@ type Filter struct {
 	Older   string // and whose version is older than this (both from their first digit: v1.2 is 1.2; none without one)
 	// BitLockerOff: a drive without BitLocker's protection on (or none reported)
 	BitLockerOff bool
+	// Unhealthy: a computer whose newest report says something is wrong (HealthOf)
+	Unhealthy bool
 	// Admins: the local administrators allowed; a computer with another is shown. A name with \ is the account
 	// itself, one without any account of that name (e.g. Administrator, whatever the computer's name).
 	Admins []string
 }
 
 // Set says whether the filter narrows the list.
-func (f Filter) Set() bool { return f.Program != "" || f.BitLockerOff || len(f.Admins) > 0 }
+func (f Filter) Set() bool {
+	return f.Program != "" || f.BitLockerOff || f.Unhealthy || len(f.Admins) > 0
+}
 
 // List is the company's computers with their newest reports, those the filter chooses, for a member; and how many
-// computers it has.
-func List(ctx context.Context, s *store.Store, accountID, companyID string, f Filter) ([]Row, int, error) {
+// computers it has. Now is when the certificates' expiry is compared with.
+func List(ctx context.Context, s *store.Store, accountID, companyID string, f Filter, now time.Time) ([]Row, int, error) {
 	var out []Row
 	total := 0
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
@@ -64,6 +69,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 		rows, err := tx.Query(ctx, `
 			SELECT c.id, c.name, i.reported_at, i.inventory->'system', i.inventory->'bitlocker', i.inventory->'security',
 			       i.inventory->'defender', i.inventory->'local_admins', i.inventory->'last_user',
+			       i.inventory->'physical_disks', i.now->'physical_disks', i.now->'battery', i.inventory->'activation',
+			       i.inventory->'certificates',
 			       CASE WHEN $2 <> '' AND i.inventory IS NOT NULL THEN
 			         (SELECT jsonb_object_agg(x.name, x.version) FROM (
 			            SELECT p.key AS name, p.value->'version' AS version
@@ -84,10 +91,13 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			total++
 			var r Row
 			var at *time.Time
-			var sys, bl, sec, def, admins, last, progs []byte
-			if err := rows.Scan(&r.Computer, &r.Name, &at, &sys, &bl, &sec, &def, &admins, &last, &progs); err != nil {
+			var sys, bl, sec, def, admins, last, progs, pd, pdNow, bat, act, certs []byte
+			if err := rows.Scan(&r.Computer, &r.Name, &at, &sys, &bl, &sec, &def, &admins, &last, &pd, &pdNow, &bat, &act, &certs,
+				&progs); err != nil {
 				return err
 			}
+			r.Health = HealthOf(map[string]any{"physical_disks": object(pd), "activation": object(act), "certificates": object(certs)},
+				map[string]any{"physical_disks": object(pdNow), "battery": object(bat)}, now)
 			if at != nil {
 				r.ReportedAt = *at
 			}
@@ -165,6 +175,9 @@ func (f Filter) choose(r *Row) bool {
 		}
 	}
 	if len(f.Admins) > 0 && len(f.Strangers(r.Admins)) == 0 {
+		return false
+	}
+	if f.Unhealthy && len(r.Health) == 0 {
 		return false
 	}
 	return true

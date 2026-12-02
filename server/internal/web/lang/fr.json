@@ -617,5 +617,15 @@
  "catalog.kind.archive": "Archives",
  "catalog.kind.remote": "Assistance à distance",
  "catalog.kind.security": "Mots de passe",
- "catalog.kind.tools": "Outils"
+ "catalog.kind.tools": "Outils",
+ "health.title": "Santé",
+ "health.ok": "rien à signaler",
+ "health.disk": "Disque %[1]s : Windows le dit %[2]s",
+ "health.wear": "Disque %[1]s : usé à %[2]s %%",
+ "health.battery": "La batterie garde %[2]s %% de sa capacité d'origine",
+ "health.activation": "Windows n'est pas activé",
+ "health.certificate": "Le certificat %[1]s expire le %[2]s",
+ "invlist.health": "Seulement ceux qui ont un problème",
+ "inv.s.activation": "Activation de Windows",
+ "inv.s.certificates": "Les certificats de l'ordinateur"
 }

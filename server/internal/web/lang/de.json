@@ -617,5 +617,15 @@
  "catalog.kind.archive": "Archive",
  "catalog.kind.remote": "Fernwartung",
  "catalog.kind.security": "Passwörter",
- "catalog.kind.tools": "Werkzeuge"
+ "catalog.kind.tools": "Werkzeuge",
+ "health.title": "Zustand",
+ "health.ok": "alles in Ordnung",
+ "health.disk": "Datenträger %[1]s: Windows meldet %[2]s",
+ "health.wear": "Datenträger %[1]s: zu %[2]s %% abgenutzt",
+ "health.battery": "Der Akku hält %[2]s %% seiner Nennkapazität",
+ "health.activation": "Windows ist nicht aktiviert",
+ "health.certificate": "Das Zertifikat %[1]s läuft am %[2]s ab",
+ "invlist.health": "Nur die mit einem Problem",
+ "inv.s.activation": "Aktivierung von Windows",
+ "inv.s.certificates": "Die Zertifikate des Computers"
 }

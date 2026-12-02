@@ -617,5 +617,15 @@
  "catalog.kind.archive": "Arhive",
  "catalog.kind.remote": "Asistență la distanță",
  "catalog.kind.security": "Parole",
- "catalog.kind.tools": "Instrumente"
+ "catalog.kind.tools": "Instrumente",
+ "health.title": "Sănătate",
+ "health.ok": "nimic în neregulă",
+ "health.disk": "Discul %[1]s: Windows îl raportează %[2]s",
+ "health.wear": "Discul %[1]s: uzat %[2]s %%",
+ "health.battery": "Bateria păstrează %[2]s %% din capacitatea de fabrică",
+ "health.activation": "Windows nu este activat",
+ "health.certificate": "Certificatul %[1]s expiră la %[2]s",
+ "invlist.health": "Doar cele cu o problemă",
+ "inv.s.activation": "Activarea Windows",
+ "inv.s.certificates": "Certificatele computerului"
 }

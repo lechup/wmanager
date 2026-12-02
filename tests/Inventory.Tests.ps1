@@ -75,6 +75,33 @@ Describe 'Get-WmInventory' {
         } finally { $ErrorActionPreference = $saved }
     }
 
+    It 'reports Windows'' activation and the computer''s certificates, by thumbprint, with their expiry' {
+        # Not on Linux: a stand-in with the parameters the mock filters on (a test before may have left one without)
+        if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
+            function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
+        }
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'SoftwareLicensingProduct' } {
+            [pscustomobject]@{ LicenseStatus = 5; ProductKeyChannel = 'Retail'; Name = 'Windows(R), Professional edition' }
+            [pscustomobject]@{ LicenseStatus = 1; ProductKeyChannel = 'OEM:DM'; Name = 'Windows(R), Professional edition' }
+        }
+        Mock Get-ChildItem -ParameterFilter { $LiteralPath -eq 'Cert:\LocalMachine\My' } {
+            [pscustomobject]@{ Thumbprint = 'BB'; Subject = 'CN=later'; Issuer = 'CN=CA'; NotAfter = [datetime]::new(2027, 6, 1, 0, 0, 0, [DateTimeKind]::Utc) }
+            [pscustomobject]@{ Thumbprint = 'AA'; Subject = 'CN=vpn'; Issuer = 'CN=CA'; NotAfter = [datetime]::new(2026, 12, 20, 0, 0, 0, [DateTimeKind]::Utc) }
+        }
+        Mock Get-WmLastUser { 'jan' }
+        $r = Get-WmInventory
+        $r.inventory.activation.licensed | Should -BeTrue
+        $r.inventory.activation.channel | Should -Be 'OEM:DM'
+        @($r.inventory.certificates.Keys) | Should -Be @('AA', 'BB')
+        $r.inventory.certificates['AA'].subject | Should -Be 'CN=vpn'
+        $r.inventory.certificates['AA'].not_after | Should -Be '2026-12-20T00:00:00Z'
+        # None found: an error of the section, not "not licensed"
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'SoftwareLicensingProduct' } { }
+        $r = Get-WmInventory
+        $r.errors.activation | Should -Match 'no licence of Windows'
+        $r.inventory.Contains('activation') | Should -BeFalse
+    }
+
     It 'reads the programs of the users signed in, and tells the others for the server to keep' {
         Mock Get-WmProgramEntries { [pscustomobject]@{ DisplayName = 'Machine'; DisplayVersion = '1' } }
         Mock Get-WmUserProgramEntries {

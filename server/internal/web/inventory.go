@@ -20,13 +20,14 @@ import (
 
 // The report's sections in the order the page shows them; any other after them, by name.
 var invSections = []string{"system", "last_user", "local_admins", "security", "bitlocker", "defender", "updates",
-	"disks", "physical_disks", "battery", "programs", "user_programs"}
+	"disks", "physical_disks", "battery", "activation", "certificates", "programs", "user_programs"}
 
 // ComputerPage is a computer's page.
 type ComputerPage struct {
 	Company  accounts.Company
 	Computer computers.Computer
 	Report   *inventory.Report // nil before its first
+	Health   []inventory.Issue // what its newest report says is wrong (requirement 37)
 	Sections []InvSection
 	Now      []InvSection
 	Errors   []InvRow
@@ -155,6 +156,7 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	if p.Report = report; report != nil {
+		p.Health = inventory.HealthOf(report.Inventory, report.Now, s.Auth.Now())
 		p.Sections = invSectionsOf(inventory.Leaves(report.Inventory), func(path []string) time.Time {
 			return inventory.Since(since, report, path)
 		})
@@ -218,7 +220,7 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	q := r.URL.Query()
 	p := InventoryPage{Company: c, Admins: strings.TrimSpace(q.Get("admins"))}
 	p.Filter = inventory.Filter{Program: strings.TrimSpace(q.Get("program")), Older: strings.TrimSpace(q.Get("older")),
-		BitLockerOff: q.Get("bitlocker") == "off"}
+		BitLockerOff: q.Get("bitlocker") == "off", Unhealthy: q.Get("health") == "issues"}
 	for _, a := range strings.FieldsFunc(p.Admins, func(r rune) bool { return r == ',' || r == '\n' || r == ';' }) {
 		if a = strings.TrimSpace(a); a != "" {
 			p.Filter.Admins = append(p.Filter.Admins, a)
@@ -227,7 +229,7 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	if p.Filter.Program == "" {
 		p.Filter.Older = ""
 	}
-	rows, total, err := inventory.List(r.Context(), s.Store, ses.AccountID, c.ID, p.Filter)
+	rows, total, err := inventory.List(r.Context(), s.Store, ses.AccountID, c.ID, p.Filter, s.Auth.Now())
 	if err != nil {
 		s.internal(w, r, err)
 		return

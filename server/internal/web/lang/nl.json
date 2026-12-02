@@ -617,5 +617,15 @@
  "catalog.kind.archive": "Archieven",
  "catalog.kind.remote": "Hulp op afstand",
  "catalog.kind.security": "Wachtwoorden",
- "catalog.kind.tools": "Gereedschap"
+ "catalog.kind.tools": "Gereedschap",
+ "health.title": "Gezondheid",
+ "health.ok": "niets aan de hand",
+ "health.disk": "Schijf %[1]s: Windows noemt hem %[2]s",
+ "health.wear": "Schijf %[1]s: %[2]s %% versleten",
+ "health.battery": "De accu houdt %[2]s %% van zijn ontwerpcapaciteit",
+ "health.activation": "Windows is niet geactiveerd",
+ "health.certificate": "Het certificaat %[1]s verloopt op %[2]s",
+ "invlist.health": "Alleen die waarmee iets mis is",
+ "inv.s.activation": "Activering van Windows",
+ "inv.s.certificates": "De certificaten van de computer"
 }
