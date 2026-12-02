@@ -62,6 +62,10 @@ function Remove-WmProfile {
             foreach ($f in @(Get-WmWifiProfileFiles -Name $Name)) { Remove-Item -LiteralPath $f.FullName -Force }
             if (@(Get-WmWifiProfileFiles -Name $Name).Count -gt 0) { throw "the Wi-Fi profile $Name is still there" }
         }
+        'vpn' {   # Windows' own VPN connection (lib\Vpn.ps1); one in use isn't removed: tried again next time
+            if (-not (Get-VpnConnection -AllUserConnection -Name $Name -ErrorAction SilentlyContinue)) { return }
+            Remove-VpnConnection -AllUserConnection -Name $Name -Force -ErrorAction Stop
+        }
         default { throw "a profile of an unknown kind: $Kind" }
     }
 }
