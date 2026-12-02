@@ -67,4 +67,6 @@
     'profiles.remove_failed'                 = 'Het {0}-profiel {1} is niet verwijderd ({2}); de volgende run probeert het opnieuw.'
     'profiles.read_failed'                   = 'De registratie van de netwerkprofielen die wmanager maakte is niet leesbaar ({0}); er wordt nu niets verwijderd.'
     'profiles.kept'                          = 'Het {0}-profiel {1} blijft: zijn script {2} hoort niet meer bij deze computer, maar een ander script heeft het.'
+    'profiles.repaired'                      = '{0} is hersteld: een update had hem gestopt of uitgeschakeld.'
+    'profiles.repair_failed'                 = '{0} kon niet worden hersteld ({1}); de volgende run probeert het opnieuw.'
 }

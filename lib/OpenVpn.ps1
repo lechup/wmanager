@@ -20,17 +20,25 @@ function Test-WmOpenVpnSettings {
     if (($LoginUser -and -not $LoginPassword) -or ($LoginPassword -and -not $LoginUser)) { return 'a login needs both its user and its password' }
     if ($Config -notmatch '(?m)^\s*client\s*$' -and $Config -notmatch '(?m)^\s*remote\s+\S') { return 'the .ovpn is no client configuration (no client or remote line)' }
     # Files beside it aren't copied: its certificates and keys inline (<ca>...</ca>)
-    foreach ($o in 'ca', 'cert', 'key', 'pkcs12', 'tls-auth', 'tls-crypt', 'tls-crypt-v2', 'secret') {
+    foreach ($o in 'ca', 'cert', 'key', 'pkcs12', 'tls-auth', 'tls-crypt', 'tls-crypt-v2', 'secret', 'crl-verify', 'extra-certs', 'capath') {
         if ($Config -match "(?m)^\s*$o\s+(?!\[inline\])\S") { return "the .ovpn names a file for ${o}: put it inline (<${o}>...</${o}>), files beside it aren't copied" }
+    }
+    # Run by the service, nobody to ask: a login the server asks for comes from secrets (or inline)
+    if ($Mode -eq 'auto' -and -not $LoginUser -and $Config -match '(?m)^\s*auth-user-pass\s*$' -and $Config -notmatch '<auth-user-pass>') {
+        return 'the .ovpn asks a login (auth-user-pass) and Mode auto has nobody to ask: give LoginUserSecret and LoginPasswordSecret'
     }
     return ''
 }
 
-# The configuration as installed: the group's, its own auth-user-pass taken out and, with a login, one naming the
-# login's file; CRLF line ends.
+# The configuration as installed, CRLF line ends: with a login (Mode auto), its own auth-user-pass (a line or an inline
+# block) replaced by one naming the login's file; else as it is (OpenVPN GUI asks the person).
 function New-WmOpenVpnConfig {
     param([Parameter(Mandatory = $true)][string]$Config, [string]$AuthFile = '')
-    $lines = @(($Config -split "\r?\n") | Where-Object { $_ -notmatch '^\s*auth-user-pass(\s|$)' })
+    $lines = @($Config -split "\r?\n")
+    if ($AuthFile) {
+        $Config = [regex]::Replace($Config, '(?s)<auth-user-pass>.*?</auth-user-pass>\r?\n?', '')
+        $lines = @(($Config -split "\r?\n") | Where-Object { $_ -notmatch '^\s*auth-user-pass(\s|$)' })
+    }
     while ($lines.Count -and -not $lines[-1].Trim()) { $lines = @($lines | Select-Object -First ($lines.Count - 1)) }
     if ($AuthFile) { $lines += 'auth-user-pass "' + $AuthFile.Replace('\', '\\') + '"' }
     return ($lines -join "`r`n") + "`r`n"
@@ -43,13 +51,19 @@ function Get-WmOpenVpnDir {
     return Join-Path $script:WmOpenVpnRoot 'config'
 }
 
-# A file written so only SYSTEM and the administrators read it (lib\Common.ps1), or every user too.
+# A file written so only SYSTEM and the administrators read it (lib\Common.ps1), or every user too: made in the
+# private folder (state\openvpn, its ACL set first) with its own ACL, then moved where it goes, so nobody reads it on
+# the way (a folder of OpenVPN's lets Users read what it makes).
 function Write-WmOpenVpnFile {
     param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Text, [switch]$Users)
-    New-Item -ItemType Directory -Force -Path (Split-Path $Path -Parent) | Out-Null
-    [IO.File]::WriteAllText($Path, '', (New-Object Text.UTF8Encoding $false))
-    if ($Users) { Set-WmExplicitAcl -Path $Path -ReadExecute @($script:WmUsersSid) } else { Set-WmExplicitAcl -Path $Path }
-    [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false))
+    New-Item -ItemType Directory -Force -Path $script:WmOpenVpnAuthDir, (Split-Path $Path -Parent) | Out-Null
+    Set-WmExplicitAcl -Path $script:WmOpenVpnAuthDir
+    $tmp = Join-Path $script:WmOpenVpnAuthDir ('new-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [IO.File]::WriteAllText($tmp, $Text, (New-Object Text.UTF8Encoding $false))
+        if ($Users) { Set-WmExplicitAcl -Path $tmp -ReadExecute @($script:WmUsersSid) } else { Set-WmExplicitAcl -Path $tmp }
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
 # OpenVPN's automatic service (OpenVPNService, which runs config-auto), a feature its MSI doesn't install by default
@@ -60,7 +74,23 @@ function Add-WmOpenVpnService {
            Where-Object { $_.DisplayName -like 'OpenVPN 2.*' -and $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' }) | Select-Object -First 1
     if (-not $p) { throw "OpenVPN's MSI isn't installed: its automatic service can't be added" }
     $r = Start-Process -FilePath 'msiexec.exe' -ArgumentList "/i $($p.PSChildName) ADDLOCAL=OpenVPN.Service /qn /norestart" -Wait -PassThru
-    if (-not (Get-Service -Name 'OpenVPNService' -ErrorAction SilentlyContinue)) { throw "OpenVPN's automatic service wasn't added (msiexec exit $($r.ExitCode))" }
+    if (-not (Get-Service -Name 'OpenVPNService' -ErrorAction SilentlyContinue)) {
+        # 1612, 1706: Windows lost its copy of the installer; installed again with every feature, it has the service
+        throw "OpenVPN's automatic service wasn't added (msiexec exit $($r.ExitCode)): install OpenVPN again with it (the group's list: openvpn | --install-arguments=`"ADDLOCAL=ALL`" --force)"
+    }
+}
+
+# OpenVPN's automatic service there, automatic and running (an upgrade of OpenVPN makes it again disabled: the group
+# scripts' run repairs it, Repair-WmProfiles); -Restart: started again to read config-auto. $true when repaired.
+function Repair-WmOpenVpnService {
+    param([switch]$Restart)
+    $repaired = -not (Get-Service -Name 'OpenVPNService' -ErrorAction SilentlyContinue)
+    Add-WmOpenVpnService
+    $s = Get-Service -Name 'OpenVPNService' -ErrorAction Stop
+    if ([string]$s.StartType -ne 'Automatic') { Set-Service -Name 'OpenVPNService' -StartupType Automatic -ErrorAction Stop; $repaired = $true }
+    if ($Restart) { Restart-Service -Name 'OpenVPNService' -Force -ErrorAction Stop }
+    elseif ([string]$s.Status -ne 'Running') { Start-Service -Name 'OpenVPNService' -ErrorAction Stop; $repaired = $true }
+    return $repaired
 }
 
 # The configuration set: in its mode's folder (and not in the other's), its login's file beside the state; the
@@ -77,12 +107,14 @@ function Set-WmOpenVpnConfig {
     }
     $other = 'user'
     if ($Mode -eq 'user') { $other = 'auto' }
-    Remove-Item -LiteralPath (Join-Path (Get-WmOpenVpnDir $other) "$Name.ovpn") -Force -ErrorAction SilentlyContinue
+    $before = Join-Path (Get-WmOpenVpnDir $other) "$Name.ovpn"
+    $wasAuto = $other -eq 'auto' -and (Test-Path -LiteralPath $before -PathType Leaf)
+    Remove-Item -LiteralPath $before -Force -ErrorAction SilentlyContinue
     Write-WmOpenVpnFile -Path (Join-Path (Get-WmOpenVpnDir $Mode) "$Name.ovpn") -Text (New-WmOpenVpnConfig -Config $Config -AuthFile $auth) -Users:($Mode -eq 'user')
     if ($Mode -eq 'auto') {
-        Add-WmOpenVpnService
-        Set-Service -Name 'OpenVPNService' -StartupType Automatic -ErrorAction Stop
-        Restart-Service -Name 'OpenVPNService' -Force -ErrorAction Stop
+        $null = Repair-WmOpenVpnService -Restart
+    } elseif ($wasAuto -and (Get-Service -Name 'OpenVPNService' -ErrorAction SilentlyContinue)) {
+        Restart-Service -Name 'OpenVPNService' -Force -ErrorAction Stop   # the service's tunnel of it stopped
     }
 }
 

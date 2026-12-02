@@ -103,6 +103,19 @@ function Sync-WmProfiles {
     }
 }
 
+# After the group scripts ran: what a profile needs that may go by itself repaired (OpenVPN's automatic service, which
+# an upgrade of OpenVPN makes disabled again), for each kind that has such a need.
+function Repair-WmProfiles {
+    try { $all = @(Get-WmProfiles) } catch { return }
+    if (@($all | Where-Object { $_.Kind -eq 'openvpn' }).Count) {
+        . (Join-Path $PSScriptRoot 'OpenVpn.ps1')
+        if (@(Get-ChildItem -LiteralPath (Get-WmOpenVpnDir 'auto') -Filter '*.ovpn' -File -ErrorAction SilentlyContinue).Count) {
+            try { if (Repair-WmOpenVpnService) { Write-WmLog -Key 'profiles.repaired' -Arguments @('OpenVPNService') -Level warn } }
+            catch { Write-WmLog -Key 'profiles.repair_failed' -Arguments @('OpenVPNService', (Get-WmErrorText $_)) -Level warn }
+        }
+    }
+}
+
 # The payload's cleanup, after the group scripts ran: the records whose script the computer no longer has ($Scripts:
 # the paths it has) let go of. One whose profile can't be removed now stays and is tried again at the next run.
 function Remove-WmStaleProfiles {

@@ -67,4 +67,6 @@
     'profiles.remove_failed'                 = 'Profil {0} {1} nebyl odebrán ({2}); příští běh to zkusí znovu.'
     'profiles.read_failed'                   = 'Záznam síťových profilů vytvořených wmanagerem nejde přečíst ({0}); teď se nic neodebírá.'
     'profiles.kept'                          = 'Profil {0} {1} zůstává: jeho skript {2} už k tomuto počítači nepatří, ale má ho jiný skript.'
+    'profiles.repaired'                      = '{0} byl opraven: aktualizace ho zastavila nebo vypnula.'
+    'profiles.repair_failed'                 = '{0} se nepodařilo opravit ({1}); příští běh to zkusí znovu.'
 }

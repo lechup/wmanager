@@ -204,6 +204,14 @@ administrators only, its `auth-user-pass` naming that file, and set the service 
 user it moved the file to `config` (Users may read it, OpenVPN GUI lists it) and removed the login's file; the
 cleanup removed the configuration. No server was there: connecting isn't tried.
 
+## Trial 15: OpenVPN's review points (v1.1)
+
+On the same test machine, 2026-12-02: Mode auto without a login refused an `.ovpn` asking one (exit 1); with one, the
+file moved into `config-auto` kept its own ACL (SYSTEM and the administrators); the service disabled and stopped by
+hand was made automatic and running again by the group scripts' repair (`Repair-WmProfiles`, logged); Mode user kept
+the `.ovpn`'s own `auth-user-pass` (OpenVPN GUI asks the person) and took it out of `config-auto`; the cleanup
+removed it.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

@@ -67,4 +67,6 @@
     'profiles.remove_failed'                 = 'Il profilo {0} {1} non è stato rimosso ({2}); la prossima esecuzione riprova.'
     'profiles.read_failed'                   = 'La registrazione dei profili di rete creati da wmanager non si legge ({0}); ora non ne viene rimosso nessuno.'
     'profiles.kept'                          = 'Il profilo {0} {1} resta: il suo script {2} non è più di questo computer, ma un altro script lo ha.'
+    'profiles.repaired'                      = '{0} è stato riparato: un aggiornamento lo aveva fermato o disattivato.'
+    'profiles.repair_failed'                 = '{0} non è stato riparato ({1}); la prossima esecuzione riprova.'
 }

@@ -1167,6 +1167,30 @@ Describe 'Get-WmScriptMark' {
     }
 }
 
+Describe "Get-WmScriptMark: the group's files a script names" {
+    BeforeAll {
+        $script:WmStateDir = Join-Path $TestDrive 'state-files'
+        $script:WmMarkKey = $null
+        Mock Set-WmExplicitAcl { }
+        $script:WmManagedDir = Join-Path $TestDrive 'managed-files'
+        $group = Join-Path $script:WmManagedDir 'groups\office'
+        New-Item -ItemType Directory -Force -Path (Join-Path $group 'scripts') | Out-Null
+        $file = Join-Path $group 'scripts\50-ovpn.ps1'
+        [IO.File]::WriteAllText($file, "`$ConfigFile = 'office.ovpn'`r`n")
+        $item = [pscustomobject]@{ Hash = 'CD' * 32; Path = 'groups/office/scripts/50-ovpn.ps1' }
+    }
+    It 'runs a script again when a file of its group it names changes, not for another' {
+        Get-WmScriptMark -Item $item -File $file -Secrets @{} | Should -BeExactly $item.Hash   # none there yet
+        [IO.File]::WriteAllText((Join-Path $group 'office.ovpn'), "client`r`n")
+        $one = Get-WmScriptMark -Item $item -File $file -Secrets @{}
+        $one | Should -Match ('^' + $item.Hash + ':[0-9a-f]{32}$')
+        [IO.File]::WriteAllText((Join-Path $group 'other.ovpn'), "client`r`n")
+        Get-WmScriptMark -Item $item -File $file -Secrets @{} | Should -BeExactly $one
+        [IO.File]::WriteAllText((Join-Path $group 'office.ovpn'), "client`r`nremote vpn2.example.com`r`n")
+        Get-WmScriptMark -Item $item -File $file -Secrets @{} | Should -Not -Be $one
+    }
+}
+
 Describe 'the network profiles wmanager made' {
     BeforeEach {
         $office = 'groups/office/scripts/wifi-office.ps1'
