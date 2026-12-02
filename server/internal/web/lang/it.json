@@ -803,5 +803,6 @@
  "wifi.signin.login": "un accesso dai segreti, per ogni utente",
  "wifi.loginuser": "Accesso PEAP: il segreto del suo utente (DOMINIO\\utente)",
  "wifi.loginpassword": "Accesso PEAP: il segreto della sua password",
- "wifi.nologin": "L'accesso PEAP richiede i segreti del suo utente e della password."
+ "wifi.nologin": "L'accesso PEAP richiede i segreti del suo utente e della password.",
+ "inv.s.wireguard": "WireGuard: le chiavi pubbliche del computer"
 }

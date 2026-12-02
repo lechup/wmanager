@@ -290,6 +290,16 @@ function Get-WmInventory {
     # The Chocolatey packages installed, by id in lower case: their versions (v1.1, requirement 32: the panel's versions
     # of the packages per group). Chocolatey 2 lists them (1.x lists its feed instead); without it, the section's error
     & $section 'packages' { $inv.packages = Get-WmPackageInventory }
+    # The public keys of the computer's WireGuard tunnels, by the tunnel's name (v1.1, requirement 40; the library's
+    # vpn-wireguard: the computer's own key, for an administrator to add on the server)
+    & $section 'wireguard' {
+        $dir = Join-Path $script:WmStateDir 'wireguard'
+        $keys = [ordered]@{}
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.pub' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            $keys[$f.BaseName] = ([IO.File]::ReadAllText($f.FullName)).Trim()
+        }
+        if ($keys.Count) { $inv.wireguard = $keys }
+    }
     & $section 'user_programs' {
         $u = Get-WmUserProgramEntries
         $up = [ordered]@{}

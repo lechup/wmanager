@@ -215,6 +215,8 @@ first state, whatever the company's state says. It is the daily system report of
   (`user_programs/C:\Users\jan`), so the server keeps its programs as it last read them. `packages` (v1.1,
   requirement 32) are the Chocolatey packages installed, by id in lower case, as `choco list` gives them (Chocolatey
   2 or newer: 1.x lists its feed; older or none is the section's error): the panel's versions per group.
+  `wireguard` (v1.1, requirement 40) is the public key of each WireGuard tunnel the library's `vpn-wireguard` made,
+  by the tunnel's name: the computer's own key, for an administrator to add on the server.
 - **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of

@@ -803,5 +803,6 @@
  "wifi.signin.login": "a login from secrets, for every user",
  "wifi.loginuser": "PEAP's login: the secret of its user (DOMAIN\\user)",
  "wifi.loginpassword": "PEAP's login: the secret of its password",
- "wifi.nologin": "PEAP's login needs the secrets of its user and password."
+ "wifi.nologin": "PEAP's login needs the secrets of its user and password.",
+ "inv.s.wireguard": "WireGuard: the computer's public keys"
 }

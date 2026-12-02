@@ -803,5 +803,6 @@
  "wifi.signin.login": "ein Login aus Geheimnissen, für jeden Benutzer",
  "wifi.loginuser": "Login bei PEAP: das Geheimnis seines Benutzers (DOMÄNE\\Benutzer)",
  "wifi.loginpassword": "Login bei PEAP: das Geheimnis seines Passworts",
- "wifi.nologin": "Das Login bei PEAP braucht die Geheimnisse seines Benutzers und Passworts."
+ "wifi.nologin": "Das Login bei PEAP braucht die Geheimnisse seines Benutzers und Passworts.",
+ "inv.s.wireguard": "WireGuard: die öffentlichen Schlüssel des Computers"
 }

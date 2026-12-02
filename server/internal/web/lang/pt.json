@@ -803,5 +803,6 @@
  "wifi.signin.login": "um início de sessão dos segredos, para cada utilizador",
  "wifi.loginuser": "Início de sessão PEAP: o segredo do utilizador (DOMÍNIO\\utilizador)",
  "wifi.loginpassword": "Início de sessão PEAP: o segredo da palavra-passe",
- "wifi.nologin": "O início de sessão PEAP precisa dos segredos do utilizador e da palavra-passe."
+ "wifi.nologin": "O início de sessão PEAP precisa dos segredos do utilizador e da palavra-passe.",
+ "inv.s.wireguard": "WireGuard: as chaves públicas do computador"
 }
