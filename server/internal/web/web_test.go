@@ -4694,3 +4694,174 @@ func TestWifiText(t *testing.T) {
 		t.Fatal("slug")
 	}
 }
+
+// A group's VPN connections (v1.1, requirement 40): a form per item writes its copy, its secrets line, and the package
+// it needs; WireGuard's computers with their public keys from the inventory and their addresses.
+func TestVpnPage(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	seen := func() string {
+		if m := seenRe.FindStringSubmatch(owner.last); m != nil {
+			return m[1]
+		}
+		return "00"
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	file := func(path string) string {
+		t.Helper()
+		h, _ := hex.DecodeString(draft().Files[path])
+		b, err := statements.File(ctx, e.panel.Store, me, acme, [32]byte(h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	edit := func(f func(d *verify.StateDraft) error, files ...[]byte) {
+		t.Helper()
+		owner.get(base + "/groups") // a page with the draft's seen
+		if _, err := statements.EditNext(ctx, e.panel.Store, me, acme, seen(), e.panel.draftDefaults(), f, files...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func(v url.Values) int {
+		t.Helper()
+		owner.get(base + "/vpn?group=office&item=" + v.Get("item") + "&path=" + url.QueryEscape(v.Get("path")))
+		v.Set("seen", seen())
+		v.Set("group", "office")
+		code, _ := owner.post(base+"/vpn", v)
+		return code
+	}
+	owner.get(base + "/groups")
+	owner.post(base+"/groups/new", url.Values{"seen": {seen()}, "name": {"office"}})
+	if code, _ := owner.get(base + "/vpn?group=office"); code != http.StatusOK || !strings.Contains(owner.last, "The group has no VPN connection.") {
+		t.Fatalf("none: %d", code)
+	}
+
+	// Windows' VPN: L2TP needs its key's secret; then its copy with it in its secrets line
+	win := url.Values{"item": {"vpn-windows"}, "Name": {"Office VPN"}, "Server": {"vpn.example.com"}, "Protocol": {"L2TP"},
+		"Authentication": {"MSChapv2"}, "Routes": {"10.0.0.0/8; 192.168.1.0/24"}, "SplitTunneling": {"1"}, "RememberCredential": {"1"}}
+	if code := save(win); code != http.StatusBadRequest || !strings.Contains(owner.last, "PskSecret is needed.") {
+		t.Fatalf("no key: %d", code)
+	}
+	edit(func(d *verify.StateDraft) error { return statements.AddSecret(d, "VpnPsk") })
+	win.Set("PskSecret", "vpnpsk")
+	if code := save(win); code != http.StatusOK {
+		t.Fatalf("saved: %d %.3000s", code, owner.last)
+	}
+	path := "groups/office/scripts/50-vpn-windows-office-vpn.ps1"
+	if got := file(path); !strings.Contains(got, "# wmanager-secrets: VpnPsk") || !strings.Contains(got, "$Protocol            = 'L2TP'") ||
+		!strings.Contains(got, "$SplitTunneling      = $true") || !strings.Contains(got, "$Routes              = '10.0.0.0/8; 192.168.1.0/24'") {
+		t.Fatalf("the copy:\n%s", got)
+	}
+	win.Set("Server", "vpn.example.com:443")
+	win.Set("path", path)
+	if code := save(win); code != http.StatusBadRequest || !strings.Contains(owner.last, "Server isn&#39;t valid") {
+		t.Fatalf("a port: %d", code)
+	}
+	// IKEv2: no key (its secret taken off the line)
+	win.Set("Server", "vpn.example.com")
+	win.Set("Protocol", "IKEv2")
+	win.Set("Authentication", "EAP")
+	if code := save(win); code != http.StatusOK || len(library.SecretNames([]byte(file(path)))) != 0 || !strings.Contains(file(path), "$PskSecret           = ''") {
+		t.Fatalf("IKEv2: %d\n%s", code, file(path))
+	}
+
+	// WireGuard: the group's computers, their keys from the inventory; the package added to the group's list
+	a := strings.Repeat("a", 64)
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC-01')`, a, acme)
+	owner.get(base + "/groups")
+	owner.post(base+"/computer", url.Values{"seen": {seen()}, "computer": {a}, "listed": {"on"}, "groups": {"office"}})
+	exec(`INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors) VALUES
+		($1, $2, now(), now(), '{"wireguard": {"office": "eiK3k3OOUl24+cHR1wuXLZW+aZtRp19rV/vhpTGGuDo="}}', '{}', '{}')`, a, acme)
+	owner.get(base + "/vpn?group=office&item=vpn-wireguard")
+	if !strings.Contains(owner.last, "<code>PC-01</code>") || !strings.Contains(owner.last, "eiK3k3OOUl24&#43;cHR1wuXLZW&#43;aZtRp19rV/vhpTGGuDo=") {
+		t.Fatalf("the computers: %.5000s", owner.last)
+	}
+	wg := url.Values{"item": {"vpn-wireguard"}, "Name": {"office"}, "PeerPublicKey": {"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="},
+		"Endpoint": {"vpn.example.com:51820"}, "AllowedIPs": {"0.0.0.0/0"}, "Keepalive": {"25"},
+		"addr_name": {"PC-01", "PC-GONE"}, "addr_value": {"10.8.0.2/32", ""}}
+	if code := save(wg); code != http.StatusBadRequest || !strings.Contains(owner.last, "AllowedIPs isn&#39;t valid") {
+		t.Fatalf("a /0: %d", code)
+	}
+	wg.Set("AllowedIPs", "10.8.0.0/24")
+	if code := save(wg); code != http.StatusOK {
+		t.Fatalf("WireGuard: %d %.3000s", code, owner.last)
+	}
+	if got := file("groups/office/scripts/50-vpn-wireguard-office.ps1"); !strings.Contains(got, "$Addresses           = 'PC-01=10.8.0.2/32'") {
+		t.Fatalf("WireGuard's copy:\n%s", got)
+	}
+	if got := file("groups/office/choco-reqs.txt"); !strings.Contains(got, "\nwireguard\n") && !strings.HasPrefix(got, "wireguard\n") {
+		t.Fatalf("the package: %q", got)
+	}
+
+	// OpenVPN: its .ovpn from the group's folder; Mode user takes no login
+	ovpn := []byte("client\nremote 203.0.113.10 1194\n")
+	ho := sha256.Sum256(ovpn)
+	edit(func(d *verify.StateDraft) error {
+		return statements.SetFile(d, "office", "groups/office/office.ovpn", hex.EncodeToString(ho[:]), true)
+	}, ovpn)
+	ov := url.Values{"item": {"vpn-openvpn"}, "Name": {"office"}, "ConfigFile": {"other.ovpn"}, "Mode": {"user"}, "LoginUserSecret": {"VpnPsk"}}
+	if code := save(ov); code != http.StatusBadRequest || !strings.Contains(owner.last, "ConfigFile: choose a file") {
+		t.Fatalf("no such file: %d", code)
+	}
+	ov.Set("ConfigFile", "OFFICE.ovpn")
+	if code := save(ov); code != http.StatusOK {
+		t.Fatalf("OpenVPN: %d %.3000s", code, owner.last)
+	}
+	if got := file("groups/office/scripts/50-vpn-openvpn-office.ps1"); !strings.Contains(got, "$ConfigFile          = 'office.ovpn'") ||
+		len(library.SecretNames([]byte(got))) != 0 {
+		t.Fatalf("OpenVPN's copy:\n%s", got)
+	}
+	if got := file("groups/office/choco-reqs.txt"); !strings.Contains(got, "openvpn") || strings.Count(got, "wireguard") != 1 {
+		t.Fatalf("the packages: %q", got)
+	}
+
+	// Edited, then removed with its file's name typed
+	owner.get(base + "/vpn?group=office&path=" + url.QueryEscape(path))
+	if !strings.Contains(owner.last, `name="Name" value="Office VPN"`) {
+		t.Fatalf("edit: %.3000s", owner.last)
+	}
+	owner.get(base + "/vpn?group=office")
+	if code, _ := owner.post(base+"/vpn/remove", url.Values{"seen": {seen()}, "group": {"office"}, "path": {path}, "confirm": {"50-vpn-windows-office-vpn.ps1"}}); code != http.StatusOK || draft().Files[path] != "" {
+		t.Fatalf("removed: %d", code)
+	}
+}
+
+// The items themselves, read and written by the form: as they are.
+func TestVpnText(t *testing.T) {
+	for _, it := range vpnItems {
+		lib, ok := library.Find(it.Name)
+		if !ok {
+			t.Fatalf("no item %s", it.Name)
+		}
+		v, editable := vpnValues(it, lib.Text)
+		if !editable || v["Name"] == "" {
+			t.Fatalf("%s not read as it is: %v", it.Name, v)
+		}
+		for _, f := range it.Fields {
+			if _, ok := v[f.Setting]; !ok {
+				t.Fatalf("%s has no setting %s", it.Name, f.Setting)
+			}
+		}
+	}
+}

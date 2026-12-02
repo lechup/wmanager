@@ -89,3 +89,22 @@ func TestQuoteInjection(t *testing.T) {
 		t.Fatal("an expression read as a literal")
 	}
 }
+
+// An item without a secrets line gets one at its header's end, and loses it with no secret.
+func TestSettingsSecretsLineMade(t *testing.T) {
+	it, ok := Find("vpn-windows")
+	if !ok || len(SecretNames(it.Text)) != 0 {
+		t.Fatal("vpn-windows with a secrets line")
+	}
+	out, err := WithSettings(it.Text, nil, []string{"VpnPsk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "a new name removes the one before. Needs the payload of v1.1 (lib\\Vpn.ps1).\r\n# wmanager-secrets: VpnPsk\r\n$ErrorActionPreference") {
+		t.Fatalf("the line:\n%s", out)
+	}
+	back, _ := WithSettings(out, nil, nil)
+	if string(back) != string(it.Text) {
+		t.Fatal("not taken off again")
+	}
+}

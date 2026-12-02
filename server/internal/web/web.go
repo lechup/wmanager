@@ -240,6 +240,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/state/wifi", s.full(s.wifiPage))
 	mux.HandleFunc("POST /c/{company}/state/wifi", s.full(s.saveWifi))
 	mux.HandleFunc("POST /c/{company}/state/wifi/remove", s.full(s.removeWifi))
+	mux.HandleFunc("GET /c/{company}/state/vpn", s.full(s.vpnPage))
+	mux.HandleFunc("POST /c/{company}/state/vpn", s.full(s.saveVpn))
+	mux.HandleFunc("POST /c/{company}/state/vpn/remove", s.full(s.removeVpn))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
