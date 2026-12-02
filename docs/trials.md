@@ -103,6 +103,30 @@ On the same virtual machine, with real-time protection on and cloud protection (
 each file, and none ran into a detection. A single trial on one machine and one day: Defender's cloud verdicts
 change, so the release's exe files are still to be signed (the release certificate, stage 3).
 
+## Trial 5: the restart's notice (v1.1)
+
+On the test machine (Windows 11 Pro, Polish, a person signed in at its screen), 2026-12-02: `TestNoticeTrial`
+(`agent/internal/winagent/notice_trial_windows_test.go`, only with `WMANAGER_NOTICE_TRIAL=1`), run as SYSTEM as the
+agent is, showed the payload's `Show-RestartNotice.ps1` through the agent's own code (the person's token, their
+desktop, no console window) and took their choice as the agent takes it; the window answered through QEMU's tablet:
+
+- shown in Polish, on top: the time left counting down, the text, "Możesz go odłożyć do sob. 5 gru, 12:47", and
+  "Za 1 godz." (the default, focused), "Za 4 godz.", "W następnym oknie (czw. 3 gru, 12:47)", "Uruchom ponownie
+  teraz";
+- "Za 1 godz." gave the agent `1h`; the close button minimized it (its process went on), and it came back on top a
+  minute before its time; with no choice it closed at its time, the agent's restart then;
+- "Uruchom ponownie teraz" asked "Zamknąć programy i uruchomić ponownie teraz? Niezapisana praca przepadnie."
+  ("Nie" the default); "Tak" gave the agent `now`;
+- past the deadline (`WMANAGER_NOTICE_PAST=1`) only "Uruchom ponownie teraz" was left, with "Odkładano go już tak
+  długo, jak można: nie da się go dalej odłożyć."
+
+A mistake the trial found first: PowerShell's names ignore case, so a variable named as a parameter
+(`$restartAt` and `[string]$RestartAt`) is the parameter, a string; the script failed before its window. Fixed (the
+times' variables named otherwise), and its functions are in `tests/RestartNotice.Tests.ps1`. Not tried there: the
+restart itself (`shutdown.exe /r /f`) and the agent's whole loop, which `TestRestarter` covers with a clock of its own.
+After the review, a deadline passing while the notice is open was tried too: its postponing buttons went off and its
+text became "Odkładano go już tak długo, jak można".
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

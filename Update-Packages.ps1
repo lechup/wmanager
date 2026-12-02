@@ -148,7 +148,7 @@ try {
     }
 
     if ($script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or (Test-WmPendingReboot)) {
-        Set-WmRebootFlag
+        Set-WmRebootFlag -Restart:($script:WmChocoNeedsReboot -or $script:WmScriptsNeedReboot -or (Test-WmPendingReboot -NoFiles))
         Write-WmLog -Key 'update.reboot_pending'
         Start-WmNotifyTask
     }

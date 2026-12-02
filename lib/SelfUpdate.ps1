@@ -26,7 +26,7 @@ function Copy-WmProgramFiles {
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $To 'lib') -ErrorAction Stop | Out-Null
     Copy-Item -Path (Join-Path $From 'lib\*.ps1') -Destination (Join-Path $To 'lib') -Force -ErrorAction Stop
-    foreach ($f in @('Provision.ps1', 'Update-Packages.ps1', 'Invoke-Jobs.ps1', 'Invoke-Logon.ps1', 'Invoke-Startup.ps1', 'Invoke-Event.ps1', 'Notify-User.ps1', 'Restore-Backup.ps1')) {
+    foreach ($f in @('Provision.ps1', 'Update-Packages.ps1', 'Invoke-Jobs.ps1', 'Invoke-Logon.ps1', 'Invoke-Startup.ps1', 'Invoke-Event.ps1', 'Notify-User.ps1', 'Restore-Backup.ps1', 'Show-RestartNotice.ps1')) {
         $p = Join-Path $From $f
         if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $To -Force -ErrorAction Stop }
     }

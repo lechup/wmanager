@@ -160,6 +160,8 @@ function Get-WmAgentView {
             Settings = $j.settings; Secrets = $secrets; SecretsProblem = [string]$j.secrets_problem
             # The version for this computer, and its release's ZIP the agent fetched and checked (stage 6c), or ''
             Version = $j.version; ReleaseZip = [string]$j.release_zip
+            # Its window and the restart's rule (v1.1; the agent restarts it), or $null for a state without
+            Maintenance = $j.maintenance
         }
         return $script:WmAgentView
     } catch {
@@ -198,9 +200,11 @@ function ConvertTo-WmStateConfig {
                       ProgId = [string]$Settings.default_browser.prog_id }
     }
     $d = $Settings.debloat
+    $days, $time = $Settings.update_days, [string]$Settings.update_time
+    if ($Settings.wm_window -and $Settings.wm_window.start) { $days, $time = $Settings.wm_window.days, [string]$Settings.wm_window.start }
     return @{
-        UpdateDays           = [string[]]@($Settings.update_days | ForEach-Object { [string]$_ })
-        UpdateTime           = [string]$Settings.update_time
+        UpdateDays           = [string[]]@($days | ForEach-Object { [string]$_ })
+        UpdateTime           = $time
         ChocolateyInstallUrl = [string]$Settings.chocolatey_install_url
         ChocolateySources    = $sources
         SkipRunningPackages  = [bool]$Settings.skip_running_packages
@@ -228,6 +232,11 @@ function Use-WmAgentConfig {
         try {
             $view = Get-WmAgentView -Again
             $settings = $view.Settings
+            # The window of this computer's group (v1.1): the scheduled update starts at its start; kept with the
+            # settings, so it stands when the agent's view can't be read
+            if ($view.Maintenance -and $view.Maintenance.window_of) {
+                $settings | Add-Member -NotePropertyName 'wm_window' -NotePropertyValue $view.Maintenance.window -Force
+            }
             Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
             if (-not $LiveOnly) {
                 try {
@@ -889,14 +898,17 @@ function Confirm-WmContinue {
 # Restart
 # ---------------------------------------------------------------------------
 
+# -NoFiles: without files waiting to be replaced (PendingFileRenameOperations), which some programs ask for after each
+# update: what the restart in the maintenance window (v1.1) restarts for, the rest only told the user.
 function Test-WmPendingReboot {
+    param([switch]$NoFiles)
     $keys = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
     )
     foreach ($k in $keys) { if (Test-Path -LiteralPath $k) { return $true } }
     $sm = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
-    if ($sm -and $sm.PendingFileRenameOperations) { return $true }
+    if (-not $NoFiles -and $sm -and $sm.PendingFileRenameOperations) { return $true }
     $active  = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ActiveComputerName' -ErrorAction SilentlyContinue).ComputerName
     $pending = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' -ErrorAction SilentlyContinue).ComputerName
     if ($active -and $pending -and $active -ne $pending) { return $true }
@@ -907,13 +919,18 @@ function Test-WmPendingReboot {
 # so the flag disappears by itself at the next restart. (Comparing boot times was unreliable:
 # Windows shifts the reported boot time when the clock is corrected, e.g. after sleep.)
 # Notify-User.ps1 checks the same key. Users can read it (HKLM\SOFTWARE permissions).
+# -Restart: one wmanager-agent makes in the maintenance window (v1.1) when the state turns it on (its value Restart, 1).
 function Set-WmRebootFlag {
+    param([switch]$Restart)
     $lm = [Microsoft.Win32.Registry]::LocalMachine
     # The parent must not be volatile (CreateSubKey would create missing parents with the same option)
     $lm.CreateSubKey((Split-Path $script:WmRebootKey -Parent)).Close()
     $k = $lm.CreateSubKey($script:WmRebootKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
                           [Microsoft.Win32.RegistryOptions]::Volatile)
-    try { $k.SetValue('Since', (Get-Date).ToString('o')) } finally { $k.Close() }
+    try {
+        $k.SetValue('Since', (Get-Date).ToString('o'))
+        if ($Restart) { $k.SetValue('Restart', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+    } finally { $k.Close() }
 }
 
 # ---------------------------------------------------------------------------

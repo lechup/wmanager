@@ -1,0 +1,62 @@
+package agent
+
+import (
+	"slices"
+	"time"
+
+	"github.com/lechup/wmanager/verify"
+)
+
+// A maintenance window's times (v1.1, requirement 34): on each of its days, from its start to its end, in the
+// computer's local time (the time's location); an end not after the start is the next day's.
+
+// clockOf is the hour and minute of an HH:mm (checked by verify: a bad one is midnight).
+func clockOf(s string) (int, int) {
+	t, err := time.Parse("15:04", s)
+	if err != nil {
+		return 0, 0
+	}
+	return t.Hour(), t.Minute()
+}
+
+// occurrence is the window's occurrence that starts on the day of t: its start and end, and whether the day is one
+// of its days.
+func occurrence(w verify.Window, day time.Time) (start, end time.Time, ok bool) {
+	if !slices.Contains(w.Days, day.Weekday().String()) {
+		return time.Time{}, time.Time{}, false
+	}
+	sh, sm := clockOf(w.Start)
+	eh, em := clockOf(w.End)
+	y, mo, d := day.Date()
+	start = time.Date(y, mo, d, sh, sm, 0, 0, day.Location())
+	end = time.Date(y, mo, d, eh, em, 0, 0, day.Location())
+	if !end.After(start) {
+		end = time.Date(y, mo, d+1, eh, em, 0, 0, day.Location())
+	}
+	return start, end, true
+}
+
+// WindowAt is the start and end of the window's occurrence t is in (ok false when it is in none): one that started
+// that day, or the day before and goes past midnight.
+func WindowAt(w verify.Window, t time.Time) (start, end time.Time, ok bool) {
+	for _, back := range []int{0, 1} {
+		y, mo, d := t.Date()
+		day := time.Date(y, mo, d-back, 12, 0, 0, 0, t.Location())
+		if s, e, ok := occurrence(w, day); ok && !t.Before(s) && t.Before(e) {
+			return s, e, true
+		}
+	}
+	return time.Time{}, time.Time{}, false
+}
+
+// NextWindow is the start of the window's first occurrence that starts after t (zero for a window without days).
+func NextWindow(w verify.Window, t time.Time) time.Time {
+	y, mo, d := t.Date()
+	for i := 0; i <= 8; i++ {
+		day := time.Date(y, mo, d+i, 12, 0, 0, 0, t.Location())
+		if s, _, ok := occurrence(w, day); ok && s.After(t) {
+			return s
+		}
+	}
+	return time.Time{}
+}
