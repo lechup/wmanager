@@ -160,6 +160,8 @@ function Get-WmAgentView {
             Settings = $j.settings; Secrets = $secrets; SecretsProblem = [string]$j.secrets_problem
             # The version for this computer, and its release's ZIP the agent fetched and checked (stage 6c), or ''
             Version = $j.version; ReleaseZip = [string]$j.release_zip
+            # Its window and the restart's rule (v1.1; the agent restarts it), or $null for a state without
+            Maintenance = $j.maintenance
         }
         return $script:WmAgentView
     } catch {
@@ -198,9 +200,11 @@ function ConvertTo-WmStateConfig {
                       ProgId = [string]$Settings.default_browser.prog_id }
     }
     $d = $Settings.debloat
+    $days, $time = $Settings.update_days, [string]$Settings.update_time
+    if ($Settings.wm_window -and $Settings.wm_window.start) { $days, $time = $Settings.wm_window.days, [string]$Settings.wm_window.start }
     return @{
-        UpdateDays           = [string[]]@($Settings.update_days | ForEach-Object { [string]$_ })
-        UpdateTime           = [string]$Settings.update_time
+        UpdateDays           = [string[]]@($days | ForEach-Object { [string]$_ })
+        UpdateTime           = $time
         ChocolateyInstallUrl = [string]$Settings.chocolatey_install_url
         ChocolateySources    = $sources
         SkipRunningPackages  = [bool]$Settings.skip_running_packages
@@ -228,6 +232,11 @@ function Use-WmAgentConfig {
         try {
             $view = Get-WmAgentView -Again
             $settings = $view.Settings
+            # The window of this computer's group (v1.1): the scheduled update starts at its start; kept with the
+            # settings, so it stands when the agent's view can't be read
+            if ($view.Maintenance -and $view.Maintenance.window_of) {
+                $settings | Add-Member -NotePropertyName 'wm_window' -NotePropertyValue $view.Maintenance.window -Force
+            }
             Write-WmLog -Key 'managed.agent_settings' -Arguments @($view.Serial) -LocalOnly
             if (-not $LiveOnly) {
                 try {

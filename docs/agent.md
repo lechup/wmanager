@@ -366,6 +366,29 @@ as a job's page). The library's actions (`library/actions`): `restart` (a delay 
 in told in Windows' language), `defender-scan` (quick or full), `inventory-refresh` (the inventory now: the server
 takes one an hour), `update-now` (the scheduled update), `isolate` and `release`, and `diagnostics` (below).
 
+## The restart in the maintenance window
+
+v1.1, requirement 34 ([its design](v1.1.md#34-maintenance-windows); decided 2026-12-02). With a held state whose
+`maintenance` turns the restart on ([The company's state](state.md#what-a-state-holds)), the agent looks every 20
+seconds whether the computer needs a restart: Windows' servicing or Windows Update waits for one, or the payload
+flagged one (a package's, a group script's: its volatile key `HKLM\SOFTWARE\wmanager\RebootRequired`). Its
+record is `restart.json` in its folder (since when one is needed, until when it is postponed, the notice under way,
+its last restart). In the computer's window (its group's, else the company's):
+
+- with nobody signed in, it restarts at once;
+- else it shows the notice in the session of the person signed in (the console's, as a job run as the user): the
+  payload's `Show-RestartNotice.ps1`, a small window on top of the others with the time left (`notice_minutes`) and
+  its choices, "Restart now" (it asks to confirm: unsaved work is lost), "In 1 hour" (the default button: Enter
+  postpones), "In 4 hours" and "In the next window". The person's choice is a word in a file of a folder only they
+  (with SYSTEM and the administrators) may write to, which the agent takes and checks: a postponement lasts until
+  then, at most until the deadline (`deadline_days` from when the restart was first needed), and the notice comes
+  again in the window after it. No choice is the restart at the notice's end. The window can be minimized, not
+  closed, and comes back 5 and 1 minutes before; past the deadline it offers no postponing.
+
+The restart is `shutdown.exe /r /f` (its programs closed), at most once in each of the window's occurrences, so a
+restart Windows keeps asking for doesn't loop. A restart no longer needed ends the notice. The payload's scheduled
+update starts at the start of the computer's group's window when it has one (the company's is the update's time).
+
 ## Isolating a computer
 
 Stage 5b-2 (requirement 28). When an infection is suspected, the action `isolate` cuts the computer off the network

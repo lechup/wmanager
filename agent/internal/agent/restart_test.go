@@ -1,0 +1,202 @@
+package agent
+
+import (
+	"errors"
+	"log/slog"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/lechup/wmanager/verify"
+)
+
+var warsaw = func() *time.Location {
+	l, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		return time.FixedZone("CET", 3600)
+	}
+	return l
+}()
+
+// A window's occurrences: its days, over midnight, the next one after a time.
+func TestWindowTimes(t *testing.T) {
+	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, warsaw) } // 2026-12-04 is a Friday
+	night := verify.Window{Days: []string{"Friday", "Saturday"}, Start: "22:00", End: "02:00"}
+	for _, c := range []struct {
+		t      time.Time
+		in     bool
+		start  time.Time
+		reason string
+	}{{at(4, 21, 59), false, time.Time{}, "before"}, {at(4, 22, 0), true, at(4, 22, 0), "its start"},
+		{at(5, 1, 59), true, at(4, 22, 0), "after midnight"}, {at(5, 2, 0), false, time.Time{}, "its end"},
+		{at(5, 23, 0), true, at(5, 22, 0), "Saturday's"}, {at(6, 1, 0), true, at(5, 22, 0), "Saturday's after midnight"},
+		{at(6, 23, 0), false, time.Time{}, "Sunday"}, {at(4, 1, 0), false, time.Time{}, "Thursday's night"}} {
+		s, _, in := WindowAt(night, c.t)
+		if in != c.in || !s.Equal(c.start) {
+			t.Errorf("%s: %v %v", c.reason, in, s)
+		}
+	}
+	if n := NextWindow(night, at(4, 23, 0)); !n.Equal(at(5, 22, 0)) {
+		t.Errorf("next from inside: %v", n)
+	}
+	if n := NextWindow(night, at(6, 3, 0)); !n.Equal(at(11, 22, 0)) {
+		t.Errorf("next over the week: %v", n)
+	}
+	if n := NextWindow(verify.Window{}, at(4, 1, 0)); !n.IsZero() {
+		t.Errorf("no days: %v", n)
+	}
+	day := verify.Window{Days: []string{"Monday"}, Start: "18:00", End: "20:00"}
+	if _, e, in := WindowAt(day, time.Date(2026, 12, 7, 19, 0, 0, 0, warsaw)); !in || e.Hour() != 20 {
+		t.Errorf("a day's: %v %v", in, e)
+	}
+}
+
+// fakeRestart is a computer for the Restarter: its clock, its need, a person signed in or not, what was shown,
+// chosen, ended and restarted.
+type fakeRestart struct {
+	now       time.Time
+	m         *verify.ComputerMaintenance
+	needed    bool
+	signedIn  bool
+	showErr   error
+	shown     []Notice
+	choice    string
+	ended     int
+	restarted []string
+}
+
+func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
+	return &Restarter{Dir: t.TempDir(), Now: func() time.Time { return f.now },
+		Maintenance: func() *verify.ComputerMaintenance { return f.m }, Needed: func() bool { return f.needed },
+		SignedIn: func() bool { return f.signedIn },
+		Show: func(n Notice) error {
+			if f.showErr != nil {
+				return f.showErr
+			}
+			f.shown = append(f.shown, n)
+			return nil
+		},
+		Choice:    func() (string, bool) { c := f.choice; f.choice = ""; return c, c != "" },
+		EndNotice: func() { f.ended++ },
+		Restart:   func(why string) error { f.restarted = append(f.restarted, why); return nil },
+		Log:       slog.New(slog.DiscardHandler)}
+}
+
+// The restart: none without the maintenance's, off or not needed; in the window only, after the notice, postponed
+// by the person's choices until the deadline, once in each window; at once with nobody signed in.
+func TestRestarter(t *testing.T) {
+	friday := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"} // 2026-12-04 is a Friday
+	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, warsaw) }
+	f := &fakeRestart{now: at(1, 10, 0), needed: true, signedIn: true}
+	r := newRestarter(t, f)
+	r.Step()
+	f.m = &verify.ComputerMaintenance{Restart: false, NoticeMinutes: 15, DeadlineDays: 3, Window: friday}
+	r.Step()
+	if len(f.shown)+len(f.restarted) != 0 {
+		t.Fatal("without the maintenance's restart")
+	}
+	f.m.Restart = true
+	r.Step() // needed since Tuesday 10:00: the deadline Friday 10:00
+	if len(f.shown)+len(f.restarted) != 0 {
+		t.Fatal("outside the window")
+	}
+	// Friday's window, past the deadline: a notice with no postponing, the choice of an hour left, the restart at its end
+	f.now = at(4, 18, 0)
+	r.Step()
+	if len(f.shown) != 1 || !f.shown[0].RestartAt.Equal(at(4, 18, 15)) || !f.shown[0].Deadline.IsZero() || !f.shown[0].NextWindow.Equal(at(11, 18, 0)) {
+		t.Fatalf("the notice past the deadline: %+v", f.shown)
+	}
+	f.now, f.choice = at(4, 18, 5), Choice1h
+	r.Step()
+	if f.ended != 0 || len(f.restarted) != 0 {
+		t.Fatal("postponed past the deadline")
+	}
+	f.now = at(4, 18, 15)
+	r.Step()
+	if len(f.restarted) != 1 || f.ended != 1 {
+		t.Fatalf("the notice's end: %q %d", f.restarted, f.ended)
+	}
+	// Still needed in the same window: not again
+	f.now = at(4, 19, 0)
+	r.Step()
+	if len(f.shown) != 1 || len(f.restarted) != 1 {
+		t.Fatal("twice in a window")
+	}
+
+	// A new need (after the restart), with its own deadline: postponed an hour, four, to the next window, then now
+	f.needed = false
+	r.Step()
+	f.needed, f.now = true, at(4, 19, 30)
+	r.Step() // needed since now: past its window's restart, so nothing until the next window
+	f.now = at(11, 18, 0)
+	r.Step()
+	if len(f.shown) != 2 || !f.shown[1].Deadline.Equal(at(7, 19, 30)) && !f.shown[1].Deadline.IsZero() {
+		t.Fatalf("the next window's notice: %+v", f.shown)
+	}
+	// Past that deadline (Monday): no postponing; make one that allows it
+	f.needed = false
+	r.Step()
+	f.needed, f.now = true, at(11, 18, 30)
+	r.save(restartRecord{}) // a new need, no restart in this window yet
+	r.Step()
+	if len(f.shown) != 3 || !f.shown[2].Deadline.Equal(at(14, 18, 30)) {
+		t.Fatalf("a notice with postponing: %+v", f.shown[len(f.shown)-1])
+	}
+	f.now, f.choice = at(11, 18, 31), Choice1h
+	r.Step()
+	if rec := r.record(); !rec.PostponedUntil.Equal(at(11, 19, 31)) || !rec.NoticeAt.IsZero() || f.ended != 3 {
+		t.Fatalf("an hour: %+v", rec)
+	}
+	f.now = at(11, 19, 0)
+	r.Step()
+	if len(f.shown) != 3 {
+		t.Fatal("shown while postponed")
+	}
+	f.now = at(11, 19, 31)
+	r.Step()
+	if len(f.shown) != 4 {
+		t.Fatal("not shown after the hour")
+	}
+	f.now, f.choice = at(11, 19, 32), ChoiceNext
+	r.Step()
+	if rec := r.record(); !rec.PostponedUntil.Equal(at(14, 18, 30)) { // the next window (the 18th) past the deadline: the deadline
+		t.Fatalf("the next window, bounded: %+v", rec)
+	}
+	// Nobody signed in, in the window: at once
+	r.save(restartRecord{NeededSince: at(11, 18, 30)})
+	f.signedIn, f.now = false, at(11, 21, 0)
+	r.Step()
+	if len(f.restarted) != 2 {
+		t.Fatalf("nobody signed in: %q", f.restarted)
+	}
+	// "Now", chosen: at once
+	r.save(restartRecord{NeededSince: at(18, 17, 0)})
+	f.signedIn, f.now = true, at(18, 18, 0)
+	r.Step()
+	f.choice = ChoiceNow
+	r.Step()
+	if len(f.restarted) != 3 {
+		t.Fatalf("now: %q", f.restarted)
+	}
+	// The notice failing before the deadline: tried again, not restarted
+	r.save(restartRecord{NeededSince: at(25, 17, 0)})
+	f.showErr, f.now = errors.New("no session"), at(25, 18, 0)
+	r.Step()
+	f.now = at(25, 18, 30)
+	r.Step()
+	if len(f.restarted) != 3 || !r.record().NoticeAt.IsZero() {
+		t.Fatal("restarted without its notice before the deadline")
+	}
+	// Not needed any more during a notice: it ends
+	f.showErr = nil
+	r.Step()
+	ended := f.ended
+	f.needed = false
+	r.Step()
+	if f.ended != ended+1 || !r.record().NeededSince.IsZero() {
+		t.Fatalf("no longer needed: %d %+v", f.ended, r.record())
+	}
+	if !slices.ContainsFunc(f.restarted, func(s string) bool { return s == "wmanager: restart now, chosen on the notice" }) {
+		t.Fatalf("the reasons: %q", f.restarted)
+	}
+}

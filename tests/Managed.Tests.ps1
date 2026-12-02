@@ -846,7 +846,7 @@ Describe 'The state wmanager-agent applied' {
         function New-View {
             param([hashtable]$Files, [string[]]$Groups = @('office'), [bool]$Listed = $true,
                   [hashtable]$Secrets = @{ NexusPassword = 'n3xus-Pw'; Wifi = 'wifi-Pw'; Bad = "two`nlines" }, [string]$Problem = '',
-                  [string]$ReleaseZip = '')
+                  [string]$ReleaseZip = '', $Maintenance = $null)
             $view = [ordered]@{ hash = ('c' * 64); admins = 2; serial = 7; computer = ('d' * 64); name = 'OFFICE-01'; listed = $Listed
                                 groups = $Groups; files = $Files; version = @{ name = 'v1.0.0'; files = @{} }
                                 settings = [ordered]@{ update_days = @('Monday', 'Friday'); update_time = '08:30'
@@ -859,6 +859,7 @@ Describe 'The state wmanager-agent applied' {
                                     admin_account = 'wmadmin'; log_retention_days = 30; script_timeout_minutes = 7; job_timeout_minutes = 3 }
                                 secrets = $Secrets }
             if ($Problem) { $view.secrets_problem = $Problem }
+            if ($Maintenance) { $view.maintenance = $Maintenance }
             if ($ReleaseZip) {
                 $view.version = @{ name = 'v1.3.0'; files = @{ 'wmanager-v1.3.0.zip' = ('e' * 64); 'wmanager-agent.exe' = ('f' * 64) } }
                 $view.release_zip = $ReleaseZip
@@ -970,6 +971,29 @@ Describe 'The state wmanager-agent applied' {
         $r = Invoke-WmGroupRun -Item $item -File (Get-WmContentPath $item.Path) -Run $run -Vars @{} -Secrets @{} -TimeoutMinutes 1 -Copies @{}
         $r.NotRun | Should -Not -BeNullOrEmpty
         Should -Invoke Invoke-WmScriptProcess -Times 0 -Exactly
+    }
+
+    It 'starts the scheduled update at its group''s window (v1.1), the company''s time without one, kept for a view not read' {
+        $m = @{ restart = $true; notice_minutes = 15; deadline_days = 3; window_of = 'office'
+                window = @{ days = @('Saturday'); start = '22:00'; end = '02:00' } }
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Maintenance $m); Errors = '' } }
+        $cfg = @{}
+        Use-WmAgentConfig $cfg
+        $cfg.UpdateTime | Should -Be '22:00'
+        @($cfg.UpdateDays) | Should -Be @('Saturday')
+        $m.window_of = ''
+        $script:WmAgentView = $null
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Maintenance $m); Errors = '' } }
+        $cfg = @{}
+        Use-WmAgentConfig $cfg
+        $cfg.UpdateTime | Should -Be '08:30'
+        $m.window_of = 'office'
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 0; Output = (New-View $script:stateFiles -Maintenance $m); Errors = '' } }
+        Use-WmAgentConfig @{}
+        Mock Invoke-WmAgentVerify { [pscustomobject]@{ ExitCode = 1; Output = ''; Errors = 'refused' } }
+        $kept = @{}
+        Use-WmAgentConfig $kept
+        $kept.UpdateTime | Should -Be '22:00'
     }
 
     It 'gives the configuration the state''s settings, in its keys and shapes, its source''s password from the secret it names' {

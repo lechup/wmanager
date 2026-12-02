@@ -346,6 +346,11 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		"serial", a.Held.Serial, "program", a.SelfHash)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// The restart in the maintenance window, after the notice (v1.1, requirement 34)
+	notice := &Notice{Dir: a.Dir}
+	restarter := &agent.Restarter{Dir: a.Dir, Now: time.Now, Maintenance: a.Maintenance, Needed: RestartNeeded,
+		SignedIn: SignedInPerson, Show: notice.Show, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log}
+	go restarter.Run(ctx)
 	done := make(chan struct{})
 	var runErr error
 	go func() { runErr = a.Run(ctx); close(done) }()

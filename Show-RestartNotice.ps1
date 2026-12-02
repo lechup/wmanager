@@ -1,0 +1,157 @@
+﻿# The restart's notice (v1.1, requirement 34; docs/v1.1.md, decided 2026-12-02), started by wmanager-agent in the
+# session of the person signed in, as them (no administrator's rights): a small window on top of the others with the
+# time left and the choices, "Restart now" (which asks to confirm: unsaved work is lost), "In 1 hour" (the default:
+# Enter postpones), "In 4 hours" and "In the next window", written to the file the agent reads, and checks. No choice
+# is the restart, the agent's at its time; the window can be minimized, not closed, and comes back 5 and 1 minutes
+# before; with no deadline given (past it), the postponing isn't offered.
+param(
+    [Parameter(Mandatory = $true)][string]$RestartAt,   # when the agent restarts the computer (UTC, RFC 3339)
+    [string]$Deadline,                                  # until when it may be postponed ("" past the deadline)
+    [string]$NextWindow,                                # when the next window starts
+    [Parameter(Mandatory = $true)][string]$ChoiceFile,
+    [string]$Lang,
+    [switch]$NoWindow                                   # the functions only (the tests)
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib\Lang.ps1')
+Initialize-WmLanguage -Lang $Lang -Root $PSScriptRoot
+
+# A time the agent gives (UTC), in the computer's local time; $null for none.
+function ConvertFrom-WmStamp {
+    param([string]$Stamp)
+    if (-not $Stamp) { return $null }
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    return [datetime]::Parse($Stamp, [Globalization.CultureInfo]::InvariantCulture, $styles).ToLocalTime()
+}
+
+# The time left as minutes:seconds, never below zero.
+function Format-WmLeft {
+    param([TimeSpan]$Left)
+    if ($Left -lt [TimeSpan]::Zero) { $Left = [TimeSpan]::Zero }
+    return ('{0:00}:{1:00}' -f [math]::Floor($Left.TotalMinutes), $Left.Seconds)
+}
+
+# A day and time as the person's language writes them.
+function Format-WmWhen {
+    param([datetime]$When)
+    return $When.ToString('ddd d MMM, HH:mm', [Globalization.CultureInfo]::CurrentUICulture)
+}
+
+# Tells the agent the choice: one of four words, the file only it reads besides the person.
+function Write-WmChoice {
+    param([Parameter(Mandatory = $true)][string]$File, [Parameter(Mandatory = $true)][ValidateSet('now', '1h', '4h', 'next')][string]$Choice)
+    [IO.File]::WriteAllText($File, $Choice)
+}
+
+if ($NoWindow) { return }
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[Windows.Forms.Application]::EnableVisualStyles()
+# (PowerShell's names ignore case: these can't be the parameters' names, which are strings)
+$restartTime = ConvertFrom-WmStamp $RestartAt
+$deadlineTime = ConvertFrom-WmStamp $Deadline
+$nextTime = ConvertFrom-WmStamp $NextWindow
+$canPostpone = $null -ne $deadlineTime
+
+$form = New-Object Windows.Forms.Form
+$form.Text = Get-WmText 'notice.title'
+$form.TopMost = $true
+$form.MaximizeBox = $false
+$form.FormBorderStyle = [Windows.Forms.FormBorderStyle]::FixedDialog
+$form.StartPosition = [Windows.Forms.FormStartPosition]::CenterScreen
+$form.AutoSize = $true
+$form.AutoSizeMode = [Windows.Forms.AutoSizeMode]::GrowAndShrink
+$form.Font = New-Object Drawing.Font('Segoe UI', 10)
+
+$panel = New-Object Windows.Forms.FlowLayoutPanel
+$panel.FlowDirection = [Windows.Forms.FlowDirection]::TopDown
+$panel.AutoSize = $true
+$panel.WrapContents = $false
+$panel.Padding = New-Object Windows.Forms.Padding(12)
+$form.Controls.Add($panel)
+
+function New-WmLabel {
+    param([string]$Text, [switch]$Bold)
+    $l = New-Object Windows.Forms.Label
+    $l.AutoSize = $true
+    $l.MaximumSize = New-Object Drawing.Size(440, 0)
+    $l.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 10)
+    $l.Text = $Text
+    if ($Bold) { $l.Font = New-Object Drawing.Font('Segoe UI', 12, [Drawing.FontStyle]::Bold) }
+    $panel.Controls.Add($l)
+    return $l
+}
+$left = New-WmLabel (Get-WmText 'notice.left' @(Format-WmLeft ($restartTime - (Get-Date)))) -Bold
+New-WmLabel (Get-WmText 'notice.text') | Out-Null
+if ($canPostpone) { New-WmLabel (Get-WmText 'notice.deadline' @(Format-WmWhen $deadlineTime)) | Out-Null }
+else { New-WmLabel (Get-WmText 'notice.no_postpone') | Out-Null }
+
+$buttons = New-Object Windows.Forms.FlowLayoutPanel
+$buttons.AutoSize = $true
+$buttons.MaximumSize = New-Object Drawing.Size(460, 0)
+$panel.Controls.Add($buttons)
+function New-WmButton {
+    param([string]$Text)
+    $b = New-Object Windows.Forms.Button
+    $b.AutoSize = $true
+    $b.Text = $Text
+    $buttons.Controls.Add($b)
+    return $b
+}
+
+$script:chosen = $false
+function Select-WmChoice {
+    param([string]$Choice)
+    Write-WmChoice -File $ChoiceFile -Choice $Choice
+    $script:chosen = $true
+    $form.Close()
+}
+if ($canPostpone) {
+    $in1h = New-WmButton (Get-WmText 'notice.1h')
+    $in1h.Add_Click({ Select-WmChoice '1h' })
+    (New-WmButton (Get-WmText 'notice.4h')).Add_Click({ Select-WmChoice '4h' })
+    if ($nextTime) { (New-WmButton (Get-WmText 'notice.next' @(Format-WmWhen $nextTime))).Add_Click({ Select-WmChoice 'next' }) }
+    $form.AcceptButton = $in1h
+    $form.ActiveControl = $in1h
+}
+$now = New-WmButton (Get-WmText 'notice.now')
+$now.Add_Click({
+    $answer = [Windows.Forms.MessageBox]::Show($form, (Get-WmText 'notice.confirm'), (Get-WmText 'notice.title'),
+        [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Warning,
+        [Windows.Forms.MessageBoxDefaultButton]::Button2)
+    if ($answer -eq [Windows.Forms.DialogResult]::Yes) { Select-WmChoice 'now' }
+})
+
+# Not closed but by a choice or the time's end: closing it minimizes it
+$form.Add_FormClosing({
+    param($sender, $e)
+    if (-not $script:chosen -and $e.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing) {
+        $e.Cancel = $true
+        $form.WindowState = [Windows.Forms.FormWindowState]::Minimized
+    }
+})
+
+# The time left, each second; back on top 5 and 1 minutes before; gone at its end (the agent restarts)
+$script:back = @{ 5 = $false; 1 = $false }
+$timer = New-Object Windows.Forms.Timer
+$timer.Interval = 1000
+$timer.Add_Tick({
+    $remaining = $restartTime - (Get-Date)
+    $left.Text = Get-WmText 'notice.left' @(Format-WmLeft $remaining)
+    foreach ($m in @(5, 1)) {
+        if (-not $script:back[$m] -and $remaining.TotalMinutes -le $m) {
+            $script:back[$m] = $true
+            $form.WindowState = [Windows.Forms.FormWindowState]::Normal
+            $form.TopMost = $true
+            $form.Activate()
+        }
+    }
+    if ($remaining -le [TimeSpan]::Zero) {
+        $script:chosen = $true
+        $timer.Stop()
+        $form.Close()
+    }
+})
+$timer.Start()
+[Windows.Forms.Application]::Run($form)
