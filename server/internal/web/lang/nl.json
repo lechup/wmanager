@@ -601,5 +601,21 @@
  "company.lokibad": "Een https://-adres (zonder aanmelding of query), een gebruiker en een token, graag.",
  "company.lokitestfailed": "Loki nam de testregel niet aan: %s. Niets opgeslagen.",
  "company.lokisaved": "Opgeslagen: de testregel bereikte die Loki, en de logs van de computers gaan er voortaan heen.",
- "company.lokicleared": "De logs van de computers gaan weer naar de Loki van deze server."
+ "company.lokicleared": "De logs van de computers gaan weer naar de Loki van deze server.",
+ "catalog.title": "Uit de catalogus",
+ "catalog.help": "Pakketten die wmanager voorstelt; er wordt niets geïnstalleerd zolang geen lijst het noemt. Toevoegen zet de regel van het pakket aan het eind van deze lijst, in de volgende staat. !noupdate markeert een programma dat zichzelf bijwerkt.",
+ "catalog.kind": "Soort",
+ "catalog.package": "Pakket",
+ "catalog.line": "Regel",
+ "catalog.inlist": "in de lijst",
+ "catalog.add": "Toevoegen",
+ "catalog.kind.browser": "Browser",
+ "catalog.kind.office": "Kantoor",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "E-mail",
+ "catalog.kind.media": "Media",
+ "catalog.kind.archive": "Archieven",
+ "catalog.kind.remote": "Hulp op afstand",
+ "catalog.kind.security": "Wachtwoorden",
+ "catalog.kind.tools": "Gereedschap"
 }

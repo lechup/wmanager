@@ -601,5 +601,21 @@
  "company.lokibad": "Zadejte adresu https:// (bez přihlášení a dotazu), uživatele a token.",
  "company.lokitestfailed": "Loki nepřijalo testovací řádek: %s. Nic se neuložilo.",
  "company.lokisaved": "Uloženo: testovací řádek do toho Loki došel a logy počítačů tam od teď jdou.",
- "company.lokicleared": "Logy počítačů jdou opět do Loki tohoto serveru."
+ "company.lokicleared": "Logy počítačů jdou opět do Loki tohoto serveru.",
+ "catalog.title": "Z katalogu",
+ "catalog.help": "Balíčky, které wmanager navrhuje; nic se neinstaluje, dokud ho seznam neuvádí. Přidat vloží řádek balíčku na konec tohoto seznamu, v dalším stavu. !noupdate označuje program, který se aktualizuje sám.",
+ "catalog.kind": "Druh",
+ "catalog.package": "Balíček",
+ "catalog.line": "Řádek",
+ "catalog.inlist": "v seznamu",
+ "catalog.add": "Přidat",
+ "catalog.kind.browser": "Prohlížeč",
+ "catalog.kind.office": "Kancelář",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "E-mail",
+ "catalog.kind.media": "Multimédia",
+ "catalog.kind.archive": "Archivy",
+ "catalog.kind.remote": "Vzdálená pomoc",
+ "catalog.kind.security": "Hesla",
+ "catalog.kind.tools": "Nástroje"
 }

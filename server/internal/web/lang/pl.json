@@ -601,5 +601,21 @@
  "company.lokibad": "Podaj adres https:// (bez loginu i zapytania), użytkownika i token.",
  "company.lokitestfailed": "Loki nie przyjęło linii testowej: %s. Nic nie zapisano.",
  "company.lokisaved": "Zapisano: linia testowa dotarła do tego Loki, a logi komputerów trafiają tam od teraz.",
- "company.lokicleared": "Logi komputerów znów trafiają do Loki tego serwera."
+ "company.lokicleared": "Logi komputerów znów trafiają do Loki tego serwera.",
+ "catalog.title": "Z katalogu",
+ "catalog.help": "Pakiety, które wmanager proponuje; nic się nie instaluje, dopóki lista go nie wymienia. Dodaj wstawia linię pakietu na koniec tej listy, w następnym stanie. !noupdate oznacza program, który sam się aktualizuje.",
+ "catalog.kind": "Rodzaj",
+ "catalog.package": "Pakiet",
+ "catalog.line": "Linia",
+ "catalog.inlist": "na liście",
+ "catalog.add": "Dodaj",
+ "catalog.kind.browser": "Przeglądarka",
+ "catalog.kind.office": "Biuro",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "Poczta",
+ "catalog.kind.media": "Multimedia",
+ "catalog.kind.archive": "Archiwa",
+ "catalog.kind.remote": "Zdalna pomoc",
+ "catalog.kind.security": "Hasła",
+ "catalog.kind.tools": "Narzędzia"
 }

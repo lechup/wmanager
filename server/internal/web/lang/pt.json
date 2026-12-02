@@ -601,5 +601,21 @@
  "company.lokibad": "Um endereço https:// (sem início de sessão nem consulta), um utilizador e um token, por favor.",
  "company.lokitestfailed": "O Loki não aceitou a linha de teste: %s. Nada foi guardado.",
  "company.lokisaved": "Guardado: a linha de teste chegou a esse Loki, e os registos dos computadores vão para lá a partir de agora.",
- "company.lokicleared": "Os registos dos computadores voltam a ir para o Loki deste servidor."
+ "company.lokicleared": "Os registos dos computadores voltam a ir para o Loki deste servidor.",
+ "catalog.title": "Do catálogo",
+ "catalog.help": "Pacotes que o wmanager sugere; nada é instalado enquanto nenhuma lista o nomeia. Adicionar põe a linha do pacote no fim desta lista, no estado seguinte. !noupdate marca um programa que se atualiza sozinho.",
+ "catalog.kind": "Tipo",
+ "catalog.package": "Pacote",
+ "catalog.line": "Linha",
+ "catalog.inlist": "na lista",
+ "catalog.add": "Adicionar",
+ "catalog.kind.browser": "Navegador",
+ "catalog.kind.office": "Escritório",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "Correio",
+ "catalog.kind.media": "Multimédia",
+ "catalog.kind.archive": "Arquivos",
+ "catalog.kind.remote": "Assistência remota",
+ "catalog.kind.security": "Palavras-passe",
+ "catalog.kind.tools": "Ferramentas"
 }

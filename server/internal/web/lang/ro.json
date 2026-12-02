@@ -601,5 +601,21 @@
  "company.lokibad": "O adresă https:// (fără autentificare sau interogare), un utilizator și un token, vă rog.",
  "company.lokitestfailed": "Loki nu a acceptat linia de test: %s. Nu s-a salvat nimic.",
  "company.lokisaved": "Salvat: linia de test a ajuns la acel Loki, iar jurnalele computerelor merg acolo de acum.",
- "company.lokicleared": "Jurnalele computerelor merg din nou la Loki-ul acestui server."
+ "company.lokicleared": "Jurnalele computerelor merg din nou la Loki-ul acestui server.",
+ "catalog.title": "Din catalog",
+ "catalog.help": "Pachete pe care wmanager le sugerează; nu se instalează nimic până când o listă nu îl numește. Adaugă pune linia pachetului la sfârșitul acestei liste, în starea următoare. !noupdate marchează un program care se actualizează singur.",
+ "catalog.kind": "Tip",
+ "catalog.package": "Pachet",
+ "catalog.line": "Linie",
+ "catalog.inlist": "în listă",
+ "catalog.add": "Adaugă",
+ "catalog.kind.browser": "Browser",
+ "catalog.kind.office": "Birou",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "E-mail",
+ "catalog.kind.media": "Multimedia",
+ "catalog.kind.archive": "Arhive",
+ "catalog.kind.remote": "Asistență la distanță",
+ "catalog.kind.security": "Parole",
+ "catalog.kind.tools": "Instrumente"
 }

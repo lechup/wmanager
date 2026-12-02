@@ -601,5 +601,21 @@
  "company.lokibad": "Une adresse https:// (sans identifiant ni requête), un utilisateur et un jeton, s'il vous plaît.",
  "company.lokitestfailed": "Loki n'a pas accepté la ligne de test : %s. Rien n'est enregistré.",
  "company.lokisaved": "Enregistré : la ligne de test a atteint ce Loki, et les journaux des ordinateurs y vont désormais.",
- "company.lokicleared": "Les journaux des ordinateurs vont de nouveau au Loki de ce serveur."
+ "company.lokicleared": "Les journaux des ordinateurs vont de nouveau au Loki de ce serveur.",
+ "catalog.title": "Depuis le catalogue",
+ "catalog.help": "Des paquets que wmanager suggère ; rien n'est installé tant qu'une liste ne le nomme pas. Ajouter met la ligne du paquet à la fin de cette liste, dans l'état suivant. !noupdate marque un programme qui se met à jour lui-même.",
+ "catalog.kind": "Type",
+ "catalog.package": "Paquet",
+ "catalog.line": "Ligne",
+ "catalog.inlist": "dans la liste",
+ "catalog.add": "Ajouter",
+ "catalog.kind.browser": "Navigateur",
+ "catalog.kind.office": "Bureautique",
+ "catalog.kind.pdf": "PDF",
+ "catalog.kind.mail": "Courriel",
+ "catalog.kind.media": "Multimédia",
+ "catalog.kind.archive": "Archives",
+ "catalog.kind.remote": "Assistance à distance",
+ "catalog.kind.security": "Mots de passe",
+ "catalog.kind.tools": "Outils"
 }

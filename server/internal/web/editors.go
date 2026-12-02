@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/lechup/wmanager/internal/pkglist"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
@@ -94,6 +96,14 @@ type ListPage struct {
 	Text    string
 	Current string // the list as it is now, when it changed while the administrator typed
 	Flash   *Flash
+	Catalog []CatalogRow // the ready list of packages (requirement 41), by kind
+	NotText bool         // the list came with wmanager-sign add-file: nothing is added to it from the catalog
+}
+
+// CatalogRow is a package of the catalog, and whether the list names it already.
+type CatalogRow struct {
+	library.Package
+	InList bool
 }
 
 // adminCompany is the company of the path, for one of its administrators; it answers itself otherwise.
@@ -440,6 +450,7 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
 		switch {
 		case errors.Is(err, statements.ErrNoFile): // came with add-file: what is typed replaces it, as said
+			p.NotText = true
 			if f == nil {
 				p.Flash = &Flash{Key: "editor.listnottext", Status: http.StatusOK}
 			}
@@ -448,6 +459,15 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 			return
 		}
 		now = string(content)
+	}
+	listed := map[string]bool{}
+	if got, err := pkglist.Parse(now); err == nil {
+		for _, pk := range got {
+			listed[strings.ToLower(pk.Name)] = true
+		}
+	}
+	for _, pk := range library.Packages() {
+		p.Catalog = append(p.Catalog, CatalogRow{Package: pk, InList: listed[strings.ToLower(pk.ID)]})
 	}
 	switch {
 	case typed == nil:
@@ -460,6 +480,58 @@ func (s *Server) showList(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		p.Text, p.Seen = *typed, r.PostFormValue("seen")
 	}
 	s.render(w, r, p.Flash.status(), "state_list", &ses, Page{Data: p})
+}
+
+// addFromCatalog adds a package of the catalog to a list: its line at the end of the list as it is (none when the
+// list names it already), in the next state, as an edit of the list.
+func (s *Server) addFromCatalog(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	group := r.PostFormValue("group")
+	show := func(f *Flash) { s.showList(w, r, ses, group, nil, f) }
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	pk, ok := library.PackageOf(r.PostFormValue("package"))
+	if !ok {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	n, ok := s.nextOf(w, r, ses, c)
+	if !ok {
+		return
+	}
+	text := ""
+	if path, has := statements.ListOf(n.Draft, group); has {
+		h, _ := hex.DecodeString(n.Draft.Files[path])
+		content, err := statements.File(r.Context(), s.Store, ses.AccountID, c.ID, [32]byte(h))
+		if errors.Is(err, statements.ErrNoFile) { // came with add-file: not replaced by one line
+			show(&Flash{Key: "editor.listnottext", Status: http.StatusConflict})
+			return
+		}
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		text = string(content)
+	}
+	got, err := pkglist.Parse(text)
+	if err != nil {
+		show(flashOf(err)) // a list that doesn't read: corrected in its editor first
+		return
+	}
+	back := "/state/list?group=" + url.QueryEscape(group)
+	if slices.ContainsFunc(got, func(x pkglist.Package) bool { return strings.EqualFold(x.Name, pk.ID) }) {
+		http.Redirect(w, r, "/c/"+c.ID+back, http.StatusSeeOther)
+		return
+	}
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	text += pk.Line + "\n"
+	h := sha256.Sum256([]byte(text))
+	s.editNext(w, r, ses, back, show, func(d *verify.StateDraft) error {
+		return statements.SetList(d, group, hex.EncodeToString(h[:]))
+	}, []byte(text))
 }
 
 // saveList saves a package list as typed, once the payload would read it: its lines end in LF, the last too.
