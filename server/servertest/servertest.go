@@ -96,6 +96,7 @@ func NewAt(t *testing.T, host string) *Server {
 		t.Fatal(err)
 	}
 	panel.PollFor = PollFor
+	panel.PrivateTargets = true            // the tests' Lokis and receivers are on the loopback
 	panel.InventoryEvery = time.Nanosecond // each report taken (SetInventoryEvery for the server's own)
 	srv.panel = panel
 	h := httptest.NewTLSServer(panel.Handler())

@@ -9,6 +9,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/mail"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -44,9 +46,12 @@ var (
 	ErrNotMember = chains.ErrNotMember
 	// ErrBadSettings is settings out of their ranges, or a kind there isn't.
 	ErrBadSettings = errors.New("alerts: days 1 to 90, % 1 to 50, GB 1 to 1000, and known kinds")
+	// ErrBadEmails is e-mail addresses that aren't (mail.CheckAddresses), or a language that isn't one.
+	ErrBadEmails = errors.New("alerts: e-mail addresses, at most 20, and a language")
 )
 
-// Settings are a company's: the kinds of alerts on, and their thresholds.
+// Settings are a company's: the kinds of alerts on, their thresholds, and the e-mail addresses they go to, in a
+// language.
 type Settings struct {
 	Kinds        []string
 	OffDays      int       // a computer not seen for this many days
@@ -54,12 +59,18 @@ type Settings struct {
 	DiskGB       int       // ...and less than this many GB
 	RestartDays  int       // a restart pending for this many days
 	DefenderDays int       // Defender's signatures older than this many days
+	Emails       []string  // where the alerts' e-mail goes (none: no e-mail)
+	Lang         string    // the e-mail's and the webhooks' texts' language (the panel's, e.g. en, pl)
 	SetAt        time.Time // zero: the defaults
+	// EmailError is why the last e-mail couldn't be sent, and when ("" since one went through); read only
+	EmailError   string
+	EmailErrorAt *time.Time
 }
 
-// Defaults are the settings of a company that set none: every alert on, the thresholds of docs/v1.1.md.
+// Defaults are the settings of a company that set none: every alert on, the thresholds of docs/v1.1.md, no e-mail.
 func Defaults() Settings {
-	return Settings{Kinds: slices.Clone(Kinds), OffDays: 3, DiskPct: 10, DiskGB: 15, RestartDays: 7, DefenderDays: 3}
+	return Settings{Kinds: slices.Clone(Kinds), OffDays: 3, DiskPct: 10, DiskGB: 15, RestartDays: 7, DefenderDays: 3,
+		Emails: []string{}, Lang: "en"}
 }
 
 // On says whether the kind of alert is on.
@@ -84,14 +95,30 @@ func (s *Settings) Check() error {
 		}
 	}
 	s.Kinds = kinds
+	if s.Lang == "" {
+		s.Lang = "en"
+	}
+	if len(s.Lang) > 8 || strings.Trim(s.Lang, "abcdefghijklmnopqrstuvwxyz-") != "" {
+		return ErrBadEmails
+	}
+	emails, err := mail.CheckAddresses(strings.Join(s.Emails, "\n"))
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBadEmails, err)
+	}
+	s.Emails = emails
+	if s.Emails == nil {
+		s.Emails = []string{}
+	}
 	return nil
 }
 
 func settingsOf(ctx context.Context, tx pgx.Tx, companyID string) (Settings, error) {
 	s := Defaults()
-	err := tx.QueryRow(ctx, `SELECT kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at
+	err := tx.QueryRow(ctx, `SELECT kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, emails, lang, set_at,
+	                                email_error, email_error_at
 	                         FROM alert_settings WHERE company_id = $1`, companyID).
-		Scan(&s.Kinds, &s.OffDays, &s.DiskPct, &s.DiskGB, &s.RestartDays, &s.DefenderDays, &s.SetAt)
+		Scan(&s.Kinds, &s.OffDays, &s.DiskPct, &s.DiskGB, &s.RestartDays, &s.DefenderDays, &s.Emails, &s.Lang, &s.SetAt,
+			&s.EmailError, &s.EmailErrorAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Defaults(), nil
 	}
@@ -129,7 +156,7 @@ func SettingsOf(ctx context.Context, s *store.Store, accountID, companyID string
 }
 
 // SetSettings keeps the company's settings, as one of its administrators asks; in the company's audit log. They
-// count from the next evaluation on.
+// count from the next evaluation on; e-mail addresses given where there were none get the events from now on.
 func SetSettings(ctx context.Context, s *store.Store, accountID, companyID string, set Settings, now time.Time) error {
 	if err := set.Check(); err != nil {
 		return err
@@ -139,17 +166,22 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at, set_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, emails, lang,
+			                            email_seq, set_at, set_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT coalesce(max(seq), 0) FROM alert_events WHERE company_id = $1), $10, $11)
 			ON CONFLICT (company_id) DO UPDATE SET kinds = excluded.kinds, off_days = excluded.off_days,
 			  disk_pct = excluded.disk_pct, disk_gb = excluded.disk_gb, restart_days = excluded.restart_days,
-			  defender_days = excluded.defender_days, set_at = excluded.set_at, set_by = excluded.set_by`,
-			companyID, set.Kinds, set.OffDays, set.DiskPct, set.DiskGB, set.RestartDays, set.DefenderDays, now, accountID); err != nil {
+			  defender_days = excluded.defender_days, emails = excluded.emails, lang = excluded.lang,
+			  email_seq = CASE WHEN alert_settings.emails = '{}' THEN excluded.email_seq ELSE alert_settings.email_seq END,
+			  email_error = CASE WHEN alert_settings.emails = excluded.emails THEN alert_settings.email_error ELSE '' END,
+			  set_at = excluded.set_at, set_by = excluded.set_by`,
+			companyID, set.Kinds, set.OffDays, set.DiskPct, set.DiskGB, set.RestartDays, set.DefenderDays, set.Emails, set.Lang,
+			now, accountID); err != nil {
 			return err
 		}
 		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "alerts.set",
 			map[string]any{"kinds": set.Kinds, "off_days": set.OffDays, "disk_pct": set.DiskPct, "disk_gb": set.DiskGB,
-				"restart_days": set.RestartDays, "defender_days": set.DefenderDays})
+				"restart_days": set.RestartDays, "defender_days": set.DefenderDays, "emails": set.Emails, "lang": set.Lang})
 		return err
 	})
 }

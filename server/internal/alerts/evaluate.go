@@ -385,11 +385,17 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 	})
 }
 
-// Loop evaluates the alerts every so often until ctx ends; an evaluation that failed is tried again at the next turn.
-func Loop(ctx context.Context, s *store.Store, every time.Duration, now func() time.Time, log *slog.Logger) {
+// Loop evaluates the alerts every so often until ctx ends, then sends the events (send: nil for none); what failed is
+// tried again at the next turn.
+func Loop(ctx context.Context, s *store.Store, every time.Duration, now func() time.Time, send *Sender, log *slog.Logger) {
 	for {
 		if err := Evaluate(ctx, s, now()); err != nil && ctx.Err() == nil {
 			log.Warn("the alerts couldn't be evaluated", "err", err)
+		}
+		if send != nil {
+			if err := send.Send(ctx, now()); err != nil && ctx.Err() == nil {
+				log.Warn("the alerts couldn't all be sent", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

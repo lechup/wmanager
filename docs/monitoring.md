@@ -65,7 +65,8 @@ token. From then on the server passes that company's batches there, with that lo
 this server's Loki" undoes it (`loki.cleared`). In that Grafana, import `wmanager-dashboard.json` and make the alert
 rules of `wmanager-alerts.yaml` (above). The computers' last contact (`wmanager-server-dashboard.json` and its rule)
 needs the server's database, so it stays with the kit's Grafana. The token is kept in the server's database, as the
-secrets' values are: a hacked server could read it, and send lines to that Loki under it.
+secrets' values are: a hacked server could read it, and send lines to that Loki under it. The address must be a public
+one: the server doesn't connect to its own network for a company (`WMANAGER_PRIVATE_TARGETS`, [Settings](server.md#settings)).
 
 ## Hosting Grafana and Loki yourself
 
@@ -90,7 +91,9 @@ docker compose restart grafana
 - **A company** in Grafana: `add-company <name> <id>` makes its data source (the tenant of its id, where the server
   passes its computers' logs) and its alert rules (named `<name>: ...`); `list` shows them.
 - **Grafana** is at `https://<grafana name>`, user `admin`, the password in `.env`. The alert rules go to its contact
-  points: fill in the SMTP lines of `.env` for e-mail, or add another contact point (Alerting > Contact points). It
+  points: fill in the SMTP lines of `.env` for e-mail (`SMTP_ENABLED=true` for Grafana; wmanager-server sends the
+  companies' own alerts with the same lines, [Alerts](server.md#alerts)), or add another contact point (Alerting >
+  Contact points). It
   also reads the computers' last contact from wmanager-server's database, with a role of its own
   ([Computers that are off](server.md#computers-that-are-off)).
 - **Back up** the server's database and the files added with `wmanager-sign add-file` (`./selfhosted.sh backup`,

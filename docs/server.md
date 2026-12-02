@@ -146,7 +146,9 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_PUBLIC_URL` | the panel's address, for the links it gives out (`https://host[:port]`) |
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)), unless the company has its own Loki ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)); without either, the computers keep their logs |
-| `WMANAGER_ALERTS_EVERY` | how often the companies' alerts are evaluated ([Alerts](#alerts)), 5 minutes by default, a minute or more |
+| `WMANAGER_ALERTS_EVERY` | how often the companies' alerts are evaluated and sent ([Alerts](#alerts)), 5 minutes by default, a minute or more |
+| `WMANAGER_SMTP_HOST`, `_USER`, `_PASSWORD` (or `_FILE`), `_FROM`, `_TLS` | the e-mail of the alerts: `host:port` (587 without a port), the login, the sender's address (needed with the host), and TLS: `starttls` (the default; a server without it is refused), `tls` (the default on port 465), or `none` for a relay on the server's own network (then without a login); without the host, no e-mail. The kit passes the SMTP lines of its `.env` |
+| `WMANAGER_PRIVATE_TARGETS` | `allow` lets the addresses a company's administrators give (its alerts' webhooks, its own Loki) be private ones, on the server's own network; without it the server connects only to public addresses for them, each checked as it connects, and follows no redirect, so that a company's administrator can't make it reach into its network |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
 | `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
 | `WMANAGER_AGENT_DIR` | where the release's signed `wmanager-agent.exe` is, which the panel tags for a company's installer (the kit's `agent/`, fetched by `selfhosted.sh agent`); without it, no installer is made. Its `release-certificate.cer` and `VERSION` are what a company's first next state names, and the release the version's page sets in one click |
@@ -200,12 +202,32 @@ An alert opens once, with its value then (the free space, the date, the days, th
 when what it is about is right again, its kind is turned off, or its computer is removed (kept under its name); a run
 that failed is an alert that starts and ends at once. A report that doesn't tell (a part the computer couldn't read)
 leaves an alert open, and a certificate's alert stays the one alert past the certificate's expiry (it ends when the
-certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending (next: e-mail and webhooks, [its design](v1.1.md#13-alerts)).
+certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending.
 Ended alerts are kept 90 days. The company's page says how many are open, its "Alerts" page lists them and those
 ended in the last 30 days, a computer's page its own; a person sees those of the computers they may see the data of
 ([People's rights](#peoples-rights-in-the-panel)). The company's administrators set which alerts and their
 thresholds on that page (`alert_settings`, in the audit log as `alerts.set`); they count from the next evaluation.
 The alerts are the server's own work, from its database: a hacked server can hide them, as it can any of its pages.
+
+**Sending** (13b, decided 2026-12-02: e-mail and webhooks, on an alert's start and end only). After each evaluation
+the server sends each company's new events, together, to:
+
+- **its e-mail addresses** (at most 20, in the company's settings, with a language of the panel's): one e-mail of what
+  started and what ended, with the link to the alerts' page, through the server's SMTP (`WMANAGER_SMTP_*`);
+- **its webhooks** (at most 5, `https://` addresses): a POST of JSON, `{"type":"wmanager.alerts","company":{"id",
+  "name"},"panel":...,"events":[{"seq","event":"started"|"ended","at","alert":{"id","computer":{"id","name"},"kind",
+  "subject","detail","text","started_at","ended_at"}}]}` (a run that failed starts with its `ended_at` set; `seq`
+  grows: a receiver may drop one it had). It is signed: `X-Wmanager-Timestamp` is the time in seconds,
+  `X-Wmanager-Signature` is `sha256=` and the hex HMAC-SHA256, with the webhook's secret, of the timestamp, a dot and
+  the body. A receiver computes the same and compares (in constant time), and refuses a timestamp more than a few
+  minutes old. The secret is the server's (`whsec_` and 64 hex digits), shown once when the webhook is added.
+
+Each place keeps the last event it got: what follows goes at the next turn, at most 100 events at a time; when the
+place fails, it is tried at each turn (the error shown on the page), and an event not sent within a day is given up.
+E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
+to either (no event), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
+removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
+database, as the company's own Loki token is: a hacked server could sign with them.
 
 ## Computers that are off
 

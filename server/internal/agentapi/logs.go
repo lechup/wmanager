@@ -183,7 +183,10 @@ func (a *API) logs(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	var client *http.Client
-	if a.LokiClient != nil {
+	switch {
+	case target.Tenant == "" && a.OwnLokiClient != nil: // the company's own: an address its administrators gave
+		client = a.OwnLokiClient()
+	case a.LokiClient != nil:
 		client = a.LokiClient()
 	}
 	switch err := loki.Push(r.Context(), client, target, body); {

@@ -46,6 +46,32 @@ func TestPublicURL(t *testing.T) {
 			t.Errorf("%q: %q %v", in, c.PublicURL, err)
 		}
 	}
+	// The e-mail: none without the host; the port 587 by default; the sender an address; TLS one of three, a login
+	// over TLS only; the password from a file too
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x"})); err != nil || c.SMTP != nil || c.PrivateTargets {
+		t.Fatalf("no SMTP: %+v %v", c.SMTP, err)
+	}
+	pw := filepath.Join(t.TempDir(), "smtp")
+	if err := os.WriteFile(pw, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_SMTP_HOST": "smtp.example.com",
+		"WMANAGER_SMTP_USER": "wm", "WMANAGER_SMTP_PASSWORD_FILE": pw, "WMANAGER_SMTP_FROM": "wm@example.com",
+		"WMANAGER_PRIVATE_TARGETS": "allow"}))
+	if err != nil || c.SMTP == nil || c.SMTP.Addr != "smtp.example.com:587" || c.SMTP.Password != "secret" || c.SMTP.Mode() != "starttls" ||
+		!c.PrivateTargets {
+		t.Fatalf("SMTP: %+v %v", c.SMTP, err)
+	}
+	for _, bad := range []map[string]string{{"WMANAGER_SMTP_HOST": "smtp.example.com:465"},
+		{"WMANAGER_SMTP_HOST": "smtp.example.com:465", "WMANAGER_SMTP_FROM": "WM <wm@example.com>"},
+		{"WMANAGER_SMTP_HOST": "relay:25", "WMANAGER_SMTP_FROM": "wm@example.com", "WMANAGER_SMTP_TLS": "maybe"},
+		{"WMANAGER_SMTP_HOST": "relay:25", "WMANAGER_SMTP_FROM": "wm@example.com", "WMANAGER_SMTP_TLS": "none", "WMANAGER_SMTP_USER": "u"},
+		{"WMANAGER_PRIVATE_TARGETS": "yes"}} {
+		bad["WMANAGER_DATABASE_URL"] = "postgres://x"
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("%v taken", bad)
+		}
+	}
 	// The alerts: every 5 minutes by default, a minute or more
 	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x"})); err != nil || c.AlertsEvery != 5*time.Minute {
 		t.Fatalf("the alerts: %v %v", c.AlertsEvery, err)

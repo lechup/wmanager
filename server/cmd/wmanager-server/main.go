@@ -42,6 +42,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/config"
 	"github.com/lechup/wmanager/server/internal/lokihead"
 	"github.com/lechup/wmanager/server/internal/releases"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/web"
@@ -207,7 +208,14 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	if cfg.Releases != "" { // wmanager's releases kept here, for the computers and the panel (docs/server.md)
 		go releases.Loop(ctx, s, releases.SourceOf(cfg.Releases), cfg.ReleasesEvery, time.Now, log)
 	}
-	go alerts.Loop(ctx, s, cfg.AlertsEvery, time.Now, log) // what is wrong with the computers (requirement 13)
+	// What is wrong with the computers, sent by e-mail and to the companies' webhooks (requirement 13)
+	sender := &alerts.Sender{Store: s, Client: safehttp.Guard(nil, cfg.PrivateTargets), Text: web.AlertText, Words: web.Words,
+		PanelURL: cfg.PublicURL, Log: log}
+	if cfg.SMTP != nil {
+		sender.Mail = cfg.SMTP
+	}
+	panel.Alerts, panel.PrivateTargets = sender, cfg.PrivateTargets
+	go alerts.Loop(ctx, s, cfg.AlertsEvery, time.Now, sender, log)
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
 		go p.Run(ctx)

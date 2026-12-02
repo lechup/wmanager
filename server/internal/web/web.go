@@ -39,6 +39,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/releases"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -67,8 +68,18 @@ type Server struct {
 	Hub            notify.Hub    // wakes the agents' long polls when something new is kept
 	PollFor        time.Duration // how long an agent's poll waits (agentapi.PollFor when 0; tests shorten it)
 
+	// PrivateTargets lets the addresses a company's administrators give (its own Loki, its alerts' webhooks) be private
+	// ones, on the server's network (WMANAGER_PRIVATE_TARGETS); else they are public ones only (safehttp)
+	PrivateTargets bool
+	// Alerts sends the alerts' e-mail and webhooks: here, the tests an administrator asks for (nil: none)
+	Alerts *alerts.Sender
+
 	stop           chan struct{} // closed when the server shuts down: the agents' polls answer at once
 	stopOnce       sync.Once
+	targetMu       sync.Mutex
+	target         *http.Client // targetClient's, made of targetOf
+	targetOf       *http.Client
+	targetPrivate  bool
 	TrustedProxies []netip.Prefix // whose X-Forwarded-For is believed
 
 	pages map[string]*template.Template
@@ -99,6 +110,12 @@ var funcs = template.FuncMap{
 	// t is replaced per request with the request's language.
 	"t":    func(key string, args ...any) string { return key },
 	"time": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
+	"timep": func(t *time.Time) string {
+		if t == nil {
+			return ""
+		}
+		return t.UTC().Format("2006-01-02 15:04:05 UTC")
+	},
 	"b64":  func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
 	"join": func(xs []string) string { return strings.Join(xs, ", ") },
 	"list": func(xs ...string) []string { return xs },
@@ -161,6 +178,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/actions", s.full(s.actionRunsPage))
 	mux.HandleFunc("GET /c/{company}/alerts", s.full(s.alertsPage))
 	mux.HandleFunc("POST /c/{company}/alerts/settings", s.full(s.saveAlerts))
+	mux.HandleFunc("POST /c/{company}/alerts/webhook", s.full(s.addWebhook))
+	mux.HandleFunc("POST /c/{company}/alerts/webhook/remove", s.full(s.removeWebhook))
+	mux.HandleFunc("POST /c/{company}/alerts/test", s.full(s.testAlerts))
 	mux.HandleFunc("POST /c/{company}/actions/run", s.full(s.startAction))
 	mux.HandleFunc("GET /c/{company}/actions/{id}/{computer}/file", s.full(s.actionFile))
 	mux.HandleFunc("GET /c/{company}/jobs/{job}", s.full(s.jobPage))
@@ -229,7 +249,8 @@ func (s *Server) Handler() http.Handler {
 	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
 		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL },
-		LokiClient: func() *http.Client { return s.LokiClient }, InventoryEvery: func() time.Duration { return s.InventoryEvery }}
+		LokiClient: func() *http.Client { return s.LokiClient }, OwnLokiClient: s.targetClient,
+		InventoryEvery: func() time.Duration { return s.InventoryEvery }}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }
@@ -797,7 +818,7 @@ func (s *Server) saveLoki(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		return
 	}
 	form := LokiForm{URL: r.PostFormValue("url"), User: strings.TrimSpace(r.PostFormValue("user"))}
-	err = loki.SetOwn(r.Context(), s.Store, s.LokiClient, ses.AccountID, c.ID, form.URL, form.User,
+	err = loki.SetOwn(r.Context(), s.Store, s.targetClient(), ses.AccountID, c.ID, form.URL, form.User,
 		strings.TrimSpace(r.PostFormValue("token")), s.Auth.Now())
 	switch {
 	case errors.Is(err, loki.ErrNotAdmin), errors.Is(err, chains.ErrNotMember):
@@ -834,6 +855,17 @@ func (s *Server) clearLoki(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"?loki=cleared#logs", http.StatusSeeOther)
 	}
+}
+
+// targetClient is the client for an address a company's administrators gave (its own Loki): LokiClient's, to public
+// addresses only unless PrivateTargets (safehttp.Guard), made again when either changes.
+func (s *Server) targetClient() *http.Client {
+	s.targetMu.Lock()
+	defer s.targetMu.Unlock()
+	if s.target == nil || s.targetOf != s.LokiClient || s.targetPrivate != s.PrivateTargets {
+		s.target, s.targetOf, s.targetPrivate = safehttp.Guard(s.LokiClient, s.PrivateTargets), s.LokiClient, s.PrivateTargets
+	}
+	return s.target
 }
 
 // companyOf finds the company among the account's own: another company's id is "not found", the same as one

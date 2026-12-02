@@ -58,6 +58,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/releases"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -3998,6 +3999,14 @@ func TestOwnLokiPage(t *testing.T) {
 		!strings.Contains(owner.last, "An https:// address") {
 		t.Fatalf("an address that isn't https: %d", code)
 	}
+	// An address on the server's own network: refused, unless the server allows private ones (the test's is the
+	// loopback, so allowed from here on)
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/loki", url.Values{"url": {cloud.URL}, "user": {"123456"}, "token": {"glc_right"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "not a public address") {
+		t.Fatalf("the loopback: %d %.3000s", code, owner.last)
+	}
+	e.panel.PrivateTargets = true
 	owner.get("/c/" + acme)
 	if code, _ := owner.post("/c/"+acme+"/loki", url.Values{"url": {cloud.URL}, "user": {"123456"}, "token": {"glc_wrong"}}); code != http.StatusBadRequest ||
 		!strings.Contains(owner.last, "didn&#39;t take the test line") || !strings.Contains(owner.last, "401") || strings.Contains(owner.last, "glc_wrong") ||
@@ -4096,5 +4105,117 @@ func TestAlertsPage(t *testing.T) {
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "Alerts: 0 open") {
 		t.Fatalf("ended: %.3000s", owner.last)
+	}
+}
+
+// pageMail keeps the e-mail the panel's tests send.
+type pageMail struct {
+	mu   sync.Mutex
+	sent []string
+}
+
+func (m *pageMail) Send(_ context.Context, to []string, subject, body string, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sent = append(m.sent, strings.Join(to, ",")+"|"+subject+"|"+body)
+	return nil
+}
+
+// Where the alerts go, on their page (13b): an administrator's e-mail addresses (checked) in a language, a test
+// e-mail; webhooks (an https:// address; its secret shown once), a signed test to one, removed; a person does none of
+// it; a server without SMTP says so.
+func TestAlertSendingPage(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	person := e.person(owner, "person@example.com", acme, "person")
+
+	var mu sync.Mutex
+	var got []string // the receiver's: each POST's signature checked against the secret shown
+	secret := ""
+	rc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		ts, _ := strconv.ParseInt(r.Header.Get(alerts.TimestampHeader), 10, 64)
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get(alerts.SignatureHeader) != alerts.Sign(secret, ts, body) {
+			http.Error(w, "bad signature", http.StatusUnauthorized)
+			return
+		}
+		got = append(got, string(body))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer rc.Close()
+	m := &pageMail{}
+	e.panel.Alerts = &alerts.Sender{Store: e.panel.Store, Client: safehttp.Guard(rc.Client(), true), Text: AlertText, Words: Words,
+		PanelURL: "https://wm.example.com"}
+
+	// Without SMTP: said; with it, the addresses kept in their language, a test sent in it
+	owner.get("/c/" + acme + "/alerts")
+	if !strings.Contains(owner.last, "The server has no SMTP") {
+		t.Fatalf("no SMTP: %.3000s", owner.last)
+	}
+	e.panel.Alerts.Mail = m
+	form := url.Values{"kinds": {"off"}, "off_days": {"3"}, "disk_pct": {"10"}, "disk_gb": {"15"}, "restart_days": {"7"},
+		"defender_days": {"3"}, "emails": {"it@example.com\r\nnot an address"}, "lang": {"pl"}}
+	if code, _ := owner.post("/c/"+acme+"/alerts/settings", form); code != http.StatusBadRequest || !strings.Contains(owner.last, "E-mail addresses: name@example.com") {
+		t.Fatalf("a bad address: %d %.3000s", code, owner.last)
+	}
+	form.Set("emails", "it@example.com\r\nboss@example.com")
+	if code, _ := owner.post("/c/"+acme+"/alerts/settings", form); code != http.StatusOK || !strings.Contains(owner.last, "it@example.com\nboss@example.com") ||
+		!strings.Contains(owner.last, "<option selected>pl</option>") || strings.Contains(owner.last, "The server has no SMTP") {
+		t.Fatalf("kept: %d %.4000s", code, owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/alerts/test", nil); code != http.StatusOK || !strings.Contains(owner.last, "The test was sent.") ||
+		len(m.sent) != 1 || !strings.HasPrefix(m.sent[0], "it@example.com,boss@example.com|wmanager · Acme: test alertów|") ||
+		!strings.Contains(m.sent[0], "TEST — Test alertów: nic się nie stało") || !strings.Contains(m.sent[0], "https://wm.example.com/c/"+acme+"/alerts") {
+		t.Fatalf("the test e-mail: %d %q", code, m.sent)
+	}
+
+	// A webhook: checked; its secret shown once; a signed test; removed
+	if code, _ := owner.post("/c/"+acme+"/alerts/webhook", url.Values{"url": {"http://hooks.example.com"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "A webhook is an https:// address") {
+		t.Fatalf("a bad webhook: %d", code)
+	}
+	if code, _ := owner.post("/c/"+acme+"/alerts/webhook", url.Values{"url": {rc.URL + "/hook"}}); code != http.StatusOK {
+		t.Fatalf("a webhook: %d", code)
+	}
+	sm := regexp.MustCompile(`<pre>(whsec_[0-9a-f]{64})</pre>`).FindStringSubmatch(owner.last)
+	if sm == nil || !strings.Contains(owner.last, rc.URL+"/hook") {
+		t.Fatalf("its secret: %.4000s", owner.last)
+	}
+	mu.Lock()
+	secret = sm[1]
+	mu.Unlock()
+	owner.get("/c/" + acme + "/alerts")
+	if strings.Contains(owner.last, secret) {
+		t.Fatal("the secret shown again")
+	}
+	id := regexp.MustCompile(`name="webhook" value="([0-9a-f-]{36})"`).FindStringSubmatch(owner.last)
+	if id == nil {
+		t.Fatalf("no test button: %.4000s", owner.last)
+	}
+	if code, _ := owner.post("/c/"+acme+"/alerts/test", url.Values{"webhook": {id[1]}}); code != http.StatusOK || !strings.Contains(owner.last, "The test was sent.") ||
+		len(got) != 1 || !strings.Contains(got[0], `"test":true`) || !strings.Contains(got[0], `"text":"Test alertów: nic się nie stało"`) {
+		t.Fatalf("the webhook's test: %d %q", code, got)
+	}
+	// A person: none of it
+	person.get("/c/" + acme + "/alerts")
+	if strings.Contains(person.last, "/alerts/webhook") || strings.Contains(person.last, rc.URL) {
+		t.Fatal("a person sees the webhooks")
+	}
+	for path, form := range map[string]url.Values{"/alerts/webhook": {"url": {rc.URL}}, "/alerts/test": {"webhook": {id[1]}},
+		"/alerts/webhook/remove": {"id": {id[1]}}} {
+		if code, _ := person.post("/c/"+acme+path, form); code != http.StatusForbidden {
+			t.Errorf("a person's %s: %d", path, code)
+		}
+	}
+	owner.get("/c/" + acme + "/alerts")
+	if code, _ := owner.post("/c/"+acme+"/alerts/webhook/remove", url.Values{"id": {id[1]}}); code != http.StatusOK || strings.Contains(owner.last, rc.URL+"/hook") {
+		t.Fatalf("removed: %d", code)
 	}
 }
