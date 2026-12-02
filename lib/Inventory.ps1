@@ -188,18 +188,24 @@ function Get-WmInventory {
             last_install_title = $(if ($ok) { [string]$ok.Title } else { $null })
             reboot_pending     = [bool]$pending
         }
+        $now.updates = [ordered]@{
+            failed_30d = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) }).Count
+        }
         # The updates waiting, as Windows' last search left them (none of ours: at once, no network), by Windows
         # Update's id, each with its kind and whether wmanager installs it (v1.1, requirement 15;
-        # lib\WindowsUpdate.ps1); at most 100
-        $waiting = [ordered]@{}
-        foreach ($u in @(Find-WmUpdates | Select-Object -First 100)) {
-            $id = [string]$u.Identity.UpdateID
-            if ($id) { $waiting[$id] = ConvertTo-WmUpdateInfo $u }
-        }
-        $now.updates = [ordered]@{
-            failed_30d  = @($installs | Where-Object { ($_.ResultCode -eq 4 -or $_.ResultCode -eq 5) -and $_.Date -gt (Get-Date).AddDays(-30) }).Count
-            last_search = Get-WmUpdateLastSearch
-            waiting     = $waiting
+        # lib\WindowsUpdate.ps1); at most 100, those it installs first. On its own: one that can't be read leaves the
+        # rest of the section (no "waiting": unknown, not none), its error said
+        try {
+            $infos = @(foreach ($u in @(Find-WmUpdates)) {
+                $id = [string]$u.Identity.UpdateID
+                if ($id) { [pscustomobject]@{ Id = $id; Info = ConvertTo-WmUpdateInfo $u } }
+            })
+            $waiting = [ordered]@{}
+            foreach ($x in @($infos | Sort-Object { -not $_.Info.wanted } | Select-Object -First 100)) { $waiting[$x.Id] = $x.Info }
+            $now.updates.last_search = Get-WmUpdateLastSearch
+            $now.updates.waiting = $waiting
+        } catch {
+            $now.updates.waiting_error = ([string]$_.Exception.Message).Trim()
         }
     }
 

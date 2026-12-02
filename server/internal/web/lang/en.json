@@ -741,5 +741,6 @@
  "updates.k.driver": "driver",
  "updates.k.feature": "feature pack",
  "updates.k.upgrade": "new version of Windows",
- "updates.k.other": "other"
+ "updates.k.other": "other",
+ "updates.unknown": "unknown (an older payload, or Windows Update's search failed)"
 }

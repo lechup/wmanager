@@ -741,5 +741,6 @@
  "updates.k.driver": "controlador",
  "updates.k.feature": "pacote de funcionalidades",
  "updates.k.upgrade": "nova versão do Windows",
- "updates.k.other": "outra"
+ "updates.k.other": "outra",
+ "updates.unknown": "desconhecido (uma carga mais antiga, ou a pesquisa do Windows Update falhou)"
 }

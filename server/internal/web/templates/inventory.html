@@ -24,7 +24,7 @@
   {{if .ReportedAt.IsZero}}<td colspan="{{if $.Data.Filter.Program}}11{{else}}10{{end}}" class="muted">{{t "invlist.noinv"}}</td>
   {{else}}<td>{{template "issues" .Health}}</td><td>{{template "invvalue" .Windows}}</td><td>{{template "invvalue" .BitLocker}}</td><td>{{template "invvalue" .TPM}}{{if .TPMNotReady}} <span class="error">{{t "invlist.notready"}}</span>{{end}}</td>
   <td>{{template "invvalue" .SecureBoot}}</td><td>{{template "invvalue" .Defender}}</td>
-  <td>{{with .UpdatesWanted}}<span class="error">{{t "updates.count" .}}</span>{{else}}<span class="muted">{{t "updates.ok"}}</span>{{end}}</td>
+  <td>{{if not .UpdatesKnown}}<span class="muted">{{t "updates.unknown"}}</span>{{else}}{{with .UpdatesWanted}}<span class="error">{{t "updates.count" .}}</span>{{else}}<span class="muted">{{t "updates.ok"}}</span>{{end}}{{end}}</td>
   <td>{{$row := .}}{{range $i, $a := .Admins}}{{if $i}}, {{end}}{{if hasFold $row.Strangers $a}}<strong class="error">{{$a}}</strong>{{else}}{{$a}}{{end}}{{end}}</td>
   <td>{{.LastUser}}</td>
   {{if $.Data.Filter.Program}}<td>{{range $i, $p := .Programs}}{{if $i}}<br>{{end}}{{$p.Name}} {{$p.Version}}{{end}}</td>{{end}}

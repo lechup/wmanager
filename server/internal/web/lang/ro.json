@@ -741,5 +741,6 @@
  "updates.k.driver": "driver",
  "updates.k.feature": "pachet de funcții",
  "updates.k.upgrade": "versiune nouă de Windows",
- "updates.k.other": "alta"
+ "updates.k.other": "alta",
+ "updates.unknown": "necunoscut (un payload mai vechi, sau căutarea Windows Update a eșuat)"
 }

@@ -30,7 +30,7 @@ function Get-WmUpdateKind {
 }
 
 # Whether wmanager installs the update: of a kind it installs, not optional (browse only), not one asking for the
-# user's input or a licence not accepted.
+# user's input.
 function Test-WmUpdateWanted {
     param([Parameter(Mandatory = $true)]$Update, [switch]$Drivers)
     if ($Update.BrowseOnly -or $Update.InstallationBehavior.CanRequestUserInput) { return $false }

@@ -33,6 +33,7 @@ type ComputerPage struct {
 	// Windows last searched ("" unknown)
 	Updates         []inventory.WaitingUpdate
 	UpdatesSearched string
+	UpdatesKnown    bool           // the report tells them
 	Alerts          []alerts.Alert // its open alerts (requirement 13)
 	Sections        []InvSection
 	Now             []InvSection
@@ -171,9 +172,9 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		p.Sections = invSectionsOf(inventory.Leaves(report.Inventory), func(path []string) time.Time {
 			return inventory.Since(since, report, path)
 		})
-		p.Updates, p.UpdatesSearched = inventory.UpdatesOf(report.Now)
+		p.Updates, p.UpdatesSearched, p.UpdatesKnown = inventory.UpdatesOf(report.Now)
 		p.Now = invSectionsOf(slices.DeleteFunc(inventory.Leaves(report.Now), func(l inventory.Leaf) bool {
-			return slices.Equal(l.Path, []string{"updates", "waiting"}) // shown as their own table
+			return len(l.Path) >= 2 && l.Path[0] == "updates" && l.Path[1] == "waiting" // shown as their own table
 		}), nil)
 		for _, k := range slices.Sorted(func(yield func(string) bool) {
 			for k := range report.Errors {

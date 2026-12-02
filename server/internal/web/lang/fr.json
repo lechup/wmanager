@@ -741,5 +741,6 @@
  "updates.k.driver": "pilote",
  "updates.k.feature": "pack de fonctionnalités",
  "updates.k.upgrade": "nouvelle version de Windows",
- "updates.k.other": "autre"
+ "updates.k.other": "autre",
+ "updates.unknown": "inconnu (une charge plus ancienne, ou la recherche de Windows Update a échoué)"
 }

@@ -1949,10 +1949,13 @@ func TestInstaller(t *testing.T) {
 	if b := list("updates=waiting"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, "1 to install") || strings.Contains(b, "OFFICE-04") {
 		t.Fatalf("updates to install: %.3000s", b)
 	}
+	if b := list(""); !strings.Contains(b, "unknown (an older payload") {
+		t.Fatalf("a computer whose report doesn't tell: %.4000s", b)
+	}
 	if code, b := owner.get("/c/" + acme + "/computer/" + pc.id); code != http.StatusOK || !strings.Contains(b, "Windows updates waiting") ||
 		!strings.Contains(b, "<td>KB5046617</td><td>2026-12 Cumulative Update</td>") || !strings.Contains(b, "<td>812.4</td>") ||
 		!strings.Contains(b, "Realtek - Audio <span class=\"muted\">(optional)</span>") || !strings.Contains(b, "2026-12-01T07:00:00Z") ||
-		strings.Contains(b, "waiting</td>") {
+		strings.Contains(b, "waiting ›") {
 		t.Fatalf("the computer's updates: %.6000s", b)
 	}
 	if b := list("admins=Administrator"); !strings.Contains(b, "1 of 2 computers") || !strings.Contains(b, `<strong class="error">AzureAD\JanKowalski</strong>`) {

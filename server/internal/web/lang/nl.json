@@ -741,5 +741,6 @@
  "updates.k.driver": "stuurprogramma",
  "updates.k.feature": "functiepakket",
  "updates.k.upgrade": "nieuwe versie van Windows",
- "updates.k.other": "overig"
+ "updates.k.other": "overig",
+ "updates.unknown": "onbekend (een oudere payload, of de zoekactie van Windows Update mislukte)"
 }

@@ -76,13 +76,16 @@ func TestUpdatesOf(t *testing.T) {
 		"b2": map[string]any{"kb": "KB5000002", "title": "Cumulative", "kind": "security", "size_mb": "big", "wanted": true},
 		"c3": map[string]any{"title": 7}, "d4": "text",
 	}}}
-	us, last := UpdatesOf(now)
-	if last != "2026-12-02T08:00:00Z" || len(us) != 2 || us[0].Title != "Cumulative" || us[0].SizeMB != nil || *us[1].SizeMB != 3.5 ||
+	us, last, known := UpdatesOf(now)
+	if !known || last != "2026-12-02T08:00:00Z" || len(us) != 2 || us[0].Title != "Cumulative" || us[0].SizeMB != nil || *us[1].SizeMB != 3.5 ||
 		Wanted(us) != 1 {
 		t.Fatalf("%+v %q", us, last)
 	}
-	if us, last := UpdatesOf(map[string]any{"updates": "x"}); us != nil || last != "" {
+	if us, last, known := UpdatesOf(map[string]any{"updates": "x"}); us != nil || last != "" || known {
 		t.Fatal("of another kind")
+	}
+	if _, _, known := UpdatesOf(map[string]any{"updates": map[string]any{"failed_30d": 0.0}}); known {
+		t.Fatal("none told: unknown, not none")
 	}
 	r := Row{ReportedAt: time.Now(), Updates: us}
 	if !(Filter{Updates: true}).choose(&r) {

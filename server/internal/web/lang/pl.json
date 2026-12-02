@@ -741,5 +741,6 @@
  "updates.k.driver": "sterownik",
  "updates.k.feature": "pakiet funkcji",
  "updates.k.upgrade": "nowa wersja Windows",
- "updates.k.other": "inna"
+ "updates.k.other": "inna",
+ "updates.unknown": "nieznane (starszy ładunek albo wyszukiwanie Windows Update się nie udało)"
 }

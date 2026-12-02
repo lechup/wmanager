@@ -222,8 +222,13 @@ first state, whatever the company's state says. It is the daily system report of
   critical, rollup, definition, update, driver, feature, upgrade, other), size (unknown past 4 GB, which Windows
   gives a cumulative update as every way of getting it), whether Windows offers it as optional, and whether
   wmanager installs it (decided 2026-12-02: security, critical, rollups, definitions and plain updates; not optional
-  ones, drivers unless the state includes them, or new versions of Windows). The panel shows them on the computer's
-  page and, as how many to install, in the list, which can choose the computers with some.
+  ones, nor new versions of Windows; the inventory counts drivers out, which a state may let wmanager install too),
+  at most 100, those it installs first. `last_search` is the Windows Update Agent's own date of its last search,
+  which Windows 11's Update Orchestrator doesn't always set (none on the test machine, with updates found): shown
+  only when known. A search that fails leaves the rest of the section, with `waiting_error`
+  and no `waiting`: the panel then says it doesn't know, as for a payload of v1.0, rather than "none". The panel
+  shows them on the computer's page and, as how many to install, in the list, which can choose the computers with
+  some.
 - **Health** (v1.1, requirement 37): the panel reads from the newest report what is wrong (`inventory.HealthOf`): a
   physical disk Windows doesn't call healthy or worn 90 % or more, a battery holding less than half its design
   capacity, Windows not activated (its own licence, not an add-on's), a certificate of the computer's

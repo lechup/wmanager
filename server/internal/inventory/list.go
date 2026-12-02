@@ -30,6 +30,7 @@ type Row struct {
 	Programs       []Program       // those the filter's program names, when it names one (a user's: "<profile> › <name>")
 	Health         []Issue         // what its newest report says is wrong (requirement 37)
 	Updates        []WaitingUpdate // the Windows updates waiting (requirement 15), those wmanager installs first
+	UpdatesKnown   bool            // the report tells them (a payload of v1.0's, or a search that failed, doesn't)
 }
 
 // Program is a program a row has, with its version ("" for none).
@@ -101,7 +102,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			}
 			r.Health = HealthOf(map[string]any{"physical_disks": object(pd), "activation": object(act), "certificates": object(certs)},
 				map[string]any{"physical_disks": object(pdNow), "battery": object(bat)}, now)
-			r.Updates, _ = UpdatesOf(map[string]any{"updates": object(upd)})
+			r.Updates, _, r.UpdatesKnown = UpdatesOf(map[string]any{"updates": object(upd)})
 			if at != nil {
 				r.ReportedAt = *at
 			}

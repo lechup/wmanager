@@ -19,12 +19,13 @@ type WaitingUpdate struct {
 	Optional, Wanted bool
 }
 
-// UpdatesOf is the waiting updates of a report's "now" part, those wmanager installs first, and when Windows last
-// searched ("" when it doesn't say). The values are the computer's own words: one of another kind is left out.
-func UpdatesOf(now map[string]any) (waiting []WaitingUpdate, lastSearch string) {
+// UpdatesOf is the waiting updates of a report's "now" part, those wmanager installs first, when Windows last
+// searched ("" when it doesn't say), and whether the report tells at all (known: false for a payload of v1.0, or a
+// search that failed: unknown, not none). The values are the computer's own words: one of another kind is left out.
+func UpdatesOf(now map[string]any) (waiting []WaitingUpdate, lastSearch string, known bool) {
 	u, _ := now["updates"].(map[string]any)
 	lastSearch, _ = u["last_search"].(string)
-	byID, _ := u["waiting"].(map[string]any) // by Windows Update's id
+	byID, known := u["waiting"].(map[string]any) // by Windows Update's id
 	for _, v := range byID {
 		m, ok := v.(map[string]any)
 		if !ok {
@@ -59,7 +60,7 @@ func UpdatesOf(now map[string]any) (waiting []WaitingUpdate, lastSearch string) 
 		}
 		return strings.Compare(a.KB, b.KB)
 	})
-	return waiting, lastSearch
+	return waiting, lastSearch, known
 }
 
 // Size is the update's size in MB as shown ("" unknown).
