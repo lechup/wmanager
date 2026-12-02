@@ -38,7 +38,7 @@ type AlertsPage struct {
 	Saved     bool
 	Error     string // why the settings or a webhook weren't kept: a message's key
 	Tested    bool   // a test sent
-	TestError string // why a test wasn't sent
+	TestError string // why a test wasn't sent: a kept message (alerts.ErrorKey)
 }
 
 // AlertText is an alert in words, in a language of the panel (the e-mail's and the webhooks' text, as the panel's
@@ -53,6 +53,14 @@ func AlertText(lang string, a alerts.Alert) string {
 		return translate(lang, "health."+a.HealthKind(), a.HealthOf(), a.Detail)
 	}
 	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
+}
+
+// keptMessage is a message kept as its key and what it names (alerts.ErrorKey), in a language.
+func keptMessage(lang, kept string) string {
+	if k, a := alerts.Message(kept); a != "" {
+		return translate(lang, k, a)
+	}
+	return translate(lang, kept)
 }
 
 // Words is a message of the panel in a language (the alerts' e-mail's words).
@@ -219,7 +227,7 @@ func (s *Server) testAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		return
 	}
 	if s.Alerts == nil {
-		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrNoMail.Error()})
+		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(alerts.ErrNoMail)})
 		return
 	}
 	switch err := s.Alerts.SendTest(r.Context(), ses.AccountID, c.ID, r.PostFormValue("webhook"), s.Auth.Now()); {
@@ -228,7 +236,8 @@ func (s *Server) testAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	case errors.Is(err, alerts.ErrNoWebhook):
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 	case err != nil:
-		s.showAlerts(w, r, ses, AlertsPage{TestError: strings.ToValidUTF8(err.Error(), "?")})
+		s.Log.Warn("an alerts' test wasn't sent", "company", c.ID, "err", err) // the detail for the server's log only
+		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(err)})
 	default:
 		s.showAlerts(w, r, ses, AlertsPage{Tested: true})
 	}

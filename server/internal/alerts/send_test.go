@@ -18,6 +18,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/mail"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -233,9 +234,10 @@ func TestSend(t *testing.T) {
 	if err := sender.Send(ctx, at); err == nil {
 		t.Fatal("no error")
 	}
+	// Kept as messages of the panel: the server's SMTP's own words only in its log
 	got, _ := alerts.SettingsOf(ctx, s, admin, acme)
 	hooks, _ = alerts.Webhooks(ctx, s, admin, acme)
-	if got.EmailError != "535 authentication failed" || got.EmailErrorAt == nil || !strings.Contains(hooks[0].Error, "500") {
+	if got.EmailError != "alerts.err.mail" || got.EmailErrorAt == nil || hooks[0].Error != "alerts.err.status:500" {
 		t.Fatalf("the errors: %q %q", got.EmailError, hooks[0].Error)
 	}
 	m.fail, rc.answer = nil, http.StatusOK
@@ -256,13 +258,43 @@ func TestSend(t *testing.T) {
 	if err := alerts.Evaluate(ctx, s, at.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	// The e-mail fails, the webhook gets it; a day on, the e-mail gives it up rather than send it late
 	m.fail = errors.New("down")
-	if err := sender.Send(ctx, at.Add(alerts.GiveUp+2*time.Hour)); err == nil {
-		t.Fatal("no error")
+	if err := sender.Send(ctx, at.Add(2*time.Hour)); err == nil || len(rc.bodies) != 3 {
+		t.Fatalf("one fails: %v %d", err, len(rc.bodies))
 	}
 	m.fail = nil
-	if err := sender.Send(ctx, at.Add(alerts.GiveUp+3*time.Hour)); err != nil || len(m.sent) != 2 || len(rc.bodies) != 3 {
+	if err := sender.Send(ctx, at.Add(time.Hour+alerts.GiveUp+time.Minute)); err != nil || len(m.sent) != 2 || len(rc.bodies) != 3 {
 		t.Fatalf("given up: %v %d %d", err, len(m.sent), len(rc.bodies))
+	}
+	if got, _ := alerts.SettingsOf(ctx, s, admin, acme); got.EmailError != "" {
+		t.Fatalf("the error stays: %q", got.EmailError)
+	}
+
+	// A mailbox gone: the others got it, not sent again, the refused named
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET last_contact = $1`, at.Add(-10*24*time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	later := at.Add(alerts.GiveUp + 2*time.Hour)
+	if err := alerts.Evaluate(ctx, s, later); err != nil {
+		t.Fatal(err)
+	}
+	m.fail = &mail.RefusedError{Refused: []string{"boss@example.com"}}
+	if err := sender.Send(ctx, later); err != nil {
+		t.Fatalf("partly sent: %v", err)
+	}
+	m.fail = nil
+	if got, _ := alerts.SettingsOf(ctx, s, admin, acme); got.EmailError != "alerts.err.refused:boss@example.com" || len(m.sent) != 2 {
+		t.Fatalf("the refused: %q", got.EmailError)
+	}
+	if err := sender.Send(ctx, later.Add(time.Minute)); err != nil || len(m.sent) != 2 {
+		t.Fatalf("sent again: %v %d", err, len(m.sent))
+	}
+	if k, a := alerts.Message("alerts.err.refused:a@example.com, b@example.com"); k != "alerts.err.refused" || a != "a@example.com, b@example.com" {
+		t.Fatalf("%q %q", k, a)
 	}
 
 	// Tests: an administrator's, to the e-mail or a webhook, no event
@@ -273,7 +305,7 @@ func TestSend(t *testing.T) {
 		!strings.Contains(m.sent[2], "pl:test:") {
 		t.Fatalf("the e-mail's test: %v %q", err, m.sent)
 	}
-	if err := sender.SendTest(ctx, admin, acme, id, at); err != nil || len(rc.bodies) != 4 || !rc.bodies[3].Test || rc.bodies[3].Events[0].Alert.Kind != "test" {
+	if err := sender.SendTest(ctx, admin, acme, id, at); err != nil || len(rc.bodies) != 5 || !rc.bodies[4].Test || rc.bodies[4].Events[0].Alert.Kind != "test" {
 		t.Fatalf("the webhook's test: %v", err)
 	}
 	if err := sender.SendTest(ctx, admin, acme, extra[0], at); !errors.Is(err, alerts.ErrNoWebhook) {
@@ -285,7 +317,67 @@ func TestSend(t *testing.T) {
 	}
 	// A guarded client: the loopback refused
 	sender.Client = safehttp.Guard(rc.srv.Client(), false)
-	if err := sender.SendTest(ctx, admin, acme, id, at); !errors.Is(err, safehttp.ErrPrivate) {
+	if err := sender.SendTest(ctx, admin, acme, id, at); !errors.Is(err, safehttp.ErrPrivate) || alerts.ErrorKey(err) != "alerts.err.private" ||
+		strings.Contains(alerts.ErrorKey(err), "127.0.0.1") {
 		t.Fatalf("the loopback: %v", err)
+	}
+}
+
+// A place far behind (a webhook down, more events than one message carries) holds up no other: each place reads from
+// its own last event.
+func TestSendEachFromItsOwn(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("e", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'PC', $3)`, pc, acme, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dead := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer dead.Close()
+	if _, _, err := alerts.AddWebhook(ctx, s, admin, acme, dead.URL, now); err != nil {
+		t.Fatal(err)
+	}
+	// Three messages' worth of events (failed runs) the dead one hasn't got
+	events := func(n int, at time.Time) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `
+				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)
+				           SELECT $1, $2, 'PC', 'job', 'j' || i || '-' || $4::bigint, 'exit 1', $3, $3 FROM generate_series(1, $5) i RETURNING id)
+				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $3 FROM a ORDER BY id`,
+				acme, pc, at, at.UnixNano(), n)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events(3*alerts.MaxEvents, now)
+	rc := newReceiver(t)
+	_, secret, err := alerts.AddWebhook(ctx, s, admin, acme, rc.srv.URL, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.secret = secret
+	events(5, now.Add(time.Minute))
+	sender := &alerts.Sender{Store: s, Client: safehttp.Guard(rc.srv.Client(), true),
+		Text: func(string, alerts.Alert) string { return "" }, Words: func(_, k string, _ ...any) string { return k }}
+	if err := sender.Send(ctx, now.Add(2*time.Minute)); err == nil {
+		t.Fatal("the dead one: no error")
+	}
+	if len(rc.bodies) != 1 || len(rc.bodies[0].Events) != 5 {
+		t.Fatalf("the new one: %d messages", len(rc.bodies))
 	}
 }

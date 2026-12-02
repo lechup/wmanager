@@ -19,20 +19,20 @@ CREATE TABLE alert_webhooks (
     seq        bigint NOT NULL,             -- the last event sent
     added_at   timestamptz NOT NULL,
     added_by   uuid REFERENCES accounts ON DELETE SET NULL,
-    error      text NOT NULL DEFAULT '',    -- why the last sending failed ('' since one went through)
+    error      text NOT NULL DEFAULT '',    -- why the last sending failed, a message of the panel ('' since one went through)
     error_at   timestamptz
 );
 CREATE INDEX alert_webhooks_company ON alert_webhooks (company_id);
 
--- The company's administrators read its webhooks (the panel shows them, never their secrets again); the server
--- writes them, after its check that an administrator asked, and sends.
+-- The company's administrators read its webhooks (the panel shows them, never their secrets again); only the
+-- server writes them, after its check that an administrator asked, and sends.
 ALTER TABLE alert_webhooks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_webhooks FORCE ROW LEVEL SECURITY;
-CREATE POLICY alert_webhooks_admin ON alert_webhooks TO wmanager_runtime
+CREATE POLICY alert_webhooks_read ON alert_webhooks FOR SELECT TO wmanager_runtime
     USING (wm_system() OR EXISTS (SELECT 1 FROM memberships m JOIN accounts a ON a.id = m.account_id
                                   WHERE m.company_id = alert_webhooks.company_id AND m.account_id = wm_account()
-                                    AND m.role = 'admin' AND NOT a.disabled))
-    WITH CHECK (wm_system());
+                                    AND m.role = 'admin' AND NOT a.disabled));
+CREATE POLICY alert_webhooks_system ON alert_webhooks TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 GRANT SELECT, INSERT, UPDATE, DELETE ON alert_webhooks TO wmanager_runtime;
 
 -- +goose Down

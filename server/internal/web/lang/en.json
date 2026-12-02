@@ -667,7 +667,7 @@
  "alerts.emails": "Addresses the alerts go to (one per line, at most 20)",
  "alerts.lang": "Language of the e-mails and of the webhooks' texts",
  "alerts.nomail": "The server has no SMTP (WMANAGER_SMTP_HOST): it sends no e-mail; the webhooks still get the alerts.",
- "alerts.emailerror": "The last e-mail couldn't be sent (%[1]s): %[2]s",
+ "alerts.emailerror": "The last e-mail (%[1]s): %[2]s",
  "alerts.testemail": "Send a test e-mail",
  "alerts.webhooks": "Webhooks",
  "alerts.webhookstext": "Each start and end of an alert goes to each address as a POST of JSON, signed: the header X-Wmanager-Signature is sha256= and the HMAC-SHA256, with the webhook's secret, of the header X-Wmanager-Timestamp, a dot and the body.",
@@ -690,5 +690,14 @@
  "alerts.mail.started": "Started:",
  "alerts.mail.ended": "Ended:",
  "alerts.mail.link": "All the alerts: %s",
- "alerts.mail.why": "wmanager-server: this address is in the company's settings of its alerts."
+ "alerts.mail.why": "wmanager-server: this address is in the company's settings of its alerts.",
+ "alerts.err.refused": "not to %s: the e-mail server refused these addresses",
+ "alerts.err.nomail": "the server sends no e-mail, or the company has no addresses",
+ "alerts.err.mail": "the server's e-mail didn't go (its log says why: tell whoever runs the server)",
+ "alerts.err.status": "the receiver answered %s",
+ "alerts.err.private": "the address isn't a public one (the server reaches public addresses only)",
+ "alerts.err.tls": "the receiver's certificate isn't a valid one for its name",
+ "alerts.err.dns": "the receiver's name isn't known",
+ "alerts.err.timeout": "the receiver didn't answer in time",
+ "alerts.err.connect": "the receiver couldn't be reached"
 }

@@ -667,7 +667,7 @@
  "alerts.emails": "Direcciones a las que van las alertas (una por línea, como máximo 20)",
  "alerts.lang": "Idioma de los correos y de los textos de los webhooks",
  "alerts.nomail": "El servidor no tiene SMTP (WMANAGER_SMTP_HOST): no envía correos; los webhooks siguen recibiendo las alertas.",
- "alerts.emailerror": "No se pudo enviar el último correo (%[1]s): %[2]s",
+ "alerts.emailerror": "El último correo (%[1]s): %[2]s",
  "alerts.testemail": "Enviar un correo de prueba",
  "alerts.webhooks": "Webhooks",
  "alerts.webhookstext": "Cada inicio y fin de una alerta va a cada dirección como un POST de JSON, firmado: la cabecera X-Wmanager-Signature es sha256= y el HMAC-SHA256, con el secreto del webhook, de la cabecera X-Wmanager-Timestamp, un punto y el cuerpo.",
@@ -690,5 +690,14 @@
  "alerts.mail.started": "Iniciadas:",
  "alerts.mail.ended": "Terminadas:",
  "alerts.mail.link": "Todas las alertas: %s",
- "alerts.mail.why": "wmanager-server: esta dirección está en los ajustes de las alertas de la empresa."
+ "alerts.mail.why": "wmanager-server: esta dirección está en los ajustes de las alertas de la empresa.",
+ "alerts.err.refused": "no a %s: el servidor de correo rechazó estas direcciones",
+ "alerts.err.nomail": "el servidor no envía correos, o la empresa no tiene direcciones",
+ "alerts.err.mail": "el correo del servidor no salió (su registro dice por qué: avisa a quien gestiona el servidor)",
+ "alerts.err.status": "el receptor respondió %s",
+ "alerts.err.private": "la dirección no es pública (el servidor solo llega a direcciones públicas)",
+ "alerts.err.tls": "el certificado del receptor no es válido para su nombre",
+ "alerts.err.dns": "el nombre del receptor no se conoce",
+ "alerts.err.timeout": "el receptor no respondió a tiempo",
+ "alerts.err.connect": "no se pudo contactar con el receptor"
 }

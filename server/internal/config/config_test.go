@@ -62,7 +62,27 @@ func TestPublicURL(t *testing.T) {
 		!c.PrivateTargets {
 		t.Fatalf("SMTP: %+v %v", c.SMTP, err)
 	}
-	for _, bad := range []map[string]string{{"WMANAGER_SMTP_HOST": "smtp.example.com:465"},
+	if c.SMTP.Hello != "" {
+		t.Fatalf("a greeting without the public address: %q", c.SMTP.Hello)
+	}
+	// The host without a sender (Grafana's only): started, without e-mail, said; turned off as Grafana's is
+	for _, v := range []map[string]string{{"WMANAGER_SMTP_HOST": "smtp.example.com:465"},
+		{"WMANAGER_SMTP_HOST": "smtp.example.com", "WMANAGER_SMTP_FROM": "wm@example.com", "WMANAGER_SMTP_ENABLED": "false"}} {
+		v["WMANAGER_DATABASE_URL"] = "postgres://x"
+		if c, err := Load(env(v)); err != nil || c.SMTP != nil {
+			t.Errorf("%v: %+v %v", v, c.SMTP, err)
+		}
+	}
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_SMTP_HOST": "smtp.example.com:465"})); err != nil ||
+		len(c.Warnings) != 1 {
+		t.Fatalf("no warning: %v %v", c.Warnings, err)
+	}
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_SMTP_HOST": "smtp.example.com",
+		"WMANAGER_SMTP_FROM": "wm@example.com", "WMANAGER_SMTP_ENABLED": "true", "WMANAGER_PUBLIC_URL": "https://wm.example.com"})); err != nil ||
+		c.SMTP == nil || c.SMTP.Hello != "wm.example.com" {
+		t.Fatalf("enabled, greeting with the panel's name: %+v %v", c.SMTP, err)
+	}
+	for _, bad := range []map[string]string{{"WMANAGER_SMTP_HOST": "smtp.example.com", "WMANAGER_SMTP_ENABLED": "yes"},
 		{"WMANAGER_SMTP_HOST": "smtp.example.com:465", "WMANAGER_SMTP_FROM": "WM <wm@example.com>"},
 		{"WMANAGER_SMTP_HOST": "relay:25", "WMANAGER_SMTP_FROM": "wm@example.com", "WMANAGER_SMTP_TLS": "maybe"},
 		{"WMANAGER_SMTP_HOST": "relay:25", "WMANAGER_SMTP_FROM": "wm@example.com", "WMANAGER_SMTP_TLS": "none", "WMANAGER_SMTP_USER": "u"},

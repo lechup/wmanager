@@ -667,7 +667,7 @@
  "alerts.emails": "Adressen waar de waarschuwingen heen gaan (één per regel, hoogstens 20)",
  "alerts.lang": "Taal van de e-mails en van de teksten van de webhooks",
  "alerts.nomail": "De server heeft geen SMTP (WMANAGER_SMTP_HOST): hij verstuurt geen e-mail; de webhooks krijgen de waarschuwingen wel.",
- "alerts.emailerror": "De laatste e-mail kon niet worden verstuurd (%[1]s): %[2]s",
+ "alerts.emailerror": "De laatste e-mail (%[1]s): %[2]s",
  "alerts.testemail": "Test-e-mail versturen",
  "alerts.webhooks": "Webhooks",
  "alerts.webhookstext": "Elk begin en einde van een waarschuwing gaat naar elk adres als een POST met JSON, ondertekend: de header X-Wmanager-Signature is sha256= en de HMAC-SHA256, met het geheim van de webhook, van de header X-Wmanager-Timestamp, een punt en de inhoud.",
@@ -690,5 +690,14 @@
  "alerts.mail.started": "Begonnen:",
  "alerts.mail.ended": "Beëindigd:",
  "alerts.mail.link": "Alle waarschuwingen: %s",
- "alerts.mail.why": "wmanager-server: dit adres staat in de instellingen van de waarschuwingen van het bedrijf."
+ "alerts.mail.why": "wmanager-server: dit adres staat in de instellingen van de waarschuwingen van het bedrijf.",
+ "alerts.err.refused": "niet naar %s: de mailserver weigerde deze adressen",
+ "alerts.err.nomail": "de server verstuurt geen e-mail, of het bedrijf heeft geen adressen",
+ "alerts.err.mail": "de e-mail van de server ging niet weg (zijn log zegt waarom: meld het aan wie de server beheert)",
+ "alerts.err.status": "de ontvanger antwoordde %s",
+ "alerts.err.private": "het adres is geen openbaar adres (de server bereikt alleen openbare)",
+ "alerts.err.tls": "het certificaat van de ontvanger is niet geldig voor zijn naam",
+ "alerts.err.dns": "de naam van de ontvanger is onbekend",
+ "alerts.err.timeout": "de ontvanger antwoordde niet op tijd",
+ "alerts.err.connect": "de ontvanger was niet bereikbaar"
 }

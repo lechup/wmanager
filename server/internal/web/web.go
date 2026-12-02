@@ -109,6 +109,7 @@ func New(s *store.Store, a *auth.Service, log *slog.Logger) (*Server, error) {
 var funcs = template.FuncMap{
 	// t is replaced per request with the request's language.
 	"t":    func(key string, args ...any) string { return key },
+	"tm":   func(kept string) string { return kept },
 	"time": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"timep": func(t *time.Time) string {
 		if t == nil {
@@ -524,7 +525,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 	t, err := t.Clone()
 	if err == nil {
-		t = t.Funcs(template.FuncMap{"t": func(key string, args ...any) string { return translate(lang, key, args...) }})
+		t = t.Funcs(template.FuncMap{"t": func(key string, args ...any) string { return translate(lang, key, args...) },
+			"tm": func(kept string) string { return keptMessage(lang, kept) }})
 	}
 	var buf bytes.Buffer
 	if err == nil {

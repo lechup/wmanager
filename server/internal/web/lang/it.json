@@ -667,7 +667,7 @@
  "alerts.emails": "Indirizzi a cui vanno gli avvisi (uno per riga, al massimo 20)",
  "alerts.lang": "Lingua delle e-mail e dei testi dei webhook",
  "alerts.nomail": "Il server non ha SMTP (WMANAGER_SMTP_HOST): non invia e-mail; i webhook ricevono comunque gli avvisi.",
- "alerts.emailerror": "L'ultima e-mail non è stata inviata (%[1]s): %[2]s",
+ "alerts.emailerror": "L'ultima e-mail (%[1]s): %[2]s",
  "alerts.testemail": "Invia un'e-mail di prova",
  "alerts.webhooks": "Webhook",
  "alerts.webhookstext": "Ogni inizio e fine di un avviso va a ogni indirizzo come POST di JSON, firmato: l'intestazione X-Wmanager-Signature è sha256= e l'HMAC-SHA256, con il segreto del webhook, dell'intestazione X-Wmanager-Timestamp, un punto e il corpo.",
@@ -690,5 +690,14 @@
  "alerts.mail.started": "Iniziati:",
  "alerts.mail.ended": "Terminati:",
  "alerts.mail.link": "Tutti gli avvisi: %s",
- "alerts.mail.why": "wmanager-server: questo indirizzo è nelle impostazioni degli avvisi dell'azienda."
+ "alerts.mail.why": "wmanager-server: questo indirizzo è nelle impostazioni degli avvisi dell'azienda.",
+ "alerts.err.refused": "non a %s: il server di posta ha rifiutato questi indirizzi",
+ "alerts.err.nomail": "il server non invia e-mail, o l'azienda non ha indirizzi",
+ "alerts.err.mail": "l'e-mail del server non è partita (il suo log dice perché: avvisa chi gestisce il server)",
+ "alerts.err.status": "il destinatario ha risposto %s",
+ "alerts.err.private": "l'indirizzo non è pubblico (il server raggiunge solo indirizzi pubblici)",
+ "alerts.err.tls": "il certificato del destinatario non è valido per il suo nome",
+ "alerts.err.dns": "il nome del destinatario non è noto",
+ "alerts.err.timeout": "il destinatario non ha risposto in tempo",
+ "alerts.err.connect": "il destinatario non è raggiungibile"
 }

@@ -667,7 +667,7 @@
  "alerts.emails": "Adresy, na które idą alerty (jeden w wierszu, najwyżej 20)",
  "alerts.lang": "Język e-maili i tekstów webhooków",
  "alerts.nomail": "Serwer nie ma SMTP (WMANAGER_SMTP_HOST): nie wysyła e-maili; webhooki nadal dostają alerty.",
- "alerts.emailerror": "Ostatniego e-maila nie udało się wysłać (%[1]s): %[2]s",
+ "alerts.emailerror": "Ostatni e-mail (%[1]s): %[2]s",
  "alerts.testemail": "Wyślij testowy e-mail",
  "alerts.webhooks": "Webhooki",
  "alerts.webhookstext": "Każdy początek i koniec alertu idzie na każdy adres jako POST z JSON-em, podpisany: nagłówek X-Wmanager-Signature to sha256= i HMAC-SHA256, z sekretem webhooka, z nagłówka X-Wmanager-Timestamp, kropki i treści.",
@@ -690,5 +690,14 @@
  "alerts.mail.started": "Rozpoczęte:",
  "alerts.mail.ended": "Zakończone:",
  "alerts.mail.link": "Wszystkie alerty: %s",
- "alerts.mail.why": "wmanager-server: ten adres jest w ustawieniach alertów firmy."
+ "alerts.mail.why": "wmanager-server: ten adres jest w ustawieniach alertów firmy.",
+ "alerts.err.refused": "nie do %s: serwer poczty odrzucił te adresy",
+ "alerts.err.nomail": "serwer nie wysyła e-maili albo firma nie ma adresów",
+ "alerts.err.mail": "e-mail serwera nie wyszedł (jego log mówi dlaczego: powiedz temu, kto prowadzi serwer)",
+ "alerts.err.status": "odbiorca odpowiedział %s",
+ "alerts.err.private": "adres nie jest publiczny (serwer łączy się tylko z publicznymi)",
+ "alerts.err.tls": "certyfikat odbiorcy nie jest ważny dla jego nazwy",
+ "alerts.err.dns": "nazwa odbiorcy jest nieznana",
+ "alerts.err.timeout": "odbiorca nie odpowiedział na czas",
+ "alerts.err.connect": "nie udało się połączyć z odbiorcą"
 }

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -38,10 +39,24 @@ var (
 	ErrNoStartTLS = errors.New("mail: the SMTP server offers no STARTTLS")
 )
 
-// Server is where the e-mail goes: host:port, the login (none: no login), the sender's address, and how TLS is
-// used ("" for StartTLS, TLS on port 465).
+// RefusedError is addresses the SMTP server refused (a mailbox that is gone, say): the message went to the others,
+// or, All, to none.
+type RefusedError struct {
+	Refused []string
+	All     bool
+}
+
+func (e *RefusedError) Error() string {
+	if e.All {
+		return "mail: every address refused: " + strings.Join(e.Refused, ", ")
+	}
+	return "mail: sent, but these addresses refused: " + strings.Join(e.Refused, ", ")
+}
+
+// Server is where the e-mail goes: host:port, the login (none: no login), the sender's address, how TLS is used (""
+// for StartTLS, TLS on port 465), and the name the server greets with (EHLO: its own host name; "localhost" when "").
 type Server struct {
-	Addr, User, Password, From, TLS string
+	Addr, User, Password, From, TLS, Hello string
 }
 
 // Mode is how TLS is used with the server.
@@ -82,7 +97,8 @@ func Message(from string, to []string, subject, body string, now time.Time) []by
 	_, _ = rand.Read(id)
 	domain := from[strings.LastIndex(from, "@")+1:]
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n", from, strings.Join(to, ", "),
+	// Each address on a line of its own, so a header stays within its lines' limit (998)
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n", from, strings.Join(to, ",\r\n "),
 		mime.QEncoding.Encode("utf-8", subject), now.Format(time.RFC1123Z), hex.EncodeToString(id), domain)
 	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n")
 	b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
@@ -92,7 +108,8 @@ func Message(from string, to []string, subject, body string, now time.Time) []by
 	return b.Bytes()
 }
 
-// Send sends the message to the addresses, within a minute.
+// Send sends the message to the addresses, within half a minute: to those the SMTP server takes, a RefusedError
+// naming the others.
 func (s Server) Send(ctx context.Context, to []string, subject, body string, now time.Time) error {
 	if _, err := mail.ParseAddress(s.From); err != nil {
 		return fmt.Errorf("%w: the sender %q", ErrAddress, s.From)
@@ -109,7 +126,7 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if err != nil {
 		return fmt.Errorf("mail: the SMTP server %q: %w", s.Addr, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", s.Addr)
 	if err != nil {
@@ -128,7 +145,11 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 		return err
 	}
 	defer c.Close()
-	if err := c.Hello("wmanager-server"); err != nil {
+	hello := s.Hello
+	if hello == "" {
+		hello = "localhost"
+	}
+	if err := c.Hello(hello); err != nil {
 		return err
 	}
 	if mode == StartTLS {
@@ -150,10 +171,20 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if err := c.Mail(s.From); err != nil {
 		return err
 	}
+	var taken, refused []string
 	for _, a := range to {
 		if err := c.Rcpt(a); err != nil {
-			return err
+			var te *textproto.Error
+			if !errors.As(err, &te) || te.Code/100 != 5 { // not a refusal of this address: the server's trouble
+				return err
+			}
+			refused = append(refused, a)
+			continue
 		}
+		taken = append(taken, a)
+	}
+	if len(taken) == 0 {
+		return &RefusedError{Refused: refused, All: true}
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -165,5 +196,11 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	if err := c.Quit(); err != nil {
+		return err
+	}
+	if len(refused) > 0 {
+		return &RefusedError{Refused: refused}
+	}
+	return nil
 }

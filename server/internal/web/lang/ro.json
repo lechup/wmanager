@@ -667,7 +667,7 @@
  "alerts.emails": "Adresele la care merg alertele (una pe linie, cel mult 20)",
  "alerts.lang": "Limba e-mailurilor și a textelor webhook-urilor",
  "alerts.nomail": "Serverul nu are SMTP (WMANAGER_SMTP_HOST): nu trimite e-mailuri; webhook-urile primesc totuși alertele.",
- "alerts.emailerror": "Ultimul e-mail nu a putut fi trimis (%[1]s): %[2]s",
+ "alerts.emailerror": "Ultimul e-mail (%[1]s): %[2]s",
  "alerts.testemail": "Trimite un e-mail de test",
  "alerts.webhooks": "Webhook-uri",
  "alerts.webhookstext": "Fiecare început și sfârșit al unei alerte merge la fiecare adresă ca POST cu JSON, semnat: antetul X-Wmanager-Signature este sha256= și HMAC-SHA256, cu secretul webhook-ului, al antetului X-Wmanager-Timestamp, un punct și corpul.",
@@ -690,5 +690,14 @@
  "alerts.mail.started": "Începute:",
  "alerts.mail.ended": "Încheiate:",
  "alerts.mail.link": "Toate alertele: %s",
- "alerts.mail.why": "wmanager-server: această adresă este în setările alertelor firmei."
+ "alerts.mail.why": "wmanager-server: această adresă este în setările alertelor firmei.",
+ "alerts.err.refused": "nu către %s: serverul de e-mail a refuzat aceste adrese",
+ "alerts.err.nomail": "serverul nu trimite e-mailuri, sau firma nu are adrese",
+ "alerts.err.mail": "e-mailul serverului nu a plecat (jurnalul său spune de ce: anunță-l pe cine administrează serverul)",
+ "alerts.err.status": "destinatarul a răspuns %s",
+ "alerts.err.private": "adresa nu este publică (serverul ajunge doar la adrese publice)",
+ "alerts.err.tls": "certificatul destinatarului nu este valid pentru numele său",
+ "alerts.err.dns": "numele destinatarului nu este cunoscut",
+ "alerts.err.timeout": "destinatarul nu a răspuns la timp",
+ "alerts.err.connect": "destinatarul nu a putut fi contactat"
 }

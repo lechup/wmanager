@@ -4203,6 +4203,14 @@ func TestAlertSendingPage(t *testing.T) {
 		len(got) != 1 || !strings.Contains(got[0], `"test":true`) || !strings.Contains(got[0], `"text":"Test alertów: nic się nie stało"`) {
 		t.Fatalf("the webhook's test: %d %q", code, got)
 	}
+	// A receiver on the server's own network: refused, said without the server's network's addresses
+	e.panel.Alerts.Client = safehttp.Guard(rc.Client(), false)
+	if code, _ := owner.post("/c/"+acme+"/alerts/test", url.Values{"webhook": {id[1]}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "the address isn&#39;t a public one") || strings.Contains(owner.last, "dial tcp") ||
+		strings.Contains(owner.last, "not a public address:") {
+		t.Fatalf("the loopback: %d %.4000s", code, owner.last)
+	}
+	e.panel.Alerts.Client = safehttp.Guard(rc.Client(), true)
 	// A person: none of it
 	person.get("/c/" + acme + "/alerts")
 	if strings.Contains(person.last, "/alerts/webhook") || strings.Contains(person.last, rc.URL) {

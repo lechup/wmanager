@@ -21,6 +21,7 @@ type fakeSMTP struct {
 	startTLS bool
 	mu       sync.Mutex
 	from     string
+	hello    string
 	to       []string
 	data     string
 }
@@ -56,6 +57,9 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 		cmd := strings.ToUpper(strings.Fields(line + " x")[0])
 		switch cmd {
 		case "EHLO":
+			f.mu.Lock()
+			f.hello = line
+			f.mu.Unlock()
 			if f.startTLS {
 				_ = tp.PrintfLine("250-fake\r\n250 STARTTLS")
 			} else {
@@ -67,6 +71,10 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 			f.mu.Unlock()
 			_ = tp.PrintfLine("250 ok")
 		case "RCPT":
+			if strings.Contains(line, "gone@") {
+				_ = tp.PrintfLine("550 5.1.1 no such user")
+				continue
+			}
 			f.mu.Lock()
 			f.to = append(f.to, line)
 			f.mu.Unlock()
@@ -96,19 +104,20 @@ func TestSend(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	f := newFake(t, false)
-	s := mail.Server{Addr: f.ln.Addr().String(), From: "wmanager@example.com", TLS: mail.None}
+	s := mail.Server{Addr: f.ln.Addr().String(), From: "wmanager@example.com", TLS: mail.None, Hello: "wm.example.com"}
 	body := "Dysk C: wolne 3 GB (5 %)\nZażółć gęślą jaźń: " + strings.Repeat("x", 100)
 	if err := s.Send(ctx, []string{"it@example.com", "boss@example.com"}, "Acme: 1 alert started — ąę", body, now); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
-	from, to, data := f.from, f.to, f.data
+	from, to, data, hello := f.from, f.to, f.data, f.hello
+	f.to = nil
 	f.mu.Unlock()
-	if from != "MAIL FROM:<wmanager@example.com>" || len(to) != 2 || to[1] != "RCPT TO:<boss@example.com>" {
-		t.Fatalf("%q %q", from, to)
+	if from != "MAIL FROM:<wmanager@example.com>" || len(to) != 2 || to[1] != "RCPT TO:<boss@example.com>" || hello != "EHLO wm.example.com" {
+		t.Fatalf("%q %q %q", from, to, hello)
 	}
 	head, enc, _ := strings.Cut(data, "\n\n")
-	for _, want := range []string{"From: wmanager@example.com", "To: it@example.com, boss@example.com", "Subject: =?utf-8?q?Acme",
+	for _, want := range []string{"From: wmanager@example.com", "To: it@example.com,\n boss@example.com", "Subject: =?utf-8?q?Acme",
 		"Date: Wed, 02 Dec 2026 10:00:00 +0000", "Message-ID: <", "@example.com>", "Content-Type: text/plain; charset=utf-8",
 		"Auto-Submitted: auto-generated"} {
 		if !strings.Contains(head, want) {
@@ -118,6 +127,21 @@ func TestSend(t *testing.T) {
 	got, err := io.ReadAll(quotedprintable.NewReader(strings.NewReader(enc)))
 	if err != nil || strings.ReplaceAll(string(got), "\r\n", "\n") != body+"\n" && strings.ReplaceAll(string(got), "\r\n", "\n") != body {
 		t.Fatalf("the body: %q %v", got, err)
+	}
+
+	// A mailbox gone: sent to the others, the refused named; all of them gone: sent to none
+	var re *mail.RefusedError
+	if err := s.Send(ctx, []string{"gone@example.com", "it@example.com"}, "s", "b", now); !errors.As(err, &re) || re.All ||
+		len(re.Refused) != 1 || re.Refused[0] != "gone@example.com" {
+		t.Fatalf("one gone: %v", err)
+	}
+	f.mu.Lock()
+	if len(f.to) != 1 || f.to[0] != "RCPT TO:<it@example.com>" {
+		t.Fatalf("sent to %q", f.to)
+	}
+	f.mu.Unlock()
+	if err := s.Send(ctx, []string{"gone@example.com"}, "s", "b", now); !errors.As(err, &re) || !re.All {
+		t.Fatalf("all gone: %v", err)
 	}
 
 	if err := (mail.Server{Addr: f.ln.Addr().String(), From: "wmanager@example.com"}).Send(ctx, []string{"it@example.com"}, "s", "b", now); !errors.Is(err, mail.ErrNoStartTLS) {

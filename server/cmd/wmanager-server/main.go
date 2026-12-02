@@ -208,6 +208,9 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	if cfg.Releases != "" { // wmanager's releases kept here, for the computers and the panel (docs/server.md)
 		go releases.Loop(ctx, s, releases.SourceOf(cfg.Releases), cfg.ReleasesEvery, time.Now, log)
 	}
+	for _, w := range cfg.Warnings {
+		log.Warn(w)
+	}
 	// What is wrong with the computers, sent by e-mail and to the companies' webhooks (requirement 13)
 	sender := &alerts.Sender{Store: s, Client: safehttp.Guard(nil, cfg.PrivateTargets), Text: web.AlertText, Words: web.Words,
 		PanelURL: cfg.PublicURL, Log: log}

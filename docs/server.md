@@ -147,7 +147,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)), unless the company has its own Loki ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)); without either, the computers keep their logs |
 | `WMANAGER_ALERTS_EVERY` | how often the companies' alerts are evaluated and sent ([Alerts](#alerts)), 5 minutes by default, a minute or more |
-| `WMANAGER_SMTP_HOST`, `_USER`, `_PASSWORD` (or `_FILE`), `_FROM`, `_TLS` | the e-mail of the alerts: `host:port` (587 without a port), the login, the sender's address (needed with the host), and TLS: `starttls` (the default; a server without it is refused), `tls` (the default on port 465), or `none` for a relay on the server's own network (then without a login); without the host, no e-mail. The kit passes the SMTP lines of its `.env` |
+| `WMANAGER_SMTP_HOST`, `_USER`, `_PASSWORD` (or `_FILE`), `_FROM`, `_TLS`, `_ENABLED` | the e-mail of the alerts: `host:port` (587 without a port), the login, the sender's address, and TLS: `starttls` (the default; a server without it is refused), `tls` (the default on port 465), or `none` for a relay on the server's own network (then without a login). Without the host or the sender (the log says so), or with `_ENABLED=false`, no e-mail. The server greets with the name of `WMANAGER_PUBLIC_URL`. The kit passes the SMTP lines of its `.env` (`SMTP_ENABLED=true` for e-mail, as for Grafana) |
 | `WMANAGER_PRIVATE_TARGETS` | `allow` lets the addresses a company's administrators give (its alerts' webhooks, its own Loki) be private ones, on the server's own network; without it the server connects only to public addresses for them, each checked as it connects, and follows no redirect, so that a company's administrator can't make it reach into its network |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
 | `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
@@ -222,8 +222,13 @@ the server sends each company's new events, together, to:
   the body. A receiver computes the same and compares (in constant time), and refuses a timestamp more than a few
   minutes old. The secret is the server's (`whsec_` and 64 hex digits), shown once when the webhook is added.
 
-Each place keeps the last event it got: what follows goes at the next turn, at most 100 events at a time; when the
-place fails, it is tried at each turn (the error shown on the page), and an event not sent within a day is given up.
+Each place keeps the last event it got, and reads from there: what follows goes at the next turn, at most 100 events
+at a time, so a place far behind holds up no other; four companies are sent to at a time, and a webhook gets 10
+seconds. A place that fails is tried at each turn, and an event not sent within a day is given up (e-mail the server
+sends only from some day on doesn't send what came before). An address the e-mail server refuses (a mailbox gone)
+doesn't stop the e-mail to the others. The page shows the last error as a message (the e-mail server's own words,
+and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
+sent.
 E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
 to either (no event), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's

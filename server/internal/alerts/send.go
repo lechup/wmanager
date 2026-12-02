@@ -6,22 +6,28 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/mail"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -87,7 +93,7 @@ type Sender struct {
 type Webhook struct {
 	ID, URL string
 	AddedAt time.Time
-	Error   string // why the last sending failed
+	Error   string // why the last sending failed (ErrorKey; Message splits it)
 	ErrorAt *time.Time
 }
 
@@ -142,6 +148,10 @@ func AddWebhook(ctx context.Context, s *store.Store, accountID, companyID, addre
 		if err := role(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
+		// One addition at a time per company, so two at once can't both pass MaxWebhooks
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('wmanager.webhooks'), hashtext($1))`, companyID); err != nil {
+			return err
+		}
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM alert_webhooks WHERE company_id = $1`, companyID).Scan(&n); err != nil {
 			return err
@@ -185,16 +195,20 @@ func RemoveWebhook(ctx context.Context, s *store.Store, accountID, companyID, id
 	})
 }
 
-// destination is where a company's events go: its e-mail addresses (webhook ""), or a webhook; and the last event it
-// got.
+// destination is where a company's events go: its e-mail addresses (webhook ""), or a webhook; the last event it
+// got, and its last error.
 type destination struct {
 	webhook, url, secret string
 	emails               []string
 	seq                  int64
+	err                  string
 }
 
+// Companies is how many companies' events are sent at a time.
+const Companies = 4
+
 // Send sends each company's events that followed what each place got, to its e-mail addresses (when the server has
-// SMTP) and its webhooks.
+// SMTP) and its webhooks; Companies companies at a time, so a place that is slow to answer holds up few others.
 func (s *Sender) Send(ctx context.Context, now time.Time) error {
 	var companies []string
 	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -209,26 +223,45 @@ func (s *Sender) Send(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	var mu sync.Mutex
 	var errs []error
-	for _, c := range companies {
-		if err := s.sendCompany(ctx, c, now); err != nil {
-			errs = append(errs, fmt.Errorf("the alerts of the company %s: %w", c, err))
-		}
+	work := make(chan string)
+	var wg sync.WaitGroup
+	for range min(Companies, len(companies)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for c := range work {
+				if err := s.sendCompany(ctx, c, now); err != nil {
+					mu.Lock()
+					errs = append(errs, fmt.Errorf("the alerts of the company %s: %w", c, err))
+					mu.Unlock()
+				}
+			}
+		}()
 	}
+	for _, c := range companies {
+		work <- c
+	}
+	close(work)
+	wg.Wait()
 	return errors.Join(errs...)
 }
 
+// sendCompany sends the company's events to each of its places, from the place's own last one: what is older than
+// GiveUp is given up first (a place that failed for a day, or e-mail the server sends only from now on), then at
+// most MaxEvents go together. A failure is tried again at the next turn, its error kept as a message of the panel
+// (ErrorKey; the error itself in the server's log).
 func (s *Sender) sendCompany(ctx context.Context, companyID string, now time.Time) error {
 	var name, lang string
 	var dests []destination
-	var events []Event
 	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT name FROM companies WHERE id = $1`, companyID).Scan(&name); err != nil {
 			return err
 		}
 		var em destination
-		err := tx.QueryRow(ctx, `SELECT emails, lang, email_seq FROM alert_settings WHERE company_id = $1`, companyID).
-			Scan(&em.emails, &lang, &em.seq)
+		err := tx.QueryRow(ctx, `SELECT emails, lang, email_seq, email_error FROM alert_settings WHERE company_id = $1`, companyID).
+			Scan(&em.emails, &lang, &em.seq, &em.err)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			lang = "en"
@@ -237,44 +270,18 @@ func (s *Sender) sendCompany(ctx context.Context, companyID string, now time.Tim
 		case s.Mail != nil && len(em.emails) > 0:
 			dests = append(dests, em)
 		}
-		rows, err := tx.Query(ctx, `SELECT id, url, secret, seq FROM alert_webhooks WHERE company_id = $1 ORDER BY added_at, id`, companyID)
+		rows, err := tx.Query(ctx, `SELECT id, url, secret, seq, error FROM alert_webhooks WHERE company_id = $1 ORDER BY added_at, id`,
+			companyID)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var d destination
-			if err := rows.Scan(&d.webhook, &d.url, &d.secret, &d.seq); err != nil {
+			if err := rows.Scan(&d.webhook, &d.url, &d.secret, &d.seq, &d.err); err != nil {
 				rows.Close()
 				return err
 			}
 			dests = append(dests, d)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil || len(dests) == 0 {
-			return err
-		}
-		from := dests[0].seq
-		for _, d := range dests {
-			from = min(from, d.seq)
-		}
-		// The events after the place that got the least, as many as each place may be sent at a time
-		rows, err = tx.Query(ctx, `
-			SELECT e.seq, e.ended, e.at, a.id, coalesce(a.computer_id, ''), a.computer_name, a.kind, a.subject, a.detail,
-			       a.started_at, a.ended_at
-			FROM alert_events e JOIN alerts a ON a.id = e.alert_id
-			WHERE e.company_id = $1 AND e.seq > $2 ORDER BY e.seq LIMIT $3`, companyID, from, MaxEvents*(1+MaxWebhooks))
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var e Event
-			a := &e.Alert
-			if err := rows.Scan(&e.Seq, &e.Ended, &e.At, &a.ID, &a.Computer, &a.ComputerName, &a.Kind, &a.Subject, &a.Detail,
-				&a.StartedAt, &a.EndedAt); err != nil {
-				rows.Close()
-				return err
-			}
-			events = append(events, e)
 		}
 		rows.Close()
 		return rows.Err()
@@ -284,29 +291,32 @@ func (s *Sender) sendCompany(ctx context.Context, companyID string, now time.Tim
 	}
 	var errs []error
 	for _, d := range dests {
-		var evs []Event
-		for _, e := range events {
-			if e.Seq > d.seq && len(evs) < MaxEvents {
-				evs = append(evs, e)
+		from, evs, err := s.eventsFor(ctx, companyID, d.seq, now)
+		if err != nil {
+			return err
+		}
+		if from > d.seq && s.Log != nil {
+			s.Log.Warn("alerts given up: not sent within a day", "company", companyID, "webhook", d.webhook, "up_to", from)
+		}
+		last, why := from, ""
+		if len(evs) > 0 {
+			err := s.deliver(ctx, companyID, name, lang, d, evs, now, false)
+			var re *mail.RefusedError
+			switch {
+			case err == nil:
+				last = evs[len(evs)-1].Seq
+			case errors.As(err, &re) && !re.All: // sent to the others: the refused named, not sent again
+				last, why = evs[len(evs)-1].Seq, ErrorKey(err)
+			default:
+				why = ErrorKey(err)
+				errs = append(errs, err)
+			}
+			if err != nil && s.Log != nil {
+				s.Log.Warn("an alert couldn't be sent", "company", companyID, "webhook", d.webhook, "err", err)
 			}
 		}
-		if len(evs) == 0 {
+		if last == d.seq && why == d.err {
 			continue
-		}
-		last, why := evs[len(evs)-1].Seq, ""
-		if err := s.deliver(ctx, companyID, name, lang, d, evs, now, false); err != nil {
-			why = cut(err.Error(), 300)
-			last = d.seq
-			for _, e := range evs { // given up: those tried long enough
-				if now.Sub(e.At) < GiveUp {
-					break
-				}
-				last = e.Seq
-			}
-			if s.Log != nil {
-				s.Log.Warn("an alert couldn't be sent", "company", companyID, "webhook", d.webhook, "given_up", last > d.seq, "err", err)
-			}
-			errs = append(errs, err)
 		}
 		if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 			var errorAt *time.Time
@@ -326,6 +336,86 @@ func (s *Sender) sendCompany(ctx context.Context, companyID string, now time.Tim
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// eventsFor is the company's events after the place's last one: from what it would get after those given up (older
+// than GiveUp: the events of a company are in the order of their time), at most MaxEvents.
+func (s *Sender) eventsFor(ctx context.Context, companyID string, after int64, now time.Time) (int64, []Event, error) {
+	var events []Event
+	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var old *int64
+		if err := tx.QueryRow(ctx, `SELECT max(seq) FROM alert_events WHERE company_id = $1 AND seq > $2 AND at < $3`,
+			companyID, after, now.Add(-GiveUp)).Scan(&old); err != nil {
+			return err
+		}
+		if old != nil {
+			after = *old
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT e.seq, e.ended, e.at, a.id, coalesce(a.computer_id, ''), a.computer_name, a.kind, a.subject, a.detail,
+			       a.started_at, a.ended_at
+			FROM alert_events e JOIN alerts a ON a.id = e.alert_id
+			WHERE e.company_id = $1 AND e.seq > $2 ORDER BY e.seq LIMIT $3`, companyID, after, MaxEvents)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e Event
+			a := &e.Alert
+			if err := rows.Scan(&e.Seq, &e.Ended, &e.At, &a.ID, &a.Computer, &a.ComputerName, &a.Kind, &a.Subject, &a.Detail,
+				&a.StartedAt, &a.EndedAt); err != nil {
+				return err
+			}
+			events = append(events, e)
+		}
+		return rows.Err()
+	})
+	return after, events, err
+}
+
+// errMail is an error of the server's SMTP (its detail is the server's, not the company's).
+var errMail = errors.New("the e-mail couldn't be sent")
+
+// statusError is a webhook's answer other than 2xx.
+type statusError struct{ code int }
+
+func (e *statusError) Error() string { return fmt.Sprintf("the webhook answered %d", e.code) }
+
+// ErrorKey is a sending's error as a message of the panel (alerts.err.*, what it names after a colon): what a
+// company's administrators may see of it, without the server's own (its SMTP server, the addresses names resolve to
+// in its network); the error itself goes to the server's log.
+func ErrorKey(err error) string {
+	var re *mail.RefusedError
+	var se *statusError
+	var ce *tls.CertificateVerificationError
+	var de *net.DNSError
+	var ne net.Error
+	switch {
+	case errors.As(err, &re):
+		return "alerts.err.refused:" + strings.Join(re.Refused, ", ")
+	case errors.Is(err, ErrNoMail):
+		return "alerts.err.nomail"
+	case errors.Is(err, errMail):
+		return "alerts.err.mail"
+	case errors.As(err, &se):
+		return "alerts.err.status:" + strconv.Itoa(se.code)
+	case errors.Is(err, safehttp.ErrPrivate):
+		return "alerts.err.private"
+	case errors.As(err, &ce):
+		return "alerts.err.tls"
+	case errors.As(err, &de):
+		return "alerts.err.dns"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return "alerts.err.timeout"
+	}
+	return "alerts.err.connect"
+}
+
+// Message splits a kept error (ErrorKey) into its message's key and what it names ("" for none).
+func Message(kept string) (key, arg string) {
+	key, arg, _ = strings.Cut(kept, ":")
+	return key, arg
 }
 
 // cut is the text cut to n bytes, at a character's start.
@@ -355,9 +445,25 @@ func (s *Sender) deliver(ctx context.Context, companyID, name, lang string, d de
 			return ErrNoMail
 		}
 		subject, body := s.mail(companyID, name, lang, evs, test)
-		return s.Mail.Send(ctx, d.emails, subject, body, now)
+		err := s.Mail.Send(ctx, d.emails, subject, body, now)
+		var re *mail.RefusedError
+		if err != nil && !errors.As(err, &re) {
+			return fmt.Errorf("%w: %w", errMail, err)
+		}
+		return err
 	}
 	return s.post(ctx, companyID, name, lang, d, evs, now, test)
+}
+
+// oneLine is a text on one line: a computer's name and an alert's detail are the computer's own words, so they could
+// otherwise make lines of the e-mail of their own.
+func oneLine(t string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, t)
 }
 
 // mail is the e-mail of the events: what started, what ended, and the link to the alerts.
@@ -368,7 +474,7 @@ func (s *Sender) mail(companyID, name, lang string, evs []Event, test bool) (sub
 		if e.Ended && e.Alert.EndedAt != nil {
 			at = *e.Alert.EndedAt
 		}
-		line := "  " + e.Alert.ComputerName + " — " + s.Text(lang, e.Alert) + " (" + at.UTC().Format("2006-01-02 15:04 UTC") + ")"
+		line := "  " + oneLine(e.Alert.ComputerName) + " — " + oneLine(s.Text(lang, e.Alert)) + " (" + at.UTC().Format("2006-01-02 15:04 UTC") + ")"
 		if e.Ended {
 			ended = append(ended, line)
 		} else {
@@ -462,13 +568,13 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	ts := now.Unix()
+	ts := time.Now().Unix() // when it is sent, not when the turn began: a receiver refuses an old one
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "wmanager-server")
 	req.Header.Set(TimestampHeader, strconv.FormatInt(ts, 10))
@@ -484,7 +590,7 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("the webhook answered %s", resp.Status)
+		return &statusError{resp.StatusCode}
 	}
 	return nil
 }

@@ -22,7 +22,7 @@
 <h2 id="settings">{{t "alerts.settings"}}</h2>
 {{if .Saved}}<p class="ok" role="status">{{t "alerts.saved"}}</p>{{end}}
 {{if .Tested}}<p class="ok" role="status">{{t "alerts.tested"}}</p>{{end}}
-{{if .TestError}}<p class="error" role="alert">{{t "alerts.testfailed" .TestError}}</p>{{end}}
+{{if .TestError}}<p class="error" role="alert">{{t "alerts.testfailed" (tm .TestError)}}</p>{{end}}
 {{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
 <p class="muted">{{if .Settings.SetAt.IsZero}}{{t "alerts.defaults"}}{{else}}{{t "alerts.setat" (time .Settings.SetAt)}}{{end}}</p>
 {{with .Settings}}
@@ -45,7 +45,7 @@
   <p><label>{{t "alerts.emails"}}<br><textarea name="emails" rows="3" cols="50">{{range .Emails}}{{.}}
 {{end}}</textarea></label></p>
   {{$lang := .Lang}}<p><label>{{t "alerts.lang"}} <select name="lang">{{range $.Data.Languages}}<option{{if eq . $lang}} selected{{end}}>{{.}}</option>{{end}}</select></label></p>
-  {{if .EmailError}}<p class="error">{{t "alerts.emailerror" (timep .EmailErrorAt) .EmailError}}</p>{{end}}
+  {{if .EmailError}}<p class="error">{{t "alerts.emailerror" (timep .EmailErrorAt) (tm .EmailError)}}</p>{{end}}
   <button>{{t "alerts.save"}}</button>
 </form>
 {{if and $.Data.HasMail .Emails}}<form method="post" action="/c/{{$id}}/alerts/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "alerts.testemail"}}</button></form>{{end}}
@@ -57,7 +57,7 @@
 {{if .Webhooks}}
 <table>
   <thead><tr><th>{{t "alerts.url"}}</th><th>{{t "alerts.added"}}</th><th>{{t "alerts.lasterror"}}</th><th></th></tr></thead>
-  <tbody>{{range .Webhooks}}<tr><td><code>{{.URL}}</code></td><td>{{time .AddedAt}}</td><td>{{if .Error}}<span class="error">{{.Error}}</span>{{if .ErrorAt}} ({{timep .ErrorAt}}){{end}}{{end}}</td>
+  <tbody>{{range .Webhooks}}<tr><td><code>{{.URL}}</code></td><td>{{time .AddedAt}}</td><td>{{if .Error}}<span class="error">{{tm .Error}}</span>{{if .ErrorAt}} ({{timep .ErrorAt}}){{end}}{{end}}</td>
   <td><form method="post" action="/c/{{$id}}/alerts/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="webhook" value="{{.ID}}"><button>{{t "alerts.sendtest"}}</button></form>
   <form method="post" action="/c/{{$id}}/alerts/webhook/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>{{t "alerts.remove"}}</button></form></td></tr>{{end}}</tbody>
 </table>

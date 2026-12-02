@@ -60,8 +60,11 @@ type Config struct {
 	AlertsEvery time.Duration
 	// SMTP is the server's e-mail, the alerts' (WMANAGER_SMTP_HOST, host:port, port 587 when none is given;
 	// WMANAGER_SMTP_USER, WMANAGER_SMTP_PASSWORD or ..._FILE; WMANAGER_SMTP_FROM; WMANAGER_SMTP_TLS: starttls, the
-	// default, tls, the default on port 465, or none, for a relay on the server's network). Nil without the host.
+	// default, tls, the default on port 465, or none, for a relay on the server's network). Nil without the host or
+	// the sender, or with WMANAGER_SMTP_ENABLED=false (the kit's SMTP_ENABLED, Grafana's too).
 	SMTP *mail.Server
+	// Warnings are settings the server goes without (e-mail without a sender, say): for its log.
+	Warnings []string
 	// PrivateTargets lets the addresses a company's administrators give (a webhook of its alerts, its own Loki) be
 	// private ones, on the server's own network (WMANAGER_PRIVATE_TARGETS=allow). Without it, public ones only.
 	PrivateTargets bool
@@ -147,7 +150,19 @@ func Load(getenv func(string) string) (Config, error) {
 	case v != "":
 		c.Releases = v
 	}
-	if host := strings.TrimSpace(getenv("WMANAGER_SMTP_HOST")); host != "" {
+	host := strings.TrimSpace(getenv("WMANAGER_SMTP_HOST"))
+	switch enabled := strings.ToLower(getenv("WMANAGER_SMTP_ENABLED")); {
+	case enabled == "false":
+		host = ""
+	case enabled != "" && enabled != "true":
+		return Config{}, errors.New("config: WMANAGER_SMTP_ENABLED must be true or false")
+	}
+	if host != "" && strings.TrimSpace(getenv("WMANAGER_SMTP_FROM")) == "" {
+		// Grafana makes up a sender of its own: a kit with the host for Grafana only starts, without e-mail
+		c.Warnings = append(c.Warnings, "WMANAGER_SMTP_HOST without WMANAGER_SMTP_FROM: the alerts are sent by no e-mail")
+		host = ""
+	}
+	if host != "" {
 		if _, _, err := net.SplitHostPort(host); err != nil {
 			host = net.JoinHostPort(host, "587")
 		}
@@ -156,7 +171,10 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, err
 		}
 		m := &mail.Server{Addr: host, User: getenv("WMANAGER_SMTP_USER"), Password: password,
-			From: strings.TrimSpace(getenv("WMANAGER_SMTP_FROM")), TLS: getenv("WMANAGER_SMTP_TLS")}
+			From: strings.TrimSpace(getenv("WMANAGER_SMTP_FROM")), TLS: strings.ToLower(getenv("WMANAGER_SMTP_TLS"))}
+		if u, err := url.Parse(c.PublicURL); err == nil && u.Hostname() != "" {
+			m.Hello = u.Hostname() // the name the server greets with: its own
+		}
 		if a, err := netmail.ParseAddress(m.From); err != nil || a.Address != m.From {
 			return Config{}, errors.New("config: WMANAGER_SMTP_FROM must be an e-mail address (name@example.com)")
 		}
