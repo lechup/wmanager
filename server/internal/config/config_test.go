@@ -46,6 +46,18 @@ func TestPublicURL(t *testing.T) {
 			t.Errorf("%q: %q %v", in, c.PublicURL, err)
 		}
 	}
+	// The alerts: every 5 minutes by default, a minute or more
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x"})); err != nil || c.AlertsEvery != 5*time.Minute {
+		t.Fatalf("the alerts: %v %v", c.AlertsEvery, err)
+	}
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_ALERTS_EVERY": "2m"})); err != nil || c.AlertsEvery != 2*time.Minute {
+		t.Fatalf("the alerts every 2m: %v %v", c.AlertsEvery, err)
+	}
+	for _, bad := range []string{"30s", "soon"} {
+		if _, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_ALERTS_EVERY": bad})); err == nil {
+			t.Errorf("the alerts every %s taken", bad)
+		}
+	}
 	// The releases: GitHub's by default, another https list, or none
 	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x"})); err != nil || c.Releases != "https://api.github.com/repos/lechup/wmanager/releases" || c.ReleasesEvery != 6*time.Hour {
 		t.Fatalf("the releases: %q %v", c.Releases, err)

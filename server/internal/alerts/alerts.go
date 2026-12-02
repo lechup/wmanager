@@ -1,0 +1,227 @@
+// Package alerts is what the server finds wrong with a company's computers (v1.1, requirement 13, docs/v1.1.md;
+// decided 2026-12-02: the server evaluates them), from what it keeps: their last contact, their newest inventory and
+// the runs of jobs and actions. An alert opens when what it is about goes wrong and ends when it is right again; a
+// run that failed is an alert that starts and ends at once. Each start and end is an event, for the alerts' sending.
+// The company's administrators choose which alerts and their thresholds; the panel shows each person the alerts of
+// the computers they may see the data of.
+package alerts
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/store"
+)
+
+// The kinds of alerts, in the order the panel shows them: a computer not seen, low disk space, a restart pending
+// too long, Defender's old signatures, hardware health (inventory.HealthOf), a single job or an action that failed or
+// was refused.
+const (
+	Off      = "off"
+	Disk     = "disk"
+	Restart  = "restart"
+	Defender = "defender"
+	Health   = "health"
+	Job      = "job"
+	Action   = "action"
+)
+
+// Kinds are the kinds of alerts in their order.
+var Kinds = []string{Off, Disk, Restart, Defender, Health, Job, Action}
+
+// Errors.
+var (
+	// ErrNotAdmin is an account that isn't one of the company's administrators.
+	ErrNotAdmin = chains.ErrNotAdmin
+	// ErrNotMember is an account that isn't one of the company's members.
+	ErrNotMember = chains.ErrNotMember
+	// ErrBadSettings is settings out of their ranges, or a kind there isn't.
+	ErrBadSettings = errors.New("alerts: days 1 to 90, % 1 to 50, GB 1 to 1000, and known kinds")
+)
+
+// Settings are a company's: the kinds of alerts on, and their thresholds.
+type Settings struct {
+	Kinds        []string
+	OffDays      int       // a computer not seen for this many days
+	DiskPct      int       // a drive with less than this % free...
+	DiskGB       int       // ...and less than this many GB
+	RestartDays  int       // a restart pending for this many days
+	DefenderDays int       // Defender's signatures older than this many days
+	SetAt        time.Time // zero: the defaults
+}
+
+// Defaults are the settings of a company that set none: every alert on, the thresholds of docs/v1.1.md.
+func Defaults() Settings {
+	return Settings{Kinds: slices.Clone(Kinds), OffDays: 3, DiskPct: 10, DiskGB: 15, RestartDays: 7, DefenderDays: 3}
+}
+
+// On says whether the kind of alert is on.
+func (s Settings) On(kind string) bool { return slices.Contains(s.Kinds, kind) }
+
+// Check checks the settings' ranges and kinds, and puts the kinds in their order, each once.
+func (s *Settings) Check() error {
+	in := func(v, lo, hi int) bool { return v >= lo && v <= hi }
+	if !in(s.OffDays, 1, 90) || !in(s.DiskPct, 1, 50) || !in(s.DiskGB, 1, 1000) || !in(s.RestartDays, 1, 90) ||
+		!in(s.DefenderDays, 1, 90) {
+		return ErrBadSettings
+	}
+	kinds := []string{} // none on: kept as none, not as NULL
+	for _, k := range Kinds {
+		if slices.Contains(s.Kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	for _, k := range s.Kinds {
+		if !slices.Contains(Kinds, k) {
+			return ErrBadSettings
+		}
+	}
+	s.Kinds = kinds
+	return nil
+}
+
+func settingsOf(ctx context.Context, tx pgx.Tx, companyID string) (Settings, error) {
+	s := Defaults()
+	err := tx.QueryRow(ctx, `SELECT kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at
+	                         FROM alert_settings WHERE company_id = $1`, companyID).
+		Scan(&s.Kinds, &s.OffDays, &s.DiskPct, &s.DiskGB, &s.RestartDays, &s.DefenderDays, &s.SetAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Defaults(), nil
+	}
+	if s.Kinds == nil {
+		s.Kinds = []string{}
+	}
+	return s, err
+}
+
+func role(ctx context.Context, tx pgx.Tx, accountID, companyID string, admin bool) error {
+	r, err := chains.Role(ctx, tx, accountID, companyID)
+	switch {
+	case err != nil:
+		return err
+	case r == "":
+		return ErrNotMember
+	case admin && r != "admin":
+		return ErrNotAdmin
+	}
+	return nil
+}
+
+// SettingsOf is the company's settings, for one of its members.
+func SettingsOf(ctx context.Context, s *store.Store, accountID, companyID string) (Settings, error) {
+	var out Settings
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := role(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		var err error
+		out, err = settingsOf(ctx, tx, companyID)
+		return err
+	})
+	return out, err
+}
+
+// SetSettings keeps the company's settings, as one of its administrators asks; in the company's audit log. They
+// count from the next evaluation on.
+func SetSettings(ctx context.Context, s *store.Store, accountID, companyID string, set Settings, now time.Time) error {
+	if err := set.Check(); err != nil {
+		return err
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at, set_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			ON CONFLICT (company_id) DO UPDATE SET kinds = excluded.kinds, off_days = excluded.off_days,
+			  disk_pct = excluded.disk_pct, disk_gb = excluded.disk_gb, restart_days = excluded.restart_days,
+			  defender_days = excluded.defender_days, set_at = excluded.set_at, set_by = excluded.set_by`,
+			companyID, set.Kinds, set.OffDays, set.DiskPct, set.DiskGB, set.RestartDays, set.DefenderDays, now, accountID); err != nil {
+			return err
+		}
+		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "alerts.set",
+			map[string]any{"kinds": set.Kinds, "off_days": set.OffDays, "disk_pct": set.DiskPct, "disk_gb": set.DiskGB,
+				"restart_days": set.RestartDays, "defender_days": set.DefenderDays})
+		return err
+	})
+}
+
+// Alert is one alert: of which computer ("" once it was removed) and its name, its kind, what of the computer it is about (a drive, a health issue's kind
+// and what of, a job, an action's run; "" for the computer), its value when it started, and when it started and
+// ended (nil while open).
+type Alert struct {
+	ID           int64
+	Computer     string
+	ComputerName string
+	Kind         string
+	Subject      string
+	Detail       string
+	StartedAt    time.Time
+	EndedAt      *time.Time
+}
+
+// HealthKind and HealthOf are a health alert's issue (inventory.Issue's Kind and Of), from its subject.
+func (a Alert) HealthKind() string { k, _, _ := strings.Cut(a.Subject, ":"); return k }
+
+// HealthOf is what a health alert's issue is of (see HealthKind).
+func (a Alert) HealthOf() string { _, of, _ := strings.Cut(a.Subject, ":"); return of }
+
+// List is the company's open alerts, and those that ended since the time (at most max of them, the newest), of the
+// computers may chooses (those a person may see the data of; "" a computer removed since), for one of its members;
+// by computer and kind, the ended ones newest first.
+func List(ctx context.Context, s *store.Store, accountID, companyID string, may func(computer string) bool, endedSince time.Time,
+	max int) (open, ended []Alert, err error) {
+	err = s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := role(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		scan := func(sql string, args ...any) ([]Alert, error) {
+			rows, err := tx.Query(ctx, sql, args...)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			var out []Alert
+			for rows.Next() {
+				var a Alert
+				if err := rows.Scan(&a.ID, &a.Computer, &a.ComputerName, &a.Kind, &a.Subject, &a.Detail, &a.StartedAt, &a.EndedAt); err != nil {
+					return nil, err
+				}
+				if may(a.Computer) {
+					out = append(out, a)
+				}
+			}
+			return out, rows.Err()
+		}
+		const cols = `a.id, coalesce(a.computer_id, ''), a.computer_name, a.kind, a.subject, a.detail, a.started_at, a.ended_at
+		              FROM alerts a`
+		if open, err = scan(`SELECT `+cols+` WHERE a.company_id = $1 AND a.ended_at IS NULL`, companyID); err != nil {
+			return err
+		}
+		slices.SortStableFunc(open, func(x, y Alert) int {
+			if c := strings.Compare(strings.ToLower(x.ComputerName), strings.ToLower(y.ComputerName)); c != 0 {
+				return c
+			}
+			if c := slices.Index(Kinds, x.Kind) - slices.Index(Kinds, y.Kind); c != 0 {
+				return c
+			}
+			return strings.Compare(x.Subject, y.Subject)
+		})
+		// The newest of them, past those the person may not see: a bound on what is read
+		ended, err = scan(`SELECT `+cols+` WHERE a.company_id = $1 AND a.ended_at >= $2 ORDER BY a.ended_at DESC, a.id DESC LIMIT 10000`,
+			companyID, endedSince)
+		if len(ended) > max {
+			ended = ended[:max]
+		}
+		return err
+	})
+	return open, ended, err
+}

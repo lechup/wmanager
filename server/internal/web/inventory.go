@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
@@ -28,6 +29,7 @@ type ComputerPage struct {
 	Computer computers.Computer
 	Report   *inventory.Report // nil before its first
 	Health   []inventory.Issue // what its newest report says is wrong (requirement 37)
+	Alerts   []alerts.Alert    // its open alerts (requirement 13)
 	Sections []InvSection
 	Now      []InvSection
 	Errors   []InvRow
@@ -150,6 +152,11 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	p := ComputerPage{Company: c, Computer: list[i]}
+	if p.Alerts, _, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return pc == p.Computer.ID },
+		s.Auth.Now(), 0); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	report, changes, since, err := inventory.Of(r.Context(), s.Store, ses.AccountID, c.ID, p.Computer.ID)
 	if err != nil {
 		s.internal(w, r, err)

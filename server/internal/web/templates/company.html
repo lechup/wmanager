@@ -21,6 +21,7 @@
 </table>
 <h2>{{t "company.computers"}}</h2>
 {{if .Computers}}
+<p><a href="/c/{{.Company.ID}}/alerts"{{if .Alerts}} class="error"{{end}}>{{t "alerts.link" .Alerts}}</a></p>
 <p><a href="/c/{{.Company.ID}}/inventory">{{t "company.inventory"}}</a> · <a href="/c/{{.Company.ID}}/jobs">{{t "company.jobs"}}</a> · <a href="/c/{{.Company.ID}}/actions">{{t "company.actions"}}</a></p>
 <table>
   <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "company.enrolled"}}</th><th>{{t "company.lastcontact"}}</th><th>{{t "company.state"}}</th>{{if .IsAdmin}}<th></th>{{end}}</tr></thead>
