@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0}: mit Exitcode {1} beendet; {2}.'
     'managed.script_done_reboot'         = '{0}: fertig, ein Neustart ist erforderlich.'
     'managed.script_done'                = '{0}: fertig.'
+    'managed.script_not_now'             = '{0}: nicht jetzt (auf diesem Computer noch nichts zu tun); erneuter Versuch beim nächsten Lauf.'
     'managed.scripts_state_failed'       = 'Der Zustand der Skripts kann nicht gespeichert werden: {0}'
 
     'managed.jobs_state_failed'          = 'Der Zustand der Jobs kann nicht gespeichert werden: {0}'

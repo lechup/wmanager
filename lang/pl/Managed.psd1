@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0}: zakończony kodem {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: zakończony, wymaga restartu.'
     'managed.script_done'                = '{0}: zakończony.'
+    'managed.script_not_now'             = '{0}: nie teraz (na tym komputerze nie ma jeszcze nic do zrobienia); kolejna próba przy następnym uruchomieniu.'
     'managed.scripts_state_failed'       = 'Nie mogę zapisać stanu skryptów: {0}'
 
     'managed.jobs_state_failed'          = 'Nie mogę zapisać stanu jobów: {0}'

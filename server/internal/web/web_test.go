@@ -4143,6 +4143,20 @@ func TestAlertsPage(t *testing.T) {
 	if !strings.Contains(owner.last, "Alerts: 0 open") {
 		t.Fatalf("ended: %.3000s", owner.last)
 	}
+
+	// The drives past alerts.MaxDrives: one alert of how many more
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
+		                        VALUES ($1, $2, 'OFFICE-01', 'disk', '', '14', $3)`, acme, pcs[0], seen)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/alerts")
+	if !strings.Contains(owner.last, "More drives with low disk space: 14") ||
+		AlertText("pl", alerts.Alert{Kind: alerts.Disk, Detail: "14"}) != "Kolejne dyski z małą ilością wolnego miejsca: 14" {
+		t.Fatalf("the drives past the most: %.4000s", owner.last)
+	}
 }
 
 // pageMail keeps the e-mail the panel's tests send.
@@ -4236,12 +4250,19 @@ func TestAlertSendingPage(t *testing.T) {
 	if id == nil {
 		t.Fatalf("no test button: %.4000s", owner.last)
 	}
+	// Within a minute of the last test: refused, said
+	if code, _ := owner.post("/c/"+acme+"/alerts/test", url.Values{"webhook": {id[1]}}); code != http.StatusTooManyRequests ||
+		!strings.Contains(owner.last, "The test wasn&#39;t sent: a test went less than a minute ago") || len(got) != 0 {
+		t.Fatalf("a test again: %d %d %.3000s", code, len(got), owner.last)
+	}
+	e.clock.add(alerts.TestEvery)
 	if code, _ := owner.post("/c/"+acme+"/alerts/test", url.Values{"webhook": {id[1]}}); code != http.StatusOK || !strings.Contains(owner.last, "The test was sent.") ||
 		len(got) != 1 || !strings.Contains(got[0], `"test":true`) || !strings.Contains(got[0], `"text":"Test alertów: nic się nie stało"`) {
 		t.Fatalf("the webhook's test: %d %q", code, got)
 	}
 	// A receiver on the server's own network: refused, said without the server's network's addresses
 	e.panel.Alerts.Client = safehttp.Guard(rc.Client(), false)
+	e.clock.add(alerts.TestEvery)
 	if code, _ := owner.post("/c/"+acme+"/alerts/test", url.Values{"webhook": {id[1]}}); code != http.StatusBadRequest ||
 		!strings.Contains(owner.last, "the address isn&#39;t a public one") || strings.Contains(owner.last, "dial tcp") ||
 		strings.Contains(owner.last, "not a public address:") {

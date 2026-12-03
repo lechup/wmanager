@@ -151,17 +151,28 @@ func TestSend(t *testing.T) {
 		Send(ctx, []string{"it@example.com"}, "s", "b", now); err == nil {
 		t.Fatal("a login without TLS")
 	}
-	for _, bad := range [][]string{{}, {"not an address"}, {"Jan <jan@example.com>"}} {
-		if err := s.Send(ctx, bad, "s", "b", now); !errors.Is(err, mail.ErrAddress) {
+	if err := s.Send(ctx, []string{}, "s", "b", now); !errors.Is(err, mail.ErrAddress) {
+		t.Errorf("none: %v", err)
+	}
+	// An address that isn't one, or by an IP address (kept from before that rule), is left out as refused
+	for _, bad := range [][]string{{"not an address"}, {"Jan <jan@example.com>"}, {"ops@[10.0.0.5]", "ops@127.1"}} {
+		var re *mail.RefusedError
+		if err := s.Send(ctx, bad, "s", "b", now); !errors.As(err, &re) || !re.All || len(re.Refused) != len(bad) {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+	var some *mail.RefusedError
+	if err := s.Send(ctx, []string{"it@example.com", "ops@[10.0.0.5]"}, "s", "b", now); !errors.As(err, &some) || some.All ||
+		len(some.Refused) != 1 || some.Refused[0] != "ops@[10.0.0.5]" {
+		t.Errorf("the other addresses get it: %v", err)
 	}
 	if (mail.Server{Addr: "smtp.example.com:465"}).Mode() != mail.TLS || (mail.Server{Addr: "smtp.example.com:587"}).Mode() != mail.StartTLS {
 		t.Fatal("the modes by port")
 	}
 }
 
-// Addresses as typed: one per line or by commas, each once, at most 20, no names or other text.
+// Addresses as typed: one per line or by commas, each once, at most 20, no names or other text, a domain name (not an
+// IP address: e-mail to a host of the server's own network through its relay).
 func TestCheckAddresses(t *testing.T) {
 	got, err := mail.CheckAddresses("it@example.com\r\nboss@example.com, IT@example.com\n\n")
 	if err != nil || len(got) != 2 || got[0] != "it@example.com" || got[1] != "boss@example.com" {
@@ -170,7 +181,12 @@ func TestCheckAddresses(t *testing.T) {
 	if got, err := mail.CheckAddresses("  "); err != nil || len(got) != 0 {
 		t.Fatalf("none: %q %v", got, err)
 	}
-	for _, bad := range []string{"jan", "jan@localhost", "<jan@example.com>", "jan@example.com\nx", strings.Repeat("x", 250) + "@example.com"} {
+	if got, err := mail.CheckAddresses("ops@10.example.com"); err != nil || len(got) != 1 {
+		t.Fatalf("a name with digits: %q %v", got, err)
+	}
+	for _, bad := range []string{"jan", "jan@localhost", "<jan@example.com>", "jan@example.com\nx", strings.Repeat("x", 250) + "@example.com",
+		"ops@[10.0.0.5]", "ops@[IPv6:::ffff:10.0.0.5]", "ops@10.0.0.5", `"ops@x"@[192.168.1.1]`,
+		"ops@127.1", "ops@0177.0.0.1", "ops@0x7f.0.0.1", "ops@10.0.0.005", "ops@1.2.3.4.5", "ops@example.0x1"} {
 		if _, err := mail.CheckAddresses(bad); !errors.Is(err, mail.ErrAddress) {
 			t.Errorf("%q taken", bad)
 		}

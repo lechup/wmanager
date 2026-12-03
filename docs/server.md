@@ -203,6 +203,14 @@ when what it is about is right again, its kind is turned off, or its computer is
 that failed is an alert that starts and ends at once. A report that doesn't tell (a part the computer couldn't read)
 leaves an alert open, and a certificate's alert stays the one alert past the certificate's expiry (it ends when the
 certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending.
+
+A report is the computer's own words, so what its alerts can be is bounded: of a computer's drives with low space
+the first 26 by name are an alert each, of its disks not healthy and of its disks worn the first 64 each, of its
+certificates expiring or expired the first 50 by subject; past them one alert of the kind says how many more (the
+panel's health of the computer too). What an alert is of, from a report (a drive's or a disk's name, a certificate's
+subject), and a disk's health are cut to 200 bytes, a cut one ending with `…` and 8 hex digits of the whole one's
+SHA-256, so two cut alike stay two alerts. Each computer's alerts are written in a savepoint of their own: one the
+database refuses is left out of that turn (the server's log names the computer), not the company's others.
 Ended alerts are kept 90 days. The company's page says how many are open, its "Alerts" page lists them and those
 ended in the last 30 days, a computer's page its own; a person sees those of the computers they may see the data of
 ([People's rights](#peoples-rights-in-the-panel)). The company's administrators set which alerts and their
@@ -212,8 +220,12 @@ The alerts are the server's own work, from its database: a hacked server can hid
 **Sending** (13b, decided 2026-12-02: e-mail and webhooks, on an alert's start and end only). After each evaluation
 the server sends each company's new events, together, to:
 
-- **its e-mail addresses** (at most 20, in the company's settings, with a language of the panel's): one e-mail of what
-  started and what ended, with the link to the alerts' page, through the server's SMTP (`WMANAGER_SMTP_*`);
+- **its e-mail addresses** (at most 20, in the company's settings, with a language of the panel's; each with a domain
+  name, not an IP address such as `name@[10.0.0.5]` or a resolver's numeric form such as `name@127.1`, which would
+  make the server's relay deliver to a host of its own network; one kept from before that rule is left out, the
+  others still get the e-mail. Best effort only: a name may still resolve to an inside host, so a relay that must not
+  deliver inside is set so itself): one e-mail of what started and what ended, with the link to the alerts' page, through the server's
+  SMTP (`WMANAGER_SMTP_*`);
 - **its webhooks** (at most 5, `https://` addresses): a POST of JSON, `{"type":"wmanager.alerts","company":{"id",
   "name"},"panel":...,"events":[{"seq","event":"started"|"ended","at","alert":{"id","computer":{"id","name"},"kind",
   "subject","detail","text","started_at","ended_at"}}]}` (a run that failed starts with its `ended_at` set; `seq`
@@ -230,7 +242,7 @@ doesn't stop the e-mail to the others. The page shows the last error as a messag
 and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
 sent.
 E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
-to either (no event), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
+to either (no event; one a minute per company, whether it went through or not), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
 

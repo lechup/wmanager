@@ -1,6 +1,7 @@
 package winagent
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -74,17 +75,62 @@ func PayloadRunning() bool {
 	return true
 }
 
-// Notice starts and ends the restart's notice in the person's session, and reads their choice.
+// Notice starts and ends the restart's notice in the person's session, and reads their choice: the notice's exit code
+// (10 restart now, 11 in 1 hour, 12 in 4 hours, 13 in the next window; Show-RestartNotice.ps1), read through the
+// handle of the process the agent started. Nothing the person may write is read (no file of theirs a SYSTEM agent
+// would open: a link, a huge file, one held open). The process is noted (its id and start, in the agent's folder),
+// so the agent started again finds the notice under way.
 type Notice struct {
 	Dir     string // the agent's folder
 	mu      sync.Mutex
 	process windows.Handle // the notice's, while it runs
-	choice  string         // the choice file, for the notice under way
+	taken   bool           // its choice taken: not again
 }
 
-// noticeDir is the folder of the notice's choice: only the person (with SYSTEM and the administrators) may write it.
-func (n *Notice) noticeDir() string {
-	return filepath.Join(filepath.Dir(n.Dir), "agent-user-run", "notice")
+// The notice's exit codes, by choice.
+var noticeChoices = map[uint32]string{10: agent.ChoiceNow, 11: agent.Choice1h, 12: agent.Choice4h, 13: agent.ChoiceNext}
+
+// noticeRecord is the notice under way, as noted in the agent's folder.
+type noticeRecord struct {
+	PID     uint32 `json:"pid"`
+	Created int64  `json:"created"` // its start, as Windows' FILETIME: an id used again by another process isn't it
+}
+
+func (n *Notice) recordFile() string { return filepath.Join(n.Dir, "notice.json") }
+
+// created is a process's start, as Windows gives it.
+func created(h windows.Handle) (int64, error) {
+	var c, e, k, u windows.Filetime
+	if err := windows.GetProcessTimes(h, &c, &e, &k, &u); err != nil {
+		return 0, err
+	}
+	return int64(c.HighDateTime)<<32 | int64(c.LowDateTime), nil
+}
+
+// found gives the process of the notice under way, the one noted when the agent started it before it started again
+// (caller holds mu): ok false when none is noted; a process noted that is gone is no handle.
+func (n *Notice) found() (ok bool) {
+	if n.process != 0 {
+		return true
+	}
+	b, err := os.ReadFile(n.recordFile())
+	if err != nil {
+		return false
+	}
+	var rec noticeRecord
+	if json.Unmarshal(b, &rec) != nil || rec.PID == 0 {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, rec.PID)
+	if err != nil {
+		return true // noted, gone: no handle (its choice, if any, is lost: the notice is shown again)
+	}
+	if c, err := created(h); err != nil || c != rec.Created {
+		windows.CloseHandle(h)
+		return true
+	}
+	n.process = h
+	return true
 }
 
 // Show starts the notice: the payload's script in Windows PowerShell, with the person's token on their desktop.
@@ -95,24 +141,8 @@ func (n *Notice) Show(nt agent.Notice) error {
 		return err
 	}
 	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil {
-		return fmt.Errorf("the person's account: %w", err)
-	}
-	sid := user.User.Sid.String()
-	base := filepath.Join(filepath.Dir(n.Dir), "agent-user-run")
-	if err := makeDir(base, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"); err != nil {
-		return err
-	}
-	dir := n.noticeDir()
-	// A folder left by another person's notice goes first: one that can't (a file of theirs still open) isn't used
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("the notice's folder from before: %w", err)
-	}
-	if err := makeDir(dir, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;"+sid+")"); err != nil {
-		return err
-	}
-	choice := filepath.Join(dir, "choice.txt")
+	// The choice's folder of an agent before (the person could write it): gone, nothing is read from it
+	os.RemoveAll(filepath.Join(filepath.Dir(n.Dir), "agent-user-run", "notice"))
 	// The payload's own script, in the folder only the administrators write (not the copy's: no group's file)
 	script := filepath.Join(filepath.Dir(filepath.Dir(n.Dir)), "Show-RestartNotice.ps1")
 	if _, err := os.Stat(script); err != nil {
@@ -136,8 +166,7 @@ func (n *Notice) Show(nt agent.Notice) error {
 	block = append(block, 0)
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	args := []string{`"` + ps + `"`, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-		"-File", `"` + script + `"`, "-RestartAt", stamp(nt.RestartAt), "-NextWindow", `"` + stamp(nt.NextWindow) + `"`,
-		"-ChoiceFile", `"` + choice + `"`}
+		"-File", `"` + script + `"`, "-RestartAt", stamp(nt.RestartAt), "-NextWindow", `"` + stamp(nt.NextWindow) + `"`}
 	if !nt.Deadline.IsZero() {
 		args = append(args, "-Deadline", stamp(nt.Deadline))
 	}
@@ -145,47 +174,49 @@ func (n *Notice) Show(nt agent.Notice) error {
 	desktop, _ := windows.UTF16PtrFromString(`winsta0\default`)
 	si := &windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{})), Desktop: desktop,
 		Flags: windows.STARTF_USESHOWWINDOW, ShowWindow: windows.SW_SHOWNORMAL}
-	cwd, _ := windows.UTF16PtrFromString(dir)
+	cwd, _ := windows.UTF16PtrFromString(filepath.Dir(script))
 	var pi windows.ProcessInformation
 	if err := windows.CreateProcessAsUser(token, nil, cmdline, nil, nil, false,
 		windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT, &block[0], cwd, si, &pi); err != nil {
 		return fmt.Errorf("the notice didn't start in the person's session: %w", err)
 	}
 	windows.CloseHandle(pi.Thread)
+	rec := noticeRecord{PID: pi.ProcessId}
+	rec.Created, _ = created(pi.Process)
+	if b, err := json.Marshal(rec); err == nil {
+		os.WriteFile(n.recordFile(), b, 0o600) // in the agent's folder: SYSTEM's and the administrators' only
+	}
 	n.mu.Lock()
-	n.process, n.choice = pi.Process, choice
+	n.process, n.taken = pi.Process, false
 	n.mu.Unlock()
 	return nil
 }
 
-// Choice is the person's choice on the notice, taken once (the file removed).
+// Choice is the person's choice on the notice, taken once: its exit code, once it ended with one.
 func (n *Notice) Choice() (string, bool) {
 	n.mu.Lock()
-	file := n.choice
-	n.mu.Unlock()
-	if file == "" {
-		file = filepath.Join(n.noticeDir(), "choice.txt") // a notice from before the agent started again
-	}
-	b, err := os.ReadFile(file)
-	if err != nil {
+	defer n.mu.Unlock()
+	if !n.found() || n.process == 0 || n.taken {
 		return "", false
 	}
-	os.Remove(file)
-	c := strings.TrimSpace(strings.TrimPrefix(string(b), "\xef\xbb\xbf"))
-	switch c {
-	case agent.ChoiceNow, agent.Choice1h, agent.Choice4h, agent.ChoiceNext:
-		return c, true
+	var code uint32
+	if windows.GetExitCodeProcess(n.process, &code) != nil || code == 259 { // STILL_ACTIVE
+		return "", false
 	}
-	return "", false
+	c, ok := noticeChoices[code]
+	n.taken = ok
+	return c, ok
 }
 
-// Alive says whether the notice started is still there (true when the agent didn't start it: one from before it
-// started again).
+// Alive says whether the notice started is still there (true when none is known: one from an agent that noted none).
 func (n *Notice) Alive() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.process == 0 {
+	if !n.found() {
 		return true
+	}
+	if n.process == 0 {
+		return false // noted, gone
 	}
 	var code uint32
 	return windows.GetExitCodeProcess(n.process, &code) == nil && code == 259 // STILL_ACTIVE
@@ -195,6 +226,8 @@ func (n *Notice) Alive() bool {
 func (n *Notice) End() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.found()
+	os.Remove(n.recordFile())
 	if n.process == 0 {
 		return
 	}
@@ -203,7 +236,7 @@ func (n *Notice) End() {
 		windows.TerminateProcess(n.process, 1)
 	}
 	windows.CloseHandle(n.process)
-	n.process, n.choice = 0, ""
+	n.process, n.taken = 0, false
 }
 
 // Restart restarts the computer at once, its programs closed (the person was told, or nobody is signed in).

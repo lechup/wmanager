@@ -1,14 +1,14 @@
 ﻿# The restart's notice (v1.1, requirement 34; docs/v1.1.md, decided 2026-12-02), started by wmanager-agent in the
 # session of the person signed in, as them (no administrator's rights): a small window on top of the others with the
 # time left and the choices, "Restart now" (which asks to confirm: unsaved work is lost), "In 1 hour" (the default:
-# Enter postpones), "In 4 hours" and "In the next window", written to the file the agent reads, and checks. No choice
-# is the restart, the agent's at its time; the window can be minimized, not closed, and comes back 5 and 1 minutes
+# Enter postpones), "In 4 hours" and "In the next window", given the agent as this script's exit code (10 to 13), which
+# it reads through the process it started, and checks: nothing written that a SYSTEM agent would read. No choice (exit
+# 0) is the restart, the agent's at its time; the window can be minimized, not closed, and comes back 5 and 1 minutes
 # before; with no deadline given (past it), the postponing isn't offered.
 param(
     [Parameter(Mandatory = $true)][string]$RestartAt,   # when the agent restarts the computer (UTC, RFC 3339)
     [string]$Deadline,                                  # until when it may be postponed ("" past the deadline)
     [string]$NextWindow,                                # when the next window starts
-    [Parameter(Mandatory = $true)][string]$ChoiceFile,
     [string]$Lang,
     [switch]$NoWindow                                   # the functions only (the tests)
 )
@@ -38,10 +38,10 @@ function Format-WmWhen {
     return $When.ToString('ddd d MMM, HH:mm', [Globalization.CultureInfo]::CurrentUICulture)
 }
 
-# Tells the agent the choice: one of four words, the file only it reads besides the person.
-function Write-WmChoice {
-    param([Parameter(Mandatory = $true)][string]$File, [Parameter(Mandatory = $true)][ValidateSet('now', '1h', '4h', 'next')][string]$Choice)
-    [IO.File]::WriteAllText($File, $Choice)
+# The exit code that tells the agent a choice (wmanager-agent's noticeChoices).
+function Get-WmChoiceCode {
+    param([Parameter(Mandatory = $true)][ValidateSet('now', '1h', '4h', 'next')][string]$Choice)
+    return @{ 'now' = 10; '1h' = 11; '4h' = 12; 'next' = 13 }[$Choice]
 }
 
 if ($NoWindow) { return }
@@ -101,9 +101,10 @@ function New-WmButton {
 }
 
 $script:chosen = $false
+$script:code = 0   # no choice: the restart at its time
 function Select-WmChoice {
     param([string]$Choice)
-    Write-WmChoice -File $ChoiceFile -Choice $Choice
+    $script:code = Get-WmChoiceCode -Choice $Choice
     $script:chosen = $true
     $form.Close()
 }
@@ -168,3 +169,4 @@ $timer.Add_Tick({
 })
 $timer.Start()
 [Windows.Forms.Application]::Run($form)
+exit $script:code

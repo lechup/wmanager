@@ -1,4 +1,4 @@
-{{define "alert"}}{{if eq .Kind "health"}}{{if eq .HealthKind "activation"}}{{t "health.activation"}}{{else}}{{t (print "health." .HealthKind) .HealthOf .Detail}}{{end}}{{else}}{{t (print "alerts." .Kind) .Subject .Detail}}{{end}}{{end}}<!doctype html>
+{{define "alert"}}{{if eq .Kind "health"}}{{if eq .HealthKind "activation"}}{{t "health.activation"}}{{else}}{{t (print "health." .HealthKind) .HealthOf .Detail}}{{end}}{{else if and (eq .Kind "disk") (not .Subject)}}{{t "alerts.diskmore" .Subject .Detail}}{{else}}{{t (print "alerts." .Kind) .Subject .Detail}}{{end}}{{end}}<!doctype html>
 <html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">

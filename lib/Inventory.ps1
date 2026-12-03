@@ -63,7 +63,7 @@ function Get-WmUserProgramEntries {
 function Get-WmPackageInventory {
     $v = Get-WmChocoVersion
     if (-not $v -or $v -lt [version]'2.0') { throw "no Chocolatey 2 to list the packages (found: $v)" }
-    $map = Get-WmInstalledPackages
+    $map = Get-WmInstalledPackages -Strict   # a failed list is the section's error, not "none installed"
     $out = [ordered]@{}
     foreach ($k in @($map.Keys | Sort-Object)) { $out[$k] = [string]$map[$k] }
     return $out

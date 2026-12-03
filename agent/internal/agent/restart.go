@@ -13,8 +13,10 @@ import (
 // The restart in the maintenance window (v1.1, requirement 34; docs/v1.1.md, decided 2026-12-02): with a state whose
 // maintenance turns it on, a computer that needs a restart (Windows' updates, a program's, a script's) restarts in
 // its window, after a notice to the person signed in, who may postpone it (an hour, four, until the next window)
-// until the deadline; no choice within the notice is the restart; with nobody signed in it restarts at once. At most
-// one restart in each of the window's occurrences, so a restart Windows keeps asking for doesn't loop.
+// until the deadline; no choice within the notice is the restart; with nobody signed in it restarts at once. With a
+// person signed in it doesn't restart unseen: a run under way at the notice's end (the update first), a notice whose
+// end went by unseen (the computer asleep), one closed before its time are followed by a notice again. At most one
+// restart in each of the window's occurrences, so a restart Windows keeps asking for doesn't loop.
 
 // RestartFile is the restart's record in the agent's folder.
 const RestartFile = "restart.json"
@@ -38,15 +40,25 @@ const WindowGrace = 5 * time.Minute
 // written again) keeps its deadline.
 const NeededGrace = time.Hour
 
+// RestartLate is how long after the notice's end the restart may still come: later (the computer asleep, the agent
+// stopped), the notice is shown again first, not restarted unseen.
+const RestartLate = time.Minute
+
 // restartRecord is since when a restart is needed (and since when not, for NeededGrace), until when it is postponed,
-// the notice under way, and the last restart the agent made.
+// the notice under way, a "restart now" waiting for a run, and the last restart the agent made.
 type restartRecord struct {
 	NeededSince    time.Time `json:"needed_since,omitzero"`
 	NotSince       time.Time `json:"not_since,omitzero"`
 	PostponedUntil time.Time `json:"postponed_until,omitzero"`
 	NoticeAt       time.Time `json:"notice_at,omitzero"`  // when the notice began (zero: none under way)
 	RestartAt      time.Time `json:"restart_at,omitzero"` // the notice's end: the restart
-	LastRestart    time.Time `json:"last_restart,omitzero"`
+	// NowAt is when the person chose "restart now" while the payload, a job or an action ran: the restart as soon as
+	// it ends, in that window's occurrence
+	NowAt time.Time `json:"now_at,omitzero"`
+	// AgainAt is when a notice past the deadline was last shown again, one having ended before its time (a
+	// postponement refused, the notice gone): once in each window's occurrence, then the restart is at its time
+	AgainAt     time.Time `json:"again_at,omitzero"`
+	LastRestart time.Time `json:"last_restart,omitzero"`
 }
 
 // Notice is what the notice shows: when the restart comes, until when it may be postponed (zero: past the deadline,
@@ -109,12 +121,12 @@ func (r *Restarter) Step() {
 		switch {
 		case rec.NeededSince.IsZero():
 		case rec.NotSince.IsZero(): // not needed now: forgotten after NeededGrace, unless needed again
-			rec.NoticeAt, rec.RestartAt, rec.NotSince = time.Time{}, time.Time{}, now
+			rec.NoticeAt, rec.RestartAt, rec.NowAt, rec.NotSince = time.Time{}, time.Time{}, time.Time{}, now
 			r.save(rec)
 		case now.Sub(rec.NotSince) >= NeededGrace:
 			r.save(restartRecord{LastRestart: rec.LastRestart})
-		case !rec.NoticeAt.IsZero():
-			rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
+		case !rec.NoticeAt.IsZero() || !rec.NowAt.IsZero():
+			rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
 			r.save(rec)
 		}
 		return
@@ -128,43 +140,91 @@ func (r *Restarter) Step() {
 		r.save(rec)
 	}
 	deadline := rec.NeededSince.Add(time.Duration(m.DeadlineDays) * 24 * time.Hour)
-	_, windowEnd, in := WindowAt(m.Window, now)
+	start, windowEnd, in := WindowAt(m.Window, now)
 
+	if !rec.NowAt.IsZero() { // "restart now" chosen while a run went on: the restart once it ends
+		switch {
+		case !in || rec.NowAt.Before(start): // the window ended first: the next one's notice, not a restart unseen
+			rec.NowAt = time.Time{}
+			r.save(rec)
+			r.Log.Info("the window ended before the run the restart chosen waited for: a notice in the next")
+		case r.busy():
+			return
+		default:
+			r.restart(&rec, now, "restart now, chosen on the notice, after the run it waited for")
+			return
+		}
+	}
 	if !rec.NoticeAt.IsZero() { // the notice under way: the person's choice, or its end
+		switch {
+		case !in: // a notice left from a window gone by (the computer asleep, say): none restarts outside its window
+			r.endNotice(&rec)
+			r.Log.Info("the notice outlived its window: the restart waits for the next")
+			return
+		case now.Sub(rec.RestartAt) > RestartLate: // its end long gone (the computer asleep, the agent stopped)
+			if !now.Before(deadline) && !rec.AgainAt.Before(start) {
+				// Past the deadline, shown again already in this window: no third (a computer put to sleep just before
+				// each notice's end would hold the restart off)
+				if r.busy() {
+					return
+				}
+				r.restart(&rec, now, "past the deadline, its notice shown again already in this window")
+				return
+			}
+			if !now.Before(deadline) {
+				rec.AgainAt = now
+			}
+			r.endNotice(&rec)
+			r.Log.Info("the notice ended a while ago: shown again before the restart")
+			return
+		}
+		refused := false
 		if c, ok := r.Choice(); ok {
 			switch until := r.postponed(c, m, now, deadline); {
+			case c == ChoiceNow && r.busy(): // the update first, then the restart
+				rec.NowAt = now
+				r.endNotice(&rec)
+				r.Log.Info("restart now, chosen on the notice: once the run under way ends")
+				return
 			case c == ChoiceNow:
 				r.restart(&rec, now, "restart now, chosen on the notice")
 				return
 			case !until.IsZero():
-				rec.PostponedUntil, rec.NoticeAt, rec.RestartAt = until, time.Time{}, time.Time{}
-				r.save(rec)
-				r.EndNotice()
+				rec.PostponedUntil = until
+				r.endNotice(&rec)
 				r.Log.Info("the restart postponed on the notice", "choice", c, "until", until)
 				return
-			default:
-				r.Log.Warn("a choice the notice doesn't offer now, left", "choice", c)
+			default: // a postponement that came past the deadline (chosen just before it): its notice closed
+				r.Log.Warn("a postponement past the deadline, refused", "choice", c)
+				refused = true
 			}
 		}
+		gone := now.Before(rec.RestartAt.Add(-5*time.Second)) && r.Alive != nil && !r.Alive()
 		switch {
-		case !in: // a notice left from a window gone by (the computer asleep, say): none restarts outside its window
-			r.EndNotice()
-			rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
-			r.save(rec)
-			r.Log.Info("the notice outlived its window: the restart waits for the next")
-		case now.Before(rec.RestartAt.Add(-5*time.Second)) && r.Alive != nil && !r.Alive() && !deadline.Before(now):
+		case gone && now.Before(deadline):
 			// The notice went without a choice before its time (it failed to show): shown again, not restarted unseen
-			rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
-			r.save(rec)
+			r.endNotice(&rec)
 			r.sayErr("the notice ended before its time without a choice; showing it again")
+		case (gone || refused) && rec.AgainAt.Before(start):
+			// Past the deadline: shown again, without the postponing, not restarted unseen; once in the window, so a
+			// notice closed each time doesn't hold the restart off
+			rec.AgainAt = now
+			r.endNotice(&rec)
+			r.Log.Warn("the notice ended before its time past the deadline; showing it again, without postponing")
 		case !now.Before(rec.RestartAt) && r.busy():
+			// A run under way at its end (the update first): the restart after it, and after a notice again
+			r.endNotice(&rec)
+			r.Log.Info("a run under way at the notice's end: a notice again once it ends")
 		case !now.Before(rec.RestartAt):
 			r.restart(&rec, now, "the notice's time is up")
 		}
 		return
 	}
-	start := windowStart(m.Window, now)
-	if !in || now.Sub(start) < WindowGrace || now.Before(rec.PostponedUntil) || !rec.LastRestart.Before(start) || r.busy() {
+	postponed := rec.PostponedUntil
+	if deadline.Before(postponed) { // a deadline shortened since (a new state's) cuts the postponement too
+		postponed = deadline
+	}
+	if !in || now.Sub(start) < WindowGrace || now.Before(postponed) || !rec.LastRestart.Before(start) || r.busy() {
 		return // outside the window or at its start, postponed, restarted in this one already, the update (a job) running
 	}
 	if !r.SignedIn() {
@@ -172,8 +232,18 @@ func (r *Restarter) Step() {
 		return
 	}
 	n := Notice{RestartAt: now.Add(time.Duration(m.NoticeMinutes) * time.Minute), NextWindow: NextWindow(m.Window, now)}
-	if n.RestartAt.After(windowEnd) {
-		return // the notice wouldn't end in the window: the next one
+	// Its end a minute before the window's at the latest: the step that comes at its end is still in the window
+	if last := windowEnd.Add(-RestartLate); n.RestartAt.After(last) {
+		if now.Before(deadline) {
+			return // the notice wouldn't end in the window: the next one
+		}
+		// Past the deadline: a shorter notice, to the window's end, rather than none (a notice closed each time, its
+		// next not fitting, would hold the restart off window after window); with under a minute for it, at once
+		if last.Sub(now) < time.Minute {
+			r.restart(&rec, now, "past the deadline, the window ending: no time left for a notice")
+			return
+		}
+		n.RestartAt = last
 	}
 	if now.Before(deadline) {
 		n.Deadline = deadline
@@ -193,10 +263,13 @@ func (r *Restarter) Step() {
 	r.Log.Info("the restart's notice shown", "restart_at", n.RestartAt, "deadline", deadline)
 }
 
-// windowStart is the start of the window's occurrence t is in (zero outside).
-func windowStart(w verify.Window, t time.Time) time.Time {
-	s, _, _ := WindowAt(w, t)
-	return s
+// endNotice closes the notice under way and forgets it: the next is shown as a new one.
+func (r *Restarter) endNotice(rec *restartRecord) {
+	if !rec.NoticeAt.IsZero() {
+		r.EndNotice()
+	}
+	rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
+	r.save(*rec)
 }
 
 // busy says whether the payload or a job runs: the restart waits for it.

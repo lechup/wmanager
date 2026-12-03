@@ -970,11 +970,9 @@ func (a *Agent) jobLog(job *verify.Job, lines []string, code *int, why string) {
 
 // waitJobs waits up to d for the jobs running to end (the agent stopping: they are ended, and tell it).
 func (a *Agent) waitJobs(d time.Duration) {
-	if a.jobs == nil {
-		return
-	}
+	j := a.jobsState() // made by the poll's goroutine or the restart's: through the sync.Once only
 	done := make(chan struct{})
-	go func() { a.jobs.wg.Wait(); close(done) }()
+	go func() { j.wg.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(d):
