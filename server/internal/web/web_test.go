@@ -4143,6 +4143,20 @@ func TestAlertsPage(t *testing.T) {
 	if !strings.Contains(owner.last, "Alerts: 0 open") {
 		t.Fatalf("ended: %.3000s", owner.last)
 	}
+
+	// The drives past alerts.MaxDrives: one alert of how many more
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
+		                        VALUES ($1, $2, 'OFFICE-01', 'disk', '', '14', $3)`, acme, pcs[0], seen)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/alerts")
+	if !strings.Contains(owner.last, "More drives with low disk space: 14") ||
+		AlertText("pl", alerts.Alert{Kind: alerts.Disk, Detail: "14"}) != "Kolejne dyski z małą ilością wolnego miejsca: 14" {
+		t.Fatalf("the drives past the most: %.4000s", owner.last)
+	}
 }
 
 // pageMail keeps the e-mail the panel's tests send.

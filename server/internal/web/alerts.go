@@ -51,6 +51,8 @@ func AlertText(lang string, a alerts.Alert) string {
 		return translate(lang, "health.activation")
 	case a.Kind == alerts.Health:
 		return translate(lang, "health."+a.HealthKind(), a.HealthOf(), a.Detail)
+	case a.Kind == alerts.Disk && a.Subject == "": // the drives past alerts.MaxDrives
+		return translate(lang, "alerts.diskmore", a.Subject, a.Detail)
 	}
 	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
 }

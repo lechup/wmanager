@@ -2,6 +2,8 @@ package alerts_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -92,6 +94,45 @@ func TestConditions(t *testing.T) {
 	if !alerts.Known(f, alerts.Defender, "") {
 		t.Error("another antivirus: known")
 	}
+	// Drives past MaxDrives: one condition says how many more; a long name cut (inventory.Bounded), still told of
+	f = report()
+	disks := map[string]any{}
+	for i := range alerts.MaxDrives + 14 {
+		disks[fmt.Sprintf("%02d:", i)] = map[string]any{"free_gb": 1.0, "free_pct": 1.0}
+	}
+	long := strings.Repeat("Z", 300)
+	disks[long] = map[string]any{"free_gb": 1.0, "free_pct": 1.0}
+	f.Now["disks"] = disks
+	var drives []alerts.Condition
+	for _, c := range alerts.Conditions(alerts.Defaults(), f, now) {
+		if c.Kind == alerts.Disk {
+			drives = append(drives, c)
+		}
+	}
+	if len(drives) != alerts.MaxDrives+1 || drives[0].Subject != "00:" || drives[alerts.MaxDrives-1].Subject != fmt.Sprintf("%02d:", alerts.MaxDrives-1) ||
+		drives[alerts.MaxDrives] != (alerts.Condition{alerts.Disk, "", "15"}) {
+		t.Fatalf("the drives: %d %v", len(drives), drives[alerts.MaxDrives:])
+	}
+	disks = map[string]any{long: disks[long]}
+	f.Now["disks"] = disks
+	cut := inventory.Bounded(long)
+	if got := alerts.Conditions(alerts.Defaults(), f, now); !slices.Contains(got, alerts.Condition{alerts.Disk, cut, "1 GB (1 %)"}) ||
+		len(cut) > inventory.MaxName {
+		t.Fatalf("a long name: %v", got)
+	}
+	if !alerts.Known(f, alerts.Disk, cut) || !alerts.Known(f, alerts.Disk, "") || !alerts.Known(f, alerts.Disk, "00:") {
+		t.Error("a long name, the rest, a drive gone: not known")
+	}
+	disks[long] = map[string]any{"free_gb": "1", "free_pct": 1.0}
+	if alerts.Known(f, alerts.Disk, cut) {
+		t.Error("a long name's value of another kind: known")
+	}
+	for _, more := range []string{"diskmore:", "wearmore:", "certificatemore:"} {
+		if alerts.Known(alerts.Facts{Inventory: map[string]any{}, Now: map[string]any{}}, alerts.Health, more) {
+			t.Errorf("%s without its part: known", more)
+		}
+	}
+
 	set := alerts.Defaults()
 	set.Kinds = []string{alerts.Off}
 	if got := alerts.Conditions(set, report(), now); len(got) != 0 {
@@ -415,5 +456,118 @@ func TestCertificateAndRemoved(t *testing.T) {
 	}
 	if _, ended, err := alerts.List(ctx, s, admin, acme, func(c string) bool { return c != "" }, now.Add(-time.Hour), 100); err != nil || len(ended) != 0 {
 		t.Fatalf("a person's: %d %v", len(ended), err)
+	}
+}
+
+// A report's own words can't stop a company's alerts: a certificate's subject of kilobytes (past what a row of an
+// index holds) is cut, and many drives or certificates are the first so many and one alert of how many more; a
+// computer whose alerts the database still refuses is left out, named in the error, the others' kept.
+func TestEvaluateReportsBounded(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pcA, pcB, pcC := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact)
+		                        VALUES ($1, $4, '\x00', 'OFFICE-A', $5), ($2, $4, '\x00', 'BROKEN', $6), ($3, $4, '\x00', 'OFFICE-C', $6)`,
+			pcA, pcB, pcC, acme, now, now.Add(-5*24*time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Random, so that it doesn't compress: 3.5 KB
+	var long strings.Builder
+	for long.WriteString("CN="); long.Len() < 3500; {
+		long.WriteString(rand.Text())
+	}
+	certs := map[string]any{"F0": map[string]any{"subject": long.String(), "not_after": now.Add(10 * 24 * time.Hour).Format(time.RFC3339)}}
+	for i := range inventory.MaxCertificates + 5 {
+		certs[fmt.Sprintf("F%03d", i+1)] = map[string]any{"subject": fmt.Sprintf("CN=host%03d", i),
+			"not_after": now.Add(5 * 24 * time.Hour).Format(time.RFC3339)}
+	}
+	disks := map[string]any{}
+	for i := range alerts.MaxDrives + 4 {
+		disks[fmt.Sprintf("%02d:", i)] = map[string]any{"free_gb": 1, "free_pct": 1}
+	}
+	body, err := json.Marshal(map[string]any{"version": 1, "inventory": map[string]any{"certificates": certs}, "now": map[string]any{"disks": disks}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := inventory.Parse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.Take(ctx, s, computers.Computer{ID: pcA, Company: acme, Name: "x"}, g, now, time.Nanosecond); err != nil {
+		t.Fatal(err)
+	}
+	// Something of one computer's the database refuses
+	su := storetest.Superuser(t, s)
+	if _, err := su.Exec(ctx, `ALTER TABLE alerts ADD CONSTRAINT test_broken CHECK (computer_name <> 'BROKEN')`); err != nil {
+		t.Fatal(err)
+	}
+	all := func(string) bool { return true }
+	open := func() map[string][]alerts.Alert {
+		t.Helper()
+		o, _, err := alerts.List(ctx, s, admin, acme, all, now.Add(-time.Hour), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]alerts.Alert{}
+		for _, a := range o {
+			out[a.ComputerName] = append(out[a.ComputerName], a)
+			if len(a.Subject) > len("certificatemore:")+inventory.MaxName {
+				t.Errorf("a subject of %d bytes", len(a.Subject))
+			}
+		}
+		return out
+	}
+	events := func() (n int) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM alert_events WHERE company_id = $1`, acme).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	err = alerts.Evaluate(ctx, s, now.Add(time.Minute))
+	if err == nil || !strings.Contains(err.Error(), "the computer "+pcB+" left out") || strings.Contains(err.Error(), pcA) {
+		t.Fatalf("BROKEN's error: %v", err)
+	}
+	got := open()
+	count := map[string]int{}
+	for _, a := range got["OFFICE-A"] {
+		if k := a.Kind; k == alerts.Health {
+			count[a.HealthKind()]++
+		} else {
+			count[k]++
+		}
+		if a.Kind == alerts.Disk && a.Subject == "" && a.Detail != "4" || a.Subject == "certificatemore:" && a.Detail != "6" {
+			t.Errorf("how many more: %+v", a)
+		}
+	}
+	if len(got["BROKEN"]) != 0 || len(got["OFFICE-C"]) != 1 || count[alerts.Disk] != alerts.MaxDrives+1 ||
+		count["certificate"] != inventory.MaxCertificates || count["certificatemore"] != 1 {
+		t.Fatalf("open: %d %d %v", len(got["BROKEN"]), len(got["OFFICE-C"]), count)
+	}
+	// The same at the next turn; the computer no longer refused gets its alert
+	n := events()
+	if _, err := su.Exec(ctx, `ALTER TABLE alerts DROP CONSTRAINT test_broken`); err != nil {
+		t.Fatal(err)
+	}
+	if err := alerts.Evaluate(ctx, s, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := open(); len(got["BROKEN"]) != 1 || len(got["OFFICE-A"]) != alerts.MaxDrives+1+inventory.MaxCertificates+1 || events() != n+1 {
+		t.Fatalf("again: %d %d %d", len(got["BROKEN"]), len(got["OFFICE-A"]), events()-n)
 	}
 }

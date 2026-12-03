@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,12 @@ const Keep = 90 * 24 * time.Hour
 // RunsWithin is how far back a run that failed is looked for: one older is no news, and one each evaluation found
 // already has its alert.
 const RunsWithin = 24 * time.Hour
+
+// MaxDrives is the most drives with low space that are an alert each, a computer's first by their names: a report is
+// the computer's own, and thousands of drives in it would only bury the other alerts. Past them, one alert of the
+// kind with no subject says how many more (the hardware's health has its own, inventory.MaxDisks and
+// inventory.MaxCertificates).
+const MaxDrives = 26
 
 // Facts are what the server knows of one computer for its alerts.
 type Facts struct {
@@ -54,9 +61,24 @@ func section(m map[string]any, name string) map[string]any {
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
+// drives are the report's drives by their names as an alert's subject (inventory.Bounded), and whether it has them
+// (its "now" part's disks).
+func drives(f Facts) (map[string]map[string]any, bool) {
+	disks, ok := f.Now["disks"].(map[string]any)
+	if !ok || disks == nil {
+		return nil, false
+	}
+	out := make(map[string]map[string]any, len(disks))
+	for name, v := range disks {
+		d, _ := v.(map[string]any)
+		out[inventory.Bounded(name)] = d
+	}
+	return out, true
+}
+
 // Conditions are what is wrong with the computer now, of the kinds on, by the settings' thresholds. A report's values
 // are the computer's own words, so none is taken to be of the kind it should be: a value of another kind is nothing
-// wrong.
+// wrong; and a subject from them is inventory.Bounded, at most so many of a kind (MaxDrives).
 func Conditions(s Settings, f Facts, now time.Time) []Condition {
 	var out []Condition
 	if s.On(Off) && now.Sub(f.LastContact) >= days(s.OffDays) {
@@ -66,19 +88,20 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 		return out
 	}
 	if s.On(Disk) {
-		for _, drive := range slices.Sorted(func(yield func(string) bool) {
-			for k := range section(f.Now, "disks") {
-				if !yield(k) {
-					return
-				}
-			}
-		}) {
-			d, _ := section(f.Now, "disks")[drive].(map[string]any)
+		low := 0
+		ds, _ := drives(f)
+		for _, drive := range slices.Sorted(maps.Keys(ds)) {
+			d := ds[drive]
 			pct, ok1 := number(d["free_pct"])
 			gb, ok2 := number(d["free_gb"])
 			if ok1 && ok2 && pct < float64(s.DiskPct) && gb < float64(s.DiskGB) {
-				out = append(out, Condition{Disk, drive, fmt.Sprintf("%s GB (%s %%)", num(gb), num(pct))})
+				if low++; low <= MaxDrives {
+					out = append(out, Condition{Disk, drive, fmt.Sprintf("%s GB (%s %%)", num(gb), num(pct))})
+				}
 			}
+		}
+		if low > MaxDrives {
+			out = append(out, Condition{Disk, "", strconv.Itoa(low - MaxDrives)})
 		}
 	}
 	if pending, _ := section(f.Inventory, "updates")["reboot_pending"].(bool); s.On(Restart) && pending && !f.PendingSince.IsZero() {
@@ -108,7 +131,8 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 // Known says whether the facts tell whether the condition of an alert of the kind and subject holds: a part the
 // newest report lacks (one the computer couldn't read: its "now" part isn't kept from before) or a value of another
 // kind tells nothing, and the alert stays open rather than end and start again with the next report. A drive or a
-// disk the report no longer has is gone: its alert ends.
+// disk the report no longer has is gone: its alert ends; so does the alert of the drives past MaxDrives when they
+// are no more.
 func Known(f Facts, kind, subject string) bool {
 	has := func(m map[string]any, name string) (map[string]any, bool) {
 		v, ok := m[name].(map[string]any)
@@ -122,17 +146,16 @@ func Known(f Facts, kind, subject string) bool {
 	}
 	switch kind {
 	case Disk:
-		disks, ok := has(f.Now, "disks")
+		ds, ok := drives(f)
 		if !ok {
 			return false
 		}
-		d, there := disks[subject]
+		d, there := ds[subject]
 		if !there {
 			return true
 		}
-		m, _ := d.(map[string]any)
-		_, ok1 := number(m["free_pct"])
-		_, ok2 := number(m["free_gb"])
+		_, ok1 := number(d["free_pct"])
+		_, ok2 := number(d["free_gb"])
 		return ok1 && ok2
 	case Restart:
 		_, ok := section(f.Inventory, "updates")["reboot_pending"].(bool)
@@ -147,15 +170,15 @@ func Known(f Facts, kind, subject string) bool {
 	case Health:
 		var ok bool
 		switch k, _, _ := strings.Cut(subject, ":"); k {
-		case "wear":
+		case "wear", "wearmore":
 			_, ok = has(f.Now, "physical_disks")
 		case "battery":
 			_, ok = has(f.Now, "battery")
-		case "disk":
+		case "disk", "diskmore":
 			_, ok = has(f.Inventory, "physical_disks")
 		case "activation":
 			_, ok = section(f.Inventory, "activation")["licensed"].(bool)
-		case "certificate", "expired":
+		case "certificate", "expired", "certificatemore":
 			_, ok = has(f.Inventory, "certificates")
 		default:
 			ok = true
@@ -212,9 +235,12 @@ type key struct{ computer, kind, subject string }
 // open, an open alert ends when its condition is gone (not when the newest report doesn't tell, Known), its kind is
 // turned off or its computer removed, and each run that failed since the company's alerts are evaluated gets its
 // alert, ended at once; each start and end an event. Ended alerts older than Keep go. One server evaluates a company
-// at a time.
+// at a time. A computer whose alerts the database refuses (its report's doing) is left out, the others' kept: its
+// error is returned, naming it.
 func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now time.Time) error {
-	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+	var failed []error
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		failed = nil
 		var locked bool
 		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtext('wmanager.alerts'), hashtext($1))`, companyID).
 			Scan(&locked); err != nil || !locked {
@@ -284,7 +310,7 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 
 		// The open alerts: those whose condition is gone end, those the report doesn't tell of stay
 		open := map[key]bool{}
-		var gone []int64
+		gone := map[string][]int64{} // by computer ("" those of computers removed)
 		rows, err = tx.Query(ctx, `SELECT id, coalesce(computer_id, ''), kind, subject FROM alerts
 		                           WHERE company_id = $1 AND ended_at IS NULL AND kind <> ALL($2)`, companyID, []string{Job, Action})
 		if err != nil {
@@ -304,42 +330,62 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			if wanted || there && set.On(k.kind) && !Known(f, k.kind, subject) {
 				open[k] = true
 			} else {
-				gone = append(gone, id)
+				gone[k.computer] = append(gone[k.computer], id)
 			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if len(gone) > 0 {
-			if _, err := tx.Exec(ctx, `
-				WITH e AS (UPDATE alerts SET ended_at = $2 WHERE company_id = $1 AND id = ANY($3) AND ended_at IS NULL RETURNING id)
-				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, true, $2 FROM e ORDER BY id`,
-				companyID, now, gone); err != nil {
-				return err
+
+		// The new ones start, in a steady order
+		starts := map[string][]key{}
+		for k := range want {
+			if !open[k] {
+				starts[k.computer] = append(starts[k.computer], k)
 			}
 		}
 
-		// The new ones start, in a steady order
-		var starts []key
-		for k := range want {
-			if !open[k] {
-				starts = append(starts, k)
-			}
+		// Each computer's ends and starts in a savepoint of its own, computer by computer: what one computer's data
+		// makes the database refuse leaves out that computer (named in the error), not the whole company's turn
+		changed := map[string]bool{}
+		for c := range gone {
+			changed[c] = true
 		}
-		slices.SortFunc(starts, func(a, b key) int {
-			return cmp.Or(strings.Compare(a.computer, b.computer), slices.Index(Kinds, a.kind)-slices.Index(Kinds, b.kind),
-				strings.Compare(a.subject, b.subject))
-		})
-		for _, k := range starts {
-			c := want[k]
-			if _, err := tx.Exec(ctx, `
-				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
-				           VALUES ($1, $2, $3, $4, $5, $6, $7)
-				           ON CONFLICT (company_id, computer_id, kind, subject) WHERE ended_at IS NULL DO NOTHING RETURNING id)
-				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $7 FROM a`,
-				companyID, k.computer, names[k.computer], c.Kind, c.Subject, c.Detail, now); err != nil {
-				return err
+		for c := range starts {
+			changed[c] = true
+		}
+		for _, computer := range slices.Sorted(maps.Keys(changed)) {
+			ks := starts[computer]
+			slices.SortFunc(ks, func(a, b key) int {
+				return cmp.Or(slices.Index(Kinds, a.kind)-slices.Index(Kinds, b.kind), strings.Compare(a.subject, b.subject))
+			})
+			if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error {
+				if len(gone[computer]) > 0 {
+					if _, err := tx.Exec(ctx, `
+						WITH e AS (UPDATE alerts SET ended_at = $2 WHERE company_id = $1 AND id = ANY($3) AND ended_at IS NULL RETURNING id)
+						INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, true, $2 FROM e ORDER BY id`,
+						companyID, now, gone[computer]); err != nil {
+						return err
+					}
+				}
+				for _, k := range ks {
+					c := want[k]
+					if _, err := tx.Exec(ctx, `
+						WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
+						           VALUES ($1, $2, $3, $4, $5, $6, $7)
+						           ON CONFLICT (company_id, computer_id, kind, subject) WHERE ended_at IS NULL DO NOTHING RETURNING id)
+						INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $7 FROM a`,
+						companyID, k.computer, names[k.computer], c.Kind, c.Subject, c.Detail, now); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				if ctx.Err() != nil {
+					return err
+				}
+				failed = append(failed, fmt.Errorf("the computer %s left out: %w", cmp.Or(computer, "(removed)"), err))
 			}
 		}
 
@@ -383,6 +429,10 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		_, err = tx.Exec(ctx, `DELETE FROM alerts WHERE company_id = $1 AND ended_at < $2`, companyID, now.Add(-Keep))
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return errors.Join(failed...)
 }
 
 // Loop evaluates the alerts every so often until ctx ends, then sends the events (send: nil for none); what failed is
