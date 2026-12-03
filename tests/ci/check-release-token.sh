@@ -21,6 +21,8 @@ for m in /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libso
     [[ -f $m ]] && { module=$m; break; }
 done
 if [[ -z $module ]] || ! command -v softhsm2-util > /dev/null || ! command -v script > /dev/null; then
+    # In CI it must run (the workflow installs SoftHSM): a skip there would leave the token's path untried, unseen
+    [[ -n ${CI:-} ]] && { echo "FAIL  a key on a token: SoftHSM or script missing in CI"; exit 1; }
     echo "skip  a key on a token (no SoftHSM here)"
     exit 0
 fi
@@ -43,7 +45,7 @@ rm -f "$work/key.pem" "$work/key8.pem"
 
 out=$work/signed
 printf '%s\n' "$pin" | WMANAGER_RELEASE_CERT=$work/cert.pem WMANAGER_RELEASE_KEY='pkcs11:token=release;object=release;type=private' \
-    WMANAGER_RELEASE_PKCS11_MODULE=$module script -qec "$root/tools/sign-release.sh $tag $unsigned $out" /dev/null \
+    WMANAGER_RELEASE_PKCS11_MODULE=$module script -qec "$(printf '%q ' "$root/tools/sign-release.sh" "$tag" "$unsigned" "$out")" /dev/null \
     > "$work/sign.txt" 2>&1 || true
 if grep -q "checkrelease: SHA256SUMS signed by the release certificate" "$work/sign.txt"; then
     ok "a key on a token: SHA256SUMS signed, checked as the agent will"

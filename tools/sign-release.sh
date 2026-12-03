@@ -90,7 +90,7 @@ if [[ -n $token ]] || grep -q ENCRYPTED "$key"; then
     pass=$work/pass
     what="The release key's passphrase"
     [[ -n $token ]] && what="The token's PIN"
-    read -rsp "$what: " p </dev/tty; echo
+    IFS= read -rsp "$what: " p </dev/tty; echo   # as typed: spaces at its ends kept
     (umask 077; printf '%s' "$p" > "$pass")
     unset p
     readpass=(-readpass "$pass") passin=(-passin "file:$pass")
@@ -98,8 +98,10 @@ fi
 if [[ -n $token ]]; then
     sep='?'
     [[ $key == *'?'* ]] && sep='&'
+    # The PIN file's path in the URI, every byte percent-encoded (a ; & ? or % of TMPDIR's would split or change it)
+    enc=$(printf '%s' "$pass" | od -An -tx1 -v | tr -d ' \n' | sed 's/../%&/g')
     signcode=(-pkcs11module "$token" -key "$key")
-    signsums=(-provider pkcs11 -provider default -sign "$key${sep}pin-source=file:$pass")
+    signsums=(-provider pkcs11 -provider default -sign "$key${sep}pin-source=file:$enc")
     passin=()
     export PKCS11_PROVIDER_MODULE=$token
 fi
@@ -125,6 +127,7 @@ fi
 (cd "$out" && sha256sum "${files[@]}" release-certificate.cer "${extra[@]}" > SHA256SUMS)
 openssl dgst -sha256 "${signsums[@]}" "${passin[@]}" -out "$out/SHA256SUMS.sig" "$out/SHA256SUMS" ||
     die "couldn't sign SHA256SUMS"
+if [[ -n ${pass:-} ]]; then rm -f "$pass"; fi   # the passphrase or PIN no longer needed
 # What the agent and wmanager-sign will check, checked here first
 (cd "$root" && go run ./tools/checkrelease "$out") || die "the signed release doesn't check"
 echo "Signed: $out (the release certificate's SHA-256: $(sha256sum < "$out/release-certificate.cer" | cut -d' ' -f1))"
