@@ -2,6 +2,7 @@ package winagent
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -166,17 +167,98 @@ func (n *Notice) Choice() (string, bool) {
 	if file == "" {
 		file = filepath.Join(n.noticeDir(), "choice.txt") // a notice from before the agent started again
 	}
-	b, err := os.ReadFile(file)
+	b, err := takeFile(filepath.Dir(n.noticeDir()), file, maxChoice)
 	if err != nil {
 		return "", false
 	}
-	os.Remove(file)
 	c := strings.TrimSpace(strings.TrimPrefix(string(b), "\xef\xbb\xbf"))
 	switch c {
 	case agent.ChoiceNow, agent.Choice1h, agent.Choice4h, agent.ChoiceNext:
 		return c, true
 	}
 	return "", false
+}
+
+// maxChoice is the most of the choice's file read: one of four words (what follows isn't a choice anyway).
+const maxChoice = 64
+
+// takeFile reads at most limit bytes of a file in a folder the person may change, and removes it. Only a plain file at
+// its very place under base (a folder only SYSTEM and the administrators may change) is read: opened without
+// following a link (a symbolic link to another host would make the computer's account sign in there), through no
+// folder that is one (a junction to elsewhere: a file there read and removed as SYSTEM), and never read whole (a huge
+// file would take the agent's memory, again at each start). What is at its place is removed by the handle checked,
+// not by its path again (a link itself, not where it leads); what is elsewhere is left.
+func takeFile(base, file string, limit int64) ([]byte, error) {
+	rel, err := filepath.Rel(base, file)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return nil, fmt.Errorf("%s is not under %s", file, base)
+	}
+	p, err := windows.UTF16PtrFromString(file)
+	if err != nil {
+		return nil, err
+	}
+	// Not shared for writing: one being written isn't read half-written, it is taken at the next look
+	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.DELETE, windows.FILE_SHARE_READ, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(h), file)
+	defer f.Close()
+	want, err := finalPathOf(base)
+	if err != nil {
+		return nil, err
+	}
+	got, err := finalPath(h)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(got, want+`\`+rel) {
+		return nil, fmt.Errorf("%s leads elsewhere (%s): not taken", file, got)
+	}
+	defer func() { // taken once: removed when the handle closes
+		del := byte(1)
+		windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &del, 1)
+	}()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return nil, err
+	}
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		return nil, fmt.Errorf("%s is not a plain file (attributes %#x): not read", file, info.FileAttributes)
+	}
+	return io.ReadAll(io.LimitReader(f, limit))
+}
+
+// finalPathOf is where a folder really is, its links followed (\\?\C:\...).
+func finalPathOf(dir string) (string, error) {
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return "", err
+	}
+	h, err := windows.CreateFile(p, windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", dir, err)
+	}
+	defer windows.CloseHandle(h)
+	return finalPath(h)
+}
+
+// finalPath is where a handle's file really is: its normalized path with the drive's letter (\\?\C:\...).
+func finalPath(h windows.Handle) (string, error) {
+	buf := make([]uint16, windows.MAX_PATH)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0) // FILE_NAME_NORMALIZED, VOLUME_NAME_DOS
+		if err != nil {
+			return "", err
+		}
+		if n < uint32(len(buf)) {
+			return windows.UTF16ToString(buf[:n]), nil
+		}
+		buf = make([]uint16, n) // too small: n is what it needs
+	}
 }
 
 // Alive says whether the notice started is still there (true when the agent didn't start it: one from before it
