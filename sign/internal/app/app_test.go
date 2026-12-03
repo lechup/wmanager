@@ -34,6 +34,7 @@ type person struct {
 	skew    time.Duration
 	secrets []string
 	out     bytes.Buffer
+	errs    bytes.Buffer // what a command says beside its output (App.Err)
 	// releases is where the person's wmanager-sign fetches a release's signed SHA256SUMS (a test's https server)
 	releases     string
 	releasesHTTP *http.Client
@@ -48,7 +49,9 @@ type person struct {
 	rewriteFile  func(content []byte) []byte
 	rewriteAudit func(after string, entries [][]byte) [][]byte
 	rewriteJob   func(job *verify.Signed)
-	alias        [2]string
+	// rewriteWireGuard changes its answers to GET .../wireguard.
+	rewriteWireGuard func(keys []api.WireGuardKey) []api.WireGuardKey
+	alias            [2]string
 	// lose loses the server's answers to POSTs, after the server has them; drop loses the POSTs themselves.
 	lose, drop bool
 	// refuse answers POSTs with a refusal: after the server has taken them, or (refuseOnly) without passing them on.
@@ -146,6 +149,15 @@ func (l lying) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		l.p.rewriteJob(&j)
 		out = j
+	case l.p.rewriteWireGuard != nil && strings.HasSuffix(r.URL.Path, "/wireguard"):
+		var wg struct {
+			Keys []api.WireGuardKey `json:"keys"`
+		}
+		if err := json.UnmarshalRead(resp.Body, &wg); err != nil {
+			return nil, err
+		}
+		wg.Keys = l.p.rewriteWireGuard(wg.Keys)
+		out = wg
 	case l.p.rewriteFile != nil && strings.Contains(r.URL.Path, "/files/"):
 		var f struct {
 			Content []byte `json:"content"`
@@ -170,10 +182,12 @@ func (l lying) RoundTrip(r *http.Request) (*http.Response, error) {
 func (p *person) run(input string, args ...string) (string, error) {
 	p.t.Helper()
 	p.out.Reset()
+	p.errs.Reset()
 	a := &App{
 		Home: p.home,
 		In:   bufio.NewReader(strings.NewReader(input)),
 		Out:  &p.out,
+		Err:  &p.errs,
 		ReadSecret: func(prompt string) (string, error) {
 			if len(p.secrets) == 0 {
 				return "", errors.New("no secret to type")
@@ -194,7 +208,7 @@ func (p *person) run(input string, args ...string) (string, error) {
 	}
 	err := a.Run(context.Background(), args)
 	if testing.Verbose() {
-		p.t.Logf("$ wmanager-sign %s\n%s(err: %v)", strings.Join(args, " "), p.out.String(), err)
+		p.t.Logf("$ wmanager-sign %s\n%s%s(err: %v)", strings.Join(args, " "), p.out.String(), p.errs.String(), err)
 	}
 	return p.out.String(), err
 }

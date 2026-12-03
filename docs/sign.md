@@ -3,7 +3,8 @@
 > The signer of wmanager v1 ([Architecture](architecture.md#wmanager-sign)): it connects to the server, makes and
 > registers signing keys, keeps and signs each company's chain of admin lists, and signs its states, single jobs and
 > stops, and new values of its secrets, and adds files from your own disk; it checks the companies' audit logs and
-> the versions a state names, and updates itself. On Windows it signs with
+> the versions a state names, prints the VPN server's WireGuard peers with the computers' keys checked, and updates
+> itself. On Windows it signs with
 > Windows Hello or a security key through Windows' own dialog (stage 2c; tried on Windows Hello, not yet with a
 > real security key).
 
@@ -213,6 +214,54 @@ The script (2 lines):
   wmanager-sign secret set Acme WifiOffice
   ```
 
+## WireGuard keys
+
+The library's `vpn-wireguard` (v1.1) has each computer make its own WireGuard key; its public key goes on the
+company's VPN server. It reaches you through the server, which could show a key of its own in a computer's place, so
+the computer signs it with its own key and the time, again at least once in 20 hours (decided 2026-12-03;
+[WireGuard keys](agent.md#wireguard-keys)). Take the keys for the VPN server from here, not from the panel:
+
+```bash
+wmanager-sign wireguard Acme > acme-peers.conf
+```
+
+The server gives them to the company's administrators only. It brings the company's chain and state up to the
+server's, as the other commands do (refusing without a state verified here, or with one signed by an administrator
+removed since), and fetches the keys the computers gave. A key counts only when the computer's public key the server
+gives with it hashes to the computer's id, the state verified here lists that computer, the key is ECDSA P-256, its
+signature of the tunnel's name, the key and the time checks, and that time is within the last 7 days (and no more than
+5 minutes after this computer's clock). Then, for each group's copy of `vpn-wireguard` in that state
+(`groups/<group>/scripts/`, its content checked against its hash), it prints a section for the VPN server's
+configuration, its tunnel and addresses from the copy's settings (`$Name`, `$Addresses`, as the library writes them):
+
+```
+# Acme · group office · tunnel office · state 12 signed 2026-12-03 09:12 by Anna
+# PC-03: no address in the copy's Addresses (add it there); its public key: TrMvSoP4jYQlY6RIzBgbssQqY3vxI2Pi+y71lOWWXX0=
+# PC-04: no key of this tunnel signed by the computer yet (it makes it at the item's first run and gives it with its inventory)
+
+[Peer]
+# PC-01 · key signed 2026-12-03 10:00
+PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+AllowedIPs = 10.8.0.2/32
+```
+
+- Each computer of the group in the state (its default groups too), found in `Addresses` by its name in the state,
+  regardless of case. The computer finds itself there by that name first (`WMANAGER_COMPUTER_NAME`), then by its
+  Windows names; `wmanager-sign` and the panel go by the state's name only, so write the list with the state's names.
+  Each of its addresses is its own on the VPN server (`/32`, `/128`), whatever network its interface takes with it.
+- A computer with a key but no address, one without a key yet, and one whose key isn't printed are comments. A key
+  isn't printed when it doesn't check (the server changed it, another computer's key signed it, the computer's key
+  the server gives isn't the computer's, or the computer isn't in the state), was signed more than 7 days ago (a
+  computer off that long; it signs it again within a day once it is on), when the server gives two of one tunnel, or
+  when two computers signed the same key (one's disk copied from the other's: which of them it lets in isn't known):
+  a warning says which and why, on the error output. So does a copy whose settings don't read as the library writes
+  them.
+- The section names the state it was taken from, its serial and when it was signed, and each peer when its computer
+  signed its key: a hacked server can hide a newer state from you, or give a key the computer had before a new one,
+  signed within the 7 days ([What a hacked server can and can't do](architecture.md#what-a-hacked-server-can-and-cant-do)).
+- Only the configuration goes to the standard output: what the chain and the state bring, and the warnings, go to
+  the error output.
+
 ## Files from your own disk
 
 A file that isn't text (an installer, a driver) can't be shown, so it is never signed from the panel. Add it from
@@ -276,6 +325,8 @@ wmanager-sign audit accept Acme
 - **A state it can't show whole**, another state with the serial it holds (an alarm), and a newer one not signed
   by a key of the newest admin list.
 - **A synced passkey**, and a key made without your PIN (or fingerprint) and touch.
+- **A computer's WireGuard key it didn't sign**, or signed more than 7 days ago, as a peer for the VPN server
+  ([WireGuard keys](#wireguard-keys)).
 
 ## What it keeps
 

@@ -825,6 +825,7 @@
  "vpn.publickey": "Its public key",
  "vpn.address": "Its address in the tunnel",
  "vpn.nokey": "none yet: the computer makes it at the first run, its inventory brings it",
+ "vpn.keysnote": "The public keys are shown here as the server says them. For the VPN server, take them from wmanager-sign wireguard <company>: it prints only the keys each computer signed with its own key, with the addresses as signed.",
  "vpn.nocomputers": "No computer of the state is in this group yet.",
  "vpn.files": "Files (.ovpn) come from this group's folder; the package an item needs (wireguard, openvpn) is added to the group's list when no list names it.",
  "vpn.invalid": "%[1]s isn't valid: see what the field takes.",

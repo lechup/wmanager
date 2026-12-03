@@ -4815,7 +4815,8 @@ func TestVpnPage(t *testing.T) {
 	exec(`INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors) VALUES
 		($1, $2, now(), now(), '{"wireguard": {"office": "eiK3k3OOUl24+cHR1wuXLZW+aZtRp19rV/vhpTGGuDo="}}', '{}', '{}')`, a, acme)
 	owner.get(base + "/vpn?group=office&item=vpn-wireguard")
-	if !strings.Contains(owner.last, "<code>PC-01</code>") || !strings.Contains(owner.last, "eiK3k3OOUl24&#43;cHR1wuXLZW&#43;aZtRp19rV/vhpTGGuDo=") {
+	if !strings.Contains(owner.last, "<code>PC-01</code>") || !strings.Contains(owner.last, "eiK3k3OOUl24&#43;cHR1wuXLZW&#43;aZtRp19rV/vhpTGGuDo=") ||
+		!strings.Contains(owner.last, "take them from wmanager-sign wireguard &lt;company&gt;") {
 		t.Fatalf("the computers: %.5000s", owner.last)
 	}
 	wg := url.Values{"item": {"vpn-wireguard"}, "Name": {"office"}, "PeerPublicKey": {"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="},
@@ -4915,6 +4916,11 @@ func TestVpnChecks(t *testing.T) {
 	v["Addresses"] = "PC-02=10.8.0.99/32;X=10.8.0.5/32 x"
 	if setting, _ := checkVpn(wg, v, nil, nil); setting != "Addresses" {
 		t.Fatalf("a crafted name: %s", setting)
+	}
+	v = maps.Clone(base)
+	v["PeerPublicKey"] = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dh=" // base64 wg doesn't take: bits past the key's
+	if setting, _ := checkVpn(wg, v, nil, nil); setting != "PeerPublicKey" {
+		t.Fatalf("a key not in canonical base64: %s", setting)
 	}
 	for _, c := range []struct {
 		text, mode string

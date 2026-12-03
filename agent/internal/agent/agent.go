@@ -155,6 +155,11 @@ type Agent struct {
 	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
 	releaseFor string
 	releaseAt  time.Time
+	// wireguard is the keys of the computer's WireGuard tunnels, by tunnel, in the newest report (nil: none read since
+	// the agent started), wireguardRead that report's time; wireguardGiven those given the server signed (nil: none
+	// yet), at wireguardAt
+	wireguard, wireguardGiven  map[string]string
+	wireguardRead, wireguardAt time.Time
 
 	shipAt   time.Time  // when the outbox was last given the server
 	reported time.Time  // the time of the inventory last given the server (its file's)

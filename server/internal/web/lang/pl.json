@@ -825,6 +825,7 @@
  "vpn.publickey": "Jego klucz publiczny",
  "vpn.address": "Jego adres w tunelu",
  "vpn.nokey": "jeszcze brak: komputer tworzy go przy pierwszym przebiegu, a inwentarz go przynosi",
+ "vpn.keysnote": "Klucze publiczne są tu pokazane tak, jak podaje je serwer. Do serwera VPN weź je z wmanager-sign wireguard <company>: wypisuje tylko klucze, które każdy komputer podpisał własnym kluczem, z adresami tak, jak zostały podpisane.",
  "vpn.nocomputers": "Żaden komputer stanu nie jest jeszcze w tej grupie.",
  "vpn.files": "Pliki (.ovpn) pochodzą z folderu tej grupy; pakiet, którego wymaga element (wireguard, openvpn), jest dopisywany do listy grupy, gdy żadna lista go nie podaje.",
  "vpn.invalid": "%[1]s ma niepoprawną wartość: zobacz, co przyjmuje pole.",

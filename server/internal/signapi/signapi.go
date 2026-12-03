@@ -22,6 +22,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -91,6 +92,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/jobs", a.authed(a.company(a.jobs)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/jobs/{job}", a.authed(a.company(a.job)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/audit", a.authed(a.company(a.auditAfter)))
+	mux.HandleFunc("GET "+Prefix+"companies/{company}/wireguard", a.authed(a.company(a.wireguard)))
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "cross-origin request")
@@ -545,6 +547,20 @@ func (a *API) auditAfter(w http.ResponseWriter, r *http.Request, account string)
 	out(w, http.StatusOK, struct {
 		Entries [][]byte `json:"entries"`
 	}{entries})
+}
+
+// wireguard is the public keys of the company's computers' WireGuard tunnels, each as the computer signed it, with
+// the computer's public key (decided 2026-12-03), for its administrators: wmanager-sign checks them against its
+// signed state, not the server.
+func (a *API) wireguard(w http.ResponseWriter, r *http.Request, account string) {
+	keys, err := inventory.SignedWireGuardKeys(r.Context(), a.Store, account, r.PathValue("company"))
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	out(w, http.StatusOK, struct {
+		Keys []inventory.SignedWireGuardKey `json:"keys"`
+	}{keys})
 }
 
 var jobIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)

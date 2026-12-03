@@ -825,6 +825,7 @@
  "vpn.publickey": "Cheia sa publică",
  "vpn.address": "Adresa sa în tunel",
  "vpn.nokey": "încă niciuna: calculatorul o creează la prima rulare, inventarul său o aduce",
+ "vpn.keysnote": "Cheile publice sunt arătate aici așa cum le dă serverul. Pentru serverul VPN, luați-le din wmanager-sign wireguard <company>: afișează doar cheile pe care fiecare calculator le-a semnat cu propria cheie, cu adresele așa cum sunt semnate.",
  "vpn.nocomputers": "Niciun calculator al stării nu este încă în acest grup.",
  "vpn.files": "Fișierele (.ovpn) vin din folderul acestui grup; pachetul de care are nevoie un element (wireguard, openvpn) este adăugat în lista grupului când nicio listă nu îl numește.",
  "vpn.invalid": "%[1]s nu este valid: vedeți ce acceptă câmpul.",
