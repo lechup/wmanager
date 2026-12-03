@@ -42,7 +42,7 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   script done as it was); it doesn't run for the same content again. Exit code `0` = done, `3010` = done and the
   computer needs a restart (the user gets the notification), `75` = not now (v1.1, decided 2026-12-03: nothing to do
   on this computer yet, as `wifi` on a computer without a Wi-Fi adapter; neither done nor an error, tried again at
-  the next run, the hourly one too), anything else, an exception or the time limit (the state's
+  the next run, the hourly one too, whose tries of an unchanged one are told only in the computer's own log), anything else, an exception or the time limit (the state's
   `script_timeout_minutes`, 15 by default) = error: the hourly task and the scheduled update try a failed script
   again after 20 hours (at once if its content changes, or a secret's value it names). A failed script doesn't stop the scripts after it. Output
   goes to the log (and, through the server, to Loki). Debloat repeats with every scheduled update while a script
@@ -108,7 +108,9 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   anything else is an error in the log (`logs\events-YYYY-MM-DD.log`, and Loki with `job="events"`).
 - **For both scripts and jobs:** the working folder is the system TEMP. Use `$PSScriptRoot` or `WMANAGER_GROUP_DIR`
   (the group's folder) for the group's files; other variables: `WMANAGER_GROUP`, `WMANAGER_COMPUTER`,
-  `WMANAGER_SCRIPT` (its path in the state, e.g. `groups/office/scripts/10-wifi-office.ps1`, v1.1) and
+  `WMANAGER_SCRIPT` (its path in the state, e.g. `groups/office/scripts/10-wifi-office.ps1`, v1.1),
+  `WMANAGER_COMPUTER_NAME` (the computer's name in the state, as the panel lists it: `WMANAGER_COMPUTER` is Windows'
+  own, cut to 15 characters; v1.1) and
   `WMANAGER_JOB` for jobs. The group folders are replaced with every new state, so don't run programs or services
   from them: copy what has to stay (e.g. an agent) elsewhere first. The panel saves scripts as UTF-8 with BOM (5.1
   garbles letters outside ASCII otherwise). A file that isn't text (an installer, a driver) is added with

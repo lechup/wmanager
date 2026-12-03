@@ -381,6 +381,7 @@ Describe 'scripts and jobs that run as the user' {
         $script:WmUserRunDir = Join-Path $TestDrive 'user-run'
         $script:WmScriptsState = Join-Path $TestDrive 'scripts-done.txt'
         $script:WmScriptsFailed = Join-Path $TestDrive 'scripts-failed.txt'
+        $script:WmScriptsNotNow = Join-Path $TestDrive 'scripts-not-now.txt'
         $script:WmJobsState = Join-Path $TestDrive 'jobs-state.txt'
         $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid }; Secrets = @{ Pw = 's3cret-Value' } }
 
@@ -402,8 +403,9 @@ Describe 'scripts and jobs that run as the user' {
         $ok = [pscustomobject]@{ ExitCode = 0; Output = 'set for s3cret-Value'; Errors = '' }
     }
     BeforeEach {
-        Remove-Item -LiteralPath $script:WmManagedDir, $script:WmUserRunDir, $script:WmScriptsState, $script:WmScriptsFailed, $script:WmJobsState `
-            -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $script:WmManagedDir, $script:WmUserRunDir, $script:WmScriptsState, $script:WmScriptsFailed, $script:WmJobsState,
+            $script:WmScriptsNotNow -Recurse -Force -ErrorAction SilentlyContinue
+        $script:WmManagedQuiet = $false
         $script:WmRunSessions = $null
         $script:WmManaged = $null
         Mock Write-WmLog { }
@@ -481,6 +483,11 @@ Describe 'scripts and jobs that run as the user' {
         Should -Invoke Write-WmLog -Times 0 -ParameterFilter { $Level -eq 'error' }
         (Read-WmTabState $script:WmScriptsState).Count | Should -Be 0
         (Read-WmTabState $script:WmScriptsFailed).Count | Should -Be 0
+        # The quiet hourly run: told the first time, then only in the computer's own log while unchanged
+        $script:WmManagedQuiet = $true
+        Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_not_now' -and $LocalOnly }
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_starting' -and $LocalOnly }
     }
 
     It "keeps a script done under v1.0 done under v1.1's mark when it names no secret, once" {
@@ -494,12 +501,14 @@ Describe 'scripts and jobs that run as the user' {
         [IO.File]::WriteAllText($setup, 'msi')
         $files = @{ 'groups/all/setup.msi' = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() }
         Mock Get-WmManagedContent { [pscustomobject]@{ Scripts = @($msi, $pw); Files = $files } }
-        Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/all/scripts/10-setup.ps1' = $msi.Hash; 'groups/all/scripts/20-share.ps1' = $pw.Hash }
+        Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/all/scripts/10-setup.ps1' = $msi.Hash; 'groups/all/scripts/20-share.ps1' = $pw.Hash
+                                                              'groups/all/scripts/10-setup.ps1|S-1-5-21-9' = $msi.Hash }   # a person not signed in now
         Invoke-WmGroupScripts -Config $cfg
         # The one naming a secret runs again (its value now part of its mark); the installer doesn't
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly
         Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*20-share.ps1' }
         (Read-WmTabState $script:WmScriptsState)['groups/all/scripts/10-setup.ps1'] | Should -Match ('^' + $msi.Hash + ':[0-9a-f]{32}$')
+        (Read-WmTabState $script:WmScriptsState)['groups/all/scripts/10-setup.ps1|S-1-5-21-9'] | Should -Match ('^' + $msi.Hash + ':[0-9a-f]{32}$')
         Join-Path $script:WmStateDir 'script-marks-v1.1' | Should -Exist
         # Once only: a script done with its hash alone later (none of its files there then) runs when one comes
         Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/all/scripts/10-setup.ps1' = $msi.Hash }

@@ -15,6 +15,7 @@
 
 $script:WmScriptsState      = Join-Path $script:WmStateDir 'scripts-done.txt'
 $script:WmScriptsFailed     = Join-Path $script:WmStateDir 'scripts-failed.txt'   # path -> hash|time of the last failure
+$script:WmScriptsNotNow     = Join-Path $script:WmStateDir 'scripts-not-now.txt'  # path -> mark of a run that said "not now"
 $script:WmJobsState         = Join-Path $script:WmStateDir 'jobs-state.txt'
 $script:WmManaged           = $null                # content resolved in this run (Get-WmManagedContent)
 $script:WmManagedError      = $null
@@ -152,6 +153,7 @@ function Resolve-WmAgentContent {
         EventScripts = $content.EventScripts
         Wmanager     = $wmanager
         Files        = $view.Files   # by path, their SHA-256 (the scripts' marks)
+        Name         = [string]$view.Name   # the computer's, as the state lists it
     }
 }
 
@@ -272,12 +274,13 @@ function Invoke-WmScriptProcess {
 # Writes the lines of a script's output to the log. -Raw (jobs): each line goes to Loki as it is, so a job
 # printing JSON can be read with '| json' in Grafana.
 function Write-WmScriptOutput {
-    param([AllowEmptyString()][string]$Text, [string]$Prefix = '  ', [string]$Task = '', [switch]$Raw, [int]$MaxLength = 2000)
+    param([AllowEmptyString()][string]$Text, [string]$Prefix = '  ', [string]$Task = '', [switch]$Raw, [int]$MaxLength = 2000,
+          [switch]$LocalOnly)
     foreach ($l in ($Text -split "\r?\n")) {
         $s = $l.TrimEnd()
         if (-not $s) { continue }
         if ($s.Length -gt $MaxLength) { $s = $s.Substring(0, $MaxLength) + '...' }
-        if ($Raw) { Write-WmLog $s -Task $Task -Raw } else { Write-WmLog "$Prefix$s" -Task $Task }
+        if ($Raw) { Write-WmLog $s -Task $Task -Raw -LocalOnly:$LocalOnly } else { Write-WmLog "$Prefix$s" -Task $Task -LocalOnly:$LocalOnly }
     }
 }
 
@@ -290,6 +293,8 @@ function Get-WmScriptEnvironment {
         WMANAGER_GROUP_DIR = Get-WmContentPath ('groups/' + $parts[1])
         # its path in the state (v1.1): what the profiles it makes are recorded by (lib\Profiles.ps1)
         WMANAGER_SCRIPT    = $Path
+        # the computer's name in the state (v1.1; '' while it doesn't list it): the panel's, as typed at enrolling
+        WMANAGER_COMPUTER_NAME = [string]$(if ($script:WmManaged) { $script:WmManaged.Name })
     }
 }
 
@@ -470,10 +475,14 @@ function Invoke-WmGroupScripts {
     # Forget scripts this computer no longer has (for every person too): if it joins the group again, they run again
     $done = Read-WmTabState $script:WmScriptsState
     $failed = Read-WmTabState $script:WmScriptsFailed
-    foreach ($map in @($done, $failed)) {
+    $notNow = Read-WmTabState $script:WmScriptsNotNow
+    foreach ($map in @($done, $failed, $notNow)) {
         foreach ($k in @($map.Keys)) { if (-not ($scripts | Where-Object { $_.Path -eq (Get-WmRunPath $k) })) { $map.Remove($k) } }
     }
-    try { Save-WmTabState -Path $script:WmScriptsState -Map $done; Save-WmTabState -Path $script:WmScriptsFailed -Map $failed } catch { }
+    try {
+        Save-WmTabState -Path $script:WmScriptsState -Map $done; Save-WmTabState -Path $script:WmScriptsFailed -Map $failed
+        Save-WmTabState -Path $script:WmScriptsNotNow -Map $notNow
+    } catch { }
     if ($scripts.Count -eq 0) {
         Remove-WmStaleProfiles -Scripts @()   # the Wi-Fi and VPN profiles of scripts gone (lib\Profiles.ps1)
         Write-WmManagedNote -Key 'managed.no_scripts'
@@ -488,18 +497,28 @@ function Invoke-WmGroupScripts {
     $now = [DateTime]::UtcNow
     $files = $null
     if ($content.Files -is [hashtable]) { $files = $content.Files }
-    # The first run of v1.1's marks: a script done under v1.0's (its hash alone) that names no secrets keeps being done
-    # under its new mark (the group's files it names added): only a secret's value runs one again at the update
+    # The first run of v1.1's marks, before any script runs: each run done under v1.0's mark (its hash alone; every
+    # person's, signed in now or not) of a script naming no secrets keeps being done under its new mark (the group's
+    # files it names added): only a secret's value runs one again at the update. Kept, then never again.
     $marksV11 = Join-Path $script:WmStateDir 'script-marks-v1.1'
-    $firstOfV11 = -not (Test-Path -LiteralPath $marksV11)
+    if (-not (Test-Path -LiteralPath $marksV11)) {
+        foreach ($k in @($done.Keys)) {
+            $s = @($scripts | Where-Object { $_.Path -eq (Get-WmRunPath $k) }) | Select-Object -First 1
+            if (-not $s -or [string]$done[$k] -ne [string]$s.Hash) { continue }
+            $file = Get-WmContentPath $s.Path
+            try { if (([string[]](Get-WmScriptSecretNames ([IO.File]::ReadAllText($file)))).Count) { continue } } catch { continue }
+            $mark = Get-WmScriptMark -Item $s -File $file -Secrets $secrets -Files $files
+            if ($mark -ne [string]$s.Hash) { $done[$k] = $mark }
+        }
+        try {
+            Save-WmTabState -Path $script:WmScriptsState -Map $done
+            [IO.File]::WriteAllText($marksV11, '')
+        } catch { Write-WmLog -Key 'managed.scripts_state_failed' -Arguments @(Get-WmErrorText $_) -Level warn }
+    }
     foreach ($s in $scripts) {
         $file = Get-WmContentPath $s.Path
         $mark = Get-WmScriptMark -Item $s -File $file -Secrets $secrets -Files $files
         foreach ($run in (Get-WmGroupRuns -Item $s -File $file)) {
-            if ($firstOfV11 -and $mark -ne [string]$s.Hash -and $done[$run.Key] -eq [string]$s.Hash -and
-                -not ([string[]](Get-WmScriptSecretNames ([IO.File]::ReadAllText($file)))).Count) {
-                $done[$run.Key] = $mark
-            }
             # The same content: done (a secret it names not given now leaves the mark the hash alone: not run for that)
             if ($done[$run.Key] -eq $mark -or ($mark -eq [string]$s.Hash -and ([string]$done[$run.Key]).StartsWith($mark + ':'))) {
                 if (-not $script:WmManagedQuiet) { Write-WmLog -Key 'managed.script_unchanged' -Arguments @($run.Label) -LocalOnly }
@@ -514,18 +533,23 @@ function Invoke-WmGroupScripts {
                     if ($age.TotalHours -ge 0 -and $age.TotalHours -lt $RetryFailedAfterHours) { continue }
                 }
             }
-            Write-WmLog -Key 'managed.script_starting' -Arguments @($run.Label)
+            # A script that said "not now" the last time, unchanged: tried again, told only in the computer's own log in the
+            # quiet hourly run (not sent every hour)
+            $quiet = $script:WmManagedQuiet -and $notNow[$run.Key] -eq $mark
+            Write-WmLog -Key 'managed.script_starting' -Arguments @($run.Label) -LocalOnly:$quiet
             $r = Invoke-WmGroupRun -Item $s -File $file -Run $run -Vars (Get-WmScriptEnvironment $s.Group $s.Path) -Secrets $secrets `
                                    -TimeoutMinutes $timeout -Copies $copies
+            $nowNot = $r.ExitCode -eq $script:WmExitNotNow -and -not $r.NotRun
             if (-not $r.NotRun) {
-                Write-WmScriptOutput (Hide-WmSecrets $r.Output $mask)
+                Write-WmScriptOutput (Hide-WmSecrets $r.Output $mask) -LocalOnly:($quiet -and $nowNot)
                 if ($r.Errors -and $r.Errors.Trim()) { Write-WmScriptOutput (Hide-WmSecrets $r.Errors $mask) -Prefix '  ! ' }
             }
+            if ($nowNot) { $notNow[$run.Key] = $mark } else { $notNow.Remove($run.Key) }
 
-            if ($r.ExitCode -eq $script:WmExitNotNow -and -not $r.NotRun) {
+            if ($nowNot) {
                 # Not now: neither done nor failed (tried again at the next run, the hourly one too)
                 $failed.Remove($run.Key)
-                Write-WmLog -Key 'managed.script_not_now' -Arguments @($run.Label)
+                Write-WmLog -Key 'managed.script_not_now' -Arguments @($run.Label) -LocalOnly:$quiet
             } elseif ($r.NotRun -or $null -eq $r.ExitCode -or ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010)) {
                 $failed[$run.Key] = '{0}|{1}' -f $mark, [DateTime]::UtcNow.ToString('o')
                 $retry = New-WmText 'managed.retry_next_update'
@@ -546,16 +570,11 @@ function Invoke-WmGroupScripts {
             try {
                 Save-WmTabState -Path $script:WmScriptsState -Map $done
                 Save-WmTabState -Path $script:WmScriptsFailed -Map $failed
+                Save-WmTabState -Path $script:WmScriptsNotNow -Map $notNow
             } catch {
                 Write-WmLog -Key 'managed.scripts_state_failed' -Arguments @(Get-WmErrorText $_) -Level warn
             }
         }
-    }
-    if ($firstOfV11) {   # the marks taken over kept (also for scripts that didn't run), then never again
-        try {
-            Save-WmTabState -Path $script:WmScriptsState -Map $done
-            [IO.File]::WriteAllText($marksV11, '')
-        } catch { Write-WmLog -Key 'managed.scripts_state_failed' -Arguments @(Get-WmErrorText $_) -Level warn }
     }
     # After the scripts (a script moved makes its profile again first): the Wi-Fi and VPN profiles of scripts gone,
     # what the rest need repaired

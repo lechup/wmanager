@@ -12,11 +12,37 @@ $script:WmWifiSecurity = @{
     'WPA3-Enterprise' = @{ Auth = 'WPA3ENT'; OneX = $true }
 }
 
-# Whether the computer has Wi-Fi now: Windows' WLAN service running and a Wi-Fi adapter plugged in (on or off; its
-# physical medium Native 802.11).
+# Whether the computer has Wi-Fi now: Windows' WLAN service running and a Wi-Fi interface it gives (WlanEnumInterfaces:
+# what netsh adds a profile to; an adapter turned off has none). No WLAN API (a Windows without the service): none. A
+# failure to ask throws (an error, not "not now").
 function Test-WmWifiThere {
     if ([string](Get-Service -Name 'WlanSvc' -ErrorAction SilentlyContinue).Status -ne 'Running') { return $false }
-    return @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { [int]$_.NdisPhysicalMedium -eq 9 }).Count -gt 0
+    if (-not ('WmWlanInterfaces' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WmWlanInterfaces {
+    [DllImport("wlanapi.dll")] static extern uint WlanOpenHandle(uint version, IntPtr reserved, out uint negotiated, out IntPtr handle);
+    [DllImport("wlanapi.dll")] static extern uint WlanCloseHandle(IntPtr handle, IntPtr reserved);
+    [DllImport("wlanapi.dll")] static extern uint WlanEnumInterfaces(IntPtr handle, IntPtr reserved, out IntPtr list);
+    [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr memory);
+    // The Wi-Fi interfaces' count, 0 when the service isn't running (ERROR_SERVICE_NOT_ACTIVE); else Windows' error
+    public static int Count() {
+        uint version; IntPtr handle, list;
+        uint e = WlanOpenHandle(2, IntPtr.Zero, out version, out handle);
+        if (e == 1062) { return 0; }
+        if (e != 0) { throw new System.ComponentModel.Win32Exception((int)e); }
+        try {
+            e = WlanEnumInterfaces(handle, IntPtr.Zero, out list);
+            if (e != 0) { throw new System.ComponentModel.Win32Exception((int)e); }
+            try { return Marshal.ReadInt32(list); } finally { WlanFreeMemory(list); }
+        } finally { WlanCloseHandle(handle, IntPtr.Zero); }
+    }
+}
+'@
+    }
+    try { return [WmWlanInterfaces]::Count() -gt 0 }
+    catch [DllNotFoundException] { return $false }
 }
 
 # What is wrong with the settings ('' none): the name's length, the kind of security, a password Windows takes, what

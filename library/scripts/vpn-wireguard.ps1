@@ -33,9 +33,7 @@ $lib = Join-Path $env:ProgramData 'wmanager\lib'
 
 if ([string]$env:WMANAGER_SCRIPT -notmatch '^groups/[^/]+/scripts/[^/]+$') { throw 'the vpn-wireguard item runs as a group script (in its scripts folder)' }
 # Its name in the state (the panel's rows are by it), else its Windows name (cut to 15 characters) or its full one
-$names = @()
-try { $names += [string](Get-WmAgentView).Name } catch { }
-$names += @($env:COMPUTERNAME, [System.Net.Dns]::GetHostName())
+$names = @([string]$env:WMANAGER_COMPUTER_NAME, $env:COMPUTERNAME, [System.Net.Dns]::GetHostName())
 $computer, $address = $env:COMPUTERNAME, ''
 foreach ($n in @($names | Where-Object { $_ })) {
     $address = Get-WmWireGuardAddress -Addresses $Addresses -Computer $n
