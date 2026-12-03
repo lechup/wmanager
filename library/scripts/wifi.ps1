@@ -7,23 +7,27 @@
 # wmanager-secrets line below (its value: wmanager-sign secret set). The profile is recorded: removing this item from
 # the group, or the computer from the group, removes it at the next run; a new name removes the one before.
 # Certificates it imports (Enterprise) stay. The panel's Wi-Fi page fills the settings and the secrets line: by hand,
-# the line names the password's secret (Personal), the .pfx's (TLS) or none (PEAP: no line), as a script naming a
+# the line names the password's secret (Personal), the .pfx's (TLS), the login's two (PEAP 'login', for every user of
+# the computer: it connects once someone signs in, not at the sign-in screen) or none (PEAP with a sign-in: no
+# line), as a script naming a
 # secret the company hasn't doesn't run. WPA3-Enterprise needs Windows 11. Needs the payload of v1.1 (lib\Wifi.ps1).
 # wmanager-secrets: WifiPassword
 $ErrorActionPreference = 'Stop'
 
 # --- Settings -----------------------------------------------------------------------------------------------
-$Ssid              = 'Office'          # the network's name (1-32 bytes)
-$Security          = 'WPA2-Personal'   # WPA2-Personal, WPA3-Personal, WPA2-Enterprise or WPA3-Enterprise
-$PasswordSecret    = 'WifiPassword'    # Personal: the secret of the password (8-63 characters), named above too
-$Eap               = 'PEAP'            # Enterprise: PEAP (the Windows sign-in) or TLS (the computer's certificate)
-$PeapSignIn        = 'user'            # PEAP: 'user' (the person's sign-in) or 'computer' (the computer's, in a domain)
-$ServerNames       = ''                # Enterprise: the RADIUS server's name in its certificate (e.g. radius.example.com)
-$RootCaFile        = ''                # Enterprise: the root certificate (.cer) of the server's, in this group's folder
-$PfxFile           = ''                # TLS: the computer's certificate (.pfx), in this group's folder
-$PfxPasswordSecret = ''                # TLS: the secret of the .pfx's password, named above too
-$Hidden            = $false            # $true: the network doesn't broadcast its name
-$AutoConnect       = $true             # $false: listed, connected by hand
+$Ssid                = 'Office'             # the network's name (1-32 bytes)
+$Security            = 'WPA2-Personal'      # WPA2-Personal, WPA3-Personal, WPA2-Enterprise or WPA3-Enterprise
+$PasswordSecret      = 'WifiPassword'       # Personal: the password's secret (8-63 characters), named above
+$Eap                 = 'PEAP'               # Enterprise: PEAP (a sign-in) or TLS (the computer's certificate)
+$PeapSignIn          = 'user'               # PEAP: 'user' (the person's), 'computer' (in a domain) or 'login'
+$LoginUserSecret     = ''                   # PEAP 'login': its user's secret (DOMAIN\user), named above
+$LoginPasswordSecret = ''                   # PEAP 'login': its password's secret, named above too
+$ServerNames         = ''                   # Enterprise: the RADIUS server's name in its certificate
+$RootCaFile          = ''                   # Enterprise: its root certificate (.cer), in this group's folder
+$PfxFile             = ''                   # TLS: the computer's certificate (.pfx), in this group's folder
+$PfxPasswordSecret   = ''                   # TLS: the .pfx's password's secret, named above too
+$Hidden              = $false               # $true: the network doesn't broadcast its name
+$AutoConnect         = $true                # $false: listed, connected by hand
 # ------------------------------------------------------------------------------------------------------------
 
 $lib = Join-Path $env:ProgramData 'wmanager\lib'
@@ -50,13 +54,17 @@ if ([string]$env:WMANAGER_SCRIPT -notmatch '^groups/[^/]+/scripts/[^/]+$') { thr
 $enterprise = $Security -like '*-Enterprise'
 $password = ''
 if (-not $enterprise) { $password = Get-Secret $PasswordSecret }
+$loginUser, $loginPassword = '', ''
+if ($enterprise -and $Eap -eq 'PEAP' -and $PeapSignIn -eq 'login') {   # read before anything is set
+    $loginUser, $loginPassword = (Get-Secret $LoginUserSecret), (Get-Secret $LoginPasswordSecret)
+}
 $root = ''
 if ($enterprise) {
     $cer = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Get-GroupFile $RootCaFile 'RootCaFile')
     $root = $cer.Thumbprint
 }
 $problem = Test-WmWifiSettings -Ssid $Ssid -Security $Security -Password $password -Eap $Eap -SignIn $PeapSignIn `
-                               -ServerNames $ServerNames -RootThumbprint $root
+                               -ServerNames $ServerNames -RootThumbprint $root -LoginUser $loginUser -LoginPassword $loginPassword
 if ($problem) { throw $problem }
 
 if ($enterprise) {
@@ -72,6 +80,10 @@ $xml = New-WmWifiProfileXml -Ssid $Ssid -Security $Security -Password $password 
                             -ServerNames $ServerNames -RootThumbprint $root -Hidden:$Hidden -Manual:(-not $AutoConnect)
 Register-WmProfile -Kind wifi -Name $Ssid -Source $env:WMANAGER_SCRIPT   # first: never a profile without its record
 Add-WmWifiProfile -Xml $xml -Folder (Join-Path $script:WmStateDir 'wifi-profiles')
+if ($enterprise -and $Eap -eq 'PEAP' -and $PeapSignIn -eq 'login') {
+    Set-WmWifiLogin -Name $Ssid -Xml (New-WmWifiLoginXml -User $loginUser -Password $loginPassword)
+    Write-Output "The login of $Ssid is set for every user."
+}
 Sync-WmProfiles -Kind wifi -Source $env:WMANAGER_SCRIPT -Keep @($Ssid)
 Write-Output "The Wi-Fi network $Ssid ($Security) is set for every user."
 exit 0

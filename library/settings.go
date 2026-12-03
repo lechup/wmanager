@@ -168,8 +168,9 @@ func WithSettings(text []byte, values map[string]string, secrets []string) ([]by
 		}
 		delete(left, s.Name)
 		l := ls[i][:start] + v
-		if at >= 0 {
-			l += strings.Repeat(" ", max(1, at-len(l))) + ls[i][at:]
+		if at >= 0 { // the comment's column in characters, as an editor shows it
+			col := utf8.RuneCountInString(ls[i][:at])
+			l += strings.Repeat(" ", max(1, col-utf8.RuneCountInString(l))) + ls[i][at:]
 		}
 		ls[i] = l
 	}

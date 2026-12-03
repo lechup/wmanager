@@ -4559,7 +4559,7 @@ func TestWifiPage(t *testing.T) {
 	text := file(path)
 	got, _ := library.Settings(text)
 	if name, rev, _, ok := library.Header(text); !ok || name != "wifi" || rev != wifiItem().Revision || got[0].Value != "'Biuro ''A'''" ||
-		!slices.Equal(library.SecretNames(text), []string{"OfficePass"}) || !strings.Contains(string(text), "$ServerNames       = ''") {
+		!slices.Equal(library.SecretNames(text), []string{"OfficePass"}) || !strings.Contains(string(text), "$ServerNames         = ''") {
 		t.Fatalf("the copy:\n%s", text)
 	}
 	if !strings.Contains(owner.last, "<code>Biuro &#39;A&#39;</code>") {
@@ -4572,7 +4572,7 @@ func TestWifiPage(t *testing.T) {
 		t.Fatalf("an iPhone's: %d %.3000s", code, owner.last)
 	}
 	ip := file("groups/office/scripts/50-wifi-john-s-iphone.ps1")
-	if !strings.Contains(string(ip), "$Ssid              = 'John’’s iPhone'") || !slices.Equal(library.SecretNames(ip), []string{"OfficePass"}) {
+	if !strings.Contains(string(ip), "$Ssid                = 'John’’s iPhone'") || !slices.Equal(library.SecretNames(ip), []string{"OfficePass"}) {
 		t.Fatalf("the iPhone's copy:\n%s", ip)
 	}
 	if !strings.Contains(owner.last, "<code>John’s iPhone</code>") {
@@ -4617,10 +4617,31 @@ func TestWifiPage(t *testing.T) {
 		t.Fatalf("TLS: %d %.3000s", code, owner.last)
 	}
 	text = file(path)
-	if !slices.Equal(library.SecretNames(text), []string{"PfxPass"}) || !strings.Contains(string(text), "$PasswordSecret    = ''") ||
-		!strings.Contains(string(text), "$ServerNames       = 'radius.example.com'") || !strings.Contains(string(text), "$Security          = 'WPA3-Enterprise'") {
+	if !slices.Equal(library.SecretNames(text), []string{"PfxPass"}) || !strings.Contains(string(text), "$PasswordSecret      = ''") ||
+		!strings.Contains(string(text), "$ServerNames         = 'radius.example.com'") || !strings.Contains(string(text), "$Security            = 'WPA3-Enterprise'") {
 		t.Fatalf("TLS's copy:\n%s", text)
 	}
+	// PEAP with a login from secrets: both named in its secrets line
+	edit(func(d *verify.StateDraft) error {
+		if err := statements.AddSecret(d, "WifiUser"); err != nil {
+			return err
+		}
+		return statements.AddSecret(d, "WifiUserPassword")
+	})
+	login := url.Values{"path": {path}, "ssid": {"Biuro 'A'"}, "security": {"WPA2-Enterprise"}, "eap": {"PEAP"}, "signin": {"login"},
+		"server_names": {"radius.example.com"}, "root_ca": {"radius-ca.cer"}, "login_user": {"WifiUser"}}
+	if code := save(login); code != http.StatusBadRequest {
+		t.Fatalf("a login without its password: %d", code)
+	}
+	login.Set("login_password", "WifiUserPassword")
+	if code := save(login); code != http.StatusOK || !slices.Equal(library.SecretNames(file(path)), []string{"WifiUser", "WifiUserPassword"}) ||
+		!strings.Contains(string(file(path)), "$PeapSignIn          = 'login'") {
+		t.Fatalf("PEAP's login: %d\n%s", code, file(path))
+	}
+	if code := save(tls); code != http.StatusOK || strings.Contains(string(file(path)), "WifiUser") {
+		t.Fatalf("back to TLS: %d", code)
+	}
+	text = file(path)
 	// Changed by hand: shown, not edited here
 	hand := append(slices.Clone(text), []byte("Write-Output 'mine'\r\n")...)
 	hh := sha256.Sum256(hand)

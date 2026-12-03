@@ -22,7 +22,7 @@ Describe 'Test-WmWifiSettings' {
         Test-WmWifiSettings -Ssid 'Office' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'user' -ServerNames 'radius.example.com' -RootThumbprint $thumb |
             Should -BeExactly ''
         Test-WmWifiSettings -Ssid 'Office' -Security 'WPA3-Enterprise' -Eap 'TTLS' -ServerNames 'r' -RootThumbprint $thumb | Should -Match 'PEAP or TLS'
-        Test-WmWifiSettings -Ssid 'Office' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'both' -ServerNames 'r' -RootThumbprint $thumb | Should -Match 'user or computer'
+        Test-WmWifiSettings -Ssid 'Office' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'both' -ServerNames 'r' -RootThumbprint $thumb | Should -Match 'user, computer or login'
         Test-WmWifiSettings -Ssid 'Office' -Security 'WPA2-Enterprise' -Eap 'TLS' -ServerNames ' ' -RootThumbprint $thumb | Should -Match 'ServerNames'
         Test-WmWifiSettings -Ssid 'Office' -Security 'WPA2-Enterprise' -Eap 'TLS' -ServerNames 'r' -RootThumbprint '' | Should -Match 'root certificate'
     }
@@ -64,5 +64,26 @@ Describe 'New-WmWifiProfileXml' {
         $x.WLANProfile.MSM.security.OneX.authMode | Should -BeExactly 'machine'
         $x.OuterXml | Should -Match 'EapCommon">13</Type>'
         $x.OuterXml | Should -Match '<SimpleCertSelection>true</SimpleCertSelection>'
+    }
+}
+
+Describe "PEAP's login from secrets" {
+    It 'takes the Windows sign-in off the profile, and makes the login escaped, a domain apart' {
+        $p = Read-Profile (New-WmWifiProfileXml -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb)
+        $p.MSM.security.OneX.authMode | Should -BeExactly 'user'
+        $p.OuterXml | Should -Match '<UseWinLogonCredentials>false</UseWinLogonCredentials>'
+        Test-WmWifiSettings -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb -LoginUser 'u' -LoginPassword 'p' |
+            Should -BeExactly ''
+        Test-WmWifiSettings -Ssid 'Corp' -Security 'WPA2-Enterprise' -Eap 'PEAP' -SignIn 'login' -ServerNames 'r' -RootThumbprint $thumb -LoginUser 'u' |
+            Should -Match "PEAP's login needs"
+        $x = [xml](New-WmWifiLoginXml -User 'CORP\anna' -Password 'p<&>"''w')
+        $ns = New-Object Xml.XmlNamespaceManager $x.NameTable
+        $ns.AddNamespace('m', 'http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1')
+        $x.SelectSingleNode('//m:Username', $ns).InnerText | Should -BeExactly 'anna'
+        $x.SelectSingleNode('//m:LogonDomain', $ns).InnerText | Should -BeExactly 'CORP'
+        $x.SelectSingleNode('//m:Password', $ns).InnerText | Should -BeExactly 'p<&>"''w'
+        $x = [xml](New-WmWifiLoginXml -User 'anna@corp.example' -Password 'x')
+        $x.SelectSingleNode('//m:Username', $ns).InnerText | Should -BeExactly 'anna@corp.example'
+        $x.SelectSingleNode('//m:LogonDomain', $ns).InnerText | Should -BeExactly ''
     }
 }

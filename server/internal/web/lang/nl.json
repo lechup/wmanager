@@ -778,7 +778,7 @@
  "wifi.personal": "Personal: een wachtwoord",
  "wifi.passwordsecret": "Het geheim van het wachtwoord",
  "wifi.enterprise": "Enterprise: een RADIUS-server",
- "wifi.eap.PEAP": "PEAP: de Windows-aanmelding",
+ "wifi.eap.PEAP": "PEAP: een login (de Windows-aanmelding, of een uit geheimen)",
  "wifi.eap.TLS": "TLS: het certificaat van de computer",
  "wifi.signin": "Aanmelding bij PEAP",
  "wifi.signin.user": "die van de persoon",
@@ -799,5 +799,9 @@
  "wifi.nopfx": "TLS heeft het certificaat van de computer nodig: een .pfx in de map van deze groep.",
  "wifi.taken": "De groep heeft al een netwerk met die naam.",
  "library.form": "Op de wifi-pagina: één per netwerk",
- "wifi.older": "uit revisie %[1]d van de bibliotheek: bewerk het in de editor van het script"
+ "wifi.older": "uit revisie %[1]d van de bibliotheek: bewerk het in de editor van het script",
+ "wifi.signin.login": "een login uit geheimen, voor elke gebruiker",
+ "wifi.loginuser": "Login bij PEAP: het geheim van de gebruiker (DOMEIN\\gebruiker)",
+ "wifi.loginpassword": "Login bij PEAP: het geheim van het wachtwoord",
+ "wifi.nologin": "Het login bij PEAP heeft de geheimen van gebruiker en wachtwoord nodig."
 }

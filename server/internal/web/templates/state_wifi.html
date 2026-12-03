@@ -26,6 +26,8 @@
   <fieldset><legend>{{t "wifi.enterprise"}}</legend>
   <label>EAP <select name="eap">{{$eap := .Eap}}{{range $.Data.Eaps}}<option value="{{.}}"{{if eq . $eap}} selected{{end}}>{{t (print "wifi.eap." .)}}</option>{{end}}</select></label>
   <label>{{t "wifi.signin"}} <select name="signin">{{$si := .SignIn}}{{range $.Data.SignIns}}<option value="{{.}}"{{if eq . $si}} selected{{end}}>{{t (print "wifi.signin." .)}}</option>{{end}}</select></label>
+  <label>{{t "wifi.loginuser"}} <select name="login_user"><option value=""></option>{{$lu := .LoginUser}}{{range $.Data.Secrets}}<option value="{{.}}"{{if eq . $lu}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>{{t "wifi.loginpassword"}} <select name="login_password"><option value=""></option>{{$lp := .LoginPassword}}{{range $.Data.Secrets}}<option value="{{.}}"{{if eq . $lp}} selected{{end}}>{{.}}</option>{{end}}</select></label>
   <label>{{t "wifi.servernames"}} <input name="server_names" value="{{.ServerNames}}"></label>
   <label>{{t "wifi.rootca"}} <select name="root_ca"><option value=""></option>{{$ca := .RootCaFile}}{{range $.Data.Certs}}<option value="{{.}}"{{if eq . $ca}} selected{{end}}>{{.}}</option>{{end}}</select></label>
   <label>{{t "wifi.pfx"}} <select name="pfx"><option value=""></option>{{$pfx := .PfxFile}}{{range $.Data.Pfxs}}<option value="{{.}}"{{if eq . $pfx}} selected{{end}}>{{.}}</option>{{end}}</select></label>

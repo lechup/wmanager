@@ -778,7 +778,7 @@
  "wifi.personal": "Personal: una contraseña",
  "wifi.passwordsecret": "El secreto de la contraseña",
  "wifi.enterprise": "Empresa: un servidor RADIUS",
- "wifi.eap.PEAP": "PEAP: el inicio de sesión de Windows",
+ "wifi.eap.PEAP": "PEAP: un inicio de sesión (el de Windows, o uno de los secretos)",
  "wifi.eap.TLS": "TLS: el certificado del equipo",
  "wifi.signin": "Inicio de sesión de PEAP",
  "wifi.signin.user": "el de la persona",
@@ -799,5 +799,9 @@
  "wifi.nopfx": "TLS necesita el certificado del equipo: un .pfx en la carpeta de este grupo.",
  "wifi.taken": "El grupo ya tiene una red con ese nombre.",
  "library.form": "En la página Wi-Fi: una por red",
- "wifi.older": "de la revisión %[1]d de la biblioteca: edítela en el editor del script"
+ "wifi.older": "de la revisión %[1]d de la biblioteca: edítela en el editor del script",
+ "wifi.signin.login": "un inicio de sesión de los secretos, para cada usuario",
+ "wifi.loginuser": "Inicio de sesión PEAP: el secreto de su usuario (DOMINIO\\usuario)",
+ "wifi.loginpassword": "Inicio de sesión PEAP: el secreto de su contraseña",
+ "wifi.nologin": "El inicio de sesión PEAP necesita los secretos de su usuario y contraseña."
 }
