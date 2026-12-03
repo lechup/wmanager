@@ -216,7 +216,8 @@ first state, whatever the company's state says. It is the daily system report of
   requirement 32) are the Chocolatey packages installed, by id in lower case, as `choco list` gives them (Chocolatey
   2 or newer: 1.x lists its feed; older or none is the section's error): the panel's versions per group.
   `wireguard` (v1.1, requirement 40) is the public key of each WireGuard tunnel the library's `vpn-wireguard` made,
-  by the tunnel's name: the computer's own key, for an administrator to add on the server.
+  by the tunnel's name: the computer's own key, for an administrator to add on the server. The agent gives them
+  again, signed ([WireGuard keys](#wireguard-keys)).
 - **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
@@ -259,7 +260,33 @@ first state, whatever the company's state says. It is the daily system report of
   `Administrator` whatever the computer's name), the others shown in red. A computer without a report is shown
   only without a filter.
 - **Reporting needs no signature:** the computer only tells. A hacked computer can show false values of its own, a
-  hacked server false values of any, like anything else in the panel; nothing runs from them.
+  hacked server false values of any, like anything else in the panel; nothing runs from them. The WireGuard keys
+  are the exception, below.
+
+### WireGuard keys
+
+```
+POST /api/agent/v1/wireguard     {"keys": [{"tunnel": "office", "key": "<44 characters>", "signature": "<base64>"}]}
+```
+
+Decided 2026-12-03. A tunnel's public key, added on the company's VPN server, lets in whoever has its private key as
+that computer; a hacked server could show a key of its own in the computer's place. So after the agent gives an
+inventory, it reads the report's `wireguard` (a tunnel's name as `lib\WireGuard.ps1` takes it, `[A-Za-z0-9_=+.-]`,
+1 to 32; a key `[A-Za-z0-9+/]{43}=`; any other left out) and, when those keys aren't the ones it gave last (and once
+after it starts, none too, so that a tunnel removed meanwhile goes), signs each with the computer's key (ECDSA P-256,
+ASN.1) over the SHA-256 of
+
+```
+"wmanager-agent wireguard key v1\x00" + computer id + "\x00" + tunnel + "\x00" + key
+```
+
+(`agentproto.WireGuardDigest`: a prefix of its own, so no request's signature is one) and gives all of them, in place
+of those given before. A report whose `errors` name `wireguard` (the folder not read) changes nothing. The server
+checks each (the forms, the signature with the computer's key), keeps the set (at most 64; a key the same keeps when
+it was first given) or, for any key that doesn't check, none of it (400: the agent doesn't give that set again; on
+anything else it tries again at its next round), and passes them on to `wmanager-sign` with the computer's public key
+(`GET /api/sign/v1/companies/<id>/wireguard`). `wmanager-sign wireguard` checks them again against the signed state
+([WireGuard keys](sign.md#wireguard-keys)). The private keys never leave the computers.
 
 ## Fetching the secrets' values
 

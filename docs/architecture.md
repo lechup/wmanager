@@ -360,7 +360,12 @@ It **can't**, on an enrolled computer:
 - stop a job that is running, or make a computer go back to an older agent or state;
 - open a [remote session](#remote-support) or a [remote work](#remote-work) session, or see or take part in one,
   while the viewer, and for remote work the device it runs on, are sound (see below);
-- move the computers to another server (the address is part of the signed state).
+- move the computers to another server (the address is part of the signed state);
+- put a WireGuard key of its own on the company's VPN server in a computer's place (decided 2026-12-03): each
+  computer signs its tunnels' public keys with its own key, the server only passes them on, and
+  `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with the key of a computer of
+  the signed state (its id is that key's hash), with its address from the group's copy as signed
+  ([WireGuard keys](sign.md#wireguard-keys)). The panel shows them too, as the server says them.
 
 What remains:
 
@@ -458,7 +463,9 @@ the local administrators and the last signed-in user. It is today's daily system
 - The panel searches the company's computers by these values, e.g. a program older than a given version, BitLocker
   off, or a local administrator who shouldn't be one.
 - Reporting needs no signature: the computer only tells. A hacked server can show false values, like anything else in
-  the panel.
+  the panel. Not so the public keys of the computer's WireGuard tunnels, which an administrator adds on the company's
+  VPN server: the agent gives them signed with the computer's key, and `wmanager-sign` checks them (decided
+  2026-12-03; [WireGuard keys](agent.md#wireguard-keys)).
 - Decided 2026-11-30: the inventory is built into the payload (every computer with the agent reports it, whatever
   the company's state), and the panel has a computer's page (the report, when each value changed) and the company's
   list of computers with filters ([The inventory](agent.md#the-inventory)).

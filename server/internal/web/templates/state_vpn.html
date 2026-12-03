@@ -27,7 +27,8 @@
   {{else if eq .Kind "addresses"}}<fieldset><legend>{{t $label}}</legend>
     {{if $computers}}<table><thead><tr><th>{{t "vpn.computer"}}</th><th>{{t "vpn.publickey"}}</th><th>{{t "vpn.address"}}</th></tr></thead><tbody>
     {{range $computers}}<tr><td><code>{{.Name}}</code><input type="hidden" name="addr_name" value="{{.Name}}"></td><td>{{if .Key}}<code>{{.Key}}</code>{{else}}<span class="muted">{{t "vpn.nokey"}}</span>{{end}}</td><td><input name="addr_value" value="{{.Address}}" placeholder="10.8.0.2/32"></td></tr>{{end}}
-    </tbody></table>{{else}}<p class="muted">{{t "vpn.nocomputers"}}</p>{{end}}</fieldset>
+    </tbody></table>
+    <p class="muted">{{t "vpn.keysnote"}}</p>{{else}}<p class="muted">{{t "vpn.nocomputers"}}</p>{{end}}</fieldset>
   {{else}}<label>{{t $label}} <input name="{{.Setting}}" value="{{.Value}}"></label>{{end}}
   {{end}}
   <p class="muted">{{t "wifi.secretsnote"}} {{t "vpn.files"}}</p>

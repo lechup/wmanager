@@ -820,6 +820,7 @@
  "vpn.publickey": "Zijn openbare sleutel",
  "vpn.address": "Zijn adres in de tunnel",
  "vpn.nokey": "nog geen: de computer maakt hem bij de eerste run, zijn inventaris brengt hem",
+ "vpn.keysnote": "De openbare sleutels worden hier getoond zoals de server ze opgeeft. Neem ze voor de VPN-server uit wmanager-sign wireguard <company>: dat toont alleen de sleutels die elke computer met zijn eigen sleutel heeft ondertekend, met de adressen zoals ondertekend.",
  "vpn.nocomputers": "Nog geen computer van de staat zit in deze groep.",
  "vpn.files": "Bestanden (.ovpn) komen uit de map van deze groep; het pakket dat een onderdeel nodig heeft (wireguard, openvpn) wordt aan de lijst van de groep toegevoegd als geen lijst het noemt.",
  "vpn.invalid": "%[1]s is niet geldig: kijk wat het veld aanneemt.",

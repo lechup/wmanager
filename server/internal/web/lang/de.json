@@ -820,6 +820,7 @@
  "vpn.publickey": "Sein öffentlicher Schlüssel",
  "vpn.address": "Seine Adresse im Tunnel",
  "vpn.nokey": "noch keiner: der Computer erzeugt ihn beim ersten Lauf, sein Inventar bringt ihn",
+ "vpn.keysnote": "Die öffentlichen Schlüssel werden hier so gezeigt, wie der Server sie angibt. Nehmen Sie sie für den VPN-Server aus wmanager-sign wireguard <company>: Es gibt nur die Schlüssel aus, die jeder Computer mit seinem eigenen Schlüssel signiert hat, mit den Adressen, wie sie signiert sind.",
  "vpn.nocomputers": "Noch kein Computer des Zustands ist in dieser Gruppe.",
  "vpn.files": "Dateien (.ovpn) kommen aus dem Ordner dieser Gruppe; das Paket, das ein Element braucht (wireguard, openvpn), wird der Liste der Gruppe hinzugefügt, wenn keine Liste es nennt.",
  "vpn.invalid": "%[1]s ist nicht gültig: sehen, was das Feld annimmt.",

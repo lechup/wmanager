@@ -820,6 +820,7 @@
  "vpn.publickey": "Jeho veřejný klíč",
  "vpn.address": "Jeho adresa v tunelu",
  "vpn.nokey": "zatím žádný: počítač ho vytvoří při prvním běhu, jeho inventář ho přinese",
+ "vpn.keysnote": "Veřejné klíče jsou zde zobrazeny tak, jak je uvádí server. Pro server VPN je vezměte z wmanager-sign wireguard <company>: vypíše jen klíče, které každý počítač podepsal vlastním klíčem, s adresami, jak jsou podepsané.",
  "vpn.nocomputers": "Žádný počítač stavu zatím není v této skupině.",
  "vpn.files": "Soubory (.ovpn) pocházejí ze složky této skupiny; balíček, který položka potřebuje (wireguard, openvpn), se přidá do seznamu skupiny, když ho žádný seznam neuvádí.",
  "vpn.invalid": "%[1]s není platné: podívejte se, co pole přijímá.",
