@@ -12,6 +12,13 @@ $script:WmWifiSecurity = @{
     'WPA3-Enterprise' = @{ Auth = 'WPA3ENT'; OneX = $true }
 }
 
+# Whether the computer has Wi-Fi now: Windows' WLAN service running and a Wi-Fi adapter plugged in (on or off; its
+# physical medium Native 802.11).
+function Test-WmWifiThere {
+    if ([string](Get-Service -Name 'WlanSvc' -ErrorAction SilentlyContinue).Status -ne 'Running') { return $false }
+    return @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { [int]$_.NdisPhysicalMedium -eq 9 }).Count -gt 0
+}
+
 # What is wrong with the settings ('' none): the name's length, the kind of security, a password Windows takes, what
 # an Enterprise network needs.
 function Test-WmWifiSettings {

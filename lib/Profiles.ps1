@@ -9,28 +9,45 @@
 
 $script:WmProfilesKey = 'SOFTWARE\wmanager\Profiles'
 
+# A record's value name: Kind|<the name's UTF-8 in hex>|Source. The name in hex: a registry value's name ignores case
+# and a Wi-Fi network's (an SSID) doesn't ("Office" and "office" are two), and a name may have a | of its own.
+function Get-WmProfileValueName {
+    param([Parameter(Mandatory = $true)][string]$Kind, [Parameter(Mandatory = $true)][string]$Name,
+          [Parameter(Mandatory = $true)][string]$Source)
+    return '{0}|{1}|{2}' -f $Kind, (-join ([Text.Encoding]::UTF8.GetBytes($Name) | ForEach-Object { $_.ToString('x2') })), $Source
+}
+
 # The records: Kind (wifi, vpn, wireguard, openvpn), Name, Source (the script's path), one per script.
 function Get-WmProfiles {
     $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($script:WmProfilesKey)
     if (-not $k) { return @() }
     try {
-        # Kind|Name|Source: a name may have a | of its own, a kind and a path (a state's) never do
         return @(foreach ($v in $k.GetValueNames()) {
             $first, $last = $v.IndexOf('|'), $v.LastIndexOf('|')
-            if ($first -gt 0 -and $last -gt $first) {
-                [pscustomobject]@{ Kind = $v.Substring(0, $first); Name = $v.Substring($first + 1, $last - $first - 1); Source = $v.Substring($last + 1) }
-            }
+            if ($first -le 0 -or $last -le $first) { continue }
+            $hex = $v.Substring($first + 1, $last - $first - 1)
+            if ($hex.Length % 2 -or $hex -notmatch '^[0-9a-f]+$') { continue }
+            $bytes = [byte[]]@(for ($i = 0; $i -lt $hex.Length; $i += 2) { [Convert]::ToByte($hex.Substring($i, 2), 16) })
+            [pscustomobject]@{ Kind = $v.Substring(0, $first); Name = [Text.Encoding]::UTF8.GetString($bytes); Source = $v.Substring($last + 1) }
         })
     } finally { $k.Close() }
 }
 
+# Whether two names of a kind are one profile's: a Wi-Fi network's as they are (an SSID's case counts), the rest
+# regardless of case (as Windows takes a VPN connection's or a file's name).
+function Test-WmSameProfileName {
+    param([Parameter(Mandatory = $true)][string]$Kind, [string]$A, [string]$B)
+    if ($Kind -eq 'wifi') { return $A -ceq $B }
+    return $A -eq $B
+}
+
 # Records a profile made by the script at $Source (before it is made: a failure after leaves a record the cleanup
-# finds nothing for, never a profile without one).
+# finds nothing for, never a profile without one; Set-WmProfile).
 function Register-WmProfile {
     param([Parameter(Mandatory = $true)][string]$Kind, [Parameter(Mandatory = $true)][string]$Name,
           [Parameter(Mandatory = $true)][string]$Source)
     $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($script:WmProfilesKey)
-    try { $k.SetValue("$Kind|$Name|$Source", $Source, [Microsoft.Win32.RegistryValueKind]::String) } finally { $k.Close() }
+    try { $k.SetValue((Get-WmProfileValueName $Kind $Name $Source), $Source, [Microsoft.Win32.RegistryValueKind]::String) } finally { $k.Close() }
 }
 
 function Unregister-WmProfile {
@@ -38,7 +55,39 @@ function Unregister-WmProfile {
           [Parameter(Mandatory = $true)][string]$Source)
     $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($script:WmProfilesKey, $true)
     if (-not $k) { return }
-    try { $k.DeleteValue("$Kind|$Name|$Source", $false) } finally { $k.Close() }
+    try { $k.DeleteValue((Get-WmProfileValueName $Kind $Name $Source), $false) } finally { $k.Close() }
+}
+
+# Whether a profile of that name is on the computer now (wmanager's or not).
+function Test-WmProfileThere {
+    param([Parameter(Mandatory = $true)][string]$Kind, [Parameter(Mandatory = $true)][string]$Name)
+    switch ($Kind) {
+        'wifi' { return @(Get-WmWifiProfileFiles -Name $Name).Count -gt 0 }
+        'vpn' { return [bool](Get-VpnConnection -AllUserConnection -Name $Name -ErrorAction SilentlyContinue) }
+        'wireguard' { return [bool](Get-Service -Name ('WireGuardTunnel$' + $Name) -ErrorAction SilentlyContinue) }
+        'openvpn' {
+            . (Join-Path $PSScriptRoot 'OpenVpn.ps1')
+            foreach ($m in 'auto', 'user') { if (Test-Path -LiteralPath (Join-Path (Get-WmOpenVpnDir $m) "$Name.ovpn") -PathType Leaf) { return $true } }
+            return $false
+        }
+    }
+    return $false
+}
+
+# An item's profile, made by $Make and recorded first (never a profile without its record). When making it fails
+# and a profile of that name was there that wmanager didn't make (no record of it: one made by hand, say), its record
+# is let go of again: the cleanup would remove that one otherwise, which was never replaced.
+function Set-WmProfile {
+    param([Parameter(Mandatory = $true)][string]$Kind, [Parameter(Mandatory = $true)][string]$Name,
+          [Parameter(Mandatory = $true)][string]$Source, [Parameter(Mandatory = $true)][scriptblock]$Make)
+    $wmOurs = @(Get-WmProfiles | Where-Object { $_.Kind -eq $Kind -and (Test-WmSameProfileName $Kind $_.Name $Name) }).Count -gt 0
+    $wmForeign = -not $wmOurs -and (Test-WmProfileThere -Kind $Kind -Name $Name)
+    Register-WmProfile -Kind $Kind -Name $Name -Source $Source
+    try { & $Make }
+    catch {
+        if ($wmForeign) { Unregister-WmProfile -Kind $Kind -Name $Name -Source $Source }
+        throw
+    }
 }
 
 # The files of Windows' Wi-Fi profiles of that name, of every interface (one unplugged or off too).
@@ -84,7 +133,8 @@ function Remove-WmProfile {
 # A record let go of: the profile removed with its last record ($true then; $false: another script still has it).
 function Remove-WmProfileRecord {
     param([Parameter(Mandatory = $true)]$Record, [AllowEmptyCollection()][object[]]$Others = @())
-    $last = -not @($Others | Where-Object { $_.Kind -eq $Record.Kind -and $_.Name -eq $Record.Name -and $_.Source -ne $Record.Source }).Count
+    $last = -not @($Others | Where-Object { $_.Kind -eq $Record.Kind -and (Test-WmSameProfileName $Record.Kind $_.Name $Record.Name) -and
+                                           $_.Source -ne $Record.Source }).Count
     if ($last) { Remove-WmProfile -Kind $Record.Kind -Name $Record.Name }
     Unregister-WmProfile -Kind $Record.Kind -Name $Record.Name -Source $Record.Source
     return $last
@@ -95,9 +145,11 @@ function Sync-WmProfiles {
     param([Parameter(Mandatory = $true)][string]$Kind, [Parameter(Mandatory = $true)][string]$Source,
           [AllowEmptyCollection()][string[]]$Keep = @())
     $all = @(Get-WmProfiles)
-    foreach ($p in @($all | Where-Object { $_.Kind -eq $Kind -and $_.Source -eq $Source -and $Keep -notcontains $_.Name })) {
+    foreach ($p in @($all | Where-Object { $_.Kind -eq $Kind -and $_.Source -eq $Source })) {
+        $r = $p
+        if (@($Keep | Where-Object { Test-WmSameProfileName $Kind $_ $r.Name }).Count) { continue }
         $last = Remove-WmProfileRecord -Record $p -Others $all
-        $all = @($all | Where-Object { -not ($_.Kind -eq $p.Kind -and $_.Name -eq $p.Name -and $_.Source -eq $p.Source) })
+        $all = @($all | Where-Object { -not ($_.Kind -eq $p.Kind -and $_.Name -ceq $p.Name -and $_.Source -eq $p.Source) })
         if ($last) { Write-Output "Removed the $($p.Kind) profile $($p.Name), which this script made before." }
         else { Write-Output "The $($p.Kind) profile $($p.Name), which this script made before, stays: another script has it." }
     }
@@ -124,7 +176,7 @@ function Remove-WmStaleProfiles {
     foreach ($p in @($all | Where-Object { $Scripts -notcontains $_.Source })) {
         try {
             $last = Remove-WmProfileRecord -Record $p -Others $all
-            $all = @($all | Where-Object { -not ($_.Kind -eq $p.Kind -and $_.Name -eq $p.Name -and $_.Source -eq $p.Source) })
+            $all = @($all | Where-Object { -not ($_.Kind -eq $p.Kind -and $_.Name -ceq $p.Name -and $_.Source -eq $p.Source) })
             if ($last) { Write-WmLog -Key 'profiles.removed' -Arguments @($p.Kind, $p.Name, $p.Source) }
             else { Write-WmLog -Key 'profiles.kept' -Arguments @($p.Kind, $p.Name, $p.Source) }
         } catch {

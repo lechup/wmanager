@@ -151,6 +151,7 @@ function Resolve-WmAgentContent {
         LogonScripts = $content.LogonScripts
         EventScripts = $content.EventScripts
         Wmanager     = $wmanager
+        Files        = $view.Files   # by path, their SHA-256 (the scripts' marks)
     }
 }
 
@@ -296,10 +297,12 @@ function Get-WmScriptEnvironment {
 # folder, a keyed hash of their values and contents too (v1.1, decided 2026-12-02): a secret's new value (a Wi-Fi
 # password changed), or a new .ovpn or certificate it names, runs it again. The key is
 # the computer's own (state\script-mark.key, SYSTEM and the administrators only), so the mark tells nothing of the
-# values. A secret the computer hasn't: the hash alone (the run fails on it anyway).
+# values. A secret the computer hasn't: the hash alone (the run fails on it anyway). $Files: the state's files with
+# their SHA-256 (the agent's view, checked): the group's files taken from it rather than hashed again at each run (an
+# installer may be large); without it (a test's folder), hashed.
 function Get-WmScriptMark {
     param([Parameter(Mandatory = $true)]$Item, [Parameter(Mandatory = $true)][string]$File,
-          [Parameter(Mandatory = $true)][AllowEmptyCollection()][hashtable]$Secrets)
+          [Parameter(Mandatory = $true)][AllowEmptyCollection()][hashtable]$Secrets, [hashtable]$Files = $null)
     try {
         $source = [IO.File]::ReadAllText($File)
         $names = [string[]](Get-WmScriptSecretNames $source)
@@ -312,10 +315,25 @@ function Get-WmScriptMark {
     }
     # The group's own files (in its folder, not a script) the script names: a new .ovpn or certificate runs it again
     if ($Item.Path -and ([string]$Item.Path).StartsWith('groups/')) {
-        $dir = Get-WmContentPath ('groups/' + ([string]$Item.Path).Split('/')[1])
-        foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-            if ($f.Extension -ne '.ps1' -and $source.IndexOf($f.Name, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                $text += '<file>' + $f.Name.ToLowerInvariant() + [char]0 + (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash + [char]0
+        $group = ([string]$Item.Path).Split('/')[1]
+        $named = @()
+        if ($null -ne $Files) {
+            foreach ($p in @($Files.Keys)) {
+                $parts = ([string]$p).Split('/')
+                if ($parts.Count -eq 3 -and $parts[0] -eq 'groups' -and $parts[1] -ieq $group) {
+                    $named += [pscustomobject]@{ Name = $parts[2]; Hash = ([string]$Files[$p]).ToUpperInvariant() }
+                }
+            }
+        } else {
+            $dir = Get-WmContentPath ('groups/' + $group)
+            foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)) {
+                $named += [pscustomobject]@{ Name = $f.Name; Hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash }
+            }
+        }
+        foreach ($f in @($named | Sort-Object Name)) {
+            if (-not $f.Name.EndsWith('.ps1', [StringComparison]::OrdinalIgnoreCase) -and
+                $source.IndexOf($f.Name, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $text += '<file>' + $f.Name.ToLowerInvariant() + [char]0 + $f.Hash + [char]0
             }
         }
     }
@@ -325,7 +343,8 @@ function Get-WmScriptMark {
     return '{0}:{1}' -f $Item.Hash, (-join ($mac[0..15] | ForEach-Object { $_.ToString('x2') }))
 }
 
-# The computer's key of the scripts' marks: made once, 32 random bytes, its file closed to others before written.
+# The computer's key of the scripts' marks: made once, 32 random bytes, in a file nobody else reads, not even on the
+# way (Write-WmPrivateFile).
 function Get-WmMarkKey {
     if ($script:WmMarkKey) { return $script:WmMarkKey }
     $path = Join-Path $script:WmStateDir 'script-mark.key'
@@ -336,10 +355,7 @@ function Get-WmMarkKey {
     $b = New-Object byte[] 32
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($b) } finally { $rng.Dispose() }
-    New-Item -ItemType Directory -Force -Path $script:WmStateDir | Out-Null
-    [IO.File]::WriteAllBytes($path, [byte[]]@())
-    Set-WmExplicitAcl -Path $path
-    [IO.File]::WriteAllBytes($path, $b)
+    Write-WmPrivateFile -Path $path -Bytes $b
     $script:WmMarkKey = $b
     return $b
 }
@@ -436,8 +452,10 @@ function Get-WmRunPath {
 
 # Runs the scripts of this computer's groups whose content changed since their last successful run
 # (the hourly wmanager-Jobs task and the scheduled update, both as SYSTEM). Exit code 0 = done, 3010 = done and a
-# restart is needed; anything else (or the timeout) is an error and the script runs again later: with
-# -RetryFailedAfterHours (the hourly run) not before that many hours, unless its content changed.
+# restart is needed, 75 = not now ($script:WmExitNotNow, v1.1: nothing to do on this computer yet, a Wi-Fi network
+# without a Wi-Fi adapter; not done, no error, tried again at the next run); anything else (or the timeout) is an error
+# and the script runs again later: with -RetryFailedAfterHours (the hourly run) not before that many hours, unless its
+# content changed.
 # A failed script doesn't stop the ones after it. A script that runs as the user does all that per person.
 function Invoke-WmGroupScripts {
     param([Parameter(Mandatory = $true)][hashtable]$Config, [int]$RetryFailedAfterHours = 0)
@@ -468,10 +486,20 @@ function Invoke-WmGroupScripts {
     $mask = [string[]]@($secrets.Values)
     $copies = @{}
     $now = [DateTime]::UtcNow
+    $files = $null
+    if ($content.Files -is [hashtable]) { $files = $content.Files }
+    # The first run of v1.1's marks: a script done under v1.0's (its hash alone) that names no secrets keeps being done
+    # under its new mark (the group's files it names added): only a secret's value runs one again at the update
+    $marksV11 = Join-Path $script:WmStateDir 'script-marks-v1.1'
+    $firstOfV11 = -not (Test-Path -LiteralPath $marksV11)
     foreach ($s in $scripts) {
         $file = Get-WmContentPath $s.Path
-        $mark = Get-WmScriptMark -Item $s -File $file -Secrets $secrets
+        $mark = Get-WmScriptMark -Item $s -File $file -Secrets $secrets -Files $files
         foreach ($run in (Get-WmGroupRuns -Item $s -File $file)) {
+            if ($firstOfV11 -and $mark -ne [string]$s.Hash -and $done[$run.Key] -eq [string]$s.Hash -and
+                -not ([string[]](Get-WmScriptSecretNames ([IO.File]::ReadAllText($file)))).Count) {
+                $done[$run.Key] = $mark
+            }
             # The same content: done (a secret it names not given now leaves the mark the hash alone: not run for that)
             if ($done[$run.Key] -eq $mark -or ($mark -eq [string]$s.Hash -and ([string]$done[$run.Key]).StartsWith($mark + ':'))) {
                 if (-not $script:WmManagedQuiet) { Write-WmLog -Key 'managed.script_unchanged' -Arguments @($run.Label) -LocalOnly }
@@ -494,7 +522,11 @@ function Invoke-WmGroupScripts {
                 if ($r.Errors -and $r.Errors.Trim()) { Write-WmScriptOutput (Hide-WmSecrets $r.Errors $mask) -Prefix '  ! ' }
             }
 
-            if ($r.NotRun -or $null -eq $r.ExitCode -or ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010)) {
+            if ($r.ExitCode -eq $script:WmExitNotNow -and -not $r.NotRun) {
+                # Not now: neither done nor failed (tried again at the next run, the hourly one too)
+                $failed.Remove($run.Key)
+                Write-WmLog -Key 'managed.script_not_now' -Arguments @($run.Label)
+            } elseif ($r.NotRun -or $null -eq $r.ExitCode -or ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010)) {
                 $failed[$run.Key] = '{0}|{1}' -f $mark, [DateTime]::UtcNow.ToString('o')
                 $retry = New-WmText 'managed.retry_next_update'
                 if ($RetryFailedAfterHours -gt 0) { $retry = New-WmText 'managed.retry_after_hours' @($RetryFailedAfterHours) }
@@ -518,6 +550,12 @@ function Invoke-WmGroupScripts {
                 Write-WmLog -Key 'managed.scripts_state_failed' -Arguments @(Get-WmErrorText $_) -Level warn
             }
         }
+    }
+    if ($firstOfV11) {   # the marks taken over kept (also for scripts that didn't run), then never again
+        try {
+            Save-WmTabState -Path $script:WmScriptsState -Map $done
+            [IO.File]::WriteAllText($marksV11, '')
+        } catch { Write-WmLog -Key 'managed.scripts_state_failed' -Arguments @(Get-WmErrorText $_) -Level warn }
     }
     # After the scripts (a script moved makes its profile again first): the Wi-Fi and VPN profiles of scripts gone,
     # what the rest need repaired
