@@ -407,16 +407,26 @@ update first, then the restart. In the computer's window (its group's, else the 
   its choices, "Restart now" (it asks to confirm: unsaved work is lost), "In 1 hour" (the default button: Enter
   postpones), "In 4 hours" and "In the next window". The person's choice is a word in a file of a folder only they
   (with SYSTEM and the administrators) may write to, which the agent takes and checks: a postponement lasts until
-  then, at most until the deadline (`deadline_days` from when the restart was first needed), and the notice comes
-  again in the window after it. No choice is the restart at the notice's end. The window can be minimized, not
-  closed, and comes back 5 and 1 minutes before; past the deadline it offers no postponing.
+  then, at most until the deadline (`deadline_days` from when the restart was first needed; a state shortening it
+  since cuts a postponement too), and the notice comes again in the window after it. No choice is the restart at the
+  notice's end. The window can be minimized, not closed, and comes back 5 and 1 minutes before; past the deadline it
+  offers no postponing. The file being theirs, the agent reads it only as a plain file at its very place: no link
+  followed (a symbolic link, a junction for the folder), at most 64 bytes, then removed.
 
-A notice starts only when it ends in the window, and one left from a window gone by (the computer asleep) restarts
-nothing: the next window shows it again. One that ends before its time without a choice (it failed to show) is
-shown again before the deadline, rather than restarted unseen. The restart is `shutdown.exe /r /f` (its programs
-closed), at most once in each of the window's occurrences, so a restart Windows keeps asking for doesn't loop; one
-that failed is tried again. A restart no longer needed ends the notice. The payload's scheduled
-update starts at the start of the computer's group's window when it has one (the company's is the update's time).
+With a person signed in, nothing restarts unseen. A notice starts only when it ends in the window, and one left from
+a window gone by (the computer asleep) restarts nothing: the next window shows it again. Its end seen more than a
+minute late in the window (the computer asleep, the agent stopped) shows it again rather than restart at once; so
+does a run (the payload, a job, an action) under way at its end: the restart waits for it, then comes after a notice
+again. "Restart now" chosen while such a run goes on restarts as soon as it ends, in that window (else the next
+window shows the notice). One that ends before its time without a choice (it failed to show) is shown again before
+the deadline; past it, as is a postponement that came too late (chosen just before the deadline, taken just after
+it), it is shown again without the postponing, once in the window, and then the restart is at its time. The restart
+is `shutdown.exe /r /f` (its programs closed), at most once in each of the window's occurrences, so a restart
+Windows keeps asking for doesn't loop; one that failed is tried again. A restart no longer needed ends the notice.
+The window's end is the next day's when its `end` (HH:mm) isn't after its `start`, by the clock's times as the
+payload tells it (on the day the clocks go forward, "02:00-03:00" is an hour that doesn't happen, not a day). The
+payload's scheduled update starts at the start of the computer's group's window when it has one (the company's is
+the update's time).
 
 **Windows' updates in the window** (v1.1, requirement 15; decided 2026-12-02: on by default). With `install_updates`
 on, the scheduled update's step "Windows' updates" (`lib\WindowsUpdate.ps1`, `Invoke-WmWindowsUpdates`) searches

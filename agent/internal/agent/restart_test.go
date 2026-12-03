@@ -51,6 +51,39 @@ func TestWindowTimes(t *testing.T) {
 	}
 }
 
+// The day the clocks go forward (Warsaw, Sunday 2027-03-28: 02:00 is 03:00): over midnight is told by the clock's
+// times, as the payload does, not by the instants, which make 02:00 and 03:00 the same.
+func TestWindowSpringForward(t *testing.T) {
+	if warsaw.String() != "Europe/Warsaw" {
+		t.Skip("no time zone data for Europe/Warsaw")
+	}
+	at := func(d, h, m int) time.Time { return time.Date(2027, 3, d, h, m, 0, 0, warsaw) }
+	if wd := at(28, 12, 0).Weekday(); wd != time.Sunday {
+		t.Fatalf("2027-03-28 is a %s", wd)
+	}
+	gap := verify.Window{Days: []string{"Sunday"}, Start: "02:00", End: "03:00"}
+	for _, c := range []struct {
+		t      time.Time
+		reason string
+	}{{at(28, 3, 30), "after 03:00 that day"}, {at(28, 12, 0), "midday"}, {at(29, 2, 30), "Monday's night"}} {
+		if s, e, in := WindowAt(gap, c.t); in {
+			t.Errorf("%s: in the window %v-%v (it ran to the next day)", c.reason, s, e)
+		}
+	}
+	if n := NextWindow(gap, at(28, 12, 0)); !n.Equal(time.Date(2027, 4, 4, 2, 0, 0, 0, warsaw)) {
+		t.Errorf("the next one: %v", n)
+	}
+	// Over midnight into that night, and one going through the hour skipped
+	night := verify.Window{Days: []string{"Saturday"}, Start: "23:00", End: "04:00"}
+	if s, e, in := WindowAt(night, at(28, 3, 30)); !in || !s.Equal(at(27, 23, 0)) || !e.Equal(at(28, 4, 0)) {
+		t.Errorf("over midnight: %v %v %v", in, s, e)
+	}
+	early := verify.Window{Days: []string{"Sunday"}, Start: "01:00", End: "04:00"}
+	if _, e, in := WindowAt(early, at(28, 3, 30)); !in || !e.Equal(at(28, 4, 0)) {
+		t.Errorf("through the hour skipped: %v %v", in, e)
+	}
+}
+
 // fakeRestart is a computer for the Restarter: its clock, its need, a person signed in or not, what was shown,
 // chosen, ended and restarted.
 type fakeRestart struct {
@@ -111,8 +144,8 @@ func TestRestarter(t *testing.T) {
 	if len(f.shown)+len(f.restarted) != 0 {
 		t.Fatal("outside the window")
 	}
-	// Friday's window, past the deadline: a notice with no postponing, the choice of an hour left, the restart at its end;
-	// none in the window's first minutes (WindowGrace: the update starts there)
+	// Friday's window, past the deadline: a notice with no postponing, the restart at its end; none in the window's
+	// first minutes (WindowGrace: the update starts there)
 	f.now = at(4, 18, 0)
 	r.Step()
 	if len(f.shown) != 0 {
@@ -123,10 +156,10 @@ func TestRestarter(t *testing.T) {
 	if len(f.shown) != 1 || !f.shown[0].RestartAt.Equal(at(4, 18, 20)) || !f.shown[0].Deadline.IsZero() || !f.shown[0].NextWindow.Equal(at(11, 18, 0)) {
 		t.Fatalf("the notice past the deadline: %+v", f.shown)
 	}
-	f.now, f.choice = at(4, 18, 6), Choice1h
+	f.now = at(4, 18, 19)
 	r.Step()
 	if f.ended != 0 || len(f.restarted) != 0 {
-		t.Fatal("postponed past the deadline")
+		t.Fatal("restarted before the notice's end")
 	}
 	f.now = at(4, 18, 20)
 	r.Step()
@@ -246,22 +279,34 @@ func TestRestarterGuards(t *testing.T) {
 	if len(f.shown) != 1 {
 		t.Fatal("no notice once it ended")
 	}
+	// A job started during the notice, running at its end: the restart waits, and when the job ends (an hour later,
+	// still in the window) a notice comes again first, not the restart at once
 	f.busy, f.now = true, at(4, 18, 20)
 	r.Step()
 	if len(f.restarted) != 0 {
 		t.Fatal("restarted while a job runs")
 	}
+	f.now = at(4, 19, 20)
+	r.Step()
+	if len(f.shown) != 1 {
+		t.Fatal("a notice while the job runs")
+	}
 	f.busy = false
 	r.Step()
+	if len(f.restarted) != 0 || len(f.shown) != 2 || !f.shown[1].RestartAt.Equal(at(4, 19, 35)) {
+		t.Fatalf("once the job ended, no notice again before the restart: %q %+v", f.restarted, f.shown)
+	}
+	f.now = at(4, 19, 35)
+	r.Step()
 	if len(f.restarted) != 1 {
-		t.Fatal("not restarted once it ended")
+		t.Fatal("not restarted at the new notice's end")
 	}
 
 	// Next Friday: too late in the window for the notice; then a notice outlived by the window (asleep)
 	r.save(restartRecord{NeededSince: at(11, 10, 0)})
 	f.now = at(11, 21, 50)
 	r.Step()
-	if len(f.shown) != 1 {
+	if len(f.shown) != 2 {
 		t.Fatal("a notice that wouldn't end in the window")
 	}
 	f.now = at(11, 20, 0)
@@ -307,5 +352,164 @@ func TestRestarterGuards(t *testing.T) {
 	r.Step()
 	if rec := r.record(); !rec.NeededSince.Equal(at(18, 10, 0)) || !rec.NotSince.IsZero() {
 		t.Fatalf("the deadline moved: %+v", rec)
+	}
+}
+
+// Never restarted unseen with a person signed in: woken after the notice's end, a notice again; "restart now" while a
+// run goes on waits for it (within the window); a postponement refused past the deadline, or a notice gone past it,
+// shows the notice again, once in the window; a deadline shortened since cuts a postponement.
+func TestRestarterUnseen(t *testing.T) {
+	friday := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"} // 2026-12-04 is a Friday
+	at := func(d, h, m, s int) time.Time { return time.Date(2026, 12, d, h, m, s, 0, warsaw) }
+	fresh := func(needed time.Time) (*fakeRestart, *Restarter) {
+		f := &fakeRestart{needed: true, signedIn: true,
+			m: &verify.ComputerMaintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 3, Window: friday}}
+		r := newRestarter(t, f)
+		r.save(restartRecord{NeededSince: needed})
+		return f, r
+	}
+
+	// Woken from sleep in the same window after the notice's end: a notice again, not the restart at once; a moment
+	// late (within RestartLate) is the restart
+	f, r := fresh(at(3, 10, 0, 0))
+	f.now = at(4, 18, 5, 0)
+	r.Step()
+	f.now = at(4, 19, 0, 0)
+	r.Step()
+	if len(f.restarted) != 0 || f.ended != 1 || !r.record().NoticeAt.IsZero() {
+		t.Fatalf("restarted on waking: %q %+v", f.restarted, r.record())
+	}
+	r.Step()
+	if len(f.shown) != 2 || !f.shown[1].RestartAt.Equal(at(4, 19, 15, 0)) || f.shown[1].Deadline.IsZero() {
+		t.Fatalf("no notice again on waking: %+v", f.shown)
+	}
+	f.now = at(4, 19, 15, 40)
+	r.Step()
+	if len(f.restarted) != 1 {
+		t.Fatalf("not restarted a moment after the notice's end: %q", f.restarted)
+	}
+
+	// "Restart now" while a job runs: not at once, the job first, then the restart without another notice
+	f, r = fresh(at(3, 10, 0, 0))
+	f.now = at(4, 18, 5, 0)
+	r.Step()
+	f.busy, f.choice, f.now = true, ChoiceNow, at(4, 18, 10, 0)
+	r.Step()
+	if len(f.restarted) != 0 || f.ended != 1 || r.record().NowAt.IsZero() {
+		t.Fatalf("restart now while a job runs: %q %+v", f.restarted, r.record())
+	}
+	f.now = at(4, 18, 40, 0)
+	r.Step()
+	if len(f.restarted) != 0 || len(f.shown) != 1 {
+		t.Fatalf("restarted, or a notice, while the job still runs: %q %d", f.restarted, len(f.shown))
+	}
+	f.busy = false
+	r.Step()
+	if len(f.restarted) != 1 || f.restarted[0] != "wmanager: restart now, chosen on the notice, after the run it waited for" {
+		t.Fatalf("not restarted once the job ended: %q", f.restarted)
+	}
+	// ... a job running past the window's end: none outside it, the next window's notice
+	f, r = fresh(at(3, 10, 0, 0))
+	f.now = at(4, 18, 5, 0)
+	r.Step()
+	f.busy, f.choice, f.now = true, ChoiceNow, at(4, 18, 10, 0)
+	r.Step()
+	f.busy, f.now = false, at(4, 22, 10, 0)
+	r.Step()
+	if len(f.restarted) != 0 || !r.record().NowAt.IsZero() {
+		t.Fatalf("restarted outside the window: %q %+v", f.restarted, r.record())
+	}
+	f.now = at(11, 18, 5, 0)
+	r.Step()
+	if len(f.restarted) != 0 || len(f.shown) != 2 {
+		t.Fatalf("the next window: %q %d", f.restarted, len(f.shown))
+	}
+
+	// A postponement chosen just before the deadline, taken just after it: refused, the notice shown again without
+	// the postponing (not the restart, at its time, with nothing on the screen); a second refused isn't shown again
+	f, r = fresh(at(1, 18, 10, 0)) // the deadline Friday 18:10
+	f.now = at(4, 18, 5, 0)
+	r.Step()
+	if !f.shown[0].Deadline.Equal(at(4, 18, 10, 0)) {
+		t.Fatalf("the notice's deadline: %+v", f.shown[0])
+	}
+	f.choice, f.now = Choice1h, at(4, 18, 10, 15)
+	r.Step()
+	if rec := r.record(); len(f.restarted) != 0 || !rec.NoticeAt.IsZero() || !rec.PostponedUntil.IsZero() {
+		t.Fatalf("a postponement past the deadline: %q %+v", f.restarted, rec)
+	}
+	f.now = at(4, 18, 10, 35)
+	r.Step()
+	if len(f.shown) != 2 || !f.shown[1].Deadline.IsZero() || !f.shown[1].RestartAt.Equal(at(4, 18, 25, 35)) {
+		t.Fatalf("not shown again without the postponing: %+v", f.shown)
+	}
+	f.choice, f.now = Choice4h, at(4, 18, 11, 0)
+	r.Step()
+	f.now = at(4, 18, 11, 20)
+	r.Step()
+	if len(f.shown) != 2 || len(f.restarted) != 0 {
+		t.Fatalf("a second refused: %d %q", len(f.shown), f.restarted)
+	}
+	f.now = at(4, 18, 25, 35)
+	r.Step()
+	if len(f.restarted) != 1 {
+		t.Fatalf("not restarted at the end of the notice shown again: %q", f.restarted)
+	}
+
+	// A notice gone before its time past the deadline: shown again once in the window, then the restart at its time
+	f, r = fresh(at(1, 10, 0, 0))
+	f.now = at(4, 18, 5, 0)
+	r.Step()
+	f.dead, f.now = true, at(4, 18, 6, 0)
+	r.Step()
+	f.dead, f.now = false, at(4, 18, 6, 20)
+	r.Step()
+	if len(f.shown) != 2 || len(f.restarted) != 0 || !f.shown[1].Deadline.IsZero() {
+		t.Fatalf("gone past the deadline, not shown again: %+v %q", f.shown, f.restarted)
+	}
+	f.dead, f.now = true, at(4, 18, 7, 0)
+	r.Step()
+	r.Step()
+	if len(f.shown) != 2 || len(f.restarted) != 0 {
+		t.Fatalf("gone again: %d %q", len(f.shown), f.restarted)
+	}
+	f.now = at(4, 18, 21, 20)
+	r.Step()
+	if len(f.restarted) != 1 {
+		t.Fatalf("not restarted at its time: %q", f.restarted)
+	}
+
+	// A postponement cut by a deadline shortened since (a new state)
+	f, r = fresh(at(1, 19, 0, 0))
+	f.m.DeadlineDays = 5 // Sunday 19:00
+	f.now = at(4, 18, 5, 0)
+	r.Step()
+	f.choice, f.now = Choice4h, at(4, 18, 6, 0)
+	r.Step()
+	if rec := r.record(); !rec.PostponedUntil.Equal(at(4, 22, 6, 0)) {
+		t.Fatalf("four hours: %+v", rec)
+	}
+	f.m.DeadlineDays = 3 // Friday 19:00
+	f.now = at(4, 19, 1, 0)
+	r.Step()
+	if len(f.shown) != 2 || !f.shown[1].Deadline.IsZero() {
+		t.Fatalf("still postponed past the new deadline: %+v", f.shown)
+	}
+}
+
+// JobsRunning, asked by the restart's goroutine, and the poll's making the jobs' state race no more.
+func TestJobsRunningConcurrently(t *testing.T) {
+	a := &Agent{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			a.JobsRunning()
+		}
+	}()
+	a.jobsState()
+	<-done
+	if a.JobsRunning() {
+		t.Fatal("jobs running with none started")
 	}
 }

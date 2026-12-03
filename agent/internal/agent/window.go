@@ -8,7 +8,7 @@ import (
 )
 
 // A maintenance window's times (v1.1, requirement 34): on each of its days, from its start to its end, in the
-// computer's local time (the time's location); an end not after the start is the next day's.
+// computer's local time (the time's location); an end not after the start (as HH:mm) is the next day's.
 
 // clockOf is the hour and minute of an HH:mm (checked by verify: a bad one is midnight).
 func clockOf(s string) (int, int) {
@@ -28,11 +28,14 @@ func occurrence(w verify.Window, day time.Time) (start, end time.Time, ok bool) 
 	sh, sm := clockOf(w.Start)
 	eh, em := clockOf(w.End)
 	y, mo, d := day.Date()
-	start = time.Date(y, mo, d, sh, sm, 0, 0, day.Location())
-	end = time.Date(y, mo, d, eh, em, 0, 0, day.Location())
-	if !end.After(start) {
-		end = time.Date(y, mo, d+1, eh, em, 0, 0, day.Location())
+	endDay := d
+	// Over midnight by the clock's times, as the payload's Test-WmInWindow, not by the instants: on the day the clocks
+	// go forward, 02:00 is 03:00, and "02:00-03:00" would else run to the next day's 03:00
+	if eh*60+em <= sh*60+sm {
+		endDay = d + 1
 	}
+	start = time.Date(y, mo, d, sh, sm, 0, 0, day.Location())
+	end = time.Date(y, mo, endDay, eh, em, 0, 0, day.Location())
 	return start, end, true
 }
 
