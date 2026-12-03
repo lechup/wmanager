@@ -868,7 +868,8 @@ function Set-WmFolderAcl {
     # (the sources' addresses and users), the key of the scripts' marks and the Wi-Fi profiles' folder (v1.1); the
     # agent's copy is its own, as it made it
     foreach ($private in @($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
-                           (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'))) {
+                           (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'),
+                           (Join-Path $script:WmStateDir 'wireguard'))) {
         if (-not $private -or -not (Test-Path -LiteralPath $private)) { continue }
         if (@($agent | Where-Object { $_ -ieq $private }).Count -gt 0) { continue }
         try {

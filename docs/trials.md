@@ -184,6 +184,16 @@ cleared the old one); a connection without routes lists none (not a null); a nam
 ("The format of the specified profile name is incorrect"), so the item refuses the characters a file's name can't
 have; a record of such a name reads back whole (`Kind|Name|Source`, the name between the first and the last `|`).
 
+## Trial 13: a WireGuard tunnel (v1.1)
+
+On the same test machine, 2026-12-02, WireGuard 0.5 from Chocolatey: the library's `vpn-wireguard` without an
+address for the computer made its key (in `state\wireguard`, SYSTEM and the administrators only), said its public key
+and stopped (exit 1); with its address it wrote the tunnel's file and installed its service (running, the server
+unreachable as meant); with other networks it rewrote the file and restarted the service; the inventory gave the
+public key (`wireguard`); the cleanup uninstalled the service and removed the file, the key kept. The first try
+found that `wireguard.exe`, a program with windows, isn't waited for by PowerShell (its exit code read too soon): it
+is started and waited for, and its service looked at.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

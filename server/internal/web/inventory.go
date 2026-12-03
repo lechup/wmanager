@@ -21,7 +21,7 @@ import (
 
 // The report's sections in the order the page shows them; any other after them, by name.
 var invSections = []string{"system", "last_user", "local_admins", "security", "bitlocker", "defender", "updates",
-	"disks", "physical_disks", "battery", "activation", "certificates", "programs", "user_programs", "packages"}
+	"disks", "physical_disks", "battery", "activation", "certificates", "programs", "user_programs", "packages", "wireguard"}
 
 // ComputerPage is a computer's page.
 type ComputerPage struct {

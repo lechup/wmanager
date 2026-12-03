@@ -69,6 +69,10 @@ function Remove-WmProfile {
             if (-not (Get-VpnConnection -AllUserConnection -Name $Name -ErrorAction SilentlyContinue)) { return }
             Remove-VpnConnection -AllUserConnection -Name $Name -Force -ErrorAction Stop
         }
+        'wireguard' {   # a WireGuard tunnel's service and file (lib\WireGuard.ps1); the computer's key stays
+            . (Join-Path $PSScriptRoot 'WireGuard.ps1')
+            Remove-WmWireGuardTunnel -Name $Name
+        }
         default { throw "a profile of an unknown kind: $Kind" }
     }
 }

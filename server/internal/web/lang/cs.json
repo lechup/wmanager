@@ -803,5 +803,6 @@
  "wifi.signin.login": "přihlášení z tajemství, pro každého uživatele",
  "wifi.loginuser": "Přihlášení PEAP: tajemství s uživatelem (DOMÉNA\\uživatel)",
  "wifi.loginpassword": "Přihlášení PEAP: tajemství s heslem",
- "wifi.nologin": "Přihlášení PEAP potřebuje tajemství s uživatelem a heslem."
+ "wifi.nologin": "Přihlášení PEAP potřebuje tajemství s uživatelem a heslem.",
+ "inv.s.wireguard": "WireGuard: veřejné klíče počítače"
 }

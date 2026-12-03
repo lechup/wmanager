@@ -803,5 +803,6 @@
  "wifi.signin.login": "o autentificare din secrete, pentru fiecare utilizator",
  "wifi.loginuser": "Autentificare PEAP: secretul utilizatorului (DOMENIU\\utilizator)",
  "wifi.loginpassword": "Autentificare PEAP: secretul parolei",
- "wifi.nologin": "Autentificarea PEAP are nevoie de secretele utilizatorului și parolei."
+ "wifi.nologin": "Autentificarea PEAP are nevoie de secretele utilizatorului și parolei.",
+ "inv.s.wireguard": "WireGuard: cheile publice ale calculatorului"
 }
