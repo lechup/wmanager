@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/lechup/wmanager/internal/serveraddr"
@@ -21,8 +22,9 @@ const Prefix = "/api/agent/v1/"
 
 // The prefixes of what a computer's key signs: each use its own, so a signature made for one can't pass for another.
 const (
-	EnrollPrefix  = "wmanager-agent enroll v1\x00"
-	RequestPrefix = "wmanager-agent request v1\x00"
+	EnrollPrefix    = "wmanager-agent enroll v1\x00"
+	RequestPrefix   = "wmanager-agent request v1\x00"
+	WireGuardPrefix = "wmanager-agent wireguard key v1\x00"
 )
 
 // TimeFormat is how a request writes its time: RFC 3339 with nanoseconds, in UTC.
@@ -56,6 +58,37 @@ func RequestDigest(server, method, pathQuery, at string, body []byte) [32]byte {
 	b := sha256.Sum256(body)
 	return sha256.Sum256([]byte(RequestPrefix + server + "\x00" + method + "\x00" + pathQuery + "\x00" + at + "\x00" +
 		hex.EncodeToString(b[:])))
+}
+
+// WireGuardDigest is what a computer's key signs for a WireGuard tunnel's public key (v1.1, requirement 40; decided
+// 2026-12-03): this tunnel's key of this computer (its id) is this one. The server only passes it on; wmanager-sign
+// checks it with the computer's key, whose id the administrator's signed state names, before it prints the key for
+// the VPN server.
+func WireGuardDigest(computer, tunnel, key string) [32]byte {
+	return sha256.Sum256([]byte(WireGuardPrefix + computer + "\x00" + tunnel + "\x00" + key))
+}
+
+// MaxWireGuardKeys is how many tunnels' keys a computer gives at most.
+const MaxWireGuardKeys = 64
+
+// A tunnel's name as lib\WireGuard.ps1 takes it, and a WireGuard key (32 bytes, in base64).
+var (
+	tunnelRe       = regexp.MustCompile(`^[A-Za-z0-9_=+.-]{1,32}$`)
+	wireGuardKeyRe = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
+)
+
+// ValidTunnel says whether a name is a WireGuard tunnel's, as the payload names them.
+func ValidTunnel(name string) bool { return tunnelRe.MatchString(name) }
+
+// ValidWireGuardKey says whether a text is a WireGuard key.
+func ValidWireGuardKey(key string) bool { return wireGuardKeyRe.MatchString(key) }
+
+// WireGuardKey is a WireGuard tunnel's public key as a computer gives it, with the computer's key's signature of
+// WireGuardDigest (ASN.1; base64 in JSON).
+type WireGuardKey struct {
+	Tunnel    string `json:"tunnel"`
+	Key       string `json:"key"`
+	Signature []byte `json:"signature"`
 }
 
 // Authorization is the header of a signed request.

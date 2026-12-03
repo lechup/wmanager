@@ -2,20 +2,35 @@ package agent
 
 import (
 	"context"
+	"encoding/json/v2"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/internal/agentproto"
 )
 
 // The inventory (requirement 12, docs/agent.md "The inventory"): the payload writes the computer's report once a
 // day (state\inventory.json, whole); the agent gives each new one to the server. One the server will never take
 // (400) isn't given again; on anything else it is, the next round.
+//
+// The public keys of the computer's WireGuard tunnels in it (v1.1, requirement 40; decided 2026-12-03) are given
+// again, each signed with the computer's key, when they differ from those given last: an administrator adds them on
+// the company's VPN server from wmanager-sign, which checks the signatures, so a hacked server can't put a key of its
+// own in a computer's place.
 
 // maxReport is the largest report given: the server takes no larger.
 const maxReport = 2 << 20
 
 func (a *Agent) shipInventory(ctx context.Context) {
+	a.shipReport(ctx)
+	a.shipWireGuard(ctx)
+}
+
+func (a *Agent) shipReport(ctx context.Context) {
 	if a.Inventory == "" {
 		return
 	}
@@ -35,8 +50,66 @@ func (a *Agent) shipInventory(ctx context.Context) {
 	switch err := a.Client.SendInventory(ctx, b); {
 	case err == nil:
 		a.reported = info.ModTime()
+		if keys, ok := wireGuardOf(b); ok {
+			a.wireguard = keys
+		}
 	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusRequestEntityTooLarge:
 		a.reported = info.ModTime()
 		a.Log.Warn("an inventory the server won't take; not given again", "why", err.Error())
+	}
+}
+
+// wireGuardOf is the keys of the computer's WireGuard tunnels a report has, by tunnel (one that isn't a tunnel's
+// name and a key is left out), and whether it has them: not when the payload couldn't read them (the section in its
+// errors), which isn't their going.
+func wireGuardOf(report []byte) (map[string]string, bool) {
+	var r struct {
+		Inventory struct {
+			WireGuard map[string]any `json:"wireguard"`
+		} `json:"inventory"`
+		Errors map[string]any `json:"errors"`
+	}
+	if json.Unmarshal(report, &r) != nil {
+		return nil, false
+	}
+	if _, ok := r.Errors["wireguard"]; ok {
+		return nil, false
+	}
+	keys := map[string]string{}
+	seen := map[string]bool{}
+	for _, tunnel := range slices.Sorted(maps.Keys(r.Inventory.WireGuard)) {
+		k, _ := r.Inventory.WireGuard[tunnel].(string)
+		if len(keys) == agentproto.MaxWireGuardKeys || seen[strings.ToLower(tunnel)] ||
+			!agentproto.ValidTunnel(tunnel) || !agentproto.ValidWireGuardKey(k) {
+			continue
+		}
+		seen[strings.ToLower(tunnel)] = true
+		keys[tunnel] = k
+	}
+	return keys, true
+}
+
+// shipWireGuard gives the server the keys of the newest report given, signed, when they aren't those given last (the
+// first time after the agent starts, always: one removed meanwhile goes). A set the server will never take (400)
+// isn't given again; on anything else it is, the next round.
+func (a *Agent) shipWireGuard(ctx context.Context) {
+	if a.wireguard == nil || a.wireguardGiven != nil && maps.Equal(a.wireguard, a.wireguardGiven) {
+		return
+	}
+	keys := make([]agentproto.WireGuardKey, 0, len(a.wireguard))
+	for _, tunnel := range slices.Sorted(maps.Keys(a.wireguard)) {
+		k, err := a.Client.SignWireGuardKey(tunnel, a.wireguard[tunnel])
+		if err != nil {
+			a.Log.Warn("the WireGuard keys couldn't be signed", "err", err)
+			return
+		}
+		keys = append(keys, k)
+	}
+	switch err := a.Client.SendWireGuardKeys(ctx, keys); {
+	case err == nil:
+		a.wireguardGiven = a.wireguard
+	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusRequestEntityTooLarge:
+		a.wireguardGiven = a.wireguard
+		a.Log.Warn("WireGuard keys the server won't take; not given again", "why", err.Error())
 	}
 }
