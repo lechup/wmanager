@@ -109,9 +109,10 @@ signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a 
   `vpn-windows` in the group through a state, its connection made by the group scripts and removed with its record
   when a state leaves it out; the maintenance window: the scheduled update outside it leaves Windows' updates for
   it, inside it installs them (those of more than 300 MB hidden first, as SYSTEM: a cumulative update of gigabytes
-  would take hours), and a restart the payload flagged is made by the agent in the window, after its notice of a
-  minute to the person signed in at the screen (the machine signs `tester` in by itself), its record kept
-  (`restart.json`). The machine is stopped at the end, the kit taken down.
+  would take hours; Windows' own restart after them kept off while someone is signed in), and a restart the payload
+  flagged is made by the agent in the window, after its notice of a minute to the person signed in at the screen
+  (the machine signs `tester` in by itself): its log says the notice was shown and the restart came at its end, its
+  record kept (`restart.json`). The machine is stopped at the end, the kit taken down.
 
 It needs docker with compose, git, go, openssl, osslsigncode and zip, and the memory of the kit and the machine
 together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs).

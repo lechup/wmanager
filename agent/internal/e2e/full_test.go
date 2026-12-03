@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -526,7 +527,7 @@ networks:
 
 	// --- v1.1: the maintenance window ---------------------------------------------------------------------------
 	clock := func() time.Time { // the machine's own time: a window is in its local time
-		v, err := time.Parse("2006-01-02T15:04", strings.TrimSpace(ssh(`Get-Date -Format 'yyyy-MM-ddTHH:mm'`)))
+		v, err := time.Parse("2006-01-02T15:04", strings.TrimSpace(ssh(`(Get-Date).ToString('yyyy-MM-ddTHH:mm', [cultureinfo]::InvariantCulture)`)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -546,12 +547,13 @@ networks:
 	}
 	// The updates of more than 300 MB hidden, as SYSTEM (Windows Update's own account rules: not over SSH)
 	hide := filepath.Join(work, "hide.ps1")
-	os.WriteFile(hide, []byte(`$r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
+	os.WriteFile(hide, []byte(`$ErrorActionPreference = 'Stop'   # a search or a hiding that fails: no "searched"
+$r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
 foreach ($u in $r.Updates) {
     $mb = [math]::Round($u.MaxDownloadSize / 1MB)
     if ($u.MaxDownloadSize -gt 300MB) { $u.IsHidden = $true; "hidden ($mb MB): $($u.Title)" } else { "left ($mb MB): $($u.Title)" }
 }
-'searched'
+'searched: ' + $r.Updates.Count
 `), 0o644)
 	copyIn(hide, `C:/wm-e2e/hide.ps1`)
 	hidden := ssh(`$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -Command "& C:\wm-e2e\hide.ps1 *> C:\wm-e2e\hide.out"'
@@ -561,10 +563,14 @@ foreach ($u in $r.Updates) {
 		do { Start-Sleep 5 } while ((Get-ScheduledTask -TaskName 'wm-e2e-hide').State -eq 'Running' -and (Get-Date) -lt $deadline)
 		Get-Content C:\wm-e2e\hide.out -ErrorAction SilentlyContinue
 		Unregister-ScheduledTask -TaskName 'wm-e2e-hide' -Confirm:$false`)
-	if !strings.Contains(hidden, "searched") {
+	if !strings.Contains(hidden, "searched: ") {
 		t.Fatalf("hiding the large updates:\n%s", hidden)
 	}
 	t.Logf("Windows Update, before the window:\n%s", strings.TrimSpace(hidden))
+	// Windows' own restart after them kept off while a person is signed in (the machine's automatic sign-in): the
+	// restart below must be the agent's
+	ssh(`New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' | Out-Null
+		New-ItemProperty -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name NoAutoRebootWithLoggedOnUsers -PropertyType DWord -Value 1 | Out-Null`)
 	// In the window (begun 10 minutes ago: nothing happens in its first 5): they are installed
 	at = clock()
 	maint.Windows = window(at.Add(-10*time.Minute), at.Add(3*time.Hour))
@@ -584,10 +590,13 @@ foreach ($u in $r.Updates) {
 	// A restart the payload flagged: the agent makes it in the window, after its notice of a minute to the person
 	// signed in (no choice made: the restart at its end)
 	boot := func() (string, error) {
-		out, err := exec.Command(vmsh, "ssh", vm, `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`).Output()
+		// A booting Windows may take the connection and never start the session: not waited for long
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, vmsh, "ssh", vm, `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`).Output()
 		return strings.TrimSpace(string(out)), err
 	}
-	before, _ := boot()
+	before := strings.TrimSpace(ssh(`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`))
 	ssh(`$lm = [Microsoft.Win32.Registry]::LocalMachine
 		$lm.CreateSubKey('SOFTWARE\wmanager').Close()
 		$k = $lm.CreateSubKey('SOFTWARE\wmanager\RebootRequired', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
@@ -608,10 +617,17 @@ foreach ($u in $r.Updates) {
 			run(root, nil, vmsh, "wait", vm) // restarting: until Windows answers again (a boot that hangs reset)
 		}
 	}
-	// The agent's record of it (the flag itself, volatile, went with the restart; a payload's run may flag another)
+	// The agent's record of it (the flag itself, volatile, went with the restart; a payload's run may flag another),
+	// and its log: the notice shown to the person signed in, the restart at its end (not "nobody signed in")
 	after := ssh(`Get-Content "$env:ProgramData\wmanager\state\agent\restart.json" -Raw`)
 	if !strings.Contains(after, `"last_restart"`) {
 		t.Fatalf("after the restart:\n%s\n%s", after, agentLog())
+	}
+	notice := ssh(`$l = "$env:ProgramData\wmanager\state\agent\agent.log"
+		'shown: ' + [bool](Select-String -LiteralPath $l -SimpleMatch "the restart's notice shown")
+		'at its end: ' + [bool](Select-String -LiteralPath $l -SimpleMatch "the notice's time is up")`)
+	if !strings.Contains(notice, "shown: True") || !strings.Contains(notice, "at its end: True") {
+		t.Fatalf("the restart wasn't after the notice: %s\n%s", notice, agentLog())
 	}
 	t.Logf("the restart in the window, %s after the state: %s", time.Since(restarted).Round(time.Second), strings.TrimSpace(after))
 }
