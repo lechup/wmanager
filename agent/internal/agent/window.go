@@ -8,7 +8,7 @@ import (
 )
 
 // A maintenance window's times (v1.1, requirement 34): on each of its days, from its start to its end, in the
-// computer's local time (the time's location); an end not after the start is the next day's.
+// computer's local time (the time's location); an end not after the start (as HH:mm) is the next day's.
 
 // clockOf is the hour and minute of an HH:mm (checked by verify: a bad one is midnight).
 func clockOf(s string) (int, int) {
@@ -28,12 +28,30 @@ func occurrence(w verify.Window, day time.Time) (start, end time.Time, ok bool) 
 	sh, sm := clockOf(w.Start)
 	eh, em := clockOf(w.End)
 	y, mo, d := day.Date()
-	start = time.Date(y, mo, d, sh, sm, 0, 0, day.Location())
-	end = time.Date(y, mo, d, eh, em, 0, 0, day.Location())
-	if !end.After(start) {
-		end = time.Date(y, mo, d+1, eh, em, 0, 0, day.Location())
+	endDay := d
+	// Over midnight by the clock's times, as the payload's Test-WmInWindow, not by the instants: on the day the clocks
+	// go forward, 02:00 is 03:00, and "02:00-03:00" would else run to the next day's 03:00
+	if eh*60+em <= sh*60+sm {
+		endDay = d + 1
 	}
+	start = clockAt(y, mo, d, sh, sm, day.Location())
+	end = clockAt(y, mo, endDay, eh, em, day.Location())
 	return start, end, true
+}
+
+// clockAt is the instant a day's HH:mm is, as the payload's clock rule reads it: one the clocks skip (going forward)
+// is the change's moment, not an hour later (02:30 on that day is 03:00, as "02:00-02:30" is no time at all); one they
+// repeat (going back) is its first.
+func clockAt(y int, mo time.Month, d, h, m int, loc *time.Location) time.Time {
+	t := time.Date(y, mo, d, h, m, 0, 0, loc)
+	if t.Hour() != h || t.Minute() != m { // skipped: time.Date moved it past the change
+		start, _ := t.ZoneBounds()
+		return start
+	}
+	if e := t.Add(-time.Hour); e.Hour() == h && e.Minute() == m && e.Day() == t.Day() { // repeated: the first
+		return e
+	}
+	return t
 }
 
 // WindowAt is the start and end of the window's occurrence t is in (ok false when it is in none): one that started

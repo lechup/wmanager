@@ -184,12 +184,10 @@ func (a *Agent) setView(chain *verify.Chain, held Held) {
 
 // JobsRunning says whether a signed job or an action runs now (the restart waits for it).
 func (a *Agent) JobsRunning() bool {
-	if a.jobs == nil {
-		return false
-	}
-	a.jobs.mu.Lock()
-	defer a.jobs.mu.Unlock()
-	return len(a.jobs.running) > 0 || a.jobs.actionsRunning > 0
+	j := a.jobsState() // the restart's goroutine asks it while the poll's makes it: through the sync.Once only
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return len(j.running) > 0 || j.actionsRunning > 0
 }
 
 // Maintenance is the held state's maintenance for this computer: its window and the restart's rule (nil for a state
