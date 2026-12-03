@@ -31,7 +31,7 @@ import (
 // first. Its lines reach the company's tenant in Loki. Then v1.1's (docs/v1.1.md): the inventory's new sections
 // (the Chocolatey packages the panel's versions per group read, what the health reads, Windows' updates waiting), a
 // library item through the state (vpn-windows) and its cleanup when it goes, and the maintenance window: Windows'
-// updates left for it outside it and installed in it (those of more than 200 MB hidden first: a cumulative update
+// updates left for it outside it and installed in it (those of more than 300 MB hidden first: a cumulative update
 // of gigabytes would take the test's hours), then a restart the payload flagged, made by the agent in the window
 // after its notice to the person signed in at the screen (the machine's automatic sign-in).
 //
@@ -544,12 +544,12 @@ networks:
 	if l := lastLog("update"); !strings.Contains(l, "Windows' updates wait for the computer's maintenance window.") {
 		t.Fatalf("the update outside the window:\n%s", l)
 	}
-	// The updates of more than 200 MB hidden, as SYSTEM (Windows Update's own account rules: not over SSH)
+	// The updates of more than 300 MB hidden, as SYSTEM (Windows Update's own account rules: not over SSH)
 	hide := filepath.Join(work, "hide.ps1")
 	os.WriteFile(hide, []byte(`$r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
 foreach ($u in $r.Updates) {
     $mb = [math]::Round($u.MaxDownloadSize / 1MB)
-    if ($u.MaxDownloadSize -gt 200MB) { $u.IsHidden = $true; "hidden ($mb MB): $($u.Title)" } else { "left ($mb MB): $($u.Title)" }
+    if ($u.MaxDownloadSize -gt 300MB) { $u.IsHidden = $true; "hidden ($mb MB): $($u.Title)" } else { "left ($mb MB): $($u.Title)" }
 }
 'searched'
 `), 0o644)

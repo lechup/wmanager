@@ -108,7 +108,7 @@ signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a 
   panel's versions per group read them; what the health reads; Windows' updates waiting); the library's
   `vpn-windows` in the group through a state, its connection made by the group scripts and removed with its record
   when a state leaves it out; the maintenance window: the scheduled update outside it leaves Windows' updates for
-  it, inside it installs them (those of more than 200 MB hidden first, as SYSTEM: a cumulative update of gigabytes
+  it, inside it installs them (those of more than 300 MB hidden first, as SYSTEM: a cumulative update of gigabytes
   would take hours), and a restart the payload flagged is made by the agent in the window, after its notice of a
   minute to the person signed in at the screen (the machine signs `tester` in by itself), its record kept
   (`restart.json`). The machine is stopped at the end, the kit taken down.
