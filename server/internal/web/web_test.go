@@ -4917,6 +4917,11 @@ func TestVpnChecks(t *testing.T) {
 	if setting, _ := checkVpn(wg, v, nil, nil); setting != "Addresses" {
 		t.Fatalf("a crafted name: %s", setting)
 	}
+	v = maps.Clone(base)
+	v["PeerPublicKey"] = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dh=" // base64 wg doesn't take: bits past the key's
+	if setting, _ := checkVpn(wg, v, nil, nil); setting != "PeerPublicKey" {
+		t.Fatalf("a key not in canonical base64: %s", setting)
+	}
 	for _, c := range []struct {
 		text, mode string
 		login      bool

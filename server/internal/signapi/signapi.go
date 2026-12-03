@@ -550,14 +550,10 @@ func (a *API) auditAfter(w http.ResponseWriter, r *http.Request, account string)
 }
 
 // wireguard is the public keys of the company's computers' WireGuard tunnels, each as the computer signed it, with
-// the computer's public key (decided 2026-12-03): wmanager-sign checks them against its signed state, not the server.
+// the computer's public key (decided 2026-12-03), for its administrators: wmanager-sign checks them against its
+// signed state, not the server.
 func (a *API) wireguard(w http.ResponseWriter, r *http.Request, account string) {
-	company := r.PathValue("company")
-	if err := statements.Member(r.Context(), a.Store, account, company); err != nil {
-		a.failErr(w, r, err)
-		return
-	}
-	keys, err := inventory.SignedWireGuardKeys(r.Context(), a.Store, account, company)
+	keys, err := inventory.SignedWireGuardKeys(r.Context(), a.Store, account, r.PathValue("company"))
 	if err != nil {
 		a.failErr(w, r, err)
 		return

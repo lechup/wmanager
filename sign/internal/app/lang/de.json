@@ -226,7 +226,7 @@
  "state.maintenance": "Wartung (v1.1): die Fenster, der Neustart und Windows-Updates darin (none: wie v1.0, kein Neustart von selbst):",
  "wireguard.nostate": "Noch kein Zustand von %s ist hier geprüft: Die Peers des VPN-Servers kommen aus seinen Gruppen und deren Kopien von vpn-wireguard.",
  "wireguard.foreign": "Der Zustand von %s, den Sie haben, wurde von %s signiert, dessen Schlüssel nicht mehr in der Administratorenliste ist: Seine Computer und Gruppen werden für den VPN-Server nicht übernommen. Signieren Sie zuerst den nächsten Zustand aus einem Entwurf (wmanager-sign sign).",
- "wireguard.head": "%s · Gruppe %s · Tunnel %s · Zustand %d, signiert von %s",
+ "wireguard.head": "%s · Gruppe %s · Tunnel %s · Zustand %d, signiert am %s von %s",
  "wireguard.nocomputers": "kein Computer des hier geprüften Zustands ist in dieser Gruppe",
  "wireguard.nokey": "%s: noch kein vom Computer signierter Schlüssel dieses Tunnels (er erzeugt ihn beim ersten Lauf des Elements und gibt ihn mit seinem Inventar)",
  "wireguard.noaddress": "%s: keine Adresse in Addresses der Kopie (dort eintragen); sein öffentlicher Schlüssel: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "der Schlüssel des Computers, den der Server gibt, ist nicht der, dessen Hash seine ID ist",
  "wireguard.why.notinstate": "der Computer ist nicht im hier geprüften Zustand",
  "wireguard.why.computerkey": "der Server gibt keinen ECDSA-P-256-Schlüssel des Computers",
- "wireguard.why.form": "es ist kein Tunnelname mit einem WireGuard-Schlüssel",
+ "wireguard.why.form": "es ist kein Tunnelname mit einem WireGuard-Schlüssel und einer Signaturzeit",
  "wireguard.why.signature": "er ist nicht mit dem Schlüssel des Computers signiert",
- "wireguard.why.twice": "der Server gibt zwei Schlüssel des Tunnels, jeder vom Computer signiert"
+ "wireguard.why.twice": "der Server gibt zwei Schlüssel des Tunnels, jeder vom Computer signiert",
+ "wireguard.peer": "%s · Schlüssel signiert am %s",
+ "wireguard.stalekey": "%s: sein Schlüssel dieses Tunnels wurde am %s signiert, vor mehr als 7 Tagen: nicht ausgegeben, bis der Computer ihn erneut signiert (innerhalb eines Tages, sobald er läuft)",
+ "wireguard.clonedkey": "%s: sein Schlüssel dieses Tunnels ist auch der eines anderen Computers, jeder signiert ihn (eine Kopie der Festplatte eines Computers?): nicht ausgegeben",
+ "wireguard.why.stale": "signiert am %s: älter als 7 Tage; der Computer signiert ihn innerhalb eines Tages erneut, sobald er läuft",
+ "wireguard.why.future": "signiert am %s: mehr als 5 Minuten nach der Zeit dieses Computers (eine Uhr geht falsch)",
+ "wireguard.why.cloned": "derselbe Schlüssel ist auch von %s signiert (eine Kopie der Festplatte eines Computers?): keiner wird ausgegeben"
 }

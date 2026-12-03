@@ -226,7 +226,7 @@
  "state.maintenance": "Manutenção (v1.1): as janelas, o reinício e as atualizações do Windows nelas (none: como v1.0, sem reinício por si):",
  "wireguard.nostate": "Ainda não há nenhum estado de %s verificado aqui: os pares do servidor VPN vêm dos seus grupos e das cópias de vpn-wireguard neles.",
  "wireguard.foreign": "O estado de %s que tem foi assinado por %s, cuja chave já não está na lista de administradores: os seus computadores e grupos não são usados para o servidor VPN. Assine primeiro o próximo estado a partir de um rascunho (wmanager-sign sign).",
- "wireguard.head": "%s · grupo %s · túnel %s · estado %d assinado por %s",
+ "wireguard.head": "%s · grupo %s · túnel %s · estado %d assinado em %s por %s",
  "wireguard.nocomputers": "nenhum computador do estado verificado aqui está neste grupo",
  "wireguard.nokey": "%s: ainda nenhuma chave deste túnel assinada pelo computador (cria-a na primeira execução do item e dá-a com o seu inventário)",
  "wireguard.noaddress": "%s: nenhum endereço em Addresses da cópia (acrescente-o lá); a sua chave pública: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "a chave do computador que o servidor dá não é aquela de que o seu id é o hash",
  "wireguard.why.notinstate": "o computador não está no estado verificado aqui",
  "wireguard.why.computerkey": "o servidor não dá nenhuma chave ECDSA P-256 do computador",
- "wireguard.why.form": "não é um nome de túnel com uma chave WireGuard",
+ "wireguard.why.form": "não é um nome de túnel com uma chave WireGuard e uma hora de assinatura",
  "wireguard.why.signature": "não está assinada com a chave do computador",
- "wireguard.why.twice": "o servidor dá duas chaves do túnel, cada uma assinada pelo computador"
+ "wireguard.why.twice": "o servidor dá duas chaves do túnel, cada uma assinada pelo computador",
+ "wireguard.peer": "%s · chave assinada em %s",
+ "wireguard.stalekey": "%s: a sua chave deste túnel foi assinada em %s, há mais de 7 dias: não é mostrada até o computador a assinar de novo (num dia, uma vez ligado)",
+ "wireguard.clonedkey": "%s: a sua chave deste túnel é também a de outro computador, cada um assinando-a (uma cópia do disco de um computador?): não é mostrada",
+ "wireguard.why.stale": "assinada em %s: com mais de 7 dias; o computador assina-a de novo num dia, uma vez ligado",
+ "wireguard.why.future": "assinada em %s: mais de 5 minutos depois da hora deste computador (um relógio está errado)",
+ "wireguard.why.cloned": "a mesma chave é assinada também por %s (uma cópia do disco de um computador?): nenhuma é mostrada"
 }

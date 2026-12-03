@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/pkglist"
 	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -55,7 +56,7 @@ var (
 	hostName     = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
 	tunnelName   = regexp.MustCompile(`^[A-Za-z0-9_=+.-]{1,32}$`)
 	ovpnName     = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
-	wgKey        = regexp.MustCompile(`^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$`)
+	wgKey        = regexp.MustCompile(agentproto.WireGuardKeyForm)
 	listSplit    = regexp.MustCompile(`[,;\s]+`)
 	vpnAuthOf    = map[string][]string{"IKEv2": {"EAP", "MachineCertificate"}, "SSTP": {"EAP", "MSChapv2"}, "L2TP": {"EAP", "MSChapv2"}}
 	vpnEndpoints = regexp.MustCompile(`^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]{1,253}):([0-9]{1,5})$`)

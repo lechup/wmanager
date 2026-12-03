@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/show"
@@ -23,13 +24,18 @@ import (
 // vpn-wireguard makes its own WireGuard key; its public key, added on the company's VPN server, lets in whoever has
 // the private key as that computer. It reaches the administrator through the server, so a hacked server could show
 // a key of its own: the computer signs it with its own key, whose id (the SHA-256 of its public key) the signed
-// state names. wmanager-sign prints a key only when that signature checks with the key of a computer of the state
-// verified here, with the computer's address from the group's copy of the item, signed in that state.
+// state names, with the time (again at least once in 20 hours). wmanager-sign prints a key only when that signature
+// checks with the key of a computer of the state verified here and is no older than 7 days (a key the computer had
+// before a new one can't be passed off as its key for longer), with the computer's address from the group's copy of
+// the item, signed in that state.
 
-// wgCheck is a computer's key of a tunnel, checked; twice when the server gave two that check.
+// wgCheck is a computer's key of a tunnel as checked: the tunnel's name as given, the key and when the computer
+// signed it, and, for one not printed, the section's comment on it (wireguard.refusedkey, stalekey, twicekey or
+// clonedkey).
 type wgCheck struct {
-	key   string
-	twice bool
+	tunnel, key string
+	at          time.Time
+	note        string
 }
 
 // wireguard prints the WireGuard server's peers of the company's computers: for each group's copy of vpn-wireguard
@@ -45,7 +51,10 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 	a.Out = a.errOut()
 	c, h, ch, err := a.held(ctx, s, which)
 	var b *base
-	if err == nil {
+	switch {
+	case err == nil && c.Role != "admin": // the server gives the keys to the company's administrators only
+		err = a.fail("err.notadmin", show.Visible(h.Name))
+	case err == nil:
 		b, err = a.loadState(ctx, s, c, h, ch)
 	}
 	a.Out = out
@@ -68,27 +77,51 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 	for _, co := range st.Computers {
 		names[co.ID] = co.Name
 	}
-	// By computer, by the tunnel's name in lower case (a file's, on Windows): the keys that check, and those that don't
-	checked, refused := map[string]map[string]*wgCheck{}, map[string]map[string]bool{}
+	// By computer, by the tunnel's name in lower case (a file's, on Windows): each key as checked, one that checks
+	// before one that doesn't
+	checked := map[string]map[string]*wgCheck{}
+	now := a.Now()
 	for _, k := range keys {
 		t := strings.ToLower(k.Tunnel)
-		if why := a.checkWireGuard(k, names); why != "" {
+		at, why, note := a.checkWireGuard(k, names, now)
+		if why != "" {
 			a.warn("wireguard.refused", computerLabel(k.Computer, names), show.Clip(k.Tunnel, 40), why)
-			if refused[k.Computer] == nil {
-				refused[k.Computer] = map[string]bool{}
-			}
-			refused[k.Computer][t] = true
-			continue
 		}
 		if checked[k.Computer] == nil {
 			checked[k.Computer] = map[string]*wgCheck{}
 		}
 		switch prev := checked[k.Computer][t]; {
-		case prev == nil:
-			checked[k.Computer][t] = &wgCheck{key: k.Key}
-		case prev.key != k.Key && !prev.twice: // the server keeps one: it gives an old one the computer signed too
-			prev.twice = true
+		case prev == nil, note == "" && prev.note != "" && prev.note != "wireguard.twicekey":
+			checked[k.Computer][t] = &wgCheck{tunnel: k.Tunnel, key: k.Key, at: at, note: note}
+		case note == "" && prev.note == "" && prev.key != k.Key:
+			// The server keeps one: it gives another one the computer signed too (before a new one)
+			prev.note = "wireguard.twicekey"
 			a.warn("wireguard.refused", computerLabel(k.Computer, names), k.Tunnel, a.t("wireguard.why.twice"))
+		}
+	}
+	// One key signed by two computers (a copy of one's disk): which of them it lets in isn't known, so neither
+	owners := map[string][]string{} // computers by key
+	for _, id := range slices.Sorted(maps.Keys(checked)) {
+		for _, k := range checked[id] {
+			if k.note == "" && !slices.Contains(owners[k.key], id) {
+				owners[k.key] = append(owners[k.key], id)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(checked)) {
+		for _, t := range slices.Sorted(maps.Keys(checked[id])) {
+			k := checked[id][t]
+			if k.note != "" || len(owners[k.key]) < 2 {
+				continue
+			}
+			var others []string
+			for _, o := range owners[k.key] {
+				if o != id {
+					others = append(others, computerLabel(o, names))
+				}
+			}
+			k.note = "wireguard.clonedkey"
+			a.warn("wireguard.refused", computerLabel(id, names), k.tunnel, a.t("wireguard.why.cloned", strings.Join(others, ", ")))
 		}
 	}
 
@@ -136,14 +169,14 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 			name := show.Visible(co.Name)
 			k := checked[co.ID][strings.ToLower(tunnel)]
 			switch {
-			case k != nil && k.twice:
-				notes = append(notes, a.t("wireguard.twicekey", name))
-				continue
-			case k == nil && refused[co.ID][strings.ToLower(tunnel)]:
-				notes = append(notes, a.t("wireguard.refusedkey", name))
-				continue
 			case k == nil:
 				notes = append(notes, a.t("wireguard.nokey", name))
+				continue
+			case k.note == "wireguard.stalekey":
+				notes = append(notes, a.t(k.note, name, a.when(k.at)))
+				continue
+			case k.note != "":
+				notes = append(notes, a.t(k.note, name))
 				continue
 			}
 			switch ips, raw := wireGuardAddress(addresses, co.Name); {
@@ -152,13 +185,15 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 			case ips == "":
 				notes = append(notes, a.t("wireguard.badaddress", name, show.Visible(raw), k.key))
 			default:
-				peers = append(peers, fmt.Sprintf("[Peer]\n# %s\nPublicKey = %s\nAllowedIPs = %s\n", name, k.key, ips))
+				peers = append(peers, fmt.Sprintf("[Peer]\n# %s\nPublicKey = %s\nAllowedIPs = %s\n",
+					a.t("wireguard.peer", name, a.when(k.at)), k.key, ips))
 			}
 		}
 		if sections++; sections > 1 {
 			fmt.Fprintln(a.Out)
 		}
-		fmt.Fprintln(a.Out, "# "+a.t("wireguard.head", show.Visible(h.Name), show.Visible(group), tunnel, st.Serial, show.Visible(signer)))
+		fmt.Fprintln(a.Out, "# "+a.t("wireguard.head", show.Visible(h.Name), show.Visible(group), tunnel, st.Serial,
+			a.when(st.SignedAt), show.Visible(signer)))
 		for _, n := range notes {
 			fmt.Fprintln(a.Out, "# "+n)
 		}
@@ -175,29 +210,39 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 	return nil
 }
 
-// checkWireGuard is why a key the server gives isn't printed ("" when it checks): the computer's key the server
-// gives must be the one its id is the hash of, an ECDSA P-256 key, of a computer of the state verified here, and its
-// signature of the tunnel's name and key must check with it.
-func (a *App) checkWireGuard(k api.WireGuardKey, names map[string]string) string {
+// checkWireGuard is when the computer signed a key the server gives, and why it isn't printed with the section's
+// comment on it ("" when it checks): the computer's key the server gives must be the one its id is the hash of, an
+// ECDSA P-256 key, of a computer of the state verified here; its signature of the tunnel's name, the key and the
+// time must check with it, and the time be within agentproto.WireGuardMaxAge before now (agentproto.WireGuardAhead
+// after it at most, as clocks differ).
+func (a *App) checkWireGuard(k api.WireGuardKey, names map[string]string, now time.Time) (at time.Time, why, note string) {
+	refused := func(why string) (time.Time, string, string) { return time.Time{}, why, "wireguard.refusedkey" }
 	if agentproto.ID(k.ComputerKey) != k.Computer {
-		return a.t("wireguard.why.id")
+		return refused(a.t("wireguard.why.id"))
 	}
 	if _, ok := names[k.Computer]; !ok {
-		return a.t("wireguard.why.notinstate")
+		return refused(a.t("wireguard.why.notinstate"))
 	}
 	pub, err := x509.ParsePKIXPublicKey(k.ComputerKey)
 	key, ok := pub.(*ecdsa.PublicKey)
 	if err != nil || !ok || key.Curve != elliptic.P256() {
-		return a.t("wireguard.why.computerkey")
+		return refused(a.t("wireguard.why.computerkey"))
 	}
-	if !agentproto.ValidTunnel(k.Tunnel) || !agentproto.ValidWireGuardKey(k.Key) {
-		return a.t("wireguard.why.form")
+	at, timeOK := agentproto.ParseWireGuardTime(k.SignedAt)
+	if !agentproto.ValidTunnel(k.Tunnel) || !agentproto.ValidWireGuardKey(k.Key) || !timeOK {
+		return refused(a.t("wireguard.why.form"))
 	}
-	d := agentproto.WireGuardDigest(k.Computer, k.Tunnel, k.Key)
+	d := agentproto.WireGuardDigest(k.Computer, k.Tunnel, k.Key, k.SignedAt)
 	if !ecdsa.VerifyASN1(key, d[:], k.Signature) {
-		return a.t("wireguard.why.signature")
+		return refused(a.t("wireguard.why.signature"))
 	}
-	return ""
+	switch {
+	case at.Sub(now) > agentproto.WireGuardAhead:
+		return at, a.t("wireguard.why.future", a.when(at)), "wireguard.refusedkey"
+	case now.Sub(at) > agentproto.WireGuardMaxAge:
+		return at, a.t("wireguard.why.stale", a.when(at)), "wireguard.stalekey"
+	}
+	return at, "", ""
 }
 
 // computerLabel is a computer as a warning names it: its name in the state, or the start of the id the server gave.

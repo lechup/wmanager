@@ -266,27 +266,33 @@ first state, whatever the company's state says. It is the daily system report of
 ### WireGuard keys
 
 ```
-POST /api/agent/v1/wireguard     {"keys": [{"tunnel": "office", "key": "<44 characters>", "signature": "<base64>"}]}
+POST /api/agent/v1/wireguard     {"keys": [{"tunnel": "office", "key": "<44 characters>",
+                                            "signed_at": "2026-12-03T10:00:00Z", "signature": "<base64>"}]}
 ```
 
 Decided 2026-12-03. A tunnel's public key, added on the company's VPN server, lets in whoever has its private key as
-that computer; a hacked server could show a key of its own in the computer's place. So after the agent gives an
-inventory, it reads the report's `wireguard` (a tunnel's name as `lib\WireGuard.ps1` takes it, `[A-Za-z0-9_=+.-]`,
-1 to 32; a key `[A-Za-z0-9+/]{43}=`; any other left out) and, when those keys aren't the ones it gave last (and once
-after it starts, none too, so that a tunnel removed meanwhile goes), signs each with the computer's key (ECDSA P-256,
-ASN.1) over the SHA-256 of
+that computer; a hacked server could show a key of its own in the computer's place. So the agent reads the report's
+`wireguard` itself each time the payload writes a new report, whatever becomes of the report (one the server refuses,
+or too large for it, still brings its keys): a tunnel's name as `lib\WireGuard.ps1` takes it (`[A-Za-z0-9_=+.-]`, 1 to
+32), a key in canonical base64 as wg reads it (`[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=`), any other left out. When
+those keys aren't the ones it gave last, once after it starts (none too, so that a tunnel removed meanwhile goes),
+and again whenever it gave them 20 hours ago (`agentproto.WireGuardResign`), it signs each with the computer's key
+(ECDSA P-256, ASN.1), at that time (UTC, to the second), over the SHA-256 of
 
 ```
-"wmanager-agent wireguard key v1\x00" + computer id + "\x00" + tunnel + "\x00" + key
+"wmanager-agent wireguard key v1\x00" + computer id + "\x00" + tunnel + "\x00" + key + "\x00" + signed_at
 ```
 
 (`agentproto.WireGuardDigest`: a prefix of its own, so no request's signature is one) and gives all of them, in place
 of those given before. A report whose `errors` name `wireguard` (the folder not read) changes nothing. The server
-checks each (the forms, the signature with the computer's key), keeps the set (at most 64; a key the same keeps when
-it was first given) or, for any key that doesn't check, none of it (400: the agent doesn't give that set again; on
-anything else it tries again at its next round), and passes them on to `wmanager-sign` with the computer's public key
-(`GET /api/sign/v1/companies/<id>/wireguard`). `wmanager-sign wireguard` checks them again against the signed state
-([WireGuard keys](sign.md#wireguard-keys)). The private keys never leave the computers.
+checks each (the forms, a time no more than 5 minutes after its own, the signature with the computer's key), keeps
+the set (at most 64; a key the same keeps when it was first given, its newest signature kept) or, for any key that
+doesn't check, none of it (400: the agent doesn't give that set again until it changes or 20 hours pass; on anything
+else it tries again at its next round), and passes them on to the company's administrators' `wmanager-sign` with the
+computer's public key (`GET /api/sign/v1/companies/<id>/wireguard`). `wmanager-sign wireguard` checks them again
+against the signed state, and takes none signed more than 7 days ago: a key the computer had before a new one can
+be passed off as its key for 7 days at most ([WireGuard keys](sign.md#wireguard-keys)). The private keys never leave
+the computers.
 
 ## Fetching the secrets' values
 

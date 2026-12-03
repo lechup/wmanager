@@ -46,7 +46,7 @@ if ($problem) { throw $problem }
 $psk = ''
 if ($PresharedKeySecret) {
     $psk = [Environment]::GetEnvironmentVariable('WMANAGER_SECRET_' + $PresharedKeySecret.ToUpperInvariant())
-    if ($psk -notmatch '^[A-Za-z0-9+/]{43}=$') { throw "the secret $PresharedKeySecret isn't given to this script as a WireGuard key: name it in a wmanager-secrets line" }
+    if (-not (Test-WmWireGuardKey $psk)) { throw "the secret $PresharedKeySecret isn't given to this script as a WireGuard key: name it in a wmanager-secrets line" }
 }
 if (-not (Test-Path -LiteralPath $script:WmWireGuardExe -PathType Leaf)) { throw 'WireGuard is not installed: add the package wireguard to this group''s list' }
 

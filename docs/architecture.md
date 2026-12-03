@@ -362,10 +362,11 @@ It **can't**, on an enrolled computer:
   while the viewer, and for remote work the device it runs on, are sound (see below);
 - move the computers to another server (the address is part of the signed state);
 - put a WireGuard key of its own on the company's VPN server in a computer's place (decided 2026-12-03): each
-  computer signs its tunnels' public keys with its own key, the server only passes them on, and
-  `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with the key of a computer of
-  the signed state (its id is that key's hash), with its address from the group's copy as signed
-  ([WireGuard keys](sign.md#wireguard-keys)). The panel shows them too, as the server says them.
+  computer signs its tunnels' public keys with its own key and the time, again at least once in 20 hours, the server
+  only passes them on, and `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with
+  the key of a computer of the signed state (its id is that key's hash) and is no older than 7 days, with its address
+  from the group's copy as signed ([WireGuard keys](sign.md#wireguard-keys); what it still can, below). The panel
+  shows them too, as the server says them.
 
 What remains:
 
@@ -391,6 +392,12 @@ What remains:
   network. Keep administrators' passwords to administrators.
 - **A computer restored from a snapshot** forgets the jobs it ran after the snapshot. It may run one again that hasn't
   expired.
+- **A computer's WireGuard key of before, given again.** A key's signature says only that the computer had that key
+  when it signed it. After a new key (a tunnel renamed, the computer's key folder lost), a hacked server can keep
+  giving `wmanager-sign` the old one, signed within the last 7 days, in place of the new one; a key older than that
+  isn't printed. It can also hide a newer state from `wmanager-sign`, which then takes the computers, groups and
+  addresses of the older one it checked: each section it prints names that state's serial and when it was signed.
+  Compare them with what you signed last, and add a key on the VPN server soon after you take it.
 
 ## Enrolling a computer
 

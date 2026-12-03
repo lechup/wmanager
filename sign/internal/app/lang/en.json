@@ -226,7 +226,7 @@
  "state.maintenance": "Maintenance (v1.1): the windows, the restart and Windows' updates in them (none: as v1.0, no restart by itself):",
  "wireguard.nostate": "No state of %s is verified here yet: the VPN server's peers come from its groups and their copies of vpn-wireguard.",
  "wireguard.foreign": "The state held of %s was signed by %s, whose key is no longer in the admin list: its computers and groups aren't taken for the VPN server. Sign the next state from a draft first (wmanager-sign sign).",
- "wireguard.head": "%s · group %s · tunnel %s · state %d signed by %s",
+ "wireguard.head": "%s · group %s · tunnel %s · state %d signed %s by %s",
  "wireguard.nocomputers": "no computer of the state verified here is in this group",
  "wireguard.nokey": "%s: no key of this tunnel signed by the computer yet (it makes it at the item's first run and gives it with its inventory)",
  "wireguard.noaddress": "%s: no address in the copy's Addresses (add it there); its public key: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "the computer's key the server gives isn't the one its id is the hash of",
  "wireguard.why.notinstate": "the computer isn't in the state verified here",
  "wireguard.why.computerkey": "the server gives no ECDSA P-256 key of the computer",
- "wireguard.why.form": "it isn't a tunnel's name and a WireGuard key",
+ "wireguard.why.form": "it isn't a tunnel's name, a WireGuard key and a signing time",
  "wireguard.why.signature": "it isn't signed by the computer's key",
- "wireguard.why.twice": "the server gives two keys of the tunnel, each signed by the computer"
+ "wireguard.why.twice": "the server gives two keys of the tunnel, each signed by the computer",
+ "wireguard.peer": "%s · key signed %s",
+ "wireguard.stalekey": "%s: its key of this tunnel was signed %s, more than 7 days ago: not printed until the computer signs it again (within a day once it is on)",
+ "wireguard.clonedkey": "%s: its key of this tunnel is another computer's too, each signing it (a copy of one computer's disk?): not printed",
+ "wireguard.why.stale": "signed %s: older than 7 days; the computer signs it again within a day once it is on",
+ "wireguard.why.future": "signed %s: more than 5 minutes after this computer's time (a clock is off)",
+ "wireguard.why.cloned": "the same key is signed by %s too (a copy of one computer's disk?): neither is printed"
 }

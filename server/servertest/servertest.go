@@ -577,36 +577,42 @@ func (s *Server) EnrollComputer(account, company, name string) (*ecdsa.PrivateKe
 	return k, c.ID
 }
 
-// GiveWireGuardKeys keeps the keys of a computer's WireGuard tunnels (by tunnel), each signed with the key given, as
-// its agent gives them and the server checks them.
-func (s *Server) GiveWireGuardKeys(id string, key *ecdsa.PrivateKey, keys map[string]string) error {
+// GiveWireGuardKeys keeps the keys of a computer's WireGuard tunnels (by tunnel), each signed with the key given at
+// the time given, as its agent gives them and the server checks them.
+func (s *Server) GiveWireGuardKeys(id string, key *ecdsa.PrivateKey, at time.Time, keys map[string]string) error {
 	s.t.Helper()
 	ctx := context.Background()
 	c, err := computers.Lookup(ctx, s.Store, id)
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	signedAt := at.UTC().Format(agentproto.WireGuardTimeFormat)
 	var given []agentproto.WireGuardKey
 	for tunnel, k := range keys {
-		d := agentproto.WireGuardDigest(id, tunnel, k)
+		d := agentproto.WireGuardDigest(id, tunnel, k, signedAt)
 		sig, err := ecdsa.SignASN1(rand.Reader, key, d[:])
 		if err != nil {
 			s.t.Fatal(err)
 		}
-		given = append(given, agentproto.WireGuardKey{Tunnel: tunnel, Key: k, Signature: sig})
+		given = append(given, agentproto.WireGuardKey{Tunnel: tunnel, Key: k, SignedAt: signedAt, Signature: sig})
 	}
 	return inventory.TakeWireGuardKeys(ctx, s.Store, c, given, s.Now())
 }
 
-// WireGuardKeys are the keys of the company's computers' WireGuard tunnels the server keeps, as a member of the
-// company gets them for wmanager-sign.
+// WireGuardKeys are the keys of the company's computers' WireGuard tunnels the server keeps, as one of the company's
+// administrators gets them for wmanager-sign.
 func (s *Server) WireGuardKeys(account, company string) []inventory.SignedWireGuardKey {
 	s.t.Helper()
-	keys, err := inventory.SignedWireGuardKeys(context.Background(), s.Store, account, company)
+	keys, err := s.WireGuardKeysOf(account, company)
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	return keys
+}
+
+// WireGuardKeysOf is WireGuardKeys for any account: its refusal for one that isn't an administrator of the company.
+func (s *Server) WireGuardKeysOf(account, company string) ([]inventory.SignedWireGuardKey, error) {
+	return inventory.SignedWireGuardKeys(context.Background(), s.Store, account, company)
 }
 
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.

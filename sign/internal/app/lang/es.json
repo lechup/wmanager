@@ -226,7 +226,7 @@
  "state.maintenance": "Mantenimiento (v1.1): las ventanas, el reinicio y las actualizaciones de Windows en ellas (none: como v1.0, sin reinicio por sí mismo):",
  "wireguard.nostate": "Todavía no hay ningún estado de %s verificado aquí: los pares del servidor VPN salen de sus grupos y de sus copias de vpn-wireguard.",
  "wireguard.foreign": "El estado de %s que tiene lo firmó %s, cuya clave ya no está en la lista de administradores: sus ordenadores y grupos no se toman para el servidor VPN. Firme primero el siguiente estado a partir de un borrador (wmanager-sign sign).",
- "wireguard.head": "%s · grupo %s · túnel %s · estado %d firmado por %s",
+ "wireguard.head": "%s · grupo %s · túnel %s · estado %d firmado el %s por %s",
  "wireguard.nocomputers": "ningún ordenador del estado verificado aquí está en este grupo",
  "wireguard.nokey": "%s: todavía ninguna clave de este túnel firmada por el ordenador (la crea en la primera ejecución del elemento y la da con su inventario)",
  "wireguard.noaddress": "%s: ninguna dirección en Addresses de la copia (añádala allí); su clave pública: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "la clave del ordenador que da el servidor no es aquella cuyo hash es su id",
  "wireguard.why.notinstate": "el ordenador no está en el estado verificado aquí",
  "wireguard.why.computerkey": "el servidor no da ninguna clave ECDSA P-256 del ordenador",
- "wireguard.why.form": "no es un nombre de túnel con una clave WireGuard",
+ "wireguard.why.form": "no es un nombre de túnel con una clave WireGuard y una hora de firma",
  "wireguard.why.signature": "no está firmada con la clave del ordenador",
- "wireguard.why.twice": "el servidor da dos claves del túnel, cada una firmada por el ordenador"
+ "wireguard.why.twice": "el servidor da dos claves del túnel, cada una firmada por el ordenador",
+ "wireguard.peer": "%s · clave firmada el %s",
+ "wireguard.stalekey": "%s: su clave de este túnel se firmó el %s, hace más de 7 días: no se muestra hasta que el ordenador la vuelva a firmar (en un día una vez encendido)",
+ "wireguard.clonedkey": "%s: su clave de este túnel es también la de otro ordenador, y cada uno la firma (¿una copia del disco de un ordenador?): no se muestra",
+ "wireguard.why.stale": "firmada el %s: más de 7 días; el ordenador la vuelve a firmar en un día una vez encendido",
+ "wireguard.why.future": "firmada el %s: más de 5 minutos después de la hora de este ordenador (un reloj va mal)",
+ "wireguard.why.cloned": "la misma clave la firma también %s (¿una copia del disco de un ordenador?): no se muestra ninguna"
 }

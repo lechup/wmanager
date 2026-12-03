@@ -9,6 +9,7 @@ CREATE TABLE wireguard_keys (
     company_id  uuid NOT NULL REFERENCES companies ON DELETE CASCADE,
     tunnel      text NOT NULL,
     public_key  text NOT NULL,
+    signed_at   timestamptz NOT NULL,    -- when the computer signed it, as it says (to the second)
     signature   bytea NOT NULL,          -- the computer's key's, of agentproto.WireGuardDigest
     given_at    timestamptz NOT NULL,    -- when the computer first gave this key of the tunnel
     PRIMARY KEY (computer_id, tunnel)

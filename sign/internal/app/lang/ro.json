@@ -226,7 +226,7 @@
  "state.maintenance": "Mentenanță (v1.1): ferestrele, repornirea și actualizările Windows în ele (none: ca v1.0, fără repornire de la sine):",
  "wireguard.nostate": "Încă nu există nicio stare a firmei %s verificată aici: peer-ii serverului VPN vin din grupurile ei și din copiile lor ale vpn-wireguard.",
  "wireguard.foreign": "Starea firmei %s pe care o aveți a fost semnată de %s, a cărui cheie nu mai este în lista de administratori: calculatoarele și grupurile ei nu sunt luate pentru serverul VPN. Semnați întâi următoarea stare dintr-o ciornă (wmanager-sign sign).",
- "wireguard.head": "%s · grupul %s · tunelul %s · starea %d semnată de %s",
+ "wireguard.head": "%s · grupul %s · tunelul %s · starea %d semnată la %s de %s",
  "wireguard.nocomputers": "niciun calculator din starea verificată aici nu este în acest grup",
  "wireguard.nokey": "%s: încă nicio cheie a acestui tunel semnată de calculator (o face la prima rulare a elementului și o dă cu inventarul său)",
  "wireguard.noaddress": "%s: nicio adresă în Addresses a copiei (adăugați-o acolo); cheia lui publică: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "cheia calculatorului dată de server nu este cea al cărei hash este id-ul lui",
  "wireguard.why.notinstate": "calculatorul nu este în starea verificată aici",
  "wireguard.why.computerkey": "serverul nu dă nicio cheie ECDSA P-256 a calculatorului",
- "wireguard.why.form": "nu este un nume de tunel cu o cheie WireGuard",
+ "wireguard.why.form": "nu este un nume de tunel cu o cheie WireGuard și o oră a semnăturii",
  "wireguard.why.signature": "nu este semnată cu cheia calculatorului",
- "wireguard.why.twice": "serverul dă două chei ale tunelului, fiecare semnată de calculator"
+ "wireguard.why.twice": "serverul dă două chei ale tunelului, fiecare semnată de calculator",
+ "wireguard.peer": "%s · cheie semnată la %s",
+ "wireguard.stalekey": "%s: cheia lui a acestui tunel a fost semnată la %s, acum mai mult de 7 zile: nu este afișată până când calculatorul o semnează din nou (într-o zi după ce este pornit)",
+ "wireguard.clonedkey": "%s: cheia lui a acestui tunel este și a altui calculator, fiecare semnând-o (o copie a discului unui calculator?): nu este afișată",
+ "wireguard.why.stale": "semnată la %s: mai veche de 7 zile; calculatorul o semnează din nou într-o zi după ce este pornit",
+ "wireguard.why.future": "semnată la %s: la mai mult de 5 minute după ora acestui calculator (un ceas merge greșit)",
+ "wireguard.why.cloned": "aceeași cheie este semnată și de %s (o copie a discului unui calculator?): niciuna nu este afișată"
 }

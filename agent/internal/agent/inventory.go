@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json/v2"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -18,12 +19,16 @@ import (
 // (400) isn't given again; on anything else it is, the next round.
 //
 // The public keys of the computer's WireGuard tunnels in it (v1.1, requirement 40; decided 2026-12-03) are given
-// again, each signed with the computer's key, when they differ from those given last: an administrator adds them on
-// the company's VPN server from wmanager-sign, which checks the signatures, so a hacked server can't put a key of its
-// own in a computer's place.
+// apart, whatever became of the report, each signed with the computer's key and the time: when they differ from
+// those given last, and again at least once in agentproto.WireGuardResign. An administrator adds them on the
+// company's VPN server from wmanager-sign, which checks the signatures and takes none signed more than 7 days ago,
+// so a hacked server can't put a key of its own in a computer's place, nor long pass off one the computer had before.
 
 // maxReport is the largest report given: the server takes no larger.
 const maxReport = 2 << 20
+
+// maxKeysRead is the largest report read for its WireGuard keys: far above any the payload writes.
+const maxKeysRead = 16 << 20
 
 func (a *Agent) shipInventory(ctx context.Context) {
 	a.shipReport(ctx)
@@ -50,9 +55,6 @@ func (a *Agent) shipReport(ctx context.Context) {
 	switch err := a.Client.SendInventory(ctx, b); {
 	case err == nil:
 		a.reported = info.ModTime()
-		if keys, ok := wireGuardOf(b); ok {
-			a.wireguard = keys
-		}
 	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusRequestEntityTooLarge:
 		a.reported = info.ModTime()
 		a.Log.Warn("an inventory the server won't take; not given again", "why", err.Error())
@@ -89,16 +91,47 @@ func wireGuardOf(report []byte) (map[string]string, bool) {
 	return keys, true
 }
 
-// shipWireGuard gives the server the keys of the newest report given, signed, when they aren't those given last (the
-// first time after the agent starts, always: one removed meanwhile goes). A set the server will never take (400)
-// isn't given again; on anything else it is, the next round.
+// readWireGuard takes the keys of the report the payload wrote last, when it wrote another since they were read.
+func (a *Agent) readWireGuard() {
+	if a.Inventory == "" {
+		return
+	}
+	info, err := os.Lstat(a.Inventory) // a file of its own: not a link the agent would read through
+	if err != nil || !info.Mode().IsRegular() || info.ModTime().Equal(a.wireguardRead) {
+		return
+	}
+	f, err := os.Open(a.Inventory)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxKeysRead+1))
+	if err != nil {
+		return
+	}
+	a.wireguardRead = info.ModTime()
+	if len(b) > maxKeysRead {
+		a.Log.Warn("the inventory is too large to read its WireGuard keys", "bytes", info.Size())
+		return
+	}
+	if keys, ok := wireGuardOf(b); ok {
+		a.wireguard = keys
+	}
+}
+
+// shipWireGuard gives the server the keys of the newest report, signed now, when they aren't those given last (the
+// first time after the agent starts, always: one removed meanwhile goes) or were given agentproto.WireGuardResign
+// ago. A set the server will never take (400) isn't given again until then; on anything else it is, the next round.
 func (a *Agent) shipWireGuard(ctx context.Context) {
-	if a.wireguard == nil || a.wireguardGiven != nil && maps.Equal(a.wireguard, a.wireguardGiven) {
+	a.readWireGuard()
+	now := a.now()
+	if a.wireguard == nil || a.wireguardGiven != nil && maps.Equal(a.wireguard, a.wireguardGiven) &&
+		now.Sub(a.wireguardAt) < agentproto.WireGuardResign && !now.Before(a.wireguardAt) {
 		return
 	}
 	keys := make([]agentproto.WireGuardKey, 0, len(a.wireguard))
 	for _, tunnel := range slices.Sorted(maps.Keys(a.wireguard)) {
-		k, err := a.Client.SignWireGuardKey(tunnel, a.wireguard[tunnel])
+		k, err := a.Client.SignWireGuardKey(tunnel, a.wireguard[tunnel], now)
 		if err != nil {
 			a.Log.Warn("the WireGuard keys couldn't be signed", "err", err)
 			return
@@ -107,9 +140,9 @@ func (a *Agent) shipWireGuard(ctx context.Context) {
 	}
 	switch err := a.Client.SendWireGuardKeys(ctx, keys); {
 	case err == nil:
-		a.wireguardGiven = a.wireguard
+		a.wireguardGiven, a.wireguardAt = a.wireguard, now
 	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusRequestEntityTooLarge:
-		a.wireguardGiven = a.wireguard
-		a.Log.Warn("WireGuard keys the server won't take; not given again", "why", err.Error())
+		a.wireguardGiven, a.wireguardAt = a.wireguard, now
+		a.Log.Warn("WireGuard keys the server won't take; not given again for a while", "why", err.Error())
 	}
 }

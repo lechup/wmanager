@@ -226,7 +226,7 @@
  "state.maintenance": "Manutenzione (v1.1): le finestre, il riavvio e gli aggiornamenti di Windows in esse (none: come v1.0, nessun riavvio da sé):",
  "wireguard.nostate": "Nessuno stato di %s è ancora verificato qui: i peer del server VPN vengono dai suoi gruppi e dalle loro copie di vpn-wireguard.",
  "wireguard.foreign": "Lo stato di %s che hai è stato firmato da %s, la cui chiave non è più nell'elenco degli amministratori: i suoi computer e gruppi non vengono presi per il server VPN. Firma prima il prossimo stato da una bozza (wmanager-sign sign).",
- "wireguard.head": "%s · gruppo %s · tunnel %s · stato %d firmato da %s",
+ "wireguard.head": "%s · gruppo %s · tunnel %s · stato %d firmato il %s da %s",
  "wireguard.nocomputers": "nessun computer dello stato verificato qui è in questo gruppo",
  "wireguard.nokey": "%s: ancora nessuna chiave di questo tunnel firmata dal computer (la crea alla prima esecuzione dell'elemento e la dà con il suo inventario)",
  "wireguard.noaddress": "%s: nessun indirizzo in Addresses della copia (aggiungilo lì); la sua chiave pubblica: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "la chiave del computer che dà il server non è quella di cui il suo id è l'hash",
  "wireguard.why.notinstate": "il computer non è nello stato verificato qui",
  "wireguard.why.computerkey": "il server non dà nessuna chiave ECDSA P-256 del computer",
- "wireguard.why.form": "non è un nome di tunnel con una chiave WireGuard",
+ "wireguard.why.form": "non è un nome di tunnel con una chiave WireGuard e un'ora di firma",
  "wireguard.why.signature": "non è firmata con la chiave del computer",
- "wireguard.why.twice": "il server dà due chiavi del tunnel, ognuna firmata dal computer"
+ "wireguard.why.twice": "il server dà due chiavi del tunnel, ognuna firmata dal computer",
+ "wireguard.peer": "%s · chiave firmata il %s",
+ "wireguard.stalekey": "%s: la sua chiave di questo tunnel è stata firmata il %s, più di 7 giorni fa: non stampata finché il computer non la firma di nuovo (entro un giorno una volta acceso)",
+ "wireguard.clonedkey": "%s: la sua chiave di questo tunnel è anche quella di un altro computer, ognuno la firma (una copia del disco di un computer?): non stampata",
+ "wireguard.why.stale": "firmata il %s: più vecchia di 7 giorni; il computer la firma di nuovo entro un giorno una volta acceso",
+ "wireguard.why.future": "firmata il %s: più di 5 minuti dopo l'ora di questo computer (un orologio è sbagliato)",
+ "wireguard.why.cloned": "la stessa chiave è firmata anche da %s (una copia del disco di un computer?): nessuna viene stampata"
 }

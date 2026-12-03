@@ -19,11 +19,23 @@ Describe 'Get-WmWireGuardAddress' {
     }
 }
 
+Describe 'Test-WmWireGuardKey' {
+    It 'takes a key only in canonical base64, as wg does' {
+        Test-WmWireGuardKey $server | Should -BeTrue
+        Test-WmWireGuardKey '//////////////////////////////////////////8=' | Should -BeTrue
+        foreach ($bad in @('xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dh=', 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Da=',
+                           'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg', "$server`n", " $server", '', $null)) {
+            Test-WmWireGuardKey $bad | Should -BeFalse -Because "[$bad]"
+        }
+    }
+}
+
 Describe 'Test-WmWireGuardSettings' {
     It 'takes what WireGuard takes, and says what is wrong' {
         $ok = @{ Name = 'office'; PeerPublicKey = $server; Endpoint = 'vpn.example.com:51820'; AllowedIPs = '10.8.0.0/24, 192.168.1.0/24'; Dns = '10.8.0.1'; Keepalive = 25; Address = '10.8.0.2/32' }
         Test-WmWireGuardSettings @ok | Should -BeExactly ''
-        $bad = @{ Name = 'office vpn' }, @{ PeerPublicKey = 'abc=' }, @{ Endpoint = 'vpn.example.com' }, @{ Endpoint = 'v:70000' },
+        $bad = @{ Name = 'office vpn' }, @{ PeerPublicKey = 'abc=' }, @{ PeerPublicKey = 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dh=' },
+               @{ Endpoint = 'vpn.example.com' }, @{ Endpoint = 'v:70000' },
                @{ AllowedIPs = '10.8.0.0' }, @{ AllowedIPs = '' }, @{ AllowedIPs = '0.0.0.0/0' }, @{ AllowedIPs = '10.0.0.0/24/5' },
                @{ AllowedIPs = '0.0.0.0/00' }, @{ AllowedIPs = '0.0.0.0/0;10.0.0.0/8' }, @{ AllowedIPs = '::/0 10.0.0.0/8' },
                @{ Dns = 'dns!example' }, @{ Keepalive = 70000 }, @{ Address = '10.8.0.2' }, @{ Endpoint = 'v:0' }

@@ -332,12 +332,14 @@ func (c *Client) AuditAfter(ctx context.Context, company string, seq int64) ([][
 }
 
 // WireGuardKey is a computer's WireGuard tunnel's public key as the server passes it on: the computer's id and public
-// key (SPKI, DER), and its signature of the key. All of it is the server's word until checked against a signed state.
+// key (SPKI, DER), and its signature of the key and the time it signed it. All of it is the server's word until
+// checked against a signed state.
 type WireGuardKey struct {
 	Computer    string    `json:"computer"`
 	ComputerKey []byte    `json:"computer_key"`
 	Tunnel      string    `json:"tunnel"`
 	Key         string    `json:"key"`
+	SignedAt    string    `json:"signed_at"`
 	Signature   []byte    `json:"signature"`
 	GivenAt     time.Time `json:"given_at"`
 }

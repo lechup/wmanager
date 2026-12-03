@@ -226,7 +226,7 @@
  "state.maintenance": "Onderhoud (v1.1): de vensters, de herstart en Windows-updates daarin (none: als v1.0, geen herstart uit zichzelf):",
  "wireguard.nostate": "Er is hier nog geen toestand van %s gecontroleerd: de peers van de VPN-server komen uit de groepen ervan en hun kopieën van vpn-wireguard.",
  "wireguard.foreign": "De toestand van %s die u hebt, is ondertekend door %s, van wie de sleutel niet meer in de beheerderslijst staat: de computers en groepen ervan worden niet overgenomen voor de VPN-server. Onderteken eerst de volgende toestand vanuit een concept (wmanager-sign sign).",
- "wireguard.head": "%s · groep %s · tunnel %s · toestand %d ondertekend door %s",
+ "wireguard.head": "%s · groep %s · tunnel %s · toestand %d ondertekend op %s door %s",
  "wireguard.nocomputers": "geen enkele computer van de hier gecontroleerde toestand zit in deze groep",
  "wireguard.nokey": "%s: nog geen door de computer ondertekende sleutel van deze tunnel (hij maakt die bij de eerste uitvoering van het item en geeft hem met zijn inventaris)",
  "wireguard.noaddress": "%s: geen adres in Addresses van de kopie (voeg het daar toe); de openbare sleutel: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "de sleutel van de computer die de server geeft, is niet die waarvan de id de hash is",
  "wireguard.why.notinstate": "de computer staat niet in de hier gecontroleerde toestand",
  "wireguard.why.computerkey": "de server geeft geen ECDSA-P-256-sleutel van de computer",
- "wireguard.why.form": "het is geen tunnelnaam met een WireGuard-sleutel",
+ "wireguard.why.form": "het is geen tunnelnaam met een WireGuard-sleutel en een ondertekeningstijd",
  "wireguard.why.signature": "hij is niet ondertekend met de sleutel van de computer",
- "wireguard.why.twice": "de server geeft twee sleutels van de tunnel, elk ondertekend door de computer"
+ "wireguard.why.twice": "de server geeft twee sleutels van de tunnel, elk ondertekend door de computer",
+ "wireguard.peer": "%s · sleutel ondertekend op %s",
+ "wireguard.stalekey": "%s: de sleutel van deze tunnel is op %s ondertekend, meer dan 7 dagen geleden: niet getoond tot de computer hem opnieuw ondertekent (binnen een dag zodra hij aan staat)",
+ "wireguard.clonedkey": "%s: de sleutel van deze tunnel is ook die van een andere computer, elk ondertekent hem (een kopie van de schijf van een computer?): niet getoond",
+ "wireguard.why.stale": "ondertekend op %s: ouder dan 7 dagen; de computer ondertekent hem opnieuw binnen een dag zodra hij aan staat",
+ "wireguard.why.future": "ondertekend op %s: meer dan 5 minuten na de tijd van deze computer (een klok loopt verkeerd)",
+ "wireguard.why.cloned": "dezelfde sleutel is ook ondertekend door %s (een kopie van de schijf van een computer?): geen van beide wordt getoond"
 }

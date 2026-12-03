@@ -245,19 +245,20 @@ func (c *Client) SendInventory(ctx context.Context, report []byte) error {
 	return c.post(ctx, "inventory", report)
 }
 
-// SignWireGuardKey is a WireGuard tunnel's public key signed with the computer's key, as the server and wmanager-sign
-// check it (agentproto.WireGuardDigest).
-func (c *Client) SignWireGuardKey(tunnel, key string) (agentproto.WireGuardKey, error) {
+// SignWireGuardKey is a WireGuard tunnel's public key signed with the computer's key at the time given, as the
+// server and wmanager-sign check it (agentproto.WireGuardDigest).
+func (c *Client) SignWireGuardKey(tunnel, key string, at time.Time) (agentproto.WireGuardKey, error) {
 	id, err := c.ID()
 	if err != nil {
 		return agentproto.WireGuardKey{}, err
 	}
-	d := agentproto.WireGuardDigest(id, tunnel, key)
+	signedAt := at.UTC().Format(agentproto.WireGuardTimeFormat)
+	d := agentproto.WireGuardDigest(id, tunnel, key, signedAt)
 	sig, err := c.Key.SignDigest(d[:])
 	if err != nil {
 		return agentproto.WireGuardKey{}, fmt.Errorf("signing the WireGuard key: %w", err)
 	}
-	return agentproto.WireGuardKey{Tunnel: tunnel, Key: key, Signature: sig}, nil
+	return agentproto.WireGuardKey{Tunnel: tunnel, Key: key, SignedAt: signedAt, Signature: sig}, nil
 }
 
 // SendWireGuardKeys gives the server the public keys of all the computer's WireGuard tunnels, signed (none: it has

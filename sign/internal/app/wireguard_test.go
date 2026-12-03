@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/library"
@@ -20,9 +21,10 @@ import (
 func wgKey(i int) string { return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{byte(i)}, 32)) }
 
 // The VPN server's peers: each computer of a group with a copy of vpn-wireguard in the state verified here, with
-// its key only when the computer of that state signed it, and its address from the copy. A key the server changed,
-// one signed by another computer's key or given with a key that isn't the computer's, and one of a computer not in
-// the state are warned of, never printed.
+// its key only when the computer of that state signed it within 7 days, and its address from the copy. A key the
+// server changed, one signed by another computer's key or given with a key that isn't the computer's, one signed
+// long ago (a key the computer had before) or later than now, one two computers signed (a copied disk), and one of a
+// computer not in the state are warned of, never printed.
 func TestWireGuardPeers(t *testing.T) {
 	w := setup(t)
 	srv, acme := w.srv, w.company
@@ -33,7 +35,8 @@ func TestWireGuardPeers(t *testing.T) {
 	privs, ids := map[string]*ecdsa.PrivateKey{}, map[string]string{}
 	var computers []verify.Computer
 	for _, c := range []struct{ name, group string }{{"PC-01", "office"}, {"pc-02", "office"}, {"PC-03", "office"},
-		{"PC-04", "office"}, {"PC-05", "office"}, {"PC-06", "office"}, {"PC-07", "office"}, {"PC-08", "finance"}} {
+		{"PC-04", "office"}, {"PC-05", "office"}, {"PC-06", "office"}, {"PC-07", "office"}, {"PC-08", "finance"},
+		{"PC-10", "office"}, {"PC-11", "office"}, {"PC-12", "office"}, {"PC-13", "office"}} {
 		privs[c.name], ids[c.name] = srv.EnrollComputer(w.anna.account, acme, c.name)
 		computers = append(computers, verify.Computer{ID: ids[c.name], Name: c.name, Groups: []string{c.group}})
 	}
@@ -44,7 +47,8 @@ func TestWireGuardPeers(t *testing.T) {
 	}
 	office, err := library.WithSettings(item.Text, map[string]string{"Name": library.Quote("office"),
 		"Addresses": library.Quote("PC-01=10.8.0.2/32; PC-02 = 10.8.0.3/24, fd00::3/128; PC-04=10.8.0.4/32; PC-05=10.8.0.5/32; " +
-			"PC-06=10.8.0.6/32; PC-07=10.8.0.7/32; PC-08=10.8.0.8/32; PC-09=10.8.0.9/32")}, nil)
+			"PC-06=10.8.0.6/32; PC-07=10.8.0.7/32; PC-08=10.8.0.8/32; PC-09=10.8.0.9/32; PC-10=10.8.0.10/32; " +
+			"PC-11=10.8.0.11/32; PC-12=10.8.0.12/32; PC-13=10.8.0.13/32")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,19 +65,24 @@ func TestWireGuardPeers(t *testing.T) {
 		input += c.ID[:8] + "\n"
 	}
 	w.anna.must(input+"yes\n", "sign", "Acme")
+	stateAt := srv.NewestState(acme).SignedAt
 
-	// The computers give their keys, signed (PC-04 none yet)
+	// The computers give their keys, signed now (PC-04 none yet; PC-11 and PC-12 the same, one's disk a copy of the
+	// other's)
 	for name, given := range map[string]map[string]string{
 		"PC-01": {"office": wgKey(1)}, "pc-02": {"office": wgKey(2)}, "PC-03": {"office": wgKey(3)}, "PC-05": {"office": wgKey(5)},
 		"PC-06": {"office": wgKey(6)}, "PC-07": {"office": wgKey(7)}, "PC-08": {"lab": wgKey(8), "office": wgKey(18)},
-		"PC-09": {"office": wgKey(9)},
+		"PC-09": {"office": wgKey(9)}, "PC-10": {"office": wgKey(10)}, "PC-11": {"office": wgKey(20)},
+		"PC-12": {"office": wgKey(20)}, "PC-13": {"office": wgKey(13)},
 	} {
-		if err := srv.GiveWireGuardKeys(ids[name], privs[name], given); err != nil {
+		if err := srv.GiveWireGuardKeys(ids[name], privs[name], srv.Now(), given); err != nil {
 			t.Fatal(err)
 		}
 	}
+	keyAt := srv.Now()
 	// A hacked server puts a key of its own in three computers' place: PC-05's changed, PC-06's signed by another
-	// computer's key (PC-01's), PC-07's given with a key of the server's as the computer's
+	// computer's key (PC-01's), PC-07's given with a key of the server's as the computer's. It gives PC-10's key of
+	// before a new one, signed 8 days ago, and PC-13's signed 10 minutes later than now (a computer with its clock off).
 	evil := wgKey(66)
 	server, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -83,23 +92,32 @@ func TestWireGuardPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed := func(k *ecdsa.PrivateKey, computer, key string) []byte {
-		d := agentproto.WireGuardDigest(computer, "office", key)
+	signed := func(k *ecdsa.PrivateKey, computer, key string, at time.Time) (string, []byte) {
+		signedAt := at.UTC().Format(agentproto.WireGuardTimeFormat)
+		d := agentproto.WireGuardDigest(computer, "office", key, signedAt)
 		sig, err := ecdsa.SignASN1(rand.Reader, k, d[:])
 		if err != nil {
 			t.Fatal(err)
 		}
-		return sig
+		return signedAt, sig
 	}
+	before, later := srv.Now().Add(-8*24*time.Hour), srv.Now().Add(10*time.Minute)
 	lie := func(keys []api.WireGuardKey) []api.WireGuardKey {
 		for i, k := range keys {
 			switch k.Computer {
 			case ids["PC-05"]:
 				keys[i].Key = evil
 			case ids["PC-06"]:
-				keys[i].Key, keys[i].Signature = evil, signed(privs["PC-01"], k.Computer, evil)
+				keys[i].Key = evil
+				keys[i].SignedAt, keys[i].Signature = signed(privs["PC-01"], k.Computer, evil, srv.Now())
 			case ids["PC-07"]:
-				keys[i].Key, keys[i].ComputerKey, keys[i].Signature = evil, serverSPKI, signed(server, k.Computer, evil)
+				keys[i].Key, keys[i].ComputerKey = evil, serverSPKI
+				keys[i].SignedAt, keys[i].Signature = signed(server, k.Computer, evil, srv.Now())
+			case ids["PC-10"]:
+				keys[i].Key = wgKey(40)
+				keys[i].SignedAt, keys[i].Signature = signed(privs["PC-10"], k.Computer, wgKey(40), before)
+			case ids["PC-13"]:
+				keys[i].SignedAt, keys[i].Signature = signed(privs["PC-13"], k.Computer, wgKey(13), later)
 			}
 		}
 		return keys
@@ -108,49 +126,73 @@ func TestWireGuardPeers(t *testing.T) {
 	// Bob takes the new state as he runs it: said beside the output, which is the configuration only
 	w.bob.rewriteWireGuard = lie
 	out := w.bob.must("", "wireguard", "Acme")
-	want := "# Acme · group finance · tunnel lab · state 1 signed by Anna\n" +
-		"[Peer]\n# PC-08\nPublicKey = " + wgKey(8) + "\nAllowedIPs = 10.9.0.8/32\n" +
+	when := func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
+	want := "# Acme · group finance · tunnel lab · state 1 signed " + when(stateAt) + " by Anna\n" +
+		"[Peer]\n# PC-08 · key signed " + when(keyAt) + "\nPublicKey = " + wgKey(8) + "\nAllowedIPs = 10.9.0.8/32\n" +
 		"\n" +
-		"# Acme · group office · tunnel office · state 1 signed by Anna\n" +
+		"# Acme · group office · tunnel office · state 1 signed " + when(stateAt) + " by Anna\n" +
 		"# PC-03: no address in the copy's Addresses (add it there); its public key: " + wgKey(3) + "\n" +
 		"# PC-04: no key of this tunnel signed by the computer yet (it makes it at the item's first run and gives it with its inventory)\n" +
 		"# PC-05: its key of this tunnel doesn't check, not printed (see the warning)\n" +
 		"# PC-06: its key of this tunnel doesn't check, not printed (see the warning)\n" +
 		"# PC-07: its key of this tunnel doesn't check, not printed (see the warning)\n" +
+		"# PC-10: its key of this tunnel was signed " + when(before) + ", more than 7 days ago: not printed until the computer signs it again (within a day once it is on)\n" +
+		"# PC-11: its key of this tunnel is another computer's too, each signing it (a copy of one computer's disk?): not printed\n" +
+		"# PC-12: its key of this tunnel is another computer's too, each signing it (a copy of one computer's disk?): not printed\n" +
+		"# PC-13: its key of this tunnel doesn't check, not printed (see the warning)\n" +
 		"\n" +
-		"[Peer]\n# PC-01\nPublicKey = " + wgKey(1) + "\nAllowedIPs = 10.8.0.2/32\n" +
+		"[Peer]\n# PC-01 · key signed " + when(keyAt) + "\nPublicKey = " + wgKey(1) + "\nAllowedIPs = 10.8.0.2/32\n" +
 		"\n" +
-		"[Peer]\n# pc-02\nPublicKey = " + wgKey(2) + "\nAllowedIPs = 10.8.0.3/32, fd00::3/128\n"
+		"[Peer]\n# pc-02 · key signed " + when(keyAt) + "\nPublicKey = " + wgKey(2) + "\nAllowedIPs = 10.8.0.3/32, fd00::3/128\n"
 	if out != want {
 		t.Fatalf("the peers:\n%s\nnot:\n%s", out, want)
 	}
 	errs := w.bob.errs.String()
+	label := func(name string) string { return name + " (" + ids[name][:8] + ")" }
 	for _, warning := range []string{
 		"New state 1, signed by Anna",
-		"Warning: the key of PC-05 (" + ids["PC-05"][:8] + "), tunnel office, isn't printed: it isn't signed by the computer's key.",
-		"Warning: the key of PC-06 (" + ids["PC-06"][:8] + "), tunnel office, isn't printed: it isn't signed by the computer's key.",
-		"Warning: the key of PC-07 (" + ids["PC-07"][:8] + "), tunnel office, isn't printed: the computer's key the server gives isn't the one its id is the hash of.",
+		"Warning: the key of " + label("PC-05") + ", tunnel office, isn't printed: it isn't signed by the computer's key.",
+		"Warning: the key of " + label("PC-06") + ", tunnel office, isn't printed: it isn't signed by the computer's key.",
+		"Warning: the key of " + label("PC-07") + ", tunnel office, isn't printed: the computer's key the server gives isn't the one its id is the hash of.",
 		"Warning: the key of ? (" + ids["PC-09"][:8] + "), tunnel office, isn't printed: the computer isn't in the state verified here.",
+		"Warning: the key of " + label("PC-10") + ", tunnel office, isn't printed: signed " + when(before) +
+			": older than 7 days; the computer signs it again within a day once it is on.",
+		"Warning: the key of " + label("PC-11") + ", tunnel office, isn't printed: the same key is signed by " + label("PC-12") +
+			" too (a copy of one computer's disk?): neither is printed.",
+		"Warning: the key of " + label("PC-12") + ", tunnel office, isn't printed: the same key is signed by " + label("PC-11") + " too",
+		"Warning: the key of " + label("PC-13") + ", tunnel office, isn't printed: signed " + when(later) +
+			": more than 5 minutes after this computer's time (a clock is off).",
 	} {
 		if !strings.Contains(errs, warning) {
 			t.Errorf("no %q:\n%s", warning, errs)
 		}
 	}
-	if strings.Contains(out+errs, evil) || strings.Contains(out, wgKey(9)) || strings.Contains(out, wgKey(18)) {
-		t.Fatalf("a key that doesn't check, of a computer not in the state, or not of the group's tunnel, printed:\n%s", out)
+	for _, k := range []string{evil, wgKey(9), wgKey(10), wgKey(13), wgKey(18), wgKey(20), wgKey(40)} {
+		if strings.Contains(out, "PublicKey = "+k) {
+			t.Fatalf("a key that doesn't check, of a computer not in the state, or not of the group's tunnel, printed (%s):\n%s", k, out)
+		}
 	}
 
-	// Two keys of a tunnel the computer signed (an old one given again): neither printed
+	// Two keys of a tunnel the computer signed (an old one given again, within the 7 days): neither printed
 	w.bob.rewriteWireGuard = func(keys []api.WireGuardKey) []api.WireGuardKey {
 		spki, _ := x509.MarshalPKIXPublicKey(&privs["PC-01"].PublicKey)
+		at, sig := signed(privs["PC-01"], ids["PC-01"], wgKey(11), srv.Now().Add(-6*24*time.Hour))
 		return append(keys, api.WireGuardKey{Computer: ids["PC-01"], ComputerKey: spki, Tunnel: "office", Key: wgKey(11),
-			Signature: signed(privs["PC-01"], ids["PC-01"], wgKey(11))})
+			SignedAt: at, Signature: sig})
 	}
 	out = w.bob.must("", "wireguard", "Acme")
 	if !strings.Contains(out, "# PC-01: the server gives two keys of this tunnel, each signed by the computer: neither is printed\n") ||
 		strings.Contains(out, wgKey(1)) || strings.Contains(out, wgKey(11)) ||
 		!strings.Contains(w.bob.errs.String(), "the server gives two keys of the tunnel, each signed by the computer") {
 		t.Fatalf("two keys:\n%s%s", out, w.bob.errs.String())
+	}
+
+	// The server gives them to the company's administrators only: a person of it is told so
+	carol := newPerson(t, srv, srv.Person("carol@example.com", acme, "person"))
+	carol.connect()
+	carol.must(w.fp+"\n", "company", "trust", "Acme")
+	if out, err := carol.run("", "wireguard", "Acme"); err == nil || !strings.Contains(err.Error(), "You are not an administrator of Acme") {
+		t.Fatalf("a person: %v\n%s", err, out)
 	}
 }
 

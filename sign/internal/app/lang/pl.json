@@ -226,7 +226,7 @@
  "state.maintenance": "Okna serwisowe (v1.1): okna, restart i aktualizacje Windows w nich (none: jak v1.0, bez samodzielnego restartu):",
  "wireguard.nostate": "Żaden stan firmy %s nie jest tu jeszcze sprawdzony: peery serwera VPN pochodzą z jej grup i ich kopii vpn-wireguard.",
  "wireguard.foreign": "Stan firmy %s, który tu masz, został podpisany przez: %s, którego klucza nie ma już na liście administratorów: jego komputery i grupy nie są brane dla serwera VPN. Najpierw podpisz następny stan z wersji roboczej (wmanager-sign sign).",
- "wireguard.head": "%s · grupa %s · tunel %s · stan %d podpisany przez: %s",
+ "wireguard.head": "%s · grupa %s · tunel %s · stan %d podpisany %s przez: %s",
  "wireguard.nocomputers": "żaden komputer ze stanu sprawdzonego tutaj nie jest w tej grupie",
  "wireguard.nokey": "%s: jeszcze brak klucza tego tunelu podpisanego przez komputer (komputer tworzy go przy pierwszym uruchomieniu elementu i przekazuje ze swoim inwentarzem)",
  "wireguard.noaddress": "%s: brak adresu w Addresses kopii (dodaj go tam); jego klucz publiczny: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "klucz komputera podany przez serwer nie jest tym, którego skrótem jest jego id",
  "wireguard.why.notinstate": "komputera nie ma w stanie sprawdzonym tutaj",
  "wireguard.why.computerkey": "serwer nie podaje klucza ECDSA P-256 komputera",
- "wireguard.why.form": "to nie jest nazwa tunelu z kluczem WireGuard",
+ "wireguard.why.form": "to nie jest nazwa tunelu z kluczem WireGuard i czasem podpisu",
  "wireguard.why.signature": "nie jest podpisany kluczem komputera",
- "wireguard.why.twice": "serwer podaje dwa klucze tunelu, każdy podpisany przez komputer"
+ "wireguard.why.twice": "serwer podaje dwa klucze tunelu, każdy podpisany przez komputer",
+ "wireguard.peer": "%s · klucz podpisany %s",
+ "wireguard.stalekey": "%s: jego klucz tego tunelu został podpisany %s, ponad 7 dni temu: nie jest wypisany, dopóki komputer nie podpisze go ponownie (w ciągu doby od włączenia)",
+ "wireguard.clonedkey": "%s: jego klucz tego tunelu jest też kluczem innego komputera, każdy go podpisuje (kopia dysku jednego komputera?): nie jest wypisany",
+ "wireguard.why.stale": "podpisany %s: starszy niż 7 dni; komputer podpisuje go ponownie w ciągu doby od włączenia",
+ "wireguard.why.future": "podpisany %s: ponad 5 minut po czasie tego komputera (któryś zegar źle chodzi)",
+ "wireguard.why.cloned": "ten sam klucz podpisuje też %s (kopia dysku jednego komputera?): żaden nie jest wypisany"
 }

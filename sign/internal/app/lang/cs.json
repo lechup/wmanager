@@ -226,7 +226,7 @@
  "state.maintenance": "Údržba (v1.1): okna, restart a aktualizace Windows v nich (none: jako v1.0, žádný restart sám od sebe):",
  "wireguard.nostate": "Zde zatím není ověřený žádný stav firmy %s: peery serveru VPN vycházejí z jejích skupin a jejich kopií vpn-wireguard.",
  "wireguard.foreign": "Stav firmy %s, který máte, podepsal(a) %s, jehož klíč už není v seznamu správců: jeho počítače a skupiny se pro server VPN neberou. Nejprve podepište další stav z konceptu (wmanager-sign sign).",
- "wireguard.head": "%s · skupina %s · tunel %s · stav %d podepsaný správcem %s",
+ "wireguard.head": "%s · skupina %s · tunel %s · stav %d podepsaný dne %s správcem %s",
  "wireguard.nocomputers": "žádný počítač ze stavu ověřeného zde není v této skupině",
  "wireguard.nokey": "%s: zatím žádný klíč tohoto tunelu podepsaný počítačem (vytvoří ho při prvním spuštění položky a předá ho se svou inventurou)",
  "wireguard.noaddress": "%s: žádná adresa v Addresses kopie (doplňte ji tam); jeho veřejný klíč: %s",
@@ -240,7 +240,13 @@
  "wireguard.why.id": "klíč počítače, který dává server, není ten, jehož hash je jeho id",
  "wireguard.why.notinstate": "počítač není ve stavu ověřeném zde",
  "wireguard.why.computerkey": "server nedává žádný klíč ECDSA P-256 počítače",
- "wireguard.why.form": "není to název tunelu s klíčem WireGuard",
+ "wireguard.why.form": "není to název tunelu s klíčem WireGuard a časem podpisu",
  "wireguard.why.signature": "není podepsaný klíčem počítače",
- "wireguard.why.twice": "server dává dva klíče tunelu, každý podepsaný počítačem"
+ "wireguard.why.twice": "server dává dva klíče tunelu, každý podepsaný počítačem",
+ "wireguard.peer": "%s · klíč podepsaný dne %s",
+ "wireguard.stalekey": "%s: jeho klíč tohoto tunelu byl podepsán dne %s, před více než 7 dny: nevypisuje se, dokud ho počítač znovu nepodepíše (do jednoho dne od zapnutí)",
+ "wireguard.clonedkey": "%s: jeho klíč tohoto tunelu patří i jinému počítači, každý ho podepisuje (kopie disku jednoho počítače?): nevypisuje se",
+ "wireguard.why.stale": "podepsaný dne %s: starší než 7 dní; počítač ho znovu podepíše do jednoho dne od zapnutí",
+ "wireguard.why.future": "podepsaný dne %s: více než 5 minut po čase tohoto počítače (nějaké hodiny jdou špatně)",
+ "wireguard.why.cloned": "stejný klíč podepisuje i %s (kopie disku jednoho počítače?): nevypisuje se žádný"
 }

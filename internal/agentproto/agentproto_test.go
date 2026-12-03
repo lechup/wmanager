@@ -58,28 +58,43 @@ func TestDigests(t *testing.T) {
 	}
 }
 
-// A WireGuard key's signature is of the computer, the tunnel and the key, under a prefix of its own: never a
-// request's, nor an enrollment's.
+// A WireGuard key's signature is of the computer, the tunnel, the key and the time, under a prefix of its own: never
+// a request's, nor an enrollment's.
 func TestWireGuardDigest(t *testing.T) {
-	id, key := strings.Repeat("ab", 32), "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="
-	d := WireGuardDigest(id, "office", key)
+	id, key, at := strings.Repeat("ab", 32), "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", "2026-12-03T10:00:00Z"
+	d := WireGuardDigest(id, "office", key, at)
 	// As computed apart from this code (Python's hashlib)
-	if hex.EncodeToString(d[:]) != "e569c75126dd4d588466a58ac9c305acc9786a3586c620eb72a39394811ce8f2" {
+	if hex.EncodeToString(d[:]) != "c68b92f19382eb1d2669b53cc5f5667eb264435d4386d91d421c58ab935d0567" {
 		t.Fatalf("the digest: %x", d)
 	}
 	for _, other := range [][32]byte{
-		WireGuardDigest(strings.Repeat("cd", 32), "office", key),
-		WireGuardDigest(id, "home", key),
-		WireGuardDigest(id, "office", "yTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="),
-		WireGuardDigest(id, "office\x00"+key, ""), // the parts can't be moved across their ends
-		RequestDigest(id, "office", key, "", nil),
+		WireGuardDigest(strings.Repeat("cd", 32), "office", key, at),
+		WireGuardDigest(id, "home", key, at),
+		WireGuardDigest(id, "office", "yTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", at),
+		WireGuardDigest(id, "office", key, "2026-12-03T10:00:01Z"),
+		WireGuardDigest(id, "office\x00"+key, "", at), // the parts can't be moved across their ends
+		RequestDigest(id, "office", key, at, nil),
 	} {
 		if other == d {
-			t.Fatal("another key, tunnel or computer: the same digest")
+			t.Fatal("another key, tunnel, computer or time: the same digest")
 		}
 	}
 	if WireGuardPrefix == RequestPrefix || WireGuardPrefix == EnrollPrefix {
 		t.Fatal("the prefixes are the same")
+	}
+}
+
+// A signature's time reads only as the agent writes it: the text signed is the one given back.
+func TestWireGuardTime(t *testing.T) {
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	if got, ok := ParseWireGuardTime(at.Format(WireGuardTimeFormat)); !ok || !got.Equal(at) || at.Format(WireGuardTimeFormat) != "2026-12-03T10:00:00Z" {
+		t.Fatalf("read back: %v %v", got, ok)
+	}
+	for _, bad := range []string{"", "2026-12-03T10:00:00.5Z", "2026-12-03T11:00:00+01:00", "2026-12-03 10:00:00Z",
+		"2026-12-3T10:00:00Z", "2026-12-03T10:00:00z", " 2026-12-03T10:00:00Z"} {
+		if _, ok := ParseWireGuardTime(bad); ok {
+			t.Errorf("taken: %q", bad)
+		}
 	}
 }
 
@@ -93,7 +108,9 @@ func TestWireGuardForms(t *testing.T) {
 	for key, want := range map[string]bool{"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=": true,
 		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg": false, "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg==": false,
 		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8D-=": false, " xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=": false,
-		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\n": false, "": false} {
+		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\n": false, "": false,
+		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dh=": false, // not canonical: wg refuses it
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=": true, "//////////////////////////////////////////8=": true} {
 		if ValidWireGuardKey(key) != want {
 			t.Errorf("key %q: %v", key, !want)
 		}
