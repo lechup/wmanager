@@ -1,9 +1,11 @@
 package e2e
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
 	"github.com/lechup/wmanager/verify/softkey"
@@ -26,7 +29,12 @@ import (
 // signing what an administrator signs, with a key in memory. A clean Windows 11 (the machine's saved state "clean")
 // goes through the company's installer and provisioning with the first release, a change of state (a group's
 // script and job), a single job, the update to the second release (the agent and the payload) and going back to the
-// first. Its lines reach the company's tenant in Loki.
+// first. Its lines reach the company's tenant in Loki. Then v1.1's (docs/v1.1.md): the inventory's new sections
+// (the Chocolatey packages the panel's versions per group read, what the health reads, Windows' updates waiting), a
+// library item through the state (vpn-windows) and its cleanup when it goes, and the maintenance window: Windows'
+// updates left for it outside it and installed in it (those of more than 300 MB hidden first: a cumulative update
+// of gigabytes would take the test's hours), then a restart the payload flagged, made by the agent in the window
+// after its notice to the person signed in at the screen (the machine's automatic sign-in).
 //
 //	WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 4h -v ./agent/internal/e2e/
 //
@@ -208,12 +216,14 @@ networks:
 		}
 	}
 	serial := int64(0)
+	var maint *verify.Maintenance // v1.1's maintenance, none before its part
 	signState := func(tag string, computers []verify.Computer, files map[string]string) {
 		t.Helper()
 		serial++
 		raw, err := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
 			Company: companyHex, Admins: 1, Serial: serial, Server: srv.URL, Release: certHash[tag], Settings: verify.DefaultSettings(),
-			Computers: computers, Files: files, Version: verify.Version{Name: tag, Files: relFiles[tag]}, Secrets: map[string]string{}})
+			Computers: computers, Files: files, Version: verify.Version{Name: tag, Files: relFiles[tag]}, Secrets: map[string]string{},
+			Maintenance: maint})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -416,4 +426,210 @@ networks:
 	if !strings.Contains(ssh(`Get-Content C:\wm-e2e\script.txt`), "WM-E2E as ") {
 		t.Fatal("the group's script's mark gone")
 	}
+
+	// --- v1.1: the inventory's new sections -------------------------------------------------------------------
+	// From the report the jobs task wrote and the agent gave: the Chocolatey packages (the panel's versions per
+	// group, which "promote" pins), what the health reads, Windows' updates waiting (or why not known)
+	var inv, now map[string]any
+	var invErrors map[string]string
+	for i := 0; i < 60; i++ {
+		if r, _ := srv.Inventory(admin, company, computer); r != nil {
+			if inv, now, invErrors = r.Inventory, r.Now, r.Errors; inv["packages"] != nil {
+				break
+			}
+		}
+		time.Sleep(5 * time.Second)
+	}
+	packages, _ := inv["packages"].(map[string]any)
+	choco, _ := packages["chocolatey"].(string)
+	if choco == "" {
+		t.Fatalf("the inventory's packages: %v (errors %v)", inv["packages"], invErrors)
+	}
+	for _, section := range []string{"physical_disks", "activation"} {
+		if inv[section] == nil {
+			t.Fatalf("the inventory's %s, which the health reads: none (errors %v)", section, invErrors)
+		}
+	}
+	updates, _ := now["updates"].(map[string]any)
+	if updates == nil || updates["waiting"] == nil && updates["waiting_error"] == nil {
+		t.Fatalf("the inventory's Windows updates waiting: %v (errors %v)", now["updates"], invErrors)
+	}
+	if v := srv.Packages(admin, company)[computer]["chocolatey"]; v != choco {
+		t.Fatalf("the panel's versions per group: Chocolatey %q, the inventory's %q", v, choco)
+	}
+	waiting, _ := updates["waiting"].(map[string]any)
+	t.Logf("the inventory: Chocolatey %s, %d Windows updates waiting (%v)", choco, len(waiting), updates["waiting_error"])
+
+	// --- v1.1: a library item through the state, and its cleanup when it goes ----------------------------------
+	lastLog := func(kind string) string {
+		return ssh(`Get-ChildItem "$env:ProgramData\wmanager\logs\` + kind + `-*.log" | Sort-Object LastWriteTime |
+			Select-Object -Last 1 | Get-Content -Raw`)
+	}
+	// runTask starts a task of wmanager's and waits for that run's end (one running already, its own trigger's,
+	// first: a start meanwhile would be ignored)
+	runTask := func(name string, limit time.Duration) {
+		t.Helper()
+		task := `-TaskPath '\wmanager\' -TaskName '` + name + `'`
+		info := func() (state, last string) {
+			out, err := exec.Command(vmsh, "ssh", vm, `(Get-ScheduledTask `+task+`).State.ToString() + '|' + (Get-ScheduledTaskInfo `+
+				task+`).LastRunTime.ToString('o')`).Output()
+			if err != nil {
+				return "", ""
+			}
+			state, last, _ = strings.Cut(strings.TrimSpace(string(out)), "|")
+			return state, last
+		}
+		deadline := time.Now().Add(limit)
+		state, last := info()
+		for state != "Ready" && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Second)
+			state, last = info()
+		}
+		ssh(`Start-ScheduledTask ` + task)
+		for time.Now().Before(deadline) {
+			time.Sleep(10 * time.Second)
+			if s, l := info(); s == "Ready" && l != last {
+				return
+			}
+		}
+		t.Fatalf("the task %s didn't run to its end in %s:\n%s", name, limit, agentLog())
+	}
+	item, ok := library.Find("vpn-windows")
+	if !ok {
+		t.Fatal("no vpn-windows in the library")
+	}
+	vpnText, err := library.WithSettings(item.Text, map[string]string{"Name": library.Quote("wm-e2e-vpn"),
+		"Server": library.Quote("vpn.e2e.test")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withVPN := maps.Clone(files)
+	withVPN["groups/e2e/scripts/50-vpn-wm-e2e-vpn.ps1"] = srv.File(admin, company, vpnText)
+	vpn := func() string {
+		return strings.TrimSpace(ssh(`$c = Get-VpnConnection -AllUserConnection -Name 'wm-e2e-vpn' -ErrorAction SilentlyContinue
+			# a record's value name: Kind|<the name's UTF-8 in hex>|Source (lib\Profiles.ps1)
+			$hex = -join ([Text.Encoding]::UTF8.GetBytes('wm-e2e-vpn') | ForEach-Object { $_.ToString('x2') })
+			$r = @(); $k = Get-Item HKLM:\SOFTWARE\wmanager\Profiles -ErrorAction SilentlyContinue
+			if ($k) { $r = @($k.GetValueNames() | Where-Object { $_ -like "vpn|$hex|*" }) }
+			'connection: ' + [bool]$c + ' ' + $c.ServerAddress + '; records: ' + $r.Count`))
+	}
+	signState(tags[0], listed, withVPN)
+	waitApplied(serial)
+	runTask("wmanager-Jobs", 15*time.Minute)
+	if got := vpn(); got != "connection: True vpn.e2e.test; records: 1" {
+		t.Fatalf("the item's VPN connection: %q\n%s", got, lastLog("jobs"))
+	}
+	signState(tags[0], listed, files)
+	waitApplied(serial)
+	runTask("wmanager-Jobs", 15*time.Minute)
+	if got := vpn(); got != "connection: False ; records: 0" {
+		t.Fatalf("the item gone, its VPN connection: %q\n%s", got, lastLog("jobs"))
+	}
+	t.Log("vpn-windows: the connection made from the state, and removed when its script went")
+
+	// --- v1.1: the maintenance window ---------------------------------------------------------------------------
+	clock := func() time.Time { // the machine's own time: a window is in its local time
+		v, err := time.Parse("2006-01-02T15:04", strings.TrimSpace(ssh(`(Get-Date).ToString('yyyy-MM-ddTHH:mm', [cultureinfo]::InvariantCulture)`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	window := func(from, to time.Time) map[string]verify.Window {
+		return map[string]verify.Window{"e2e": {Days: verify.Days, Start: from.Format("15:04"), End: to.Format("15:04")}}
+	}
+	// Outside the window: the scheduled update leaves Windows' updates for it
+	at := clock()
+	maint = &verify.Maintenance{NoticeMinutes: 1, DeadlineDays: 3, InstallUpdates: true, Windows: window(at.Add(2*time.Hour), at.Add(3*time.Hour))}
+	signState(tags[0], listed, files)
+	waitApplied(serial)
+	runTask("wmanager-Update", 30*time.Minute)
+	if l := lastLog("update"); !strings.Contains(l, "Windows' updates wait for the computer's maintenance window.") {
+		t.Fatalf("the update outside the window:\n%s", l)
+	}
+	// The updates of more than 300 MB hidden, as SYSTEM (Windows Update's own account rules: not over SSH)
+	hide := filepath.Join(work, "hide.ps1")
+	os.WriteFile(hide, []byte(`$ErrorActionPreference = 'Stop'   # a search or a hiding that fails: no "searched"
+$r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
+foreach ($u in $r.Updates) {
+    $mb = [math]::Round($u.MaxDownloadSize / 1MB)
+    if ($u.MaxDownloadSize -gt 300MB) { $u.IsHidden = $true; "hidden ($mb MB): $($u.Title)" } else { "left ($mb MB): $($u.Title)" }
+}
+'searched: ' + $r.Updates.Count
+`), 0o644)
+	copyIn(hide, `C:/wm-e2e/hide.ps1`)
+	hidden := ssh(`$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -Command "& C:\wm-e2e\hide.ps1 *> C:\wm-e2e\hide.out"'
+		Register-ScheduledTask -TaskName 'wm-e2e-hide' -Action $a -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+		Start-ScheduledTask -TaskName 'wm-e2e-hide'
+		$deadline = (Get-Date).AddMinutes(20)
+		do { Start-Sleep 5 } while ((Get-ScheduledTask -TaskName 'wm-e2e-hide').State -eq 'Running' -and (Get-Date) -lt $deadline)
+		Get-Content C:\wm-e2e\hide.out -ErrorAction SilentlyContinue
+		Unregister-ScheduledTask -TaskName 'wm-e2e-hide' -Confirm:$false`)
+	if !strings.Contains(hidden, "searched: ") {
+		t.Fatalf("hiding the large updates:\n%s", hidden)
+	}
+	t.Logf("Windows Update, before the window:\n%s", strings.TrimSpace(hidden))
+	// Windows' own restart after them kept off while a person is signed in (the machine's automatic sign-in): the
+	// restart below must be the agent's
+	ssh(`New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' | Out-Null
+		New-ItemProperty -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name NoAutoRebootWithLoggedOnUsers -PropertyType DWord -Value 1 | Out-Null`)
+	// In the window (begun 10 minutes ago: nothing happens in its first 5): they are installed
+	at = clock()
+	maint.Windows = window(at.Add(-10*time.Minute), at.Add(3*time.Hour))
+	signState(tags[0], listed, files)
+	waitApplied(serial)
+	runTask("wmanager-Update", 90*time.Minute)
+	l := lastLog("update")
+	if !strings.Contains(l, "Windows' updates installed (") && !strings.Contains(l, "Windows Update has no update to install.") ||
+		strings.Contains(l, "Windows' updates not installed (") {
+		t.Fatalf("the update in the window:\n%s", l)
+	}
+	for _, line := range strings.Split(l, "\n") {
+		if strings.Contains(line, "Windows' updates installed (") || strings.Contains(line, "Windows Update has no update") {
+			t.Logf("in the window: %s", strings.TrimSpace(line))
+		}
+	}
+	// A restart the payload flagged: the agent makes it in the window, after its notice of a minute to the person
+	// signed in (no choice made: the restart at its end)
+	boot := func() (string, error) {
+		// A booting Windows may take the connection and never start the session: not waited for long
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, vmsh, "ssh", vm, `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`).Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	before := strings.TrimSpace(ssh(`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`))
+	ssh(`$lm = [Microsoft.Win32.Registry]::LocalMachine
+		$lm.CreateSubKey('SOFTWARE\wmanager').Close()
+		$k = $lm.CreateSubKey('SOFTWARE\wmanager\RebootRequired', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+			[Microsoft.Win32.RegistryOptions]::Volatile)
+		$k.SetValue('Since', (Get-Date).ToString('o')); $k.SetValue('Restart', 1, [Microsoft.Win32.RegistryValueKind]::DWord); $k.Close()`)
+	maint.Restart = true
+	signState(tags[0], listed, files)
+	restarted := time.Now()
+	for deadline := time.Now().Add(20 * time.Minute); ; time.Sleep(15 * time.Second) {
+		b, err := boot()
+		if err == nil && b != "" && b != before {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no restart in the window in 20 minutes:\n%s", agentLog())
+		}
+		if err != nil {
+			run(root, nil, vmsh, "wait", vm) // restarting: until Windows answers again (a boot that hangs reset)
+		}
+	}
+	// The agent's record of it (the flag itself, volatile, went with the restart; a payload's run may flag another),
+	// and its log: the notice shown to the person signed in, the restart at its end (not "nobody signed in")
+	after := ssh(`Get-Content "$env:ProgramData\wmanager\state\agent\restart.json" -Raw`)
+	if !strings.Contains(after, `"last_restart"`) {
+		t.Fatalf("after the restart:\n%s\n%s", after, agentLog())
+	}
+	notice := ssh(`$l = "$env:ProgramData\wmanager\state\agent\agent.log"
+		'shown: ' + [bool](Select-String -LiteralPath $l -SimpleMatch "the restart's notice shown")
+		'at its end: ' + [bool](Select-String -LiteralPath $l -SimpleMatch "the notice's time is up")`)
+	if !strings.Contains(notice, "shown: True") || !strings.Contains(notice, "at its end: True") {
+		t.Fatalf("the restart wasn't after the notice: %s\n%s", notice, agentLog())
+	}
+	t.Logf("the restart in the window, %s after the state: %s", time.Since(restarted).Round(time.Second), strings.TrimSpace(after))
 }
