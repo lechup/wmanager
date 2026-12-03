@@ -697,6 +697,7 @@
  "alerts.mail.why": "wmanager-server: esta dirección está en los ajustes de las alertas de la empresa.",
  "alerts.err.refused": "no a %s: el servidor de correo rechazó estas direcciones",
  "alerts.err.nomail": "el servidor no envía correos, o la empresa no tiene direcciones",
+ "alerts.err.toosoon": "se envió una prueba hace menos de un minuto: inténtelo de nuevo en un minuto",
  "alerts.err.mail": "el correo del servidor no salió (su registro dice por qué: avisa a quien gestiona el servidor)",
  "alerts.err.status": "el receptor respondió %s",
  "alerts.err.private": "la dirección no es pública (el servidor solo llega a direcciones públicas)",

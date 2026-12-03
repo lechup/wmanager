@@ -697,6 +697,7 @@
  "alerts.mail.why": "wmanager-server: dit adres staat in de instellingen van de waarschuwingen van het bedrijf.",
  "alerts.err.refused": "niet naar %s: de mailserver weigerde deze adressen",
  "alerts.err.nomail": "de server verstuurt geen e-mail, of het bedrijf heeft geen adressen",
+ "alerts.err.toosoon": "er is minder dan een minuut geleden al een test verstuurd: probeer het over een minuut opnieuw",
  "alerts.err.mail": "de e-mail van de server ging niet weg (zijn log zegt waarom: meld het aan wie de server beheert)",
  "alerts.err.status": "de ontvanger antwoordde %s",
  "alerts.err.private": "het adres is geen openbaar adres (de server bereikt alleen openbare)",

@@ -697,6 +697,7 @@
  "alerts.mail.why": "wmanager-server: this address is in the company's settings of its alerts.",
  "alerts.err.refused": "not to %s: the e-mail server refused these addresses",
  "alerts.err.nomail": "the server sends no e-mail, or the company has no addresses",
+ "alerts.err.toosoon": "a test went less than a minute ago: try again in a minute",
  "alerts.err.mail": "the server's e-mail didn't go (its log says why: tell whoever runs the server)",
  "alerts.err.status": "the receiver answered %s",
  "alerts.err.private": "the address isn't a public one (the server reaches public addresses only)",

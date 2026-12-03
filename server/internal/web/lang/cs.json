@@ -697,6 +697,7 @@
  "alerts.mail.why": "wmanager-server: tato adresa je v nastavení upozornění firmy.",
  "alerts.err.refused": "ne na %s: poštovní server tyto adresy odmítl",
  "alerts.err.nomail": "server neposílá e-maily, nebo firma nemá adresy",
+ "alerts.err.toosoon": "test byl odeslán před méně než minutou: zkuste to znovu za minutu",
  "alerts.err.mail": "e-mail serveru neodešel (jeho log říká proč: řekni tomu, kdo server spravuje)",
  "alerts.err.status": "příjemce odpověděl %s",
  "alerts.err.private": "adresa není veřejná (server se připojuje jen k veřejným)",

@@ -697,6 +697,7 @@
  "alerts.mail.why": "wmanager-server: questo indirizzo è nelle impostazioni degli avvisi dell'azienda.",
  "alerts.err.refused": "non a %s: il server di posta ha rifiutato questi indirizzi",
  "alerts.err.nomail": "il server non invia e-mail, o l'azienda non ha indirizzi",
+ "alerts.err.toosoon": "una prova è stata inviata meno di un minuto fa: riprova tra un minuto",
  "alerts.err.mail": "l'e-mail del server non è partita (il suo log dice perché: avvisa chi gestisce il server)",
  "alerts.err.status": "il destinatario ha risposto %s",
  "alerts.err.private": "l'indirizzo non è pubblico (il server raggiunge solo indirizzi pubblici)",

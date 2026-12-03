@@ -220,8 +220,10 @@ The alerts are the server's own work, from its database: a hacked server can hid
 **Sending** (13b, decided 2026-12-02: e-mail and webhooks, on an alert's start and end only). After each evaluation
 the server sends each company's new events, together, to:
 
-- **its e-mail addresses** (at most 20, in the company's settings, with a language of the panel's): one e-mail of what
-  started and what ended, with the link to the alerts' page, through the server's SMTP (`WMANAGER_SMTP_*`);
+- **its e-mail addresses** (at most 20, in the company's settings, with a language of the panel's; each with a domain
+  name, not an IP address such as `name@[10.0.0.5]`, which would make the server's relay deliver to a host of its
+  own network): one e-mail of what started and what ended, with the link to the alerts' page, through the server's
+  SMTP (`WMANAGER_SMTP_*`);
 - **its webhooks** (at most 5, `https://` addresses): a POST of JSON, `{"type":"wmanager.alerts","company":{"id",
   "name"},"panel":...,"events":[{"seq","event":"started"|"ended","at","alert":{"id","computer":{"id","name"},"kind",
   "subject","detail","text","started_at","ended_at"}}]}` (a run that failed starts with its `ended_at` set; `seq`
@@ -238,7 +240,7 @@ doesn't stop the e-mail to the others. The page shows the last error as a messag
 and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
 sent.
 E-mail addresses given where there were none, and a webhook added, get the events from then on. The page sends a test
-to either (no event), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
+to either (no event; one a minute per company, whether it went through or not), and the audit log has the settings (`alerts.set`, with the addresses) and each webhook added or
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
 

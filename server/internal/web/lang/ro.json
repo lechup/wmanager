@@ -697,6 +697,7 @@
  "alerts.mail.why": "wmanager-server: această adresă este în setările alertelor firmei.",
  "alerts.err.refused": "nu către %s: serverul de e-mail a refuzat aceste adrese",
  "alerts.err.nomail": "serverul nu trimite e-mailuri, sau firma nu are adrese",
+ "alerts.err.toosoon": "un test a fost trimis acum mai puțin de un minut: încercați din nou peste un minut",
  "alerts.err.mail": "e-mailul serverului nu a plecat (jurnalul său spune de ce: anunță-l pe cine administrează serverul)",
  "alerts.err.status": "destinatarul a răspuns %s",
  "alerts.err.private": "adresa nu este publică (serverul ajunge doar la adrese publice)",

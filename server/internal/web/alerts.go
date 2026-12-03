@@ -105,6 +105,8 @@ func (s *Server) showAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	}
 	status := http.StatusOK
 	switch {
+	case p.TestError == alerts.ErrorKey(alerts.ErrTestTooSoon):
+		status = http.StatusTooManyRequests
 	case p.Error != "" || p.TestError != "":
 		status = http.StatusBadRequest
 	}
@@ -237,6 +239,8 @@ func (s *Server) testAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 	case errors.Is(err, alerts.ErrNoWebhook):
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case errors.Is(err, alerts.ErrTestTooSoon):
+		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(err)})
 	case err != nil:
 		s.Log.Warn("an alerts' test wasn't sent", "company", c.ID, "err", err) // the detail for the server's log only
 		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(err)})

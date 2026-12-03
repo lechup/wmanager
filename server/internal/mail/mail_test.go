@@ -151,7 +151,7 @@ func TestSend(t *testing.T) {
 		Send(ctx, []string{"it@example.com"}, "s", "b", now); err == nil {
 		t.Fatal("a login without TLS")
 	}
-	for _, bad := range [][]string{{}, {"not an address"}, {"Jan <jan@example.com>"}} {
+	for _, bad := range [][]string{{}, {"not an address"}, {"Jan <jan@example.com>"}, {"it@example.com", "ops@[10.0.0.5]"}} {
 		if err := s.Send(ctx, bad, "s", "b", now); !errors.Is(err, mail.ErrAddress) {
 			t.Errorf("%q: %v", bad, err)
 		}
@@ -161,7 +161,8 @@ func TestSend(t *testing.T) {
 	}
 }
 
-// Addresses as typed: one per line or by commas, each once, at most 20, no names or other text.
+// Addresses as typed: one per line or by commas, each once, at most 20, no names or other text, a domain name (not an
+// IP address: e-mail to a host of the server's own network through its relay).
 func TestCheckAddresses(t *testing.T) {
 	got, err := mail.CheckAddresses("it@example.com\r\nboss@example.com, IT@example.com\n\n")
 	if err != nil || len(got) != 2 || got[0] != "it@example.com" || got[1] != "boss@example.com" {
@@ -170,7 +171,11 @@ func TestCheckAddresses(t *testing.T) {
 	if got, err := mail.CheckAddresses("  "); err != nil || len(got) != 0 {
 		t.Fatalf("none: %q %v", got, err)
 	}
-	for _, bad := range []string{"jan", "jan@localhost", "<jan@example.com>", "jan@example.com\nx", strings.Repeat("x", 250) + "@example.com"} {
+	if got, err := mail.CheckAddresses("ops@10.example.com"); err != nil || len(got) != 1 {
+		t.Fatalf("a name with digits: %q %v", got, err)
+	}
+	for _, bad := range []string{"jan", "jan@localhost", "<jan@example.com>", "jan@example.com\nx", strings.Repeat("x", 250) + "@example.com",
+		"ops@[10.0.0.5]", "ops@[IPv6:::ffff:10.0.0.5]", "ops@10.0.0.5", `"ops@x"@[192.168.1.1]`} {
 		if _, err := mail.CheckAddresses(bad); !errors.Is(err, mail.ErrAddress) {
 			t.Errorf("%q taken", bad)
 		}
