@@ -167,6 +167,23 @@ interface the machine hasn't (as one unplugged): two scripts' records of one net
 gone let go of its record and kept the profile (the other script has it); with both gone it removed the profile's
 file itself and the last record. A name is matched as it is (another case isn't the profile).
 
+## Trial 11: Windows' own VPN connection (v1.1)
+
+On the same test machine, 2026-12-02, the library's `vpn-windows` in Windows PowerShell 5.1 as the payload runs it:
+IKEv2 with EAP added the connection for every user; L2TP with its pre-shared key from `WMANAGER_SECRET_VPNPSK`,
+split tunnelling, a DNS suffix and two routes added it so (Windows listed L2tp, MsChapv2, the suffix and both
+routes); run again with other routes, the connection was updated and its routes made those given (one removed, one
+added); without the key's secret it refused (exit 1); the cleanup with its script gone removed the connection and its
+record. No server was there: connecting isn't tried.
+
+## Trial 12: a VPN connection updated (v1.1)
+
+On the same test machine, 2026-12-02: `Set-WmVpnConnection` added an IKEv2 connection with a DNS suffix, then
+updated it to SSTP with MSChapv2 and no suffix (`Set-VpnConnection` took the new protocol, and an empty suffix
+cleared the old one); a connection without routes lists none (not a null); a name with a `|` is refused by Windows
+("The format of the specified profile name is incorrect"), so the item refuses the characters a file's name can't
+have; a record of such a name reads back whole (`Kind|Name|Source`, the name between the first and the last `|`).
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
