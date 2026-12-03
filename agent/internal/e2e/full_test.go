@@ -507,8 +507,10 @@ networks:
 	withVPN["groups/e2e/scripts/50-vpn-wm-e2e-vpn.ps1"] = srv.File(admin, company, vpnText)
 	vpn := func() string {
 		return strings.TrimSpace(ssh(`$c = Get-VpnConnection -AllUserConnection -Name 'wm-e2e-vpn' -ErrorAction SilentlyContinue
+			# a record's value name: Kind|<the name's UTF-8 in hex>|Source (lib\Profiles.ps1)
+			$hex = -join ([Text.Encoding]::UTF8.GetBytes('wm-e2e-vpn') | ForEach-Object { $_.ToString('x2') })
 			$r = @(); $k = Get-Item HKLM:\SOFTWARE\wmanager\Profiles -ErrorAction SilentlyContinue
-			if ($k) { $r = @($k.GetValueNames() | Where-Object { $_ -like 'vpn|wm-e2e-vpn|*' }) }
+			if ($k) { $r = @($k.GetValueNames() | Where-Object { $_ -like "vpn|$hex|*" }) }
 			'connection: ' + [bool]$c + ' ' + $c.ServerAddress + '; records: ' + $r.Count`))
 	}
 	signState(tags[0], listed, withVPN)
