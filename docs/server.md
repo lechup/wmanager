@@ -221,8 +221,10 @@ The alerts are the server's own work, from its database: a hacked server can hid
 the server sends each company's new events, together, to:
 
 - **its e-mail addresses** (at most 20, in the company's settings, with a language of the panel's; each with a domain
-  name, not an IP address such as `name@[10.0.0.5]`, which would make the server's relay deliver to a host of its
-  own network): one e-mail of what started and what ended, with the link to the alerts' page, through the server's
+  name, not an IP address such as `name@[10.0.0.5]` or a resolver's numeric form such as `name@127.1`, which would
+  make the server's relay deliver to a host of its own network; one kept from before that rule is left out, the
+  others still get the e-mail. Best effort only: a name may still resolve to an inside host, so a relay that must not
+  deliver inside is set so itself): one e-mail of what started and what ended, with the link to the alerts' page, through the server's
   SMTP (`WMANAGER_SMTP_*`);
 - **its webhooks** (at most 5, `https://` addresses): a POST of JSON, `{"type":"wmanager.alerts","company":{"id",
   "name"},"panel":...,"events":[{"seq","event":"started"|"ended","at","alert":{"id","computer":{"id","name"},"kind",

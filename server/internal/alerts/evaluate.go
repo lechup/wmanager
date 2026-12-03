@@ -346,8 +346,10 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			}
 		}
 
-		// Each computer's ends and starts in a savepoint of its own, computer by computer: what one computer's data
-		// makes the database refuse leaves out that computer (named in the error), not the whole company's turn
+		// The computers' ends and starts in one savepoint; when the database refuses something, again computer by
+		// computer, each in a savepoint of its own: what one computer's data makes it refuse leaves out that computer
+		// (named in the error), not the whole company's turn. (A savepoint each always would be a subtransaction
+		// each: past 64 in a transaction, PostgreSQL's other sessions slow down.)
 		changed := map[string]bool{}
 		for c := range gone {
 			changed[c] = true
@@ -355,37 +357,51 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		for c := range starts {
 			changed[c] = true
 		}
-		for _, computer := range slices.Sorted(maps.Keys(changed)) {
+		write := func(tx pgx.Tx, computer string) error {
 			ks := starts[computer]
 			slices.SortFunc(ks, func(a, b key) int {
 				return cmp.Or(slices.Index(Kinds, a.kind)-slices.Index(Kinds, b.kind), strings.Compare(a.subject, b.subject))
 			})
-			if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error {
-				if len(gone[computer]) > 0 {
-					if _, err := tx.Exec(ctx, `
+			if len(gone[computer]) > 0 {
+				if _, err := tx.Exec(ctx, `
 						WITH e AS (UPDATE alerts SET ended_at = $2 WHERE company_id = $1 AND id = ANY($3) AND ended_at IS NULL RETURNING id)
 						INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, true, $2 FROM e ORDER BY id`,
-						companyID, now, gone[computer]); err != nil {
-						return err
-					}
+					companyID, now, gone[computer]); err != nil {
+					return err
 				}
-				for _, k := range ks {
-					c := want[k]
-					if _, err := tx.Exec(ctx, `
+			}
+			for _, k := range ks {
+				c := want[k]
+				if _, err := tx.Exec(ctx, `
 						WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
 						           VALUES ($1, $2, $3, $4, $5, $6, $7)
 						           ON CONFLICT (company_id, computer_id, kind, subject) WHERE ended_at IS NULL DO NOTHING RETURNING id)
 						INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $7 FROM a`,
-						companyID, k.computer, names[k.computer], c.Kind, c.Subject, c.Detail, now); err != nil {
-						return err
-					}
-				}
-				return nil
-			}); err != nil {
-				if ctx.Err() != nil {
+					companyID, k.computer, names[k.computer], c.Kind, c.Subject, c.Detail, now); err != nil {
 					return err
 				}
-				failed = append(failed, fmt.Errorf("the computer %s left out: %w", cmp.Or(computer, "(removed)"), err))
+			}
+			return nil
+		}
+		computers := slices.Sorted(maps.Keys(changed))
+		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error {
+			for _, computer := range computers {
+				if err := write(tx, computer); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			for _, computer := range computers {
+				if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return write(tx, computer) }); err != nil {
+					if ctx.Err() != nil {
+						return err
+					}
+					failed = append(failed, fmt.Errorf("the computer %s left out: %w", cmp.Or(computer, "(removed)"), err))
+				}
 			}
 		}
 
