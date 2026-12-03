@@ -63,4 +63,8 @@
     'managed.run_as_bad'                 = 'wmanager-run-as: ''{0}'' nu este nici user, nici system'
     'managed.run_as_twice'               = 'wmanager-run-as apare de mai multe ori'
     'managed.sessions_failed'            = 'Utilizatorii conectați nu pot fi citiți, așa că scripturile și lucrările care rulează ca utilizator așteaptă: {0}'
+    'profiles.removed'                       = 'Profilul {0} {1} a fost eliminat: scriptul său {2} nu mai este al acestui calculator.'
+    'profiles.remove_failed'                 = 'Profilul {0} {1} nu a fost eliminat ({2}); următoarea rulare încearcă din nou.'
+    'profiles.read_failed'                   = 'Înregistrarea profilurilor de rețea create de wmanager nu se citește ({0}); acum nu se elimină niciunul.'
+    'profiles.kept'                          = 'Profilul {0} {1} rămâne: scriptul său {2} nu mai este al acestui calculator, dar îl are alt script.'
 }

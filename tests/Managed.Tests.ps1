@@ -373,6 +373,8 @@ Describe 'scripts and jobs that run as the user' {
         # computer)
         Mock Get-WmManagementSettings { $m = $Config['Management']; if ($m -is [hashtable]) { $m } }
         Mock Get-WmSecrets { $s = $Config['Secrets']; if ($s -is [hashtable]) { $s } else { @{} } }
+        Mock Set-WmExplicitAcl { }   # the scripts' marks' key (Get-WmMarkKey)
+        Mock Get-WmProfiles { @() }   # no profiles made (lib\Profiles.ps1)
         function Get-WmUserSessions { }
         function Invoke-WmUserScript { param([int]$SessionId, [string]$File, [hashtable]$Environment, [int]$TimeoutMinutes) }
         $script:WmManagedDir = Join-Path $TestDrive 'managed'
@@ -431,7 +433,7 @@ Describe 'scripts and jobs that run as the user' {
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_done' -and $Arguments[0] -eq 'groups/all/scripts/10-profile.ps1 (user2)' }
         Should -Invoke Write-WmLog -Times 0 -ParameterFilter { "$Message" -match 's3cret' }
         $done = Read-WmTabState $script:WmScriptsState
-        $done['groups/all/scripts/10-profile.ps1|S-1-5-21-1'] | Should -Be $user.Hash
+        $done['groups/all/scripts/10-profile.ps1|S-1-5-21-1'] | Should -Match ('^' + $user.Hash + ':[0-9a-f]{32}$')   # its secret's too
         $done['groups/all/scripts/20-machine.ps1'] | Should -Be $system.Hash
 
         # Again: nothing; a third person signs in: only for them
@@ -1136,5 +1138,83 @@ Describe 'The state wmanager-agent applied' {
         @($v.Groups) | Should -Be @('office')
         $v.Files.Count | Should -Be 4
         Get-WmScriptTimeout $v.Settings | Should -Be 7   # the time limit of the state just read, not of the failure before
+    }
+}
+
+Describe 'Get-WmScriptMark' {
+    BeforeAll {
+        $script:WmStateDir = Join-Path $TestDrive 'state'
+        $script:WmMarkKey = $null   # a key of another test's state folder
+        Mock Set-WmExplicitAcl { }
+        $file = Join-Path $TestDrive 'wifi.ps1'
+    }
+    It 'is the hash for a script without secrets; with them, the hash and a keyed hash their new value changes' {
+        $item = [pscustomobject]@{ Hash = 'AB' * 32 }
+        [IO.File]::WriteAllText($file, "Write-Output 1`r`n")
+        Get-WmScriptMark -Item $item -File $file -Secrets @{ WifiPassword = 'one' } | Should -BeExactly $item.Hash
+        [IO.File]::WriteAllText($file, "# wmanager-secrets: WifiPassword`r`nWrite-Output 1`r`n")
+        $one = Get-WmScriptMark -Item $item -File $file -Secrets @{ wifipassword = 'one'; Other = 'x' }
+        $one | Should -Match ('^' + $item.Hash + ':[0-9a-f]{32}$')
+        $one | Should -Not -Match 'one'
+        Get-WmScriptMark -Item $item -File $file -Secrets @{ WifiPassword = 'one'; Other = 'y' } | Should -BeExactly $one
+        Get-WmScriptMark -Item $item -File $file -Secrets @{ WifiPassword = 'two' } | Should -Not -Be $one
+        Get-WmScriptMark -Item $item -File $file -Secrets @{} | Should -BeExactly $item.Hash   # not given: done as it was (the loop)
+        # The key is kept: the same mark from a new run
+        $script:WmMarkKey = $null
+        Get-WmScriptMark -Item $item -File $file -Secrets @{ WifiPassword = 'one' } | Should -BeExactly $one
+        (Get-Item (Join-Path $script:WmStateDir 'script-mark.key')).Length | Should -Be 32
+        Should -Invoke Set-WmExplicitAcl -Times 1 -Exactly
+    }
+}
+
+Describe 'the network profiles wmanager made' {
+    BeforeEach {
+        $office = 'groups/office/scripts/wifi-office.ps1'
+        $script:records = @(
+            [pscustomobject]@{ Kind = 'wifi'; Name = 'Office'; Source = $office },
+            [pscustomobject]@{ Kind = 'wifi'; Name = 'Old office'; Source = $office },
+            [pscustomobject]@{ Kind = 'wifi'; Name = 'Guests'; Source = 'groups/gone/scripts/wifi-guests.ps1' },
+            [pscustomobject]@{ Kind = 'wifi'; Name = 'Office'; Source = 'groups/pilot/scripts/wifi-office.ps1' })
+        $script:removed = @()
+        Mock Get-WmProfiles { $script:records }
+        Mock Remove-WmProfile { if ($Name -eq 'Stuck') { throw 'WlanSvc not running' }; $script:removed += "$Kind|$Name" }
+        Mock Unregister-WmProfile { $script:records = @($script:records | Where-Object { "$($_.Kind)|$($_.Name)|$($_.Source)" -ne "$Kind|$Name|$Source" }) }
+        Mock Write-WmLog { }
+    }
+    It 'lets go of the records of scripts gone, a profile with its last one, and keeps one that fails' {
+        $script:records += [pscustomobject]@{ Kind = 'wifi'; Name = 'Stuck'; Source = 'groups/gone/scripts/wifi-stuck.ps1' }
+        Remove-WmStaleProfiles -Scripts @($office)
+        # Office's pilot record went, its profile stays: the office group's script still has it
+        $script:removed | Should -Be @('wifi|Guests')
+        @($script:records | ForEach-Object { "$($_.Name)|$($_.Source)" }) | Should -Be @("Office|$office", "Old office|$office", 'Stuck|groups/gone/scripts/wifi-stuck.ps1')
+        Should -Invoke Write-WmLog -ParameterFilter { $Key -eq 'profiles.remove_failed' } -Times 1 -Exactly
+        Should -Invoke Write-WmLog -ParameterFilter { $Key -eq 'profiles.kept' -and $Arguments[1] -eq 'Office' } -Times 1 -Exactly
+        Remove-WmStaleProfiles -Scripts @()
+        $script:removed | Should -Be @('wifi|Guests', 'wifi|Office', 'wifi|Old office')
+        @($script:records.Name) | Should -Be @('Stuck')
+    }
+    It "lets go of an item's own record of another name (its network renamed), the profile kept for another script" {
+        $out = Sync-WmProfiles -Kind wifi -Source $office -Keep @('Guests')
+        $script:removed | Should -Be @('wifi|Old office')
+        @($out).Count | Should -Be 2
+        @($script:records | ForEach-Object { "$($_.Name)|$($_.Source)" }) | Should -Be @('Guests|groups/gone/scripts/wifi-guests.ps1', 'Office|groups/pilot/scripts/wifi-office.ps1')
+    }
+}
+
+Describe 'Remove-WmProfile (Wi-Fi)' {
+    BeforeEach {
+        $script:files = @([pscustomobject]@{ FullName = 'C:\x\{1}.xml' })
+        Mock Get-WmWifiProfileFiles { $script:files }
+        Mock Remove-Item { $script:files = @() }
+        function Get-Service { param([string]$Name) [pscustomobject]@{ Status = 'Stopped' } }   # the service stopped (none on Linux)
+    }
+    It "removes Windows' own file of an interface off or unplugged, and says so when one stays" {
+        Remove-WmProfile -Kind wifi -Name 'Office'
+        Should -Invoke Remove-Item -Times 1 -Exactly
+        Mock Remove-Item { }
+        $script:files = @([pscustomobject]@{ FullName = 'C:\x\{2}.xml' })
+        { Remove-WmProfile -Kind wifi -Name 'Office' } | Should -Throw '*still there*'
+        $script:files = @()
+        Remove-WmProfile -Kind wifi -Name 'None'   # none: nothing to do
     }
 }

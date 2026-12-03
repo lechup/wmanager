@@ -63,4 +63,8 @@
     'managed.run_as_bad'                 = 'wmanager-run-as: ''{0}'' no es ni user ni system'
     'managed.run_as_twice'               = 'wmanager-run-as aparece más de una vez'
     'managed.sessions_failed'            = 'No se pueden leer los usuarios con sesión iniciada, así que los scripts y trabajos que se ejecutan como usuario esperan: {0}'
+    'profiles.removed'                       = 'Se quitó el perfil {0} {1}: su script {2} ya no es de este equipo.'
+    'profiles.remove_failed'                 = 'No se quitó el perfil {0} {1} ({2}); la próxima ejecución lo intenta de nuevo.'
+    'profiles.read_failed'                   = 'El registro de los perfiles de red que creó wmanager no se lee ({0}); ahora no se quita ninguno.'
+    'profiles.kept'                          = 'El perfil {0} {1} se queda: su script {2} ya no es de este equipo, pero otro script lo tiene.'
 }
