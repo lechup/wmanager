@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0}: s-a încheiat cu codul de ieșire {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: gata, este necesară o repornire.'
     'managed.script_done'                = '{0}: gata.'
+    'managed.script_not_now'             = '{0}: nu acum (încă nimic de făcut pe acest calculator); se încearcă din nou la următoarea rulare.'
     'managed.scripts_state_failed'       = 'Nu se poate salva starea scripturilor: {0}'
 
     'managed.jobs_state_failed'          = 'Nu se poate salva starea lucrărilor: {0}'

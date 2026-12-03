@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0} : terminé avec le code de sortie {1} ; {2}.'
     'managed.script_done_reboot'         = '{0} : terminé, un redémarrage est nécessaire.'
     'managed.script_done'                = '{0} : terminé.'
+    'managed.script_not_now'             = '{0} : pas maintenant (rien à faire sur cet ordinateur pour l''instant) ; nouvel essai à la prochaine exécution.'
     'managed.scripts_state_failed'       = 'Impossible d''enregistrer l''état des scripts : {0}'
 
     'managed.jobs_state_failed'          = 'Impossible d''enregistrer l''état des travaux : {0}'

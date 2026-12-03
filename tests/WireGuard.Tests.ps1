@@ -58,6 +58,7 @@ Describe 'Set-WmWireGuardTunnel' {
         function Get-Service { [CmdletBinding()] param([string]$Name) }   # none on Linux
     }
     It 'restarts a tunnel there, and says so when it stays stopped' {
+        Mock Get-WmWireGuardService { [pscustomobject]@{ There = $true; Ours = $true } }
         Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
         Mock Restart-Service { }
         Set-WmWireGuardTunnel -Name 'office' -Config "[Interface]`r`n"
@@ -66,5 +67,30 @@ Describe 'Set-WmWireGuardTunnel' {
         Mock Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
         Mock Start-Sleep { }
         { Set-WmWireGuardTunnel -Name 'office' -Config "[Interface]`r`n" } | Should -Throw "*didn't start*"
+    }
+    It "leaves a tunnel of that name wmanager didn't make alone: refused, its service not restarted, no file written" {
+        Mock Get-WmWireGuardService { [pscustomobject]@{ There = $true; Ours = $false } }
+        Mock Restart-Service { }
+        { Set-WmWireGuardTunnel -Name 'home' -Config "[Interface]`r`n" } | Should -Throw "*didn't make*"
+        Should -Invoke Restart-Service -Times 0 -Exactly
+        Join-Path $script:WmWireGuardDir 'home.conf' | Should -Not -Exist
+    }
+}
+
+Describe 'Remove-WmWireGuardTunnel' {
+    BeforeAll {
+        $script:WmWireGuardDir = Join-Path $TestDrive 'wireguard-remove'
+        New-Item -ItemType Directory -Force $script:WmWireGuardDir | Out-Null
+    }
+    It "uninstalls only wmanager's own tunnel; its file goes either way" {
+        Mock Invoke-WmWireGuard { }
+        Mock Get-WmWireGuardService { [pscustomobject]@{ There = $true; Ours = $false } }
+        Set-Content (Join-Path $script:WmWireGuardDir 'office.conf') 'x'
+        Remove-WmWireGuardTunnel -Name 'office'
+        Should -Invoke Invoke-WmWireGuard -Times 0 -Exactly
+        Join-Path $script:WmWireGuardDir 'office.conf' | Should -Not -Exist
+        Mock Get-WmWireGuardService { [pscustomobject]@{ There = $true; Ours = $true } }
+        Remove-WmWireGuardTunnel -Name 'office'
+        Should -Invoke Invoke-WmWireGuard -Times 1 -Exactly -ParameterFilter { $Arguments[0] -eq '/uninstalltunnelservice' }
     }
 }

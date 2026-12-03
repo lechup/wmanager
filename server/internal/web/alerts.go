@@ -51,6 +51,8 @@ func AlertText(lang string, a alerts.Alert) string {
 		return translate(lang, "health.activation")
 	case a.Kind == alerts.Health:
 		return translate(lang, "health."+a.HealthKind(), a.HealthOf(), a.Detail)
+	case a.Kind == alerts.Disk && a.Subject == "": // the drives past alerts.MaxDrives
+		return translate(lang, "alerts.diskmore", a.Subject, a.Detail)
 	}
 	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
 }
@@ -103,6 +105,8 @@ func (s *Server) showAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	}
 	status := http.StatusOK
 	switch {
+	case p.TestError == alerts.ErrorKey(alerts.ErrTestTooSoon):
+		status = http.StatusTooManyRequests
 	case p.Error != "" || p.TestError != "":
 		status = http.StatusBadRequest
 	}
@@ -235,6 +239,8 @@ func (s *Server) testAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 	case errors.Is(err, alerts.ErrNoWebhook):
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case errors.Is(err, alerts.ErrTestTooSoon):
+		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(err)})
 	case err != nil:
 		s.Log.Warn("an alerts' test wasn't sent", "company", c.ID, "err", err) // the detail for the server's log only
 		s.showAlerts(w, r, ses, AlertsPage{TestError: alerts.ErrorKey(err)})

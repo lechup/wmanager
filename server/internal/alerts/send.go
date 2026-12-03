@@ -50,6 +50,9 @@ const (
 	TimestampHeader = "X-Wmanager-Timestamp"
 	// Test is the kind of a test's alert.
 	Test = "test"
+	// TestEvery is how often a company's test may go (SendTest): once a minute, so that the panel can't make the
+	// server send its e-mail or POSTs one after another.
+	TestEvery = time.Minute
 )
 
 // Errors of the webhooks.
@@ -62,6 +65,8 @@ var (
 	ErrNoWebhook = errors.New("alerts: no such webhook")
 	// ErrNoMail is e-mail asked of a server without SMTP, or for a company without addresses.
 	ErrNoMail = errors.New("alerts: no e-mail: the server has no SMTP, or the company no addresses")
+	// ErrTestTooSoon is a test asked within TestEvery of the company's last one.
+	ErrTestTooSoon = errors.New("alerts: a test went less than a minute ago")
 )
 
 // Event is an alert's start or end, as sent.
@@ -87,6 +92,9 @@ type Sender struct {
 	Words    func(lang, key string, args ...any) string
 	PanelURL string // the panel's address, for the link to the alerts ("": none)
 	Log      *slog.Logger
+
+	mu     sync.Mutex
+	tested map[string]time.Time // when each company's last test went (SendTest), within TestEvery
 }
 
 // Webhook is a company's webhook as the panel shows it (never its secret).
@@ -396,6 +404,8 @@ func ErrorKey(err error) string {
 		return "alerts.err.refused:" + strings.Join(re.Refused, ", ")
 	case errors.Is(err, ErrNoMail):
 		return "alerts.err.nomail"
+	case errors.Is(err, ErrTestTooSoon):
+		return "alerts.err.toosoon"
 	case errors.Is(err, errMail):
 		return "alerts.err.mail"
 	case errors.As(err, &se):
@@ -595,8 +605,29 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 	return nil
 }
 
+// mayTest counts a test of the company's now, and says whether it may go: none went within TestEvery. Kept in this
+// server's memory, as the sign-in's limits are.
+func (s *Sender) mayTest(companyID string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c, at := range s.tested {
+		if now.Sub(at) >= TestEvery || at.After(now) {
+			delete(s.tested, c)
+		}
+	}
+	if _, ok := s.tested[companyID]; ok {
+		return false
+	}
+	if s.tested == nil {
+		s.tested = map[string]time.Time{}
+	}
+	s.tested[companyID] = now
+	return true
+}
+
 // SendTest sends a test's alert to the company's e-mail addresses (webhook "") or a webhook of it, as one of its
-// administrators asks: it doesn't count as an event.
+// administrators asks: it doesn't count as an event. One test of a company's goes within TestEvery, whether it went
+// through or not: ErrTestTooSoon.
 func (s *Sender) SendTest(ctx context.Context, accountID, companyID, webhook string, now time.Time) error {
 	var name, lang string
 	var d destination
@@ -628,6 +659,9 @@ func (s *Sender) SendTest(ctx context.Context, accountID, companyID, webhook str
 	})
 	if err != nil {
 		return err
+	}
+	if !s.mayTest(companyID, now) {
+		return ErrTestTooSoon
 	}
 	ev := Event{At: now, Alert: Alert{Computer: strings.Repeat("0", 64), ComputerName: "TEST", Kind: Test, StartedAt: now}}
 	return s.deliver(ctx, companyID, name, lang, d, []Event{ev}, now, true)

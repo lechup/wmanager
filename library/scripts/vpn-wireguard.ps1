@@ -12,7 +12,8 @@
 # run (the computer's key stays). Needs the payload of v1.1 (lib\WireGuard.ps1). The key is the tunnel name's: a new
 # name is a new key on every computer. The first run may come before the daily update installs WireGuard (it is then
 # tried again after 20 hours); the panel's actions update-now and inventory-refresh bring it and the public key at
-# once. A computer is found in Addresses by its Windows name (after a rename, once it restarted).
+# once. A computer is found in Addresses by its name in the state (as the panel lists it), else its Windows names.
+# A tunnel of that name made otherwise (by hand in WireGuard's window) is left alone: the item refuses it.
 $ErrorActionPreference = 'Stop'
 
 # --- Settings -----------------------------------------------------------------------------------------------
@@ -31,8 +32,13 @@ $lib = Join-Path $env:ProgramData 'wmanager\lib'
 . (Join-Path $lib 'WireGuard.ps1')
 
 if ([string]$env:WMANAGER_SCRIPT -notmatch '^groups/[^/]+/scripts/[^/]+$') { throw 'the vpn-wireguard item runs as a group script (in its scripts folder)' }
-$computer = $env:COMPUTERNAME
-$address = Get-WmWireGuardAddress -Addresses $Addresses -Computer $computer
+# Its name in the state (the panel's rows are by it), else its Windows name (cut to 15 characters) or its full one
+$names = @([string]$env:WMANAGER_COMPUTER_NAME, $env:COMPUTERNAME, [System.Net.Dns]::GetHostName())
+$computer, $address = $env:COMPUTERNAME, ''
+foreach ($n in @($names | Where-Object { $_ })) {
+    $address = Get-WmWireGuardAddress -Addresses $Addresses -Computer $n
+    if ($address) { $computer = $n; break }
+}
 $problem = Test-WmWireGuardSettings -Name $Name -PeerPublicKey $PeerPublicKey -Endpoint $Endpoint -AllowedIPs $AllowedIPs -Dns $Dns `
                                     -Keepalive $Keepalive -Address $address
 if ($problem) { throw $problem }
@@ -48,10 +54,12 @@ if (-not $address) {
     Write-Output "This computer's public key of the tunnel $Name is $public"
     throw "this computer ($computer) has no address in Addresses: add it there once the server knows its public key"
 }
-Register-WmProfile -Kind wireguard -Name $Name -Source $env:WMANAGER_SCRIPT   # first: never a tunnel without its record
 $private = (Get-Content -LiteralPath (Join-Path $script:WmWireGuardDir "$Name.key") -Raw).Trim()
-Set-WmWireGuardTunnel -Name $Name -Config (New-WmWireGuardConfig -PrivateKey $private -Address $address -Dns $Dns -PeerPublicKey $PeerPublicKey `
-                                                                  -PresharedKey $psk -Endpoint $Endpoint -AllowedIPs $AllowedIPs -Keepalive $Keepalive)
+# Recorded first (never a tunnel without its record); a failure over one of that name not wmanager's lets go of it
+Set-WmProfile -Kind wireguard -Name $Name -Source $env:WMANAGER_SCRIPT -Make {
+    Set-WmWireGuardTunnel -Name $Name -Config (New-WmWireGuardConfig -PrivateKey $private -Address $address -Dns $Dns -PeerPublicKey $PeerPublicKey `
+                                                                      -PresharedKey $psk -Endpoint $Endpoint -AllowedIPs $AllowedIPs -Keepalive $Keepalive)
+}
 Sync-WmProfiles -Kind wireguard -Source $env:WMANAGER_SCRIPT -Keep @($Name)
 Write-Output "The WireGuard tunnel $Name ($address to $Endpoint) is set; this computer's public key: $public"
 exit 0

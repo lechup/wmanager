@@ -40,8 +40,10 @@ $problem = Test-WmOpenVpnSettings -Name $Name -Mode $Mode -Config $config -Login
 if ($problem) { throw $problem }
 if (-not (Test-Path -LiteralPath (Join-Path $script:WmOpenVpnRoot 'bin\openvpn.exe') -PathType Leaf)) { throw 'OpenVPN is not installed: add the package openvpn to this group''s list' }
 
-Register-WmProfile -Kind openvpn -Name $Name -Source $env:WMANAGER_SCRIPT   # first: never a configuration without its record
-Set-WmOpenVpnConfig -Name $Name -Mode $Mode -Config $config -LoginUser $user -LoginPassword $password
+# Recorded first (never a configuration without its record); a failure over one of that name not wmanager's lets go of it
+Set-WmProfile -Kind openvpn -Name $Name -Source $env:WMANAGER_SCRIPT -Make {
+    Set-WmOpenVpnConfig -Name $Name -Mode $Mode -Config $config -LoginUser $user -LoginPassword $password
+}
 Sync-WmProfiles -Kind openvpn -Source $env:WMANAGER_SCRIPT -Keep @($Name)
 Write-Output "The OpenVPN configuration $Name is set ($Mode)."
 exit 0

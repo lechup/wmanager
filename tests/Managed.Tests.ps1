@@ -381,6 +381,7 @@ Describe 'scripts and jobs that run as the user' {
         $script:WmUserRunDir = Join-Path $TestDrive 'user-run'
         $script:WmScriptsState = Join-Path $TestDrive 'scripts-done.txt'
         $script:WmScriptsFailed = Join-Path $TestDrive 'scripts-failed.txt'
+        $script:WmScriptsNotNow = Join-Path $TestDrive 'scripts-not-now.txt'
         $script:WmJobsState = Join-Path $TestDrive 'jobs-state.txt'
         $cfg = @{ Management = @{ Source = 'https://example.test/acme'; SourceId = $sid }; Secrets = @{ Pw = 's3cret-Value' } }
 
@@ -402,8 +403,9 @@ Describe 'scripts and jobs that run as the user' {
         $ok = [pscustomobject]@{ ExitCode = 0; Output = 'set for s3cret-Value'; Errors = '' }
     }
     BeforeEach {
-        Remove-Item -LiteralPath $script:WmManagedDir, $script:WmUserRunDir, $script:WmScriptsState, $script:WmScriptsFailed, $script:WmJobsState `
-            -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $script:WmManagedDir, $script:WmUserRunDir, $script:WmScriptsState, $script:WmScriptsFailed, $script:WmJobsState,
+            $script:WmScriptsNotNow -Recurse -Force -ErrorAction SilentlyContinue
+        $script:WmManagedQuiet = $false
         $script:WmRunSessions = $null
         $script:WmManaged = $null
         Mock Write-WmLog { }
@@ -468,6 +470,51 @@ Describe 'scripts and jobs that run as the user' {
         $script:WmRunSessions = $null
         Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
         Should -Invoke Invoke-WmUserScript -Times 2 -Exactly
+    }
+
+    It 'takes 75 as not now: neither done nor failed, tried again at the next run, no error' {
+        $wifi = Add-Item 'groups/all/scripts/50-wifi.ps1' "exit 75`r`n"
+        Mock Get-WmManagedContent { [pscustomobject]@{ Scripts = @($wifi) } }
+        Mock Invoke-WmScriptProcess { [pscustomobject]@{ ExitCode = 75; Output = 'No Wi-Fi on this computer now'; Errors = '' } }
+        Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
+        Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
+        Should -Invoke Invoke-WmScriptProcess -Times 2 -Exactly
+        Should -Invoke Write-WmLog -Times 2 -Exactly -ParameterFilter { $Key -eq 'managed.script_not_now' -and $Arguments[0] -eq 'groups/all/scripts/50-wifi.ps1' }
+        Should -Invoke Write-WmLog -Times 0 -ParameterFilter { $Level -eq 'error' }
+        (Read-WmTabState $script:WmScriptsState).Count | Should -Be 0
+        (Read-WmTabState $script:WmScriptsFailed).Count | Should -Be 0
+        # The quiet hourly run: told the first time, then only in the computer's own log while unchanged
+        $script:WmManagedQuiet = $true
+        Invoke-WmGroupScripts -Config $cfg -RetryFailedAfterHours 20
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_not_now' -and $LocalOnly }
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'managed.script_starting' -and $LocalOnly }
+    }
+
+    It "keeps a script done under v1.0 done under v1.1's mark when it names no secret, once" {
+        $script:WmStateDir = Join-Path $TestDrive 'state-v11'
+        New-Item -ItemType Directory -Force $script:WmStateDir | Out-Null
+        Remove-Item (Join-Path $script:WmStateDir 'script-marks-v1.1') -ErrorAction SilentlyContinue
+        $script:WmMarkKey = $null
+        $msi = Add-Item 'groups/all/scripts/10-setup.ps1' "msiexec /i setup.msi /qn`r`n"
+        $pw = Add-Item 'groups/all/scripts/20-share.ps1' "# wmanager-secrets: Pw`r`nexit 0`r`n"
+        $setup = Join-Path $script:WmManagedDir 'groups\all\setup.msi'
+        [IO.File]::WriteAllText($setup, 'msi')
+        $files = @{ 'groups/all/setup.msi' = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() }
+        Mock Get-WmManagedContent { [pscustomobject]@{ Scripts = @($msi, $pw); Files = $files } }
+        Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/all/scripts/10-setup.ps1' = $msi.Hash; 'groups/all/scripts/20-share.ps1' = $pw.Hash
+                                                              'groups/all/scripts/10-setup.ps1|S-1-5-21-9' = $msi.Hash }   # a person not signed in now
+        Invoke-WmGroupScripts -Config $cfg
+        # The one naming a secret runs again (its value now part of its mark); the installer doesn't
+        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly
+        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*20-share.ps1' }
+        (Read-WmTabState $script:WmScriptsState)['groups/all/scripts/10-setup.ps1'] | Should -Match ('^' + $msi.Hash + ':[0-9a-f]{32}$')
+        (Read-WmTabState $script:WmScriptsState)['groups/all/scripts/10-setup.ps1|S-1-5-21-9'] | Should -Match ('^' + $msi.Hash + ':[0-9a-f]{32}$')
+        Join-Path $script:WmStateDir 'script-marks-v1.1' | Should -Exist
+        # Once only: a script done with its hash alone later (none of its files there then) runs when one comes
+        Save-WmTabState -Path $script:WmScriptsState -Map @{ 'groups/all/scripts/10-setup.ps1' = $msi.Hash }
+        Mock Get-WmManagedContent { [pscustomobject]@{ Scripts = @($msi); Files = $files } }
+        Invoke-WmGroupScripts -Config $cfg
+        Should -Invoke Invoke-WmScriptProcess -Times 1 -Exactly -ParameterFilter { $File -like '*10-setup.ps1' }
     }
 
     It 'does not run a script whose run-as line it cannot read, or whose copy is not the verified file' {
@@ -1163,7 +1210,7 @@ Describe 'Get-WmScriptMark' {
         $script:WmMarkKey = $null
         Get-WmScriptMark -Item $item -File $file -Secrets @{ WifiPassword = 'one' } | Should -BeExactly $one
         (Get-Item (Join-Path $script:WmStateDir 'script-mark.key')).Length | Should -Be 32
-        Should -Invoke Set-WmExplicitAcl -Times 1 -Exactly
+        Should -Invoke Set-WmExplicitAcl -Times 2 -Exactly   # its private folder, then the file, before it is moved in place
     }
 }
 
@@ -1222,6 +1269,39 @@ Describe 'the network profiles wmanager made' {
         $script:removed | Should -Be @('wifi|Old office')
         @($out).Count | Should -Be 2
         @($script:records | ForEach-Object { "$($_.Name)|$($_.Source)" }) | Should -Be @('Guests|groups/gone/scripts/wifi-guests.ps1', 'Office|groups/pilot/scripts/wifi-office.ps1')
+    }
+    It "tells Wi-Fi networks apart by case (two SSIDs), the rest not" {
+        $script:records = @([pscustomobject]@{ Kind = 'wifi'; Name = 'office'; Source = 'groups/home/scripts/wifi.ps1' },
+                            [pscustomobject]@{ Kind = 'wifi'; Name = 'Office'; Source = $office })
+        Remove-WmStaleProfiles -Scripts @('groups/home/scripts/wifi.ps1')
+        $script:removed | Should -Be @('wifi|Office')   # not kept for "office": another network
+        Test-WmSameProfileName -Kind vpn -A 'Office VPN' -B 'office vpn' | Should -BeTrue
+        Test-WmSameProfileName -Kind wifi -A 'Office' -B 'office' | Should -BeFalse
+        Get-WmProfileValueName -Kind wifi -Name 'Of|f' -Source 'groups/a/scripts/w.ps1' | Should -BeExactly 'wifi|4f667c66|groups/a/scripts/w.ps1'
+        Get-WmProfileValueName -Kind wifi -Name 'office' -Source 's' | Should -Not -Be (Get-WmProfileValueName -Kind wifi -Name 'Office' -Source 's')
+    }
+}
+
+Describe 'Set-WmProfile' {
+    BeforeEach {
+        $script:records = @()
+        Mock Get-WmProfiles { $script:records }
+        Mock Register-WmProfile { $script:records += [pscustomobject]@{ Kind = $Kind; Name = $Name; Source = $Source } }
+        Mock Unregister-WmProfile { $script:records = @($script:records | Where-Object { -not ($_.Name -ceq $Name -and $_.Source -eq $Source) }) }
+    }
+    It 'records first, and keeps the record when making it fails over nothing there (or over its own)' {
+        Mock Test-WmProfileThere { $false }
+        { Set-WmProfile -Kind wifi -Name 'Office' -Source 'groups/a/scripts/w.ps1' -Make { throw 'netsh failed' } } | Should -Throw '*netsh failed*'
+        @($script:records).Count | Should -Be 1
+        Set-WmProfile -Kind wifi -Name 'Office' -Source 'groups/a/scripts/w.ps1' -Make { 'made' } | Should -Be 'made'
+        @($script:records).Count | Should -Be 2   # (the mock adds; the registry would set the one value again)
+    }
+    It "lets go of its record when making it fails over a profile of that name it didn't make" {
+        Mock Test-WmProfileThere { $true }
+        { Set-WmProfile -Kind wifi -Name 'Office' -Source 'groups/a/scripts/w.ps1' -Make { throw 'netsh failed' } } | Should -Throw
+        @($script:records).Count | Should -Be 0   # the cleanup won't remove the one made by hand
+        Set-WmProfile -Kind wifi -Name 'Office' -Source 'groups/a/scripts/w.ps1' -Make { }   # replaced: wmanager's now
+        @($script:records).Count | Should -Be 1
     }
 }
 

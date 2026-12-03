@@ -2,6 +2,7 @@ package winagent
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -228,5 +229,70 @@ func TestLogFile(t *testing.T) {
 	b, _ := os.Stat(p + ".1")
 	if a == nil || b == nil || a.Size() > MaxLog || b.Size() > MaxLog || a.Size()+b.Size() != 15<<20 {
 		t.Fatalf("the log and the one before: %v %v", a, b)
+	}
+}
+
+// The notice's choice is its exit code, taken once; a process ended without one is no choice, and is gone. The
+// notice noted in the agent's folder is found again by an agent started again: by its id and its start, not another
+// process given that id since.
+func TestNoticeChoice(t *testing.T) {
+	cmd := filepath.Join(os.Getenv("SystemRoot"), `System32\cmd.exe`)
+	start := func(args ...string) windows.Handle {
+		t.Helper()
+		c := exec.Command(cmd, args...)
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, uint32(c.Process.Pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		go c.Wait()
+		return h
+	}
+	n := &Notice{Dir: t.TempDir()}
+	h := start("/c", "exit 11")
+	windows.WaitForSingleObject(h, 10000)
+	n.process = h
+	if c, ok := n.Choice(); !ok || c != "1h" {
+		t.Fatalf("exit 11: %q %v", c, ok)
+	}
+	if _, ok := n.Choice(); ok {
+		t.Fatal("the choice taken twice")
+	}
+	if n.Alive() {
+		t.Fatal("an ended notice alive")
+	}
+	n.End()
+	h = start("/c", "exit 1")
+	windows.WaitForSingleObject(h, 10000)
+	n.process = h
+	if _, ok := n.Choice(); ok {
+		t.Fatal("exit 1 taken as a choice")
+	}
+	n.End()
+
+	// Noted and found again by an agent started again; with another start time, not
+	h = start("/c", "ping -n 30 127.0.0.1 >nul")
+	pid, _ := windows.GetProcessId(h)
+	at, _ := created(h)
+	defer windows.TerminateProcess(h, 1)
+	write := func(rec noticeRecord) {
+		b, _ := json.Marshal(rec)
+		os.WriteFile(filepath.Join(n.Dir, "notice.json"), b, 0o600)
+	}
+	write(noticeRecord{PID: pid, Created: at})
+	again := &Notice{Dir: n.Dir}
+	if !again.Alive() || again.process == 0 {
+		t.Fatal("the noted notice not found again")
+	}
+	again.process = 0
+	write(noticeRecord{PID: pid, Created: at + 1})
+	if again.Alive() {
+		t.Fatal("a process of another start taken for the notice")
+	}
+	os.Remove(filepath.Join(n.Dir, "notice.json"))
+	if fresh := (&Notice{Dir: n.Dir}); !fresh.Alive() {
+		t.Fatal("none noted: taken to be there, as before")
 	}
 }
