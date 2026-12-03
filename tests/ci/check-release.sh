@@ -3,7 +3,8 @@
 # image) to the same bytes, as the maintainer's build must match CI's; signed (tools/sign-release.sh, here with a
 # self-signed test certificate): the programs with Authenticode, SHA256SUMS and its signature, which checkrelease
 # refuses once a byte changes; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
-# here through file://), and refusing one that doesn't match its SHA256SUMS.
+# here through file://), and refusing one that doesn't match its SHA256SUMS. Also signed with a key on a token
+# (check-release-token.sh, a SoftHSM one).
 # Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, curl)
 set -euo pipefail
 
@@ -46,6 +47,17 @@ for f in wmanager-agent.exe wmanager-sign.exe; do
 done
 grep -q "test release $tag (not a publisher's)" <(openssl x509 -in "$work/release.pem" -noout -subject) &&
     ok "a test release says its certificate is a test's" || fail "the test certificate's name"
+# The same release signed with a key on a token (a bought certificate's), in an Ubuntu 24.04 container with SoftHSM and
+# the PKCS #11 packages: the same each time (on GitHub's runner itself osslsigncode crashed signing through the token,
+# 2026-12-03, with the very packages that work in a clean Ubuntu 24.04: the runner image's own setup); Go from here
+goroot=$(go env GOROOT)
+docker run --rm -e CI=1 -e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    -v "$root:$root:ro" -v "$goroot:/usr/local/go:ro" -v "$work/unsigned:/unsigned:ro" -w "$root" ubuntu:24.04 bash -c '
+        export DEBIAN_FRONTEND=noninteractive GOCACHE=/tmp/gocache GOPATH=/tmp/gopath
+        apt-get -qq update > /dev/null && apt-get -qq install -y --no-install-recommends softhsm2 \
+            libengine-pkcs11-openssl pkcs11-provider osslsigncode openssl git ca-certificates bsdutils > /dev/null
+        git config --global --add safe.directory "*"
+        tests/ci/check-release-token.sh "$1" /unsigned' _ "$tag" || failed=$((failed + 1))
 
 # The kit of that release, fetching its agent
 kit=$work/kit/wmanager
