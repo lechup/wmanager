@@ -58,6 +58,65 @@ func TestDigests(t *testing.T) {
 	}
 }
 
+// A WireGuard key's signature is of the computer, the tunnel, the key and the time, under a prefix of its own: never
+// a request's, nor an enrollment's.
+func TestWireGuardDigest(t *testing.T) {
+	id, key, at := strings.Repeat("ab", 32), "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", "2026-12-03T10:00:00Z"
+	d := WireGuardDigest(id, "office", key, at)
+	// As computed apart from this code (Python's hashlib)
+	if hex.EncodeToString(d[:]) != "c68b92f19382eb1d2669b53cc5f5667eb264435d4386d91d421c58ab935d0567" {
+		t.Fatalf("the digest: %x", d)
+	}
+	for _, other := range [][32]byte{
+		WireGuardDigest(strings.Repeat("cd", 32), "office", key, at),
+		WireGuardDigest(id, "home", key, at),
+		WireGuardDigest(id, "office", "yTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", at),
+		WireGuardDigest(id, "office", key, "2026-12-03T10:00:01Z"),
+		WireGuardDigest(id, "office\x00"+key, "", at), // the parts can't be moved across their ends
+		RequestDigest(id, "office", key, at, nil),
+	} {
+		if other == d {
+			t.Fatal("another key, tunnel, computer or time: the same digest")
+		}
+	}
+	if WireGuardPrefix == RequestPrefix || WireGuardPrefix == EnrollPrefix {
+		t.Fatal("the prefixes are the same")
+	}
+}
+
+// A signature's time reads only as the agent writes it: the text signed is the one given back.
+func TestWireGuardTime(t *testing.T) {
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	if got, ok := ParseWireGuardTime(at.Format(WireGuardTimeFormat)); !ok || !got.Equal(at) || at.Format(WireGuardTimeFormat) != "2026-12-03T10:00:00Z" {
+		t.Fatalf("read back: %v %v", got, ok)
+	}
+	for _, bad := range []string{"", "2026-12-03T10:00:00.5Z", "2026-12-03T11:00:00+01:00", "2026-12-03 10:00:00Z",
+		"2026-12-3T10:00:00Z", "2026-12-03T10:00:00z", " 2026-12-03T10:00:00Z"} {
+		if _, ok := ParseWireGuardTime(bad); ok {
+			t.Errorf("taken: %q", bad)
+		}
+	}
+}
+
+func TestWireGuardForms(t *testing.T) {
+	for name, want := range map[string]bool{"office": true, "a": true, "Office_2=+.-": true, strings.Repeat("x", 32): true,
+		"": false, strings.Repeat("x", 33): false, "office vpn": false, "office/x": false, "biuro-ł": false, "..\\x": false} {
+		if ValidTunnel(name) != want {
+			t.Errorf("tunnel %q: %v", name, !want)
+		}
+	}
+	for key, want := range map[string]bool{"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=": true,
+		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg": false, "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg==": false,
+		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8D-=": false, " xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=": false,
+		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\n": false, "": false,
+		"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dh=": false, // not canonical: wg refuses it
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=": true, "//////////////////////////////////////////8=": true} {
+		if ValidWireGuardKey(key) != want {
+			t.Errorf("key %q: %v", key, !want)
+		}
+	}
+}
+
 func TestTag(t *testing.T) {
 	good := `{"format":1,"type":"wmanager-installer","server":"https://wm.example.com","token":"AAAAA-BBBBB",` +
 		`"company":"11111111-1111-4111-8111-111111111111","name":"Acme","lists":[{"statement":"e30="}]}`

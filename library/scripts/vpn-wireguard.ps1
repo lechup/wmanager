@@ -2,8 +2,9 @@
 # VPN: a WireGuard tunnel to the company, as a service; each computer its own key, removed when the item goes.
 #
 # Group script: wmanager runs it as SYSTEM once, and again whenever this file changes or the value of a secret it
-# names does. Each computer makes its own key once (it never leaves it); its public key is in the computer's
-# inventory in the panel (WireGuard), for an administrator to add on the server with the computer's address, which
+# names does. Each computer makes its own key once (it never leaves it); its agent gives the public key signed with
+# the computer's own key, for an administrator to add on the server from wmanager-sign wireguard <company>, which
+# checks the signature (the panel shows the key too, as the server says it), with the computer's address, which
 # goes in Addresses here (NAME=address). A computer without an address in it makes its key and stops there (exit 1,
 # its public key said). The tunnel is WireGuard's service (WireGuardTunnel$<name>), up from the computer's start:
 # AllowedIPs are the networks through it. WireGuard itself is the package wireguard (add it to this group's list).
@@ -45,7 +46,7 @@ if ($problem) { throw $problem }
 $psk = ''
 if ($PresharedKeySecret) {
     $psk = [Environment]::GetEnvironmentVariable('WMANAGER_SECRET_' + $PresharedKeySecret.ToUpperInvariant())
-    if ($psk -notmatch '^[A-Za-z0-9+/]{43}=$') { throw "the secret $PresharedKeySecret isn't given to this script as a WireGuard key: name it in a wmanager-secrets line" }
+    if (-not (Test-WmWireGuardKey $psk)) { throw "the secret $PresharedKeySecret isn't given to this script as a WireGuard key: name it in a wmanager-secrets line" }
 }
 if (-not (Test-Path -LiteralPath $script:WmWireGuardExe -PathType Leaf)) { throw 'WireGuard is not installed: add the package wireguard to this group''s list' }
 

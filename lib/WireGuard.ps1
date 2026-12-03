@@ -39,12 +39,19 @@ function Test-WmWireGuardNetworks {
     return $true
 }
 
+# Whether a text is a WireGuard key: 32 bytes in canonical base64, as wg reads it (the last character before the "="
+# carries no bit that isn't the key's); the form wmanager-agent, the server and wmanager-sign check too (agentproto).
+function Test-WmWireGuardKey {
+    param([AllowEmptyString()][AllowNull()][string]$Key)
+    return $Key -cmatch '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\z'   # \z, not $: nor with a line end after it
+}
+
 # What is wrong with the settings ('' none): a name WireGuard takes, the server's key and address, the networks.
 function Test-WmWireGuardSettings {
     param([string]$Name, [string]$PeerPublicKey, [string]$Endpoint, [string]$AllowedIPs, [string]$Dns, [int]$Keepalive,
           [string]$Address)
     if ($Name -cnotmatch '^[A-Za-z0-9_=+.-]{1,32}$') { return "the tunnel's name must be 1 to 32 of letters, digits and _ = + . -" }
-    if ($PeerPublicKey -cnotmatch '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$') { return "the server's public key must be a WireGuard key (44 characters of base64)" }
+    if (-not (Test-WmWireGuardKey $PeerPublicKey)) { return "the server's public key must be a WireGuard key (44 characters of base64)" }
     if ($Endpoint -notmatch '^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]{1,253}):\d{1,5}$' -or [int]($Endpoint -replace '^.*:', '') -notin 1..65535) { return "the server's address must be host:port" }
     if (-not (Test-WmWireGuardNetworks $AllowedIPs)) { return 'AllowedIPs must be networks as 10.8.0.0/24' }
     # A /0 turns WireGuard's kill switch on: nothing but the tunnel, wmanager's own connection blocked while it is down
@@ -69,11 +76,11 @@ function Get-WmWireGuardKey {
     $key = Join-Path $script:WmWireGuardDir "$Name.key"
     if (-not (Test-Path -LiteralPath $key -PathType Leaf)) {
         $private = (& $script:WmWgExe genkey | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $private -notmatch '^[A-Za-z0-9+/]{43}=$') { throw 'wg.exe genkey made no key' }
+        if ($LASTEXITCODE -ne 0 -or -not (Test-WmWireGuardKey $private)) { throw 'wg.exe genkey made no key' }
         [IO.File]::WriteAllText($key, $private)
     }
     $public = (Get-Content -LiteralPath $key -Raw | & $script:WmWgExe pubkey | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $public -notmatch '^[A-Za-z0-9+/]{43}=$') { throw 'wg.exe pubkey gave no public key' }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-WmWireGuardKey $public)) { throw 'wg.exe pubkey gave no public key' }
     [IO.File]::WriteAllText((Join-Path $script:WmWireGuardDir "$Name.pub"), $public)
     return $public
 }

@@ -10,7 +10,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/internal/serveraddr"
 	"github.com/lechup/wmanager/verify"
@@ -21,8 +23,9 @@ const Prefix = "/api/agent/v1/"
 
 // The prefixes of what a computer's key signs: each use its own, so a signature made for one can't pass for another.
 const (
-	EnrollPrefix  = "wmanager-agent enroll v1\x00"
-	RequestPrefix = "wmanager-agent request v1\x00"
+	EnrollPrefix    = "wmanager-agent enroll v1\x00"
+	RequestPrefix   = "wmanager-agent request v1\x00"
+	WireGuardPrefix = "wmanager-agent wireguard key v1\x00"
 )
 
 // TimeFormat is how a request writes its time: RFC 3339 with nanoseconds, in UTC.
@@ -56,6 +59,65 @@ func RequestDigest(server, method, pathQuery, at string, body []byte) [32]byte {
 	b := sha256.Sum256(body)
 	return sha256.Sum256([]byte(RequestPrefix + server + "\x00" + method + "\x00" + pathQuery + "\x00" + at + "\x00" +
 		hex.EncodeToString(b[:])))
+}
+
+// WireGuardDigest is what a computer's key signs for a WireGuard tunnel's public key (v1.1, requirement 40; decided
+// 2026-12-03): this tunnel's key of this computer (its id) is this one, at this time (WireGuardTimeFormat). The
+// server only passes it on; wmanager-sign checks it with the computer's key, whose id the administrator's signed
+// state names, before it prints the key for the VPN server. The time bounds how long a key the computer had before a
+// new one can be passed off as its key (WireGuardMaxAge): the agent signs its keys again every WireGuardResign.
+func WireGuardDigest(computer, tunnel, key, signedAt string) [32]byte {
+	return sha256.Sum256([]byte(WireGuardPrefix + computer + "\x00" + tunnel + "\x00" + key + "\x00" + signedAt))
+}
+
+// How a WireGuard key's signature writes its time: RFC 3339 to the second, in UTC.
+const WireGuardTimeFormat = "2006-01-02T15:04:05Z"
+
+// ParseWireGuardTime reads a WireGuard key's signing time, strictly: only as WireGuardTimeFormat writes it, so the
+// text signed is the one the server keeps and gives again.
+func ParseWireGuardTime(s string) (time.Time, bool) {
+	t, err := time.Parse(WireGuardTimeFormat, s)
+	if err != nil || t.Format(WireGuardTimeFormat) != s {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// The times of a WireGuard key's signature: the agent signs its keys again at least this often, wmanager-sign
+// prints none signed longer ago than WireGuardMaxAge, and neither the server nor wmanager-sign takes one signed more
+// than WireGuardAhead after their own time.
+const (
+	WireGuardResign = 20 * time.Hour
+	WireGuardMaxAge = 7 * 24 * time.Hour
+	WireGuardAhead  = 5 * time.Minute
+)
+
+// MaxWireGuardKeys is how many tunnels' keys a computer gives at most.
+const MaxWireGuardKeys = 64
+
+// WireGuardKeyForm is a WireGuard key: 32 bytes in canonical base64 (the last character before the "=" carries no
+// bits that aren't the key's, as wg reads it).
+const WireGuardKeyForm = `^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$`
+
+// A tunnel's name as lib\WireGuard.ps1 takes it, and a WireGuard key.
+var (
+	tunnelRe       = regexp.MustCompile(`^[A-Za-z0-9_=+.-]{1,32}$`)
+	wireGuardKeyRe = regexp.MustCompile(WireGuardKeyForm)
+)
+
+// ValidTunnel says whether a name is a WireGuard tunnel's, as the payload names them.
+func ValidTunnel(name string) bool { return tunnelRe.MatchString(name) }
+
+// ValidWireGuardKey says whether a text is a WireGuard key.
+func ValidWireGuardKey(key string) bool { return wireGuardKeyRe.MatchString(key) }
+
+// WireGuardKey is a WireGuard tunnel's public key as a computer gives it, with the time it signed it and the
+// computer's key's signature of WireGuardDigest (ASN.1; base64 in JSON).
+type WireGuardKey struct {
+	Tunnel    string `json:"tunnel"`
+	Key       string `json:"key"`
+	SignedAt  string `json:"signed_at"`
+	Signature []byte `json:"signature"`
 }
 
 // Authorization is the header of a signed request.

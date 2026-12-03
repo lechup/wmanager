@@ -118,7 +118,8 @@ from `wmanager-sign add-file`. The editors:
   state spells them, the item's own rules: L2TP's key, IKEv2's authentication, no `/0` for WireGuard, OpenVPN's login
   for Mode auto only) and its secrets line (made at the end of the item's header when the item has none). WireGuard's
   form lists the group's computers (the state's and those enrolled that take the group as new ones) with the public
-  key of the tunnel each one's inventory gives, and an address for each (`NAME=address`, a row only for one of them
+  key of the tunnel each one's inventory gives (as the server says it, the page says: the VPN server takes the keys
+  from `wmanager-sign wireguard`, which checks each computer's signature), and an address for each (`NAME=address`, a row only for one of them
   or a name the list has). No network of length 0 however written (and `00` isn't 0, as on the computers); an
   OpenVPN `.ovpn` kept as text is checked as the computer checks it. The package an item needs (`wireguard`,
   `openvpn`) is added to the group's list when no list names it; a list that doesn't read here (from add-file, or

@@ -112,6 +112,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
 	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
 		a.signed(a.inventory)))
+	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -129,6 +130,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"inventory" { // a day's report
 			limit = inventory.MaxSize
+		}
+		if pattern == "POST "+Prefix+"wireguard" { // the keys of a computer's tunnels, signed
+			limit = MaxWireGuardBody
 		}
 		if pattern == "POST "+Prefix+"actions/{id}/file" { // a part of the file a run left
 			limit = statements.MaxActionFilePart

@@ -46,6 +46,7 @@ func main() {
 		Home: h,
 		In:   in,
 		Out:  os.Stdout,
+		Err:  os.Stderr,
 		HTTP: &http.Client{Timeout: time.Minute, Transport: transport},
 		// add-file's uploads have no limit on the whole request, only on each step of it.
 		UploadHTTP: &http.Client{Transport: transport},

@@ -331,6 +331,28 @@ func (c *Client) AuditAfter(ctx context.Context, company string, seq int64) ([][
 	return a.Entries, err
 }
 
+// WireGuardKey is a computer's WireGuard tunnel's public key as the server passes it on: the computer's id and public
+// key (SPKI, DER), and its signature of the key and the time it signed it. All of it is the server's word until
+// checked against a signed state.
+type WireGuardKey struct {
+	Computer    string    `json:"computer"`
+	ComputerKey []byte    `json:"computer_key"`
+	Tunnel      string    `json:"tunnel"`
+	Key         string    `json:"key"`
+	SignedAt    string    `json:"signed_at"`
+	Signature   []byte    `json:"signature"`
+	GivenAt     time.Time `json:"given_at"`
+}
+
+// WireGuardKeys are the public keys of the company's computers' WireGuard tunnels, each as its computer signed it.
+func (c *Client) WireGuardKeys(ctx context.Context, company string) ([]WireGuardKey, error) {
+	var r struct {
+		Keys []WireGuardKey `json:"keys"`
+	}
+	err := c.do(ctx, http.MethodGet, companyPath(company, "wireguard"), nil, &r)
+	return r.Keys, err
+}
+
 // Job is a signed job of the company by its id, as the server has it: its signature is checked before it is used.
 func (c *Client) Job(ctx context.Context, company, id string) (verify.Signed, error) {
 	var j verify.Signed

@@ -29,6 +29,8 @@ type App struct {
 	Home *home.Home
 	In   *bufio.Reader
 	Out  io.Writer
+	// Err is where the warnings of a command whose output is to be pasted elsewhere go (Out when nil).
+	Err io.Writer
 	// ReadSecret reads what nobody else should see (a code from the panel, a PIN) without showing it.
 	ReadSecret func(prompt string) (string, error)
 	// OpenDevice opens the security key.
@@ -61,6 +63,16 @@ func (e errShown) Error() string { return e.msg }
 func (e errShown) Unwrap() error { return e.err }
 
 func (a *App) say(key string, args ...any) { fmt.Fprintln(a.Out, a.t(key, args...)) }
+
+func (a *App) errOut() io.Writer {
+	if a.Err != nil {
+		return a.Err
+	}
+	return a.Out
+}
+
+// warn says something beside a command's output, which stays as it is to be pasted elsewhere.
+func (a *App) warn(key string, args ...any) { fmt.Fprintln(a.errOut(), a.t(key, args...)) }
 
 func (a *App) fail(key string, args ...any) error { return errShown{msg: a.t(key, args...)} }
 
@@ -178,6 +190,10 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	case "secret":
 		if len(args) == 3 && args[0] == "set" {
 			return a.setSecret(ctx, args[1], args[2])
+		}
+	case "wireguard": // the VPN server's peers, the computers' keys checked (docs/sign.md "WireGuard keys")
+		if len(args) == 1 {
+			return a.wireguard(ctx, args[0])
 		}
 	case "update": // its own program, the newest release's (docs/sign.md "Updating wmanager-sign")
 		if len(args) == 0 {
