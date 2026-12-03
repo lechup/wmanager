@@ -14,6 +14,7 @@ Describe 'Get-WmWireGuardAddress' {
         Get-WmWireGuardAddress -Addresses $list -Computer 'PC-02' | Should -BeExactly '10.8.0.3/32, fd00::3/128'
         Get-WmWireGuardAddress -Addresses $list -Computer 'pc-01' | Should -BeExactly '10.8.0.2/32'
         Get-WmWireGuardAddress -Addresses $list -Computer 'PC-03' | Should -BeExactly ''
+        Get-WmWireGuardAddress -Addresses 'PC-04=10.8.0.4/32 fd00::4/128' -Computer 'PC-04' | Should -BeExactly '10.8.0.4/32, fd00::4/128'
         Get-WmWireGuardAddress -Addresses '' -Computer 'PC-01' | Should -BeExactly ''
     }
 }
@@ -24,6 +25,7 @@ Describe 'Test-WmWireGuardSettings' {
         Test-WmWireGuardSettings @ok | Should -BeExactly ''
         $bad = @{ Name = 'office vpn' }, @{ PeerPublicKey = 'abc=' }, @{ Endpoint = 'vpn.example.com' }, @{ Endpoint = 'v:70000' },
                @{ AllowedIPs = '10.8.0.0' }, @{ AllowedIPs = '' }, @{ AllowedIPs = '0.0.0.0/0' }, @{ AllowedIPs = '10.0.0.0/24/5' },
+               @{ AllowedIPs = '0.0.0.0/00' }, @{ AllowedIPs = '0.0.0.0/0;10.0.0.0/8' }, @{ AllowedIPs = '::/0 10.0.0.0/8' },
                @{ Dns = 'dns!example' }, @{ Keepalive = 70000 }, @{ Address = '10.8.0.2' }, @{ Endpoint = 'v:0' }
         foreach ($b in $bad) {
             $p = $ok.Clone(); foreach ($k in $b.Keys) { $p[$k] = $b[$k] }

@@ -19,7 +19,7 @@ function Test-WmVpnRoute {
     param([string]$Route)
     $address, $length = $Route.Split('/')
     $ip = $null
-    if (-not $length -or $length -notmatch '^\d{1,3}$' -or -not [System.Net.IPAddress]::TryParse($address, [ref]$ip)) { return $false }
+    if (-not $length -or $length -notmatch '^(0|[1-9]\d{0,2})$' -or -not [System.Net.IPAddress]::TryParse($address, [ref]$ip)) { return $false }
     if ($ip.AddressFamily -eq 'InterNetwork') { return ($address -match '^\d{1,3}(\.\d{1,3}){3}$' -and [int]$length -le 32) }
     return ([int]$length -le 128)
 }

@@ -51,3 +51,39 @@ func Packages(ctx context.Context, s *store.Store, accountID, companyID string) 
 	})
 	return out, err
 }
+
+// WireGuardKeys are the public keys of the company's computers' WireGuard tunnels, for a member (v1.1, requirement 40:
+// the library's vpn-wireguard, each computer its own key): by computer id, by the tunnel's name.
+func WireGuardKeys(ctx context.Context, s *store.Store, accountID, companyID string) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if role, err := chains.Role(ctx, tx, accountID, companyID); err != nil {
+			return err
+		} else if role == "" {
+			return ErrNotMember
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT i.computer_id, i.inventory->'wireguard' FROM inventories i
+			WHERE i.company_id = $1 AND jsonb_typeof(i.inventory->'wireguard') = 'object'`, companyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var raw []byte
+			if err := rows.Scan(&id, &raw); err != nil {
+				return err
+			}
+			keys := map[string]string{}
+			for name, v := range object(raw) {
+				if k, ok := v.(string); ok {
+					keys[name] = k
+				}
+			}
+			out[id] = keys
+		}
+		return rows.Err()
+	})
+	return out, err
+}

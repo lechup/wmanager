@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -189,8 +190,12 @@ func WithSettings(text []byte, values map[string]string, secrets []string) ([]by
 		}
 		out = append(out, l)
 	}
-	if !found && len(secrets) > 0 {
-		return nil, errors.New("library: the item has no secrets line")
+	if !found && len(secrets) > 0 { // one made, at the end of the item's header (its first comment lines)
+		at := slices.IndexFunc(out, func(l string) bool { return !strings.HasPrefix(l, "#") })
+		if at < 0 {
+			return nil, errors.New("library: the item has no header to put a secrets line in")
+		}
+		out = slices.Insert(out, at, "# wmanager-secrets: "+strings.Join(secrets, ", "))
 	}
 	return Copy([]byte(strings.Join(out, "\n"))), nil
 }

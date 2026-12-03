@@ -36,7 +36,7 @@ type LibraryRow struct {
 }
 
 // forms are the items a page of their own makes copies of, one per network (v1.1, requirement 39), by the page.
-var forms = map[string]string{"wifi": "/state/wifi"}
+var forms = map[string]string{"wifi": "/state/wifi", "vpn-windows": "/state/vpn", "vpn-wireguard": "/state/vpn", "vpn-openvpn": "/state/vpn"}
 
 func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	s.showLibrary(w, r, ses, r.URL.Query().Get("group"), nil)
