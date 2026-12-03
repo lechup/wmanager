@@ -212,6 +212,19 @@ hand was made automatic and running again by the group scripts' repair (`Repair-
 the `.ovpn`'s own `auth-user-pass` (OpenVPN GUI asks the person) and took it out of `config-auto`; the cleanup
 removed it.
 
+## Trial 16: the Wi-Fi item with a Wi-Fi card (v1.1)
+
+On the same test machine, 2026-12-03, a USB Wi-Fi card (TP-Link, 802.11ac) passed through to it (Windows had its
+driver: nothing to install) and a WPA2-Personal access point: the library's `wifi` added the profile for every user
+and recorded it; connected, the card had an address from the access point; run again with another password, the
+profile was replaced (its key the new one); with the right one again it connected again. PEAP's login for every
+user (`Set-WmWifiLogin`, `WlanSetProfileEapXmlUserData`) was taken by Windows on an Enterprise profile (no RADIUS
+server: connecting with it isn't tried). The cleanup with the script gone removed the profile and its record and
+the card disconnected. The profile, set to connect automatically, wasn't joined by Windows on its own while the
+machine's wired network was connected: Windows' default (minimize simultaneous connections) doesn't start a new
+automatic connection when one of a preferred kind (a cable) is there; with that policy off (`fMinimizeConnections`
+0) it connected in 2 s. A laptop without a cable joins it; one on a cable joins it when unplugged.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
