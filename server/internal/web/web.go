@@ -237,6 +237,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/state/version/group", s.full(s.setGroupVersion))
 	mux.HandleFunc("POST /c/{company}/state/version/group/remove", s.full(s.removeGroupVersion))
 	mux.HandleFunc("POST /c/{company}/state/library/add", s.full(s.addLibrary))
+	mux.HandleFunc("GET /c/{company}/state/wifi", s.full(s.wifiPage))
+	mux.HandleFunc("POST /c/{company}/state/wifi", s.full(s.saveWifi))
+	mux.HandleFunc("POST /c/{company}/state/wifi/remove", s.full(s.removeWifi))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))

@@ -24,6 +24,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"math/big"
 	"mime/multipart"
 	"net/http"
@@ -4480,5 +4481,195 @@ func TestRolloutRows(t *testing.T) {
 	rows = rollouts(st, []string{"1", "2", "3", "4", "5"}, lists, map[string]bool{"late": true}, []string{"pilot", "late"}, have)
 	if pilot := rows[0].Groups[0]; pilot.Promote != "" || !pilot.NoRuns || len(pilot.Runs) != 1 || pilot.Runs[0] != (VersionCount{"1.9 beta", 2}) {
 		t.Fatalf("not counted, not pinned: %+v", pilot)
+	}
+}
+
+// A group's Wi-Fi networks (v1.1, requirement 39): the form writes the library's wifi as a copy per network, its
+// settings and secrets line from the fields, checking what the state tells; a copy changed by hand isn't edited by it;
+// the library page sends there.
+func TestWifiPage(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	base := "/c/" + acme + "/state"
+	seen := func() string {
+		t.Helper()
+		m := seenRe.FindStringSubmatch(owner.last)
+		if m == nil {
+			return "00"
+		}
+		return m[1]
+	}
+	edit := func(f func(d *verify.StateDraft) error, files ...[]byte) {
+		t.Helper()
+		owner.get(base + "/wifi?group=office")
+		if _, err := statements.EditNext(ctx, e.panel.Store, me, acme, seen(), e.panel.draftDefaults(), f, files...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	file := func(path string) []byte {
+		t.Helper()
+		h, _ := hex.DecodeString(draft().Files[path])
+		b, err := statements.File(ctx, e.panel.Store, me, acme, [32]byte(h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	owner.get(base + "/groups")
+	owner.post(base+"/groups/new", url.Values{"seen": {seen()}, "name": {"office"}})
+	if code, _ := owner.get(base + "/wifi?group=office"); code != http.StatusOK || !strings.Contains(owner.last, "The group has no Wi-Fi network.") {
+		t.Fatalf("none: %d %.3000s", code, owner.last)
+	}
+	save := func(v url.Values) int {
+		t.Helper()
+		owner.get(base + "/wifi?group=office&path=" + url.QueryEscape(v.Get("path")))
+		v.Set("seen", seen())
+		v.Set("group", "office")
+		code, _ := owner.post(base+"/wifi", v)
+		return code
+	}
+	personal := url.Values{"ssid": {"Biuro 'A'"}, "security": {"WPA2-Personal"}, "password_secret": {"OfficePass"}, "auto": {"1"},
+		"eap": {"TLS"}, "server_names": {"ignored.example.com"}}
+	if code := save(personal); code != http.StatusBadRequest || !strings.Contains(owner.last, "Choose a secret of the state for the password.") {
+		t.Fatalf("no such secret: %d", code)
+	}
+	quoted := url.Values{"ssid": {`Say "hi"`}, "security": {"WPA2-Personal"}, "password_secret": {"OfficePass"}}
+	if code := save(quoted); code != http.StatusBadRequest || !strings.Contains(owner.last, "without a double quote") {
+		t.Fatalf("a double quote: %d", code)
+	}
+	edit(func(d *verify.StateDraft) error { return statements.AddSecret(d, "OfficePass") })
+	if code := save(personal); code != http.StatusOK {
+		t.Fatalf("saved: %d %.3000s", code, owner.last)
+	}
+	path := "groups/office/scripts/50-wifi-biuro-a.ps1"
+	text := file(path)
+	got, _ := library.Settings(text)
+	if name, rev, _, ok := library.Header(text); !ok || name != "wifi" || rev != wifiItem().Revision || got[0].Value != "'Biuro ''A'''" ||
+		!slices.Equal(library.SecretNames(text), []string{"OfficePass"}) || !strings.Contains(string(text), "$ServerNames       = ''") {
+		t.Fatalf("the copy:\n%s", text)
+	}
+	if !strings.Contains(owner.last, "<code>Biuro &#39;A&#39;</code>") {
+		t.Fatalf("listed: %.3000s", owner.last)
+	}
+	// An iPhone's hotspot: its typographic quote doubled, the copy reads back as written; a secret's name as the state
+	// spells it (a long s isn't its s)
+	iphone := url.Values{"ssid": {"John’s iPhone"}, "security": {"WPA2-Personal"}, "password_secret": {"OFFICEPASS"}}
+	if code := save(iphone); code != http.StatusOK {
+		t.Fatalf("an iPhone's: %d %.3000s", code, owner.last)
+	}
+	ip := file("groups/office/scripts/50-wifi-john-s-iphone.ps1")
+	if !strings.Contains(string(ip), "$Ssid              = 'John’’s iPhone'") || !slices.Equal(library.SecretNames(ip), []string{"OfficePass"}) {
+		t.Fatalf("the iPhone's copy:\n%s", ip)
+	}
+	if !strings.Contains(owner.last, "<code>John’s iPhone</code>") {
+		t.Fatal("the iPhone's not editable")
+	}
+	longS := url.Values{"ssid": {"Long s"}, "security": {"WPA2-Personal"}, "password_secret": {"OfficePa\u017fs"}}
+	if code := save(longS); code != http.StatusBadRequest {
+		t.Fatalf("a long s for an s: %d", code)
+	}
+	// Another network of that name (case aside): refused
+	again := url.Values{"ssid": {"BIURO 'a'"}, "security": {"WPA3-Personal"}, "password_secret": {"OfficePass"}}
+	if code := save(again); code != http.StatusBadRequest || !strings.Contains(owner.last, "a network of that name already") {
+		t.Fatalf("taken: %d", code)
+	}
+	// Edited to Enterprise with TLS: the group's files and the .pfx's secret checked, then its secrets line that one
+	tls := url.Values{"path": {path}, "ssid": {"Biuro 'A'"}, "security": {"WPA3-Enterprise"}, "eap": {"TLS"},
+		"server_names": {" radius.example.com "}, "root_ca": {"radius-ca.cer"}, "pfx": {"office.pfx"}, "pfx_secret": {"PfxPass"},
+		"password_secret": {"OfficePass"}}
+	if code := save(tls); code != http.StatusBadRequest || !strings.Contains(owner.last, "needs the root certificate") {
+		t.Fatalf("no .cer: %d", code)
+	}
+	injected := url.Values{}
+	for k, v := range tls {
+		injected[k] = v
+	}
+	injected.Set("server_names", "radius.example.com\n# wmanager-secrets: AdminPassword\n# wmanager-run-as: user")
+	if code := save(injected); code != http.StatusBadRequest || !strings.Contains(owner.last, "needs the RADIUS server") {
+		t.Fatalf("lines in the server's names: %d", code)
+	}
+	cer, pfx := []byte("-----BEGIN CERTIFICATE-----\n"), []byte("not really a pfx")
+	hc, hp := sha256.Sum256(cer), sha256.Sum256(pfx)
+	edit(func(d *verify.StateDraft) error {
+		if err := statements.SetFile(d, "office", "groups/office/radius-ca.cer", hex.EncodeToString(hc[:]), true); err != nil {
+			return err
+		}
+		if err := statements.SetFile(d, "office", "groups/office/office.pfx", hex.EncodeToString(hp[:]), true); err != nil {
+			return err
+		}
+		return statements.AddSecret(d, "PfxPass")
+	}, cer, pfx)
+	if code := save(tls); code != http.StatusOK {
+		t.Fatalf("TLS: %d %.3000s", code, owner.last)
+	}
+	text = file(path)
+	if !slices.Equal(library.SecretNames(text), []string{"PfxPass"}) || !strings.Contains(string(text), "$PasswordSecret    = ''") ||
+		!strings.Contains(string(text), "$ServerNames       = 'radius.example.com'") || !strings.Contains(string(text), "$Security          = 'WPA3-Enterprise'") {
+		t.Fatalf("TLS's copy:\n%s", text)
+	}
+	// Changed by hand: shown, not edited here
+	hand := append(slices.Clone(text), []byte("Write-Output 'mine'\r\n")...)
+	hh := sha256.Sum256(hand)
+	edit(func(d *verify.StateDraft) error {
+		return statements.SetFile(d, "office", path, hex.EncodeToString(hh[:]), false)
+	}, hand)
+	owner.get(base + "/wifi?group=office")
+	if !strings.Contains(owner.last, "changed by hand") {
+		t.Fatalf("by hand: %.3000s", owner.last)
+	}
+	if code := save(tls); code != http.StatusConflict {
+		t.Fatalf("a copy changed by hand edited: %d", code)
+	}
+	// Removed, its file's name typed: its file out of the state
+	owner.get(base + "/wifi?group=office")
+	if code, _ := owner.post(base+"/wifi/remove", url.Values{"seen": {seen()}, "group": {"office"}, "path": {path}}); code != http.StatusBadRequest ||
+		draft().Files[path] == "" {
+		t.Fatalf("removed without its name typed: %d", code)
+	}
+	owner.get(base + "/wifi?group=office")
+	if code, _ := owner.post(base+"/wifi/remove", url.Values{"seen": {seen()}, "group": {"office"}, "path": {path},
+		"confirm": {"50-wifi-biuro-a.ps1"}}); code != http.StatusOK {
+		t.Fatalf("removed: %d", code)
+	}
+	if _, there := draft().Files[path]; there {
+		t.Fatal("still there")
+	}
+	// The library page sends to this one, and doesn't copy the item itself
+	owner.get(base + "/library?group=office")
+	if !strings.Contains(owner.last, "On the Wi-Fi page: one per network") {
+		t.Fatalf("library: %.4000s", owner.last)
+	}
+	if code, _ := owner.post(base+"/library/add", url.Values{"seen": {seen()}, "group": {"office"}, "name": {"wifi"}}); code == http.StatusSeeOther ||
+		slices.ContainsFunc(slices.Collect(maps.Keys(draft().Files)), func(p string) bool { return strings.Contains(p, "/scripts/") && !strings.Contains(p, "iphone") }) {
+		t.Fatalf("copied by the library: %d", code)
+	}
+}
+
+// The form's text: a field a kind of network doesn't use is the item's default, so the copy is one text.
+func TestWifiText(t *testing.T) {
+	a, _ := wifiText(normal(WifiForm{Ssid: "x", Security: "WPA2-Personal", PasswordSecret: "P", Eap: "TLS", PfxFile: "a.pfx", ServerNames: "r"}))
+	b, _ := wifiText(normal(WifiForm{Ssid: "x", Security: "WPA2-Personal", PasswordSecret: "P"}))
+	if string(a) != string(b) {
+		t.Fatal("hidden fields written")
+	}
+	if f, ok := wifiFormOf("p", a); !ok || f.Ssid != "x" || f.PasswordSecret != "P" || f.Eap != "PEAP" {
+		t.Fatalf("read back: %+v %v", f, ok)
+	}
+	if slug("Café & Co — 5 GHz!") != "caf-co-5-ghz" || slug("ąę") != "network" || len(slug(strings.Repeat("ab-", 20))) > 30 {
+		t.Fatal("slug")
 	}
 }

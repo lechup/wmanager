@@ -101,6 +101,16 @@ from `wmanager-sign add-file`. The editors:
   group's line stays (decided 2026-12-02).
 - **Scripts, jobs and triggers:** a group's `.ps1` files in a text editor, their kind by their folder; the comment
   lines checked as the payload reads them, and shown as fields (run as, at, events, secrets).
+- **Wi-Fi networks** (v1.1, requirement 39; a group's scripts page links it): a form per network that writes the
+  group's copy of the library's `wifi`, its settings from the fields and its secrets
+  line naming the secret it uses (the password's, or the `.pfx`'s for TLS; none for PEAP), checked against the
+  state: the secrets it names, the `.cer` and `.pfx` in the group's folder, a name the group hasn't for another
+  network, 1 to 32 bytes without a double quote, the server's names host names; the names as the state spells them.
+  Values are written as PowerShell literals with every kind of single quote doubled (an iPhone's "John’s iPhone"), no
+  control character in any. Fields a kind of network doesn't use are written as fixed values. A copy changed by hand
+  otherwise (or of another revision) is listed, edited in its script's editor; removing a network (its file's name
+  typed, as a script's) removes its copy (`scripts/50-wifi-<name>.ps1`), and the computers its profile. The library page sends `wifi` there rather than
+  copying it once.
 - **The library:** the items of the release's `library/`, with their summary and revision; adding one to a group
   copies it in (UTF-8 with BOM, CRLF, a script with its `NN-` prefix), with
   its settings (the variables at its top) edited there. The server's copy of the library is only its word:
