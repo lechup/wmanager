@@ -107,12 +107,25 @@ function Invoke-WmWireGuard {
 }
 
 # The tunnel set: its file written (privately), its service installed, or restarted to read the file again.
+# Whether a tunnel's service is there, and whether it runs wmanager's file of it (state\wireguard\<name>.conf): one
+# made otherwise (by hand in WireGuard's window: its own .conf.dpapi) is never restarted nor removed by wmanager.
+function Get-WmWireGuardService {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Services\WireGuardTunnel`$$Name")
+    if (-not $key) { return [pscustomobject]@{ There = $false; Ours = $false } }
+    try { $image = [string]$key.GetValue('ImagePath', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+    finally { $key.Close() }
+    $file = Join-Path $script:WmWireGuardDir "$Name.conf"
+    return [pscustomobject]@{ There = $true; Ours = $image.IndexOf($file, [StringComparison]::OrdinalIgnoreCase) -ge 0 }
+}
+
 function Set-WmWireGuardTunnel {
     param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Config)
     $file = Join-Path $script:WmWireGuardDir "$Name.conf"
+    $s = Get-WmWireGuardService -Name $Name
+    if ($s.There -and -not $s.Ours) { throw "a WireGuard tunnel $Name is on this computer that wmanager didn't make: give the item another Name" }
     [IO.File]::WriteAllText($file, $Config, (New-Object Text.UTF8Encoding $false))
-    $service = Get-Service -Name "WireGuardTunnel`$$Name" -ErrorAction SilentlyContinue
-    if ($service) {
+    if ($s.There) {
         Restart-Service -Name "WireGuardTunnel`$$Name" -Force -ErrorAction Stop
     } else {
         Invoke-WmWireGuard -Arguments @('/installtunnelservice', "`"$file`"") -Name $Name
@@ -126,7 +139,7 @@ function Set-WmWireGuardTunnel {
 # joins the group again keeps the public key the server knows.
 function Remove-WmWireGuardTunnel {
     param([Parameter(Mandatory = $true)][string]$Name)
-    if (Get-Service -Name "WireGuardTunnel`$$Name" -ErrorAction SilentlyContinue) {
+    if ((Get-WmWireGuardService -Name $Name).Ours) {
         Invoke-WmWireGuard -Arguments @('/uninstalltunnelservice', $Name) -Name $Name -Gone
     }
     Remove-Item -LiteralPath (Join-Path $script:WmWireGuardDir "$Name.conf") -Force -ErrorAction SilentlyContinue

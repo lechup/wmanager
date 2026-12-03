@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0}: terminó con el código de salida {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: completado; es necesario reiniciar.'
     'managed.script_done'                = '{0}: completado.'
+    'managed.script_not_now'             = '{0}: ahora no (aún no hay nada que hacer en este equipo); se intentará de nuevo en la próxima ejecución.'
     'managed.scripts_state_failed'       = 'No se puede guardar el estado de los scripts: {0}'
 
     'managed.jobs_state_failed'          = 'No se puede guardar el estado de los trabajos: {0}'

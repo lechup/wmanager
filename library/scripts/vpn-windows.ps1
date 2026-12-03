@@ -39,9 +39,11 @@ $problem = Test-WmVpnSettings -Name $Name -Server $Server -Protocol $Protocol -A
                               -Routes $Routes -DnsSuffix $DnsSuffix
 if ($problem) { throw $problem }
 
-Register-WmProfile -Kind vpn -Name $Name -Source $env:WMANAGER_SCRIPT   # first: never a connection without its record
-Set-WmVpnConnection -Name $Name -Server $Server -Protocol $Protocol -Authentication $Authentication -Psk $psk `
-                    -SplitTunneling:$SplitTunneling -Routes $Routes -DnsSuffix $DnsSuffix -Remember:$RememberCredential
+# Recorded first (never a connection without its record); a failure over one of that name not wmanager's lets go of it
+Set-WmProfile -Kind vpn -Name $Name -Source $env:WMANAGER_SCRIPT -Make {
+    Set-WmVpnConnection -Name $Name -Server $Server -Protocol $Protocol -Authentication $Authentication -Psk $psk `
+                        -SplitTunneling:$SplitTunneling -Routes $Routes -DnsSuffix $DnsSuffix -Remember:$RememberCredential
+}
 Sync-WmProfiles -Kind vpn -Source $env:WMANAGER_SCRIPT -Keep @($Name)
 Write-Output "The VPN connection $Name ($Protocol, $Server) is set for every user."
 exit 0

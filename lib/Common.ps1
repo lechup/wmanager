@@ -18,6 +18,9 @@ $script:WmRebootKey   = 'SOFTWARE\wmanager\RebootRequired'   # under HKLM, volat
 $script:WmRetryFlag   = Join-Path $script:WmStateDir 'retry-pending.flag'
 $script:WmPublicState = Join-Path $script:WmStateDir 'public.json'
 $script:WmMutexName   = 'Global\wmanager-run'
+# A group script's exit code for "not now" (v1.1, decided 2026-12-03): nothing to do on this computer yet (a Wi-Fi
+# network without a Wi-Fi adapter): not done, no error, tried again at the next run (lib\Managed.ps1)
+$script:WmExitNotNow  = 75
 
 $script:WmBackupDir   = Join-Path $script:WmStateDir 'backup'
 $script:WmManagedDir  = Join-Path $script:WmStateDir 'managed'   # wmanager-agent's verified copy of the state (lib\Managed.ps1)
@@ -719,6 +722,21 @@ function Set-WmExplicitAcl {
     if ($isDir) { [IO.Directory]::SetAccessControl($Path, $acl) } else { [IO.File]::SetAccessControl($Path, $acl) }
 }
 
+# A file only SYSTEM and the administrators read, written so that nobody else reads it on the way: made in a private
+# folder of the state (its ACL set first, while empty) with its own ACL, then moved where it goes (its ACL kept).
+function Write-WmPrivateFile {
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $dir = Join-Path $script:WmStateDir 'private-new'
+    New-Item -ItemType Directory -Force -Path $dir, (Split-Path $Path -Parent) | Out-Null
+    Set-WmExplicitAcl -Path $dir
+    $tmp = Join-Path $dir ('new-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [IO.File]::WriteAllBytes($tmp, $Bytes)
+        Set-WmExplicitAcl -Path $tmp
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
 # The security descriptor used by Set-WmExplicitAcl (also for creating a folder with it directly).
 function New-WmExplicitAcl {
     param([switch]$Directory, [string[]]$FullControl = $script:WmAdminSids, [string[]]$ReadExecute = @())
@@ -842,12 +860,23 @@ function Set-WmFolderAcl {
     # The agent's folders are left as it made them (it refuses one changed): the owner and the inherited ACL are set
     # on everything else, one item at a time around them
     $agent = @(Get-WmAgentPaths)
-    if ($agent.Count -eq 0) {
+    # Private: the backups (other users' settings), the management copy (group scripts), the state's settings kept
+    # (the sources' addresses and users), the key of the scripts' marks, the Wi-Fi profiles' files, the WireGuard keys
+    # and the OpenVPN logins (v1.1); the agent's copy is its own, as it made it. Left out of the reset too: reset, they
+    # would be readable by Users until made private again (a handle opened meanwhile kept)
+    $privates = @(@($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
+                    (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'),
+                    (Join-Path $script:WmStateDir 'wireguard'), (Join-Path $script:WmStateDir 'openvpn'),
+                    (Join-Path $script:WmStateDir 'private-new')) |
+                  Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    $privates = @(foreach ($private in $privates) { if (-not @($agent | Where-Object { $_ -ieq $private }).Count) { $private } })
+    if ($agent.Count -eq 0 -and $privates.Count -eq 0) {
         $owned = @([pscustomobject]@{ Path = $Path; Tree = $true })
         $reset = @([pscustomobject]@{ Path = (Join-Path $Path '*'); Tree = $true })
     } else {
-        $reset = @(Get-WmAclItems -Path $Path -Skip $agent)
-        $owned = @(@([pscustomobject]@{ Path = $Path; Tree = $false }) + $reset)
+        $reset = @(Get-WmAclItems -Path $Path -Skip @($agent + $privates))
+        $owned = @(@([pscustomobject]@{ Path = $Path; Tree = $false }) + $reset +
+                   @($privates | ForEach-Object { [pscustomobject]@{ Path = $_; Tree = (Test-Path -LiteralPath $_ -PathType Container) } }))
     }
     foreach ($o in $owned) {
         $tree = @(); if ($o.Tree) { $tree = @('/T') }
@@ -864,14 +893,7 @@ function Set-WmFolderAcl {
         & icacls.exe $i.Path /reset @tree /C /Q 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { Write-WmLog -Key 'common.icacls_reset_failed' -Arguments @($LASTEXITCODE, $i.Path) -Level warn }
     }
-    # Private: the backups (other users' settings), the management copy (group scripts), the state's settings kept
-    # (the sources' addresses and users), the key of the scripts' marks, the Wi-Fi profiles' files, the WireGuard keys
-    # and the OpenVPN logins (v1.1); the agent's copy is its own, as it made it
-    foreach ($private in @($script:WmBackupDir, $script:WmManagedDir, $script:WmAgentSettingsFile,
-                           (Join-Path $script:WmStateDir 'script-mark.key'), (Join-Path $script:WmStateDir 'wifi-profiles'),
-                           (Join-Path $script:WmStateDir 'wireguard'), (Join-Path $script:WmStateDir 'openvpn'))) {
-        if (-not $private -or -not (Test-Path -LiteralPath $private)) { continue }
-        if (@($agent | Where-Object { $_ -ieq $private }).Count -gt 0) { continue }
+    foreach ($private in $privates) {
         try {
             Set-WmExplicitAcl -Path $private
             $extra = @(Get-WmUnexpectedAclSids -Path $private)

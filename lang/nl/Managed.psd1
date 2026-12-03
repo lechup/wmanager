@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0}: beëindigd met afsluitcode {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: voltooid, opnieuw opstarten is vereist.'
     'managed.script_done'                = '{0}: voltooid.'
+    'managed.script_not_now'             = '{0}: nu niet (nog niets te doen op deze computer); opnieuw bij de volgende uitvoering.'
     'managed.scripts_state_failed'       = 'Kan de status van de scripts niet opslaan: {0}'
 
     'managed.jobs_state_failed'          = 'Kan de status van de opdrachten niet opslaan: {0}'

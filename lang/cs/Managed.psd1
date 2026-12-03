@@ -46,6 +46,7 @@
     'managed.script_exit_code'           = '{0}: skončil s ukončovacím kódem {1}; {2}.'
     'managed.script_done_reboot'         = '{0}: hotovo, je potřeba restart.'
     'managed.script_done'                = '{0}: hotovo.'
+    'managed.script_not_now'             = '{0}: teď ne (na tomto počítači zatím není co dělat); znovu při příštím spuštění.'
     'managed.scripts_state_failed'       = 'Nelze uložit stav skriptů: {0}'
 
     'managed.jobs_state_failed'          = 'Nelze uložit stav úkolů: {0}'

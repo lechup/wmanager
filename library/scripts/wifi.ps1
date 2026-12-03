@@ -6,7 +6,8 @@
 # replacing one of that name. The password comes from the company's secrets: its name in PasswordSecret and in the
 # wmanager-secrets line below (its value: wmanager-sign secret set). The profile is recorded: removing this item from
 # the group, or the computer from the group, removes it at the next run; a new name removes the one before.
-# Certificates it imports (Enterprise) stay. The panel's Wi-Fi page fills the settings and the secrets line: by hand,
+# Certificates it imports (Enterprise) stay. A computer without Wi-Fi (no adapter, or its service stopped) is left
+# alone, without an error, and tried again at the next run. The panel's Wi-Fi page fills the settings and the secrets line: by hand,
 # the line names the password's secret (Personal), the .pfx's (TLS), the login's two (PEAP 'login', for every user of
 # the computer: it connects once someone signs in, not at the sign-in screen) or none (PEAP with a sign-in: no
 # line), as a script naming a
@@ -51,6 +52,12 @@ function Get-GroupFile {
 
 # Recorded by its script, a group script's (lib\Profiles.ps1): not one of a job, a sign-in or another kind
 if ([string]$env:WMANAGER_SCRIPT -notmatch '^groups/[^/]+/scripts/[^/]+$') { throw 'the wifi item runs as a group script (in its scripts folder)' }
+# No Wi-Fi on this computer now (a desktop without a Wi-Fi adapter, or its service stopped): not now, no error; tried
+# again at the next run, so a card plugged in later gets the network
+if (-not (Test-WmWifiThere)) {
+    Write-Output 'No Wi-Fi on this computer now (no Wi-Fi adapter, or the WLAN service not running): the network is added once there is one.'
+    exit $script:WmExitNotNow
+}
 $enterprise = $Security -like '*-Enterprise'
 $password = ''
 if (-not $enterprise) { $password = Get-Secret $PasswordSecret }
@@ -78,8 +85,10 @@ if ($enterprise) {
 }
 $xml = New-WmWifiProfileXml -Ssid $Ssid -Security $Security -Password $password -Eap $Eap -SignIn $PeapSignIn `
                             -ServerNames $ServerNames -RootThumbprint $root -Hidden:$Hidden -Manual:(-not $AutoConnect)
-Register-WmProfile -Kind wifi -Name $Ssid -Source $env:WMANAGER_SCRIPT   # first: never a profile without its record
-Add-WmWifiProfile -Xml $xml -Folder (Join-Path $script:WmStateDir 'wifi-profiles')
+# Recorded first (never a profile without its record); a failure over a profile of that name not wmanager's lets go of it
+Set-WmProfile -Kind wifi -Name $Ssid -Source $env:WMANAGER_SCRIPT -Make {
+    Add-WmWifiProfile -Xml $xml -Folder (Join-Path $script:WmStateDir 'wifi-profiles')
+}
 if ($enterprise -and $Eap -eq 'PEAP' -and $PeapSignIn -eq 'login') {
     Set-WmWifiLogin -Name $Ssid -Xml (New-WmWifiLoginXml -User $loginUser -Password $loginPassword)
     Write-Output "The login of $Ssid is set for every user."

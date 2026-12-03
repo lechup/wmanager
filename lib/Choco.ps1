@@ -164,9 +164,12 @@ function Get-WmSafeUrl {
     catch { return '(address)' }
 }
 
+# The lines of a choco command's --limit-output (those with a |). -Strict: a failed command (its exit code not 0)
+# throws, rather than give no lines as if there were none.
 function Get-WmChocoLines {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    param([Parameter(Mandatory = $true)][string[]]$Arguments, [switch]$Strict)
     $output = & $script:WmChocoExe @Arguments 2>$null
+    if ($Strict -and $LASTEXITCODE -ne 0) { throw "choco $($Arguments[0]) failed (exit $LASTEXITCODE)" }
     return @($output | Where-Object { "$_" -match '\|' } | ForEach-Object { "$_" })
 }
 
@@ -231,8 +234,9 @@ function Set-WmChocoSources {
 }
 
 function Get-WmInstalledPackages {
+    param([switch]$Strict)
     $map = @{}
-    foreach ($l in (Get-WmChocoLines @('list', '--limit-output'))) {
+    foreach ($l in (Get-WmChocoLines @('list', '--limit-output') -Strict:$Strict)) {
         $p = $l.Split('|')
         $map[$p[0].ToLowerInvariant()] = $p[1]
     }
