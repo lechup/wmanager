@@ -103,7 +103,15 @@ signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a 
   provisions it with the first release (the real `Provision.ps1`); a state puts it in a group with a script and an
   hourly job, which run; a signed job runs; its lines are in the company's tenant in Loki; a state names the second
   release, and the agent updates itself, then the payload at its scheduled update; a state names the first again,
-  and both go back. The machine is stopped at the end, the kit taken down.
+  and both go back;
+- then v1.1's (added 2026-12-03): the inventory's new sections on the server (the Chocolatey packages, as the
+  panel's versions per group read them; what the health reads; Windows' updates waiting); the library's
+  `vpn-windows` in the group through a state, its connection made by the group scripts and removed with its record
+  when a state leaves it out; the maintenance window: the scheduled update outside it leaves Windows' updates for
+  it, inside it installs them (those of more than 200 MB hidden first, as SYSTEM: a cumulative update of gigabytes
+  would take hours), and a restart the payload flagged is made by the agent in the window, after its notice of a
+  minute to the person signed in at the screen (the machine signs `tester` in by itself), its record kept
+  (`restart.json`). The machine is stopped at the end, the kit taken down.
 
 It needs docker with compose, git, go, openssl, osslsigncode and zip, and the memory of the kit and the machine
 together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs).

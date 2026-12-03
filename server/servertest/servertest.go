@@ -494,6 +494,17 @@ func (s *Server) Inventory(account, company, id string) (*inventory.Report, []in
 	return r, ch
 }
 
+// Packages are the Chocolatey packages of the company's computers as the panel's versions per group read them
+// (inventory.Packages, v1.1): by computer id, by package id, the version.
+func (s *Server) Packages(account, company string) map[string]map[string]string {
+	s.t.Helper()
+	p, err := inventory.Packages(context.Background(), s.Store, account, company)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return p
+}
+
 // Lists is the company's admin lists as the server keeps them.
 func (s *Server) Lists(company string) []verify.Signed {
 	s.t.Helper()
