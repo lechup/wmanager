@@ -73,6 +73,10 @@ function Remove-WmProfile {
             . (Join-Path $PSScriptRoot 'WireGuard.ps1')
             Remove-WmWireGuardTunnel -Name $Name
         }
+        'openvpn' {   # an OpenVPN configuration and its login's file (lib\OpenVpn.ps1)
+            . (Join-Path $PSScriptRoot 'OpenVpn.ps1')
+            Remove-WmOpenVpnConfig -Name $Name
+        }
         default { throw "a profile of an unknown kind: $Kind" }
     }
 }
@@ -96,6 +100,19 @@ function Sync-WmProfiles {
         $all = @($all | Where-Object { -not ($_.Kind -eq $p.Kind -and $_.Name -eq $p.Name -and $_.Source -eq $p.Source) })
         if ($last) { Write-Output "Removed the $($p.Kind) profile $($p.Name), which this script made before." }
         else { Write-Output "The $($p.Kind) profile $($p.Name), which this script made before, stays: another script has it." }
+    }
+}
+
+# After the group scripts ran: what a profile needs that may go by itself repaired (OpenVPN's automatic service, which
+# an upgrade of OpenVPN makes disabled again), for each kind that has such a need.
+function Repair-WmProfiles {
+    try { $all = @(Get-WmProfiles) } catch { return }
+    if (@($all | Where-Object { $_.Kind -eq 'openvpn' }).Count) {
+        . (Join-Path $PSScriptRoot 'OpenVpn.ps1')
+        if (@(Get-ChildItem -LiteralPath (Get-WmOpenVpnDir 'auto') -Filter '*.ovpn' -File -ErrorAction SilentlyContinue).Count) {
+            try { if (Repair-WmOpenVpnService) { Write-WmLog -Key 'profiles.repaired' -Arguments @('OpenVPNService') -Level warn } }
+            catch { Write-WmLog -Key 'profiles.repair_failed' -Arguments @('OpenVPNService', (Get-WmErrorText $_)) -Level warn }
+        }
     }
 }
 

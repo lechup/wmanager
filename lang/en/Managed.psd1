@@ -67,4 +67,6 @@
     'profiles.remove_failed'                 = 'The {0} profile {1} wasn''t removed ({2}); the next run tries again.'
     'profiles.read_failed'                   = 'The record of the network profiles wmanager made doesn''t read ({0}); none is removed now.'
     'profiles.kept'                          = 'The {0} profile {1} stays: its script {2} is no longer this computer''s, but another script has it.'
+    'profiles.repaired'                      = '{0} was repaired: an update had stopped or disabled it.'
+    'profiles.repair_failed'                 = '{0} couldn''t be repaired ({1}); the next run tries again.'
 }

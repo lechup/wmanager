@@ -194,6 +194,24 @@ public key (`wireguard`); the cleanup uninstalled the service and removed the fi
 found that `wireguard.exe`, a program with windows, isn't waited for by PowerShell (its exit code read too soon): it
 is started and waited for, and its service looked at.
 
+## Trial 14: an OpenVPN configuration (v1.1)
+
+On the same test machine, 2026-12-02, OpenVPN 2.7.9 from Chocolatey: its MSI doesn't install the automatic service
+(OpenVPNService, which runs `config-auto`), only the interactive one; `msiexec /i <its product> ADDLOCAL=OpenVPN.Service`
+added it (disabled), which `vpn-openvpn` does when it isn't there. The item with Mode auto and a login from secrets
+put the group's `.ovpn` in `config-auto` and the login's file in `state\openvpn`, both for SYSTEM and the
+administrators only, its `auth-user-pass` naming that file, and set the service automatic and running; with Mode
+user it moved the file to `config` (Users may read it, OpenVPN GUI lists it) and removed the login's file; the
+cleanup removed the configuration. No server was there: connecting isn't tried.
+
+## Trial 15: OpenVPN's review points (v1.1)
+
+On the same test machine, 2026-12-02: Mode auto without a login refused an `.ovpn` asking one (exit 1); with one, the
+file moved into `config-auto` kept its own ACL (SYSTEM and the administrators); the service disabled and stopped by
+hand was made automatic and running again by the group scripts' repair (`Repair-WmProfiles`, logged); Mode user kept
+the `.ovpn`'s own `auth-user-pass` (OpenVPN GUI asks the person) and took it out of `config-auto`; the cleanup
+removed it.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

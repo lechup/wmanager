@@ -292,21 +292,34 @@ function Get-WmScriptEnvironment {
     }
 }
 
-# What a script's run is remembered by: its content's hash and, for a script naming secrets, a keyed hash of their
-# values too (v1.1, decided 2026-12-02): a secret's new value (a Wi-Fi password changed) runs it again. The key is
+# What a script's run is remembered by: its content's hash and, for a script naming secrets or files of its group's
+# folder, a keyed hash of their values and contents too (v1.1, decided 2026-12-02): a secret's new value (a Wi-Fi
+# password changed), or a new .ovpn or certificate it names, runs it again. The key is
 # the computer's own (state\script-mark.key, SYSTEM and the administrators only), so the mark tells nothing of the
 # values. A secret the computer hasn't: the hash alone (the run fails on it anyway).
 function Get-WmScriptMark {
     param([Parameter(Mandatory = $true)]$Item, [Parameter(Mandatory = $true)][string]$File,
           [Parameter(Mandatory = $true)][AllowEmptyCollection()][hashtable]$Secrets)
-    try { $names = [string[]](Get-WmScriptSecretNames ([IO.File]::ReadAllText($File))) } catch { return [string]$Item.Hash }
-    if ($names.Count -eq 0) { return [string]$Item.Hash }
+    try {
+        $source = [IO.File]::ReadAllText($File)
+        $names = [string[]](Get-WmScriptSecretNames $source)
+    } catch { return [string]$Item.Hash }
     $text = ''
     foreach ($n in @($names | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)) {
         $key = @($Secrets.Keys | Where-Object { $_ -ieq $n }) | Select-Object -First 1
         if (-not $key) { return [string]$Item.Hash }
         $text += $n + [char]0 + [string]$Secrets[$key] + [char]0
     }
+    # The group's own files (in its folder, not a script) the script names: a new .ovpn or certificate runs it again
+    if ($Item.Path -and ([string]$Item.Path).StartsWith('groups/')) {
+        $dir = Get-WmContentPath ('groups/' + ([string]$Item.Path).Split('/')[1])
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            if ($f.Extension -ne '.ps1' -and $source.IndexOf($f.Name, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $text += '<file>' + $f.Name.ToLowerInvariant() + [char]0 + (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash + [char]0
+            }
+        }
+    }
+    if (-not $text) { return [string]$Item.Hash }
     $h = New-Object System.Security.Cryptography.HMACSHA256 -ArgumentList (, [byte[]](Get-WmMarkKey))
     try { $mac = $h.ComputeHash([Text.Encoding]::UTF8.GetBytes($text)) } finally { $h.Dispose() }
     return '{0}:{1}' -f $Item.Hash, (-join ($mac[0..15] | ForEach-Object { $_.ToString('x2') }))
@@ -506,8 +519,10 @@ function Invoke-WmGroupScripts {
             }
         }
     }
-    # After the scripts (a script moved makes its profile again first): the Wi-Fi and VPN profiles of scripts gone
+    # After the scripts (a script moved makes its profile again first): the Wi-Fi and VPN profiles of scripts gone,
+    # what the rest need repaired
     Remove-WmStaleProfiles -Scripts @($scripts | ForEach-Object { [string]$_.Path })
+    Repair-WmProfiles
 }
 
 # The times of this computer's jobs that declare one (Get-WmJobAt), for the triggers of wmanager-Jobs
