@@ -297,19 +297,27 @@ func TestSend(t *testing.T) {
 		t.Fatalf("%q %q", k, a)
 	}
 
-	// Tests: an administrator's, to the e-mail or a webhook, no event
+	// Tests: an administrator's, to the e-mail or a webhook, no event; one a minute of a company's, whether it went
+	// through or not (what isn't sent at all doesn't count)
 	if err := sender.SendTest(ctx, person, acme, "", at); !errors.Is(err, alerts.ErrNotAdmin) {
 		t.Fatalf("a person's test: %v", err)
+	}
+	if err := sender.SendTest(ctx, admin, acme, extra[0], at); !errors.Is(err, alerts.ErrNoWebhook) {
+		t.Fatalf("a removed webhook's test: %v", err)
 	}
 	if err := sender.SendTest(ctx, admin, acme, "", at); err != nil || len(m.sent) != 3 || !strings.Contains(m.sent[2], "alerts.mail.testsubject[Acme]") ||
 		!strings.Contains(m.sent[2], "pl:test:") {
 		t.Fatalf("the e-mail's test: %v %q", err, m.sent)
 	}
+	for _, again := range []time.Time{at, at.Add(alerts.TestEvery - time.Second)} {
+		if err := sender.SendTest(ctx, admin, acme, id, again); !errors.Is(err, alerts.ErrTestTooSoon) || alerts.ErrorKey(err) != "alerts.err.toosoon" ||
+			len(rc.bodies) != 4 {
+			t.Fatalf("a test again within a minute: %v %d", err, len(rc.bodies))
+		}
+	}
+	at = at.Add(alerts.TestEvery)
 	if err := sender.SendTest(ctx, admin, acme, id, at); err != nil || len(rc.bodies) != 5 || !rc.bodies[4].Test || rc.bodies[4].Events[0].Alert.Kind != "test" {
 		t.Fatalf("the webhook's test: %v", err)
-	}
-	if err := sender.SendTest(ctx, admin, acme, extra[0], at); !errors.Is(err, alerts.ErrNoWebhook) {
-		t.Fatalf("a removed webhook's test: %v", err)
 	}
 	none := &alerts.Sender{Store: s, Text: sender.Text, Words: sender.Words}
 	if err := none.SendTest(ctx, admin, acme, "", at); !errors.Is(err, alerts.ErrNoMail) {
@@ -317,9 +325,13 @@ func TestSend(t *testing.T) {
 	}
 	// A guarded client: the loopback refused
 	sender.Client = safehttp.Guard(rc.srv.Client(), false)
+	at = at.Add(alerts.TestEvery)
 	if err := sender.SendTest(ctx, admin, acme, id, at); !errors.Is(err, safehttp.ErrPrivate) || alerts.ErrorKey(err) != "alerts.err.private" ||
 		strings.Contains(alerts.ErrorKey(err), "127.0.0.1") {
 		t.Fatalf("the loopback: %v", err)
+	}
+	if err := sender.SendTest(ctx, admin, acme, "", at.Add(time.Second)); !errors.Is(err, alerts.ErrTestTooSoon) || len(m.sent) != 3 {
+		t.Fatalf("a test that failed counts: %v", err)
 	}
 }
 

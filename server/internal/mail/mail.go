@@ -70,14 +70,30 @@ func (s Server) Mode() string {
 	return StartTLS
 }
 
+// byAddress says whether the address names its host by an IP address rather than a domain name: a domain literal
+// (name@[10.0.0.5]), an address alone (name@10.0.0.5), or one a resolver would read as an address (its last label
+// numbers, as 127.1, 0177.0.0.1, 0x7f.0.0.1: no top-level domain is). Its e-mail would go to that host itself, maybe
+// one of the server's own network through its relay. Best effort only: a name may still resolve to such a host
+// (10.0.0.5.nip.io, a name of the relay's own network), so keeping a relay from delivering inside is its own work.
+func byAddress(address string) bool {
+	domain := address[strings.LastIndex(address, "@")+1:]
+	if strings.HasPrefix(domain, "[") || net.ParseIP(domain) != nil {
+		return true
+	}
+	labels := strings.Split(strings.TrimSuffix(domain, "."), ".")
+	last := strings.ToLower(labels[len(labels)-1])
+	return last != "" && (strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x"))
+}
+
 // CheckAddresses checks e-mail addresses as typed, one per line or separated by commas, at most MaxTo; gives them
-// cleaned, each once (the case of a mailbox kept).
+// cleaned, each once (the case of a mailbox kept). Each has a domain name, not an IP address (byAddress).
 func CheckAddresses(text string) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
 	for _, f := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ';' || r == ' ' || r == '\t' }) {
 		a, err := mail.ParseAddress(f)
-		if err != nil || a.Name != "" || a.Address != f || len(f) > 254 || !strings.Contains(f[strings.LastIndex(f, "@")+1:], ".") {
+		if err != nil || a.Name != "" || a.Address != f || len(f) > 254 || !strings.Contains(f[strings.LastIndex(f, "@")+1:], ".") ||
+			byAddress(f) {
 			return nil, fmt.Errorf("%w: %q", ErrAddress, f)
 		}
 		if k := strings.ToLower(f); !seen[k] {
@@ -109,7 +125,8 @@ func Message(from string, to []string, subject, body string, now time.Time) []by
 }
 
 // Send sends the message to the addresses, within half a minute: to those the SMTP server takes, a RefusedError
-// naming the others.
+// naming the others. An address that isn't one, or names its host by an IP address (byAddress, one kept from before
+// that rule), is left out as refused: the company's other addresses still get it.
 func (s Server) Send(ctx context.Context, to []string, subject, body string, now time.Time) error {
 	if _, err := mail.ParseAddress(s.From); err != nil {
 		return fmt.Errorf("%w: the sender %q", ErrAddress, s.From)
@@ -117,11 +134,18 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if len(to) == 0 || len(to) > MaxTo {
 		return fmt.Errorf("%w: %d addresses", ErrAddress, len(to))
 	}
+	var bad, good []string
 	for _, a := range to {
-		if p, err := mail.ParseAddress(a); err != nil || p.Address != a {
-			return fmt.Errorf("%w: %q", ErrAddress, a)
+		if p, err := mail.ParseAddress(a); err != nil || p.Address != a || byAddress(a) {
+			bad = append(bad, a)
+		} else {
+			good = append(good, a)
 		}
 	}
+	if len(good) == 0 {
+		return &RefusedError{Refused: bad, All: true}
+	}
+	to = good
 	host, _, err := net.SplitHostPort(s.Addr)
 	if err != nil {
 		return fmt.Errorf("mail: the SMTP server %q: %w", s.Addr, err)
@@ -171,7 +195,7 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if err := c.Mail(s.From); err != nil {
 		return err
 	}
-	var taken, refused []string
+	taken, refused := []string(nil), bad
 	for _, a := range to {
 		if err := c.Rcpt(a); err != nil {
 			var te *textproto.Error
