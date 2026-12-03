@@ -3,7 +3,8 @@
 # image) to the same bytes, as the maintainer's build must match CI's; signed (tools/sign-release.sh, here with a
 # self-signed test certificate): the programs with Authenticode, SHA256SUMS and its signature, which checkrelease
 # refuses once a byte changes; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
-# here through file://), and refusing one that doesn't match its SHA256SUMS.
+# here through file://), and refusing one that doesn't match its SHA256SUMS. Also signed with a key on a token
+# (check-release-token.sh, a SoftHSM one).
 # Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, curl)
 set -euo pipefail
 
@@ -46,6 +47,8 @@ for f in wmanager-agent.exe wmanager-sign.exe; do
 done
 grep -q "test release $tag (not a publisher's)" <(openssl x509 -in "$work/release.pem" -noout -subject) &&
     ok "a test release says its certificate is a test's" || fail "the test certificate's name"
+# The same release signed with a key on a token (a bought certificate's), where SoftHSM is (CI installs it)
+"$root/tests/ci/check-release-token.sh" "$tag" "$work/unsigned" || failed=$((failed + 1))
 
 # The kit of that release, fetching its agent
 kit=$work/kit/wmanager

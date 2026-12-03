@@ -68,8 +68,21 @@ The certificate is the maintainer's choice (decided 2026-11-28): a self-signed o
 here, or a bought OV or EV certificate. A publicly trusted one makes Windows show the publisher's name; a self-signed
 one makes Windows show an unknown publisher, which is safe only after `wmanager-sign check-installer`. Since June
 2023 a publicly trusted code-signing certificate's key is never in a file: it is on a hardware token or the issuer's
-signing service. Signing with one needs `sign-release.sh` to sign through PKCS #11 (osslsigncode and openssl both
-can), not built yet; a service that only signs Authenticode would need `SHA256SUMS.sig` made another way.
+signing service. `sign-release.sh` signs with a key on a token through PKCS #11 (decided 2026-12-03: a self-signed
+certificate now, a bought one later):
+
+```bash
+sudo apt install libengine-pkcs11-openssl pkcs11-provider     # osslsigncode's engine, openssl's provider
+WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem \
+WMANAGER_RELEASE_KEY='pkcs11:token=<the token's label>;object=<the key's label>;type=private' \
+WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so tools/sign-release.sh v1.2.0
+```
+
+The certificate is the token's, exported as PEM with its chain after it; the token's PIN is asked once, as a
+passphrase is, and reaches the token through a file only the user reads (osslsigncode's `-readpass`, the key URI's
+`pin-source`), never a command line. CI signs a release so with a SoftHSM token (`tests/ci/check-release-token.sh`).
+A service that only signs Authenticode would need `SHA256SUMS.sig` made another way. Moving to a bought certificate is
+[a new release key](#a-new-release-key).
 
 A self-signed release certificate (ECDSA P-256, 10 years, code signing only, its key protected with a passphrase):
 

@@ -140,7 +140,10 @@ jobs:
       # A release on a tag made in a copy: built twice to the same bytes, signed with a test key (the programs,
       # SHA256SUMS and its signature), and the self-hosting kit fetching that agent and refusing one that doesn't match
       - name: The release, reproducible and signed, and the kit fetching it
-        run: tests/ci/check-release.sh
+        run: |
+          # A key on a token too (a bought certificate's): SoftHSM, libp11's engine for osslsigncode, pkcs11-provider
+          sudo apt-get install -y -q --no-install-recommends softhsm2 libengine-pkcs11-openssl pkcs11-provider
+          tests/ci/check-release.sh
 
   # The agent's Windows-only code: the computer's key through NCrypt (the software provider; the TPM only where the
   # runner has one), as an administrator, which the runner is

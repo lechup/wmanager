@@ -11,7 +11,10 @@
 #                                                and CI's check
 #
 # The release key: WMANAGER_RELEASE_CERT (PEM: the certificate, then its chain) and WMANAGER_RELEASE_KEY (PEM, its
-# passphrase asked here once, if it has one). WMANAGER_RELEASE_TEST=1 instead: a self-signed test certificate made for
+# passphrase asked here once, if it has one), or a key on a token (a bought certificate's: since June 2023 never in a
+# file): WMANAGER_RELEASE_KEY its PKCS #11 URI (pkcs11:token=...;object=...) and WMANAGER_RELEASE_PKCS11_MODULE the
+# token's PKCS #11 module (its .so), the token's PIN asked here once; needs libp11's engine (osslsigncode) and
+# pkcs11-provider (openssl), e.g. apt install libengine-pkcs11-openssl pkcs11-provider. WMANAGER_RELEASE_TEST=1 instead: a self-signed test certificate made for
 # this release only, "wmanager test release <tag> (not a publisher's)", which no company should trust.
 # WMANAGER_NEXT_RELEASE_CERT (PEM) names the next release certificate (a new release key): written as
 # next-release-certificate.cer, in SHA256SUMS signed with this key, so wmanager-sign trusts it from then on.
@@ -71,22 +74,41 @@ if [[ ${WMANAGER_RELEASE_TEST:-} == 1 ]]; then
     echo "Signing with a self-signed test certificate: no company should trust this release."
 fi
 [[ -n $cert && -n $key ]] || die "name the release key: WMANAGER_RELEASE_CERT and WMANAGER_RELEASE_KEY (or WMANAGER_RELEASE_TEST=1)"
-[[ -f $cert && -f $key ]] || die "$cert or $key not found"
-# Its passphrase, asked once, kept in a file only this user may read for the run (never on a command line)
+token=
+if [[ $key == pkcs11:* ]]; then
+    token=${WMANAGER_RELEASE_PKCS11_MODULE:-}
+    [[ -n $token && -f $token ]] || die "a key on a token (pkcs11:...) needs WMANAGER_RELEASE_PKCS11_MODULE: the token's PKCS #11 module (.so)"
+    [[ -f $cert ]] || die "$cert not found (the token's certificate as PEM, then its chain)"
+else
+    [[ -f $cert && -f $key ]] || die "$cert or $key not found"
+fi
+# Its passphrase, or the token's PIN, asked once, kept in a file only this user may read for the run (never on a
+# command line: the PIN reaches the token through osslsigncode's -readpass and the URI's pin-source)
 readpass=() passin=()
-if grep -q ENCRYPTED "$key"; then
+signcode=(-key "$key") signsums=(-sign "$key")
+if [[ -n $token ]] || grep -q ENCRYPTED "$key"; then
     pass=$work/pass
-    read -rsp "The release key's passphrase: " p </dev/tty; echo
+    what="The release key's passphrase"
+    [[ -n $token ]] && what="The token's PIN"
+    read -rsp "$what: " p </dev/tty; echo
     (umask 077; printf '%s' "$p" > "$pass")
     unset p
     readpass=(-readpass "$pass") passin=(-passin "file:$pass")
+fi
+if [[ -n $token ]]; then
+    sep='?'
+    [[ $key == *'?'* ]] && sep='&'
+    signcode=(-pkcs11module "$token" -key "$key")
+    signsums=(-provider pkcs11 -provider default -sign "$key${sep}pin-source=file:$pass")
+    passin=()
+    export PKCS11_PROVIDER_MODULE=$token
 fi
 
 for f in "${files[@]}"; do
     rm -f "$out/$f"
     if [[ " ${programs[*]} " == *" $f "* ]]; then
         name=${f%.exe}
-        osslsigncode sign -certs "$cert" -key "$key" "${readpass[@]}" -h sha256 -n "$name" \
+        osslsigncode sign -certs "$cert" "${signcode[@]}" "${readpass[@]}" -h sha256 -n "$name" \
             -i "https://github.com/lechup/wmanager" -in "$in/$f" -out "$out/$f" >/dev/null || die "couldn't sign $f"
     else
         cp "$in/$f" "$out/$f"
@@ -101,7 +123,7 @@ if [[ -n ${WMANAGER_NEXT_RELEASE_CERT:-} ]]; then
     echo "Naming the next release certificate: $(sha256sum < "$out/next-release-certificate.cer" | cut -d' ' -f1)"
 fi
 (cd "$out" && sha256sum "${files[@]}" release-certificate.cer "${extra[@]}" > SHA256SUMS)
-openssl dgst -sha256 -sign "$key" "${passin[@]}" -out "$out/SHA256SUMS.sig" "$out/SHA256SUMS" ||
+openssl dgst -sha256 "${signsums[@]}" "${passin[@]}" -out "$out/SHA256SUMS.sig" "$out/SHA256SUMS" ||
     die "couldn't sign SHA256SUMS"
 # What the agent and wmanager-sign will check, checked here first
 (cd "$root" && go run ./tools/checkrelease "$out") || die "the signed release doesn't check"
