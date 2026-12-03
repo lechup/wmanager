@@ -80,7 +80,9 @@ WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so
 
 The certificate is the token's, exported as PEM with its chain after it; the token's PIN is asked once, as a
 passphrase is, and reaches the token through a file only the user reads (osslsigncode's `-readpass`, the key URI's
-`pin-source`), never a command line. CI signs a release so with a SoftHSM token (`tests/ci/check-release-token.sh`).
+`pin-source`), never a command line. CI signs a release so with a SoftHSM token (`tests/ci/check-release-token.sh`, in
+a clean Ubuntu 24.04 container: on GitHub's runner image itself osslsigncode crashed with the token; worth trying
+with a SoftHSM token on the maintainer's computer first, the script run there as it is).
 A service that only signs Authenticode would need `SHA256SUMS.sig` made another way. Moving to a bought certificate is
 [a new release key](#a-new-release-key).
 
