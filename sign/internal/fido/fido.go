@@ -16,6 +16,7 @@ const (
 	FlagUserPresent    = 0x01
 	FlagUserVerified   = 0x04
 	FlagBackupEligible = 0x08
+	FlagBackedUp       = 0x10
 	FlagAttested       = 0x40
 )
 
