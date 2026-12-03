@@ -162,6 +162,18 @@ func (r *Restarter) Step() {
 			r.Log.Info("the notice outlived its window: the restart waits for the next")
 			return
 		case now.Sub(rec.RestartAt) > RestartLate: // its end long gone (the computer asleep, the agent stopped)
+			if !now.Before(deadline) && !rec.AgainAt.Before(start) {
+				// Past the deadline, shown again already in this window: no third (a computer put to sleep just before
+				// each notice's end would hold the restart off)
+				if r.busy() {
+					return
+				}
+				r.restart(&rec, now, "past the deadline, its notice shown again already in this window")
+				return
+			}
+			if !now.Before(deadline) {
+				rec.AgainAt = now
+			}
 			r.endNotice(&rec)
 			r.Log.Info("the notice ended a while ago: shown again before the restart")
 			return
@@ -220,8 +232,18 @@ func (r *Restarter) Step() {
 		return
 	}
 	n := Notice{RestartAt: now.Add(time.Duration(m.NoticeMinutes) * time.Minute), NextWindow: NextWindow(m.Window, now)}
-	if n.RestartAt.After(windowEnd) {
-		return // the notice wouldn't end in the window: the next one
+	// Its end a minute before the window's at the latest: the step that comes at its end is still in the window
+	if last := windowEnd.Add(-RestartLate); n.RestartAt.After(last) {
+		if now.Before(deadline) {
+			return // the notice wouldn't end in the window: the next one
+		}
+		// Past the deadline: a shorter notice, to the window's end, rather than none (a notice closed each time, its
+		// next not fitting, would hold the restart off window after window); with under a minute for it, at once
+		if last.Sub(now) < time.Minute {
+			r.restart(&rec, now, "past the deadline, the window ending: no time left for a notice")
+			return
+		}
+		n.RestartAt = last
 	}
 	if now.Before(deadline) {
 		n.Deadline = deadline

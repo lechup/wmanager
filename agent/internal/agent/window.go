@@ -34,9 +34,24 @@ func occurrence(w verify.Window, day time.Time) (start, end time.Time, ok bool) 
 	if eh*60+em <= sh*60+sm {
 		endDay = d + 1
 	}
-	start = time.Date(y, mo, d, sh, sm, 0, 0, day.Location())
-	end = time.Date(y, mo, endDay, eh, em, 0, 0, day.Location())
+	start = clockAt(y, mo, d, sh, sm, day.Location())
+	end = clockAt(y, mo, endDay, eh, em, day.Location())
 	return start, end, true
+}
+
+// clockAt is the instant a day's HH:mm is, as the payload's clock rule reads it: one the clocks skip (going forward)
+// is the change's moment, not an hour later (02:30 on that day is 03:00, as "02:00-02:30" is no time at all); one they
+// repeat (going back) is its first.
+func clockAt(y int, mo time.Month, d, h, m int, loc *time.Location) time.Time {
+	t := time.Date(y, mo, d, h, m, 0, 0, loc)
+	if t.Hour() != h || t.Minute() != m { // skipped: time.Date moved it past the change
+		start, _ := t.ZoneBounds()
+		return start
+	}
+	if e := t.Add(-time.Hour); e.Hour() == h && e.Minute() == m && e.Day() == t.Day() { // repeated: the first
+		return e
+	}
+	return t
 }
 
 // WindowAt is the start and end of the window's occurrence t is in (ok false when it is in none): one that started

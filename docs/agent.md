@@ -405,26 +405,33 @@ update first, then the restart. In the computer's window (its group's, else the 
 - else it shows the notice in the session of the person signed in (the console's, as a job run as the user): the
   payload's `Show-RestartNotice.ps1`, a small window on top of the others with the time left (`notice_minutes`) and
   its choices, "Restart now" (it asks to confirm: unsaved work is lost), "In 1 hour" (the default button: Enter
-  postpones), "In 4 hours" and "In the next window". The person's choice is a word in a file of a folder only they
-  (with SYSTEM and the administrators) may write to, which the agent takes and checks: a postponement lasts until
+  postpones), "In 4 hours" and "In the next window". The person's choice is the notice's exit code (10 to 13), which
+  the agent reads through the process it started and checks (nothing the person may write is read by it: no file of
+  theirs to make it follow a link, read a huge file or wait on one held open; the process is noted in the agent's own
+  folder, so an agent started again finds it): a postponement lasts until
   then, at most until the deadline (`deadline_days` from when the restart was first needed; a state shortening it
   since cuts a postponement too), and the notice comes again in the window after it. No choice is the restart at the
   notice's end. The window can be minimized, not closed, and comes back 5 and 1 minutes before; past the deadline it
-  offers no postponing. The file being theirs, the agent reads it only as a plain file at its very place: no link
-  followed (a symbolic link, a junction for the folder), at most 64 bytes, then removed.
+  offers no postponing.
 
-With a person signed in, nothing restarts unseen. A notice starts only when it ends in the window, and one left from
-a window gone by (the computer asleep) restarts nothing: the next window shows it again. Its end seen more than a
+With a person signed in, nothing restarts unseen. A notice starts only when it ends in the window (a minute before its
+end at the latest, so the step at its end is still in it), and one left from a window gone by (the computer asleep)
+restarts nothing: the next window shows it again. Past the deadline a notice that wouldn't fit is shortened to the
+window's end instead (with under a minute for one, the restart is at once): closing each notice can't hold the
+restart off window after window. Its end seen more than a
 minute late in the window (the computer asleep, the agent stopped) shows it again rather than restart at once; so
 does a run (the payload, a job, an action) under way at its end: the restart waits for it, then comes after a notice
 again. "Restart now" chosen while such a run goes on restarts as soon as it ends, in that window (else the next
 window shows the notice). One that ends before its time without a choice (it failed to show) is shown again before
 the deadline; past it, as is a postponement that came too late (chosen just before the deadline, taken just after
-it), it is shown again without the postponing, once in the window, and then the restart is at its time. The restart
+it), it is shown again without the postponing, once in the window, and then the restart is at its time; so is one
+whose end went by unseen past the deadline (a computer put to sleep before each notice's end): once again, then the
+restart. The restart
 is `shutdown.exe /r /f` (its programs closed), at most once in each of the window's occurrences, so a restart
 Windows keeps asking for doesn't loop; one that failed is tried again. A restart no longer needed ends the notice.
 The window's end is the next day's when its `end` (HH:mm) isn't after its `start`, by the clock's times as the
-payload tells it (on the day the clocks go forward, "02:00-03:00" is an hour that doesn't happen, not a day). The
+payload tells it (on the day the clocks go forward, "02:00-03:00" is an hour that doesn't happen, not a day; a time
+the clocks skip is the change's moment, one they repeat its first, as the payload's clock rule reads them). The
 payload's scheduled update starts at the start of the computer's group's window when it has one (the company's is
 the update's time).
 

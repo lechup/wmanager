@@ -498,6 +498,84 @@ func TestRestarterUnseen(t *testing.T) {
 }
 
 // JobsRunning, asked by the restart's goroutine, and the poll's making the jobs' state race no more.
+// Past the deadline a person can't hold the restart off: a notice closed before its time comes again shortened to the
+// window's end (not left for a next window it wouldn't fit either), the restart at its end; a computer put to sleep
+// past each notice's end gets one notice again, then the restart.
+func TestRestarterPastDeadline(t *testing.T) {
+	friday := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"} // 2026-12-04 is a Friday
+	at := func(d, h, m, s int) time.Time { return time.Date(2026, 12, d, h, m, s, 0, warsaw) }
+	fresh := func() (*fakeRestart, *Restarter) {
+		f := &fakeRestart{needed: true, signedIn: true,
+			m: &verify.ComputerMaintenance{Restart: true, NoticeMinutes: 15, DeadlineDays: 1, Window: friday}}
+		r := newRestarter(t, f)
+		r.save(restartRecord{NeededSince: at(1, 10, 0, 0)}) // its deadline long gone
+		return f, r
+	}
+	f, r := fresh()
+	f.now = at(4, 21, 40, 0)
+	r.Step()
+	if len(f.shown) != 1 || !f.shown[0].RestartAt.Equal(at(4, 21, 55, 0)) || !f.shown[0].Deadline.IsZero() {
+		t.Fatalf("the notice past the deadline: %+v", f.shown)
+	}
+	f.dead, f.now = true, at(4, 21, 50, 0) // closed (its process ended) before its time
+	r.Step()
+	f.dead = false
+	r.Step()
+	if len(f.shown) != 2 || !f.shown[1].RestartAt.Equal(at(4, 21, 59, 0)) {
+		t.Fatalf("not shown again, shortened to the window's end: %+v", f.shown)
+	}
+	f.dead, f.now = true, at(4, 21, 52, 0) // closed again: no third, the restart at its time
+	r.Step()
+	f.now = at(4, 21, 59, 5)
+	r.Step()
+	if len(f.restarted) != 1 || len(f.shown) != 2 {
+		t.Fatalf("not restarted at the shortened notice's end: %q %d", f.restarted, len(f.shown))
+	}
+
+	// Asleep past the notice's end, twice in a window: the notice again once, then the restart
+	f, r = fresh()
+	f.now = at(4, 18, 10, 0)
+	r.Step()
+	f.now = at(4, 19, 0, 0) // woken long after its end
+	r.Step()
+	r.Step()
+	if len(f.restarted) != 0 || len(f.shown) != 2 {
+		t.Fatalf("the first time: a notice again: %q %d", f.restarted, len(f.shown))
+	}
+	f.now = at(4, 20, 0, 0) // asleep past its end again
+	r.Step()
+	if len(f.restarted) != 1 || len(f.shown) != 2 {
+		t.Fatalf("the second time: the restart: %q %d", f.restarted, len(f.shown))
+	}
+	// With under two minutes of the window left, at once rather than a notice that can't end in it
+	f, r = fresh()
+	f.now = at(4, 21, 58, 30)
+	r.Step()
+	if len(f.restarted) != 1 || len(f.shown) != 0 {
+		t.Fatalf("the window ending: %q %d", f.restarted, len(f.shown))
+	}
+}
+
+// The clocks' changes as the payload's clock rule reads a window (Test-WmInWindow): a time skipped is the change's
+// moment, one repeated its first.
+func TestWindowClockChanges(t *testing.T) {
+	sunday := func(start, end string) verify.Window {
+		return verify.Window{Days: []string{"Sunday"}, Start: start, End: end}
+	}
+	forward := time.Date(2026, 3, 29, 12, 0, 0, 0, warsaw) // 02:00 CET becomes 03:00 CEST
+	if s, e, ok := occurrence(sunday("02:00", "02:30"), forward); !ok || !s.Equal(e) {
+		t.Fatalf("a window the clocks skip: %v %v %v", s, e, ok)
+	}
+	if _, e, _ := occurrence(sunday("01:00", "02:30"), forward); !e.Equal(time.Date(2026, 3, 29, 3, 0, 0, 0, warsaw)) {
+		t.Fatalf("its end skipped: the change's moment, not %v", e)
+	}
+	back := time.Date(2026, 10, 25, 12, 0, 0, 0, warsaw) // 03:00 CEST becomes 02:00 CET
+	_, e, _ := occurrence(sunday("01:00", "02:30"), back)
+	if _, off := e.Zone(); off != 2*3600 {
+		t.Fatalf("its end repeated: the first (CEST), not %v", e)
+	}
+}
+
 func TestJobsRunningConcurrently(t *testing.T) {
 	a := &Agent{}
 	done := make(chan struct{})
