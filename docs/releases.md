@@ -64,10 +64,12 @@ check, and trying things out).
 
 ## The release key
 
-The certificate is the maintainer's choice (decided 2026-11-28): a self-signed one, or a bought OV or EV certificate,
-whose key is in a file (PEM) here. A publicly trusted one makes Windows show the publisher's name; a self-signed one
-makes Windows show an unknown publisher, which is safe only after `wmanager-sign check-installer`. A key on a token
-(PKCS #11) or a signing service that only signs Authenticode would need `SHA256SUMS.sig` made another way, later.
+The certificate is the maintainer's choice (decided 2026-11-28): a self-signed one, whose key is in a file (PEM)
+here, or a bought OV or EV certificate. A publicly trusted one makes Windows show the publisher's name; a self-signed
+one makes Windows show an unknown publisher, which is safe only after `wmanager-sign check-installer`. Since June
+2023 a publicly trusted code-signing certificate's key is never in a file: it is on a hardware token or the issuer's
+signing service. Signing with one needs `sign-release.sh` to sign through PKCS #11 (osslsigncode and openssl both
+can), not built yet; a service that only signs Authenticode would need `SHA256SUMS.sig` made another way.
 
 A self-signed release certificate (ECDSA P-256, 10 years, code signing only, its key protected with a passphrase):
 
@@ -84,6 +86,28 @@ download of `wmanager-sign` can be checked by hand: none yet (the first release 
 compiled into `wmanager-sign` too (`ReleaseCert` in `sign/internal/app/update.go`, set in a pull request once the
 key is made, decided 2026-12-01): `wmanager-sign update` takes only releases signed with it, and refuses until it is
 set.
+
+### The first release signed for good
+
+Step by step; only the certificate's SHA-256 leaves the maintainer's computer. Tried on 2026-12-03 with a throwaway
+key: the certificate made as above with a passphrase, a release built from `main` and signed (the passphrase typed
+at the prompt), `checkrelease` and the `openssl ... | sha256sum` above giving the same SHA-256, the programs'
+Authenticode signatures valid.
+
+1. **The key**, on the maintainer's own computer: the certificate as above. Keep `key.pem` and its passphrase apart
+   (the passphrase in a password manager), and a copy of both offline: a key lost is a new release key ([A new
+   release key](#a-new-release-key)), and the computers follow only once their administrators sign it.
+2. **Its SHA-256** goes into a pull request, merged before the tag: `ReleaseCert` in
+   `sign/internal/app/update.go`, and the SHA-256 written here (for "none yet") and in the README.
+3. **The tag** on `main`, after that merge: `git tag v1.1.0 && git push origin v1.1.0`; the `release` workflow
+   makes the draft.
+4. **Signing**: `WMANAGER_RELEASE_CERT=... WMANAGER_RELEASE_KEY=... tools/sign-release.sh v1.1.0` (as in
+   [Releasing](#releasing)). Its last line names the release certificate's SHA-256: the one of step 2.
+5. **After it**: `wmanager-sign` downloaded from the release and checked by hand (its SHA-256 in `SHA256SUMS`, the
+   release certificate's in the README); from then on `wmanager-sign update` takes the next releases itself. In each
+   company, an administrator sets the release certificate on the panel's version page (the server keeps the releases
+   signed with the one a state names) and signs a state naming the version; the computers take it at their
+   scheduled update (the agent first, then the payload).
 
 ### A new release key
 
