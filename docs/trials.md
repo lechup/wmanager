@@ -1,7 +1,8 @@
 # Trials of stage 0
 
 > The short trials of what could overturn the design of v1, before its stages are built
-> ([Implementation plan](implementation.md#stage-0-trials)). Each says what was tried, how, and what it showed.
+> ([Implementation plan](implementation.md#stage-0-trials)), and later those of v1.1 and v2 (trials 17 to 21,
+> [v2](v2.md#trials-first)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -224,6 +225,149 @@ the card disconnected. The profile, set to connect automatically, wasn't joined 
 machine's wired network was connected: Windows' default (minimize simultaneous connections) doesn't start a new
 automatic connection when one of a preferred kind (a cable) is there; with that policy off (`fMinimizeConnections`
 0) it connected in 2 s. A laptop without a cable joins it; one on a cable joins it when unplugged.
+
+## Trial 17: the fork's build (v2, trial 1)
+
+RustDesk 1.5.3 built from [wmanager-remote](https://github.com/lechup/wmanager-remote)'s branch `trial/build`,
+2026-12-04, with RustDesk's own recipe (its removed workflows) in builds of ours:
+
+- **Linux** (`wmanager/build/build-linux.sh`): an image of ours, everything pinned (Ubuntu 22.04 by digest, Rust
+  1.75.0 and Flutter 3.24.5 by checksum, vcpkg by commit), from the commit's own files. It gives a .deb of 27.6 MB.
+- **Windows** (`wmanager/build/build-windows.ps1`): GitHub's Windows runner, as Flutter builds Windows programs only
+  on Windows. It gives 92 files, 78 MB.
+- **CI** (`.github/workflows/wmanager-build.yml`) builds each platform twice on fresh runners and compares, in about
+  30 minutes. The repository's Actions are limited to GitHub's own and LLVM's installer.
+
+**The same bytes:** the .deb built on this computer and on CI's two runners was the same, and the two Windows builds
+on CI were the same, once five things were fixed:
+
+| Different because | Fixed by |
+| --- | --- |
+| `hbb_common` writes the build's local time into the program | the commit's time (`SOURCE_DATE_EPOCH`), a patch to `hbb_common` |
+| MSVC puts times into each program | `/Brepro` through `CL` and `LINK` |
+| `mozjpeg-sys` (JPEG for the camera, through `nokhwa`) takes its assembly files in the directory's order, which depends on the file system | a patch sorting them |
+| `build.py` lists the .deb's `md5sums` in the directory's order | sorted |
+| Windows' checkout ends the patch's lines with CRLF | the patch given LF |
+
+The comparison of the library's parts (vcpkg's libraries, the archives crates build, the compiled crates) found the
+crate. Only builds of the same commit can be compared: the commit's time goes into OpenSSL, mozjpeg and RustDesk.
+
+**Not built from source:**
+
+- RustDesk's own Flutter engine for Windows, a prebuilt binary from its moving "main" release of 2024-12-01, which
+  RustDesk's build takes unpinned. It is pinned here by its SHA-256.
+- RustDesk's prebuilt virtual display (`usbmmidd_v2`) and printer drivers, which are left out; trial 18's privacy mode
+  needs the first.
+
+`WindowInjection.dll` (privacy mode) is built from its source at RustDesk's commit. On Windows the same bytes are
+shown between CI's runners only: building at the maintainer's would need Windows with the same Visual Studio.
+
+## Trial 18: RustDesk's privacy mode on Windows (v2, trial 2)
+
+On the test machine (Windows 11 Pro, build 26300, QEMU's basic display adapter), 2026-12-04, RustDesk 1.5.3's
+official MSI installed as its service, a session from a Linux RustDesk 1.5.3 through trial 19's relay only:
+
+- **Mode 1** (1.5.3's default on Windows 10 2004 and later: a window excluded from capture, injected through
+  `WindowInjection.dll`) failed every time ("Expected privacy windows to cover 1 monitors, covered 0"): to try on
+  real hardware, the basic display adapter suspected.
+- **Mode 2** (RustDesk's virtual display, its prebuilt `usbmmidd_v2` driver installed by the official package)
+  worked:
+  - the computer's own screen went black while the technician saw and used the desktop;
+  - the person's keyboard and mouse were blocked on the desktop;
+  - the screen stayed black on the lock and sign-in screens;
+  - the first switch of displays dropped the session once, and it came back by itself.
+- **Not as the design wants:**
+  - **Nothing says who is connected:** while privacy mode is on, the black screen shows no message, no name, no time.
+  - **The person's keys reach the sign-in screen** and the Ctrl+Alt+Del screen: typed letters went into the password
+    box unseen.
+  - **Ctrl+Alt+Del is no way out:** Windows' security screen opened on the technician's display, the person's stayed
+    black. **Ctrl+P** at the computer ended privacy mode, the session going on, but nothing tells the person so.
+  - RustDesk's connection window, with privacy mode off, shows who and since when; the person can minimize it, and
+    closing it ends the session.
+
+## Trial 19: an ID server and relay in Go (v2, trial 3)
+
+On this computer, 2026-12-04: an ID server and relay written in Go for the trial (967 lines, on RustDesk's
+`rendezvous.proto`, kept out of the repositories while `hbb_common`'s license is open) carried sessions between two
+unmodified RustDesk 1.5.3 clients (its official .deb, Xvfb, a Docker network with no way out), every byte through
+the relay (9 MB in 2 minutes, the desktop shown, input working, end-to-end encryption on), none directly:
+
+- **Registration:**
+  - The computer's part tests its NAT (21116, 21115) and registers its id, a uuid and its public key (`RegisterPk`):
+    over UDP in plain by default, or over TCP after the server's signed key exchange (`disable-udp`).
+  - It also calls an API on 21114 (system information, heartbeats, connections) and tolerates its absence.
+- **A session:** the viewer asks over TCP; the server sends the computer `RequestRelay` (`secure` set, or the
+  session isn't encrypted end to end) and the viewer `RelayResponse` with the computer's key signed by the server
+  (`IdPk`); both join the relay by uuid.
+- **Refused:**
+  - a viewer with a wrong server key ("Key mismatch");
+  - a computer offline;
+  - a computer with a wrong key, which doesn't register.
+  - With a server that doesn't check, a wrong key makes the viewer offer "Continue anyway" **without encryption**:
+    the fork removes it.
+- **Where a signed registration fits:** `RegisterPk` is what binds an id to a key. RustDesk 1.5.3 already lets the
+  ID server refuse a computer not deployed (`--deploy` posts its id, uuid and key to the API with a token), so the
+  agent can register the computer's key in its own signed request, the client unchanged. The relay must pair only
+  uuids the ID server has just given.
+- **Not wanted:**
+  - the viewer prints a password given with `--connect` in its log: the session's password never goes on a command
+    line;
+  - the computer's part still listens for LAN discovery on UDP 21119 with discovery off;
+  - TCP hole punching stays allowed in the client: "always relay" holds because the server never gives an address,
+    and the fork cuts it.
+
+## Trial 20: a TOTP secret sealed by the TPM (v2, trial 4)
+
+On the test machine (Windows 11 Pro, swtpm), 2026-12-04, `tools/trials/tpmseal` (branch `trial/totp-tpm`):
+
+- **The key:** an RSA-2048 machine key made in the TPM (Microsoft Platform Crypto Provider), not exportable, its
+  access list SYSTEM's only.
+- **Sealing:** a random 20-byte TOTP secret encrypted to that key (OAEP, SHA-256) into a file; read back only by the
+  TPM's decryption.
+- **Who reads it:**
+  - SYSTEM (a scheduled task) sealed it and read it back, also after a restart, the TOTP code computed from it;
+  - the elevated administrator was refused the key (`NTE_PERM`), and its file in `PCPKSP` too;
+  - exporting the private key was refused.
+
+The way stands for 43c. An administrator can still run as SYSTEM: the TPM keeps the secret from a copied disk and
+from the person, not from the computer's administrators.
+
+## Trial 21: RustDesk on a Linux computer (v2, trial 6)
+
+On a test machine of its own, 2026-12-04 (Ubuntu 24.04 LTS, GNOME 46 and GDM, QEMU, made from Ubuntu's cloud image,
+kept in `~/vm/wmanager-linux` with its script), RustDesk 1.5.3's official .deb as its service, sessions from a Linux
+RustDesk 1.5.3 through trial 19's relay only:
+
+- **How RustDesk runs there:**
+  - The service runs as root (`--service`) and starts `--server` as the user of the active graphical session (as
+    `gdm` at an Xorg greeter); the connection window (`--cm`) comes with a session.
+  - Its settings, with its key pair and the password's hash, are copied into the served account's home.
+- **X11** (GDM with `WaylandEnable=false`): sessions with nobody at the computer, no question asked, input working.
+  - RustDesk's connection window shows, but RustDesk minimizes it after 3 s.
+  - The lock screen is seen and used.
+- **Wayland** (Ubuntu's default):
+  - The first session asks the person through GNOME's screen-sharing portal ("Share Screen", "Remember this
+    selection"). Unanswered, it fails after 3 minutes.
+  - Once answered, RustDesk keeps the portal's restore token in the account's settings, and later sessions start with
+    no question: after a disconnect, a restart, a sign-out and back.
+  - Input goes through uinput from the root service. GNOME shows its sharing indicator.
+  - The person's "stop" on the indicator freezes the picture, but control goes on.
+- **The sign-in screen:**
+  - **Under Xorg:** seen and used. Signing in from the viewer works, and the session follows into the desktop after
+    about 10 s.
+  - **Ubuntu's default Wayland greeter:** refused ("Login screen using Wayland is not supported").
+  - **RustDesk's other official package for 1.5.3** (`rustdesk-unattended-wayland`, capture through DRM/KMS in the
+    root service) reached the Wayland greeter and Wayland sessions with no question and no sharing indicator.
+- **Privacy mode:** not offered on Linux, as the design expected.
+- **Outside the company's server, in RustDesk as it is:**
+  - It registered once with RustDesk's public server when installed before its settings were written (written first,
+    it didn't).
+  - Every start asks public STUN servers about IPv6.
+  - It listens for LAN discovery with discovery off.
+  - The fork cuts all three.
+- **The signed-in user can read RustDesk's key pair and the password's hash.** The service copies them into the
+  account's own settings, and per RustDesk's source the hash is encrypted with a key from `/etc/machine-id`, which
+  every user can read. 42g keeps the session's password and the key out of the account's reach.
 
 ## What the trials decide
 
