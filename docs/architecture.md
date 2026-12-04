@@ -94,8 +94,10 @@ support and remote work, which come in v2 (requirements 42 and 43).
 | `wmanager-sign` | One Go program for the computer of an administrator or of a person with rights, on Linux and Windows first. It shows what is to be signed and signs it with that person's security key or Windows Hello. |
 | remote support | Our fork of RustDesk (Rust): a part on the computer, set up by the agent, and the technician's viewer, which asks `wmanager-sign` to sign each session (see [Remote support](#remote-support)). Employees use the same viewer for [remote work](#remote-work). |
 
-All of them come from the same release and the same repository (`server/`, `agent/`, `sign/`, with the PowerShell
-code where it is now; where the fork of RustDesk lives is to design).
+All of them come from the same release. All but the fork of RustDesk come from this repository (`server/`, `agent/`,
+`sign/`, with the PowerShell code where it is now); the fork lives in a repository of its own,
+[lechup/wmanager-remote](https://github.com/lechup/wmanager-remote), its commit pinned in the release build
+([v2](v2.md)).
 
 ### A change, from the panel to the computer
 
@@ -536,8 +538,9 @@ technician connects with the desktop client, not a browser's (the self-hosted we
 only, and one the server serves could be swapped by a hacked server); all of it in v2 as planned, no stopgap on
 RustDesk as it is.
 
-- **Our own fork of RustDesk** (AGPL-3.0), under a name of its own: RustDesk's name and logo aren't ours to use. The
-  roles of its ID server and relay move into `wmanager-server`. On the computer it runs next to the agent, which
+- **Our own fork of RustDesk** (AGPL-3.0), under a name of its own: RustDesk's name and logo aren't ours to use. It
+  lives in [lechup/wmanager-remote](https://github.com/lechup/wmanager-remote). The roles of its ID server and relay
+  move into `wmanager-server`. On the computer it runs next to the agent, which
   installs it, updates it and sets it up, never with a secret on a command line.
 - **The viewer is a program from the release**, downloaded from GitHub and checked like `wmanager-sign`, with its
   updates checked against the release's signed `SHA256SUMS`. In the panel the technician picks a computer and clicks
