@@ -233,7 +233,7 @@ RustDesk 1.5.3 built from [wmanager-remote](https://github.com/lechup/wmanager-r
 
 - **Linux** (`wmanager/build/build-linux.sh`): an image of ours, pinned except Ubuntu's packages (Ubuntu 22.04 by
   digest, Rust 1.75.0 and Flutter 3.24.5 by checksum, vcpkg by commit; `apt-get` takes the archive's packages of the
-  day), from the commit's own files. It gives a .deb of 27.6 MB (89 files, 88.6 MB unpacked).
+  day), from the commit's own files. It gives a .deb of 27.6 MB (its program 89 files, 88.6 MB unpacked).
 - **Windows** (`wmanager/build/build-windows.ps1`): GitHub's Windows runner, as Flutter builds Windows programs only
   on Windows. It gives 92 files, 82 MB.
 - **CI** (`.github/workflows/wmanager-build.yml`) builds each platform twice on fresh runners and compares, in 30 to
@@ -297,8 +297,8 @@ official MSI installed as its service, a session from a Linux RustDesk 1.5.3 thr
 - **Also seen:**
   - On the loaded machine, sessions dropped at their start ("Failed to connect to connection manager"), the viewer
     trying again, until RustDesk's connection window process was up.
-  - Installed before its settings were written, the service registered once with RustDesk's public server, as in
-    trial 21.
+  - Installed before its settings were written, the service sent its id, uuid and public key once to RustDesk's
+    public server (which answered `UUID_MISMATCH`), as in trial 21.
 
 ## Trial 19: an ID server and relay in Go (v2, trial 3)
 
