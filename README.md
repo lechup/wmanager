@@ -110,6 +110,10 @@ On the computer everything lands in `C:\ProgramData\wmanager` (the payload, its 
 - Windows 11 doesn't let a script set the default browser for existing users; they get the Settings page once.
 - Requires Chocolatey 2.x (installed automatically).
 
+## Security
+
+Report a vulnerability privately, as [SECURITY.md](.github/SECURITY.md) says; not in a public issue.
+
 ## License
 
 GPL v3 (see [LICENSE](LICENSE) and [Architecture](docs/architecture.md#license)).
