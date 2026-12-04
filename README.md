@@ -112,7 +112,7 @@ On the computer everything lands in `C:\ProgramData\wmanager` (the payload, its 
 
 ## Security
 
-Report a vulnerability privately, as [SECURITY.md](.github/SECURITY.md) says; not in a public issue.
+Report a vulnerability privately, not in a public issue: see [SECURITY.md](.github/SECURITY.md).
 
 ## License
 
