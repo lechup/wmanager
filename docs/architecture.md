@@ -807,8 +807,9 @@ The fork of RustDesk for remote support (v2) stays under AGPL-3.0, its own licen
 to combine the two (section 13 of each). If `wmanager-server` takes code from `rustdesk-server` (also AGPL-3.0),
 AGPL's terms reach that combined server too: its source must be offered to the people who use it over the network,
 which the public repository does. One point is open: `rustdesk/hbb_common`, RustDesk's common code and the
-repository of `rendezvous.proto`, names no license ([v2](v2.md)). The libraries named in this design fit: libfido2 (BSD), and Omaha's
-`certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that doesn't fit.
+repository of `rendezvous.proto`, names no license ([v2](v2.md)). The libraries named in this design fit: libfido2
+(BSD), and Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that
+doesn't fit.
 
 ## Not in v1
 
