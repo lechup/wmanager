@@ -540,8 +540,8 @@ RustDesk as it is.
 
 - **Our own fork of RustDesk** (AGPL-3.0), under a name of its own: RustDesk's name and logo aren't ours to use. It
   lives in [lechup/wmanager-remote](https://github.com/lechup/wmanager-remote). The roles of its ID server and relay
-  move into `wmanager-server`. On the computer it runs next to the agent, which
-  installs it, updates it and sets it up, never with a secret on a command line.
+  move into `wmanager-server`. On the computer it runs next to the agent, which installs it, updates it and sets it
+  up, never with a secret on a command line.
 - **The viewer is a program from the release**, downloaded from GitHub and checked like `wmanager-sign`, with its
   updates checked against the release's signed `SHA256SUMS`. In the panel the technician picks a computer and clicks
   "Connect", and the panel opens the viewer by a link that carries only the computer's id. The viewer signs in with
@@ -806,7 +806,8 @@ wmanager needs no closed component.
 The fork of RustDesk for remote support (v2) stays under AGPL-3.0, its own license. GPL v3 and AGPL-3.0 allow a work
 to combine the two (section 13 of each). If `wmanager-server` takes code from `rustdesk-server` (also AGPL-3.0),
 AGPL's terms reach that combined server too: its source must be offered to the people who use it over the network,
-which the public repository does. The libraries named in this design fit: libfido2 (BSD), and Omaha's
+which the public repository does. One point is open: `rustdesk/hbb_common`, RustDesk's common code and the
+repository of `rendezvous.proto`, names no license ([v2](v2.md)). The libraries named in this design fit: libfido2 (BSD), and Omaha's
 `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that doesn't fit.
 
 ## Not in v1
