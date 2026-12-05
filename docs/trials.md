@@ -266,7 +266,8 @@ commit can be compared: the commit's time goes into OpenSSL, mozjpeg and RustDes
 - RustDesk's own Flutter engine for Windows, a prebuilt binary from its moving "main" release of 2024-12-01, which
   RustDesk's build takes unpinned. It is pinned here by its SHA-256.
 - Amyuni's virtual display driver (`usbmmidd_v2`, which RustDesk's packages carry prebuilt) and RustDesk's printer
-  driver, both left out. Trial 18's privacy mode needs the first.
+  driver, both left out. Trial 18's privacy mode needs the first (decided 2026-12-05: RustDesk's own open driver
+  instead, [v2](v2.md#trials-first)).
 
 `WindowInjection.dll` (privacy mode) is built from its source at RustDesk's commit.
 
@@ -303,9 +304,10 @@ official MSI installed as its service, a session from a Linux RustDesk 1.5.3 thr
 ## Trial 19: an ID server and relay in Go (v2, trial 3)
 
 On this computer, 2026-12-04: an ID server and relay written in Go for the trial (967 lines, on RustDesk's
-`rendezvous.proto`, kept outside the repositories while `hbb_common`'s license is open) carried sessions between two
-unmodified RustDesk 1.5.3 clients (its official .deb, Xvfb, a Docker network without internet access), every byte
-through the relay (9 MB in 2 minutes, the desktop shown, input working, end-to-end encryption on), none directly:
+`rendezvous.proto`; since 2026-12-05 in branch `trial/go-relay`, `tools/trials/relay`, under AGPL-3.0) carried
+sessions between two unmodified RustDesk 1.5.3 clients (its official .deb, Xvfb, a Docker network without internet
+access), every byte through the relay (9 MB in 2 minutes, the desktop shown, input working, end-to-end encryption
+on), none directly:
 
 - **Registration:**
   - The computer's part tests its NAT (21116, 21115) and registers its id, a uuid and its public key (`RegisterPk`):
@@ -382,7 +384,8 @@ Linux RustDesk 1.5.3 through trial 19's relay only:
   - All three are for the fork to cut.
 - **The signed-in user can read RustDesk's key pair and the password's hash.** The service copies them into the
   account's own settings, and per RustDesk's source the hash is encrypted with a key from `/etc/machine-id`, which
-  every user can read. How 42g keeps the session's password and the key from the account is open.
+  every user can read. How 42g keeps the session's password and the key from the account was open; decided
+  2026-12-05 ([v2](v2.md#trials-first)): in the root service only, built in 42g.
 
 ## What the trials decide
 
