@@ -572,11 +572,12 @@ RustDesk as it is.
   (see [People and their rights](#people-and-their-rights)). Control lets the technician do what the signed-in user
   can and answer a UAC prompt, so it can be as much as a single job.
 - **Privacy mode:** the technician works in the user's own Windows session while the computer's screen is black and
-  its keyboard and mouse are blocked (RustDesk has both). Since the person at the computer can't see what is done, it
-  is a right of its own in the `session` statement. The black screen shows who is working (the name the admin list or
-  the state gives the key that signed the session) and since when. The person at the computer can always end it:
-  RustDesk lets Ctrl+P through for that, and the black screen says so (decided 2026-12-05, [v2](v2.md)). On Windows
-  it is RustDesk's virtual display through its own open driver, RustDeskIddDriver.
+  its keyboard and mouse are blocked on the desktop (RustDesk has both; at the sign-in screen the person's keys still
+  reach Windows). Since the person at the computer can't see what is done, it is a right of its own in the `session`
+  statement. The black screen shows who is working (the name the admin list or the state gives the key that signed
+  the session) and since when. The person at the computer ends it with Ctrl+P, which RustDesk lets through and the
+  black screen names (decided 2026-12-05, [v2](v2.md#trials-first); at the lock and sign-in screens to check in a
+  trial). On Windows it is RustDesk's virtual display through its own open driver, RustDeskIddDriver.
 - **Logged:** each session (who, when, which computer, the files moved, privacy mode turned on) goes to the audit log
   and the SIEM export.
 
@@ -588,6 +589,8 @@ To design:
 - how long a session may wait to open and how long it may last;
 - what the person at the computer sees during a session without privacy mode;
 - whether `wmanager-server` takes code from `rustdesk-server` (see [License](#license)).
+
+Each of these is decided in [v2](v2.md#42-remote-support).
 
 ## Remote work
 
@@ -653,8 +656,10 @@ an administrator works from elsewhere on a computer given to them, as if sitting
     session if one changes (e.g. at a refresh of Group Policy): otherwise a prompt could appear on the computer's own
     screen. A UAC prompt is never sent.
 - **A black screen at the computer** for the whole session, with "Remote work: Anna, since 9:00", and its keyboard
-  and mouse blocked. Ctrl+Alt+Del at the computer, which Windows always lets through, is the way out: it ends the
-  remote work and locks the Windows session, so nobody at the computer types blind into it.
+  and mouse blocked. Ctrl+P at the computer, which the black screen names, is the way out: it ends the remote work
+  and locks the Windows session, so nobody at the computer types blind into it or sees the person's desktop (decided
+  2026-12-05, [v2](v2.md#trials-first): Ctrl+Alt+Del before, which in RustDesk's privacy mode opens Windows' security
+  screen on the remote side only).
 - **Logged:** each connection and its end, wrong second factors, the TOTP set up or reset, and every session ended
   by the rules above, in the audit log and the SIEM export.
 
@@ -672,6 +677,8 @@ To design:
 - replacing a lost key, viewer or TOTP;
 - a computer that sleeps (Wake-on-LAN is requirement 17);
 - sound and several screens.
+
+Each of these is decided in [v2](v2.md#43-remote-work).
 
 ## Updates
 
@@ -805,15 +812,19 @@ dependency must have an open-source license that fits GPL v3 (MIT, BSD, Apache 2
 wmanager needs no closed component.
 
 The fork of RustDesk for remote support (v2) stays under AGPL-3.0, its own license. GPL v3 and AGPL-3.0 allow a work
-to combine the two (section 13 of each). If `wmanager-server` takes code from `rustdesk-server` (also AGPL-3.0),
-AGPL's terms reach that combined server too: its source must be offered to the people who use it over the network,
-which the public repository does. `rustdesk/hbb_common`, RustDesk's common code and the repository of
-`rendezvous.proto`, names no license; it is taken as AGPL-3.0, as RustDesk and `rustdesk-server` carry it (decided
-2026-12-05, [v2](v2.md)). The fork ships no closed driver: privacy mode's virtual display is RustDeskIddDriver
-(MS-PL), a separate program the fork reaches through the driver's interface, not Amyuni's closed one, and the remote
-printer, whose driver RustDesk ships only as binaries, is cut. The libraries named in this design fit: libfido2
-(BSD), and Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that
-doesn't fit.
+to combine the two (section 13 of each). `wmanager-server` takes RustDesk's protocol definitions (the `.proto`
+files) for its ID server and relay ([v2](v2.md#42-remote-support)), so AGPL's terms reach that combined server too:
+its source must be offered to the people who use it over the network, which the public repository does.
+`rustdesk/hbb_common`, RustDesk's common code and the repository of `rendezvous.proto`, names no license; it is
+taken as AGPL-3.0, as RustDesk and `rustdesk-server`, both AGPL-3.0, carry it as a submodule (decided 2026-12-05,
+[v2](v2.md#trials-first)).
+
+The fork ships no closed driver. Privacy mode's virtual display is RustDeskIddDriver (MS-PL), not Amyuni's closed
+driver. MS-PL doesn't fit GPL v3 or AGPL-3.0 within one program, but the driver is a separate program the fork reaches
+only through its device interface, shipped beside it with its license and notices (an aggregate, section 5 of each).
+The remote printer, whose driver RustDesk ships only as binaries without a license, is cut. The libraries named in
+this design fit: libfido2 (BSD), and Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go
+modules and fail on one that doesn't fit.
 
 ## Not in v1
 
