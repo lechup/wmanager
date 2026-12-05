@@ -30,5 +30,5 @@ The clients' `key` option is the public key it prints. `docker/Dockerfile` needs
 (the commit RustDesk 1.5.3 names), unchanged; `pb/rendezvous.pb.go` is generated from it (`protoc-gen-go` v1.36.5,
 `protoc` v5.29.3, with `--go_opt=Mrendezvous.proto=relaytrial/pb`). `hbb_common`'s repository names no license;
 RustDesk and `rustdesk-server` carry it under AGPL-3.0, and it is taken as AGPL-3.0 here (decided 2026-12-05,
-[docs/v2.md](../../../docs/v2.md)). This directory as a whole is under AGPL-3.0, which GPL-3.0's section 13 allows
-to be combined with the rest of wmanager.
+[docs/v2.md](../../../docs/v2.md)). This directory as a whole is under AGPL-3.0 (its text in `LICENSE`), which GPL-3.0's
+section 13 allows to be combined with the rest of wmanager.
