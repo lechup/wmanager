@@ -575,7 +575,8 @@ RustDesk as it is.
   its keyboard and mouse are blocked (RustDesk has both). Since the person at the computer can't see what is done, it
   is a right of its own in the `session` statement. The black screen shows who is working (the name the admin list or
   the state gives the key that signed the session) and since when. The person at the computer can always end it:
-  RustDesk lets Ctrl+P through for that, and the fork keeps such a way out, tested on a virtual machine.
+  RustDesk lets Ctrl+P through for that, and the black screen says so (decided 2026-12-05, [v2](v2.md)). On Windows
+  it is RustDesk's virtual display through its own open driver, RustDeskIddDriver.
 - **Logged:** each session (who, when, which computer, the files moved, privacy mode turned on) goes to the audit log
   and the SIEM export.
 
@@ -806,8 +807,11 @@ wmanager needs no closed component.
 The fork of RustDesk for remote support (v2) stays under AGPL-3.0, its own license. GPL v3 and AGPL-3.0 allow a work
 to combine the two (section 13 of each). If `wmanager-server` takes code from `rustdesk-server` (also AGPL-3.0),
 AGPL's terms reach that combined server too: its source must be offered to the people who use it over the network,
-which the public repository does. One point is open: `rustdesk/hbb_common`, RustDesk's common code and the
-repository of `rendezvous.proto`, names no license ([v2](v2.md)). The libraries named in this design fit: libfido2
+which the public repository does. `rustdesk/hbb_common`, RustDesk's common code and the repository of
+`rendezvous.proto`, names no license; it is taken as AGPL-3.0, as RustDesk and `rustdesk-server` carry it (decided
+2026-12-05, [v2](v2.md)). The fork ships no closed driver: privacy mode's virtual display is RustDeskIddDriver
+(MS-PL), a separate program the fork reaches through the driver's interface, not Amyuni's closed one, and the remote
+printer, whose driver RustDesk ships only as binaries, is cut. The libraries named in this design fit: libfido2
 (BSD), and Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that
 doesn't fit.
 
