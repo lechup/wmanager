@@ -4,6 +4,12 @@
  "ask.name.default": "This computer's name [%s]:",
  "ask.server": "The server's address (e.g. wm.example.com):",
  "ask.token": "The enrollment token:",
+ "bitlocker.held": "%s %s: on the server",
+ "bitlocker.missing": "%s %s: NOT on the server",
+ "bitlocker.none": "No fixed drive has a BitLocker recovery password.",
+ "bitlocker.notread": "The BitLocker recovery keys couldn't be read: %s",
+ "bitlocker.notsent": "The BitLocker recovery keys couldn't be given to the server: %s",
+ "bitlocker.unread": "%s: its recovery keys couldn't be read (a locked drive?); the server keeps what it had of it.",
  "enroll.aborted": "Nothing has been enrolled.",
  "enroll.checked": "The fingerprint matches. The company's administrators:",
  "enroll.company": "The server %s says the token is for the company %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Nothing was removed.",
  "uninstall.confirm": "Remove wmanager-agent from this computer: its service, its key and its folder? It will have to be enrolled again. Type %s to remove it:",
  "uninstall.done": "Removed. Remove the computer on the company's page too.",
- "usage": "Usage: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server address] [-lang code]",
+ "usage": "Usage: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server address] [-lang code]",
  "word.y": "y",
  "word.yes": "yes"
 }

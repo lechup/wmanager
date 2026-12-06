@@ -4,6 +4,12 @@
  "ask.name.default": "Nazwa tego komputera [%s]:",
  "ask.server": "Adres serwera (np. wm.example.com):",
  "ask.token": "Token rejestracji:",
+ "bitlocker.held": "%s %s: na serwerze",
+ "bitlocker.missing": "%s %s: NIE MA na serwerze",
+ "bitlocker.none": "Żaden dysk stały nie ma hasła odzyskiwania BitLockera.",
+ "bitlocker.notread": "Nie udało się odczytać kluczy odzyskiwania BitLockera: %s",
+ "bitlocker.notsent": "Nie udało się przekazać serwerowi kluczy odzyskiwania BitLockera: %s",
+ "bitlocker.unread": "%s: nie udało się odczytać jego kluczy odzyskiwania (dysk zablokowany?); serwer zachowuje to, co miał.",
  "enroll.aborted": "Nic nie zostało zarejestrowane.",
  "enroll.checked": "Odcisk pasuje. Administratorzy firmy:",
  "enroll.company": "Serwer %s podaje, że token jest dla firmy %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Nic nie zostało usunięte.",
  "uninstall.confirm": "Usunąć wmanager-agent z tego komputera: usługę, klucz i folder? Trzeba go będzie zarejestrować ponownie. Wpisz %s, aby usunąć:",
  "uninstall.done": "Usunięto. Usuń też komputer na stronie firmy.",
- "usage": "Użycie: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adres] [-lang kod]",
+ "usage": "Użycie: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adres] [-lang kod]",
  "word.y": "t",
  "word.yes": "tak"
 }

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -107,6 +108,8 @@ func run(c *console.Console, cmd, server string, withSecrets bool) int {
 			name = id.Name
 		}
 		return provisionCmd(c, dir, name)
+	case "bitlocker-keys":
+		return bitlockerKeys(c, dir)
 	case "isolation off":
 		return isolationOff(c)
 	case "isolation status", "isolation ":
@@ -375,6 +378,51 @@ func isolationStatus(c *console.Console) int {
 
 // isolationOff lifts the computer's isolation, for an administrator at it: the way out when the server can't (gone,
 // or not to be trusted) (decided 2026-11-30).
+// bitlockerKeys gives the server the recovery passwords of the computer's fixed drives now (v1.2, requirement 27), as
+// the service does by itself, and says which ones the server holds: their ids, never a password.
+func bitlockerKeys(c *console.Console, dir string) int {
+	if !elevated(c) {
+		return 1
+	}
+	a, err := winagent.LoadAgent(dir)
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	readAt := time.Now() // before the read: the server takes no set read before the one it took last
+	keys, unread, err := winagent.ReadBitLockerKeys(ctx)
+	if err != nil {
+		c.Say("bitlocker.notread", err.Error())
+		return 1
+	}
+	held, err := a.Client.SendBitLockerKeys(ctx, keys, unread, readAt)
+	if err != nil {
+		c.Say("bitlocker.notsent", err.Error())
+		return 1
+	}
+	if len(keys) == 0 && len(unread) == 0 {
+		c.Say("bitlocker.none")
+	}
+	missing := false
+	for _, k := range keys {
+		if slices.Contains(held, k.Protector) {
+			c.Say("bitlocker.held", k.Drive, k.Protector)
+		} else {
+			c.Say("bitlocker.missing", k.Drive, k.Protector)
+			missing = true
+		}
+	}
+	for _, d := range unread {
+		c.Say("bitlocker.unread", d)
+	}
+	if missing {
+		return 1
+	}
+	return 0
+}
+
 func isolationOff(c *console.Console) int {
 	if !elevated(c) {
 		return 1

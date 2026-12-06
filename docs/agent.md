@@ -328,6 +328,15 @@ administrators sees a password on the computer's page (a form, POST), the showin
 (`bitlocker.key_shown`, with the computer, the drive and the id). Neither the request's body nor a password is ever
 logged.
 
+The agent (`agent/internal/agent/bitlocker.go`, `agent/internal/winagent/bitlocker*.go`) reads the keys with Windows
+PowerShell through WMI's `Win32_EncryptableVolume` (`GetKeyProtectors` of kind 3, `GetKeyProtectorNumericalPassword`),
+on its output only, which nothing logs; an error names a drive, never a password. The service reads them once after
+it starts and every 5 minutes (`agent.BitLockerEvery`), and gives them when they aren't those given last, or when its
+poll says the server lacks one; a set the server refuses (400) isn't given again until it changes, one that couldn't
+be given is given at the next read. `wmanager-agent bitlocker-keys`, as an administrator, does the same at once and
+prints each key's drive and id and whether the server holds it (exit code 1 when one isn't), never a password: the
+key change (27b) runs it. The reading tried on the test machine's Windows 11 (2026-12-07): no key, then one added.
+
 ## Fetching the secrets' values
 
 ```
@@ -693,6 +702,7 @@ the service:
 ```
 wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 wmanager-agent status        what the computer is enrolled as, and the service's state
+wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
 wmanager-agent uninstall     remove the service, the computer's key and the agent's folder
 ```
 

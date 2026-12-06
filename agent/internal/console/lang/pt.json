@@ -4,6 +4,12 @@
  "ask.name.default": "Nome deste computador [%s]:",
  "ask.server": "Endereço do servidor (p. ex. wm.example.com):",
  "ask.token": "Token de registo:",
+ "bitlocker.held": "%s %s: no servidor",
+ "bitlocker.missing": "%s %s: NÃO está no servidor",
+ "bitlocker.none": "Nenhuma unidade fixa tem palavra-passe de recuperação do BitLocker.",
+ "bitlocker.notread": "Não foi possível ler as chaves de recuperação do BitLocker: %s",
+ "bitlocker.notsent": "Não foi possível dar ao servidor as chaves de recuperação do BitLocker: %s",
+ "bitlocker.unread": "%s: não foi possível ler as suas chaves de recuperação (unidade bloqueada?); o servidor mantém o que tinha dela.",
  "enroll.aborted": "Nada foi registado.",
  "enroll.checked": "A impressão digital corresponde. Os administradores da empresa:",
  "enroll.company": "O servidor %s diz que o token é para a empresa %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Nada foi removido.",
  "uninstall.confirm": "Remover o wmanager-agent deste computador: o seu serviço, a sua chave e a sua pasta? Terá de ser registado de novo. Escreva %s para o remover:",
  "uninstall.done": "Removido. Remova também o computador na página da empresa.",
- "usage": "Utilização: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server endereço] [-lang código]",
+ "usage": "Utilização: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server endereço] [-lang código]",
  "word.y": "s",
  "word.yes": "sim"
 }

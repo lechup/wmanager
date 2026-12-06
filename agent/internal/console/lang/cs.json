@@ -4,6 +4,12 @@
  "ask.name.default": "Název tohoto počítače [%s]:",
  "ask.server": "Adresa serveru (např. wm.example.com):",
  "ask.token": "Registrační token:",
+ "bitlocker.held": "%s %s: na serveru",
+ "bitlocker.missing": "%s %s: NENÍ na serveru",
+ "bitlocker.none": "Žádná pevná jednotka nemá obnovovací heslo BitLockeru.",
+ "bitlocker.notread": "Obnovovací klíče BitLockeru se nepodařilo přečíst: %s",
+ "bitlocker.notsent": "Obnovovací klíče BitLockeru se nepodařilo předat serveru: %s",
+ "bitlocker.unread": "%s: jeho obnovovací klíče se nepodařilo přečíst (uzamčená jednotka?); server si ponechá, co o ní měl.",
  "enroll.aborted": "Nic nebylo zaregistrováno.",
  "enroll.checked": "Otisk odpovídá. Správci firmy:",
  "enroll.company": "Server %s uvádí, že token je pro firmu %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Nic nebylo odebráno.",
  "uninstall.confirm": "Odebrat wmanager-agent z tohoto počítače: jeho službu, klíč a složku? Bude nutné ho znovu zaregistrovat. Zadejte %s pro odebrání:",
  "uninstall.done": "Odebráno. Odeberte počítač i na stránce firmy.",
- "usage": "Použití: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adresa] [-lang kód]",
+ "usage": "Použití: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adresa] [-lang kód]",
  "word.y": "a",
  "word.yes": "ano"
 }
