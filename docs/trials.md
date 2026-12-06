@@ -1,8 +1,9 @@
 # Trials
 
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
-> [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16) and of v2 (trials 17 to 21,
-> [v2](v2.md#trials-first)). Each says what was tried, how, and what it showed.
+> [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
+> and 28, [v2](v2.md#trials-first)) and of v1.2 (trials 22 to 26,
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -387,6 +388,149 @@ Linux RustDesk 1.5.3 through trial 19's relay only:
   every user can read. How 42g keeps the session's password and the key from the account was open; decided
   2026-12-05 ([v2](v2.md#trials-first)): in the root service only, built in 42g.
 
+## Trial 22: BitLocker turned on, its keys and their change (v1.2)
+
+On the test machine (Windows 11 Pro, build 26300, Polish, swtpm, Secure Boot), 2026-12-05, from PowerShell as an
+administrator and WMI's `Win32_EncryptableVolume`, as the agent and the `bitlocker` item would:
+
+- **Windows had encrypted the drive by itself:** device encryption, never set up by anyone (a local account), XTS-AES
+  128, 85% done, protection off and no protector at all (its key in the clear on the drive, "waiting for
+  activation"). So the case "encrypted before with another method" is a fresh Windows 11 24H2 and later, not only an
+  older laptop: the item meets it on most computers.
+- **Changing it to XTS-AES 256:** `Disable-BitLocker` decrypted 28 GB of used space in about 10 minutes; a recovery
+  password **added to the decrypted drive** stays there with protection off (WMI reads it), so the key can reach the
+  server before anything is encrypted; then `Enable-BitLocker -EncryptionMethod XtsAes256 -UsedSpaceOnly
+  -TpmProtector -SkipHardwareTest` kept it, added the TPM, asked for no restart, and encrypted in about 17 minutes.
+  **Protection shows off until the encryption ends**, then on.
+- **Restarts** with the TPM only go on unattended, to Windows' sign-in.
+- **The key change** (`bitlocker-new-key`): a new recovery password added and the older removed, by their ids,
+  also during the encryption.
+- **An external key** (a `.bek` file on a stick) is refused on the system drive by `Add-BitLockerKeyProtector`
+  ("value out of range") but added by `manage-bde -protectors -add C: -rk`: such copies exist, and the lock removes
+  them (trial 23).
+
+## Trial 23: the lost computer's lock (v1.2)
+
+On the same machine, the lock's order from [v1.2](v1.2.md#30-a-lost-computer), after the message set as Group
+Policy does (`RecoveryKeyMessageSource` 2 and `RecoveryKeyMessage` under `HKLM\SOFTWARE\Policies\Microsoft\FVE`), a
+second recovery password and an external key there as the copies:
+
+- **The order works:** a new recovery password added, the other one and the external key removed, then
+  `manage-bde -forcerecovery C:` (exit code 0) removed the TPM protector: "only a recovery password or recovery key
+  can unlock volume C:". Protection stayed on.
+- **The recovery screen** after the restart showed the new key's id, and under it the message, with Polish
+  (`Zażółć gęślą jaźń ŁÓŚ`) and Romanian (`ăâîșț ĂÂÎȘȚ`) letters drawn right. No hint where a copy is, as there is
+  none left.
+- **The recovery screen turns the computer off** after about a minute without a key pressed (each key starts the
+  minute again). Good for a lost laptop's battery; whoever types the key starts within that minute.
+- **The 48 digits and Enter** start Windows (the screen adds the dashes). Windows doesn't put the TPM protector
+  back: the next start asks again. A second `-forcerecovery` then changes nothing and ends with exit code 0, so the
+  agent can repeat it at each start.
+- **Found:** the TPM protector added back and the recovery password changed: the next restart is unattended again.
+- **Suspended BitLocker** (`Suspend-BitLocker -RebootCount 0`, as a firmware update does): `-forcerecovery` is
+  **refused** ("BitLocker protection must be turned on to force a recovery", exit code -1), the TPM protector stays
+  and Windows starts as before. The agent resumes protection first, as designed, and checks the exit code.
+
+## Trial 24: Windows' MDM wipe (v1.2)
+
+On the same machine, `MDM_RemoteWipe.doWipeProtectedMethod` through WMI (`root\cimv2\mdm\dmmap`), called as SYSTEM
+from a scheduled task, without Intune or any enrolment, after the wipe's order from v1.2 (the recovery passwords
+removed, the TPM protector left):
+
+- **It works:** Windows restarted about 30 seconds after the call, into its recovery environment, which opened the
+  drive with the TPM alone; "resetting this PC" ran (about 90 minutes on the loaded host for the 80 GB drive, as the
+  protected wipe cleans it), then Windows was set up again, up to the first screen of its setup (the country).
+- **BitLocker wasn't suspended** before the restart (polled every 6 seconds up to it): until the reset reformats
+  the drive only that computer's TPM opens it. After it the system partition is plain NTFS: BitLocker off, nothing
+  of the old Windows (the agent gone with it).
+- **It asks to clear the TPM:** after the reset, before Windows' setup, the firmware asked "A configuration change
+  was requested to clear this computer's TPM ... Press F12 to clear the TPM, Press ESC to reject" and waited (more
+  than 3 minutes, on OVMF) for a person. F12 went on (Esc wasn't tried); computers' own firmware may ask the same.
+- **Without the recovery environment** (`reagentc /disable`) the call fails after 17 seconds ("a general error"),
+  and nothing changes: the agent sees the error and takes the fallback (trial 23 showed a drive with only an unknown
+  recovery password stops at the recovery screen). `reagentc /enable` put the environment back on this machine, so
+  the agent tries that first.
+- **Without BitLocker** (the drive decrypted): `-forcerecovery` is refused ("no recovery methods exist", as it is
+  whenever the drive has no recovery password), and the MDM wipe starts the reset as with it (seen up to 8%).
+
+## Trial 25: Windows Home (v1.2)
+
+On the second test machine (Windows 11 Home, build 26300, `EditionID` Core, swtpm), 2026-12-06:
+
+- **Device encryption** was on by itself, as on Pro: XTS-AES 128, the used space encrypted, protection off, no
+  protector.
+- **Its keys can be made:** a recovery password added, then the TPM protector, then `Resume-BitLocker`: protection
+  on. Home can't turn BitLocker on, but it can give device encryption a key the server holds and switch its
+  protection on.
+- **No lock:** `-forcerecovery` fails ("This version of Windows doesn't support this feature of BitLocker", error
+  `0x8031005A`), and so does removing the TPM protector by PowerShell or WMI: Windows still starts by itself.
+- **The MDM wipe works on Home:** `MDM_RemoteWipe` is there with all its methods, and `doWipeProtectedMethod`
+  started "resetting this PC" (seen up to 11%), although Microsoft's documentation lists the wipe for Pro,
+  Enterprise and Education only.
+
+## Trial 26: security events (v1.2)
+
+On the first test machine (Windows 11 Pro), Windows' audit as it comes (no policy set), 2026-12-05:
+
+- **Logged without changing the audit:** Logon (success and failure), Security Group Management and User Account
+  Management (success). The audit's subcategories have translated names: `auditpol` by their GUIDs.
+- **A change of the local Administrators:** 4732 and 4733 with the group's SID `S-1-5-32-544` (its name translated,
+  "Administratorzy"), the member's SID (its name `-` for a local account) and who did it.
+- **Failed sign-ins (4625):** the account, the kind of sign-in (2 at the screen, 3 over the network, 8 for OpenSSH's
+  passwords), the reason (`0xc000006a` a wrong password, `0xc0000064` no such account) and the process. **A wrong
+  Windows Hello PIN** at the lock screen is a 4625 too (kind 2, as a wrong password), with
+  `HelloForBusiness/Operational` 7001 beside it. The address is empty for local and OpenSSH sign-ins (OpenSSH's own
+  log, `OpenSSH/Operational`, has it).
+- **A new service (7045** in the System log): its name, program and account; its kind and start are translated text.
+- **A USB drive:** `Microsoft-Windows-Partition/Diagnostic` 1006, on by default: bus 7 (USB), maker, model, serial,
+  size, and the device's id (`USB\VID_…&PID_…\serial`); taken out, another 1006 with size 0.
+- **The Security log** holds 20 MB, overwritten in a circle; every SSH session adds 4648s, noise to leave out.
+
+## Trial 27: RustDeskIddDriver built from its source (v2, trial 7)
+
+On CI and the test machine (Windows 11 Pro, build 26300, Secure Boot on), 2026-12-06, the fork's branch
+`trial/idd` (lechup/wmanager-remote, `147267c80` and `0210f93fe`):
+
+- **The build:** RustDeskIddDriver at `1eac3d2`, with the WDK 10.0.26100 on GitHub's Windows runner; it needs the
+  64-bit MSBuild (the 32-bit one fails on `x86\InfVerif.dll`, which is also why the driver's own CI fails). Two
+  builds gave the same unsigned files (`.dll`, `.inf`, license); the catalog and the signatures carry a time.
+- **Signing:** a throwaway self-signed certificate, made in the job, its key never leaving it. On the test machine
+  with Secure Boot on, that certificate in the machine's Root and TrustedPublisher stores was enough: `pnputil`
+  added the package with no prompt, and the device ("RustDeskIddDriver Device") ran. No test signing, no Microsoft
+  signature: it is a user-mode driver.
+- **A fix in the fork:** with `IDD_IMPL` switched to RustDesk's driver, privacy mode 2 first failed ("create_device
+  method not found"): RustDesk's release build limits the DLL search to System32 and added directories, not the
+  program's own, and opened `dylib_virtual_display.dll` by its bare name (error 126). Upstream never reaches that path,
+  as its packages use Amyuni's driver. Opened by its full path, it works (`0210f93fe`).
+- **Privacy mode 2 on it:** the computer's screen black, the technician seeing and using the desktop; in the one
+  session tried, it held through the first switch of displays, which dropped sessions with Amyuni's driver (trial 18,
+  where it came and went).
+- **Ctrl+P at the lock screen** (privacy mode on, Windows locked): privacy mode ended ("Peer exit"), the lock screen
+  showed at the computer and the technician's, the session going on.
+- **The sign-in screen after a sign-out:** signing out ended the session, which the viewer opened again by itself
+  without privacy mode, and privacy mode 2 couldn't be turned on there ("Failed ChangeDisplaySettingsEx", -1, on the
+  test machine's basic display adapter). So there the person at the computer saw what the technician did. (Trial
+  18's black sign-in screen was the locked session's.)
+- **Also seen:** installed before its settings, the service asked RustDesk's public server first (as in trials 18
+  and 21); `--silent-install` over an installed copy left no service (`--install-service` made it again); the
+  connection window started minimized in these sessions, with either engine (trial 28).
+
+## Trial 28: Flutter's own engine (v2, trial 8)
+
+On the same machine, 2026-12-06, the fork's branch `trial/flutter-engine` (`ee0ad93d4`): the Windows build with
+Flutter's own 3.24.5 engine instead of RustDesk's (whose one change, `ClearCurrent()` to `MakeCurrent()` in
+`flutter_windows_engine.cc`, works around a crash on closing windows of `desktop_multi_window`, flutter/flutter#155685,
+still open):
+
+- **As the viewer**, to a Linux RustDesk through trial 19's relay: sessions and file transfer windows work. 40
+  times a session window opened into the running main window and closed (Alt+F4), every other time with a file
+  transfer window opened after it and closed while the session window was open (60 windows in all): the main
+  process lived on, no crash in the Application log (event 1000).
+- **As the computer's part:** five sessions in (six connections), no crash.
+- **What it doesn't show:** the test machine has no GPU (Microsoft's basic display adapter), where the crash RustDesk
+  patched may not happen, and RustDesk's engine wasn't put through the same cycles there. The engine is to be
+  checked on a computer with a GPU before RustDesk's is dropped.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
@@ -394,4 +538,11 @@ Linux RustDesk 1.5.3 through trial 19's relay only:
   fallback without a TPM.
 - **The release certificate:** SmartScreen blocks a downloaded installer without reputation, so the proposal (a
   publicly trusted certificate) stands; asked before stage 3.
+- **v1.2 (trials 22 to 26):** the design stands, with BitLocker's lock in the agent's order (protection resumed and
+  the exit code checked, as a suspended drive refuses it) and the wipe trying `reagentc /enable` before its fallback.
+  Changed after them (decided 2026-12-06, [v1.2](v1.2.md)): on Windows Home the `bitlocker` item finishes device
+  encryption with a key on the server, a lock is a shutdown at each start, and the wipe is done as on Pro.
+- **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
+  computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
+  is to be checked on a computer with a GPU before RustDesk's engine is dropped.
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
