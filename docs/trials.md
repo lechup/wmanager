@@ -445,7 +445,7 @@ removed, the TPM protector left):
   of the old Windows (the agent gone with it).
 - **It asks to clear the TPM:** after the reset, before Windows' setup, the firmware asked "A configuration change
   was requested to clear this computer's TPM ... Press F12 to clear the TPM, Press ESC to reject" and waited (more
-  than 3 minutes, on OVMF) for a person. Either key goes on; computers' own firmware may ask the same.
+  than 3 minutes, on OVMF) for a person. F12 went on (Esc wasn't tried); computers' own firmware may ask the same.
 - **Without the recovery environment** (`reagentc /disable`) the call fails after 17 seconds ("a general error"),
   and nothing changes: the agent sees the error and takes the fallback (trial 23 showed a drive with only an unknown
   recovery password stops at the recovery screen). `reagentc /enable` put the environment back on this machine, so
@@ -470,7 +470,7 @@ On the second test machine (Windows 11 Home, build 26300, `EditionID` Core, swtp
 
 ## Trial 26: security events (v1.2)
 
-On the same machine, Windows' audit as it comes (no policy set), 2026-12-05:
+On the first test machine (Windows 11 Pro), Windows' audit as it comes (no policy set), 2026-12-05:
 
 - **Logged without changing the audit:** Logon (success and failure), Security Group Management and User Account
   Management (success). The audit's subcategories have translated names: `auditpol` by their GUIDs.
@@ -499,16 +499,18 @@ On CI and the test machine (Windows 11 Pro, build 26300, Secure Boot on), 2026-1
   added the package with no prompt, and the device ("RustDeskIddDriver Device") ran. No test signing, no Microsoft
   signature: it is a user-mode driver.
 - **A fix in the fork:** with `IDD_IMPL` switched to RustDesk's driver, privacy mode 2 first failed ("create_device
-  method not found"): RustDesk's release build limits the DLL search to System32 and opened
-  `dylib_virtual_display.dll` by its bare name (error 126). Upstream never reaches that path, as its packages use
-  Amyuni's driver. Opened by its full path, it works (`0210f93fe`).
-- **Privacy mode 2 on it:** the computer's screen black, the technician seeing and using the desktop; the session
-  held through the first switch of displays, which dropped it with Amyuni's driver (trial 18).
+  method not found"): RustDesk's release build limits the DLL search to System32 and added directories, not the
+  program's own, and opened `dylib_virtual_display.dll` by its bare name (error 126). Upstream never reaches that path,
+  as its packages use Amyuni's driver. Opened by its full path, it works (`0210f93fe`).
+- **Privacy mode 2 on it:** the computer's screen black, the technician seeing and using the desktop; in the one
+  session tried, it held through the first switch of displays, which dropped sessions with Amyuni's driver (trial 18,
+  where it came and went).
 - **Ctrl+P at the lock screen** (privacy mode on, Windows locked): privacy mode ended ("Peer exit"), the lock screen
   showed at the computer and the technician's, the session going on.
-- **The sign-in screen:** signing out ended the session, which the viewer opened again by itself without privacy
-  mode; and privacy mode can't be turned on there ("Failed ChangeDisplaySettingsEx", -1). So at the sign-in screen
-  the person at the computer sees what the technician does.
+- **The sign-in screen after a sign-out:** signing out ended the session, which the viewer opened again by itself
+  without privacy mode, and privacy mode 2 couldn't be turned on there ("Failed ChangeDisplaySettingsEx", -1, on the
+  test machine's basic display adapter). So there the person at the computer saw what the technician did. (Trial
+  18's black sign-in screen was the locked session's.)
 - **Also seen:** installed before its settings, the service asked RustDesk's public server first (as in trials 18
   and 21); `--silent-install` over an installed copy left no service (`--install-service` made it again); the
   connection window started minimized in these sessions, with either engine (trial 28).
@@ -522,12 +524,12 @@ still open):
 
 - **As the viewer**, to a Linux RustDesk through trial 19's relay: sessions and file transfer windows work. 40
   times a session window opened into the running main window and closed (Alt+F4), every other time with a file
-  transfer window too, one closed while the other was open: the main process lived on, no crash in the Application
-  log (event 1000).
-- **As the computer's part:** six sessions in, no crash.
+  transfer window opened after it and closed while the session window was open (60 windows in all): the main
+  process lived on, no crash in the Application log (event 1000).
+- **As the computer's part:** five sessions in (six connections), no crash.
 - **What it doesn't show:** the test machine has no GPU (Microsoft's basic display adapter), where the crash RustDesk
-  patched may not happen; RustDesk's engine (trial 27's build) behaved the same there. The engine is to be checked
-  on a computer with a GPU before RustDesk's is dropped.
+  patched may not happen, and RustDesk's engine wasn't put through the same cycles there. The engine is to be
+  checked on a computer with a GPU before RustDesk's is dropped.
 
 ## What the trials decide
 
@@ -541,6 +543,6 @@ still open):
   Changed after them (decided 2026-12-06, [v1.2](v1.2.md)): on Windows Home the `bitlocker` item finishes device
   encryption with a key on the server, a lock is a shutdown at each start, and the wipe is done as on Pro.
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
-  computer trusts, stands for 42a, with the fork's fix; Flutter's own engine stands until a computer with a GPU says
-  otherwise.
+  computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
+  is to be checked on a computer with a GPU before RustDesk's engine is dropped.
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.

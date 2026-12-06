@@ -821,9 +821,9 @@ taken as AGPL-3.0, as RustDesk and `rustdesk-server`, both AGPL-3.0, carry it as
 
 The fork ships no closed driver. Privacy mode's virtual display is RustDeskIddDriver (MS-PL), not Amyuni's closed
 driver. MS-PL doesn't fit GPL v3 or AGPL-3.0 within one program, but the driver is a separate program the fork reaches
-only through its device interface, shipped beside it with its license and notices (an aggregate, section 5 of each).
-The parts of its controller (`IddController.c`) taken from Microsoft's MS-PL samples, compiled into one library with
-AGPL code, are rewritten in 42a (decided 2026-12-06, [v2](v2.md#trials-first)). The remote printer, whose driver
+only through its device interface, shipped beside it with its license and notices (an aggregate, section 5 of each). The
+parts of the fork's controller of it (`IddController.c`) taken from Microsoft's MS-PL samples, compiled into one library
+with AGPL code, are rewritten in 42a (decided 2026-12-06, [v2](v2.md#trials-first)). The remote printer, whose driver
 RustDesk ships only as binaries without a license, is cut. The libraries named in this design fit: libfido2 (BSD), and
 Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that doesn't fit.
 
