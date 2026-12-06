@@ -116,9 +116,6 @@ Describe 'Get-WmInventory' {
         if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
             function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
         }
-        if (-not (Get-Command Invoke-CimMethod -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
-            function global:Invoke-CimMethod { param($InputObject, $MethodName, $Arguments) }
-        }
         Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_EncryptableVolume' } {
             [pscustomobject]@{ DriveLetter = 'D:'; VolumeType = 1; ProtectionStatus = 0; ConversionStatus = 0 }
             [pscustomobject]@{ DriveLetter = 'C:'; VolumeType = 0; ProtectionStatus = 1; ConversionStatus = 1 }
@@ -126,17 +123,17 @@ Describe 'Get-WmInventory' {
             [pscustomobject]@{ DriveLetter = 'F:'; VolumeType = 2; ProtectionStatus = 1; ConversionStatus = 1 }   # a stick: left out
             [pscustomobject]@{ DriveLetter = 'E:'; VolumeType = 1; ProtectionStatus = 2; ConversionStatus = 1 }   # locked
         }
-        Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetEncryptionMethod' } {
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetEncryptionMethod' } {
             [pscustomobject]@{ ReturnValue = 0; EncryptionMethod = $(if ($InputObject.DriveLetter -eq 'C:') { 7 } else { 0 }) }
         }
-        Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectors' } {
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectors' } {
             if ($InputObject.DriveLetter -eq 'E:') { return [pscustomobject]@{ ReturnValue = [uint32]2150694912; VolumeKeyProtectorID = $null } }
             [pscustomobject]@{ ReturnValue = 0; VolumeKeyProtectorID = $(if ($InputObject.DriveLetter -eq 'C:') { @('{TPM}', '{RP}') } else { $null }) }
         }
-        Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorType' } {
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorType' } {
             [pscustomobject]@{ ReturnValue = 0; KeyProtectorType = $(if ($Arguments.VolumeKeyProtectorID -eq '{TPM}') { 1 } else { 3 }) }
         }
-        Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } { throw 'the inventory must not read a key' }
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } { throw 'the inventory must not read a key' }
         Mock Get-WmLastUser { 'jan' }
         $r = Get-WmInventory
         $r.errors.Contains('bitlocker') | Should -BeFalse
@@ -148,7 +145,7 @@ Describe 'Get-WmInventory' {
         $r.inventory.bitlocker['C:'].protectors['{TPM}'] | Should -Be 'tpm'
         $r.inventory.bitlocker['D:'].protection | Should -Be 'off'
         $r.inventory.bitlocker['D:'].protectors.Count | Should -Be 0
-        Should -Invoke Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } -Times 0
+        Should -Invoke Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } -Times 0
     }
 
     It 'reports Windows'' activation and the computer''s certificates, by thumbprint, with their expiry' {

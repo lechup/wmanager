@@ -49,6 +49,12 @@ function ConvertTo-WmBitLockerDrive {
     }
 }
 
+# A WMI method of an object, as Invoke-CimMethod calls it (a function of its own, for the tests to stand in for)
+function Invoke-WmCimMethod {
+    param($InputObject, [string]$MethodName, [hashtable]$Arguments = @{})
+    Invoke-CimMethod -InputObject $InputObject -MethodName $MethodName -Arguments $Arguments
+}
+
 # One value: $null when it can't be read, so the rest of its section still gets reported
 function Get-WmInventoryValue {
     param([scriptblock]$Body)
@@ -280,7 +286,7 @@ function Get-WmInventory {
         # A method that fails (a locked drive) returns its error code rather than throwing: an error of that drive
         $call = {
             param($Volume, [string]$Method, [hashtable]$Arguments = @{})
-            $r = Invoke-CimMethod -InputObject $Volume -MethodName $Method -Arguments $Arguments
+            $r = Invoke-WmCimMethod -InputObject $Volume -MethodName $Method -Arguments $Arguments
             if ($r.ReturnValue -ne 0) { throw ('{0}: 0x{1:X8}' -f $Method, [uint32]$r.ReturnValue) }
             $r
         }
