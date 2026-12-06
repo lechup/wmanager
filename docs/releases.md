@@ -104,19 +104,20 @@ set.
 
 ### The first release signed for good
 
-Step by step; only the certificate's SHA-256 leaves the maintainer's computer. Tried on 2026-12-03 with a throwaway
-key: the certificate made as above with a passphrase, a release built from `main` and signed (the passphrase typed
-at the prompt), `checkrelease` and the `openssl ... | sha256sum` above giving the same SHA-256, the programs'
-Authenticode signatures valid.
+v1.2, not v1.1: decided 2026-12-06, as no company uses wmanager yet, v1.1 isn't released on its own (its features go out
+with v1.2), and the key is made when v1.2 is ready. Step by step; only the certificate's SHA-256 leaves the maintainer's
+computer. Tried on 2026-12-03 with a throwaway key: the certificate made as above with a passphrase, a release built
+from `main` and signed (the passphrase typed at the prompt), `checkrelease` and the `openssl ... | sha256sum` above
+giving the same SHA-256, the programs' Authenticode signatures valid.
 
 1. **The key**, on the maintainer's own computer: the certificate as above. Keep `key.pem` and its passphrase apart
    (the passphrase in a password manager), and a copy of both offline: a key lost is a new release key ([A new
    release key](#a-new-release-key)), and the computers follow only once their administrators sign it.
 2. **Its SHA-256** goes into a pull request, merged before the tag: `ReleaseCert` in
    `sign/internal/app/update.go`, and the SHA-256 written here (for "none yet") and in the README.
-3. **The tag** on `main`, after that merge: `git tag v1.1.0 && git push origin v1.1.0`; the `release` workflow
+3. **The tag** on `main`, after that merge: `git tag v1.2.0 && git push origin v1.2.0`; the `release` workflow
    makes the draft.
-4. **Signing**: `WMANAGER_RELEASE_CERT=... WMANAGER_RELEASE_KEY=... tools/sign-release.sh v1.1.0` (as in
+4. **Signing**: `WMANAGER_RELEASE_CERT=... WMANAGER_RELEASE_KEY=... tools/sign-release.sh v1.2.0` (as in
    [Releasing](#releasing)). Its last line names the release certificate's SHA-256: the one of step 2.
 5. **After it**: `wmanager-sign` downloaded from the release and checked by hand (its SHA-256 in `SHA256SUMS`, the
    release certificate's in the README); from then on `wmanager-sign update` takes the next releases itself. In each
