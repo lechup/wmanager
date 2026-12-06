@@ -14,22 +14,31 @@ import (
 // they change (read every BitLockerEvery) or the server says it lacks one it had (its poll's bitlocker_held, after a
 // backup was restored). The passwords are never logged nor kept on the computer by the agent.
 
-// BitLockerEvery is how often the agent reads the recovery keys, for a key made or changed meanwhile.
-const BitLockerEvery = 5 * time.Minute
+// BitLockerEvery is how often the agent reads the recovery keys, for a key made or changed meanwhile (or tries
+// again after a read or a give that failed); BitLockerReadFor is how long a read may take.
+const (
+	BitLockerEvery   = 5 * time.Minute
+	BitLockerReadFor = 2 * time.Minute
+)
 
-// shipBitLocker reads the keys when it is time, and gives them when they aren't those given last (the first time
-// after the agent starts, always) or the server lacks one. A set the server will never take (400) isn't given again
-// until it changes; on anything else it is, at the next read.
+// shipBitLocker reads the keys when it is time (at once after the agent starts, then every BitLockerEvery, or at
+// once when the server lacks one), and gives them when they aren't those given last (the first time after the agent
+// starts, always) or the server lacks one. A set the server will never take (400) isn't given again until it
+// changes; on anything else it is, at the next read. A read or a give that fails is tried again at the next read,
+// not at each round.
 func (a *Agent) shipBitLocker(ctx context.Context) {
 	if a.ReadBitLocker == nil {
 		return
 	}
 	now := a.now()
-	if a.bitlockerGiven != nil && !a.bitlockerLacking && now.Sub(a.bitlockerAt) < BitLockerEvery && !now.Before(a.bitlockerAt) {
+	if !a.bitlockerAt.IsZero() && !a.bitlockerLacking && now.Sub(a.bitlockerAt) < BitLockerEvery && !now.Before(a.bitlockerAt) {
 		return
 	}
-	a.bitlockerAt = now
-	keys, unread, err := a.ReadBitLocker(ctx)
+	lacking := a.bitlockerLacking
+	a.bitlockerAt, a.bitlockerLacking = now, false
+	rctx, cancel := context.WithTimeout(ctx, BitLockerReadFor) // a read that hangs doesn't hold the agent up
+	keys, unread, err := a.ReadBitLocker(rctx)
+	cancel()
 	if err != nil {
 		a.Log.Warn("the BitLocker recovery keys couldn't be read", "err", err)
 		return
@@ -40,15 +49,21 @@ func (a *Agent) shipBitLocker(ctx context.Context) {
 	}
 	slices.Sort(ids)
 	a.bitlockerRead = ids
-	if a.bitlockerGiven != nil && slices.Equal(ids, a.bitlockerGiven) && !a.bitlockerLacking {
+	if a.bitlockerGiven != nil && slices.Equal(ids, a.bitlockerGiven) && !lacking {
 		return
 	}
-	switch _, err := a.Client.SendBitLockerKeys(ctx, keys, unread, now); {
+	switch held, err := a.Client.SendBitLockerKeys(ctx, keys, unread, now); {
 	case err == nil:
-		a.bitlockerGiven, a.bitlockerLacking = ids, false
-		a.Log.Info("the BitLocker recovery keys given to the server", "ids", ids, "unread", unread)
+		a.bitlockerGiven, a.bitlockerRefused = ids, nil
+		if missing := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(held, id) }); len(missing) > 0 {
+			// Not taken: a newer read was taken just before (a job's), or the server lost them; read again soon
+			a.bitlockerLacking = true
+			a.Log.Info("the BitLocker recovery keys given; the server doesn't hold them all yet", "missing", missing)
+		} else {
+			a.Log.Info("the BitLocker recovery keys given to the server", "ids", ids, "unread", unread)
+		}
 	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusRequestEntityTooLarge:
-		a.bitlockerGiven, a.bitlockerLacking = ids, false
+		a.bitlockerGiven, a.bitlockerRefused = ids, ids
 		a.Log.Warn("BitLocker recovery keys the server won't take; not given again until they change", "why", err.Error())
 	default:
 		a.Log.Warn("the BitLocker recovery keys couldn't be given to the server; again at the next read", "err", err)
@@ -58,8 +73,8 @@ func (a *Agent) shipBitLocker(ctx context.Context) {
 // noteBitLockerHeld takes a poll's ids of the keys the server holds (nil: not said): one the computer has that the
 // server lacks has them given again at the next round.
 func (a *Agent) noteBitLockerHeld(held []string) {
-	if held == nil || a.bitlockerGiven == nil {
-		return
+	if held == nil || a.bitlockerGiven == nil || a.bitlockerRefused != nil && slices.Equal(a.bitlockerRead, a.bitlockerRefused) {
+		return // not said, none given yet, or a set the server won't take (given again only when it changes)
 	}
 	for _, id := range a.bitlockerRead {
 		if !slices.Contains(held, id) {

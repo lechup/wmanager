@@ -376,8 +376,6 @@ func isolationStatus(c *console.Console) int {
 	return 0
 }
 
-// isolationOff lifts the computer's isolation, for an administrator at it: the way out when the server can't (gone,
-// or not to be trusted) (decided 2026-11-30).
 // bitlockerKeys gives the server the recovery passwords of the computer's fixed drives now (v1.2, requirement 27), as
 // the service does by itself, and says which ones the server holds: their ids, never a password.
 func bitlockerKeys(c *console.Console, dir string) int {
@@ -417,12 +415,14 @@ func bitlockerKeys(c *console.Console, dir string) int {
 	for _, d := range unread {
 		c.Say("bitlocker.unread", d)
 	}
-	if missing {
+	if missing || len(unread) > 0 { // a key not on the server, or a drive whose keys weren't read: not done
 		return 1
 	}
 	return 0
 }
 
+// isolationOff lifts the computer's isolation, for an administrator at it: the way out when the server can't (gone,
+// or not to be trusted) (decided 2026-11-30).
 func isolationOff(c *console.Console) int {
 	if !elevated(c) {
 		return 1

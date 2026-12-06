@@ -106,6 +106,20 @@ func TestBitLockerKeys(t *testing.T) {
 	if _, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, nil, nil, time.Time{}, srv.Now()); !errors.Is(err, inventory.ErrBitLockerKeys) {
 		t.Fatalf("no time of the read: %v", err)
 	}
+	// A read later than the server's time is taken as at its time: a clock ahead, then put right, holds nothing off
+	if _, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pwA},
+		{Drive: "D:", Protector: keyB, Password: pwB}}, nil, srv.Now().Add(240*time.Hour), srv.Now()); err != nil {
+		t.Fatal(err)
+	}
+	srv.Advance(time.Second)
+	if held, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pwA}},
+		nil, srv.Now(), srv.Now()); err != nil || !slices.Equal(held, []string{keyA}) {
+		t.Fatalf("after a clock ahead: %v %v", held, err)
+	}
+	if _, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pwA},
+		{Drive: "D:", Protector: keyB, Password: pwB}}, nil, srv.Now(), srv.Now()); err != nil {
+		t.Fatal(err)
+	}
 	// A set read before the one taken last (sends crossing) changes nothing: answered with what is held
 	if held, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, nil, nil, srv.Now().Add(-time.Minute), srv.Now()); err != nil ||
 		!slices.Equal(held, []string{keyA, keyB}) {

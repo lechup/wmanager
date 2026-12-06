@@ -157,10 +157,11 @@ type Agent struct {
 	// read (winagent; v1.2, requirement 27); nil reads none, and none are given.
 	ReadBitLocker func(context.Context) ([]agentproto.BitLockerKey, []string, error)
 	// bitlockerRead are the ids of the keys last read, bitlockerGiven those given the server last (nil: none yet since
-	// the agent started), bitlockerAt when they were last read; bitlockerLacking: the server said it lacks one
-	bitlockerRead, bitlockerGiven []string
-	bitlockerAt                   time.Time
-	bitlockerLacking              bool
+	// the agent started), bitlockerRefused a set it refused (nil: none), bitlockerAt when they were last read (zero:
+	// never since the agent started); bitlockerLacking: the server said it lacks one
+	bitlockerRead, bitlockerGiven, bitlockerRefused []string
+	bitlockerAt                                     time.Time
+	bitlockerLacking                                bool
 	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
 	releaseFor string
 	releaseAt  time.Time

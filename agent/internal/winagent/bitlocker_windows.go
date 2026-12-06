@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
@@ -23,19 +24,29 @@ import (
 // readKeysScript prints the keys as JSON: {"keys": [{drive, protector, password}], "unread": [drive]}. A drive whose
 // keys can't be read (a locked one) is named in unread, so the server keeps what it has of it.
 const readKeysScript = `$ErrorActionPreference = 'Stop'
-$keys = @(); $unread = @()
-$ns = 'root\cimv2\Security\MicrosoftVolumeEncryption'
-foreach ($v in @(Get-CimInstance -Namespace $ns -ClassName Win32_EncryptableVolume |
-                 Where-Object { $_.DriveLetter -and $_.VolumeType -ne 2 })) {
-    $ids = Invoke-CimMethod -InputObject $v -MethodName GetKeyProtectors -Arguments @{ KeyProtectorType = [uint32]3 }
-    if ($ids.ReturnValue -ne 0) { $unread += [string]$v.DriveLetter; continue }
-    foreach ($id in @($ids.VolumeKeyProtectorID | Where-Object { $_ })) {
-        $p = Invoke-CimMethod -InputObject $v -MethodName GetKeyProtectorNumericalPassword -Arguments @{ VolumeKeyProtectorID = $id }
-        if ($p.ReturnValue -ne 0) { $unread += [string]$v.DriveLetter; break }
-        $keys += [pscustomobject]@{ drive = [string]$v.DriveLetter; protector = [string]$id; password = [string]$p.NumericalPassword }
+$ProgressPreference = 'SilentlyContinue'
+try {
+    $keys = @(); $unread = @()
+    $ns = 'root\cimv2\Security\MicrosoftVolumeEncryption'
+    foreach ($v in @(Get-CimInstance -Namespace $ns -ClassName Win32_EncryptableVolume |
+                     Where-Object { $_.DriveLetter -and $_.VolumeType -ne 2 })) {
+        $mine = @()
+        try {
+            $ids = Invoke-CimMethod -InputObject $v -MethodName GetKeyProtectors -Arguments @{ KeyProtectorType = [uint32]3 }
+            if ($ids.ReturnValue -ne 0) { throw 'GetKeyProtectors' }
+            foreach ($id in @($ids.VolumeKeyProtectorID | Where-Object { $_ })) {
+                $p = Invoke-CimMethod -InputObject $v -MethodName GetKeyProtectorNumericalPassword -Arguments @{ VolumeKeyProtectorID = $id }
+                if ($p.ReturnValue -ne 0) { throw 'GetKeyProtectorNumericalPassword' }
+                $mine += [pscustomobject]@{ drive = [string]$v.DriveLetter; protector = [string]$id; password = [string]$p.NumericalPassword }
+            }
+            $keys += $mine
+        } catch { $unread += [string]$v.DriveLetter }   # a drive not read (locked): the server keeps its keys
     }
+    [Console]::Out.Write((ConvertTo-Json -InputObject ([pscustomobject]@{ keys = @($keys); unread = @($unread | Select-Object -Unique) }) -Compress -Depth 4))
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)   # WMI's message: never a password
+    exit 1
 }
-[Console]::Out.Write((ConvertTo-Json -InputObject ([pscustomobject]@{ keys = @($keys); unread = @($unread | Select-Object -Unique) }) -Compress -Depth 4))
 `
 
 // ReadBitLockerKeys reads the recovery passwords of the computer's fixed drives, the protectors' ids in upper case,
@@ -54,6 +65,7 @@ func ReadBitLockerKeys(ctx context.Context) ([]agentproto.BitLockerKey, []string
 		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.StdEncoding.EncodeToString(b))
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.WaitDelay = 5 * time.Second // after the context ends, however PowerShell's children hold its pipes
 	if err := cmd.Run(); err != nil {
 		// stderr holds PowerShell's error, which names no password; stdout is never shown
 		return nil, nil, fmt.Errorf("%w: %v: %.300s", ErrKeysNotRead, err, strings.TrimSpace(errOut.String()))
