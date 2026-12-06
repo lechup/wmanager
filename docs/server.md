@@ -286,9 +286,9 @@ They are kept by their hash, so a restore puts those of the backup back next to 
 that works does it stop the server, swap the two databases, and start it again; the one before stays as
 `wmanager_old` until the next restore. A dump that doesn't restore leaves everything as it was.
 
-The dump holds the values of the secrets the server keeps: store a copy off the server, safely. An older dump ends
-before the newest audit heads in Loki, so a check against those heads then says the chain doesn't lead to them:
-that is the restore, not a tampering, and the heads from before the dump's time still match.
+The dump holds the values of the secrets the server keeps, and BitLocker's recovery keys (v1.2): store a copy off the
+server, safely. An older dump ends before the newest audit heads in Loki, so a check against those heads then says the
+chain doesn't lead to them: that is the restore, not a tampering, and the heads from before the dump's time still match.
 
 ## Other commands
 

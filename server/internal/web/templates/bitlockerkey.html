@@ -1,0 +1,11 @@
+{{define "title"}}{{t "keyshow.title"}} · {{.Data.Computer.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> › <a href="/c/{{.Company.ID}}/computer/{{.Computer.ID}}">{{.Computer.Name}}</a></p>
+<h1>{{t "keyshow.title"}}</h1>
+<p>{{t "keys.drive"}} <strong>{{.Key.Drive}}</strong> · {{t "keys.id"}} <code>{{.Key.Protector}}</code></p>
+<p class="recovery-key">{{.Password}}</p>
+<p class="muted">{{t "keyshow.audit"}}</p>
+<p class="muted">{{t "keyshow.screen"}}</p>
+{{end}}
+{{end}}

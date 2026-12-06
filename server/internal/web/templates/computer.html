@@ -9,6 +9,16 @@
 {{if .Alerts}}<h2>{{t "alerts.title"}}</h2>
 <ul>{{range .Alerts}}<li><span class="error">{{template "alert" .}}</span> <span class="muted">({{t "alerts.since"}} {{time .StartedAt}})</span></li>{{end}}</ul>
 <p><a href="/c/{{.Company.ID}}/alerts">{{t "alerts.all"}}</a></p>{{end}}
+<h2>{{t "keys.title"}}</h2>
+{{if .Keys}}<table>
+  <thead><tr><th>{{t "keys.drive"}}</th><th>{{t "keys.id"}}</th><th>{{t "keys.given"}}</th>{{if eq .Company.Role "admin"}}<th></th>{{end}}</tr></thead>
+  <tbody>{{range .Keys}}<tr><td>{{.Drive}}</td>{{if .NoPassword}}<td colspan="2"><span class="error">{{t "keys.nopassword"}}</span></td>{{else}}<td><code>{{.Protector}}</code></td>
+  <td>{{if .Held}}{{time .GivenAt}}{{else}}<span class="error">{{t "keys.missing"}}</span>{{end}}</td>{{end}}
+  {{if eq $.Data.Company.Role "admin"}}<td>{{if .Held}}<form method="post" action="/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}/bitlocker-key" class="inline">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="protector" value="{{.Protector}}">
+  <button type="submit">{{t "keys.show"}}</button></form>{{end}}</td>{{end}}</tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "keys.none"}}</p>{{end}}
+<p class="muted">{{t "keys.who"}}</p>
 <h2>{{t "inv.title"}}</h2>
 {{if not .Report}}<p class="muted">{{t "inv.none"}}</p>
 {{else}}
