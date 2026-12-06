@@ -190,7 +190,10 @@ type News struct {
 	Stops []Delivery `json:"stops"`
 	// Actions are the runs of actions approved in advance waiting for the computer (Poll's actionsAfter), unchecked.
 	Actions []ActionDelivery `json:"actions"`
-	Time    time.Time        `json:"time"` // the server's, for logs only
+	// BitLockerHeld are the ids of the recovery keys the server holds of the computer (v1.2, requirement 27): nil
+	// when the server didn't say (a server before v1.2, or not known), empty when it holds none.
+	BitLockerHeld []string  `json:"bitlocker_held"`
+	Time          time.Time `json:"time"` // the server's, for logs only
 }
 
 // ActionDelivery is a run of an action approved in advance handed to the computer: its place in the order, its id,
@@ -226,7 +229,8 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10) +
-		"&level=" + strconv.Itoa(verify.StateLevel) // the state's format it takes: with maintenance (v1.1)
+		"&level=" + strconv.Itoa(verify.StateLevel) + // the state's format it takes: with maintenance (v1.1)
+		"&bitlocker" // the recovery keys the server holds, which it gives again when one is missing (v1.2)
 	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last, and the stops
 		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10) + "&stops=" + strconv.FormatInt(stopsAfter, 10) +
 			"&actions=" + strconv.FormatInt(actionsAfter, 10)
@@ -274,6 +278,26 @@ func (c *Client) SendWireGuardKeys(ctx context.Context, keys []agentproto.WireGu
 		return err
 	}
 	return c.post(ctx, "wireguard", b)
+}
+
+// SendBitLockerKeys gives the server the recovery passwords of the computer's fixed drives (v1.2, requirement 27), all
+// of them, in place of those it gave before, and answers the ids the server then holds. Never logged.
+func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLockerKey) ([]string, error) {
+	if keys == nil {
+		keys = []agentproto.BitLockerKey{}
+	}
+	var out struct {
+		Held []string `json:"held"`
+	}
+	if err := c.call(ctx, http.MethodPost, "bitlocker-keys", struct {
+		Keys []agentproto.BitLockerKey `json:"keys"`
+	}{keys}, true, &out); err != nil {
+		return nil, err
+	}
+	if out.Held == nil {
+		out.Held = []string{}
+	}
+	return out.Held, nil
 }
 
 // SendLogs gives the server a batch of the payload's lines, in Loki's push format as the payload writes it: the

@@ -113,6 +113,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
 		a.signed(a.inventory)))
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
+	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -133,6 +134,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"wireguard" { // the keys of a computer's tunnels, signed
 			limit = MaxWireGuardBody
+		}
+		if pattern == "POST "+Prefix+"bitlocker-keys" { // the recovery passwords of a computer's drives
+			limit = MaxBitLockerBody
 		}
 		if pattern == "POST "+Prefix+"actions/{id}/file" { // a part of the file a run left
 			limit = statements.MaxActionFilePart
@@ -431,7 +435,11 @@ type news struct {
 	// Actions are the runs of the actions approved in advance waiting for the computer, after the one handed last
 	// (the poll's "actions")
 	Actions []statements.ActionDelivery `json:"actions,omitzero"`
-	Time    time.Time                   `json:"time"`
+	// BitLockerHeld are the ids of the recovery keys the server holds of the computer (the poll's "bitlocker"; v1.2,
+	// requirement 27): the agent gives its keys again when one it has is missing (after a backup was restored). Not
+	// there when not asked for or not known.
+	BitLockerHeld []string  `json:"bitlocker_held,omitzero"`
+	Time          time.Time `json:"time"`
 }
 
 func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter, actionsAfter int64) (news, bool, error) {
@@ -535,6 +543,18 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			a.Log.Error("agent api: a computer's report", "err", err)
 		}
 	}
+	bitlocker := q.Has("bitlocker")
+	answer := func(n news) {
+		if bitlocker {
+			if held, err := inventory.HeldBitLockerKeys(r.Context(), a.Store, c.ID); err != nil {
+				a.Log.Error("agent api: a computer's recovery keys", "err", err) // not known: not said
+			} else {
+				n.BitLockerHeld = append([]string{}, held...) // none is said too
+			}
+		}
+		n.Time = a.Auth.Now().UTC()
+		out(w, http.StatusOK, n)
+	}
 	wake, cancel := a.Hub.Subscribe(c.Company)
 	defer cancel()
 	wait := PollFor
@@ -551,19 +571,16 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		}
 		n.SendHeld = unproven // with the answer, not at once: a state the server can't check isn't asked again and again
 		if any {
-			n.Time = a.Auth.Now().UTC()
-			out(w, http.StatusOK, n)
+			answer(n)
 			return
 		}
 		select {
 		case <-wake:
 		case <-timer.C:
-			n.Time = a.Auth.Now().UTC()
-			out(w, http.StatusOK, n)
+			answer(n)
 			return
 		case <-a.Stop:
-			n.Time = a.Auth.Now().UTC()
-			out(w, http.StatusOK, n)
+			answer(n)
 			return
 		case <-r.Context().Done():
 			return

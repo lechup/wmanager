@@ -35,10 +35,13 @@ type ComputerPage struct {
 	UpdatesSearched string
 	UpdatesKnown    bool           // the report tells them
 	Alerts          []alerts.Alert // its open alerts (requirement 13)
-	Sections        []InvSection
-	Now             []InvSection
-	Errors          []InvRow
-	Changes         []InvChange
+	// Keys are BitLocker's recovery keys the server holds of it, and those its inventory names that it doesn't
+	// (v1.2, requirement 27)
+	Keys     []ComputerKey
+	Sections []InvSection
+	Now      []InvSection
+	Errors   []InvRow
+	Changes  []InvChange
 }
 
 // InvSection is a section of the report: its rows.
@@ -167,6 +170,12 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.internal(w, r, err)
 		return
 	}
+	held, err := inventory.BitLockerKeysOf(r.Context(), s.Store, ses.AccountID, c.ID, p.Computer.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	p.Keys = computerKeys(held, report)
 	if p.Report = report; report != nil {
 		p.Health = inventory.HealthOf(report.Inventory, report.Now, s.Auth.Now())
 		p.Sections = invSectionsOf(inventory.Leaves(report.Inventory), func(path []string) time.Time {
@@ -238,7 +247,7 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	q := r.URL.Query()
 	p := InventoryPage{Company: c, Admins: strings.TrimSpace(q.Get("admins"))}
 	p.Filter = inventory.Filter{Program: strings.TrimSpace(q.Get("program")), Older: strings.TrimSpace(q.Get("older")),
-		BitLockerOff: q.Get("bitlocker") == "off", Unhealthy: q.Get("health") == "issues", Updates: q.Get("updates") == "waiting"}
+		BitLockerOff: q.Get("bitlocker") == "off", KeyMissing: q.Get("keys") == "missing", Unhealthy: q.Get("health") == "issues", Updates: q.Get("updates") == "waiting"}
 	for _, a := range strings.FieldsFunc(p.Admins, func(r rune) bool { return r == ',' || r == '\n' || r == ';' }) {
 		if a = strings.TrimSpace(a); a != "" {
 			p.Filter.Admins = append(p.Filter.Admins, a)

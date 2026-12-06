@@ -61,7 +61,8 @@ func TestMonitorRole(t *testing.T) {
 		t.Fatalf("what Grafana reads: %q %q %v", company, computer, err)
 	}
 	for _, q := range []string{`SELECT public_key FROM computers`, `SELECT last_address FROM computers`, `SELECT * FROM accounts`,
-		`SELECT * FROM audit_log`, `SELECT * FROM secrets`, `SELECT * FROM enrollment_tokens`, `UPDATE computers SET name = 'x'`} {
+		`SELECT * FROM audit_log`, `SELECT * FROM secrets`, `SELECT * FROM enrollment_tokens`, `SELECT * FROM bitlocker_keys`,
+		`SELECT * FROM bitlocker_passwords`, `UPDATE computers SET name = 'x'`} {
 		var x any
 		if err := g.QueryRow(ctx, q).Scan(&x); err == nil || !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("%s: %v", q, err)

@@ -10,6 +10,7 @@
   <label>{{t "invlist.program"}} <input name="program" value="{{.Filter.Program}}" maxlength="200"></label>
   <label>{{t "invlist.older"}} <input name="older" value="{{.Filter.Older}}" maxlength="100"></label>
   <label><input type="checkbox" name="bitlocker" value="off"{{if .Filter.BitLockerOff}} checked{{end}}> {{t "invlist.bitlocker"}}</label>
+  <label><input type="checkbox" name="keys" value="missing"{{if .Filter.KeyMissing}} checked{{end}}> {{t "invlist.keys"}}</label>
   <label><input type="checkbox" name="health" value="issues"{{if .Filter.Unhealthy}} checked{{end}}> {{t "invlist.health"}}</label>
   <label><input type="checkbox" name="updates" value="waiting"{{if .Filter.Updates}} checked{{end}}> {{t "invlist.updates"}}</label>
   <label>{{t "invlist.admins"}} <input name="admins" value="{{.Admins}}" maxlength="2000"></label>

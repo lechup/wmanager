@@ -1,0 +1,199 @@
+package inventory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/store"
+)
+
+// BitLocker's recovery keys (v1.2, requirement 27; decided 2026-12-05, docs/v1.2.md): the server keeps the recovery
+// password of each of a computer's fixed drives, as its agent gives them (all of them each time, in place of those
+// it had), which it can read as it can the secrets. The company's members see which keys the server holds and since
+// when; only its administrators see a key, each showing in the audit log. The inventory's protectors are the
+// computer's word of which keys it has; the server's own record is what it holds.
+
+// ErrBitLockerKeys is a set of keys the server won't take: none of it is kept.
+var ErrBitLockerKeys = errors.New("not the computer's BitLocker recovery keys")
+
+// ErrNoBitLockerKey is a key the server doesn't hold.
+var ErrNoBitLockerKey = errors.New("inventory: no such recovery key")
+
+// BitLockerKey is a recovery key as the panel lists it, without the password.
+type BitLockerKey struct {
+	Computer  string
+	Drive     string
+	Protector string
+	GivenAt   time.Time
+}
+
+// TakeBitLockerKeys keeps a computer's recovery passwords, each checked for its form, in place of those it gave
+// before: all of them, or none. A key it gave before keeps when it came. It answers the keys' ids the server now
+// holds of the computer, sorted.
+func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer, keys []agentproto.BitLockerKey, now time.Time) ([]string, error) {
+	if len(keys) > agentproto.MaxBitLockerKeys {
+		return nil, fmt.Errorf("%w: more than %d", ErrBitLockerKeys, agentproto.MaxBitLockerKeys)
+	}
+	ids := make([]string, 0, len(keys))
+	for _, k := range keys {
+		switch {
+		case !agentproto.ValidDrive(k.Drive):
+			return nil, fmt.Errorf("%w: %.10q is not a drive's letter", ErrBitLockerKeys, k.Drive)
+		case !agentproto.ValidProtector(k.Protector):
+			return nil, fmt.Errorf("%w: %.50q is not a key protector's id", ErrBitLockerKeys, k.Protector)
+		case slices.Contains(ids, k.Protector):
+			return nil, fmt.Errorf("%w: the key %s twice", ErrBitLockerKeys, k.Protector)
+		case !agentproto.ValidRecoveryPassword(k.Password): // the text itself never goes into an error or a log
+			return nil, fmt.Errorf("%w: the key %s is not a recovery password", ErrBitLockerKeys, k.Protector)
+		}
+		ids = append(ids, k.Protector)
+	}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM bitlocker_keys WHERE computer_id = $1 AND NOT protector = ANY($2)`, c.ID, ids); err != nil {
+			return err
+		}
+		for _, k := range keys {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO bitlocker_keys (computer_id, company_id, protector, drive, given_at) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (computer_id, protector) DO UPDATE SET company_id = excluded.company_id, drive = excluded.drive`,
+				c.ID, c.Company, k.Protector, k.Drive, now); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO bitlocker_passwords (computer_id, protector, password) VALUES ($1, $2, $3)
+				ON CONFLICT (computer_id, protector) DO UPDATE SET password = excluded.password`,
+				c.ID, k.Protector, k.Password); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+// HeldBitLockerKeys are the ids of the recovery keys the server holds of a computer, sorted: the poll tells the
+// computer, which gives them again when one it has is missing (after a backup was restored).
+func HeldBitLockerKeys(ctx context.Context, s *store.Store, computerID string) ([]string, error) {
+	ids := []string{}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT protector FROM bitlocker_keys WHERE computer_id = $1 ORDER BY protector`, computerID)
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	return ids, err
+}
+
+// BitLockerKeysOf are the recovery keys the server holds of the company's computers (one computer when computerID
+// is set), without their passwords, for one of its members: by computer, drive and id.
+func BitLockerKeysOf(ctx context.Context, s *store.Store, accountID, companyID, computerID string) ([]BitLockerKey, error) {
+	out := []BitLockerKey{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT computer_id, drive, protector, given_at FROM bitlocker_keys
+			WHERE company_id = $1 AND ($2 = '' OR computer_id = $2) ORDER BY computer_id, drive, protector`, companyID, computerID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (BitLockerKey, error) {
+			var k BitLockerKey
+			err := r.Scan(&k.Computer, &k.Drive, &k.Protector, &k.GivenAt)
+			return k, err
+		})
+		return err
+	})
+	return out, err
+}
+
+// ShowBitLockerKey gives one of the company's administrators a recovery password the server holds, the showing
+// written to the company's audit log in the same transaction, before the password goes out.
+func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID, computerID, protector string) (BitLockerKey, string, error) {
+	k := BitLockerKey{Computer: computerID, Protector: protector}
+	var password string
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		switch role, err := chains.Role(ctx, tx, accountID, companyID); {
+		case err != nil:
+			return err
+		case role == "":
+			return chains.ErrNotMember
+		case role != "admin":
+			return chains.ErrNotAdmin
+		}
+		err := tx.QueryRow(ctx, `
+			SELECT k.drive, k.given_at, p.password FROM bitlocker_keys k JOIN bitlocker_passwords p USING (computer_id, protector)
+			WHERE k.company_id = $1 AND k.computer_id = $2 AND k.protector = $3`, companyID, computerID, protector).
+			Scan(&k.Drive, &k.GivenAt, &password)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoBitLockerKey
+		}
+		if err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bitlocker.key_shown",
+			map[string]any{"computer": computerID, "drive": k.Drive, "protector": protector})
+		return err
+	})
+	if err != nil {
+		return BitLockerKey{}, "", err
+	}
+	return k, password, nil
+}
+
+// NamedKey is a recovery password a computer's inventory names: its drive and its protector's id (the computer's
+// word, which the server's own record of the keys it holds is compared with).
+type NamedKey struct {
+	Drive     string
+	Protector string
+}
+
+// RecoveryPasswordsOf are the recovery passwords an inventory names (bitlocker, by drive, its protectors of the kind
+// "recovery password"), by drive and id; with each drive with protection on that names none.
+func RecoveryPasswordsOf(inv map[string]any) (named []NamedKey, without []string) {
+	drives, _ := inv["bitlocker"].(map[string]any)
+	for _, d := range slices.Sorted(maps.Keys(drives)) {
+		drive, _ := drives[d].(map[string]any)
+		protectors, _ := drive["protectors"].(map[string]any)
+		n := 0
+		for _, id := range slices.Sorted(maps.Keys(protectors)) {
+			if protectors[id] == "recovery password" {
+				named = append(named, NamedKey{Drive: d, Protector: agentproto.NormalProtector(id)})
+				n++
+			}
+		}
+		if n == 0 && drive["protection"] == "on" {
+			without = append(without, d)
+		}
+	}
+	return named, without
+}
+
+// KeyMissing says whether a computer's inventory (its bitlocker section, by drive) names a recovery key the server
+// doesn't hold (held, the ids), or has a drive with protection on that names none.
+func KeyMissing(bitlocker map[string]any, held []string) bool {
+	named, without := RecoveryPasswordsOf(map[string]any{"bitlocker": bitlocker})
+	if len(without) > 0 {
+		return true
+	}
+	for _, k := range named {
+		if !slices.Contains(held, k.Protector) {
+			return true
+		}
+	}
+	return false
+}

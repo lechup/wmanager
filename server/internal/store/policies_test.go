@@ -24,10 +24,11 @@ var inserts = []string{
 	`INSERT INTO stored_files (company_id, hash, size) VALUES ($1, $2, 1)`,
 	`INSERT INTO enrollment_tokens (company_id, token_hash, uses_left, expires_at) VALUES ($1, $2, 1, now() + interval '1 day')`,
 	`INSERT INTO wireguard_keys (computer_id, company_id, tunnel, public_key, signed_at, signature, given_at) VALUES (repeat('a', 64), $1, 'office', 'k', now(), $2, now())`,
+	`INSERT INTO bitlocker_keys (computer_id, company_id, protector, drive, given_at) SELECT repeat('a', 64), $1, encode($2, 'hex'), 'C:', now()`,
 }
 
 // The tables written by the server's own work only: a member's transaction (an administrator's too) reads them, as
-// the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023).
+// the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023, 00024).
 func TestServerOnlyWrites(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -53,7 +54,7 @@ func TestServerOnlyWrites(t *testing.T) {
 	}
 	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
 		for _, table := range []string{"member_rights", "company_loki", "computers", "admin_lists", "statements", "stored_files",
-			"enrollment_tokens", "wireguard_keys"} {
+			"enrollment_tokens", "wireguard_keys", "bitlocker_keys"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)
@@ -89,6 +90,56 @@ func TestServerOnlyWrites(t *testing.T) {
 			}
 		}
 		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// BitLocker's recovery passwords are the server's own work's only, as the secrets' values: a member's transaction (an
+// administrator's too) neither reads nor writes one; the panel shows one through ShowBitLockerKey (migration 00024).
+func TestRecoveryPasswordsServerOnly(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		for _, q := range []string{
+			`INSERT INTO memberships (account_id, company_id, role) VALUES ($2, $1, 'admin')`,
+			`INSERT INTO computers (id, company_id, public_key, name) SELECT repeat('a', 64), $1, '\x00', 'PC' WHERE $2::text IS NOT NULL`,
+			`INSERT INTO bitlocker_keys (computer_id, company_id, protector, drive, given_at) SELECT repeat('a', 64), $1, '{A}', 'C:', now() WHERE $2::text IS NOT NULL`,
+			`INSERT INTO bitlocker_passwords (computer_id, protector, password) SELECT repeat('a', 64), '{A}', '000000-111111-222222-333333-444444-555555-666666-000011' WHERE $1::uuid IS NOT NULL AND $2::text IS NOT NULL`,
+		} {
+			if _, err := tx.Exec(ctx, q, acme, admin); err != nil {
+				return fmt.Errorf("%s: %w", q, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM bitlocker_passwords`).Scan(&n); err != nil || n != 0 {
+			t.Errorf("a member reads %d recovery passwords: %v", n, err)
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM bitlocker_keys`).Scan(&n); err != nil || n != 1 {
+			t.Errorf("a member reads %d keys' ids: %v", n, err)
+		}
+		if _, err := tx.Exec(ctx, `SAVEPOINT try`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO bitlocker_passwords (computer_id, protector, password) VALUES (repeat('a', 64), '{A}', 'x')`)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != "42501" {
+			t.Errorf("a member wrote a recovery password: %v", err)
+		}
+		_, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT try`)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

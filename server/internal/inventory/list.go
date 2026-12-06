@@ -22,7 +22,8 @@ type Row struct {
 	Computer, Name string
 	ReportedAt     time.Time // zero: no report yet
 	System         map[string]any
-	BitLocker      map[string]any // by drive: {protection, status}
+	BitLocker      map[string]any // by drive: {protection, status, ...}
+	KeysHeld       []string       // the ids of the recovery keys the server holds of it (v1.2, requirement 27)
 	Security       map[string]any
 	Defender       map[string]any
 	Admins         []string
@@ -43,6 +44,9 @@ type Filter struct {
 	Older   string // and whose version is older than this (both from their first digit: v1.2 is 1.2; none without one)
 	// BitLockerOff: a drive without BitLocker's protection on (or none reported)
 	BitLockerOff bool
+	// KeyMissing: a recovery key the inventory names that the server doesn't hold, or a drive with BitLocker's
+	// protection on that names none (v1.2, requirement 27)
+	KeyMissing bool
 	// Unhealthy: a computer whose newest report says something is wrong (HealthOf)
 	Unhealthy bool
 	// Updates: a computer with Windows updates waiting that wmanager installs
@@ -54,7 +58,7 @@ type Filter struct {
 
 // Set says whether the filter narrows the list.
 func (f Filter) Set() bool {
-	return f.Program != "" || f.BitLockerOff || f.Unhealthy || f.Updates || len(f.Admins) > 0
+	return f.Program != "" || f.BitLockerOff || f.KeyMissing || f.Unhealthy || f.Updates || len(f.Admins) > 0
 }
 
 // List is the company's computers with their newest reports, those the filter chooses, for a member; and how many
@@ -84,7 +88,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			            SELECT u.key || ' › ' || p.key, p.value->'version'
 			            FROM jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'user_programs') = 'object' THEN i.inventory->'user_programs' ELSE '{}' END) u,
 			                 jsonb_each(CASE WHEN jsonb_typeof(u.value) = 'object' THEN u.value ELSE '{}' END) p
-			            WHERE strpos(lower(p.key), lower($2)) > 0) x) END
+			            WHERE strpos(lower(p.key), lower($2)) > 0) x) END,
+			       ARRAY(SELECT k.protector FROM bitlocker_keys k WHERE k.computer_id = c.id AND k.company_id = c.company_id)
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id AND i.company_id = c.company_id
 			WHERE c.company_id = $1 ORDER BY c.name, c.id`, companyID, f.Program)
 		if err != nil {
@@ -97,7 +102,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			var at *time.Time
 			var sys, bl, sec, def, admins, last, progs, pd, pdNow, bat, act, certs, upd []byte
 			if err := rows.Scan(&r.Computer, &r.Name, &at, &sys, &bl, &sec, &def, &admins, &last, &pd, &pdNow, &bat, &act, &certs,
-				&upd, &progs); err != nil {
+				&upd, &progs, &r.KeysHeld); err != nil {
 				return err
 			}
 			r.Health = HealthOf(map[string]any{"physical_disks": object(pd), "activation": object(act), "certificates": object(certs)},
@@ -178,6 +183,9 @@ func (f Filter) choose(r *Row) bool {
 		if !off {
 			return false
 		}
+	}
+	if f.KeyMissing && !KeyMissing(r.BitLocker, r.KeysHeld) {
+		return false
 	}
 	if len(f.Admins) > 0 && len(f.Strangers(r.Admins)) == 0 {
 		return false
