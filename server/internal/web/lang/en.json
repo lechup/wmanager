@@ -447,6 +447,7 @@
  "keys.id": "Key ID",
  "keys.given": "On the server since",
  "keys.missing": "not on the server",
+ "keys.nopassword": "BitLocker on, but no recovery password",
  "keys.show": "Show",
  "keys.none": "The server holds no recovery key of this computer.",
  "keys.who": "Only the company's administrators see a key; each showing goes into the audit log.",

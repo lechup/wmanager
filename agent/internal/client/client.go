@@ -281,9 +281,10 @@ func (c *Client) SendWireGuardKeys(ctx context.Context, keys []agentproto.WireGu
 }
 
 // SendBitLockerKeys gives the server the recovery passwords of the computer's fixed drives (v1.2, requirement 27), all
-// of them, in place of those it gave before, with the drives whose keys couldn't be read (theirs kept), and answers
-// the ids the server then holds. Never logged.
-func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLockerKey, unread []string) ([]string, error) {
+// of them, in place of those it gave before, with the drives whose keys couldn't be read (theirs kept) and when they
+// were read (the server takes no set read before the one it took last), and answers the ids the server then holds.
+// Never logged.
+func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLockerKey, unread []string, readAt time.Time) ([]string, error) {
 	if keys == nil {
 		keys = []agentproto.BitLockerKey{}
 	}
@@ -296,7 +297,8 @@ func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLoc
 	if err := c.call(ctx, http.MethodPost, "bitlocker-keys", struct {
 		Keys   []agentproto.BitLockerKey `json:"keys"`
 		Unread []string                  `json:"unread"`
-	}{keys, unread}, true, &out); err != nil {
+		ReadAt time.Time                 `json:"read_at"`
+	}{keys, unread, readAt.UTC()}, true, &out); err != nil {
 		return nil, err
 	}
 	if out.Held == nil {

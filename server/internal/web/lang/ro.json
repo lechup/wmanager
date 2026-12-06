@@ -447,6 +447,7 @@
  "keys.id": "ID cheie",
  "keys.given": "Pe server din",
  "keys.missing": "nu este pe server",
+ "keys.nopassword": "BitLocker pornit, dar fără parolă de recuperare",
  "keys.show": "Arată",
  "keys.none": "Serverul nu are nicio cheie de recuperare a acestui computer.",
  "keys.who": "Doar administratorii firmei văd o cheie; fiecare afișare intră în jurnalul de audit.",

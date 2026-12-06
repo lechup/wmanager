@@ -618,7 +618,7 @@ func (s *Server) GiveBitLockerKeys(id string, keys []agentproto.BitLockerKey, un
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return inventory.TakeBitLockerKeys(context.Background(), s.Store, c, keys, unread, s.Now())
+	return inventory.TakeBitLockerKeys(context.Background(), s.Store, c, keys, unread, s.Now(), s.Now())
 }
 
 // WireGuardKeys are the keys of the company's computers' WireGuard tunnels the server keeps, as one of the company's

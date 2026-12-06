@@ -447,6 +447,7 @@
  "keys.id": "ID da chave",
  "keys.given": "No servidor desde",
  "keys.missing": "não está no servidor",
+ "keys.nopassword": "BitLocker ligado, mas sem palavra-passe de recuperação",
  "keys.show": "Mostrar",
  "keys.none": "O servidor não tem nenhuma chave de recuperação deste computador.",
  "keys.who": "Só os administradores da empresa veem uma chave; cada visualização fica no registo de auditoria.",

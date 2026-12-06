@@ -447,6 +447,7 @@
  "keys.id": "Sleutel-id",
  "keys.given": "Op de server sinds",
  "keys.missing": "niet op de server",
+ "keys.nopassword": "BitLocker aan, maar zonder herstelwachtwoord",
  "keys.show": "Tonen",
  "keys.none": "De server heeft geen herstelsleutel van deze computer.",
  "keys.who": "Alleen de beheerders van het bedrijf zien een sleutel; elke keer tonen komt in het auditlogboek.",

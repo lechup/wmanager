@@ -10,6 +10,7 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/servertest"
@@ -92,6 +93,23 @@ func TestBitLockerKeys(t *testing.T) {
 	}
 	if _, err := srv.GiveBitLockerKeys(pc, nil, "C"); !errors.Is(err, inventory.ErrBitLockerKeys) {
 		t.Fatalf("an unread drive not in form: %v", err)
+	}
+	// Too many, or no time of the read: refused
+	many := make([]agentproto.BitLockerKey, agentproto.MaxBitLockerKeys+1)
+	if _, err := srv.GiveBitLockerKeys(pc, many); !errors.Is(err, inventory.ErrBitLockerKeys) {
+		t.Fatalf("too many: %v", err)
+	}
+	c, err := computers.Lookup(ctx, srv.Store, pc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, nil, nil, time.Time{}, srv.Now()); !errors.Is(err, inventory.ErrBitLockerKeys) {
+		t.Fatalf("no time of the read: %v", err)
+	}
+	// A set read before the one taken last (sends crossing) changes nothing: answered with what is held
+	if held, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, nil, nil, srv.Now().Add(-time.Minute), srv.Now()); err != nil ||
+		!slices.Equal(held, []string{keyA, keyB}) {
+		t.Fatalf("an older read: %v %v", held, err)
 	}
 	// The next set replaces it: a key the computer no longer has goes, its password with it
 	srv.Advance(time.Hour)

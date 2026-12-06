@@ -447,6 +447,7 @@
  "keys.id": "Schlüssel-ID",
  "keys.given": "Auf dem Server seit",
  "keys.missing": "nicht auf dem Server",
+ "keys.nopassword": "BitLocker an, aber ohne Wiederherstellungskennwort",
  "keys.show": "Anzeigen",
  "keys.none": "Der Server hat keinen Wiederherstellungsschlüssel dieses Computers.",
  "keys.who": "Nur die Administratoren der Firma sehen einen Schlüssel; jede Anzeige kommt ins Audit-Protokoll.",

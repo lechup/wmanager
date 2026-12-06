@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/servertest"
@@ -34,7 +35,7 @@ func TestBitLockerKeysAPI(t *testing.T) {
 		t.Fatalf("none held, said: %#v", held)
 	}
 	held, err := a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "D:", Protector: keyB, Password: pw},
-		{Drive: "C:", Protector: keyA, Password: pw}}, nil)
+		{Drive: "C:", Protector: keyA, Password: pw}}, nil, srv.Now())
 	if err != nil || !slices.Equal(held, []string{keyA, keyB}) {
 		t.Fatalf("given: %v %v", held, err)
 	}
@@ -42,11 +43,18 @@ func TestBitLockerKeysAPI(t *testing.T) {
 		t.Fatalf("polled: %v", held)
 	}
 	// A set the server won't take: refused (400, so the agent doesn't give it again as it is), the keys as they were
-	_, err = a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: "123"}}, nil)
+	_, err = a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: "123"}}, nil, srv.Now())
 	if err == nil || !strings.Contains(err.Error(), "not a recovery password") || strings.Contains(err.Error(), "123") {
 		t.Fatalf("refused: %v", err)
 	}
+	// A drive it couldn't read keeps its key, over the API too
+	held, err = a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pw}}, []string{"D:"},
+		srv.Now().Add(time.Second))
+	if err != nil || !slices.Equal(held, []string{keyA, keyB}) {
+		t.Fatalf("D: unread: %v %v", held, err)
+	}
 	// The server lost them (a backup restored): the poll says so
+	srv.Advance(2 * time.Second) // a set read later than the one taken last
 	if _, err := srv.GiveBitLockerKeys(a.Identity.Computer, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,11 @@ ALTER TABLE bitlocker_passwords FORCE ROW LEVEL SECURITY;
 CREATE POLICY bitlocker_passwords_system ON bitlocker_passwords TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 GRANT SELECT, INSERT, UPDATE, DELETE ON bitlocker_passwords TO wmanager_runtime;
 
+-- When the computer read the set the server took last, by its own clock: an older read (sends crossing) changes nothing
+ALTER TABLE computers ADD COLUMN bitlocker_read_at timestamptz;
+
 -- +goose Down
+ALTER TABLE computers DROP COLUMN bitlocker_read_at;
 REVOKE ALL ON bitlocker_passwords FROM wmanager_runtime;
 DROP TABLE bitlocker_passwords;
 REVOKE ALL ON bitlocker_keys FROM wmanager_runtime;

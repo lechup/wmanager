@@ -447,6 +447,7 @@
  "keys.id": "ID de clé",
  "keys.given": "Sur le serveur depuis",
  "keys.missing": "absente du serveur",
+ "keys.nopassword": "BitLocker activé, mais sans mot de passe de récupération",
  "keys.show": "Afficher",
  "keys.none": "Le serveur n’a aucune clé de récupération de cet ordinateur.",
  "keys.who": "Seuls les administrateurs de l’entreprise voient une clé ; chaque affichage est inscrit au journal d’audit.",

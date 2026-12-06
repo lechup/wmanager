@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -39,41 +40,64 @@ type BitLockerKey struct {
 
 // TakeBitLockerKeys keeps a computer's recovery passwords, each checked for its form, in place of those it gave
 // before: all of them, or none. A key it gave before keeps when it came; the keys of a drive it couldn't read
-// (unread: a locked one) are kept as they were. It answers the keys' ids the server now holds of the computer, sorted.
+// (unread: a locked one) are kept as they were. readAt is when the computer read them, by its own clock: a set read
+// before the one taken last (the service's and a job's sends crossing) changes nothing, so an older read never takes
+// a newer key off. It answers the keys' ids the server now holds of the computer, sorted.
 func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer, keys []agentproto.BitLockerKey, unread []string,
-	now time.Time) ([]string, error) {
+	readAt, now time.Time) ([]string, error) {
+	if readAt.IsZero() {
+		return nil, fmt.Errorf("%w: no time of the read", ErrBitLockerKeys)
+	}
 	if len(keys) > agentproto.MaxBitLockerKeys || len(unread) > agentproto.MaxBitLockerKeys {
 		return nil, fmt.Errorf("%w: more than %d", ErrBitLockerKeys, agentproto.MaxBitLockerKeys)
 	}
-	for _, d := range unread {
+	for i, d := range unread {
 		if !agentproto.ValidDrive(d) {
-			return nil, fmt.Errorf("%w: %.10q is not a drive's letter", ErrBitLockerKeys, d)
+			return nil, fmt.Errorf("%w: unread drive #%d is not a drive's letter", ErrBitLockerKeys, i+1)
 		}
 	}
 	if unread == nil {
 		unread = []string{}
 	}
+	// An error names a key by its place, never by a value: a wrong field could hold a password
 	ids := make([]string, 0, len(keys))
-	for _, k := range keys {
+	for i, k := range keys {
 		switch {
 		case !agentproto.ValidDrive(k.Drive):
-			return nil, fmt.Errorf("%w: %.10q is not a drive's letter", ErrBitLockerKeys, k.Drive)
+			return nil, fmt.Errorf("%w: key #%d: not a drive's letter", ErrBitLockerKeys, i+1)
 		case !agentproto.ValidProtector(k.Protector):
-			return nil, fmt.Errorf("%w: %.50q is not a key protector's id", ErrBitLockerKeys, k.Protector)
+			return nil, fmt.Errorf("%w: key #%d: not a key protector's id", ErrBitLockerKeys, i+1)
 		case slices.Contains(ids, k.Protector):
 			return nil, fmt.Errorf("%w: the key %s twice", ErrBitLockerKeys, k.Protector)
-		case !agentproto.ValidRecoveryPassword(k.Password): // the text itself never goes into an error or a log
+		case !agentproto.ValidRecoveryPassword(k.Password):
 			return nil, fmt.Errorf("%w: the key %s is not a recovery password", ErrBitLockerKeys, k.Protector)
 		}
 		ids = append(ids, k.Protector)
 	}
+	keys = slices.SortedFunc(slices.Values(keys), func(a, b agentproto.BitLockerKey) int { // one order: no deadlock
+		return strings.Compare(a.Protector, b.Protector)
+	})
 	var held []string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM bitlocker_keys WHERE computer_id = $1 AND NOT protector = ANY($2) AND NOT drive = ANY($3)`,
-			c.ID, ids, unread); err != nil {
+		// The computer's row locked: one set of its at a time, the newest read kept
+		var last *time.Time
+		if err := tx.QueryRow(ctx, `SELECT bitlocker_read_at FROM computers WHERE id = $1 FOR NO KEY UPDATE`, c.ID).Scan(&last); err != nil {
 			return err
 		}
+		stale := last != nil && readAt.Before(*last)
+		if !stale {
+			if _, err := tx.Exec(ctx, `UPDATE computers SET bitlocker_read_at = $2 WHERE id = $1`, c.ID, readAt); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM bitlocker_keys WHERE computer_id = $1 AND NOT protector = ANY($2) AND NOT drive = ANY($3)`,
+				c.ID, ids, unread); err != nil {
+				return err
+			}
+		}
 		for _, k := range keys {
+			if stale {
+				break
+			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO bitlocker_keys (computer_id, company_id, protector, drive, given_at) VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (computer_id, protector) DO UPDATE SET company_id = excluded.company_id, drive = excluded.drive`,

@@ -61,7 +61,7 @@ func TestBitLockerKeysPanel(t *testing.T) {
 	}
 	for _, id := range []string{pc, pc2} {
 		if _, err := inventory.TakeBitLockerKeys(ctx, e.panel.Store, computers.Computer{ID: id, Company: acme},
-			[]agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pw}}, nil, e.clock.now()); err != nil {
+			[]agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pw}}, nil, e.clock.now(), e.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -97,6 +97,20 @@ func TestBitLockerKeysPanel(t *testing.T) {
 		t.Fatalf("shown by a link: %d", code)
 	}
 
+	// Without the form's token: refused
+	if code, body := owner.post(show, url.Values{"protector": {keyA}, "csrf": {"x"}}); code != http.StatusForbidden || strings.Contains(body, pw) {
+		t.Fatalf("without the token: %d", code)
+	}
+	// Another company's administrator: no such computer there
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Globex"}})
+	globex := owner.idOf("Globex")
+	owner.post("/admin/member", url.Values{"company": {globex}, "account": {me}, "role": {"admin"}})
+	owner.get("/c/" + globex)
+	if code, body := owner.post("/c/"+globex+"/computer/"+pc+"/bitlocker-key", url.Values{"protector": {keyA}}); code != http.StatusNotFound ||
+		strings.Contains(body, pw) {
+		t.Fatalf("under another company: %d", code)
+	}
 	// A person of the company: no key (the computer's page is for those with the right "data", as before)
 	if code, _ := person.get(page); code != http.StatusNotFound {
 		t.Fatalf("a person without rights sees the computer: %d", code)
@@ -110,5 +124,21 @@ func TestBitLockerKeysPanel(t *testing.T) {
 	owner.get("/c/" + acme + "/inventory?keys=missing")
 	if !strings.Contains(owner.last, "OFFICE-01") || strings.Contains(owner.last, "OFFICE-02") {
 		t.Fatalf("the filter: %.4000s", owner.last)
+	}
+	// A protected drive without a recovery password is on the page, as the filter counts it (OFFICE-02 now chosen too)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE inventories SET inventory = $2 WHERE computer_id = $1`, pc2,
+			`{"bitlocker": {"C:": {"protection": "on", "protectors": {"{TPM}": "tpm"}}}}`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/computer/" + pc2)
+	if !strings.Contains(owner.last, "BitLocker on, but no recovery password") {
+		t.Fatalf("a drive without a recovery password: %.4000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/inventory?keys=missing")
+	if !strings.Contains(owner.last, "OFFICE-02") {
+		t.Fatal("the filter without OFFICE-02's drive")
 	}
 }

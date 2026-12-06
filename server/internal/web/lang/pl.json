@@ -447,6 +447,7 @@
  "keys.id": "Identyfikator klucza",
  "keys.given": "Na serwerze od",
  "keys.missing": "brak na serwerze",
+ "keys.nopassword": "BitLocker włączony, ale bez hasła odzyskiwania",
  "keys.show": "Pokaż",
  "keys.none": "Serwer nie ma żadnego klucza odzyskiwania tego komputera.",
  "keys.who": "Klucz widzą tylko administratorzy firmy; każde pokazanie trafia do dziennika audytu.",

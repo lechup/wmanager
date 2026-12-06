@@ -447,6 +447,7 @@
  "keys.id": "ID klíče",
  "keys.given": "Na serveru od",
  "keys.missing": "není na serveru",
+ "keys.nopassword": "BitLocker zapnutý, ale bez obnovovacího hesla",
  "keys.show": "Zobrazit",
  "keys.none": "Server nemá žádný obnovovací klíč tohoto počítače.",
  "keys.who": "Klíč vidí jen správci firmy; každé zobrazení se zapíše do protokolu auditu.",

@@ -342,7 +342,9 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
 
 Someone in control of the server (or of Caddy, or of the database) **can**:
 
-- read everything the server holds: computers, groups, scripts, output, logs and **the secrets' values**;
+- read everything the server holds: computers, groups, scripts, output, logs, **the secrets' values** and BitLocker's
+  recovery keys (v1.2: with the computer in hand, a key opens its disk; see
+  [v1.2](v1.2.md#what-a-hacked-server-can-do-with-v12));
 - stop sending admin lists, states, jobs or updates, or delay them. That includes an admin list that removes a leaked
   key;
 - show a false picture in the panel (wrong names, statuses or output);

@@ -305,7 +305,8 @@ the computers.
 
 ```
 POST /api/agent/v1/bitlocker-keys   {"keys": [{"drive": "C:", "protector": "{52809F70-...}",
-                                               "password": "<48 digits>"}], "unread": ["E:"]}
+                                               "password": "<48 digits>"}], "unread": ["E:"],
+                                     "read_at": "2026-12-06T10:00:00.123Z"}
                                     → {"held": ["{52809F70-...}"]}
 GET  /api/agent/v1/poll?...&bitlocker   → {..., "bitlocker_held": ["{52809F70-...}"]}
 ```
@@ -317,12 +318,15 @@ BitLocker's recovery screen shows it) and the password (8 groups of 6 digits, ea
 BitLocker checks what is typed). The server checks their forms and keeps the set (at most 32) or, for any not in form,
 none of it (400; the error names the key's id, never its password), and answers the ids it holds of the computer. A key
 the computer no longer has is deleted with its password, except a drive's it couldn't read (`unread`: a locked one),
-whose keys stay; one given again keeps when it came. An agent of v1.2 says `bitlocker` in its poll, whose answer then
-lists the ids the server holds (none listed when it doesn't know): when one the computer has is missing (a backup
-restored), the agent gives its keys again. The passwords are in a table of the server's own work only, as the secrets'
-values; the company's members see the ids and since when; one of its administrators sees a password on the computer's
-page (a form, POST), the showing in the company's audit log (`bitlocker.key_shown`, with the computer, the drive and the
-id). Neither the request's body nor a password is ever logged.
+whose keys stay; one given again keeps when it came. `read_at` is when the computer read them, by its own clock: the
+server takes the sets of a computer one at a time, and one read before the set it took last changes nothing, so the
+service's and a job's sends crossing never take a newer key off; it answers the ids held all the same. An agent of v1.2
+says `bitlocker` in its poll, whose answer then lists the ids the server holds (none listed when it doesn't know): when
+one the computer has is missing (a backup restored), the agent gives its keys again. The passwords are in a table of the
+server's own work only, as the secrets' values; the company's members see the ids and since when; one of its
+administrators sees a password on the computer's page (a form, POST), the showing in the company's audit log
+(`bitlocker.key_shown`, with the computer, the drive and the id). Neither the request's body nor a password is ever
+logged.
 
 ## Fetching the secrets' values
 

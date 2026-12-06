@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/computers"
@@ -21,7 +22,8 @@ const MaxBitLockerBody = 16 << 10
 func (a *API) bitlockerKeys(w http.ResponseWriter, r *http.Request, c computers.Computer) {
 	var in struct {
 		Keys   []agentproto.BitLockerKey `json:"keys"`
-		Unread []string                  `json:"unread"` // drives whose keys couldn't be read: theirs kept
+		Unread []string                  `json:"unread"`  // drives whose keys couldn't be read: theirs kept
+		ReadAt time.Time                 `json:"read_at"` // when the computer read them, by its clock
 	}
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -32,7 +34,7 @@ func (a *API) bitlockerKeys(w http.ResponseWriter, r *http.Request, c computers.
 		fail(w, http.StatusBadRequest, "not the JSON this call takes")
 		return
 	}
-	held, err := inventory.TakeBitLockerKeys(r.Context(), a.Store, c, in.Keys, in.Unread, a.Auth.Now())
+	held, err := inventory.TakeBitLockerKeys(r.Context(), a.Store, c, in.Keys, in.Unread, in.ReadAt, a.Auth.Now())
 	if err != nil {
 		if errors.Is(err, inventory.ErrBitLockerKeys) {
 			fail(w, http.StatusBadRequest, err.Error())

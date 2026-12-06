@@ -447,6 +447,7 @@
  "keys.id": "ID chiave",
  "keys.given": "Sul server dal",
  "keys.missing": "non sul server",
+ "keys.nopassword": "BitLocker attivo, ma senza password di ripristino",
  "keys.show": "Mostra",
  "keys.none": "Il server non ha alcuna chiave di ripristino di questo computer.",
  "keys.who": "Solo gli amministratori dell'azienda vedono una chiave; ogni visualizzazione finisce nel registro di audit.",

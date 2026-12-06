@@ -19,12 +19,14 @@ import (
 // keys the server holds and since when, and which ones the computer's inventory names that it doesn't; a company's
 // administrator can show one, each showing in the audit log.
 
-// ComputerKey is a recovery key on the computer's page: held by the server, or only named by the inventory.
+// ComputerKey is a recovery key on the computer's page: held by the server, or only named by the inventory; or a
+// drive with BitLocker's protection on that names none (NoPassword), as the list's filter counts it.
 type ComputerKey struct {
-	Drive     string
-	Protector string
-	GivenAt   time.Time // zero when not held
-	Held      bool
+	Drive      string
+	Protector  string
+	GivenAt    time.Time // zero when not held
+	Held       bool
+	NoPassword bool
 }
 
 // computerKeys are the keys the server holds of the computer and those its inventory names that it doesn't, by drive.
@@ -36,12 +38,15 @@ func computerKeys(held []inventory.BitLockerKey, report *inventory.Report) []Com
 		seen[k.Protector] = true
 	}
 	if report != nil {
-		named, _ := inventory.RecoveryPasswordsOf(report.Inventory)
+		named, without := inventory.RecoveryPasswordsOf(report.Inventory)
 		for _, m := range named {
 			if !seen[m.Protector] {
 				out = append(out, ComputerKey{Drive: m.Drive, Protector: m.Protector})
 				seen[m.Protector] = true
 			}
+		}
+		for _, d := range without {
+			out = append(out, ComputerKey{Drive: d, NoPassword: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b ComputerKey) int {
