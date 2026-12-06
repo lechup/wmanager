@@ -38,11 +38,20 @@ type BitLockerKey struct {
 }
 
 // TakeBitLockerKeys keeps a computer's recovery passwords, each checked for its form, in place of those it gave
-// before: all of them, or none. A key it gave before keeps when it came. It answers the keys' ids the server now
-// holds of the computer, sorted.
-func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer, keys []agentproto.BitLockerKey, now time.Time) ([]string, error) {
-	if len(keys) > agentproto.MaxBitLockerKeys {
+// before: all of them, or none. A key it gave before keeps when it came; the keys of a drive it couldn't read
+// (unread: a locked one) are kept as they were. It answers the keys' ids the server now holds of the computer, sorted.
+func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer, keys []agentproto.BitLockerKey, unread []string,
+	now time.Time) ([]string, error) {
+	if len(keys) > agentproto.MaxBitLockerKeys || len(unread) > agentproto.MaxBitLockerKeys {
 		return nil, fmt.Errorf("%w: more than %d", ErrBitLockerKeys, agentproto.MaxBitLockerKeys)
+	}
+	for _, d := range unread {
+		if !agentproto.ValidDrive(d) {
+			return nil, fmt.Errorf("%w: %.10q is not a drive's letter", ErrBitLockerKeys, d)
+		}
+	}
+	if unread == nil {
+		unread = []string{}
 	}
 	ids := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -58,8 +67,10 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 		}
 		ids = append(ids, k.Protector)
 	}
+	var held []string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM bitlocker_keys WHERE computer_id = $1 AND NOT protector = ANY($2)`, c.ID, ids); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM bitlocker_keys WHERE computer_id = $1 AND NOT protector = ANY($2) AND NOT drive = ANY($3)`,
+			c.ID, ids, unread); err != nil {
 			return err
 		}
 		for _, k := range keys {
@@ -76,13 +87,17 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 				return err
 			}
 		}
-		return nil
+		rows, err := tx.Query(ctx, `SELECT protector FROM bitlocker_keys WHERE computer_id = $1 ORDER BY protector`, c.ID)
+		if err != nil {
+			return err
+		}
+		held, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(ids)
-	return ids, nil
+	return held, nil
 }
 
 // HeldBitLockerKeys are the ids of the recovery keys the server holds of a computer, sorted: the poll tells the

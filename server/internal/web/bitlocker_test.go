@@ -61,7 +61,7 @@ func TestBitLockerKeysPanel(t *testing.T) {
 	}
 	for _, id := range []string{pc, pc2} {
 		if _, err := inventory.TakeBitLockerKeys(ctx, e.panel.Store, computers.Computer{ID: id, Company: acme},
-			[]agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pw}}, e.clock.now()); err != nil {
+			[]agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pw}}, nil, e.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}

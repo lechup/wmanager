@@ -85,6 +85,14 @@ func TestBitLockerKeys(t *testing.T) {
 		t.Fatalf("another company's administrator: %v", err)
 	}
 
+	// A drive it couldn't read (locked) keeps its key: D: not given, but unread
+	if held, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pwA}}, "D:"); err != nil ||
+		!slices.Equal(held, []string{keyA, keyB}) {
+		t.Fatalf("a drive unread: %v %v", held, err)
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, nil, "C"); !errors.Is(err, inventory.ErrBitLockerKeys) {
+		t.Fatalf("an unread drive not in form: %v", err)
+	}
 	// The next set replaces it: a key the computer no longer has goes, its password with it
 	srv.Advance(time.Hour)
 	if held, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pwA}}); err != nil ||

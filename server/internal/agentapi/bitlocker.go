@@ -20,7 +20,8 @@ const MaxBitLockerBody = 16 << 10
 // kept, so the computer doesn't give it again. Nothing of the body is ever logged.
 func (a *API) bitlockerKeys(w http.ResponseWriter, r *http.Request, c computers.Computer) {
 	var in struct {
-		Keys []agentproto.BitLockerKey `json:"keys"`
+		Keys   []agentproto.BitLockerKey `json:"keys"`
+		Unread []string                  `json:"unread"` // drives whose keys couldn't be read: theirs kept
 	}
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -31,7 +32,7 @@ func (a *API) bitlockerKeys(w http.ResponseWriter, r *http.Request, c computers.
 		fail(w, http.StatusBadRequest, "not the JSON this call takes")
 		return
 	}
-	held, err := inventory.TakeBitLockerKeys(r.Context(), a.Store, c, in.Keys, a.Auth.Now())
+	held, err := inventory.TakeBitLockerKeys(r.Context(), a.Store, c, in.Keys, in.Unread, a.Auth.Now())
 	if err != nil {
 		if errors.Is(err, inventory.ErrBitLockerKeys) {
 			fail(w, http.StatusBadRequest, err.Error())

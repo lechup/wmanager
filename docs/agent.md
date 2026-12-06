@@ -305,24 +305,24 @@ the computers.
 
 ```
 POST /api/agent/v1/bitlocker-keys   {"keys": [{"drive": "C:", "protector": "{52809F70-...}",
-                                               "password": "<48 digits>"}]}
+                                               "password": "<48 digits>"}], "unread": ["E:"]}
                                     → {"held": ["{52809F70-...}"]}
 GET  /api/agent/v1/poll?...&bitlocker   → {..., "bitlocker_held": ["{52809F70-...}"]}
 ```
 
-v1.2, requirement 27 (decided 2026-12-05, [v1.2](v1.2.md#27-bitlocker-with-key-escrow)). The agent gives the
-recovery password of each fixed drive (the system drive's too; removable ones, BitLocker To Go, are left out), all
-of them each time, in place of those it gave before: a drive's letter, the protector's id (a GUID in braces, upper
-case, as BitLocker's recovery screen shows it) and the password (8 groups of 6 digits, each a multiple of 11 below
-720896, as BitLocker checks what is typed). The server checks their forms and keeps the set (at most 32) or, for any
-not in form, none of it (400; the error names the key's id, never its password), and answers the ids it holds of
-the computer. A key the computer no longer has is deleted with its password; one given again keeps when it came.
-An agent of v1.2 says `bitlocker` in its poll, whose answer then lists the ids the server holds (none listed when
-it doesn't know): when one the computer has is missing (a backup restored), the agent gives its keys again. The
-passwords are in a table of the server's own work only, as the secrets' values; the company's members see the ids
-and since when; one of its administrators sees a password on the computer's page (a form, POST), the showing in the
-company's audit log (`bitlocker.key_shown`, with the computer, the drive and the id). Neither the request's body
-nor a password is ever logged.
+v1.2, requirement 27 (decided 2026-12-05, [v1.2](v1.2.md#27-bitlocker-with-key-escrow)). The agent gives the recovery
+password of each fixed drive (the system drive's too; removable ones, BitLocker To Go, are left out), all of them each
+time, in place of those it gave before: a drive's letter, the protector's id (a GUID in braces, upper case, as
+BitLocker's recovery screen shows it) and the password (8 groups of 6 digits, each a multiple of 11 below 720896, as
+BitLocker checks what is typed). The server checks their forms and keeps the set (at most 32) or, for any not in form,
+none of it (400; the error names the key's id, never its password), and answers the ids it holds of the computer. A key
+the computer no longer has is deleted with its password, except a drive's it couldn't read (`unread`: a locked one),
+whose keys stay; one given again keeps when it came. An agent of v1.2 says `bitlocker` in its poll, whose answer then
+lists the ids the server holds (none listed when it doesn't know): when one the computer has is missing (a backup
+restored), the agent gives its keys again. The passwords are in a table of the server's own work only, as the secrets'
+values; the company's members see the ids and since when; one of its administrators sees a password on the computer's
+page (a form, POST), the showing in the company's audit log (`bitlocker.key_shown`, with the computer, the drive and the
+id). Neither the request's body nor a password is ever logged.
 
 ## Fetching the secrets' values
 

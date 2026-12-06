@@ -610,15 +610,15 @@ func (s *Server) GiveWireGuardKeys(id string, key *ecdsa.PrivateKey, at time.Tim
 	return inventory.TakeWireGuardKeys(ctx, s.Store, c, given, s.Now())
 }
 
-// GiveBitLockerKeys keeps a computer's recovery passwords as its agent gives them (v1.2, requirement 27), and answers
-// the ids the server then holds of it.
-func (s *Server) GiveBitLockerKeys(id string, keys []agentproto.BitLockerKey) ([]string, error) {
+// GiveBitLockerKeys keeps a computer's recovery passwords as its agent gives them (v1.2, requirement 27), with the
+// drives whose keys it couldn't read, and answers the ids the server then holds of it.
+func (s *Server) GiveBitLockerKeys(id string, keys []agentproto.BitLockerKey, unread ...string) ([]string, error) {
 	s.t.Helper()
 	c, err := computers.Lookup(context.Background(), s.Store, id)
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return inventory.TakeBitLockerKeys(context.Background(), s.Store, c, keys, s.Now())
+	return inventory.TakeBitLockerKeys(context.Background(), s.Store, c, keys, unread, s.Now())
 }
 
 // WireGuardKeys are the keys of the company's computers' WireGuard tunnels the server keeps, as one of the company's

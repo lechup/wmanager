@@ -281,17 +281,22 @@ func (c *Client) SendWireGuardKeys(ctx context.Context, keys []agentproto.WireGu
 }
 
 // SendBitLockerKeys gives the server the recovery passwords of the computer's fixed drives (v1.2, requirement 27), all
-// of them, in place of those it gave before, and answers the ids the server then holds. Never logged.
-func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLockerKey) ([]string, error) {
+// of them, in place of those it gave before, with the drives whose keys couldn't be read (theirs kept), and answers
+// the ids the server then holds. Never logged.
+func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLockerKey, unread []string) ([]string, error) {
 	if keys == nil {
 		keys = []agentproto.BitLockerKey{}
+	}
+	if unread == nil {
+		unread = []string{}
 	}
 	var out struct {
 		Held []string `json:"held"`
 	}
 	if err := c.call(ctx, http.MethodPost, "bitlocker-keys", struct {
-		Keys []agentproto.BitLockerKey `json:"keys"`
-	}{keys}, true, &out); err != nil {
+		Keys   []agentproto.BitLockerKey `json:"keys"`
+		Unread []string                  `json:"unread"`
+	}{keys, unread}, true, &out); err != nil {
 		return nil, err
 	}
 	if out.Held == nil {

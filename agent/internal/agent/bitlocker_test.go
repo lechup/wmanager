@@ -34,7 +34,7 @@ func TestBitLockerKeysAPI(t *testing.T) {
 		t.Fatalf("none held, said: %#v", held)
 	}
 	held, err := a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "D:", Protector: keyB, Password: pw},
-		{Drive: "C:", Protector: keyA, Password: pw}})
+		{Drive: "C:", Protector: keyA, Password: pw}}, nil)
 	if err != nil || !slices.Equal(held, []string{keyA, keyB}) {
 		t.Fatalf("given: %v %v", held, err)
 	}
@@ -42,7 +42,7 @@ func TestBitLockerKeysAPI(t *testing.T) {
 		t.Fatalf("polled: %v", held)
 	}
 	// A set the server won't take: refused (400, so the agent doesn't give it again as it is), the keys as they were
-	_, err = a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: "123"}})
+	_, err = a.Client.SendBitLockerKeys(ctx, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: "123"}}, nil)
 	if err == nil || !strings.Contains(err.Error(), "not a recovery password") || strings.Contains(err.Error(), "123") {
 		t.Fatalf("refused: %v", err)
 	}
