@@ -190,10 +190,11 @@ first state, whatever the company's state says. It is the daily system report of
 
 ```json
 { "version": 1, "at": "2026-11-30T12:00:00Z",
-  "inventory": { "system": { "os": "...", "version": "24H2", "build": "26100.2314", "serial": "...", ... },
+  "inventory": { "system": { "os": "...", "edition": "Professional", "version": "24H2", "build": "26100.2314", ... },
                  "last_user": "AzureAD\\JanKowalski", "local_admins": ["PC\\Administrator"],
                  "security": { "tpm_present": true, "secure_boot": "on", "firewall": { "Domain": true }, ... },
-                 "bitlocker": { "C:": { "protection": "on", "status": "encrypted" } },
+                 "bitlocker": { "C:": { "type": "system", "protection": "on", "status": "encrypted", "method": "xts-aes-256",
+                                        "protectors": { "{6C46DBD8-...}": "recovery password", "{F7E73FA7-...}": "tpm" } } },
                  "defender": { ... }, "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
                  "physical_disks": { ... }, "battery": { ... },
                  "activation": { "licensed": true, "channel": "OEM:DM", "product": "Windows(R), Professional edition" },
@@ -217,7 +218,11 @@ first state, whatever the company's state says. It is the daily system report of
   2 or newer: 1.x lists its feed; older or none is the section's error): the panel's versions per group.
   `wireguard` (v1.1, requirement 40) is the public key of each WireGuard tunnel the library's `vpn-wireguard` made,
   by the tunnel's name: the computer's own key, for an administrator to add on the server. The agent gives them
-  again, signed ([WireGuard keys](#wireguard-keys)).
+  again, signed ([WireGuard keys](#wireguard-keys)). `bitlocker` (v1.2, requirement 27) is each drive with a letter:
+  its kind (`system`, `fixed`, `removable`), protection, conversion, encryption method, and its protectors by id with
+  their kind, never a key (the recovery passwords go to the server by `wmanager-agent bitlocker-keys`); a drive with
+  device encryption still waiting has none. `system.edition` is Windows' `EditionID` (Core is Home), which isn't
+  translated, unlike `os`.
 - **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
