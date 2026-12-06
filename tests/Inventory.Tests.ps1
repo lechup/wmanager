@@ -68,6 +68,16 @@ Describe 'ConvertTo-WmBitLockerDrive' {
         (ConvertTo-WmBitLockerDrive -VolumeType 9 -Protection 0 -Conversion 0 -Method 42).method | Should -Be 'unknown (42)'
         (ConvertTo-WmBitLockerDrive -VolumeType 9 -Protection 0 -Conversion 0 -Method 0).type | Should -Be 'unknown (9)'
     }
+
+    It 'leaves a value not read empty, not the first of its names' {
+        $d = ConvertTo-WmBitLockerDrive -VolumeType 0 -Protection $null -Conversion $null -Method $null `
+            -Protectors @([pscustomobject]@{ Id = '{A}'; Kind = $null })
+        $d.protection | Should -BeNullOrEmpty
+        $d.status | Should -BeNullOrEmpty
+        $d.method | Should -BeNullOrEmpty
+        $d.protectors['{A}'] | Should -BeNullOrEmpty
+        (ConvertTo-WmBitLockerDrive -VolumeType 0 -Protection 0 -Conversion 0 -Method ([uint32]4294967295)).method | Should -Be 'unknown (4294967295)'
+    }
 }
 
 Describe 'Get-WmInventory' {
@@ -101,7 +111,7 @@ Describe 'Get-WmInventory' {
         } finally { $ErrorActionPreference = $saved }
     }
 
-    It 'reports BitLocker by drive with its protectors, never a key' {
+    It 'reports BitLocker by fixed drive with its protectors, never a key; a drive it can''t read as its own error' {
         # Not on Linux: stand-ins with the parameters the mocks filter on
         if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
             function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
@@ -113,20 +123,24 @@ Describe 'Get-WmInventory' {
             [pscustomobject]@{ DriveLetter = 'D:'; VolumeType = 1; ProtectionStatus = 0; ConversionStatus = 0 }
             [pscustomobject]@{ DriveLetter = 'C:'; VolumeType = 0; ProtectionStatus = 1; ConversionStatus = 1 }
             [pscustomobject]@{ DriveLetter = $null; VolumeType = 1; ProtectionStatus = 0; ConversionStatus = 0 }
+            [pscustomobject]@{ DriveLetter = 'F:'; VolumeType = 2; ProtectionStatus = 1; ConversionStatus = 1 }   # a stick: left out
+            [pscustomobject]@{ DriveLetter = 'E:'; VolumeType = 1; ProtectionStatus = 2; ConversionStatus = 1 }   # locked
         }
         Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetEncryptionMethod' } {
-            [pscustomobject]@{ EncryptionMethod = $(if ($InputObject.DriveLetter -eq 'C:') { 7 } else { 0 }) }
+            [pscustomobject]@{ ReturnValue = 0; EncryptionMethod = $(if ($InputObject.DriveLetter -eq 'C:') { 7 } else { 0 }) }
         }
         Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectors' } {
-            [pscustomobject]@{ VolumeKeyProtectorID = $(if ($InputObject.DriveLetter -eq 'C:') { @('{TPM}', '{RP}') } else { $null }) }
+            if ($InputObject.DriveLetter -eq 'E:') { return [pscustomobject]@{ ReturnValue = [uint32]2150694912; VolumeKeyProtectorID = $null } }
+            [pscustomobject]@{ ReturnValue = 0; VolumeKeyProtectorID = $(if ($InputObject.DriveLetter -eq 'C:') { @('{TPM}', '{RP}') } else { $null }) }
         }
         Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorType' } {
-            [pscustomobject]@{ KeyProtectorType = $(if ($Arguments.VolumeKeyProtectorID -eq '{TPM}') { 1 } else { 3 }) }
+            [pscustomobject]@{ ReturnValue = 0; KeyProtectorType = $(if ($Arguments.VolumeKeyProtectorID -eq '{TPM}') { 1 } else { 3 }) }
         }
         Mock Invoke-CimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } { throw 'the inventory must not read a key' }
         Mock Get-WmLastUser { 'jan' }
         $r = Get-WmInventory
         $r.errors.Contains('bitlocker') | Should -BeFalse
+        $r.errors['bitlocker/E:'] | Should -Be 'GetKeyProtectors: 0x80310000'
         @($r.inventory.bitlocker.Keys) | Should -Be @('C:', 'D:')
         $r.inventory.bitlocker['C:'].type | Should -Be 'system'
         $r.inventory.bitlocker['C:'].method | Should -Be 'xts-aes-256'

@@ -211,18 +211,19 @@ first state, whatever the company's state says. It is the daily system report of
 
 - **The payload** reads each section under `Stop`: an error a command only writes (a WMI hiccup) puts the section in
   errors, rather than values made empty or "off" by it. The programs are the computer's (`programs`) and, by the
-  profile's folder, those of each user signed in at the time (`user_programs`): no hive is loaded for it (a user
-  signing in meanwhile would get a temporary profile), and a profile not signed in is named in errors
-  (`user_programs/C:\Users\jan`), so the server keeps its programs as it last read them. `packages` (v1.1,
-  requirement 32) are the Chocolatey packages installed, by id in lower case, as `choco list` gives them (Chocolatey
-  2 or newer: 1.x lists its feed; older or none is the section's error): the panel's versions per group.
-  `wireguard` (v1.1, requirement 40) is the public key of each WireGuard tunnel the library's `vpn-wireguard` made,
-  by the tunnel's name: the computer's own key, for an administrator to add on the server. The agent gives them
-  again, signed ([WireGuard keys](#wireguard-keys)). `bitlocker` (v1.2, requirement 27) is each drive with a letter:
-  its kind (`system`, `fixed`, `removable`), protection, conversion, encryption method, and its protectors by id with
-  their kind, never a key (the recovery passwords go to the server by `wmanager-agent bitlocker-keys`); a drive with
-  device encryption still waiting has none. `system.edition` is Windows' `EditionID` (Core is Home), which isn't
-  translated, unlike `os`.
+  profile's folder, those of each user signed in at the time (`user_programs`): no hive is loaded for it (a user signing
+  in meanwhile would get a temporary profile), and a profile not signed in is named in errors
+  (`user_programs/C:\Users\jan`), so the server keeps its programs as it last read them. `packages` (v1.1, requirement
+  32) are the Chocolatey packages installed, by id in lower case, as `choco list` gives them (Chocolatey 2 or newer: 1.x
+  lists its feed; older or none is the section's error): the panel's versions per group. `wireguard` (v1.1, requirement
+  40) is the public key of each WireGuard tunnel the library's `vpn-wireguard` made, by the tunnel's name: the
+  computer's own key, for an administrator to add on the server. The agent gives them again, signed ([WireGuard
+  keys](#wireguard-keys)). `bitlocker` (v1.2, requirement 27) is each fixed drive with a letter (removable ones,
+  BitLocker To Go, are left out: they may be an employee's own): its kind (`system` or `fixed`), protection, conversion,
+  encryption method, and its protectors by id with their kind, never a key (v1.2's `wmanager-agent bitlocker-keys` gives
+  the server the recovery passwords); a drive with device encryption still waiting has none. A drive whose BitLocker
+  can't be read (a locked one) is its own error (`bitlocker/D:`), so the server keeps what it had of it, and the other
+  drives are reported. `system.edition` is Windows' `EditionID` (Core is Home), which isn't translated, unlike `os`.
 - **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
