@@ -44,6 +44,42 @@ Describe 'ConvertTo-WmProgramList' {
     }
 }
 
+Describe 'ConvertTo-WmBitLockerDrive' {
+    It 'names the drive''s kind, protection, conversion, method and protectors, by id' {
+        $d = ConvertTo-WmBitLockerDrive -VolumeType 0 -Protection 1 -Conversion 1 -Method 7 -Protectors @(
+            [pscustomobject]@{ Id = '{B}'; Kind = 3 },
+            [pscustomobject]@{ Id = '{A}'; Kind = 1 }
+        )
+        $d.type | Should -Be 'system'
+        $d.protection | Should -Be 'on'
+        $d.status | Should -Be 'encrypted'
+        $d.method | Should -Be 'xts-aes-256'
+        @($d.protectors.Keys) | Should -Be @('{A}', '{B}')
+        $d.protectors['{A}'] | Should -Be 'tpm'
+        $d.protectors['{B}'] | Should -Be 'recovery password'
+    }
+
+    It 'keeps a drive without protectors (device encryption waiting) and a code it doesn''t know' {
+        $d = ConvertTo-WmBitLockerDrive -VolumeType 1 -Protection 0 -Conversion 1 -Method 6
+        $d.type | Should -Be 'fixed'
+        $d.protection | Should -Be 'off'
+        $d.method | Should -Be 'xts-aes-128'
+        $d.protectors.Count | Should -Be 0
+        (ConvertTo-WmBitLockerDrive -VolumeType 9 -Protection 0 -Conversion 0 -Method 42).method | Should -Be 'unknown (42)'
+        (ConvertTo-WmBitLockerDrive -VolumeType 9 -Protection 0 -Conversion 0 -Method 0).type | Should -Be 'unknown (9)'
+    }
+
+    It 'leaves a value not read empty, not the first of its names' {
+        $d = ConvertTo-WmBitLockerDrive -VolumeType 0 -Protection $null -Conversion $null -Method $null `
+            -Protectors @([pscustomobject]@{ Id = '{A}'; Kind = $null })
+        $d.protection | Should -BeNullOrEmpty
+        $d.status | Should -BeNullOrEmpty
+        $d.method | Should -BeNullOrEmpty
+        $d.protectors['{A}'] | Should -BeNullOrEmpty
+        (ConvertTo-WmBitLockerDrive -VolumeType 0 -Protection 0 -Conversion 0 -Method ([uint32]4294967295)).method | Should -Be 'unknown (4294967295)'
+    }
+}
+
 Describe 'Get-WmInventory' {
     It 'reports what it can, and each section it can''t in errors' {
         Mock Get-WmLastUser { 'AzureAD\JanKowalski' }
@@ -73,6 +109,43 @@ Describe 'Get-WmInventory' {
             }
             $r.inventory.last_user | Should -Be 'jan'
         } finally { $ErrorActionPreference = $saved }
+    }
+
+    It 'reports BitLocker by fixed drive with its protectors, never a key; a drive it can''t read as its own error' {
+        # Not on Linux: stand-ins with the parameters the mocks filter on
+        if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
+            function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
+        }
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_EncryptableVolume' } {
+            [pscustomobject]@{ DriveLetter = 'D:'; VolumeType = 1; ProtectionStatus = 0; ConversionStatus = 0 }
+            [pscustomobject]@{ DriveLetter = 'C:'; VolumeType = 0; ProtectionStatus = 1; ConversionStatus = 1 }
+            [pscustomobject]@{ DriveLetter = $null; VolumeType = 1; ProtectionStatus = 0; ConversionStatus = 0 }
+            [pscustomobject]@{ DriveLetter = 'F:'; VolumeType = 2; ProtectionStatus = 1; ConversionStatus = 1 }   # a stick: left out
+            [pscustomobject]@{ DriveLetter = 'E:'; VolumeType = 1; ProtectionStatus = 2; ConversionStatus = 1 }   # locked
+        }
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetEncryptionMethod' } {
+            [pscustomobject]@{ ReturnValue = 0; EncryptionMethod = $(if ($InputObject.DriveLetter -eq 'C:') { 7 } else { 0 }) }
+        }
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectors' } {
+            if ($InputObject.DriveLetter -eq 'E:') { return [pscustomobject]@{ ReturnValue = [uint32]2150694912; VolumeKeyProtectorID = $null } }
+            [pscustomobject]@{ ReturnValue = 0; VolumeKeyProtectorID = $(if ($InputObject.DriveLetter -eq 'C:') { @('{TPM}', '{RP}') } else { $null }) }
+        }
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorType' } {
+            [pscustomobject]@{ ReturnValue = 0; KeyProtectorType = $(if ($Arguments.VolumeKeyProtectorID -eq '{TPM}') { 1 } else { 3 }) }
+        }
+        Mock Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } { throw 'the inventory must not read a key' }
+        Mock Get-WmLastUser { 'jan' }
+        $r = Get-WmInventory
+        $r.errors.Contains('bitlocker') | Should -BeFalse
+        $r.errors['bitlocker/E:'] | Should -Be 'GetKeyProtectors: 0x80310000'
+        @($r.inventory.bitlocker.Keys) | Should -Be @('C:', 'D:')
+        $r.inventory.bitlocker['C:'].type | Should -Be 'system'
+        $r.inventory.bitlocker['C:'].method | Should -Be 'xts-aes-256'
+        $r.inventory.bitlocker['C:'].protectors['{RP}'] | Should -Be 'recovery password'
+        $r.inventory.bitlocker['C:'].protectors['{TPM}'] | Should -Be 'tpm'
+        $r.inventory.bitlocker['D:'].protection | Should -Be 'off'
+        $r.inventory.bitlocker['D:'].protectors.Count | Should -Be 0
+        Should -Invoke Invoke-WmCimMethod -ParameterFilter { $MethodName -eq 'GetKeyProtectorNumericalPassword' } -Times 0
     }
 
     It 'reports Windows'' activation and the computer''s certificates, by thumbprint, with their expiry' {

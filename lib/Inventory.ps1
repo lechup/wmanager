@@ -21,6 +21,40 @@ $script:WmInventoryFile = Join-Path $script:WmStateDir 'inventory.json'
 
 function Get-WmGb { param($Bytes) if ($null -eq $Bytes) { return $null }; [math]::Round([double]$Bytes / 1GB, 1) }
 
+# One drive's BitLocker as the inventory has it (v1.2, requirement 27), from what WMI's Win32_EncryptableVolume read:
+# its kind (the system drive, a fixed one), protection, conversion, encryption method, and its protectors by id with
+# their kind (never a key). Protectors: objects with Id and Kind (GetKeyProtectorType). A value not read ($null)
+# stays none, not the first of its names.
+function ConvertTo-WmBitLockerDrive {
+    param($VolumeType, $Protection, $Conversion, $Method, [object[]]$Protectors = @())
+    $types       = @{ 0 = 'system'; 1 = 'fixed'; 2 = 'removable' }
+    $protections = @{ 0 = 'off'; 1 = 'on'; 2 = 'unknown' }
+    $conversions = @{ 0 = 'decrypted'; 1 = 'encrypted'; 2 = 'encrypting'; 3 = 'decrypting'; 4 = 'encryption paused'; 5 = 'decryption paused' }
+    $methods     = @{ 0 = 'none'; 1 = 'aes-128-diffuser'; 2 = 'aes-256-diffuser'; 3 = 'aes-128'; 4 = 'aes-256'; 5 = 'hardware'; 6 = 'xts-aes-128'; 7 = 'xts-aes-256' }
+    $kinds       = @{ 0 = 'unknown'; 1 = 'tpm'; 2 = 'external key'; 3 = 'recovery password'; 4 = 'tpm+pin'; 5 = 'tpm+startup key'
+                      6 = 'tpm+pin+startup key'; 7 = 'public key'; 8 = 'password'; 9 = 'tpm certificate'; 10 = 'sid' }
+    $name = {
+        param($map, $n)
+        $i = 0
+        if ($null -eq $n) { $null } elseif ([int]::TryParse("$n", [ref]$i) -and $map.ContainsKey($i)) { $map[$i] } else { "unknown ($n)" }
+    }
+    $byId = [ordered]@{}
+    foreach ($p in @($Protectors | Where-Object { $_ -and $_.Id } | Sort-Object Id)) { $byId[[string]$p.Id] = & $name $kinds $p.Kind }
+    [ordered]@{
+        type       = & $name $types $VolumeType
+        protection = & $name $protections $Protection
+        status     = & $name $conversions $Conversion
+        method     = & $name $methods $Method
+        protectors = $byId
+    }
+}
+
+# A WMI method of an object, as Invoke-CimMethod calls it (a function of its own, for the tests to stand in for)
+function Invoke-WmCimMethod {
+    param($InputObject, [string]$MethodName, [hashtable]$Arguments = @{})
+    Invoke-CimMethod -InputObject $InputObject -MethodName $MethodName -Arguments $Arguments
+}
+
 # One value: $null when it can't be read, so the rest of its section still gets reported
 function Get-WmInventoryValue {
     param([scriptblock]$Body)
@@ -162,6 +196,7 @@ function Get-WmInventory {
             model        = [string]$cs.Model
             serial       = [string]$bios.SerialNumber
             os           = [string]$os.Caption
+            edition      = [string]$cv.EditionID   # Core, Professional, Enterprise...: not translated, unlike os
             version      = [string]$cv.DisplayVersion
             build        = "$($os.BuildNumber).$($cv.UBR)"
             cpu          = "$($cpu.Name)".Trim()
@@ -248,13 +283,29 @@ function Get-WmInventory {
 
     & $section 'bitlocker' {
         $ns = 'root\cimv2\Security\MicrosoftVolumeEncryption'
-        $protection = @{ 0 = 'off'; 1 = 'on'; 2 = 'unknown' }
-        $conversion = @{ 0 = 'decrypted'; 1 = 'encrypted'; 2 = 'encrypting'; 3 = 'decrypting'; 4 = 'encryption paused'; 5 = 'decryption paused' }
+        # A method that fails (a locked drive) returns its error code rather than throwing: an error of that drive
+        $call = {
+            param($Volume, [string]$Method, [hashtable]$Arguments = @{})
+            $r = Invoke-WmCimMethod -InputObject $Volume -MethodName $Method -Arguments $Arguments
+            if ($r.ReturnValue -ne 0) { throw ('{0}: 0x{1:X8}' -f $Method, [uint32]$r.ReturnValue) }
+            $r
+        }
         $out = [ordered]@{}
-        foreach ($v in @(Get-CimInstance -Namespace $ns -ClassName Win32_EncryptableVolume | Where-Object { $_.DriveLetter } | Sort-Object DriveLetter)) {
-            $out[[string]$v.DriveLetter] = [ordered]@{
-                protection = $protection[[int]$v.ProtectionStatus]
-                status     = $conversion[[int]$v.ConversionStatus]
+        # Removable drives (BitLocker To Go) are left out: they may be an employee's own (decided 2026-12-05)
+        foreach ($v in @(Get-CimInstance -Namespace $ns -ClassName Win32_EncryptableVolume |
+                         Where-Object { $_.DriveLetter -and $_.VolumeType -ne 2 } | Sort-Object DriveLetter)) {
+            $letter = [string]$v.DriveLetter
+            try {
+                $method = & $call $v 'GetEncryptionMethod'
+                $ids = & $call $v 'GetKeyProtectors' @{ KeyProtectorType = [uint32]0 }
+                $protectors = foreach ($id in @($ids.VolumeKeyProtectorID | Where-Object { $_ })) {
+                    $kind = & $call $v 'GetKeyProtectorType' @{ VolumeKeyProtectorID = $id }
+                    [pscustomobject]@{ Id = $id; Kind = $kind.KeyProtectorType }
+                }
+                $out[$letter] = ConvertTo-WmBitLockerDrive -VolumeType $v.VolumeType -Protection $v.ProtectionStatus `
+                    -Conversion $v.ConversionStatus -Method $method.EncryptionMethod -Protectors @($protectors)
+            } catch {
+                $errors["bitlocker/$letter"] = [string]$_.Exception.Message   # the server keeps what it had of the drive
             }
         }
         $inv.bitlocker = $out
