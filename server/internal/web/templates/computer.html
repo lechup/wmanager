@@ -13,7 +13,9 @@
 {{if .Keys}}<table>
   <thead><tr><th>{{t "keys.drive"}}</th><th>{{t "keys.id"}}</th><th>{{t "keys.given"}}</th>{{if eq .Company.Role "admin"}}<th></th>{{end}}</tr></thead>
   <tbody>{{range .Keys}}<tr><td>{{.Drive}}</td>{{if .NoPassword}}<td colspan="2"><span class="error">{{t "keys.nopassword"}}</span></td>{{else}}<td><code>{{.Protector}}</code></td>
-  <td>{{if .Held}}{{time .GivenAt}}{{else}}<span class="error">{{t "keys.missing"}}</span>{{end}}</td>{{end}}
+  <td>{{if .Held}}{{time .GivenAt}}{{if not .ShownAt.IsZero}}<br><span class="error">{{t "keys.shown" (time .ShownAt)}}</span>{{if eq $.Data.Company.Role "admin"}}
+  <form method="post" action="/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}/bitlocker-change" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button type="submit">{{t "keys.change"}}</button></form>{{end}}{{end}}{{else}}<span class="error">{{t "keys.missing"}}</span>{{end}}</td>{{end}}
   {{if eq $.Data.Company.Role "admin"}}<td>{{if .Held}}<form method="post" action="/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}/bitlocker-key" class="inline">
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="protector" value="{{.Protector}}">
   <button type="submit">{{t "keys.show"}}</button></form>{{end}}</td>{{end}}</tr>{{end}}</tbody>

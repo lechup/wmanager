@@ -63,7 +63,7 @@ func TestBitLockerKeys(t *testing.T) {
 	}
 
 	// Shown to an administrator, the showing audited; refused to a member and to another company
-	k, pw, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyA)
+	k, pw, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyA, srv.Now())
 	if err != nil || pw != pwA || k.Drive != "C:" {
 		t.Fatalf("shown %+v %v", k, err)
 	}
@@ -76,13 +76,13 @@ func TestBitLockerKeys(t *testing.T) {
 		last.Details["computer"] != pc || last.Details["drive"] != "C:" {
 		t.Fatalf("audit %+v", last)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, member, acme, pc, keyA); !errors.Is(err, chains.ErrNotAdmin) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, member, acme, pc, keyA, srv.Now()); !errors.Is(err, chains.ErrNotAdmin) {
 		t.Fatalf("a member: %v", err)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, other, pc, keyA); !errors.Is(err, inventory.ErrNoBitLockerKey) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, other, pc, keyA, srv.Now()); !errors.Is(err, inventory.ErrNoBitLockerKey) {
 		t.Fatalf("another company's computer: %v", err)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, acme, pc, keyA); !errors.Is(err, chains.ErrNotMember) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, acme, pc, keyA, srv.Now()); !errors.Is(err, chains.ErrNotMember) {
 		t.Fatalf("another company's administrator: %v", err)
 	}
 
@@ -131,7 +131,7 @@ func TestBitLockerKeys(t *testing.T) {
 		!slices.Equal(held, []string{keyA}) {
 		t.Fatalf("replaced: %v %v", held, err)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyB); !errors.Is(err, inventory.ErrNoBitLockerKey) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyB, srv.Now()); !errors.Is(err, inventory.ErrNoBitLockerKey) {
 		t.Fatalf("a key gone: %v", err)
 	}
 	if after, _ := inventory.BitLockerKeysOf(ctx, srv.Store, admin, acme, pc); len(after) != 1 || !after[0].GivenAt.Equal(list[0].GivenAt) {

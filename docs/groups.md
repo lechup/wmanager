@@ -228,7 +228,9 @@ signed. `wmanager-sign` shows a copy as its changes from the library's revision,
 
 `library/actions/` holds the actions an administrator approves in advance (restart, a Defender scan, isolating the
 computer, a diagnostics bundle...), which the panel then starts without a signature each time
-([Actions approved in advance](agent.md#actions-approved-in-advance)).
+([Actions approved in advance](agent.md#actions-approved-in-advance)). `library/once/` holds single jobs' scripts,
+never a group's (the panel doesn't add one to a group): `bitlocker-new-key` (v1.2, 27b), which the panel prepares
+after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)).
 
 - **Alerts:** a check job that finds a problem ends with exit code 1, which wmanager logs as an error with
   `job="jobs"`, so one Grafana alert covers every check (`WmanagerJobErrors`,

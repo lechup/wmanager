@@ -36,6 +36,7 @@ type BitLockerKey struct {
 	Drive     string
 	Protector string
 	GivenAt   time.Time
+	ShownAt   time.Time // when last shown (zero: never), which has it changed (27b)
 }
 
 // TakeBitLockerKeys keeps a computer's recovery passwords, each checked for its form, in place of those it gave
@@ -148,14 +149,18 @@ func BitLockerKeysOf(ctx context.Context, s *store.Store, accountID, companyID, 
 	out := []BitLockerKey{}
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT computer_id, drive, protector, given_at FROM bitlocker_keys
+			SELECT computer_id, drive, protector, given_at, shown_at FROM bitlocker_keys
 			WHERE company_id = $1 AND ($2 = '' OR computer_id = $2) ORDER BY computer_id, drive, protector`, companyID, computerID)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (BitLockerKey, error) {
 			var k BitLockerKey
-			err := r.Scan(&k.Computer, &k.Drive, &k.Protector, &k.GivenAt)
+			var shown *time.Time
+			err := r.Scan(&k.Computer, &k.Drive, &k.Protector, &k.GivenAt, &shown)
+			if shown != nil {
+				k.ShownAt = *shown
+			}
 			return k, err
 		})
 		return err
@@ -164,8 +169,9 @@ func BitLockerKeysOf(ctx context.Context, s *store.Store, accountID, companyID, 
 }
 
 // ShowBitLockerKey gives one of the company's administrators a recovery password the server holds, the showing
-// written to the company's audit log in the same transaction, before the password goes out.
-func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID, computerID, protector string) (BitLockerKey, string, error) {
+// written to the company's audit log in the same transaction, before the password goes out, and kept on the key
+// (shown_at: it is to be changed, 27b).
+func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID, computerID, protector string, now time.Time) (BitLockerKey, string, error) {
 	k := BitLockerKey{Computer: computerID, Protector: protector}
 	var password string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -187,6 +193,11 @@ func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID,
 		if err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE bitlocker_keys SET shown_at = $3 WHERE computer_id = $1 AND protector = $2`,
+			computerID, protector, now); err != nil {
+			return err
+		}
+		k.ShownAt = now
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bitlocker.key_shown",
 			map[string]any{"computer": computerID, "drive": k.Drive, "protector": protector})
 		return err
