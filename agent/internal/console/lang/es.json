@@ -4,6 +4,12 @@
  "ask.name.default": "Nombre de este equipo [%s]:",
  "ask.server": "Dirección del servidor (p. ej. wm.example.com):",
  "ask.token": "Token de registro:",
+ "bitlocker.held": "%s %s: en el servidor",
+ "bitlocker.missing": "%s %s: NO está en el servidor",
+ "bitlocker.none": "Ninguna unidad fija tiene contraseña de recuperación de BitLocker.",
+ "bitlocker.notread": "No se pudieron leer las claves de recuperación de BitLocker: %s",
+ "bitlocker.notsent": "No se pudieron dar al servidor las claves de recuperación de BitLocker: %s",
+ "bitlocker.unread": "%s: no se pudieron leer sus claves de recuperación (¿unidad bloqueada?); el servidor conserva lo que tenía de ella.",
  "enroll.aborted": "No se ha registrado nada.",
  "enroll.checked": "La huella coincide. Los administradores de la empresa:",
  "enroll.company": "El servidor %s indica que el token es para la empresa %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "No se ha quitado nada.",
  "uninstall.confirm": "¿Quitar wmanager-agent de este equipo: su servicio, su clave y su carpeta? Habrá que registrarlo de nuevo. Escriba %s para quitarlo:",
  "uninstall.done": "Quitado. Quite también el equipo en la página de la empresa.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server dirección] [-lang código]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server dirección] [-lang código]",
  "word.y": "s",
  "word.yes": "sí"
 }

@@ -331,7 +331,8 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	if a.Inventory, err = InventoryFile(); err != nil { // the payload's daily inventory, given the server
 		log.Warn("no inventory file", "err", err)
 	}
-	a.Runner = &JobRunner{Dir: a.Dir} // the signed jobs
+	a.Runner = &JobRunner{Dir: a.Dir}   // the signed jobs
+	a.ReadBitLocker = ReadBitLockerKeys // the recovery keys of its fixed drives, given the server (v1.2)
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
 	if a.SelfHash, err = SelfHash(); err != nil {

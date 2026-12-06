@@ -4,6 +4,12 @@
  "ask.name.default": "Numele acestui calculator [%s]:",
  "ask.server": "Adresa serverului (de ex. wm.example.com):",
  "ask.token": "Tokenul de înregistrare:",
+ "bitlocker.held": "%s %s: pe server",
+ "bitlocker.missing": "%s %s: NU este pe server",
+ "bitlocker.none": "Nicio unitate fixă nu are parolă de recuperare BitLocker.",
+ "bitlocker.notread": "Cheile de recuperare BitLocker nu au putut fi citite: %s",
+ "bitlocker.notsent": "Cheile de recuperare BitLocker nu au putut fi date serverului: %s",
+ "bitlocker.unread": "%s: cheile sale de recuperare nu au putut fi citite (unitate blocată?); serverul păstrează ce avea despre ea.",
  "enroll.aborted": "Nu s-a înregistrat nimic.",
  "enroll.checked": "Amprenta se potrivește. Administratorii firmei:",
  "enroll.company": "Serverul %s spune că tokenul este pentru firma %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Nu s-a eliminat nimic.",
  "uninstall.confirm": "Eliminați wmanager-agent de pe acest calculator: serviciul, cheia și folderul său? Va trebui înregistrat din nou. Tastați %s pentru a-l elimina:",
  "uninstall.done": "Eliminat. Eliminați calculatorul și pe pagina firmei.",
- "usage": "Utilizare: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adresă] [-lang cod]",
+ "usage": "Utilizare: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adresă] [-lang cod]",
  "word.y": "d",
  "word.yes": "da"
 }

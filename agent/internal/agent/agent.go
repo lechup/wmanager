@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -152,6 +153,15 @@ type Agent struct {
 	// (winagent); SelfHash is the running program's SHA-256. Without them the agent doesn't update itself.
 	SelfUpdate func(path string, u *Update) error
 	SelfHash   string
+	// ReadBitLocker reads the recovery passwords of the computer's fixed drives and the drives whose keys couldn't be
+	// read (winagent; v1.2, requirement 27); nil reads none, and none are given.
+	ReadBitLocker func(context.Context) ([]agentproto.BitLockerKey, []string, error)
+	// bitlockerRead are the ids of the keys last read, bitlockerGiven those given the server last (nil: none yet since
+	// the agent started), bitlockerRefused a set it refused (nil: none), bitlockerAt when they were last read (zero:
+	// never since the agent started); bitlockerLacking: the server said it lacks one
+	bitlockerRead, bitlockerGiven, bitlockerRefused []string
+	bitlockerAt                                     time.Time
+	bitlockerLacking                                bool
 	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
 	releaseFor string
 	releaseAt  time.Time
@@ -313,6 +323,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 			a.sentHeld = heldHash
 		}
 	}
+	a.noteBitLockerHeld(n.BitLockerHeld)
 	took, err := a.take(n)
 	// The jobs after what came with them (a new admin list, a state with the person's rights) is taken
 	a.takeJobs(ctx, n.Jobs)
@@ -431,6 +442,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		a.shipLogs(ctx)
 		a.shipInventory(ctx)
+		a.shipBitLocker(ctx)
 		a.prepareRelease(ctx)
 		if a.prepareSelfUpdate(ctx) {
 			return ErrUpdated // the platform starts the new program

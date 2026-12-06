@@ -4,6 +4,12 @@
  "ask.name.default": "Nome di questo computer [%s]:",
  "ask.server": "Indirizzo del server (ad es. wm.example.com):",
  "ask.token": "Token di registrazione:",
+ "bitlocker.held": "%s %s: sul server",
+ "bitlocker.missing": "%s %s: NON è sul server",
+ "bitlocker.none": "Nessuna unità fissa ha una password di ripristino di BitLocker.",
+ "bitlocker.notread": "Non è stato possibile leggere le chiavi di ripristino di BitLocker: %s",
+ "bitlocker.notsent": "Non è stato possibile dare al server le chiavi di ripristino di BitLocker: %s",
+ "bitlocker.unread": "%s: non è stato possibile leggerne le chiavi di ripristino (unità bloccata?); il server tiene ciò che ne aveva.",
  "enroll.aborted": "Non è stato registrato nulla.",
  "enroll.checked": "L'impronta corrisponde. Gli amministratori dell'azienda:",
  "enroll.company": "Il server %s dice che il token è per l'azienda %s.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Non è stato rimosso nulla.",
  "uninstall.confirm": "Rimuovere wmanager-agent da questo computer: il suo servizio, la sua chiave e la sua cartella? Andrà registrato di nuovo. Digita %s per rimuoverlo:",
  "uninstall.done": "Rimosso. Rimuovi il computer anche nella pagina dell'azienda.",
- "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server indirizzo] [-lang codice]",
+ "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server indirizzo] [-lang codice]",
  "word.y": "s",
  "word.yes": "sì"
 }

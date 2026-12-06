@@ -4,6 +4,12 @@
  "ask.name.default": "Name dieses Computers [%s]:",
  "ask.server": "Adresse des Servers (z. B. wm.example.com):",
  "ask.token": "Registrierungstoken:",
+ "bitlocker.held": "%s %s: auf dem Server",
+ "bitlocker.missing": "%s %s: NICHT auf dem Server",
+ "bitlocker.none": "Kein festes Laufwerk hat ein BitLocker-Wiederherstellungskennwort.",
+ "bitlocker.notread": "Die BitLocker-Wiederherstellungsschlüssel konnten nicht gelesen werden: %s",
+ "bitlocker.notsent": "Die BitLocker-Wiederherstellungsschlüssel konnten dem Server nicht übergeben werden: %s",
+ "bitlocker.unread": "%s: seine Wiederherstellungsschlüssel konnten nicht gelesen werden (gesperrtes Laufwerk?); der Server behält, was er davon hatte.",
  "enroll.aborted": "Es wurde nichts registriert.",
  "enroll.checked": "Der Fingerabdruck passt. Die Administratoren der Firma:",
  "enroll.company": "Der Server %s gibt an, dass das Token für die Firma %s ist.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Es wurde nichts entfernt.",
  "uninstall.confirm": "wmanager-agent von diesem Computer entfernen: seinen Dienst, seinen Schlüssel und seinen Ordner? Er muss danach erneut registriert werden. Geben Sie %s ein, um ihn zu entfernen:",
  "uninstall.done": "Entfernt. Entfernen Sie den Computer auch auf der Seite der Firma.",
- "usage": "Aufruf: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server Adresse] [-lang Code]",
+ "usage": "Aufruf: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server Adresse] [-lang Code]",
  "word.y": "j",
  "word.yes": "ja"
 }

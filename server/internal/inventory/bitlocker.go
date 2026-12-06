@@ -48,6 +48,9 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 	if readAt.IsZero() {
 		return nil, fmt.Errorf("%w: no time of the read", ErrBitLockerKeys)
 	}
+	if readAt.After(now) { // a computer's clock ahead (then put right) never holds its later sets off
+		readAt = now
+	}
 	if len(keys) > agentproto.MaxBitLockerKeys || len(unread) > agentproto.MaxBitLockerKeys {
 		return nil, fmt.Errorf("%w: more than %d", ErrBitLockerKeys, agentproto.MaxBitLockerKeys)
 	}

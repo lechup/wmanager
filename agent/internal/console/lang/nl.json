@@ -4,6 +4,12 @@
  "ask.name.default": "Naam van deze computer [%s]:",
  "ask.server": "Adres van de server (bijv. wm.example.com):",
  "ask.token": "Registratietoken:",
+ "bitlocker.held": "%s %s: op de server",
+ "bitlocker.missing": "%s %s: NIET op de server",
+ "bitlocker.none": "Geen vast station heeft een BitLocker-herstelwachtwoord.",
+ "bitlocker.notread": "De BitLocker-herstelsleutels konden niet worden gelezen: %s",
+ "bitlocker.notsent": "De BitLocker-herstelsleutels konden niet aan de server worden gegeven: %s",
+ "bitlocker.unread": "%s: de herstelsleutels konden niet worden gelezen (vergrendeld station?); de server houdt wat hij ervan had.",
  "enroll.aborted": "Er is niets geregistreerd.",
  "enroll.checked": "De vingerafdruk past. De beheerders van het bedrijf:",
  "enroll.company": "De server %s zegt dat het token voor het bedrijf %s is.",
@@ -47,7 +53,7 @@
  "uninstall.cancelled": "Er is niets verwijderd.",
  "uninstall.confirm": "wmanager-agent van deze computer verwijderen: zijn service, zijn sleutel en zijn map? Hij moet daarna opnieuw geregistreerd worden. Typ %s om hem te verwijderen:",
  "uninstall.done": "Verwijderd. Verwijder de computer ook op de pagina van het bedrijf.",
- "usage": "Gebruik: wmanager-agent [enroll | status | verify | provision | isolation off|status | uninstall] [-server adres] [-lang code]",
+ "usage": "Gebruik: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adres] [-lang code]",
  "word.y": "j",
  "word.yes": "ja"
 }
