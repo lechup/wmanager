@@ -39,6 +39,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/config"
 	"github.com/lechup/wmanager/server/internal/lokihead"
 	"github.com/lechup/wmanager/server/internal/releases"
@@ -219,6 +220,12 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	}
 	panel.Alerts, panel.PrivateTargets = sender, cfg.PrivateTargets
 	go alerts.Loop(ctx, s, cfg.AlertsEvery, time.Now, sender, log)
+	// The monthly compliance reports, kept and sent to the companies' alert addresses (v1.2, requirement 14)
+	monthly := &compliance.Monthly{Store: s, Files: web.ComplianceFiles, Words: web.Words, PanelURL: cfg.PublicURL, Log: log}
+	if cfg.SMTP != nil {
+		monthly.Mail = cfg.SMTP
+	}
+	go compliance.Loop(ctx, monthly, time.Hour, time.Now)
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
 		go p.Run(ctx)

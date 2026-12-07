@@ -48,6 +48,7 @@ type Settings struct {
 	ContactDays   int // a contact within this many days
 	Admins        []string
 	Win10ESU      bool
+	Monthly       bool      // the monthly report made, kept and sent to the alert addresses
 	SetAt         time.Time // zero: the defaults
 }
 

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -26,6 +27,7 @@ type CompliancePage struct {
 	Settings compliance.Settings // the settings shown in the form (as typed, after an error)
 	Saved    bool
 	Error    string
+	History  []compliance.Stored // the monthly reports kept (an administrator's page)
 }
 
 func (s *Server) compliancePage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -72,6 +74,12 @@ func (s *Server) showCompliance(w http.ResponseWriter, r *http.Request, ses auth
 		s.internal(w, r, err)
 		return
 	}
+	if p.IsAdmin {
+		if p.History, err = compliance.Reports(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	status := http.StatusOK
 	if p.Error != "" {
 		status = http.StatusBadRequest
@@ -80,6 +88,95 @@ func (s *Server) showCompliance(w http.ResponseWriter, r *http.Request, ses auth
 		p.Settings = p.Report.Settings
 	}
 	s.render(w, r, status, "compliance", &ses, Page{Data: p})
+}
+
+// complianceFile gives the report as a file, CSV or PDF, in the panel's language: of the computers a person may see
+// the data of, as the page.
+func (s *Server) complianceFile(kind string) func(http.ResponseWriter, *http.Request, auth.Session) {
+	return func(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+		c, ok, err := s.companyOf(r, ses)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if !ok {
+			s.fail(w, r, http.StatusNotFound, "error.notfound")
+			return
+		}
+		scope, err := s.complianceScope(r, ses, c.ID)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		report, err := compliance.Of(r.Context(), s.Store, ses.AccountID, c.ID, scope, s.Auth.Now())
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		lang := s.language(w, r)
+		name := "compliance-" + report.At.UTC().Format("2006-01-02")
+		var body []byte
+		switch kind {
+		case "csv":
+			body = ComplianceCSV(lang, report)
+			w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		default:
+			if body, err = CompliancePDF(lang, c.Name, report); err != nil {
+				s.internal(w, r, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/pdf")
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+"."+kind+`"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Write(body)
+	}
+}
+
+// ComplianceFiles is the report as PDF and CSV, for the monthly report (compliance.Monthly).
+func ComplianceFiles(lang, company string, r compliance.Report) (pdf, csv []byte, err error) {
+	pdf, err = CompliancePDF(lang, company, r)
+	return pdf, ComplianceCSV(lang, r), err
+}
+
+// monthlyFile gives a monthly report kept, PDF or CSV ({month}: 2026-12), to one of the company's administrators.
+func (s *Server) monthlyFile(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok, err := s.companyOf(r, ses)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !ok {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	file := r.PathValue("file")
+	name, kind, _ := strings.Cut(file, ".")
+	of, err := time.Parse("2006-01", name)
+	if err != nil || kind != "pdf" && kind != "csv" {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	body, err := compliance.ReportFile(r.Context(), s.Store, ses.AccountID, c.ID, of, kind)
+	switch {
+	case errors.Is(err, compliance.ErrNotAdmin), errors.Is(err, compliance.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	case errors.Is(err, compliance.ErrNoReport):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	case err != nil:
+		s.internal(w, r, err)
+		return
+	}
+	if kind == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	} else {
+		w.Header().Set("Content-Type", "application/pdf")
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="compliance-`+name+"."+kind+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(body)
 }
 
 // saveCompliance keeps the company's compliance settings, as one of its administrators asks.
@@ -106,7 +203,7 @@ func (s *Server) saveCompliance(w http.ResponseWriter, r *http.Request, ses auth
 	}
 	set := compliance.Settings{Checks: r.PostForm["checks"], SignatureDays: number("signature_days"), UpdateDays: number("update_days"),
 		ContactDays: number("contact_days"), Admins: strings.FieldsFunc(r.PostForm.Get("admins"), func(r rune) bool { return r == '\n' || r == '\r' }),
-		Win10ESU: r.PostForm.Get("win10_esu") == "on"}
+		Win10ESU: r.PostForm.Get("win10_esu") == "on", Monthly: r.PostForm.Get("monthly") == "on"}
 	if set.Checks == nil {
 		set.Checks = []string{}
 	}

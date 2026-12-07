@@ -5216,4 +5216,42 @@ func TestCompliancePage(t *testing.T) {
 		strings.Contains(body, "/compliance/settings") || !strings.Contains(body, "No computer.") {
 		t.Fatalf("a person's report: %d %.4000s", code, body)
 	}
+	// The files: CSV and PDF, of the computers each may see
+	if code, body := owner.get("/c/" + acme + "/compliance.csv"); code != http.StatusOK || !strings.Contains(body, "OFFICE-01,Local administrators,Failed,others: OFFICE-01\\anna") {
+		t.Fatalf("the CSV: %d %.2000s", code, body)
+	}
+	if code, body := owner.get("/c/" + acme + "/compliance.pdf"); code != http.StatusOK || !strings.HasPrefix(body, "%PDF-") {
+		t.Fatalf("the PDF: %d %.20q", code, body)
+	}
+	if code, body := person.get("/c/" + acme + "/compliance.csv"); code != http.StatusOK || strings.Contains(body, "OFFICE-01") {
+		t.Fatalf("a person's CSV: %d %.2000s", code, body)
+	}
+	// The monthly reports kept: listed for an administrator, their files theirs only
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO compliance_reports (company_id, month, made_at, lang, pdf, csv, send_error)
+		                        VALUES ($1, '2026-11-01', $2, 'en', '%PDF-kept', 'a,b', 'alerts.err.mail')`, acme, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/compliance")
+	if !strings.Contains(owner.last, "/compliance/monthly/2026-11.pdf") || !strings.Contains(owner.last, "not sent: the server&#39;s e-mail didn&#39;t go") ||
+		!strings.Contains(owner.last, `name="monthly"`) {
+		t.Fatalf("the history: %.6000s", owner.last)
+	}
+	if code, body := owner.get("/c/" + acme + "/compliance/monthly/2026-11.pdf"); code != http.StatusOK || body != "%PDF-kept" {
+		t.Fatalf("a kept PDF: %d %q", code, body)
+	}
+	for path, want := range map[string]int{"/compliance/monthly/2026-10.csv": http.StatusNotFound, "/compliance/monthly/x.pdf": http.StatusNotFound,
+		"/compliance/monthly/2026-11.exe": http.StatusNotFound} {
+		if code, _ := owner.get("/c/" + acme + path); code != want {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+	if code, _ := person.get("/c/" + acme + "/compliance/monthly/2026-11.pdf"); code != http.StatusForbidden {
+		t.Fatalf("a person's kept PDF: %d", code)
+	}
+	if _, body := person.get("/c/" + acme + "/compliance"); strings.Contains(body, "Monthly reports") || strings.Contains(body, "2026-11.pdf") {
+		t.Fatal("a person sees the history")
+	}
 }

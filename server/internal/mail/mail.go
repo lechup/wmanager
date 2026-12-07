@@ -8,10 +8,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
@@ -107,8 +110,16 @@ func CheckAddresses(text string) ([]string, error) {
 	return out, nil
 }
 
-// Message is the e-mail as sent: plain text in UTF-8, marked as sent automatically.
-func Message(from string, to []string, subject, body string, now time.Time) []byte {
+// Attachment is a file an e-mail carries: its name, media type and bytes.
+type Attachment struct {
+	Name string
+	Type string
+	Data []byte
+}
+
+// Message is the e-mail as sent: plain text in UTF-8, marked as sent automatically; with attachments, a multipart
+// message of the text and each file (base64).
+func Message(from string, to []string, subject, body string, now time.Time, attachments ...Attachment) []byte {
 	id := make([]byte, 16)
 	_, _ = rand.Read(id)
 	domain := from[strings.LastIndex(from, "@")+1:]
@@ -116,11 +127,43 @@ func Message(from string, to []string, subject, body string, now time.Time) []by
 	// Each address on a line of its own, so a header stays within its lines' limit (998)
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\n", from, strings.Join(to, ",\r\n "),
 		mime.QEncoding.Encode("utf-8", subject), now.Format(time.RFC1123Z), hex.EncodeToString(id), domain)
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n")
-	b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
-	w := quotedprintable.NewWriter(&b)
-	_, _ = w.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")))
-	_ = w.Close()
+	b.WriteString("MIME-Version: 1.0\r\n")
+	text := func(w io.Writer) {
+		q := quotedprintable.NewWriter(w)
+		_, _ = q.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")))
+		_ = q.Close()
+	}
+	if len(attachments) == 0 {
+		b.WriteString("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n")
+		b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
+		text(&b)
+		return b.Bytes()
+	}
+	var parts bytes.Buffer
+	mw := multipart.NewWriter(&parts)
+	fmt.Fprintf(&b, "Content-Type: multipart/mixed; boundary=%q\r\nAuto-Submitted: auto-generated\r\n\r\n", mw.Boundary())
+	if w, err := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"},
+		"Content-Transfer-Encoding": {"quoted-printable"}}); err == nil {
+		text(w)
+	}
+	for _, a := range attachments {
+		w, err := mw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {mime.FormatMediaType(a.Type, map[string]string{"name": a.Name})},
+			"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": a.Name})},
+			"Content-Transfer-Encoding": {"base64"},
+		})
+		if err != nil {
+			continue
+		}
+		enc := base64.StdEncoding.EncodeToString(a.Data)
+		for len(enc) > 76 { // lines of 76 characters, as MIME has them
+			_, _ = io.WriteString(w, enc[:76]+"\r\n")
+			enc = enc[76:]
+		}
+		_, _ = io.WriteString(w, enc+"\r\n")
+	}
+	_ = mw.Close()
+	b.Write(parts.Bytes())
 	return b.Bytes()
 }
 
@@ -128,6 +171,11 @@ func Message(from string, to []string, subject, body string, now time.Time) []by
 // naming the others. An address that isn't one, or names its host by an IP address (byAddress, one kept from before
 // that rule), is left out as refused: the company's other addresses still get it.
 func (s Server) Send(ctx context.Context, to []string, subject, body string, now time.Time) error {
+	return s.SendFiles(ctx, to, subject, body, now)
+}
+
+// SendFiles is Send with files attached.
+func (s Server) SendFiles(ctx context.Context, to []string, subject, body string, now time.Time, attachments ...Attachment) error {
 	if _, err := mail.ParseAddress(s.From); err != nil {
 		return fmt.Errorf("%w: the sender %q", ErrAddress, s.From)
 	}
@@ -150,7 +198,12 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if err != nil {
 		return fmt.Errorf("mail: the SMTP server %q: %w", s.Addr, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// Half a minute, and a second more for each 50 KB attached (a slow relay), at most ten minutes
+	size := 0
+	for _, a := range attachments {
+		size += len(a.Data)
+	}
+	ctx, cancel := context.WithTimeout(ctx, min(30*time.Second+time.Duration(size/50_000)*time.Second, 10*time.Minute))
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", s.Addr)
 	if err != nil {
@@ -214,7 +267,7 @@ func (s Server) Send(ctx context.Context, to []string, subject, body string, now
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write(Message(s.From, to, subject, body, now)); err != nil {
+	if _, err := w.Write(Message(s.From, to, subject, body, now, attachments...)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {

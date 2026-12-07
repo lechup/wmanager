@@ -231,7 +231,18 @@ setting it needs isn't set):
 The panel's "Compliance report" page (linked from the company's page) shows it now: each check's counts, and each
 computer's results in words, of the computers a person may see the data of (the right "data"; an administrator:
 all); the company's administrators set the checks, thresholds, the local administrators allowed and Windows 10's
-extended updates there. CSV, PDF and the monthly report by e-mail come with 14b.
+extended updates there. It downloads as CSV (one row per computer and check: the result, its words, the computer's
+newest inventory; UTF-8 with its byte order mark; a value a computer reported starting as a formula does is quoted)
+and as a PDF the server makes (A4, landscape, in the panel's language: each check's counts, each computer's marks,
+the words of those not ok), of the same computers.
+
+**The monthly report** (14b), turned on per company in the same settings: each month's made once, in its first hour
+(the server looks every hour; or when it is turned on), of all the company's computers, in the language of its
+alerts' e-mail; its PDF and CSV kept two years as a history for audits (`compliance_reports`), listed with their
+files on the page for the company's administrators, and sent attached to its alerts' e-mail addresses (where the
+server has SMTP; the panel's link in it where the server has its address). An e-mail that couldn't be sent is said
+beside its report (what the administrators may see of it: the server's SMTP's own words go to its log), which is
+kept all the same; it isn't sent again. One some addresses refused went to the others: sent, the refused named.
 
 ## Alerts
 

@@ -1,11 +1,16 @@
 package mail_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
+	netmail "net/mail"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -197,5 +202,56 @@ func TestCheckAddresses(t *testing.T) {
 	}
 	if _, err := mail.CheckAddresses(strings.Join(many, "\n")); !errors.Is(err, mail.ErrAddress) {
 		t.Fatal("21 taken")
+	}
+}
+
+// A message with attachments: multipart, its text and each file as sent, readable back (v1.2, requirement 14: the
+// monthly compliance report).
+func TestMessageAttachments(t *testing.T) {
+	pdf := bytes.Repeat([]byte("%PDF-1.4 ąę\x00\xff"), 100)
+	raw := mail.Message("wm@example.com", []string{"a@example.com"}, "Raport zgodności", "Załączone.\nDo widzenia.",
+		time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), mail.Attachment{Name: "zgodność-2026-12.pdf", Type: "application/pdf", Data: pdf},
+		mail.Attachment{Name: "r.csv", Type: "text/csv", Data: []byte("a,b\r\n")})
+	m, err := netmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	media, params, err := mime.ParseMediaType(m.Header.Get("Content-Type"))
+	if err != nil || media != "multipart/mixed" {
+		t.Fatalf("%s %v", media, err)
+	}
+	r := multipart.NewReader(m.Body, params["boundary"])
+	var got []string
+	for {
+		p, err := r.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(p)
+		switch p.Header.Get("Content-Transfer-Encoding") {
+		case "base64":
+			d, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(string(b), "\r\n", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.FileName() == "zgodność-2026-12.pdf" && !bytes.Equal(d, pdf) {
+				t.Fatal("the PDF changed")
+			}
+			got = append(got, p.FileName())
+		default:
+			q, _ := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(b)))
+			got = append(got, string(q))
+		}
+	}
+	if strings.Join(got, "|") != "Załączone.\r\nDo widzenia.|zgodność-2026-12.pdf|r.csv" {
+		t.Fatalf("the parts: %q", got)
+	}
+	for _, l := range strings.Split(string(raw), "\r\n") {
+		if len(l) > 998 {
+			t.Fatal("a line over 998 characters")
+		}
 	}
 }

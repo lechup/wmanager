@@ -97,6 +97,8 @@ jobs:
 
       - name: Tools
         run: |
+          # pdftotext reads the compliance report's PDF back in its test (its letters, v1.2)
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils >/dev/null
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           go install github.com/google/go-licenses/v2@v2.0.1
 

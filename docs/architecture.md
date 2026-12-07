@@ -831,6 +831,10 @@ parts of the fork's controller of it (`IddController.c`) taken from Microsoft's 
 with AGPL code, are rewritten in 42a (decided 2026-12-06, [v2](v2.md#trials-first)). The remote printer, whose driver
 RustDesk ships only as binaries without a license, is cut. The libraries named in this design fit: libfido2 (BSD), and
 Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that doesn't fit.
+The compliance report's PDF (v1.2, requirement 14) is made with `signintech/gopdf` (MIT; with `phpdave11/gofpdi`,
+MIT, and `pkg/errors`, BSD) and the font DejaVu Sans 2.37 shipped as data in the server
+(`server/internal/fonts/dejavu`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;
+they let the font be shipped with a program, not sold on its own), checked 2026-12-07.
 
 ## Not in v1
 
