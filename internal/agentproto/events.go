@@ -2,6 +2,7 @@ package agentproto
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -33,6 +34,17 @@ var EventFields = map[string][]string{
 	EventUSB: {"maker", "model", "serial", "size", "device"},
 }
 
+// EventSources are each kind's log and event ids: an event of a kind names one of them.
+var EventSources = map[string]struct {
+	Log string
+	IDs []int
+}{
+	EventAdmins:       {"Security", []int{4732, 4733}},
+	EventSignInFailed: {"Security", []int{4625}},
+	EventService:      {"System", []int{7045}},
+	EventUSB:          {"Microsoft-Windows-Partition/Diagnostic", []int{1006}},
+}
+
 // SecurityEvent is a security event as a computer gives it: its kind, Windows' time of it, its log, its id there and
 // its record's number (the bookmark: a record given again is the same event), and its kind's fields.
 type SecurityEvent struct {
@@ -57,23 +69,26 @@ var EventLogs = []string{"Security", "System", "Microsoft-Windows-Partition/Diag
 
 // Limits of what a computer gives.
 const (
-	MaxEventsBatch = 500 // events in one send
-	MaxEventField  = 512 // characters of a field
-	MaxEventsHour  = 600 // events a computer gives in an hour: the rest counted by kind (dropped)
-	MaxEventsAhead = 10 * time.Minute
+	MaxEventsBatch  = 500 // events in one send
+	MaxEventField   = 256 // characters of a field
+	MaxEventsHour   = 600 // events a computer gives in an hour: the rest counted by kind (dropped)
+	MaxEventsAhead  = 10 * time.Minute
+	MaxEventsBehind = 365 * 24 * time.Hour // as long as the server keeps them
+	MaxRecord       = 1 << 62
 )
 
-// CheckEvent checks an event's form: a known kind from its log, a record, a time not far ahead of now, and its
-// kind's fields only, each one line of at most MaxEventField characters.
+// CheckEvent checks an event's form: a known kind, from its log with one of its ids, a record, a time within the
+// last year and not far ahead of now, and its kind's fields only, each one line of at most MaxEventField characters.
 func CheckEvent(e SecurityEvent, now time.Time) error {
 	fields, ok := EventFields[e.Kind]
 	if !ok {
 		return fmt.Errorf("the kind %.40q", e.Kind)
 	}
-	if !knownLog(e.Log) || e.ID <= 0 || e.Record <= 0 {
+	src := EventSources[e.Kind]
+	if e.Log != src.Log || !slices.Contains(src.IDs, e.ID) || e.Record <= 0 || e.Record > MaxRecord {
 		return fmt.Errorf("%s: its log, id or record", e.Kind)
 	}
-	if e.At.IsZero() || e.At.After(now.Add(MaxEventsAhead)) {
+	if e.At.Before(now.Add(-MaxEventsBehind)) || e.At.After(now.Add(MaxEventsAhead)) {
 		return fmt.Errorf("%s: its time %s", e.Kind, e.At.UTC().Format(time.RFC3339))
 	}
 	for k, v := range e.Fields {
@@ -85,7 +100,7 @@ func CheckEvent(e SecurityEvent, now time.Time) error {
 			return fmt.Errorf("%s: the field %.40q", e.Kind, k)
 		}
 		if !utf8.ValidString(v) || utf8.RuneCountInString(v) > MaxEventField || strings.ContainsFunc(v, func(r rune) bool {
-			return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+			return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
 		}) {
 			return fmt.Errorf("%s: the field %s isn't one line of at most %d characters", e.Kind, k, MaxEventField)
 		}
@@ -93,11 +108,10 @@ func CheckEvent(e SecurityEvent, now time.Time) error {
 	return nil
 }
 
-func knownLog(log string) bool {
-	for _, l := range EventLogs {
-		if l == log {
-			return true
-		}
+// CheckLost checks a stretch of a log lost: one of the logs, its records within MaxRecord.
+func CheckLost(l LostEvents) error {
+	if !slices.Contains(EventLogs, l.Log) || l.From <= 0 || l.To < l.From || l.To > MaxRecord {
+		return fmt.Errorf("a stretch of %.60q lost", l.Log)
 	}
-	return false
+	return nil
 }

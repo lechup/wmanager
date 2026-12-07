@@ -27,7 +27,7 @@ var inserts = []string{
 	`INSERT INTO bitlocker_keys (computer_id, company_id, protector, drive, given_at) SELECT repeat('a', 64), $1, encode($2, 'hex'), 'C:', now()`,
 	`INSERT INTO computer_marks (company_id, computer_id, hash, type, signed, signed_at, signed_by, received_at) VALUES ($1, repeat('a', 64), $2, 'found', '\x00', now(), 'k', now())`,
 	`INSERT INTO computer_addresses (company_id, computer_id, computer_name, address, first_seen, last_seen) SELECT $1, encode($2, 'hex'), 'PC', '203.0.113.5', now(), now()`,
-	`INSERT INTO security_events (company_id, computer_id, kind, at, log, event_id, record, fields, received_at) SELECT $1, repeat('a', 64), 'usb', now(), 'System', 1006, get_byte($2, 0) + 1, '{}', now()`,
+	`INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at) SELECT $1, repeat('a', 64), 'PC', 'usb', now(), 'System', 1006, get_byte($2, 0) + 1, '{}', now()`,
 	`INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) SELECT $1, repeat('a', 64), now(), 'usb', get_byte($2, 0) + 1`,
 	`INSERT INTO security_event_gaps (company_id, computer_id, log, first, last, received_at) SELECT $1, repeat('a', 64), 'Security', 1, get_byte($2, 0) + 1, now()`,
 }
@@ -94,6 +94,42 @@ func TestServerOnlyWrites(t *testing.T) {
 					t.Errorf("%s: %v %v", sql, tag, err)
 				}
 			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The sends of security events taken (their ids) are the server's own work's only: a member's transaction neither
+// reads nor writes one (migration 00030).
+func TestEventSendsServerOnly(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO security_event_sends (computer_id, send, received_at) VALUES (repeat('a', 64), repeat('0', 32), now())`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM security_event_sends`).Scan(&n); err != nil || n != 0 {
+			t.Errorf("a member reads %d sends: %v", n, err)
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM security_event_sends`)
+		if err == nil && tag.RowsAffected() != 0 {
+			t.Errorf("a member removed a send")
 		}
 		return nil
 	}); err != nil {

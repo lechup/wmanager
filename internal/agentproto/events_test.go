@@ -17,16 +17,20 @@ func TestCheckEvent(t *testing.T) {
 		t.Fatalf("a good one: %v", err)
 	}
 	for name, mod := range map[string]func(*SecurityEvent){
-		"another kind":     func(e *SecurityEvent) { e.Kind = "keylogger" },
-		"another field":    func(e *SecurityEvent) { e.Fields["password"] = "x" },
-		"another log":      func(e *SecurityEvent) { e.Log = "Application" },
-		"no record":        func(e *SecurityEvent) { e.Record = 0 },
-		"in an hour":       func(e *SecurityEvent) { e.At = now.Add(time.Hour) },
-		"no time":          func(e *SecurityEvent) { e.At = time.Time{} },
-		"two lines":        func(e *SecurityEvent) { e.Fields["account"] = "anna\nroot" },
-		"a bidi override":  func(e *SecurityEvent) { e.Fields["account"] = "anna\u202e" },
-		"a field too long": func(e *SecurityEvent) { e.Fields["process"] = strings.Repeat("x", MaxEventField+1) },
-		"not UTF-8":        func(e *SecurityEvent) { e.Fields["account"] = "\xff" },
+		"another kind":       func(e *SecurityEvent) { e.Kind = "keylogger" },
+		"another field":      func(e *SecurityEvent) { e.Fields["password"] = "x" },
+		"another log":        func(e *SecurityEvent) { e.Log = "Application" },
+		"another kind's log": func(e *SecurityEvent) { e.Log = "System" },
+		"another kind's id":  func(e *SecurityEvent) { e.ID = 4732 },
+		"a year ago":         func(e *SecurityEvent) { e.At = now.Add(-MaxEventsBehind - time.Hour) },
+		"a line separator":   func(e *SecurityEvent) { e.Fields["account"] = "anna\u2028root" },
+		"no record":          func(e *SecurityEvent) { e.Record = 0 },
+		"in an hour":         func(e *SecurityEvent) { e.At = now.Add(time.Hour) },
+		"no time":            func(e *SecurityEvent) { e.At = time.Time{} },
+		"two lines":          func(e *SecurityEvent) { e.Fields["account"] = "anna\nroot" },
+		"a bidi override":    func(e *SecurityEvent) { e.Fields["account"] = "anna\u202e" },
+		"a field too long":   func(e *SecurityEvent) { e.Fields["process"] = strings.Repeat("x", MaxEventField+1) },
+		"not UTF-8":          func(e *SecurityEvent) { e.Fields["account"] = "\xff" },
 	} {
 		e := ok
 		e.Fields = map[string]string{}
@@ -39,7 +43,8 @@ func TestCheckEvent(t *testing.T) {
 		}
 	}
 	for kind, fields := range EventFields {
-		e := SecurityEvent{Kind: kind, At: now, Log: "System", ID: 1, Record: 1, Fields: map[string]string{}}
+		src := EventSources[kind]
+		e := SecurityEvent{Kind: kind, At: now, Log: src.Log, ID: src.IDs[0], Record: 1, Fields: map[string]string{}}
 		for _, f := range fields {
 			e.Fields[f] = "x"
 		}

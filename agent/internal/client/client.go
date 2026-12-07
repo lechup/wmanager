@@ -254,7 +254,8 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 
 // SendEvents gives the server the computer's security events (v1.2, requirement 29), the counts it dropped over its
 // limit by kind, and the stretches of its logs it lost: the counts the server kept and dropped.
-func (c *Client) SendEvents(ctx context.Context, evs []agentproto.SecurityEvent, dropped map[string]int, lost []agentproto.LostEvents) (int, map[string]int, error) {
+// send is the send's id (32 lower-case hex), the same when the send is given again: the server counts it once.
+func (c *Client) SendEvents(ctx context.Context, send string, evs []agentproto.SecurityEvent, dropped map[string]int, lost []agentproto.LostEvents) (int, map[string]int, error) {
 	if evs == nil {
 		evs = []agentproto.SecurityEvent{}
 	}
@@ -268,7 +269,7 @@ func (c *Client) SendEvents(ctx context.Context, evs []agentproto.SecurityEvent,
 		Kept    int            `json:"kept"`
 		Dropped map[string]int `json:"dropped"`
 	}
-	if err := c.call(ctx, http.MethodPost, "events", map[string]any{"events": evs, "dropped": dropped, "lost": lost}, true, &out); err != nil {
+	if err := c.call(ctx, http.MethodPost, "events", map[string]any{"send": send, "events": evs, "dropped": dropped, "lost": lost}, true, &out); err != nil {
 		return 0, nil, err
 	}
 	return out.Kept, out.Dropped, nil

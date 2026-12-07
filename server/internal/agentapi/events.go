@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
@@ -18,28 +22,53 @@ import (
 // it (events.Take) and passes the events new to it to the company's Loki, as its logs (best effort: they are kept here
 // either way).
 
-// EventsSend is what a computer gives: its events, the counts it dropped over its limit by kind, and the stretches of
-// its logs it lost.
+// EventsSend is what a computer gives: its send's id (32 hex, the same when given again), its events, the counts it
+// dropped over its limit by kind, and the stretches of its logs it lost.
 type EventsSend struct {
+	Send    string                     `json:"send"`
 	Events  []agentproto.SecurityEvent `json:"events"`
 	Dropped map[string]int             `json:"dropped"`
 	Lost    []agentproto.LostEvents    `json:"lost"`
 }
 
-// MaxEventsBody is the largest send (MaxEventsBatch events of a few fields each), and MaxEventSends how many the
-// server takes at once, for all its computers: each read whole before its signature is checked.
+// MaxEventsBody is the largest send (MaxEventsBatch events of a few fields each), MaxEventSends how many the server
+// takes at once, for all its computers (each read whole before its signature is checked), and MaxEventTokens the most
+// JSON tokens a send has (counted before it is read: many tiny events would cost far more than its size).
 const (
-	MaxEventsBody = 2 << 20
-	MaxEventSends = 8
+	MaxEventsBody  = 1 << 20
+	MaxEventSends  = 8
+	MaxEventTokens = agentproto.MaxEventsBatch*40 + 1000
 )
 
 func (a *API) securityEvents(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	a.mu.Lock()
+	if a.eventsOf[c.ID] { // one send of a computer at a time: the others don't wait in the server's places
+		a.mu.Unlock()
+		fail(w, http.StatusTooManyRequests, "the server is taking another send of this computer: ask again later")
+		return
+	}
+	if a.eventsOf == nil {
+		a.eventsOf = map[string]bool{}
+	}
+	a.eventsOf[c.ID] = true
+	a.mu.Unlock()
+	defer func() { a.mu.Lock(); delete(a.eventsOf, c.ID); a.mu.Unlock() }()
+	raw, err := io.ReadAll(r.Body) // read whole by signed, at most MaxEventsBody (Handler)
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	if n, err := countTokens(raw); err != nil || n > MaxEventTokens {
+		fail(w, http.StatusBadRequest, "not a send of security events this call takes")
+		return
+	}
 	var in EventsSend
-	if err := json.UnmarshalRead(r.Body, &in); err != nil {
+	if err := json.Unmarshal(raw, &in); err != nil {
 		fail(w, http.StatusBadRequest, "not the JSON this call takes")
 		return
 	}
-	taken, err := events.Take(r.Context(), a.Store, c, in.Events, in.Dropped, in.Lost, a.Auth.Now())
+	now := a.Auth.Now()
+	taken, err := events.Take(r.Context(), a.Store, c, in.Send, in.Events, in.Dropped, in.Lost, now)
 	if errors.Is(err, events.ErrEvents) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -49,7 +78,8 @@ func (a *API) securityEvents(w http.ResponseWriter, r *http.Request, c computers
 		return
 	}
 	if len(taken.Kept) > 0 {
-		a.pushEvents(r.Context(), c, taken.Kept)
+		// After the answer, not in the server's places: a Loki slow to answer holds nobody up
+		go a.pushEvents(context.WithoutCancel(r.Context()), c, taken.Kept, now)
 	}
 	out(w, http.StatusOK, struct {
 		Kept    int            `json:"kept"`
@@ -57,10 +87,10 @@ func (a *API) securityEvents(w http.ResponseWriter, r *http.Request, c computers
 	}{len(taken.Kept), taken.Dropped})
 }
 
-// pushEvents passes events to the company's Loki (its own, else the server's in its tenant), one line each, its
-// labels the server's (the computer from the signed request); a Loki that can't be reached is said in the server's
-// log only.
-func (a *API) pushEvents(ctx context.Context, c computers.Computer, evs []agentproto.SecurityEvent) {
+// pushEvents passes events to the company's Loki (its own, else the server's in its tenant), one line each, at the
+// time the server took them (Loki refuses times long past: the event's own is in the line), its labels the server's
+// (the computer from the signed request); a Loki that can't be reached is said in the server's log only.
+func (a *API) pushEvents(ctx context.Context, c computers.Computer, evs []agentproto.SecurityEvent, now time.Time) {
 	server := ""
 	if a.LokiURL != nil {
 		server = a.LokiURL()
@@ -70,22 +100,23 @@ func (a *API) pushEvents(ctx context.Context, c computers.Computer, evs []agentp
 		return
 	}
 	streams := map[string]*logStream{}
-	for _, e := range evs {
+	for i, e := range evs {
 		st := streams[e.Kind]
 		if st == nil {
 			st = &logStream{Stream: map[string]string{"service_name": "wmanager", "job": "security-events", "kind": e.Kind,
-				"host": c.Name, "computer": c.ID}}
+				"host": strings.ToLower(c.Name), "computer": c.ID}}
 			streams[e.Kind] = st
 		}
-		line, err := json.Marshal(map[string]any{"kind": e.Kind, "log": e.Log, "id": e.ID, "record": e.Record, "fields": e.Fields})
+		line, err := json.Marshal(map[string]any{"kind": e.Kind, "at": e.At.UTC(), "log": e.Log, "id": e.ID, "record": e.Record,
+			"fields": e.Fields})
 		if err != nil {
 			continue
 		}
-		st.Values = append(st.Values, [2]string{strconv.FormatInt(e.At.UnixNano(), 10), string(line)})
+		st.Values = append(st.Values, [2]string{strconv.FormatInt(now.UnixNano()+int64(i), 10), string(line)})
 	}
 	var batch logBatch
-	for _, st := range streams {
-		batch.Streams = append(batch.Streams, *st)
+	for _, k := range slices.Sorted(maps.Keys(streams)) {
+		batch.Streams = append(batch.Streams, *streams[k])
 	}
 	body, err := json.Marshal(batch)
 	if err != nil {
