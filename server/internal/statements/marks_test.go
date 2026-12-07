@@ -104,11 +104,11 @@ func TestMarks(t *testing.T) {
 		}
 	}
 	// Listed for a member, the newest first; not for another company's
-	ms, err := Marks(ctx, e.s, e.person, e.company, "")
+	ms, err := Marks(ctx, e.s, e.person, e.company, "", false)
 	if err != nil || len(ms) != 3 || ms[0].Action != "wipe" || ms[1].Type != "found" || ms[2].Action != "lock" || ms[0].Computer != pc || ms[0].Ended {
 		t.Fatalf("the marks: %+v %v", ms, err)
 	}
-	if _, err := Marks(ctx, e.s, e.outside, e.company, ""); !errors.Is(err, ErrNotMember) {
+	if _, err := Marks(ctx, e.s, e.outside, e.company, "", false); !errors.Is(err, ErrNotMember) {
 		t.Fatalf("another company's member: %v", err)
 	}
 	// The audit log: who signed what
@@ -140,7 +140,7 @@ func TestMarks(t *testing.T) {
 	if got, err := NewestMark(ctx, e.s, e.company, pc, time.Time{}); got != nil || err != nil {
 		t.Fatalf("an ended mark handed: %v %v", got, err)
 	}
-	if ms, err := Marks(ctx, e.s, e.admin, e.company, pc); err != nil || !ms[0].Ended || !ms[2].Ended {
+	if ms, err := Marks(ctx, e.s, e.admin, e.company, pc, false); err != nil || !ms[0].Ended || !ms[2].Ended {
 		t.Fatalf("not ended: %+v %v", ms, err)
 	}
 	again, _ := verify.Marshal(verify.Mark{Format: 1, Type: "lost", SignedAt: t0.Add(3 * time.Minute), Company: e.chain.CompanyID(),

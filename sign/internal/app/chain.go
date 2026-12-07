@@ -594,11 +594,12 @@ func (a *App) signNext(ctx context.Context, s *session, c api.Company, h *home.C
 		return err
 	}
 	a.say("admins.signed", parsed.Sequence, show.Visible(h.Name))
-	if err := a.restate(ctx, s, c, h, longer, true); err != nil {
+	b, err := a.restateFrom(ctx, s, c, h, longer, true)
+	if err != nil {
 		return err
 	}
 	// The lost computers' marks this list ends (its signer's key dropped), offered to sign again
-	return a.remark(ctx, s, c, h, longer)
+	return a.remark(ctx, s, c, h, longer, b)
 }
 
 func hasKey(l *verify.Admins, id string) bool {

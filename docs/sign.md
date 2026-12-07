@@ -230,16 +230,24 @@ Type the first 8 characters of the id of OFFICE-03, as the panel shows them:
 ```
 
 - The computer's name is the one the state verified here gives it (a server can't swap two computers' names); the
-  start of its id, typed as the panel shows it, guards against a slip. A computer that state doesn't list is refused.
-- Its marks so far are shown, checked against the company's chain, the newest first, with who signed them; one that
-  ended (an admin list without its signer's key) says so. A mark not signed after the newest is refused (the server
-  refuses it too), as is a message the computers wouldn't take (one line of plain text, at most 300 characters).
+  start of its id, typed as the panel shows it, guards against a slip. A computer that state doesn't list is refused,
+  and so is any mark while the newest state was signed by an administrator removed since (it names the computers as
+  it liked): sign the next state from a draft first.
+- The marks the server gives are shown, checked against the company's chain, the newest first, with who signed them
+  (the name in the admin list the mark names); one that ended (a later admin list dropped its signer's key) says so,
+  and one that checks under no list (forged, or signed by a removed key after its removal) is left out. The newest
+  mark of each computer seen or signed here is kept: one the server no longer gives is shown as withheld. A server
+  can still hide a mark this computer never saw. A mark not signed after the newest is refused (the server refuses it
+  too), as is a message the computers wouldn't take (one line of plain text, at most 300 characters).
 - What will happen is said: a lock (BitLocker's recovery at once; on Windows Home or without BitLocker, a shutdown
   at each start), a wipe (Windows reset, the server's copy of the recovery keys deleted at once; it can't be undone),
   or a found.
 - **A new admin list** that drops a key ends that key's marks. Signing it (and `wmanager-sign restate`) then offers
-  to sign each computer's lost mark it ended again, under the new list, one by one, each shown with who signed it:
-  the key may have been dropped because it was stolen, and its mark the thief's. A found it ended needs nothing.
+  to sign again, under the newest list, each computer whose newest mark is a lost that ended (by this list or an
+  earlier one), one by one, each shown with who signed it: the key may have been dropped because it was stolen, and
+  its mark the thief's. A re-signed mark stands from then, over any later one the server hides, so nothing is offered
+  for a computer whose newest mark seen here the server no longer gives, nor while the newest state is a removed
+  key's. A found that ended needs nothing.
 
 ## WireGuard keys
 

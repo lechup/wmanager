@@ -497,10 +497,10 @@ func (a *API) submitStop(w http.ResponseWriter, r *http.Request, account string)
 	a.submitOne(w, r, account, statements.SubmitStop)
 }
 
-// marks are the company's computers' lost and found marks, every one, as signed: wmanager-sign checks them itself
-// (v1.2, requirement 30).
+// marks are the company's computers' lost and found marks, every one, as signed, for its administrators:
+// wmanager-sign checks them itself (v1.2, requirement 30).
 func (a *API) marks(w http.ResponseWriter, r *http.Request, account string) {
-	ms, err := statements.Marks(r.Context(), a.Store, account, r.PathValue("company"), "")
+	ms, err := statements.Marks(r.Context(), a.Store, account, r.PathValue("company"), "", true)
 	if err != nil {
 		a.failErr(w, r, err)
 		return

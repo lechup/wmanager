@@ -724,6 +724,10 @@ const (
 	MaxMarkMessage = 300
 )
 
+// MarkAhead is how far past the server's time a mark may be signed (the clocks' difference): the server refuses one
+// signed later, and wmanager-sign takes no mark signed later than that past the admin list that dropped its key.
+const MarkAhead = 5 * time.Minute
+
 // ParseMark reads a lost or found mark strictly, whichever its type says.
 func ParseMark(raw []byte) (*Mark, error) {
 	var h header

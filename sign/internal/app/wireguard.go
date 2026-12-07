@@ -75,7 +75,7 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 	}
 	// A computer marked lost (v1.2, requirement 30) is no peer until its found: its key only as a comment, to be
 	// taken off the VPN server
-	marks, err := a.checkedMarks(ctx, s, c, ch)
+	marks, err := a.checkedMarks(ctx, s, c, h, ch)
 	if err != nil {
 		return err
 	}

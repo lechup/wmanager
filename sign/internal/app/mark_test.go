@@ -1,11 +1,13 @@
 package app
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
 )
 
 // withEnrolled is withState with OFFICE-03 and OFFICE-07 enrolled on the server (a mark is kept only for a computer
@@ -116,7 +118,7 @@ func TestLostSignedAgain(t *testing.T) {
 	w.bob.must("1\n"+o7.ID[:8]+"\nyes\n", "sign", "Acme")
 	srv.Advance(time.Minute)
 	out := w.anna.must("2\nyes\nno\nyes\n", "admins", "remove", "Acme")
-	if !strings.Contains(out, "OFFICE-03 was marked lost, to be locked, signed ") || !strings.Contains(out, "by Bob, whose key the newest admin list no longer has") ||
+	if !strings.Contains(out, "OFFICE-03 was marked lost, to be locked, signed ") || !strings.Contains(out, "by Bob, whose key a later admin list dropped") ||
 		!strings.Contains(out, "The message on the recovery screen: Call Bob") || !strings.Contains(out, "The mark of OFFICE-03 (Acme) is signed") ||
 		strings.Contains(out, "OFFICE-07 was marked") {
 		t.Fatalf("signed again:\n%s", out)
@@ -125,12 +127,137 @@ func TestLostSignedAgain(t *testing.T) {
 	if len(ms) != 2 || ms[0].Ended || !ms[1].Ended || ms[0].Message != "Call Bob" || ms[0].Action != "lock" {
 		t.Fatalf("the server's marks: %+v", ms)
 	}
-	// Declined: said, and offered again with restate
+	// Anna's own mark isn't offered after a list that keeps her key
 	srv.Draft(w.anna.account, acme, "lost", map[string]any{"computer": o7.ID, "action": "wipe", "message": ""})
 	srv.Advance(time.Minute)
 	w.anna.must("1\n"+o7.ID[:8]+"\nyes\n", "sign", "Acme")
 	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
-	if out := w.anna.must("2\nyes\nno\nno\n", "admins", "remove", "Acme"); strings.Contains(out, "OFFICE-07 was marked") {
+	if out := w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme"); strings.Contains(out, "OFFICE-07 was marked") {
 		t.Fatalf("Anna's own mark offered: %s", out)
+	}
+}
+
+// What a hacked server can show of the marks: a forged one is left out; one it withholds that was seen (or signed)
+// here is said, counts for the next mark's time, and keeps an ended mark before it from being offered to sign again
+// (it would override the hidden one).
+func TestMarksTheServerHides(t *testing.T) {
+	w, o3, o7 := withEnrolled(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	srv.Draft(w.bob.account, acme, "lost", map[string]any{"computer": o3.ID, "action": "wipe", "message": ""})
+	w.bob.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	srv.Advance(time.Minute)
+	srv.Draft(w.anna.account, acme, "found", map[string]any{"computer": o3.ID})
+	w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	found := srv.Marks(w.anna.account, acme, o3.ID)[0].Signed
+
+	// A mark of another company's key, and the found hidden
+	stranger, _ := softkey.New(verify.ES256)
+	forgedRaw, _ := verify.Marshal(verify.Mark{Format: 1, Type: "lost", SignedAt: srv.Now().Add(time.Hour).UTC().Truncate(time.Second),
+		Company: hexOf(srv.Lists(acme)[0].Hash()), Computer: o7.ID, Admins: 1, Action: "wipe"})
+	forged, _ := stranger.SignStatement(forgedRaw, softkey.Options{})
+	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed {
+		out := []verify.Signed{forged}
+		for _, m := range ms {
+			if m.Hash() != found.Hash() {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	srv.Advance(time.Minute)
+	out := w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
+	if !strings.Contains(out, "OFFICE-03: its newest mark seen here (found, signed ") || !strings.Contains(out, "the server gives: it withholds it") ||
+		strings.Contains(out, "OFFICE-03 was marked lost") {
+		t.Fatalf("an ended wipe offered over a hidden found:\n%s", out)
+	}
+	srv.Draft(w.anna.account, acme, "lost", map[string]any{"computer": o7.ID, "action": "lock", "message": ""})
+	out = w.anna.must("1\n"+o7.ID[:8]+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "It has no mark yet.") {
+		t.Fatalf("a forged mark shown:\n%s", out)
+	}
+	srv.ClearDrafts(acme)
+	srv.Draft(w.anna.account, acme, "lost", map[string]any{"computer": o3.ID, "action": "lock", "message": ""})
+	srv.Advance(time.Minute)
+	out = w.anna.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "Marked found, signed ") || !strings.Contains(out, "(seen here before; the server no longer gives it: it withholds it)") ||
+		!strings.Contains(out, "(ended: a later admin list dropped that key)") {
+		t.Fatalf("the hidden found not said:\n%s", out)
+	}
+}
+
+func hexOf(h [32]byte) string { return hex.EncodeToString(h[:]) }
+
+// No mark is signed with a state of a key removed since (its names are as it liked), nor offered to sign again.
+func TestMarksNotWithAForeignState(t *testing.T) {
+	w, o3, o7 := withEnrolled(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	srv.Draft(w.bob.account, acme, "lost", map[string]any{"computer": o3.ID, "action": "lock", "message": ""})
+	w.bob.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
+	swapped := []verify.Computer{{ID: o3.ID, Name: "OFFICE-07", Groups: o3.Groups}, {ID: o7.ID, Name: "OFFICE-03", Groups: o7.Groups}}
+	srv.Draft(w.bob.account, acme, "state", draft(swapped, map[string]string{}, "wifi"))
+	w.bob.must("1\nyes\n", "sign", "Acme")
+	w.anna.must("", "")
+	srv.Advance(time.Minute)
+	out := w.anna.must("2\nyes\n", "admins", "remove", "Acme")
+	if !strings.Contains(out, "The lost marks that ended aren't offered to sign again") || strings.Contains(out, "was marked lost") {
+		t.Fatalf("a mark offered with a removed key's state:\n%s", out)
+	}
+	srv.Draft(w.anna.account, acme, "found", map[string]any{"computer": o3.ID})
+	if _, err := w.anna.run("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "no mark is signed with it") {
+		t.Fatalf("a mark with a removed key's state: %v", err)
+	}
+}
+
+// A mark is classified by the longest start of the chain it checks under: standing, ended (a later list dropped its
+// key), or left out (another company's key; signed by a removed key after its removal, which never stood).
+func TestClassifyMark(t *testing.T) {
+	anna, _ := softkey.New(verify.ES256)
+	bob, _ := softkey.New(verify.ES256)
+	t0 := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	sign := func(k *softkey.Key, v any) verify.Signed {
+		raw, err := verify.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := k.SignStatement(raw, softkey.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := sign(anna, verify.Admins{Format: 1, Type: "admins", SignedAt: t0, Nonce: strings.Repeat("ab", 16), Sequence: 1,
+		Administrators: []verify.Administrator{{Name: "Anna", Keys: []verify.Key{anna.ListKey()}}, {Name: "Bob", Keys: []verify.Key{bob.ListKey()}}}})
+	company := hexOf(first.Hash())
+	second := sign(anna, verify.Admins{Format: 1, Type: "admins", SignedAt: t0.Add(time.Hour), Company: company, Sequence: 2,
+		Previous: company, Administrators: []verify.Administrator{{Name: "Anna", Keys: []verify.Key{anna.ListKey()}}}})
+	ch, err := verify.VerifyChain(verify.Fingerprint(first.Hash()), []verify.Signed{first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := func(k *softkey.Key, at time.Time, admins int64) verify.Signed {
+		return sign(k, verify.Mark{Format: 1, Type: "lost", SignedAt: at, Company: company, Computer: strings.Repeat("cd", 32),
+			Admins: admins, Action: "lock"})
+	}
+	stranger, _ := softkey.New(verify.ES256)
+	for name, c := range map[string]struct {
+		s         verify.Signed
+		ok, ended bool
+		signer    string
+	}{
+		"Anna's under list 2":             {mark(anna, t0.Add(2*time.Hour), 2), true, false, "Anna"},
+		"Anna's under list 1":             {mark(anna, t0.Add(30*time.Minute), 1), true, false, "Anna"},
+		"Bob's before his removal":        {mark(bob, t0.Add(30*time.Minute), 1), true, true, "Bob"},
+		"Bob's within 5 minutes after it": {mark(bob, t0.Add(time.Hour+4*time.Minute), 1), true, true, "Bob"},
+		"Bob's after his removal":         {mark(bob, t0.Add(2*time.Hour), 1), false, false, ""},
+		"a stranger's":                    {mark(stranger, t0, 1), false, false, ""},
+	} {
+		hm, ok := classifyMark(ch, c.s)
+		if ok != c.ok || hm.ended != c.ended || hm.signer != c.signer {
+			t.Errorf("%s: %v ended %v by %q", name, ok, hm.ended, hm.signer)
+		}
 	}
 }
