@@ -105,7 +105,7 @@ GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin l
     &applied_admins=<the admin list of the state its verified copy has>&applied_serial=<its serial>
     &jobs=<the seq of the job handed last>&stops=<the seq of the stop handed last>
     &actions=<the seq of the action's run handed last>
-    &mark_after=<the signing time of the newest lost or found mark held, or 0>
+    &mark_after=<the signing time of the newest lost or found mark received that checked (RFC 3339), or 0>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
@@ -118,7 +118,8 @@ itself; the server's time is only for the agent's display and logs. Each request
 contact**, which the panel shows and Grafana watches. What the computer says it holds and has applied is kept (only
 when it changes, every 10 seconds at most) and shown on the company's page ("holds 3, runs 2" for a computer that
 couldn't apply its newest state yet). An agent of v1.2 says `mark_after`: the answer then has `"mark": <signed lost or
-found>` when the computer has a mark signed after that time, its newest by signing time, and the poll answers at once
+found>` when the computer's newest mark by signing time was signed after that time and still checks against the
+company's admin lists (an ended one isn't given, nor an older one in its place), and the poll answers at once
 ([A lost computer](v1.2.md#30-a-lost-computer), [lost and found](statements.md#lost-and-found)); an agent that
 doesn't say it gets none. What it holds counts only **proven** (decided 2026-11-29): the server has that
 state (its hash), or the computer sent it. When the server doesn't have it (a backup restored after it was kept),

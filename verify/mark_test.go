@@ -45,6 +45,11 @@ func TestMarks(t *testing.T) {
 		"a state's type":         func(m *verify.Mark) { m.Type = "state" },
 		"a company not hash":     func(m *verify.Mark) { m.Company = "acme" },
 		"a fraction of a second": func(m *verify.Mark) { m.SignedAt = m.SignedAt.Add(time.Millisecond) },
+		"a variation selector":   func(m *verify.Mark) { m.Message = "call\ufe0f us" },
+		"a grapheme joiner":      func(m *verify.Mark) { m.Message = "call\u034f us" },
+		"a zero width space":     func(m *verify.Mark) { m.Message = "call\u200b us" },
+		"a tab":                  func(m *verify.Mark) { m.Message = "call\tus" },
+		"unassigned":             func(m *verify.Mark) { m.Message = "call \U000e0fff" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := lost()
@@ -54,10 +59,12 @@ func TestMarks(t *testing.T) {
 			}
 		})
 	}
-	noMessage := lost()
-	noMessage.Message = ""
-	if _, err := verify.ParseMark(marshal(t, noMessage)); err != nil {
-		t.Fatalf("a lost without a message: %v", err)
+	for _, msg := range []string{"", "Zadzwo\u0144 \u2014 \u201eACME\u201d, e\u0301 \u20ac 5 (\u0219\u021b)"} {
+		x := lost()
+		x.Message = msg
+		if _, err := verify.ParseMark(marshal(t, x)); err != nil {
+			t.Fatalf("the message %q: %v", msg, err)
+		}
 	}
 	// Of another company; a key that isn't an administrator's; an admin list not held
 	other := newCompany(t)
@@ -105,5 +112,20 @@ func TestMarks(t *testing.T) {
 	x.Admins = 3
 	if _, err := ch.VerifyMark(sign(t, bob, marshal(t, x))); err != nil {
 		t.Fatalf("signed again by Bob under list 3: %v", err)
+	}
+	// Anna added again in list 4: her mark under list 1 stays ended (list 3 hadn't her); one under list 4 checks
+	c.lists = append(c.lists, c.next(bob, verify.Administrator{Name: "Bob", Keys: []verify.Key{bob.ListKey()}},
+		verify.Administrator{Name: "Anna", Keys: []verify.Key{c.anna.ListKey()}}))
+	ch, err = verify.VerifyChain(c.fingerprint(), c.lists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ch.VerifyMark(sign(t, c.anna, marshal(t, lost()))); !errors.Is(err, verify.ErrSignature) {
+		t.Fatalf("Anna's under list 1, after a list without her and one with her again: %v", err)
+	}
+	x = lost()
+	x.Admins = 4
+	if _, err := ch.VerifyMark(sign(t, c.anna, marshal(t, x))); err != nil {
+		t.Fatalf("Anna's under list 4: %v", err)
 	}
 }

@@ -28,6 +28,13 @@ var ErrOlderMark = errors.New("statements: the computer has a mark signed at tha
 // ErrNoComputer is a mark of a computer the company doesn't have.
 var ErrNoComputer = errors.New("statements: no such computer in the company")
 
+// ErrMarkAhead is a mark signed later than MarkAhead past the server's time: a clock that is fast would otherwise
+// make the marks signed after it, with a right clock, older than it.
+var ErrMarkAhead = errors.New("statements: the mark is signed in the future: check the clock of the computer that signed it")
+
+// MarkAhead is how far past the server's time a mark may be signed (the clocks' difference).
+const MarkAhead = 5 * time.Minute
+
 // Mark is a computer's mark as the server keeps it.
 type Mark struct {
 	Seq        int64
@@ -39,12 +46,16 @@ type Mark struct {
 	SignedBy   string // the key's id
 	ReceivedAt time.Time
 	Signed     verify.Signed
+	// Ended: it no longer checks against the company's admin lists (a list without its key): not handed to the
+	// computer; the newest ended, the computer has no mark standing until one is signed again
+	Ended bool
 }
 
 // SubmitMark takes a lost or found mark signed by one of the company's administrators: checked against the stored
-// chain (VerifyMark), of a computer of the company, signed after the newest the server holds of it; kept, its draft
-// done with, written to the audit log (lost.signed, found.signed).
-func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string, signed verify.Signed, draftID string) error {
+// chain (VerifyMark), of a computer of the company, signed after the newest the server holds of it (an ended one
+// too) and not more than MarkAhead past now; kept, its draft done with, written to the audit log (lost.signed,
+// found.signed).
+func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string, signed verify.Signed, draftID string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
 			return err
@@ -62,6 +73,9 @@ func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string
 		m, err := ch.VerifyMark(signed)
 		if err != nil {
 			return err
+		}
+		if m.SignedAt.After(now.Add(MarkAhead)) {
+			return ErrMarkAhead
 		}
 		var one int
 		if err := tx.QueryRow(ctx, `SELECT 1 FROM computers WHERE id = $1 AND company_id = $2`, m.Computer, companyID).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
@@ -91,6 +105,9 @@ func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string
 			companyID, m.Computer, h[:], m.Type, action, raw, m.SignedAt, signed.Key, accountID); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
+				if pg.ConstraintName == "computer_marks_newest" { // one at that time already (the check above)
+					return ErrOlderMark
+				}
 				return ErrSame
 			}
 			return err
@@ -114,14 +131,16 @@ func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string
 	})
 }
 
-// NewestMark is the computer's newest mark when it was signed after the time given (the newest the computer holds;
-// zero: none), for its poll; nil otherwise.
-func NewestMark(ctx context.Context, s *store.Store, computerID string, after time.Time) (*verify.Signed, error) {
+// NewestMark is the computer's newest mark when it was signed after the time given (of the newest the computer
+// received; zero: none) and still checks against the company's admin lists, for its poll; nil otherwise. An ended
+// one isn't handed (the agent would refuse it at each poll, which would answer at once), nor an older one in its
+// place: the computer has no mark standing until one is signed again.
+func NewestMark(ctx context.Context, s *store.Store, companyID, computerID string, after time.Time) (*verify.Signed, error) {
 	var out *verify.Signed
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var raw []byte
-		err := tx.QueryRow(ctx, `SELECT signed FROM computer_marks WHERE computer_id = $1 AND signed_at > $2
-		                         ORDER BY signed_at DESC LIMIT 1`, computerID, after).Scan(&raw)
+		err := tx.QueryRow(ctx, `SELECT signed FROM computer_marks WHERE company_id = $1 AND computer_id = $2
+		                         ORDER BY signed_at DESC LIMIT 1`, companyID, computerID).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -132,7 +151,13 @@ func NewestMark(ctx context.Context, s *store.Store, computerID string, after ti
 		if err := json.Unmarshal(raw, &signed); err != nil {
 			return fmt.Errorf("a computer's mark: %w", err)
 		}
-		out = &signed
+		ch, err := chains.Held(ctx, tx, companyID)
+		if err != nil || ch == nil {
+			return err
+		}
+		if m, err := ch.VerifyMark(signed); err == nil && m.SignedAt.After(after) {
+			out = &signed
+		}
 		return nil
 	})
 	return out, err
@@ -166,7 +191,18 @@ func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID
 			}
 			return m, nil
 		})
-		return err
+		if err != nil || len(out) == 0 {
+			return err
+		}
+		ch, err := chains.Held(ctx, tx, companyID)
+		if err != nil {
+			return err
+		}
+		for i := range out {
+			_, err := ch.VerifyMark(out[i].Signed)
+			out[i].Ended = ch == nil || err != nil
+		}
+		return nil
 	})
 	return out, err
 }

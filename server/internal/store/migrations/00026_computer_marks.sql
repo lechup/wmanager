@@ -9,14 +9,15 @@ CREATE TABLE computer_marks (
     computer_id text NOT NULL REFERENCES computers ON DELETE CASCADE,
     hash        bytea NOT NULL UNIQUE CHECK (length(hash) = 32),
     type        text NOT NULL CHECK (type IN ('lost', 'found')),
-    action      text CHECK ((type = 'lost') = (action IN ('lock', 'wipe'))),
+    action      text CHECK ((type = 'lost' AND action IN ('lock', 'wipe')) OR (type = 'found' AND action IS NULL)),
     signed      bytea NOT NULL,          -- the signed statement, as wmanager-sign gave it (verify.Signed, JSON)
     signed_at   timestamptz NOT NULL,    -- the mark's own signing time, which orders a computer's marks
     signed_by   text NOT NULL,
     created_by  uuid REFERENCES accounts ON DELETE SET NULL,
     received_at timestamptz NOT NULL
 );
-CREATE INDEX computer_marks_newest ON computer_marks (computer_id, signed_at DESC);
+-- One mark of a computer at each time (SubmitMark takes only one after the newest), the newest found by it
+CREATE UNIQUE INDEX computer_marks_newest ON computer_marks (computer_id, signed_at DESC);
 CREATE INDEX computer_marks_company ON computer_marks (company_id);
 ALTER TABLE computer_marks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE computer_marks FORCE ROW LEVEL SECURITY;

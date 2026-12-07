@@ -313,6 +313,7 @@ func (s *Server) SubmitStop(account, company string, signed verify.Signed) {
 var (
 	ErrOlderMark  = statements.ErrOlderMark
 	ErrNoComputer = statements.ErrNoComputer
+	ErrMarkAhead  = statements.ErrMarkAhead
 	ErrNotAdmin   = statements.ErrNotAdmin
 )
 
@@ -330,7 +331,7 @@ func (s *Server) Marks(account, company, computer string) []statements.Mark {
 // wakes the polls; its refusal as it is.
 func (s *Server) SubmitMark(account, company string, signed verify.Signed) error {
 	s.t.Helper()
-	if err := statements.SubmitMark(context.Background(), s.Store, account, company, signed, ""); err != nil {
+	if err := statements.SubmitMark(context.Background(), s.Store, account, company, signed, "", s.Now()); err != nil {
 		return err
 	}
 	s.notify(company)

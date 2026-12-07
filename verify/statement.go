@@ -761,8 +761,10 @@ func ParseMark(raw []byte) (*Mark, error) {
 		return nil, bad("lost: a message of at most %d characters, no space around", MaxMarkMessage)
 	}
 	for _, r := range m.Message {
-		// One line of plain text, as BitLocker's recovery screen shows it
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co, unicode.Cs) || invisible[r] {
+		// One line of plain text, as BitLocker's recovery screen shows it: letters, marks, digits, punctuation, symbols
+		// and spaces, none of them invisible (variation selectors, ignorable marks) and none unassigned
+		if !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Zs) || invisible[r] ||
+			unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Cf) {
 			return nil, bad("lost: a character the recovery screen can't show plainly (U+%04X)", r)
 		}
 	}

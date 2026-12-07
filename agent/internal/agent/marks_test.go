@@ -79,6 +79,35 @@ func TestMarksThroughThePoll(t *testing.T) {
 	if m := poll(&held); m == nil || m.Hash() != found.Hash() {
 		t.Fatalf("the found: %v", m)
 	}
+	// A poll waiting is woken by a new mark
+	foundAt := t0.Truncate(time.Second).Add(time.Minute)
+	woken := make(chan *verify.Signed, 1)
+	go func() {
+		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, "",
+			verify.Position{}, -1, -1, -1, &foundAt)
+		if err != nil {
+			woken <- nil
+			return
+		}
+		woken <- n.Mark
+	}()
+	time.Sleep(300 * time.Millisecond)
+	wipe := acme.mark(t, verify.TypeLost, verify.MarkWipe, pc, t0.Add(4*time.Minute))
+	if err := srv.SubmitMark(acme.admin, acme.id, wipe); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-woken:
+		if m == nil || m.Hash() != wipe.Hash() {
+			t.Fatalf("the poll woken: %v", m)
+		}
+	case <-time.After(servertest.PollFor / 2):
+		t.Fatal("the waiting poll wasn't woken")
+	}
+	// Signed an hour ahead of the server's time: refused
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, t0.Add(time.Hour))); !errors.Is(err, servertest.ErrMarkAhead) {
+		t.Fatalf("signed in an hour: %v", err)
+	}
 	// A computer the company hasn't; a person of the company
 	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeLost, verify.MarkWipe, "cd"+pc[2:], t0.Add(2*time.Minute))); !errors.Is(err, servertest.ErrNoComputer) {
 		t.Fatalf("another computer: %v", err)
@@ -87,7 +116,7 @@ func TestMarksThroughThePoll(t *testing.T) {
 	if err := srv.SubmitMark(person, acme.id, acme.mark(t, verify.TypeLost, verify.MarkWipe, pc, t0.Add(3*time.Minute))); !errors.Is(err, servertest.ErrNotAdmin) {
 		t.Fatalf("a person: %v", err)
 	}
-	if marks := srv.Marks(acme.admin, acme.id, pc); len(marks) != 2 || marks[0].Type != "found" || marks[1].Action != "lock" || marks[1].Message == "" {
+	if marks := srv.Marks(acme.admin, acme.id, pc); len(marks) != 3 || marks[0].Action != "wipe" || marks[1].Type != "found" || marks[2].Action != "lock" || marks[2].Message == "" {
 		t.Fatalf("the marks: %+v", marks)
 	}
 }

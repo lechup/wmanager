@@ -166,7 +166,7 @@ func (a *API) failErr(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, statements.ErrNoChain), errors.Is(err, statements.ErrMissing), errors.Is(err, statements.ErrNewer),
 		errors.Is(err, statements.ErrWrongPlace), errors.Is(err, statements.ErrTooMany), errors.Is(err, statements.ErrJobTaken),
-		errors.Is(err, statements.ErrSame), errors.Is(err, statements.ErrOlderMark):
+		errors.Is(err, statements.ErrSame), errors.Is(err, statements.ErrOlderMark), errors.Is(err, statements.ErrMarkAhead):
 		fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, chains.ErrBroken):
 		a.Log.Error("sign api: a stored chain doesn't check", "path", r.URL.Path, "err", err)
@@ -498,7 +498,9 @@ func (a *API) submitStop(w http.ResponseWriter, r *http.Request, account string)
 
 // submitMark takes a lost or found mark (v1.2, requirement 30); the computer gets it at its poll.
 func (a *API) submitMark(w http.ResponseWriter, r *http.Request, account string) {
-	a.submitOne(w, r, account, statements.SubmitMark)
+	a.submitOne(w, r, account, func(ctx context.Context, s *store.Store, accountID, companyID string, signed verify.Signed, draftID string) error {
+		return statements.SubmitMark(ctx, s, accountID, companyID, signed, draftID, a.Auth.Now())
+	})
 }
 
 // jobs is the company's newest signed jobs.
