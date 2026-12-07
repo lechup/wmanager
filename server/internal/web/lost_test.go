@@ -35,6 +35,7 @@ func TestLostPanel(t *testing.T) {
 	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
 	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
 	person := e.person(owner, "person@example.com", acme, "person")
+	personID := owner.idOf("person@example.com")
 	pc := strings.Repeat("a1", 32)
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc, acme); err != nil {
@@ -99,6 +100,22 @@ func TestLostPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A found with no lost: refused
+	owner.get(page)
+	if code, _ := owner.post(page+"/found", nil); code != http.StatusOK || !strings.Contains(owner.last, "It isn&#39;t marked lost") {
+		t.Fatalf("a found with no lost: %d %.4000s", code, owner.last)
+	}
+	// A job it was given, with a secret (its run never told started)
+	jobScript, _ := statements.PutFile(ctx, e.panel.Store, me, acme, []byte("Write-Output job\n"))
+	now := e.clock.now().UTC().Truncate(time.Second)
+	jraw, _ := verify.Marshal(verify.Job{Format: 1, Type: "job", SignedAt: now, Company: company, ID: strings.Repeat("1a", 16),
+		Computers: []string{pc}, Script: hex.EncodeToString(jobScript[:]), RunAs: "system", Secrets: []string{"Nexus"},
+		StartAfter: now, Expires: now.Add(24 * time.Hour), Limit: 60})
+	js, _ := anna.SignStatement(jraw, softkey.Options{})
+	if err := statements.SubmitJob(ctx, e.panel.Store, me, acme, js, ""); err != nil {
+		t.Fatal(err)
+	}
+
 	// A message the computers don't take, no action: refused, no draft
 	for form, want := range map[string]string{"call \u202esu": "The message isn&#39;t one the computers take", "": "Choose a lock or a wipe."} {
 		owner.get(page)
@@ -146,6 +163,7 @@ func TestLostPanel(t *testing.T) {
 		"Its agent is older than v1.2", "Windows Home can&#39;t be locked by BitLocker", "The server no longer gives it secrets",
 		"It is found: prepare the end of the mark", "203.0.113.5", "What it held, to change",
 		"Secrets its groups&#39; scripts declare (Wi-Fi, VPN, scripts): Wifi", "Package sources&#39; passwords: Nexus",
+		"Secrets of the signed jobs it was given: Nexus",
 		"groups/office/cert.pfx", "Its WireGuard tunnels", "office</li>"} {
 		if !strings.Contains(owner.last, want) {
 			t.Errorf("the lost computer's page lacks %q", want)
@@ -158,6 +176,16 @@ func TestLostPanel(t *testing.T) {
 	if !strings.Contains(owner.last, "lost (lock)") {
 		t.Fatalf("the company's list: %.4000s", owner.last)
 	}
+	// A person with the right "data" for it sees its marks, not where it is, what it held, nor the forms
+	owner.get("/c/" + acme + "/member/" + personID)
+	if code, _ := owner.post("/c/"+acme+"/member/"+personID, url.Values{"rights": {"data"}, "computers": {pc}}); code != http.StatusOK {
+		t.Fatalf("the person's rights: %d", code)
+	}
+	person.get(page)
+	if !strings.Contains(person.last, "Lost, to be locked: signed ") || strings.Contains(person.last, "203.0.113.5") ||
+		strings.Contains(person.last, "What it held") || strings.Contains(person.last, "/lost\"") || strings.Contains(person.last, "/found\"") {
+		t.Fatalf("a person's view: %.6000s", person.last)
+	}
 	// The found's draft
 	owner.get(page)
 	if code, _ := owner.post(page+"/found", nil); code != http.StatusOK || !strings.Contains(owner.last, "run wmanager-sign sign Acme") {
@@ -165,5 +193,36 @@ func TestLostPanel(t *testing.T) {
 	}
 	if ds, _ := statements.Drafts(ctx, e.panel.Store, me, acme); len(ds) != 1 || ds[0].Type != "found" {
 		t.Fatalf("drafts: %+v", ds)
+	}
+
+	// A wipe signed: no lost's form, a lost refused; the Home wipe's note
+	wraw, _ := verify.Marshal(verify.Mark{Format: 1, Type: "lost", SignedAt: e.clock.now().UTC().Truncate(time.Second).Add(time.Second),
+		Company: company, Computer: pc, Admins: 1, Action: "wipe"})
+	wipe, _ := anna.SignStatement(wraw, softkey.Options{})
+	if err := statements.SubmitMark(ctx, e.panel.Store, me, acme, wipe, "", e.clock.now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(page)
+	if strings.Contains(owner.last, "Mark it lost") || !strings.Contains(owner.last, "Its recovery keys are deleted from the server") ||
+		!strings.Contains(owner.last, "the wipe worked in the trial") {
+		t.Fatalf("a wipe's page: %.6000s", owner.last)
+	}
+	if code, _ := owner.post(page+"/lost", url.Values{"action": {"lock"}, "message": {""}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "only a found ends that") {
+		t.Fatalf("a lost over a wipe: %d", code)
+	}
+
+	// A state that no longer names it: what it held still listed (the state before named it)
+	raw2, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Admins: 1, Serial: 2, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{}, Files: map[string]string{},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st2, _ := anna.SignStatement(raw2, softkey.Options{})
+	if _, err := statements.SubmitState(ctx, e.panel.Store, "https://wm.example.com", me, acme, st2, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(page)
+	if !strings.Contains(owner.last, "groups/office/cert.pfx") || !strings.Contains(owner.last, "declare (Wi-Fi, VPN, scripts): Wifi") {
+		t.Fatalf("held after a state without it: %.6000s", owner.last)
 	}
 }

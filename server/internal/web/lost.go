@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -39,12 +40,17 @@ type LostPart struct {
 // lostPart is the section for the computer's page.
 func (s *Server) lostPart(r *http.Request, ses auth.Session, companyID string, pc computers.Computer, admin bool, report *inventory.Report) (LostPart, error) {
 	p := LostPart{Saved: r.URL.Query().Get("marksaved"), Error: markErrors[r.URL.Query().Get("markerror")]}
-	if p.Saved != "" && !strings.HasPrefix(pc.ID, p.Saved) {
+	if len(p.Saved) != 8 || !strings.HasPrefix(pc.ID, p.Saved) {
 		p.Saved = ""
 	}
 	var err error
 	if p.Marks, err = statements.Marks(r.Context(), s.Store, ses.AccountID, companyID, pc.ID, false); err != nil {
 		return p, err
+	}
+	for i, m := range p.Marks {
+		if m.Signer == "" { // a key the admin lists held here don't name: its id's start
+			p.Marks[i].Signer = "key " + m.SignedBy[:min(len(m.SignedBy), 16)]
+		}
 	}
 	if len(p.Marks) > 0 && p.Marks[0].Type == verify.TypeLost {
 		p.Lost, p.Wipe = true, p.Marks[0].Action == verify.MarkWipe
@@ -85,10 +91,13 @@ func systemDriveProtected(inv map[string]any) bool {
 }
 
 // markErrors are the refusals of the forms, by the code in the page's address.
-var markErrors = map[string]string{"notinstate": "lost.notinstate", "message": "lost.badmessage", "action": "lost.badaction"}
+var markErrors = map[string]string{"notinstate": "lost.notinstate", "message": "lost.badmessage", "action": "lost.badaction",
+	"removed": "lost.removed", "wiping": "lost.wiping", "notlost": "lost.notlost", "toomany": "jobs.toomany"}
 
 // markLost makes the draft of a lost mark (lock or wipe, with the recovery screen's message), and markFound of a
-// found, for one of the company's administrators: for a computer of the newest state, which wmanager-sign shows it by.
+// found, for one of the company's administrators: for a computer of the newest state, which wmanager-sign shows it by,
+// still enrolled; a lost not over a wipe (only a found ends that), a found over a lost. wmanager-sign is the gate: this
+// only spares an administrator a draft it would refuse, or one that changes nothing.
 func (s *Server) markLost(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	s.markDraft(w, r, ses, verify.TypeLost)
 }
@@ -123,6 +132,29 @@ func (s *Server) markDraft(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		refuse("notinstate")
 		return
 	}
+	list, err := computers.List(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if !slices.ContainsFunc(list, func(pc computers.Computer) bool { return pc.ID == computer }) {
+		refuse("removed")
+		return
+	}
+	marks, err := statements.Marks(r.Context(), s.Store, ses.AccountID, c.ID, computer, true)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	lost := len(marks) > 0 && marks[0].Type == verify.TypeLost
+	switch {
+	case typ == verify.TypeLost && lost && marks[0].Action == verify.MarkWipe:
+		refuse("wiping")
+		return
+	case typ == verify.TypeFound && !lost:
+		refuse("notlost")
+		return
+	}
 	body := map[string]any{"computer": computer}
 	if typ == verify.TypeLost {
 		action, message := r.PostFormValue("action"), strings.TrimSpace(r.PostFormValue("message"))
@@ -141,7 +173,14 @@ func (s *Server) markDraft(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.internal(w, r, err)
 		return
 	}
-	if _, err := statements.SaveDraft(r.Context(), s.Store, ses.AccountID, c.ID, typ, raw); err != nil {
+	switch _, err := statements.SaveDraft(r.Context(), s.Store, ses.AccountID, c.ID, typ, raw); {
+	case errors.Is(err, statements.ErrTooMany):
+		refuse("toomany")
+		return
+	case errors.Is(err, statements.ErrNotAdmin), errors.Is(err, statements.ErrNotMember):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	case err != nil:
 		s.internal(w, r, err)
 		return
 	}

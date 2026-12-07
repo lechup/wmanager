@@ -103,8 +103,8 @@ party id no web page can claim.
   (removed with the alerts' evaluation). The panel's computer page shows its marks (who signed them, an ended one
   said), and to the company's administrators the forms that prepare a `lost` (lock or wipe, with the recovery
   screen's message) or a `found` as a draft for `wmanager-sign`, its addresses, and what it held, to change (the
-  secrets its groups' scripts declare, its package sources' passwords, the secrets of the signed jobs it ran, its
-  groups' `.pfx` files, its WireGuard tunnels). It warns that it may still be with its employee, and says when its
+  secrets its groups' scripts declare, its package sources' passwords, its groups' `.pfx` files, by the state it
+  applied and the newest that names it; the secrets of the signed jobs it was given; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows
   Home or its system drive has no BitLocker protection (a shutdown at each start instead of the lock), and that a
   locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it.
