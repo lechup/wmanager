@@ -327,7 +327,7 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		open := map[key]bool{}
 		gone := map[string][]int64{} // by computer ("" those of computers removed)
 		rows, err = tx.Query(ctx, `SELECT id, coalesce(computer_id, ''), kind, subject FROM alerts
-		                           WHERE company_id = $1 AND ended_at IS NULL AND kind <> ALL($2)`, companyID, []string{Job, Action})
+		                           WHERE company_id = $1 AND ended_at IS NULL AND kind <> ALL($2)`, companyID, pointKinds)
 		if err != nil {
 			return err
 		}
@@ -457,6 +457,10 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			}
 		}
 
+		if err := eventAlerts(ctx, tx, set, companyID, from, now); err != nil {
+			return err
+		}
+
 		_, err = tx.Exec(ctx, `DELETE FROM alerts WHERE company_id = $1 AND ended_at < $2`, companyID, now.Add(-Keep))
 		return err
 	})
@@ -484,4 +488,99 @@ func Loop(ctx context.Context, s *store.Store, every time.Duration, now func() t
 		case <-time.After(every):
 		}
 	}
+}
+
+// pointKinds are the kinds of alerts that end as they start: a run, an event.
+var pointKinds = []string{Job, Action, Admins, SignIns, LogCleared, Service, USB, Program}
+
+// eventAlerts adds the alerts of the security events the server took since from (v1.2, requirement 29), of the
+// kinds on, each once, of the computers still there: one for each change of the local Administrators, log cleared,
+// new service and USB drive (its subject the event's; its detail its fields, tab-separated: no field has a tab,
+// agentproto.CheckEvent; a field missing empty, an action not one known "changed": the computer's words never make
+// the company's evaluation fail); one for each hour (of the events' own times, UTC) of a computer in which more than
+// SignInsOver failed sign-ins were within SignInsWithin, its detail how many that hour has; and one for each program
+// the inventory found added since from (its detail its name and version, and a user's profile). A change of the
+// Administrators or a log cleared dropped over a computer's limit an hour (or unreadable) is an alert of its kind too,
+// its subject dropped:hour, its detail how many. The counts of an hour's alert follow the hour's as it grows (no new
+// alert: its e-mail says the count then). Each starts when its event was (at most when the server took it) and ends
+// when the server took it: an event a computer gave late is no older alert, removed past Keep and found again.
+func eventAlerts(ctx context.Context, tx pgx.Tx, set Settings, companyID string, from, now time.Time) error {
+	insert := func(kind string, grows bool, query string, args ...any) error {
+		if !set.On(kind) {
+			return nil
+		}
+		update := ""
+		if grows { // the count of an alert there already, as it is now
+			update = `u AS (UPDATE alerts x SET detail = n.detail FROM n
+			                WHERE x.company_id = $1 AND x.computer_id = n.computer_id AND x.kind = '` + kind + `' AND x.subject = n.subject
+			                  AND x.detail <> n.detail),`
+		}
+		_, err := tx.Exec(ctx, `
+			WITH n AS (`+query+`), `+update+`
+			     a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)
+			           SELECT $1, n.computer_id, c.name, '`+kind+`', n.subject, n.detail, least(n.at, n.taken), n.taken
+			           FROM n JOIN computers c ON c.id = n.computer_id AND c.company_id = $1
+			           WHERE NOT EXISTS (SELECT 1 FROM alerts x WHERE x.company_id = $1 AND x.computer_id = n.computer_id
+			                                                     AND x.kind = '`+kind+`' AND x.subject = n.subject)
+			           ORDER BY n.taken, n.subject
+			           RETURNING id)
+			INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $3 FROM a ORDER BY id`,
+			append([]any{companyID, from, now}, args...)...)
+		return err
+	}
+	const tab = `|| chr(9) ||`
+	field := func(name string) string { return `coalesce(e.fields->>'` + name + `', '')` }
+	for _, k := range []struct{ kind, subject, detail string }{
+		{Admins, `CASE e.fields->>'action' WHEN 'added' THEN 'added' WHEN 'removed' THEN 'removed' ELSE 'changed' END || ':' || e.seq`,
+			field("member") + tab + field("by")},
+		{LogCleared, `e.seq::text`, field("log") + tab + field("by")},
+		{Service, `e.seq::text`, field("name") + tab + field("program")},
+		{USB, `e.seq::text`, `trim(` + field("maker") + ` || ' ' || ` + field("model") + `) ` + tab + field("serial")},
+	} {
+		// The alert's kind is its event's (agentproto.EventAdmins, ...)
+		if err := insert(k.kind, false, `SELECT e.computer_id, `+k.subject+` AS subject, `+k.detail+` AS detail, e.at, e.received_at AS taken
+		                                 FROM security_events e WHERE e.company_id = $1 AND e.kind = $4 AND e.received_at >= $2`, k.kind); err != nil {
+			return err
+		}
+	}
+	// A change of the local Administrators or a log cleared that wasn't kept: over a computer's limit an hour (a flood
+	// of failed sign-ins before it, an attacker's way to hide one) or unreadable: an alert of its kind for each hour
+	// with some (the hours the server counted them since from), how many
+	for _, kind := range []string{Admins, LogCleared} {
+		if err := insert(kind, true, `SELECT d.computer_id, 'dropped:' || to_char(d.hour AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24') AS subject,
+		                              d.count::text AS detail, d.hour AS at, d.hour AS taken
+		                              FROM security_event_drops d WHERE d.company_id = $1 AND d.kind = $4 AND d.hour >= date_trunc('hour', $2::timestamptz)`,
+			kind); err != nil {
+			return err
+		}
+	}
+	// Failed sign-ins: each taken since from counts those of its computer within SignInsWithin before it (by the index
+	// of their kind and times: an event dated long past costs no more); a burst's hour once, at its first event over
+	// the threshold the server took since from
+	if err := insert(SignIns, true, `
+		WITH w AS (SELECT e.computer_id, e.at, e.received_at,
+		                  (SELECT count(*) FROM security_events x WHERE x.company_id = $1 AND x.kind = 'signin_failed'
+		                     AND x.computer_id = e.computer_id AND x.at BETWEEN e.at - $4::interval AND e.at) AS n
+		           FROM security_events e WHERE e.company_id = $1 AND e.kind = 'signin_failed' AND e.received_at >= $2),
+		     b AS (SELECT DISTINCT ON (computer_id, date_trunc('hour', at AT TIME ZONE 'UTC')) computer_id, at, received_at,
+		                  date_trunc('hour', at AT TIME ZONE 'UTC') AS hour
+		           FROM w WHERE n > $5
+		           ORDER BY computer_id, date_trunc('hour', at AT TIME ZONE 'UTC'), at)
+		SELECT b.computer_id, to_char(b.hour, 'YYYY-MM-DD"T"HH24') AS subject,
+		       (SELECT count(*) FROM security_events e WHERE e.company_id = $1 AND e.computer_id = b.computer_id AND e.kind = 'signin_failed'
+		          AND e.at >= b.hour AT TIME ZONE 'UTC' AND e.at < (b.hour + interval '1 hour') AT TIME ZONE 'UTC')::text AS detail,
+		       b.at, b.received_at AS taken
+		FROM b`, SignInsWithin, SignInsOver); err != nil {
+		return err
+	}
+	// The programs the inventory found added, the computer's or a user's (lib\Inventory.ps1: { name: { version,
+	// publisher } }, each with its version, null when it has none): its version's leaf added. A user's first sign-in
+	// since the agent came lists their programs so; a report with more changes than kept each ("many") lists none.
+	return insert(Program, false, `
+		SELECT i.computer_id, i.id::text AS subject,
+		       i.path[cardinality(i.path) - 1] || coalesce(' ' || (i.new #>> '{}'), '') ||
+		       CASE WHEN i.path[1] = 'user_programs' THEN ' (' || i.path[2] || ')' ELSE '' END AS detail, i.at, i.at AS taken
+		FROM inventory_changes i
+		WHERE i.company_id = $1 AND i.kind = 'added' AND i.at >= $2 AND i.path[cardinality(i.path)] = 'version'
+		  AND (i.path[1] = 'programs' AND cardinality(i.path) = 3 OR i.path[1] = 'user_programs' AND cardinality(i.path) = 4)`)
 }

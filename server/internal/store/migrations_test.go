@@ -13,7 +13,8 @@ import (
 
 // Migrations' steps over rows, run as the tables' owner (no superuser: row-level security forced on it too, so a
 // step that doesn't lift it changes no row): 00031's way down removes the log cleared events and counts before its
-// check comes back, and up again.
+// check comes back; 00032 turns the security events' default alerts on in the settings a company saved, and off
+// again on its way down; and up again.
 func TestMigrationsOverRows(t *testing.T) {
 	ctx := context.Background()
 	d := storetest.NewDB(t)
@@ -34,6 +35,25 @@ func TestMigrationsOverRows(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	kinds := func() (k []string) {
+		t.Helper()
+		if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT kinds FROM alert_settings WHERE company_id = $1`, acme).Scan(&k)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 31); err != nil {
+		t.Fatalf("down to 31: %v", err)
+	}
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at)
+		                        VALUES ($1, '{disk,admins}', 3, 10, 15, 7, 3, now())`, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	count := func(sql string) (n int) {
 		t.Helper()
 		if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { return tx.QueryRow(ctx, sql).Scan(&n) }); err != nil {
@@ -41,11 +61,20 @@ func TestMigrationsOverRows(t *testing.T) {
 		}
 		return n
 	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 32); err != nil {
+		t.Fatalf("up to 32: %v", err)
+	}
+	if k := kinds(); strings.Join(k, ",") != "disk,admins,signins,log_cleared" {
+		t.Fatalf("the settings after 32: %v", k)
+	}
 	if err := store.MigrateTo(ctx, d.OwnerURL, 30); err != nil {
 		t.Fatalf("down to 30: %v", err)
 	}
 	if n, m := count(`SELECT count(*) FROM security_events`), count(`SELECT count(*) FROM security_event_drops`); n != 1 || m != 0 {
 		t.Fatalf("down to 30: %d events, %d counts", n, m)
+	}
+	if k := kinds(); strings.Join(k, ",") != "disk" {
+		t.Fatalf("the settings after 31's way down: %v", k)
 	}
 	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
 		t.Fatalf("up again: %v", err)

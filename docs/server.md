@@ -221,12 +221,26 @@ settings:
 | Defender's signatures | older than that, when Defender is the antivirus (its mode normal, not passive) | 3 days |
 | hardware health | each issue of the health the panel shows ([37](v1.1.md#37-hardware-health): a disk not healthy or worn, a battery under 50 %, Windows not activated, a certificate expiring within 30 days or expired) | on |
 | a single job, an action | a run that failed or was refused since the company's alerts are evaluated (not one that expired or was stopped) | on |
+| a change of the local Administrators | each one the computer gave ([Security events](agent.md#security-events), v1.2 requirement 29) | on |
+| failed sign-ins | more than 10 within 10 minutes on one computer, by the events' own times (a laptop's tried while off the network count when they come): one alert for each hour of theirs, with how many that hour has | on |
+| an event log cleared | each one (Security 1102, System 104; decided 2026-12-07) | on |
+| a new service, a USB drive plugged in | each one the computer gave | off |
+| a new program | each program the inventory found added, the computer's or a user's (with the user's profile; a user's first sign-in since the agent came lists theirs; a report with more changes than kept each lists none) | off |
 
 An alert opens once, with its value then (the free space, the date, the days, the exit code or the reason), and ends
 when what it is about is right again, its kind is turned off, or its computer is removed (kept under its name); a run
 that failed is an alert that starts and ends at once. A report that doesn't tell (a part the computer couldn't read)
 leaves an alert open, and a certificate's alert stays the one alert past the certificate's expiry (it ends when the
 certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending.
+
+The security events' alerts (v1.2) start and end at once, as a run's: each when its event was (at most when the
+server took it), ended when the server took it, each event once, of the computers still there; those of the last 24
+hours come when their kind is turned on. A change of the Administrators or a log cleared that wasn't kept (over the
+computer's 600 events an hour, after a flood of failed sign-ins, an attacker's way to hide one; or unreadable) is an
+alert of its kind for each hour with some, with how many. An hour's count in the panel follows the hour's as it
+grows (no new alert: the e-mail says the count then). An event's fields are the computer's words: a field missing is
+empty and an action of the Administrators not known a change, so they never stop the company's evaluation. The
+companies that saved their settings before get the three on by default (migration 00032).
 
 A report is the computer's own words, so what its alerts can be is bounded: of a computer's drives with low space
 the first 26 by name are an alert each, of its disks not healthy and of its disks worn the first 64 each, of its
