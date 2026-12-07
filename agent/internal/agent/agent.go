@@ -156,6 +156,14 @@ type Agent struct {
 	// ReadBitLocker reads the recovery passwords of the computer's fixed drives and the drives whose keys couldn't be
 	// read (winagent; v1.2, requirement 27); nil reads none, and none are given.
 	ReadBitLocker func(context.Context) ([]agentproto.BitLockerKey, []string, error)
+	// ActOnMark acts on the computer's standing lost or found mark (nil: none stands) when it changes and at the
+	// start (winagent; v1.2, requirement 30); nil: the agent asks for no marks, as one that can't act on them
+	ActOnMark func(ctx context.Context, m *verify.Mark) error
+	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
+	// markDue: it is to be acted on (it changed, or the agent started)
+	mark                *verify.Signed
+	markAt              time.Time
+	markStands, markDue bool
 	// bitlockerRead are the ids of the keys last read, bitlockerGiven those given the server last (nil: none yet since
 	// the agent started), bitlockerRefused a set it refused (nil: none), bitlockerAt when they were last read (zero:
 	// never since the agent started); bitlockerLacking: the server said it lacks one
@@ -255,6 +263,7 @@ func Load(dir string, key client.Signer) (*Agent, error) {
 	}
 	a.chain = chain
 	a.setView(chain, a.Held)
+	a.loadMark()
 	c, err := client.New(a.Identity.Server, key)
 	if err != nil {
 		return nil, err
@@ -310,7 +319,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		heldHash = statementHash(*a.Held.State)
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
-		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter(), nil)
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter(), a.markAfter())
 	if err != nil {
 		return false, err
 	}
@@ -361,6 +370,7 @@ func (a *Agent) take(n *client.News) (bool, error) {
 		if err := write(a.Dir, HeldFile, &held); err != nil {
 			return false, fmt.Errorf("%w: %w", ErrKeep, err)
 		}
+		a.recheckMark(chain)
 		if len(held.Lists) > len(a.Held.Lists) {
 			a.Log.Info("admin lists taken", "from", len(a.Held.Lists)+1, "to", len(held.Lists))
 		}
@@ -369,6 +379,16 @@ func (a *Agent) take(n *client.News) (bool, error) {
 		}
 		a.chain, a.Held = chain, held
 		a.setView(chain, held)
+	}
+	// The computer's mark, checked with the lists of the same answer (once they are kept)
+	if n.Mark != nil && a.ActOnMark != nil {
+		if err := a.takeMark(a.chain, *n.Mark); errors.Is(err, ErrKeep) {
+			return changed, err
+		} else if err != nil {
+			refused = append(refused, fmt.Errorf("mark: %w", err))
+		} else {
+			changed = true
+		}
 	}
 	if len(refused) > 0 {
 		return changed, fmt.Errorf("%w: %w", ErrRefused, errors.Join(refused...))
@@ -449,6 +469,8 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		start := time.Now()
 		took, err := a.Step(ctx)
+		// The mark, after the poll: at the start, a newer one the server holds comes first
+		a.actOnMark(ctx)
 		var wait time.Duration
 		switch {
 		case err == nil && (took || time.Since(start) >= WaitEmpty):

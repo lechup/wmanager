@@ -388,6 +388,22 @@ func (a *Agent) userSignedIn() bool {
 	return true
 }
 
+// raiseFloor raises the jobs' time floor to a statement's signing time verified (a mark's), at most FloorAhead past the
+// agent's clock, as a job and the state held raise it.
+func (a *Agent) raiseFloor(at time.Time) {
+	j := a.jobsState()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	a.loadJobs(j)
+	if j.broken != nil || !at.After(j.kept.Floor) || at.After(a.now().Add(FloorAhead)) {
+		return
+	}
+	j.kept.Floor = at
+	if err := write(a.Dir, JobsFile, &j.kept); err != nil {
+		a.Log.Warn("couldn't keep the jobs' time floor", "err", err)
+	}
+}
+
 func stateSigned(st *verify.State) time.Time {
 	if st == nil {
 		return time.Time{}

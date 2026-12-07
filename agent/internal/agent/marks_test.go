@@ -313,3 +313,106 @@ func TestLostCutOff(t *testing.T) {
 		t.Fatalf("found: the addresses: %+v", as)
 	}
 }
+
+// The agent's marks (v1.2, requirement 30): asked for only with a way to act on them; a newer mark of this computer
+// that checks is taken, kept, acted on once (and again at the start), and raises the jobs' floor; another computer's,
+// an older or a forged one is refused; an admin list that drops its signer's key ends it, and the computer is acted on
+// with none standing.
+func TestAgentTakesMarks(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if srv.TakesMarks(pc) {
+		t.Fatal("marks asked for by an agent that can't act on them")
+	}
+	var acted []*verify.Mark
+	act := func(_ context.Context, m *verify.Mark) error { acted = append(acted, m); return nil }
+	a.ActOnMark = act
+	t0 := srv.Now().Truncate(time.Second)
+	lost := acme.mark(t, verify.TypeLost, verify.MarkLock, pc, t0)
+	if err := srv.SubmitMark(acme.admin, acme.id, lost); err != nil {
+		t.Fatal(err)
+	}
+	if took, err := a.Step(ctx); err != nil || !took {
+		t.Fatalf("the lost: %v %v", took, err)
+	}
+	if !srv.TakesMarks(pc) {
+		t.Fatal("an agent acting on marks doesn't ask for them")
+	}
+	a.actOnMark(ctx)
+	a.actOnMark(ctx)
+	if len(acted) != 1 || acted[0] == nil || acted[0].Action != "lock" {
+		t.Fatalf("acted: %+v", acted)
+	}
+	j := a.jobsState()
+	j.mu.Lock()
+	floor := j.kept.Floor
+	j.mu.Unlock()
+	if !floor.Equal(t0) {
+		t.Fatalf("the jobs' floor: %v, not %v", floor, t0)
+	}
+	if at := a.markAfter(); at == nil || !at.Equal(t0) {
+		t.Fatalf("mark_after: %v", at)
+	}
+
+	// Started again: the mark kept, acted on again
+	b, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Client.HTTP.Transport = srv.Client.Transport
+	b.ActOnMark = act
+	if m := b.StandingMark(); m == nil || m.Action != "lock" {
+		t.Fatalf("the mark kept: %+v", m)
+	}
+	b.actOnMark(ctx)
+	if len(acted) != 2 || acted[1].Action != "lock" {
+		t.Fatalf("acted at the start: %+v", acted)
+	}
+
+	// Refused: another computer's, one not after the held, one of another key
+	other := acme.mark(t, verify.TypeFound, "", strings.Repeat("cd", 32), t0.Add(time.Minute))
+	older := acme.mark(t, verify.TypeFound, "", pc, t0)
+	stranger, _ := softkey.New(verify.ES256)
+	raw, _ := verify.Marshal(verify.Mark{Format: 1, Type: "found", SignedAt: t0.Add(time.Minute), Company: acme.chainID,
+		Computer: pc, Admins: 1})
+	forged, _ := stranger.SignStatement(raw, softkey.Options{})
+	for name, s := range map[string]verify.Signed{"another computer's": other, "not after": older, "forged": forged} {
+		if _, err := b.take(&client.News{Mark: &s}); !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if m := b.StandingMark(); m == nil || m.Type != "lost" {
+		t.Fatalf("a refused mark taken: %+v", m)
+	}
+
+	// An admin list without the signer's key: the mark ends, the computer acted on with none
+	acme.replace(t, "Bob")
+	if _, err := b.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.actOnMark(ctx)
+	if len(acted) != 3 || acted[2] != nil || b.StandingMark() != nil {
+		t.Fatalf("an ended mark: %+v", acted)
+	}
+	if at := b.markAfter(); at == nil || !at.Equal(t0) {
+		t.Fatalf("mark_after after it ended: %v", at)
+	}
+	// Signed again by Bob: it stands, and is acted on
+	again := acme.mark(t, verify.TypeLost, verify.MarkLock, pc, t0.Add(time.Minute))
+	if err := srv.SubmitMark(acme.admin, acme.id, again); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.actOnMark(ctx)
+	if len(acted) != 4 || acted[3] == nil || b.StandingMark() == nil {
+		t.Fatalf("signed again: %+v", acted)
+	}
+}

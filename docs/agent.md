@@ -588,7 +588,17 @@ v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer)). While a co
 - with a wipe: `bitlocker_held` left out, `POST bitlocker-keys` 409.
 
 Releases, logs, the inventory and the WireGuard keys go on. The address of each request is kept for the company's
-administrators ([The server](server.md)). What the agent does with the mark itself is 30b.
+administrators ([The server](server.md)).
+
+The agent (30b) asks for its marks at each poll once it can act on them (its platform's built-in steps; before
+that it asks for none, so the panel doesn't show it as taking them). It takes a mark only when it checks against the
+chain it holds, with the lists of the same answer (an administrator's key of the admin list the mark names and of
+every one since, of its company), names this computer, and was signed after the one it holds; it keeps it
+(`mark.json`, checked again at each start), raises the jobs' time floor to its signing time, as any statement, and
+acts on it: when it changes, and again at each start, after a first poll (a newer mark on the server comes first).
+Its standing mark is the one it holds while that still checks against the chain: an admin list that drops its
+signer's key ends it, the computer is then acted on with none standing (an older mark doesn't come back), and it
+still asks for marks after that one's time.
 
 ## Diagnostics bundle
 
