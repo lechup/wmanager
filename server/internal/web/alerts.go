@@ -53,6 +53,18 @@ func AlertText(lang string, a alerts.Alert) string {
 		return translate(lang, "health."+a.HealthKind(), a.HealthOf(), a.Detail)
 	case a.Kind == alerts.Disk && a.Subject == "": // the drives past alerts.MaxDrives
 		return translate(lang, "alerts.diskmore", a.Subject, a.Detail)
+	case (a.Kind == alerts.Admins || a.Kind == alerts.LogCleared) && strings.HasPrefix(a.Subject, "dropped:"): // how many
+		return translate(lang, "alerts."+a.Kind+".dropped", a.Detail)
+	case a.Kind == alerts.Admins: // its subject action:event, its detail member<tab>by
+		action, _, _ := strings.Cut(a.Subject, ":")
+		if action != "added" && action != "removed" {
+			action = "changed"
+		}
+		member, by, _ := strings.Cut(a.Detail, "\t")
+		return translate(lang, "alerts.admins."+action, member, by)
+	case a.Kind == alerts.LogCleared || a.Kind == alerts.Service || a.Kind == alerts.USB: // its detail two fields, tab-separated
+		one, two, _ := strings.Cut(a.Detail, "\t")
+		return translate(lang, "alerts."+a.Kind, one, two)
 	}
 	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
 }

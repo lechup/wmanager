@@ -24,19 +24,38 @@ import (
 
 // The kinds of alerts, in the order the panel shows them: a computer not seen, low disk space, a restart pending
 // too long, Defender's old signatures, hardware health (inventory.HealthOf), a single job or an action that failed or
-// was refused.
+// was refused; and of the security events (v1.2, requirement 29): a change of the local Administrators, failed
+// sign-ins over SignInsOver within SignInsWithin on one computer, a log cleared, a new service, a USB drive plugged
+// in, a new program (the inventory's programs added).
 const (
-	Off      = "off"
-	Disk     = "disk"
-	Restart  = "restart"
-	Defender = "defender"
-	Health   = "health"
-	Job      = "job"
-	Action   = "action"
+	Off        = "off"
+	Disk       = "disk"
+	Restart    = "restart"
+	Defender   = "defender"
+	Health     = "health"
+	Job        = "job"
+	Action     = "action"
+	Admins     = "admins"
+	SignIns    = "signins"
+	LogCleared = "log_cleared"
+	Service    = "service"
+	USB        = "usb"
+	Program    = "program"
 )
 
 // Kinds are the kinds of alerts in their order.
-var Kinds = []string{Off, Disk, Restart, Defender, Health, Job, Action}
+var Kinds = []string{Off, Disk, Restart, Defender, Health, Job, Action, Admins, SignIns, LogCleared, Service, USB, Program}
+
+// OffByDefault are the kinds a company's alerts don't have until it turns them on (docs/v1.2.md "29 Security
+// events": frequent, and often no one's concern).
+var OffByDefault = []string{Service, USB, Program}
+
+// Failed sign-ins alert when more than SignInsOver are within SignInsWithin on one computer, by the events' own times
+// (a laptop's tried while it was off the network count when they come): once an hour of theirs.
+const (
+	SignInsOver   = 10
+	SignInsWithin = 10 * time.Minute
+)
 
 // Errors.
 var (
@@ -67,10 +86,11 @@ type Settings struct {
 	EmailErrorAt *time.Time
 }
 
-// Defaults are the settings of a company that set none: every alert on, the thresholds of docs/v1.1.md, no e-mail.
+// Defaults are the settings of a company that set none: every alert on but OffByDefault, the thresholds of
+// docs/v1.1.md, no e-mail.
 func Defaults() Settings {
-	return Settings{Kinds: slices.Clone(Kinds), OffDays: 3, DiskPct: 10, DiskGB: 15, RestartDays: 7, DefenderDays: 3,
-		Emails: []string{}, Lang: "en"}
+	kinds := slices.DeleteFunc(slices.Clone(Kinds), func(k string) bool { return slices.Contains(OffByDefault, k) })
+	return Settings{Kinds: kinds, OffDays: 3, DiskPct: 10, DiskGB: 15, RestartDays: 7, DefenderDays: 3, Emails: []string{}, Lang: "en"}
 }
 
 // On says whether the kind of alert is on.

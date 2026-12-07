@@ -4109,6 +4109,11 @@ func TestAlertsPage(t *testing.T) {
 		!strings.Contains(owner.last, "The defaults: none set yet.") {
 		t.Fatalf("the alerts' page: %.4000s", owner.last)
 	}
+	// The security events' alerts: a change of the Administrators on by default, a USB drive off
+	if !strings.Contains(owner.last, `value="admins" checked> A change of the local Administrators`) ||
+		!strings.Contains(owner.last, `value="usb"> A USB drive plugged in`) {
+		t.Fatalf("the security events' alerts: %.6000s", owner.last)
+	}
 	owner.get("/c/" + acme + "/computer/" + pcs[0])
 	if !strings.Contains(owner.last, "Not seen since 2026-11-20") {
 		t.Fatalf("the computer's page: %.3000s", owner.last)
@@ -4131,9 +4136,10 @@ func TestAlertsPage(t *testing.T) {
 		!strings.Contains(owner.last, "Days 1 to 90") || !strings.Contains(owner.last, `name="off_days" min="1" max="90" value="0"`) {
 		t.Fatalf("0 days: %d %.3000s", code, owner.last)
 	}
-	if code, _ := owner.post("/c/"+acme+"/alerts/settings", url.Values{"kinds": {"disk", "job"}, "off_days": {"5"}, "disk_pct": {"10"},
+	if code, _ := owner.post("/c/"+acme+"/alerts/settings", url.Values{"kinds": {"disk", "job", "usb"}, "off_days": {"5"}, "disk_pct": {"10"},
 		"disk_gb": {"15"}, "restart_days": {"7"}, "defender_days": {"3"}}); code != http.StatusOK || !strings.Contains(owner.last, "Saved") ||
-		!strings.Contains(owner.last, `value="5"`) || strings.Contains(owner.last, `value="off" checked`) || !strings.Contains(owner.last, `value="disk" checked`) {
+		!strings.Contains(owner.last, `value="5"`) || strings.Contains(owner.last, `value="off" checked`) || !strings.Contains(owner.last, `value="disk" checked`) ||
+		!strings.Contains(owner.last, `value="usb" checked`) || strings.Contains(owner.last, `value="admins" checked`) {
 		t.Fatalf("kept: %d %.4000s", code, owner.last)
 	}
 	if err := alerts.Evaluate(ctx, e.panel.Store, seen.Add(4*24*time.Hour+time.Minute)); err != nil {
@@ -4156,6 +4162,36 @@ func TestAlertsPage(t *testing.T) {
 	if !strings.Contains(owner.last, "More drives with low disk space: 14") ||
 		AlertText("pl", alerts.Alert{Kind: alerts.Disk, Detail: "14"}) != "Kolejne dyski z małą ilością wolnego miejsca: 14" {
 		t.Fatalf("the drives past the most: %.4000s", owner.last)
+	}
+}
+
+// The security events' alerts in words (v1.2, requirement 29): their fields from the detail, tab-separated; an
+// action of the Administrators not one known said as a change.
+func TestEventAlertText(t *testing.T) {
+	for _, c := range []struct {
+		a    alerts.Alert
+		lang string
+		want string
+	}{
+		{alerts.Alert{Kind: alerts.Admins, Subject: "added:7", Detail: "OFFICE-01\\anna\tOFFICE-01\\tester"}, "en",
+			"OFFICE-01\\anna added to the local Administrators (account OFFICE-01\\tester)"},
+		{alerts.Alert{Kind: alerts.Admins, Subject: "removed:8", Detail: "anna\ttester"}, "pl", "Usunięto anna z lokalnych Administratorów (konto tester)"},
+		{alerts.Alert{Kind: alerts.Admins, Subject: "%s:9", Detail: "anna\ttester"}, "en", "The local Administrators changed: anna (account tester)"},
+		{alerts.Alert{Kind: alerts.SignIns, Subject: "2026-12-02T09", Detail: "14"}, "en",
+			"14 failed sign-ins in the hour from 2026-12-02T09 UTC (more than 10 within 10 minutes)"},
+		{alerts.Alert{Kind: alerts.LogCleared, Subject: "3", Detail: "Security\tOFFICE-01\\tester"}, "de",
+			"Das Ereignisprotokoll Security wurde gelöscht (Konto OFFICE-01\\tester)"},
+		{alerts.Alert{Kind: alerts.Service, Subject: "4", Detail: "Evil\tC:\\evil.exe"}, "en", "A new service Evil: C:\\evil.exe"},
+		{alerts.Alert{Kind: alerts.USB, Subject: "5", Detail: "Kingston DT\t1234"}, "en", "A USB drive plugged in: Kingston DT, serial 1234"},
+		{alerts.Alert{Kind: alerts.Program, Subject: "6", Detail: "Zoom 6.2"}, "en", "A new program: Zoom 6.2"},
+		{alerts.Alert{Kind: alerts.LogCleared, Subject: "dropped:2026-12-02T10", Detail: "2"}, "en",
+			"2 event log clearings weren't kept: over the computer's limit of events an hour, or unreadable"},
+		{alerts.Alert{Kind: alerts.Admins, Subject: "dropped:2026-12-02T10", Detail: "3"}, "pl",
+			"3 zmian lokalnych Administratorów nie zachowano: ponad limit zdarzeń komputera na godzinę albo nieczytelne"},
+	} {
+		if got := AlertText(c.lang, c.a); got != c.want {
+			t.Errorf("%s: %q, want %q", c.a.Kind, got, c.want)
+		}
 	}
 }
 
