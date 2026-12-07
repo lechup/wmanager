@@ -22,7 +22,7 @@ import (
 	"github.com/lechup/wmanager/verify"
 )
 
-//go:embed scripts jobs logon actions
+//go:embed scripts jobs logon actions once
 var files embed.FS
 
 // Item is an item of the library.
@@ -30,7 +30,7 @@ type Item struct {
 	Name     string
 	Revision int
 	Summary  string
-	Kind     string // script, job, logon, startup, event or action
+	Kind     string // script, job, logon, startup, event, action or once (a single job's script: not a group's)
 	Every    string // a job's schedule as the library has it: hourly, daily or weekly
 	Folder   string // the group's folder it goes in: scripts, jobs/<every>, logon, startup or events
 	Path     string // in the library
@@ -41,7 +41,7 @@ type Item struct {
 var places = []struct{ kind, every, dir string }{
 	{"script", "", "scripts"}, {"job", "hourly", "jobs/hourly"}, {"job", "daily", "jobs/daily"},
 	{"job", "weekly", "jobs/weekly"}, {"logon", "", "logon"}, {"startup", "", "startup"}, {"event", "", "events"},
-	{"action", "", "actions"},
+	{"action", "", "actions"}, {"once", "", "once"},
 }
 
 // header is the first line, regardless of case as tools/groups.ps1 matches it

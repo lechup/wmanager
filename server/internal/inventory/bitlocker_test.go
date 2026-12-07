@@ -63,7 +63,7 @@ func TestBitLockerKeys(t *testing.T) {
 	}
 
 	// Shown to an administrator, the showing audited; refused to a member and to another company
-	k, pw, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyA)
+	k, pw, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyA, srv.Now())
 	if err != nil || pw != pwA || k.Drive != "C:" {
 		t.Fatalf("shown %+v %v", k, err)
 	}
@@ -76,13 +76,13 @@ func TestBitLockerKeys(t *testing.T) {
 		last.Details["computer"] != pc || last.Details["drive"] != "C:" {
 		t.Fatalf("audit %+v", last)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, member, acme, pc, keyA); !errors.Is(err, chains.ErrNotAdmin) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, member, acme, pc, keyA, srv.Now()); !errors.Is(err, chains.ErrNotAdmin) {
 		t.Fatalf("a member: %v", err)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, other, pc, keyA); !errors.Is(err, inventory.ErrNoBitLockerKey) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, other, pc, keyA, srv.Now()); !errors.Is(err, inventory.ErrNoBitLockerKey) {
 		t.Fatalf("another company's computer: %v", err)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, acme, pc, keyA); !errors.Is(err, chains.ErrNotMember) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, stranger, acme, pc, keyA, srv.Now()); !errors.Is(err, chains.ErrNotMember) {
 		t.Fatalf("another company's administrator: %v", err)
 	}
 
@@ -106,7 +106,11 @@ func TestBitLockerKeys(t *testing.T) {
 	if _, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, nil, nil, time.Time{}, srv.Now()); !errors.Is(err, inventory.ErrBitLockerKeys) {
 		t.Fatalf("no time of the read: %v", err)
 	}
-	// A read later than the server's time is taken as at its time: a clock ahead, then put right, holds nothing off
+	// The time of a showing stays with the key given again
+	if list, _ := inventory.BitLockerKeysOf(ctx, srv.Store, admin, acme, pc); len(list) != 2 || list[0].ShownAt.IsZero() || !list[1].ShownAt.IsZero() {
+		t.Fatalf("shown: %+v", list)
+	}
+	// A time kept from a clock far ahead, then put right, holds no later set off
 	if _, err := inventory.TakeBitLockerKeys(ctx, srv.Store, c, []agentproto.BitLockerKey{{Drive: "C:", Protector: keyA, Password: pwA},
 		{Drive: "D:", Protector: keyB, Password: pwB}}, nil, srv.Now().Add(240*time.Hour), srv.Now()); err != nil {
 		t.Fatal(err)
@@ -131,10 +135,11 @@ func TestBitLockerKeys(t *testing.T) {
 		!slices.Equal(held, []string{keyA}) {
 		t.Fatalf("replaced: %v %v", held, err)
 	}
-	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyB); !errors.Is(err, inventory.ErrNoBitLockerKey) {
+	if _, _, err := inventory.ShowBitLockerKey(ctx, srv.Store, admin, acme, pc, keyB, srv.Now()); !errors.Is(err, inventory.ErrNoBitLockerKey) {
 		t.Fatalf("a key gone: %v", err)
 	}
-	if after, _ := inventory.BitLockerKeysOf(ctx, srv.Store, admin, acme, pc); len(after) != 1 || !after[0].GivenAt.Equal(list[0].GivenAt) {
+	if after, _ := inventory.BitLockerKeysOf(ctx, srv.Store, admin, acme, pc); len(after) != 1 || !after[0].GivenAt.Equal(list[0].GivenAt) ||
+		after[0].ShownAt.IsZero() {
 		t.Fatalf("a key given again keeps when it came: %+v, first %v", after, list[0].GivenAt)
 	}
 }

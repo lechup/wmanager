@@ -24,6 +24,10 @@ import (
 // when; only its administrators see a key, each showing in the audit log. The inventory's protectors are the
 // computer's word of which keys it has; the server's own record is what it holds.
 
+// maxReadAhead is how far a computer's time of a read may run ahead of the server's and still order its sets (its
+// signed requests' own window).
+const maxReadAhead = 5 * time.Minute
+
 // ErrBitLockerKeys is a set of keys the server won't take: none of it is kept.
 var ErrBitLockerKeys = errors.New("not the computer's BitLocker recovery keys")
 
@@ -36,6 +40,7 @@ type BitLockerKey struct {
 	Drive     string
 	Protector string
 	GivenAt   time.Time
+	ShownAt   time.Time // when last shown (zero: never), which has it changed (27b)
 }
 
 // TakeBitLockerKeys keeps a computer's recovery passwords, each checked for its form, in place of those it gave
@@ -47,9 +52,6 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 	readAt, now time.Time) ([]string, error) {
 	if readAt.IsZero() {
 		return nil, fmt.Errorf("%w: no time of the read", ErrBitLockerKeys)
-	}
-	if readAt.After(now) { // a computer's clock ahead (then put right) never holds its later sets off
-		readAt = now
 	}
 	if len(keys) > agentproto.MaxBitLockerKeys || len(unread) > agentproto.MaxBitLockerKeys {
 		return nil, fmt.Errorf("%w: more than %d", ErrBitLockerKeys, agentproto.MaxBitLockerKeys)
@@ -87,7 +89,9 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 		if err := tx.QueryRow(ctx, `SELECT bitlocker_read_at FROM computers WHERE id = $1 FOR NO KEY UPDATE`, c.ID).Scan(&last); err != nil {
 			return err
 		}
-		stale := last != nil && readAt.Before(*last)
+		// A time kept from a clock far ahead (since put right) holds no later set off; the computer's own times are
+		// compared otherwise, whenever its sends arrive
+		stale := last != nil && readAt.Before(*last) && !last.After(now.Add(maxReadAhead))
 		if !stale {
 			if _, err := tx.Exec(ctx, `UPDATE computers SET bitlocker_read_at = $2 WHERE id = $1`, c.ID, readAt); err != nil {
 				return err
@@ -148,14 +152,18 @@ func BitLockerKeysOf(ctx context.Context, s *store.Store, accountID, companyID, 
 	out := []BitLockerKey{}
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT computer_id, drive, protector, given_at FROM bitlocker_keys
+			SELECT computer_id, drive, protector, given_at, shown_at FROM bitlocker_keys
 			WHERE company_id = $1 AND ($2 = '' OR computer_id = $2) ORDER BY computer_id, drive, protector`, companyID, computerID)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (BitLockerKey, error) {
 			var k BitLockerKey
-			err := r.Scan(&k.Computer, &k.Drive, &k.Protector, &k.GivenAt)
+			var shown *time.Time
+			err := r.Scan(&k.Computer, &k.Drive, &k.Protector, &k.GivenAt, &shown)
+			if shown != nil {
+				k.ShownAt = *shown
+			}
 			return k, err
 		})
 		return err
@@ -164,8 +172,9 @@ func BitLockerKeysOf(ctx context.Context, s *store.Store, accountID, companyID, 
 }
 
 // ShowBitLockerKey gives one of the company's administrators a recovery password the server holds, the showing
-// written to the company's audit log in the same transaction, before the password goes out.
-func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID, computerID, protector string) (BitLockerKey, string, error) {
+// written to the company's audit log in the same transaction, before the password goes out, and kept on the key
+// (shown_at: it is to be changed, 27b).
+func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID, computerID, protector string, now time.Time) (BitLockerKey, string, error) {
 	k := BitLockerKey{Computer: computerID, Protector: protector}
 	var password string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -187,6 +196,11 @@ func ShowBitLockerKey(ctx context.Context, s *store.Store, accountID, companyID,
 		if err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE bitlocker_keys SET shown_at = $3 WHERE computer_id = $1 AND protector = $2`,
+			computerID, protector, now); err != nil {
+			return err
+		}
+		k.ShownAt = now
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bitlocker.key_shown",
 			map[string]any{"computer": computerID, "drive": k.Drive, "protector": protector})
 		return err

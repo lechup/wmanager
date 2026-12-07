@@ -63,7 +63,7 @@ func (s *Server) showLibrary(w http.ResponseWriter, r *http.Request, ses auth.Se
 	}
 	p := LibraryPage{Company: c, Next: n, Group: g, Flash: f}
 	for _, it := range library.Items() {
-		if it.Kind == "action" { // the state's actions approved in advance, not a group's file
+		if it.Kind == "action" || it.Kind == "once" { // the state's actions approved in advance, a single job's: not a group's file
 			continue
 		}
 		row := LibraryRow{Item: it, Form: forms[it.Name]}
@@ -108,7 +108,7 @@ func (s *Server) addLibrary(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	group := r.PostFormValue("group")
 	show := func(f *Flash) { s.showLibrary(w, r, ses, group, f) }
 	it, ok := library.Find(r.PostFormValue("name"))
-	if !ok || forms[it.Name] != "" { // one of those its page makes
+	if !ok || forms[it.Name] != "" || it.Kind == "action" || it.Kind == "once" { // one of those its page makes, or not a group's
 		show(&Flash{Key: "editor.noitem"})
 		return
 	}

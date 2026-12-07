@@ -2,17 +2,25 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
 )
 
 // BitLocker's recovery keys in the panel (v1.2, requirement 27): the computer's page lists the keys the server holds
@@ -22,6 +30,7 @@ import (
 func TestBitLockerKeysPanel(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com" // a state names its server
 	owner := e.browser()
 	owner.enroll("owner@example.com")
 	owner.get("/admin")
@@ -81,9 +90,70 @@ func TestBitLockerKeysPanel(t *testing.T) {
 		!strings.Contains(body, "audit log") {
 		t.Fatalf("shown: %d %.2000s", code, body)
 	}
+	if !strings.Contains(owner.last, "no signed state names this computer") {
+		t.Fatalf("a key change without a state: %.3000s", owner.last)
+	}
 	owner.get("/c/" + acme)
 	if !strings.Contains(owner.last, "bitlocker.key_shown") {
 		t.Fatal("the showing isn't in the audit log")
+	}
+	// The key is to be changed: its page says so, with the change for an administrator (no state yet: refused)
+	owner.get(page)
+	if !strings.Contains(owner.last, ": to be changed") || !strings.Contains(owner.last, "/bitlocker-change") {
+		t.Fatalf("a key shown: %.4000s", owner.last)
+	}
+	if code, _ := owner.post(page+"/bitlocker-change", nil); code != http.StatusConflict {
+		t.Fatalf("a change without a state: %d", code)
+	}
+
+	// With a signed state naming the computer: showing the key prepares its change, once
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+	company := hex.EncodeToString(func() []byte { x := first.Hash(); return x[:] }())
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc, Name: "OFFICE-01", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("the state: %d %s", code, out)
+	}
+	drafts := func() []statements.Draft {
+		t.Helper()
+		d, err := statements.Drafts(ctx, e.panel.Store, me, acme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for range 2 {
+		owner.get(page)
+		if code, body := owner.post(show, url.Values{"protector": {keyA}}); code != http.StatusOK || !strings.Contains(body, "Its change is prepared") {
+			t.Fatalf("shown with a state: %d %.2000s", code, body)
+		}
+	}
+	owner.get(page)
+	if code, _ := owner.post(page+"/bitlocker-change", nil); code != http.StatusOK || !strings.Contains(owner.last, "/jobs") {
+		t.Fatalf("the change from the page: %d", code)
+	}
+	d := drafts()
+	if len(d) != 1 || d[0].Type != verify.TypeJob {
+		t.Fatalf("drafts: %+v", d)
+	}
+	full, _ := statements.DraftBody(ctx, e.panel.Store, me, acme, d[0].ID)
+	it, _ := library.Find("bitlocker-new-key")
+	h := sha256.Sum256(it.Text)
+	var job struct {
+		Script    string   `json:"script"`
+		Computers []string `json:"computers"`
+		RunAs     string   `json:"run_as"`
+	}
+	if err := json.Unmarshal(full.Body, &job); err != nil || job.Script != hex.EncodeToString(h[:]) || len(job.Computers) != 1 ||
+		job.Computers[0] != pc || job.RunAs != "system" {
+		t.Fatalf("the draft: %s %v", full.Body, err)
 	}
 	owner.get(page) // each form from the page, with its token
 	if code, _ := owner.post(show, url.Values{"protector": {keyB}}); code != http.StatusNotFound {
@@ -114,6 +184,11 @@ func TestBitLockerKeysPanel(t *testing.T) {
 	// A person of the company: no key (the computer's page is for those with the right "data", as before)
 	if code, _ := person.get(page); code != http.StatusNotFound {
 		t.Fatalf("a person without rights sees the computer: %d", code)
+	}
+	person.get("/c/" + acme)
+	person.get("/c/" + acme) // the form's token from a page of the company's: refused for the role, not the token
+	if code, _ := person.post(page+"/bitlocker-change", nil); code != http.StatusForbidden {
+		t.Fatalf("a person prepares a key change: %d", code)
 	}
 	person.get("/c/" + acme)
 	if code, body := person.post(show, url.Values{"protector": {keyA}}); code != http.StatusForbidden || strings.Contains(body, pw) {

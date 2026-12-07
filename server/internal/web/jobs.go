@@ -147,7 +147,7 @@ func (s *Server) showJobs(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 			slices.Sort(p.Secrets)
 		}
 		for _, it := range library.Items() {
-			if it.Kind == "script" || it.Kind == "job" {
+			if it.Kind == "script" || it.Kind == "job" || it.Kind == "once" {
 				p.Library = append(p.Library, it)
 			}
 		}
@@ -257,8 +257,12 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	switch {
 	case f.Library != "":
 		it, ok := library.Find(f.Library)
-		if !ok || (it.Kind != "script" && it.Kind != "job") {
+		if !ok || (it.Kind != "script" && it.Kind != "job" && it.Kind != "once") {
 			fail("jobs.badscript")
+			return
+		}
+		if it.Kind == "once" && f.RunAs != "system" { // a single job of the library's is made for SYSTEM
+			fail("jobs.badrunas")
 			return
 		}
 		text = it.Text
