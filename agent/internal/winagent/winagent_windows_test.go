@@ -309,7 +309,7 @@ func TestLostRunner(t *testing.T) {
 	if _, err := l.run(context.Background(), "throw 'the step failed (the test''s): błąd'"); err == nil || !strings.Contains(err.Error(), "the step failed (the test's): błąd") {
 		t.Fatalf("an error: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(l.Dir, lostStepFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the step's script left: %v", err)
+	if left, _ := filepath.Glob(filepath.Join(l.Dir, "lost-step-*.ps1")); len(left) > 0 {
+		t.Fatalf("the step's script left: %v", left)
 	}
 }

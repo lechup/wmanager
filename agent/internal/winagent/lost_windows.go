@@ -3,6 +3,7 @@ package winagent
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 
@@ -18,15 +20,20 @@ import (
 )
 
 // LostSteps are the steps on a lost computer's system drive (agent.LostSteps): lost.ps1, built in, run by Windows
-// PowerShell as SYSTEM from a file in the agent's folder (Dir: SYSTEM's only, checked at the start), written anew for
-// each step: the script with its call is longer than a command line takes.
+// PowerShell as SYSTEM. The script with its call is longer than a command line takes: it is written for each step to
+// a file of its own in the agent's folder (Dir: SYSTEM's and the administrators' only, checked at the start), which a
+// short command reads into a script block: not run as a script file, which a Group Policy execution policy (AllSigned)
+// would stop.
 type LostSteps struct{ Dir string }
 
-// lostStepFor is how long a step may take; lostStepFile is the step's script, in the agent's folder.
-const (
-	lostStepFor  = 2 * time.Minute
-	lostStepFile = "lost-step.ps1"
-)
+// lostStepFor is how long a step may take.
+const lostStepFor = 2 * time.Minute
+
+// loaderCommand is the command that runs a step's script from its file.
+func loaderCommand(file string) string {
+	return "& ([scriptblock]::Create([IO.File]::ReadAllText('" + strings.ReplaceAll(file, "'", "''") +
+		"', [Text.Encoding]::UTF8)))\r\nexit 0\r\n" // an error ends it with 1 (the script's catch); a tool's code it read isn't one
+}
 
 func (l LostSteps) run(ctx context.Context, call string) (string, error) {
 	sys, err := windows.GetSystemDirectory()
@@ -36,16 +43,28 @@ func (l LostSteps) run(ctx context.Context, call string) (string, error) {
 	if l.Dir == "" {
 		return "", errors.New("no agent's folder for the step's script")
 	}
-	file := filepath.Join(l.Dir, lostStepFile)
-	// UTF-8 with its BOM, as Windows PowerShell 5.1 reads a script's letters right
-	if err := os.WriteFile(file, append([]byte("\ufeff"), lostCommand(call)...), 0o600); err != nil {
+	f, err := os.CreateTemp(l.Dir, "lost-step-*.ps1")
+	if err != nil {
 		return "", fmt.Errorf("the step's script: %w", err)
 	}
+	file := f.Name()
 	defer os.Remove(file)
+	_, err = f.WriteString(lostCommand(call))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", fmt.Errorf("the step's script: %w", err)
+	}
+	u := utf16.Encode([]rune(loaderCommand(file)))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
+	}
 	ctx, cancel := context.WithTimeout(ctx, lostStepFor)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), "-NoLogo", "-NoProfile",
-		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
+		"-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.StdEncoding.EncodeToString(b))
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	cmd.WaitDelay = 5 * time.Second

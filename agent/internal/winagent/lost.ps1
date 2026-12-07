@@ -110,7 +110,8 @@ function Stop-WmLost { Invoke-WmShutdown -How '/s' }
 # Found: the TPM protector back, protection on, the message removed.
 function Unlock-WmLostVolume {
     $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
-    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -eq 'Tpm' }).Count) {
+    # Any of the TPM's protectors (Tpm, TpmPin, TpmStartupKey...): a drive takes one only
+    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -like 'Tpm*' }).Count) {
         Add-BitLockerKeyProtector -MountPoint $env:SystemDrive -TpmProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
     }
     if ([string](Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus -ne 'On') {
@@ -119,14 +120,23 @@ function Unlock-WmLostVolume {
     Remove-WmRecoveryMessage
 }
 
-# The wipe (v1.2, requirement 30; trial 24): the drive left to its TPM alone, which opens it for Windows' reset until
-# the reset formats it: the TPM protector put back when gone (a computer locked before, started with its key),
-# protection on, every recovery password, external key and password removed. A drive without BitLocker: nothing.
+# The wipe (v1.2, requirement 30; trial 24): the system drive left to its TPM alone, which opens it for Windows'
+# reset until the reset formats it: the TPM protector put back when gone (a computer locked before, started with its
+# key), protection on, every recovery password, external key and password removed. A drive without BitLocker:
+# nothing. The fixed data drives lose their recovery passwords and passwords (their auto-unlock keys stay: the reset
+# takes those with the system drive, and nothing opens them after); a data drive that can't is said, not stopped at.
 function Clear-WmLostRecoveryPasswords {
     $sys = [string]$env:SystemDrive
+    foreach ($d in @(Get-BitLockerVolume -ErrorAction Stop | Where-Object { [string]$_.VolumeType -eq 'Data' -and $_.MountPoint -and [string]$_.MountPoint -ne $sys })) {
+        foreach ($p in @($d.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -in @('RecoveryPassword', 'Password') })) {
+            try {
+                Remove-BitLockerKeyProtector -MountPoint ([string]$d.MountPoint) -KeyProtectorId ([string]$p.KeyProtectorId) -ErrorAction Stop | Out-Null
+            } catch { Write-Output "$($d.MountPoint): a key not removed: $($_.Exception.Message)" }
+        }
+    }
     $v = Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop
     if (@($v.KeyProtector | Where-Object { $_ }).Count -eq 0) { return }
-    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -eq 'Tpm' }).Count) {
+    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -like 'Tpm*' }).Count) {
         Add-BitLockerKeyProtector -MountPoint $sys -TpmProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
     }
     if ([string](Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop).ProtectionStatus -ne 'On' -and [string]$v.VolumeStatus -eq 'FullyEncrypted') {
@@ -152,10 +162,10 @@ function Invoke-WmReagentc {
 }
 
 # Whether Windows' recovery environment is on: its location, which reagentc /info names only then (its words are the
-# system's language, the path isn't).
+# system's language, the path isn't; a recovery image's location, which it may name too, isn't WindowsRE's).
 function Test-WmRecoveryEnvironment {
     $r = @(Invoke-WmReagentc -Arguments @('/info'))
-    [bool]([string]$r[0] -match '\\\\\?\\GLOBALROOT\\')
+    [bool]([string]$r[0] -match '\\\\\?\\GLOBALROOT\\[^\r\n]*\\WindowsRE')
 }
 
 # The reset needs the recovery environment (without it the call fails): put back when it is off.
@@ -181,7 +191,10 @@ function Invoke-WmWipeMethod {
     try {
         $params = New-Object Microsoft.Management.Infrastructure.CimMethodParametersCollection
         $params.Add([Microsoft.Management.Infrastructure.CimMethodParameter]::Create('param', '', 'String', 'In'))
-        $session.InvokeMethod('root\cimv2\mdm\dmmap', $Instance, 'doWipeProtectedMethod', $params) | Out-Null
+        $r = $session.InvokeMethod('root\cimv2\mdm\dmmap', $Instance, 'doWipeProtectedMethod', $params)
+        if ($r -and $r.ReturnValue -and $null -ne $r.ReturnValue.Value -and [int64]$r.ReturnValue.Value -ne 0) {
+            throw "doWipeProtectedMethod returned $($r.ReturnValue.Value)"
+        }
     } finally {
         Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue
     }

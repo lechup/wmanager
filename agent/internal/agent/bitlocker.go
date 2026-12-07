@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/verify"
 )
 
 // BitLocker's recovery keys (v1.2, requirement 27; decided 2026-12-05, docs/v1.2.md): the agent gives the server
@@ -28,6 +29,10 @@ const (
 // not at each round.
 func (a *Agent) shipBitLocker(ctx context.Context) {
 	if a.ReadBitLocker == nil {
+		return
+	}
+	// None while a wipe stands: the server takes none then, and the wipe's fallback key is never to be sent
+	if m := a.StandingMark(); m != nil && m.Type == verify.TypeLost && m.Action == verify.MarkWipe {
 		return
 	}
 	now := a.now()

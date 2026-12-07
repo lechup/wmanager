@@ -18,10 +18,10 @@ import (
 
 // fakeLost is a system drive's BitLocker in memory: the steps called, in order.
 type fakeLost struct {
-	vol                                          LostVolume
-	calls                                        []string
-	n                                            int
-	failForce, failVolume, failWipe, failReagent error
+	vol                                                     LostVolume
+	calls                                                   []string
+	n                                                       int
+	failForce, failVolume, failWipe, failReagent, failNever error
 }
 
 func protectorID(n int) string { return fmt.Sprintf("{00000000-0000-0000-0000-%012X}", n) }
@@ -65,7 +65,7 @@ func (f *fakeLost) ClearForWipe(context.Context) error {
 }
 func (f *fakeLost) EnableRecovery(context.Context) error { f.call("recovery"); return f.failReagent }
 func (f *fakeLost) Wipe(context.Context) error           { f.call("wipe"); return f.failWipe }
-func (f *fakeLost) LockNeverSent(context.Context) error  { f.call("never"); return nil }
+func (f *fakeLost) LockNeverSent(context.Context) error  { f.call("never"); return f.failNever }
 
 // readKeys reads the fake drive's recovery passwords as the agent gives them.
 func (f *fakeLost) readKeys(context.Context) ([]agentproto.BitLockerKey, []string, error) {
@@ -223,9 +223,9 @@ func TestLostLock(t *testing.T) {
 }
 
 // The wipe, built in (v1.2, requirement 30): the recovery passwords removed, the recovery environment put back, the
-// reset started; the reset that can't start: the drive locked with a key never sent (Pro with BitLocker), or the
-// computer shut down at each start (Windows Home, no BitLocker); a found after a wipe that didn't run gives the drive a
-// key again.
+// reset started and waited for; the reset that can't start or doesn't: the drive locked with a key never sent (Pro
+// with BitLocker), or the computer shut down at each start (Windows Home, no BitLocker); a found after a wipe that
+// didn't run gives the drive its TPM and a key; no key given the server while a wipe stands.
 func TestLostWipe(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)
@@ -236,6 +236,13 @@ func TestLostWipe(t *testing.T) {
 	a.Lost, a.ActOnMark, a.ReadBitLocker = f, a.ActLost, f.readKeys
 	t0 := srv.Now().Truncate(time.Second)
 	at := 0
+	steps := func(want ...string) {
+		t.Helper()
+		if !slices.Equal(f.calls, want) {
+			t.Fatalf("the steps: %q, not %q", f.calls, want)
+		}
+		f.calls = nil
+	}
 	wipe := func(want ...string) {
 		t.Helper()
 		at++
@@ -246,10 +253,7 @@ func TestLostWipe(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.actOnMark(ctx)
-		if !slices.Equal(f.calls, want) {
-			t.Fatalf("the steps: %q, not %q", f.calls, want)
-		}
-		f.calls = nil
+		steps(want...)
 	}
 	reported := func(want string) {
 		t.Helper()
@@ -257,39 +261,76 @@ func TestLostWipe(t *testing.T) {
 			t.Fatalf("the step reported: %+v, not %s", s, want)
 		}
 	}
-	// Pro with BitLocker: wiped (the wipe doesn't lock first)
+	// Pro with BitLocker: wiped (the wipe doesn't lock first), the reset waited for
 	wipe("volume", "clear", "recovery", "wipe")
 	reported("wiping")
 	var done lostDone
-	if err := read(a.Dir, LostFile, &done); err != nil || done.Action != "wipe" {
+	if err := read(a.Dir, LostFile, &done); err != nil || done.Action != "wipe" || !done.BitLocker || !done.Cleared || done.WipeAt.IsZero() {
 		t.Fatalf("lost.json: %+v %v", done, err)
 	}
-	// The reset that can't start: locked with a key never sent
+	// No key given the server while it stands
+	a.bitlockerAt = time.Time{}
+	a.shipBitLocker(ctx)
+	if a.bitlockerGiven != nil {
+		t.Fatal("keys given while a wipe stands")
+	}
+	a.actOnMark(ctx) // within WipeWait: nothing more
+	steps()
+	// Still running past WipeWait (or started again under it): the reset didn't start, the fallback
+	done.WipeAt = time.Now().Add(-WipeWait - time.Minute)
+	if err := write(a.Dir, LostFile, &done); err != nil {
+		t.Fatal(err)
+	}
+	a.actOnMark(ctx)
+	steps("never", "restart")
+	reported("wipefallback")
+	// The reset that can't start, or the recovery environment that can't come back: the fallback at once
 	f.failWipe = errors.New("a general error")
 	wipe("volume", "clear", "recovery", "wipe", "never", "restart")
-	reported("wipefallback")
 	f.failWipe = nil
 	f.failReagent = errors.New("reagentc /enable: exit code 2")
 	wipe("volume", "clear", "recovery", "never", "restart")
 	f.failReagent = nil
-	// Windows Home: its reset fails, shut down at each start
-	f.vol.Home, f.failWipe = true, errors.New("a general error")
+	// The fallback failing too: shut down
+	f.failWipe, f.failNever = errors.New("a general error"), errors.New("forcerecovery refused")
+	wipe("volume", "clear", "recovery", "wipe", "never", "shutdown")
+	reported("shutdown")
+	f.failNever = nil
+	// BitLocker unreadable: its keys removed as they can be, the reset, the fallback
+	f.failVolume = errors.New("the module isn't there")
+	wipe("volume", "clear", "recovery", "wipe", "never", "restart")
+	f.failVolume = nil
+	// Windows Home: its reset fails, shut down at each start; then found: the TPM back and a key
+	f.vol.Home = true
 	wipe("volume", "clear", "recovery", "wipe", "shutdown")
 	reported("shutdown")
-	// No BitLocker: the reset alone
-	f.vol.Home, f.failWipe, f.vol.Protection = false, nil, "off"
-	wipe("volume", "recovery", "wipe")
-	reported("wiping")
-	// Found, the reset not run (the computer still on): the TPM back, a key given the server
-	f.vol.Protection = "on"
-	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, t0.Add(4*time.Minute))); err != nil {
+	done = lostDone{}
+	if err := read(a.Dir, LostFile, &done); err != nil || done.Action != "wipe" || !done.Home || !done.WipeAt.IsZero() {
+		t.Fatalf("lost.json after Home's shutdown: %+v %v", done, err)
+	}
+	f.vol.Home, f.failWipe = false, nil
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, t0.Add(time.Duration(at+1)*20*time.Second))); err != nil {
 		t.Fatal(err)
 	}
+	at++
 	if _, err := a.Step(ctx); err != nil {
 		t.Fatal(err)
 	}
 	a.actOnMark(ctx)
-	if !slices.Equal(f.calls, []string{"unlock", "add " + protectorID(101), "remove " + protectorID(101)}) {
-		t.Fatalf("the found: %q", f.calls)
+	steps("unlock", "add "+protectorID(101), "remove "+protectorID(101))
+	reported("found")
+	// No BitLocker: the reset alone; its found turns nothing on
+	f.vol.Protection, f.vol.RecoveryPasswords = "off", nil
+	wipe("volume", "recovery", "wipe")
+	reported("wiping")
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, t0.Add(time.Duration(at+1)*20*time.Second))); err != nil {
+		t.Fatal(err)
 	}
+	at++
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.actOnMark(ctx)
+	steps()
+	reported("found")
 }
