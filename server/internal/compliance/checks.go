@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/inventory"
 )
 
@@ -162,8 +163,8 @@ func evaluate(check string, set Settings, f Facts, sp Support, now time.Time) Re
 		if !there {
 			return unknown("notread")
 		}
-		for letter, v := range drives {
-			d, _ := v.(map[string]any)
+		for _, letter := range sortedKeys(drives) { // the first system drive by its letter
+			d, _ := drives[letter].(map[string]any)
 			if d["type"] != "system" {
 				continue
 			}
@@ -175,7 +176,7 @@ func evaluate(check string, set Settings, f Facts, sp Support, now time.Time) Re
 			for id, kind := range protectors {
 				if kind == "recovery password" {
 					named++
-					if !slices.Contains(f.KeysHeld, id) {
+					if !slices.Contains(f.KeysHeld, agentproto.NormalProtector(id)) { // held in upper case
 						return fail("nokey", letter)
 					}
 				}
@@ -292,7 +293,9 @@ func antivirus(set Settings, f Facts) Result {
 	if !there {
 		return unknown("notread")
 	}
-	if mode, _ := def["mode"].(string); strings.EqualFold(mode, "Normal") {
+	// Normal: Defender is the antivirus; no mode (an older platform's) with its real-time state: Defender too
+	mode, _ := def["mode"].(string)
+	if _, rt := def["realtime"].(bool); strings.EqualFold(mode, "Normal") || mode == "" && rt {
 		if rt, _ := def["realtime"].(bool); !rt {
 			return fail("defender_off")
 		}
@@ -312,7 +315,7 @@ func antivirus(set Settings, f Facts) Result {
 	}
 	var seen []string
 	for _, name := range sortedKeys(list) {
-		if strings.Contains(strings.ToLower(name), "defender") {
+		if isDefender(name) {
 			continue // not in normal mode: passive, another is the antivirus
 		}
 		av, _ := list[name].(map[string]any)
@@ -329,18 +332,32 @@ func antivirus(set Settings, f Facts) Result {
 	return fail("none")
 }
 
-// allowed says whether a local administrator (DOMAIN\name, as the inventory lists them) is one of those allowed.
+// isDefender says whether Security Center's antivirus is Microsoft's own (not another's with "Defender" in its name,
+// as Bitdefender).
+func isDefender(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "windows defender", "microsoft defender", "microsoft defender antivirus", "windows defender antivirus":
+		return true
+	}
+	return false
+}
+
+// allowed says whether a local administrator, as the inventory lists them (PC\name, DOMAIN\name, WORKGROUP\PC\name
+// as Windows names some local accounts, a SID as Entra ID's roles), is one of those allowed: a name alone matches
+// the member's last part, DOMAIN\name its last two.
 func allowed(member string, list []string) bool {
-	_, account, found := strings.Cut(member, `\`)
-	if !found {
-		account = member
+	parts := strings.Split(member, `\`)
+	last := parts[len(parts)-1]
+	lastTwo := last
+	if len(parts) > 1 {
+		lastTwo = parts[len(parts)-2] + `\` + last
 	}
 	for _, a := range list {
 		if strings.Contains(a, `\`) {
-			if strings.EqualFold(a, member) {
+			if strings.EqualFold(a, lastTwo) {
 				return true
 			}
-		} else if strings.EqualFold(a, account) {
+		} else if strings.EqualFold(a, last) {
 			return true
 		}
 	}

@@ -75,6 +75,7 @@ func (s *Server) showCompliance(w http.ResponseWriter, r *http.Request, ses auth
 	status := http.StatusOK
 	if p.Error != "" {
 		status = http.StatusBadRequest
+		p.Settings.SetAt = p.Report.Settings.SetAt // the form as typed, when the kept ones were set
 	} else {
 		p.Settings = p.Report.Settings
 	}

@@ -2,6 +2,7 @@
   "checked": "2026-11-19",
   "source": "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information, .../release-information (Windows 10)",
   "esu_until": "2028-10-10",
+  "windows10_end": "2025-10-14",
   "builds": [
     {"build": 26300, "name": "Windows 11 26H2", "home_pro": "2028-10-10", "enterprise": "2029-10-09"},
     {"build": 28000, "name": "Windows 11 26H1", "home_pro": "2028-03-14", "enterprise": "2029-03-13"},
@@ -10,9 +11,10 @@
     {"build": 22631, "name": "Windows 11 23H2", "home_pro": "2025-11-11", "enterprise": "2026-11-10"},
     {"build": 22621, "name": "Windows 11 22H2", "home_pro": "2024-10-08", "enterprise": "2025-10-14"},
     {"build": 22000, "name": "Windows 11 21H2", "home_pro": "2023-10-10", "enterprise": "2024-10-08"},
-    {"build": 19045, "name": "Windows 10 22H2", "home_pro": "2025-10-14", "enterprise": "2025-10-14", "windows10": true},
-    {"build": 19044, "name": "Windows 10 21H2", "home_pro": "2023-06-13", "enterprise": "2024-06-11", "ltsc": "2027-01-12", "iot_ltsc": "2032-01-13", "windows10": true},
-    {"build": 17763, "name": "Windows 10 1809", "home_pro": "2020-11-10", "enterprise": "2021-05-11", "ltsc": "2029-01-09", "iot_ltsc": "2029-01-09", "windows10": true},
-    {"build": 14393, "name": "Windows 10 1607", "home_pro": "2018-04-10", "enterprise": "2019-04-09", "ltsc": "2026-10-13", "iot_ltsc": "2026-10-13", "windows10": true}
+    {"build": 19045, "name": "Windows 10 22H2", "home_pro": "2025-10-14", "enterprise": "2025-10-14", "esu": true},
+    {"build": 19044, "name": "Windows 10 21H2", "home_pro": "2023-06-13", "enterprise": "2024-06-11", "ltsc": "2027-01-12", "iot_ltsc": "2032-01-13"},
+    {"build": 17763, "name": "Windows 10 1809", "home_pro": "2020-11-10", "enterprise": "2021-05-11", "ltsc": "2029-01-09", "iot_ltsc": "2029-01-09"},
+    {"build": 14393, "name": "Windows 10 1607", "home_pro": "2018-04-10", "enterprise": "2019-04-09", "ltsc": "2026-10-13", "iot_ltsc": "2026-10-13"},
+    {"build": 10240, "name": "Windows 10 1507", "home_pro": "2017-05-09", "enterprise": "2017-05-09", "ltsc": "2025-10-14", "iot_ltsc": "2025-10-14"}
   ]
 }

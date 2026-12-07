@@ -48,6 +48,10 @@ func TestEvaluate(t *testing.T) {
 		}},
 		{BitLocker, Fail, "nokey", "C:", func(f *Facts, _ *Settings) { f.KeysHeld = nil }},
 		{BitLocker, Unknown, "nodrive", "", func(f *Facts, _ *Settings) { f.Inventory["bitlocker"] = map[string]any{} }},
+		{BitLocker, OK, "", "C:", func(f *Facts, _ *Settings) { // WMI gives either case: held in upper
+			f.Inventory["bitlocker"].(map[string]any)["C:"].(map[string]any)["protectors"] = map[string]any{"{a}": "recovery password"}
+			f.KeysHeld = []string{"{A}"}
+		}},
 		{Firewall, Fail, "off", "Private, Public", func(f *Facts, _ *Settings) {
 			f.Inventory["security"].(map[string]any)["firewall"] = map[string]any{"Domain": true, "Private": false, "Public": false}
 		}},
@@ -63,6 +67,13 @@ func TestEvaluate(t *testing.T) {
 		}},
 		{Antivirus, Fail, "other_off", "Sophos", func(f *Facts, _ *Settings) {
 			f.Inventory["defender"] = map[string]any{"mode": "Passive Mode", "antivirus": map[string]any{"Sophos": map[string]any{"on": true, "up_to_date": false}}}
+		}},
+		{Antivirus, OK, "other", "Bitdefender Antivirus", func(f *Facts, _ *Settings) {
+			f.Inventory["defender"] = map[string]any{"mode": "Passive Mode", "antivirus": map[string]any{
+				"Bitdefender Antivirus": map[string]any{"on": true, "up_to_date": true}}}
+		}},
+		{Antivirus, OK, "defender", "", func(f *Facts, _ *Settings) { // an older platform: no mode
+			f.Inventory["defender"] = map[string]any{"mode": "", "realtime": true}
 		}},
 		{Antivirus, Unknown, "notread", "", func(f *Facts, _ *Settings) {
 			f.Inventory["defender"] = map[string]any{"mode": "Passive Mode"} // a payload before v1.2
@@ -92,6 +103,13 @@ func TestEvaluate(t *testing.T) {
 			f.Inventory["system"] = map[string]any{"build": "19045.6456", "edition": "Professional"}
 			s.Win10ESU = true
 		}},
+		{Windows, Fail, "ended", "Windows 10 21H2 2024-06-11", func(f *Facts, s *Settings) { // ESU: 22H2 only
+			f.Inventory["system"] = map[string]any{"build": "19044.1", "edition": "Enterprise"}
+			s.Win10ESU = true
+		}},
+		{Windows, Fail, "ended", "Windows 10 (19043) 2025-10-14", func(f *Facts, _ *Settings) {
+			f.Inventory["system"] = map[string]any{"build": "19043.2364", "edition": "Professional"}
+		}},
 		{Windows, Unknown, "notintable", "27000.1 Professional", func(f *Facts, _ *Settings) {
 			f.Inventory["system"] = map[string]any{"build": "27000.1", "edition": "Professional"}
 		}},
@@ -99,6 +117,12 @@ func TestEvaluate(t *testing.T) {
 			f.Inventory["local_admins"] = []any{`OFFICE-01\Administrator`, `OFFICE-01\anna`}
 		}},
 		{Admins, Unknown, "notset", "", func(_ *Facts, s *Settings) { s.Admins = nil }},
+		{Admins, OK, "", "", func(f *Facts, _ *Settings) { // a local account as WinNT names some, WORKGROUP\PC\name
+			f.Inventory["local_admins"] = []any{`WORKGROUP\OFFICE-01\Administrator`, `ACME\Domain Admins`}
+		}},
+		{Admins, Fail, "others", `S-1-12-1-1-2-3-4`, func(f *Facts, _ *Settings) { // an Entra ID role, by its SID
+			f.Inventory["local_admins"] = []any{`OFFICE-01\Administrator`, `S-1-12-1-1-2-3-4`}
+		}},
 		{Contact, Fail, "old", "2026-11-27", func(f *Facts, _ *Settings) { f.LastContact = now.Add(-10 * 24 * time.Hour) }},
 	} {
 		f, s := good(), set

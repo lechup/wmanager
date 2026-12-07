@@ -224,8 +224,8 @@ setting it needs isn't set):
 | security updates | none waiting longer than 14 days (since when the server first saw one of the kind waiting, unbroken: [`update_waits`](v1.2.md#14-a-compliance-report-per-company)) | on, 14 days |
 | Secure Boot | on | on |
 | TPM | there | on |
-| Windows | its build still has updates for its edition, by the support table shipped with the release (`server/internal/compliance/windows.json`, from Microsoft's release information, its date in the report): Home and Pro, Enterprise and Education, LTSC, IoT LTSC; Windows 10 22H2 until its extended security updates' end where the company says it has them | on |
-| local administrators | only those allowed: `DOMAIN\name` that account, a name alone that name on any computer or domain (the built-in `Administrator`); unknown until the company lists them | on, none listed |
+| Windows | its build still has updates for its edition, by the support table shipped with the release (`server/internal/compliance/windows.json`, from Microsoft's release information, its date in the report): Home and Pro, Enterprise and Education, LTSC, IoT LTSC; Windows 10 22H2 until its extended security updates' end where the company says it has them; a Windows 10 build older than the table's had ended | on |
+| local administrators | only those allowed: `DOMAIN\name` that account (a member's last two parts: Windows names some local accounts `WORKGROUP\PC\name`), a name alone that name on any computer or domain (the built-in `Administrator`); an Entra ID role is listed by its SID; unknown until the company lists them | on, none listed |
 | contact | within 7 days (the server's own record) | on, 7 days |
 
 The panel's "Compliance report" page (linked from the company's page) shows it now: each check's counts, and each

@@ -5185,7 +5185,7 @@ func TestCompliancePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner.get("/c/" + acme)
-	if !strings.Contains(owner.last, `href="/c/`+acme+`/compliance"`) {
+	if !strings.Contains(owner.last, `href="/c/`+acme+`/compliance">Compliance report</a>`) || strings.Contains(owner.last, "Security events ·") {
 		t.Fatalf("the company's page: %.3000s", owner.last)
 	}
 	owner.get("/c/" + acme + "/compliance")

@@ -62,13 +62,14 @@ func SettingsOf(ctx context.Context, s *store.Store, accountID, companyID string
 	return out, err
 }
 
-// SetSettings keeps the company's settings, as one of its administrators asks; in the company's audit log.
+// SetSettings keeps the company's settings, as one of its administrators asks (another is refused before the
+// settings are checked); in the company's audit log.
 func SetSettings(ctx context.Context, s *store.Store, accountID, companyID string, set Settings, now time.Time) error {
-	if err := set.Check(); err != nil {
-		return err
-	}
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		if err := set.Check(); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
@@ -155,7 +156,12 @@ func Of(ctx context.Context, s *store.Store, accountID, companyID string, comput
 			waits[w.Computer] = append(waits[w.Computer], w)
 		}
 		rows, err = tx.Query(ctx, `
-			SELECT c.id, c.name, coalesce(c.last_contact, c.enrolled_at), i.reported_at, i.inventory, i.now
+			SELECT c.id, c.name, coalesce(c.last_contact, c.enrolled_at), i.reported_at,
+			       -- only the parts the checks read (a report may be up to a MB: the programs, the certificates)
+			       jsonb_strip_nulls(jsonb_build_object('system', i.inventory->'system', 'security', i.inventory->'security',
+			         'bitlocker', i.inventory->'bitlocker', 'defender', i.inventory->'defender', 'local_admins', i.inventory->'local_admins')),
+			       jsonb_strip_nulls(jsonb_build_object('defender', i.now->'defender',
+			         'updates', CASE WHEN jsonb_typeof(i.now->'updates'->'waiting') = 'object' THEN '{"waiting": {}}'::jsonb END))
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id
 			WHERE c.company_id = $1 AND ($2::text[] IS NULL OR c.id = ANY($2))`, companyID, computers)
 		if err != nil {
@@ -169,7 +175,7 @@ func Of(ctx context.Context, s *store.Store, accountID, companyID string, comput
 			if err := rows.Scan(&row.Computer, &row.Name, &f.LastContact, &row.ReportedAt, &inv, &nowPart); err != nil {
 				return err
 			}
-			if inv != nil {
+			if row.ReportedAt != nil {
 				if err := json.Unmarshal(inv, &f.Inventory); err != nil {
 					return err
 				}

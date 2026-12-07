@@ -16,14 +16,17 @@ var windowsJSON []byte
 
 // Support is the table of Windows' builds.
 type Support struct {
-	Checked  string  `json:"checked"`
-	Source   string  `json:"source"`
-	ESUUntil string  `json:"esu_until"` // Windows 10's extended security updates, for a company that has them
-	Builds   []Build `json:"builds"`
+	Checked  string `json:"checked"`
+	Source   string `json:"source"`
+	ESUUntil string `json:"esu_until"` // Windows 10 22H2's extended security updates, for a company that has them
+	// Windows10End is when every Windows 10 build not in the table had ended (those older than the table's)
+	Windows10End string  `json:"windows10_end"`
+	Builds       []Build `json:"builds"`
 }
 
 // Build is a build's ends of updates by edition ("" none of that edition): Home and Pro (with Pro Education and Pro
-// for Workstations), Enterprise and Education, Enterprise LTSC, IoT Enterprise LTSC.
+// for Workstations), Enterprise and Education, Enterprise LTSC, IoT Enterprise LTSC; ESU: the extended security
+// updates go on for it (Windows 10 22H2 only).
 type Build struct {
 	Build      int    `json:"build"`
 	Name       string `json:"name"`
@@ -31,7 +34,7 @@ type Build struct {
 	Enterprise string `json:"enterprise"`
 	LTSC       string `json:"ltsc"`
 	IoTLTSC    string `json:"iot_ltsc"`
-	Windows10  bool   `json:"windows10"`
+	ESU        bool   `json:"esu"`
 }
 
 // Table is the support table shipped with this release.
@@ -61,8 +64,9 @@ func editionClass(edition string) string {
 }
 
 // Until is when a computer's Windows has updates until: its build ("26100.7171", or "26100") and edition, with
-// Windows 10's extended security updates when the company has them. known false: the table doesn't have it (a
-// build newer or older, an edition it doesn't know); name is the build's name when the table has the build.
+// Windows 10 22H2's extended security updates when the company has them; a Windows 10 build older than the table's
+// had ended by Windows10End. known false: the table doesn't have it (a build newer, an edition it doesn't know);
+// name is the build's name when the table has the build.
 func (sp Support) Until(build, edition string, esu bool) (until time.Time, name string, known bool) {
 	major, _, _ := strings.Cut(build, ".")
 	n, err := strconv.Atoi(major)
@@ -78,12 +82,17 @@ func (sp Support) Until(build, edition string, esu bool) (until time.Time, name 
 		if err != nil {
 			return time.Time{}, b.Name, false
 		}
-		if esu && b.Windows10 && editionClass(edition) != "ltsc" && editionClass(edition) != "iot_ltsc" {
+		if esu && b.ESU && editionClass(edition) != "ltsc" && editionClass(edition) != "iot_ltsc" {
 			if e, err := time.Parse(time.DateOnly, sp.ESUUntil); err == nil && e.After(t) {
 				t = e
 			}
 		}
 		return t, b.Name, true
+	}
+	if n >= 10240 && n < 19045 && editionClass(edition) != "" { // an older Windows 10 than the table names: ended
+		if t, err := time.Parse(time.DateOnly, sp.Windows10End); err == nil {
+			return t, "Windows 10 (" + major + ")", true
+		}
 	}
 	return time.Time{}, "", false
 }
