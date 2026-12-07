@@ -92,3 +92,77 @@ func TestInventoryRows(t *testing.T) {
 		}
 	}
 }
+
+// The updates waiting (v1.2, requirement 14): when the server first saw each, kept by the reports that tell them; one
+// no longer waiting forgotten; a report that couldn't read them changes nothing.
+func TestWaits(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("a", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('a@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC')`, pc, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t1 := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	take := func(now string, at time.Time) {
+		t.Helper()
+		g, err := inventory.Parse([]byte(`{"version":1,"inventory":{},"now":` + now + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inventory.Take(ctx, s, computers.Computer{ID: pc, Company: acme, Name: "PC"}, g, at, time.Nanosecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waits := func(kind string) (out []string) {
+		t.Helper()
+		ws, err := inventory.Waits(ctx, s, admin, acme, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range ws {
+			out = append(out, w.Update+" "+w.Kind+" "+w.FirstSeen.UTC().Format("01-02"))
+		}
+		return out
+	}
+	// A and a driver; then A superseded by C (as each month's cumulative update): C waits since A did, the driver is
+	// installed; an odd value left out, a kind not known "other"
+	take(`{"updates":{"waiting":{"A":{"kind":"security"},"B":{"kind":"driver"}}}}`, t1)
+	take(`{"updates":{"waiting":{"C":{"kind":"security"},"D":null,"E":"x","F":{"kind":"`+strings.Repeat("z", 3000)+`"}}}}`, t1.Add(48*time.Hour))
+	if got := strings.Join(waits(""), ","); got != "C security 12-01,F other 12-03" {
+		t.Fatalf("the waits: %s", got)
+	}
+	if got := strings.Join(waits("security"), ","); got != "C security 12-01" {
+		t.Fatalf("of a kind: %s", got)
+	}
+	// A report that couldn't read them, or that has no updates at all: nothing changed
+	take(`{"updates":{"waiting_error":"0x8024402c"}}`, t1.Add(72*time.Hour))
+	take(`{}`, t1.Add(73*time.Hour))
+	if got := strings.Join(waits("security"), ","); got != "C security 12-01" {
+		t.Fatalf("a report that couldn't read them: %s", got)
+	}
+	// None waiting: forgotten; a security update after the gap waits since it came
+	take(`{"updates":{"waiting":{}}}`, t1.Add(96*time.Hour))
+	if got := waits(""); len(got) != 0 {
+		t.Fatalf("none waiting: %q", got)
+	}
+	take(`{"updates":{"waiting":{"G":{"kind":"security"}}}}`, t1.Add(120*time.Hour))
+	if got := strings.Join(waits(""), ","); got != "G security 12-06" {
+		t.Fatalf("after the gap: %s", got)
+	}
+	if _, err := inventory.Waits(ctx, s, strings.Repeat("0", 8)+"-0000-0000-0000-000000000000", acme, ""); err == nil {
+		t.Fatal("a stranger read them")
+	}
+}

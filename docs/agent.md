@@ -201,7 +201,9 @@ first state, whatever the company's state says. It is the daily system report of
                  "bitlocker": { "C:": { "type": "system", "protection": "on", "status": "encrypted",
                                         "method": "xts-aes-256",
                                         "protectors": { "{6C46DBD8-...}": "recovery password", "{F7E73FA7-...}": "tpm" } } },
-                 "defender": { ... }, "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
+                 "defender": { "mode": "Normal", "realtime": true, ...,
+                               "antivirus": { "Windows Defender": { "on": true, "up_to_date": true } } },
+                 "updates": { ... }, "disks": { "C:": { "size_gb": 237.9 } },
                  "physical_disks": { ... }, "battery": { ... },
                  "activation": { "licensed": true, "channel": "OEM:DM", "product": "Windows(R), Professional edition" },
                  "certificates": { "<thumbprint>": { "subject": "CN=...", "issuer": "CN=...", "not_after": "2027-06-01T00:00:00Z" } },
@@ -230,6 +232,10 @@ first state, whatever the company's state says. It is the daily system report of
   the server the recovery passwords); a drive with device encryption still waiting has none. A drive whose BitLocker
   can't be read (a locked one) is its own error (`bitlocker/D:`), so the server keeps what it had of it, and the other
   drives are reported. `system.edition` is Windows' `EditionID` (Core is Home), which isn't translated, unlike `os`.
+  `defender.antivirus` (v1.2, requirement 14) is each antivirus Windows' Security Center knows, by name, with its
+  state from its `productState`'s bits (0x1000 real-time scanning on, 0x10 signatures out of date; the decoding
+  every tool uses, as Microsoft documents none): the compliance report's other antivirus. By name, as the server keeps
+  no list of objects.
 - **The inventory** is objects keyed by what names them (a drive, a program's name) down to its values, so each
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
