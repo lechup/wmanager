@@ -5,12 +5,17 @@
 BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path $root 'agent\internal\winagent\events.ps1')
-    # An event as Get-WinEvent gives it: its id, record, time, and XML with its data
-    function script:Ev([int]$Id, [int64]$Record, [hashtable]$Data) {
-        $xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>" +
-            (($Data.GetEnumerator() | ForEach-Object { "<Data Name='$($_.Key)'>$([Security.SecurityElement]::Escape([string]$_.Value))</Data>" }) -join '') +
-            '</EventData></Event>'
-        $e = [pscustomobject]@{ Id = $Id; RecordId = $Record; TimeCreated = [datetime]'2026-12-07T10:00:00Z'; Xml = $xml }
+    # An event as Get-WinEvent gives it: its id, record, time, provider, and XML with its data (EventData's named items,
+    # or UserData's, as a log cleared has them)
+    function script:Ev([int]$Id, [int64]$Record, [hashtable]$Data, [string]$Provider = 'Microsoft-Windows-Security-Auditing', [switch]$UserData) {
+        $items = if ($UserData) {
+            ($Data.GetEnumerator() | ForEach-Object { "<$($_.Key)>$([Security.SecurityElement]::Escape([string]$_.Value))</$($_.Key)>" }) -join ''
+        } else {
+            ($Data.GetEnumerator() | ForEach-Object { "<Data Name='$($_.Key)'>$([Security.SecurityElement]::Escape([string]$_.Value))</Data>" }) -join ''
+        }
+        $body = if ($UserData) { "<UserData><LogFileCleared xmlns='http://manifests.microsoft.com/win/2004/08/windows/eventlog'>$items</LogFileCleared></UserData>" } else { "<EventData>$items</EventData>" }
+        $xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>$Id</EventID></System>$body</Event>"
+        $e = [pscustomobject]@{ Id = $Id; RecordId = $Record; TimeCreated = [datetime]'2026-12-07T10:00:00Z'; ProviderName = $Provider; Xml = $xml }
         $e | Add-Member -MemberType ScriptMethod -Name ToXml -Value { $this.Xml }
         $e
     }
@@ -37,8 +42,10 @@ Describe 'Read-WmSecurityEvents' {
             $all = @($script:logs[$Arguments.LogName] | Where-Object { $_ })
             if ($all.Count -eq 0) { return }   # an empty log, or one not there
             if ($Arguments.FilterXPath) {
+                # As Windows filters: the ids the XPath names, after the record
                 $after = [int64]([regex]::Match($Arguments.FilterXPath, 'EventRecordID > (\d+)').Groups[1].Value)
-                return @($all | Where-Object { $_.RecordId -gt $after } | Select-Object -First $Arguments.MaxEvents)
+                $ids = @([regex]::Matches($Arguments.FilterXPath, 'EventID=(\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
+                return @($all | Where-Object { $_.RecordId -gt $after -and $_.Id -in $ids } | Select-Object -First $Arguments.MaxEvents)
             }
             if ($Arguments.Oldest) { return $all[0] }
             $all[-1]
@@ -100,6 +107,24 @@ Describe 'Read-WmSecurityEvents' {
         @($r.events).Count | Should -Be 1
         $r.events[0].record | Should -Be 2
         $r.bookmarks['Security'] | Should -Be 2
+    }
+
+    It 'reads a log cleared, the Security log''s and another''s; another provider''s 104 left out' {
+        $script:logs['Security'] += (Ev 1102 104 @{ SubjectUserSid = 'S-1-5-21-1-2-3-500'; SubjectUserName = 'tester'; SubjectDomainName = 'OFFICE-03'; SubjectLogonId = '0x1' } -Provider 'Microsoft-Windows-Eventlog' -UserData)
+        $script:logs['System'] += (Ev 104 51 @{ SubjectUserName = 'tester'; SubjectDomainName = 'OFFICE-03'; Channel = 'Application'; BackupPath = '' } -Provider 'Microsoft-Windows-Eventlog' -UserData)
+        $odd = Ev 104 52 @{ Something = 'else' } -Provider 'Microsoft-Windows-Kernel-Power'
+        $odd | Add-Member -MemberType ScriptMethod -Name ToXml -Value { throw 'not XML' } -Force   # not read: not counted
+        $script:logs['System'] += $odd
+        $r = Read-WmSecurityEvents -Bookmarks ([pscustomobject]@{ 'Security' = 103; 'System' = 50; 'Microsoft-Windows-Partition/Diagnostic' = 8 }) -Max 500
+        $evs = @($r.events)
+        $evs.Count | Should -Be 2
+        $evs[0].kind | Should -Be 'log_cleared'
+        $evs[0].fields.log | Should -Be 'Application'
+        $evs[0].fields.by | Should -Be 'OFFICE-03\tester'
+        $evs[1].fields.log | Should -Be 'Security'
+        $evs[1].record | Should -Be 104
+        $r.bookmarks['System'] | Should -Be 52
+        $r.unread.Count | Should -Be 0
     }
 
     It 'counts an event that can''t be read, and reads the others' {
