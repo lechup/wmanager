@@ -199,6 +199,7 @@ holds a random 128-bit value instead, which makes each company's id unique.
 | `job` | a random 128-bit id, the ids of the computers it targets, the script's SHA-256, run as SYSTEM or the user, the secrets it may use, a time to start after, an expiry (at most 7 days after signing), a time limit |
 | `stop` | the id of a job, and the computers to stop it on: it stops the job when it runs, and refuses it when it arrives later |
 | `session` | a random 128-bit id, the computer, the person, the public key the viewer made for this session, what the session may do (screen, keyboard, files, privacy mode), a time by which it must open (a few minutes after signing), and the longest it may last |
+| `lost`, `found` | v1.2, requirement 30: one computer, the admin list it is signed under, and for `lost` lock or wipe and a message for BitLocker's recovery screen; no expiry; an administrator's only, the newest by its signing time standing ([v1.2](v1.2.md#30-a-lost-computer)) |
 
 Their JSON form is in [Statements](statements.md).
 

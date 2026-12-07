@@ -194,3 +194,19 @@ company's signed jobs and refuses a computer the job doesn't run on. The server 
 
 `person` is the name the admin list gives the key that signed it (the black screen of privacy mode shows it);
 `open_by` is within 15 minutes of `signed_at`; `max_length` is a minute to 12 hours. Remote support comes in v2.
+
+## lost and found
+
+```json
+{"format": 1, "type": "lost", "signed_at": "...", "company": "...", "computer": "<computer id>", "admins": 3,
+ "action": "lock", "message": "Lost laptop of ACME: please call +48 600 100 200"}
+{"format": 1, "type": "found", "signed_at": "...", "company": "...", "computer": "<computer id>", "admins": 3}
+```
+
+v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer)). One computer, no expiry. `action` is `lock`
+(BitLocker's recovery) or `wipe` (Windows reset); `message`, optional, is at most 300 characters of one line of
+plain text (no control, formatting or invisible character, no space around it), shown on BitLocker's recovery screen.
+`admins` is the admin list it is signed under: the signing key must be an administrator's of that list and of the
+newest one too (`Chain.VerifyMark`), so an admin list without that key ends the mark until it is signed again under
+the new list. The signature is checked before the mark is read. Of a computer's marks, the newest by `signed_at`
+stands, `lost` and `found` alike.
