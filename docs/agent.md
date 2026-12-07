@@ -702,6 +702,13 @@ The payload turns the audit of Logon's failures and Security Group Management's 
 (`lib\Audit.ps1`, by the subcategories' GUIDs, as their names are translated), where a policy turned it off;
 Logon's successes are left as a policy has them (many, and not read).
 
+The panel shows them (29b) to those with the right "data" for their computers (an administrator: all, a removed
+computer's too, under its name then): the company's "Security events" page, the newest first by the computers' own
+times, by computer and kind, 100 a page; and a computer's page, its 20 newest. Each in words of its kind (the
+failed sign-in's type and the common reasons named), its fields under it. Both say, for the last 30 days, the events
+not kept (by hour and kind: over the computer's limit an hour, or unreadable) and the stretches of a log lost
+(rolled over or cleared before they were read, or the log made anew).
+
 ## Diagnostics bundle
 
 Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided
