@@ -1,6 +1,6 @@
 -- The monthly compliance report (v1.2, requirement 14): turned on per company; each month's made once, its PDF and
 -- CSV kept two years as a history for audits, and sent by e-mail to the company's alert addresses. The company's
--- members read the reports (the panel shows them to its administrators); only the server's own work writes them.
+-- administrators read the reports (the whole company's); only the server's own work writes them.
 
 -- +goose Up
 ALTER TABLE compliance_settings ADD COLUMN monthly boolean NOT NULL DEFAULT false;
@@ -18,7 +18,7 @@ CREATE TABLE compliance_reports (
 CREATE INDEX compliance_reports_prune ON compliance_reports (month);
 ALTER TABLE compliance_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE compliance_reports FORCE ROW LEVEL SECURITY;
-CREATE POLICY compliance_reports_read ON compliance_reports FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
+CREATE POLICY compliance_reports_read ON compliance_reports FOR SELECT TO wmanager_runtime USING (wm_admin(company_id));
 CREATE POLICY compliance_reports_system ON compliance_reports TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 GRANT SELECT, INSERT, UPDATE, DELETE ON compliance_reports TO wmanager_runtime;
 

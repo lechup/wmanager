@@ -31,7 +31,9 @@ func sampleReport(n int) compliance.Report {
 		}
 		r.Rows = append(r.Rows, row)
 	}
-	r.Rows[0].Name = "=cmd|' /C calc'!A0" // a computer's name taken for a formula
+	if n > 0 {
+		r.Rows[0].Name = "=cmd|' /C calc'!A0" // a computer's name taken for a formula
+	}
 	for _, c := range set.Checks {
 		r.Summary = append(r.Summary, compliance.Summary{Check: c, OK: n})
 	}
@@ -85,6 +87,20 @@ func TestCompliancePDF(t *testing.T) {
 		}
 		if pages := bytes.Count(out, []byte("\f")); pages < 3 {
 			t.Errorf("%s: %d pages", lang, pages)
+		}
+	}
+	// No computer: said so, not "every check is ok"
+	empty := sampleReport(0)
+	b, err := CompliancePDF("en", "Acme", empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("pdftotext"); err == nil {
+		p := filepath.Join(t.TempDir(), "e.pdf")
+		os.WriteFile(p, b, 0o600)
+		out, _ := exec.Command("pdftotext", p, "-").Output()
+		if !strings.Contains(string(out), "No computer.") || strings.Contains(string(out), "Every check is ok.") {
+			t.Fatalf("no computer:\n%s", out)
 		}
 	}
 }

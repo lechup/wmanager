@@ -5229,13 +5229,13 @@ func TestCompliancePage(t *testing.T) {
 	// The monthly reports kept: listed for an administrator, their files theirs only
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO compliance_reports (company_id, month, made_at, lang, pdf, csv, send_error)
-		                        VALUES ($1, '2026-11-01', $2, 'en', '%PDF-kept', 'a,b', '530 must authenticate')`, acme, now)
+		                        VALUES ($1, '2026-11-01', $2, 'en', '%PDF-kept', 'a,b', 'alerts.err.mail')`, acme, now)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	owner.get("/c/" + acme + "/compliance")
-	if !strings.Contains(owner.last, "/compliance/monthly/2026-11.pdf") || !strings.Contains(owner.last, "not sent: 530 must authenticate") ||
+	if !strings.Contains(owner.last, "/compliance/monthly/2026-11.pdf") || !strings.Contains(owner.last, "not sent: the server&#39;s e-mail didn&#39;t go") ||
 		!strings.Contains(owner.last, `name="monthly"`) {
 		t.Fatalf("the history: %.6000s", owner.last)
 	}
@@ -5251,7 +5251,7 @@ func TestCompliancePage(t *testing.T) {
 	if code, _ := person.get("/c/" + acme + "/compliance/monthly/2026-11.pdf"); code != http.StatusForbidden {
 		t.Fatalf("a person's kept PDF: %d", code)
 	}
-	if strings.Contains(person.last, "Monthly reports") {
+	if _, body := person.get("/c/" + acme + "/compliance"); strings.Contains(body, "Monthly reports") || strings.Contains(body, "2026-11.pdf") {
 		t.Fatal("a person sees the history")
 	}
 }

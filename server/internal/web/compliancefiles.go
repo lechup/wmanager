@@ -171,6 +171,9 @@ func CompliancePDF(lang, company string, r compliance.Report) ([]byte, error) {
 		y += lineH + 9
 		return nil
 	}
+	if y+3*lineH+9 > maxY { // the header not alone at a page's end
+		page()
+	}
 	if err := header(); err != nil {
 		return nil, err
 	}
@@ -220,7 +223,14 @@ func CompliancePDF(lang, company string, r compliance.Report) ([]byte, error) {
 		}
 	}
 	if none {
-		if err := text(textSize, translate(lang, "compliance.allok"), margin, w-2*margin); err != nil {
+		key := "compliance.allok"
+		switch {
+		case len(checks) == 0:
+			key = "compliance.nochecks"
+		case len(r.Rows) == 0:
+			key = "compliance.none"
+		}
+		if err := text(textSize, translate(lang, key), margin, w-2*margin); err != nil {
 			return nil, err
 		}
 	}

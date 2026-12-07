@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/mail"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -116,19 +117,33 @@ func (m *Monthly) make(ctx context.Context, companyID, name, lang string, to []s
 	label := this.Format("2006-01")
 	files := "compliance-" + label
 	subject := m.Words(lang, "compliance.mail.subject", name, label)
-	body := m.Words(lang, "compliance.mail.body", name, label, len(r.Rows), m.PanelURL+"/c/"+companyID+"/compliance")
+	body := m.Words(lang, "compliance.mail.body", name, label, len(r.Rows))
+	if m.PanelURL != "" { // the server's address in the panel's links, when it has one
+		body += "\n\n" + m.Words(lang, "compliance.mail.panel", m.PanelURL+"/c/"+companyID+"/compliance")
+	}
 	sendErr := m.Mail.SendFiles(ctx, to, subject, body, now, mail.Attachment{Name: files + ".pdf", Type: "application/pdf", Data: pdf},
 		mail.Attachment{Name: files + ".csv", Type: "text/csv", Data: csv})
-	err = m.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if sendErr != nil { // kept: the transaction mustn't end with the send's error
-			_, err := tx.Exec(ctx, `UPDATE compliance_reports SET send_error = left($3, 500) WHERE company_id = $1 AND month = $2`,
-				companyID, this, sendErr.Error())
-			return err
+	// What the company's administrators see of an error: its key (alerts.ErrorKey), not the server's SMTP's own
+	// detail, which goes to the server's log; sent to some, refused by others: sent, the refused named
+	var re *mail.RefusedError
+	sent, why := sendErr == nil, ""
+	if sendErr != nil {
+		why, sent = "alerts.err.mail", false // the SMTP server's trouble: said in the server's log
+		if errors.As(sendErr, &re) {
+			why, sent = alerts.ErrorKey(sendErr), !re.All
 		}
-		_, err := tx.Exec(ctx, `UPDATE compliance_reports SET sent_at = $3, send_error = '' WHERE company_id = $1 AND month = $2`,
-			companyID, this, now)
+		if m.Log != nil {
+			m.Log.Warn("the monthly compliance report's e-mail", "company", companyID, "err", sendErr)
+		}
+	}
+	err = m.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE compliance_reports SET sent_at = CASE WHEN $3 THEN $4::timestamptz END, send_error = $5
+		                        WHERE company_id = $1 AND month = $2`, companyID, this, sent, now, why)
 		return err
 	})
+	if sent {
+		sendErr = nil
+	}
 	return errors.Join(sendErr, err)
 }
 

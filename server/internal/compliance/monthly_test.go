@@ -21,6 +21,7 @@ import (
 type sent struct {
 	to      []string
 	subject string
+	body    string
 	files   []string
 }
 
@@ -29,11 +30,11 @@ type fakeMail struct {
 	err  error
 }
 
-func (f *fakeMail) SendFiles(_ context.Context, to []string, subject, _ string, _ time.Time, att ...mail.Attachment) error {
+func (f *fakeMail) SendFiles(_ context.Context, to []string, subject, body string, _ time.Time, att ...mail.Attachment) error {
 	if f.err != nil {
 		return f.err
 	}
-	s := sent{to: to, subject: subject}
+	s := sent{to: to, subject: subject, body: body}
 	for _, a := range att {
 		s.files = append(s.files, a.Name+":"+string(a.Data))
 	}
@@ -89,22 +90,36 @@ func TestMonthly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(fm.sent) != 1 || fm.sent[0].to[0] != "it@example.com" || !strings.HasPrefix(fm.sent[0].subject, "pl:compliance.mail.subjectAcme2026-12") ||
-		strings.Join(fm.sent[0].files, ",") != "compliance-2026-12.pdf:pdf pl Acme,compliance-2026-12.csv:csv 0" {
+		strings.Join(fm.sent[0].files, ",") != "compliance-2026-12.pdf:pdf pl Acme,compliance-2026-12.csv:csv 0" ||
+		!strings.Contains(fm.sent[0].body, "pl:compliance.mail.panelhttps://wm.example.com/c/"+acme+"/compliance") {
 		t.Fatalf("the e-mail: %+v", fm.sent)
 	}
 	// Again within the month: nothing
 	if err := m.Run(ctx, now.Add(10*time.Hour)); err != nil || len(fm.sent) != 1 {
 		t.Fatalf("again: %d %v", len(fm.sent), err)
 	}
-	// The next month, the SMTP server refusing: kept, the error said
-	fm.err = errors.New("530 must authenticate")
+	// The next month, the SMTP server refusing: kept, its key said (not the server's SMTP's own words)
+	fm.err = errors.New("530 must authenticate as relay@internal.example")
 	if err := m.Run(ctx, now.AddDate(0, 1, 0)); err == nil {
 		t.Fatal("no error")
 	}
 	got, err := compliance.Reports(ctx, s, admin, acme)
-	if err != nil || len(got) != 2 || got[0].Month.Format("2006-01") != "2027-01" || got[0].SendError != "530 must authenticate" ||
-		got[1].SentAt == nil || got[0].Lang != "pl" {
+	if err != nil || len(got) != 2 || got[0].Month.Format("2006-01") != "2027-01" || got[0].SendError != "alerts.err.mail" ||
+		got[0].SentAt != nil || got[1].SentAt == nil || got[0].Lang != "pl" {
 		t.Fatalf("the history: %+v %v", got, err)
+	}
+	// Refused by some addresses only, and no panel's address: sent, the refused named; no link
+	fm.err = &mail.RefusedError{Refused: []string{"gone@example.com"}}
+	m.PanelURL = ""
+	if err := m.Run(ctx, now.AddDate(0, 2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := compliance.Reports(ctx, s, admin, acme); got[0].SentAt == nil || got[0].SendError != "alerts.err.refused:gone@example.com" {
+		t.Fatalf("refused by some: %+v", got[0])
+	}
+	fm.err = nil
+	if err := m.Run(ctx, now.AddDate(0, 3, 0)); err != nil || strings.Contains(fm.sent[len(fm.sent)-1].body, "mail.panel") {
+		t.Fatalf("without the panel's address: %v %q", err, fm.sent[len(fm.sent)-1].body)
 	}
 	if b, err := compliance.ReportFile(ctx, s, admin, acme, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), "pdf"); err != nil || string(b) != "pdf pl Acme" {
 		t.Fatalf("a file: %q %v", b, err)
@@ -119,11 +134,10 @@ func TestMonthly(t *testing.T) {
 		t.Fatal("a company without the monthly report has one")
 	}
 	// Past two years: removed
-	fm.err = nil
 	if err := m.Run(ctx, now.AddDate(2, 1, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := compliance.Reports(ctx, s, admin, acme); len(got) != 2 || got[1].Month.Format("2006-01") != "2027-01" {
+	if got, _ := compliance.Reports(ctx, s, admin, acme); len(got) != 4 || got[3].Month.Format("2006-01") != "2027-01" {
 		t.Fatalf("after two years: %+v", got)
 	}
 }

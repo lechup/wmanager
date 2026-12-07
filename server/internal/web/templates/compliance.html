@@ -42,7 +42,7 @@
 {{if .History}}<table>
   <thead><tr><th>{{t "compliance.month"}}</th><th>{{t "compliance.made"}}</th><th>{{t "compliance.sent"}}</th><th></th></tr></thead>
   <tbody>{{range .History}}{{$m := .Month.Format "2006-01"}}<tr><td>{{$m}}</td><td>{{time .MadeAt}}</td>
-  <td>{{if .SentAt}}{{timep .SentAt}}{{else if .SendError}}<span class="error">{{t "compliance.senderror" .SendError}}</span>{{else}}<span class="muted">{{t "compliance.notsent"}}</span>{{end}}</td>
+  <td>{{if .SentAt}}{{timep .SentAt}}{{end}}{{if .SendError}}{{if .SentAt}}<br>{{end}}<span class="error">{{t "compliance.senderror" (tm .SendError)}}</span>{{else if not .SentAt}}<span class="muted">{{t "compliance.notsent"}}</span>{{end}}</td>
   <td><a href="/c/{{$id}}/compliance/monthly/{{$m}}.pdf">PDF</a> · <a href="/c/{{$id}}/compliance/monthly/{{$m}}.csv">CSV</a></td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "compliance.nohistory"}}</p>{{end}}
 {{end}}

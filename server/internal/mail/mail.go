@@ -198,7 +198,12 @@ func (s Server) SendFiles(ctx context.Context, to []string, subject, body string
 	if err != nil {
 		return fmt.Errorf("mail: the SMTP server %q: %w", s.Addr, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// Half a minute, and a second more for each 50 KB attached (a slow relay), at most ten minutes
+	size := 0
+	for _, a := range attachments {
+		size += len(a.Data)
+	}
+	ctx, cancel := context.WithTimeout(ctx, min(30*time.Second+time.Duration(size/50_000)*time.Second, 10*time.Minute))
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", s.Addr)
 	if err != nil {
