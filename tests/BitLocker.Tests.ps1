@@ -46,19 +46,24 @@ Describe 'Invoke-WmBitLockerNewKey' {
             [pscustomobject]@{ DriveLetter = 'E:'; VolumeType = 2 }
             [pscustomobject]@{ DriveLetter = 'F:'; VolumeType = 1 }
         }
+        # The real cmdlets take MountPoint as a list (Windows), the stand-ins as a text (Linux): one drive's letter either way
         Mock Get-BitLockerVolume {
+            $m = if ($MountPoint) { [string]@($MountPoint)[0] } else { '' }
             foreach ($d in @($script:vols.Keys)) {
-                if (-not $MountPoint -or $MountPoint -eq $d) { Volume $d $script:types[$d] $script:vols[$d] $(if ($script:lock[$d]) { 'Locked' } else { 'Unlocked' }) }
+                if (-not $m -or $m -eq $d) { Volume $d $script:types[$d] $script:vols[$d] $(if ($script:lock[$d]) { 'Locked' } else { 'Unlocked' }) }
             }
         }
         Mock Add-BitLockerKeyProtector {
-            if ($script:failAdd -eq $MountPoint) { throw "Add failed on $MountPoint (the test's)" }
-            $script:vols[$MountPoint] = @($script:vols[$MountPoint]) + "{NEW-$($MountPoint.Substring(0, 1))}"
-            Volume $MountPoint $script:types[$MountPoint] $script:vols[$MountPoint]
+            $m = [string]@($MountPoint)[0]
+            if ($script:failAdd -eq $m) { throw "Add failed on $m (the test's)" }
+            $script:vols[$m] = @($script:vols[$m]) + "{NEW-$($m.Substring(0, 1))}"
+            Volume $m $script:types[$m] $script:vols[$m]
         }
         Mock Remove-BitLockerKeyProtector {
-            if ($script:failRemove -eq $KeyProtectorId) { throw "This version of Windows doesn't support it (the test's)" }
-            $script:vols[$MountPoint] = @($script:vols[$MountPoint] | Where-Object { $_ -ne $KeyProtectorId })
+            $m = [string]@($MountPoint)[0]
+            $id = [string]@($KeyProtectorId)[0]
+            if ($script:failRemove -eq $id) { throw "This version of Windows doesn't support it (the test's)" }
+            $script:vols[$m] = @($script:vols[$m] | Where-Object { $_ -ne $id })
         }
     }
 
