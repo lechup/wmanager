@@ -11,6 +11,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/statements"
 )
@@ -39,7 +40,10 @@ type ComputerPage struct {
 	// (v1.2, requirement 27)
 	Keys []ComputerKey
 	// Lost is its lost computer section (v1.2, requirement 30)
-	Lost     LostPart
+	Lost LostPart
+	// Events are its newest security events, Losses those not kept and stretches lost (v1.2, requirement 29)
+	Events   []events.Stored
+	Losses   []EventLoss
 	Sections []InvSection
 	Now      []InvSection
 	Errors   []InvRow
@@ -164,6 +168,14 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 	p := ComputerPage{Company: c, Computer: list[i]}
 	if p.Alerts, _, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return pc == p.Computer.ID },
 		s.Auth.Now(), 0); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.Events, err = events.List(r.Context(), s.Store, ses.AccountID, c.ID, events.Filter{Computer: p.Computer.ID, Limit: ComputerEvents}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.Losses, err = s.eventLosses(r, ses, c.ID, []string{p.Computer.ID}, p.Computer.ID, map[string]string{p.Computer.ID: p.Computer.Name}); err != nil {
 		s.internal(w, r, err)
 		return
 	}

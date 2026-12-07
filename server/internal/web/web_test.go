@@ -4979,3 +4979,173 @@ func TestVpnChecks(t *testing.T) {
 		}
 	}
 }
+
+// The security events in the panel (v1.2, requirement 29): the company's list, the newest first, by computer and kind,
+// page by page; a person sees those of the computers they have the right "data" for, an administrator all (a removed
+// computer's too); the computer's page shows its newest, and what wasn't kept or was lost.
+func TestEventsPage(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	person := e.person(owner, "person@example.com", acme, "person")
+	// Two computers in the signed state (a person's units are of it)
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+	agents := []*fakeAgent{newAgent(t, e), newAgent(t, e)}
+	tokOf, err := computers.CreateToken(ctx, e.panel.Store, me, acme, 24*time.Hour, 2, e.clock.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcs := []string{}
+	for i, pc := range agents {
+		if code, _ := pc.enroll(tokOf, fmt.Sprintf("OFFICE-0%d", i+1), e.clock.now()); code != http.StatusOK {
+			t.Fatalf("enrolling: %d", code)
+		}
+		pcs = append(pcs, pc.id)
+	}
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: hex.EncodeToString(func() []byte { x := first.Hash(); return x[:] }()), Admins: 1, Serial: 1, Server: "https://wm.example.com",
+		Release: strings.Repeat("ab", 32), Settings: verify.DefaultSettings(),
+		Computers: []verify.Computer{{ID: pcs[0], Name: "OFFICE-01"}, {ID: pcs[1], Name: "OFFICE-02"}},
+		Files:     map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("the state: %d %s", code, out)
+	}
+	gone := strings.Repeat("9", 64)
+	at := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		for i, ev := range []struct {
+			pc, name, kind, log string
+			id                  int
+			fields              string
+		}{
+			{pcs[0], "OFFICE-01", "admins", "Security", 4732, `{"action":"added","member":"OFFICE-01\\anna","by":"OFFICE-01\\tester"}`},
+			{pcs[0], "OFFICE-01", "signin_failed", "Security", 4625, `{"account":"(not an account)","logon_type":"3","address":"10.0.0.7","sub_status":"0xC0000064"}`},
+			{pcs[1], "OFFICE-02", "usb", "Microsoft-Windows-Partition/Diagnostic", 1006, `{"maker":"Kingston","model":"DT","serial":"1234","size":"15502147584"}`},
+			{gone, "OLD-PC", "service", "System", 7045, `{"name":"Evil","program":"C:\\evil.exe","account":"LocalSystem"}`},
+			{pcs[0], "OFFICE-01", "signin_failed", "Security", 4625, `{"account":"OFFICE-01\\bob","logon_type":"2","status":"0xC0000234","sub_status":"0x0"}`},
+			{pcs[1], "OFFICE-02", "usb", "Microsoft-Windows-Partition/Diagnostic", 1006, `{"maker":"","model":"Tiny","serial":"9","size":"32000000"}`},
+		} {
+			if _, err := tx.Exec(ctx, `INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at)
+			                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, acme, ev.pc, ev.name, ev.kind, at.Add(time.Duration(i)*time.Minute),
+				ev.log, ev.id, i+1, ev.fields, e.panel.Auth.Now()); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) VALUES ($1, $2, $3, 'signin_failed', 40)`,
+			acme, pcs[0], e.panel.Auth.Now().Truncate(time.Hour)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO security_event_gaps (company_id, computer_id, log, first, last, received_at)
+		                        VALUES ($1, $2, 'Security', 100, 900, $4), ($1, $2, 'System', 51, $3, $4)`,
+			acme, pcs[1], int64(1)<<40-1, e.panel.Auth.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, `href="/c/`+acme+`/events"`) {
+		t.Fatalf("the company's page: %.3000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/events")
+	for _, want := range []string{
+		"OFFICE-01\\anna added to the local Administrators (account OFFICE-01\\tester)",
+		"Failed sign-in as (not an account), over the network, from 10.0.0.7: no such account",
+		"A USB drive plugged in: Kingston DT, serial 1234, 15.5 GB",
+		"Failed sign-in as OFFICE-01\\bob, at the computer: the account locked out", "A USB drive plugged in: Tiny, serial 9, 32 MB",
+		"A new service Evil: C:\\evil.exe, as LocalSystem", "OLD-PC",
+		"Failed sign-in: 40 (over the computer's limit an hour, or unreadable)",
+		"records 100 to 900 of the log Security lost", "the log System was made anew: its records from 51 on",
+	} {
+		if !strings.Contains(html.UnescapeString(owner.last), want) {
+			t.Fatalf("the list wants %q: %.6000s", want, owner.last)
+		}
+	}
+	// The newest first; by kind; by computer
+	if i, j := strings.Index(owner.last, "Evil"), strings.Index(owner.last, "Kingston"); i < 0 || j < 0 || i > j {
+		t.Fatal("not the newest first")
+	}
+	owner.get("/c/" + acme + "/events?kind=usb")
+	if !strings.Contains(owner.last, "Kingston") || strings.Contains(owner.last, "Evil") {
+		t.Fatalf("by kind: %.4000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/events?computer=" + pcs[0])
+	if !strings.Contains(owner.last, "no such account") || strings.Contains(owner.last, "Kingston") {
+		t.Fatalf("by computer: %.4000s", owner.last)
+	}
+	// The computer's page
+	owner.get("/c/" + acme + "/computer/" + pcs[1])
+	if !strings.Contains(owner.last, "Kingston DT") || strings.Contains(owner.last, "Evil") || !strings.Contains(owner.last, "records 100 to 900") ||
+		!strings.Contains(owner.last, `/events?computer=`+pcs[1]) {
+		t.Fatalf("the computer's page: %.6000s", owner.last)
+	}
+
+	// A person: none without rights; those of OFFICE-02 with the right "data" for it; another computer's not found
+	if code, body := person.get("/c/" + acme + "/events"); code != http.StatusOK || strings.Contains(body, "Kingston") || strings.Contains(body, "Evil") ||
+		!strings.Contains(body, "No events.") {
+		t.Fatalf("a person without rights: %d %.4000s", code, body)
+	}
+	owner.get("/admin")
+	personID := owner.idOf("person@example.com")
+	owner.get("/c/" + acme + "/member/" + personID)
+	if code, _ := owner.post("/c/"+acme+"/member/"+personID, url.Values{"rights": {"data"}, "computers": {pcs[1]}}); code != http.StatusOK {
+		t.Fatalf("the person's rights: %d", code)
+	}
+	person.get("/c/" + acme + "/events")
+	if !strings.Contains(person.last, "Kingston") || strings.Contains(person.last, "Evil") || strings.Contains(person.last, "anna") ||
+		strings.Contains(person.last, "Failed sign-in: 40") {
+		t.Fatalf("a person's list: %.4000s", person.last)
+	}
+	if code, _ := person.get("/c/" + acme + "/events?computer=" + pcs[0]); code != http.StatusNotFound {
+		t.Fatalf("another computer's: %d", code)
+	}
+	// OFFICE-02 removed (the signed state keeps it until the next): the person sees its events no more; an
+	// administrator does, under its name
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/computer-remove", url.Values{"computer": {pcs[1]}}); code != http.StatusOK {
+		t.Fatalf("removing: %d", code)
+	}
+	if _, body := person.get("/c/" + acme + "/events"); strings.Contains(body, "Kingston") || strings.Contains(body, "records 100 to 900") {
+		t.Fatalf("a removed computer's, to a person: %.4000s", body)
+	}
+	if code, _ := person.get("/c/" + acme + "/events?computer=" + pcs[1]); code != http.StatusNotFound {
+		t.Fatalf("a removed computer's chosen, by a person: %d", code)
+	}
+	if _, body := owner.get("/c/" + acme + "/events?kind=usb"); !strings.Contains(body, "Kingston") || !strings.Contains(body, "OFFICE-02") {
+		t.Fatalf("a removed computer's, to an administrator: %.4000s", body)
+	}
+
+	// Page by page: EventsShown, then the older ones
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at)
+		                        SELECT $1, $2, 'OFFICE-01', 'signin_failed', $3::timestamptz - n * interval '1 second', 'Security', 4625, 100 + n,
+		                               '{"account":"bob","logon_type":"2"}', $3 FROM generate_series(1, $4) n`, acme, pcs[0], at, EventsShown+5)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/events?kind=signin_failed")
+	i := strings.Index(owner.last, `/events?before=`)
+	if strings.Count(owner.last, "Failed sign-in as") != EventsShown || i < 0 {
+		t.Fatalf("the first page: %d", strings.Count(owner.last, "Failed sign-in as"))
+	}
+	next := html.UnescapeString(owner.last[i : i+strings.Index(owner.last[i:], `"`)])
+	owner.get("/c/" + acme + next)
+	if n := strings.Count(owner.last, "Failed sign-in as"); n != 7 || strings.Contains(owner.last, "Older events") {
+		t.Fatalf("the next page: %d %.3000s", n, owner.last)
+	}
+	if code, _ := owner.get("/c/" + acme + "/events?before=yesterday&seq=1"); code != http.StatusBadRequest {
+		t.Fatalf("a place not one: %d", code)
+	}
+}

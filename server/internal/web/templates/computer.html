@@ -55,6 +55,10 @@
   <button type="submit">{{t "keys.show"}}</button></form>{{end}}</td>{{end}}</tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "keys.none"}}</p>{{end}}
 <p class="muted">{{t "keys.who"}}</p>
+<h2 id="events">{{t "events.title"}}</h2>
+{{template "eventlosses" .Losses}}
+{{template "eventlist" .}}
+<p><a href="/c/{{.Company.ID}}/events?computer={{.Computer.ID}}">{{t "events.all"}}</a></p>
 <h2>{{t "inv.title"}}</h2>
 {{if not .Report}}<p class="muted">{{t "inv.none"}}</p>
 {{else}}

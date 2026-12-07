@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -64,6 +65,15 @@ func (sc Scope) Any(right string) bool { return sc.All || len(sc.computers[right
 
 // Count is how many computers the scope has the right for (not for an administrator's, which has them all).
 func (sc Scope) Count(right string) int { return len(sc.computers[right]) }
+
+// Computers are the computers the scope has the right for, sorted; nil only for an administrator's (all of them,
+// removed ones' kept rows too): a person's with none is empty, not nil.
+func (sc Scope) Computers(right string) []string {
+	if sc.All {
+		return nil
+	}
+	return append([]string{}, slices.Sorted(maps.Keys(sc.computers[right]))...)
+}
 
 // scopeOf is the account's scope in the company, in a transaction that sees the company's rows.
 func scopeOf(ctx context.Context, tx pgx.Tx, accountID, companyID string) (Scope, error) {

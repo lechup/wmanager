@@ -1,4 +1,10 @@
-{{define "alert"}}{{alerttext .}}{{end}}<!doctype html>
+{{define "eventlosses"}}{{if .}}<h2>{{t "events.losses"}}</h2>
+<ul>{{range .}}<li class="error">{{.ComputerName}}: {{if .Dropped}}{{t "events.dropped" .Count (t (print "events.kind." .Kind)) .Hour}}{{else if .Renumbered}}{{t "events.renumbered" .Log .From}}{{else}}{{t "events.gap" .Log .From .To}}{{end}}</li>{{end}}</ul>{{end}}{{end}}
+{{define "eventlist"}}{{if .Events}}<table>
+  <thead><tr><th>{{t "events.when"}}</th><th>{{t "company.computer"}}</th><th>{{t "events.kind"}}</th><th>{{t "alerts.what"}}</th></tr></thead>
+  <tbody>{{range .Events}}<tr><td>{{time .At}}</td><td>{{.ComputerName}}</td><td>{{t (print "events.kind." .Kind)}}</td>
+  <td>{{eventtext .}}<details><summary>{{t "events.fields"}}</summary><code>{{range eventfields .}}{{.}}<br>{{end}}{{.Log}} {{.ID}}</code></details></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "events.none"}}</p>{{end}}{{end}}{{define "alert"}}{{alerttext .}}{{end}}<!doctype html>
 <html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
