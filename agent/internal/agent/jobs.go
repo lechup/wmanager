@@ -465,11 +465,15 @@ func (a *Agent) checkJobAgain(s verify.Signed, again bool) (*verify.Job, time.Du
 	if ks, ok := j.kept.Stopped[job.ID]; ok && verify.MayStop(ks.signer(), signer) {
 		return nil, 0, stoppedPrefix + "a signed stop by " + ks.By + " came before it ran"
 	}
-	// The floor rises from what the agent verified, signed at most a day ahead of its clock: the job, and the state
-	// held
+	// The floor rises from what the agent verified, signed at most a day ahead of its clock: the job, the state held,
+	// and the computer's mark held
 	clock := a.now()
 	raised := false
-	for _, at := range []time.Time{job.SignedAt, stateSigned(st)} {
+	var markAt time.Time
+	if u := a.markFloor.Load(); u != 0 {
+		markAt = time.Unix(u, 0)
+	}
+	for _, at := range []time.Time{job.SignedAt, stateSigned(st), markAt} {
 		if at.After(j.kept.Floor) && !at.After(clock.Add(FloorAhead)) {
 			j.kept.Floor, raised = at, true
 		}

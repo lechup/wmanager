@@ -38,24 +38,36 @@ func markOf(chain *verify.Chain, computer string, s verify.Signed) (m *verify.Ma
 	return nil, false, false
 }
 
+// MarkStartWait is how long the agent waits at its start, for a poll that answers, before it acts on a lost it holds
+// again: a found the server holds comes first (the computer may start before its network does).
+const MarkStartWait = 2 * time.Minute
+
 // loadMark reads the mark kept, checked against the chain held; none (or one that doesn't check: a file not the
-// agent's) is none.
+// agent's) is none. A lost standing is acted on again at the start, once a poll answers or MarkStartWait passes; a
+// found, or a mark ended, was acted on when it came.
 func (a *Agent) loadMark() {
 	var hm heldMark
 	if err := read(a.Dir, MarkFile, &hm); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			a.Log.Warn("the mark kept can't be read: none held", "err", err)
+			a.markNote = "the mark kept can't be read: none held (" + err.Error() + ")"
 		}
 		return
 	}
-	if m, stands, ok := markOf(a.chain, a.Identity.Computer, hm.Signed); ok {
-		a.mark, a.markAt, a.markStands = &hm.Signed, m.SignedAt, stands
-		a.markDue = true // acted on again at the start
+	m, stands, ok := markOf(a.chain, a.Identity.Computer, hm.Signed)
+	if !ok {
+		a.markNote = "the mark kept doesn't check against the chain held, or isn't this computer's: none held"
+		return
+	}
+	a.mark, a.markAt, a.markStands = &hm.Signed, m.SignedAt, stands
+	a.markFloor.Store(m.SignedAt.Unix())
+	if stands && m.Type == verify.TypeLost {
+		a.markDue, a.markGen = true, a.markGen+1
+		a.markWait = time.Now().Add(MarkStartWait)
 	}
 }
 
 // markAfter is the poll's mark_after: the newest mark's signing time (zero: none), nil when the agent can't act on
-// marks (it asks for none: the panel would show it takes them).
+// marks (it asks for none: the panel would show it takes them). Under a.mu.
 func (a *Agent) markAfter() *time.Time {
 	if a.ActOnMark == nil {
 		return nil
@@ -65,7 +77,7 @@ func (a *Agent) markAfter() *time.Time {
 }
 
 // takeMark takes a mark the server gave: checked against the chain (with the lists of the same answer), this
-// computer's, signed after the one held.
+// computer's, signed after the one held. Under a.mu.
 func (a *Agent) takeMark(chain *verify.Chain, s verify.Signed) error {
 	m, err := chain.VerifyMark(s)
 	if err != nil {
@@ -81,20 +93,23 @@ func (a *Agent) takeMark(chain *verify.Chain, s verify.Signed) error {
 	if err := write(a.Dir, MarkFile, &heldMark{Signed: s}); err != nil {
 		return fmt.Errorf("%w: %w", ErrKeep, err)
 	}
-	a.mark, a.markAt, a.markStands, a.markDue = &s, m.SignedAt, true, true
+	a.mark, a.markAt, a.markStands = &s, m.SignedAt, true
+	a.markDue, a.markGen, a.markWait = true, a.markGen+1, time.Time{}
+	a.markFloor.Store(m.SignedAt.Unix())
 	a.Log.Warn("a mark taken", "type", m.Type, "action", m.Action, "signed_at", m.SignedAt)
 	a.raiseFloor(m.SignedAt)
 	return nil
 }
 
 // recheckMark checks the mark held against a longer chain: an admin list that dropped its signer's key ends it.
+// Under a.mu.
 func (a *Agent) recheckMark(chain *verify.Chain) {
 	if a.mark == nil {
 		return
 	}
 	_, stands, _ := markOf(chain, a.Identity.Computer, *a.mark)
 	if stands != a.markStands {
-		a.markStands, a.markDue = stands, true
+		a.markStands, a.markDue, a.markGen, a.markWait = stands, true, a.markGen+1, time.Time{}
 		if !stands {
 			a.Log.Warn("the mark held ended: an admin list dropped the key that signed it")
 		}
@@ -103,6 +118,13 @@ func (a *Agent) recheckMark(chain *verify.Chain) {
 
 // StandingMark is the computer's standing mark: the newest taken while it checks against the chain held (nil: none).
 func (a *Agent) StandingMark() *verify.Mark {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.standingMark()
+}
+
+// standingMark is StandingMark, under a.mu.
+func (a *Agent) standingMark() *verify.Mark {
 	if a.mark == nil || !a.markStands {
 		return nil
 	}
@@ -113,20 +135,31 @@ func (a *Agent) StandingMark() *verify.Mark {
 	return m
 }
 
-// actOnMark has the platform act on the standing mark when it changed (or the agent started with one): once done, not
-// again until it changes; tried again at the next round when it fails.
+// actOnMark has the platform act on the standing mark when it changed (a found, or none standing: once), or a lost at
+// the start (again, once a poll answered or MarkStartWait passed): not again until it changes; tried again at the next
+// call when it fails. One at a time (Run's loop, and its timer at the start).
 func (a *Agent) actOnMark(ctx context.Context) {
+	if a.ActOnMark == nil || ctx.Err() != nil {
+		return
+	}
+	a.markActing.Lock()
+	defer a.markActing.Unlock()
 	a.mu.Lock()
-	due, m := a.markDue, a.StandingMark()
+	due, gen, m := a.markDue, a.markGen, a.standingMark()
+	waiting := !a.markWait.IsZero() && !a.polled && time.Now().Before(a.markWait)
 	a.mu.Unlock()
-	if !due || a.ActOnMark == nil {
+	if !due || waiting {
 		return
 	}
 	if err := a.ActOnMark(ctx, m); err != nil {
-		a.Log.Error("couldn't act on the computer's mark; again at the next round", "err", err)
+		if ctx.Err() == nil {
+			a.Log.Error("couldn't act on the computer's mark; again at the next round", "err", err)
+		}
 		return
 	}
 	a.mu.Lock()
-	a.markDue = false
+	if a.markGen == gen { // not a newer one taken meanwhile
+		a.markDue = false
+	}
 	a.mu.Unlock()
 }

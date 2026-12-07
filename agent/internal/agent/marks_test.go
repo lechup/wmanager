@@ -370,10 +370,31 @@ func TestAgentTakesMarks(t *testing.T) {
 	if m := b.StandingMark(); m == nil || m.Action != "lock" {
 		t.Fatalf("the mark kept: %+v", m)
 	}
+	b.actOnMark(ctx) // before a poll answered, within MarkStartWait: not yet (a found may come)
+	if len(acted) != 1 {
+		t.Fatalf("acted before a poll: %+v", acted)
+	}
+	if _, err := b.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
 	b.actOnMark(ctx)
 	if len(acted) != 2 || acted[1].Action != "lock" {
 		t.Fatalf("acted at the start: %+v", acted)
 	}
+	// Without a poll answering, once MarkStartWait passed
+	c, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ActOnMark = act
+	c.mu.Lock()
+	c.markWait = time.Now().Add(-time.Second)
+	c.mu.Unlock()
+	c.actOnMark(ctx)
+	if len(acted) != 3 {
+		t.Fatalf("not acted after the wait: %+v", acted)
+	}
+	acted = acted[:2]
 
 	// Refused: another computer's, one not after the held, one of another key
 	other := acme.mark(t, verify.TypeFound, "", strings.Repeat("cd", 32), t0.Add(time.Minute))
@@ -382,9 +403,10 @@ func TestAgentTakesMarks(t *testing.T) {
 	raw, _ := verify.Marshal(verify.Mark{Format: 1, Type: "found", SignedAt: t0.Add(time.Minute), Company: acme.chainID,
 		Computer: pc, Admins: 1})
 	forged, _ := stranger.SignStatement(raw, softkey.Options{})
-	for name, s := range map[string]verify.Signed{"another computer's": other, "not after": older, "forged": forged} {
-		if _, err := b.take(&client.News{Mark: &s}); !errors.Is(err, ErrRefused) {
-			t.Errorf("%s: %v", name, err)
+	for want, s := range map[string]verify.Signed{"a mark of another computer": other, "not after the one held": older,
+		"is not one that may sign this": forged} {
+		if _, err := b.take(&client.News{Mark: &s}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
 		}
 	}
 	if m := b.StandingMark(); m == nil || m.Type != "lost" {
@@ -403,6 +425,19 @@ func TestAgentTakesMarks(t *testing.T) {
 	if at := b.markAfter(); at == nil || !at.Equal(t0) {
 		t.Fatalf("mark_after after it ended: %v", at)
 	}
+	// Started again with it ended: none standing, nothing acted on, still asking after its time
+	d, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ActOnMark = act
+	d.mu.Lock()
+	d.markWait = time.Time{}
+	d.mu.Unlock()
+	d.actOnMark(ctx)
+	if len(acted) != 3 || d.StandingMark() != nil || !d.markAt.Equal(t0) {
+		t.Fatalf("an ended mark at the start: %+v %v", acted, d.markAt)
+	}
 	// Signed again by Bob: it stands, and is acted on
 	again := acme.mark(t, verify.TypeLost, verify.MarkLock, pc, t0.Add(time.Minute))
 	if err := srv.SubmitMark(acme.admin, acme.id, again); err != nil {
@@ -414,5 +449,33 @@ func TestAgentTakesMarks(t *testing.T) {
 	b.actOnMark(ctx)
 	if len(acted) != 4 || acted[3] == nil || b.StandingMark() == nil {
 		t.Fatalf("signed again: %+v", acted)
+	}
+	// A new admin list and a mark under it in the same answer: the mark checked with that list
+	acme.replace(t, "Carol")
+	found := acme.mark(t, verify.TypeFound, "", pc, t0.Add(2*time.Minute))
+	if err := srv.SubmitMark(acme.admin, acme.id, found); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if m := b.StandingMark(); m == nil || m.Type != "found" || len(b.Held.Lists) != 3 {
+		t.Fatalf("a mark with its list: %+v", m)
+	}
+	// A mark kept that doesn't check (its file changed): none held, said once Run starts
+	var hm heldMark
+	if err := read(a.Dir, MarkFile, &hm); err != nil {
+		t.Fatal(err)
+	}
+	hm.Signed.Signature[len(hm.Signed.Signature)-1] ^= 1
+	if err := write(a.Dir, MarkFile, &hm); err != nil {
+		t.Fatal(err)
+	}
+	e, err := Load(a.Dir, a.Client.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.StandingMark() != nil || !e.markAt.IsZero() || !strings.Contains(e.markNote, "doesn't check") {
+		t.Fatalf("a changed mark file: %v %q", e.markAt, e.markNote)
 	}
 }

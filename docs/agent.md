@@ -373,8 +373,9 @@ runs a job only when:
 - it checks against the chain held: signed under the newest admin list by an administrator, or by a person with the
   right `jobs` whose units hold every computer it names, and who may use every secret it names (the state held);
 - it names this computer;
-- its time has come and isn't past: the agent's time is at least the newest signing time of the jobs it has checked
-  and of the state it holds (its **floor**, in `jobs.json`), so a clock set back doesn't bring an expired job back;
+- its time has come and isn't past: the agent's time is at least the newest signing time of the jobs it has checked,
+  of the state it holds and of its lost or found mark (its **floor**, in `jobs.json`), so a clock set back doesn't
+  bring an expired job back;
   the floor rises only from what was signed at most 24 hours ahead of the clock. A job whose start hasn't come waits
   for it (checked again then);
 - it hasn't run its id before: the id is written to `jobs.json` before the job starts (a job not written down
@@ -595,7 +596,9 @@ that it asks for none, so the panel doesn't show it as taking them). It takes a 
 chain it holds, with the lists of the same answer (an administrator's key of the admin list the mark names and of
 every one since, of its company), names this computer, and was signed after the one it holds; it keeps it
 (`mark.json`, checked again at each start), raises the jobs' time floor to its signing time, as any statement, and
-acts on it: when it changes, and again at each start, after a first poll (a newer mark on the server comes first).
+acts on it when it changes. A `lost` standing is acted on again at each start, once a poll has answered (a `found` the
+server holds comes first: the computer may start before its network) or two minutes have passed; a `found`, or a mark
+ended, is acted on once, when it comes.
 Its standing mark is the one it holds while that still checks against the chain: an admin list that drops its
 signer's key ends it, the computer is then acted on with none standing (an older mark doesn't come back), and it
 still asks for marks after that one's time.
@@ -666,7 +669,8 @@ The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds 
 computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the
 newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied ([The verified
 copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single jobs](#single-jobs), and
-the actions' runs in the last hour). The key isn't there: it is in the TPM. Everything in the folder is checked again
+the actions' runs in the last hour), and `mark.json` (the computer's newest lost or found mark: [A computer marked
+lost](#a-computer-marked-lost)). The key isn't there: it is in the TPM. Everything in the folder is checked again
 when the agent starts: the chain from its first list, which is the company's id, the state against the chain, and the
 key against the computer's id.
 

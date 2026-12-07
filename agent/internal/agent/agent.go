@@ -160,10 +160,16 @@ type Agent struct {
 	// start (winagent; v1.2, requirement 30); nil: the agent asks for no marks, as one that can't act on them
 	ActOnMark func(ctx context.Context, m *verify.Mark) error
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
-	// markDue: it is to be acted on (it changed, or the agent started)
-	mark                *verify.Signed
-	markAt              time.Time
-	markStands, markDue bool
+	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
+	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
+	// markNote: what loading it said, logged once Run starts; markFloor: its signing time (Unix), for the jobs' checks
+	mark                        *verify.Signed
+	markAt, markWait            time.Time
+	markStands, markDue, polled bool
+	markGen                     int
+	markNote                    string
+	markFloor                   atomic.Int64
+	markActing                  sync.Mutex
 	// bitlockerRead are the ids of the keys last read, bitlockerGiven those given the server last (nil: none yet since
 	// the agent started), bitlockerRefused a set it refused (nil: none), bitlockerAt when they were last read (zero:
 	// never since the agent started); bitlockerLacking: the server said it lacks one
@@ -323,6 +329,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	a.polled = true // a poll answered: a lost held is acted on again only after what it brought
 	if n.SendHeld && a.Held.State != nil && a.sentHeld != heldHash {
 		// The server doesn't have the state this computer holds (a backup restored?): given once, it counts there;
 		// asked again after a failure
@@ -437,6 +444,14 @@ var ErrUpdated = errors.New("the agent's program was replaced: start it again")
 func (a *Agent) Run(ctx context.Context) error {
 	// Stopping, the jobs running are ended and tell it (a while for that)
 	defer a.waitJobs(StopJobsWait)
+	if a.markNote != "" {
+		a.Log.Warn(a.markNote)
+	}
+	// A lost held is acted on again at the start once a poll answers, or MarkStartWait passes whatever the loop waits on
+	go func() {
+		sleep(ctx, MarkStartWait)
+		a.actOnMark(ctx)
+	}()
 	fails, applyFails := 0, 0
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once
