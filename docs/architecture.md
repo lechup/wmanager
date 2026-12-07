@@ -833,7 +833,7 @@ RustDesk ships only as binaries without a license, is cut. The libraries named i
 Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that doesn't fit.
 The compliance report's PDF (v1.2, requirement 14) is made with `signintech/gopdf` (MIT; with `phpdave11/gofpdi`,
 MIT, and `pkg/errors`, BSD) and the font DejaVu Sans 2.37 shipped as data in the server
-(`server/internal/fonts`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;
+(`server/internal/fonts/dejavu`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;
 they let the font be shipped with a program, not sold on its own), checked 2026-12-07.
 
 ## Not in v1
