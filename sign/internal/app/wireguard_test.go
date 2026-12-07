@@ -187,6 +187,22 @@ func TestWireGuardPeers(t *testing.T) {
 		t.Fatalf("two keys:\n%s%s", out, w.bob.errs.String())
 	}
 
+	// A computer marked lost is no peer until its found: its key as a comment only (v1.2, requirement 30)
+	w.bob.rewriteWireGuard = nil
+	srv.Draft(w.anna.account, acme, "lost", map[string]any{"computer": ids["pc-02"], "action": "lock", "message": ""})
+	w.anna.must("1\n"+ids["pc-02"][:8]+"\nyes\n", "sign", "Acme")
+	out = w.bob.must("", "wireguard", "Acme")
+	if !strings.Contains(out, "# pc-02 is marked lost: its key "+wgKey(2)+" is no peer until its found (take it off the VPN server)\n") ||
+		strings.Contains(out, "PublicKey = "+wgKey(2)) || !strings.Contains(out, "PublicKey = "+wgKey(1)) {
+		t.Fatalf("a lost computer's key:\n%s", out)
+	}
+	srv.Advance(time.Minute)
+	srv.Draft(w.anna.account, acme, "found", map[string]any{"computer": ids["pc-02"]})
+	w.anna.must("1\n"+ids["pc-02"][:8]+"\nyes\n", "sign", "Acme")
+	if out := w.bob.must("", "wireguard", "Acme"); !strings.Contains(out, "PublicKey = "+wgKey(2)) {
+		t.Fatalf("found, its key not printed again:\n%s", out)
+	}
+
 	// The server gives them to the company's administrators only: a person of it is told so
 	carol := newPerson(t, srv, srv.Person("carol@example.com", acme, "person"))
 	carol.connect()

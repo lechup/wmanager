@@ -216,10 +216,20 @@ func (a *App) loadStateOnly(ctx context.Context, s *session, c api.Company, h *h
 // restate signs the state held again under the newest admin list, the same in all else: computers that hold the
 // newest list take no other state until one is signed under it.
 func (a *App) restate(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain, ask bool) error {
+	_, err := a.restateFrom(ctx, s, c, h, ch, ask)
+	return err
+}
+
+// restateFrom is restate, with the state as it loaded it (for the lost marks offered after it: remark).
+func (a *App) restateFrom(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain, ask bool) (*base, error) {
 	b, err := a.loadStateOnly(ctx, s, c, h, ch)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return b, a.restateBase(ctx, s, c, h, ch, b, ask)
+}
+
+func (a *App) restateBase(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain, b *base, ask bool) error {
 	cur := ch.Current().Sequence
 	if b.st == nil || b.st.Admins == cur {
 		if !ask {
@@ -296,7 +306,11 @@ func (a *App) restateCmd(ctx context.Context, which string) error {
 	if c.Role != "admin" {
 		return a.fail("err.notadmin", show.Visible(h.Name))
 	}
-	return a.restate(ctx, s, c, h, ch, false)
+	b, err := a.restateFrom(ctx, s, c, h, ch, false)
+	if err != nil {
+		return err
+	}
+	return a.remark(ctx, s, c, h, ch, b)
 }
 
 // pushState gives a server that is behind the newest state known here; a server that refuses it (it may lack a
@@ -970,6 +984,8 @@ func (a *App) signDraft(ctx context.Context, which string) error {
 		return a.signJob(ctx, s, c, h, ch, b, d)
 	case verify.TypeStop:
 		return a.signStop(ctx, s, c, h, ch, b, d)
+	case verify.TypeLost, verify.TypeFound:
+		return a.signMark(ctx, s, c, h, ch, b, d)
 	}
 	return a.fail("err.drafttype", show.Visible(d.Type))
 }

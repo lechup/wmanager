@@ -321,7 +321,7 @@ var (
 // Marks are the computer's marks as the server keeps them, the newest first, for one of the company's members.
 func (s *Server) Marks(account, company, computer string) []statements.Mark {
 	s.t.Helper()
-	m, err := statements.Marks(context.Background(), s.Store, account, company, computer)
+	m, err := statements.Marks(context.Background(), s.Store, account, company, computer, false)
 	if err != nil {
 		s.t.Fatal(err)
 	}

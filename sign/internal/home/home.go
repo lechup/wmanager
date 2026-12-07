@@ -236,6 +236,10 @@ type Company struct {
 	// was added here, from the administrator's own disk.
 	Added map[string]AddedFile `json:"added,omitzero"`
 
+	// Marks is the newest lost or found mark of each computer seen here, checked, or signed here (v1.2, requirement
+	// 30): a server that no longer shows it withholds it.
+	Marks map[string]verify.Signed `json:"marks,omitzero"`
+
 	accepted map[string]bool // heads accepted anew in this run: they replace the one kept
 }
 
@@ -391,6 +395,10 @@ func (h *Home) SetCompany(c *Company, ch *verify.Chain) error {
 	if added == nil {
 		added = map[string]AddedFile{}
 	}
+	marks := maps.Clone(c.Marks)
+	if marks == nil {
+		marks = map[string]verify.Signed{}
+	}
 	if audits == nil {
 		audits = map[string]AuditHead{}
 	}
@@ -416,6 +424,12 @@ func (h *Home) SetCompany(c *Company, ch *verify.Chain) error {
 				added[h] = f
 			}
 		}
+		// A computer's mark kept is only replaced by one signed later
+		for id, m := range old.Marks {
+			if n, ok := marks[id]; !ok || markTime(n).Before(markTime(m)) {
+				marks[id] = m
+			}
+		}
 		// An audit head seen only moves forward, unless the administrator accepted another.
 		for srv, oh := range old.Audits {
 			if nh, ok := audits[srv]; !c.accepted[srv] && (!ok || nh.Seq < oh.Seq) {
@@ -424,7 +438,15 @@ func (h *Home) SetCompany(c *Company, ch *verify.Chain) error {
 		}
 	}
 	return writeJSON(p, Company{Name: name, Fingerprint: verify.Fingerprint(ch.Company), Servers: servers, Chain: ch.Signed,
-		State: state, Mine: mine, Former: former, Audits: audits, Added: added})
+		State: state, Mine: mine, Former: former, Audits: audits, Added: added, Marks: marks})
+}
+
+// markTime is a kept mark's signing time (zero for one that doesn't read: it was checked when it was kept).
+func markTime(s verify.Signed) time.Time {
+	if m, err := verify.ParseMark(s.Statement); err == nil {
+		return m.SignedAt
+	}
+	return time.Time{}
 }
 
 // ForgetCompany removes a company held: only for a first list the server refused, never for a chain taken.

@@ -34,7 +34,7 @@ var ErrNoComputer = errors.New("statements: no such computer in the company")
 var ErrMarkAhead = errors.New("statements: the mark is signed in the future: check the clock of the computer that signed it")
 
 // MarkAhead is how far past the server's time a mark may be signed (the clocks' difference).
-const MarkAhead = 5 * time.Minute
+const MarkAhead = verify.MarkAhead
 
 // Mark is a computer's mark as the server keeps it.
 type Mark struct {
@@ -187,11 +187,11 @@ func NewestMark(ctx context.Context, s *store.Store, companyID, computerID strin
 }
 
 // Marks are the company's computers' marks, the newest of each computer first, then the older (computerID set: that
-// computer's only), for one of its members.
-func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID string) ([]Mark, error) {
+// computer's only), for one of its members (admin: one of its administrators only, as for wmanager-sign).
+func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID string, admin bool) ([]Mark, error) {
 	out := []Mark{}
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
-		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+		if err := member(ctx, tx, accountID, companyID, admin); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT seq, computer_id, type, coalesce(action, ''), signed, signed_at, signed_by, received_at

@@ -87,7 +87,7 @@ party id no web page can claim.
   before, and a stop only for a job it has, on computers the job names; `wmanager-sign` fetches a job by its id to
   show it, whole, before stopping it. Computers fetch them from stage 5.
 - **A lost computer's marks** (`lost`, `found`; v1.2) are signed the same way and given with
-  `POST /api/sign/v1/companies/<id>/marks`. The server keeps each one of a computer of the company signed after the
+  `POST /api/sign/v1/companies/<id>/marks`; `GET` there gives every one kept, for `wmanager-sign` to check. The server keeps each one of a computer of the company signed after the
   newest it holds of that computer and at most 5 minutes past the server's time (otherwise 409), every one, and gives
   the newest to the computer at its poll while it still checks against the admin lists. Who signed it is in the
   company's audit log (`lost.signed`, `found.signed`). While a computer's newest mark is a `lost` (an ended one too:

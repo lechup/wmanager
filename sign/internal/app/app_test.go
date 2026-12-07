@@ -49,8 +49,9 @@ type person struct {
 	rewriteFile  func(content []byte) []byte
 	rewriteAudit func(after string, entries [][]byte) [][]byte
 	rewriteJob   func(job *verify.Signed)
-	// rewriteWireGuard changes its answers to GET .../wireguard.
+	// rewriteWireGuard changes its answers to GET .../wireguard, rewriteMarks those to GET .../marks.
 	rewriteWireGuard func(keys []api.WireGuardKey) []api.WireGuardKey
+	rewriteMarks     func(marks []verify.Signed) []verify.Signed
 	alias            [2]string
 	// lose loses the server's answers to POSTs, after the server has them; drop loses the POSTs themselves.
 	lose, drop bool
@@ -158,6 +159,18 @@ func (l lying) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		wg.Keys = l.p.rewriteWireGuard(wg.Keys)
 		out = wg
+	case l.p.rewriteMarks != nil && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/marks"):
+		var ms struct {
+			Marks []verify.Signed `json:"marks"`
+		}
+		if err := json.UnmarshalRead(resp.Body, &ms); err != nil {
+			return nil, err
+		}
+		ms.Marks = l.p.rewriteMarks(ms.Marks)
+		if ms.Marks == nil {
+			ms.Marks = []verify.Signed{}
+		}
+		out = ms
 	case l.p.rewriteFile != nil && strings.Contains(r.URL.Path, "/files/"):
 		var f struct {
 			Content []byte `json:"content"`
