@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -212,8 +213,12 @@ func object(raw []byte) map[string]any {
 func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 	var companies []string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		// The lost computers' addresses past their time go too, whether or not any is written (v1.2, requirement 30)
+		// The lost computers' addresses past their time go too, whether or not any is written (v1.2, requirement 30), and
+		// the security events past theirs (requirement 29)
 		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := events.Prune(ctx, tx, now); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)

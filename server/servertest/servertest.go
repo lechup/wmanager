@@ -363,6 +363,54 @@ func (s *Server) MarkStep(account, company, computer string) *statements.MarkSte
 	return st
 }
 
+// SecurityEvents are what the server keeps of a computer's security events: the events (kind and record, by record),
+// the counts dropped by kind, and the stretches lost (log first-last).
+func (s *Server) SecurityEvents(computer string) (map[int64]string, map[string]int, []string) {
+	s.t.Helper()
+	ctx := context.Background()
+	c := s.superuser()
+	evs, drops, gaps := map[int64]string{}, map[string]int{}, []string{}
+	rows, err := c.Query(ctx, `SELECT record, kind FROM security_events WHERE computer_id = $1`, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for rows.Next() {
+		var r int64
+		var k string
+		if err := rows.Scan(&r, &k); err != nil {
+			s.t.Fatal(err)
+		}
+		evs[r] = k
+	}
+	rows.Close()
+	rows, err = c.Query(ctx, `SELECT kind, sum(count) FROM security_event_drops WHERE computer_id = $1 GROUP BY kind`, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for rows.Next() {
+		var k string
+		var n int
+		if err := rows.Scan(&k, &n); err != nil {
+			s.t.Fatal(err)
+		}
+		drops[k] = n
+	}
+	rows.Close()
+	rows, err = c.Query(ctx, `SELECT log || ' ' || first || '-' || last FROM security_event_gaps WHERE computer_id = $1 ORDER BY seq`, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for rows.Next() {
+		var g string
+		if err := rows.Scan(&g); err != nil {
+			s.t.Fatal(err)
+		}
+		gaps = append(gaps, g)
+	}
+	rows.Close()
+	return evs, drops, gaps
+}
+
 // ErrWiped is the keys of a computer marked to be wiped, which the server refuses.
 var ErrWiped = inventory.ErrWiped
 

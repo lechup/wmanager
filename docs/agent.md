@@ -648,6 +648,26 @@ shows the last in the panel and writes each to the company's audit log (`lost.st
   reset again at each. A `found` before the reset ran puts the TPM back and gives the drive a new key, as after a
   lock; a drive without BitLocker is left as it was.
 
+## Security events
+
+```
+POST /api/agent/v1/events   {"events": [{"kind": "signin_failed", "at": "...", "log": "Security", "id": 4625,
+                                         "record": 1201, "fields": {"account": "anna", "logon_type": "2", ...}}],
+                             "dropped": {"signin_failed": 12}, "lost": [{"log": "Security", "from": 100, "to": 900}]}
+                            → {"kept": 1, "dropped": {"signin_failed": 12}}
+```
+
+v1.2, requirement 29 ([Security events](v1.2.md#29-security-events)). The computer gives what it read from
+Windows' event logs, of four kinds, each with its own fields only (`agentproto.EventFields`): `admins` (Security
+4732, 4733 of the local Administrators: action, member, member_sid, by), `signin_failed` (Security 4625: account,
+logon_type, status, sub_status, address, process), `service` (System 7045: name, program, account) and `usb`
+(Partition/Diagnostic 1006: maker, model, serial, size, device). Each event names its log and record: one given again
+is kept once. A send has at most 500 events, each field one line of at most 512 characters; one event not in form
+refuses the whole send (400). The server keeps at most 600 a computer's in an hour, counting the rest by kind with
+those the computer says it dropped over its own limit, and the stretches of a log it lost (rolled over while it was
+off); it passes the events new to it to the company's Loki as its logs (`job` security-events, best effort: kept
+here either way) and keeps them a year. Reporting needs no signature: the computer only tells.
+
 ## Diagnostics bundle
 
 Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided
