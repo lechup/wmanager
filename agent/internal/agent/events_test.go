@@ -147,3 +147,128 @@ func TestSecurityEventsSend(t *testing.T) {
 		t.Fatal("a refused send kept in part")
 	}
 }
+
+// The agent's security events (v1.2, requirement 29): the first read only sets the bookmarks; the events after them
+// given, the bookmarks moved only once the server took them; at most once EventsEvery; a send not answered given
+// again as it was (its id, events, counts, stretches; no read meanwhile), over the hour's limit counted once; a log
+// made anew starting an epoch of its own, said as a stretch to the old one's end; the events that couldn't be read or
+// aren't in form counted.
+func TestShipEvents(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	now := srv.Now()
+	var asked []map[string]int64
+	next := EventsRead{Bookmarks: map[string]int64{"Security": 100, "System": 7}}
+	a.ReadEvents = func(_ context.Context, b map[string]int64, max int) (EventsRead, error) {
+		c := map[string]int64{}
+		for k, v := range b {
+			c[k] = v
+		}
+		asked = append(asked, c)
+		return next, nil
+	}
+	ship := func() {
+		t.Helper()
+		a.eventsAt = time.Time{}
+		a.shipEvents(ctx)
+	}
+	kept := func() eventsKept {
+		t.Helper()
+		var k eventsKept
+		if err := read(a.Dir, EventsFile, &k); err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	server := a.Client.Server
+	down := func() { a.Client.Server = "https://127.0.0.1:1" }
+	up := func() { a.Client.Server = server }
+	ev := func(rec int64) agentproto.SecurityEvent {
+		return agentproto.SecurityEvent{Kind: agentproto.EventSignInFailed, At: now.Add(-time.Minute), Log: "Security", ID: 4625, Record: rec,
+			Fields: map[string]string{"account": "anna\x07", "logon_type": "2"}}
+	}
+	ship()
+	if len(asked) != 1 || len(asked[0]) != 0 || kept().Bookmarks["Security"] != 100 {
+		t.Fatalf("the first read: %v %+v", asked, kept())
+	}
+	// The events after them, a field cleaned
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(101), ev(102)}, Bookmarks: map[string]int64{"Security": 102, "System": 7}}
+	ship()
+	if asked[1]["Security"] != 100 {
+		t.Fatalf("the bookmarks asked with: %v", asked[1])
+	}
+	if evs, _, _ := srv.SecurityEvents(pc); len(evs) != 2 || kept().Bookmarks["Security"] != 102 {
+		t.Fatalf("given: %v %+v", evs, kept())
+	}
+	// At most once EventsEvery
+	a.shipEvents(ctx)
+	if len(asked) != 2 {
+		t.Fatal("read again within EventsEvery")
+	}
+
+	// The server not answering, over the hour's limit: the bookmarks stay, the send kept as it was; given again with
+	// no read meanwhile, its events, counts and stretches once
+	k := kept()
+	k.Sent = agentproto.MaxEventsHour - 1
+	if err := write(a.Dir, EventsFile, &k); err != nil {
+		t.Fatal(err)
+	}
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(103), ev(104), ev(105)}, Bookmarks: map[string]int64{"Security": 105, "System": 9},
+		Lost: []agentproto.LostEvents{{Log: "System", From: 8, To: 8}}}
+	down()
+	ship()
+	p := kept().Pending
+	if kept().Bookmarks["Security"] != 102 || p == nil || len(p.Events) != 1 || p.Dropped["signin_failed"] != 2 || len(p.Lost) != 1 {
+		t.Fatalf("after a send not answered: %+v", kept())
+	}
+	id := p.Send
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(106)}, Bookmarks: map[string]int64{"Security": 106, "System": 9}}
+	ship() // still down
+	if len(asked) != 3 || kept().Pending.Send != id {
+		t.Fatalf("read while a send is pending: %d reads, %+v", len(asked), kept().Pending)
+	}
+	up()
+	ship()
+	k = kept()
+	if len(asked) != 3 || k.Pending != nil || k.Bookmarks["Security"] != 105 || k.Sent != agentproto.MaxEventsHour {
+		t.Fatalf("given again: %d reads, %+v", len(asked), k)
+	}
+	evs, drops, gaps := srv.SecurityEvents(pc)
+	if len(evs) != 3 || evs[103] == "" || drops["signin_failed"] != 2 || strings.Join(gaps, ",") != "System 8-8" {
+		t.Fatalf("given once: %v %v %v", evs, drops, gaps)
+	}
+
+	// The Security log made anew: its records numbered from 1, given past the old epoch; the stretch to the old one's end; one
+	// event that couldn't be read and one not in form counted
+	k.Sent, k.Hour = 0, time.Time{}
+	if err := write(a.Dir, EventsFile, &k); err != nil {
+		t.Fatal(err)
+	}
+	future := ev(3)
+	future.At = now.Add(time.Hour)
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(2), future}, Bookmarks: map[string]int64{"Security": 3, "System": 9},
+		Renumbered: []string{"Security"}, Unread: map[string]int{"usb": 1, "nonsense": 4}}
+	ship()
+	if asked[3]["Security"] != 105 {
+		t.Fatalf("asked with: %v", asked[3])
+	}
+	k = kept()
+	if k.Epochs["Security"] != 1 || k.Bookmarks["Security"] != 3 || k.Pending != nil {
+		t.Fatalf("after the log made anew: %+v", k)
+	}
+	evs, drops, gaps = srv.SecurityEvents(pc)
+	end := agentproto.RecordOf(1, 0) - 1
+	if evs[agentproto.RecordOf(1, 2)] != "signin_failed" || len(evs) != 4 || drops["usb"] != 1 || drops["signin_failed"] != 3 ||
+		gaps[len(gaps)-1] != fmt.Sprintf("Security 106-%d", end) || !(agentproto.LostEvents{Log: "Security", From: 106, To: end}).Renumbered() {
+		t.Fatalf("after the log made anew: %v %v %v", evs, drops, gaps)
+	}
+	// The next read asks from the bookmark of the new epoch, its events past it
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(4)}, Bookmarks: map[string]int64{"Security": 4, "System": 9}}
+	ship()
+	if evs, _, _ := srv.SecurityEvents(pc); asked[4]["Security"] != 3 || evs[agentproto.RecordOf(1, 4)] == "" {
+		t.Fatalf("the new epoch: %v %v", asked[4], evs)
+	}
+}

@@ -672,6 +672,34 @@ events new to it to the company's Loki as its logs (`job` security-events, at th
 in the line; best effort: kept here either way). They are kept a year, also after the computer's removal (with its
 name). Reporting needs no signature: the computer only tells.
 
+The agent reads them itself (`events.ps1`, built in, run by Windows PowerShell as SYSTEM), each log from its last
+record (`events.json`: a first read only sets the bookmarks, from then on, not the whole log; a log empty or not
+there, from its first event once it has one), at most once a minute, at most 500 at a read, the small logs before
+the Security log (a flood of failed sign-ins doesn't keep the others' places):
+
+- the local Administrators' changes (4732, 4733 of `S-1-5-32-544`, the member's account from its SID);
+- failed sign-ins (4625; an account name no account the computer knows is masked, `(not an account)`: users type a
+  password there by mistake);
+- new services (7045);
+- USB drives (1006 of bus 7: maker, model, serial, size, the device's id; no partition table's bytes).
+
+Names are looked up once a read. A query's error fails the read (the bookmarks stay); an event that can't be read
+is counted with those dropped, the others read. A log whose oldest record is past its bookmark lost the records
+between (rolled over while the computer was off, or cleared: Windows keeps numbering a cleared log's records, tested
+on the VM): the stretch is given. A log whose newest record is before its bookmark was made anew (its file removed:
+an attacker's step, too), its records numbered from 1, so the agent gives them in an epoch of their own (`epoch <<
+40` added, `agentproto.RecordOf`; the server would take them for ones it has), and the stretch from the bookmark to
+the old epoch's end (`LostEvents.Renumbered`). A log made anew and filled past its bookmark while the agent didn't
+read it (stopped by an administrator) isn't seen as such.
+
+At most 600 an hour are given, the rest counted by kind. A send is kept (`events.json`) before it is given: one the
+server didn't answer is given again as it was (its id, events, counts and stretches; the server counts it once), and
+the logs aren't read meanwhile; the bookmarks move once the server took it.
+
+The payload turns the audit of Logon's failures and Security Group Management's successes on again every hour
+(`lib\Audit.ps1`, by the subcategories' GUIDs, as their names are translated), where a policy turned it off;
+Logon's successes are left as a policy has them (many, and not read).
+
 ## Diagnostics bundle
 
 Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided

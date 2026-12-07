@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -311,5 +313,50 @@ func TestLostRunner(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(l.Dir, "lost-step-*.ps1")); len(left) > 0 {
 		t.Fatalf("the step's script left: %v", left)
+	}
+}
+
+// The security events read as the agent reads them (an administrator's run, as CI's): a first read sets the
+// bookmarks, with no event; a failed sign-in after them (the audit of Logon's failures on, as the payload has it)
+// given, the name tried masked as no account.
+func TestReadSecurityEvents(t *testing.T) {
+	ctx := context.Background()
+	if out, err := exec.Command("auditpol", "/set", "/subcategory:{0CCE9215-69AE-11D9-BED3-505054503030}", "/failure:enable").CombinedOutput(); err != nil {
+		t.Fatalf("auditpol: %v %s", err, out)
+	}
+	first, err := ReadSecurityEvents(ctx, map[string]int64{}, 50)
+	if err != nil || len(first.Events) != 0 || first.Bookmarks["Security"] == 0 {
+		t.Fatalf("the first read: %+v %v", first, err)
+	}
+	// A network sign-in of a name no account has (LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT)
+	logon := windows.NewLazySystemDLL("advapi32.dll").NewProc("LogonUserW")
+	user, _ := windows.UTF16PtrFromString("wm-no-such-account-7")
+	domain, _ := windows.UTF16PtrFromString(".")
+	pass, _ := windows.UTF16PtrFromString("not-a-password")
+	var token windows.Handle
+	if r, _, _ := logon.Call(uintptr(unsafe.Pointer(user)), uintptr(unsafe.Pointer(domain)), uintptr(unsafe.Pointer(pass)), 3, 0,
+		uintptr(unsafe.Pointer(&token))); r != 0 {
+		windows.CloseHandle(token)
+		t.Fatal("signed in a name no account has")
+	}
+	var got []string
+	for range 20 { // the log written a moment later
+		next, err := ReadSecurityEvents(ctx, first.Bookmarks, 50)
+		if err != nil {
+			t.Fatalf("a read after them: %v", err)
+		}
+		got = nil
+		for _, e := range next.Events {
+			if e.Kind == "signin_failed" && e.Fields["logon_type"] == "3" {
+				got = append(got, e.Fields["account"])
+			}
+		}
+		if len(got) > 0 {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if len(got) == 0 || got[len(got)-1] != "(not an account)" {
+		t.Fatalf("the failed sign-in: %q", got)
 	}
 }

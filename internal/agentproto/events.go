@@ -57,12 +57,25 @@ type SecurityEvent struct {
 }
 
 // LostEvents is a stretch of a log the computer couldn't read: its records rolled over (the Security log is 20 MB,
-// overwritten in a circle) while it was off, between the last record read and the oldest the log still has.
+// overwritten in a circle) while it was off, or cleared (Windows keeps numbering its records), between the last record
+// read and the oldest the log still has; or the log made anew (its file removed: an attacker's step, too), its records
+// numbered from 1, from the last record read to its epoch's end (Renumbered).
 type LostEvents struct {
 	Log  string `json:"log"`
 	From int64  `json:"from"` // the first record not read
 	To   int64  `json:"to"`   // the last record lost
 }
+
+// A log made anew numbers its records from 1: the computer gives the records of each numbering (its epoch) past the
+// last's, epoch<<EpochShift + the record's number (Windows' stay far below 2^40), so the server doesn't take them for
+// ones it has.
+const EpochShift = 40
+
+// RecordOf is a log's record of an epoch as the computer gives it.
+func RecordOf(epoch, record int64) int64 { return epoch<<EpochShift + record }
+
+// Renumbered says whether a stretch lost is a log made anew: it runs to its epoch's end.
+func (l LostEvents) Renumbered() bool { return l.To&(1<<EpochShift-1) == 1<<EpochShift-1 }
 
 // The logs events are read from.
 var EventLogs = []string{"Security", "System", "Microsoft-Windows-Partition/Diagnostic"}

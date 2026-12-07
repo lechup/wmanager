@@ -53,3 +53,17 @@ func TestCheckEvent(t *testing.T) {
 		}
 	}
 }
+
+// A log's records of an epoch (made anew since), and a stretch lost said as a log made anew: one to its epoch's end only.
+func TestRecordOfRenumbered(t *testing.T) {
+	if RecordOf(0, 7) != 7 || RecordOf(2, 7) != 2<<40+7 {
+		t.Fatal("the records of an epoch")
+	}
+	if !(LostEvents{Log: "Security", From: 106, To: RecordOf(1, 0) - 1}).Renumbered() ||
+		(LostEvents{Log: "Security", From: 5, To: 900}).Renumbered() || (LostEvents{Log: "Security", From: RecordOf(1, 5), To: RecordOf(1, 900)}).Renumbered() {
+		t.Fatal("a log made anew told from a roll-over")
+	}
+	if CheckLost(LostEvents{Log: "Security", From: RecordOf(3, 1), To: RecordOf(4, 0) - 1}) != nil {
+		t.Fatal("a log made anew's stretch refused")
+	}
+}
