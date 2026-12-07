@@ -156,7 +156,7 @@ func (a *Agent) actOnMark(ctx context.Context) {
 		return
 	}
 	if err := a.ActOnMark(ctx, m, hash); err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !errors.Is(err, ErrMarkWaiting) {
 			a.Log.Error("couldn't act on the computer's mark; again at the next round", "err", err)
 		}
 		return

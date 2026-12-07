@@ -607,8 +607,11 @@ still asks for marks after that one's time.
 POST /api/agent/v1/mark-step   {"mark": "<the mark's SHA-256>", "step": "locked", "detail": "..."}
 ```
 
-What it does is built in (`lost.ps1`, in the agent's program, run by Windows PowerShell as SYSTEM; the order in
-`agent/internal/agent/lost.go`), each step told to the server (best effort: a lost computer may not reach it), which
+What it does is built in (`lost.ps1`, in the agent's program, written for each step to a file of its own in the
+agent's folder, SYSTEM's and the administrators' only, which a short command reads into a script block run by Windows
+PowerShell as SYSTEM: the script with its call is longer than a command line takes, and a script block isn't stopped
+by a Group Policy execution policy as a script file would be; the order in `agent/internal/agent/lost.go`), each step
+told to the server (best effort: a lost computer may not reach it), which
 shows the last in the panel and writes each to the company's audit log (`lost.step`):
 
 - **The lock:** protection resumed when BitLocker is suspended, and checked on; a new recovery password made and
@@ -630,7 +633,20 @@ shows the last in the panel and writes each to the company's audit log (`lost.st
   (`failed`, what failed) and the computer shut down, not left in use: it goes on at its next start. One the agent
   can't tell (its own folder not written, the restart itself) is in its log. The server writes a step to the audit
   log once an hour at most while it is the same step of the same mark (`shutdown` at each start), the row each time.
-  The wipe comes in 30b-3.
+- **The wipe** (a `lost` that wipes doesn't lock first; the server deleted the keys when it got it, and the agent
+  gives it none while the wipe stands): `wiping` told; the system drive left to its TPM alone (the TPM protector put
+  back when a lock removed it, any of the TPM's own kept, protection on, every recovery password, external key and
+  password removed: only this computer opens it until the reset formats it), the fixed data drives' recovery
+  passwords and passwords removed (their auto-unlock keys go with the system drive); Windows' recovery environment
+  put back when it is off (`reagentc /enable`, its location read, not its words: without it the reset can't start);
+  then Windows' own wipe, `MDM_RemoteWipe.doWipeProtectedMethod` through WMI, which restarts into "reset this PC,
+  remove everything" and goes on after a power loss. The agent waits 10 minutes for that restart. The reset that
+  can't start, or doesn't (the agent still running then, or started again under the same mark): every protector
+  replaced with a recovery password made and never sent, the recovery forced (`wipefallback`), the computer
+  restarted: the data unreadable, the computer to be installed again from a medium. On Windows Home (its TPM
+  protector can't be removed), or a drive without BitLocker, it is shut down at each start instead, and tries the
+  reset again at each. A `found` before the reset ran puts the TPM back and gives the drive a new key, as after a
+  lock; a drive without BitLocker is left as it was.
 
 ## Diagnostics bundle
 

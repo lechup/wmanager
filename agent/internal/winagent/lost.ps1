@@ -110,11 +110,100 @@ function Stop-WmLost { Invoke-WmShutdown -How '/s' }
 # Found: the TPM protector back, protection on, the message removed.
 function Unlock-WmLostVolume {
     $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
-    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -eq 'Tpm' }).Count) {
+    # Any of the TPM's protectors (Tpm, TpmPin, TpmStartupKey...): a drive takes one only
+    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -like 'Tpm*' }).Count) {
         Add-BitLockerKeyProtector -MountPoint $env:SystemDrive -TpmProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
     }
     if ([string](Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus -ne 'On') {
         Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction Stop | Out-Null
     }
     Remove-WmRecoveryMessage
+}
+
+# The wipe (v1.2, requirement 30; trial 24): the system drive left to its TPM alone, which opens it for Windows'
+# reset until the reset formats it: the TPM protector put back when gone (a computer locked before, started with its
+# key), protection on, every recovery password, external key and password removed. A drive without BitLocker:
+# nothing. The fixed data drives lose their recovery passwords and passwords (their auto-unlock keys stay: the reset
+# takes those with the system drive, and nothing opens them after); a data drive that can't is said, not stopped at.
+function Clear-WmLostRecoveryPasswords {
+    $sys = [string]$env:SystemDrive
+    foreach ($d in @(Get-BitLockerVolume -ErrorAction Stop | Where-Object { [string]$_.VolumeType -eq 'Data' -and $_.MountPoint -and [string]$_.MountPoint -ne $sys })) {
+        foreach ($p in @($d.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -in @('RecoveryPassword', 'Password') })) {
+            try {
+                Remove-BitLockerKeyProtector -MountPoint ([string]$d.MountPoint) -KeyProtectorId ([string]$p.KeyProtectorId) -ErrorAction Stop | Out-Null
+            } catch { Write-Output "$($d.MountPoint): a key not removed: $($_.Exception.Message)" }
+        }
+    }
+    $v = Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop
+    if (@($v.KeyProtector | Where-Object { $_ }).Count -eq 0) { return }
+    if (-not @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -like 'Tpm*' }).Count) {
+        Add-BitLockerKeyProtector -MountPoint $sys -TpmProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
+    }
+    if ([string](Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop).ProtectionStatus -ne 'On' -and [string]$v.VolumeStatus -eq 'FullyEncrypted') {
+        Resume-BitLocker -MountPoint $sys -ErrorAction Stop | Out-Null
+    }
+    foreach ($p in @((Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop).KeyProtector | Where-Object { $_ })) {
+        if ([string]$p.KeyProtectorType -in @('RecoveryPassword', 'ExternalKey', 'Password')) {
+            Remove-BitLockerKeyProtector -MountPoint $sys -KeyProtectorId ([string]$p.KeyProtectorId) -ErrorAction Stop | Out-Null
+        }
+    }
+    $left = @((Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop).KeyProtector | Where-Object {
+            $_ -and [string]$_.KeyProtectorType -in @('RecoveryPassword', 'ExternalKey', 'Password') })
+    if ($left.Count -gt 0) { throw "keys left after their removal: $(@($left | ForEach-Object { [string]$_.KeyProtectorId }) -join ', ')" }
+}
+
+# reagentc, a function of its own for the tests: its output, and its exit code last.
+function Invoke-WmReagentc {
+    param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    $out = & (Join-Path $env:SystemRoot 'System32\reagentc.exe') @Arguments 2>&1 | Out-String
+    $out.Trim()
+    $LASTEXITCODE
+}
+
+# Whether Windows' recovery environment is on: its location, which reagentc /info names only then (its words are the
+# system's language, the path isn't; a recovery image's location, which it may name too, isn't WindowsRE's).
+function Test-WmRecoveryEnvironment {
+    $r = @(Invoke-WmReagentc -Arguments @('/info'))
+    [bool]([string]$r[0] -match '\\\\\?\\GLOBALROOT\\[^\r\n]*\\WindowsRE')
+}
+
+# The reset needs the recovery environment (without it the call fails): put back when it is off.
+function Enable-WmRecoveryEnvironment {
+    if (Test-WmRecoveryEnvironment) { return }
+    $r = @(Invoke-WmReagentc -Arguments @('/enable'))
+    if (-not (Test-WmRecoveryEnvironment)) { throw "Windows' recovery environment can't be put back (reagentc /enable: exit code $($r[-1]): $($r[0]))" }
+}
+
+# Windows' own wipe, without Intune (MDM_RemoteWipe.doWipeProtectedMethod, as SYSTEM): "reset this PC, remove
+# everything", which goes on after a power loss. Windows restarts into it some seconds after the call.
+function Invoke-WmWipe {
+    $ns = 'root\cimv2\mdm\dmmap'
+    $instance = Get-CimInstance -Namespace $ns -ClassName MDM_RemoteWipe -Filter "ParentID='./Vendor/MSFT' and InstanceID='RemoteWipe'" -ErrorAction Stop
+    if (-not $instance) { throw 'no MDM_RemoteWipe on this Windows' }
+    Invoke-WmWipeMethod -Instance $instance
+}
+
+# The call itself, a function of its own for the tests.
+function Invoke-WmWipeMethod {
+    param($Instance)
+    $session = New-CimSession -ErrorAction Stop
+    try {
+        $params = New-Object Microsoft.Management.Infrastructure.CimMethodParametersCollection
+        $params.Add([Microsoft.Management.Infrastructure.CimMethodParameter]::Create('param', '', 'String', 'In'))
+        $r = $session.InvokeMethod('root\cimv2\mdm\dmmap', $Instance, 'doWipeProtectedMethod', $params)
+        if ($r -and $r.ReturnValue -and $null -ne $r.ReturnValue.Value -and [int64]$r.ReturnValue.Value -ne 0) {
+            throw "doWipeProtectedMethod returned $($r.ReturnValue.Value)"
+        }
+    } finally {
+        Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue
+    }
+}
+
+# The wipe's fallback, when the reset can't start: every protector replaced with a recovery password made here and
+# never sent (its id only comes out), the recovery forced: the data unreadable, the computer to be installed again.
+function Lock-WmNeverSent {
+    $id = Add-WmLostRecoveryPassword
+    Remove-WmLostProtectors -Keep @($id)
+    Invoke-WmForceRecovery -Message ''
 }

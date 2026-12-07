@@ -7,6 +7,9 @@ BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path $root 'agent\internal\winagent\lost.ps1')
     # Not on Linux, nor on a Windows without BitLocker's module: stand-ins with the parameters the mocks filter on
+    if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
+        function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
+    }
     foreach ($c in 'Get-BitLockerVolume', 'Add-BitLockerKeyProtector', 'Remove-BitLockerKeyProtector', 'Resume-BitLocker') {
         if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
             Set-Item "function:global:$c" { param($MountPoint, [switch]$RecoveryPasswordProtector, $KeyProtectorId, [switch]$TpmProtector) }
@@ -16,8 +19,13 @@ BeforeAll {
     if (-not $env:SystemDrive) { $env:SystemDrive = 'C:' }
     # The system drive as BitLocker has it, changed by the mocks
     function script:Volume {
-        [pscustomobject]@{ MountPoint = 'C:'; ProtectionStatus = $script:protection; VolumeStatus = $script:status
+        [pscustomobject]@{ MountPoint = 'C:'; VolumeType = 'OperatingSystem'; ProtectionStatus = $script:protection; VolumeStatus = $script:status
             KeyProtector = @($script:protectors.GetEnumerator() | ForEach-Object { [pscustomobject]@{ KeyProtectorId = $_.Key; KeyProtectorType = $_.Value } }) }
+    }
+    # A fixed data drive, D:, when $script:data holds its protectors
+    function script:DataVolume {
+        [pscustomobject]@{ MountPoint = 'D:'; VolumeType = 'Data'; ProtectionStatus = 'On'; VolumeStatus = 'FullyEncrypted'
+            KeyProtector = @($script:data.GetEnumerator() | ForEach-Object { [pscustomobject]@{ KeyProtectorId = $_.Key; KeyProtectorType = $_.Value } }) }
     }
 }
 
@@ -30,7 +38,7 @@ Describe 'A lost computer''s steps' {
         $script:protectors = [ordered]@{ '{tpm-1}' = 'Tpm'; '{aaaa-kept}' = 'RecoveryPassword'; '{bbbb-other}' = 'RecoveryPassword'
             '{cccc-usb}' = 'ExternalKey'; '{dddd-pass}' = 'Password' }
         $script:registry = @{}
-        $script:resumed = 0; $script:noRemove = $false
+        $script:resumed = 0; $script:noRemove = $false; $script:data = $null
         $script:bde = @{ Code = 0; Out = 'done' }; $script:bdeArgs = @()
         Mock Get-ItemProperty -ParameterFilter { $LiteralPath -like '*Windows NT\CurrentVersion' } { [pscustomobject]@{ EditionID = $script:edition } }
         Mock Get-ItemProperty -ParameterFilter { $LiteralPath -like '*FVE' } {
@@ -42,12 +50,20 @@ Describe 'A lost computer''s steps' {
         Mock New-Item {}
         Mock New-ItemProperty { $script:registry[[string]@($Name)[0]] = $Value }
         Mock Remove-ItemProperty { $script:registry.Remove([string]@($Name)[0]) }
-        Mock Get-BitLockerVolume { Volume }
+        # The real cmdlets take MountPoint as a list (Windows), the stand-ins as a text (Linux)
+        Mock Get-BitLockerVolume {
+            $m = if ($MountPoint) { [string]@($MountPoint)[0] } else { '' }
+            if (-not $m -or $m -eq 'C:') { Volume }
+            if ($script:data -and (-not $m -or $m -eq 'D:')) { DataVolume }
+        }
         Mock Add-BitLockerKeyProtector {
             if ($RecoveryPasswordProtector) { $script:protectors['{eeee-new}'] = 'RecoveryPassword' }
             if ($TpmProtector) { $script:protectors['{tpm-2}'] = 'Tpm' }
         }
-        Mock Remove-BitLockerKeyProtector { if (-not $script:noRemove) { $script:protectors.Remove([string]$KeyProtectorId) } }
+        Mock Remove-BitLockerKeyProtector {
+            if ($script:noRemove) { return }
+            if ([string]@($MountPoint)[0] -eq 'D:') { $script:data.Remove([string]$KeyProtectorId) } else { $script:protectors.Remove([string]$KeyProtectorId) }
+        }
         Mock Resume-BitLocker { $script:resumed++; $script:protection = 'On' }
         Mock Invoke-WmManageBde { $script:bdeArgs = $Arguments; $script:bde.Out; $script:bde.Code }
     }
@@ -113,5 +129,63 @@ Describe 'A lost computer''s steps' {
         Unlock-WmLostVolume
         Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly
         $script:resumed | Should -Be 1
+    }
+
+    It 'leaves the drive to its TPM for the wipe: put back when gone, every recovery password, external key and password removed' {
+        $script:protectors = [ordered]@{ '{aaaa-kept}' = 'RecoveryPassword'; '{cccc-usb}' = 'ExternalKey'; '{dddd-pass}' = 'Password' }
+        Clear-WmLostRecoveryPasswords
+        @($script:protectors.Keys) | Should -Be @('{tpm-2}')
+        # A drive without BitLocker: nothing to do
+        $script:protectors = [ordered]@{}
+        Clear-WmLostRecoveryPasswords
+        Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly
+    }
+
+    It 'puts the recovery environment back when it is off' {
+        $script:winre = $false; $script:enabled = 0
+        Mock Invoke-WmReagentc {
+            if ($Arguments[0] -eq '/enable') { $script:enabled++; $script:winre = $script:turnsOn; 'done'; 0; return }
+            if ($script:winre) { "Stan środowiska Windows RE: Enabled`r`nLokalizacja: \\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE"; 0 }
+            else { "Stan środowiska Windows RE: Disabled`r`nLokalizacja:"; 0 }
+        }
+        $script:turnsOn = $true
+        Enable-WmRecoveryEnvironment
+        $script:enabled | Should -Be 1
+        Enable-WmRecoveryEnvironment   # on already: left
+        $script:enabled | Should -Be 1
+        $script:winre = $false; $script:turnsOn = $false
+        { Enable-WmRecoveryEnvironment } | Should -Throw '*can''t be put back*'
+    }
+
+    It 'calls Windows'' wipe on MDM_RemoteWipe, refused without it' {
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'MDM_RemoteWipe' } { [pscustomobject]@{ InstanceID = 'RemoteWipe' } }
+        Mock Invoke-WmWipeMethod {}
+        Invoke-WmWipe
+        Should -Invoke Invoke-WmWipeMethod -Times 1 -Exactly -ParameterFilter { $Instance.InstanceID -eq 'RemoteWipe' }
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'MDM_RemoteWipe' } {}
+        { Invoke-WmWipe } | Should -Throw '*no MDM_RemoteWipe*'
+    }
+
+    It 'locks with a key never sent, the wipe''s fallback' {
+        Lock-WmNeverSent
+        @($script:protectors.Keys) | Should -Be @('{tpm-1}', '{eeee-new}')
+        $script:bdeArgs | Should -Be @('-forcerecovery', 'C:')
+        $script:registry.ContainsKey('RecoveryKeyMessage') | Should -BeFalse
+    }
+
+    It 'clears the fixed data drives'' recovery passwords and passwords for the wipe; their auto-unlock keys stay' {
+        $script:data = [ordered]@{ '{d-rp}' = 'RecoveryPassword'; '{d-pass}' = 'Password'; '{d-auto}' = 'ExternalKey' }
+        Clear-WmLostRecoveryPasswords
+        @($script:data.Keys) | Should -Be @('{d-auto}')
+        @($script:protectors.Keys) | Should -Be @('{tpm-1}')
+    }
+
+    It 'resumes a fully encrypted drive for the wipe, and keeps a drive''s own TPM protector (with a PIN)' {
+        $script:protection = 'Off'
+        $script:protectors = [ordered]@{ '{tpmpin-1}' = 'TpmPin'; '{aaaa-kept}' = 'RecoveryPassword' }
+        Clear-WmLostRecoveryPasswords
+        $script:resumed | Should -Be 1
+        @($script:protectors.Keys) | Should -Be @('{tpmpin-1}')
+        Should -Invoke Add-BitLockerKeyProtector -Times 0 -Exactly
     }
 }

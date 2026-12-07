@@ -31,6 +31,10 @@ const (
 	callRestart  = "Restart-WmLost"
 	callShutdown = "Stop-WmLost"
 	callUnlock   = "Unlock-WmLostVolume"
+	callClear    = "Clear-WmLostRecoveryPasswords"
+	callRecovery = "Enable-WmRecoveryEnvironment"
+	callWipe     = "Invoke-WmWipe"
+	callNever    = "Lock-WmNeverSent"
 )
 
 // callRemove removes the protectors but the recovery passwords kept: each an id as the agent gives them (checked:
