@@ -353,6 +353,16 @@ func (s *Server) TakesMarks(id string) bool {
 	return c.TakesMarks
 }
 
+// MarkStep is the computer's last step report as the panel shows it (nil: none).
+func (s *Server) MarkStep(account, company, computer string) *statements.MarkStep {
+	s.t.Helper()
+	st, err := statements.LastMarkStep(context.Background(), s.Store, account, company, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return st
+}
+
 // ErrWiped is the keys of a computer marked to be wiped, which the server refuses.
 var ErrWiped = inventory.ErrWiped
 

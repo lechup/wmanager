@@ -146,12 +146,16 @@ func (a *Agent) actOnMark(ctx context.Context) {
 	defer a.markActing.Unlock()
 	a.mu.Lock()
 	due, gen, m := a.markDue, a.markGen, a.standingMark()
+	hash := ""
+	if m != nil {
+		hash = markHash(a.mark)
+	}
 	waiting := !a.markWait.IsZero() && !a.polled && time.Now().Before(a.markWait)
 	a.mu.Unlock()
 	if !due || waiting {
 		return
 	}
-	if err := a.ActOnMark(ctx, m); err != nil {
+	if err := a.ActOnMark(ctx, m, hash); err != nil {
 		if ctx.Err() == nil {
 			a.Log.Error("couldn't act on the computer's mark; again at the next round", "err", err)
 		}

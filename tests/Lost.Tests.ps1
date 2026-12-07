@@ -1,0 +1,117 @@
+﻿# Tests for a lost computer's steps on its system drive (agent/internal/winagent/lost.ps1, built into wmanager-agent;
+# v1.2 requirement 30), against BitLocker and the registry kept in memory: Windows' own is the VM test's. To run
+# (Pester 5):
+#   Invoke-Pester .\tests\Lost.Tests.ps1
+
+BeforeAll {
+    $root = Split-Path $PSScriptRoot -Parent
+    . (Join-Path $root 'agent\internal\winagent\lost.ps1')
+    # Not on Linux, nor on a Windows without BitLocker's module: stand-ins with the parameters the mocks filter on
+    foreach ($c in 'Get-BitLockerVolume', 'Add-BitLockerKeyProtector', 'Remove-BitLockerKeyProtector', 'Resume-BitLocker') {
+        if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
+            Set-Item "function:global:$c" { param($MountPoint, [switch]$RecoveryPasswordProtector, $KeyProtectorId, [switch]$TpmProtector) }
+        }
+    }
+    $script:sysBefore = $env:SystemDrive
+    if (-not $env:SystemDrive) { $env:SystemDrive = 'C:' }
+    # The system drive as BitLocker has it, changed by the mocks
+    function script:Volume {
+        [pscustomobject]@{ MountPoint = 'C:'; ProtectionStatus = $script:protection; VolumeStatus = $script:status
+            KeyProtector = @($script:protectors.GetEnumerator() | ForEach-Object { [pscustomobject]@{ KeyProtectorId = $_.Key; KeyProtectorType = $_.Value } }) }
+    }
+}
+
+AfterAll { $env:SystemDrive = $script:sysBefore }
+
+Describe 'A lost computer''s steps' {
+    BeforeEach {
+        $script:edition = 'Professional'
+        $script:protection = 'On'; $script:status = 'FullyEncrypted'
+        $script:protectors = [ordered]@{ '{tpm-1}' = 'Tpm'; '{aaaa-kept}' = 'RecoveryPassword'; '{bbbb-other}' = 'RecoveryPassword'
+            '{cccc-usb}' = 'ExternalKey'; '{dddd-pass}' = 'Password' }
+        $script:registry = @{}
+        $script:resumed = 0; $script:noRemove = $false
+        $script:bde = @{ Code = 0; Out = 'done' }; $script:bdeArgs = @()
+        Mock Get-ItemProperty -ParameterFilter { $LiteralPath -like '*Windows NT\CurrentVersion' } { [pscustomobject]@{ EditionID = $script:edition } }
+        Mock Get-ItemProperty -ParameterFilter { $LiteralPath -like '*FVE' } {
+            # -Name is a list for Get-ItemProperty and Remove-ItemProperty: one name here
+            $n = [string]@($Name)[0]
+            if ($script:registry.ContainsKey($n)) { [pscustomobject]@{ $n = $script:registry[$n] } }
+        }
+        Mock Test-Path -ParameterFilter { $LiteralPath -like '*FVE' } { $true }
+        Mock New-Item {}
+        Mock New-ItemProperty { $script:registry[[string]@($Name)[0]] = $Value }
+        Mock Remove-ItemProperty { $script:registry.Remove([string]@($Name)[0]) }
+        Mock Get-BitLockerVolume { Volume }
+        Mock Add-BitLockerKeyProtector {
+            if ($RecoveryPasswordProtector) { $script:protectors['{eeee-new}'] = 'RecoveryPassword' }
+            if ($TpmProtector) { $script:protectors['{tpm-2}'] = 'Tpm' }
+        }
+        Mock Remove-BitLockerKeyProtector { if (-not $script:noRemove) { $script:protectors.Remove([string]$KeyProtectorId) } }
+        Mock Resume-BitLocker { $script:resumed++; $script:protection = 'On' }
+        Mock Invoke-WmManageBde { $script:bdeArgs = $Arguments; $script:bde.Out; $script:bde.Code }
+    }
+
+    It 'reads the drive: its protection, its recovery passwords in upper case, Windows Home' {
+        $v = Get-WmLostVolume
+        $v.protection | Should -Be 'on'
+        $v.home | Should -BeFalse
+        @($v.recovery_passwords) | Should -Be @('{AAAA-KEPT}', '{BBBB-OTHER}')
+        $script:protection = 'Off'
+        (Get-WmLostVolume).protection | Should -Be 'suspended'
+        $script:protectors = [ordered]@{}   # device encryption waiting for its activation
+        (Get-WmLostVolume).protection | Should -Be 'off'
+        $script:protectors = [ordered]@{ '{tpm-1}' = 'Tpm' }; $script:status = 'FullyDecrypted'
+        (Get-WmLostVolume).protection | Should -Be 'off'
+        $script:edition = 'CoreSingleLanguage'
+        (Get-WmLostVolume).home | Should -BeTrue
+        $script:protectors = [ordered]@{ '{ffff-one}' = 'RecoveryPassword' }
+        (ConvertTo-Json -InputObject (Get-WmLostVolume) -Compress) | Should -Match '"recovery_passwords":\["\{FFFF-ONE\}"\]'
+    }
+
+    It 'makes a recovery password: its id' {
+        Add-WmLostRecoveryPassword | Should -Be '{EEEE-NEW}'
+        Mock Add-BitLockerKeyProtector {}
+        { Add-WmLostRecoveryPassword } | Should -Throw '*the new recovery password isn''t found*'
+    }
+
+    It 'removes every recovery password but those kept, the external keys and the passwords; the TPM stays' {
+        Remove-WmLostProtectors -Keep @('{AAAA-KEPT}')
+        @($script:protectors.Keys) | Should -Be @('{tpm-1}', '{aaaa-kept}')
+        Should -Invoke Remove-BitLockerKeyProtector -Times 3 -Exactly
+    }
+
+    It 'removes nothing when a key to keep isn''t on the drive' {
+        { Remove-WmLostProtectors -Keep @('{9999-GONE}') } | Should -Throw '*aren''t on the drive*'
+        { Remove-WmLostProtectors -Keep @() } | Should -Throw '*aren''t on the drive*'
+        Should -Invoke Remove-BitLockerKeyProtector -Times 0 -Exactly
+    }
+
+    It 'says when a key is left after its removal' {
+        $script:noRemove = $true
+        { Remove-WmLostProtectors -Keep @('{AAAA-KEPT}') } | Should -Throw '*keys left after their removal*'
+    }
+
+    It 'sets the message, then forces the recovery, checking its exit code' {
+        Invoke-WmForceRecovery -Message 'Zadzwoń: +48 600 100 200 (ăâîșț)'
+        $script:registry['RecoveryKeyMessageSource'] | Should -Be 2
+        $script:registry['RecoveryKeyMessage'] | Should -Be 'Zadzwoń: +48 600 100 200 (ăâîșț)'
+        $script:bdeArgs | Should -Be @('-forcerecovery', 'C:')
+        $script:bde = @{ Code = -1; Out = 'BitLocker protection must be turned on to force a recovery' }
+        { Invoke-WmForceRecovery -Message '' } | Should -Throw '*exit code -1*must be turned on*'
+        $script:registry.ContainsKey('RecoveryKeyMessage') | Should -BeFalse
+    }
+
+    It 'unlocks for the found: the TPM back, protection on, the message removed' {
+        $script:protectors = [ordered]@{ '{aaaa-kept}' = 'RecoveryPassword' }; $script:protection = 'Off'
+        $script:registry = @{ RecoveryKeyMessageSource = 2; RecoveryKeyMessage = 'call us' }
+        Unlock-WmLostVolume
+        $script:protectors.Contains('{tpm-2}') | Should -BeTrue
+        $script:resumed | Should -Be 1
+        $script:registry.Count | Should -Be 0
+        # With its TPM and protection on already: nothing more
+        Unlock-WmLostVolume
+        Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly
+        $script:resumed | Should -Be 1
+    }
+}

@@ -31,10 +31,11 @@ type LostPart struct {
 	// Home: Windows Home by its inventory (no BitLocker lock: a shutdown at each start); NoBitLocker: its system
 	// drive's protection isn't on, by its inventory (a shutdown at each start; readable until a reset formats it)
 	Home, NoBitLocker bool
-	Addresses         []computers.Address // administrators only
-	Held              *statements.Held    // administrators only, while it is marked lost
-	Saved             string              // the start of its id, when a mark's draft was just made
-	Error             string              // a message key, when the form was refused
+	Addresses         []computers.Address  // administrators only
+	Held              *statements.Held     // administrators only, while it is marked lost
+	Step              *statements.MarkStep // the computer's last step report (nil: none)
+	Saved             string               // the start of its id, when a mark's draft was just made
+	Error             string               // a message key, when the form was refused
 }
 
 // lostPart is the section for the computer's page.
@@ -51,6 +52,9 @@ func (s *Server) lostPart(r *http.Request, ses auth.Session, companyID string, p
 		if m.Signer == "" { // a key the admin lists held here don't name: its id's start
 			p.Marks[i].Signer = "key " + m.SignedBy[:min(len(m.SignedBy), 16)]
 		}
+	}
+	if p.Step, err = statements.LastMarkStep(r.Context(), s.Store, ses.AccountID, companyID, pc.ID); err != nil {
+		return p, err
 	}
 	if len(p.Marks) > 0 && p.Marks[0].Type == verify.TypeLost {
 		p.Lost, p.Wipe = true, p.Marks[0].Action == verify.MarkWipe

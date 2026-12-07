@@ -107,7 +107,9 @@ party id no web page can claim.
   applied and the newest that names it; the secrets of the signed jobs it was given; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows
   Home or its system drive has no BitLocker protection (a shutdown at each start instead of the lock), and that a
-  locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it.
+  locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it,
+  and the page shows the last step the computer told (`POST /api/agent/v1/mark-step`: locking, locked, shutdown,
+  found, failed...; each in the audit log as `lost.step`).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
   ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers

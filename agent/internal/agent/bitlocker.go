@@ -73,6 +73,9 @@ func (a *Agent) shipBitLocker(ctx context.Context) {
 // noteBitLockerHeld takes a poll's ids of the keys the server holds (nil: not said): one the computer has that the
 // server lacks has them given again at the next round.
 func (a *Agent) noteBitLockerHeld(held []string) {
+	if held != nil {
+		a.bitlockerHeld = held
+	}
 	if held == nil || a.bitlockerGiven == nil || a.bitlockerRefused != nil && slices.Equal(a.bitlockerRead, a.bitlockerRefused) {
 		return // not said, none given yet, or a set the server won't take (given again only when it changes)
 	}

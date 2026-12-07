@@ -153,3 +153,61 @@ func TestMarks(t *testing.T) {
 		t.Fatalf("signed again: %v %v", got, err)
 	}
 }
+
+// A computer's step reports on its marks (v1.2, requirement 30): only a known step of one of its marks; the detail
+// made one line and cut; the newest shown; in the audit log.
+func TestMarkSteps(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	pc := strings.Repeat("a1", 32)
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC-01'), ($3, $2, '\x01', 'PC-02')`,
+			pc, e.company, strings.Repeat("b2", 32))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lost := e.mark(e.key, "lost", "lock", pc, time.Now())
+	if err := SubmitMark(ctx, e.s, e.admin, e.company, lost, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h := lost.Hash()
+	if st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc); st != nil || err != nil {
+		t.Fatalf("before any: %+v %v", st, err)
+	}
+	for name, c := range map[string]struct {
+		computer string
+		mark     [32]byte
+		step     string
+	}{"an unknown step": {pc, h, "exploded"}, "another computer's": {strings.Repeat("b2", 32), h, "locked"}, "no such mark": {pc, [32]byte{1}, "locked"}} {
+		if err := ReportMarkStep(ctx, e.s, e.company, c.computer, c.mark, c.step, "", time.Now()); !errors.Is(err, ErrMarkStep) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := ReportMarkStep(ctx, e.s, e.company, pc, h, "locking", "kept\n{A}\u202e"+strings.Repeat("x", MaxMarkDetail), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 { // the same step again: the row only
+		if err := ReportMarkStep(ctx, e.s, e.company, pc, h, "locked", "restarting", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc)
+	if err != nil || st == nil || st.Step != "locked" || st.Detail != "restarting" || st.Mark != hex.EncodeToString(h[:]) {
+		t.Fatalf("the last step: %+v %v", st, err)
+	}
+	recs, _ := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
+	var steps []string
+	for _, r := range recs {
+		if r.Entry.Action == "lost.step" {
+			d, _ := r.Entry.Details["detail"].(string)
+			steps = append(steps, r.Entry.Details["step"].(string))
+			if r.Entry.Actor != "computer:"+pc || strings.ContainsAny(d, "\n\u202e") || len([]rune(d)) > MaxMarkDetail {
+				t.Errorf("the entry: %+v", r.Entry)
+			}
+		}
+	}
+	if strings.Join(steps, " ") != "locking locked" {
+		t.Fatalf("the audit log: %v", steps)
+	}
+}

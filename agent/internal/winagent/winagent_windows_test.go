@@ -2,6 +2,7 @@ package winagent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -294,5 +295,17 @@ func TestNoticeChoice(t *testing.T) {
 	os.Remove(filepath.Join(n.Dir, "notice.json"))
 	if fresh := (&Notice{Dir: n.Dir}); !fresh.Alive() {
 		t.Fatal("none noted: taken to be there, as before")
+	}
+}
+
+// A lost computer's steps run as the agent runs them: the built-in script reads in Windows PowerShell 5.1, a call's
+// output comes back, and an error's message with it.
+func TestLostRunner(t *testing.T) {
+	out, err := runLost(context.Background(), "[Console]::Out.Write((Get-Command Get-WmLostVolume).Name + ' ' + (Get-Command Unlock-WmLostVolume).Name)")
+	if err != nil || out != "Get-WmLostVolume Unlock-WmLostVolume" {
+		t.Fatalf("the script: %q %v", out, err)
+	}
+	if _, err := runLost(context.Background(), "throw 'the step failed (the test''s)'"); err == nil || !strings.Contains(err.Error(), "the step failed (the test's)") {
+		t.Fatalf("an error: %v", err)
 	}
 }

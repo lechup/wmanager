@@ -333,6 +333,8 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	}
 	a.Runner = &JobRunner{Dir: a.Dir}   // the signed jobs
 	a.ReadBitLocker = ReadBitLockerKeys // the recovery keys of its fixed drives, given the server (v1.2)
+	a.Lost = LostSteps{}                // a lost computer's lock, found (v1.2): marks asked for, acted on
+	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
 	if a.SelfHash, err = SelfHash(); err != nil {
