@@ -141,10 +141,18 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 }
 
 // HeldBitLockerKeys are the ids of the recovery keys the server holds of a computer, sorted: the poll tells the
-// computer, which gives them again when one it has is missing (after a backup was restored).
+// computer, which gives them again when one it has is missing (after a backup was restored). Nil for a computer
+// marked to be wiped (v1.2, requirement 30): its keys aren't asked for.
 func HeldBitLockerKeys(ctx context.Context, s *store.Store, computerID string) ([]string, error) {
 	ids := []string{}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// None asked for from a computer marked to be wiped (nil: not said), which would otherwise send them at each
+		// round, refused (ErrWiped)
+		var lost string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(lost, '') FROM computers WHERE id = $1`, computerID).Scan(&lost); err == nil && lost == "wipe" {
+			ids = nil
+			return nil
+		}
 		rows, err := tx.Query(ctx, `SELECT protector FROM bitlocker_keys WHERE computer_id = $1 ORDER BY protector`, computerID)
 		if err != nil {
 			return err

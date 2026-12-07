@@ -6,6 +6,11 @@
 -- +goose Up
 -- The newest mark's action while it is a lost one (an ended one too: a found ends it), NULL otherwise
 ALTER TABLE computers ADD COLUMN lost text CHECK (lost IN ('lock', 'wipe'));
+-- From the marks kept already (00026), and a wipe's keys deleted, as SubmitMark does from now on
+UPDATE computers c SET lost = m.action
+FROM (SELECT DISTINCT ON (computer_id) computer_id, type, action FROM computer_marks ORDER BY computer_id, signed_at DESC) m
+WHERE m.computer_id = c.id AND m.type = 'lost';
+DELETE FROM bitlocker_keys k USING computers c WHERE k.computer_id = c.id AND c.lost = 'wipe';
 
 CREATE TABLE computer_addresses (
     seq           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

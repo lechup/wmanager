@@ -262,9 +262,24 @@ func TestLostCutOff(t *testing.T) {
 	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); !errors.Is(err, servertest.ErrWiped) {
 		t.Errorf("wiped: its keys taken: %v", err)
 	}
+	// Not asked for: the poll leaves the keys held out (none would be said otherwise, and the agent would send them)
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, -1, -1, -1, nil)
-	if err != nil || n.BitLockerHeld == nil || len(n.BitLockerHeld) != 0 {
+	if err != nil || n.BitLockerHeld != nil {
 		t.Errorf("wiped: the keys held: %v %v", n.BitLockerHeld, err)
+	}
+	// The isolation's script only while its groups have the computer
+	raw2, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 2, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files:   map[string]string{"groups/office/scripts/10-hello.ps1": group, "actions/isolate.ps1": isolate, "actions/restart.ps1": restart},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{"Wifi": verify.SecretHash(acme.chainID, "Wifi", salt, []byte("wifi-pw"))},
+		Actions: []verify.Action{{Name: "isolate", Script: "actions/isolate.ps1", Groups: []string{"finance"}, RunAs: "system", PerHour: 4, Limit: 900},
+			{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"}, RunAs: "system", PerHour: 4, Limit: 120}}})
+	st2, _ := acme.key.SignStatement(raw2, softkey.Options{})
+	srv.SubmitStateSecrets(acme.admin, acme.id, st2, []servertest.Secret{{Name: "Wifi", Salt: salt, Value: []byte("wifi-pw")}})
+	if got := fetch(isolate); got != http.StatusNotFound {
+		t.Errorf("lost: the isolation's script, not for its groups: %d", got)
 	}
 
 	// Found: all of it again; the addresses' log ended
@@ -278,6 +293,15 @@ func TestLostCutOff(t *testing.T) {
 	}
 	if n := secrets(); n != 1 {
 		t.Errorf("found: %d secrets", n)
+	}
+	if n := poll(); len(n.Jobs) != 1 || len(n.Actions) != 1 || n.Actions[0].ID != waiting {
+		t.Errorf("found: the jobs %d, the actions %+v", len(n.Jobs), n.Actions)
+	}
+	if err := a.Client.StartRunOf(ctx, client.Jobs, jobID); err != nil {
+		t.Errorf("found: the job's run didn't start: %v", err)
+	}
+	if held, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil || len(held) != 1 {
+		t.Errorf("found: its keys: %v %v", held, err)
 	}
 	if as := srv.Addresses(acme.admin, acme.id, pc); len(as) != 1 || as[0].Ended == nil {
 		t.Fatalf("found: the addresses: %+v", as)

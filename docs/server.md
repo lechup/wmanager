@@ -93,11 +93,14 @@ party id no web page can claim.
   company's audit log (`lost.signed`, `found.signed`). While a computer's newest mark is a `lost` (an ended one too:
   only a `found` ends it) the server **cuts it off**: it gives it no file of the state but the `isolate` action's
   script, no secret's value (an empty list), no job (waiting runs aren't handed, nor started), and of the actions
-  approved in advance only `isolate` (the panel starts no other there); it still gives it admin lists, states, marks,
-  the release's files and the keys' endpoint. A `lost` that wipes deletes the computer's recovery keys at once (in
-  the audit entry: `keys_deleted`), and the server takes none of it after (409) until a `found`. The public address
-  of each request of a computer marked lost is kept (`computer_addresses`: each change of address with its first and
-  last time), seen by the company's administrators only, until 90 days after its `found` or its removal.
+  approved in advance only `isolate` (the panel starts no other there, nor one for several computers with a lost one
+  among them); it still gives it admin lists, states, marks, the release's files and the keys' endpoint. The isolation
+  runs with the script the computer applied: one changed, or a group given it, after the mark isn't applied while the
+  computer is cut off. A `lost` that wipes deletes the computer's recovery keys at once (in the audit entry:
+  `keys_deleted`), and the server neither asks for nor takes any of it (409) while its newest mark is that wipe. The
+  public address of each request of a computer marked lost is kept (`computer_addresses`: each change of address with
+  its first and last time), seen by the company's administrators only, until 90 days after its `found` or its removal
+  (removed with the alerts' evaluation).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
   ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers

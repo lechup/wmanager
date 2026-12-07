@@ -3,6 +3,7 @@ package computers_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,12 +67,37 @@ func TestAddresses(t *testing.T) {
 	if _, err := computers.Addresses(ctx, s, person, acme, pc, t0); err == nil {
 		t.Fatal("a person sees them")
 	}
-	// Removed: ended, still seen, by the company's addresses too; gone 90 days after
+	var seen int
+	if err := s.Tx(ctx, store.Who{Account: person}, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM computer_addresses`).Scan(&seen)
+	}); err != nil || seen != 0 {
+		t.Fatalf("a person's transaction reads %d: %v", seen, err)
+	}
+	// Its requests at once, from a new address: one row
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := computers.NoteAddress(ctx, s, c, "192.0.2.9", t0.Add(6*time.Minute)); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if as, _ := computers.Addresses(ctx, s, admin, acme, pc, t0); len(as) != 4 || as[0].Address != "192.0.2.9" {
+		t.Fatalf("at once: %+v", as)
+	}
+	// Removed: ended, still seen, by the company's addresses too; a request looked up before it leaves no row open;
+	// gone 90 days after
 	if err := computers.Remove(ctx, s, admin, acme, pc); err != nil {
 		t.Fatal(err)
 	}
+	if err := computers.NoteAddress(ctx, s, c, "198.51.100.8", t0.Add(7*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	as, err = computers.Addresses(ctx, s, admin, acme, "", time.Now())
-	if err != nil || len(as) != 3 || as[0].Ended == nil || as[2].Ended == nil {
+	if err != nil || len(as) != 4 || as[0].Ended == nil || as[3].Ended == nil {
 		t.Fatalf("after its removal: %+v %v", as, err)
 	}
 	later := time.Now().Add(computers.AddressKeep + time.Hour)

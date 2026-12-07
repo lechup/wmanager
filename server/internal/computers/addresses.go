@@ -32,16 +32,27 @@ type Address struct {
 }
 
 // NoteAddress keeps the address a computer marked lost contacts the server from: a change of address (or a first one)
-// is a new row, the same one its last time (at most every AddressEvery). The rows past AddressKeep are removed.
+// is a new row, the same one its last time (at most every AddressEvery). The rows past AddressKeep are removed. It
+// goes by the computer's row, locked and read again: a found or a removal committed since its request was looked
+// up leaves no row open (they lock it too), and its requests at once make one row. A computer that changes between
+// two addresses (IPv4 and IPv6) makes a row at each change.
 func NoteAddress(ctx context.Context, s *store.Store, c Computer, addr string, now time.Time) error {
 	if addr == "" {
 		return nil
 	}
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var lost bool
+		err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE id = $1 FOR NO KEY UPDATE`, c.ID).Scan(&lost)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !lost) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		var seq int64
 		var last string
 		var lastSeen time.Time
-		err := tx.QueryRow(ctx, `SELECT seq, address, last_seen FROM computer_addresses WHERE computer_id = $1 AND ended_at IS NULL
+		err = tx.QueryRow(ctx, `SELECT seq, address, last_seen FROM computer_addresses WHERE computer_id = $1 AND ended_at IS NULL
 		                         ORDER BY seq DESC LIMIT 1`, c.ID).Scan(&seq, &last, &lastSeen)
 		switch {
 		case err == nil && last == addr:

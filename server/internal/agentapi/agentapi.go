@@ -586,7 +586,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		if bitlocker {
 			if held, err := inventory.HeldBitLockerKeys(r.Context(), a.Store, c.ID); err != nil {
 				a.Log.Error("agent api: a computer's recovery keys", "err", err) // not known: not said
-			} else {
+			} else if held != nil { // nil: a computer marked to be wiped, whose keys aren't asked for
 				n.BitLockerHeld = append([]string{}, held...) // none is said too
 			}
 		}
