@@ -285,48 +285,7 @@ func ComputerSecrets(ctx context.Context, s *store.Store, companyID, computerID 
 		return nil, err
 	}
 	view := st.ViewOf(computerID)
-	files := st.FilesOf(view)
-	var hashes [][]byte
-	for p, h := range files {
-		if b, err := hex.DecodeString(h); err == nil && library.KindOf(p) != "" {
-			hashes = append(hashes, b)
-		}
-	}
-	declared := map[string]bool{} // by the state's name
-	byName := func(n string) (string, bool) {
-		for k := range st.Secrets {
-			if strings.EqualFold(k, n) {
-				return k, true
-			}
-		}
-		return "", false
-	}
-	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT content FROM files WHERE company_id = $1 AND hash = ANY($2)`, companyID, hashes)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var content []byte
-			if err := rows.Scan(&content); err != nil {
-				return err
-			}
-			if !utf8.Valid(content) {
-				continue // the payload doesn't read one as text either
-			}
-			names, err := scriptlines.Secrets(strings.ReplaceAll(strings.TrimPrefix(string(content), "\ufeff"), "\r\n", "\n"))
-			if err != nil {
-				continue // nor runs one whose comment lines it can't read
-			}
-			for _, n := range names {
-				if k, ok := byName(n); ok {
-					declared[k] = true
-				}
-			}
-		}
-		return rows.Err()
-	})
+	declared, err := declaredSecrets(ctx, s, companyID, st, view)
 	if err != nil {
 		return nil, err
 	}
@@ -358,6 +317,54 @@ func ComputerSecrets(ctx context.Context, s *store.Store, companyID, computerID 
 		return nil
 	})
 	return out, err
+}
+
+// declaredSecrets are the secrets the scripts of a computer's view declare (# wmanager-secrets), by the state's names
+// of them (regardless of case, as the payload takes them).
+func declaredSecrets(ctx context.Context, s *store.Store, companyID string, st *verify.State, view verify.View) (map[string]bool, error) {
+	files := st.FilesOf(view)
+	var hashes [][]byte
+	for p, h := range files {
+		if b, err := hex.DecodeString(h); err == nil && library.KindOf(p) != "" {
+			hashes = append(hashes, b)
+		}
+	}
+	declared := map[string]bool{} // by the state's name
+	byName := func(n string) (string, bool) {
+		for k := range st.Secrets {
+			if strings.EqualFold(k, n) {
+				return k, true
+			}
+		}
+		return "", false
+	}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT content FROM files WHERE company_id = $1 AND hash = ANY($2)`, companyID, hashes)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var content []byte
+			if err := rows.Scan(&content); err != nil {
+				return err
+			}
+			if !utf8.Valid(content) {
+				continue // the payload doesn't read one as text either
+			}
+			names, err := scriptlines.Secrets(strings.ReplaceAll(strings.TrimPrefix(string(content), "\ufeff"), "\r\n", "\n"))
+			if err != nil {
+				continue // nor runs one whose comment lines it can't read
+			}
+			for _, n := range names {
+				if k, ok := byName(n); ok {
+					declared[k] = true
+				}
+			}
+		}
+		return rows.Err()
+	})
+	return declared, err
 }
 
 // The states parsed for ComputerFile, by the hash of what was kept: a few, the newest of each company asking.

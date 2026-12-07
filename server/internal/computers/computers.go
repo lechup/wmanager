@@ -225,6 +225,8 @@ type Computer struct {
 	// Lost is its newest mark's action while that is a lost one ("lock", "wipe"; an ended one too, as a found ends
 	// it), "" otherwise: the server cuts it off (v1.2, requirement 30)
 	Lost string
+	// TakesMarks: its agent asks for its marks at its poll (v1.2): one older acts on a mark once it updates
+	TakesMarks bool
 }
 
 // TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.StateLevel): the
@@ -378,8 +380,9 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	var spki []byte
 	var last *time.Time
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact, coalesce(lost, '') FROM computers WHERE id = $1`, id).
-			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost)
+		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact, coalesce(lost, ''), takes_marks
+		                         FROM computers WHERE id = $1`, id).
+			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoComputer
 		}
@@ -395,6 +398,14 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 		c.LastContact = *last
 	}
 	return c, nil
+}
+
+// SetTakesMarks writes whether the computer's agent asks for its marks (only called when that changed).
+func SetTakesMarks(ctx context.Context, s *store.Store, id string, takes bool) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET takes_marks = $2 WHERE id = $1`, id, takes)
+		return err
+	})
 }
 
 // ContactEvery is how often a computer's last contact is written down: not at each request.
@@ -517,8 +528,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, company_id, name, enrolled_at, last_contact, held_admins, held_serial,
-		                                   applied_admins, applied_serial, held_proven, state_level FROM computers
-		                            WHERE company_id = $1 ORDER BY name, id`, companyID)
+		                                   applied_admins, applied_serial, held_proven, state_level, coalesce(lost, ''), takes_marks
+		                            FROM computers WHERE company_id = $1 ORDER BY name, id`, companyID)
 		if err != nil {
 			return err
 		}
@@ -526,7 +537,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			var c Computer
 			var last *time.Time
 			err := r.Scan(&c.ID, &c.Company, &c.Name, &c.EnrolledAt, &last, &c.Held.Admins, &c.Held.Serial,
-				&c.Applied.Admins, &c.Applied.Serial, &c.Proven, &c.StateLevel)
+				&c.Applied.Admins, &c.Applied.Serial, &c.Proven, &c.StateLevel, &c.Lost, &c.TakesMarks)
 			if last != nil {
 				c.LastContact = *last
 			}

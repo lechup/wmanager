@@ -176,6 +176,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/computer/{computer}", s.full(s.computerPage))
 	mux.HandleFunc("POST /c/{company}/computer/{computer}/bitlocker-key", s.full(s.showKey))
 	mux.HandleFunc("POST /c/{company}/computer/{computer}/bitlocker-change", s.full(s.keyChange))
+	mux.HandleFunc("POST /c/{company}/computer/{computer}/lost", s.full(s.markLost))
+	mux.HandleFunc("POST /c/{company}/computer/{computer}/found", s.full(s.markFound))
 	mux.HandleFunc("GET /c/{company}/inventory", s.full(s.inventoryPage))
 	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
 	mux.HandleFunc("GET /c/{company}/actions", s.full(s.actionRunsPage))

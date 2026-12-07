@@ -343,6 +343,16 @@ func (s *Server) AddressesOf(account, company, computer string) ([]computers.Add
 	return computers.Addresses(context.Background(), s.Store, account, company, computer, s.Now())
 }
 
+// TakesMarks says whether the server notes the computer's agent asks for its marks (the poll's mark_after).
+func (s *Server) TakesMarks(id string) bool {
+	s.t.Helper()
+	c, err := computers.Lookup(context.Background(), s.Store, id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return c.TakesMarks
+}
+
 // ErrWiped is the keys of a computer marked to be wiped, which the server refuses.
 var ErrWiped = inventory.ErrWiped
 

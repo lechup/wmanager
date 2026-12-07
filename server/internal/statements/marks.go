@@ -45,6 +45,8 @@ type Mark struct {
 	Message    string
 	SignedAt   time.Time
 	SignedBy   string // the key's id
+	Signer     string // its administrator's name in the admin list the mark names ("" when not known)
+	Admins     int64  // that list's sequence
 	ReceivedAt time.Time
 	Signed     verify.Signed
 	// Ended: it no longer checks against the company's admin lists (a list without its key): not handed to the
@@ -154,6 +156,18 @@ func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string
 	})
 }
 
+// signerIn is the name an admin list gives a key's administrator.
+func signerIn(l *verify.Admins, key string) string {
+	for _, ad := range l.Administrators {
+		for _, k := range ad.Keys {
+			if k.ID == key {
+				return ad.Name
+			}
+		}
+	}
+	return ""
+}
+
 // NewestMark is the computer's newest mark when it was signed after the time given (of the newest the computer
 // received; zero: none) and still checks against the company's admin lists, for its poll; nil otherwise. An ended
 // one isn't handed (the agent would refuse it at each poll, which would answer at once), nor an older one in its
@@ -209,8 +223,8 @@ func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID
 			if err := json.Unmarshal(raw, &m.Signed); err != nil {
 				return m, err
 			}
-			if pm, err := verify.ParseMark(m.Signed.Statement); err == nil {
-				m.Message = pm.Message
+			if pm, err := verify.ParseMark(m.Signed.Statement); err == nil { // checked when it was kept
+				m.Message, m.Admins = pm.Message, pm.Admins
 			}
 			return m, nil
 		})
@@ -224,6 +238,9 @@ func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID
 		for i := range out {
 			_, err := ch.VerifyMark(out[i].Signed)
 			out[i].Ended = ch == nil || err != nil
+			if ch != nil && out[i].Admins >= 1 && out[i].Admins <= int64(len(ch.Lists)) {
+				out[i].Signer = signerIn(ch.Lists[out[i].Admins-1], out[i].SignedBy)
+			}
 		}
 		return nil
 	})

@@ -9,6 +9,39 @@
 {{if .Alerts}}<h2>{{t "alerts.title"}}</h2>
 <ul>{{range .Alerts}}<li><span class="error">{{template "alert" .}}</span> <span class="muted">({{t "alerts.since"}} {{time .StartedAt}})</span></li>{{end}}</ul>
 <p><a href="/c/{{.Company.ID}}/alerts">{{t "alerts.all"}}</a></p>{{end}}
+<h2 id="lost">{{t "lost.title"}}</h2>
+{{with .Lost}}
+{{if .Saved}}<p class="ok" role="status">{{t "lost.saved" $.Data.Company.Name .Saved}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Marks}}<ul>{{range $i, $m := .Marks}}{{if lt $i 5}}<li>{{if eq .Type "found"}}{{t "lost.isfound"}}{{else}}{{t (print "lost.is" .Action)}}{{end}}: {{t "lost.signedby" (time .SignedAt) .Signer}}{{if .Ended}} <span class="error">{{t "lost.ended"}}</span>{{end}}{{if .Message}}<br><span class="muted">{{t "lost.message"}}</span> {{.Message}}{{end}}</li>{{end}}{{end}}</ul>
+{{else}}<p class="muted">{{t "lost.none"}}</p>{{end}}
+{{if .Lost}}{{if .AgentOld}}<p class="error">{{t "lost.agentold"}}</p>{{end}}
+{{if .Wipe}}<p>{{t "lost.wiped"}}</p>{{else if .Home}}<p class="error">{{t "lost.homelock"}}</p>{{else if .NoBitLocker}}<p class="error">{{t "lost.nobitlocker"}}</p>{{end}}
+<p class="muted">{{t "lost.cutoff"}}</p>{{end}}
+{{if eq $.Data.Company.Role "admin"}}
+{{if not .Wipe}}<form method="post" action="/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}/lost">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>{{t "lost.mark"}}</legend>
+  <p class="muted">{{t "lost.warn"}}</p>
+  <label><input type="radio" name="action" value="lock" checked> {{t "lost.lock"}}</label>{{if .Home}} <span class="muted">{{t "lost.homehint"}}</span>{{else if .NoBitLocker}} <span class="muted">{{t "lost.nobitlockerhint"}}</span>{{end}}<br>
+  <label><input type="radio" name="action" value="wipe"> {{t "lost.wipe"}}</label>{{if .Home}} <span class="muted">{{t "lost.homewipe"}}</span>{{else if .NoBitLocker}} <span class="muted">{{t "lost.readable"}}</span>{{end}}<br>
+  <label>{{t "lost.messagefield"}} <input type="text" name="message" maxlength="300" size="60"></label>
+  <button type="submit">{{t "lost.prepare"}}</button></fieldset>
+</form>{{end}}
+{{if .Lost}}<form method="post" action="/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}/found" class="inline">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{t "lost.markfound"}}</button></form>
+<p class="muted">{{t "lost.foundhow"}}</p>{{end}}
+{{if .Addresses}}<h3>{{t "lost.addresses"}}</h3>
+<table>
+  <thead><tr><th>{{t "lost.address"}}</th><th>{{t "lost.first"}}</th><th>{{t "lost.last"}}</th></tr></thead>
+  <tbody>{{range .Addresses}}<tr><td><code>{{.Address}}</code></td><td>{{time .FirstSeen}}</td><td>{{time .LastSeen}}</td></tr>{{end}}</tbody>
+</table>
+<p class="muted">{{t "lost.addresseswho"}}</p>{{end}}
+{{with .Held}}<h3>{{t "lost.held"}}</h3>
+<p class="muted">{{t "lost.heldwhy"}}</p>
+<ul>{{if .Secrets}}<li>{{t "lost.heldsecrets"}} {{join .Secrets}}</li>{{end}}{{if .Sources}}<li>{{t "lost.heldsources"}} {{join .Sources}}</li>{{end}}{{if .JobSecrets}}<li>{{t "lost.heldjobs"}} {{join .JobSecrets}}</li>{{end}}{{if .Pfx}}<li>{{t "lost.heldpfx"}} {{join .Pfx}}</li>{{end}}{{if .Tunnels}}<li>{{t "lost.heldtunnels"}} {{join .Tunnels}}</li>{{end}}{{if not (or .Secrets .Sources .JobSecrets .Pfx .Tunnels)}}<li class="muted">{{t "lost.heldnone"}}</li>{{end}}</ul>{{end}}
+{{end}}
+{{end}}
 <h2>{{t "keys.title"}}</h2>
 {{if .Keys}}<table>
   <thead><tr><th>{{t "keys.drive"}}</th><th>{{t "keys.id"}}</th><th>{{t "keys.given"}}</th>{{if eq .Company.Role "admin"}}<th></th>{{end}}</tr></thead>

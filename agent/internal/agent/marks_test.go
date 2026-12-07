@@ -56,8 +56,14 @@ func TestMarksThroughThePoll(t *testing.T) {
 		return n.Mark
 	}
 	zero := time.Time{}
+	if srv.TakesMarks(pc) {
+		t.Fatal("takes marks before it asked")
+	}
 	if m := poll(&zero); m != nil {
 		t.Fatalf("a mark before any: %v", m)
+	}
+	if !srv.TakesMarks(pc) {
+		t.Fatal("an agent asking for marks isn't noted")
 	}
 	t0 := srv.Now()
 	lost := acme.mark(t, verify.TypeLost, verify.MarkLock, pc, t0)
@@ -68,8 +74,8 @@ func TestMarksThroughThePoll(t *testing.T) {
 	if m := poll(&zero); m == nil || m.Hash() != lost.Hash() || time.Since(start) > servertest.PollFor/2 {
 		t.Fatalf("the lost, at once: %v", m)
 	}
-	if m := poll(nil); m != nil {
-		t.Fatal("a mark to an agent that doesn't ask")
+	if m := poll(nil); m != nil || srv.TakesMarks(pc) {
+		t.Fatal("a mark to an agent that doesn't ask, or one put back before v1.2 still noted")
 	}
 	held := t0.Truncate(time.Second)
 	if m := poll(&held); m != nil {
