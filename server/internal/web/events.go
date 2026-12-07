@@ -86,19 +86,28 @@ func (s *Server) eventsPage(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	if !slices.Contains(EventKinds, p.Kind) {
 		p.Kind = ""
 	}
+	// The computers the person may see the data of, as they are now: a person's scope comes from the newest signed
+	// state, which keeps a removed computer until the next; an administrator's are all (nil), removed ones' too
 	names := map[string]string{}
+	var scope []string
+	if !sc.All {
+		scope = []string{}
+	}
 	for _, pc := range list {
 		if sc.May(statements.RightData, pc.ID) {
 			p.Computers = append(p.Computers, pc)
 			names[pc.ID] = pc.Name
+			if !sc.All {
+				scope = append(scope, pc.ID)
+			}
 		}
 	}
 	slices.SortFunc(p.Computers, func(a, b computers.Computer) int { return cmp.Compare(a.Name, b.Name) })
-	if p.Computer != "" && !sc.May(statements.RightData, p.Computer) {
+	if _, ok := names[p.Computer]; p.Computer != "" && !ok { // one of those listed to choose
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	f := events.Filter{Computers: sc.Computers(statements.RightData), Computer: p.Computer, Kind: p.Kind, Limit: EventsShown + 1}
+	f := events.Filter{Computers: scope, Computer: p.Computer, Kind: p.Kind, Limit: EventsShown + 1}
 	if before := q.Get("before"); before != "" {
 		at, err1 := time.Parse(time.RFC3339Nano, before)
 		seq, err2 := strconv.ParseInt(q.Get("seq"), 10, 64)
@@ -117,18 +126,18 @@ func (s *Server) eventsPage(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		last := p.Events[len(p.Events)-1]
 		p.OlderAt, p.OlderSeq = last.At.UTC().Format(time.RFC3339Nano), last.Seq
 	}
-	if p.Losses, err = s.eventLosses(r, ses, c.ID, sc, p.Computer, names); err != nil {
+	if p.Losses, err = s.eventLosses(r, ses, c.ID, scope, p.Computer, names); err != nil {
 		s.internal(w, r, err)
 		return
 	}
 	s.render(w, r, http.StatusOK, "events", &ses, Page{Data: p})
 }
 
-// eventLosses are the company's events not kept and stretches lost within LossesShown, of the computers the scope
-// has the data of, or of one: the newest first.
-func (s *Server) eventLosses(r *http.Request, ses auth.Session, companyID string, sc statements.Scope, computer string,
+// eventLosses are the company's events not kept and stretches lost within LossesShown, of the computers listed (nil:
+// all), or of one: the newest first.
+func (s *Server) eventLosses(r *http.Request, ses auth.Session, companyID string, scope []string, computer string,
 	names map[string]string) ([]EventLoss, error) {
-	drops, gaps, err := events.Losses(r.Context(), s.Store, ses.AccountID, companyID, sc.Computers(statements.RightData), computer,
+	drops, gaps, err := events.Losses(r.Context(), s.Store, ses.AccountID, companyID, scope, computer,
 		s.Auth.Now().Add(-LossesShown))
 	if err != nil {
 		return nil, err
@@ -166,9 +175,16 @@ func EventText(lang string, e events.Stored) string {
 		if strings.HasPrefix(how, "events.") {
 			how = translate(lang, "events.logon", f["logon_type"])
 		}
-		why := translate(lang, "events.reason."+strings.ToLower(f["sub_status"]))
-		if strings.HasPrefix(why, "events.") {
-			why = cmp.Or(f["sub_status"], f["status"])
+		// The reason: its sub-status's, else its status's (a lockout's sub-status is 0x0), named when known
+		why := ""
+		for _, code := range []string{f["sub_status"], f["status"]} {
+			if code = strings.ToLower(code); code == "" || code == "0x0" {
+				continue
+			}
+			if why = translate(lang, "events.reason."+code); strings.HasPrefix(why, "events.") {
+				why = code
+			}
+			break
 		}
 		if f["address"] == "" || f["address"] == "-" { // at the computer itself
 			return translate(lang, "events.signinhere", f["account"], how, why)
@@ -184,8 +200,10 @@ func EventText(lang string, e events.Stored) string {
 			return translate(lang, "events.usbout", drive, f["serial"])
 		}
 		size := f["size"]
-		if n, err := strconv.ParseFloat(size, 64); err == nil && n > 0 {
+		if n, err := strconv.ParseFloat(size, 64); err == nil && n >= 1e9 {
 			size = strconv.FormatFloat(n/1e9, 'f', 1, 64) + " GB"
+		} else if err == nil && n > 0 {
+			size = strconv.FormatFloat(n/1e6, 'f', 0, 64) + " MB"
 		}
 		return translate(lang, "events.usb", drive, f["serial"], size)
 	}

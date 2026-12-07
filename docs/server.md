@@ -196,7 +196,8 @@ the ZIP, the agent, `SHA256SUMS`, its signature, the certificate).
 A company's administrators may do everything in it. A person (a member who isn't one) gets, from an administrator on
 the company's page ("Rights in the panel", decided 2026-12-01, requirement 24), the rights only the server checks:
 
-- **data**: seeing the computers of their units, their inventory, and the jobs' and actions' runs on them;
+- **data**: seeing the computers of their units, their inventory, the jobs' and actions' runs on them, and their
+  security events (v1.2);
 - **actions**: starting the actions approved in advance on the computers of their units (the computers still check
   the action's own limits; the diagnostics bundle is downloaded by administrators only).
 

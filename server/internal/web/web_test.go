@@ -5033,6 +5033,8 @@ func TestEventsPage(t *testing.T) {
 			{pcs[0], "OFFICE-01", "signin_failed", "Security", 4625, `{"account":"(not an account)","logon_type":"3","address":"10.0.0.7","sub_status":"0xC0000064"}`},
 			{pcs[1], "OFFICE-02", "usb", "Microsoft-Windows-Partition/Diagnostic", 1006, `{"maker":"Kingston","model":"DT","serial":"1234","size":"15502147584"}`},
 			{gone, "OLD-PC", "service", "System", 7045, `{"name":"Evil","program":"C:\\evil.exe","account":"LocalSystem"}`},
+			{pcs[0], "OFFICE-01", "signin_failed", "Security", 4625, `{"account":"OFFICE-01\\bob","logon_type":"2","status":"0xC0000234","sub_status":"0x0"}`},
+			{pcs[1], "OFFICE-02", "usb", "Microsoft-Windows-Partition/Diagnostic", 1006, `{"maker":"","model":"Tiny","serial":"9","size":"32000000"}`},
 		} {
 			if _, err := tx.Exec(ctx, `INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at)
 			                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, acme, ev.pc, ev.name, ev.kind, at.Add(time.Duration(i)*time.Minute),
@@ -5061,6 +5063,7 @@ func TestEventsPage(t *testing.T) {
 		"OFFICE-01\\anna added to the local Administrators (account OFFICE-01\\tester)",
 		"Failed sign-in as (not an account), over the network, from 10.0.0.7: no such account",
 		"A USB drive plugged in: Kingston DT, serial 1234, 15.5 GB",
+		"Failed sign-in as OFFICE-01\\bob, at the computer: the account locked out", "A USB drive plugged in: Tiny, serial 9, 32 MB",
 		"A new service Evil: C:\\evil.exe, as LocalSystem", "OLD-PC",
 		"Failed sign-in: 40 (over the computer's limit an hour, or unreadable)",
 		"records 100 to 900 of the log Security lost", "the log System was made anew: its records from 51 on",
@@ -5107,6 +5110,21 @@ func TestEventsPage(t *testing.T) {
 	if code, _ := person.get("/c/" + acme + "/events?computer=" + pcs[0]); code != http.StatusNotFound {
 		t.Fatalf("another computer's: %d", code)
 	}
+	// OFFICE-02 removed (the signed state keeps it until the next): the person sees its events no more; an
+	// administrator does, under its name
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/computer-remove", url.Values{"computer": {pcs[1]}}); code != http.StatusOK {
+		t.Fatalf("removing: %d", code)
+	}
+	if _, body := person.get("/c/" + acme + "/events"); strings.Contains(body, "Kingston") || strings.Contains(body, "records 100 to 900") {
+		t.Fatalf("a removed computer's, to a person: %.4000s", body)
+	}
+	if code, _ := person.get("/c/" + acme + "/events?computer=" + pcs[1]); code != http.StatusNotFound {
+		t.Fatalf("a removed computer's chosen, by a person: %d", code)
+	}
+	if _, body := owner.get("/c/" + acme + "/events?kind=usb"); !strings.Contains(body, "Kingston") || !strings.Contains(body, "OFFICE-02") {
+		t.Fatalf("a removed computer's, to an administrator: %.4000s", body)
+	}
 
 	// Page by page: EventsShown, then the older ones
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -5124,7 +5142,7 @@ func TestEventsPage(t *testing.T) {
 	}
 	next := html.UnescapeString(owner.last[i : i+strings.Index(owner.last[i:], `"`)])
 	owner.get("/c/" + acme + next)
-	if n := strings.Count(owner.last, "Failed sign-in as"); n != 6 || strings.Contains(owner.last, "Older events") {
+	if n := strings.Count(owner.last, "Failed sign-in as"); n != 7 || strings.Contains(owner.last, "Older events") {
 		t.Fatalf("the next page: %d %.3000s", n, owner.last)
 	}
 	if code, _ := owner.get("/c/" + acme + "/events?before=yesterday&seq=1"); code != http.StatusBadRequest {

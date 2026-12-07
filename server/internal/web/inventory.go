@@ -175,7 +175,7 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.internal(w, r, err)
 		return
 	}
-	if p.Losses, err = s.eventLosses(r, ses, c.ID, sc, p.Computer.ID, map[string]string{p.Computer.ID: p.Computer.Name}); err != nil {
+	if p.Losses, err = s.eventLosses(r, ses, c.ID, []string{p.Computer.ID}, p.Computer.ID, map[string]string{p.Computer.ID: p.Computer.Name}); err != nil {
 		s.internal(w, r, err)
 		return
 	}
