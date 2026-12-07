@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -211,11 +212,19 @@ func object(raw []byte) map[string]any {
 // computers.AddressKeep.
 func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 	var companies []string
-	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		// The lost computers' addresses past their time go too, whether or not any is written (v1.2, requirement 30)
+	// The lost computers' addresses past their time go too, whether or not any is written (v1.2, requirement 30), and
+	// the security events past theirs (requirement 29): in a transaction of their own, whose failure is said and
+	// stops no alert
+	var pruned error
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
 			return err
 		}
+		return events.Prune(ctx, tx, now)
+	}); err != nil {
+		pruned = fmt.Errorf("pruning the addresses and events kept past their time: %w", err)
+	}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
 		if err != nil {
 			return err
@@ -226,7 +235,7 @@ func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
+	errs := []error{pruned}
 	for _, c := range companies {
 		if err := EvaluateCompany(ctx, s, c, now); err != nil {
 			errs = append(errs, fmt.Errorf("alerts of the company %s: %w", c, err))

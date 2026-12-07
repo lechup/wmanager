@@ -62,7 +62,7 @@ func TestMonitorRole(t *testing.T) {
 	}
 	for _, q := range []string{`SELECT public_key FROM computers`, `SELECT last_address FROM computers`, `SELECT * FROM accounts`,
 		`SELECT * FROM audit_log`, `SELECT * FROM secrets`, `SELECT * FROM enrollment_tokens`, `SELECT * FROM bitlocker_keys`,
-		`SELECT * FROM bitlocker_passwords`, `SELECT * FROM computer_marks`, `SELECT * FROM computer_addresses`, `UPDATE computers SET name = 'x'`} {
+		`SELECT * FROM bitlocker_passwords`, `SELECT * FROM computer_marks`, `SELECT * FROM computer_addresses`, `SELECT * FROM security_events`, `SELECT * FROM security_event_sends`, `UPDATE computers SET name = 'x'`} {
 		var x any
 		if err := g.QueryRow(ctx, q).Scan(&x); err == nil || !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("%s: %v", q, err)

@@ -252,6 +252,29 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	return &out, nil
 }
 
+// SendEvents gives the server the computer's security events (v1.2, requirement 29), the counts it dropped over its
+// limit by kind, and the stretches of its logs it lost: the counts the server kept and dropped.
+// send is the send's id (32 lower-case hex), the same when the send is given again: the server counts it once.
+func (c *Client) SendEvents(ctx context.Context, send string, evs []agentproto.SecurityEvent, dropped map[string]int, lost []agentproto.LostEvents) (int, map[string]int, error) {
+	if evs == nil {
+		evs = []agentproto.SecurityEvent{}
+	}
+	if dropped == nil {
+		dropped = map[string]int{}
+	}
+	if lost == nil {
+		lost = []agentproto.LostEvents{}
+	}
+	var out struct {
+		Kept    int            `json:"kept"`
+		Dropped map[string]int `json:"dropped"`
+	}
+	if err := c.call(ctx, http.MethodPost, "events", map[string]any{"send": send, "events": evs, "dropped": dropped, "lost": lost}, true, &out); err != nil {
+		return 0, nil, err
+	}
+	return out.Kept, out.Dropped, nil
+}
+
 // SendMarkStep tells the server a step of the computer's acting on one of its marks (its statement's hash, hex; v1.2,
 // requirement 30): shutdown, locking, locked, relocked, found, wiping, wipefallback or failed, with what it says.
 func (c *Client) SendMarkStep(ctx context.Context, mark, step, detail string) error {

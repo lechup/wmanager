@@ -648,6 +648,30 @@ shows the last in the panel and writes each to the company's audit log (`lost.st
   reset again at each. A `found` before the reset ran puts the TPM back and gives the drive a new key, as after a
   lock; a drive without BitLocker is left as it was.
 
+## Security events
+
+```
+POST /api/agent/v1/events   {"send": "<32 hex>", "events": [{"kind": "signin_failed", "at": "...", "log": "Security",
+                                         "id": 4625, "record": 1201, "fields": {"account": "anna", ...}}],
+                             "dropped": {"signin_failed": 12}, "lost": [{"log": "Security", "from": 100, "to": 900}]}
+                            → {"kept": 1, "dropped": {"signin_failed": 12}}
+```
+
+v1.2, requirement 29 ([Security events](v1.2.md#29-security-events)). The computer gives what it read from
+Windows' event logs, of four kinds, each from its own log with its own ids and with its own fields only
+(`agentproto.EventSources`, `EventFields`): `admins` (Security 4732, 4733 of the local Administrators: action,
+member, member_sid, by), `signin_failed` (Security 4625: account, logon_type, status, sub_status, address, process),
+`service` (System 7045: name, program, account) and `usb` (Partition/Diagnostic 1006: maker, model, serial, size,
+device). Each event names its log and record: one given again is kept once; its time is within the last year and not
+more than 10 minutes ahead. A send has an id of its own (the same when it is given again, its answer lost: it counts
+nothing twice), at most 500 events, each field one line of at most 256 characters; one event not in form refuses the
+whole send (400; no field's value said back). The server keeps at most 600 a computer's in an hour, counting the rest
+(those new to it) by kind with those the computer says it dropped over its own limit, and at most 12 stretches of a
+log it lost an hour (rolled over while it was off); one send of a computer at a time. After its answer it passes the
+events new to it to the company's Loki as its logs (`job` security-events, at the time it took them, the event's own
+in the line; best effort: kept here either way). They are kept a year, also after the computer's removal (with its
+name). Reporting needs no signature: the computer only tells.
+
 ## Diagnostics bundle
 
 Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided

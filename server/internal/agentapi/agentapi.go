@@ -80,6 +80,8 @@ type API struct {
 	sends      map[string]int  // files being sent, by computer
 	sending    int             // files being sent, on the whole server
 	logSends   int             // batches of logs being taken, on the whole server
+	eventSends int             // sends of security events being taken, on the whole server
+	eventsOf   map[string]bool // the computers whose send of security events is being taken
 	fileSends  int             // parts of actions' files being taken, on the whole server
 	logsOf     map[string]bool // computers whose batch is being taken
 	reports    int             // inventory reports being taken, on the whole server
@@ -116,6 +118,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
 	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
 	mux.HandleFunc("POST "+Prefix+"mark-step", a.signed(a.markStep))
+	mux.HandleFunc("POST "+Prefix+"events", a.slot(&a.eventSends, MaxEventSends,
+		"the server is taking many computers' security events: ask again later", a.signed(a.securityEvents)))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -139,6 +143,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"bitlocker-keys" { // the recovery passwords of a computer's drives
 			limit = MaxBitLockerBody
+		}
+		if pattern == "POST "+Prefix+"events" { // a send of security events
+			limit = MaxEventsBody
 		}
 		if pattern == "POST "+Prefix+"actions/{id}/file" { // a part of the file a run left
 			limit = statements.MaxActionFilePart
