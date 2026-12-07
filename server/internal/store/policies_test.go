@@ -31,11 +31,12 @@ var inserts = []string{
 	`INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) SELECT $1, repeat('a', 64), now(), 'usb', get_byte($2, 0) + 1`,
 	`INSERT INTO security_event_gaps (company_id, computer_id, log, first, last, received_at) SELECT $1, repeat('a', 64), 'Security', 1, get_byte($2, 0) + 1, now()`,
 	`INSERT INTO update_waits (computer_id, company_id, update_id, kind, first_seen) SELECT repeat('a', 64), $1, encode($2, 'hex'), 'security', now()`,
+	`INSERT INTO compliance_settings (company_id, checks, signature_days, update_days, contact_days, admins, win10_esu, set_at) SELECT $1, '{}', 3, 14, 7, ARRAY[encode($2, 'hex')], false, now()`,
 }
 
 // The tables written by the server's own work only: a member's transaction (an administrator's too) reads them, as
 // the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023, 00024, 00026, 00027, 00030,
-// 00033).
+// 00033, 00034).
 func TestServerOnlyWrites(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -62,7 +63,7 @@ func TestServerOnlyWrites(t *testing.T) {
 	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
 		for _, table := range []string{"member_rights", "company_loki", "computers", "admin_lists", "statements", "stored_files",
 			"enrollment_tokens", "wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_events",
-			"security_event_drops", "security_event_gaps", "update_waits"} {
+			"security_event_drops", "security_event_gaps", "update_waits", "compliance_settings"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)

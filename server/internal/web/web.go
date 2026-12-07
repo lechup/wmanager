@@ -35,6 +35,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/loki"
@@ -111,10 +112,11 @@ var funcs = template.FuncMap{
 	// t is replaced per request with the request's language.
 	"t":  func(key string, args ...any) string { return key },
 	"tm": func(kept string) string { return kept },
-	// alerttext and eventtext are replaced per request too (AlertText, EventText)
+	// alerttext, eventtext and resulttext are replaced per request too (AlertText, EventText, ResultText)
 	"alerttext":   func(a alerts.Alert) string { return a.Kind },
 	"eventtext":   func(e events.Stored) string { return e.Kind },
 	"eventfields": EventFieldsOf,
+	"resulttext":  func(r compliance.Result) string { return r.Reason },
 	"time":        func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"timep": func(t *time.Time) string {
 		if t == nil {
@@ -187,6 +189,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
 	mux.HandleFunc("GET /c/{company}/actions", s.full(s.actionRunsPage))
 	mux.HandleFunc("GET /c/{company}/events", s.full(s.eventsPage))
+	mux.HandleFunc("GET /c/{company}/compliance", s.full(s.compliancePage))
+	mux.HandleFunc("POST /c/{company}/compliance/settings", s.full(s.saveCompliance))
 	mux.HandleFunc("GET /c/{company}/alerts", s.full(s.alertsPage))
 	mux.HandleFunc("POST /c/{company}/alerts/settings", s.full(s.saveAlerts))
 	mux.HandleFunc("POST /c/{company}/alerts/webhook", s.full(s.addWebhook))
@@ -547,9 +551,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	t, err := t.Clone()
 	if err == nil {
 		t = t.Funcs(template.FuncMap{"t": func(key string, args ...any) string { return translate(lang, key, args...) },
-			"tm":        func(kept string) string { return keptMessage(lang, kept) },
-			"alerttext": func(a alerts.Alert) string { return AlertText(lang, a) },
-			"eventtext": func(e events.Stored) string { return EventText(lang, e) }})
+			"tm":         func(kept string) string { return keptMessage(lang, kept) },
+			"alerttext":  func(a alerts.Alert) string { return AlertText(lang, a) },
+			"eventtext":  func(e events.Stored) string { return EventText(lang, e) },
+			"resulttext": func(res compliance.Result) string { return ResultText(lang, res) }})
 	}
 	var buf bytes.Buffer
 	if err == nil {
