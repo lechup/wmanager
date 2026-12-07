@@ -73,11 +73,6 @@ func TestSecurityEventsSend(t *testing.T) {
 	if kept, dr := send("1", first, map[string]int{agentproto.EventSignInFailed: 5}, gap); kept != 0 || dr[agentproto.EventSignInFailed] != 0 {
 		t.Fatalf("given again: %d %v", kept, dr)
 	}
-	// A log cleared (added 2026-12-07), from the System log
-	if kept, dr := send("c1", []agentproto.SecurityEvent{ev(3, agentproto.EventLogCleared)}, map[string]int{agentproto.EventLogCleared: 1}, nil); kept != 1 ||
-		dr[agentproto.EventLogCleared] != 1 {
-		t.Fatalf("a log cleared: %d %v", kept, dr)
-	}
 	// Loki got the two, at the time the server took them, their own in the line, labelled by the server
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -105,6 +100,11 @@ func TestSecurityEventsSend(t *testing.T) {
 	}
 	down = true // the next ones refused by Loki: kept here all the same
 	mu.Unlock()
+	// A log cleared (added 2026-12-07), from the System log
+	if kept, dr := send("c1", []agentproto.SecurityEvent{ev(3, agentproto.EventLogCleared)}, map[string]int{agentproto.EventLogCleared: 1}, nil); kept != 1 ||
+		dr[agentproto.EventLogCleared] != 1 {
+		t.Fatalf("a log cleared: %d %v", kept, dr)
+	}
 	// Over 600 an hour: the rest counted; given again, those kept not counted
 	var many []agentproto.SecurityEvent
 	for i := range agentproto.MaxEventsBatch {

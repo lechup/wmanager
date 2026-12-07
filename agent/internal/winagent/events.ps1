@@ -38,6 +38,8 @@ function Get-WmWinEvent {
 # An event's kind and fields, or $null for one not of a kind read (another group's change, another bus, another
 # provider's 104). Its data: EventData's named items, or UserData's (a log cleared).
 function ConvertTo-WmSecurityEvent($e, [string]$Log) {
+    # Another provider's 104 left out before its XML is read: one that doesn't read isn't counted as a log cleared
+    if ($e.Id -in 1102, 104 -and $e.ProviderName -ne 'Microsoft-Windows-Eventlog') { return $null }
     $d = @{}
     $x = [xml]$e.ToXml()
     foreach ($n in @($x.Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.'#text' } }
@@ -63,7 +65,6 @@ function ConvertTo-WmSecurityEvent($e, [string]$Log) {
         $kind = 'usb'
         $f.maker = $d['Manufacturer']; $f.model = $d['Model']; $f.serial = $d['SerialNumber']; $f.size = $d['Capacity']; $f.device = $d['ParentId']
     } elseif ($e.Id -in 1102, 104) {
-        if ($e.ProviderName -ne 'Microsoft-Windows-Eventlog') { return $null }
         $kind = 'log_cleared'
         $f.log = if ($e.Id -eq 1102) { 'Security' } else { $d['Channel'] }
         $f.by = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"

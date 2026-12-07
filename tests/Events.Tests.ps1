@@ -42,8 +42,10 @@ Describe 'Read-WmSecurityEvents' {
             $all = @($script:logs[$Arguments.LogName] | Where-Object { $_ })
             if ($all.Count -eq 0) { return }   # an empty log, or one not there
             if ($Arguments.FilterXPath) {
+                # As Windows filters: the ids the XPath names, after the record
                 $after = [int64]([regex]::Match($Arguments.FilterXPath, 'EventRecordID > (\d+)').Groups[1].Value)
-                return @($all | Where-Object { $_.RecordId -gt $after } | Select-Object -First $Arguments.MaxEvents)
+                $ids = @([regex]::Matches($Arguments.FilterXPath, 'EventID=(\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
+                return @($all | Where-Object { $_.RecordId -gt $after -and $_.Id -in $ids } | Select-Object -First $Arguments.MaxEvents)
             }
             if ($Arguments.Oldest) { return $all[0] }
             $all[-1]
@@ -110,7 +112,9 @@ Describe 'Read-WmSecurityEvents' {
     It 'reads a log cleared, the Security log''s and another''s; another provider''s 104 left out' {
         $script:logs['Security'] += (Ev 1102 104 @{ SubjectUserSid = 'S-1-5-21-1-2-3-500'; SubjectUserName = 'tester'; SubjectDomainName = 'OFFICE-03'; SubjectLogonId = '0x1' } -Provider 'Microsoft-Windows-Eventlog' -UserData)
         $script:logs['System'] += (Ev 104 51 @{ SubjectUserName = 'tester'; SubjectDomainName = 'OFFICE-03'; Channel = 'Application'; BackupPath = '' } -Provider 'Microsoft-Windows-Eventlog' -UserData)
-        $script:logs['System'] += (Ev 104 52 @{ Something = 'else' } -Provider 'Microsoft-Windows-Kernel-Power')
+        $odd = Ev 104 52 @{ Something = 'else' } -Provider 'Microsoft-Windows-Kernel-Power'
+        $odd | Add-Member -MemberType ScriptMethod -Name ToXml -Value { throw 'not XML' } -Force   # not read: not counted
+        $script:logs['System'] += $odd
         $r = Read-WmSecurityEvents -Bookmarks ([pscustomobject]@{ 'Security' = 103; 'System' = 50; 'Microsoft-Windows-Partition/Diagnostic' = 8 }) -Max 500
         $evs = @($r.events)
         $evs.Count | Should -Be 2
@@ -120,6 +124,7 @@ Describe 'Read-WmSecurityEvents' {
         $evs[1].fields.log | Should -Be 'Security'
         $evs[1].record | Should -Be 104
         $r.bookmarks['System'] | Should -Be 52
+        $r.unread.Count | Should -Be 0
     }
 
     It 'counts an event that can''t be read, and reads the others' {

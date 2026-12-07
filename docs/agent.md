@@ -663,8 +663,8 @@ Windows' event logs, of five kinds, each from its own logs with its own ids and 
 member, member_sid, by), `signin_failed` (Security 4625: account, logon_type, status, sub_status, address, process),
 `service` (System 7045: name, program, account), `usb` (Partition/Diagnostic 1006: maker, model, serial, size,
 device) and `log_cleared` (Security 1102 for the Security log, System 104 for another, the event log service's: log,
-by; decided 2026-12-07). Each event names its log and record: one given again is kept once; its time is within the last year and not
-more than 10 minutes ahead. A send has an id of its own (the same when it is given again, its answer lost: it counts
+by; decided 2026-12-07). Each event names its log and record: one given again is kept once; its time is within the
+last year and not more than 10 minutes ahead. A send has an id of its own (the same when it is given again, its answer lost: it counts
 nothing twice), at most 500 events, each field one line of at most 256 characters; one event not in form refuses the
 whole send (400; no field's value said back). The server keeps at most 600 a computer's in an hour, counting the rest
 (those new to it) by kind with those the computer says it dropped over its own limit, and at most 12 stretches of a
