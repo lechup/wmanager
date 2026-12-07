@@ -209,4 +209,4 @@ plain text (no control, formatting or invisible character, no space around it), 
 `admins` is the admin list it is signed under: the signing key must be an administrator's of that list and of the
 newest one too (`Chain.VerifyMark`), so an admin list without that key ends the mark until it is signed again under
 the new list. The signature is checked before the mark is read. Of a computer's marks, the newest by `signed_at`
-stands, `lost` and `found` alike.
+(whole seconds) stands, `lost` and `found` alike.

@@ -309,6 +309,34 @@ func (s *Server) SubmitStop(account, company string, signed verify.Signed) {
 	s.notify(company)
 }
 
+// The refusals of a mark, for the tests of other packages (statements is the server's own).
+var (
+	ErrOlderMark  = statements.ErrOlderMark
+	ErrNoComputer = statements.ErrNoComputer
+	ErrNotAdmin   = statements.ErrNotAdmin
+)
+
+// Marks are the computer's marks as the server keeps them, the newest first, for one of the company's members.
+func (s *Server) Marks(account, company, computer string) []statements.Mark {
+	s.t.Helper()
+	m, err := statements.Marks(context.Background(), s.Store, account, company, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return m
+}
+
+// SubmitMark keeps a lost or found mark signed by one of the company's administrators (v1.2, requirement 30), and
+// wakes the polls; its refusal as it is.
+func (s *Server) SubmitMark(account, company string, signed verify.Signed) error {
+	s.t.Helper()
+	if err := statements.SubmitMark(context.Background(), s.Store, account, company, signed, ""); err != nil {
+		return err
+	}
+	s.notify(company)
+	return nil
+}
+
 // StartAction starts an action of the company's newest state on the computers, as the panel does, and wakes the
 // polls: the run's id.
 func (s *Server) StartAction(account, company, action string, computers []string, params map[string]string) (string, error) {

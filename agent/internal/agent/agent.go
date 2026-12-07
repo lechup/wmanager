@@ -310,7 +310,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		heldHash = statementHash(*a.Held.State)
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
-		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter())
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter(), nil)
 	if err != nil {
 		return false, err
 	}

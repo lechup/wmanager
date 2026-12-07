@@ -192,8 +192,10 @@ type News struct {
 	Actions []ActionDelivery `json:"actions"`
 	// BitLockerHeld are the ids of the recovery keys the server holds of the computer (v1.2, requirement 27): nil
 	// when the server didn't say (a server before v1.2, or not known), empty when it holds none.
-	BitLockerHeld []string  `json:"bitlocker_held"`
-	Time          time.Time `json:"time"` // the server's, for logs only
+	BitLockerHeld []string `json:"bitlocker_held"`
+	// Mark is the computer's newest lost or found mark, signed after the one held (v1.2, requirement 30), unchecked
+	Mark *verify.Signed `json:"mark"`
+	Time time.Time      `json:"time"` // the server's, for logs only
 }
 
 // ActionDelivery is a run of an action approved in advance handed to the computer: its place in the order, its id,
@@ -224,13 +226,19 @@ func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
 // list and serial), and of the one its verified copy has (for the panel): the server answers at once when it has
 // something newer, else after up to 50 seconds with nothing.
 // heldHash is the hash of the held state's statement ("" for none), which proves the report once the server has it.
-func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter, actionsAfter int64) (*News, error) {
+// markAfter is the signing time of the newest lost or found mark the computer holds (zero: none; nil: marks not asked
+// for, by an agent that doesn't act on them, which would otherwise get the same one at every poll).
+func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter, actionsAfter int64,
+	markAfter *time.Time) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10) +
 		"&level=" + strconv.Itoa(verify.StateLevel) + // the state's format it takes: with maintenance (v1.1)
 		"&bitlocker" // the recovery keys the server holds, which it gives again when one is missing (v1.2)
+	if markAfter != nil { // the newest lost or found mark after the one held (v1.2)
+		path += "&mark_after=" + markAfterOf(*markAfter)
+	}
 	if jobsAfter >= 0 { // an agent that runs jobs: those after the one handed last, and the stops
 		path += "&jobs=" + strconv.FormatInt(jobsAfter, 10) + "&stops=" + strconv.FormatInt(stopsAfter, 10) +
 			"&actions=" + strconv.FormatInt(actionsAfter, 10)
@@ -242,6 +250,14 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 		return nil, err
 	}
 	return &out, nil
+}
+
+// markAfterOf is a mark's signing time as the poll says it ("0" for none).
+func markAfterOf(t time.Time) string {
+	if t.IsZero() {
+		return "0"
+	}
+	return url.QueryEscape(t.UTC().Format(time.RFC3339Nano))
 }
 
 // SendInventory gives the server the computer's daily inventory, as the payload writes it (lib\Inventory.ps1).

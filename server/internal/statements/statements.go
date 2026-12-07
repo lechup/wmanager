@@ -75,7 +75,7 @@ func SaveDraft(ctx context.Context, s *store.Store, accountID, companyID, typ st
 	if len(body) > MaxDraft {
 		return "", ErrTooLarge
 	}
-	if (typ != verify.TypeState && typ != verify.TypeJob && typ != verify.TypeStop) || !jsontext.Value(body).IsValid() ||
+	if !slices.Contains([]string{verify.TypeState, verify.TypeJob, verify.TypeStop, verify.TypeLost, verify.TypeFound}, typ) || !jsontext.Value(body).IsValid() ||
 		jsontext.Value(body).Kind() != '{' {
 		return "", ErrBadDraft
 	}

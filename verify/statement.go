@@ -746,6 +746,11 @@ func ParseMark(raw []byte) (*Mark, error) {
 	if m.Admins < 1 || m.Admins > MaxSerial {
 		return nil, bad("%s: admin list %d", h.Type, m.Admins)
 	}
+	// Whole seconds, as wmanager-sign signs: the time orders a computer's marks, and is kept and compared exactly
+	// (the server's database holds microseconds)
+	if m.SignedAt.Nanosecond() != 0 {
+		return nil, bad("%s: signed_at with a fraction of a second", h.Type)
+	}
 	if h.Type == TypeFound {
 		return &m, nil
 	}

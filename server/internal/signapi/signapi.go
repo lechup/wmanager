@@ -67,6 +67,7 @@ const (
 	statesRoute = "POST " + Prefix + "companies/{company}/states"
 	jobsRoute   = "POST " + Prefix + "companies/{company}/jobs"
 	stopsRoute  = "POST " + Prefix + "companies/{company}/stops"
+	marksRoute  = "POST " + Prefix + "companies/{company}/marks"
 	storeRoute  = "PUT " + Prefix + "companies/{company}/files/{hash}"
 )
 
@@ -89,6 +90,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc(storeRoute, a.authed(a.company(a.storeFile)))
 	mux.HandleFunc(jobsRoute, a.authed(a.company(a.submitJob)))
 	mux.HandleFunc(stopsRoute, a.authed(a.company(a.submitStop)))
+	mux.HandleFunc(marksRoute, a.authed(a.company(a.submitMark)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/jobs", a.authed(a.company(a.jobs)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/jobs/{job}", a.authed(a.company(a.job)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/audit", a.authed(a.company(a.auditAfter)))
@@ -157,13 +159,14 @@ func (a *API) failErr(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, http.StatusInsufficientStorage, err.Error())
 	case errors.Is(err, statements.ErrBadDraft), errors.Is(err, statements.ErrBadSecret), errors.Is(err, statements.ErrFileHash):
 		fail(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, statements.ErrNoFile), errors.Is(err, statements.ErrNoDraft), errors.Is(err, statements.ErrNoJob):
+	case errors.Is(err, statements.ErrNoFile), errors.Is(err, statements.ErrNoDraft), errors.Is(err, statements.ErrNoJob),
+		errors.Is(err, statements.ErrNoComputer):
 		fail(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, statements.ErrTooLarge):
 		fail(w, http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, statements.ErrNoChain), errors.Is(err, statements.ErrMissing), errors.Is(err, statements.ErrNewer),
 		errors.Is(err, statements.ErrWrongPlace), errors.Is(err, statements.ErrTooMany), errors.Is(err, statements.ErrJobTaken),
-		errors.Is(err, statements.ErrSame):
+		errors.Is(err, statements.ErrSame), errors.Is(err, statements.ErrOlderMark):
 		fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, chains.ErrBroken):
 		a.Log.Error("sign api: a stored chain doesn't check", "path", r.URL.Path, "err", err)
@@ -491,6 +494,11 @@ func (a *API) submitJob(w http.ResponseWriter, r *http.Request, account string) 
 
 func (a *API) submitStop(w http.ResponseWriter, r *http.Request, account string) {
 	a.submitOne(w, r, account, statements.SubmitStop)
+}
+
+// submitMark takes a lost or found mark (v1.2, requirement 30); the computer gets it at its poll.
+func (a *API) submitMark(w http.ResponseWriter, r *http.Request, account string) {
+	a.submitOne(w, r, account, statements.SubmitMark)
 }
 
 // jobs is the company's newest signed jobs.

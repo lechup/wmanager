@@ -1,0 +1,172 @@
+package statements
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+)
+
+// A lost computer's marks (v1.2, requirement 30; decided 2026-12-05, docs/v1.2.md "30 A lost computer"): lost
+// (lock or wipe) and found, each one computer's, signed by one of the company's administrators in wmanager-sign. The
+// server keeps every one and hands the newest (by its signing time) to the computer at its poll; it can neither mark
+// a computer nor end a mark, only withhold or delay one, as any statement.
+
+// ErrOlderMark is a mark not signed after the newest the server holds of that computer: the newest stands.
+var ErrOlderMark = errors.New("statements: the computer has a mark signed at that time or later")
+
+// ErrNoComputer is a mark of a computer the company doesn't have.
+var ErrNoComputer = errors.New("statements: no such computer in the company")
+
+// Mark is a computer's mark as the server keeps it.
+type Mark struct {
+	Seq        int64
+	Computer   string
+	Type       string // lost or found
+	Action     string // lost: lock or wipe
+	Message    string
+	SignedAt   time.Time
+	SignedBy   string // the key's id
+	ReceivedAt time.Time
+	Signed     verify.Signed
+}
+
+// SubmitMark takes a lost or found mark signed by one of the company's administrators: checked against the stored
+// chain (VerifyMark), of a computer of the company, signed after the newest the server holds of it; kept, its draft
+// done with, written to the audit log (lost.signed, found.signed).
+func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string, signed verify.Signed, draftID string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
+			return err
+		}
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		ch, err := chains.Held(ctx, tx, companyID)
+		if err != nil {
+			return err
+		}
+		if ch == nil {
+			return ErrNoChain
+		}
+		m, err := ch.VerifyMark(signed)
+		if err != nil {
+			return err
+		}
+		var one int
+		if err := tx.QueryRow(ctx, `SELECT 1 FROM computers WHERE id = $1 AND company_id = $2`, m.Computer, companyID).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoComputer
+		} else if err != nil {
+			return err
+		}
+		var newest *time.Time
+		if err := tx.QueryRow(ctx, `SELECT max(signed_at) FROM computer_marks WHERE computer_id = $1`, m.Computer).Scan(&newest); err != nil {
+			return err
+		}
+		if newest != nil && !m.SignedAt.After(*newest) {
+			return ErrOlderMark
+		}
+		raw, err := json.Marshal(signed)
+		if err != nil {
+			return err
+		}
+		var action *string
+		if m.Type == verify.TypeLost {
+			action = &m.Action
+		}
+		h := signed.Hash()
+		if _, err := tx.Exec(ctx, `INSERT INTO computer_marks (company_id, computer_id, hash, type, action, signed, signed_at, signed_by,
+		                             created_by, received_at)
+		                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
+			companyID, m.Computer, h[:], m.Type, action, raw, m.SignedAt, signed.Key, accountID); err != nil {
+			var pg *pgconn.PgError
+			if errors.As(err, &pg) && pg.Code == "23505" {
+				return ErrSame
+			}
+			return err
+		}
+		if draftID != "" {
+			tag, err := tx.Exec(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = $3`, draftID, companyID, m.Type)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrNoDraft
+			}
+		}
+		details := map[string]any{"computer": m.Computer, "hash": hex.EncodeToString(h[:]), "signed_by": signed.Key,
+			"administrator": ch.AdminKeys()[signed.Key].Name, "signed_at": m.SignedAt}
+		if m.Type == verify.TypeLost {
+			details["action"] = m.Action
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, m.Type+".signed", details)
+		return err
+	})
+}
+
+// NewestMark is the computer's newest mark when it was signed after the time given (the newest the computer holds;
+// zero: none), for its poll; nil otherwise.
+func NewestMark(ctx context.Context, s *store.Store, computerID string, after time.Time) (*verify.Signed, error) {
+	var out *verify.Signed
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT signed FROM computer_marks WHERE computer_id = $1 AND signed_at > $2
+		                         ORDER BY signed_at DESC LIMIT 1`, computerID, after).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var signed verify.Signed
+		if err := json.Unmarshal(raw, &signed); err != nil {
+			return fmt.Errorf("a computer's mark: %w", err)
+		}
+		out = &signed
+		return nil
+	})
+	return out, err
+}
+
+// Marks are the company's computers' marks, the newest of each computer first, then the older (computerID set: that
+// computer's only), for one of its members.
+func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID string) ([]Mark, error) {
+	out := []Mark{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT seq, computer_id, type, coalesce(action, ''), signed, signed_at, signed_by, received_at
+		                            FROM computer_marks WHERE company_id = $1 AND ($2 = '' OR computer_id = $2)
+		                            ORDER BY computer_id, signed_at DESC`, companyID, computerID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Mark, error) {
+			var m Mark
+			var raw []byte
+			if err := r.Scan(&m.Seq, &m.Computer, &m.Type, &m.Action, &raw, &m.SignedAt, &m.SignedBy, &m.ReceivedAt); err != nil {
+				return m, err
+			}
+			if err := json.Unmarshal(raw, &m.Signed); err != nil {
+				return m, err
+			}
+			if pm, err := verify.ParseMark(m.Signed.Statement); err == nil {
+				m.Message = pm.Message
+			}
+			return m, nil
+		})
+		return err
+	})
+	return out, err
+}

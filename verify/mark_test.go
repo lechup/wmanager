@@ -33,17 +33,18 @@ func TestMarks(t *testing.T) {
 	}
 	// The form
 	for name, mod := range map[string]func(*verify.Mark){
-		"another action":     func(m *verify.Mark) { m.Action = "explode" },
-		"no action":          func(m *verify.Mark) { m.Action = "" },
-		"a long message":     func(m *verify.Mark) { m.Message = strings.Repeat("x", verify.MaxMarkMessage+1) },
-		"two lines":          func(m *verify.Mark) { m.Message = "call\nus" },
-		"a bidi override":    func(m *verify.Mark) { m.Message = "call ‮ su" },
-		"space around":       func(m *verify.Mark) { m.Message = " call us" },
-		"no computer":        func(m *verify.Mark) { m.Computer = "PC-01" },
-		"no admin list":      func(m *verify.Mark) { m.Admins = 0 },
-		"a found's action":   func(m *verify.Mark) { m.Type = "found" },
-		"a state's type":     func(m *verify.Mark) { m.Type = "state" },
-		"a company not hash": func(m *verify.Mark) { m.Company = "acme" },
+		"another action":         func(m *verify.Mark) { m.Action = "explode" },
+		"no action":              func(m *verify.Mark) { m.Action = "" },
+		"a long message":         func(m *verify.Mark) { m.Message = strings.Repeat("x", verify.MaxMarkMessage+1) },
+		"two lines":              func(m *verify.Mark) { m.Message = "call\nus" },
+		"a bidi override":        func(m *verify.Mark) { m.Message = "call ‮ su" },
+		"space around":           func(m *verify.Mark) { m.Message = " call us" },
+		"no computer":            func(m *verify.Mark) { m.Computer = "PC-01" },
+		"no admin list":          func(m *verify.Mark) { m.Admins = 0 },
+		"a found's action":       func(m *verify.Mark) { m.Type = "found" },
+		"a state's type":         func(m *verify.Mark) { m.Type = "state" },
+		"a company not hash":     func(m *verify.Mark) { m.Company = "acme" },
+		"a fraction of a second": func(m *verify.Mark) { m.SignedAt = m.SignedAt.Add(time.Millisecond) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := lost()
