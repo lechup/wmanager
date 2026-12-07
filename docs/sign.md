@@ -2,7 +2,7 @@
 
 > The signer of wmanager v1 ([Architecture](architecture.md#wmanager-sign)): it connects to the server, makes and
 > registers signing keys, keeps and signs each company's chain of admin lists, and signs its states, single jobs and
-> stops, and new values of its secrets, and adds files from your own disk; it checks the companies' audit logs and
+> stops, new values of its secrets, and a lost computer's marks (v1.2), and adds files from your own disk; it checks the companies' audit logs and
 > the versions a state names, prints the VPN server's WireGuard peers with the computers' keys checked, and updates
 > itself. On Windows it signs with
 > Windows Hello or a security key through Windows' own dialog (stage 2c; tried on Windows Hello, not yet with a
@@ -214,6 +214,33 @@ The script (2 lines):
   wmanager-sign secret set Acme WifiOffice
   ```
 
+## A lost computer
+
+v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer), [lost and found](statements.md#lost-and-found)).
+An administrator marks a computer lost (to be locked, or wiped) or found in the panel, which makes a draft, and
+signs it here with `wmanager-sign sign Acme`, as any draft:
+
+```
+Mark a computer of Acme (ABCD-EFGH-...) as lost:
+Computer: OFFICE-03, its id beginning 3f9a01c2 (its name from the state verified here)
+Marked found, signed 2026-11-20 10:02 by Anna
+It locks the computer at once, whatever its maintenance window, without a notice: ...
+The message on the recovery screen: Lost laptop of ACME: please call +48 600 100 200
+Type the first 8 characters of the id of OFFICE-03, as the panel shows them:
+```
+
+- The computer's name is the one the state verified here gives it (a server can't swap two computers' names); the
+  start of its id, typed as the panel shows it, guards against a slip. A computer that state doesn't list is refused.
+- Its marks so far are shown, checked against the company's chain, the newest first, with who signed them; one that
+  ended (an admin list without its signer's key) says so. A mark not signed after the newest is refused (the server
+  refuses it too), as is a message the computers wouldn't take (one line of plain text, at most 300 characters).
+- What will happen is said: a lock (BitLocker's recovery at once; on Windows Home or without BitLocker, a shutdown
+  at each start), a wipe (Windows reset, the server's copy of the recovery keys deleted at once; it can't be undone),
+  or a found.
+- **A new admin list** that drops a key ends that key's marks. Signing it (and `wmanager-sign restate`) then offers
+  to sign each computer's lost mark it ended again, under the new list, one by one, each shown with who signed it:
+  the key may have been dropped because it was stolen, and its mark the thief's. A found it ended needs nothing.
+
 ## WireGuard keys
 
 The library's `vpn-wireguard` (v1.1) has each computer make its own WireGuard key; its public key goes on the
@@ -255,7 +282,8 @@ AllowedIPs = 10.8.0.2/32
   computer off that long; it signs it again within a day once it is on), when the server gives two of one tunnel, or
   when two computers signed the same key (one's disk copied from the other's: which of them it lets in isn't known):
   a warning says which and why, on the error output. So does a copy whose settings don't read as the library writes
-  them.
+  them. A computer whose newest mark is a `lost` (an ended one too, until its `found`) is no peer: its key is a
+  comment, to be taken off the VPN server ([A lost computer](#a-lost-computer)).
 - The section names the state it was taken from, its serial and when it was signed, and each peer when its computer
   signed its key: a hacked server can hide a newer state from you, or give a key the computer had before a new one,
   signed within the 7 days ([What a hacked server can and can't do](architecture.md#what-a-hacked-server-can-and-cant-do)).
@@ -326,7 +354,9 @@ wmanager-sign audit accept Acme
   by a key of the newest admin list.
 - **A synced passkey**, and a key made without your PIN (or fingerprint) and touch.
 - **A computer's WireGuard key it didn't sign**, or signed more than 7 days ago, as a peer for the VPN server
-  ([WireGuard keys](#wireguard-keys)).
+  ([WireGuard keys](#wireguard-keys)), and a lost computer's.
+- **A lost or found mark** of a computer the state verified here doesn't list, or with the start of its id typed
+  wrong ([A lost computer](#a-lost-computer)).
 
 ## What it keeps
 

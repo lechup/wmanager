@@ -92,6 +92,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc(stopsRoute, a.authed(a.company(a.submitStop)))
 	mux.HandleFunc(marksRoute, a.authed(a.company(a.submitMark)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/jobs", a.authed(a.company(a.jobs)))
+	mux.HandleFunc("GET "+Prefix+"companies/{company}/marks", a.authed(a.company(a.marks)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/jobs/{job}", a.authed(a.company(a.job)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/audit", a.authed(a.company(a.auditAfter)))
 	mux.HandleFunc("GET "+Prefix+"companies/{company}/wireguard", a.authed(a.company(a.wireguard)))
@@ -494,6 +495,23 @@ func (a *API) submitJob(w http.ResponseWriter, r *http.Request, account string) 
 
 func (a *API) submitStop(w http.ResponseWriter, r *http.Request, account string) {
 	a.submitOne(w, r, account, statements.SubmitStop)
+}
+
+// marks are the company's computers' lost and found marks, every one, as signed: wmanager-sign checks them itself
+// (v1.2, requirement 30).
+func (a *API) marks(w http.ResponseWriter, r *http.Request, account string) {
+	ms, err := statements.Marks(r.Context(), a.Store, account, r.PathValue("company"), "")
+	if err != nil {
+		a.failErr(w, r, err)
+		return
+	}
+	signed := make([]verify.Signed, len(ms))
+	for i, m := range ms {
+		signed[i] = m.Signed
+	}
+	out(w, http.StatusOK, struct {
+		Marks []verify.Signed `json:"marks"`
+	}{signed})
 }
 
 // submitMark takes a lost or found mark (v1.2, requirement 30); the computer gets it at its poll.

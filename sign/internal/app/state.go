@@ -296,7 +296,10 @@ func (a *App) restateCmd(ctx context.Context, which string) error {
 	if c.Role != "admin" {
 		return a.fail("err.notadmin", show.Visible(h.Name))
 	}
-	return a.restate(ctx, s, c, h, ch, false)
+	if err := a.restate(ctx, s, c, h, ch, false); err != nil {
+		return err
+	}
+	return a.remark(ctx, s, c, h, ch)
 }
 
 // pushState gives a server that is behind the newest state known here; a server that refuses it (it may lack a
@@ -970,6 +973,8 @@ func (a *App) signDraft(ctx context.Context, which string) error {
 		return a.signJob(ctx, s, c, h, ch, b, d)
 	case verify.TypeStop:
 		return a.signStop(ctx, s, c, h, ch, b, d)
+	case verify.TypeLost, verify.TypeFound:
+		return a.signMark(ctx, s, c, h, ch, b, d)
 	}
 	return a.fail("err.drafttype", show.Visible(d.Type))
 }

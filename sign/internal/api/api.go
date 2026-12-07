@@ -313,6 +313,20 @@ func (c *Client) SubmitStop(ctx context.Context, company string, signed verify.S
 	return c.do(ctx, http.MethodPost, companyPath(company, "stops"), map[string]any{"signed": signed, "draft": draft}, nil)
 }
 
+// SubmitMark gives the server a signed lost or found mark, with the draft it was signed from (or "").
+func (c *Client) SubmitMark(ctx context.Context, company string, signed verify.Signed, draft string) error {
+	return c.do(ctx, http.MethodPost, companyPath(company, "marks"), map[string]any{"signed": signed, "draft": draft}, nil)
+}
+
+// Marks are the company's computers' lost and found marks, as the server has them (unchecked).
+func (c *Client) Marks(ctx context.Context, company string) ([]verify.Signed, error) {
+	var ms struct {
+		Marks []verify.Signed `json:"marks"`
+	}
+	err := c.do(ctx, http.MethodGet, companyPath(company, "marks"), nil, &ms)
+	return ms.Marks, err
+}
+
 // Jobs is the company's newest signed jobs, as the server has them.
 func (c *Client) Jobs(ctx context.Context, company string) ([]verify.Signed, error) {
 	var js struct {

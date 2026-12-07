@@ -73,6 +73,13 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 	if err != nil {
 		return a.apiErr(s, err)
 	}
+	// A computer marked lost (v1.2, requirement 30) is no peer until its found: its key only as a comment, to be
+	// taken off the VPN server
+	marks, err := a.checkedMarks(ctx, s, c, ch)
+	if err != nil {
+		return err
+	}
+	lost := lostComputers(marks)
 	names := map[string]string{}
 	for _, co := range st.Computers {
 		names[co.ID] = co.Name
@@ -177,6 +184,9 @@ func (a *App) wireguard(ctx context.Context, which string) error {
 				continue
 			case k.note != "":
 				notes = append(notes, a.t(k.note, name))
+				continue
+			case lost[co.ID]:
+				notes = append(notes, a.t("wireguard.lostkey", name, k.key))
 				continue
 			}
 			switch ips, raw := wireGuardAddress(addresses, co.Name); {
