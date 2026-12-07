@@ -9,9 +9,11 @@ BeforeAll {
     if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
         function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
     }
-    foreach ($c in 'Get-BitLockerVolume', 'Add-BitLockerKeyProtector', 'Remove-BitLockerKeyProtector') {
+    foreach ($c in 'Get-BitLockerVolume', 'Add-BitLockerKeyProtector', 'Remove-BitLockerKeyProtector', 'Enable-BitLocker',
+        'Disable-BitLocker', 'Resume-BitLocker', 'Enable-BitLockerAutoUnlock', 'Get-Tpm') {
         if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
-            Set-Item "function:global:$c" { param($MountPoint, [switch]$RecoveryPasswordProtector, $KeyProtectorId) }
+            Set-Item "function:global:$c" { param($MountPoint, [switch]$RecoveryPasswordProtector, $KeyProtectorId, [switch]$TpmProtector,
+                $EncryptionMethod, [switch]$UsedSpaceOnly, [switch]$SkipHardwareTest) }
         }
     }
     # A stand-in for the agent: it records each call, and ends with the exit code of its call's line in "codes"
@@ -126,5 +128,96 @@ Describe 'Invoke-WmBitLockerNewKey' {
         $out = @(Invoke-WmBitLockerNewKey -AgentExe $script:agent)
         $out[-1] | Should -Be 1
         ($out -join "`n") | Should -Match "wasn't given the keys after the change"
+    }
+}
+
+Describe 'Invoke-WmBitLockerItem' {
+    BeforeEach {
+        Remove-Item (Join-Path $TestDrive 'calls.txt') -ErrorAction SilentlyContinue
+        Set-Content (Join-Path $TestDrive 'codes') '0'
+        $env:SystemDrive = 'C:'
+        # C: as BitLocker has it, changed by the mocks
+        $script:c = [pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; ProtectionStatus = 'Off'
+            EncryptionPercentage = 0; KeyProtector = @() }
+        Mock Test-WmBitLockerManaged { $false }
+        Mock Test-WmWindowsHome { $false }
+        Mock Get-Tpm { [pscustomobject]@{ TpmPresent = $true; TpmReady = $true } }
+        Mock Get-BitLockerVolume { $script:c }
+        Mock Add-BitLockerKeyProtector {
+            $type = if ($TpmProtector) { 'Tpm' } else { 'RecoveryPassword' }
+            $script:c.KeyProtector = @($script:c.KeyProtector) + [pscustomobject]@{ KeyProtectorId = "{$type-$(@($script:c.KeyProtector).Count)}"; KeyProtectorType = $type }
+            $script:c
+        }
+        Mock Enable-BitLocker { $script:c.VolumeStatus = 'EncryptionInProgress'; $script:c.EncryptionMethod = 'XtsAes256' }
+        Mock Disable-BitLocker { $script:c.VolumeStatus = 'DecryptionInProgress' }
+        Mock Resume-BitLocker { $script:c.ProtectionStatus = 'On' }
+    }
+
+    It 'turns BitLocker on with the TPM only once the server holds the recovery password' {
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 0
+        Should -Invoke Enable-BitLocker -Times 1 -Exactly -ParameterFilter { $EncryptionMethod -eq 'XtsAes256' -and $TpmProtector -and $UsedSpaceOnly }
+        (Calls).Count | Should -Be 1
+        @($script:c.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').Count | Should -Be 1
+    }
+
+    It 'turns nothing on while the server doesn''t hold the key: not now' {
+        Set-Content (Join-Path $TestDrive 'codes') '1'
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 75
+        Should -Invoke Enable-BitLocker -Times 0 -Exactly
+    }
+
+    It 'decrypts a drive encrypted with another method first, then waits: not now' {
+        $script:c.VolumeStatus = 'FullyEncrypted'; $script:c.EncryptionMethod = 'XtsAes128'; $script:c.ProtectionStatus = 'Off'
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 75
+        Should -Invoke Disable-BitLocker -Times 1 -Exactly
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 75
+        ($out -join "`n") | Should -Match 'being decrypted'
+        Should -Invoke Disable-BitLocker -Times 1 -Exactly
+    }
+
+    It 'finishes Windows Home''s device encryption: the key on the server, the TPM, protection on' {
+        Mock Test-WmWindowsHome { $true }
+        $script:c.VolumeStatus = 'FullyEncrypted'; $script:c.EncryptionMethod = 'XtsAes128'
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 0
+        Should -Invoke Disable-BitLocker -Times 0 -Exactly
+        Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly -ParameterFilter { $TpmProtector }
+        $script:c.ProtectionStatus | Should -Be 'On'
+    }
+
+    It 'leaves Windows Home without encryption as it is' {
+        Mock Test-WmWindowsHome { $true }
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 0
+        Should -Invoke Enable-BitLocker -Times 0 -Exactly
+    }
+
+    It 'only gives the keys of BitLocker set by Group Policy' {
+        Mock Test-WmBitLockerManaged { $true }
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 0
+        (Calls).Count | Should -Be 1
+        Should -Invoke Get-BitLockerVolume -Times 0 -Exactly
+    }
+
+    It 'turns nothing on without a TPM ready: an error' {
+        Mock Get-Tpm { [pscustomobject]@{ TpmPresent = $true; TpmReady = $false } }
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 1
+        Should -Invoke Enable-BitLocker -Times 0 -Exactly
+    }
+
+    It 'leaves a drive encrypted as it should be on, giving its key' {
+        $script:c.VolumeStatus = 'FullyEncrypted'; $script:c.EncryptionMethod = 'XtsAes256'; $script:c.ProtectionStatus = 'On'
+        $script:c.KeyProtector = @([pscustomobject]@{ KeyProtectorId = '{TPM}'; KeyProtectorType = 'Tpm' }, [pscustomobject]@{ KeyProtectorId = '{RP}'; KeyProtectorType = 'RecoveryPassword' })
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 0
+        Should -Invoke Add-BitLockerKeyProtector -Times 0 -Exactly
+        Should -Invoke Resume-BitLocker -Times 0 -Exactly
+        (Calls).Count | Should -Be 1
     }
 }
