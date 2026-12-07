@@ -184,9 +184,10 @@ func StoreFile(ctx context.Context, s *store.Store, dir, accountID, companyID st
 // one the server offers) gives it (verify.State.FilesOf), or the script of one of its jobs waiting or running, from
 // the database or, added with add-file, from dir. Any
 // other answers ErrNoFile, the same for a file the server doesn't have: a computer, or a key taken from one, gets
-// only its groups' files. It returns the file's size. The state is parsed once and kept (newestParsed): a computer
+// only its groups' files. A computer marked lost (v1.2, requirement 30) gets only the isolation's script, if its
+// groups may run it. It returns the file's size. The state is parsed once and kept (newestParsed): a computer
 // applying a state of many files asks for each.
-func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerID string, hash [32]byte) (io.ReadCloser, int64, error) {
+func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerID string, lost bool, hash [32]byte) (io.ReadCloser, int64, error) {
 	var raw []byte
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
@@ -206,9 +207,15 @@ func ComputerFile(ctx context.Context, s *store.Store, dir, companyID, computerI
 		if err != nil {
 			return nil, 0, err
 		}
-		given = slices.Contains(slices.Collect(maps.Values(st.FilesOf(st.ViewOf(computerID)))), hex.EncodeToString(hash[:]))
+		view := st.ViewOf(computerID)
+		if lost {
+			a := st.Action(LostAction)
+			given = a != nil && a.MayRun(view.Groups) && st.Files[a.Script] == hex.EncodeToString(hash[:])
+		} else {
+			given = slices.Contains(slices.Collect(maps.Values(st.FilesOf(view))), hex.EncodeToString(hash[:]))
+		}
 	}
-	if !given { // or the script of one of its jobs
+	if !given && !lost { // or the script of one of its jobs
 		if given, err = jobScript(ctx, s, companyID, computerID, hash); err != nil {
 			return nil, 0, err
 		}

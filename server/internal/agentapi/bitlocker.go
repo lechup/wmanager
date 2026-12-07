@@ -40,6 +40,10 @@ func (a *API) bitlockerKeys(w http.ResponseWriter, r *http.Request, c computers.
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if errors.Is(err, inventory.ErrWiped) {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
 		a.failErr(w, r, err)
 		return
 	}

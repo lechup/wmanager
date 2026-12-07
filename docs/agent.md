@@ -328,7 +328,8 @@ server takes the sets of a computer one at a time, and one read before the set i
 service's and a job's sends crossing never take a newer key off; it answers the ids held all the same. An agent of v1.2
 says `bitlocker` in its poll, whose answer then lists the ids the server holds (none listed when it doesn't know): when
 one the computer has is missing (a backup restored), the agent gives its keys again. The passwords are in a table of the
-server's own work only, as the secrets' values; the company's members see the ids and since when; one of its
+server's own work only, as the secrets' values; the company's members see the ids and since when; a computer marked
+lost with a wipe has its keys deleted and none taken (409, v1.2 requirement 30); one of its
 administrators sees a password on the computer's page (a form, POST), the showing in the company's audit log
 (`bitlocker.key_shown`, with the computer, the drive and the id). Neither the request's body nor a password is ever
 logged.

@@ -352,6 +352,8 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
 - stop a single job before it starts;
 - start an [action approved in advance](#actions-approved-in-advance) at a bad time (e.g. restart every computer),
   within its limits;
+- withhold or delay a lost computer's mark, ignore its cut-off, or delete its recovery keys (v1.2, see the same
+  list);
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
   describes. It can serve an installer of its own or a false chain, or hand it an older signed state (as today).

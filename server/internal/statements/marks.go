@@ -13,6 +13,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
 )
@@ -54,7 +55,9 @@ type Mark struct {
 // SubmitMark takes a lost or found mark signed by one of the company's administrators: checked against the stored
 // chain (VerifyMark), of a computer of the company, signed after the newest the server holds of it (an ended one
 // too) and not more than MarkAhead past now; kept, its draft done with, written to the audit log (lost.signed,
-// found.signed).
+// found.signed). The computer is cut off while its newest mark is a lost one (computers.lost; an ended one too, as
+// only a found ends it); a wipe deletes its recovery keys at once (a locked computer's wipe is that: its TPM no
+// longer opens the drive), and the server keeps none of it from then; a found ends its addresses' log.
 func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string, signed verify.Signed, draftID string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
@@ -123,8 +126,28 @@ func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string
 		}
 		details := map[string]any{"computer": m.Computer, "hash": hex.EncodeToString(h[:]), "signed_by": signed.Key,
 			"administrator": ch.AdminKeys()[signed.Key].Name, "signed_at": m.SignedAt}
+		// The computer's row is updated after the keys' sends of it, which lock it (inventory.TakeBitLockerKeys): none
+		// is kept after a wipe
+		if _, err := tx.Exec(ctx, `UPDATE computers SET lost = $2 WHERE id = $1`, m.Computer, action); err != nil {
+			return err
+		}
 		if m.Type == verify.TypeLost {
 			details["action"] = m.Action
+		}
+		if m.Type == verify.TypeLost && m.Action == verify.MarkWipe {
+			tag, err := tx.Exec(ctx, `DELETE FROM bitlocker_keys WHERE computer_id = $1`, m.Computer)
+			if err != nil {
+				return err
+			}
+			details["keys_deleted"] = tag.RowsAffected()
+		}
+		if m.Type == verify.TypeFound {
+			if err := computers.EndAddresses(ctx, tx, m.Computer, now); err != nil {
+				return err
+			}
+		}
+		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
+			return err
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, m.Type+".signed", details)
 		return err
