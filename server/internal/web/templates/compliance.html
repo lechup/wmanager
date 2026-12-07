@@ -1,0 +1,41 @@
+{{define "title"}}{{t "compliance.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "compliance.title"}}</h1>
+<p class="muted">{{t "compliance.intro"}}</p>
+<p class="muted">{{t "compliance.at" (time .Report.At) .Report.Checked}}</p>
+{{if .Report.Summary}}
+<h2>{{t "compliance.summary"}}</h2>
+<table>
+  <thead><tr><th>{{t "compliance.check"}}</th><th>{{t "compliance.ok"}}</th><th>{{t "compliance.fail"}}</th><th>{{t "compliance.unknown"}}</th></tr></thead>
+  <tbody>{{range .Report.Summary}}<tr><td>{{t (print "compliance.c." .Check)}}</td><td>{{.OK}}</td><td{{if .Fail}} class="error"{{end}}>{{.Fail}}</td><td>{{.Unknown}}</td></tr>{{end}}</tbody>
+</table>
+<h2>{{t "compliance.computers"}}</h2>
+{{if .Report.Rows}}<table>
+  <thead><tr><th>{{t "company.computer"}}</th>{{range .Report.Settings.Checks}}<th>{{t (print "compliance.c." .)}}</th>{{end}}</tr></thead>
+  <tbody>{{range .Report.Rows}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{.Name}}</a></td>
+  {{range .Results}}<td{{if eq .Status "fail"}} class="error"{{else if eq .Status "unknown"}} class="muted"{{end}}>{{t (print "compliance." .Status)}}{{with resulttext .}}<br><small>{{.}}</small>{{end}}</td>{{end}}</tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "compliance.none"}}</p>{{end}}
+{{else}}<p class="muted">{{t "compliance.nochecks"}}</p>{{end}}
+{{if .IsAdmin}}
+<h2 id="settings">{{t "compliance.settings"}}</h2>
+{{if .Saved}}<p class="ok" role="status">{{t "compliance.saved"}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+<p class="muted">{{if .Settings.SetAt.IsZero}}{{t "compliance.defaults"}}{{else}}{{t "alerts.setat" (time .Settings.SetAt)}}{{end}}</p>
+{{$set := .Settings}}
+<form method="post" action="/c/{{$id}}/compliance/settings">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{range .Checks}}<p><label><input type="checkbox" name="checks" value="{{.}}"{{if has $set.Checks .}} checked{{end}}> {{t (print "compliance.c." .)}}</label>
+  {{if eq . "antivirus"}}<input type="number" name="signature_days" min="1" max="30" value="{{$set.SignatureDays}}" required aria-label="{{t "compliance.signaturedays"}}"> {{t "compliance.signaturedays"}}{{end}}
+  {{if eq . "updates"}}<input type="number" name="update_days" min="1" max="90" value="{{$set.UpdateDays}}" required aria-label="{{t "compliance.updatedays"}}"> {{t "compliance.updatedays"}}{{end}}
+  {{if eq . "contact"}}<input type="number" name="contact_days" min="1" max="90" value="{{$set.ContactDays}}" required aria-label="{{t "compliance.contactdays"}}"> {{t "compliance.contactdays"}}{{end}}
+  {{if eq . "windows"}}<br><label><input type="checkbox" name="win10_esu"{{if $set.Win10ESU}} checked{{end}}> {{t "compliance.esu"}}</label>{{end}}</p>
+  {{end}}
+  <p><label>{{t "compliance.admins"}}<br><textarea name="admins" rows="4" cols="50">{{range $set.Admins}}{{.}}
+{{end}}</textarea></label></p>
+  <button>{{t "alerts.save"}}</button>
+</form>
+{{end}}
+{{end}}
+{{end}}

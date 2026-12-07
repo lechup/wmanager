@@ -57,7 +57,9 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
@@ -5147,5 +5149,71 @@ func TestEventsPage(t *testing.T) {
 	}
 	if code, _ := owner.get("/c/" + acme + "/events?before=yesterday&seq=1"); code != http.StatusBadRequest {
 		t.Fatalf("a place not one: %d", code)
+	}
+}
+
+// The compliance report in the panel (v1.2, requirement 14): each check's counts and each computer's results in
+// words; an administrator sets the settings (checked, kept, the checks shown as set), a person can't; a person sees
+// only the computers they may see the data of (none without rights).
+func TestCompliancePage(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	person := e.person(owner, "person@example.com", acme, "person")
+	pc := strings.Repeat("a", 64)
+	now := e.panel.Auth.Now()
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'OFFICE-01', $3)`,
+			pc, acme, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := inventory.Parse([]byte(`{"version":1,"inventory":{"system":{"build":"26100.7171","edition":"Professional"},` +
+		`"security":{"tpm_present":true,"secure_boot":"unsupported","firewall":{"Domain":true,"Private":true,"Public":false}},` +
+		`"defender":{"mode":"Normal","realtime":true},"local_admins":["OFFICE-01\\Administrator","OFFICE-01\\anna"]},` +
+		`"now":{"defender":{"signature_age_days":1},"updates":{"waiting":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.Take(ctx, e.panel.Store, computers.Computer{ID: pc, Company: acme, Name: "OFFICE-01"}, g, now, time.Nanosecond); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, `href="/c/`+acme+`/compliance"`) {
+		t.Fatalf("the company's page: %.3000s", owner.last)
+	}
+	owner.get("/c/" + acme + "/compliance")
+	for _, want := range []string{"OFFICE-01", "off: Public", "not supported", "Windows 11 24H2, updates ended 2026-10-13", "the allowed ones not set",
+		"not reported", "Windows&#39; support table of " + compliance.Table.Checked, `action="/c/` + acme + `/compliance/settings"`} {
+		if !strings.Contains(owner.last, want) {
+			t.Fatalf("the report wants %q: %.6000s", want, owner.last)
+		}
+	}
+	// The settings: a bad one shown as typed; kept; the admins check then fails for anna
+	if code, _ := owner.post("/c/"+acme+"/compliance/settings", url.Values{"checks": {"admins"}, "signature_days": {"0"}, "update_days": {"14"},
+		"contact_days": {"7"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "Days within their ranges") {
+		t.Fatalf("a bad setting: %d %.3000s", code, owner.last)
+	}
+	owner.get("/c/" + acme + "/compliance")
+	if code, _ := owner.post("/c/"+acme+"/compliance/settings", url.Values{"checks": {"admins", "firewall"}, "signature_days": {"3"},
+		"update_days": {"14"}, "contact_days": {"7"}, "admins": {"Administrator\r\n"}, "win10_esu": {"on"}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Saved.") || !strings.Contains(owner.last, "others: OFFICE-01\\anna") ||
+		strings.Contains(owner.last, "Secure Boot</th>") || !strings.Contains(owner.last, `name="win10_esu" checked`) {
+		t.Fatalf("kept: %d %.6000s", code, owner.last)
+	}
+	// A person: no settings, and no computer without rights
+	if code, _ := person.post("/c/"+acme+"/compliance/settings", url.Values{"checks": {"tpm"}, "signature_days": {"3"}, "update_days": {"14"},
+		"contact_days": {"7"}}); code != http.StatusForbidden {
+		t.Fatalf("a person's settings: %d", code)
+	}
+	if code, body := person.get("/c/" + acme + "/compliance"); code != http.StatusOK || strings.Contains(body, "OFFICE-01") ||
+		strings.Contains(body, "/compliance/settings") || !strings.Contains(body, "No computer.") {
+		t.Fatalf("a person's report: %d %.4000s", code, body)
 	}
 }

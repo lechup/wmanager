@@ -208,6 +208,31 @@ company's audit log (`member.rights`). The company's audit log itself is every m
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
 
+## Compliance report
+
+v1.2, requirement 14 ([its design](v1.2.md#14-a-compliance-report-per-company), decided 2026-12-05). Each computer's
+fixed checks, by the company's settings (`compliance_settings`, set by its administrators, in the audit log as
+`compliance.set`), from what the computers reported as the server holds it: a hacked server can show false values,
+as anything in the panel. Each check is ok, failed, or unknown (the computer hasn't reported what it needs, or the
+setting it needs isn't set):
+
+| Check | Ok when | Default |
+| --- | --- | --- |
+| BitLocker | the system drive's protection is on, and the server holds each of its recovery passwords | on |
+| firewall | on in every profile (as in force: group policy and MDM too) | on |
+| antivirus | Defender, when it is the antivirus, in real time with signatures at most 3 days old; else another antivirus Windows' Security Center reports on and up to date | on, 3 days |
+| security updates | none waiting longer than 14 days (since when the server first saw one of the kind waiting, unbroken: [`update_waits`](v1.2.md#14-a-compliance-report-per-company)) | on, 14 days |
+| Secure Boot | on | on |
+| TPM | there | on |
+| Windows | its build still has updates for its edition, by the support table shipped with the release (`server/internal/compliance/windows.json`, from Microsoft's release information, its date in the report): Home and Pro, Enterprise and Education, LTSC, IoT LTSC; Windows 10 22H2 until its extended security updates' end where the company says it has them | on |
+| local administrators | only those allowed: `DOMAIN\name` that account, a name alone that name on any computer or domain (the built-in `Administrator`); unknown until the company lists them | on, none listed |
+| contact | within 7 days (the server's own record) | on, 7 days |
+
+The panel's "Compliance report" page (linked from the company's page) shows it now: each check's counts, and each
+computer's results in words, of the computers a person may see the data of (the right "data"; an administrator:
+all); the company's administrators set the checks, thresholds, the local administrators allowed and Windows 10's
+extended updates there. CSV, PDF and the monthly report by e-mail come with 14b.
+
 ## Alerts
 
 v1.1, requirement 13 ([its design](v1.1.md#13-alerts), decided 2026-12-02: the server evaluates them). Every 5
