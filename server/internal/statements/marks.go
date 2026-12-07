@@ -6,7 +6,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -242,6 +245,85 @@ func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID
 				out[i].Signer = signerIn(ch.Lists[out[i].Admins-1], out[i].SignedBy)
 			}
 		}
+		return nil
+	})
+	return out, err
+}
+
+// The steps an agent reports of its acting on its computer's mark (v1.2, requirement 30): shutdown (Windows Home, or
+// no BitLocker: it shuts down at each start), locking (its keys done: BitLocker's recovery comes), locked (recovery
+// forced: the computer restarts), relocked (at a start, the recovery key typed without a found), found (its TPM back),
+// wiping (Windows' reset starts), wipefallback (the reset couldn't start: its drive locked with a key never sent),
+// failed (a step failed: the detail says which; tried again).
+var MarkSteps = []string{"shutdown", "locking", "locked", "relocked", "found", "wiping", "wipefallback", "failed"}
+
+// MaxMarkDetail is the longest detail of a step kept.
+const MaxMarkDetail = 1000
+
+// ErrMarkStep is a step report the server doesn't take: an unknown step, or a mark not the computer's.
+var ErrMarkStep = errors.New("statements: not a step of one of the computer's marks")
+
+// ReportMarkStep keeps what a computer reports of its acting on one of its marks (its statement's hash), the newest
+// over the one before, and writes it to the company's audit log (lost.step), its detail cut to MaxMarkDetail.
+func ReportMarkStep(ctx context.Context, s *store.Store, companyID, computerID string, mark [32]byte, step, detail string, now time.Time) error {
+	if !slices.Contains(MarkSteps, step) {
+		return ErrMarkStep
+	}
+	detail = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(detail, "?"))
+	if r := []rune(detail); len(r) > MaxMarkDetail {
+		detail = string(r[:MaxMarkDetail])
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var one int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM computer_marks WHERE company_id = $1 AND computer_id = $2 AND hash = $3`,
+			companyID, computerID, mark[:]).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrMarkStep
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE computers SET mark_step = $2, mark_step_mark = $3, mark_step_at = $4, mark_step_detail = $5
+		                           WHERE id = $1`, computerID, step, mark[:], now, detail); err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "computer:"+computerID, "lost.step",
+			map[string]any{"computer": computerID, "mark": hex.EncodeToString(mark[:]), "step": step, "detail": detail})
+		return err
+	})
+}
+
+// MarkStep is a computer's last step report: of which mark (its hash, hex), what, when, and its detail.
+type MarkStep struct {
+	Mark, Step, Detail string
+	At                 time.Time
+}
+
+// LastMarkStep is the computer's last step report (nil: none), for one of the company's members.
+func LastMarkStep(ctx context.Context, s *store.Store, accountID, companyID, computerID string) (*MarkStep, error) {
+	var out *MarkStep
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		var step *string
+		var mark []byte
+		var at *time.Time
+		var detail string
+		err := tx.QueryRow(ctx, `SELECT mark_step, mark_step_mark, mark_step_at, mark_step_detail FROM computers
+		                         WHERE id = $1 AND company_id = $2`, computerID, companyID).Scan(&step, &mark, &at, &detail)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && (step == nil || at == nil) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out = &MarkStep{Mark: hex.EncodeToString(mark), Step: *step, Detail: detail, At: *at}
 		return nil
 	})
 	return out, err

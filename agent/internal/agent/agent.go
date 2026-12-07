@@ -159,6 +159,8 @@ type Agent struct {
 	// ActOnMark acts on the computer's standing lost or found mark (nil: none stands) when it changes and at the
 	// start (winagent; v1.2, requirement 30); nil: the agent asks for no marks, as one that can't act on them
 	ActOnMark func(ctx context.Context, m *verify.Mark) error
+	// Lost is the platform's steps on a lost computer's system drive, for ActLost (winagent)
+	Lost LostSteps
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
@@ -174,8 +176,10 @@ type Agent struct {
 	// the agent started), bitlockerRefused a set it refused (nil: none), bitlockerAt when they were last read (zero:
 	// never since the agent started); bitlockerLacking: the server said it lacks one
 	bitlockerRead, bitlockerGiven, bitlockerRefused []string
-	bitlockerAt                                     time.Time
-	bitlockerLacking                                bool
+	// bitlockerHeld are the ids the server said it holds at the last poll that said them (nil: none said yet)
+	bitlockerHeld    []string
+	bitlockerAt      time.Time
+	bitlockerLacking bool
 	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
 	releaseFor string
 	releaseAt  time.Time

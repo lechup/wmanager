@@ -15,6 +15,7 @@
 {{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
 {{if .Marks}}<ul>{{range $i, $m := .Marks}}{{if lt $i 5}}<li>{{if eq .Type "found"}}{{t "lost.isfound"}}{{else}}{{t (print "lost.is" .Action)}}{{end}}: {{t "lost.signedby" (time .SignedAt) .Signer}}{{if .Ended}} <span class="error">{{t "lost.ended"}}</span>{{end}}{{if .Message}}<br><span class="muted">{{t "lost.message"}}</span> {{.Message}}{{end}}</li>{{end}}{{end}}</ul>
 {{else}}<p class="muted">{{t "lost.none"}}</p>{{end}}
+{{with .Step}}<p>{{t "lost.reported" (time .At) (t (print "lost.step." .Step))}}{{if .Detail}}<br><span class="muted">{{.Detail}}</span>{{end}}</p>{{end}}
 {{if .Lost}}{{if .AgentOld}}<p class="error">{{t "lost.agentold"}}</p>{{end}}
 {{if .Wipe}}<p>{{t "lost.wiped"}}</p>{{if .Home}}<p class="muted">{{t "lost.homewipe"}}</p>{{else if .NoBitLocker}}<p class="muted">{{t "lost.readable"}}</p>{{end}}{{else if .Home}}<p class="error">{{t "lost.homelock"}}</p>{{else if .NoBitLocker}}<p class="error">{{t "lost.nobitlocker"}}</p>{{end}}
 <p class="muted">{{t "lost.cutoff"}}</p>{{end}}

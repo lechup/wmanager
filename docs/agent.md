@@ -603,6 +603,29 @@ Its standing mark is the one it holds while that still checks against the chain:
 signer's key ends it, the computer is then acted on with none standing (an older mark doesn't come back), and it
 still asks for marks after that one's time.
 
+```
+POST /api/agent/v1/mark-step   {"mark": "<the mark's SHA-256>", "step": "locked", "detail": "..."}
+```
+
+What it does is built in (`lost.ps1`, in the agent's program, run by Windows PowerShell as SYSTEM; the order in
+`agent/internal/agent/lost.go`), each step told to the server (best effort: a lost computer may not reach it), which
+shows the last in the panel and writes each to the company's audit log (`lost.step`):
+
+- **The lock:** protection resumed when BitLocker is suspended, and checked on; a new recovery password made and
+  given to the server with the others, kept when the server holds it (with no answer, the ones the server said it
+  holds at the last poll are kept and the new one goes; none such, the new one stays); every other recovery
+  password, external key and password removed; `locking` told; the recovery screen's message set as Group Policy
+  does (`HKLM\SOFTWARE\Policies\Microsoft\FVE`, `RecoveryKeyMessageSource` 2, `RecoveryKeyMessage`) and
+  `manage-bde -forcerecovery` (its exit code checked: refused while suspended); `locked` told; the computer
+  restarted (`shutdown /r /f`: the users' programs closed). What it did is kept (`lost.json`): started again without a
+  `found` (the recovery key typed), it forces the recovery again (`relocked`), with no new key.
+- **Windows Home** (no BitLocker lock: its TPM protector can't be removed), or a system drive without BitLocker's
+  protection: `shutdown` told, and the computer shut down, at each start while it is marked lost.
+- **Found**, or the mark ended: after a lock, the TPM protector back, protection on, the message removed, and the
+  recovery key changed (it was shown, to be typed): a new one, given to the server, the others removed once the
+  server holds it; `found` told.
+- A step that fails is told (`failed`, what failed) and tried again at the next round. The wipe comes in 30b-3.
+
 ## Diagnostics bundle
 
 Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided

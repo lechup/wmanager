@@ -252,6 +252,16 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	return &out, nil
 }
 
+// SendMarkStep tells the server a step of the computer's acting on one of its marks (its statement's hash, hex; v1.2,
+// requirement 30): shutdown, locking, locked, relocked, found, wiping, wipefallback or failed, with what it says.
+func (c *Client) SendMarkStep(ctx context.Context, mark, step, detail string) error {
+	b, err := json.Marshal(map[string]string{"mark": mark, "step": step, "detail": detail})
+	if err != nil {
+		return err
+	}
+	return c.post(ctx, "mark-step", b)
+}
+
 // markAfterOf is a mark's signing time as the poll says it ("0" for none).
 func markAfterOf(t time.Time) string {
 	if t.IsZero() {

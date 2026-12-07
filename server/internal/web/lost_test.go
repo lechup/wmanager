@@ -158,13 +158,17 @@ func TestLostPanel(t *testing.T) {
 	if err := computers.NoteAddress(ctx, e.panel.Store, computers.Computer{ID: pc, Company: acme, Name: "OFFICE-01"}, "203.0.113.5", e.clock.now()); err != nil {
 		t.Fatal(err)
 	}
+	if err := statements.ReportMarkStep(ctx, e.panel.Store, acme, pc, mark.Hash(), "locked", "restarting now", e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
 	owner.get(page)
 	for _, want := range []string{"Lost, to be locked: signed ", " by Owner", "Message on the recovery screen:</span> Call ACME",
 		"Its agent is older than v1.2", "Windows Home can&#39;t be locked by BitLocker", "The server no longer gives it secrets",
 		"It is found: prepare the end of the mark", "203.0.113.5", "What it held, to change",
 		"Secrets its groups&#39; scripts declare (Wi-Fi, VPN, scripts): Wifi", "Package sources&#39; passwords: Nexus",
 		"Secrets of the signed jobs it was given: Nexus",
-		"groups/office/cert.pfx", "Its WireGuard tunnels", "office</li>"} {
+		"groups/office/cert.pfx", "Its WireGuard tunnels", "office</li>",
+		"locked: BitLocker&#39;s recovery forced, restarting.", "restarting now"} {
 		if !strings.Contains(owner.last, want) {
 			t.Errorf("the lost computer's page lacks %q", want)
 		}

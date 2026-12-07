@@ -115,6 +115,7 @@ func (a *API) Handler() http.Handler {
 		a.signed(a.inventory)))
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
 	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
+	mux.HandleFunc("POST "+Prefix+"mark-step", a.signed(a.markStep))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
