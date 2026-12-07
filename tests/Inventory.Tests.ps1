@@ -237,3 +237,16 @@ Describe 'Get-WmPackageInventory' {
         { Get-WmPackageInventory } | Should -Throw '*Chocolatey 2*'
     }
 }
+
+Describe 'ConvertFrom-WmAvProductState' {
+    It 'reads Security Center''s state: on and up to date, off, out of date' {
+        $x = ConvertFrom-WmAvProductState 397568   # 0x061100: Defender, on, up to date
+        $x.on | Should -BeTrue; $x.up_to_date | Should -BeTrue
+        $x = ConvertFrom-WmAvProductState 262144   # 0x040000: off
+        $x.on | Should -BeFalse
+        $x = ConvertFrom-WmAvProductState 266256   # 0x041010: on, out of date
+        $x.on | Should -BeTrue; $x.up_to_date | Should -BeFalse
+        $x = ConvertFrom-WmAvProductState $null
+        $x.on | Should -BeNullOrEmpty
+    }
+}

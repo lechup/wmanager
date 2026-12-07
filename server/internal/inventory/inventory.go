@@ -299,9 +299,36 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 		                       ON CONFLICT (computer_id) DO UPDATE SET first_at = $3, reported_at = $4, said_at = $5, inventory = $6,
 		                         now = $7, errors = $8`,
 			c.ID, c.Company, first, now, said, canon(g.Inventory), canon(g.Now), canon(g.Errors))
-		return err
+		if err != nil {
+			return err
+		}
+		return noteWaits(ctx, tx, c, g.Now, now)
 	})
 	return taken, err
+}
+
+// noteWaits keeps when the server first saw each update the report says is waiting (v1.2, requirement 14: the
+// compliance report's security updates waiting too long; the report's "now" part keeps no history): those new are
+// noted now, those no longer waiting forgotten. A report that doesn't tell them (its "waiting" not read) changes
+// nothing.
+func noteWaits(ctx context.Context, tx pgx.Tx, c computers.Computer, now map[string]any, at time.Time) error {
+	updates, _ := now["updates"].(map[string]any)
+	waiting, ok := updates["waiting"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	ids, kinds := []string{}, []string{}
+	for id, v := range waiting {
+		kind, _ := v.(map[string]any)["kind"].(string)
+		ids, kinds = append(ids, id), append(kinds, kind)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM update_waits WHERE computer_id = $1 AND update_id <> ALL($2)`, c.ID, ids); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO update_waits (computer_id, company_id, update_id, kind, first_seen)
+	                        SELECT $1, $2, u.id, u.kind, $5 FROM unnest($3::text[], $4::text[]) AS u(id, kind)
+	                        ON CONFLICT (computer_id, update_id) DO UPDATE SET kind = EXCLUDED.kind`, c.ID, c.Company, ids, kinds, at)
+	return err
 }
 
 // restore puts what was under path in old under it in now, making the objects on the way (none: nothing done).
@@ -421,4 +448,27 @@ func Since(since map[string]time.Time, r *Report, path []string) time.Time {
 		}
 	}
 	return t
+}
+
+// Wait is an update waiting on a computer: its id, kind, and when the server first saw it waiting.
+type Wait struct {
+	Computer  string
+	Update    string
+	Kind      string
+	FirstSeen time.Time
+}
+
+// Waits are the company's updates waiting, of a kind ("" all), for one of its members, by computer and first seen.
+func Waits(ctx context.Context, s *store.Store, accountID, companyID, kind string) ([]Wait, error) {
+	var out []Wait
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT computer_id, update_id, kind, first_seen FROM update_waits
+		                            WHERE company_id = $1 AND ($2 = '' OR kind = $2) ORDER BY computer_id, first_seen, update_id`, companyID, kind)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Wait])
+		return err
+	})
+	return out, err
 }

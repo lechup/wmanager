@@ -30,10 +30,12 @@ var inserts = []string{
 	`INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at) SELECT $1, repeat('a', 64), 'PC', 'usb', now(), 'System', 1006, get_byte($2, 0) + 1, '{}', now()`,
 	`INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) SELECT $1, repeat('a', 64), now(), 'usb', get_byte($2, 0) + 1`,
 	`INSERT INTO security_event_gaps (company_id, computer_id, log, first, last, received_at) SELECT $1, repeat('a', 64), 'Security', 1, get_byte($2, 0) + 1, now()`,
+	`INSERT INTO update_waits (computer_id, company_id, update_id, kind, first_seen) SELECT repeat('a', 64), $1, encode($2, 'hex'), 'security', now()`,
 }
 
 // The tables written by the server's own work only: a member's transaction (an administrator's too) reads them, as
-// the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023, 00024, 00026, 00027, 00030).
+// the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023, 00024, 00026, 00027, 00030,
+// 00033).
 func TestServerOnlyWrites(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)

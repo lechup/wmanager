@@ -55,6 +55,16 @@ function Invoke-WmCimMethod {
     Invoke-CimMethod -InputObject $InputObject -MethodName $MethodName -Arguments $Arguments
 }
 
+# An antivirus Windows' Security Center reports on (v1.2, requirement 14's check): its productState's bits, as
+# Security Center keeps them (not documented by Microsoft; the decoding every tool uses): 0x1000 its real-time
+# scanning on, 0x10 its signatures out of date.
+function ConvertFrom-WmAvProductState {
+    param($State)
+    $s = 0L
+    if (-not [long]::TryParse([string]$State, [ref]$s)) { return [ordered]@{ on = $null; up_to_date = $null } }
+    [ordered]@{ on = (($s -band 0x1000) -ne 0); up_to_date = (($s -band 0x10) -eq 0) }
+}
+
 # One value: $null when it can't be read, so the rest of its section still gets reported
 function Get-WmInventoryValue {
     param([scriptblock]$Body)
@@ -266,10 +276,17 @@ function Get-WmInventory {
         $never = [uint32]::MaxValue
         $sigAge = $s.AntivirusSignatureAge; if ($sigAge -eq $never) { $sigAge = $null }
         $scanAge = $s.QuickScanAge; if ($scanAge -eq $never) { $scanAge = $null }
-        $av = @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue |
-                ForEach-Object { [string]$_.displayName } | Sort-Object)
+        $products = @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue |
+                      Sort-Object displayName)
+        $av = @($products | ForEach-Object { [string]$_.displayName })
+        # Each with its state (v1.2: the compliance report's other antivirus, on and up to date)
+        $avState = @(foreach ($p in $products) {
+            $st = ConvertFrom-WmAvProductState $p.productState
+            [ordered]@{ name = [string]$p.displayName; on = $st.on; up_to_date = $st.up_to_date }
+        })
         $inv.defender = [ordered]@{
             antivirus_products = $av
+            antivirus          = $avState
             mode               = [string]$s.AMRunningMode
             realtime           = [bool]$s.RealTimeProtectionEnabled
             tamper_protection  = [bool]$s.IsTamperProtected
