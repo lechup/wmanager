@@ -33,25 +33,32 @@ func eventsCommand(bookmarks map[string]int64, max int) (string, error) {
 		strconv.Itoa(max) + ") -Compress -Depth 5))\r\n", nil
 }
 
-// parseEvents reads the script's JSON: its events as the agent gives them (a time not one, or a record not one, refuses
-// the read), the bookmarks and the stretches lost. PowerShell writes one item of a list as the item itself.
+// parseEvents reads the script's JSON: its events as the agent gives them, the bookmarks, the stretches lost, the logs
+// numbered anew, and the events that couldn't be read by kind (one whose time doesn't read is counted there too: one event
+// doesn't stop the read). PowerShell writes one item of a list as the item itself.
 func parseEvents(b []byte) (agent.EventsRead, error) {
 	var raw struct {
-		Events    jsonList[rawEvent]              `json:"events"`
-		Bookmarks map[string]int64                `json:"bookmarks"`
-		Lost      jsonList[agentproto.LostEvents] `json:"lost"`
+		Events     jsonList[rawEvent]              `json:"events"`
+		Bookmarks  map[string]int64                `json:"bookmarks"`
+		Lost       jsonList[agentproto.LostEvents] `json:"lost"`
+		Renumbered jsonList[string]                `json:"renumbered"`
+		Unread     map[string]int                  `json:"unread"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return agent.EventsRead{}, fmt.Errorf("the security events as read: %w", err)
 	}
-	out := agent.EventsRead{Bookmarks: raw.Bookmarks, Lost: raw.Lost}
+	out := agent.EventsRead{Bookmarks: raw.Bookmarks, Lost: raw.Lost, Renumbered: raw.Renumbered, Unread: raw.Unread}
 	if out.Bookmarks == nil {
 		out.Bookmarks = map[string]int64{}
+	}
+	if out.Unread == nil {
+		out.Unread = map[string]int{}
 	}
 	for _, e := range raw.Events {
 		at, err := time.Parse(time.RFC3339Nano, e.At)
 		if err != nil {
-			return agent.EventsRead{}, fmt.Errorf("an event's time read as %.40q", e.At)
+			out.Unread[e.Kind]++
+			continue
 		}
 		out.Events = append(out.Events, agentproto.SecurityEvent{Kind: e.Kind, At: at, Log: e.Log, ID: e.ID, Record: e.Record, Fields: e.Fields})
 	}
@@ -75,7 +82,7 @@ func (l *jsonList[T]) UnmarshalJSON(b []byte) error {
 		*l = nil
 		return nil
 	}
-	if strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+	if !strings.HasPrefix(strings.TrimSpace(string(b)), "[") {
 		var one T
 		if err := json.Unmarshal(b, &one); err != nil {
 			return err

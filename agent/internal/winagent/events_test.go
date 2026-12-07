@@ -33,7 +33,8 @@ func TestParseEvents(t *testing.T) {
 	if err != nil || len(none.Events) != 0 || none.Bookmarks == nil {
 		t.Fatalf("none: %+v %v", none, err)
 	}
-	if _, err := parseEvents([]byte(`{"events":[{"kind":"usb","at":"yesterday","log":"x","id":1,"record":1}]}`)); err == nil {
-		t.Fatal("a time not one taken")
+	bad, err := parseEvents([]byte(`{"events":[{"kind":"usb","at":"yesterday","log":"x","id":1,"record":1}],"renumbered":"Security","unread":{"usb":2}}`))
+	if err != nil || len(bad.Events) != 0 || bad.Unread["usb"] != 3 || len(bad.Renumbered) != 1 || bad.Renumbered[0] != "Security" {
+		t.Fatalf("a time not one, a log numbered anew: %+v %v", bad, err)
 	}
 }

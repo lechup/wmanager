@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -16,8 +17,9 @@ import (
 // Security events (v1.2, requirement 29; decided 2026-12-05, docs/v1.2.md "29 Security events"): the agent reads them
 // from Windows' event logs (ReadEvents, its platform's), each log from its last record (a bookmark kept here; the
 // first read starts from then, not the whole log), at most once a minute, and gives them to the server in batches:
-// at most agentproto.MaxEventsHour an hour, the rest counted by kind. The bookmarks move only once the server took
-// the send; a send not answered is given again with its id, its counts and stretches (the server counts it once).
+// at most agentproto.MaxEventsHour an hour, the rest counted by kind. A send is kept before it is given: one not
+// answered is given again as it was, with its id (the server counts it once), and the logs aren't read meanwhile; the
+// bookmarks move only once the server took it.
 
 // EventsFile is what the agent keeps of its security events: the bookmarks, the hour's count, the send pending.
 const EventsFile = "events.json"
@@ -29,30 +31,40 @@ var (
 )
 
 // EventsRead is what a read of the logs gives: the events after the bookmarks (at most the number asked for), the
-// bookmarks after them (the newest record of a log read the first time, with none of its events), and the stretches
-// lost (records rolled over since the bookmark).
+// bookmarks after them (the newest record of a log read the first time, with none of its events), the stretches lost
+// (records rolled over, or cleared, since the bookmark), the logs numbered anew since (made anew: their newest record
+// before the bookmark), and the events that couldn't be read, by kind.
 type EventsRead struct {
-	Events    []agentproto.SecurityEvent
-	Bookmarks map[string]int64
-	Lost      []agentproto.LostEvents
+	Events     []agentproto.SecurityEvent
+	Bookmarks  map[string]int64
+	Lost       []agentproto.LostEvents
+	Renumbered []string
+	Unread     map[string]int
 }
 
-// eventsKept is EventsFile.
+// eventsKept is EventsFile. Epochs count each log's numberings anew: its records go to the server as
+// agentproto.RecordOf(epoch, record), so those numbered anew aren't taken for ones it has.
 type eventsKept struct {
 	Bookmarks map[string]int64 `json:"bookmarks"`
+	Epochs    map[string]int64 `json:"epochs,omitzero"`
 	Hour      time.Time        `json:"hour,omitzero"`
 	Sent      int              `json:"sent,omitzero"`
 	Pending   *eventsPending   `json:"pending,omitzero"`
 }
 
-// eventsPending is a send the server didn't answer: given again with the same id, counts and stretches.
+// eventsPending is a send the server didn't answer, given again as it was (its id, events, counts, stretches), and
+// the bookmarks and epochs it moves to once the server takes it.
 type eventsPending struct {
-	Send    string                  `json:"send"`
-	Dropped map[string]int          `json:"dropped,omitzero"`
-	Lost    []agentproto.LostEvents `json:"lost,omitzero"`
+	Send      string                     `json:"send"`
+	Events    []agentproto.SecurityEvent `json:"events,omitzero"`
+	Dropped   map[string]int             `json:"dropped,omitzero"`
+	Lost      []agentproto.LostEvents    `json:"lost,omitzero"`
+	Bookmarks map[string]int64           `json:"bookmarks"`
+	Epochs    map[string]int64           `json:"epochs,omitzero"`
 }
 
-// shipEvents reads the security events after the bookmarks and gives them to the server, at most once EventsEvery.
+// shipEvents gives the server the send pending, else reads the security events after the bookmarks and gives them,
+// at most once EventsEvery.
 func (a *Agent) shipEvents(ctx context.Context) {
 	if a.ReadEvents == nil {
 		return
@@ -70,63 +82,99 @@ func (a *Agent) shipEvents(ctx context.Context) {
 	if kept.Bookmarks == nil {
 		kept.Bookmarks = map[string]int64{}
 	}
-	rctx, cancel := context.WithTimeout(ctx, EventsReadFor)
-	got, err := a.ReadEvents(rctx, kept.Bookmarks, agentproto.MaxEventsBatch)
-	cancel()
-	if err != nil {
-		a.Log.Warn("couldn't read the security events", "err", err)
-		return
+	if kept.Epochs == nil {
+		kept.Epochs = map[string]int64{}
 	}
 	if hour := now.UTC().Truncate(time.Hour); !kept.Hour.Equal(hour) {
 		kept.Hour, kept.Sent = hour, 0
 	}
-	// The send pending is given again as it was; a new one counts the events over the hour's limit
-	pending := kept.Pending
-	if pending == nil {
-		b := make([]byte, 16)
-		rand.Read(b)
-		pending = &eventsPending{Send: hex.EncodeToString(b), Dropped: map[string]int{}, Lost: got.Lost}
-	}
-	var send []agentproto.SecurityEvent
-	for _, e := range got.Events {
-		e = cleanEvent(e)
-		if err := agentproto.CheckEvent(e, now); err != nil {
-			a.Log.Warn("a security event left out", "kind", e.Kind, "record", e.Record, "err", err)
-			continue
+	if kept.Pending == nil {
+		p, ok := a.readEvents(ctx, &kept, now)
+		if !ok {
+			return
 		}
-		if kept.Pending == nil && kept.Sent+len(send) >= agentproto.MaxEventsHour {
-			pending.Dropped[e.Kind]++
-			continue
+		if p == nil { // nothing to give: the bookmarks move
+			if err := write(a.Dir, EventsFile, &kept); err != nil {
+				a.Log.Warn("couldn't keep the security events' bookmarks", "err", err)
+			}
+			return
 		}
-		send = append(send, e)
-	}
-	if len(send) == 0 && len(pending.Lost) == 0 && countsZero(pending.Dropped) {
-		kept.Bookmarks, kept.Pending = got.Bookmarks, nil
+		kept.Pending = p // kept before it is sent: a send not answered is given again as it was
 		if err := write(a.Dir, EventsFile, &kept); err != nil {
-			a.Log.Warn("couldn't keep the security events' bookmarks", "err", err)
+			a.Log.Warn("couldn't keep the security events' send", "err", err)
+			return
 		}
-		return
 	}
-	kept.Pending = pending // kept before it is sent: a send not answered is given again with its id
-	if err := write(a.Dir, EventsFile, &kept); err != nil {
-		a.Log.Warn("couldn't keep the security events' send", "err", err)
-		return
-	}
+	p := kept.Pending
 	sctx, cancel := context.WithTimeout(ctx, time.Minute)
-	n, _, err := a.Client.SendEvents(sctx, pending.Send, send, pending.Dropped, pending.Lost)
+	n, _, err := a.Client.SendEvents(sctx, p.Send, p.Events, p.Dropped, p.Lost)
 	cancel()
 	if err != nil {
 		a.Log.Warn("couldn't give the server the security events; again at the next round", "err", err)
 		return
 	}
-	kept.Sent += len(send)
-	kept.Bookmarks, kept.Pending = got.Bookmarks, nil
+	kept.Sent += len(p.Events)
+	kept.Bookmarks, kept.Epochs, kept.Pending = p.Bookmarks, p.Epochs, nil
 	if err := write(a.Dir, EventsFile, &kept); err != nil {
 		a.Log.Warn("couldn't keep the security events' bookmarks", "err", err)
 	}
 	if n > 0 {
 		a.Log.Info("security events given", "kept", n)
 	}
+}
+
+// readEvents reads the events after the kept bookmarks: the send to give (nil: nothing to give, kept's bookmarks
+// moved), false when the read failed. A log numbered anew since starts an epoch of its own, its stretch lost said from
+// its bookmark to the old epoch's end (agentproto.LostEvents.Renumbered); an event left out (its form, the hour's limit, one that couldn't be read) is counted by kind.
+func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time) (*eventsPending, bool) {
+	rctx, cancel := context.WithTimeout(ctx, EventsReadFor)
+	got, err := a.ReadEvents(rctx, kept.Bookmarks, agentproto.MaxEventsBatch)
+	cancel()
+	if err != nil {
+		a.Log.Warn("couldn't read the security events", "err", err)
+		return nil, false
+	}
+	b := make([]byte, 16)
+	rand.Read(b)
+	p := &eventsPending{Send: hex.EncodeToString(b), Dropped: map[string]int{}, Bookmarks: got.Bookmarks, Epochs: maps.Clone(kept.Epochs)}
+	for _, log := range got.Renumbered {
+		// Lost: the records after the bookmark to the epoch's end (how many there were, the log doesn't say)
+		e := kept.Epochs[log]
+		p.Lost = append(p.Lost, agentproto.LostEvents{Log: log, From: agentproto.RecordOf(e, kept.Bookmarks[log]+1),
+			To: agentproto.RecordOf(e+1, 0) - 1})
+		p.Epochs[log]++
+		a.Log.Warn("a security events' log was made anew: its records numbered from 1", "log", log)
+	}
+	for _, l := range got.Lost {
+		l.From, l.To = agentproto.RecordOf(p.Epochs[l.Log], l.From), agentproto.RecordOf(p.Epochs[l.Log], l.To)
+		p.Lost = append(p.Lost, l)
+	}
+	for k, n := range got.Unread {
+		if _, ok := agentproto.EventFields[k]; ok && n > 0 {
+			p.Dropped[k] += n
+		}
+	}
+	for _, e := range got.Events {
+		e = cleanEvent(e)
+		e.Record = agentproto.RecordOf(p.Epochs[e.Log], e.Record)
+		if err := agentproto.CheckEvent(e, now); err != nil {
+			a.Log.Warn("a security event left out", "kind", e.Kind, "record", e.Record, "err", err)
+			if _, ok := agentproto.EventFields[e.Kind]; ok {
+				p.Dropped[e.Kind]++
+			}
+			continue
+		}
+		if kept.Sent+len(p.Events) >= agentproto.MaxEventsHour {
+			p.Dropped[e.Kind]++
+			continue
+		}
+		p.Events = append(p.Events, e)
+	}
+	if len(p.Events) == 0 && len(p.Lost) == 0 && countsZero(p.Dropped) {
+		kept.Bookmarks, kept.Epochs = got.Bookmarks, p.Epochs
+		return nil, true
+	}
+	return p, true
 }
 
 func countsZero(m map[string]int) bool {

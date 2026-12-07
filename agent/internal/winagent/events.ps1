@@ -2,77 +2,119 @@
 # fields each kind names: the local Administrators' changes (4732, 4733 of S-1-5-32-544), failed sign-ins (4625; an
 # account name no account the computer knows is masked: a password typed there by mistake), new services (7045), USB
 # drives (1006, bus 7). Read as SYSTEM (the Security log is the administrators' only).
-$script:WmEventLogs = [ordered]@{ 'Security' = @(4732, 4733, 4625); 'System' = @(7045); 'Microsoft-Windows-Partition/Diagnostic' = @(1006) }
+# The small logs first: a flood of failed sign-ins in the Security log doesn't keep the others from their places
+$script:WmEventLogs = [ordered]@{ 'System' = @(7045); 'Microsoft-Windows-Partition/Diagnostic' = @(1006); 'Security' = @(4732, 4733, 4625) }
+$script:WmEventKinds = @{ 4732 = 'admins'; 4733 = 'admins'; 4625 = 'signin_failed'; 7045 = 'service'; 1006 = 'usb' }
+
+# Names looked up once a read (a domain's computer asks its domain controller)
+$script:WmNames = @{}
 function Get-WmAccountOf([string]$Sid) {
-    try { ([Security.Principal.SecurityIdentifier]$Sid).Translate([Security.Principal.NTAccount]).Value } catch { '' }
+    if (-not $script:WmNames.ContainsKey("sid:$Sid")) {
+        $script:WmNames["sid:$Sid"] = try { ([Security.Principal.SecurityIdentifier]$Sid).Translate([Security.Principal.NTAccount]).Value } catch { '' }
+    }
+    $script:WmNames["sid:$Sid"]
 }
 function Get-WmKnownAccount([string]$Domain, [string]$User) {
     if (-not $User -or $User -eq '-') { return $User }
     $name = if ($Domain -and $Domain -ne '-') { "$Domain\$User" } else { $User }
-    try { [void]([Security.Principal.NTAccount]$name).Translate([Security.Principal.SecurityIdentifier]); $name } catch { '(not an account)' }
+    if (-not $script:WmNames.ContainsKey("name:$name")) {
+        $script:WmNames["name:$name"] = try { [void]([Security.Principal.NTAccount]$name).Translate([Security.Principal.SecurityIdentifier]); $name } catch { '(not an account)' }
+    }
+    $script:WmNames["name:$name"]
 }
 
-# Get-WinEvent, a function of its own for the tests to stand in for.
-function Get-WmWinEvent { param([hashtable]$Arguments) Get-WinEvent @Arguments }
+# Get-WinEvent, a function of its own for the tests to stand in for: the events, or none when there are none (an
+# empty log, or one not there); any other error is the read's.
+function Get-WmWinEvent {
+    param([hashtable]$Arguments)
+    try {
+        Get-WinEvent @Arguments -ErrorAction Stop
+    } catch {
+        if ([string]$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' -and [string]$_.FullyQualifiedErrorId -notlike 'NoMatchingLogsFound*') { throw }
+    }
+}
 
-# The events after the bookmarks (an object with a record by log; a log without one: read the first time, from now),
-# at most Max: the events, the bookmarks after them, and the stretches lost (rolled over since a bookmark).
+# An event's kind and fields, or $null for one not of a kind read (another group's change, another bus).
+function ConvertTo-WmSecurityEvent($e, [string]$Log) {
+    $d = @{}
+    foreach ($n in @(([xml]$e.ToXml()).Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.'#text' } }
+    $kind = ''; $f = [ordered]@{}
+    if ($e.Id -in 4732, 4733) {
+        if ($d['TargetSid'] -ne 'S-1-5-32-544') { return $null }
+        $kind = 'admins'
+        $member = Get-WmAccountOf $d['MemberSid']
+        if (-not $member) { $member = if ($d['MemberName'] -and $d['MemberName'] -ne '-') { $d['MemberName'] } else { $d['MemberSid'] } }
+        $f.action = if ($e.Id -eq 4732) { 'added' } else { 'removed' }
+        $f.member = $member; $f.member_sid = $d['MemberSid']; $f.by = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
+    } elseif ($e.Id -eq 4625) {
+        $kind = 'signin_failed'
+        $f.account = Get-WmKnownAccount $d['TargetDomainName'] $d['TargetUserName']
+        $f.logon_type = $d['LogonType']; $f.status = $d['Status']; $f.sub_status = $d['SubStatus']
+        $f.address = $d['IpAddress']; $f.process = $d['ProcessName']
+    } elseif ($e.Id -eq 7045) {
+        $kind = 'service'
+        $f.name = $d['ServiceName']; $f.program = $d['ImagePath']; $f.account = $d['AccountName']
+    } elseif ($e.Id -eq 1006) {
+        if ($d['BusType'] -ne '7') { return $null }   # USB only
+        $kind = 'usb'
+        $f.maker = $d['Manufacturer']; $f.model = $d['Model']; $f.serial = $d['SerialNumber']; $f.size = $d['Capacity']; $f.device = $d['ParentId']
+    } else {
+        return $null
+    }
+    $fields = [ordered]@{}
+    foreach ($k in $f.Keys) { if ($null -ne $f[$k]) { $fields[$k] = [string]$f[$k] } }
+    [ordered]@{ kind = $kind; at = $e.TimeCreated.ToUniversalTime().ToString('o'); log = $Log; id = $e.Id; record = [int64]$e.RecordId; fields = $fields }
+}
+
+# The events after the bookmarks (an object with a record by log; a log without one: read the first time, from now;
+# an empty log or one not there: from its first event), at most Max: the events, the bookmarks after them, the
+# stretches lost (rolled over, or cleared, since a bookmark: Windows keeps numbering a cleared log's records), the
+# logs numbered anew since (made anew: their newest record before the bookmark; read from their first), and the
+# events that couldn't be read, counted by kind.
 function Read-WmSecurityEvents {
     param($Bookmarks, [int]$Max = 500)
+    $script:WmNames = @{}
     $events = New-Object System.Collections.ArrayList
     $marks = @{}
     $lost = New-Object System.Collections.ArrayList
+    $renumbered = New-Object System.Collections.ArrayList
+    $unread = @{}
     foreach ($log in $script:WmEventLogs.Keys) {
         $mark = $Bookmarks.$log
-        $newest = $null
-        try { $newest = Get-WmWinEvent @{ LogName = $log; MaxEvents = 1; ErrorAction = 'Stop' } } catch { }   # empty, or not there
+        $newest = Get-WmWinEvent @{ LogName = $log; MaxEvents = 1 }
         if ($null -eq $newest) {
-            if ($null -ne $mark) { $marks[$log] = [int64]$mark }
+            $marks[$log] = if ($null -ne $mark) { [int64]$mark } else { [int64]0 }   # its first event, when it comes, is read
             continue
         }
         if ($null -eq $mark) { $marks[$log] = [int64]$newest.RecordId; continue }   # the first read: from now
         $mark = [int64]$mark
-        $oldest = [int64](Get-WmWinEvent @{ LogName = $log; MaxEvents = 1; Oldest = $true; ErrorAction = 'Stop' }).RecordId
-        if ($oldest -gt $mark + 1) { [void]$lost.Add([ordered]@{ log = $log; from = $mark + 1; to = $oldest - 1 }) }
+        if ([int64]$newest.RecordId -lt $mark) {
+            # Made anew since (its file removed: an attacker's step, too): its records numbered anew, read from its first
+            [void]$renumbered.Add($log)
+            $mark = 0
+        } else {
+            $oldest = [int64](Get-WmWinEvent @{ LogName = $log; MaxEvents = 1; Oldest = $true }).RecordId
+            if ($oldest -gt $mark + 1) { [void]$lost.Add([ordered]@{ log = $log; from = $mark + 1; to = $oldest - 1 }) }
+        }
         $room = $Max - $events.Count
         $last = $mark
         if ($room -gt 0) {
             $ids = ($script:WmEventLogs[$log] | ForEach-Object { "EventID=$_" }) -join ' or '
-            $got = @(Get-WmWinEvent @{ LogName = $log; FilterXPath = "*[System[($ids) and EventRecordID > $mark]]"; MaxEvents = $room; Oldest = $true; ErrorAction = 'SilentlyContinue' })
+            $got = @(Get-WmWinEvent @{ LogName = $log; FilterXPath = "*[System[($ids) and EventRecordID > $mark]]"; MaxEvents = $room; Oldest = $true })
             foreach ($e in $got) {
                 $last = [int64]$e.RecordId
-                $d = @{}
-                foreach ($n in @(([xml]$e.ToXml()).Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.'#text' } }
-                $kind = ''; $f = [ordered]@{}
-                if ($e.Id -in 4732, 4733) {
-                    if ($d['TargetSid'] -ne 'S-1-5-32-544') { continue }
-                    $kind = 'admins'
-                    $member = Get-WmAccountOf $d['MemberSid']
-                    if (-not $member) { $member = if ($d['MemberName'] -and $d['MemberName'] -ne '-') { $d['MemberName'] } else { $d['MemberSid'] } }
-                    $f.action = if ($e.Id -eq 4732) { 'added' } else { 'removed' }
-                    $f.member = $member; $f.member_sid = $d['MemberSid']; $f.by = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
-                } elseif ($e.Id -eq 4625) {
-                    $kind = 'signin_failed'
-                    $f.account = Get-WmKnownAccount $d['TargetDomainName'] $d['TargetUserName']
-                    $f.logon_type = $d['LogonType']; $f.status = $d['Status']; $f.sub_status = $d['SubStatus']
-                    $f.address = $d['IpAddress']; $f.process = $d['ProcessName']
-                } elseif ($e.Id -eq 7045) {
-                    $kind = 'service'
-                    $f.name = $d['ServiceName']; $f.program = $d['ImagePath']; $f.account = $d['AccountName']
-                } elseif ($e.Id -eq 1006) {
-                    if ($d['BusType'] -ne '7') { continue }   # USB only
-                    $kind = 'usb'
-                    $f.maker = $d['Manufacturer']; $f.model = $d['Model']; $f.serial = $d['SerialNumber']; $f.size = $d['Capacity']; $f.device = $d['ParentId']
+                try {
+                    $ev = ConvertTo-WmSecurityEvent $e $log
+                    if ($ev) { [void]$events.Add($ev) }
+                } catch {
+                    # One that can't be read doesn't stop the others: counted
+                    $k = $script:WmEventKinds[[int]$e.Id]
+                    if ($k) { $unread[$k] = 1 + [int]$unread[$k] }
                 }
-                if (-not $kind) { continue }
-                $fields = [ordered]@{}
-                foreach ($k in $f.Keys) { if ($null -ne $f[$k]) { $fields[$k] = [string]$f[$k] } }
-                [void]$events.Add([ordered]@{ kind = $kind; at = $e.TimeCreated.ToUniversalTime().ToString('o'); log = $log; id = $e.Id
-                        record = [int64]$e.RecordId; fields = $fields })
             }
             if ($got.Count -lt $room) { $last = [math]::Max($last, [int64]$newest.RecordId) }   # read to its newest
         }
         $marks[$log] = $last
     }
-    [ordered]@{ events = @($events); bookmarks = $marks; lost = @($lost) }
+    [ordered]@{ events = @($events); bookmarks = $marks; lost = @($lost); renumbered = @($renumbered); unread = $unread }
 }
