@@ -1,10 +1,11 @@
 ﻿# The security events after the bookmarks (v1.2, requirement 29; trial 26), built into wmanager-agent, only the
 # fields each kind names: the local Administrators' changes (4732, 4733 of S-1-5-32-544), failed sign-ins (4625; an
 # account name no account the computer knows is masked: a password typed there by mistake), new services (7045), USB
-# drives (1006, bus 7). Read as SYSTEM (the Security log is the administrators' only).
+# drives (1006, bus 7), a log cleared (Security 1102, System 104 of another log). Read as SYSTEM (the Security log is
+# the administrators' only).
 # The small logs first: a flood of failed sign-ins in the Security log doesn't keep the others from their places
-$script:WmEventLogs = [ordered]@{ 'System' = @(7045); 'Microsoft-Windows-Partition/Diagnostic' = @(1006); 'Security' = @(4732, 4733, 4625) }
-$script:WmEventKinds = @{ 4732 = 'admins'; 4733 = 'admins'; 4625 = 'signin_failed'; 7045 = 'service'; 1006 = 'usb' }
+$script:WmEventLogs = [ordered]@{ 'System' = @(7045, 104); 'Microsoft-Windows-Partition/Diagnostic' = @(1006); 'Security' = @(4732, 4733, 4625, 1102) }
+$script:WmEventKinds = @{ 4732 = 'admins'; 4733 = 'admins'; 4625 = 'signin_failed'; 7045 = 'service'; 1006 = 'usb'; 1102 = 'log_cleared'; 104 = 'log_cleared' }
 
 # Names looked up once a read (a domain's computer asks its domain controller)
 $script:WmNames = @{}
@@ -34,10 +35,13 @@ function Get-WmWinEvent {
     }
 }
 
-# An event's kind and fields, or $null for one not of a kind read (another group's change, another bus).
+# An event's kind and fields, or $null for one not of a kind read (another group's change, another bus, another
+# provider's 104). Its data: EventData's named items, or UserData's (a log cleared).
 function ConvertTo-WmSecurityEvent($e, [string]$Log) {
     $d = @{}
-    foreach ($n in @(([xml]$e.ToXml()).Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.'#text' } }
+    $x = [xml]$e.ToXml()
+    foreach ($n in @($x.Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.'#text' } }
+    foreach ($n in @($x.SelectNodes("/*[local-name()='Event']/*[local-name()='UserData']/*/*"))) { if ($n) { $d[[string]$n.LocalName] = [string]$n.InnerText } }
     $kind = ''; $f = [ordered]@{}
     if ($e.Id -in 4732, 4733) {
         if ($d['TargetSid'] -ne 'S-1-5-32-544') { return $null }
@@ -58,6 +62,11 @@ function ConvertTo-WmSecurityEvent($e, [string]$Log) {
         if ($d['BusType'] -ne '7') { return $null }   # USB only
         $kind = 'usb'
         $f.maker = $d['Manufacturer']; $f.model = $d['Model']; $f.serial = $d['SerialNumber']; $f.size = $d['Capacity']; $f.device = $d['ParentId']
+    } elseif ($e.Id -in 1102, 104) {
+        if ($e.ProviderName -ne 'Microsoft-Windows-Eventlog') { return $null }
+        $kind = 'log_cleared'
+        $f.log = if ($e.Id -eq 1102) { 'Security' } else { $d['Channel'] }
+        $f.by = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
     } else {
         return $null
     }

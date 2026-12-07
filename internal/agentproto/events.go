@@ -19,6 +19,7 @@ const (
 	EventSignInFailed = "signin_failed" // Security 4625, Windows Hello's PIN too
 	EventService      = "service"       // System 7045, a new service
 	EventUSB          = "usb"           // Microsoft-Windows-Partition/Diagnostic 1006 of the bus USB
+	EventLogCleared   = "log_cleared"   // Security 1102 (the Security log), System 104 (another), the event log service's
 )
 
 // EventFields are the fields each kind gives: an event with another is refused.
@@ -32,17 +33,23 @@ var EventFields = map[string][]string{
 	EventService: {"name", "program", "account"},
 	// maker, model, serial, size (bytes; 0: taken out), device (USB\VID_...&PID_...\serial)
 	EventUSB: {"maker", "model", "serial", "size", "device"},
+	// log: the log cleared; by: who cleared it
+	EventLogCleared: {"log", "by"},
 }
 
-// EventSources are each kind's log and event ids: an event of a kind names one of them.
-var EventSources = map[string]struct {
+// EventSource is a log and the ids of a kind's events there.
+type EventSource struct {
 	Log string
 	IDs []int
-}{
-	EventAdmins:       {"Security", []int{4732, 4733}},
-	EventSignInFailed: {"Security", []int{4625}},
-	EventService:      {"System", []int{7045}},
-	EventUSB:          {"Microsoft-Windows-Partition/Diagnostic", []int{1006}},
+}
+
+// EventSources are each kind's logs and event ids: an event of a kind names one of them.
+var EventSources = map[string][]EventSource{
+	EventAdmins:       {{"Security", []int{4732, 4733}}},
+	EventSignInFailed: {{"Security", []int{4625}}},
+	EventService:      {{"System", []int{7045}}},
+	EventUSB:          {{"Microsoft-Windows-Partition/Diagnostic", []int{1006}}},
+	EventLogCleared:   {{"Security", []int{1102}}, {"System", []int{104}}},
 }
 
 // SecurityEvent is a security event as a computer gives it: its kind, Windows' time of it, its log, its id there and
@@ -97,8 +104,8 @@ func CheckEvent(e SecurityEvent, now time.Time) error {
 	if !ok {
 		return fmt.Errorf("the kind %.40q", e.Kind)
 	}
-	src := EventSources[e.Kind]
-	if e.Log != src.Log || !slices.Contains(src.IDs, e.ID) || e.Record <= 0 || e.Record > MaxRecord {
+	if !slices.ContainsFunc(EventSources[e.Kind], func(s EventSource) bool { return s.Log == e.Log && slices.Contains(s.IDs, e.ID) }) ||
+		e.Record <= 0 || e.Record > MaxRecord {
 		return fmt.Errorf("%s: its log, id or record", e.Kind)
 	}
 	if e.At.Before(now.Add(-MaxEventsBehind)) || e.At.After(now.Add(MaxEventsAhead)) {

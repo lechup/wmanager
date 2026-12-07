@@ -43,14 +43,22 @@ func TestCheckEvent(t *testing.T) {
 		}
 	}
 	for kind, fields := range EventFields {
-		src := EventSources[kind]
-		e := SecurityEvent{Kind: kind, At: now, Log: src.Log, ID: src.IDs[0], Record: 1, Fields: map[string]string{}}
-		for _, f := range fields {
-			e.Fields[f] = "x"
+		for _, src := range EventSources[kind] {
+			for _, id := range src.IDs {
+				e := SecurityEvent{Kind: kind, At: now, Log: src.Log, ID: id, Record: 1, Fields: map[string]string{}}
+				for _, f := range fields {
+					e.Fields[f] = "x"
+				}
+				if err := CheckEvent(e, now); err != nil {
+					t.Errorf("%s with its fields: %v", kind, err)
+				}
+			}
 		}
-		if err := CheckEvent(e, now); err != nil {
-			t.Errorf("%s with its fields: %v", kind, err)
-		}
+	}
+	// A log cleared: from either of its logs, with its id there only
+	cl := SecurityEvent{Kind: EventLogCleared, At: now, Log: "System", ID: 1102, Record: 1, Fields: map[string]string{"log": "System"}}
+	if CheckEvent(cl, now) == nil {
+		t.Error("the Security log's id from the System log taken")
 	}
 }
 

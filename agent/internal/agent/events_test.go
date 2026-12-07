@@ -48,8 +48,11 @@ func TestSecurityEventsSend(t *testing.T) {
 	ev := func(rec int64, kind string) agentproto.SecurityEvent {
 		e := agentproto.SecurityEvent{Kind: kind, At: now.Add(-30 * 24 * time.Hour), Log: "Security", ID: 4625, Record: rec,
 			Fields: map[string]string{"account": "anna", "logon_type": "2", "status": "0xc000006d", "sub_status": "0xc000006a"}}
-		if kind == agentproto.EventAdmins {
+		switch kind {
+		case agentproto.EventAdmins:
 			e.ID, e.Fields = 4732, map[string]string{"action": "added", "member": `OFFICE-03\anna`, "member_sid": "S-1-5-21-1-2-3-1001", "by": `OFFICE-03\tester`}
+		case agentproto.EventLogCleared:
+			e.Log, e.ID, e.Fields = "System", 104, map[string]string{"log": "Application", "by": `OFFICE-03\tester`}
 		}
 		return e
 	}
@@ -69,6 +72,11 @@ func TestSecurityEventsSend(t *testing.T) {
 	// Given again, its answer lost: nothing counted twice
 	if kept, dr := send("1", first, map[string]int{agentproto.EventSignInFailed: 5}, gap); kept != 0 || dr[agentproto.EventSignInFailed] != 0 {
 		t.Fatalf("given again: %d %v", kept, dr)
+	}
+	// A log cleared (added 2026-12-07), from the System log
+	if kept, dr := send("c1", []agentproto.SecurityEvent{ev(3, agentproto.EventLogCleared)}, map[string]int{agentproto.EventLogCleared: 1}, nil); kept != 1 ||
+		dr[agentproto.EventLogCleared] != 1 {
+		t.Fatalf("a log cleared: %d %v", kept, dr)
 	}
 	// Loki got the two, at the time the server took them, their own in the line, labelled by the server
 	deadline := time.Now().Add(5 * time.Second)
@@ -110,7 +118,7 @@ func TestSecurityEventsSend(t *testing.T) {
 		more = append(more, ev(int64(1000+i), agentproto.EventSignInFailed))
 	}
 	kept, dr := send("3", more, nil, nil)
-	if want := agentproto.MaxEventsHour - agentproto.MaxEventsBatch - 2; kept != want || dr[agentproto.EventSignInFailed] != 200-want {
+	if want := agentproto.MaxEventsHour - agentproto.MaxEventsBatch - 3; kept != want || dr[agentproto.EventSignInFailed] != 200-want {
 		t.Fatalf("over the hour's limit: %d %v", kept, dr)
 	}
 	if kept, dr := send("4", append(many[:10:10], more[:5]...), nil, nil); kept != 0 || dr[agentproto.EventSignInFailed] != 0 {
