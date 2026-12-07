@@ -222,6 +222,9 @@ type Computer struct {
 	Proven        bool
 	// StateLevel is the level of the state's format its agent takes (1: v1.0's; verify.StateLevel and on: v1.1's)
 	StateLevel int
+	// Lost is its newest mark's action while that is a lost one ("lock", "wipe"; an ended one too, as a found ends
+	// it), "" otherwise: the server cuts it off (v1.2, requirement 30)
+	Lost string
 }
 
 // TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.StateLevel): the
@@ -359,6 +362,10 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string
 		if err != nil {
 			return err
 		}
+		// The addresses it had while marked lost are kept AddressKeep from now
+		if err := EndAddresses(ctx, tx, id, time.Now()); err != nil {
+			return err
+		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "computer.removed",
 			map[string]any{"computer": id, "name": name})
 		return err
@@ -371,8 +378,8 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	var spki []byte
 	var last *time.Time
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact FROM computers WHERE id = $1`, id).
-			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last)
+		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact, coalesce(lost, '') FROM computers WHERE id = $1`, id).
+			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoComputer
 		}

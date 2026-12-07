@@ -107,9 +107,11 @@ func WaitingJobs(ctx context.Context, s *store.Store, companyID, computerID stri
 		                             AND status = 'waiting' AND expires <= $3`, companyID, computerID, now); err != nil {
 			return err
 		}
+		// None to a computer marked lost (v1.2, requirement 30): they wait, and expire
 		rows, err := tx.Query(ctx, `SELECT r.seq, st.signed FROM job_runs r
 		                            JOIN statements st ON st.company_id = r.company_id AND st.type = 'job' AND st.job = r.job
 		                            WHERE r.company_id = $1 AND r.computer_id = $2 AND r.status = 'waiting' AND r.seq > $3
+		                              AND NOT EXISTS (SELECT 1 FROM computers c WHERE c.id = $2 AND c.lost IS NOT NULL)
 		                            ORDER BY r.seq LIMIT $4`, companyID, computerID, after, MaxDelivered)
 		if err != nil {
 			return err
@@ -132,17 +134,21 @@ func WaitingJobs(ctx context.Context, s *store.Store, companyID, computerID stri
 }
 
 // RunKind is the kind of run a computer tells of: a signed job's, or an action's approved in advance.
-type RunKind struct{ table, key string }
+type RunKind struct{ table, key, lost string }
 
-// The kinds of runs: their table, and the column of their id.
+// The kinds of runs: their table, the column of their id, and which of them a computer marked lost may start ($2 is
+// the computer: v1.2, requirement 30).
 var (
-	JobRuns    = RunKind{"job_runs", "job"}
-	ActionRuns = RunKind{"action_runs", "id"}
+	JobRuns    = RunKind{"job_runs", "job", "false"}
+	ActionRuns = RunKind{"action_runs", "id", "action = '" + LostAction + "'"}
 )
 
-// q is a query on the kind's table and id (written {runs} and {key}: never anything a request gives).
+// LostAction is the only action approved in advance a computer marked lost runs: isolation (decided 2026-12-05).
+const LostAction = "isolate"
+
+// q is a query on the kind's table and id (written {runs}, {key} and {may_lost}: never anything a request gives).
 func (k RunKind) q(sql string) string {
-	return strings.NewReplacer("{runs}", k.table, "{key}", k.key).Replace(sql)
+	return strings.NewReplacer("{runs}", k.table, "{key}", k.key, "{may_lost}", k.lost).Replace(sql)
 }
 
 // StartRun is the computer telling it starts the job's run.
@@ -153,7 +159,8 @@ func StartRun(ctx context.Context, s *store.Store, companyID, computerID, job st
 // Start is the computer telling it starts the run.
 func (k RunKind) Start(ctx context.Context, s *store.Store, companyID, computerID, id string, now time.Time) error {
 	return runUpdate(ctx, s, k.q(`UPDATE {runs} SET status = 'running', started_at = $4
-	                               WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status = 'waiting'`),
+	                               WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status = 'waiting'
+	                                 AND ({may_lost} OR NOT EXISTS (SELECT 1 FROM computers c WHERE c.id = $2 AND c.lost IS NOT NULL))`),
 		companyID, computerID, id, now)
 }
 

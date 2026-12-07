@@ -328,7 +328,9 @@ server takes the sets of a computer one at a time, and one read before the set i
 service's and a job's sends crossing never take a newer key off; it answers the ids held all the same. An agent of v1.2
 says `bitlocker` in its poll, whose answer then lists the ids the server holds (none listed when it doesn't know): when
 one the computer has is missing (a backup restored), the agent gives its keys again. The passwords are in a table of the
-server's own work only, as the secrets' values; the company's members see the ids and since when; one of its
+server's own work only, as the secrets' values; the company's members see the ids and since when; a computer marked
+lost with a wipe has its keys deleted, the poll leaves `bitlocker_held` out and none is taken (409; [A computer marked
+lost](#a-computer-marked-lost)); one of its
 administrators sees a password on the computer's page (a form, POST), the showing in the company's audit log
 (`bitlocker.key_shown`, with the computer, the drive and the id). Neither the request's body nor a password is ever
 logged.
@@ -572,6 +574,21 @@ widen one. The inventory says it too (`security.isolated`).
 
 What it doesn't do: hold back a program running as an administrator, which can change the firewall itself, or DNS
 over HTTPS (Windows' own, to a server not otherwise let through).
+
+## A computer marked lost
+
+v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer)). While a computer's newest mark is a `lost`
+(an ended one too: only a `found` ends it) the server answers it as for a computer cut off:
+
+- `GET files/<hash>`: 404, but for the `isolate` action's script while the state lets its groups run it;
+- `GET secrets`: an empty list, as when the values are withheld; `GET secrets?job=<id>`: 404;
+- the poll: no job; of the actions, `isolate` only (the others wait, and expire); stops, lists, states and marks as
+  ever;
+- `POST jobs/<id>/start`: 409; `POST actions/<id>/start`: 409 but for `isolate`;
+- with a wipe: `bitlocker_held` left out, `POST bitlocker-keys` 409.
+
+Releases, logs, the inventory and the WireGuard keys go on. The address of each request is kept for the company's
+administrators ([The server](server.md)). What the agent does with the mark itself is 30b.
 
 ## Diagnostics bundle
 

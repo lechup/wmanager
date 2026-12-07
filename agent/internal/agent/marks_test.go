@@ -1,10 +1,17 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/internal/agentproto"
 
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
@@ -118,5 +125,185 @@ func TestMarksThroughThePoll(t *testing.T) {
 	}
 	if marks := srv.Marks(acme.admin, acme.id, pc); len(marks) != 3 || marks[0].Action != "wipe" || marks[1].Type != "found" || marks[2].Action != "lock" || marks[2].Message == "" {
 		t.Fatalf("the marks: %+v", marks)
+	}
+}
+
+// A computer marked lost is cut off by the server (v1.2, requirement 30): no state's file but the isolation's script,
+// no secret's value, no job, no action but isolation, whatever was waiting; its addresses kept; a wipe deletes its
+// recovery keys and takes none after it. A found gives it all back, and ends its addresses' log.
+func TestLostCutOff(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	now := srv.Now().Truncate(time.Second)
+	salt := bytes.Repeat([]byte{1}, 16)
+	group := srv.File(acme.admin, acme.id, []byte("# wmanager-secrets: WIFI\nWrite-Output 'office'\n"))
+	isolate := srv.File(acme.admin, acme.id, []byte("Enable-WmIsolation\n"))
+	restart := srv.File(acme.admin, acme.id, []byte("Restart-Computer\n"))
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files:   map[string]string{"groups/office/scripts/10-hello.ps1": group, "actions/isolate.ps1": isolate, "actions/restart.ps1": restart},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{"Wifi": verify.SecretHash(acme.chainID, "Wifi", salt, []byte("wifi-pw"))},
+		Actions: []verify.Action{{Name: "isolate", Script: "actions/isolate.ps1", Groups: []string{"office"}, RunAs: "system", PerHour: 4, Limit: 900},
+			{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"}, RunAs: "system", PerHour: 4, Limit: 120}}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitStateSecrets(acme.admin, acme.id, st, []servertest.Secret{{Name: "Wifi", Salt: salt, Value: []byte("wifi-pw")}})
+	jobScript := srv.File(acme.admin, acme.id, []byte("Write-Output job\n"))
+	jobID := strings.Repeat("1a", 16)
+	jraw, _ := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID, ID: jobID,
+		Computers: []string{pc}, Script: jobScript, RunAs: "system", Secrets: []string{"Wifi"}, StartAfter: now, Expires: now.Add(24 * time.Hour), Limit: 60})
+	js, _ := acme.key.SignStatement(jraw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, js)
+	key := agentproto.BitLockerKey{Drive: "C:", Protector: "{52809F70-1111-2222-3333-444455556666}",
+		Password: "000011-000022-000033-000044-000055-000066-000077-000088"}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := srv.StartAction(acme.admin, acme.id, "restart", []string{pc}, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(hash string) int {
+		t.Helper()
+		_, err := a.Client.File(ctx, hash, io.Discard)
+		if err == nil {
+			return http.StatusOK
+		}
+		return client.Status(err)
+	}
+	poll := func() *client.News {
+		t.Helper()
+		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, 0, 0, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	secrets := func() int {
+		t.Helper()
+		s, err := a.Client.Secrets(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(s)
+	}
+	all := func(when string) {
+		t.Helper()
+		for _, h := range []string{group, isolate, restart, jobScript} {
+			if got := fetch(h); got != http.StatusOK {
+				t.Errorf("%s: a file: %d", when, got)
+			}
+		}
+		if n := secrets(); n != 1 {
+			t.Errorf("%s: %d secrets", when, n)
+		}
+		if n := poll(); len(n.Jobs) != 1 || len(n.Actions) != 1 || n.Actions[0].Action != "restart" {
+			t.Errorf("%s: the jobs %d, the actions %+v", when, len(n.Jobs), n.Actions)
+		}
+	}
+	all("before")
+	if as := srv.Addresses(acme.admin, acme.id, pc); len(as) != 0 {
+		t.Fatalf("addresses of a computer not lost: %+v", as)
+	}
+
+	// Lost (to be locked): cut off
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeLost, verify.MarkLock, pc, now)); err != nil {
+		t.Fatal(err)
+	}
+	for h, want := range map[string]int{group: http.StatusNotFound, restart: http.StatusNotFound, jobScript: http.StatusNotFound,
+		isolate: http.StatusOK} {
+		if got := fetch(h); got != want {
+			t.Errorf("lost: a file: %d, want %d", got, want)
+		}
+	}
+	if n := secrets(); n != 0 {
+		t.Errorf("lost: %d secrets", n)
+	}
+	if _, err := a.Client.JobSecrets(ctx, jobID); client.Status(err) != http.StatusNotFound {
+		t.Errorf("lost: the job's secrets: %v", err)
+	}
+	if _, err := srv.StartAction(acme.admin, acme.id, "restart", []string{pc}, map[string]string{}); !errors.Is(err, servertest.ErrNotForThem) {
+		t.Errorf("lost: restart started: %v", err)
+	}
+	iso, err := srv.StartAction(acme.admin, acme.id, "isolate", []string{pc}, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := poll(); len(n.Jobs) != 0 || len(n.Actions) != 1 || n.Actions[0].ID != iso {
+		t.Errorf("lost: the jobs %d, the actions %+v", len(n.Jobs), n.Actions)
+	}
+	for kind, id := range map[string]string{client.Jobs: jobID, client.Actions: waiting} {
+		if err := a.Client.StartRunOf(ctx, kind, id); client.Status(err) != http.StatusConflict {
+			t.Errorf("lost: a run of %s started: %v", kind, err)
+		}
+	}
+	if err := a.Client.StartRunOf(ctx, client.Actions, iso); err != nil {
+		t.Errorf("lost: the isolation didn't start: %v", err)
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Errorf("lost, to be locked: its keys refused: %v", err)
+	}
+	as := srv.Addresses(acme.admin, acme.id, pc)
+	if len(as) != 1 || as[0].Address != "127.0.0.1" || as[0].Name != "OFFICE-03" || as[0].Ended != nil {
+		t.Fatalf("lost: the addresses: %+v", as)
+	}
+	if _, err := srv.AddressesOf(srv.Person("person@acme.example", acme.id, "person"), acme.id, pc); err == nil {
+		t.Error("a person sees the addresses")
+	}
+
+	// A wipe: the keys deleted, none taken
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeLost, verify.MarkWipe, pc, now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); !errors.Is(err, servertest.ErrWiped) {
+		t.Errorf("wiped: its keys taken: %v", err)
+	}
+	// Not asked for: the poll leaves the keys held out (none would be said otherwise, and the agent would send them)
+	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, -1, -1, -1, nil)
+	if err != nil || n.BitLockerHeld != nil {
+		t.Errorf("wiped: the keys held: %v %v", n.BitLockerHeld, err)
+	}
+	// The isolation's script only while its groups have the computer
+	raw2, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 2, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files:   map[string]string{"groups/office/scripts/10-hello.ps1": group, "actions/isolate.ps1": isolate, "actions/restart.ps1": restart},
+		Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}},
+		Secrets: map[string]string{"Wifi": verify.SecretHash(acme.chainID, "Wifi", salt, []byte("wifi-pw"))},
+		Actions: []verify.Action{{Name: "isolate", Script: "actions/isolate.ps1", Groups: []string{"finance"}, RunAs: "system", PerHour: 4, Limit: 900},
+			{Name: "restart", Script: "actions/restart.ps1", Groups: []string{"office"}, RunAs: "system", PerHour: 4, Limit: 120}}})
+	st2, _ := acme.key.SignStatement(raw2, softkey.Options{})
+	srv.SubmitStateSecrets(acme.admin, acme.id, st2, []servertest.Secret{{Name: "Wifi", Salt: salt, Value: []byte("wifi-pw")}})
+	if got := fetch(isolate); got != http.StatusNotFound {
+		t.Errorf("lost: the isolation's script, not for its groups: %d", got)
+	}
+
+	// Found: all of it again; the addresses' log ended
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, now.Add(2*time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{group, restart, jobScript} {
+		if got := fetch(h); got != http.StatusOK {
+			t.Errorf("found: a file: %d", got)
+		}
+	}
+	if n := secrets(); n != 1 {
+		t.Errorf("found: %d secrets", n)
+	}
+	if n := poll(); len(n.Jobs) != 1 || len(n.Actions) != 1 || n.Actions[0].ID != waiting {
+		t.Errorf("found: the jobs %d, the actions %+v", len(n.Jobs), n.Actions)
+	}
+	if err := a.Client.StartRunOf(ctx, client.Jobs, jobID); err != nil {
+		t.Errorf("found: the job's run didn't start: %v", err)
+	}
+	if held, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil || len(held) != 1 {
+		t.Errorf("found: its keys: %v %v", held, err)
+	}
+	if as := srv.Addresses(acme.admin, acme.id, pc); len(as) != 1 || as[0].Ended == nil {
+		t.Fatalf("found: the addresses: %+v", as)
 	}
 }

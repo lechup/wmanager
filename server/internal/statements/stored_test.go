@@ -145,7 +145,7 @@ func TestComputerFile(t *testing.T) {
 			b, _ := hex.DecodeString(hexHash)
 			h = [32]byte(b)
 		}
-		f, size, err := ComputerFile(ctx, e.s, dir, e.company, computer, h)
+		f, size, err := ComputerFile(ctx, e.s, dir, e.company, computer, false, h)
 		if err != nil {
 			return "", err
 		}
@@ -187,11 +187,11 @@ func TestComputerFile(t *testing.T) {
 	if _, err := get(other, content["choco-reqs.txt"], ""); !errors.Is(err, ErrNoFile) {
 		t.Errorf("a computer not listed: %v", err)
 	}
-	if _, _, err := ComputerFile(ctx, e.s, dir, e.other, office, sha256.Sum256(content["choco-reqs.txt"])); !errors.Is(err, ErrNoFile) {
+	if _, _, err := ComputerFile(ctx, e.s, dir, e.other, office, false, sha256.Sum256(content["choco-reqs.txt"])); !errors.Is(err, ErrNoFile) {
 		t.Errorf("another company's: %v", err)
 	}
 	// Without the folder, a file on the disk can't be sent
-	if _, _, err := ComputerFile(ctx, e.s, "", e.company, office, bh); !errors.Is(err, ErrNoStore) {
+	if _, _, err := ComputerFile(ctx, e.s, "", e.company, office, false, bh); !errors.Is(err, ErrNoStore) {
 		t.Errorf("no folder: %v", err)
 	}
 }

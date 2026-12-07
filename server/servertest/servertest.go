@@ -315,6 +315,7 @@ var (
 	ErrNoComputer = statements.ErrNoComputer
 	ErrMarkAhead  = statements.ErrMarkAhead
 	ErrNotAdmin   = statements.ErrNotAdmin
+	ErrNotForThem = statements.ErrNotForThem
 )
 
 // Marks are the computer's marks as the server keeps them, the newest first, for one of the company's members.
@@ -326,6 +327,24 @@ func (s *Server) Marks(account, company, computer string) []statements.Mark {
 	}
 	return m
 }
+
+// Addresses are a lost computer's addresses the server keeps, as one of the company's administrators sees them.
+func (s *Server) Addresses(account, company, computer string) []computers.Address {
+	s.t.Helper()
+	as, err := s.AddressesOf(account, company, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return as
+}
+
+// AddressesOf is Addresses with its refusal (to one who isn't an administrator of the company).
+func (s *Server) AddressesOf(account, company, computer string) ([]computers.Address, error) {
+	return computers.Addresses(context.Background(), s.Store, account, company, computer, s.Now())
+}
+
+// ErrWiped is the keys of a computer marked to be wiped, which the server refuses.
+var ErrWiped = inventory.ErrWiped
 
 // SubmitMark keeps a lost or found mark signed by one of the company's administrators (v1.2, requirement 30), and
 // wakes the polls; its refusal as it is.

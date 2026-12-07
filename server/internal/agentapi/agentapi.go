@@ -332,6 +332,11 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 				a.Log.Error("agent api: last contact", "err", err)
 			}
 		}
+		if c.Lost != "" { // where a lost computer is: the address of each of its requests (v1.2, requirement 30)
+			if err := computers.NoteAddress(r.Context(), a.Store, c, a.addr(r), now); err != nil {
+				a.Log.Error("agent api: a lost computer's address", "err", err)
+			}
+		}
 		h(w, r, c)
 	}
 }
@@ -581,7 +586,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		if bitlocker {
 			if held, err := inventory.HeldBitLockerKeys(r.Context(), a.Store, c.ID); err != nil {
 				a.Log.Error("agent api: a computer's recovery keys", "err", err) // not known: not said
-			} else {
+			} else if held != nil { // nil: a computer marked to be wiped, whose keys aren't asked for
 				n.BitLockerHeld = append([]string{}, held...) // none is said too
 			}
 		}
@@ -671,7 +676,7 @@ func (a *API) file(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	if a.FilesDir != nil {
 		dir = a.FilesDir()
 	}
-	f, size, err := statements.ComputerFile(r.Context(), a.Store, dir, c.Company, c.ID, [32]byte(h))
+	f, size, err := statements.ComputerFile(r.Context(), a.Store, dir, c.Company, c.ID, c.Lost != "", [32]byte(h))
 	switch {
 	case errors.Is(err, statements.ErrNoFile):
 		fail(w, http.StatusNotFound, "no such file for this computer")
@@ -747,6 +752,14 @@ func (a *API) secrets(w http.ResponseWriter, r *http.Request, c computers.Comput
 	}()
 	var list []statements.Secret
 	var err error
+	switch job := r.URL.Query().Get("job"); {
+	case c.Lost != "" && job != "": // a computer marked lost runs no job (v1.2, requirement 30)
+		fail(w, http.StatusNotFound, "no such job of this computer's waiting or running")
+		return
+	case c.Lost != "": // nor gets the secrets' values: none, as when they are withheld
+		out(w, http.StatusOK, Secrets{Secrets: []statements.Secret{}})
+		return
+	}
 	if job := r.URL.Query().Get("job"); job != "" { // the secrets a job of the computer's names
 		list, err = statements.JobSecrets(r.Context(), a.Store, c.Company, c.ID, job)
 	} else {

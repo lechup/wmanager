@@ -29,8 +29,10 @@ const ActionWait = time.Hour
 var (
 	ErrNoStateAction = errors.New("statements: the newest state has no such action")
 	ErrNotForThem    = errors.New("statements: a computer the action isn't for (its groups)")
-	ErrActionParam   = errors.New("statements: the action's parameters")
-	ErrTooOften      = errors.New("statements: the action ran as often as it may this hour")
+	// ErrLostComputer is a computer marked lost, which runs isolation only (v1.2): one the action isn't for, too
+	ErrLostComputer = fmt.Errorf("%w: a computer marked lost runs isolation only", ErrNotForThem)
+	ErrActionParam  = errors.New("statements: the action's parameters")
+	ErrTooOften     = errors.New("statements: the action ran as often as it may this hour")
 )
 
 // ActionDelivery is an action's run handed to a computer: its place in the order (seq), its id, the action, its
@@ -95,6 +97,15 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 				!sc.May(RightActions, c) {
 				return ErrNotForThem
 			}
+			// A computer marked lost runs isolation only (v1.2, requirement 30)
+			var lost bool
+			if err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2`, companyID, c).
+				Scan(&lost); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if lost && action != LostAction {
+				return ErrLostComputer
+			}
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM action_runs WHERE company_id = $1 AND computer_id = $2 AND action = $3
 			                              AND requested_at > $4 AND status NOT IN ('refused', 'expired')`,
@@ -126,9 +137,11 @@ func WaitingActions(ctx context.Context, s *store.Store, companyID, computerID s
 		                             AND status = 'waiting' AND expires <= $3`, companyID, computerID, now); err != nil {
 			return err
 		}
+		// To a computer marked lost, isolation only (v1.2, requirement 30): the others wait, and expire
 		rows, err := tx.Query(ctx, `SELECT seq, id, action, params, requested_at FROM action_runs
 		                            WHERE company_id = $1 AND computer_id = $2 AND status = 'waiting' AND seq > $3
-		                            ORDER BY seq LIMIT $4`, companyID, computerID, after, MaxDelivered)
+		                              AND (action = $5 OR NOT EXISTS (SELECT 1 FROM computers c WHERE c.id = $2 AND c.lost IS NOT NULL))
+		                            ORDER BY seq LIMIT $4`, companyID, computerID, after, MaxDelivered, LostAction)
 		if err != nil {
 			return err
 		}

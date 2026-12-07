@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -206,10 +207,15 @@ func object(raw []byte) map[string]any {
 	return m
 }
 
-// Evaluate evaluates each company's alerts (EvaluateCompany).
+// Evaluate evaluates each company's alerts (EvaluateCompany), and removes the lost computers' addresses kept past
+// computers.AddressKeep.
 func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 	var companies []string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The lost computers' addresses past their time go too, whether or not any is written (v1.2, requirement 30)
+		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
 		if err != nil {
 			return err
