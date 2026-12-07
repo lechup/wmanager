@@ -26,7 +26,7 @@ func TestBitLockerKeysAPI(t *testing.T) {
 	poll := func() []string {
 		t.Helper()
 		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, "",
-			verify.Position{}, -1, -1, -1)
+			verify.Position{}, -1, -1, -1, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestBitLockerRounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, "",
-		verify.Position{}, -1, -1, -1)
+		verify.Position{}, -1, -1, -1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestBitLockerRoundsFailing(t *testing.T) {
 	srv.Advance(BitLockerEvery + time.Second)
 	step(2, 3, "refused")
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, "",
-		verify.Position{}, -1, -1, -1)
+		verify.Position{}, -1, -1, -1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

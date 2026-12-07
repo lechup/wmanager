@@ -28,6 +28,8 @@ const (
 	TypeJob     = "job"
 	TypeStop    = "stop"
 	TypeSession = "session"
+	TypeLost    = "lost"  // a computer marked lost (v1.2, requirement 30)
+	TypeFound   = "found" // its mark ended
 )
 
 // ErrStatement is returned for a statement that doesn't pass check 1, 2 or 6: its form, its company, or how it
@@ -115,7 +117,7 @@ type header struct {
 
 // MaxSize is the largest statement of each type, checked before anything is read.
 var MaxSize = map[string]int{TypeAdmins: 256 << 10, TypeState: 8 << 20, TypeJob: 1 << 20, TypeStop: 1 << 20,
-	TypeSession: 16 << 10}
+	TypeSession: 16 << 10, TypeLost: 8 << 10, TypeFound: 8 << 10}
 
 // MaxSerial is the largest serial and sequence: far beyond any real use, and far from where a number would wrap.
 // It only keeps numbers sane: what stops a server's inflated report is wmanager-sign refusing a serial far above
@@ -130,6 +132,8 @@ var members = map[string]struct{ required, optional []string }{
 	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
+	TypeLost:    {[]string{"format", "type", "signed_at", "company", "computer", "admins", "action"}, []string{"message"}},
+	TypeFound:   {[]string{"format", "type", "signed_at", "company", "computer", "admins"}, nil},
 }
 
 // checkMembers checks that the top-level object has every required member, only known ones, and no null.
@@ -696,6 +700,91 @@ func ParseSession(raw []byte) (*Session, error) {
 	}
 	return &s, nil
 }
+
+// Mark is a computer marked lost (Type lost: locked by BitLocker's recovery, or wiped) or its mark ended (Type found),
+// v1.2 requirement 30 (docs/v1.2.md "30 A lost computer"): one computer, no expiry, signed by one of the company's
+// administrators under the admin list it names; of a computer's marks the newest by its signing time stands. Message
+// is shown on BitLocker's recovery screen (whom to call), plain text.
+type Mark struct {
+	Format   int       `json:"format"`
+	Type     string    `json:"type"`
+	SignedAt time.Time `json:"signed_at"`
+	Company  string    `json:"company"`
+	Computer string    `json:"computer"`
+	Admins   int64     `json:"admins"`
+	Action   string    `json:"action,omitzero"`  // lost: "lock" or "wipe"
+	Message  string    `json:"message,omitzero"` // lost: at most MaxMarkMessage characters
+}
+
+// The actions of a lost mark, and the longest message (Group Policy's recovery message takes 900; BitLocker's screen
+// shows a few lines).
+const (
+	MarkLock       = "lock"
+	MarkWipe       = "wipe"
+	MaxMarkMessage = 300
+)
+
+// ParseMark reads a lost or found mark strictly, whichever its type says.
+func ParseMark(raw []byte) (*Mark, error) {
+	var h header
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return nil, bad("not JSON: %v", err)
+	}
+	if h.Type != TypeLost && h.Type != TypeFound {
+		return nil, bad("a %q statement where a lost or found mark was expected", h.Type)
+	}
+	var m Mark
+	if err := decode(raw, h.Type, &m); err != nil {
+		return nil, err
+	}
+	if err := checkHash(h.Type+": company", m.Company); err != nil {
+		return nil, err
+	}
+	if err := checkHash(h.Type+": computer", m.Computer); err != nil {
+		return nil, err
+	}
+	if m.Admins < 1 || m.Admins > MaxSerial {
+		return nil, bad("%s: admin list %d", h.Type, m.Admins)
+	}
+	// Whole seconds, as wmanager-sign signs: the time orders a computer's marks, and is kept and compared exactly
+	// (the server's database holds microseconds)
+	if m.SignedAt.Nanosecond() != 0 {
+		return nil, bad("%s: signed_at with a fraction of a second", h.Type)
+	}
+	if h.Type == TypeFound {
+		return &m, nil
+	}
+	if m.Action != MarkLock && m.Action != MarkWipe {
+		return nil, bad("lost: the action %q (lock or wipe)", m.Action)
+	}
+	if len([]rune(m.Message)) > MaxMarkMessage || strings.TrimSpace(m.Message) != m.Message {
+		return nil, bad("lost: a message of at most %d characters, no space around", MaxMarkMessage)
+	}
+	for _, r := range m.Message {
+		// One line of plain text, as BitLocker's recovery screen shows it: letters, marks, digits, punctuation, symbols
+		// and spaces, none of them invisible (variation selectors, ignorable marks) and none unassigned
+		if !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Zs) || invisible[r] ||
+			unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Cf) {
+			return nil, bad("lost: a character the recovery screen can't show plainly (U+%04X)", r)
+		}
+	}
+	return &m, nil
+}
+
+// markType is a statement's type when it is a lost or found mark, "" otherwise: read from its header only (a type
+// to pick the size limit and the members by), before its signature is checked.
+func markType(raw []byte) string {
+	var h struct {
+		Type string `json:"type"`
+	}
+	if len(raw) > MaxSize[TypeLost] || json.Unmarshal(raw, &h) != nil || (h.Type != TypeLost && h.Type != TypeFound) {
+		return ""
+	}
+	return h.Type
+}
+
+// Newer says whether a mark replaces another of the same computer: signed later.
+func (m *Mark) Newer(than *Mark) bool { return than == nil || m.SignedAt.After(than.SignedAt) }
 
 // Marshal writes a statement's bytes, as wmanager-sign does before it signs them.
 func Marshal(v any) ([]byte, error) {

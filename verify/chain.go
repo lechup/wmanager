@@ -235,6 +235,38 @@ func (c *Chain) VerifyStop(s Signed, keys map[string]Signer) (*Stop, error) {
 	return st, nil
 }
 
+// VerifyMark checks a lost or found mark: a signature by an administrator's key of the newest admin list (checked
+// before the rest of the mark is read: its type only, to pick its limits), its form, its company, and that key in
+// every admin list from the one the mark names to the newest (a list removing the key ends the mark for good, even
+// should a later one add the key again: it is signed again under the new list). Which mark of a computer stands (the
+// newest by its signing time; none when that one ended) is for the caller.
+func (c *Chain) VerifyMark(s Signed) (*Mark, error) {
+	typ := markType(s.Statement)
+	if typ == "" {
+		return nil, bad("not a lost or found mark")
+	}
+	if _, err := checkSignedBy(s, c.Current().keys(), typ); err != nil {
+		return nil, fmt.Errorf("%s: %w", typ, err)
+	}
+	m, err := ParseMark(s.Statement)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.company(m.Type, m.Company); err != nil {
+		return nil, err
+	}
+	if m.Admins > int64(len(c.Lists)) {
+		return nil, bad("%s is signed under admin list %d, after the newest held, %d", m.Type, m.Admins, len(c.Lists))
+	}
+	for i := m.Admins; i <= int64(len(c.Lists)); i++ {
+		if _, ok := c.Lists[i-1].keys()[s.Key]; !ok {
+			return nil, fmt.Errorf("%s: %w: key %s is not in admin list %d, which the mark is signed under or one after it",
+				m.Type, ErrSignature, short(s.Key), i)
+		}
+	}
+	return m, nil
+}
+
 // VerifySession checks a session's form, company and signature, and that the person it names is the signer, as
 // the black screen of privacy mode shows it.
 func (c *Chain) VerifySession(s Signed, keys map[string]Signer) (*Session, error) {

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -438,13 +439,23 @@ type news struct {
 	// BitLockerHeld are the ids of the recovery keys the server holds of the computer (the poll's "bitlocker"; v1.2,
 	// requirement 27): the agent gives its keys again when one it has is missing (after a backup was restored). Not
 	// there when not asked for or not known.
-	BitLockerHeld []string  `json:"bitlocker_held,omitzero"`
-	Time          time.Time `json:"time"`
+	BitLockerHeld []string `json:"bitlocker_held,omitzero"`
+	// Mark is the computer's newest lost or found mark, signed after the one it received last (the poll's
+	// "mark_after"; v1.2, requirement 30), unless it ended: only for an agent that says it, which acts on it
+	Mark *verify.Signed `json:"mark,omitzero"`
+	Time time.Time      `json:"time"`
 }
 
-func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter, actionsAfter int64) (news, bool, error) {
+func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter, actionsAfter int64,
+	markAfter *time.Time) (news, bool, error) {
 	company := c.Company
 	n := news{Lists: []verify.Signed{}}
+	if markAfter != nil {
+		var err error
+		if n.Mark, err = statements.NewestMark(ctx, a.Store, company, c.ID, *markAfter); err != nil {
+			return n, false, err
+		}
+	}
 	if jobsAfter >= 0 {
 		var err error
 		if n.Jobs, err = statements.WaitingJobs(ctx, a.Store, company, c.ID, jobsAfter, a.Auth.Now()); err != nil {
@@ -473,7 +484,24 @@ func (a *API) news(ctx context.Context, c computers.Computer, lists int, held ve
 	if n.State, err = statements.NewerThan(ctx, a.Store, company, held); err != nil {
 		return n, false, err
 	}
-	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0 || len(n.Actions) > 0, nil
+	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0 || len(n.Actions) > 0 || n.Mark != nil, nil
+}
+
+// parseMarkAfter reads the poll's mark_after: the signing time of the newest mark the agent received that checked
+// ("0": none; RFC 3339), nil when not said (an agent before v1.2, which gets none); false for one that isn't either.
+func parseMarkAfter(q url.Values) (*time.Time, bool) {
+	if !q.Has("mark_after") {
+		return nil, true
+	}
+	at := time.Time{}
+	if v := q.Get("mark_after"); v != "0" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return nil, false
+		}
+		at = t
+	}
+	return &at, true
 }
 
 // poll answers at once with news for the computer's company, or after PollFor with nothing new.
@@ -507,6 +535,11 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			fail(w, http.StatusBadRequest, "stops is a number")
 			return
 		}
+	}
+	markAfter, ok := parseMarkAfter(q)
+	if !ok {
+		fail(w, http.StatusBadRequest, "mark_after is a time (RFC 3339) or 0")
+		return
 	}
 	release, ok := a.pollSlot(c.ID)
 	if !ok {
@@ -564,7 +597,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter, actionsAfter)
+		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter, actionsAfter, markAfter)
 		if err != nil {
 			a.failErr(w, r, err)
 			return

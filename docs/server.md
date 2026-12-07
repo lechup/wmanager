@@ -86,6 +86,11 @@ party id no web page can claim.
 - **Jobs and stops** are signed the same way. The server keeps a job only with its script, under an id not used
   before, and a stop only for a job it has, on computers the job names; `wmanager-sign` fetches a job by its id to
   show it, whole, before stopping it. Computers fetch them from stage 5.
+- **A lost computer's marks** (`lost`, `found`; v1.2) are signed the same way and given with
+  `POST /api/sign/v1/companies/<id>/marks`. The server keeps each one of a computer of the company signed after the
+  newest it holds of that computer and at most 5 minutes past the server's time (otherwise 409), every one, and gives
+  the newest to the computer at its poll while it still checks against the admin lists. Who signed it is in the
+  company's audit log (`lost.signed`, `found.signed`).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
   ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers
