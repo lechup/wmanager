@@ -301,11 +301,15 @@ func TestNoticeChoice(t *testing.T) {
 // A lost computer's steps run as the agent runs them: the built-in script reads in Windows PowerShell 5.1, a call's
 // output comes back, and an error's message with it.
 func TestLostRunner(t *testing.T) {
-	out, err := runLost(context.Background(), "[Console]::Out.Write((Get-Command Get-WmLostVolume).Name + ' ' + (Get-Command Unlock-WmLostVolume).Name)")
-	if err != nil || out != "Get-WmLostVolume Unlock-WmLostVolume" {
+	l := LostSteps{Dir: t.TempDir()}
+	out, err := l.run(context.Background(), "[Console]::Out.Write((Get-Command Get-WmLostVolume).Name + ' ' + (Get-Command Lock-WmNeverSent).Name + ' ' + 'zażółć')")
+	if err != nil || out != "Get-WmLostVolume Lock-WmNeverSent zażółć" {
 		t.Fatalf("the script: %q %v", out, err)
 	}
-	if _, err := runLost(context.Background(), "throw 'the step failed (the test''s)'"); err == nil || !strings.Contains(err.Error(), "the step failed (the test's)") {
+	if _, err := l.run(context.Background(), "throw 'the step failed (the test''s): błąd'"); err == nil || !strings.Contains(err.Error(), "the step failed (the test's): błąd") {
 		t.Fatalf("an error: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(l.Dir, lostStepFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the step's script left: %v", err)
 	}
 }

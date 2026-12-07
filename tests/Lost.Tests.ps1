@@ -7,6 +7,9 @@ BeforeAll {
     $root = Split-Path $PSScriptRoot -Parent
     . (Join-Path $root 'agent\internal\winagent\lost.ps1')
     # Not on Linux, nor on a Windows without BitLocker's module: stand-ins with the parameters the mocks filter on
+    if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
+        function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
+    }
     foreach ($c in 'Get-BitLockerVolume', 'Add-BitLockerKeyProtector', 'Remove-BitLockerKeyProtector', 'Resume-BitLocker') {
         if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
             Set-Item "function:global:$c" { param($MountPoint, [switch]$RecoveryPasswordProtector, $KeyProtectorId, [switch]$TpmProtector) }
@@ -113,5 +116,47 @@ Describe 'A lost computer''s steps' {
         Unlock-WmLostVolume
         Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly
         $script:resumed | Should -Be 1
+    }
+
+    It 'leaves the drive to its TPM for the wipe: put back when gone, every recovery password, external key and password removed' {
+        $script:protectors = [ordered]@{ '{aaaa-kept}' = 'RecoveryPassword'; '{cccc-usb}' = 'ExternalKey'; '{dddd-pass}' = 'Password' }
+        Clear-WmLostRecoveryPasswords
+        @($script:protectors.Keys) | Should -Be @('{tpm-2}')
+        # A drive without BitLocker: nothing to do
+        $script:protectors = [ordered]@{}
+        Clear-WmLostRecoveryPasswords
+        Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly
+    }
+
+    It 'puts the recovery environment back when it is off' {
+        $script:winre = $false; $script:enabled = 0
+        Mock Invoke-WmReagentc {
+            if ($Arguments[0] -eq '/enable') { $script:enabled++; $script:winre = $script:turnsOn; 'done'; 0; return }
+            if ($script:winre) { "Stan środowiska Windows RE: Enabled`r`nLokalizacja: \\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE"; 0 }
+            else { "Stan środowiska Windows RE: Disabled`r`nLokalizacja:"; 0 }
+        }
+        $script:turnsOn = $true
+        Enable-WmRecoveryEnvironment
+        $script:enabled | Should -Be 1
+        Enable-WmRecoveryEnvironment   # on already: left
+        $script:enabled | Should -Be 1
+        $script:winre = $false; $script:turnsOn = $false
+        { Enable-WmRecoveryEnvironment } | Should -Throw '*can''t be put back*'
+    }
+
+    It 'calls Windows'' wipe on MDM_RemoteWipe, refused without it' {
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'MDM_RemoteWipe' } { [pscustomobject]@{ InstanceID = 'RemoteWipe' } }
+        Mock Invoke-WmWipeMethod {}
+        Invoke-WmWipe
+        Should -Invoke Invoke-WmWipeMethod -Times 1 -Exactly -ParameterFilter { $Instance.InstanceID -eq 'RemoteWipe' }
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'MDM_RemoteWipe' } {}
+        { Invoke-WmWipe } | Should -Throw '*no MDM_RemoteWipe*'
+    }
+
+    It 'locks with a key never sent, the wipe''s fallback' {
+        Lock-WmNeverSent
+        @($script:protectors.Keys) | Should -Be @('{tpm-1}', '{eeee-new}')
+        $script:bdeArgs | Should -Be @('-forcerecovery', 'C:')
+        $script:registry.ContainsKey('RecoveryKeyMessage') | Should -BeFalse
     }
 }

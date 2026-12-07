@@ -33,18 +33,20 @@ const LostFile = "lost.json"
 
 // The steps a lost computer reports (statements.MarkSteps).
 const (
-	StepShutdown = "shutdown"
-	StepLocking  = "locking"
-	StepLocked   = "locked"
-	StepRelocked = "relocked"
-	StepFound    = "found"
-	StepFailed   = "failed"
+	StepShutdown     = "shutdown"
+	StepLocking      = "locking"
+	StepLocked       = "locked"
+	StepRelocked     = "relocked"
+	StepFound        = "found"
+	StepWiping       = "wiping"
+	StepWipeFallback = "wipefallback"
+	StepFailed       = "failed"
 )
 
 // lostDone is what LostFile keeps.
 type lostDone struct {
 	Mark   string    `json:"mark"`
-	Action string    `json:"action"` // lock or shutdown
+	Action string    `json:"action"` // lock, wipe or shutdown
 	Keys   []string  `json:"keys,omitzero"`
 	Forced bool      `json:"forced,omitzero"` // the lock's recovery forced (a start after it: relocked)
 	At     time.Time `json:"at"`
@@ -73,10 +75,17 @@ type LostSteps interface {
 	Shutdown(ctx context.Context) error
 	// Unlock is the found's: the TPM protector back, protection on, the recovery screen's message removed
 	Unlock(ctx context.Context) error
+	// ClearForWipe leaves the drive to its TPM alone (put back when gone), protection on, every recovery password,
+	// external key and password removed (nothing on a drive without BitLocker)
+	ClearForWipe(ctx context.Context) error
+	// EnableRecovery puts Windows' recovery environment back when it is off (the reset needs it)
+	EnableRecovery(ctx context.Context) error
+	// Wipe starts Windows' reset, removing everything (MDM_RemoteWipe.doWipeProtectedMethod)
+	Wipe(ctx context.Context) error
+	// LockNeverSent is the wipe's fallback: every protector replaced with a recovery password never sent, the
+	// recovery forced
+	LockNeverSent(ctx context.Context) error
 }
-
-// ErrNoWipeYet is a lost that wipes, which this agent doesn't do yet (30b-3): tried again at each round.
-var ErrNoWipeYet = errors.New("the wipe isn't built into this agent yet")
 
 // ActLost is ActOnMark with the platform's steps (Lost).
 func (a *Agent) ActLost(ctx context.Context, m *verify.Mark, mark string) error {
@@ -94,7 +103,7 @@ func (a *Agent) ActLost(ctx context.Context, m *verify.Mark, mark string) error 
 		return a.lostFound(ctx, done)
 	}
 	if m.Action == verify.MarkWipe {
-		return ErrNoWipeYet
+		return a.lostWipe(ctx, mark, done)
 	}
 	return a.lostLock(ctx, m, mark, done)
 }
@@ -188,6 +197,46 @@ func (a *Agent) lostLock(ctx context.Context, m *verify.Mark, mark string, done 
 	return a.Lost.Restart(ctx)
 }
 
+// lostWipe wipes the computer (docs/v1.2.md "The wipe, in its order"): the wipe told (the server deleted its keys
+// when it got the mark); the drive left to its TPM alone, every recovery password removed (only this computer's TPM
+// opens it until the reset formats it); Windows' recovery environment put back when off; Windows' reset started. The
+// reset that can't start: every protector replaced with a recovery password never sent, the recovery forced, the
+// computer restarted (the data unreadable, the computer to be installed again); on Windows Home (whose TPM protector
+// can't be removed) or a drive without BitLocker, shut down at each start. A lost that wipes doesn't lock first;
+// started again (the reset didn't run), it wipes again.
+func (a *Agent) lostWipe(ctx context.Context, mark string, done *lostDone) error {
+	vol, err := a.Lost.Volume(ctx)
+	bitlocker := err == nil && vol.Protection != "off"
+	if err != nil {
+		a.Log.Warn("BitLocker can't be read: the reset only", "err", err)
+	}
+	if err := write(a.Dir, LostFile, &lostDone{Mark: mark, Action: "wipe", At: time.Now().UTC()}); err != nil {
+		return fmt.Errorf("%w: %w", ErrKeep, err)
+	}
+	a.step(ctx, mark, StepWiping, "the recovery passwords removed, then Windows' reset")
+	if bitlocker {
+		if err := a.Lost.ClearForWipe(ctx); err != nil {
+			// The reset formats the drive all the same
+			a.step(ctx, mark, StepFailed, "removing the recovery passwords: "+err.Error())
+		}
+	}
+	err = a.Lost.EnableRecovery(ctx)
+	if err == nil {
+		if err = a.Lost.Wipe(ctx); err == nil {
+			return nil // Windows restarts into its reset
+		}
+	}
+	if !bitlocker || vol.Home {
+		return a.lostShutdown(ctx, mark, "Windows' reset couldn't start ("+err.Error()+")", nil)
+	}
+	if ferr := a.Lost.LockNeverSent(ctx); ferr != nil {
+		a.step(ctx, mark, StepFailed, "the wipe's fallback: "+ferr.Error())
+		return a.lostShutdown(ctx, mark, "Windows' reset couldn't start ("+err.Error()+"), nor its fallback", nil)
+	}
+	a.step(ctx, mark, StepWipeFallback, "Windows' reset couldn't start ("+err.Error()+"): the drive locked with a key never sent")
+	return a.Lost.Restart(ctx)
+}
+
 // errNoKeyHeld is a lock with no recovery password the server holds: not done (nobody could open the drive, even
 // after a found); the computer shut down until the server takes one (decided 2026-12-07).
 var errNoKeyHeld = errors.New("no recovery password the server holds yet: shut down until it takes one, then locked")
@@ -258,7 +307,7 @@ func (a *Agent) lostFound(ctx context.Context, done *lostDone) error {
 		return nil
 	}
 	mark := done.Mark
-	if done.Action == "lock" { // its keys done, the recovery forced or not (its message set either way)
+	if done.Action == "lock" || done.Action == "wipe" { // its keys done or removed, the recovery forced or not (its message set)
 		if err := a.Lost.Unlock(ctx); err != nil {
 			a.step(ctx, mark, StepFailed, "putting the TPM back: "+err.Error())
 			return fmt.Errorf("putting the TPM back: %w", err)
