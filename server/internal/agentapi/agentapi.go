@@ -546,6 +546,11 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		fail(w, http.StatusBadRequest, "mark_after is a time (RFC 3339) or 0")
 		return
 	}
+	if (markAfter != nil) != c.TakesMarks { // an agent of v1.2 (or one put back before it), for the panel
+		if err := computers.SetTakesMarks(r.Context(), a.Store, c.ID, markAfter != nil); err != nil {
+			a.Log.Error("agent api: whether a computer takes marks", "err", err)
+		}
+	}
 	release, ok := a.pollSlot(c.ID)
 	if !ok {
 		fail(w, http.StatusTooManyRequests, "this computer has its polls waiting already")

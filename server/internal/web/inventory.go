@@ -37,7 +37,9 @@ type ComputerPage struct {
 	Alerts          []alerts.Alert // its open alerts (requirement 13)
 	// Keys are BitLocker's recovery keys the server holds of it, and those its inventory names that it doesn't
 	// (v1.2, requirement 27)
-	Keys     []ComputerKey
+	Keys []ComputerKey
+	// Lost is its lost computer section (v1.2, requirement 30)
+	Lost     LostPart
 	Sections []InvSection
 	Now      []InvSection
 	Errors   []InvRow
@@ -198,6 +200,10 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 			p.Changes = append(p.Changes, InvChange{At: ch.At, Path: strings.Join(ch.Path, " › "), Kind: ch.Kind,
 				Old: invValue(ch.Old), New: invValue(ch.New)})
 		}
+	}
+	if p.Lost, err = s.lostPart(r, ses, c.ID, p.Computer, c.Role == "admin", report); err != nil {
+		s.internal(w, r, err)
+		return
 	}
 	s.render(w, r, http.StatusOK, "computer", &ses, Page{Data: p})
 }

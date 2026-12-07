@@ -66,7 +66,7 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 		return
 	}
 	p.Company, p.IsAdmin = c, c.Role == "admin"
-	if !slices.Contains([]string{"", "actionruns.notforthem", "actionruns.badparams", "actionruns.toooften", "actionruns.noaction"}, p.Error) {
+	if !slices.Contains([]string{"", "actionruns.notforthem", "actionruns.lost", "actionruns.badparams", "actionruns.toooften", "actionruns.noaction"}, p.Error) {
 		p.Error = ""
 	}
 	sc, err := statements.ScopeOf(r.Context(), s.Store, ses.AccountID, c.ID)
@@ -232,6 +232,8 @@ func (s *Server) startAction(w http.ResponseWriter, r *http.Request, ses auth.Se
 	id, err := statements.StartAction(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("action"), r.PostForm["computers"],
 		params, s.Auth.Now())
 	switch {
+	case errors.Is(err, statements.ErrLostComputer):
+		http.Redirect(w, r, back+"?error=actionruns.lost", http.StatusSeeOther)
 	case errors.Is(err, statements.ErrNotForThem):
 		http.Redirect(w, r, back+"?error=actionruns.notforthem", http.StatusSeeOther)
 	case errors.Is(err, statements.ErrActionParam):

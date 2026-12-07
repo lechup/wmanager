@@ -761,18 +761,26 @@ func ParseMark(raw []byte) (*Mark, error) {
 	if m.Action != MarkLock && m.Action != MarkWipe {
 		return nil, bad("lost: the action %q (lock or wipe)", m.Action)
 	}
-	if len([]rune(m.Message)) > MaxMarkMessage || strings.TrimSpace(m.Message) != m.Message {
-		return nil, bad("lost: a message of at most %d characters, no space around", MaxMarkMessage)
-	}
-	for _, r := range m.Message {
-		// One line of plain text, as BitLocker's recovery screen shows it: letters, marks, digits, punctuation, symbols
-		// and spaces, none of them invisible (variation selectors, ignorable marks) and none unassigned
-		if !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Zs) || invisible[r] ||
-			unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Cf) {
-			return nil, bad("lost: a character the recovery screen can't show plainly (U+%04X)", r)
-		}
+	if err := CheckMarkMessage(m.Message); err != nil {
+		return nil, err
 	}
 	return &m, nil
+}
+
+// CheckMarkMessage checks a lost mark's message, for BitLocker's recovery screen: at most MaxMarkMessage characters of
+// one line of plain text (letters, marks, digits, punctuation, symbols and spaces, none of them invisible, such as
+// variation selectors and ignorable marks, and none unassigned), no space around it; empty is none.
+func CheckMarkMessage(msg string) error {
+	if len([]rune(msg)) > MaxMarkMessage || strings.TrimSpace(msg) != msg {
+		return bad("lost: a message of at most %d characters, no space around", MaxMarkMessage)
+	}
+	for _, r := range msg {
+		if !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Zs) || invisible[r] ||
+			unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Cf) {
+			return bad("lost: a character the recovery screen can't show plainly (U+%04X)", r)
+		}
+	}
+	return nil
 }
 
 // markType is a statement's type when it is a lost or found mark, "" otherwise: read from its header only (a type
