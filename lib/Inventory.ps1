@@ -279,11 +279,13 @@ function Get-WmInventory {
         $products = @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue |
                       Sort-Object displayName)
         $av = @($products | ForEach-Object { [string]$_.displayName })
-        # Each with its state (v1.2: the compliance report's other antivirus, on and up to date)
-        $avState = @(foreach ($p in $products) {
-            $st = ConvertFrom-WmAvProductState $p.productState
-            [ordered]@{ name = [string]$p.displayName; on = $st.on; up_to_date = $st.up_to_date }
-        })
+        # Each with its state, by name (v1.2: the compliance report's other antivirus, on and up to date; by name, as
+        # the server keeps no list of objects)
+        $avState = [ordered]@{}
+        foreach ($p in $products) {
+            $name = ([string]$p.displayName).Trim()
+            if ($name -and -not $avState.Contains($name)) { $avState[$name] = ConvertFrom-WmAvProductState $p.productState }
+        }
         $inv.defender = [ordered]@{
             antivirus_products = $av
             antivirus          = $avState

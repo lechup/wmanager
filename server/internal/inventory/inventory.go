@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -307,10 +308,13 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 	return taken, err
 }
 
-// noteWaits keeps when the server first saw each update the report says is waiting (v1.2, requirement 14: the
-// compliance report's security updates waiting too long; the report's "now" part keeps no history): those new are
-// noted now, those no longer waiting forgotten. A report that doesn't tell them (its "waiting" not read) changes
-// nothing.
+// noteWaits keeps since when each update the report says is waiting has waited (v1.2, requirement 14: the
+// compliance report's security updates waiting too long; the report's "now" part keeps no history): an update new
+// to the server waits since its kind's oldest that was waiting before (each month's cumulative update replaces the
+// last one's id: a computer that installs none still waits since the first), else since now; one no longer waiting
+// is forgotten. A report that doesn't tell them (its "waiting" not read) changes nothing; an update that isn't an
+// object is left out, a kind not known is "other", at most MaxWaits are kept (one odd value doesn't keep a
+// computer's inventory away).
 func noteWaits(ctx context.Context, tx pgx.Tx, c computers.Computer, now map[string]any, at time.Time) error {
 	updates, _ := now["updates"].(map[string]any)
 	waiting, ok := updates["waiting"].(map[string]any)
@@ -318,18 +322,31 @@ func noteWaits(ctx context.Context, tx pgx.Tx, c computers.Computer, now map[str
 		return nil
 	}
 	ids, kinds := []string{}, []string{}
-	for id, v := range waiting {
-		kind, _ := v.(map[string]any)["kind"].(string)
+	for _, id := range slices.Sorted(maps.Keys(waiting)) {
+		u, isObject := waiting[id].(map[string]any)
+		if !isObject || len(id) > 100 || len(ids) == MaxWaits {
+			continue
+		}
+		kind, _ := u["kind"].(string)
+		if !slices.Contains(UpdateKinds, kind) {
+			kind = "other"
+		}
 		ids, kinds = append(ids, id), append(kinds, kind)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM update_waits WHERE computer_id = $1 AND update_id <> ALL($2)`, c.ID, ids); err != nil {
+	if _, err := tx.Exec(ctx, `
+		WITH before AS (SELECT kind, min(first_seen) AS since FROM update_waits WHERE computer_id = $1 GROUP BY kind)
+		INSERT INTO update_waits (computer_id, company_id, update_id, kind, first_seen)
+		SELECT $1, $2, u.id, u.kind, coalesce(b.since, $5) FROM unnest($3::text[], $4::text[]) AS u(id, kind) LEFT JOIN before b ON b.kind = u.kind
+		ON CONFLICT (computer_id, update_id) DO UPDATE SET kind = EXCLUDED.kind WHERE update_waits.kind IS DISTINCT FROM EXCLUDED.kind`,
+		c.ID, c.Company, ids, kinds, at); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO update_waits (computer_id, company_id, update_id, kind, first_seen)
-	                        SELECT $1, $2, u.id, u.kind, $5 FROM unnest($3::text[], $4::text[]) AS u(id, kind)
-	                        ON CONFLICT (computer_id, update_id) DO UPDATE SET kind = EXCLUDED.kind`, c.ID, c.Company, ids, kinds, at)
+	_, err := tx.Exec(ctx, `DELETE FROM update_waits WHERE computer_id = $1 AND update_id <> ALL($2)`, c.ID, ids)
 	return err
 }
+
+// MaxWaits is the most updates waiting kept of a computer (the payload gives at most 100).
+const MaxWaits = 200
 
 // restore puts what was under path in old under it in now, making the objects on the way (none: nothing done).
 func restore(old, now map[string]any, path []string) {
@@ -450,7 +467,7 @@ func Since(since map[string]time.Time, r *Report, path []string) time.Time {
 	return t
 }
 
-// Wait is an update waiting on a computer: its id, kind, and when the server first saw it waiting.
+// Wait is an update waiting on a computer: its id, kind, and since when it (or its kind's before it) has waited.
 type Wait struct {
 	Computer  string
 	Update    string
@@ -462,6 +479,11 @@ type Wait struct {
 func Waits(ctx context.Context, s *store.Store, accountID, companyID, kind string) ([]Wait, error) {
 	var out []Wait
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if r, err := chains.Role(ctx, tx, accountID, companyID); err != nil {
+			return err
+		} else if r == "" {
+			return ErrNotMember
+		}
 		rows, err := tx.Query(ctx, `SELECT computer_id, update_id, kind, first_seen FROM update_waits
 		                            WHERE company_id = $1 AND ($2 = '' OR kind = $2) ORDER BY computer_id, first_seen, update_id`, companyID, kind)
 		if err != nil {

@@ -55,3 +55,21 @@ func TestLeaves(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The antivirus Security Center knows, by name with its state (v1.2, requirement 14): kept, as a list of objects
+// isn't.
+func TestParseAntivirus(t *testing.T) {
+	g, err := Parse([]byte(`{"version":1,"inventory":{"defender":{"antivirus":{"Windows Defender":{"on":true,"up_to_date":true},` +
+		`"Sophos":{"on":false,"up_to_date":null}},"as_list":[{"name":"x"}]}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := g.Inventory["defender"].(map[string]any)
+	av, ok := def["antivirus"].(map[string]any)
+	if !ok || av["Windows Defender"].(map[string]any)["on"] != true || av["Sophos"] == nil {
+		t.Fatalf("the antivirus: %v", def)
+	}
+	if _, there := def["as_list"]; there {
+		t.Fatal("a list of objects kept")
+	}
+}

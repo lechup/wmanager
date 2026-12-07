@@ -137,17 +137,32 @@ func TestWaits(t *testing.T) {
 		}
 		return out
 	}
+	// A and a driver; then A superseded by C (as each month's cumulative update): C waits since A did, the driver is
+	// installed; an odd value left out, a kind not known "other"
 	take(`{"updates":{"waiting":{"A":{"kind":"security"},"B":{"kind":"driver"}}}}`, t1)
-	take(`{"updates":{"waiting":{"A":{"kind":"security"},"C":{"kind":"security"}}}}`, t1.Add(48*time.Hour))
-	if got := strings.Join(waits(""), ","); got != "A security 12-01,C security 12-03" {
+	take(`{"updates":{"waiting":{"C":{"kind":"security"},"D":null,"E":"x","F":{"kind":"`+strings.Repeat("z", 3000)+`"}}}}`, t1.Add(48*time.Hour))
+	if got := strings.Join(waits(""), ","); got != "C security 12-01,F other 12-03" {
 		t.Fatalf("the waits: %s", got)
 	}
+	if got := strings.Join(waits("security"), ","); got != "C security 12-01" {
+		t.Fatalf("of a kind: %s", got)
+	}
+	// A report that couldn't read them, or that has no updates at all: nothing changed
 	take(`{"updates":{"waiting_error":"0x8024402c"}}`, t1.Add(72*time.Hour))
-	if got := strings.Join(waits("security"), ","); got != "A security 12-01,C security 12-03" {
+	take(`{}`, t1.Add(73*time.Hour))
+	if got := strings.Join(waits("security"), ","); got != "C security 12-01" {
 		t.Fatalf("a report that couldn't read them: %s", got)
 	}
+	// None waiting: forgotten; a security update after the gap waits since it came
 	take(`{"updates":{"waiting":{}}}`, t1.Add(96*time.Hour))
 	if got := waits(""); len(got) != 0 {
 		t.Fatalf("none waiting: %q", got)
+	}
+	take(`{"updates":{"waiting":{"G":{"kind":"security"}}}}`, t1.Add(120*time.Hour))
+	if got := strings.Join(waits(""), ","); got != "G security 12-06" {
+		t.Fatalf("after the gap: %s", got)
+	}
+	if _, err := inventory.Waits(ctx, s, strings.Repeat("0", 8)+"-0000-0000-0000-000000000000", acme, ""); err == nil {
+		t.Fatal("a stranger read them")
 	}
 }

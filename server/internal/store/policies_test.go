@@ -62,7 +62,7 @@ func TestServerOnlyWrites(t *testing.T) {
 	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
 		for _, table := range []string{"member_rights", "company_loki", "computers", "admin_lists", "statements", "stored_files",
 			"enrollment_tokens", "wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_events",
-			"security_event_drops", "security_event_gaps"} {
+			"security_event_drops", "security_event_gaps", "update_waits"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)
