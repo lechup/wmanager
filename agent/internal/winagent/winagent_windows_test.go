@@ -313,3 +313,15 @@ func TestLostRunner(t *testing.T) {
 		t.Fatalf("the step's script left: %v", left)
 	}
 }
+
+// The security events read as the agent reads them (an administrator's run, as CI's): a first read sets the
+// bookmarks, with no event; a read after them gives what came since.
+func TestReadSecurityEvents(t *testing.T) {
+	first, err := ReadSecurityEvents(context.Background(), map[string]int64{}, 50)
+	if err != nil || len(first.Events) != 0 || first.Bookmarks == nil {
+		t.Fatalf("the first read: %+v %v", first, err)
+	}
+	if _, err := ReadSecurityEvents(context.Background(), first.Bookmarks, 50); err != nil {
+		t.Fatalf("a read after them: %v", err)
+	}
+}

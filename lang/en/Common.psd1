@@ -13,6 +13,7 @@
     'step.jobs_times'               = 'Times of the jobs'
     'step.event_tasks'              = 'Event script tasks'
     'step.inventory'                = 'Inventory'
+    'step.audit'                    = 'Security audit'
     'action.restart_message'        = 'wmanager: this computer restarts in {0} minutes. Save your work.'
     'step.packages'                 = 'Packages'
     'step.privacy'                  = 'Privacy'

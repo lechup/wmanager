@@ -672,6 +672,18 @@ events new to it to the company's Loki as its logs (`job` security-events, at th
 in the line; best effort: kept here either way). They are kept a year, also after the computer's removal (with its
 name). Reporting needs no signature: the computer only tells.
 
+The agent reads them itself (`events.ps1`, built in, run by Windows PowerShell as SYSTEM), each log from its last
+record (`events.json`: a first read only sets the bookmarks, from then on, not the whole log), at most once a minute,
+at most 500 at a read: the local Administrators' changes (4732, 4733 of `S-1-5-32-544`, the member's account from
+its SID), failed sign-ins (4625; an account name no account the computer knows is masked, `(not an account)`: users
+type a password there by mistake), new services (7045), USB drives (1006 of bus 7: maker, model, serial, size, the
+device's id; no partition table's bytes). A log whose oldest record is past its bookmark lost the records between
+(rolled over while the computer was off): the stretch is given. At most 600 an hour are given, the rest counted by
+kind. The bookmarks move once the server took the send; a send it didn't answer is given again with its id, its
+counts and stretches. The payload turns the audit of Logon (success and failure) and Security Group Management
+(success) on again every hour (`lib\Audit.ps1`, by the subcategories' GUIDs, as their names are translated), where
+a policy turned it off.
+
 ## Diagnostics bundle
 
 Stage 5b-3. The action `diagnostics` collects, as SYSTEM, a bundle for the company's administrators (decided

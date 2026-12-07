@@ -147,3 +147,83 @@ func TestSecurityEventsSend(t *testing.T) {
 		t.Fatal("a refused send kept in part")
 	}
 }
+
+// The agent's security events (v1.2, requirement 29): the first read only sets the bookmarks; the events after them
+// given, the bookmarks moved only once the server took them; a send not answered given again with its id; over the
+// hour's limit, counted; at most once EventsEvery.
+func TestShipEvents(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	now := srv.Now()
+	var asked []map[string]int64
+	next := EventsRead{Bookmarks: map[string]int64{"Security": 100, "System": 7}}
+	a.ReadEvents = func(_ context.Context, b map[string]int64, max int) (EventsRead, error) {
+		c := map[string]int64{}
+		for k, v := range b {
+			c[k] = v
+		}
+		asked = append(asked, c)
+		return next, nil
+	}
+	ship := func() {
+		t.Helper()
+		a.eventsAt = time.Time{}
+		a.shipEvents(ctx)
+	}
+	ev := func(rec int64) agentproto.SecurityEvent {
+		return agentproto.SecurityEvent{Kind: agentproto.EventSignInFailed, At: now.Add(-time.Minute), Log: "Security", ID: 4625, Record: rec,
+			Fields: map[string]string{"account": "anna\x07", "logon_type": "2"}}
+	}
+	ship()
+	if len(asked) != 1 || len(asked[0]) != 0 {
+		t.Fatalf("the first read: %v", asked)
+	}
+	// The events after them, a field cleaned
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(101), ev(102)}, Bookmarks: map[string]int64{"Security": 102, "System": 7}}
+	ship()
+	if asked[1]["Security"] != 100 {
+		t.Fatalf("the bookmarks asked with: %v", asked[1])
+	}
+	if evs, _, _ := srv.SecurityEvents(pc); len(evs) != 2 {
+		t.Fatalf("given: %v", evs)
+	}
+	// At most once EventsEvery
+	a.shipEvents(ctx)
+	if len(asked) != 2 {
+		t.Fatal("read again within EventsEvery")
+	}
+	// The server not answering: the bookmarks stay, the send pending kept with its id, given again with it
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(103)}, Bookmarks: map[string]int64{"Security": 103, "System": 7},
+		Lost: []agentproto.LostEvents{{Log: "System", From: 8, To: 9}}}
+	server := a.Client.Server
+	a.Client.Server = "https://127.0.0.1:1"
+	ship()
+	a.Client.Server = server
+	var kept eventsKept
+	if err := read(a.Dir, EventsFile, &kept); err != nil || kept.Bookmarks["Security"] != 102 || kept.Pending == nil || len(kept.Pending.Lost) != 1 {
+		t.Fatalf("after a send not answered: %+v %v", kept, err)
+	}
+	id := kept.Pending.Send
+	ship()
+	kept = eventsKept{}
+	if err := read(a.Dir, EventsFile, &kept); err != nil || kept.Bookmarks["Security"] != 103 || kept.Pending != nil {
+		t.Fatalf("given again: %+v %v", kept, err)
+	}
+	if _, _, gaps := srv.SecurityEvents(pc); strings.Join(gaps, ",") != "System 8-9" || id == "" {
+		t.Fatalf("the stretch: %v", gaps)
+	}
+	// Over the hour's limit: counted, not given
+	kept.Sent = agentproto.MaxEventsHour - 1
+	if err := write(a.Dir, EventsFile, &kept); err != nil {
+		t.Fatal(err)
+	}
+	next = EventsRead{Events: []agentproto.SecurityEvent{ev(104), ev(105), ev(106)}, Bookmarks: map[string]int64{"Security": 106, "System": 7}}
+	ship()
+	evs, drops, _ := srv.SecurityEvents(pc)
+	if len(evs) != 4 || drops["signin_failed"] != 2 {
+		t.Fatalf("over the limit: %d events, %v", len(evs), drops)
+	}
+}

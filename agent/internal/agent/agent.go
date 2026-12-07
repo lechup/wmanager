@@ -162,6 +162,10 @@ type Agent struct {
 	ActOnMark func(ctx context.Context, m *verify.Mark, mark string) error
 	// Lost is the platform's steps on a lost computer's system drive, for ActLost (winagent)
 	Lost LostSteps
+	// ReadEvents reads the security events after the bookmarks, at most max (winagent; v1.2, requirement 29); nil
+	// reads none, and none are given
+	ReadEvents func(ctx context.Context, bookmarks map[string]int64, max int) (EventsRead, error)
+	eventsAt   time.Time // when the logs were last read
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
@@ -483,6 +487,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipLogs(ctx)
 		a.shipInventory(ctx)
 		a.shipBitLocker(ctx)
+		a.shipEvents(ctx)
 		a.prepareRelease(ctx)
 		if a.prepareSelfUpdate(ctx) {
 			return ErrUpdated // the platform starts the new program
