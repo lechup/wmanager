@@ -613,18 +613,24 @@ shows the last in the panel and writes each to the company's audit log (`lost.st
 
 - **The lock:** protection resumed when BitLocker is suspended, and checked on; a new recovery password made and
   given to the server with the others, kept when the server holds it (with no answer, the ones the server said it
-  holds at the last poll are kept and the new one goes; none such, the new one stays); every other recovery
+  holds at the last poll are kept and the new one goes; none such: not locked, as nobody could open the drive even
+  after a `found`, but shut down at each start until the server takes one, decided 2026-12-07); every other recovery
   password, external key and password removed; `locking` told; the recovery screen's message set as Group Policy
   does (`HKLM\SOFTWARE\Policies\Microsoft\FVE`, `RecoveryKeyMessageSource` 2, `RecoveryKeyMessage`) and
   `manage-bde -forcerecovery` (its exit code checked: refused while suspended); `locked` told; the computer
   restarted (`shutdown /r /f`: the users' programs closed). What it did is kept (`lost.json`): started again without a
-  `found` (the recovery key typed), it forces the recovery again (`relocked`), with no new key.
+  `found` (the recovery key typed), it forces the recovery again (`relocked`), with no new key; a lock whose recovery
+  wasn't forced yet goes on from its keys (`locked` when forced).
 - **Windows Home** (no BitLocker lock: its TPM protector can't be removed), or a system drive without BitLocker's
   protection: `shutdown` told, and the computer shut down, at each start while it is marked lost.
 - **Found**, or the mark ended: after a lock, the TPM protector back, protection on, the message removed, and the
   recovery key changed (it was shown, to be typed): a new one, given to the server, the others removed once the
   server holds it; `found` told.
-- A step that fails is told (`failed`, what failed) and tried again at the next round. The wipe comes in 30b-3.
+- A step of the lock that fails (BitLocker read, resumed, a key made or removed, the recovery forced) is told
+  (`failed`, what failed) and the computer shut down, not left in use: it goes on at its next start. One the agent
+  can't tell (its own folder not written, the restart itself) is in its log. The server writes a step to the audit
+  log once an hour at most while it is the same step of the same mark (`shutdown` at each start), the row each time.
+  The wipe comes in 30b-3.
 
 ## Diagnostics bundle
 

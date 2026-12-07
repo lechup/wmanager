@@ -1,6 +1,7 @@
 package statements
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -257,8 +258,12 @@ func Marks(ctx context.Context, s *store.Store, accountID, companyID, computerID
 // failed (a step failed: the detail says which; tried again).
 var MarkSteps = []string{"shutdown", "locking", "locked", "relocked", "found", "wiping", "wipefallback", "failed"}
 
-// MaxMarkDetail is the longest detail of a step kept.
-const MaxMarkDetail = 1000
+// MaxMarkDetail is the longest detail of a step kept; MarkStepAgain how long the same step of the same mark adds no
+// audit entry.
+const (
+	MaxMarkDetail = 1000
+	MarkStepAgain = time.Hour
+)
 
 // ErrMarkStep is a step report the server doesn't take: an unknown step, or a mark not the computer's.
 var ErrMarkStep = errors.New("statements: not a step of one of the computer's marks")
@@ -288,9 +293,21 @@ func ReportMarkStep(ctx context.Context, s *store.Store, companyID, computerID s
 		if err != nil {
 			return err
 		}
+		// The computer's row locked: its reports one at a time. The same step of the same mark within MarkStepAgain
+		// changes the row only: a computer shut down at each start, or a key taken from one, doesn't fill the audit log
+		var lastStep *string
+		var lastMark []byte
+		var lastAt *time.Time
+		if err := tx.QueryRow(ctx, `SELECT mark_step, mark_step_mark, mark_step_at FROM computers WHERE id = $1 FOR NO KEY UPDATE`,
+			computerID).Scan(&lastStep, &lastMark, &lastAt); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE computers SET mark_step = $2, mark_step_mark = $3, mark_step_at = $4, mark_step_detail = $5
 		                           WHERE id = $1`, computerID, step, mark[:], now, detail); err != nil {
 			return err
+		}
+		if lastStep != nil && *lastStep == step && bytes.Equal(lastMark, mark[:]) && lastAt != nil && now.Sub(*lastAt) < MarkStepAgain {
+			return nil
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "computer:"+computerID, "lost.step",
 			map[string]any{"computer": computerID, "mark": hex.EncodeToString(mark[:]), "step": step, "detail": detail})

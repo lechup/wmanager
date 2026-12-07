@@ -187,8 +187,10 @@ func TestMarkSteps(t *testing.T) {
 	if err := ReportMarkStep(ctx, e.s, e.company, pc, h, "locking", "kept\n{A}\u202e"+strings.Repeat("x", MaxMarkDetail), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReportMarkStep(ctx, e.s, e.company, pc, h, "locked", "restarting", time.Now()); err != nil {
-		t.Fatal(err)
+	for range 3 { // the same step again: the row only
+		if err := ReportMarkStep(ctx, e.s, e.company, pc, h, "locked", "restarting", time.Now()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st, err := LastMarkStep(ctx, e.s, e.person, e.company, pc)
 	if err != nil || st == nil || st.Step != "locked" || st.Detail != "restarting" || st.Mark != hex.EncodeToString(h[:]) {

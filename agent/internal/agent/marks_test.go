@@ -331,7 +331,7 @@ func TestAgentTakesMarks(t *testing.T) {
 		t.Fatal("marks asked for by an agent that can't act on them")
 	}
 	var acted []*verify.Mark
-	act := func(_ context.Context, m *verify.Mark) error { acted = append(acted, m); return nil }
+	act := func(_ context.Context, m *verify.Mark, _ string) error { acted = append(acted, m); return nil }
 	a.ActOnMark = act
 	t0 := srv.Now().Truncate(time.Second)
 	lost := acme.mark(t, verify.TypeLost, verify.MarkLock, pc, t0)

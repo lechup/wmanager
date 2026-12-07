@@ -46,14 +46,16 @@ type lostDone struct {
 	Mark   string    `json:"mark"`
 	Action string    `json:"action"` // lock or shutdown
 	Keys   []string  `json:"keys,omitzero"`
+	Forced bool      `json:"forced,omitzero"` // the lock's recovery forced (a start after it: relocked)
 	At     time.Time `json:"at"`
 }
 
 // LostVolume is the system drive's BitLocker, as the platform reads it.
 type LostVolume struct {
 	Home bool // Windows Home: no BitLocker lock (its TPM protector can't be removed)
-	// Protection is "on", "suspended", or "off" (no BitLocker, decrypted, or being decrypted or encrypted without a
-	// protector): only one on locks
+	// Protection is "on", "suspended" (off, the drive fully encrypted with a protector), or "off" (no BitLocker,
+	// decrypted, or being encrypted or decrypted: BitLocker reads its protection off until the encryption is done):
+	// only one on locks
 	Protection        string
 	RecoveryPasswords []string // their protectors' ids
 }
@@ -77,7 +79,7 @@ type LostSteps interface {
 var ErrNoWipeYet = errors.New("the wipe isn't built into this agent yet")
 
 // ActLost is ActOnMark with the platform's steps (Lost).
-func (a *Agent) ActLost(ctx context.Context, m *verify.Mark) error {
+func (a *Agent) ActLost(ctx context.Context, m *verify.Mark, mark string) error {
 	if a.Lost == nil {
 		return errors.New("no steps for a lost computer on this platform")
 	}
@@ -91,21 +93,18 @@ func (a *Agent) ActLost(ctx context.Context, m *verify.Mark) error {
 	if m == nil || m.Type == verify.TypeFound {
 		return a.lostFound(ctx, done)
 	}
-	mark := a.standingHash()
 	if m.Action == verify.MarkWipe {
 		return ErrNoWipeYet
 	}
 	return a.lostLock(ctx, m, mark, done)
 }
 
-// standingHash is the standing mark's statement's hash, hex ("" none).
-func (a *Agent) standingHash() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.mark == nil || !a.markStands {
+// markHash is a mark's statement's hash, hex ("" for none).
+func markHash(s *verify.Signed) string {
+	if s == nil {
 		return ""
 	}
-	h := sha256.Sum256(a.mark.Statement)
+	h := sha256.Sum256(s.Statement)
 	return hex.EncodeToString(h[:])
 }
 
@@ -122,60 +121,81 @@ func (a *Agent) step(ctx context.Context, mark, step, detail string) {
 	}
 }
 
+// lostLock locks the computer (its order above). A step that fails is told and the computer shut down: it isn't left
+// in use, and is locked at its next start.
 func (a *Agent) lostLock(ctx context.Context, m *verify.Mark, mark string, done *lostDone) error {
+	fail := func(what string, err error) error {
+		a.step(ctx, mark, StepFailed, what+": "+err.Error())
+		if serr := a.lostShutdown(ctx, mark, what+" failed", done); serr != nil {
+			return errors.Join(fmt.Errorf("%s: %w", what, err), serr)
+		}
+		return fmt.Errorf("%s: %w", what, err)
+	}
 	vol, err := a.Lost.Volume(ctx)
 	if err != nil {
-		return fmt.Errorf("reading BitLocker: %w", err)
+		return fail("reading BitLocker", err)
 	}
 	if vol.Home || vol.Protection == "off" {
 		why := "Windows Home can't be locked by BitLocker"
 		if !vol.Home {
-			why = "the system drive has no BitLocker protection"
+			why = "the system drive has no BitLocker protection (none, or its encryption not done)"
 		}
-		return a.lostShutdown(ctx, mark, why)
+		return a.lostShutdown(ctx, mark, why, done)
 	}
 	if vol.Protection == "suspended" {
 		if err := a.Lost.Resume(ctx); err != nil {
-			a.step(ctx, mark, StepFailed, "resuming BitLocker: "+err.Error())
-			return fmt.Errorf("resuming BitLocker: %w", err)
+			return fail("resuming BitLocker", err)
 		}
 		if vol, err = a.Lost.Volume(ctx); err != nil {
-			return fmt.Errorf("reading BitLocker: %w", err)
+			return fail("reading BitLocker", err)
 		}
 		if vol.Protection != "on" {
-			return a.lostShutdown(ctx, mark, "BitLocker's protection doesn't come on")
+			return a.lostShutdown(ctx, mark, "BitLocker's protection doesn't come on", done)
 		}
 	}
-	again := done != nil && done.Mark == mark && done.Action == "lock"
-	if !again {
+	// Its keys done before (for this mark): the recovery forced again, as it was (started without a found) or wasn't
+	keysDone := done != nil && done.Mark == mark && done.Action == "lock"
+	again := keysDone && done.Forced
+	if !keysDone {
 		keep, err := a.lostKeep(ctx, vol)
+		if errors.Is(err, errNoKeyHeld) {
+			return a.lostShutdown(ctx, mark, err.Error(), done)
+		}
 		if err != nil {
-			a.step(ctx, mark, StepFailed, err.Error())
-			return err
+			return fail("the recovery password", err)
 		}
 		if err := a.Lost.RemoveProtectors(ctx, keep); err != nil {
-			a.step(ctx, mark, StepFailed, "removing the other keys: "+err.Error())
-			return fmt.Errorf("removing the other keys: %w", err)
+			return fail("removing the other keys", err)
 		}
-		if err := write(a.Dir, LostFile, &lostDone{Mark: mark, Action: "lock", Keys: keep, At: time.Now().UTC()}); err != nil {
+		done = &lostDone{Mark: mark, Action: "lock", Keys: keep, At: time.Now().UTC()}
+		if err := write(a.Dir, LostFile, done); err != nil {
 			return fmt.Errorf("%w: %w", ErrKeep, err)
 		}
 		a.step(ctx, mark, StepLocking, "recovery passwords kept: "+strings.Join(keep, ", "))
-	} else {
-		a.step(ctx, mark, StepRelocked, "started again without a found")
 	}
 	if err := a.Lost.ForceRecovery(ctx, m.Message); err != nil {
-		a.step(ctx, mark, StepFailed, "forcing BitLocker's recovery: "+err.Error())
-		return fmt.Errorf("forcing BitLocker's recovery: %w", err)
+		return fail("forcing BitLocker's recovery", err)
 	}
-	if !again {
+	if again {
+		a.step(ctx, mark, StepRelocked, "started again without a found: BitLocker's recovery forced again")
+	} else {
+		done.Forced = true
+		if err := write(a.Dir, LostFile, done); err != nil {
+			a.Log.Warn("couldn't keep that the recovery was forced", "err", err)
+		}
 		a.step(ctx, mark, StepLocked, "BitLocker's recovery forced: restarting")
 	}
 	return a.Lost.Restart(ctx)
 }
 
+// errNoKeyHeld is a lock with no recovery password the server holds: not done (nobody could open the drive, even
+// after a found); the computer shut down until the server takes one (decided 2026-12-07).
+var errNoKeyHeld = errors.New("no recovery password the server holds yet: shut down until it takes one, then locked")
+
 // lostKeep makes a new recovery password and gives the keys to the server: the new one kept when the server holds
-// it; else (no answer) the newest the server said it holds, the new one removed; none such, the new one all the same.
+// it; else (no answer) the ones the server said it holds at the last poll that said them, the new one removed (the
+// design's "the last recovery password the server acknowledged": which of them is newest isn't known); none such,
+// errNoKeyHeld.
 func (a *Agent) lostKeep(ctx context.Context, vol LostVolume) ([]string, error) {
 	a.mu.Lock()
 	acked := slices.DeleteFunc(slices.Clone(vol.RecoveryPasswords), func(id string) bool { return !slices.Contains(a.bitlockerHeld, id) })
@@ -183,21 +203,24 @@ func (a *Agent) lostKeep(ctx context.Context, vol LostVolume) ([]string, error) 
 	id, err := a.Lost.AddRecoveryPassword(ctx)
 	if err != nil {
 		if len(acked) > 0 {
-			a.Log.Warn("no new recovery password: the one the server holds kept", "err", err)
+			a.Log.Warn("no new recovery password: the ones the server holds kept", "err", err)
 			return acked, nil
 		}
 		return nil, fmt.Errorf("making a recovery password: %w", err)
 	}
-	if held, err := a.giveKeys(ctx); err == nil && slices.Contains(held, id) {
+	held, err := a.giveKeys(ctx)
+	if err == nil && slices.Contains(held, id) {
 		return []string{id}, nil
-	} else if err != nil {
+	}
+	if err != nil {
 		a.Log.Warn("the server didn't take the new recovery password", "err", err)
+	} else {
+		acked = slices.DeleteFunc(slices.Clone(vol.RecoveryPasswords), func(id string) bool { return !slices.Contains(held, id) })
 	}
 	if len(acked) > 0 {
 		return acked, nil
 	}
-	a.Log.Warn("the server holds none of the recovery passwords: the new one kept, and the computer locked all the same")
-	return []string{id}, nil
+	return nil, errNoKeyHeld
 }
 
 // giveKeys reads the computer's recovery passwords and gives them to the server: the ids it holds.
@@ -216,10 +239,13 @@ func (a *Agent) giveKeys(ctx context.Context) ([]string, error) {
 	return a.Client.SendBitLockerKeys(sctx, keys, unread, time.Now())
 }
 
-// lostShutdown shuts the computer down, at each start while it is marked lost.
-func (a *Agent) lostShutdown(ctx context.Context, mark, why string) error {
-	if err := write(a.Dir, LostFile, &lostDone{Mark: mark, Action: "shutdown", At: time.Now().UTC()}); err != nil {
-		return fmt.Errorf("%w: %w", ErrKeep, err)
+// lostShutdown shuts the computer down, at each start while it is marked lost. A lock begun for this mark (its keys
+// done) stays recorded: the next start goes on from there, and a found undoes it.
+func (a *Agent) lostShutdown(ctx context.Context, mark, why string, done *lostDone) error {
+	if done == nil || done.Mark != mark || done.Action != "lock" {
+		if err := write(a.Dir, LostFile, &lostDone{Mark: mark, Action: "shutdown", At: time.Now().UTC()}); err != nil {
+			return fmt.Errorf("%w: %w", ErrKeep, err)
+		}
 	}
 	a.step(ctx, mark, StepShutdown, why+": it shuts down at each start")
 	return a.Lost.Shutdown(ctx)
@@ -232,7 +258,7 @@ func (a *Agent) lostFound(ctx context.Context, done *lostDone) error {
 		return nil
 	}
 	mark := done.Mark
-	if done.Action == "lock" {
+	if done.Action == "lock" { // its keys done, the recovery forced or not (its message set either way)
 		if err := a.Lost.Unlock(ctx); err != nil {
 			a.step(ctx, mark, StepFailed, "putting the TPM back: "+err.Error())
 			return fmt.Errorf("putting the TPM back: %w", err)

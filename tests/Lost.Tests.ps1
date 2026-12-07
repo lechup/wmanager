@@ -34,12 +34,14 @@ Describe 'A lost computer''s steps' {
         $script:bde = @{ Code = 0; Out = 'done' }; $script:bdeArgs = @()
         Mock Get-ItemProperty -ParameterFilter { $LiteralPath -like '*Windows NT\CurrentVersion' } { [pscustomobject]@{ EditionID = $script:edition } }
         Mock Get-ItemProperty -ParameterFilter { $LiteralPath -like '*FVE' } {
-            if ($script:registry.ContainsKey($Name)) { [pscustomobject]@{ $Name = $script:registry[$Name] } }
+            # -Name is a list for Get-ItemProperty and Remove-ItemProperty: one name here
+            $n = [string]@($Name)[0]
+            if ($script:registry.ContainsKey($n)) { [pscustomobject]@{ $n = $script:registry[$n] } }
         }
         Mock Test-Path -ParameterFilter { $LiteralPath -like '*FVE' } { $true }
         Mock New-Item {}
-        Mock New-ItemProperty { $script:registry[$Name] = $Value }
-        Mock Remove-ItemProperty { $script:registry.Remove($Name) }
+        Mock New-ItemProperty { $script:registry[[string]@($Name)[0]] = $Value }
+        Mock Remove-ItemProperty { $script:registry.Remove([string]@($Name)[0]) }
         Mock Get-BitLockerVolume { Volume }
         Mock Add-BitLockerKeyProtector {
             if ($RecoveryPasswordProtector) { $script:protectors['{eeee-new}'] = 'RecoveryPassword' }
@@ -77,6 +79,12 @@ Describe 'A lost computer''s steps' {
         Remove-WmLostProtectors -Keep @('{AAAA-KEPT}')
         @($script:protectors.Keys) | Should -Be @('{tpm-1}', '{aaaa-kept}')
         Should -Invoke Remove-BitLockerKeyProtector -Times 3 -Exactly
+    }
+
+    It 'removes nothing when a key to keep isn''t on the drive' {
+        { Remove-WmLostProtectors -Keep @('{9999-GONE}') } | Should -Throw '*aren''t on the drive*'
+        { Remove-WmLostProtectors -Keep @() } | Should -Throw '*aren''t on the drive*'
+        Should -Invoke Remove-BitLockerKeyProtector -Times 0 -Exactly
     }
 
     It 'says when a key is left after its removal' {

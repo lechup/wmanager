@@ -44,6 +44,10 @@ function Remove-WmLostProtectors {
     param([string[]]$Keep = @())
     $keepIds = @($Keep | ForEach-Object { $_.ToUpperInvariant() })
     $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+    # A key to keep that the drive hasn't: nothing removed (the drive would be left with none the server holds)
+    $have = @($v.KeyProtector | Where-Object { $_ -and [string]$_.KeyProtectorType -eq 'RecoveryPassword' } | ForEach-Object { ([string]$_.KeyProtectorId).ToUpperInvariant() })
+    $missing = @($keepIds | Where-Object { $_ -notin $have })
+    if ($keepIds.Count -eq 0 -or $missing.Count -gt 0) { throw "the recovery passwords to keep aren't on the drive: $($missing -join ', ')" }
     foreach ($p in @($v.KeyProtector | Where-Object { $_ })) {
         $type = [string]$p.KeyProtectorType
         $id = ([string]$p.KeyProtectorId).ToUpperInvariant()
@@ -78,6 +82,7 @@ function Remove-WmRecoveryMessage {
 # manage-bde, a function of its own for the tests to stand in for: its output, and its exit code last.
 function Invoke-WmManageBde {
     param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'   # its error output is text, as its standard output: the exit code decides
     $out = & (Join-Path $env:SystemRoot 'System32\manage-bde.exe') @Arguments 2>&1 | Out-String
     $out.Trim()
     $LASTEXITCODE

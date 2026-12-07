@@ -158,7 +158,8 @@ type Agent struct {
 	ReadBitLocker func(context.Context) ([]agentproto.BitLockerKey, []string, error)
 	// ActOnMark acts on the computer's standing lost or found mark (nil: none stands) when it changes and at the
 	// start (winagent; v1.2, requirement 30); nil: the agent asks for no marks, as one that can't act on them
-	ActOnMark func(ctx context.Context, m *verify.Mark) error
+	// (mark: its statement's hash, hex, read with it; "" none)
+	ActOnMark func(ctx context.Context, m *verify.Mark, mark string) error
 	// Lost is the platform's steps on a lost computer's system drive, for ActLost (winagent)
 	Lost LostSteps
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;

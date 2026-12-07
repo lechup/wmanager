@@ -17,7 +17,8 @@ var lostScript string
 // lostCommand is the command PowerShell runs for a step of a lost computer: the built-in script without its BOM, no
 // progress records, the call, and its error's message on the error output with exit code 1.
 func lostCommand(call string) string {
-	return "$ErrorActionPreference = 'Stop'\r\n$ProgressPreference = 'SilentlyContinue'\r\n" +
+	// UTF-8 out: an error in a Polish Windows' words reaches the server as written, not in the console's code page
+	return "[Console]::OutputEncoding = [Text.Encoding]::UTF8\r\n$ErrorActionPreference = 'Stop'\r\n$ProgressPreference = 'SilentlyContinue'\r\n" +
 		strings.TrimPrefix(lostScript, "\ufeff") + "\r\ntry {\r\n" + call +
 		"\r\n} catch {\r\n[Console]::Error.WriteLine($_.Exception.Message)\r\nexit 1\r\n}\r\n"
 }

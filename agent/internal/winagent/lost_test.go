@@ -33,6 +33,15 @@ func TestLostCommands(t *testing.T) {
 	}
 }
 
+// The longest command (a message of 300 letters of two bytes) fits Windows' command line (32767 characters) with room
+// for the wipe's steps: its UTF-16 in base64, as -EncodedCommand takes it.
+func TestLostCommandLength(t *testing.T) {
+	c := lostCommand(callForceRecovery(strings.Repeat("ż", 300)))
+	if n := base64.StdEncoding.EncodedLen(2 * len([]rune(c))); n > 24000 {
+		t.Fatalf("the encoded command is %d characters", n)
+	}
+}
+
 func TestParseVolume(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"home":false,"protection":"on","recovery_passwords":["{52809F70-08C8-47BA-8FAC-8F2AA578A221}"]}`:     "on 1",
