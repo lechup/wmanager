@@ -4154,12 +4154,20 @@ func TestAlertsPage(t *testing.T) {
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at)
 		                        VALUES ($1, $2, 'OFFICE-01', 'disk', '', '14', $3)`, acme, pcs[0], seen)
+		if err != nil {
+			return err
+		}
+		// A security event's (v1.2): in the panel's words as the e-mail's (AlertText)
+		_, err = tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)
+		                       VALUES ($1, $2, 'OFFICE-01', 'log_cleared', '7', 'Security'||chr(9)||'OFFICE-01\tester', $3, $3)`,
+			acme, pcs[0], e.panel.Auth.Now())
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	owner.get("/c/" + acme + "/alerts")
 	if !strings.Contains(owner.last, "More drives with low disk space: 14") ||
+		!strings.Contains(html.UnescapeString(owner.last), "The event log Security was cleared (account OFFICE-01\\tester)") ||
 		AlertText("pl", alerts.Alert{Kind: alerts.Disk, Detail: "14"}) != "Kolejne dyski z małą ilością wolnego miejsca: 14" {
 		t.Fatalf("the drives past the most: %.4000s", owner.last)
 	}
@@ -4178,16 +4186,16 @@ func TestEventAlertText(t *testing.T) {
 		{alerts.Alert{Kind: alerts.Admins, Subject: "removed:8", Detail: "anna\ttester"}, "pl", "Usunięto anna z lokalnych Administratorów (konto tester)"},
 		{alerts.Alert{Kind: alerts.Admins, Subject: "%s:9", Detail: "anna\ttester"}, "en", "The local Administrators changed: anna (account tester)"},
 		{alerts.Alert{Kind: alerts.SignIns, Subject: "2026-12-02T09", Detail: "14"}, "en",
-			"14 failed sign-ins in the hour from 2026-12-02T09 UTC (more than 10 within 10 minutes)"},
+			"Failed sign-ins in the hour from 2026-12-02T09 UTC: 14 (more than 10 within 10 minutes)"},
 		{alerts.Alert{Kind: alerts.LogCleared, Subject: "3", Detail: "Security\tOFFICE-01\\tester"}, "de",
 			"Das Ereignisprotokoll Security wurde gelöscht (Konto OFFICE-01\\tester)"},
 		{alerts.Alert{Kind: alerts.Service, Subject: "4", Detail: "Evil\tC:\\evil.exe"}, "en", "A new service Evil: C:\\evil.exe"},
 		{alerts.Alert{Kind: alerts.USB, Subject: "5", Detail: "Kingston DT\t1234"}, "en", "A USB drive plugged in: Kingston DT, serial 1234"},
 		{alerts.Alert{Kind: alerts.Program, Subject: "6", Detail: "Zoom 6.2"}, "en", "A new program: Zoom 6.2"},
 		{alerts.Alert{Kind: alerts.LogCleared, Subject: "dropped:2026-12-02T10", Detail: "2"}, "en",
-			"2 event log clearings weren't kept: over the computer's limit of events an hour, or unreadable"},
+			"Event log clearings not kept: 2 (over the computer's limit of events an hour, or unreadable)"},
 		{alerts.Alert{Kind: alerts.Admins, Subject: "dropped:2026-12-02T10", Detail: "3"}, "pl",
-			"3 zmian lokalnych Administratorów nie zachowano: ponad limit zdarzeń komputera na godzinę albo nieczytelne"},
+			"Niezachowane zmiany lokalnych Administratorów: 3 (ponad limit zdarzeń komputera na godzinę albo nieczytelne)"},
 	} {
 		if got := AlertText(c.lang, c.a); got != c.want {
 			t.Errorf("%s: %q, want %q", c.a.Kind, got, c.want)

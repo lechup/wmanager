@@ -660,11 +660,31 @@ func TestEventAlerts(t *testing.T) {
 	if got := list(); !slices.Equal(got, want) {
 		t.Fatalf("the alerts:\n%q\nwant\n%q", got, want)
 	}
-	// Again, and more failed sign-ins in the same hour: nothing new
+	sent := func() (n int) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM alert_events WHERE company_id = $1`, acme).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	n := sent()
+	// Again, more failed sign-ins in the same hour and another clearing dropped: no new alert, their counts as now
 	signins(pcA, 3, now.Add(-20*time.Minute), time.Second, t1.Add(2*time.Minute))
+	exec(`UPDATE security_event_drops SET count = 3 WHERE computer_id = $1 AND kind = 'log_cleared'`, pcA)
 	evaluate(t1.Add(3 * time.Minute))
+	want[2], want[4] = "log_cleared dropped:2026-12-02T10 3", "signins 2026-12-02T09 14"
+	if got := list(); !slices.Equal(got, want) || sent() != n {
+		t.Fatalf("again: %q, %d events (%d before)", got, sent(), n)
+	}
+	// A change of the Administrators without its action (the computer's words): a change, the evaluation goes on
+	event(pcA, "admins", "Security", 4733, now, t1.Add(3*time.Minute), `{"member":"x"}`)
+	evaluate(t1.Add(4 * time.Minute))
+	want = append(want, fmt.Sprintf("admins changed:%d x|", record))
+	slices.Sort(want)
 	if got := list(); !slices.Equal(got, want) {
-		t.Fatalf("again: %q", got)
+		t.Fatalf("no action: %q", got)
 	}
 
 	// A new service, a USB drive and a new program, turned on: those taken within the day alert too
@@ -675,6 +695,9 @@ func TestEventAlerts(t *testing.T) {
 	}
 	g := func(programs string) *inventory.Given {
 		t.Helper()
+		if !strings.Contains(programs, "user_programs") {
+			programs += `,"user_programs":{"C:\\Users\\jan":{}}`
+		}
 		r, err := inventory.Parse([]byte(`{"version":1,"inventory":{"programs":` + programs + `}}`))
 		if err != nil {
 			t.Fatal(err)
@@ -682,7 +705,8 @@ func TestEventAlerts(t *testing.T) {
 		return r
 	}
 	for i, p := range []string{`{"7-Zip":{"version":"24.08","publisher":null}}`,
-		`{"7-Zip":{"version":"24.09","publisher":null},"Zoom":{"version":"6.2","publisher":"Zoom"},"Notes":{"version":null,"publisher":null}}`} {
+		`{"7-Zip":{"version":"24.09","publisher":null},"Zoom":{"version":"6.2","publisher":"Zoom"},"Notes":{"version":null,"publisher":null}},` +
+			`"user_programs":{"C:\\Users\\jan":{"Spotify":{"version":"1.2","publisher":null}}}`} {
 		if _, err := inventory.Take(ctx, s, computers.Computer{ID: pcA, Company: acme, Name: "OFFICE-01"}, g(p), t1.Add(time.Duration(i+4)*time.Minute),
 			time.Nanosecond); err != nil {
 			t.Fatal(err)
@@ -699,7 +723,7 @@ func TestEventAlerts(t *testing.T) {
 	}
 	slices.Sort(progs)
 	if !slices.Contains(got, "service 3 Evil|C:\\evil.exe") || !slices.Contains(got, "usb 4 Kingston DT|1234") ||
-		!slices.Equal(progs, []string{"Notes", "Zoom 6.2"}) || len(got) != len(want)+4 {
+		!slices.Equal(progs, []string{"Notes", "Spotify 1.2 (C:\\Users\\jan)", "Zoom 6.2"}) || len(got) != len(want)+5 {
 		t.Fatalf("turned on: %q", got)
 	}
 }
