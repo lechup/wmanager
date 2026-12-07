@@ -93,16 +93,16 @@ function Invoke-WmBitLockerNewKey {
     return 0
 }
 
-# Windows' exit code for "not now" of a group script (lib\Managed.ps1): tried again at the next run.
-$script:WmBitLockerNotNow = 75
-
-# BitLocker set by Group Policy or another MDM: values under the FVE policies but the recovery message wmanager sets
-# (a lost computer, v1.2), or the MDM's BitLocker node.
+# BitLocker set by Group Policy for the system drive (its encryption, its protectors), by MBAM, or by an MDM's BitLocker
+# node: left to it. Other FVE policies (the security baselines' DMA or removable drives' settings, the recovery message
+# a lost computer's lock sets) aren't the system drive's.
 function Test-WmBitLockerManaged {
     $fve = 'HKLM:\SOFTWARE\Policies\Microsoft\FVE'
     if (Test-Path -LiteralPath $fve) {
-        $own = @('RecoveryKeyMessage', 'RecoveryKeyMessageSource')
-        if (@((Get-Item -LiteralPath $fve).Property | Where-Object { $own -notcontains $_ }).Count -gt 0) { return $true }
+        $os = @((Get-Item -LiteralPath $fve).Property | Where-Object {
+                $_ -like 'OS*' -or $_ -in @('EncryptionMethodWithXtsOs', 'EncryptionMethod', 'UseAdvancedStartup', 'EnableBDEWithNoTPM') -or $_ -like 'UseTPM*'
+            })
+        if ($os.Count -gt 0 -or (Test-Path -LiteralPath "$fve\MDOPBitLockerManagement")) { return $true }
     }
     $mdm = 'HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\BitLocker'
     (Test-Path -LiteralPath $mdm) -and @((Get-Item -LiteralPath $mdm).Property).Count -gt 0
@@ -121,16 +121,47 @@ function Add-WmRecoveryPassword {
     }
 }
 
+# Whether the server holds every recovery password of a drive: the agent gives all the keys and says each one's id and
+# whether the server holds it ("C: {id}: on the server", in English; ids only, never a password). Per drive, so a
+# drive the agent can't read (a locked disk from another computer) doesn't hold the others up.
+function Test-WmKeysHeld {
+    param([string]$Drive, [string]$AgentExe)
+    $ids = @(Get-WmRecoveryPasswordIds -Drive $Drive)
+    if ($ids.Count -eq 0) { return $false }
+    $lines = @(& $AgentExe bitlocker-keys -lang en)
+    foreach ($id in $ids) {
+        if (-not @($lines | Where-Object { "$_" -eq "$Drive ${id}: on the server" }).Count) { return $false }
+    }
+    $true
+}
+
+# A WMI method of a volume, as Invoke-CimMethod calls it (a function of its own, for the tests to stand in for).
+function Invoke-WmVolumeMethod {
+    param($InputObject, [string]$MethodName, [hashtable]$Arguments = @{})
+    Invoke-CimMethod -InputObject $InputObject -MethodName $MethodName -Arguments $Arguments -ErrorAction Stop
+}
+
 # The library's item: its lines, then the script's exit code, last (0 done, 75 not now: tried again at the next run,
-# 1 an error). FixedDrives: fixed data drives too; LockoutThreshold: Windows' machine account lockout threshold (failed
-# sign-ins before a restart into BitLocker's recovery; 0 leaves it as it is).
+# 1 an error, its message the last line). FixedDrives: fixed data drives too; LockoutThreshold: Windows' machine
+# account lockout threshold (failed sign-ins before a restart into BitLocker's recovery, 4 to 999; 0: none, one set
+# before removed).
 function Invoke-WmBitLockerItem {
     param([bool]$FixedDrives = $false, [int]$LockoutThreshold = 0, [string]$AgentExe = $script:WmAgentExe)
-    $give = { & $AgentExe bitlocker-keys -lang en | Out-Null; $LASTEXITCODE }
+    try {
+        Invoke-WmBitLockerSteps -FixedDrives $FixedDrives -LockoutThreshold $LockoutThreshold -AgentExe $AgentExe
+    } catch {
+        Write-Output "BitLocker: $($_.Exception.Message)"
+        1
+    }
+}
+
+function Invoke-WmBitLockerSteps {
+    param([bool]$FixedDrives, [int]$LockoutThreshold, [string]$AgentExe)
     if (Test-WmBitLockerManaged) {
-        $code = & $give
+        & $AgentExe bitlocker-keys -lang en | Out-Null
+        $code = $LASTEXITCODE
         Write-Output "BitLocker is set by Group Policy or another MDM: left to it, its recovery keys given to the server (wmanager-agent bitlocker-keys: $code)."
-        if ($code -ne 0) { return $script:WmBitLockerNotNow }
+        if ($code -ne 0) { return $script:WmExitNotNow }
         return 0
     }
     $tpm = Get-Tpm -ErrorAction Stop
@@ -138,15 +169,15 @@ function Invoke-WmBitLockerItem {
         Write-Output 'No TPM ready on this computer: BitLocker not turned on (the TPM only is the item''s way).'
         return 1
     }
+    $homeEdition = Test-WmWindowsHome
     $sys = [string]$env:SystemDrive
     $v = Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop
     $status = [string]$v.VolumeStatus
     $method = [string]$v.EncryptionMethod
     $hasTpm = @($v.KeyProtector | Where-Object { [string]$_.KeyProtectorType -eq 'Tpm' }).Count -gt 0
-    $homeEdition = Test-WmWindowsHome
     if ($status -like 'Decryption*') {
-        Write-Output "$sys is being decrypted ($($v.EncryptionPercentage)% left), to be encrypted again with XTS-AES 256: tried again at the next run."
-        return $script:WmBitLockerNotNow
+        Write-Output "$sys is being decrypted ($($v.EncryptionPercentage)% left): tried again at the next run."
+        return $script:WmExitNotNow
     }
     if ($status -eq 'FullyDecrypted') {
         if ($homeEdition) {
@@ -154,56 +185,92 @@ function Invoke-WmBitLockerItem {
             return 0
         }
         Add-WmRecoveryPassword -Drive $sys
-        if ((& $give) -ne 0) {
+        if (-not (Test-WmKeysHeld -Drive $sys -AgentExe $AgentExe)) {
             Write-Output "$sys's recovery password isn't on the server yet: BitLocker not turned on until it is (tried again at the next run)."
-            return $script:WmBitLockerNotNow
+            return $script:WmExitNotNow
         }
         Enable-BitLocker -MountPoint $sys -EncryptionMethod XtsAes256 -UsedSpaceOnly -TpmProtector -SkipHardwareTest -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
         Write-Output "$sys BitLocker turned on (the TPM, XTS-AES 256, the used space only); its recovery password on the server. Windows encrypts it in the background."
-    } elseif ($method -ne 'XtsAes256' -and -not $homeEdition) {
+        if ($FixedDrives) {
+            Write-Output 'The fixed data drives wait for the system drive to be encrypted: tried again at the next run.'
+            return $script:WmExitNotNow
+        }
+        return 0
+    }
+    if ($method -ne 'XtsAes256' -and -not $homeEdition) {
+        $auto = @(Get-BitLockerVolume -ErrorAction Stop | Where-Object { $_.MountPoint -ne $sys -and $_.AutoUnlockEnabled -eq $true } | ForEach-Object { [string]$_.MountPoint })
+        if ($auto.Count -gt 0) {
+            # Windows decrypts no system drive holding other drives' auto-unlock keys
+            Write-Output "$sys is encrypted with ${method}; it can't be decrypted to be encrypted again while $($auto -join ', ') unlock with it: left as it is."
+            return 1
+        }
         Disable-BitLocker -MountPoint $sys -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
         Write-Output "$sys is encrypted with ${method}: decrypted now (in the background, the drive unprotected until it is encrypted again), then encrypted with XTS-AES 256 at a later run."
-        return $script:WmBitLockerNotNow
+        return $script:WmExitNotNow
+    }
+    # Encrypted as it should be (or Windows Home's device encryption): its key on the server, then the TPM and
+    # protection, which a drive still waiting for activation (no protector) hasn't
+    Add-WmRecoveryPassword -Drive $sys
+    if (-not (Test-WmKeysHeld -Drive $sys -AgentExe $AgentExe)) {
+        Write-Output "$sys's recovery password isn't on the server yet: tried again at the next run."
+        return $script:WmExitNotNow
+    }
+    if (-not $hasTpm) {
+        Add-BitLockerKeyProtector -MountPoint $sys -TpmProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
+        Resume-BitLocker -MountPoint $sys -ErrorAction Stop | Out-Null
+        Write-Output "$sys protection on with the TPM ($method); its recovery password on the server."
+    } elseif ([string]$v.ProtectionStatus -ne 'On') {
+        # Suspended (a firmware update's restart waits): not resumed here, looked at again at the next run
+        Write-Output "$sys BitLocker is suspended (Windows resumes it after its restart): tried again at the next run."
+        return $script:WmExitNotNow
     } else {
-        # Encrypted as it should be (or Windows Home's device encryption): its key on the server, then the TPM and
-        # protection, which a drive still waiting for activation (no protector) hasn't
-        Add-WmRecoveryPassword -Drive $sys
-        if ((& $give) -ne 0) {
-            Write-Output "$sys's recovery password isn't on the server yet: tried again at the next run."
-            return $script:WmBitLockerNotNow
-        }
-        if (-not $hasTpm) {
-            Add-BitLockerKeyProtector -MountPoint $sys -TpmProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
-            Resume-BitLocker -MountPoint $sys -ErrorAction Stop | Out-Null
-            Write-Output "$sys protection on with the TPM ($method); its recovery password on the server."
-        } else {
-            Write-Output "$sys BitLocker on ($method); its recovery password on the server."
-        }
+        Write-Output "$sys BitLocker on ($method); its recovery password on the server."
     }
+    $k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
     if ($LockoutThreshold -gt 0) {
-        $k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
-        New-ItemProperty -LiteralPath $k -Name MaxDevicePasswordFailedAttempts -Value $LockoutThreshold -PropertyType DWord -Force | Out-Null
-        Write-Output "The machine account lockout threshold: $LockoutThreshold failed sign-ins."
+        $n = [math]::Min([math]::Max($LockoutThreshold, 4), 999)   # Windows takes 4 to 999
+        New-ItemProperty -LiteralPath $k -Name MaxDevicePasswordFailedAttempts -Value $n -PropertyType DWord -Force | Out-Null
+        Write-Output "The machine account lockout threshold: $n failed sign-ins."
+    } elseif ($null -ne (Get-ItemProperty -LiteralPath $k -Name MaxDevicePasswordFailedAttempts -ErrorAction SilentlyContinue)) {
+        Remove-ItemProperty -LiteralPath $k -Name MaxDevicePasswordFailedAttempts -ErrorAction Stop
+        Write-Output 'The machine account lockout threshold removed.'
     }
-    if ($FixedDrives -and -not $homeEdition) {
-        $fixed = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction Stop |
-                Where-Object { $_.DriveLetter -and $_.VolumeType -eq 1 } | ForEach-Object { [string]$_.DriveLetter } | Sort-Object)
-        $later = $false
-        foreach ($d in $fixed) {
-            $dv = Get-BitLockerVolume -MountPoint $d -ErrorAction Stop
-            if ([string]$dv.VolumeStatus -ne 'FullyDecrypted') { continue }   # encrypted already, or under way: left
-            if ([string](Get-BitLockerVolume -MountPoint $sys -ErrorAction Stop).VolumeStatus -ne 'FullyEncrypted') { $later = $true; break }
-            Add-WmRecoveryPassword -Drive $d
-            if ((& $give) -ne 0) { $later = $true; continue }
-            Enable-BitLocker -MountPoint $d -EncryptionMethod XtsAes256 -UsedSpaceOnly -RecoveryPasswordProtector -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
+    if (-not $FixedDrives -or $homeEdition) { return 0 }
+    if ($status -ne 'FullyEncrypted') {
+        Write-Output 'The fixed data drives wait for the system drive to be encrypted: tried again at the next run.'
+        return $script:WmExitNotNow
+    }
+    $later = $false
+    $fixed = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction Stop |
+            Where-Object { $_.DriveLetter -and $_.VolumeType -eq 1 } | Sort-Object DriveLetter)
+    foreach ($w in $fixed) {
+        $d = [string]$w.DriveLetter
+        $dv = Get-BitLockerVolume -MountPoint $d -ErrorAction Stop
+        $ds = [string]$dv.VolumeStatus
+        if ([string]$dv.LockStatus -eq 'Locked') { Write-Output "$d is locked (another computer's disk?): left alone."; continue }
+        if ($ds -like 'Decryption*') { $later = $true; continue }
+        if ($ds -ne 'FullyDecrypted' -and [string]$dv.EncryptionMethod -ne 'XtsAes256') {
+            Disable-BitLocker -MountPoint $d -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null   # device encryption's XTS-AES 128
+            Write-Output "$d is encrypted with $($dv.EncryptionMethod): decrypted now, then encrypted with XTS-AES 256 at a later run."
+            $later = $true
+            continue
+        }
+        Add-WmRecoveryPassword -Drive $d
+        if (-not (Test-WmKeysHeld -Drive $d -AgentExe $AgentExe)) { Write-Output "$d's recovery password isn't on the server yet."; $later = $true; continue }
+        if ($ds -eq 'FullyDecrypted') {
+            # Encrypted with the protector it has (its recovery password, on the server): no new one added before
+            $r = Invoke-WmVolumeMethod -InputObject $w -MethodName Encrypt -Arguments @{ EncryptionMethod = [uint32]7; EncryptionFlags = [uint32]1 }
+            if ($r.ReturnValue -ne 0) { throw ('{0} Encrypt: 0x{1:X8}' -f $d, [uint32]$r.ReturnValue) }
+            Write-Output "$d BitLocker turned on (XTS-AES 256, the used space only); its recovery password on the server."
+        }
+        if ($dv.AutoUnlockEnabled -ne $true) {
             Enable-BitLockerAutoUnlock -MountPoint $d -ErrorAction Stop | Out-Null
-            & $give | Out-Null   # the password Enable-BitLocker added too
-            Write-Output "$d BitLocker turned on (XTS-AES 256, unlocked with $sys); its recovery passwords on the server."
+            Write-Output "$d unlocks with $sys."
         }
-        if ($later) {
-            Write-Output 'The fixed data drives wait for the system drive to be encrypted, or for their keys to be on the server: tried again at the next run.'
-            return $script:WmBitLockerNotNow
-        }
+    }
+    if ($later) {
+        Write-Output 'A fixed data drive is being decrypted, or its key isn''t on the server yet: tried again at the next run.'
+        return $script:WmExitNotNow
     }
     return 0
 }

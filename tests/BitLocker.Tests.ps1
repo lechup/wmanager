@@ -10,7 +10,7 @@ BeforeAll {
         function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
     }
     foreach ($c in 'Get-BitLockerVolume', 'Add-BitLockerKeyProtector', 'Remove-BitLockerKeyProtector', 'Enable-BitLocker',
-        'Disable-BitLocker', 'Resume-BitLocker', 'Enable-BitLockerAutoUnlock', 'Get-Tpm') {
+        'Disable-BitLocker', 'Resume-BitLocker', 'Enable-BitLockerAutoUnlock', 'Get-Tpm', 'New-ItemProperty', 'Remove-ItemProperty') {
         if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
             Set-Item "function:global:$c" { param($MountPoint, [switch]$RecoveryPasswordProtector, $KeyProtectorId, [switch]$TpmProtector,
                 $EncryptionMethod, [switch]$UsedSpaceOnly, [switch]$SkipHardwareTest) }
@@ -131,47 +131,97 @@ Describe 'Invoke-WmBitLockerNewKey' {
     }
 }
 
+Describe 'Test-WmKeysHeld' {
+    It 'reads the agent''s lines for every recovery password of the drive' {
+        Mock Get-WmRecoveryPasswordIds { @('{A}', '{B}') }
+        $fake = Join-Path $TestDrive 'held.ps1'
+        Set-Content $fake "Write-Output 'C: {A}: on the server'; Write-Output 'C: {B}: NOT on the server'; Write-Output 'D: {B}: on the server'; exit 1"
+        Test-WmKeysHeld -Drive 'C:' -AgentExe $fake | Should -BeFalse
+        Set-Content $fake "Write-Output 'C: {A}: on the server'; Write-Output 'C: {b}: on the server'; Write-Output 'E: its recovery keys couldn''t be read'; exit 1"
+        Test-WmKeysHeld -Drive 'C:' -AgentExe $fake | Should -BeTrue   # E: unread doesn't hold C: up
+        Mock Get-WmRecoveryPasswordIds { @() }
+        Test-WmKeysHeld -Drive 'C:' -AgentExe $fake | Should -BeFalse
+    }
+}
+
+Describe 'Test-WmBitLockerManaged' {
+    It 'takes only the system drive''s policies, MBAM or an MDM for BitLocker set elsewhere' {
+        $script:props = @(); $script:mbam = $false
+        Mock Test-Path { if ($LiteralPath -like '*MDOPBitLockerManagement') { $script:mbam } else { $LiteralPath -like '*\FVE' } }
+        Mock Get-Item { [pscustomobject]@{ Property = $script:props } }
+        $script:props = @('DisableExternalDMAUnderLock', 'RDVDenyWriteAccess', 'FDVRecovery', 'RecoveryKeyMessage', 'RecoveryKeyMessageSource')
+        Test-WmBitLockerManaged | Should -BeFalse
+        $script:props = @('OSRecovery')
+        Test-WmBitLockerManaged | Should -BeTrue
+        $script:props = @('UseTPMPIN')
+        Test-WmBitLockerManaged | Should -BeTrue
+        $script:props = @(); $script:mbam = $true
+        Test-WmBitLockerManaged | Should -BeTrue
+    }
+}
+
 Describe 'Invoke-WmBitLockerItem' {
+    BeforeAll { $script:savedDrive = $env:SystemDrive }
+    AfterAll { $env:SystemDrive = $script:savedDrive }
     BeforeEach {
         Remove-Item (Join-Path $TestDrive 'calls.txt') -ErrorAction SilentlyContinue
         Set-Content (Join-Path $TestDrive 'codes') '0'
         $env:SystemDrive = 'C:'
-        # C: as BitLocker has it, changed by the mocks
-        $script:c = [pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; ProtectionStatus = 'Off'
-            EncryptionPercentage = 0; KeyProtector = @() }
+        # The drives as BitLocker has them, changed by the mocks
+        $script:v = @{
+            'C:' = [pscustomobject]@{ MountPoint = 'C:'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; ProtectionStatus = 'Off'
+                EncryptionPercentage = 0; LockStatus = 'Unlocked'; AutoUnlockEnabled = $null; KeyProtector = @() }
+        }
+        $script:held = $true; $script:asked = 0
         Mock Test-WmBitLockerManaged { $false }
         Mock Test-WmWindowsHome { $false }
         Mock Get-Tpm { [pscustomobject]@{ TpmPresent = $true; TpmReady = $true } }
-        Mock Get-BitLockerVolume { $script:c }
+        Mock Get-BitLockerVolume { if ($MountPoint) { $script:v[[string]@($MountPoint)[0]] } else { $script:v.Values } }
+        Mock Test-WmKeysHeld { $script:asked++; $script:held }
         Mock Add-BitLockerKeyProtector {
+            $m = [string]@($MountPoint)[0]
             $type = if ($TpmProtector) { 'Tpm' } else { 'RecoveryPassword' }
-            $script:c.KeyProtector = @($script:c.KeyProtector) + [pscustomobject]@{ KeyProtectorId = "{$type-$(@($script:c.KeyProtector).Count)}"; KeyProtectorType = $type }
-            $script:c
+            if ($TpmProtector -and -not ($script:asked -and $script:held)) { throw 'the TPM before the key is on the server' }
+            $script:v[$m].KeyProtector = @($script:v[$m].KeyProtector) + [pscustomobject]@{ KeyProtectorId = "{$type-$m}"; KeyProtectorType = $type }
+            $script:v[$m]
         }
-        Mock Enable-BitLocker { $script:c.VolumeStatus = 'EncryptionInProgress'; $script:c.EncryptionMethod = 'XtsAes256' }
-        Mock Disable-BitLocker { $script:c.VolumeStatus = 'DecryptionInProgress' }
-        Mock Resume-BitLocker { $script:c.ProtectionStatus = 'On' }
+        Mock Enable-BitLocker {
+            if (-not ($script:asked -and $script:held)) { throw 'protection before the key is on the server' }
+            $m = [string]@($MountPoint)[0]; $script:v[$m].VolumeStatus = 'EncryptionInProgress'; $script:v[$m].EncryptionMethod = 'XtsAes256'
+        }
+        Mock Disable-BitLocker { $script:v[[string]@($MountPoint)[0]].VolumeStatus = 'DecryptionInProgress' }
+        Mock Resume-BitLocker {
+            if (-not ($script:asked -and $script:held)) { throw 'protection before the key is on the server' }
+            $script:v[[string]@($MountPoint)[0]].ProtectionStatus = 'On'
+        }
+        Mock Enable-BitLockerAutoUnlock { $script:v[[string]@($MountPoint)[0]].AutoUnlockEnabled = $true }
+        Mock Invoke-WmVolumeMethod {
+            $d = $script:v[[string]$InputObject.DriveLetter]; $d.VolumeStatus = 'EncryptionInProgress'; $d.EncryptionMethod = 'XtsAes256'
+            [pscustomobject]@{ ReturnValue = 0 }
+        }
+        Mock Get-ItemProperty -ParameterFilter { $Name -eq 'MaxDevicePasswordFailedAttempts' } { $script:threshold }
+        Mock New-ItemProperty { }
+        Mock Remove-ItemProperty { }
+        $script:threshold = $null
     }
 
     It 'turns BitLocker on with the TPM only once the server holds the recovery password' {
         $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
         $out[-1] | Should -Be 0
         Should -Invoke Enable-BitLocker -Times 1 -Exactly -ParameterFilter { $EncryptionMethod -eq 'XtsAes256' -and $TpmProtector -and $UsedSpaceOnly }
-        (Calls).Count | Should -Be 1
-        @($script:c.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').Count | Should -Be 1
+        @($script:v['C:'].KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword').Count | Should -Be 1
     }
 
     It 'turns nothing on while the server doesn''t hold the key: not now' {
-        Set-Content (Join-Path $TestDrive 'codes') '1'
+        $script:held = $false
         $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
         $out[-1] | Should -Be 75
         Should -Invoke Enable-BitLocker -Times 0 -Exactly
     }
 
     It 'decrypts a drive encrypted with another method first, then waits: not now' {
-        $script:c.VolumeStatus = 'FullyEncrypted'; $script:c.EncryptionMethod = 'XtsAes128'; $script:c.ProtectionStatus = 'Off'
-        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
-        $out[-1] | Should -Be 75
+        $script:v['C:'].VolumeStatus = 'FullyEncrypted'; $script:v['C:'].EncryptionMethod = 'XtsAes128'
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 75
         Should -Invoke Disable-BitLocker -Times 1 -Exactly
         $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
         $out[-1] | Should -Be 75
@@ -181,43 +231,100 @@ Describe 'Invoke-WmBitLockerItem' {
 
     It 'finishes Windows Home''s device encryption: the key on the server, the TPM, protection on' {
         Mock Test-WmWindowsHome { $true }
-        $script:c.VolumeStatus = 'FullyEncrypted'; $script:c.EncryptionMethod = 'XtsAes128'
-        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
-        $out[-1] | Should -Be 0
+        $script:v['C:'].VolumeStatus = 'FullyEncrypted'; $script:v['C:'].EncryptionMethod = 'XtsAes128'
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 0
         Should -Invoke Disable-BitLocker -Times 0 -Exactly
-        Should -Invoke Add-BitLockerKeyProtector -Times 1 -Exactly -ParameterFilter { $TpmProtector }
-        $script:c.ProtectionStatus | Should -Be 'On'
+        $script:v['C:'].ProtectionStatus | Should -Be 'On'
     }
 
     It 'leaves Windows Home without encryption as it is' {
         Mock Test-WmWindowsHome { $true }
-        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
-        $out[-1] | Should -Be 0
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 0
         Should -Invoke Enable-BitLocker -Times 0 -Exactly
     }
 
-    It 'only gives the keys of BitLocker set by Group Policy' {
+    It 'only gives the keys of BitLocker set by Group Policy, again while the server doesn''t hold them' {
         Mock Test-WmBitLockerManaged { $true }
-        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
-        $out[-1] | Should -Be 0
-        (Calls).Count | Should -Be 1
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 0
+        Set-Content (Join-Path $TestDrive 'codes') '1'
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 75
         Should -Invoke Get-BitLockerVolume -Times 0 -Exactly
     }
 
     It 'turns nothing on without a TPM ready: an error' {
         Mock Get-Tpm { [pscustomobject]@{ TpmPresent = $true; TpmReady = $false } }
-        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
-        $out[-1] | Should -Be 1
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 1
         Should -Invoke Enable-BitLocker -Times 0 -Exactly
     }
 
-    It 'leaves a drive encrypted as it should be on, giving its key' {
-        $script:c.VolumeStatus = 'FullyEncrypted'; $script:c.EncryptionMethod = 'XtsAes256'; $script:c.ProtectionStatus = 'On'
-        $script:c.KeyProtector = @([pscustomobject]@{ KeyProtectorId = '{TPM}'; KeyProtectorType = 'Tpm' }, [pscustomobject]@{ KeyProtectorId = '{RP}'; KeyProtectorType = 'RecoveryPassword' })
-        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
-        $out[-1] | Should -Be 0
+    It 'leaves a drive encrypted as it should be on; a suspended one looked at again, not resumed' {
+        $c = $script:v['C:']
+        $c.VolumeStatus = 'FullyEncrypted'; $c.EncryptionMethod = 'XtsAes256'; $c.ProtectionStatus = 'On'
+        $c.KeyProtector = @([pscustomobject]@{ KeyProtectorId = '{TPM}'; KeyProtectorType = 'Tpm' }, [pscustomobject]@{ KeyProtectorId = '{RP}'; KeyProtectorType = 'RecoveryPassword' })
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 0
         Should -Invoke Add-BitLockerKeyProtector -Times 0 -Exactly
+        $c.ProtectionStatus = 'Off'
+        (@(Invoke-WmBitLockerItem -AgentExe $script:agent))[-1] | Should -Be 75
         Should -Invoke Resume-BitLocker -Times 0 -Exactly
-        (Calls).Count | Should -Be 1
+    }
+
+    It 'keeps its lines when a command throws, ending with 1' {
+        Mock Enable-BitLocker { throw 'the TPM is busy (the test''s)' }
+        $out = @(Invoke-WmBitLockerItem -AgentExe $script:agent)
+        $out[-1] | Should -Be 1
+        $out[-2] | Should -Match 'the TPM is busy'
+    }
+
+    It 'sets the lockout threshold within Windows'' bounds, and removes it at 0' {
+        $c = $script:v['C:']
+        $c.VolumeStatus = 'FullyEncrypted'; $c.EncryptionMethod = 'XtsAes256'; $c.ProtectionStatus = 'On'
+        $c.KeyProtector = @([pscustomobject]@{ KeyProtectorId = '{TPM}'; KeyProtectorType = 'Tpm' }, [pscustomobject]@{ KeyProtectorId = '{RP}'; KeyProtectorType = 'RecoveryPassword' })
+        (@(Invoke-WmBitLockerItem -LockoutThreshold 2 -AgentExe $script:agent))[-1] | Should -Be 0
+        Should -Invoke New-ItemProperty -Times 1 -Exactly -ParameterFilter { $Name -eq 'MaxDevicePasswordFailedAttempts' -and $Value -eq 4 }
+        $script:threshold = [pscustomobject]@{ MaxDevicePasswordFailedAttempts = 4 }
+        (@(Invoke-WmBitLockerItem -LockoutThreshold 0 -AgentExe $script:agent))[-1] | Should -Be 0
+        Should -Invoke Remove-ItemProperty -Times 1 -Exactly
+    }
+
+    Context 'fixed data drives' {
+        BeforeEach {
+            $c = $script:v['C:']
+            $c.VolumeStatus = 'FullyEncrypted'; $c.EncryptionMethod = 'XtsAes256'; $c.ProtectionStatus = 'On'
+            $c.KeyProtector = @([pscustomobject]@{ KeyProtectorId = '{TPM}'; KeyProtectorType = 'Tpm' }, [pscustomobject]@{ KeyProtectorId = '{RP}'; KeyProtectorType = 'RecoveryPassword' })
+            $script:v['D:'] = [pscustomobject]@{ MountPoint = 'D:'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; ProtectionStatus = 'Off'
+                LockStatus = 'Unlocked'; AutoUnlockEnabled = $null; KeyProtector = @() }
+            Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_EncryptableVolume' } {
+                [pscustomobject]@{ DriveLetter = 'C:'; VolumeType = 0 }
+                [pscustomobject]@{ DriveLetter = 'D:'; VolumeType = 1 }
+                [pscustomobject]@{ DriveLetter = 'E:'; VolumeType = 2 }
+            }
+        }
+
+        It 'encrypts one with its recovery password on the server, no new one added, unlocked with the system drive' {
+            $out = @(Invoke-WmBitLockerItem -FixedDrives $true -AgentExe $script:agent)
+            $out[-1] | Should -Be 0 -Because ($out -join ' | ')
+            Should -Invoke Invoke-WmVolumeMethod -Times 1 -Exactly -ParameterFilter { $MethodName -eq 'Encrypt' -and $Arguments.EncryptionMethod -eq 7 -and $Arguments.EncryptionFlags -eq 1 }
+            @($script:v['D:'].KeyProtector).Count | Should -Be 1
+            $script:v['D:'].AutoUnlockEnabled | Should -BeTrue
+            # Encrypted, auto-unlock lost (it failed after): set again at the next run
+            $script:v['D:'].AutoUnlockEnabled = $false
+            (@(Invoke-WmBitLockerItem -FixedDrives $true -AgentExe $script:agent))[-1] | Should -Be 0
+            $script:v['D:'].AutoUnlockEnabled | Should -BeTrue
+            Should -Invoke Invoke-WmVolumeMethod -Times 1 -Exactly
+        }
+
+        It 'decrypts one with device encryption first; waits for the system drive; leaves a locked one alone' {
+            $script:v['D:'].VolumeStatus = 'FullyEncrypted'; $script:v['D:'].EncryptionMethod = 'XtsAes128'
+            (@(Invoke-WmBitLockerItem -FixedDrives $true -AgentExe $script:agent))[-1] | Should -Be 75
+            Should -Invoke Disable-BitLocker -Times 1 -Exactly -ParameterFilter { [string]@($MountPoint)[0] -eq 'D:' }
+            $script:v['D:'].VolumeStatus = 'FullyDecrypted'
+            $script:v['C:'].VolumeStatus = 'EncryptionInProgress'
+            (@(Invoke-WmBitLockerItem -FixedDrives $true -AgentExe $script:agent))[-1] | Should -Be 75
+            Should -Invoke Invoke-WmVolumeMethod -Times 0 -Exactly
+            $script:v['C:'].VolumeStatus = 'FullyEncrypted'
+            $script:v['D:'].LockStatus = 'Locked'
+            (@(Invoke-WmBitLockerItem -FixedDrives $true -AgentExe $script:agent))[-1] | Should -Be 0
+            Should -Invoke Invoke-WmVolumeMethod -Times 0 -Exactly
+        }
     }
 }
