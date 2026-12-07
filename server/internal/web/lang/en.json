@@ -459,6 +459,7 @@
  "keyshow.screen": "Type it at BitLocker's recovery screen, which shows the same key ID. That screen turns the computer off after about a minute without a key pressed.",
  "keyshow.prepared": "Its change is prepared: sign it in wmanager-sign now (wmanager-sign sign).",
  "keyshow.jobs": "The jobs",
+ "keyshow.notprepared": "Its change couldn't be prepared now (too many drafts waiting?): prepare it from the computer's page.",
  "inv.title": "Inventory",
  "inv.none": "No inventory yet: the computer gives it once a day, from the first run of its hourly jobs task with wmanager-agent.",
  "inv.reported": "Newest report %s; the changes are known from the first, %s.",

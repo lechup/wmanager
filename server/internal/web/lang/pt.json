@@ -459,6 +459,7 @@
  "keyshow.screen": "Escreva-a no ecrã de recuperação do BitLocker, que mostra o mesmo ID da chave. Esse ecrã desliga o computador após cerca de um minuto sem premir uma tecla.",
  "keyshow.prepared": "A sua mudança está preparada: assine-a agora no wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "Os trabalhos",
+ "keyshow.notprepared": "Não foi possível preparar agora a sua mudança (demasiados rascunhos à espera?): prepare-a na página do computador.",
  "inv.title": "Inventário",
  "inv.none": "Ainda sem inventário: o computador dá-o uma vez por dia, desde a primeira execução da sua tarefa horária de trabalhos com o wmanager-agent.",
  "inv.reported": "Último relatório %s; as alterações são conhecidas desde o primeiro, %s.",

@@ -24,6 +24,10 @@ import (
 // when; only its administrators see a key, each showing in the audit log. The inventory's protectors are the
 // computer's word of which keys it has; the server's own record is what it holds.
 
+// maxReadAhead is how far a computer's time of a read may run ahead of the server's and still order its sets (its
+// signed requests' own window).
+const maxReadAhead = 5 * time.Minute
+
 // ErrBitLockerKeys is a set of keys the server won't take: none of it is kept.
 var ErrBitLockerKeys = errors.New("not the computer's BitLocker recovery keys")
 
@@ -48,9 +52,6 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 	readAt, now time.Time) ([]string, error) {
 	if readAt.IsZero() {
 		return nil, fmt.Errorf("%w: no time of the read", ErrBitLockerKeys)
-	}
-	if readAt.After(now) { // a computer's clock ahead (then put right) never holds its later sets off
-		readAt = now
 	}
 	if len(keys) > agentproto.MaxBitLockerKeys || len(unread) > agentproto.MaxBitLockerKeys {
 		return nil, fmt.Errorf("%w: more than %d", ErrBitLockerKeys, agentproto.MaxBitLockerKeys)
@@ -88,7 +89,9 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 		if err := tx.QueryRow(ctx, `SELECT bitlocker_read_at FROM computers WHERE id = $1 FOR NO KEY UPDATE`, c.ID).Scan(&last); err != nil {
 			return err
 		}
-		stale := last != nil && readAt.Before(*last)
+		// A time kept from a clock far ahead (since put right) holds no later set off; the computer's own times are
+		// compared otherwise, whenever its sends arrive
+		stale := last != nil && readAt.Before(*last) && !last.After(now.Add(maxReadAhead))
 		if !stale {
 			if _, err := tx.Exec(ctx, `UPDATE computers SET bitlocker_read_at = $2 WHERE id = $1`, c.ID, readAt); err != nil {
 				return err

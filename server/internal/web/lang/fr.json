@@ -459,6 +459,7 @@
  "keyshow.screen": "Saisissez-la sur l’écran de récupération BitLocker, qui affiche le même ID de clé. Cet écran éteint l’ordinateur après environ une minute sans touche pressée.",
  "keyshow.prepared": "Son changement est préparé : signez-le maintenant dans wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "Les tâches",
+ "keyshow.notprepared": "Son changement n’a pas pu être préparé maintenant (trop de brouillons en attente ?) : préparez-le depuis la page de l’ordinateur.",
  "inv.title": "Inventaire",
  "inv.none": "Pas encore d'inventaire : l'ordinateur le donne une fois par jour, dès la première exécution de sa tâche horaire des travaux avec wmanager-agent.",
  "inv.reported": "Dernier rapport %s ; les changements sont connus depuis le premier, %s.",

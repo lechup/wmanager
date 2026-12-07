@@ -65,12 +65,13 @@ func computerKeys(held []inventory.BitLockerKey, report *inventory.Report) []Com
 // KeyPage is a recovery key shown to one of the company's administrators, and whether its change waits for a
 // signature (Prepared) or couldn't be prepared (NotInState: no signed state names the computer).
 type KeyPage struct {
-	Company    accounts.Company
-	Computer   computers.Computer
-	Key        inventory.BitLockerKey
-	Password   string
-	Prepared   bool
-	NotInState bool
+	Company     accounts.Company
+	Computer    computers.Computer
+	Key         inventory.BitLockerKey
+	Password    string
+	Prepared    bool
+	NotInState  bool
+	NotPrepared bool // another reason (too many drafts waiting, an error): to prepare from the computer's page
 }
 
 // showKey shows one of the company's administrators a recovery key (a form, POST, so a link or a prefetch never
@@ -120,7 +121,10 @@ func (s *Server) showKey(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	case errors.Is(err, errNotInState):
 		p.NotInState = true
 	default:
-		s.Log.Error("the key change couldn't be prepared", "computer", list[i].ID, "err", err) // the key is shown all the same
+		p.NotPrepared = true
+		if !errors.Is(err, statements.ErrTooMany) {
+			s.Log.Error("the key change couldn't be prepared", "computer", list[i].ID, "err", err) // the key is shown all the same
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, r, http.StatusOK, "bitlockerkey", &ses, Page{Data: p})

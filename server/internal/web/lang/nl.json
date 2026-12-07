@@ -459,6 +459,7 @@
  "keyshow.screen": "Typ hem in op het herstelscherm van BitLocker, dat dezelfde sleutel-id toont. Dat scherm zet de computer uit na ongeveer een minuut zonder toetsaanslag.",
  "keyshow.prepared": "De wijziging is voorbereid: onderteken hem nu in wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "De taken",
+ "keyshow.notprepared": "De wijziging kon nu niet worden voorbereid (te veel wachtende concepten?): bereid hem voor vanaf de pagina van de computer.",
  "inv.title": "Inventaris",
  "inv.none": "Nog geen inventaris: de computer geeft die eenmaal per dag, vanaf de eerste run van zijn uurlijkse taak voor opdrachten met wmanager-agent.",
  "inv.reported": "Nieuwste rapport %s; de wijzigingen zijn bekend vanaf het eerste, %s.",

@@ -459,6 +459,7 @@
  "keyshow.screen": "Escríbala en la pantalla de recuperación de BitLocker, que muestra el mismo id. de clave. Esa pantalla apaga el equipo tras un minuto aproximadamente sin pulsar ninguna tecla.",
  "keyshow.prepared": "Su cambio está preparado: fírmelo ahora en wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "Los trabajos",
+ "keyshow.notprepared": "Su cambio no se pudo preparar ahora (¿demasiados borradores en espera?): prepárelo desde la página del equipo.",
  "inv.title": "Inventario",
  "inv.none": "Aún no hay inventario: el ordenador lo da una vez al día, desde la primera ejecución de su tarea horaria de trabajos con wmanager-agent.",
  "inv.reported": "Último informe %s; los cambios se conocen desde el primero, %s.",

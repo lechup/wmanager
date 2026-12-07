@@ -261,6 +261,10 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 			fail("jobs.badscript")
 			return
 		}
+		if it.Kind == "once" && f.RunAs != "system" { // a single job of the library's is made for SYSTEM
+			fail("jobs.badrunas")
+			return
+		}
 		text = it.Text
 	case strings.TrimSpace(f.Script) != "":
 		text = []byte(strings.ReplaceAll(strings.ReplaceAll(f.Script, "\r\n", "\n"), "\n", "\r\n"))

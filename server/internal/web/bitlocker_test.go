@@ -186,6 +186,11 @@ func TestBitLockerKeysPanel(t *testing.T) {
 		t.Fatalf("a person without rights sees the computer: %d", code)
 	}
 	person.get("/c/" + acme)
+	person.get("/c/" + acme) // the form's token from a page of the company's: refused for the role, not the token
+	if code, _ := person.post(page+"/bitlocker-change", nil); code != http.StatusForbidden {
+		t.Fatalf("a person prepares a key change: %d", code)
+	}
+	person.get("/c/" + acme)
 	if code, body := person.post(show, url.Values{"protector": {keyA}}); code != http.StatusForbidden || strings.Contains(body, pw) {
 		t.Fatalf("a person shown a key: %d", code)
 	}

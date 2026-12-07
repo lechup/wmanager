@@ -459,6 +459,7 @@
  "keyshow.screen": "Digitala nella schermata di ripristino di BitLocker, che mostra lo stesso ID chiave. Quella schermata spegne il computer dopo circa un minuto senza premere un tasto.",
  "keyshow.prepared": "Il suo cambio è preparato: firmalo ora in wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "I lavori",
+ "keyshow.notprepared": "Il suo cambio non si è potuto preparare ora (troppe bozze in attesa?): preparalo dalla pagina del computer.",
  "inv.title": "Inventario",
  "inv.none": "Ancora nessun inventario: il computer lo fornisce una volta al giorno, dalla prima esecuzione della sua attività oraria dei job con wmanager-agent.",
  "inv.reported": "Ultimo rapporto %s; le modifiche sono note dal primo, %s.",

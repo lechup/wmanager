@@ -459,6 +459,7 @@
  "keyshow.screen": "Zadejte ho na obrazovce obnovení BitLockeru, která ukazuje stejné ID klíče. Ta obrazovka vypne počítač asi po minutě bez stisku klávesy.",
  "keyshow.prepared": "Jeho změna je připravena: podepište ji teď ve wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "Úlohy",
+ "keyshow.notprepared": "Jeho změnu se teď nepodařilo připravit (příliš mnoho čekajících konceptů?): připravte ji na stránce počítače.",
  "inv.title": "Inventář",
  "inv.none": "Zatím žádný inventář: počítač ho podává jednou denně, od prvního spuštění své hodinové úlohy s wmanager-agent.",
  "inv.reported": "Nejnovější zpráva %s; změny jsou známy od první, %s.",

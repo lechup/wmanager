@@ -459,6 +459,7 @@
  "keyshow.screen": "Introduceți-o pe ecranul de recuperare BitLocker, care arată același ID de cheie. Acel ecran oprește computerul după aproximativ un minut fără apăsarea unei taste.",
  "keyshow.prepared": "Schimbarea ei este pregătită: semnați-o acum în wmanager-sign (wmanager-sign sign).",
  "keyshow.jobs": "Lucrările",
+ "keyshow.notprepared": "Schimbarea ei nu a putut fi pregătită acum (prea multe ciorne în așteptare?): pregătiți-o din pagina computerului.",
  "inv.title": "Inventar",
  "inv.none": "Încă niciun inventar: calculatorul îl dă o dată pe zi, de la prima rulare a sarcinii sale orare de joburi cu wmanager-agent.",
  "inv.reported": "Cel mai nou raport %s; schimbările sunt cunoscute de la primul, %s.",
