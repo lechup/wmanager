@@ -5,6 +5,7 @@
 <h1>{{t "compliance.title"}}</h1>
 <p class="muted">{{t "compliance.intro"}}</p>
 <p class="muted">{{t "compliance.at" (time .Report.At) .Report.Checked}}</p>
+<p><a href="/c/{{$id}}/compliance.pdf">{{t "compliance.pdf"}}</a> · <a href="/c/{{$id}}/compliance.csv">{{t "compliance.csv"}}</a></p>
 {{if .Report.Summary}}
 <h2>{{t "compliance.summary"}}</h2>
 <table>
@@ -32,10 +33,18 @@
   {{if eq . "contact"}}<input type="number" name="contact_days" min="1" max="90" value="{{$set.ContactDays}}" required aria-label="{{t "compliance.contactdays"}}"> {{t "compliance.contactdays"}}{{end}}
   {{if eq . "windows"}}<br><label><input type="checkbox" name="win10_esu"{{if $set.Win10ESU}} checked{{end}}> {{t "compliance.esu"}}</label>{{end}}</p>
   {{end}}
+  <p><label><input type="checkbox" name="monthly"{{if $set.Monthly}} checked{{end}}> {{t "compliance.monthly"}}</label></p>
   <p><label>{{t "compliance.admins"}}<br><textarea name="admins" rows="4" cols="50">{{range $set.Admins}}{{.}}
 {{end}}</textarea></label></p>
   <button>{{t "alerts.save"}}</button>
 </form>
+<h2 id="history">{{t "compliance.history"}}</h2>
+{{if .History}}<table>
+  <thead><tr><th>{{t "compliance.month"}}</th><th>{{t "compliance.made"}}</th><th>{{t "compliance.sent"}}</th><th></th></tr></thead>
+  <tbody>{{range .History}}{{$m := .Month.Format "2006-01"}}<tr><td>{{$m}}</td><td>{{time .MadeAt}}</td>
+  <td>{{if .SentAt}}{{timep .SentAt}}{{else if .SendError}}<span class="error">{{t "compliance.senderror" .SendError}}</span>{{else}}<span class="muted">{{t "compliance.notsent"}}</span>{{end}}</td>
+  <td><a href="/c/{{$id}}/compliance/monthly/{{$m}}.pdf">PDF</a> · <a href="/c/{{$id}}/compliance/monthly/{{$m}}.csv">CSV</a></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "compliance.nohistory"}}</p>{{end}}
 {{end}}
 {{end}}
 {{end}}

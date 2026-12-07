@@ -39,9 +39,9 @@ func role(ctx context.Context, tx pgx.Tx, accountID, companyID string, admin boo
 
 func settingsOf(ctx context.Context, tx pgx.Tx, companyID string) (Settings, error) {
 	s := Defaults()
-	err := tx.QueryRow(ctx, `SELECT checks, signature_days, update_days, contact_days, admins, win10_esu, set_at
+	err := tx.QueryRow(ctx, `SELECT checks, signature_days, update_days, contact_days, admins, win10_esu, monthly, set_at
 	                         FROM compliance_settings WHERE company_id = $1`, companyID).
-		Scan(&s.Checks, &s.SignatureDays, &s.UpdateDays, &s.ContactDays, &s.Admins, &s.Win10ESU, &s.SetAt)
+		Scan(&s.Checks, &s.SignatureDays, &s.UpdateDays, &s.ContactDays, &s.Admins, &s.Win10ESU, &s.Monthly, &s.SetAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Defaults(), nil
 	}
@@ -73,17 +73,17 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO compliance_settings (company_id, checks, signature_days, update_days, contact_days, admins, win10_esu, set_at, set_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO compliance_settings (company_id, checks, signature_days, update_days, contact_days, admins, win10_esu, monthly, set_at, set_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (company_id) DO UPDATE SET checks = excluded.checks, signature_days = excluded.signature_days,
 			  update_days = excluded.update_days, contact_days = excluded.contact_days, admins = excluded.admins,
-			  win10_esu = excluded.win10_esu, set_at = excluded.set_at, set_by = excluded.set_by`,
-			companyID, set.Checks, set.SignatureDays, set.UpdateDays, set.ContactDays, set.Admins, set.Win10ESU, now, accountID); err != nil {
+			  win10_esu = excluded.win10_esu, monthly = excluded.monthly, set_at = excluded.set_at, set_by = excluded.set_by`,
+			companyID, set.Checks, set.SignatureDays, set.UpdateDays, set.ContactDays, set.Admins, set.Win10ESU, set.Monthly, now, accountID); err != nil {
 			return err
 		}
 		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "compliance.set",
 			map[string]any{"checks": set.Checks, "signature_days": set.SignatureDays, "update_days": set.UpdateDays,
-				"contact_days": set.ContactDays, "admins": set.Admins, "win10_esu": set.Win10ESU})
+				"contact_days": set.ContactDays, "admins": set.Admins, "win10_esu": set.Win10ESU, "monthly": set.Monthly})
 		return err
 	})
 }
@@ -115,83 +115,93 @@ type Summary struct {
 // Of is the company's report now, of the computers listed (nil: all; a person's: those they may see the data of),
 // for one of its members.
 func Of(ctx context.Context, s *store.Store, accountID, companyID string, computers []string, now time.Time) (Report, error) {
-	r := Report{At: now, Checked: Table.Checked}
 	if computers != nil && len(computers) == 0 {
 		set, err := SettingsOf(ctx, s, accountID, companyID)
-		r.Settings, r.Summary = set, summarize(set, nil)
-		return r, err
+		return Report{At: now, Checked: Table.Checked, Settings: set, Summary: summarize(set, nil)}, err
 	}
+	var r Report
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := role(ctx, tx, accountID, companyID, false); err != nil {
 			return err
 		}
 		var err error
-		if r.Settings, err = settingsOf(ctx, tx, companyID); err != nil {
-			return err
-		}
-		held := map[string][]string{}
-		rows, err := tx.Query(ctx, `SELECT computer_id, protector FROM bitlocker_keys WHERE company_id = $1 AND computer_id IS NOT NULL`, companyID)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var pc, p string
-			if err := rows.Scan(&pc, &p); err != nil {
-				rows.Close()
-				return err
-			}
-			held[pc] = append(held[pc], p)
-		}
-		rows.Close()
-		waits := map[string][]inventory.Wait{}
-		rows, err = tx.Query(ctx, `SELECT computer_id, update_id, kind, first_seen FROM update_waits WHERE company_id = $1 AND kind = 'security'`, companyID)
-		if err != nil {
-			return err
-		}
-		ws, err := pgx.CollectRows(rows, pgx.RowToStructByPos[inventory.Wait])
-		if err != nil {
-			return err
-		}
-		for _, w := range ws {
-			waits[w.Computer] = append(waits[w.Computer], w)
-		}
-		rows, err = tx.Query(ctx, `
-			SELECT c.id, c.name, coalesce(c.last_contact, c.enrolled_at), i.reported_at,
-			       -- only the parts the checks read (a report may be up to a MB: the programs, the certificates)
-			       jsonb_strip_nulls(jsonb_build_object('system', i.inventory->'system', 'security', i.inventory->'security',
-			         'bitlocker', i.inventory->'bitlocker', 'defender', i.inventory->'defender', 'local_admins', i.inventory->'local_admins')),
-			       jsonb_strip_nulls(jsonb_build_object('defender', i.now->'defender',
-			         'updates', CASE WHEN jsonb_typeof(i.now->'updates'->'waiting') = 'object' THEN '{"waiting": {}}'::jsonb END))
-			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id
-			WHERE c.company_id = $1 AND ($2::text[] IS NULL OR c.id = ANY($2))`, companyID, computers)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var row Row
-			var f Facts
-			var inv, nowPart []byte
-			if err := rows.Scan(&row.Computer, &row.Name, &f.LastContact, &row.ReportedAt, &inv, &nowPart); err != nil {
-				return err
-			}
-			if row.ReportedAt != nil {
-				if err := json.Unmarshal(inv, &f.Inventory); err != nil {
-					return err
-				}
-				if err := json.Unmarshal(nowPart, &f.Now); err != nil {
-					return err
-				}
-			}
-			f.KeysHeld, f.Waits = held[row.Computer], waits[row.Computer]
-			row.Results = Evaluate(r.Settings, f, Table, now)
-			r.Rows = append(r.Rows, row)
-		}
-		return rows.Err()
+		r, err = of(ctx, tx, companyID, computers, now)
+		return err
 	})
+	return r, err
+}
+
+// of is the company's report now, of the computers listed (nil: all), in a transaction that sees its rows.
+func of(ctx context.Context, tx pgx.Tx, companyID string, computers []string, now time.Time) (Report, error) {
+	r := Report{At: now, Checked: Table.Checked}
+	var err error
+	if r.Settings, err = settingsOf(ctx, tx, companyID); err != nil {
+		return r, err
+	}
+	held := map[string][]string{}
+	rows, err := tx.Query(ctx, `SELECT computer_id, protector FROM bitlocker_keys WHERE company_id = $1 AND computer_id IS NOT NULL`, companyID)
+	if err != nil {
+		return r, err
+	}
+	for rows.Next() {
+		var pc, p string
+		if err := rows.Scan(&pc, &p); err != nil {
+			rows.Close()
+			return r, err
+		}
+		held[pc] = append(held[pc], p)
+	}
+	rows.Close()
+	waits := map[string][]inventory.Wait{}
+	rows, err = tx.Query(ctx, `SELECT computer_id, update_id, kind, first_seen FROM update_waits WHERE company_id = $1 AND kind = 'security'`, companyID)
+	if err != nil {
+		return r, err
+	}
+	ws, err := pgx.CollectRows(rows, pgx.RowToStructByPos[inventory.Wait])
+	if err != nil {
+		return r, err
+	}
+	for _, w := range ws {
+		waits[w.Computer] = append(waits[w.Computer], w)
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT c.id, c.name, coalesce(c.last_contact, c.enrolled_at), i.reported_at,
+		       -- only the parts the checks read (a report may be up to a MB: the programs, the certificates)
+		       jsonb_strip_nulls(jsonb_build_object('system', i.inventory->'system', 'security', i.inventory->'security',
+		         'bitlocker', i.inventory->'bitlocker', 'defender', i.inventory->'defender', 'local_admins', i.inventory->'local_admins')),
+		       jsonb_strip_nulls(jsonb_build_object('defender', i.now->'defender',
+		         'updates', CASE WHEN jsonb_typeof(i.now->'updates'->'waiting') = 'object' THEN '{"waiting": {}}'::jsonb END))
+		FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id
+		WHERE c.company_id = $1 AND ($2::text[] IS NULL OR c.id = ANY($2))`, companyID, computers)
+	if err != nil {
+		return r, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row Row
+		var f Facts
+		var inv, nowPart []byte
+		if err := rows.Scan(&row.Computer, &row.Name, &f.LastContact, &row.ReportedAt, &inv, &nowPart); err != nil {
+			return r, err
+		}
+		if row.ReportedAt != nil {
+			if err := json.Unmarshal(inv, &f.Inventory); err != nil {
+				return r, err
+			}
+			if err := json.Unmarshal(nowPart, &f.Now); err != nil {
+				return r, err
+			}
+		}
+		f.KeysHeld, f.Waits = held[row.Computer], waits[row.Computer]
+		row.Results = Evaluate(r.Settings, f, Table, now)
+		r.Rows = append(r.Rows, row)
+	}
+	if err := rows.Err(); err != nil {
+		return r, err
+	}
 	slices.SortFunc(r.Rows, func(a, b Row) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Computer, b.Computer)) })
 	r.Summary = summarize(r.Settings, r.Rows)
-	return r, err
+	return r, nil
 }
 
 func summarize(set Settings, rows []Row) []Summary {
