@@ -37,18 +37,18 @@ builds a release twice and compares on every change (`tests/ci/check-release.sh`
 1. After the changes are merged, tag `main` and push the tag:
 
    ```bash
-   git tag v1.2.0 && git push origin v1.2.0
+   git tag v2.0.0 && git push origin v2.0.0
    ```
 
    The `release` workflow checks the tag is on `main`, builds the files and puts them, unsigned, in a **draft**
-   release, with their sums in `unsigned.sha256`. A tag with a suffix, e.g. `v1.2.0-rc1`, becomes a pre-release,
+   release, with their sums in `unsigned.sha256`. A tag with a suffix, e.g. `v2.0.0-rc1`, becomes a pre-release,
    which "latest" skips.
 
 2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl):
 
    ```bash
    WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem WMANAGER_RELEASE_KEY=~/wmanager-release/key.pem \
-       tools/sign-release.sh v1.2.0
+       tools/sign-release.sh v2.0.0
    ```
 
    It downloads the draft's files, builds them again from the tag here and compares them byte for byte (nothing is
@@ -75,7 +75,7 @@ certificate now, a bought one later):
 sudo apt install libengine-pkcs11-openssl pkcs11-provider     # osslsigncode's engine, openssl's provider
 WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem \
 WMANAGER_RELEASE_KEY='pkcs11:token=<the token's label>;object=<the key's label>;type=private' \
-WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so tools/sign-release.sh v1.2.0
+WMANAGER_RELEASE_PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/<the token's module>.so tools/sign-release.sh v2.0.0
 ```
 
 The certificate is the token's, exported as PEM with its chain after it; the token's PIN is asked once, as a
@@ -104,20 +104,21 @@ set.
 
 ### The first release signed for good
 
-v1.2, not v1.1: decided 2026-12-06, v1.1 isn't released on its own (its features go out with v1.2), and the key is made
-when v1.2 is ready. Step by step; only the certificate's SHA-256 leaves the maintainer's computer. Tried on 2026-12-03
-with a throwaway key: the certificate made as above with a passphrase, a release built from `main` and signed (the
-passphrase typed at the prompt), `checkrelease` and the `openssl ... | sha256sum` above giving the same SHA-256, the
-programs' Authenticode signatures valid.
+v2.0: decided 2026-12-09 (before, v1.2, decided 2026-12-06, v1.1 not being released on its own). The releases before
+it aren't released on their own, their features go out with v2.0, and the key is made when v2.0 is ready. Step by
+step; only the certificate's SHA-256 leaves the maintainer's computer. Tried on 2026-12-03 with a throwaway key: the
+certificate made as above with a passphrase, a release built from `main` and signed (the passphrase typed at the
+prompt), `checkrelease` and the `openssl ... | sha256sum` above giving the same SHA-256, the programs' Authenticode
+signatures valid.
 
 1. **The key**, on the maintainer's own computer: the certificate as above. Keep `key.pem` and its passphrase apart
    (the passphrase in a password manager), and a copy of both offline: a key lost is a new release key ([A new
    release key](#a-new-release-key)), and the computers follow only once their administrators sign it.
 2. **Its SHA-256** goes into a pull request, merged before the tag: `ReleaseCert` in
    `sign/internal/app/update.go`, and the SHA-256 written here (for "none yet") and in the README.
-3. **The tag** on `main`, after that merge: `git tag v1.2.0 && git push origin v1.2.0`; the `release` workflow
+3. **The tag** on `main`, after that merge: `git tag v2.0.0 && git push origin v2.0.0`; the `release` workflow
    makes the draft.
-4. **Signing**: `WMANAGER_RELEASE_CERT=... WMANAGER_RELEASE_KEY=... tools/sign-release.sh v1.2.0` (as in
+4. **Signing**: `WMANAGER_RELEASE_CERT=... WMANAGER_RELEASE_KEY=... tools/sign-release.sh v2.0.0` (as in
    [Releasing](#releasing)). Its last line names the release certificate's SHA-256: the one of step 2.
 5. **After it**: `wmanager-sign` downloaded from the release and checked by hand (its SHA-256 in `SHA256SUMS`, the
    release certificate's in the README); from then on `wmanager-sign update` takes the next releases itself. In each
@@ -135,7 +136,7 @@ follow when their administrators set the new certificate on the version's page a
 releases are those signed with the certificate a state names). A leaked key can name a next one too: then the new
 certificate is published here and in the README, and `wmanager-sign` is downloaded again by hand and checked.
 
-The logs show the version (`wmanager v1.2.0 provisioning: ...`, also in Loki); a copy run from a git checkout has no
+The logs show the version (`wmanager v2.0.0 provisioning: ...`, also in Loki); a copy run from a git checkout has no
 `VERSION` file and logs just `wmanager`.
 
 **The agent's signature.** wmanager-server tags the release's signed `wmanager-agent.exe` for a company's installer

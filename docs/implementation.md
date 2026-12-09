@@ -17,8 +17,9 @@ designed when its turn comes, so its details are decided with what the releases 
 | v1.4 | 16, 17, 33, 38 | the network: discovery, Wake-on-LAN, drivers and BIOS, network devices |
 | v2 | 23, 42, 43 | remote support (our fork of RustDesk), remote work of employees on the same parts, and computers with Linux ([its design](v2.md)) |
 
-The first release signed with the release key is v1.2 (decided 2026-12-06): v1.1 isn't released on its own, its features
-going out with v1.2 ([The first release signed for good](releases.md#the-first-release-signed-for-good)).
+The first release signed with the release key is v2.0 (decided 2026-12-09; before, it was to be v1.2, decided
+2026-12-06): v1.1 to v1.4 aren't released on their own, their features going out with v2.0 ([The first release signed
+for good](releases.md#the-first-release-signed-for-good)).
 
 Remote support waits for v2 because it is the largest part: a fork in Rust and Flutter, kept up with RustDesk's
 releases for good.
