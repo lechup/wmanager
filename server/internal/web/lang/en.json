@@ -1166,5 +1166,21 @@
  "records.field.site": "the site's name (1 to 100 characters)",
  "records.field.match": "which entry it is (two entries match it, or another row of the file matches the same)",
  "records.import.toomany": "the file has more than 5000 rows",
- "records.import.notfound": "something it names isn't the company's any more (an account of the panel no longer a member)"
+ "records.import.notfound": "something it names isn't the company's any more (an account of the panel no longer a member)",
+ "billing.title": "Billing",
+ "billing.intro": "What the month counts for invoices: the computers that reached the server at least once in it (also those removed later), the single jobs signed and their runs, the actions approved in advance that ran. Counted as it happens, kept five years.",
+ "billing.ownerintro": "Every company's counts of the month, for invoices. The computers counted are the companies' to see.",
+ "billing.company": "Company",
+ "billing.computers": "Computers",
+ "billing.jobs": "Single jobs signed",
+ "billing.runsok": "Job runs that succeeded",
+ "billing.runsfailed": "Job runs that failed or were refused",
+ "billing.runsstopped": "Job runs stopped",
+ "billing.actions": "Actions approved in advance that ran",
+ "billing.byaction": "By action",
+ "billing.none": "Nothing counted in this month.",
+ "billing.seen": "Computers counted in %s",
+ "billing.first": "First contact in the month",
+ "billing.months": "Months",
+ "billing.short": "%d computers, %d jobs, %d actions"
 }

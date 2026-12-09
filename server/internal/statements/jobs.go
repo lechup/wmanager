@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -98,6 +100,9 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 		}
 		// Its runs, one for each of its computers: handed to them at their polls
 		if err := addRuns(ctx, tx, companyID, j); err != nil {
+			return "", nil, err
+		}
+		if err := billing.Count(ctx, tx, companyID, billing.Jobs, 1, time.Now()); err != nil { // v1.3, requirement 36
 			return "", nil, err
 		}
 		return j.ID, map[string]any{"job": j.ID, "computers": len(j.Computers), "run_as": j.RunAs, "expires": j.Expires}, nil

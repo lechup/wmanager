@@ -1,0 +1,13 @@
+{{define "title"}}{{t "billing.title"}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/admin">{{t "admin.title"}}</a></p>
+<h1>{{t "billing.title"}}: {{month .Month}}</h1>
+<p class="muted">{{t "billing.ownerintro"}}</p>
+<p><a href="/admin/billing?month={{month .Prev}}">← {{month .Prev}}</a> · <a href="/admin/billing?month={{month .Next}}">{{month .Next}} →</a> · <a href="/admin/billing.csv?month={{month .Month}}">{{t "records.export"}}</a></p>
+{{if .Lines}}<table>
+<thead><tr><th>{{t "billing.company"}}</th><th>{{t "billing.computers"}}</th><th>{{t "billing.jobs"}}</th><th>{{t "billing.runsok"}}</th><th>{{t "billing.runsfailed"}}</th><th>{{t "billing.actions"}}</th></tr></thead>
+<tbody>{{range .Lines}}<tr><td>{{.Company}}</td><td>{{.Get "computers"}}</td><td>{{.Get "jobs"}}</td><td>{{.Get "job_runs_ok"}}</td><td>{{.Get "job_runs_failed"}}</td><td>{{.ActionRuns}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "billing.none"}}</p>{{end}}
+{{end}}
+{{end}}

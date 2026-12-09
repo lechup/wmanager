@@ -1166,5 +1166,21 @@
  "records.field.site": "název pobočky (1 až 100 znaků)",
  "records.field.match": "o který záznam jde (odpovídají mu dva záznamy, nebo stejnému odpovídá jiný řádek souboru)",
  "records.import.toomany": "soubor má více než 5000 řádků",
- "records.import.notfound": "něco, co uvádí, už firmě nepatří (účet panelu už není členem)"
+ "records.import.notfound": "něco, co uvádí, už firmě nepatří (účet panelu už není členem)",
+ "billing.title": "Vyúčtování",
+ "billing.intro": "Co se v měsíci počítá pro fakturaci: počítače, které se v něm alespoň jednou spojily se serverem (i později odstraněné), podepsané jednotlivé úlohy a jejich běhy, akce schválené předem, které proběhly. Počítá se průběžně, uchovává se pět let.",
+ "billing.ownerintro": "Počty všech firem za měsíc, pro fakturaci. Započítané počítače vidí jen firmy.",
+ "billing.company": "Firma",
+ "billing.computers": "Počítače",
+ "billing.jobs": "Podepsané jednotlivé úlohy",
+ "billing.runsok": "Úspěšné běhy úloh",
+ "billing.runsfailed": "Běhy úloh, které selhaly nebo byly odmítnuty",
+ "billing.runsstopped": "Zastavené běhy úloh",
+ "billing.actions": "Proběhlé akce schválené předem",
+ "billing.byaction": "Podle akce",
+ "billing.none": "V tomto měsíci se nic nezapočítalo.",
+ "billing.seen": "Počítače započítané v %s",
+ "billing.first": "První kontakt v měsíci",
+ "billing.months": "Měsíce",
+ "billing.short": "%d počítačů, %d úloh, %d akcí"
 }

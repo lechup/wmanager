@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -255,5 +256,53 @@ func TestImportHeaders(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The billing pages (v1.3, requirement 36): a company's administrator sees its month with the computers counted and
+// downloads them; a person doesn't; the owner of the server sees every company's counts, not the computers.
+func TestBillingPages(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	person := e.person(owner, "person@example.com", acme, "person")
+	pc := strings.Repeat("a1", 32)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := computers.Contact(ctx, e.panel.Store, pc, "203.0.113.5", e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	month := e.clock.now().UTC().Format("2006-01")
+	c := "/c/" + acme
+	owner.get(c + "/billing")
+	for _, want := range []string{"Billing: " + month, "Computers counted in " + month, "OFFICE-01", "1 computers, 0 jobs, 0 actions"} {
+		if !strings.Contains(owner.last, want) {
+			t.Errorf("the company's billing lacks %q", want)
+		}
+	}
+	if code, body := owner.get(c + "/billing.csv?month=" + month); code != http.StatusOK || !strings.Contains(body, "OFFICE-01,"+pc) {
+		t.Errorf("the company's file: %d %s", code, body)
+	}
+	if code, _ := person.get(c + "/billing"); code != http.StatusForbidden {
+		t.Errorf("a person's billing: %d", code)
+	}
+	owner.get("/admin/billing")
+	if !strings.Contains(owner.last, "<td>Acme</td><td>1</td>") || strings.Contains(owner.last, "OFFICE-01") {
+		t.Errorf("the owner's billing: %.3000s", owner.last)
+	}
+	if code, body := owner.get("/admin/billing.csv?month=" + month); code != http.StatusOK || !strings.Contains(body, "Acme,1,0,0,0,0,0,") {
+		t.Errorf("the owner's file: %d %s", code, body)
+	}
+	if code, _ := person.get("/admin/billing"); code != http.StatusNotFound {
+		t.Errorf("a person's owner billing: %d", code)
 	}
 }

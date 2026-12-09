@@ -286,6 +286,22 @@ sites. Each change is in the company's audit log (`site.set`, `site.remove` with
 `employee.remove`, `record.set`, `record.remove` naming the fields that changed and employees by their id, never the
 values).
 
+## Billing
+
+v1.3, requirement 36 ([v1.3](v1.3.md#36-reports-for-billing)). Counted as it happens, not worked out from the runs,
+which retention deletes, per company and month (UTC):
+
+- **the computers** that reached the server at least once in the month (decided 2026-12-09), also one removed
+  later: each at its first contact in the month, with its name then;
+- **the single jobs signed**, and their runs by how they ended (succeeded; failed or refused; stopped);
+- **the actions approved in advance that ran** (done or failed), by action.
+
+A company's administrators see its months on its page "Billing", with the computers counted in each, and download a
+month's computers as CSV. The owner of the server sees every company's counts of a month on the owner's page, and
+downloads them as CSV (a line per company); not the computers, which are the companies' data (my call, as the owner
+sees no company's data). The counts are kept five years and stay after a company's removal, with its name; the
+computers' names go with the company.
+
 ## Alerts
 
 v1.1, requirement 13 ([its design](v1.1.md#13-alerts), decided 2026-12-02: the server evaluates them). Every 5

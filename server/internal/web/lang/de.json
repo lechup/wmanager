@@ -1166,5 +1166,21 @@
  "records.field.site": "der Name des Standorts (1 bis 100 Zeichen)",
  "records.field.match": "welcher Eintrag es ist (zwei Einträge passen, oder eine andere Zeile der Datei passt zum selben)",
  "records.import.toomany": "die Datei hat mehr als 5000 Zeilen",
- "records.import.notfound": "etwas, das sie nennt, gehört nicht mehr zum Unternehmen (ein Konto des Panels ist kein Mitglied mehr)"
+ "records.import.notfound": "etwas, das sie nennt, gehört nicht mehr zum Unternehmen (ein Konto des Panels ist kein Mitglied mehr)",
+ "billing.title": "Abrechnung",
+ "billing.intro": "Was der Monat für Rechnungen zählt: die Computer, die den Server darin mindestens einmal erreichten (auch später entfernte), die signierten Einzelaufträge und ihre Läufe, die vorab genehmigten Aktionen, die liefen. Gezählt, wie es geschieht, fünf Jahre aufbewahrt.",
+ "billing.ownerintro": "Die Zahlen aller Unternehmen im Monat, für Rechnungen. Die gezählten Computer sehen die Unternehmen selbst.",
+ "billing.company": "Unternehmen",
+ "billing.computers": "Computer",
+ "billing.jobs": "Signierte Einzelaufträge",
+ "billing.runsok": "Erfolgreiche Auftragsläufe",
+ "billing.runsfailed": "Auftragsläufe, die fehlschlugen oder abgelehnt wurden",
+ "billing.runsstopped": "Gestoppte Auftragsläufe",
+ "billing.actions": "Gelaufene vorab genehmigte Aktionen",
+ "billing.byaction": "Nach Aktion",
+ "billing.none": "In diesem Monat wurde nichts gezählt.",
+ "billing.seen": "In %s gezählte Computer",
+ "billing.first": "Erster Kontakt im Monat",
+ "billing.months": "Monate",
+ "billing.short": "%d Computer, %d Aufträge, %d Aktionen"
 }

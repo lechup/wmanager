@@ -2,6 +2,7 @@
 {{define "content"}}
 {{with .Data}}
 <h1>{{t "admin.title"}}</h1>
+<p><a href="/admin/billing">{{t "billing.title"}}</a></p>
 {{if .Link}}<div class="notice" role="status"><p>{{t "admin.link" .LinkFor}}</p><p><code class="link">{{.Link}}</code></p></div>{{end}}
 
 <h2>{{t "admin.companies"}}</h2>

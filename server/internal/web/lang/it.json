@@ -1166,5 +1166,21 @@
  "records.field.site": "il nome della sede (da 1 a 100 caratteri)",
  "records.field.match": "di quale voce si tratta (corrispondono due voci, o un'altra riga del file corrisponde alla stessa)",
  "records.import.toomany": "il file ha più di 5000 righe",
- "records.import.notfound": "qualcosa che nomina non è più dell'azienda (un account del pannello non più membro)"
+ "records.import.notfound": "qualcosa che nomina non è più dell'azienda (un account del pannello non più membro)",
+ "billing.title": "Fatturazione",
+ "billing.intro": "Ciò che il mese conta per la fatturazione: i computer che hanno raggiunto il server almeno una volta (anche quelli rimossi dopo), i lavori singoli firmati e le loro esecuzioni, le azioni approvate in anticipo eseguite. Contato man mano, conservato cinque anni.",
+ "billing.ownerintro": "I conteggi del mese di tutte le aziende, per la fatturazione. I computer contati li vedono le aziende stesse.",
+ "billing.company": "Azienda",
+ "billing.computers": "Computer",
+ "billing.jobs": "Lavori singoli firmati",
+ "billing.runsok": "Esecuzioni riuscite",
+ "billing.runsfailed": "Esecuzioni fallite o rifiutate",
+ "billing.runsstopped": "Esecuzioni fermate",
+ "billing.actions": "Azioni approvate in anticipo eseguite",
+ "billing.byaction": "Per azione",
+ "billing.none": "Nulla è stato contato in questo mese.",
+ "billing.seen": "Computer contati in %s",
+ "billing.first": "Primo contatto nel mese",
+ "billing.months": "Mesi",
+ "billing.short": "%d computer, %d lavori, %d azioni"
 }

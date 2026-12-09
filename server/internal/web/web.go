@@ -124,6 +124,7 @@ var funcs = template.FuncMap{
 		}
 		return t.UTC().Format("2006-01-02 15:04:05 UTC")
 	},
+	"month": func(t time.Time) string { return t.UTC().Format("2006-01") },
 	"date": func(t *time.Time) string {
 		if t == nil {
 			return ""
@@ -200,6 +201,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/compliance.pdf", s.full(s.complianceFile("pdf")))
 	mux.HandleFunc("GET /c/{company}/compliance/monthly/{file}", s.full(s.monthlyFile))
 	mux.HandleFunc("POST /c/{company}/compliance/settings", s.full(s.saveCompliance))
+	mux.HandleFunc("GET /c/{company}/billing", s.full(s.billingPage))
+	mux.HandleFunc("GET /c/{company}/billing.csv", s.full(s.billingCSV))
 	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
 	mux.HandleFunc("GET /c/{company}/records.csv", s.full(s.recordsCSV))
 	mux.HandleFunc("POST /c/{company}/records/import", s.full(s.importRecords))
@@ -283,6 +286,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/state/vpn/remove", s.full(s.removeVpn))
 
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
+	mux.HandleFunc("GET /admin/billing", s.owner(s.adminBillingPage))
+	mux.HandleFunc("GET /admin/billing.csv", s.owner(s.adminBillingCSV))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))

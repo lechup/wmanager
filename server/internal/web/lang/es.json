@@ -1166,5 +1166,21 @@
  "records.field.site": "el nombre de la sede (de 1 a 100 caracteres)",
  "records.field.match": "de qué registro se trata (le corresponden dos, u otra fila del archivo corresponde al mismo)",
  "records.import.toomany": "el archivo tiene más de 5000 filas",
- "records.import.notfound": "algo que nombra ya no es de la empresa (una cuenta del panel que ya no es miembro)"
+ "records.import.notfound": "algo que nombra ya no es de la empresa (una cuenta del panel que ya no es miembro)",
+ "billing.title": "Facturación",
+ "billing.intro": "Lo que cuenta el mes para facturar: los equipos que contactaron con el servidor al menos una vez (también los eliminados después), los trabajos únicos firmados y sus ejecuciones, las acciones aprobadas de antemano que se ejecutaron. Contado al ocurrir, guardado cinco años.",
+ "billing.ownerintro": "Las cifras del mes de todas las empresas, para facturar. Los equipos contados los ven las propias empresas.",
+ "billing.company": "Empresa",
+ "billing.computers": "Equipos",
+ "billing.jobs": "Trabajos únicos firmados",
+ "billing.runsok": "Ejecuciones correctas",
+ "billing.runsfailed": "Ejecuciones fallidas o rechazadas",
+ "billing.runsstopped": "Ejecuciones detenidas",
+ "billing.actions": "Acciones aprobadas de antemano ejecutadas",
+ "billing.byaction": "Por acción",
+ "billing.none": "No se contó nada este mes.",
+ "billing.seen": "Equipos contados en %s",
+ "billing.first": "Primer contacto del mes",
+ "billing.months": "Meses",
+ "billing.short": "%d equipos, %d trabajos, %d acciones"
 }
