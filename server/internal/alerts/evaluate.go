@@ -44,6 +44,8 @@ type Facts struct {
 	// updates.reboot_pending, or the first report; or the computer's last start (now.last_boot), when later: the
 	// reports are a day apart, so a restart and a restart needed again between two of them change nothing
 	PendingSince time.Time
+	// WarrantyUntil is the end of the warranty its hardware record names (nil for none)
+	WarrantyUntil *time.Time
 }
 
 // Condition is one thing wrong with a computer now: an alert's kind, subject and detail (see Alert).
@@ -85,6 +87,9 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 	var out []Condition
 	if s.On(Off) && now.Sub(f.LastContact) >= days(s.OffDays) {
 		out = append(out, Condition{Off, "", f.LastContact.UTC().Format("2006-01-02")})
+	}
+	if u := f.WarrantyUntil; s.On(Warranty) && u != nil && !now.Before(u.Add(-days(WarrantyDays))) && now.Before(u.Add(days(1))) {
+		out = append(out, Condition{Warranty, "", u.UTC().Format("2006-01-02")})
 	}
 	if f.Inventory == nil {
 		return out
@@ -140,7 +145,7 @@ func Known(f Facts, kind, subject string) bool {
 		v, ok := m[name].(map[string]any)
 		return v, ok && v != nil
 	}
-	if kind == Off {
+	if kind == Off || kind == Warranty { // not the inventory's: always known
 		return true
 	}
 	if f.Inventory == nil {
@@ -283,7 +288,8 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			       i.inventory->'certificates',
 			       greatest(i.first_at, (SELECT max(ch.at) FROM inventory_changes ch
 			                             WHERE ch.computer_id = c.id AND ch.company_id = c.company_id
-			                               AND (ch.path = '{updates,reboot_pending}' OR ch.path = '{}')))
+			                               AND (ch.path = '{updates,reboot_pending}' OR ch.path = '{}'))),
+			       (SELECT r.warranty_until::timestamp AT TIME ZONE 'UTC' FROM records r WHERE r.computer_id = c.id AND r.company_id = c.company_id)
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id AND i.company_id = c.company_id
 			WHERE c.company_id = $1`, companyID)
 		if err != nil {
@@ -297,7 +303,7 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			var def, defNow, disks, updates, pd, pdNow, bat, act, certs []byte
 			var pending *time.Time
 			if err := rows.Scan(&f.Computer, &name, &f.LastContact, &reported, &lastBoot, &def, &defNow, &disks, &updates, &pd, &pdNow,
-				&bat, &act, &certs, &pending); err != nil {
+				&bat, &act, &certs, &pending, &f.WarrantyUntil); err != nil {
 				rows.Close()
 				return err
 			}

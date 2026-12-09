@@ -266,6 +266,20 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   The list and the computer's page say to an administrator when the inventory's last signed-in user isn't the
   employee's Windows account.
 
+- **CSV** (35b): the records and the employees are downloaded as CSV in the panel's language, and taken in from a
+  file whose first row names its columns as the download does, in any of the panel's languages (or by their keys:
+  `serial`, `account`, `warranty`...), separated by commas or semicolons, 2 MB and 5000 rows at most. Records match
+  by serial number (with the computer's name when two records have it; by the name alone for a computer whose
+  inventory gives none): the record known by it, else a new one, of the enrolled computer whose inventory gives that
+  serial when it has no record. Employees match by e-mail address, else Windows account, else name (of an entry with
+  neither), among those who left on the row's date, or those who haven't left. A match that isn't one entry, or an
+  entry two rows match, is the row's error. The columns a file has are set (an empty cell empties the field), the
+  others left; a record's employee by their Windows account, else their name; a site the company hasn't is added. A
+  whole file is taken, or nothing when a row can't be, each such row said; a file downloaded is taken back as it is.
+  One audit entry per file (`records.import`, `employees.import`: the counts and the file's SHA-256).
+- **A computer enrolled again** (a reset, a new installation: a new id) is offered, among the computers without a
+  record, the record without a computer known by the serial number its inventory gives.
+
 Only the company's administrators edit them, and read the employees and who had what; a person with "data" sees the
 records of their units' computers, with the employee's name, never equipment not enrolled, the employees or the
 sites. Each change is in the company's audit log (`site.set`, `site.remove` with the site's name; `employee.set`,
@@ -285,6 +299,7 @@ settings:
 | a restart pending | the inventory says a restart is pending, and has said so that long (since that value last changed, or the first report, or the computer's last start when later) | 7 days |
 | Defender's signatures | older than that, when Defender is the antivirus (its mode normal, not passive) | 3 days |
 | hardware health | each issue of the health the panel shows ([37](v1.1.md#37-hardware-health): a disk not healthy or worn, a battery under 50 %, Windows not activated, a certificate expiring within 30 days or expired) | on |
+| the hardware's warranty | the end of the warranty the computer's record names ([Hardware records](#hardware-records)) is 30 days away or less, until that day (v1.3; decided 2026-12-09: off unless turned on) | off |
 | a single job, an action | a run that failed or was refused since the company's alerts are evaluated (not one that expired or was stopped) | on |
 | a change of the local Administrators | each one the computer gave ([Security events](agent.md#security-events), v1.2 requirement 29) | on |
 | failed sign-ins | more than 10 within 10 minutes on one computer, by the events' own times (a laptop's tried while off the network count when they come): one alert for each hour of theirs, with how many that hour has | on |

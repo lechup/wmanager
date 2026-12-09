@@ -1,4 +1,6 @@
-{{define "eventlosses"}}{{if .}}<h2>{{t "events.losses"}}</h2>
+{{define "importresult"}}{{with .}}{{if .Done}}<p class="ok" role="status">{{t "records.imported" .Done.Added .Done.Changed .Done.Same .Done.Sites}}</p>{{end}}
+{{if .Error}}<div class="error" role="alert"><p>{{if eq .Error "records.import.failed"}}{{t "records.import.failed"}}{{else if .Arg}}{{t .Error .Arg}}{{else}}{{t .Error}}{{end}}</p>
+{{if .Rows}}<ul>{{range .Rows}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}{{end}}{{end}}{{define "eventlosses"}}{{if .}}<h2>{{t "events.losses"}}</h2>
 <ul>{{range .}}<li class="error">{{.ComputerName}}: {{if .Dropped}}{{t "events.dropped" .Count (t (print "events.kind." .Kind)) .Hour}}{{else if .Renumbered}}{{t "events.renumbered" .Log .From}}{{else}}{{t "events.gap" .Log .From .To}}{{end}}</li>{{end}}</ul>{{end}}{{end}}
 {{define "eventlist"}}{{if .Events}}<table>
   <thead><tr><th>{{t "events.when"}}</th><th>{{t "company.computer"}}</th><th>{{t "events.kind"}}</th><th>{{t "alerts.what"}}</th></tr></thead>

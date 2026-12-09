@@ -29,7 +29,10 @@ type RecordsPage struct {
 	IsAdmin    bool
 	Records    []RecordRow
 	Unrecorded []computers.Computer // enrolled computers without a record (an administrator's page)
-	Saved      string               // what was just done ("saved", "removed")
+	// Offers are the records the computers without one may take, by computer (one enrolled again: its serial)
+	Offers map[string]records.Record
+	Saved  string // what was just done ("saved", "removed")
+	Import *ImportResult
 }
 
 // RecordPage is a record's form (an administrator's) or view (a person's).
@@ -51,6 +54,7 @@ type EmployeesPage struct {
 	Employees []records.Employee
 	Sites     map[string]string
 	Saved     string
+	Import    *ImportResult
 }
 
 // EmployeePage is an employee's form, with the equipment they had.
@@ -124,6 +128,11 @@ func (s *Server) recordNames(r *http.Request, ses auth.Session, c accounts.Compa
 }
 
 func (s *Server) recordsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.showRecords(w, r, ses, importedOf(r))
+}
+
+// showRecords shows the company's records, with an import's result when there is one.
+func (s *Server) showRecords(w http.ResponseWriter, r *http.Request, ses auth.Session, res *ImportResult) {
 	c, ok, err := s.companyOf(r, ses)
 	if err != nil {
 		s.internal(w, r, err)
@@ -154,7 +163,7 @@ func (s *Server) recordsPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 			return
 		}
 	}
-	p := RecordsPage{Company: c, IsAdmin: c.Role == "admin", Saved: r.URL.Query().Get("done")}
+	p := RecordsPage{Company: c, IsAdmin: c.Role == "admin", Saved: r.URL.Query().Get("done"), Import: res}
 	recorded := map[string]bool{}
 	for _, rec := range list {
 		recorded[rec.ComputerID] = true
@@ -172,8 +181,16 @@ func (s *Server) recordsPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 				p.Unrecorded = append(p.Unrecorded, pc)
 			}
 		}
+		if p.Offers, err = records.Offers(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 	}
-	s.render(w, r, http.StatusOK, "records", &ses, Page{Data: p})
+	status := http.StatusOK
+	if res != nil && res.Error != "" {
+		status = http.StatusBadRequest
+	}
+	s.render(w, r, status, "records", &ses, Page{Data: p})
 }
 
 func (s *Server) recordPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -363,6 +380,11 @@ func (s *Server) removeRecord(w http.ResponseWriter, r *http.Request, ses auth.S
 }
 
 func (s *Server) employeesPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.showEmployees(w, r, ses, importedOf(r))
+}
+
+// showEmployees shows the company's employees, with an import's result when there is one.
+func (s *Server) showEmployees(w http.ResponseWriter, r *http.Request, ses auth.Session, res *ImportResult) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
@@ -377,8 +399,12 @@ func (s *Server) employeesPage(w http.ResponseWriter, r *http.Request, ses auth.
 		s.internal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "employees", &ses, Page{Data: EmployeesPage{Company: c, Employees: list, Sites: sites,
-		Saved: r.URL.Query().Get("done")}})
+	status := http.StatusOK
+	if res != nil && res.Error != "" {
+		status = http.StatusBadRequest
+	}
+	s.render(w, r, status, "employees", &ses, Page{Data: EmployeesPage{Company: c, Employees: list, Sites: sites,
+		Saved: r.URL.Query().Get("done"), Import: res}})
 }
 
 func (s *Server) employeePage(w http.ResponseWriter, r *http.Request, ses auth.Session) {

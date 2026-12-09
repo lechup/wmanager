@@ -727,3 +727,136 @@ func TestEventAlerts(t *testing.T) {
 		t.Fatalf("turned on: %q", got)
 	}
 }
+
+// The warranty's alert (v1.3, requirement 35): off unless turned on; from WarrantyDays before the end its computer's
+// record names until that day, with or without an inventory.
+func TestWarrantyCondition(t *testing.T) {
+	on := alerts.Defaults()
+	on.Kinds = append(on.Kinds, alerts.Warranty)
+	day := func(d int) *time.Time {
+		u := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, d)
+		return &u
+	}
+	f := alerts.Facts{Computer: "pc", LastContact: now, WarrantyUntil: day(alerts.WarrantyDays)}
+	if got := alerts.Conditions(alerts.Defaults(), f, now); len(got) != 0 {
+		t.Errorf("off by default: %v", got)
+	}
+	for d, want := range map[int]bool{alerts.WarrantyDays + 1: false, alerts.WarrantyDays: true, 0: true, -1: false} {
+		f.WarrantyUntil = day(d)
+		got := alerts.Conditions(on, f, now)
+		if has := slices.Contains(got, alerts.Condition{alerts.Warranty, "", f.WarrantyUntil.Format(time.DateOnly)}); has != want {
+			t.Errorf("%d days ahead: %v", d, got)
+		}
+	}
+}
+
+// The warranty's alert from the database: the record of a computer whose warranty ends within WarrantyDays opens
+// it, once the company turned it on.
+func TestEvaluateWarranty(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("c", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'OFFICE-01', $3)`,
+			pc, acme, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO records (company_id, computer_id, warranty_until, set_at) VALUES ($1, $2, $3::date, now())`,
+			acme, pc, now.AddDate(0, 0, 10).Format(time.DateOnly))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kinds := func() []string {
+		t.Helper()
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range list {
+			if a.EndedAt == nil {
+				out = append(out, a.Kind+" "+a.Detail)
+			}
+		}
+		return out
+	}
+	if err := alerts.EvaluateCompany(ctx, s, acme, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(); len(got) != 0 {
+		t.Fatalf("off by default: %v", got)
+	}
+	set := alerts.Defaults()
+	set.Kinds = append(set.Kinds, alerts.Warranty)
+	if err := alerts.SetSettings(ctx, s, admin, acme, set, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := alerts.EvaluateCompany(ctx, s, acme, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(); !slices.Equal(got, []string{"warranty " + now.AddDate(0, 0, 10).Format(time.DateOnly)}) {
+		t.Fatalf("turned on: %v", got)
+	}
+}
+
+// A warranty's alert of a computer without an inventory ends when the warranty is moved on.
+func TestWarrantyEndsWithoutInventory(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("d", 64)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme)
+	exec(`INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'PC', $3)`, pc, acme, now)
+	exec(`INSERT INTO records (company_id, computer_id, warranty_until, set_at) VALUES ($1, $2, $3::date, now())`, acme, pc, now.AddDate(0, 0, 3).Format(time.DateOnly))
+	set := alerts.Defaults()
+	set.Kinds = append(set.Kinds, alerts.Warranty)
+	if err := alerts.SetSettings(ctx, s, admin, acme, set, now); err != nil {
+		t.Fatal(err)
+	}
+	open := func() int {
+		t.Helper()
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range list {
+			if a.EndedAt == nil && a.Kind == alerts.Warranty {
+				n++
+			}
+		}
+		return n
+	}
+	if err := alerts.EvaluateCompany(ctx, s, acme, now); err != nil || open() != 1 {
+		t.Fatalf("opened: %v %d", err, open())
+	}
+	exec(`UPDATE records SET warranty_until = warranty_until + 365 WHERE computer_id = $1`, pc)
+	if err := alerts.EvaluateCompany(ctx, s, acme, now.Add(time.Minute)); err != nil || open() != 0 {
+		t.Fatalf("still open after the warranty was moved on: %v %d", err, open())
+	}
+}

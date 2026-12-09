@@ -5,7 +5,8 @@
 <h1>{{t "records.title"}}</h1>
 <p class="muted">{{t "records.intro"}}</p>
 {{if eq .Saved "removed"}}<p class="ok" role="status">{{t "records.removed"}}</p>{{end}}
-{{if .IsAdmin}}<p><a href="/c/{{$id}}/employees">{{t "employees.title"}}</a> · <a href="/c/{{$id}}/sites">{{t "sites.title"}}</a> · <a href="/c/{{$id}}/record?new=1">{{t "records.addspare"}}</a></p>{{end}}
+{{if .IsAdmin}}<p><a href="/c/{{$id}}/employees">{{t "employees.title"}}</a> · <a href="/c/{{$id}}/sites">{{t "sites.title"}}</a> · <a href="/c/{{$id}}/record?new=1">{{t "records.addspare"}}</a> · <a href="/c/{{$id}}/records.csv">{{t "records.export"}}</a></p>
+{{template "importresult" .Import}}{{end}}
 {{if .Records}}
 <table>
 <thead><tr><th>{{t "records.equipment"}}</th><th>{{t "records.model"}}</th><th>{{t "records.employee"}}</th><th>{{t "records.site"}}</th><th>{{t "records.asset_tag"}}</th><th>{{t "records.warranty"}}</th></tr></thead>
@@ -22,6 +23,9 @@
 </table>
 {{else}}<p class="muted">{{t "records.none"}}</p>{{end}}
 {{if .Unrecorded}}<h2>{{t "records.unrecorded"}}</h2>
-<ul>{{range .Unrecorded}}<li>{{.Name}} <code>{{slice .ID 0 8}}</code> · <a href="/c/{{$id}}/record?computer={{.ID}}">{{t "records.add"}}</a></li>{{end}}</ul>{{end}}
+<ul>{{range .Unrecorded}}{{$pc := .ID}}<li>{{.Name}} <code>{{slice .ID 0 8}}</code> · {{$o := index $.Data.Offers .ID}}{{if $o.ID}}{{with $o}}<form method="post" action="/c/{{$id}}/record/take" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="record" value="{{.ID}}"><input type="hidden" name="computer" value="{{$pc}}"><button>{{t "records.take" .Serial}}</button></form> · {{end}}{{end}}<a href="/c/{{$id}}/record?computer={{.ID}}">{{t "records.add"}}</a></li>{{end}}</ul>{{end}}
+{{if .IsAdmin}}<h2>{{t "records.import"}}</h2>
+<p class="muted">{{t "records.importhelp"}}</p>
+<form method="post" action="/c/{{$id}}/records/import" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="file" name="file" accept=".csv,text/csv" required> <button>{{t "records.importbutton"}}</button></form>{{end}}
 {{end}}
 {{end}}
