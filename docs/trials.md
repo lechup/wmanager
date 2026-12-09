@@ -609,6 +609,23 @@ for the audit heads' tenant (`deletion_mode: disabled`, `retention_period: 0s`),
 
 ## Trial 33: a Windows reset from a single job (v1.3)
 
+On the first test machine (Windows 11 Pro, device encryption still encrypting as it comes: XTS-AES 128, no
+protector), `MDM_RemoteWipe.doWipeMethod` through WMI as SYSTEM from a scheduled task, without a lost mark, 2026-12-09:
+
+- **It works:** the call returned 0 after 23 seconds; Windows restarted into "resetting this PC" (24 % after 8
+  minutes, 98 % after 32), installed itself again and showed the first screen of its setup (the country) about 50
+  minutes after the call, on the loaded host: faster than the protected wipe of trial 24, which cleans the drive.
+- **No question about the TPM** this time, unlike trial 24's protected wipe on a drive BitLocker protected.
+- **Windows' setup after it** asked for the country and the keyboard, looked for updates, then went to the sign-in
+  of an organisation's Windows Autopilot ("set up for work or school", with that organisation's page): the test
+  machine's hardware identity, QEMU's defaults, matched a registration of another organisation's. Nothing was typed
+  there. On a company's own computer that is what Autopilot does when the company registered it; one that isn't
+  asks as Windows' setup always does (Home for a Microsoft account, Pro offers a local one through its sign-in
+  options), and the person at the console makes the account and installs wmanager. The test machines are to get a
+  hardware identity of their own (SMBIOS serial and UUID, the network card's address) before the next reset.
+- **Not checked:** that the old recovery password opens nothing after the reset, as the drive had no protector to
+  begin with; and Windows Home, whose protected wipe trial 25 showed.
+
 
 
 ## What the trials decide
@@ -625,4 +642,10 @@ for the audit heads' tenant (`deletion_mode: disabled`, `retention_period: 0s`),
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
   computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
   is to be checked on a computer with a GPU before RustDesk's engine is dropped.
+- **v1.3 (trials 29 to 33):** the design stands, with these changes made to it: an employee's account is made in the
+  order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
+  by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
+  Defender's events are sent by their ids. Left for later: Loki's own retention of the heads' tenant, watched over a
+  day in 26a's test; the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
+  Google Workspace with the maintainer's test tenants).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
