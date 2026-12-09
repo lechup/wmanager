@@ -2,7 +2,7 @@
 
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
-> and 28, [v2](v2.md#trials-first)) and of v1.2 (trials 22 to 26,
+> and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 33,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
@@ -625,8 +625,6 @@ protector), `MDM_RemoteWipe.doWipeMethod` through WMI as SYSTEM from a scheduled
   hardware identity of their own (SMBIOS serial and UUID, the network card's address) before the next reset.
 - **Not checked:** that the old recovery password opens nothing after the reset, as the drive had no protector to
   begin with; and Windows Home, whose protected wipe trial 25 showed.
-
-
 
 ## What the trials decide
 
