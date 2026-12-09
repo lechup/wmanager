@@ -244,6 +244,34 @@ server has SMTP; the panel's link in it where the server has its address). An e-
 beside its report (what the administrators may see of it: the server's SMTP's own words go to its log), which is
 kept all the same; it isn't sent again. One some addresses refused went to the others: sent, the refused named.
 
+## Hardware records
+
+v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-sites)). The company's page links
+"Hardware records": the server's own lists, not signed, as nothing there reaches the computers.
+
+- **Sites** (an office, a warehouse): the company's own list, not wmanager's groups; a site an employee or a record
+  names isn't removed.
+- **Employees**: not accounts of the panel. Each has a name, an e-mail, the local Windows account wmanager makes for
+  them when they join (requirement 31: the rules of the state's `admin_account`, never a built-in account by its
+  English name, nor the `admin_account` of the newest signed state or of the next one; one per employee who hasn't
+  left; fixed once made), a site, dates joined and left (not in the future: set on the day), notes, and, for remote
+  work (v2), a linked account of the panel. One who leaves gives back what they hold. The state's settings refuse an
+  `admin_account` that an employee has (one who hasn't left, or whose account wmanager made), which provisioning
+  would take over.
+- **Records**: one per piece of equipment, an enrolled computer's or one by its serial number alone (not enrolled,
+  or removed: removing a computer keeps its record). Its serial number and model are the inventory's for an enrolled
+  computer (a maker's placeholder, such as "To be filled by O.E.M.", counts as none), typed for the others; then the
+  employee it is assigned to, the site, an asset tag, the purchase date, the supplier, the invoice's number, the
+  warranty's end, notes. Each record keeps who had it, from when to when; the employee's page lists what they had.
+  The list and the computer's page say to an administrator when the inventory's last signed-in user isn't the
+  employee's Windows account.
+
+Only the company's administrators edit them, and read the employees and who had what; a person with "data" sees the
+records of their units' computers, with the employee's name, never equipment not enrolled, the employees or the
+sites. Each change is in the company's audit log (`site.set`, `site.remove` with the site's name; `employee.set`,
+`employee.remove`, `record.set`, `record.remove` naming the fields that changed and employees by their id, never the
+values).
+
 ## Alerts
 
 v1.1, requirement 13 ([its design](v1.1.md#13-alerts), decided 2026-12-02: the server evaluates them). Every 5

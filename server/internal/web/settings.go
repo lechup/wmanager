@@ -9,6 +9,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/verify"
 )
@@ -246,6 +247,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, ses auth.S
 	if se != nil {
 		show(settingsFlash(se))
 		return
+	}
+	if c, ok, err := s.companyOf(r, ses); err == nil && ok && st.AdminAccount != "" { // provisioning would take an employee's over
+		if used, err := records.AccountInUse(r.Context(), s.Store, ses.AccountID, c.ID, st.AdminAccount); err != nil {
+			s.internal(w, r, err)
+			return
+		} else if used {
+			show(settingsFlash(&verify.SettingsError{Field: "admin_account_employee", Value: st.AdminAccount}))
+			return
+		}
 	}
 	s.editNext(w, r, ses, "/state/settings", show, func(d *verify.StateDraft) error {
 		if err := verify.CheckSettings(st, d.Secrets); err != nil {

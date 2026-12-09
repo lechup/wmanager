@@ -1,0 +1,285 @@
+package records_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/server/internal/store/storetest"
+)
+
+type fixture struct {
+	s                     *store.Store
+	acme, other           string
+	admin, person, other_ string
+	pc1, pc2              string
+}
+
+func setup(t *testing.T) fixture {
+	t.Helper()
+	ctx := context.Background()
+	f := fixture{s: storetest.New(t), pc1: strings.Repeat("a", 64), pc2: strings.Repeat("b", 64)}
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		for _, q := range []struct {
+			sql string
+			to  *string
+		}{{`INSERT INTO companies (name) VALUES ('Acme') RETURNING id`, &f.acme}, {`INSERT INTO companies (name) VALUES ('Other') RETURNING id`, &f.other},
+			{`INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`, &f.admin},
+			{`INSERT INTO accounts (email, password_hash) VALUES ('person@example.com', 'x') RETURNING id`, &f.person},
+			{`INSERT INTO accounts (email, password_hash) VALUES ('other@example.com', 'x') RETURNING id`, &f.other_}} {
+			if err := tx.QueryRow(ctx, q.sql).Scan(q.to); err != nil {
+				return err
+			}
+		}
+		for _, m := range [][3]string{{f.admin, f.acme, "admin"}, {f.person, f.acme, "person"}, {f.other_, f.other, "admin"}} {
+			if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, $3)`, m[0], m[1], m[2]); err != nil {
+				return err
+			}
+		}
+		for i, pc := range []string{f.pc1, f.pc2} {
+			if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', $3)`,
+				pc, f.acme, []string{"OFFICE-01", "OFFICE-02"}[i]); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+		                        VALUES ($1, $2, now(), now(), '{"system": {"serial": "PF3ABC12", "model": "ThinkPad T14"}}', '{}', '{}')`, f.pc1, f.acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func entries(t *testing.T, f fixture, action string) []string {
+	t.Helper()
+	var out []string
+	if err := f.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(context.Background(), `SELECT convert_from(entry, 'UTF8') FROM audit_log WHERE company_id = $1 AND convert_from(entry, 'UTF8') LIKE '%"action":"'||$2||'"%' ORDER BY seq`,
+			f.acme, action)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func day(s string) *time.Time {
+	d, err := records.Date(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+// Sites, employees and records: an administrator's to edit, each change in the audit log by what changed, never the
+// values; a person or another company's administrator changes nothing.
+func TestEdits(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+
+	site, err := records.SaveSite(ctx, f.s, f.admin, f.acme, records.Site{Name: "Kraków office"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := records.SaveSite(ctx, f.s, f.admin, f.acme, records.Site{Name: "KRAKÓW OFFICE"}); !errors.Is(err, records.ErrNameTaken) {
+		t.Errorf("same name again: %v", err)
+	}
+	for who, want := range map[string]error{f.person: records.ErrNotAdmin, f.other_: records.ErrNotMember} {
+		if _, err := records.SaveSite(ctx, f.s, who, f.acme, records.Site{Name: "Warehouse"}); !errors.Is(err, want) {
+			t.Errorf("site by %s: %v", who, err)
+		}
+	}
+
+	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan Kowalski", Email: "jan@acme.example",
+		Account: "jkowalski", SiteID: site, Joined: day("2026-01-05")}, []string{"wmadmin"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows' rules for the account, its built-in ones and the state's admin_account refused; one account per
+	// employee who hasn't left
+	for _, e := range []records.Employee{{Name: "A", Account: "Administrator"}, {Name: "B", Account: "WMADMIN"},
+		{Name: "C", Account: "toolongaccountname_123"}, {Name: "D", Account: "a b"}, {Name: "", Account: "x"},
+		{Name: "E", Email: "not-an-address"}, {Name: "F", Joined: day("2026-02-01"), Left: day("2026-01-01")},
+		{Name: "G", Account: ".jan"}, {Name: "H", Account: "jan."}, {Name: "I", Account: "-jan"}, {Name: "J", Left: day("2027-01-31")}} {
+		var be *records.BadError
+		if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, []string{"wmadmin"}, now); !errors.As(err, &be) {
+			t.Errorf("%+v: %v", e, err)
+		}
+	}
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan K.", Account: "JKOWALSKI"}, nil, now); !errors.Is(err, records.ErrAccountTaken) {
+		t.Errorf("an account taken: %v", err)
+	}
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "X", SiteID: "00000000-0000-0000-0000-000000000000"}, nil, now); !errors.Is(err, records.ErrNotFound) {
+		t.Errorf("another company's site: %v", err)
+	}
+	if _, err := records.SaveEmployee(ctx, f.s, f.person, f.acme, records.Employee{Name: "X"}, nil, now); !errors.Is(err, records.ErrNotAdmin) {
+		t.Errorf("a person's employee: %v", err)
+	}
+
+	// A record of an enrolled computer takes the inventory's serial number and model; one not enrolled needs its
+	// serial (a maker's placeholder isn't one)
+	rec, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{ComputerID: f.pc1, EmployeeID: jan, SiteID: site,
+		AssetTag: "IT-0042", Purchased: day("2025-03-01"), WarrantyUntil: day("2028-03-01"), Serial: "typed"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := records.Of(ctx, f.s, f.admin, f.acme, "", f.pc1, nil)
+	if err != nil || !found || got.ID != rec || got.Serial != "PF3ABC12" || got.Model != "ThinkPad T14" || got.ComputerName != "OFFICE-01" ||
+		got.WarrantyUntil.Format(time.DateOnly) != "2028-03-01" {
+		t.Fatalf("the record: %+v %v %v", got, found, err)
+	}
+	if _, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{ComputerID: f.pc1}, now); !errors.Is(err, records.ErrComputerTaken) {
+		t.Errorf("a second record of a computer: %v", err)
+	}
+	var be *records.BadError
+	if _, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{Serial: "To be filled by O.E.M."}, now); !errors.As(err, &be) || be.Field != "serial" {
+		t.Errorf("a placeholder serial: %v", err)
+	}
+	spare, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{Serial: " SPARE-7 ", Model: "Dell 5440"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The audit log: what changed, never the values (an employee by id, not by name)
+	later := now.Add(time.Hour)
+	got.Notes, got.AssetTag = "screen scratched", "IT-0043"
+	if _, err := records.Save(ctx, f.s, f.admin, f.acme, got, later); err != nil {
+		t.Fatal(err)
+	}
+	sets := entries(t, f, "record.set")
+	if len(sets) != 3 || !strings.Contains(sets[2], `"changed":["asset_tag","notes"]`) || strings.Contains(sets[2], "scratched") {
+		t.Errorf("record.set entries: %v", sets)
+	}
+	if es := entries(t, f, "employee.set"); len(es) != 1 || strings.Contains(es[0], "Kowalski") || !strings.Contains(es[0], jan) {
+		t.Errorf("employee.set entries: %v", es)
+	}
+
+	// A person sees the records of the computers their scope allows, never one not enrolled; edits nothing
+	may := func(pc string) bool { return pc == f.pc1 }
+	list, err := records.List(ctx, f.s, f.person, f.acme, may)
+	if err != nil || len(list) != 1 || list[0].ID != rec {
+		t.Errorf("a person's records: %+v %v", list, err)
+	}
+	if _, found, err := records.Of(ctx, f.s, f.person, f.acme, spare, "", may); found || err != nil {
+		t.Errorf("a person's spare: %v %v", found, err)
+	}
+	if _, err := records.List(ctx, f.s, f.person, f.acme, nil); !errors.Is(err, records.ErrNotAdmin) {
+		t.Errorf("a person's list without a scope: %v", err)
+	}
+	if list, err := records.List(ctx, f.s, f.admin, f.acme, nil); err != nil || len(list) != 2 || list[0].ID != rec || list[1].ID != spare {
+		t.Errorf("an administrator's records: %+v %v", list, err)
+	}
+	if err := records.Remove(ctx, f.s, f.person, f.acme, spare); !errors.Is(err, records.ErrNotAdmin) {
+		t.Errorf("a person's removal: %v", err)
+	}
+	if _, err := records.Employees(ctx, f.s, f.person, f.acme); !errors.Is(err, records.ErrNotAdmin) {
+		t.Errorf("a person's employees: %v", err)
+	}
+
+	// A site in use stays
+	if err := records.RemoveSite(ctx, f.s, f.admin, f.acme, site); !errors.Is(err, records.ErrInUse) {
+		t.Errorf("a site in use: %v", err)
+	}
+}
+
+// Who had the equipment: a new holder ends the last one's holding; an employee who leaves gives theirs back; the
+// record outlives its computer's removal, by its serial number.
+func TestHoldersAndRemoval(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan", Account: "jan"}, nil, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Anna", Account: "anna"}, nil, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{ComputerID: f.pc1, EmployeeID: jan}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, _ := records.Of(ctx, f.s, f.admin, f.acme, rec, "", nil)
+	r.EmployeeID = anna
+	if _, err := records.Save(ctx, f.s, f.admin, f.acme, r, t0.Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	_, held, err := records.EmployeeOf(ctx, f.s, f.admin, f.acme, jan)
+	if err != nil || len(held) != 1 || held[0].Until == nil || !held[0].Until.Equal(t0.Add(24*time.Hour)) || held[0].ComputerName != "OFFICE-01" {
+		t.Errorf("Jan's holdings: %+v %v", held, err)
+	}
+
+	// Anna leaves: the computer is no one's, her holding ended; her account isn't taken any more
+	e, _, _ := records.EmployeeOf(ctx, f.s, f.admin, f.acme, anna)
+	e.Left = day("2026-12-11")
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, t0.Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	r, _, _ = records.Of(ctx, f.s, f.admin, f.acme, rec, "", nil)
+	if r.EmployeeID != "" {
+		t.Errorf("still Anna's: %+v", r)
+	}
+	r.EmployeeID = anna
+	var be *records.BadError
+	if _, err := records.Save(ctx, f.s, f.admin, f.acme, r, t0.Add(72*time.Hour)); !errors.As(err, &be) || be.Field != "employee" {
+		t.Errorf("to an employee who left: %v", err)
+	}
+	if _, held, _ := records.EmployeeOf(ctx, f.s, f.admin, f.acme, anna); len(held) != 1 || held[0].Until == nil {
+		t.Errorf("Anna's holdings: %+v", held)
+	}
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Anna Nowak", Account: "ANNA"}, nil, t0); err != nil {
+		t.Errorf("a left employee's account again: %v", err)
+	}
+
+	// The computer removed: its record stays, by its serial number
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM computers WHERE id = $1`, f.pc1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r, found, err := records.Of(ctx, f.s, f.admin, f.acme, rec, "", nil); err != nil || !found || r.ComputerID != "" || r.Serial != "PF3ABC12" {
+		t.Errorf("after the removal: %+v %v %v", r, found, err)
+	}
+
+	// An employee whose Windows account wmanager made stays until it is gone from the computers
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE employees SET account_made = true WHERE id = $1`, jan)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := records.RemoveEmployee(ctx, f.s, f.admin, f.acme, jan); !errors.Is(err, records.ErrAccountMade) {
+		t.Errorf("removing Jan: %v", err)
+	}
+	e, _, _ = records.EmployeeOf(ctx, f.s, f.admin, f.acme, jan)
+	e.Account = "jan2"
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, t0); !errors.Is(err, records.ErrAccountMade) {
+		t.Errorf("renaming a made account: %v", err)
+	}
+	if err := records.RemoveEmployee(ctx, f.s, f.admin, f.acme, anna); err != nil {
+		t.Errorf("removing Anna: %v", err)
+	}
+}
+
+func TestSerial(t *testing.T) {
+	for in, want := range map[string]string{" PF3ABC12 ": "PF3ABC12", "To be filled by O.E.M.": "", "Default string": "",
+		"0000000000": "", "": "", "System Serial Number": "", "5CG1234XYZ": "5CG1234XYZ"} {
+		if got := records.Serial(in); got != want {
+			t.Errorf("Serial(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
