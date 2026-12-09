@@ -140,3 +140,115 @@ func TestRecordsPanel(t *testing.T) {
 		t.Errorf("a person's record: %d", code)
 	}
 }
+
+// The records and the employees as CSV (35b): downloaded in the panel's language; taken back with the columns named
+// in any language, separated by a comma or a semicolon; a file with a row that can't be taken takes nothing and says
+// which; a computer enrolled again takes the record of its serial number.
+func TestRecordsCSV(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	pc := strings.Repeat("a1", 32)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+		                        VALUES ($1, $2, now(), now(), '{"system": {"serial": "PF3ABC12", "model": "ThinkPad T14"}}', '{}', '{}')`, pc, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := "/c/" + acme
+
+	// Employees in Polish, separated by semicolons
+	owner.get(c + "/employees")
+	file := "\ufeffImię i nazwisko;E-mail;Konto Windows;Lokalizacja\nJan Kowalski;jan@acme.example;jkowalski;Kraków\nAnna Nowak;;anowak;Kraków\n"
+	if code, _ := owner.postFile(c+"/employees/import", url.Values{}, "file", "employees.csv", []byte(file)); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Imported: 2 added, 0 changed, 0 the same; 1 sites added.") || !strings.Contains(owner.last, "Anna Nowak") {
+		t.Fatalf("employees imported: %d %.3000s", code, owner.last)
+	}
+
+	// Records: OFFICE-01's by its serial, and a spare; a formula's quote taken off
+	owner.get(c + "/records")
+	file = "Serial number,Windows account,Warranty until,Asset tag,Notes\npf3abc12,jkowalski,2028-03-01,IT-1,'=1+1\nSPARE-9,,,,\n"
+	if code, _ := owner.postFile(c+"/records/import", url.Values{}, "file", "records.csv", []byte(file)); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Imported: 2 added") {
+		t.Fatalf("records imported: %d %.3000s", code, owner.last)
+	}
+	code, body := owner.get(c + "/records.csv")
+	if code != http.StatusOK || !strings.HasPrefix(body, "\ufeffComputer,Serial number,Model,Employee,Windows account,Site,") ||
+		!strings.Contains(body, "OFFICE-01,PF3ABC12,ThinkPad T14,Jan Kowalski,jkowalski,,IT-1,,,,2028-03-01,'=1+1") || !strings.Contains(body, ",SPARE-9,") {
+		t.Fatalf("the records' file: %d %s", code, body)
+	}
+	// Downloaded and taken back: nothing changes
+	owner.get(c + "/records")
+	if code, _ := owner.postFile(c+"/records/import", url.Values{}, "file", "records.csv", []byte(body)); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Imported: 0 added, 0 changed, 2 the same") {
+		t.Fatalf("the file taken back: %d %.3000s", code, owner.last)
+	}
+
+	// What can't be taken: an unknown column, a file without serial numbers, rows (nothing taken)
+	for _, f := range []struct{ file, want string }{
+		{"Serial number,Colour\nX1,red\n", "A column the panel doesn&#39;t know: Colour"},
+		{"Asset tag\nIT-9\n", "no column of serial numbers"},
+		{"Serial number,Warranty until,Windows account\nX1,soon,\nX2,,nobody\n", "Row 2: This isn&#39;t right: the warranty&#39;s end"},
+	} {
+		owner.get(c + "/records")
+		if code, _ := owner.postFile(c+"/records/import", url.Values{}, "file", "r.csv", []byte(f.file)); code != http.StatusBadRequest ||
+			!strings.Contains(owner.last, f.want) {
+			t.Errorf("%q: %d %.3000s", f.file, code, owner.last)
+		}
+	}
+	if !strings.Contains(owner.last, "Row 3: This isn&#39;t right: the employee") {
+		t.Errorf("every row's error: %.3000s", owner.last)
+	}
+
+	// OFFICE-01 removed and enrolled again: it takes its record back
+	pc2 := strings.Repeat("b2", 32)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM computers WHERE id = $1`, pc); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc2, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+		                        VALUES ($1, $2, now(), now(), '{"system": {"serial": "PF3ABC12"}}', '{}', '{}')`, pc2, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(c + "/records")
+	m := regexp.MustCompile(`name="record" value="([0-9a-f-]{36})"><input type="hidden" name="computer" value="` + pc2 + `"`).FindStringSubmatch(owner.last)
+	if m == nil || !strings.Contains(owner.last, "Take the record of serial number PF3ABC12") {
+		t.Fatalf("no offer: %.4000s", owner.last)
+	}
+	if code, _ := owner.post(c+"/record/take", url.Values{"record": {m[1]}, "computer": {pc2}}); code != http.StatusOK || !strings.Contains(owner.last, "IT-1") {
+		t.Fatalf("taken: %d %.3000s", code, owner.last)
+	}
+}
+
+// Each language names the columns of a file differently from each other, so a file in it is read back.
+func TestImportHeaders(t *testing.T) {
+	for _, l := range languages {
+		for _, h := range []map[string]string{recordHeaders, employeeHeaders} {
+			seen := map[string]string{}
+			for key, msg := range h {
+				name := strings.ToLower(translate(l, msg))
+				if other, ok := seen[name]; ok {
+					t.Errorf("%s: %q names %s and %s", l, name, key, other)
+				}
+				seen[name] = key
+				if got, ok := columnOf(h, name); !ok || got != key {
+					t.Errorf("%s: %q read as %q", l, name, got)
+				}
+			}
+		}
+	}
+}

@@ -201,6 +201,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/compliance/monthly/{file}", s.full(s.monthlyFile))
 	mux.HandleFunc("POST /c/{company}/compliance/settings", s.full(s.saveCompliance))
 	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
+	mux.HandleFunc("GET /c/{company}/records.csv", s.full(s.recordsCSV))
+	mux.HandleFunc("POST /c/{company}/records/import", s.full(s.importRecords))
+	mux.HandleFunc("POST /c/{company}/record/take", s.full(s.takeRecord))
+	mux.HandleFunc("GET /c/{company}/employees.csv", s.full(s.employeesCSV))
+	mux.HandleFunc("POST /c/{company}/employees/import", s.full(s.importEmployees))
 	mux.HandleFunc("GET /c/{company}/record", s.full(s.recordPage))
 	mux.HandleFunc("POST /c/{company}/record", s.full(s.saveRecord))
 	mux.HandleFunc("POST /c/{company}/record/remove", s.full(s.removeRecord))
@@ -341,6 +346,9 @@ func limitBody(next http.Handler) http.Handler {
 			// A file given as the release's certificate: one too large (the agent's exe, picked by mistake) is read
 			// and said not to be one, rather than refused before its form's token is read
 			limit = 16 << 20
+		} else if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/records/import") || strings.HasSuffix(r.URL.Path, "/employees/import")) {
+			// A CSV file of records or employees (v1.3), and its form
+			limit = MaxImportFile + 64<<10
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
 			// The settings' form: up to 500 apps' patterns and 500 packages' 20 processes each, %-escaped
 			limit = 4 << 20

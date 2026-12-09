@@ -356,99 +356,111 @@ func EmployeeOf(ctx context.Context, s *store.Store, accountID, companyID, id st
 	return e, held, err
 }
 
-// SaveEmployee adds an employee (its ID "") or changes one, as one of the company's administrators asks; adminAccount
-// is the state's admin_account ("" for none), which an employee's account can't be. The audit entry names the fields
-// that changed, not their values. An employee who leaves (Left set) gives the equipment they hold back.
+// SaveEmployee adds an employee (its ID "") or changes one, as one of the company's administrators asks;
+// adminAccounts are the state's admin_accounts (the newest signed one's and the next one's, "" for none), which an
+// employee's account can't be. The audit entry names the fields that changed, not their values. An employee who
+// leaves (Left set) gives the equipment they hold back.
 func SaveEmployee(ctx context.Context, s *store.Store, accountID, companyID string, e Employee, adminAccounts []string, now time.Time) (string, error) {
-	if err := e.Check(); err != nil {
-		return "", err
-	}
-	if e.Left != nil && e.Left.After(now) { // one who leaves later is set as left on the day
-		return "", bad("left")
-	}
-	if e.Account != "" {
-		if err := CheckAccount(e.Account, adminAccounts...); err != nil {
-			return "", err
-		}
-	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		if err := sameCompany(ctx, tx, companyID, e.SiteID, "sites"); err != nil {
+		saved, changed, err := saveEmployee(ctx, tx, accountID, companyID, e, adminAccounts, now)
+		e.ID = saved.ID
+		if err != nil || changed == nil {
 			return err
-		}
-		if e.PanelAccount != "" {
-			var member bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM memberships WHERE company_id = $1 AND account_id::text = $2)`,
-				companyID, e.PanelAccount).Scan(&member); err != nil {
-				return err
-			}
-			if !member {
-				return ErrNotFound
-			}
-		}
-		if e.Account != "" && e.Left == nil {
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = $1 AND lower(account) = lower($2)
-			                            AND left_on IS NULL AND id::text <> $3)`, companyID, e.Account, e.ID).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return ErrAccountTaken
-			}
-		}
-		var changed []string
-		if e.ID == "" {
-			if err := tx.QueryRow(ctx, `
-				INSERT INTO employees (company_id, name, email, account, site_id, panel_account, notes, joined_on, left_on, created_at)
-				VALUES ($1, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8, $9, $10) RETURNING id`,
-				companyID, e.Name, e.Email, e.Account, e.SiteID, e.PanelAccount, e.Notes, e.Joined, e.Left, now).Scan(&e.ID); err != nil {
-				return err
-			}
-			changed = []string{"new"}
-		} else {
-			if !isUUID(e.ID) {
-				return ErrNotFound
-			}
-			rows, err := tx.Query(ctx, `SELECT `+employeeColumns+` FROM employees WHERE company_id = $1 AND id = $2 FOR UPDATE`, companyID, e.ID)
-			if err != nil {
-				return err
-			}
-			old, err := pgx.CollectExactlyOneRow(rows, scanEmployee)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			} else if err != nil {
-				return err
-			}
-			if old.AccountMade && !strings.EqualFold(old.Account, e.Account) {
-				return ErrAccountMade
-			}
-			changed = employeeChanges(old, e)
-			if len(changed) == 0 {
-				return nil
-			}
-			if _, err := tx.Exec(ctx, `
-				UPDATE employees SET name = $3, email = $4, account = $5, site_id = nullif($6, '')::uuid,
-				       panel_account = nullif($7, '')::uuid, notes = $8, joined_on = $9, left_on = $10
-				WHERE company_id = $1 AND id = $2`,
-				companyID, e.ID, e.Name, e.Email, e.Account, e.SiteID, e.PanelAccount, e.Notes, e.Joined, e.Left); err != nil {
-				return err
-			}
-		}
-		if e.Left != nil { // what they held goes back
-			if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL, set_at = $3, set_by = $4 WHERE company_id = $1 AND employee_id = $2`,
-				companyID, e.ID, now, accountID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE record_holders SET until = greatest($3, since) WHERE company_id = $1 AND employee_id = $2 AND until IS NULL`,
-				companyID, e.ID, now); err != nil {
-				return err
-			}
 		}
 		return entry(ctx, tx, accountID, companyID, "employee.set", map[string]any{"employee": e.ID, "changed": changed})
 	})
 	return e.ID, unique(err)
+}
+
+// saveEmployee is SaveEmployee's work in a transaction of an administrator's, without the audit entry: the employee
+// as saved, and the fields that changed (nil for none).
+func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e Employee, adminAccounts []string, now time.Time) (Employee, []string, error) {
+	if err := e.Check(); err != nil {
+		return e, nil, err
+	}
+	if e.Left != nil && e.Left.After(now) { // one who leaves later is set as left on the day
+		return e, nil, bad("left")
+	}
+	if e.Account != "" {
+		if err := CheckAccount(e.Account, adminAccounts...); err != nil {
+			return e, nil, err
+		}
+	}
+	if err := sameCompany(ctx, tx, companyID, e.SiteID, "sites"); err != nil {
+		return e, nil, err
+	}
+	if e.PanelAccount != "" {
+		var member bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM memberships WHERE company_id = $1 AND account_id::text = $2)`,
+			companyID, e.PanelAccount).Scan(&member); err != nil {
+			return e, nil, err
+		}
+		if !member {
+			return e, nil, ErrNotFound
+		}
+	}
+	if e.Account != "" && e.Left == nil {
+		var taken bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = $1 AND lower(account) = lower($2)
+		                            AND left_on IS NULL AND id::text <> $3)`, companyID, e.Account, e.ID).Scan(&taken); err != nil {
+			return e, nil, err
+		}
+		if taken {
+			return e, nil, ErrAccountTaken
+		}
+	}
+	var changed []string
+	if e.ID == "" {
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO employees (company_id, name, email, account, site_id, panel_account, notes, joined_on, left_on, created_at)
+			VALUES ($1, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8, $9, $10) RETURNING id`,
+			companyID, e.Name, e.Email, e.Account, e.SiteID, e.PanelAccount, e.Notes, e.Joined, e.Left, now).Scan(&e.ID); err != nil {
+			return e, nil, err
+		}
+		changed = []string{"new"}
+	} else {
+		if !isUUID(e.ID) {
+			return e, nil, ErrNotFound
+		}
+		rows, err := tx.Query(ctx, `SELECT `+employeeColumns+` FROM employees WHERE company_id = $1 AND id = $2 FOR UPDATE`, companyID, e.ID)
+		if err != nil {
+			return e, nil, err
+		}
+		old, err := pgx.CollectExactlyOneRow(rows, scanEmployee)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return e, nil, ErrNotFound
+		} else if err != nil {
+			return e, nil, err
+		}
+		if old.AccountMade && !strings.EqualFold(old.Account, e.Account) {
+			return e, nil, ErrAccountMade
+		}
+		changed = employeeChanges(old, e)
+		if len(changed) == 0 {
+			return e, nil, nil
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE employees SET name = $3, email = $4, account = $5, site_id = nullif($6, '')::uuid,
+			       panel_account = nullif($7, '')::uuid, notes = $8, joined_on = $9, left_on = $10
+			WHERE company_id = $1 AND id = $2`,
+			companyID, e.ID, e.Name, e.Email, e.Account, e.SiteID, e.PanelAccount, e.Notes, e.Joined, e.Left); err != nil {
+			return e, nil, err
+		}
+	}
+	if e.Left != nil { // what they held goes back
+		if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL, set_at = $3, set_by = $4 WHERE company_id = $1 AND employee_id = $2`,
+			companyID, e.ID, now, accountID); err != nil {
+			return e, nil, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE record_holders SET until = greatest($3, since) WHERE company_id = $1 AND employee_id = $2 AND until IS NULL`,
+			companyID, e.ID, now); err != nil {
+			return e, nil, err
+		}
+	}
+	return e, changed, nil
 }
 
 func employeeChanges(old, e Employee) []string {
@@ -504,8 +516,13 @@ const recordsFrom = ` FROM records r LEFT JOIN computers c ON c.id = r.computer_
 
 func scanRecord(row pgx.CollectableRow) (Record, error) {
 	var r Record
-	return r, row.Scan(&r.ID, &r.ComputerID, &r.ComputerName, &r.Serial, &r.Model, &r.EmployeeID, &r.SiteID, &r.AssetTag,
-		&r.Supplier, &r.Invoice, &r.Notes, &r.Purchased, &r.WarrantyUntil, &r.SetAt, &r.LastUser)
+	return r, row.Scan(recordDest(&r)...)
+}
+
+// recordDest is where recordColumns are scanned to.
+func recordDest(r *Record) []any {
+	return []any{&r.ID, &r.ComputerID, &r.ComputerName, &r.Serial, &r.Model, &r.EmployeeID, &r.SiteID, &r.AssetTag,
+		&r.Supplier, &r.Invoice, &r.Notes, &r.Purchased, &r.WarrantyUntil, &r.SetAt, &r.LastUser}
 }
 
 // List is the company's records: an administrator's all of them (may nil), a person's those of the computers may
@@ -577,124 +594,136 @@ func Of(ctx context.Context, s *store.Store, accountID, companyID, id, computer 
 // computer the serial number and the model are taken from its newest inventory when it gives them. A new holder ends
 // the last one's holding and starts theirs. The audit entry names the fields that changed.
 func Save(ctx context.Context, s *store.Store, accountID, companyID string, rec Record, now time.Time) (string, error) {
-	if rec.ComputerID != "" {
-		rec.Serial = "x" // checked below, once the inventory's is known
-	}
-	if err := rec.Check(); err != nil {
-		return "", err
-	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		if err := sameCompany(ctx, tx, companyID, rec.SiteID, "sites"); err != nil {
+		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, now)
+		if err != nil || changed == nil {
+			rec.ID = saved.ID
 			return err
 		}
-		if err := sameCompany(ctx, tx, companyID, rec.EmployeeID, "employees"); err != nil {
-			return err
-		}
-		if rec.EmployeeID != "" {
-			var left bool
-			if err := tx.QueryRow(ctx, `SELECT left_on IS NOT NULL FROM employees WHERE id = $1 FOR SHARE`, rec.EmployeeID).Scan(&left); err != nil {
-				return err
-			}
-			if left {
-				return bad("employee") // equipment goes to an employee who hasn't left
-			}
-		}
-		if rec.ComputerID != "" {
-			var serial, model *string
-			err := tx.QueryRow(ctx, `SELECT i.inventory->'system'->>'serial', i.inventory->'system'->>'model'
-			                         FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id
-			                         WHERE c.company_id = $1 AND c.id = $2`, companyID, rec.ComputerID).Scan(&serial, &model)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			} else if err != nil {
-				return err
-			}
-			rec.Serial, rec.Model = "", "" // the inventory's (a record kept keeps its own while it has none)
-			if serial != nil {
-				rec.Serial = clip(Serial(*serial), 100)
-			}
-			if model != nil {
-				rec.Model = clip(*model, 200)
-			}
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM records WHERE computer_id = $1 AND id::text <> $2)`,
-				rec.ComputerID, rec.ID).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return ErrComputerTaken
-			}
-		}
-		var changed []string
-		var oldHolder string
-		if rec.ID == "" {
-			if err := tx.QueryRow(ctx, `
-				INSERT INTO records (company_id, computer_id, serial, model, employee_id, site_id, asset_tag, purchased_on, supplier,
-				                     invoice, warranty_until, notes, set_at, set_by)
-				VALUES ($1, nullif($2, ''), $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8, $9, $10, $11, $12, $13, $14)
-				RETURNING id`,
-				companyID, rec.ComputerID, rec.Serial, rec.Model, rec.EmployeeID, rec.SiteID, rec.AssetTag, rec.Purchased,
-				rec.Supplier, rec.Invoice, rec.WarrantyUntil, rec.Notes, now, accountID).Scan(&rec.ID); err != nil {
-				return err
-			}
-			changed = []string{"new"}
-		} else {
-			if !isUUID(rec.ID) {
-				return ErrNotFound
-			}
-			rows, err := tx.Query(ctx, `SELECT `+recordColumns+recordsFrom+`
-			                            WHERE r.company_id = $1 AND r.id = $2 FOR UPDATE OF r`, companyID, rec.ID)
-			if err != nil {
-				return err
-			}
-			old, err := pgx.CollectExactlyOneRow(rows, scanRecord)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			} else if err != nil {
-				return err
-			}
-			if old.ComputerID != "" && rec.ComputerID == "" { // a record keeps its computer while it is enrolled
-				rec.ComputerID, rec.Serial, rec.Model = old.ComputerID, old.Serial, old.Model
-			}
-			if rec.ComputerID != "" && rec.Serial == "" { // no inventory yet: what it was known by stays
-				rec.Serial = old.Serial
-			}
-			if rec.ComputerID != "" && rec.Model == "" {
-				rec.Model = old.Model
-			}
-			oldHolder = old.EmployeeID
-			changed = recordChanges(old, rec)
-			if len(changed) == 0 {
-				return nil
-			}
-			if _, err := tx.Exec(ctx, `
-				UPDATE records SET computer_id = nullif($3, ''), serial = $4, model = $5, employee_id = nullif($6, '')::uuid,
-				       site_id = nullif($7, '')::uuid, asset_tag = $8, purchased_on = $9, supplier = $10, invoice = $11,
-				       warranty_until = $12, notes = $13, set_at = $14, set_by = $15
-				WHERE company_id = $1 AND id = $2`,
-				companyID, rec.ID, rec.ComputerID, rec.Serial, rec.Model, rec.EmployeeID, rec.SiteID, rec.AssetTag, rec.Purchased,
-				rec.Supplier, rec.Invoice, rec.WarrantyUntil, rec.Notes, now, accountID); err != nil {
-				return err
-			}
-		}
-		if rec.EmployeeID != oldHolder {
-			if _, err := tx.Exec(ctx, `UPDATE record_holders SET until = greatest($3, since) WHERE company_id = $1 AND record_id = $2 AND until IS NULL`,
-				companyID, rec.ID, now); err != nil {
-				return err
-			}
-			if rec.EmployeeID != "" {
-				if _, err := tx.Exec(ctx, `INSERT INTO record_holders (record_id, company_id, employee_id, since) VALUES ($1, $2, $3, $4)`,
-					rec.ID, companyID, rec.EmployeeID, now); err != nil {
-					return err
-				}
-			}
-		}
+		rec = saved
 		return entry(ctx, tx, accountID, companyID, "record.set", map[string]any{"record": rec.ID, "computer": rec.ComputerID, "changed": changed})
 	})
 	return rec.ID, unique(err)
+}
+
+// saveRecord is Save's work in a transaction of an administrator's, without the audit entry: the record as saved,
+// and the fields that changed (nil for none).
+func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec Record, now time.Time) (Record, []string, error) {
+	if rec.ComputerID != "" {
+		rec.Serial = "x" // checked below, once the inventory's is known
+	}
+	if err := rec.Check(); err != nil {
+		return rec, nil, err
+	}
+	if err := sameCompany(ctx, tx, companyID, rec.SiteID, "sites"); err != nil {
+		return rec, nil, err
+	}
+	if err := sameCompany(ctx, tx, companyID, rec.EmployeeID, "employees"); err != nil {
+		return rec, nil, err
+	}
+	if rec.EmployeeID != "" {
+		var left bool
+		if err := tx.QueryRow(ctx, `SELECT left_on IS NOT NULL FROM employees WHERE id = $1 FOR SHARE`, rec.EmployeeID).Scan(&left); err != nil {
+			return rec, nil, err
+		}
+		if left {
+			return rec, nil, bad("employee") // equipment goes to an employee who hasn't left
+		}
+	}
+	if rec.ComputerID != "" {
+		var serial, model *string
+		err := tx.QueryRow(ctx, `SELECT i.inventory->'system'->>'serial', i.inventory->'system'->>'model'
+		                         FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id
+		                         WHERE c.company_id = $1 AND c.id = $2`, companyID, rec.ComputerID).Scan(&serial, &model)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return rec, nil, ErrNotFound
+		} else if err != nil {
+			return rec, nil, err
+		}
+		rec.Serial, rec.Model = "", "" // the inventory's (a record kept keeps its own while it has none)
+		if serial != nil {
+			rec.Serial = clip(Serial(*serial), 100)
+		}
+		if model != nil {
+			rec.Model = clip(*model, 200)
+		}
+		var taken bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM records WHERE computer_id = $1 AND id::text <> $2)`,
+			rec.ComputerID, rec.ID).Scan(&taken); err != nil {
+			return rec, nil, err
+		}
+		if taken {
+			return rec, nil, ErrComputerTaken
+		}
+	}
+	var changed []string
+	var oldHolder string
+	if rec.ID == "" {
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO records (company_id, computer_id, serial, model, employee_id, site_id, asset_tag, purchased_on, supplier,
+			                     invoice, warranty_until, notes, set_at, set_by)
+			VALUES ($1, nullif($2, ''), $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8, $9, $10, $11, $12, $13, $14)
+			RETURNING id`,
+			companyID, rec.ComputerID, rec.Serial, rec.Model, rec.EmployeeID, rec.SiteID, rec.AssetTag, rec.Purchased,
+			rec.Supplier, rec.Invoice, rec.WarrantyUntil, rec.Notes, now, accountID).Scan(&rec.ID); err != nil {
+			return rec, nil, err
+		}
+		changed = []string{"new"}
+	} else {
+		if !isUUID(rec.ID) {
+			return rec, nil, ErrNotFound
+		}
+		rows, err := tx.Query(ctx, `SELECT `+recordColumns+recordsFrom+`
+		                            WHERE r.company_id = $1 AND r.id = $2 FOR UPDATE OF r`, companyID, rec.ID)
+		if err != nil {
+			return rec, nil, err
+		}
+		old, err := pgx.CollectExactlyOneRow(rows, scanRecord)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return rec, nil, ErrNotFound
+		} else if err != nil {
+			return rec, nil, err
+		}
+		if old.ComputerID != "" && rec.ComputerID == "" { // a record keeps its computer while it is enrolled
+			rec.ComputerID, rec.Serial, rec.Model = old.ComputerID, old.Serial, old.Model
+		}
+		if rec.ComputerID != "" && rec.Serial == "" { // no inventory yet: what it was known by stays
+			rec.Serial = old.Serial
+		}
+		if rec.ComputerID != "" && rec.Model == "" {
+			rec.Model = old.Model
+		}
+		oldHolder = old.EmployeeID
+		changed = recordChanges(old, rec)
+		if len(changed) == 0 {
+			return rec, nil, nil
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE records SET computer_id = nullif($3, ''), serial = $4, model = $5, employee_id = nullif($6, '')::uuid,
+			       site_id = nullif($7, '')::uuid, asset_tag = $8, purchased_on = $9, supplier = $10, invoice = $11,
+			       warranty_until = $12, notes = $13, set_at = $14, set_by = $15
+			WHERE company_id = $1 AND id = $2`,
+			companyID, rec.ID, rec.ComputerID, rec.Serial, rec.Model, rec.EmployeeID, rec.SiteID, rec.AssetTag, rec.Purchased,
+			rec.Supplier, rec.Invoice, rec.WarrantyUntil, rec.Notes, now, accountID); err != nil {
+			return rec, nil, err
+		}
+	}
+	if rec.EmployeeID != oldHolder {
+		if _, err := tx.Exec(ctx, `UPDATE record_holders SET until = greatest($3, since) WHERE company_id = $1 AND record_id = $2 AND until IS NULL`,
+			companyID, rec.ID, now); err != nil {
+			return rec, nil, err
+		}
+		if rec.EmployeeID != "" {
+			if _, err := tx.Exec(ctx, `INSERT INTO record_holders (record_id, company_id, employee_id, since) VALUES ($1, $2, $3, $4)`,
+				rec.ID, companyID, rec.EmployeeID, now); err != nil {
+				return rec, nil, err
+			}
+		}
+	}
+	return rec, changed, nil
 }
 
 func recordChanges(old, r Record) []string {

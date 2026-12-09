@@ -26,7 +26,8 @@ import (
 // too long, Defender's old signatures, hardware health (inventory.HealthOf), a single job or an action that failed or
 // was refused; and of the security events (v1.2, requirement 29): a change of the local Administrators, failed
 // sign-ins over SignInsOver within SignInsWithin on one computer, a log cleared, a new service, a USB drive plugged
-// in, a new program (the inventory's programs added).
+// in, a new program (the inventory's programs added); and the hardware's warranty ending within WarrantyDays (v1.3,
+// requirement 35: the computer's record's).
 const (
 	Off        = "off"
 	Disk       = "disk"
@@ -41,14 +42,18 @@ const (
 	Service    = "service"
 	USB        = "usb"
 	Program    = "program"
+	Warranty   = "warranty"
 )
 
 // Kinds are the kinds of alerts in their order.
-var Kinds = []string{Off, Disk, Restart, Defender, Health, Job, Action, Admins, SignIns, LogCleared, Service, USB, Program}
+var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Job, Action, Admins, SignIns, LogCleared, Service, USB, Program}
 
 // OffByDefault are the kinds a company's alerts don't have until it turns them on (docs/v1.2.md "29 Security
-// events": frequent, and often no one's concern).
-var OffByDefault = []string{Service, USB, Program}
+// events": frequent, and often no one's concern; the warranty's, decided 2026-12-09, docs/v1.3.md).
+var OffByDefault = []string{Service, USB, Program, Warranty}
+
+// WarrantyDays is how long before the warranty's end its alert starts; it ends the day after.
+const WarrantyDays = 30
 
 // Failed sign-ins alert when more than SignInsOver are within SignInsWithin on one computer, by the events' own times
 // (a laptop's tried while it was off the network count when they come): once an hour of theirs.

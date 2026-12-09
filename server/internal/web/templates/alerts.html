@@ -38,6 +38,7 @@
   <p><label><input type="checkbox" name="kinds" value="defender"{{if has .Kinds "defender"}} checked{{end}}> {{t "alerts.k.defender"}}</label>
      <input type="number" name="defender_days" min="1" max="90" value="{{.DefenderDays}}" required aria-label="{{t "alerts.days"}}"> {{t "alerts.days"}}</p>
   <p><label><input type="checkbox" name="kinds" value="health"{{if has .Kinds "health"}} checked{{end}}> {{t "alerts.k.health"}}</label></p>
+  <p><label><input type="checkbox" name="kinds" value="warranty"{{if has .Kinds "warranty"}} checked{{end}}> {{t "alerts.k.warranty"}}</label></p>
   <p><label><input type="checkbox" name="kinds" value="job"{{if has .Kinds "job"}} checked{{end}}> {{t "alerts.k.job"}}</label></p>
   <p><label><input type="checkbox" name="kinds" value="action"{{if has .Kinds "action"}} checked{{end}}> {{t "alerts.k.action"}}</label></p>
   <h3>{{t "alerts.k.events"}}</h3>
