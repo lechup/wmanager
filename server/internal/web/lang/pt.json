@@ -1150,8 +1150,8 @@
  "records.export": "Transferir como CSV",
  "records.import": "Importar de um ficheiro CSV",
  "records.importbutton": "Importar",
- "records.importhelp": "As colunas são nomeadas na primeira linha do ficheiro, como na transferência (em qualquer língua do painel). Uma linha é emparelhada pelo número de série: o registo com ele, senão um novo (do computador inscrito com esse número, se não tiver). As colunas do ficheiro são aplicadas, uma célula vazia esvazia o campo; o funcionário pela conta Windows; um local que a empresa não tem é adicionado. Toma-se o ficheiro inteiro, ou nada se uma linha não puder.",
- "employees.importhelp": "As colunas são nomeadas na primeira linha do ficheiro, como na transferência (em qualquer língua do painel). Uma linha é emparelhada pelo e-mail, senão pela conta Windows; senão é um novo funcionário. As colunas do ficheiro são aplicadas, uma célula vazia esvazia o campo; um local que a empresa não tem é adicionado. Toma-se o ficheiro inteiro, ou nada se uma linha não puder.",
+ "records.importhelp": "As colunas são nomeadas na primeira linha do ficheiro, como na transferência (em qualquer língua do painel). Uma linha é emparelhada pelo número de série (com o nome do computador se dois registos o tiverem; só pelo nome para um computador cujo inventário não o dá): o registo com ele, senão um novo (do computador inscrito com esse número, se não tiver). As colunas do ficheiro são aplicadas, uma célula vazia esvazia o campo; o funcionário pela conta Windows, senão pelo nome; um local que a empresa não tem é adicionado. Toma-se o ficheiro inteiro, ou nada se uma linha não puder.",
+ "employees.importhelp": "As colunas são nomeadas na primeira linha do ficheiro, como na transferência (em qualquer língua do painel). Uma linha é emparelhada pelo e-mail, senão pela conta Windows, senão pelo nome (de um registo sem ambos); entre quem saiu na data da linha, ou quem não saiu; senão é um novo funcionário. As colunas do ficheiro são aplicadas, uma célula vazia esvazia o campo; um local que a empresa não tem é adicionado. Toma-se o ficheiro inteiro, ou nada se uma linha não puder.",
  "records.imported": "Importado: %d adicionados, %d alterados, %d iguais; %d locais adicionados.",
  "records.import.failed": "Nada foi importado: estas linhas não podem ser tomadas.",
  "records.import.row": "Linha %d: %s",
@@ -1163,5 +1163,8 @@
  "records.import.cells": "A linha %s tem outro número de células do que a primeira tem colunas.",
  "records.import.noserial": "O ficheiro não tem uma coluna de números de série, pelos quais as linhas são emparelhadas.",
  "records.take": "Ficar com o registo do número de série %s",
- "records.field.site": "o nome do local (de 1 a 100 caracteres)"
+ "records.field.site": "o nome do local (de 1 a 100 caracteres)",
+ "records.field.match": "de que registo se trata (correspondem dois, ou outra linha do ficheiro corresponde ao mesmo)",
+ "records.import.toomany": "o ficheiro tem mais de 5000 linhas",
+ "records.import.notfound": "algo que indica já não é da empresa (uma conta do painel que já não é membro)"
 }

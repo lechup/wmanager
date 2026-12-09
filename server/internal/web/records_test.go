@@ -166,9 +166,14 @@ func TestRecordsCSV(t *testing.T) {
 	}
 	c := "/c/" + acme
 
-	// Employees in Polish, separated by semicolons
+	// No offer, no form to take one
+	owner.get(c + "/records")
+	if strings.Contains(owner.last, `name="record"`) {
+		t.Fatalf("a take form without an offer: %.3000s", owner.last)
+	}
+	// Employees in Polish, separated by semicolons, with a spreadsheet's empty column and row
 	owner.get(c + "/employees")
-	file := "\ufeffImię i nazwisko;E-mail;Konto Windows;Lokalizacja\nJan Kowalski;jan@acme.example;jkowalski;Kraków\nAnna Nowak;;anowak;Kraków\n"
+	file := "\ufeffImię i nazwisko;E-mail;Konto Windows;Lokalizacja;;\nJan Kowalski;jan@acme.example;jkowalski;Kraków;;\n;;;;;\nAnna Nowak;;anowak;Kraków;;\n"
 	if code, _ := owner.postFile(c+"/employees/import", url.Values{}, "file", "employees.csv", []byte(file)); code != http.StatusOK ||
 		!strings.Contains(owner.last, "Imported: 2 added, 0 changed, 0 the same; 1 sites added.") || !strings.Contains(owner.last, "Anna Nowak") {
 		t.Fatalf("employees imported: %d %.3000s", code, owner.last)

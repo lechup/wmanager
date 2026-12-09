@@ -1150,8 +1150,8 @@
  "records.export": "Télécharger en CSV",
  "records.import": "Importer depuis un fichier CSV",
  "records.importbutton": "Importer",
- "records.importhelp": "Les colonnes sont nommées dans la première ligne du fichier, comme dans le téléchargement (dans n'importe quelle langue du panneau). Une ligne est rapprochée par son numéro de série : la fiche qui l'a, sinon une nouvelle (de l'ordinateur inscrit avec ce numéro, s'il n'en a pas). Les colonnes du fichier sont appliquées, une cellule vide vide le champ ; l'employé par son compte Windows ; un site que l'entreprise n'a pas est ajouté. Le fichier est pris en entier, ou rien si une ligne ne peut pas l'être.",
- "employees.importhelp": "Les colonnes sont nommées dans la première ligne du fichier, comme dans le téléchargement (dans n'importe quelle langue du panneau). Une ligne est rapprochée par son adresse e-mail, sinon par son compte Windows ; sinon c'est un nouvel employé. Les colonnes du fichier sont appliquées, une cellule vide vide le champ ; un site que l'entreprise n'a pas est ajouté. Le fichier est pris en entier, ou rien si une ligne ne peut pas l'être.",
+ "records.importhelp": "Les colonnes sont nommées dans la première ligne du fichier, comme dans le téléchargement (dans n'importe quelle langue du panneau). Une ligne est rapprochée par son numéro de série (avec le nom de l'ordinateur si deux fiches l'ont ; par le nom seul pour un ordinateur dont l'inventaire n'en donne pas) : la fiche qui l'a, sinon une nouvelle (de l'ordinateur inscrit avec ce numéro, s'il n'en a pas). Les colonnes du fichier sont appliquées, une cellule vide vide le champ ; l'employé par son compte Windows, sinon par son nom ; un site que l'entreprise n'a pas est ajouté. Le fichier est pris en entier, ou rien si une ligne ne peut pas l'être.",
+ "employees.importhelp": "Les colonnes sont nommées dans la première ligne du fichier, comme dans le téléchargement (dans n'importe quelle langue du panneau). Une ligne est rapprochée par son adresse e-mail, sinon par son compte Windows, sinon par son nom (d'une fiche sans les deux) ; parmi ceux partis à la date de la ligne, ou ceux qui ne sont pas partis ; sinon c'est un nouvel employé. Les colonnes du fichier sont appliquées, une cellule vide vide le champ ; un site que l'entreprise n'a pas est ajouté. Le fichier est pris en entier, ou rien si une ligne ne peut pas l'être.",
  "records.imported": "Importé : %d ajoutés, %d modifiés, %d inchangés ; %d sites ajoutés.",
  "records.import.failed": "Rien n'a été importé : ces lignes ne peuvent pas être prises.",
  "records.import.row": "Ligne %d : %s",
@@ -1163,5 +1163,8 @@
  "records.import.cells": "La ligne %s a un autre nombre de cellules que la première n'a de colonnes.",
  "records.import.noserial": "Le fichier n'a pas de colonne de numéros de série, par lesquels ses lignes sont rapprochées.",
  "records.take": "Reprendre la fiche du numéro de série %s",
- "records.field.site": "le nom du site (1 à 100 caractères)"
+ "records.field.site": "le nom du site (1 à 100 caractères)",
+ "records.field.match": "de quelle fiche il s'agit (deux fiches correspondent, ou une autre ligne du fichier correspond à la même)",
+ "records.import.toomany": "le fichier a plus de 5000 lignes",
+ "records.import.notfound": "quelque chose qu'elle nomme n'appartient plus à l'entreprise (un compte du panneau qui n'est plus membre)"
 }

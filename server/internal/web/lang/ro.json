@@ -1150,8 +1150,8 @@
  "records.export": "Descarcă în format CSV",
  "records.import": "Import dintr-un fișier CSV",
  "records.importbutton": "Importă",
- "records.importhelp": "Coloanele sunt numite în primul rând al fișierului, ca în cel descărcat (în orice limbă a panoului). Un rând se potrivește după numărul de serie: înregistrarea cu el, altfel una nouă (a calculatorului înrolat cu acel număr, dacă nu are). Coloanele din fișier se aplică, o celulă goală golește câmpul; angajatul după contul Windows; o locație pe care compania nu o are se adaugă. Se ia tot fișierul, sau nimic dacă un rând nu se poate.",
- "employees.importhelp": "Coloanele sunt numite în primul rând al fișierului, ca în cel descărcat (în orice limbă a panoului). Un rând se potrivește după adresa de e-mail, altfel după contul Windows; altfel este un angajat nou. Coloanele din fișier se aplică, o celulă goală golește câmpul; o locație pe care compania nu o are se adaugă. Se ia tot fișierul, sau nimic dacă un rând nu se poate.",
+ "records.importhelp": "Coloanele sunt numite în primul rând al fișierului, ca în cel descărcat (în orice limbă a panoului). Un rând se potrivește după numărul de serie (cu numele calculatorului dacă două înregistrări îl au; doar după nume pentru un calculator al cărui inventar nu îl dă): înregistrarea cu el, altfel una nouă (a calculatorului înrolat cu acel număr, dacă nu are). Coloanele din fișier se aplică, o celulă goală golește câmpul; angajatul după contul Windows, altfel după nume; o locație pe care compania nu o are se adaugă. Se ia tot fișierul, sau nimic dacă un rând nu se poate.",
+ "employees.importhelp": "Coloanele sunt numite în primul rând al fișierului, ca în cel descărcat (în orice limbă a panoului). Un rând se potrivește după adresa de e-mail, altfel după contul Windows, altfel după nume (al unei înregistrări fără ambele); printre cei plecați la data din rând, sau cei care nu au plecat; altfel este un angajat nou. Coloanele din fișier se aplică, o celulă goală golește câmpul; o locație pe care compania nu o are se adaugă. Se ia tot fișierul, sau nimic dacă un rând nu se poate.",
  "records.imported": "Importat: %d adăugate, %d modificate, %d neschimbate; %d locații adăugate.",
  "records.import.failed": "Nu s-a importat nimic: aceste rânduri nu pot fi preluate.",
  "records.import.row": "Rândul %d: %s",
@@ -1163,5 +1163,8 @@
  "records.import.cells": "Rândul %s are alt număr de celule decât coloanele primului rând.",
  "records.import.noserial": "Fișierul nu are o coloană cu numere de serie, după care se potrivesc rândurile.",
  "records.take": "Preia înregistrarea numărului de serie %s",
- "records.field.site": "numele locației (între 1 și 100 de caractere)"
+ "records.field.site": "numele locației (între 1 și 100 de caractere)",
+ "records.field.match": "despre ce înregistrare este vorba (se potrivesc două, sau alt rând al fișierului se potrivește aceleiași)",
+ "records.import.toomany": "fișierul are mai mult de 5000 de rânduri",
+ "records.import.notfound": "ceva ce numește nu mai aparține companiei (un cont al panoului care nu mai este membru)"
 }

@@ -1150,8 +1150,8 @@
  "records.export": "Als CSV herunterladen",
  "records.import": "Aus einer CSV-Datei importieren",
  "records.importbutton": "Importieren",
- "records.importhelp": "Die Spalten stehen in der ersten Zeile der Datei, wie im Download (in jeder Sprache des Panels). Eine Zeile wird über die Seriennummer zugeordnet: der Eintrag mit ihr, sonst ein neuer (des angemeldeten Computers mit dieser Nummer, wenn er keinen hat). Die Spalten der Datei werden gesetzt, eine leere Zelle leert das Feld; der Mitarbeiter über sein Windows-Konto; ein Standort, den das Unternehmen nicht hat, wird angelegt. Die ganze Datei wird übernommen, oder nichts, wenn eine Zeile nicht geht.",
- "employees.importhelp": "Die Spalten stehen in der ersten Zeile der Datei, wie im Download (in jeder Sprache des Panels). Eine Zeile wird über die E-Mail-Adresse zugeordnet, sonst über das Windows-Konto; sonst ist es ein neuer Mitarbeiter. Die Spalten der Datei werden gesetzt, eine leere Zelle leert das Feld; ein Standort, den das Unternehmen nicht hat, wird angelegt. Die ganze Datei wird übernommen, oder nichts, wenn eine Zeile nicht geht.",
+ "records.importhelp": "Die Spalten stehen in der ersten Zeile der Datei, wie im Download (in jeder Sprache des Panels). Eine Zeile wird über die Seriennummer zugeordnet (bei zwei Einträgen mit ihr auch über den Namen des Computers; nur über den Namen bei einem Computer, dessen Inventar keine nennt): der Eintrag mit ihr, sonst ein neuer (des angemeldeten Computers mit dieser Nummer, wenn er keinen hat). Die Spalten der Datei werden gesetzt, eine leere Zelle leert das Feld; der Mitarbeiter über sein Windows-Konto, sonst über seinen Namen; ein Standort, den das Unternehmen nicht hat, wird angelegt. Die ganze Datei wird übernommen, oder nichts, wenn eine Zeile nicht geht.",
+ "employees.importhelp": "Die Spalten stehen in der ersten Zeile der Datei, wie im Download (in jeder Sprache des Panels). Eine Zeile wird über die E-Mail-Adresse zugeordnet, sonst über das Windows-Konto, sonst über den Namen (eines Eintrags ohne beides); unter denen, die am Datum der Zeile ausgeschieden sind, oder denen, die nicht ausgeschieden sind; sonst ist es ein neuer Mitarbeiter. Die Spalten der Datei werden gesetzt, eine leere Zelle leert das Feld; ein Standort, den das Unternehmen nicht hat, wird angelegt. Die ganze Datei wird übernommen, oder nichts, wenn eine Zeile nicht geht.",
  "records.imported": "Importiert: %d neu, %d geändert, %d unverändert; %d Standorte angelegt.",
  "records.import.failed": "Nichts wurde importiert: diese Zeilen gehen nicht.",
  "records.import.row": "Zeile %d: %s",
@@ -1163,5 +1163,8 @@
  "records.import.cells": "Zeile %s hat eine andere Zahl von Zellen als die erste Zeile Spalten.",
  "records.import.noserial": "Die Datei hat keine Spalte der Seriennummern, über die ihre Zeilen zugeordnet werden.",
  "records.take": "Den Eintrag der Seriennummer %s übernehmen",
- "records.field.site": "der Name des Standorts (1 bis 100 Zeichen)"
+ "records.field.site": "der Name des Standorts (1 bis 100 Zeichen)",
+ "records.field.match": "welcher Eintrag es ist (zwei Einträge passen, oder eine andere Zeile der Datei passt zum selben)",
+ "records.import.toomany": "die Datei hat mehr als 5000 Zeilen",
+ "records.import.notfound": "etwas, das sie nennt, gehört nicht mehr zum Unternehmen (ein Konto des Panels ist kein Mitglied mehr)"
 }

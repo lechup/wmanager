@@ -23,7 +23,7 @@
 </table>
 {{else}}<p class="muted">{{t "records.none"}}</p>{{end}}
 {{if .Unrecorded}}<h2>{{t "records.unrecorded"}}</h2>
-<ul>{{range .Unrecorded}}{{$pc := .ID}}<li>{{.Name}} <code>{{slice .ID 0 8}}</code> · {{with index $.Data.Offers .ID}}<form method="post" action="/c/{{$id}}/record/take" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="record" value="{{.ID}}"><input type="hidden" name="computer" value="{{$pc}}"><button>{{t "records.take" .Serial}}</button></form> · {{end}}<a href="/c/{{$id}}/record?computer={{.ID}}">{{t "records.add"}}</a></li>{{end}}</ul>{{end}}
+<ul>{{range .Unrecorded}}{{$pc := .ID}}<li>{{.Name}} <code>{{slice .ID 0 8}}</code> · {{$o := index $.Data.Offers .ID}}{{if $o.ID}}{{with $o}}<form method="post" action="/c/{{$id}}/record/take" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="record" value="{{.ID}}"><input type="hidden" name="computer" value="{{$pc}}"><button>{{t "records.take" .Serial}}</button></form> · {{end}}{{end}}<a href="/c/{{$id}}/record?computer={{.ID}}">{{t "records.add"}}</a></li>{{end}}</ul>{{end}}
 {{if .IsAdmin}}<h2>{{t "records.import"}}</h2>
 <p class="muted">{{t "records.importhelp"}}</p>
 <form method="post" action="/c/{{$id}}/records/import" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="file" name="file" accept=".csv,text/csv" required> <button>{{t "records.importbutton"}}</button></form>{{end}}

@@ -1150,8 +1150,8 @@
  "records.export": "Download as CSV",
  "records.import": "Import from a CSV file",
  "records.importbutton": "Import",
- "records.importhelp": "The columns are named in the file's first row, as the download has them (in any of the panel's languages). A row is matched by its serial number: the record known by it, else a new one (of the enrolled computer with that serial, when one has none). The columns the file has are set, an empty cell empties the field; the employee by their Windows account; a site the company hasn't is added. The whole file is taken, or nothing when a row can't be.",
- "employees.importhelp": "The columns are named in the file's first row, as the download has them (in any of the panel's languages). A row is matched by its e-mail address, else its Windows account; else it is a new employee. The columns the file has are set, an empty cell empties the field; a site the company hasn't is added. The whole file is taken, or nothing when a row can't be.",
+ "records.importhelp": "The columns are named in the file's first row, as the download has them (in any of the panel's languages). A row is matched by its serial number (with its computer's name when two records have it; by the name alone for a computer whose inventory gives none): the record known by it, else a new one (of the enrolled computer with that serial, when it has none). The columns the file has are set, an empty cell empties the field; the employee by their Windows account, else their name; a site the company hasn't is added. The whole file is taken, or nothing when a row can't be.",
+ "employees.importhelp": "The columns are named in the file's first row, as the download has them (in any of the panel's languages). A row is matched by its e-mail address, else its Windows account, else its name (of an entry with neither); among those who left on the row's date, or those who haven't left; none: a new employee. The columns the file has are set, an empty cell empties the field; a site the company hasn't is added. The whole file is taken, or nothing when a row can't be.",
  "records.imported": "Imported: %d added, %d changed, %d the same; %d sites added.",
  "records.import.failed": "Nothing was imported: these rows can't be taken.",
  "records.import.row": "Row %d: %s",
@@ -1163,5 +1163,8 @@
  "records.import.cells": "Row %s has another number of cells than the first row has columns.",
  "records.import.noserial": "The file has no column of serial numbers, which its rows are matched by.",
  "records.take": "Take the record of serial number %s",
- "records.field.site": "the site's name (1 to 100 characters)"
+ "records.field.site": "the site's name (1 to 100 characters)",
+ "records.field.match": "which entry it is (two entries match it, or another row of the file matches the same)",
+ "records.import.toomany": "the file has more than 5000 rows",
+ "records.import.notfound": "something it names isn't the company's any more (an account of the panel no longer a member)"
 }

@@ -809,3 +809,54 @@ func TestEvaluateWarranty(t *testing.T) {
 		t.Fatalf("turned on: %v", got)
 	}
 }
+
+// A warranty's alert of a computer without an inventory ends when the warranty is moved on.
+func TestWarrantyEndsWithoutInventory(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("d", 64)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme)
+	exec(`INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'PC', $3)`, pc, acme, now)
+	exec(`INSERT INTO records (company_id, computer_id, warranty_until, set_at) VALUES ($1, $2, $3::date, now())`, acme, pc, now.AddDate(0, 0, 3).Format(time.DateOnly))
+	set := alerts.Defaults()
+	set.Kinds = append(set.Kinds, alerts.Warranty)
+	if err := alerts.SetSettings(ctx, s, admin, acme, set, now); err != nil {
+		t.Fatal(err)
+	}
+	open := func() int {
+		t.Helper()
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range list {
+			if a.EndedAt == nil && a.Kind == alerts.Warranty {
+				n++
+			}
+		}
+		return n
+	}
+	if err := alerts.EvaluateCompany(ctx, s, acme, now); err != nil || open() != 1 {
+		t.Fatalf("opened: %v %d", err, open())
+	}
+	exec(`UPDATE records SET warranty_until = warranty_until + 365 WHERE computer_id = $1`, pc)
+	if err := alerts.EvaluateCompany(ctx, s, acme, now.Add(time.Minute)); err != nil || open() != 0 {
+		t.Fatalf("still open after the warranty was moved on: %v %d", err, open())
+	}
+}

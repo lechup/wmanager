@@ -166,6 +166,9 @@ func readImport(r *http.Request, headers map[string]string) ([]records.Row, [32]
 	keys := make([]string, len(all[0]))
 	seen := map[string]bool{}
 	for i, name := range all[0] {
+		if strings.TrimSpace(name) == "" {
+			continue // a spreadsheet's column past the data (its cells left out)
+		}
 		k, ok := columnOf(headers, name)
 		if !ok {
 			return nil, hash, "records.import.column", name
@@ -178,14 +181,17 @@ func readImport(r *http.Request, headers map[string]string) ([]records.Row, [32]
 	var rows []records.Row
 	for n, cells := range all[1:] {
 		line := n + 2
-		if len(cells) == 1 && strings.TrimSpace(cells[0]) == "" {
-			continue // an empty line
+		if strings.TrimSpace(strings.Join(cells, "")) == "" {
+			continue // an empty line, or a row of empty cells
 		}
 		if len(cells) != len(keys) {
 			return nil, hash, "records.import.cells", strconv.Itoa(line)
 		}
 		row := records.Row{Line: line, Values: map[string]string{}}
 		for i, v := range cells {
+			if keys[i] == "" {
+				continue
+			}
 			if len(v) > 1 && v[0] == '\'' && strings.ContainsRune("=+-@\t\r", rune(v[1])) { // csvSafe's quote
 				v = v[1:]
 			}
@@ -207,6 +213,10 @@ func importErrors(lang string, errs []records.RowError) []string {
 		switch {
 		case e.Field != "":
 			msg = translate(lang, "records.bad", translate(lang, "records.field."+e.Field))
+		case errors.Is(e.Err, records.ErrTooManyRows):
+			msg = translate(lang, "records.import.toomany")
+		case errors.Is(e.Err, records.ErrNotFound):
+			msg = translate(lang, "records.import.notfound")
 		case e.Err != nil:
 			key, _ := recordError(e.Err)
 			msg = translate(lang, key)
@@ -305,23 +315,13 @@ func (s *Server) takeRecord(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
 		return
 	}
-	offers, err := records.Offers(r.Context(), s.Store, ses.AccountID, c.ID)
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	rec, ok := offers[r.PostForm.Get("computer")]
-	if !ok || rec.ID != r.PostForm.Get("record") {
-		s.fail(w, r, http.StatusNotFound, "error.notfound")
-		return
-	}
-	rec.ComputerID = r.PostForm.Get("computer")
-	id, err := records.Save(r.Context(), s.Store, ses.AccountID, c.ID, rec, s.Auth.Now())
+	id := r.PostForm.Get("record")
+	err := records.Take(r.Context(), s.Store, ses.AccountID, c.ID, id, r.PostForm.Get("computer"), s.Auth.Now())
 	if s.refusal(w, r, err) {
 		return
 	}
-	if err != nil {
-		s.showRecord(w, r, ses, &rec, err)
+	if err != nil { // the computer has a record meanwhile
+		http.Redirect(w, r, "/c/"+c.ID+"/records", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/c/"+c.ID+"/record?id="+id+"&saved=1", http.StatusSeeOther)

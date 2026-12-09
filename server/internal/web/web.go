@@ -347,8 +347,9 @@ func limitBody(next http.Handler) http.Handler {
 			// and said not to be one, rather than refused before its form's token is read
 			limit = 16 << 20
 		} else if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/records/import") || strings.HasSuffix(r.URL.Path, "/employees/import")) {
-			// A CSV file of records or employees (v1.3), and its form
-			limit = MaxImportFile + 64<<10
+			// A CSV file of records or employees (v1.3), and its form: one too large is read and said to be, rather than
+			// refused before its form's token is read
+			limit = 16 << 20
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
 			// The settings' form: up to 500 apps' patterns and 500 packages' 20 processes each, %-escaped
 			limit = 4 << 20

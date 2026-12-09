@@ -332,7 +332,7 @@ func TestImportAndOffers(t *testing.T) {
 		t.Fatalf("OFFICE-01's record: %+v %v", r, found)
 	}
 	if _, errs, err := records.ImportRecords(ctx, f.s, f.admin, f.acme, []records.Row{row(2, "serial", "To be filled by O.E.M."),
-		row(3, "serial", "SPARE-9", "account", "nobody"), row(4, "serial", "SPARE-9", "warranty", "soon")}, hash, now); !errors.Is(err, records.ErrImport) ||
+		row(3, "serial", "SPARE-9", "account", "nobody"), row(4, "serial", "SPARE-8", "warranty", "soon")}, hash, now); !errors.Is(err, records.ErrImport) ||
 		len(errs) != 3 || errs[0].Field != "serial" || errs[1].Field != "employee" || errs[2].Field != "warranty" {
 		t.Fatalf("bad records: %+v %v", errs, err)
 	}
@@ -371,5 +371,66 @@ func TestImportAndOffers(t *testing.T) {
 	}
 	if r, _, _ := records.Of(ctx, f.s, f.admin, f.acme, "", pc3, nil); r.AssetTag != "IT-1" {
 		t.Errorf("taken: %+v", r)
+	}
+}
+
+// What the review of 35b found, each a file a company would give: an employee without a Windows account keeps their
+// equipment; a rehired employee (two entries of one account, one left) is told apart by the leaving date; an entry
+// matched by its account when the row adds an e-mail; one with neither, by its name; a computer without a serial
+// number, by its name; two rows of one entry refused.
+func TestImportMatching(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	row := func(line int, kv ...string) records.Row {
+		r := records.Row{Line: line, Values: map[string]string{}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			r.Values[kv[i]] = kv[i+1]
+		}
+		return r
+	}
+	var hash [32]byte
+	imp := func(want records.Imported, rows ...records.Row) {
+		t.Helper()
+		done, errs, err := records.ImportEmployees(ctx, f.s, f.admin, f.acme, rows, nil, hash, now)
+		if err != nil || done != want {
+			t.Fatalf("employees: %+v %+v %v", done, errs, err)
+		}
+	}
+	// The old Jan left; the new one has his account again
+	imp(records.Imported{Added: 3},
+		row(2, "name", "Jan Old", "account", "jan", "left", "2025-01-01"),
+		row(3, "name", "Jan New", "account", "jan", "left", ""),
+		row(4, "name", "Ewa Bez", "account", "", "email", ""))
+	// As downloaded, taken back: the same
+	imp(records.Imported{Same: 3},
+		row(2, "name", "Jan New", "account", "jan", "left", ""),
+		row(3, "name", "Jan Old", "account", "jan", "left", "2025-01-01"),
+		row(4, "name", "Ewa Bez", "account", "", "email", ""))
+	// An e-mail added to the new Jan, matched by his account
+	imp(records.Imported{Changed: 1}, row(2, "name", "Jan New", "email", "jan@acme.example", "account", "jan"))
+	// Two rows of one entry
+	if _, errs, err := records.ImportEmployees(ctx, f.s, f.admin, f.acme, []records.Row{row(2, "account", "jan", "name", "A"),
+		row(3, "email", "jan@acme.example", "name", "B")}, nil, hash, now); !errors.Is(err, records.ErrImport) || len(errs) != 1 || errs[0].Field != "match" {
+		t.Fatalf("two rows of one: %+v %v", errs, err)
+	}
+
+	// Records: OFFICE-02 has no serial; Ewa (no account) holds it, Jan OFFICE-01
+	done, errs, err := records.ImportRecords(ctx, f.s, f.admin, f.acme, []records.Row{
+		row(2, "computer", "OFFICE-01", "serial", "PF3ABC12", "employee", "Jan New", "account", "jan"),
+		row(3, "computer", "OFFICE-02", "serial", "", "employee", "Ewa Bez", "account", ""),
+	}, hash, now)
+	if err != nil || done != (records.Imported{Added: 2}) {
+		t.Fatalf("records: %+v %+v %v", done, errs, err)
+	}
+	done, errs, err = records.ImportRecords(ctx, f.s, f.admin, f.acme, []records.Row{
+		row(2, "computer", "OFFICE-01", "serial", "PF3ABC12", "employee", "Jan New", "account", "jan"),
+		row(3, "computer", "OFFICE-02", "serial", "", "employee", "Ewa Bez", "account", ""),
+	}, hash, now)
+	if err != nil || done != (records.Imported{Same: 2}) {
+		t.Fatalf("records taken back: %+v %+v %v", done, errs, err)
+	}
+	if r, _, _ := records.Of(ctx, f.s, f.admin, f.acme, "", f.pc2, nil); r.EmployeeID == "" {
+		t.Errorf("Ewa's computer lost its holder: %+v", r)
 	}
 }

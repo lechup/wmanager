@@ -269,11 +269,14 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
 - **CSV** (35b): the records and the employees are downloaded as CSV in the panel's language, and taken in from a
   file whose first row names its columns as the download does, in any of the panel's languages (or by their keys:
   `serial`, `account`, `warranty`...), separated by commas or semicolons, 2 MB and 5000 rows at most. Records match
-  by serial number (the record known by it; else a new one, of the enrolled computer whose inventory gives that
-  serial when it has no record), employees by e-mail address, else Windows account; the columns a file has are set
-  (an empty cell empties the field), the others left; a record's employee by their Windows account; a site the
-  company hasn't is added. A whole file is taken, or nothing when a row can't be, each such row said. One audit
-  entry per file (`records.import`, `employees.import`: the counts and the file's SHA-256).
+  by serial number (with the computer's name when two records have it; by the name alone for a computer whose
+  inventory gives none): the record known by it, else a new one, of the enrolled computer whose inventory gives that
+  serial when it has no record. Employees match by e-mail address, else Windows account, else name (of an entry with
+  neither), among those who left on the row's date, or those who haven't left. A match that isn't one entry, or an
+  entry two rows match, is the row's error. The columns a file has are set (an empty cell empties the field), the
+  others left; a record's employee by their Windows account, else their name; a site the company hasn't is added. A
+  whole file is taken, or nothing when a row can't be, each such row said; a file downloaded is taken back as it is.
+  One audit entry per file (`records.import`, `employees.import`: the counts and the file's SHA-256).
 - **A computer enrolled again** (a reset, a new installation: a new id) is offered, among the computers without a
   record, the record without a computer known by the serial number its inventory gives.
 

@@ -145,7 +145,7 @@ func Known(f Facts, kind, subject string) bool {
 		v, ok := m[name].(map[string]any)
 		return v, ok && v != nil
 	}
-	if kind == Off {
+	if kind == Off || kind == Warranty { // not the inventory's: always known
 		return true
 	}
 	if f.Inventory == nil {
