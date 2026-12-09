@@ -34,8 +34,10 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/loki"
@@ -852,4 +854,55 @@ func (s *Server) LoseStates(company string) {
 	if _, err := c.Exec(ctx, `UPDATE computers SET held_proven = false, reported_at = NULL WHERE company_id = $1`, company); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// BitLockerKeys are the recovery keys the server holds of a computer, as one of the company's members lists them
+// (v1.2, requirement 27).
+func (s *Server) BitLockerKeys(account, company, computer string) []inventory.BitLockerKey {
+	s.t.Helper()
+	keys, err := inventory.BitLockerKeysOf(context.Background(), s.Store, account, company, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return keys
+}
+
+// ShowBitLockerKey is a recovery key the server holds, shown to one of the company's administrators (in its audit
+// log, as the panel's showing is).
+func (s *Server) ShowBitLockerKey(account, company, computer, protector string) string {
+	s.t.Helper()
+	_, password, err := inventory.ShowBitLockerKey(context.Background(), s.Store, account, company, computer, protector, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return password
+}
+
+// EvaluateAlerts evaluates the companies' alerts now, as the server's loop does, and lists the company's (open, and
+// ended in the last day) as one of its members sees them: kind, subject and detail (v1.1, requirement 13).
+func (s *Server) EvaluateAlerts(account, company string) []string {
+	s.t.Helper()
+	ctx := context.Background()
+	if err := alerts.Evaluate(ctx, s.Store, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+	open, ended, err := alerts.List(ctx, s.Store, account, company, func(string) bool { return true }, s.Now().Add(-24*time.Hour), 1000)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var out []string
+	for _, a := range append(open, ended...) {
+		out = append(out, a.Kind+" "+a.Subject+" "+a.Detail)
+	}
+	return out
+}
+
+// Compliance is the company's compliance report now, as one of its members sees it (v1.2, requirement 14).
+func (s *Server) Compliance(account, company string) compliance.Report {
+	s.t.Helper()
+	r, err := compliance.Of(context.Background(), s.Store, account, company, nil, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r
 }
