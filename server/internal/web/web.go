@@ -124,6 +124,12 @@ var funcs = template.FuncMap{
 		}
 		return t.UTC().Format("2006-01-02 15:04:05 UTC")
 	},
+	"date": func(t *time.Time) string {
+		if t == nil {
+			return ""
+		}
+		return t.UTC().Format(time.DateOnly)
+	},
 	"b64":  func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
 	"join": func(xs []string) string { return strings.Join(xs, ", ") },
 	"list": func(xs ...string) []string { return xs },
@@ -194,6 +200,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/compliance.pdf", s.full(s.complianceFile("pdf")))
 	mux.HandleFunc("GET /c/{company}/compliance/monthly/{file}", s.full(s.monthlyFile))
 	mux.HandleFunc("POST /c/{company}/compliance/settings", s.full(s.saveCompliance))
+	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
+	mux.HandleFunc("GET /c/{company}/record", s.full(s.recordPage))
+	mux.HandleFunc("POST /c/{company}/record", s.full(s.saveRecord))
+	mux.HandleFunc("POST /c/{company}/record/remove", s.full(s.removeRecord))
+	mux.HandleFunc("GET /c/{company}/employees", s.full(s.employeesPage))
+	mux.HandleFunc("GET /c/{company}/employee/{employee}", s.full(s.employeePage))
+	mux.HandleFunc("POST /c/{company}/employee/{employee}", s.full(s.saveEmployee))
+	mux.HandleFunc("POST /c/{company}/employee/{employee}/remove", s.full(s.removeEmployee))
+	mux.HandleFunc("GET /c/{company}/sites", s.full(s.sitesPage))
+	mux.HandleFunc("POST /c/{company}/sites", s.full(s.saveSite))
 	mux.HandleFunc("GET /c/{company}/alerts", s.full(s.alertsPage))
 	mux.HandleFunc("POST /c/{company}/alerts/settings", s.full(s.saveAlerts))
 	mux.HandleFunc("POST /c/{company}/alerts/webhook", s.full(s.addWebhook))

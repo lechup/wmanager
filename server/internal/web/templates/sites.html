@@ -1,0 +1,17 @@
+{{define "title"}}{{t "sites.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/records">{{t "records.title"}}</a></p>
+<h1>{{t "sites.title"}}</h1>
+<p class="muted">{{t "sites.intro"}}</p>
+{{if .Error}}<p class="error" role="alert">{{if eq .Error "records.bad"}}{{t "records.bad" (t "records.field.name")}}{{else}}{{t .Error}}{{end}}</p>{{end}}
+{{if .Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
+{{range .Sites}}<form method="post" action="/c/{{$id}}/sites" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+<input name="name" value="{{.Name}}" maxlength="100" required aria-label="{{t "sites.name"}}"> <input name="notes" value="{{.Notes}}" maxlength="2000" aria-label="{{t "records.notes"}}">
+<button>{{t "records.save"}}</button> <button name="remove" value="1">{{t "sites.remove"}}</button></form>
+{{else}}<p class="muted">{{t "sites.none"}}</p>{{end}}
+<h2>{{t "sites.add"}}</h2>
+<form method="post" action="/c/{{$id}}/sites" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "sites.name"}} <input name="name" maxlength="100" required></label> <label>{{t "records.notes"}} <input name="notes" maxlength="2000"></label> <button>{{t "sites.add"}}</button></form>
+{{end}}
+{{end}}

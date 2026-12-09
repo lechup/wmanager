@@ -1,0 +1,26 @@
+{{define "title"}}{{t "employees.employee"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$e := .Employee}}{{$field := .Field}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/employees">{{t "employees.title"}}</a></p>
+<h1>{{if $e.Name}}{{$e.Name}}{{else}}{{t "employees.new"}}{{end}}</h1>
+{{if .Error}}<p class="error" role="alert">{{if eq .Error "records.bad"}}{{t "records.bad" (t (print "records.field." .Field))}}{{else}}{{t .Error}}{{end}}</p>{{end}}
+{{if .Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/employee/{{if $e.ID}}{{$e.ID}}{{else}}new{{end}}" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "employees.name"}} <input name="name" value="{{$e.Name}}" maxlength="100" required{{if eq $field "name"}} aria-invalid="true" autofocus{{end}}></label>
+<label>{{t "employees.email"}} <input type="email" name="email" value="{{$e.Email}}" maxlength="254"{{if eq $field "email"}} aria-invalid="true"{{end}}></label>
+<label>{{t "employees.account"}} <input name="account" value="{{$e.Account}}" maxlength="20" pattern="[A-Za-z0-9._\-]{0,20}"{{if $e.AccountMade}} readonly{{end}}{{if eq $field "account"}} aria-invalid="true"{{end}}></label>
+<p class="muted">{{if $e.AccountMade}}{{t "employees.accountmade"}}{{else}}{{t "employees.accounthelp"}}{{end}}</p>
+<label>{{t "records.site"}} <select name="site"><option value="">—</option>{{range .Sites}}<option value="{{.ID}}"{{if eq .ID $e.SiteID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>{{t "employees.panelaccount"}} <select name="panel_account"><option value="">{{t "employees.nopanel"}}</option>{{range .Members}}<option value="{{.AccountID}}"{{if eq .AccountID $e.PanelAccount}} selected{{end}}>{{.Email}}</option>{{end}}</select></label>
+<p class="muted">{{t "employees.panelhelp"}}</p>
+<label>{{t "employees.joined"}} <input type="date" name="joined" value="{{date $e.Joined}}"{{if eq $field "joined"}} aria-invalid="true"{{end}}></label>
+<label>{{t "employees.leftdate"}} <input type="date" name="left" value="{{date $e.Left}}"{{if eq $field "left"}} aria-invalid="true"{{end}}></label>
+<p class="muted">{{t "employees.lefthelp"}}</p>
+<label>{{t "records.notes"}} <textarea name="notes" rows="3" maxlength="2000">{{$e.Notes}}</textarea></label>
+<p><button>{{t "records.save"}}</button></p>
+</form>
+{{if $e.ID}}<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "employees.remove"}}</button></form>
+<h2>{{t "employees.held"}}</h2>
+{{if .Held}}<ul>{{range .Held}}<li><a href="/c/{{$id}}/record?id={{.RecordID}}">{{if .ComputerName}}{{.ComputerName}}{{else}}{{.Serial}}{{end}}</a>{{if .Model}} ({{.Model}}){{end}}: {{time .Since}} – {{if .Until}}{{timep .Until}}{{else}}{{t "records.now"}}{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.heldnone"}}</p>{{end}}{{end}}
+{{end}}
+{{end}}

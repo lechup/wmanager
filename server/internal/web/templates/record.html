@@ -1,0 +1,41 @@
+{{define "title"}}{{t "records.record"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$r := .Record}}{{$field := .Field}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/records">{{t "records.title"}}</a></p>
+<h1>{{t "records.record"}}: {{if $r.ComputerName}}{{$r.ComputerName}}{{else if $r.Serial}}{{$r.Serial}}{{else}}{{t "records.new"}}{{end}}</h1>
+{{if .Error}}<p class="error" role="alert">{{if eq .Error "records.bad"}}{{t "records.bad" (t (print "records.field." .Field))}}{{else}}{{t .Error}}{{end}}</p>{{end}}
+{{if .Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
+{{if $r.ComputerID}}<p>{{t "company.computer"}} <a href="/c/{{$id}}/computer/{{$r.ComputerID}}">{{$r.ComputerName}}</a>{{if $r.Serial}} · {{t "records.serial"}} <code>{{$r.Serial}}</code>{{end}}{{if $r.Model}} · {{$r.Model}}{{end}}</p>
+<p class="muted">{{t "records.frominventory"}}</p>{{else if $r.ID}}<p class="muted">{{t "records.notenrolledhelp"}}</p>{{end}}
+{{if .IsAdmin}}
+<form method="post" action="/c/{{$id}}/record" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="id" value="{{$r.ID}}"><input type="hidden" name="computer" value="{{$r.ComputerID}}"><input type="hidden" name="computer_name" value="{{$r.ComputerName}}">
+{{if not $r.ComputerID}}<label>{{t "records.serial"}} <input name="serial" value="{{$r.Serial}}" maxlength="100" required{{if eq $field "serial"}} aria-invalid="true" autofocus{{end}}></label>
+<label>{{t "records.model"}} <input name="model" value="{{$r.Model}}" maxlength="200"></label>{{end}}
+<label>{{t "records.employee"}} <select name="employee"><option value="">{{t "records.nobody"}}</option>{{range .Employees}}<option value="{{.ID}}"{{if eq .ID $r.EmployeeID}} selected{{end}}>{{.Name}}{{if .Account}} ({{.Account}}){{end}}</option>{{end}}</select></label>
+<label>{{t "records.site"}} <select name="site"><option value="">—</option>{{range .Sites}}<option value="{{.ID}}"{{if eq .ID $r.SiteID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>{{t "records.asset_tag"}} <input name="asset_tag" value="{{$r.AssetTag}}" maxlength="64"></label>
+<label>{{t "records.purchased"}} <input type="date" name="purchased" value="{{date $r.Purchased}}"{{if eq $field "purchased"}} aria-invalid="true"{{end}}></label>
+<label>{{t "records.supplier"}} <input name="supplier" value="{{$r.Supplier}}" maxlength="200"></label>
+<label>{{t "records.invoice"}} <input name="invoice" value="{{$r.Invoice}}" maxlength="100"></label>
+<label>{{t "records.warranty"}} <input type="date" name="warranty" value="{{date $r.WarrantyUntil}}"{{if eq $field "warranty"}} aria-invalid="true"{{end}}></label>
+<label>{{t "records.notes"}} <textarea name="notes" rows="3" maxlength="2000">{{$r.Notes}}</textarea></label>
+<p><button>{{t "records.save"}}</button></p>
+</form>
+{{if $r.ID}}<form method="post" action="/c/{{$id}}/record/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$r.ID}}"><button>{{t "records.remove"}}</button></form>{{end}}
+{{if .Holders}}<h2>{{t "records.holders"}}</h2>
+<ul>{{range .Holders}}<li><a href="/c/{{$id}}/employee/{{.EmployeeID}}">{{.Name}}</a>: {{time .Since}} – {{if .Until}}{{timep .Until}}{{else}}{{t "records.now"}}{{end}}</li>{{end}}</ul>{{end}}
+{{else}}
+<dl>
+<dt>{{t "records.employee"}}</dt><dd>{{range .Employees}}{{.Name}}{{else}}<span class="muted">{{t "records.nobody"}}</span>{{end}}</dd>
+<dt>{{t "records.site"}}</dt><dd>{{range .Sites}}{{if eq .ID $r.SiteID}}{{.Name}}{{end}}{{end}}</dd>
+<dt>{{t "records.asset_tag"}}</dt><dd>{{$r.AssetTag}}</dd>
+<dt>{{t "records.purchased"}}</dt><dd>{{date $r.Purchased}}</dd>
+<dt>{{t "records.supplier"}}</dt><dd>{{$r.Supplier}}</dd>
+<dt>{{t "records.invoice"}}</dt><dd>{{$r.Invoice}}</dd>
+<dt>{{t "records.warranty"}}</dt><dd>{{date $r.WarrantyUntil}}</dd>
+<dt>{{t "records.notes"}}</dt><dd>{{$r.Notes}}</dd>
+</dl>
+{{end}}
+{{end}}
+{{end}}
