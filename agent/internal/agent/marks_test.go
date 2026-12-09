@@ -136,11 +136,9 @@ func TestMarksThroughThePoll(t *testing.T) {
 	}
 }
 
-// A computer marked lost is cut off by the server (v1.2, requirement 30): no state's file but the isolation's script,
-// no secret's value, no job, no action but isolation, whatever was waiting; its addresses kept; a wipe deletes its
-// recovery keys and takes none after it. A found gives it all back, and ends its addresses' log.
 // A found taken that the agent stopped before acting on (Windows shutting down as it came, after the lock's
-// restart): acted on at the next start, at once; one done (LostFile gone) isn't again.
+// restart): acted on at the next start, once a poll answered (a newer lost the server holds comes first) or
+// MarkStartWait passed; one done (LostFile gone) isn't again.
 func TestFoundTakenBeforeAStop(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)
@@ -168,7 +166,7 @@ func TestFoundTakenBeforeAStop(t *testing.T) {
 	if took, err := a.Step(ctx); err != nil || !took {
 		t.Fatalf("the found: %v %v", took, err)
 	}
-	// Stopped here, before acting on it: at the start, at once (no poll answered, MarkStartWait not passed)
+	// Stopped here, before acting on it: at the start, once a poll answered
 	load := func() *Agent {
 		b, err := Load(a.Dir, a.Client.Key)
 		if err != nil {
@@ -178,7 +176,15 @@ func TestFoundTakenBeforeAStop(t *testing.T) {
 		b.ActOnMark = act
 		return b
 	}
-	load().actOnMark(ctx)
+	b := load()
+	b.actOnMark(ctx)
+	if len(acted) != 1 {
+		t.Fatalf("acted before a poll: %+v", acted)
+	}
+	if _, err := b.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.actOnMark(ctx)
 	if len(acted) != 2 || acted[1] == nil || acted[1].Type != verify.TypeFound {
 		t.Fatalf("acted: %+v", acted)
 	}
@@ -196,6 +202,9 @@ func TestFoundTakenBeforeAStop(t *testing.T) {
 	}
 }
 
+// A computer marked lost is cut off by the server (v1.2, requirement 30): no state's file but the isolation's script,
+// no secret's value, no job, no action but isolation, whatever was waiting; its addresses kept; a wipe deletes its
+// recovery keys and takes none after it. A found gives it all back, and ends its addresses' log.
 func TestLostCutOff(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)

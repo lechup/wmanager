@@ -94,7 +94,8 @@ signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a 
 
 - two releases of this repository (the second's agent changed by a line), built with `tools/build-release.sh` and
   signed with `tools/sign-release.sh` and a throwaway release certificate (`WMANAGER_RELEASE_TEST`);
-  `WMANAGER_E2E_RELEASES=<folder>` keeps them for the next run;
+  `WMANAGER_E2E_RELEASES=<folder>` keeps them for the next run (`WMANAGER_E2E_KEEP=<folder>` the screens shot: the
+  recovery screen, one a step didn't come on);
 - the self-hosting kit in Docker as the server (Caddy's own certificates, which the machine trusts; the releases
   given as a folder, `WMANAGER_RELEASES=file://`; its database reachable from the test through a compose file of
   the test's own, `servertest.Connect`), and the company made in it, its first admin list and states signed by the
