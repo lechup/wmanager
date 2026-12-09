@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,13 +35,16 @@ import (
 // library item through the state (vpn-windows) and its cleanup when it goes, and the maintenance window: Windows'
 // updates left for it outside it and installed in it (those of more than 300 MB hidden first: a cumulative update
 // of gigabytes would take the test's hours), then a restart the payload flagged, made by the agent in the window
-// after its notice to the person signed in at the screen (the machine's automatic sign-in).
+// after its notice to the person signed in at the screen (the machine's automatic sign-in). Then v1.2's
+// (docs/v1.2.md): BitLocker on through the state and its recovery key on the server, security events with their
+// alerts, the compliance report, and a lost computer locked, its key typed, locked again, found and unlocked.
 //
-//	WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 4h -v ./agent/internal/e2e/
+//	WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 6h -v ./agent/internal/e2e/
 //
 // Needs docker (with compose), git, go, openssl, osslsigncode and zip; WMANAGER_E2E_RELEASES=<folder> keeps the two
-// releases built there for another run (built again only when missing). It reverts the machine to "clean", starts it
-// (4096 MB) and stops it at the end.
+// releases built there for another run (built again only when missing), WMANAGER_E2E_KEEP=<folder> the screens
+// shot (the recovery screen, one a step didn't come on). It reverts the machine to "clean", starts it (4096 MB) and
+// stops it at the end.
 func TestFullOnWindowsVM(t *testing.T) {
 	vm := os.Getenv("WMANAGER_VM_FULL")
 	if vm == "" {
@@ -260,7 +264,12 @@ networks:
 		}
 	}
 	agentLog := func() string {
-		out, _ := exec.Command(vmsh, "ssh", vm, `Get-Content "$env:ProgramData\wmanager\state\agent\agent.log" -Tail 30`).CombinedOutput()
+		// A booting Windows may take the connection and never start the session: not waited for long
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, vmsh, "ssh", vm, `Get-Content "$env:ProgramData\wmanager\state\agent\agent.log" -Tail 80`)
+		cmd.WaitDelay = 5 * time.Second // vm.sh's ssh, its child, may keep the output open after vm.sh is killed
+		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
 	answers := filepath.Join(work, "answers.txt")
@@ -370,6 +379,35 @@ networks:
 	}
 
 	// --- The update: the second release named, the agent and then the payload switch to it ---------------------
+	// runTask starts a task of wmanager's and waits for that run's end (one running already, its own trigger's,
+	// first: a start meanwhile would be ignored)
+	runTask := func(name string, limit time.Duration) {
+		t.Helper()
+		task := `-TaskPath '\wmanager\' -TaskName '` + name + `'`
+		info := func() (state, last string) {
+			out, err := exec.Command(vmsh, "ssh", vm, `(Get-ScheduledTask `+task+`).State.ToString() + '|' + (Get-ScheduledTaskInfo `+
+				task+`).LastRunTime.ToString('o')`).Output()
+			if err != nil {
+				return "", ""
+			}
+			state, last, _ = strings.Cut(strings.TrimSpace(string(out)), "|")
+			return state, last
+		}
+		deadline := time.Now().Add(limit)
+		state, last := info()
+		for state != "Ready" && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Second)
+			state, last = info()
+		}
+		ssh(`Start-ScheduledTask ` + task)
+		for time.Now().Before(deadline) {
+			time.Sleep(10 * time.Second)
+			if s, l := info(); s == "Ready" && l != last {
+				return
+			}
+		}
+		t.Fatalf("the task %s didn't run to its end in %s:\n%s", name, limit, agentLog())
+	}
 	agentHash := func() string {
 		return strings.ToLower(strings.TrimSpace(ssh(`(Get-FileHash 'C:\Program Files\wmanager\wmanager-agent.exe' -Algorithm SHA256).Hash`)))
 	}
@@ -405,10 +443,11 @@ networks:
 			t.Fatalf("the agent's update to %s not done:\n%s\n%s", tag, status, agentLog())
 		}
 		waitApplied(serial)
-		// The payload at the scheduled update, from the release the agent fetched and checked
+		// The payload at the scheduled update, from the release the agent fetched and checked: a run of it still
+		// going (the last switch's, its debloat taking minutes) let end first, as a start meanwhile is ignored
 		started := time.Now()
-		ssh(`Start-ScheduledTask -TaskPath '\wmanager\' -TaskName 'wmanager-Update'`)
-		for i := 0; i < 240 && versionOn() != tag; i++ {
+		runTask("wmanager-Update", time.Hour)
+		for i := 0; i < 30 && versionOn() != tag; i++ {
 			time.Sleep(10 * time.Second)
 		}
 		if v := versionOn(); v != tag {
@@ -464,35 +503,6 @@ networks:
 	lastLog := func(kind string) string {
 		return ssh(`Get-ChildItem "$env:ProgramData\wmanager\logs\` + kind + `-*.log" | Sort-Object LastWriteTime |
 			Select-Object -Last 1 | Get-Content -Raw`)
-	}
-	// runTask starts a task of wmanager's and waits for that run's end (one running already, its own trigger's,
-	// first: a start meanwhile would be ignored)
-	runTask := func(name string, limit time.Duration) {
-		t.Helper()
-		task := `-TaskPath '\wmanager\' -TaskName '` + name + `'`
-		info := func() (state, last string) {
-			out, err := exec.Command(vmsh, "ssh", vm, `(Get-ScheduledTask `+task+`).State.ToString() + '|' + (Get-ScheduledTaskInfo `+
-				task+`).LastRunTime.ToString('o')`).Output()
-			if err != nil {
-				return "", ""
-			}
-			state, last, _ = strings.Cut(strings.TrimSpace(string(out)), "|")
-			return state, last
-		}
-		deadline := time.Now().Add(limit)
-		state, last := info()
-		for state != "Ready" && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Second)
-			state, last = info()
-		}
-		ssh(`Start-ScheduledTask ` + task)
-		for time.Now().Before(deadline) {
-			time.Sleep(10 * time.Second)
-			if s, l := info(); s == "Ready" && l != last {
-				return
-			}
-		}
-		t.Fatalf("the task %s didn't run to its end in %s:\n%s", name, limit, agentLog())
 	}
 	item, ok := library.Find("vpn-windows")
 	if !ok {
@@ -595,7 +605,9 @@ foreach ($u in $r.Updates) {
 		// A booting Windows may take the connection and never start the session: not waited for long
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, vmsh, "ssh", vm, `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`).Output()
+		cmd := exec.CommandContext(ctx, vmsh, "ssh", vm, `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`)
+		cmd.WaitDelay = 5 * time.Second // vm.sh's ssh, its child, may keep the output open after vm.sh is killed
+		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err
 	}
 	before := strings.TrimSpace(ssh(`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`))
@@ -632,4 +644,263 @@ foreach ($u in $r.Updates) {
 		t.Fatalf("the restart wasn't after the notice: %s\n%s", notice, agentLog())
 	}
 	t.Logf("the restart in the window, %s after the state: %s", time.Since(restarted).Round(time.Second), strings.TrimSpace(after))
+
+	// --- v1.2 (decided 2026-12-07): BitLocker through the state (27), its recovery key on the server ---------------
+	maint = nil
+	blItem, ok := library.Find("bitlocker")
+	if !ok {
+		t.Fatal("no bitlocker in the library")
+	}
+	withBL := maps.Clone(files)
+	withBL["groups/e2e/scripts/40-bitlocker.ps1"] = srv.File(admin, company, blItem.Text)
+	signState(tags[0], listed, withBL)
+	waitApplied(serial)
+	protected := func() string {
+		return strings.TrimSpace(ssh(`$v = Get-BitLockerVolume -MountPoint C:
+			"$($v.ProtectionStatus) $($v.EncryptionMethod) $($v.VolumeStatus) " + (($v.KeyProtector | ForEach-Object { $_.KeyProtectorType }) -join ',')`))
+	}
+	started = time.Now()
+	for st := protected(); !strings.HasPrefix(st, "On XtsAes256 FullyEncrypted"); st = protected() {
+		if time.Since(started) > 2*time.Hour {
+			t.Fatalf("BitLocker not on in 2 hours: %s\n%s", st, lastLog("jobs"))
+		}
+		runTask("wmanager-Jobs", 30*time.Minute) // the item again while it isn't done (a drive decrypted first)
+		time.Sleep(time.Minute)
+	}
+	t.Logf("BitLocker on in %s: %s", time.Since(started).Round(time.Second), protected())
+	recoveryIDs := strings.Fields(ssh(`(Get-BitLockerVolume -MountPoint C:).KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword' |
+		ForEach-Object { $_.KeyProtectorId.ToUpperInvariant() }`))
+	heldKey := func() (protector string, held bool) {
+		for i := 0; i < 60; i++ {
+			for _, k := range srv.BitLockerKeys(admin, company, computer) {
+				if slices.Contains(recoveryIDs, k.Protector) {
+					return k.Protector, true
+				}
+			}
+			time.Sleep(5 * time.Second)
+		}
+		return "", false
+	}
+	if p, held := heldKey(); !held {
+		t.Fatalf("the system drive's recovery key %v not on the server: %+v", recoveryIDs, srv.BitLockerKeys(admin, company, computer))
+	} else {
+		t.Logf("the recovery key %s on the server", p)
+	}
+
+	// --- v1.2: security events (29): read, given, kept; their alerts ------------------------------------------
+	ssh(`$ErrorActionPreference = 'Continue'
+		$pw = ConvertTo-SecureString 'Wm-E2e-pass-1234' -AsPlainText -Force
+		New-LocalUser -Name wme2e -Password $pw | Out-Null
+		Add-LocalGroupMember -SID S-1-5-32-544 -Member wme2e
+		Remove-LocalGroupMember -SID S-1-5-32-544 -Member wme2e
+		Remove-LocalUser -Name wme2e
+		foreach ($i in 1..12) { cmd /c "net use \\127.0.0.1\IPC$ /user:nobody-$i wrong >nul 2>nul" }
+		wevtutil cl Application`)
+	kinds := map[string]int{}
+	for i := 0; i < 60; i++ {
+		evs, _, _ := srv.SecurityEvents(computer)
+		kinds = map[string]int{}
+		for _, k := range evs {
+			kinds[k]++
+		}
+		if kinds["admins"] >= 2 && kinds["signin_failed"] >= 12 && kinds["log_cleared"] >= 1 {
+			break
+		}
+		time.Sleep(5 * time.Second)
+	}
+	if kinds["admins"] < 2 || kinds["signin_failed"] < 12 || kinds["log_cleared"] < 1 {
+		t.Fatalf("the security events kept: %v\n%s", kinds, agentLog())
+	}
+	// The kit's server evaluates them too (one at a time, a company skipped while another evaluates it): a few tries
+	wantAlerts := []string{"admins added:", "admins removed:", "signins ", "log_cleared "}
+	got := ""
+	for i := 0; i < 6; i++ {
+		got = strings.Join(srv.EvaluateAlerts(admin, company), "\n")
+		if !slices.ContainsFunc(wantAlerts, func(w string) bool { return !strings.Contains(got, w) }) {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
+	for _, want := range wantAlerts {
+		if !strings.Contains(got, want) {
+			t.Fatalf("the alerts want %q:\n%s", want, got)
+		}
+	}
+	t.Logf("security events: %v; their alerts there", kinds)
+
+	// --- v1.2: the compliance report (14) ------------------------------------------------------------------------
+	// Of a new inventory, with BitLocker on: the server takes one an hour at most (inventory.Every), so the one before
+	// is let age, the payload's file removed and the jobs run again
+	last, _ := srv.Inventory(admin, company, computer)
+	if last == nil {
+		t.Fatal("no inventory on the server before the compliance report")
+	}
+	if wait := time.Hour + 2*time.Minute - time.Since(last.ReportedAt); wait > 0 {
+		t.Logf("waiting %s for the server to take a new inventory", wait.Round(time.Second))
+		time.Sleep(wait)
+	}
+	ssh(`Remove-Item "$env:ProgramData\wmanager\state\inventory.json" -Force -ErrorAction SilentlyContinue`)
+	runTask("wmanager-Jobs", 30*time.Minute)
+	for i := 0; ; i++ {
+		if r, _ := srv.Inventory(admin, company, computer); r != nil && r.ReportedAt.After(last.ReportedAt) {
+			break
+		}
+		if i == 60 {
+			t.Fatalf("no new inventory on the server in 5 minutes\n%s", agentLog())
+		}
+		time.Sleep(5 * time.Second)
+	}
+	report := srv.Compliance(admin, company)
+	results := map[string]string{}
+	for _, row := range report.Rows {
+		if row.Computer == computer {
+			for _, r := range row.Results {
+				results[r.Check] = r.Status + " " + r.Reason + " " + strings.Join(r.Args, " ")
+			}
+		}
+	}
+	for _, check := range []string{"bitlocker", "tpm", "contact", "firewall", "windows"} {
+		if !strings.HasPrefix(results[check], "ok") {
+			t.Fatalf("the compliance report's %s: %q (all: %v)", check, results[check], results)
+		}
+	}
+	t.Logf("the compliance report: %v", results)
+
+	// --- v1.2: lost, locked, its key typed, locked again, found (30; the wipe tried on its own) -----------------
+	mark := func(typ, action, message string) {
+		t.Helper()
+		raw, err := verify.Marshal(verify.Mark{Format: verify.Format, Type: typ, SignedAt: srv.Now().Truncate(time.Second), Company: companyHex,
+			Computer: computer, Admins: 1, Action: action, Message: message})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := key.SignStatement(raw, softkey.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.SubmitMark(admin, company, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	down := func(limit time.Duration) { // until the machine doesn't answer (restarting)
+		t.Helper()
+		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			if _, err := boot(); err != nil {
+				return
+			}
+		}
+		t.Fatalf("the machine still answers after %s", limit)
+	}
+	// The screens shot, kept where WMANAGER_E2E_KEEP says (the test's folder goes at its end)
+	keep := os.Getenv("WMANAGER_E2E_KEEP")
+	if keep == "" {
+		keep = work
+	}
+	os.MkdirAll(keep, 0o755)
+	shot := func(name string) {
+		p := filepath.Join(keep, name)
+		exec.Command(vmsh, "screenshot", vm, p).Run()
+		t.Logf("the screen: %s", p)
+	}
+	running := func() bool {
+		out, _ := exec.Command(vmsh, "status").CombinedOutput()
+		return strings.Contains(string(out), vm+": running")
+	}
+	// waitStep waits for the computer's step; without it, what the machine shows and its agent's log are said
+	waitStep := func(step string, limit time.Duration) {
+		t.Helper()
+		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			if st := srv.MarkStep(admin, company, computer); st != nil && st.Step == step {
+				return
+			}
+		}
+		shot("nostep-" + step + ".png")
+		log := "(the machine isn't running)"
+		if running() {
+			log = agentLog()
+		}
+		t.Fatalf("no step %q in %s: %+v\nthe agent's log:\n%s", step, limit, srv.MarkStep(admin, company, computer), log)
+	}
+	// lockKey is the lock's own recovery key: the one the server holds that the drive didn't have before the lock
+	lockKey := func() string {
+		t.Helper()
+		for i := 0; i < 60; i++ {
+			for _, k := range srv.BitLockerKeys(admin, company, computer) {
+				if !slices.Contains(recoveryIDs, k.Protector) {
+					return k.Protector
+				}
+			}
+			time.Sleep(5 * time.Second)
+		}
+		t.Fatalf("no new recovery key on the server: %+v (before the lock %v)", srv.BitLockerKeys(admin, company, computer), recoveryIDs)
+		return ""
+	}
+	// typeKey types the recovery key on the recovery screen, until Windows answers: a key typed before the screen
+	// was up is lost (typed again); the screen powers the machine off after a minute untouched (started again)
+	typeKey := func(protector string) {
+		t.Helper()
+		t.Logf("typing the recovery key of %s", protector)
+		password := strings.ReplaceAll(srv.ShowBitLockerKey(admin, company, computer, protector), "-", "")
+		for try := 0; try < 5; try++ {
+			if !running() {
+				start := exec.Command(vmsh, "start", vm, "4096")
+				start.Env = append(os.Environ(), "WM_VM_WAIT=0")
+				if out, err := start.CombinedOutput(); err != nil {
+					t.Fatalf("starting the machine on its recovery screen: %v %s", err, out)
+				}
+			}
+			time.Sleep(30 * time.Second) // the recovery screen up
+			// Shot before the first typing only: later the field may still show digits typed (a recovery password
+			// is never kept)
+			if try == 0 {
+				shot(fmt.Sprintf("recovery-%s.png", protector[1:9]))
+			}
+			if out, err := exec.Command(vmsh, "keys", vm, "ctrl", password, "ret").CombinedOutput(); err != nil {
+				t.Logf("typing: %v %s", err, out) // powered off meanwhile: started again
+				continue
+			}
+			for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+				if b, err := boot(); err == nil && b != "" {
+					return
+				}
+			}
+		}
+		t.Fatalf("the machine didn't start with its recovery key typed")
+	}
+	mark(verify.TypeLost, verify.MarkLock, "wmanager e2e: zwróć ten komputer / returnați acest calculator")
+	waitStep("locked", 10*time.Minute)
+	typed := lockKey()
+	down(5 * time.Minute)
+	typeKey(typed)
+	// Started with its key, no found: locked again at once
+	waitStep("relocked", 10*time.Minute)
+	down(5 * time.Minute)
+	mark(verify.TypeFound, "", "")
+	typeKey(typed)
+	run(root, nil, vmsh, "wait", vm)
+	waitStep("found", 10*time.Minute)
+	// Found: the TPM back, protection on, the typed key changed; a restart needs no key
+	for i := 0; i < 30 && !strings.Contains(protected(), "Tpm"); i++ {
+		time.Sleep(10 * time.Second)
+	}
+	if st := protected(); !strings.HasPrefix(st, "On ") || !strings.Contains(st, "Tpm") {
+		t.Fatalf("after found: %s\n%s", st, agentLog())
+	}
+	for i := 0; i < 120; i++ { // given again at the found (the agent's next read, every 5 minutes, before)
+		still := false
+		for _, k := range srv.BitLockerKeys(admin, company, computer) {
+			still = still || k.Protector == typed
+		}
+		if !still {
+			break
+		}
+		time.Sleep(5 * time.Second)
+	}
+	for _, k := range srv.BitLockerKeys(admin, company, computer) {
+		if k.Protector == typed {
+			t.Fatalf("the key typed wasn't changed: %+v", srv.BitLockerKeys(admin, company, computer))
+		}
+	}
+	run(root, nil, vmsh, "restart", vm)
+	t.Logf("lost: locked, its key typed, locked again, found and unlocked: %s", protected())
 }

@@ -18,6 +18,9 @@
 #   tests/vm/vm.sh deploy <vm>                         working tree of the repo -> C:\wmanager
 #   tests/vm/vm.sh run <vm> <script.ps1> [params]      run a script from C:\wmanager, e.g. Provision.ps1 -ComputerName X
 #   tests/vm/vm.sh screenshot <vm> <file.png>          what the screen shows now
+#   tests/vm/vm.sh keys <vm> <key>...                  press keys on the machine's keyboard (QEMU's names: 0-9,
+#                                                      a-z, ret, ctrl, minus...), a tenth of a second apart; a
+#                                                      text of digits for one: each digit pressed (a recovery key)
 #   tests/vm/vm.sh snapshot <vm> <name>                save the state of a stopped machine (disk, UEFI, TPM)
 #   tests/vm/vm.sh revert <vm> <name>                  go back to a saved state (machine stopped)
 #   tests/vm/vm.sh forget <vm> <name>                  delete a saved state
@@ -256,9 +259,13 @@ wait_ready() {
         if [[ -z $sum || $sum != "$last" ]]; then
             last=$sum; since=$SECONDS
         elif (( SECONDS - since >= 300 )); then
-            (( reset == 0 )) || { rm -f "$a" "$b"; die "machine $1 hung again after a reset (no SSH, the screen unchanged for 5 minutes); look: $0 screenshot $1 screen.png"; }
+            # The screen it hung on kept (a hang that a reset doesn't help is looked at after)
+            local shot
+            shot=$dir/hung-$(date +%Y%m%d-%H%M%S).png
+            qmp "$(screendump_json "$shot" png)" >/dev/null 2>&1 || shot=''
+            (( reset == 0 )) || { rm -f "$a" "$b"; die "machine $1 hung again after a reset (no SSH, the screen unchanged for 5 minutes${shot:+, it: $shot}); look: $0 screenshot $1 screen.png"; }
             reset=1
-            echo "Machine $1 seems hung while starting (no SSH, the screen unchanged for 5 minutes): reset." >&2
+            echo "Machine $1 seems hung while starting (no SSH, the screen unchanged for 5 minutes${shot:+, it: $shot}): reset." >&2
             # cont: a machine paused by hand would stay paused after the reset
             qmp '{"execute":"system_reset"}' '{"execute":"cont"}' >/dev/null
             last=''; since=$SECONDS
@@ -390,6 +397,26 @@ cmd_screenshot() {
     echo "$out"
 }
 
+cmd_keys() {
+    vm_conf "$1"
+    running || die "machine $1 is not running"
+    local vm=$1 presses=() arg i out
+    shift
+    for arg in "$@"; do
+        if [[ $arg =~ ^[0-9]{2,}$ ]]; then
+            for ((i = 0; i < ${#arg}; i++)); do
+                presses+=("{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"${arg:i:1}\"}]}}" sleep:0.1)
+            done
+            continue
+        fi
+        [[ $arg =~ ^[a-z0-9_]+$ ]] || die "a key's name: QEMU's, as ret, ctrl, 1"
+        presses+=("{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"$arg\"}]}}" sleep:0.1)
+    done
+    # A machine that powered off meanwhile, or a key QEMU refuses, fails (its answer not printed: digits typed)
+    out=$(qmp "${presses[@]}" 2>/dev/null) || die "machine $vm: the keys weren't sent (it stopped?)"
+    if grep -q '"error"' <<<"$out"; then die "machine $vm: QEMU refused a key"; fi
+}
+
 cmd_snapshot() {
     vm_conf "$1"
     running && die "stop the machine before saving a state (tests/vm/vm.sh stop $1)"
@@ -454,6 +481,7 @@ case $cmd in
     deploy)     [[ $# -eq 1 ]] || die "usage: $0 deploy <vm>"; cmd_deploy "$@" ;;
     run)        [[ $# -ge 2 ]] || die "usage: $0 run <vm> <script.ps1> [params]"; cmd_run "$@" ;;
     screenshot) [[ $# -eq 2 ]] || die "usage: $0 screenshot <vm> <file.png>"; cmd_screenshot "$@" ;;
+    keys)       [[ $# -ge 2 ]] || die "usage: $0 keys <vm> <key>..."; cmd_keys "$@" ;;
     snapshot)   [[ $# -eq 2 ]] || die "usage: $0 snapshot <vm> <name>"; cmd_snapshot "$@" ;;
     revert)     [[ $# -eq 2 ]] || die "usage: $0 revert <vm> <name>"; cmd_revert "$@" ;;
     forget)     [[ $# -eq 2 ]] || die "usage: $0 forget <vm> <name>"; cmd_forget "$@" ;;

@@ -89,12 +89,13 @@ left, the copy neither. A second test runs a tagged installer, as the panel make
 Only the fingerprint and the computer's name are typed, and the copy installed under Program Files must be the
 signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
 
-**The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 4h -v
+**The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 6h -v
 ./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
 
 - two releases of this repository (the second's agent changed by a line), built with `tools/build-release.sh` and
   signed with `tools/sign-release.sh` and a throwaway release certificate (`WMANAGER_RELEASE_TEST`);
-  `WMANAGER_E2E_RELEASES=<folder>` keeps them for the next run;
+  `WMANAGER_E2E_RELEASES=<folder>` keeps them for the next run (`WMANAGER_E2E_KEEP=<folder>` the screens shot: the
+  recovery screen, one a step didn't come on);
 - the self-hosting kit in Docker as the server (Caddy's own certificates, which the machine trusts; the releases
   given as a folder, `WMANAGER_RELEASES=file://`; its database reachable from the test through a compose file of
   the test's own, `servertest.Connect`), and the company made in it, its first admin list and states signed by the
@@ -112,7 +113,16 @@ signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a 
   would take hours; Windows' own restart after them kept off while someone is signed in), and a restart the payload
   flagged is made by the agent in the window, after its notice of a minute to the person signed in at the screen
   (the machine signs `tester` in by itself): its log says the notice was shown and the restart came at its end, its
-  record kept (`restart.json`). The machine is stopped at the end, the kit taken down.
+  record kept (`restart.json`);
+- then v1.2's (added 2026-12-07, when asked): the library's `bitlocker` in the group through a state, the jobs run
+  until the system drive is encrypted (XTS-AES 256, the TPM), its recovery key on the server; security events made
+  on the machine (a local administrator added and removed, 12 failed sign-ins over the network, the Application log
+  cleared), kept by the server, and their alerts evaluated; the compliance report of a new inventory (the server
+  takes one an hour: the test waits for that), BitLocker, the TPM, the firewall, Windows and the contact ok; the
+  computer marked lost (lock): locked, its recovery key, as the server holds it, typed on the recovery screen
+  (`tests/vm/vm.sh keys`), locked again as it started without a found, found and its key typed again: unlocked, the
+  TPM back, the typed key changed, a restart that needs none. The wipe isn't in it (tried on its own, 30b). The
+  machine is stopped at the end, the kit taken down.
 
 It needs docker with compose, git, go, openssl, osslsigncode and zip, and the memory of the kit and the machine
 together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs).
