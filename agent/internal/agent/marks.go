@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/lechup/wmanager/verify"
@@ -44,7 +45,8 @@ const MarkStartWait = 2 * time.Minute
 
 // loadMark reads the mark kept, checked against the chain held; none (or one that doesn't check: a file not the
 // agent's) is none. A lost standing is acted on again at the start, once a poll answers or MarkStartWait passes; a
-// found, or a mark ended, was acted on when it came.
+// found, or a mark ended, was acted on when it came, unless the agent stopped before that was done (LostFile still
+// there: the found taken as Windows shut down, after the lock's restart): then at once.
 func (a *Agent) loadMark() {
 	var hm heldMark
 	if err := read(a.Dir, MarkFile, &hm); err != nil {
@@ -63,6 +65,8 @@ func (a *Agent) loadMark() {
 	if stands && m.Type == verify.TypeLost {
 		a.markDue, a.markGen = true, a.markGen+1
 		a.markWait = time.Now().Add(MarkStartWait)
+	} else if _, err := os.Stat(filepath.Join(a.Dir, LostFile)); err == nil {
+		a.markDue, a.markGen = true, a.markGen+1
 	}
 }
 

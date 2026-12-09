@@ -144,6 +144,10 @@ func TestLostLock(t *testing.T) {
 	act(b)
 	steps("unlock", "add "+protectorID(102), "remove "+protectorID(102))
 	reported("found")
+	// The server holds the new key only: the one shown gone at once
+	if keys := srv.BitLockerKeys(acme.admin, acme.id, pc); len(keys) != 1 || keys[0].Protector != protectorID(102) {
+		t.Fatalf("the keys held after the found: %+v", keys)
+	}
 	if _, err := os.Stat(filepath.Join(a.Dir, LostFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("lost.json after the found: %v", err)
 	}

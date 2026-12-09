@@ -343,7 +343,8 @@ func (a *Agent) lostShutdown(ctx context.Context, mark, why string, done *lostDo
 }
 
 // lostFound undoes what was done (nothing done, nothing to undo): after a lock, the TPM protector back and the
-// recovery key changed, the old ones removed once the server holds the new one.
+// recovery key changed, the old ones removed once the server holds the new one, and the keys given again (the
+// server's copy of the one shown gone at once).
 func (a *Agent) lostFound(ctx context.Context, done *lostDone) error {
 	if done == nil {
 		return nil
@@ -363,6 +364,8 @@ func (a *Agent) lostFound(ctx context.Context, done *lostDone) error {
 			a.Log.Warn("the server doesn't hold the new recovery password: the one shown kept too", "err", err)
 		} else if err := a.Lost.RemoveProtectors(ctx, []string{id}); err != nil {
 			a.Log.Warn("couldn't remove the recovery password shown", "err", err)
+		} else if _, err := a.giveKeys(ctx); err != nil { // the server's copy of the one shown gone now, not at the next read
+			a.Log.Warn("the recovery passwords after the found couldn't be given; again at the next read", "err", err)
 		}
 	}
 	a.step(ctx, mark, StepFound, "the mark ended: "+done.Action+" undone")

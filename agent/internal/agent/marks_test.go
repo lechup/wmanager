@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +139,63 @@ func TestMarksThroughThePoll(t *testing.T) {
 // A computer marked lost is cut off by the server (v1.2, requirement 30): no state's file but the isolation's script,
 // no secret's value, no job, no action but isolation, whatever was waiting; its addresses kept; a wipe deletes its
 // recovery keys and takes none after it. A found gives it all back, and ends its addresses' log.
+// A found taken that the agent stopped before acting on (Windows shutting down as it came, after the lock's
+// restart): acted on at the next start, at once; one done (LostFile gone) isn't again.
+func TestFoundTakenBeforeAStop(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	var acted []*verify.Mark
+	act := func(_ context.Context, m *verify.Mark, _ string) error { acted = append(acted, m); return nil }
+	a.ActOnMark = act
+	t0 := srv.Now().Truncate(time.Second)
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeLost, verify.MarkLock, pc, t0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.actOnMark(ctx)
+	if err := write(a.Dir, LostFile, &lostDone{Action: "lock", At: t0}); err != nil { // as ActLost keeps it
+		t.Fatal(err)
+	}
+	srv.Advance(time.Minute)
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, srv.Now().Truncate(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	if took, err := a.Step(ctx); err != nil || !took {
+		t.Fatalf("the found: %v %v", took, err)
+	}
+	// Stopped here, before acting on it: at the start, at once (no poll answered, MarkStartWait not passed)
+	load := func() *Agent {
+		b, err := Load(a.Dir, a.Client.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Client.HTTP.Transport = srv.Client.Transport
+		b.ActOnMark = act
+		return b
+	}
+	load().actOnMark(ctx)
+	if len(acted) != 2 || acted[1] == nil || acted[1].Type != verify.TypeFound {
+		t.Fatalf("acted: %+v", acted)
+	}
+	// Done (LostFile gone): not again at the next start
+	if err := os.Remove(filepath.Join(a.Dir, LostFile)); err != nil {
+		t.Fatal(err)
+	}
+	c := load()
+	c.mu.Lock()
+	c.markWait = time.Now().Add(-time.Second)
+	c.mu.Unlock()
+	c.actOnMark(ctx)
+	if len(acted) != 2 {
+		t.Fatalf("acted again: %+v", acted)
+	}
+}
+
 func TestLostCutOff(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)
