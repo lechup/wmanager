@@ -70,6 +70,7 @@ type SitesPage struct {
 	Company accounts.Company
 	Sites   []records.Site
 	Error   string
+	Field   string
 	Saved   bool
 }
 
@@ -420,14 +421,22 @@ func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 	s.render(w, r, status, "employee", &ses, Page{Data: p})
 }
 
-// adminAccountOf is the company's newest state's admin_account ("" for none or no state), which no employee's
-// Windows account may be.
-func (s *Server) adminAccountOf(r *http.Request, ses auth.Session, company string) (string, error) {
+// adminAccountsOf are the company's newest signed state's admin_account and its next state's ("" for none), which
+// no employee's Windows account may be: provisioning would take it over.
+func (s *Server) adminAccountsOf(r *http.Request, ses auth.Session, company string) ([]string, error) {
+	var out []string
 	st, err := s.newestState(r, ses, company)
-	if err != nil || st == nil {
-		return "", err
+	if err != nil {
+		return nil, err
 	}
-	return st.Settings.AdminAccount, nil
+	if st != nil {
+		out = append(out, st.Settings.AdminAccount)
+	}
+	next, err := statements.NextState(r.Context(), s.Store, ses.AccountID, company, s.draftDefaults())
+	if err != nil {
+		return nil, err
+	}
+	return append(out, next.Draft.Settings.AdminAccount), nil
 }
 
 func (s *Server) saveEmployee(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -454,12 +463,12 @@ func (s *Server) saveEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.showEmployee(w, r, ses, &e, &records.BadError{Field: "left"})
 		return
 	}
-	admin, err := s.adminAccountOf(r, ses, c.ID)
+	admins, err := s.adminAccountsOf(r, ses, c.ID)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	id, err := records.SaveEmployee(r.Context(), s.Store, ses.AccountID, c.ID, e, admin, s.Auth.Now())
+	id, err := records.SaveEmployee(r.Context(), s.Store, ses.AccountID, c.ID, e, admins, s.Auth.Now())
 	if s.refusal(w, r, err) {
 		return
 	}
@@ -491,10 +500,10 @@ func (s *Server) removeEmployee(w http.ResponseWriter, r *http.Request, ses auth
 }
 
 func (s *Server) sitesPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.showSites(w, r, ses, "")
+	s.showSites(w, r, ses, nil)
 }
 
-func (s *Server) showSites(w http.ResponseWriter, r *http.Request, ses auth.Session, errKey string) {
+func (s *Server) showSites(w http.ResponseWriter, r *http.Request, ses auth.Session, fault error) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
@@ -504,12 +513,13 @@ func (s *Server) showSites(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.internal(w, r, err)
 		return
 	}
+	p := SitesPage{Company: c, Sites: list, Saved: r.URL.Query().Get("saved") == "1" && fault == nil}
 	status := http.StatusOK
-	if errKey != "" {
+	if fault != nil {
 		status = http.StatusBadRequest
+		p.Error, p.Field = recordError(fault)
 	}
-	s.render(w, r, status, "sites", &ses, Page{Data: SitesPage{Company: c, Sites: list, Error: errKey,
-		Saved: r.URL.Query().Get("saved") == "1" && errKey == ""}})
+	s.render(w, r, status, "sites", &ses, Page{Data: p})
 }
 
 func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -532,8 +542,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		return
 	}
 	if err != nil {
-		key, _ := recordError(err)
-		s.showSites(w, r, ses, key)
+		s.showSites(w, r, ses, err)
 		return
 	}
 	http.Redirect(w, r, "/c/"+c.ID+"/sites?saved=1", http.StatusSeeOther)

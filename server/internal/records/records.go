@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -87,8 +88,11 @@ type Holding struct {
 }
 
 var (
-	accountName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,20}$`)
-	// Windows' own accounts, which an employee's can't be (in any language they have these names)
+	// The state's admin_account's rules (verify/state.go, lib/Groups.ps1's Test-WmAccountName): a letter or digit
+	// first, then up to 19 letters, digits, ., _ and -, not ending in a dot
+	accountName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$`)
+	// Windows' own accounts by their English names, which an employee's can't be. Their names are translated in other
+	// languages (Administrateur, Gość...): 31's jobs tell them by their RID on the computer, as provisioning does.
 	builtIn = []string{"administrator", "guest", "defaultaccount", "wdagutilityaccount", "system", "krbtgt"}
 	// What makers put where the serial number belongs (requirement 35's matching by serial ignores them)
 	placeholders = []string{"to be filled by o.e.m.", "default string", "system serial number", "none", "n/a", "0",
@@ -104,17 +108,23 @@ func Serial(s string) string {
 	return s
 }
 
-// CheckAccount checks a Windows account's name for an employee: the rules of a local account and of the state's
-// admin_account (lib/Groups.ps1), never a built-in one, nor the state's own admin_account (adminAccount, "" for
-// none), which provisioning would take over.
-func CheckAccount(name, adminAccount string) error {
-	if !accountName.MatchString(name) || strings.Trim(name, ".") == "" {
+// CheckAccount checks a Windows account's name for an employee: the rules of the state's admin_account
+// (lib/Groups.ps1), never a built-in one, nor an admin_account of the state (adminAccounts: the newest signed one's
+// and the next one's, "" for none), which provisioning would take over.
+func CheckAccount(name string, adminAccounts ...string) error {
+	if !validAccount(name) || slices.Contains(builtIn, strings.ToLower(name)) {
 		return bad("account")
 	}
-	if slices.Contains(builtIn, strings.ToLower(name)) || (adminAccount != "" && strings.EqualFold(name, adminAccount)) {
-		return bad("account")
+	for _, a := range adminAccounts {
+		if a != "" && strings.EqualFold(name, a) {
+			return bad("account")
+		}
 	}
 	return nil
+}
+
+func validAccount(name string) bool {
+	return accountName.MatchString(name) && !strings.HasSuffix(name, ".")
 }
 
 func text(v string, most int) (string, bool) {
@@ -148,7 +158,7 @@ func (e *Employee) Check() error {
 	if e.Email, ok = line(e.Email, 0, 254); !ok || (e.Email != "" && (!strings.Contains(e.Email[1:max(len(e.Email)-1, 1)], "@") || strings.ContainsAny(e.Email, " <>,;"))) {
 		return bad("email")
 	}
-	if e.Account = strings.TrimSpace(e.Account); e.Account != "" && !accountName.MatchString(e.Account) {
+	if e.Account = strings.TrimSpace(e.Account); e.Account != "" && !validAccount(e.Account) {
 		return bad("account")
 	}
 	if e.Notes, ok = text(e.Notes, 2000); !ok {
@@ -253,7 +263,7 @@ func SaveSite(ctx context.Context, s *store.Store, accountID, companyID string, 
 		}
 		return entry(ctx, tx, accountID, companyID, "site.set", map[string]any{"site": site.ID, "name": site.Name})
 	})
-	return site.ID, err
+	return site.ID, unique(err)
 }
 
 // RemoveSite removes a site no employee and no record names, as one of the company's administrators asks.
@@ -266,8 +276,9 @@ func RemoveSite(ctx context.Context, s *store.Store, accountID, companyID, id st
 			return err
 		}
 		var used bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE site_id = $1) OR EXISTS (SELECT 1 FROM records WHERE site_id = $1)`,
-			id).Scan(&used); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = $2 AND site_id = $1)
+		                            OR EXISTS (SELECT 1 FROM records WHERE company_id = $2 AND site_id = $1)`,
+			id, companyID).Scan(&used); err != nil {
 			return err
 		}
 		if used {
@@ -348,12 +359,15 @@ func EmployeeOf(ctx context.Context, s *store.Store, accountID, companyID, id st
 // SaveEmployee adds an employee (its ID "") or changes one, as one of the company's administrators asks; adminAccount
 // is the state's admin_account ("" for none), which an employee's account can't be. The audit entry names the fields
 // that changed, not their values. An employee who leaves (Left set) gives the equipment they hold back.
-func SaveEmployee(ctx context.Context, s *store.Store, accountID, companyID string, e Employee, adminAccount string, now time.Time) (string, error) {
+func SaveEmployee(ctx context.Context, s *store.Store, accountID, companyID string, e Employee, adminAccounts []string, now time.Time) (string, error) {
 	if err := e.Check(); err != nil {
 		return "", err
 	}
+	if e.Left != nil && e.Left.After(now) { // one who leaves later is set as left on the day
+		return "", bad("left")
+	}
 	if e.Account != "" {
-		if err := CheckAccount(e.Account, adminAccount); err != nil {
+		if err := CheckAccount(e.Account, adminAccounts...); err != nil {
 			return "", err
 		}
 	}
@@ -434,7 +448,7 @@ func SaveEmployee(ctx context.Context, s *store.Store, accountID, companyID stri
 		}
 		return entry(ctx, tx, accountID, companyID, "employee.set", map[string]any{"employee": e.ID, "changed": changed})
 	})
-	return e.ID, err
+	return e.ID, unique(err)
 }
 
 func employeeChanges(old, e Employee) []string {
@@ -581,7 +595,7 @@ func Save(ctx context.Context, s *store.Store, accountID, companyID string, rec 
 		}
 		if rec.EmployeeID != "" {
 			var left bool
-			if err := tx.QueryRow(ctx, `SELECT left_on IS NOT NULL FROM employees WHERE id = $1`, rec.EmployeeID).Scan(&left); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT left_on IS NOT NULL FROM employees WHERE id = $1 FOR SHARE`, rec.EmployeeID).Scan(&left); err != nil {
 				return err
 			}
 			if left {
@@ -598,12 +612,12 @@ func Save(ctx context.Context, s *store.Store, accountID, companyID string, rec 
 			} else if err != nil {
 				return err
 			}
-			rec.Serial, rec.Model = "", ""
+			rec.Serial, rec.Model = "", "" // the inventory's (a record kept keeps its own while it has none)
 			if serial != nil {
-				rec.Serial, _ = line(Serial(*serial), 0, 100)
+				rec.Serial = clip(Serial(*serial), 100)
 			}
 			if model != nil {
-				rec.Model, _ = line(*model, 0, 200)
+				rec.Model = clip(*model, 200)
 			}
 			var taken bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM records WHERE computer_id = $1 AND id::text <> $2)`,
@@ -645,6 +659,12 @@ func Save(ctx context.Context, s *store.Store, accountID, companyID string, rec 
 			if old.ComputerID != "" && rec.ComputerID == "" { // a record keeps its computer while it is enrolled
 				rec.ComputerID, rec.Serial, rec.Model = old.ComputerID, old.Serial, old.Model
 			}
+			if rec.ComputerID != "" && rec.Serial == "" { // no inventory yet: what it was known by stays
+				rec.Serial = old.Serial
+			}
+			if rec.ComputerID != "" && rec.Model == "" {
+				rec.Model = old.Model
+			}
 			oldHolder = old.EmployeeID
 			changed = recordChanges(old, rec)
 			if len(changed) == 0 {
@@ -674,7 +694,7 @@ func Save(ctx context.Context, s *store.Store, accountID, companyID string, rec 
 		}
 		return entry(ctx, tx, accountID, companyID, "record.set", map[string]any{"record": rec.ID, "computer": rec.ComputerID, "changed": changed})
 	})
-	return rec.ID, err
+	return rec.ID, unique(err)
 }
 
 func recordChanges(old, r Record) []string {
@@ -747,7 +767,7 @@ func HolderNames(ctx context.Context, s *store.Store, accountID, companyID strin
 		}
 	}
 	out := map[string]string{}
-	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { // the employees' table is the administrators' to read
 		if _, err := role(ctx, tx, accountID, companyID, false); err != nil {
 			return err
 		}
@@ -777,7 +797,7 @@ func AccountInUse(ctx context.Context, s *store.Store, accountID, companyID, nam
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = $1 AND account <> '' AND lower(account) = lower($2)
-		                         AND left_on IS NULL)`, companyID, name).Scan(&used)
+		                         AND (left_on IS NULL OR account_made))`, companyID, name).Scan(&used)
 	})
 	return used, err
 }
@@ -801,6 +821,33 @@ func sameCompany(ctx context.Context, tx pgx.Tx, companyID, id, table string) er
 	return nil
 }
 
+// clip is a value of a computer's own report as a column takes it: one line, at most most characters.
+func clip(v string, most int) string {
+	v = strings.Join(strings.Fields(strings.ToValidUTF8(strings.ReplaceAll(v, "\x00", ""), "")), " ")
+	if r := []rune(v); len(r) > most {
+		v = string(r[:most])
+	}
+	return v
+}
+
+// unique turns a unique index's refusal (another transaction took the name, the account or the computer between
+// the check and the write) into its error.
+func unique(err error) error {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) || pe.Code != "23505" {
+		return err
+	}
+	switch {
+	case strings.Contains(pe.ConstraintName, "sites"):
+		return ErrNameTaken
+	case strings.Contains(pe.ConstraintName, "employees"):
+		return ErrAccountTaken
+	case strings.Contains(pe.ConstraintName, "records"):
+		return ErrComputerTaken
+	}
+	return err
+}
+
 func sameDate(a, b *time.Time) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -819,7 +866,7 @@ func Date(v string) (*time.Time, error) {
 		return nil, nil
 	}
 	d, err := time.Parse(time.DateOnly, v)
-	if err != nil || d.Year() < 1990 || d.Year() > 2100 {
+	if err != nil || d.Year() < 1900 || d.Year() > 2100 {
 		return nil, errors.New("records: a date is YYYY-MM-DD")
 	}
 	return &d, nil

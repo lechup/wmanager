@@ -4,7 +4,7 @@
 <p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/records">{{t "records.title"}}</a></p>
 <h1>{{t "sites.title"}}</h1>
 <p class="muted">{{t "sites.intro"}}</p>
-{{if .Error}}<p class="error" role="alert">{{if eq .Error "records.bad"}}{{t "records.bad" (t "records.field.name")}}{{else}}{{t .Error}}{{end}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{if eq .Error "records.bad"}}{{t "records.bad" (t (print "records.field." .Field))}}{{else}}{{t .Error}}{{end}}</p>{{end}}
 {{if .Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
 {{range .Sites}}<form method="post" action="/c/{{$id}}/sites" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
 <input name="name" value="{{.Name}}" maxlength="100" required aria-label="{{t "sites.name"}}"> <input name="notes" value="{{.Notes}}" maxlength="2000" aria-label="{{t "records.notes"}}">

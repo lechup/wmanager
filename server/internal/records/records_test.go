@@ -103,7 +103,7 @@ func TestEdits(t *testing.T) {
 	}
 
 	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan Kowalski", Email: "jan@acme.example",
-		Account: "jkowalski", SiteID: site, Joined: day("2026-01-05")}, "wmadmin", now)
+		Account: "jkowalski", SiteID: site, Joined: day("2026-01-05")}, []string{"wmadmin"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,19 +111,20 @@ func TestEdits(t *testing.T) {
 	// employee who hasn't left
 	for _, e := range []records.Employee{{Name: "A", Account: "Administrator"}, {Name: "B", Account: "WMADMIN"},
 		{Name: "C", Account: "toolongaccountname_123"}, {Name: "D", Account: "a b"}, {Name: "", Account: "x"},
-		{Name: "E", Email: "not-an-address"}, {Name: "F", Joined: day("2026-02-01"), Left: day("2026-01-01")}} {
+		{Name: "E", Email: "not-an-address"}, {Name: "F", Joined: day("2026-02-01"), Left: day("2026-01-01")},
+		{Name: "G", Account: ".jan"}, {Name: "H", Account: "jan."}, {Name: "I", Account: "-jan"}, {Name: "J", Left: day("2027-01-31")}} {
 		var be *records.BadError
-		if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, "wmadmin", now); !errors.As(err, &be) {
+		if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, []string{"wmadmin"}, now); !errors.As(err, &be) {
 			t.Errorf("%+v: %v", e, err)
 		}
 	}
-	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan K.", Account: "JKOWALSKI"}, "", now); !errors.Is(err, records.ErrAccountTaken) {
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan K.", Account: "JKOWALSKI"}, nil, now); !errors.Is(err, records.ErrAccountTaken) {
 		t.Errorf("an account taken: %v", err)
 	}
-	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "X", SiteID: "00000000-0000-0000-0000-000000000000"}, "", now); !errors.Is(err, records.ErrNotFound) {
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "X", SiteID: "00000000-0000-0000-0000-000000000000"}, nil, now); !errors.Is(err, records.ErrNotFound) {
 		t.Errorf("another company's site: %v", err)
 	}
-	if _, err := records.SaveEmployee(ctx, f.s, f.person, f.acme, records.Employee{Name: "X"}, "", now); !errors.Is(err, records.ErrNotAdmin) {
+	if _, err := records.SaveEmployee(ctx, f.s, f.person, f.acme, records.Employee{Name: "X"}, nil, now); !errors.Is(err, records.ErrNotAdmin) {
 		t.Errorf("a person's employee: %v", err)
 	}
 
@@ -199,11 +200,11 @@ func TestHoldersAndRemoval(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t)
 	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan", Account: "jan"}, "", t0)
+	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan", Account: "jan"}, nil, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	anna, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Anna", Account: "anna"}, "", t0)
+	anna, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Anna", Account: "anna"}, nil, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,8 +224,8 @@ func TestHoldersAndRemoval(t *testing.T) {
 
 	// Anna leaves: the computer is no one's, her holding ended; her account isn't taken any more
 	e, _, _ := records.EmployeeOf(ctx, f.s, f.admin, f.acme, anna)
-	e.Left = day("2026-12-31")
-	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, "", t0.Add(48*time.Hour)); err != nil {
+	e.Left = day("2026-12-11")
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, t0.Add(48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	r, _, _ = records.Of(ctx, f.s, f.admin, f.acme, rec, "", nil)
@@ -239,7 +240,7 @@ func TestHoldersAndRemoval(t *testing.T) {
 	if _, held, _ := records.EmployeeOf(ctx, f.s, f.admin, f.acme, anna); len(held) != 1 || held[0].Until == nil {
 		t.Errorf("Anna's holdings: %+v", held)
 	}
-	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Anna Nowak", Account: "ANNA"}, "", t0); err != nil {
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Anna Nowak", Account: "ANNA"}, nil, t0); err != nil {
 		t.Errorf("a left employee's account again: %v", err)
 	}
 
@@ -266,7 +267,7 @@ func TestHoldersAndRemoval(t *testing.T) {
 	}
 	e, _, _ = records.EmployeeOf(ctx, f.s, f.admin, f.acme, jan)
 	e.Account = "jan2"
-	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, "", t0); !errors.Is(err, records.ErrAccountMade) {
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, t0); !errors.Is(err, records.ErrAccountMade) {
 		t.Errorf("renaming a made account: %v", err)
 	}
 	if err := records.RemoveEmployee(ctx, f.s, f.admin, f.acme, anna); err != nil {

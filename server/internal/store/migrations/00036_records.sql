@@ -1,8 +1,8 @@
 -- Hardware records, the employees and the sites (v1.3, requirement 35; docs/v1.3.md "35 Hardware records, the
--- employees and the sites"). Each company's own lists, kept by the server only: the company's members read them (the
--- server shows a person the records of their units' computers only, and the employees and sites to its
--- administrators), and only the server writes them, after its check that an administrator asked (in the company's
--- audit log as site.*, employee.* and record.*).
+-- employees and the sites"). Each company's own lists, kept by the server only: the company's members read the sites
+-- and records (the server shows a person the records of their units' computers only), its administrators the
+-- employees and who had what (personal data); only the server writes them, after its check that an administrator
+-- asked (in the company's audit log as site.*, employee.* and record.*).
 
 -- +goose Up
 CREATE TABLE sites (
@@ -20,7 +20,7 @@ CREATE TABLE employees (
     company_id    uuid NOT NULL REFERENCES companies ON DELETE CASCADE,
     name          text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
     email         text NOT NULL DEFAULT '' CHECK (length(email) <= 254),
-    account       text NOT NULL DEFAULT '' CHECK (account ~ '^[A-Za-z0-9._-]{0,20}$'),
+    account       text NOT NULL DEFAULT '' CHECK (account = '' OR (account ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$' AND account !~ '\.$')),
     account_made  boolean NOT NULL DEFAULT false,
     site_id       uuid REFERENCES sites ON DELETE SET NULL,
     panel_account uuid REFERENCES accounts ON DELETE SET NULL,
@@ -72,7 +72,7 @@ CREATE POLICY sites_read ON sites FOR SELECT TO wmanager_runtime USING (wm_membe
 CREATE POLICY sites_system ON sites TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE employees FORCE ROW LEVEL SECURITY;
-CREATE POLICY employees_read ON employees FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
+CREATE POLICY employees_read ON employees FOR SELECT TO wmanager_runtime USING (wm_admin(company_id));
 CREATE POLICY employees_system ON employees TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 ALTER TABLE records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE records FORCE ROW LEVEL SECURITY;
@@ -80,7 +80,7 @@ CREATE POLICY records_read ON records FOR SELECT TO wmanager_runtime USING (wm_m
 CREATE POLICY records_system ON records TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 ALTER TABLE record_holders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE record_holders FORCE ROW LEVEL SECURITY;
-CREATE POLICY record_holders_read ON record_holders FOR SELECT TO wmanager_runtime USING (wm_member(company_id));
+CREATE POLICY record_holders_read ON record_holders FOR SELECT TO wmanager_runtime USING (wm_admin(company_id));
 CREATE POLICY record_holders_system ON record_holders TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 GRANT SELECT, INSERT, UPDATE, DELETE ON sites, employees, records, record_holders TO wmanager_runtime;
 
