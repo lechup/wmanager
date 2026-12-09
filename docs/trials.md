@@ -2,8 +2,9 @@
 
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
-> and 28, [v2](v2.md#trials-first)) and of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
+> and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 33,
+> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -531,6 +532,100 @@ still open):
   patched may not happen, and RustDesk's engine wasn't put through the same cycles there. The engine is to be
   checked on a computer with a GPU before RustDesk's is dropped.
 
+## Trial 29: an employee's account without a password (v1.3)
+
+On the first test machine (Windows 11 Pro, a workgroup, its password policy as it comes), as SYSTEM, 2026-12-09:
+
+- **`New-LocalUser -NoPassword`** makes the account with an empty password that has expired and "password not
+  required" (`UserFlags` 0x800221): a sign-in with the empty password is told to change it (1907).
+- **"Password required" can't be set once the minimum length is above 0:** clearing the flag (ADSI's `UserFlags`, or
+  `net user /passwordreq:yes`) is refused ("the password doesn't meet the policy", 2245) while the empty password is
+  shorter. So the order is: the account, the flag cleared, then the minimum length raised (`net accounts /minpwlen:12`,
+  read back). With the length already raised, `net user <name> "" /add` makes no account at all.
+- **`net user` on such an account changed it:** after `net user /passwordreq:yes /logonpasswordchg:yes` and later
+  `net user /comment` calls, the account's expiry was gone and the empty password refused as a wrong one (1326):
+  the job uses `New-LocalUser`, ADSI and `Set-LocalUser` only. `net user /comment` writes another field than the
+  account's description that `Get-LocalUser` reads.
+- **The description holds 48 characters** (`Set-LocalUser` refuses 49): the mark `wmanager:e:` and 32 hex digits (43)
+  fits.
+- **At the console** (the sign-in screen asking for a name, `dontdisplaylastusername`): the account with the empty
+  password is told "the user's password must be changed before signing in"; an empty new password is refused ("it
+  doesn't meet the machine's requirements of length, complexity or history"), a 14-character one taken, then
+  Windows set the profile up and showed the desktop. An account still marked "password not required" had its empty
+  new password refused the same way: the minimum length alone keeps it from staying empty, and clearing the flag is
+  a second guard. The account's flags after: 0x201 (no longer expired), so the inventory tells an account that still
+  has to change its password by the expiry flag (`UserFlags` 0x800000).
+- **Off the console:** the empty password refused for a network sign-in (`LimitBlankPasswordUse` on as it comes).
+- **A full name with Polish letters** in a UTF-8 script without a BOM came out garbled ("DziewiÄ…ty"): Windows
+  PowerShell 5.1 reads such a file as the ANSI code page. The values reach the job's script as environment variables.
+
+## Trial 30: a leaver's profile copied (v1.3)
+
+On the same machine, the employee's account of trial 29 signed in once (its profile made by Windows), a plain file
+and one encrypted by EFS written in its session, a share on the machine itself (`\\127.0.0.1\leavers`, its own
+login with the right to change, as the company's would be), `robocopy` as SYSTEM after `net use` with that login:
+
+- **While the employee is signed in:** the registry's files (`ntuser.dat` and its logs) are refused, in use (error
+  32), the rest is copied: the job signs the account out first.
+- **Signed out, the account disabled:** a new profile holds 981 MB in 4621 files, most in `AppData\Local` (OneDrive's
+  program, installed for each user, and Edge's): 8.5 minutes on the loaded test host in backup mode (`/B`). The
+  restartable mode (`/ZB`) was much slower on the many small files, and a copy cut short goes on file by file
+  anyway: of a copy stopped before, 1794 files were skipped as there already.
+- **31 files failed:** the apps' aliases in `AppData\Local\Microsoft\WindowsApps` (error 1920), which no copy can
+  read: left out, with `AppData\Local\Temp` and OneDrive's program.
+- **The EFS file came out empty:** with `/EFSRAW` to the share, `robocopy` wrote it with 0 bytes and reported no
+  error (on the share's own NTFS, through SMB). Without it SYSTEM can't read such a file. The job leaves the encrypted
+  files out (`/XA:E`) and lists them in its output: they stay in the profile on the computer's disk.
+- **OneDrive's files kept only in the cloud** weren't tried: the test machine has no Microsoft account. They are left
+  out by their attribute (`/XA:O`) and stay in the company's Microsoft 365.
+
+## Trial 31: Defender's detections (v1.3)
+
+On the first test machine (Windows 11 Pro, Defender's real-time protection on, signatures 1.465.20.0), the EICAR test
+file written by PowerShell, 2026-12-09:
+
+- **1116** (detected) at once, in `Microsoft-Windows-Windows Defender/Operational`: the threat's name
+  (`Virus:DOS/EICAR_Test_File`) and id, its severity (id 5), category (id 42), the source (3, real-time protection),
+  the process, the user (`computer\account`), the path (`file:_C:\...`), the action (9, none yet), the signatures'
+  and engine's versions.
+- **1117** (action taken) 53 seconds later: action 2, quarantine, status 3; the file gone.
+- **The names are translated** (severity "Poważny", category "Wirus", action "Kwarantanna"): the agent sends the ids,
+  and the server names them.
+
+## Trial 32: deleting a company's logs in Loki (v1.3)
+
+Loki 3.3.2 with the kit's configuration, `deletion_mode: filter-and-delete` for every tenant and a runtime override
+for the audit heads' tenant (`deletion_mode: disabled`, `retention_period: 0s`), 2026-12-09:
+
+- **A company's tenant:** a delete request (`POST /loki/api/v1/delete` with the tenant's `X-Scope-OrgID`, a selector
+  and a time range) taken (204), `processed` once its cancel period (set to a minute for the trial) passed: the line
+  in the range gone, the newer one kept.
+- **The heads' tenant:** refused, 403 "deletion is not available for this tenant"; both its lines kept.
+- **A tenant's own retention** (`retention_period: 0s` for the heads' tenant, a day for the others in the trial):
+  not seen at work within 20 minutes, as Loki applies retention when it compacts an index it has uploaded; to be
+  watched in 26a's test over a day. Loki took the override (its deletion one worked from the same file).
+- **A query to the heads' tenant** logs Loki's warning "deletion is not available for this tenant" each time
+  (`GetCacheGenNumbers`), as Grafana's reading of the heads will: noise to leave be.
+
+## Trial 33: a Windows reset from a single job (v1.3)
+
+On the first test machine (Windows 11 Pro, device encryption still encrypting as it comes: XTS-AES 128, no
+protector), `MDM_RemoteWipe.doWipeMethod` through WMI as SYSTEM from a scheduled task, without a lost mark, 2026-12-09:
+
+- **It works:** the call returned 0 after 23 seconds; Windows restarted into "resetting this PC" (24 % after 8
+  minutes, 98 % after 32), installed itself again and showed the first screen of its setup (the country) about 50
+  minutes after the call, on the loaded host: faster than the protected wipe of trial 24, which cleans the drive.
+- **No question about the TPM** this time, unlike trial 24's protected wipe on a drive BitLocker protected.
+- **Windows' setup after it** asked for the country and the keyboard, looked for updates, then went to the sign-in
+  of an organisation's Windows Autopilot ("set up for work or school", with that organisation's page): the test
+  machine's hardware identity, QEMU's defaults, matched a registration of another organisation's. Nothing was typed
+  there. On a company's own computer that is what Autopilot does when the company registered it; one that isn't
+  asks as Windows' setup always does (Home for a Microsoft account, Pro offers a local one through its sign-in
+  options), and the person at the console makes the account and installs wmanager. The test machines are to get a
+  hardware identity of their own (SMBIOS serial and UUID, the network card's address) before the next reset.
+- **Not checked:** that the old recovery password opens nothing after the reset, as the drive had no protector to
+  begin with; and Windows Home, whose protected wipe trial 25 showed.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
@@ -545,4 +640,10 @@ still open):
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
   computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
   is to be checked on a computer with a GPU before RustDesk's engine is dropped.
+- **v1.3 (trials 29 to 33):** the design stands, with these changes made to it: an employee's account is made in the
+  order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
+  by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
+  Defender's events are sent by their ids. Left for later: Loki's own retention of the heads' tenant, watched over a
+  day in 26a's test; the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
+  Google Workspace with the maintainer's test tenants).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
