@@ -13,6 +13,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/statements"
 )
 
@@ -41,6 +42,13 @@ type ComputerPage struct {
 	Keys []ComputerKey
 	// Lost is its lost computer section (v1.2, requirement 30)
 	Lost LostPart
+	// Record is its hardware record (v1.3, requirement 35; nil for none), with its employee's and site's names, and
+	// whether the employee's Windows account isn't the last signed-in user
+	Record         *records.Record
+	RecordEmployee string
+	RecordSite     string
+	RecordDiffers  bool
+	IsAdmin        bool
 	// Events are its newest security events, Losses those not kept and stretches lost (v1.2, requirement 29)
 	Events   []events.Stored
 	Losses   []EventLoss
@@ -165,7 +173,7 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
 		return
 	}
-	p := ComputerPage{Company: c, Computer: list[i]}
+	p := ComputerPage{Company: c, Computer: list[i], IsAdmin: c.Role == "admin"}
 	if p.Alerts, _, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return pc == p.Computer.ID },
 		s.Auth.Now(), 0); err != nil {
 		s.internal(w, r, err)
@@ -214,6 +222,10 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		}
 	}
 	if p.Lost, err = s.lostPart(r, ses, c.ID, p.Computer, c.Role == "admin", report); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if err := s.computerRecord(r, ses, c, &p); err != nil {
 		s.internal(w, r, err)
 		return
 	}

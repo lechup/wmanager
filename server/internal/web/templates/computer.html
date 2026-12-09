@@ -6,6 +6,8 @@
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
 <h1>{{.Computer.Name}}</h1>
 <p class="muted">{{t "company.computerid"}} <code>{{.Computer.ID}}</code></p>
+{{with .Record}}<p>{{t "records.assigned"}} {{if $.Data.RecordEmployee}}<strong>{{$.Data.RecordEmployee}}</strong>{{else}}<span class="muted">{{t "records.nobody"}}</span>{{end}}{{if $.Data.RecordSite}} · {{t "records.site"}} {{$.Data.RecordSite}}{{end}}{{if .AssetTag}} · {{t "records.asset_tag"}} <code>{{.AssetTag}}</code>{{end}}{{if .WarrantyUntil}} · {{t "records.warranty"}} {{date .WarrantyUntil}}{{end}} · <a href="/c/{{$.Data.Company.ID}}/record?id={{.ID}}">{{t "records.open"}}</a></p>
+{{if $.Data.RecordDiffers}}<p class="muted">{{t "records.differs" .LastUser}}</p>{{end}}{{else}}{{if .IsAdmin}}<p><a href="/c/{{.Company.ID}}/record?computer={{.Computer.ID}}">{{t "records.add"}}</a></p>{{end}}{{end}}
 {{if .Alerts}}<h2>{{t "alerts.title"}}</h2>
 <ul>{{range .Alerts}}<li><span class="error">{{template "alert" .}}</span> <span class="muted">({{t "alerts.since"}} {{time .StartedAt}})</span></li>{{end}}</ul>
 <p><a href="/c/{{.Company.ID}}/alerts">{{t "alerts.all"}}</a></p>{{end}}

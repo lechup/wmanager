@@ -1,0 +1,19 @@
+{{define "title"}}{{t "employees.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$sites := .Sites}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a> · <a href="/c/{{$id}}/records">{{t "records.title"}}</a></p>
+<h1>{{t "employees.title"}}</h1>
+<p class="muted">{{t "employees.intro"}}</p>
+{{if eq .Saved "removed"}}<p class="ok" role="status">{{t "employees.removed"}}</p>{{end}}
+<p><a href="/c/{{$id}}/employee/new">{{t "employees.add"}}</a></p>
+{{if .Employees}}
+<table>
+<thead><tr><th>{{t "employees.name"}}</th><th>{{t "employees.account"}}</th><th>{{t "records.site"}}</th><th>{{t "employees.email"}}</th><th>{{t "employees.status"}}</th></tr></thead>
+<tbody>
+{{range .Employees}}<tr><td><a href="/c/{{$id}}/employee/{{.ID}}">{{.Name}}</a></td><td>{{if .Account}}<code>{{.Account}}</code>{{end}}</td><td>{{index $sites .SiteID}}</td><td>{{.Email}}</td>
+<td>{{if .Left}}<span class="muted">{{t "employees.left" (date .Left)}}</span>{{else}}{{t "employees.active"}}{{end}}</td></tr>{{end}}
+</tbody>
+</table>
+{{else}}<p class="muted">{{t "employees.none"}}</p>{{end}}
+{{end}}
+{{end}}
