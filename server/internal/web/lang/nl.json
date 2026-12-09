@@ -1166,5 +1166,22 @@
  "records.field.site": "de naam van de locatie (1 tot 100 tekens)",
  "records.field.match": "welk item het is (twee items passen, of een andere rij van het bestand past bij hetzelfde)",
  "records.import.toomany": "het bestand heeft meer dan 5000 rijen",
- "records.import.notfound": "iets wat ze noemt hoort niet meer bij het bedrijf (een account van het paneel dat geen lid meer is)"
+ "records.import.notfound": "iets wat ze noemt hoort niet meer bij het bedrijf (een account van het paneel dat geen lid meer is)",
+ "billing.title": "Facturering",
+ "billing.intro": "Wat de maand telt voor facturen: de computers die de server minstens één keer bereikten (ook later verwijderde), de ondertekende losse taken en hun uitvoeringen, de vooraf goedgekeurde acties die liepen. Geteld zoals het gebeurt, vijf jaar bewaard.",
+ "billing.ownerintro": "De tellingen van de maand van alle bedrijven, voor facturen. De getelde computers zien de bedrijven zelf.",
+ "billing.company": "Bedrijf",
+ "billing.computers": "Computers",
+ "billing.jobs": "Ondertekende losse taken",
+ "billing.runsok": "Geslaagde uitvoeringen",
+ "billing.runsfailed": "Mislukte of geweigerde uitvoeringen",
+ "billing.runsstopped": "Gestopte uitvoeringen",
+ "billing.actions": "Uitgevoerde vooraf goedgekeurde acties",
+ "billing.byaction": "Per actie",
+ "billing.none": "Niets geteld in deze maand.",
+ "billing.seen": "Computers geteld in %s",
+ "billing.first": "Eerste contact in de maand",
+ "billing.months": "Maanden",
+ "billing.short": "%d computers, %d taken, %d acties",
+ "billing.computerscsv": "De computers van elk bedrijf als CSV"
 }

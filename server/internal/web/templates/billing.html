@@ -1,0 +1,24 @@
+{{define "title"}}{{t "billing.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a></p>
+<h1>{{t "billing.title"}}: {{month .Month}}</h1>
+<p class="muted">{{t "billing.intro"}}</p>
+{{with .Line}}<table>
+<tbody>
+<tr><th>{{t "billing.computers"}}</th><td>{{.Get "computers"}}</td></tr>
+<tr><th>{{t "billing.jobs"}}</th><td>{{.Get "jobs"}}</td></tr>
+<tr><th>{{t "billing.runsok"}}</th><td>{{.Get "job_runs_ok"}}</td></tr>
+<tr><th>{{t "billing.runsfailed"}}</th><td>{{.Get "job_runs_failed"}}</td></tr>
+<tr><th>{{t "billing.runsstopped"}}</th><td>{{.Get "job_runs_stopped"}}</td></tr>
+<tr><th>{{t "billing.actions"}}</th><td>{{.ActionRuns}}{{$l := .}}{{range .Actions}} · {{.}}: {{$l.Get (print "action:" .)}}{{end}}</td></tr>
+</tbody>
+</table>{{else}}<p class="muted">{{t "billing.none"}}</p>{{end}}
+{{if .Computers}}<h2>{{t "billing.seen" (month .Month)}}</h2>
+<p><a href="/c/{{$id}}/billing.csv?month={{month .Month}}">{{t "records.export"}}</a></p>
+<table><thead><tr><th>{{t "company.computer"}}</th><th>{{t "billing.first"}}</th></tr></thead>
+<tbody>{{range .Computers}}<tr><td>{{.Name}} <code>{{slice .ID 0 8}}</code></td><td>{{time .First}}</td></tr>{{end}}</tbody></table>{{end}}
+{{if .Lines}}<h2>{{t "billing.months"}}</h2>
+<ul>{{range .Lines}}<li><a href="/c/{{$id}}/billing?month={{month .Month}}">{{month .Month}}</a>: {{t "billing.short" (.Get "computers") (.Get "jobs") .ActionRuns}}</li>{{end}}</ul>{{end}}
+{{end}}
+{{end}}

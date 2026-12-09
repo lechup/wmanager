@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
 )
@@ -50,10 +51,13 @@ func addStops(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Stop,
 	                           ON CONFLICT DO NOTHING`, companyID, st.Job, hash[:], st.Computers); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'stopped', ended_at = now(), reason = 'stopped before it started'
-	                        WHERE company_id = $1 AND job = $2 AND computer_id = ANY($3) AND status = 'waiting'`,
+	tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'stopped', ended_at = now(), reason = 'stopped before it started'
+	                          WHERE company_id = $1 AND job = $2 AND computer_id = ANY($3) AND status = 'waiting'`,
 		companyID, st.Job, st.Computers)
-	return err
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return billing.CountNow(ctx, tx, companyID, billing.JobRunsStopped, int(tag.RowsAffected())) // v1.3, requirement 36
 }
 
 // WaitingStops are the signed stops naming the computer, after the one it was handed last (after: its seq), of jobs
@@ -134,13 +138,13 @@ func WaitingJobs(ctx context.Context, s *store.Store, companyID, computerID stri
 }
 
 // RunKind is the kind of run a computer tells of: a signed job's, or an action's approved in advance.
-type RunKind struct{ table, key, lost string }
+type RunKind struct{ table, key, lost, name string }
 
 // The kinds of runs: their table, the column of their id, and which of them a computer marked lost may start ($2 is
 // the computer: v1.2, requirement 30).
 var (
-	JobRuns    = RunKind{"job_runs", "job", "false"}
-	ActionRuns = RunKind{"action_runs", "id", "action = '" + LostAction + "'"}
+	JobRuns    = RunKind{"job_runs", "job", "false", "''"}
+	ActionRuns = RunKind{"action_runs", "id", "action = '" + LostAction + "'", "action"}
 )
 
 // LostAction is the only action approved in advance a computer marked lost runs: isolation (decided 2026-12-05).
@@ -148,7 +152,7 @@ const LostAction = "isolate"
 
 // q is a query on the kind's table and id (written {runs}, {key} and {may_lost}: never anything a request gives).
 func (k RunKind) q(sql string) string {
-	return strings.NewReplacer("{runs}", k.table, "{key}", k.key, "{may_lost}", k.lost).Replace(sql)
+	return strings.NewReplacer("{runs}", k.table, "{key}", k.key, "{may_lost}", k.lost, "{name}", k.name).Replace(sql)
 }
 
 // StartRun is the computer telling it starts the job's run.
@@ -230,9 +234,34 @@ func (k RunKind) End(ctx context.Context, s *store.Store, companyID, computerID,
 		reason = reason[:2000]
 	}
 	reason = strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", ""), "?")
-	return runUpdate(ctx, s, k.q(`UPDATE {runs} SET status = $4, exit_code = $5, took_ms = $6, reason = $7, ended_at = $8
-	                               WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status IN ('waiting', 'running')`),
-		companyID, computerID, job, e.Status, e.ExitCode, e.TookMs, reason, now)
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var name string
+		err := tx.QueryRow(ctx, k.q(`UPDATE {runs} SET status = $4, exit_code = $5, took_ms = $6, reason = $7, ended_at = $8
+		                             WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status IN ('waiting', 'running')
+		                             RETURNING {name}`),
+			companyID, computerID, job, e.Status, e.ExitCode, e.TookMs, reason, now).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoRun
+		} else if err != nil {
+			return err
+		}
+		// Counted for billing (v1.3, requirement 36): a job's runs by how they ended, the actions that ran
+		kind := ""
+		switch {
+		case k == ActionRuns && (e.Status == RunDone || e.Status == RunFailed):
+			kind = billing.ActionPrefix + name
+		case k == JobRuns && e.Status == RunDone:
+			kind = billing.JobRunsOK
+		case k == JobRuns && (e.Status == RunFailed || e.Status == RunRefused):
+			kind = billing.JobRunsFailed
+		case k == JobRuns && e.Status == RunStopped:
+			kind = billing.JobRunsStopped
+		}
+		if kind == "" {
+			return nil
+		}
+		return billing.Count(ctx, tx, companyID, kind, 1, now)
+	})
 }
 
 func runUpdate(ctx context.Context, s *store.Store, sql string, args ...any) error {

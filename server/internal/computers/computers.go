@@ -25,6 +25,7 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/internal/certtag"
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -411,12 +412,18 @@ func SetTakesMarks(ctx context.Context, s *store.Store, id string, takes bool) e
 // ContactEvery is how often a computer's last contact is written down: not at each request.
 const ContactEvery = time.Minute
 
-// Contact writes down a computer's last contact and address, when the one kept is older than ContactEvery.
+// Contact writes down a computer's last contact and address, when the one kept is older than ContactEvery; and its
+// first contact in a month counts it in that month's billing (v1.3, requirement 36).
 func Contact(ctx context.Context, s *store.Store, id, addr string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE computers SET last_contact = $2, last_address = $3
-		                        WHERE id = $1 AND (last_contact IS NULL OR last_contact < $4)`, id, now, addr, now.Add(-ContactEvery))
-		return err
+		// Also a first contact in a new month, however soon after the last: it counts the computer in that month
+		tag, err := tx.Exec(ctx, `UPDATE computers SET last_contact = $2, last_address = $3
+		                          WHERE id = $1 AND (last_contact IS NULL OR last_contact < $4 OR seen_month IS DISTINCT FROM $5)`,
+			id, now, addr, now.Add(-ContactEvery), billing.Month(now))
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return billing.Seen(ctx, tx, id, now)
 	})
 }
 

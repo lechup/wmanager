@@ -1166,5 +1166,22 @@
  "records.field.site": "nazwa lokalizacji (od 1 do 100 znaków)",
  "records.field.match": "którego wpisu dotyczy (pasują do niego dwa wpisy albo ten sam wpis pasuje do innego wiersza pliku)",
  "records.import.toomany": "plik ma więcej niż 5000 wierszy",
- "records.import.notfound": "coś, co wskazuje, nie należy już do firmy (konto panelu, które nie jest już członkiem)"
+ "records.import.notfound": "coś, co wskazuje, nie należy już do firmy (konto panelu, które nie jest już członkiem)",
+ "billing.title": "Rozliczenia",
+ "billing.intro": "Co miesiąc liczy do faktur: komputery, które choć raz połączyły się z serwerem (także później usunięte), podpisane zadania jednorazowe i ich przebiegi, akcje zatwierdzone z góry, które się wykonały. Liczone na bieżąco, trzymane pięć lat.",
+ "billing.ownerintro": "Liczby wszystkich firm za miesiąc, do faktur. Policzone komputery widzą same firmy.",
+ "billing.company": "Firma",
+ "billing.computers": "Komputery",
+ "billing.jobs": "Podpisane zadania jednorazowe",
+ "billing.runsok": "Udane przebiegi zadań",
+ "billing.runsfailed": "Przebiegi nieudane lub odrzucone",
+ "billing.runsstopped": "Zatrzymane przebiegi zadań",
+ "billing.actions": "Wykonane akcje zatwierdzone z góry",
+ "billing.byaction": "Według akcji",
+ "billing.none": "W tym miesiącu nic nie policzono.",
+ "billing.seen": "Komputery policzone w %s",
+ "billing.first": "Pierwszy kontakt w miesiącu",
+ "billing.months": "Miesiące",
+ "billing.short": "%d komputerów, %d zadań, %d akcji",
+ "billing.computerscsv": "Komputery każdej firmy jako CSV"
 }

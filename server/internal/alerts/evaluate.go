@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/inventory"
@@ -223,6 +224,9 @@ func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 	var pruned error
 	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := billing.Prune(ctx, tx, now); err != nil { // the billing's counts past theirs (v1.3, requirement 36)
 			return err
 		}
 		return events.Prune(ctx, tx, now)

@@ -1166,5 +1166,22 @@
  "records.field.site": "numele locației (între 1 și 100 de caractere)",
  "records.field.match": "despre ce înregistrare este vorba (se potrivesc două, sau alt rând al fișierului se potrivește aceleiași)",
  "records.import.toomany": "fișierul are mai mult de 5000 de rânduri",
- "records.import.notfound": "ceva ce numește nu mai aparține companiei (un cont al panoului care nu mai este membru)"
+ "records.import.notfound": "ceva ce numește nu mai aparține companiei (un cont al panoului care nu mai este membru)",
+ "billing.title": "Facturare",
+ "billing.intro": "Ce numără luna pentru facturare: calculatoarele care au contactat serverul cel puțin o dată (și cele șterse ulterior), sarcinile unice semnate și rulările lor, acțiunile aprobate în avans care au rulat. Numărat pe loc, păstrat cinci ani.",
+ "billing.ownerintro": "Numerele tuturor companiilor pe lună, pentru facturare. Calculatoarele numărate le văd companiile înseși.",
+ "billing.company": "Companie",
+ "billing.computers": "Calculatoare",
+ "billing.jobs": "Sarcini unice semnate",
+ "billing.runsok": "Rulări reușite",
+ "billing.runsfailed": "Rulări eșuate sau refuzate",
+ "billing.runsstopped": "Rulări oprite",
+ "billing.actions": "Acțiuni aprobate în avans rulate",
+ "billing.byaction": "Pe acțiune",
+ "billing.none": "Nimic numărat în această lună.",
+ "billing.seen": "Calculatoare numărate în %s",
+ "billing.first": "Primul contact din lună",
+ "billing.months": "Luni",
+ "billing.short": "%d calculatoare, %d sarcini, %d acțiuni",
+ "billing.computerscsv": "Calculatoarele fiecărei companii în CSV"
 }

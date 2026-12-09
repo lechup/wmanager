@@ -1166,5 +1166,22 @@
  "records.field.site": "o nome do local (de 1 a 100 caracteres)",
  "records.field.match": "de que registo se trata (correspondem dois, ou outra linha do ficheiro corresponde ao mesmo)",
  "records.import.toomany": "o ficheiro tem mais de 5000 linhas",
- "records.import.notfound": "algo que indica já não é da empresa (uma conta do painel que já não é membro)"
+ "records.import.notfound": "algo que indica já não é da empresa (uma conta do painel que já não é membro)",
+ "billing.title": "Faturação",
+ "billing.intro": "O que o mês conta para faturação: os computadores que chegaram ao servidor pelo menos uma vez (também os removidos depois), as tarefas únicas assinadas e as suas execuções, as ações aprovadas antecipadamente que correram. Contado à medida que acontece, guardado cinco anos.",
+ "billing.ownerintro": "As contagens do mês de todas as empresas, para faturação. Os computadores contados são vistos pelas próprias empresas.",
+ "billing.company": "Empresa",
+ "billing.computers": "Computadores",
+ "billing.jobs": "Tarefas únicas assinadas",
+ "billing.runsok": "Execuções bem-sucedidas",
+ "billing.runsfailed": "Execuções falhadas ou recusadas",
+ "billing.runsstopped": "Execuções paradas",
+ "billing.actions": "Ações aprovadas antecipadamente executadas",
+ "billing.byaction": "Por ação",
+ "billing.none": "Nada foi contado neste mês.",
+ "billing.seen": "Computadores contados em %s",
+ "billing.first": "Primeiro contacto no mês",
+ "billing.months": "Meses",
+ "billing.short": "%d computadores, %d tarefas, %d ações",
+ "billing.computerscsv": "Os computadores de cada empresa em CSV"
 }

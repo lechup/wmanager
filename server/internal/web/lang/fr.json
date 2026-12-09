@@ -1166,5 +1166,22 @@
  "records.field.site": "le nom du site (1 à 100 caractères)",
  "records.field.match": "de quelle fiche il s'agit (deux fiches correspondent, ou une autre ligne du fichier correspond à la même)",
  "records.import.toomany": "le fichier a plus de 5000 lignes",
- "records.import.notfound": "quelque chose qu'elle nomme n'appartient plus à l'entreprise (un compte du panneau qui n'est plus membre)"
+ "records.import.notfound": "quelque chose qu'elle nomme n'appartient plus à l'entreprise (un compte du panneau qui n'est plus membre)",
+ "billing.title": "Facturation",
+ "billing.intro": "Ce que le mois compte pour la facturation : les ordinateurs qui ont joint le serveur au moins une fois (y compris ceux retirés ensuite), les tâches uniques signées et leurs exécutions, les actions approuvées d'avance qui ont tourné. Compté au fil de l'eau, gardé cinq ans.",
+ "billing.ownerintro": "Les chiffres du mois de toutes les entreprises, pour la facturation. Les ordinateurs comptés sont visibles par les entreprises.",
+ "billing.company": "Entreprise",
+ "billing.computers": "Ordinateurs",
+ "billing.jobs": "Tâches uniques signées",
+ "billing.runsok": "Exécutions réussies",
+ "billing.runsfailed": "Exécutions échouées ou refusées",
+ "billing.runsstopped": "Exécutions arrêtées",
+ "billing.actions": "Actions approuvées d'avance exécutées",
+ "billing.byaction": "Par action",
+ "billing.none": "Rien n'a été compté ce mois-ci.",
+ "billing.seen": "Ordinateurs comptés en %s",
+ "billing.first": "Premier contact du mois",
+ "billing.months": "Mois",
+ "billing.short": "%d ordinateurs, %d tâches, %d actions",
+ "billing.computerscsv": "Les ordinateurs de chaque entreprise en CSV"
 }
