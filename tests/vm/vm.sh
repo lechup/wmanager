@@ -400,8 +400,8 @@ cmd_screenshot() {
 cmd_keys() {
     vm_conf "$1"
     running || die "machine $1 is not running"
+    local vm=$1 presses=() arg i out
     shift
-    local presses=() arg i out
     for arg in "$@"; do
         if [[ $arg =~ ^[0-9]{2,}$ ]]; then
             for ((i = 0; i < ${#arg}; i++)); do
@@ -413,8 +413,8 @@ cmd_keys() {
         presses+=("{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"$arg\"}]}}" sleep:0.1)
     done
     # A machine that powered off meanwhile, or a key QEMU refuses, fails (its answer not printed: digits typed)
-    out=$(qmp "${presses[@]}" 2>/dev/null) || die "machine $1: the keys weren't sent (it stopped?)"
-    if grep -q '"error"' <<<"$out"; then die "machine $1: QEMU refused a key"; fi
+    out=$(qmp "${presses[@]}" 2>/dev/null) || die "machine $vm: the keys weren't sent (it stopped?)"
+    if grep -q '"error"' <<<"$out"; then die "machine $vm: QEMU refused a key"; fi
 }
 
 cmd_snapshot() {
