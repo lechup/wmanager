@@ -51,10 +51,13 @@ func addStops(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Stop,
 	                           ON CONFLICT DO NOTHING`, companyID, st.Job, hash[:], st.Computers); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'stopped', ended_at = now(), reason = 'stopped before it started'
-	                        WHERE company_id = $1 AND job = $2 AND computer_id = ANY($3) AND status = 'waiting'`,
+	tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'stopped', ended_at = now(), reason = 'stopped before it started'
+	                          WHERE company_id = $1 AND job = $2 AND computer_id = ANY($3) AND status = 'waiting'`,
 		companyID, st.Job, st.Computers)
-	return err
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return billing.CountNow(ctx, tx, companyID, billing.JobRunsStopped, int(tag.RowsAffected())) // v1.3, requirement 36
 }
 
 // WaitingStops are the signed stops naming the computer, after the one it was handed last (after: its seq), of jobs

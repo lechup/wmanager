@@ -117,3 +117,49 @@ func TestBilling(t *testing.T) {
 		t.Errorf("after five years: %+v", lines)
 	}
 }
+
+// A first contact in a new month counts however soon after the last one; CountNow counts in the database's month;
+// the owner gets every company's computers of a month.
+func TestBillingEdges(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, owner string
+	pc := strings.Repeat("c", 64)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash, is_owner) VALUES ('owner@example.com', 'x', true) RETURNING id`).Scan(&owner)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC')`, pc, acme)
+	nov := time.Date(2026, 11, 30, 23, 59, 30, 0, time.UTC)
+	for _, at := range []time.Time{nov, nov.Add(40 * time.Second), nov.Add(55 * time.Second)} {
+		if err := computers.Contact(ctx, s, pc, "203.0.113.5", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []time.Time{nov, nov.Add(time.Minute)} {
+		pcs, err := billing.AllComputers(ctx, s, owner, m)
+		if err != nil || len(pcs) != 1 || pcs[0].Company != "Acme" || pcs[0].Name != "PC" {
+			t.Errorf("%s: %+v %v", billing.Month(m).Format("2006-01"), pcs, err)
+		}
+	}
+	// CountNow counts in the database's month (statements' stops of runs on the server, and jobs taken)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return billing.CountNow(ctx, tx, acme, billing.JobRunsStopped, 1)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := billing.All(ctx, s, owner, time.Now())
+	if err != nil || len(lines) != 1 || lines[0].Get(billing.JobRunsStopped) != 1 {
+		t.Errorf("stopped: %+v %v", lines, err)
+	}
+}

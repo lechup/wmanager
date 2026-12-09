@@ -1182,5 +1182,6 @@
  "billing.seen": "Komputery policzone w %s",
  "billing.first": "Pierwszy kontakt w miesiącu",
  "billing.months": "Miesiące",
- "billing.short": "%d komputerów, %d zadań, %d akcji"
+ "billing.short": "%d komputerów, %d zadań, %d akcji",
+ "billing.computerscsv": "Komputery każdej firmy jako CSV"
 }

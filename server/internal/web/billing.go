@@ -115,3 +115,20 @@ func (s *Server) adminBillingCSV(w http.ResponseWriter, r *http.Request, ses aut
 	}
 	csvSend(w, "billing-"+month.Format("2006-01")+".csv", csvWrite(rows))
 }
+
+// adminBillingComputers is every company's computers counted in a month: a line each, with its company's name.
+func (s *Server) adminBillingComputers(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	month := s.monthOf(r)
+	pcs, err := billing.AllComputers(r.Context(), s.Store, ses.AccountID, month)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	lang := s.language(w, r)
+	rows := [][]string{{translate(lang, "billing.company"), translate(lang, "company.computer"), translate(lang, "company.computerid"),
+		translate(lang, "billing.first")}}
+	for _, pc := range pcs {
+		rows = append(rows, []string{pc.Company, pc.Name, pc.ID, pc.First.UTC().Format("2006-01-02 15:04 UTC")})
+	}
+	csvSend(w, "billing-"+month.Format("2006-01")+"-computers.csv", csvWrite(rows))
+}

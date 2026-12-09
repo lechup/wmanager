@@ -1182,5 +1182,6 @@
  "billing.seen": "Computers geteld in %s",
  "billing.first": "Eerste contact in de maand",
  "billing.months": "Maanden",
- "billing.short": "%d computers, %d taken, %d acties"
+ "billing.short": "%d computers, %d taken, %d acties",
+ "billing.computerscsv": "De computers van elk bedrijf als CSV"
 }

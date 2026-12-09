@@ -302,6 +302,9 @@ func TestBillingPages(t *testing.T) {
 	if code, body := owner.get("/admin/billing.csv?month=" + month); code != http.StatusOK || !strings.Contains(body, "Acme,1,0,0,0,0,0,") {
 		t.Errorf("the owner's file: %d %s", code, body)
 	}
+	if code, body := owner.get("/admin/billing-computers.csv?month=" + month); code != http.StatusOK || !strings.Contains(body, "Acme,OFFICE-01,"+pc) {
+		t.Errorf("the owner's computers: %d %s", code, body)
+	}
 	if code, _ := person.get("/admin/billing"); code != http.StatusNotFound {
 		t.Errorf("a person's owner billing: %d", code)
 	}

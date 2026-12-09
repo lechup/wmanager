@@ -288,6 +288,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin", s.owner(s.admin))
 	mux.HandleFunc("GET /admin/billing", s.owner(s.adminBillingPage))
 	mux.HandleFunc("GET /admin/billing.csv", s.owner(s.adminBillingCSV))
+	mux.HandleFunc("GET /admin/billing-computers.csv", s.owner(s.adminBillingComputers))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))

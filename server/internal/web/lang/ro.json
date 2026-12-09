@@ -1182,5 +1182,6 @@
  "billing.seen": "Calculatoare numărate în %s",
  "billing.first": "Primul contact din lună",
  "billing.months": "Luni",
- "billing.short": "%d calculatoare, %d sarcini, %d acțiuni"
+ "billing.short": "%d calculatoare, %d sarcini, %d acțiuni",
+ "billing.computerscsv": "Calculatoarele fiecărei companii în CSV"
 }

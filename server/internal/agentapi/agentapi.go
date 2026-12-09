@@ -23,6 +23,7 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
@@ -335,7 +336,7 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
 		}
-		if now.Sub(c.LastContact) >= computers.ContactEvery {
+		if now.Sub(c.LastContact) >= computers.ContactEvery || !billing.Month(now).Equal(billing.Month(c.LastContact)) { // a new month counts
 			if err := computers.Contact(r.Context(), a.Store, c.ID, a.addr(r), now); err != nil {
 				a.Log.Error("agent api: last contact", "err", err)
 			}

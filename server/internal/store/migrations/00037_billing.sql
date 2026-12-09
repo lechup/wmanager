@@ -16,6 +16,7 @@ CREATE TABLE billing_computers (
     first_at      timestamptz NOT NULL,
     PRIMARY KEY (company_id, month, computer_id)
 );
+CREATE INDEX billing_computers_month ON billing_computers (month);
 
 -- kind: computers (seen in the month), jobs (single jobs signed), job_runs_ok, job_runs_failed (failed or refused),
 -- job_runs_stopped, and action:<name> (the actions approved in advance that ran, done or failed)

@@ -298,9 +298,11 @@ which retention deletes, per company and month (UTC):
 
 A company's administrators see its months on its page "Billing", with the computers counted in each, and download a
 month's computers as CSV. The owner of the server sees every company's counts of a month on the owner's page, and
-downloads them as CSV (a line per company); not the computers, which are the companies' data (my call, as the owner
-sees no company's data). The counts are kept five years and stay after a company's removal, with its name; the
-computers' names go with the company.
+downloads them as CSV (a line per company) and the computers of each (as the design says, docs/v1.3.md: their names
+are the companies' data, which the owner sees here only, for invoices). A computer enrolled again (a new key, a new
+id) counts again in that month. The counts are kept five years and stay after a company's removal, with its name; the
+computers' names go with the company. A run counts by how it ended: on the computer, or stopped on the server before
+it started.
 
 ## Alerts
 

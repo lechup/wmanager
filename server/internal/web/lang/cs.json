@@ -1182,5 +1182,6 @@
  "billing.seen": "Počítače započítané v %s",
  "billing.first": "První kontakt v měsíci",
  "billing.months": "Měsíce",
- "billing.short": "%d počítačů, %d úloh, %d akcí"
+ "billing.short": "%d počítačů, %d úloh, %d akcí",
+ "billing.computerscsv": "Počítače každé firmy jako CSV"
 }

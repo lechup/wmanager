@@ -1182,5 +1182,6 @@
  "billing.seen": "Equipos contados en %s",
  "billing.first": "Primer contacto del mes",
  "billing.months": "Meses",
- "billing.short": "%d equipos, %d trabajos, %d acciones"
+ "billing.short": "%d equipos, %d trabajos, %d acciones",
+ "billing.computerscsv": "Los equipos de cada empresa en CSV"
 }

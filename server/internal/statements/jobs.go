@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -102,7 +101,7 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 		if err := addRuns(ctx, tx, companyID, j); err != nil {
 			return "", nil, err
 		}
-		if err := billing.Count(ctx, tx, companyID, billing.Jobs, 1, time.Now()); err != nil { // v1.3, requirement 36
+		if err := billing.CountNow(ctx, tx, companyID, billing.Jobs, 1); err != nil { // v1.3, requirement 36
 			return "", nil, err
 		}
 		return j.ID, map[string]any{"job": j.ID, "computers": len(j.Computers), "run_as": j.RunAs, "expires": j.Expires}, nil
