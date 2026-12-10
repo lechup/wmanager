@@ -626,7 +626,22 @@ protector), `MDM_RemoteWipe.doWipeMethod` through WMI as SYSTEM from a scheduled
 - **Not checked:** that the old recovery password opens nothing after the reset, as the drive had no protector to
   begin with; and Windows Home, whose protected wipe trial 25 showed.
 
-## What the trials decide
+## Trial 34: Loki's retention and the audit heads (v1.3, 26a)
+
+The kit's Loki of 26a (3.3.2: `loki.yaml` with `deletion_mode: filter-and-delete`, `loki-overrides.yaml` for the
+heads' tenant, `-config.expand-env` with `WMANAGER_LOKI_KEEP=1d`), its compactor's and ingester's intervals shortened
+to minutes so as not to wait hours, 2026-12-10. Lines 3 days and 2 hours old, pushed into three tenants and flushed:
+
+- **Loki's own retention** (a day) deleted the 3-day line of a tenant without requests about 32 minutes after the
+  push, and kept its 2-hour line: lines older than the period are deleted by Loki whatever their day's index, so
+  waiting a day wasn't needed.
+- **The heads' tenant** (`retention_period: 0s`, `deletion_mode: disabled`) kept its 3-day lines, of both pushes, through
+  the 53 minutes watched, after the retention had deleted the other tenant's line too; its delete request was refused, 403 "deletion is not available for this tenant".
+- **A company's delete request** as the server makes it (`{computer=~".+"}`, from 5 days ago to 3 hours ago) was taken
+  (204) and hid its old line from queries at once, its 2-hour line kept; `processed` once the cancel period passed.
+- **A request starting at the epoch's first seconds** (`start=1`) is refused as no time at all (400): the kit's CI
+  check of the heads' refusal had passed on that 400; it now asks for a real range and wants the 403.
+
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
 - **The computer's key in the TPM**, for SYSTEM, through NCrypt: the plan stays; the software provider is the
@@ -643,7 +658,7 @@ protector), `MDM_RemoteWipe.doWipeMethod` through WMI as SYSTEM from a scheduled
 - **v1.3 (trials 29 to 33):** the design stands, with these changes made to it: an employee's account is made in the
   order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
   by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
-  Defender's events are sent by their ids. Left for later: Loki's own retention of the heads' tenant, watched over a
-  day in 26a's test; the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
+  Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). Left for
+  later: the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
   Google Workspace with the maintainer's test tenants).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
