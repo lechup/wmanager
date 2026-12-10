@@ -76,6 +76,41 @@ func Push(ctx context.Context, c *http.Client, t Target, body []byte) error {
 	return fmt.Errorf("Loki answered %s", resp.Status)
 }
 
+// Lines is the selector of every line the server gives a tenant: each has its computer's label.
+const Lines = `{computer=~".+"}`
+
+// Delete asks Loki to delete a tenant's lines of the selector between start and end (v1.3, requirement 26a): Loki
+// takes the request (204) and carries it out after its cancel period. The kit's Loki takes deletions but in the audit
+// heads' tenant (a runtime override of its own: 403).
+func Delete(ctx context.Context, c *http.Client, t Target, selector string, start, end time.Time) error {
+	if c == nil {
+		c = http.DefaultClient
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	q := url.Values{"query": {selector}, "start": {strconv.FormatInt(start.Unix(), 10)}, "end": {strconv.FormatInt(end.Unix(), 10)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(t.URL, "/")+"/loki/api/v1/delete?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	if t.Tenant != "" {
+		req.Header.Set("X-Scope-OrgID", t.Tenant)
+	}
+	if t.User != "" || t.Token != "" {
+		req.SetBasicAuth(t.User, t.Token)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	why, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	resp.Body.Close()
+	if resp.StatusCode/100 == 2 {
+		return nil
+	}
+	return fmt.Errorf("Loki answered %s: %s", resp.Status, strings.ToValidUTF8(strings.TrimSpace(string(why)), "?"))
+}
+
 // TargetOf is where the company's computers' logs go: its own Loki when it has one, else the server's (server, ""
 // for none) in the company's tenant; false for nowhere.
 func TargetOf(ctx context.Context, s *store.Store, companyID, server string) (Target, bool, error) {

@@ -1,0 +1,26 @@
+{{define "title"}}{{t "retention.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$p := .}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a></p>
+<h1>{{t "retention.title"}}</h1>
+<p class="muted">{{t "retention.intro"}}</p>
+{{if .Saved}}<p class="ok" role="status">{{t "retention.saved"}}</p>{{end}}
+{{if .Bad}}<p class="error" role="alert">{{t "retention.bad" (t (print "retention.k." .Bad))}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/retention">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <table>
+    <thead><tr><th>{{t "retention.data"}}</th><th>{{t "retention.period"}}</th><th>{{t "retention.default"}}</th><th>{{t "retention.allowed"}}</th></tr></thead>
+    <tbody>{{range .Settings.Periods}}<tr><td>{{t (print "retention.k." .Kind)}}</td>
+    {{if and (eq .Kind "loki") $p.Settings.OwnLoki}}<td colspan="3" class="muted">{{t "retention.ownloki"}}</td>
+    {{else}}<td><input type="number" name="{{.Kind}}" min="{{.Least}}" max="{{.Most}}" value="{{index $p.Values .Kind}}" required aria-label="{{t (print "retention.k." .Kind)}}"{{if eq $p.Bad .Kind}} aria-invalid="true"{{end}}></td>
+    <td>{{.Default}}</td><td>{{.Least}}–{{.Most}}</td>{{end}}</tr>{{end}}</tbody>
+  </table>
+  <p><button>{{t "retention.save"}}</button></p>
+</form>
+<p class="muted">{{t "retention.audit"}} {{t "retention.billing" .Settings.BillingYears}}</p>
+<p class="muted">{{t "retention.backups"}}</p>
+{{with .Settings.RanAt}}<p class="muted">{{t "retention.ran" (timep .)}}</p>{{end}}
+{{with .Settings.LokiAt}}<p class="muted">{{t "retention.lokiasked" (timep .)}}</p>{{end}}
+{{with .Settings.LokiError}}<p class="error">{{t "retention.lokierror" .}}</p>{{end}}
+{{end}}
+{{end}}

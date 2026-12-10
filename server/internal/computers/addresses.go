@@ -7,16 +7,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
 // Where a lost computer is (v1.2, requirement 30; decided 2026-12-05, docs/v1.2.md "30 A lost computer"): the public
 // address it contacts the server from while it is marked lost, which the server sees anyway, each change of address
 // with its first and last time. Nothing else is collected. Only the company's administrators see them; they are kept
-// until AddressKeep after the computer's found or its removal. Behind a proxy the address is the proxy's.
-
-// AddressKeep is how long a lost computer's addresses are kept after its found or its removal.
-const AddressKeep = 90 * 24 * time.Hour
+// the company's period after the computer's found or its removal (retention.Addresses: 90 days by default; deleted by
+// retention.Keeper). Behind a proxy the address is the proxy's.
 
 // AddressEvery is how often the last time of an address a lost computer keeps contacting from is written.
 const AddressEvery = time.Minute
@@ -32,7 +31,7 @@ type Address struct {
 }
 
 // NoteAddress keeps the address a computer marked lost contacts the server from: a change of address (or a first one)
-// is a new row, the same one its last time (at most every AddressEvery). The rows past AddressKeep are removed. It
+// is a new row, the same one its last time (at most every AddressEvery). It
 // goes by the computer's row, locked and read again: a found or a removal committed since its request was looked
 // up leaves no row open (they lock it too), and its requests at once make one row. A computer that changes between
 // two addresses (IPv4 and IPv6) makes a row at each change.
@@ -68,34 +67,32 @@ func NoteAddress(ctx context.Context, s *store.Store, c Computer, addr string, n
 		                           VALUES ($1, $2, $3, $4, $5, $5)`, c.Company, c.ID, c.Name, addr, now); err != nil {
 			return err
 		}
-		return PruneAddresses(ctx, tx, now)
+		return nil
 	})
 }
 
 // EndAddresses marks the end of a computer's being lost (its found, or its removal) on its addresses: each is kept
-// AddressKeep from then.
+// the company's period from then.
 func EndAddresses(ctx context.Context, tx pgx.Tx, computerID string, now time.Time) error {
 	_, err := tx.Exec(ctx, `UPDATE computer_addresses SET ended_at = $2 WHERE computer_id = $1 AND ended_at IS NULL`, computerID, now)
 	return err
 }
 
-// PruneAddresses removes the addresses kept past AddressKeep after their end, in the server's own work.
-func PruneAddresses(ctx context.Context, tx pgx.Tx, now time.Time) error {
-	_, err := tx.Exec(ctx, `DELETE FROM computer_addresses WHERE ended_at < $1`, now.Add(-AddressKeep))
-	return err
-}
-
 // Addresses are the addresses of the company's lost computers (computerID set: that computer's, also after its
-// removal), the newest first, for one of its administrators; none past AddressKeep after their end.
+// removal), the newest first, for one of its administrators; none past the company's period after their end.
 func Addresses(ctx context.Context, s *store.Store, accountID, companyID, computerID string, now time.Time) ([]Address, error) {
 	out := []Address{}
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
+		days, err := retention.Days(ctx, tx, companyID, retention.Addresses)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT computer_id, computer_name, address, first_seen, last_seen, ended_at FROM computer_addresses
 		                            WHERE company_id = $1 AND ($2 = '' OR computer_id = $2) AND (ended_at IS NULL OR ended_at >= $3)
-		                            ORDER BY seq DESC`, companyID, computerID, now.Add(-AddressKeep))
+		                            ORDER BY seq DESC`, companyID, computerID, retention.Cut(now, days))
 		if err != nil {
 			return err
 		}

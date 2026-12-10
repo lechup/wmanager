@@ -1,7 +1,8 @@
 // Package billing is the reports for billing (v1.3, requirement 36; docs/v1.3.md "36 Reports for billing"): per
 // company and month, the computers that reached the server (decided 2026-12-09: at least once in the month, also one
 // removed later), the single jobs signed and their runs, the actions approved in advance that ran. Counted as it
-// happens (Count), not from the runs, which retention deletes. The company's administrators read their own, with the
+// happens (Count), not from the runs, which retention deletes; the counts are kept the owner's years, the computers'
+// names as long as the company keeps its runs (retention.Keeper). The company's administrators read their own, with the
 // computers' names; the owner of the server reads every company's counts, not their computers.
 package billing
 
@@ -27,9 +28,6 @@ const (
 	JobRunsStopped = "job_runs_stopped"
 	ActionPrefix   = "action:"
 )
-
-// Keep is how long the counts are kept: five years, for invoices (docs/v1.3.md; the owner's setting comes with 26).
-const Keep = 5 * 366 * 24 * time.Hour
 
 // Errors.
 var (
@@ -77,16 +75,6 @@ func Seen(ctx context.Context, tx pgx.Tx, computerID string, at time.Time) error
 		SELECT b.company_id, c.name, $2, 'computers', 1 FROM b JOIN companies c ON c.id = b.company_id
 		ON CONFLICT (company_id, month, kind) DO UPDATE SET n = billing_counts.n + 1, company_name = excluded.company_name`,
 		computerID, Month(at), at)
-	return err
-}
-
-// Prune removes the counts older than Keep, in the server's own work.
-func Prune(ctx context.Context, tx pgx.Tx, now time.Time) error {
-	before := Month(now.Add(-Keep))
-	if _, err := tx.Exec(ctx, `DELETE FROM billing_counts WHERE month < $1`, before); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `DELETE FROM billing_computers WHERE month < $1`, before)
 	return err
 }
 

@@ -1,0 +1,8 @@
+# wmanager: the audit log's heads, in wmanager-server's own tenant (WMANAGER_LOKI_TENANT, wmanager-server by default:
+# a server set to another names it here), take no deletion over Loki's API and are kept for good, whatever
+# retention_period says: a cut of a company's audit log is judged against them, two years and more after (docs/v1.3.md
+# "26 Retention of logs and output"). Loki reads this file again while it runs.
+overrides:
+  wmanager-server:
+    deletion_mode: disabled
+    retention_period: 0s

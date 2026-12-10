@@ -27,6 +27,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -43,9 +44,6 @@ const (
 	maxErrors  = 200
 	maxChanges = 2000 // of one report: past it, one change says how many
 )
-
-// KeepChanges is how long the changes of a computer's values are kept.
-const KeepChanges = 2 * 365 * 24 * time.Hour
 
 // Every is how often at most a computer's report is taken (the payload makes one a day, the action
 // inventory-refresh one more): one sooner is answered as taken, and not kept.
@@ -285,8 +283,13 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 						c.ID, c.Company, now, ch.path, ch.kind, ch.old, ch.new)
 				}
 			}
-			// Changes older than kept go; what is known from on moves with them
-			cut := now.Add(-KeepChanges)
+			// Changes older than the company's period go (retention.Inventory: 2 years by default; retention.Keeper
+			// does the same each day); what is known from on moves with them
+			days, err := retention.Days(ctx, tx, c.Company, retention.Inventory)
+			if err != nil {
+				return err
+			}
+			cut := retention.Cut(now, days)
 			b.Queue(`DELETE FROM inventory_changes WHERE computer_id = $1 AND at < $2`, c.ID, cut)
 			if first.Before(cut) {
 				first = cut

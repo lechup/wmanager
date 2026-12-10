@@ -1,6 +1,6 @@
 // Package events keeps the computers' security events (v1.2, requirement 29; decided 2026-12-05, docs/v1.2.md "29
 // Security events"): what each computer reads from Windows' event logs and gives the server, only its kind's fields,
-// at most agentproto.MaxEventsHour an hour (the rest counted by kind), kept Keep; and the stretches of a log it lost.
+// at most agentproto.MaxEventsHour an hour (the rest counted by kind), kept the company's period (retention.Events); and the stretches of a log it lost.
 package events
 
 import (
@@ -19,9 +19,6 @@ import (
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/store"
 )
-
-// Keep is how long events are kept (until v1.3's retention says otherwise).
-const Keep = 365 * 24 * time.Hour
 
 // ErrEvents is a send the server doesn't take: none of it is kept.
 var ErrEvents = errors.New("events: not the computer's security events")
@@ -154,21 +151,9 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, send string
 
 var sendID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// Prune removes the events, counts and stretches kept past Keep, and the sends' ids past SendKeep, in the server's
-// own work.
+// Prune removes the sends' ids past SendKeep, in the server's own work (the events, counts and stretches go after
+// their company's period: retention.Keeper).
 func Prune(ctx context.Context, tx pgx.Tx, now time.Time) error {
-	for _, q := range []struct {
-		sql    string
-		before time.Time
-	}{
-		{`DELETE FROM security_events WHERE received_at < $1`, now.Add(-Keep)},
-		{`DELETE FROM security_event_drops WHERE hour < $1`, now.Add(-Keep)},
-		{`DELETE FROM security_event_gaps WHERE received_at < $1`, now.Add(-Keep)},
-		{`DELETE FROM security_event_sends WHERE received_at < $1`, now.Add(-SendKeep)},
-	} {
-		if _, err := tx.Exec(ctx, q.sql, q.before); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := tx.Exec(ctx, `DELETE FROM security_event_sends WHERE received_at < $1`, now.Add(-SendKeep))
+	return err
 }

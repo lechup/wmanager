@@ -41,9 +41,13 @@ services:
     restart: unless-stopped
     networks: [logs, heads]
     cap_drop: [NET_RAW]
-    command: -config.file=/etc/loki/config.yaml
+    command: -config.file=/etc/loki/config.yaml -config.expand-env=true
+    environment:
+      # How long the lines are kept (retention_period): the server is told the same, below
+      WMANAGER_LOKI_KEEP: ${WMANAGER_LOKI_KEEP:-90d}
     volumes:
       - ./loki.yaml:/etc/loki/config.yaml:ro
+      - ./loki-overrides.yaml:/etc/loki/overrides.yaml:ro
       - loki-data:/loki
   grafana:
     image: grafana/grafana:11.4.0
@@ -138,6 +142,9 @@ services:
       WMANAGER_TRUSTED_PROXIES: 172.31.250.2
       WMANAGER_LOKI_URL: http://loki:3100
       WMANAGER_LOKI_HEAD_EVERY: ${WMANAGER_LOKI_HEAD_EVERY:-5m}
+      # Loki's retention_period (above): no company's period of logs is longer; the server asks Loki to delete a
+      # company's lines past a shorter one each day
+      WMANAGER_LOKI_KEEP: ${WMANAGER_LOKI_KEEP:-90d}
       WMANAGER_FILES_DIR: /var/lib/wmanager/files
       # The signed agent of this kit's release, which it tags for the companies' installers (selfhosted.sh agent)
       WMANAGER_AGENT_DIR: /var/lib/wmanager/agent

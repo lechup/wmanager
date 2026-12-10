@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
 )
@@ -100,11 +101,11 @@ func TestAddresses(t *testing.T) {
 	if err != nil || len(as) != 4 || as[0].Ended == nil || as[3].Ended == nil {
 		t.Fatalf("after its removal: %+v %v", as, err)
 	}
-	later := time.Now().Add(computers.AddressKeep + time.Hour)
+	later := time.Now().Add(90*retention.Day + time.Hour)
 	if as, err := computers.Addresses(ctx, s, admin, acme, "", later); err != nil || len(as) != 0 {
 		t.Fatalf("90 days after: %+v %v", as, err)
 	}
-	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { return computers.PruneAddresses(ctx, tx, later) }); err != nil {
+	if err := (&retention.Keeper{Store: s}).Run(ctx, later); err != nil {
 		t.Fatal(err)
 	}
 	var n int

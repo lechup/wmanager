@@ -61,6 +61,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/releases"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
 	"github.com/lechup/wmanager/server/internal/statements"
@@ -3801,8 +3802,8 @@ func TestActionRuns(t *testing.T) {
 	if !errors.Is(err2, statements.ErrActionFile) {
 		t.Fatalf("a file past its limit: %v", err2)
 	}
-	// Kept 14 days
-	later := e.clock.now().Add(statements.ActionFileKeep + time.Minute)
+	// Kept 14 days (the company's period of diagnostics by default)
+	later := e.clock.now().Add(14*retention.Day + time.Minute)
 	if files, err := statements.ActionFilesOf(ctx, e.panel.Store, me, acme, later); err != nil || len(files) != 0 {
 		t.Fatalf("a file past its time listed: %v %v", files, err)
 	}

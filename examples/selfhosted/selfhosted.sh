@@ -189,7 +189,7 @@ datasources:
       password: $__file{/run/secrets/grafana-db-password}
 EOF
     cp ../grafana/wmanager-server-alerts.yaml grafana/provisioning/alerting/wmanager-server.yaml
-    chmod -R a+rX loki.yaml Caddyfile grafana postgres   # a checkout made with umask 077 too (nothing secret in them)
+    chmod -R a+rX loki.yaml loki-overrides.yaml Caddyfile grafana postgres   # a checkout made with umask 077 too (nothing secret in them)
     # The agent for installers, in a process of its own (so that each of its steps stops it): a server without the
     # internet is set up all the same, and gets it later
     "$here/selfhosted.sh" agent || echo "Warning: no agent fetched (above); the panel makes no installer until ./selfhosted.sh agent does."
@@ -228,6 +228,9 @@ EOF
         echo "SMTP_PASSWORD="
         echo "SMTP_FROM="
         echo "SMTP_TLS="
+        echo "# How long Loki keeps the computers' logs (its retention_period: e.g. 90d, 365d); each company chooses its"
+        echo "# own period up to it in the panel"
+        echo "WMANAGER_LOKI_KEEP=90d"
     } > .env)
     echo "Written .env (readable by you only). Grafana: https://$grafana, user admin, the password in .env."
     echo "Next: docker compose up -d, then ./selfhosted.sh create-owner <e-mail> (the panel: https://$panel); for each"

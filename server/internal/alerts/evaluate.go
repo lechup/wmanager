@@ -15,15 +15,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lechup/wmanager/server/internal/billing"
-	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/store"
 )
-
-// Keep is how long an alert is kept once it ended.
-const Keep = 90 * 24 * time.Hour
 
 // RunsWithin is how far back a run that failed is looked for: one older is no news, and one each evaluation found
 // already has its alert.
@@ -214,24 +209,15 @@ func object(raw []byte) map[string]any {
 	return m
 }
 
-// Evaluate evaluates each company's alerts (EvaluateCompany), and removes the lost computers' addresses kept past
-// computers.AddressKeep.
+// Evaluate evaluates each company's alerts (EvaluateCompany), and removes the ids of the events' sends past their time
+// (what the companies keep past their periods goes each day: retention.Keeper).
 func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 	var companies []string
-	// The lost computers' addresses past their time go too, whether or not any is written (v1.2, requirement 30), and
-	// the security events past theirs (requirement 29): in a transaction of their own, whose failure is said and
-	// stops no alert
+	// The ids of the events' sends past their time (requirement 29): in a transaction of their own, whose failure is
+	// said and stops no alert
 	var pruned error
-	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
-			return err
-		}
-		if err := billing.Prune(ctx, tx, now); err != nil { // the billing's counts past theirs (v1.3, requirement 36)
-			return err
-		}
-		return events.Prune(ctx, tx, now)
-	}); err != nil {
-		pruned = fmt.Errorf("pruning the addresses and events kept past their time: %w", err)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { return events.Prune(ctx, tx, now) }); err != nil {
+		pruned = fmt.Errorf("pruning the ids of the events' sends: %w", err)
 	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
@@ -258,7 +244,7 @@ type key struct{ computer, kind, subject string }
 // EvaluateCompany evaluates the company's alerts now, by its settings: an alert opens for each condition without one
 // open, an open alert ends when its condition is gone (not when the newest report doesn't tell, Known), its kind is
 // turned off or its computer removed, and each run that failed since the company's alerts are evaluated gets its
-// alert, ended at once; each start and end an event. Ended alerts older than Keep go. One server evaluates a company
+// alert, ended at once; each start and end an event. Ended alerts older than the company's period go (retention.Keeper). One server evaluates a company
 // at a time. A computer whose alerts the database refuses (its report's doing) is left out, the others' kept: its
 // error is returned, naming it.
 func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now time.Time) error {
@@ -467,12 +453,7 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			}
 		}
 
-		if err := eventAlerts(ctx, tx, set, companyID, from, now); err != nil {
-			return err
-		}
-
-		_, err = tx.Exec(ctx, `DELETE FROM alerts WHERE company_id = $1 AND ended_at < $2`, companyID, now.Add(-Keep))
-		return err
+		return eventAlerts(ctx, tx, set, companyID, from, now)
 	})
 	if err != nil {
 		return err
@@ -513,7 +494,7 @@ var pointKinds = []string{Job, Action, Admins, SignIns, LogCleared, Service, USB
 // Administrators or a log cleared dropped over a computer's limit an hour (or unreadable) is an alert of its kind too,
 // its subject dropped:hour, its detail how many. The counts of an hour's alert follow the hour's as it grows (no new
 // alert: its e-mail says the count then). Each starts when its event was (at most when the server took it) and ends
-// when the server took it: an event a computer gave late is no older alert, removed past Keep and found again.
+// when the server took it: an event a computer gave late is no older alert, removed past its company's period and found again.
 func eventAlerts(ctx context.Context, tx pgx.Tx, set Settings, companyID string, from, now time.Time) error {
 	insert := func(kind string, grows bool, query string, args ...any) error {
 		if !set.On(kind) {

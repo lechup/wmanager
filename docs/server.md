@@ -99,8 +99,8 @@ party id no web page can claim.
   computer is cut off. A `lost` that wipes deletes the computer's recovery keys at once (in the audit entry:
   `keys_deleted`), and the server neither asks for nor takes any of it (409) while its newest mark is that wipe. The
   public address of each request of a computer marked lost is kept (`computer_addresses`: each change of address with
-  its first and last time), seen by the company's administrators only, until 90 days after its `found` or its removal
-  (removed with the alerts' evaluation). The panel's computer page shows its marks (who signed them, an ended one
+  its first and last time), seen by the company's administrators only, for the company's period after its `found` or
+  its removal (90 days by default, [Retention](#retention)). The panel's computer page shows its marks (who signed them, an ended one
   said), and to the company's administrators the forms that prepare a `lost` (lock or wipe, with the recovery
   screen's message) or a `found` as a draft for `wmanager-sign`, its addresses, and what it held, to change (the
   secrets its groups' scripts declare, its package sources' passwords, its groups' `.pfx` files, by the state it
@@ -127,7 +127,7 @@ party id no web page can claim.
 | `migrate` | the migrations, as the owner of the tables, once at each start; then it ends |
 | `wmanager` | `wmanager-server serve`, as an unprivileged user in a distroless image, without capabilities, read-only |
 | `postgres` | PostgreSQL 17, with the server's database `wmanager` |
-| `loki`, `grafana` | the computers' logs, each company's in its tenant ([Logs and monitoring](monitoring.md)), and the heads of the server's audit log; Loki takes no deletions and isn't served outside; Grafana also reads the computers' last contact from PostgreSQL |
+| `loki`, `grafana` | the computers' logs, each company's in its tenant ([Logs and monitoring](monitoring.md)), and the heads of the server's audit log; Loki takes the server's deletions of a company's lines past its period but none of the heads, which it keeps for good ([Retention](#retention)), and isn't served outside; Grafana also reads the computers' last contact from PostgreSQL |
 
 Networks keep them apart: only Caddy reaches the server (`front`), only the server and the migrations reach
 PostgreSQL (`data`), Grafana reaches PostgreSQL alone (`monitor`), the server reaches Loki for the logs and the
@@ -169,6 +169,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_LISTEN` | the address it listens on, `127.0.0.1:8080` by default (`:8080` in the image) |
 | `WMANAGER_PUBLIC_URL` | the panel's address, for the links it gives out (`https://host[:port]`) |
 | `WMANAGER_TRUSTED_PROXIES` | the exact address of Caddy, whose `X-Forwarded-For` it believes; not a whole network |
+| `WMANAGER_LOKI_KEEP` | how long that Loki keeps the lines (its `retention_period`, e.g. `90d`, the default): no company's period of logs is longer ([Retention](#retention)) |
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)), unless the company has its own Loki ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)); without either, the computers keep their logs |
 | `WMANAGER_ALERTS_EVERY` | how often the companies' alerts are evaluated and sent ([Alerts](#alerts)), 5 minutes by default, a minute or more |
 | `WMANAGER_SMTP_HOST`, `_USER`, `_PASSWORD` (or `_FILE`), `_FROM`, `_TLS`, `_ENABLED` | the e-mail of the alerts: `host:port` (587 without a port), the login, the sender's address, and TLS: `starttls` (the default; a server without it is refused), `tls` (the default on port 465), or `none` for a relay on the server's own network (then without a login). Without the host or the sender (the log says so), or with `_ENABLED=false`, no e-mail. The server greets with the name of `WMANAGER_PUBLIC_URL`. The kit passes the SMTP lines of its `.env` (`SMTP_ENABLED=true` for e-mail, as for Grafana) |
@@ -238,7 +239,8 @@ the words of those not ok), of the same computers.
 
 **The monthly report** (14b), turned on per company in the same settings: each month's made once, in its first hour
 (the server looks every hour; or when it is turned on), of all the company's computers, in the language of its
-alerts' e-mail; its PDF and CSV kept two years as a history for audits (`compliance_reports`), listed with their
+alerts' e-mail; its PDF and CSV kept the company's period (two years by default, [Retention](#retention)) as a history for audits
+(`compliance_reports`), listed with their
 files on the page for the company's administrators, and sent attached to its alerts' e-mail addresses (where the
 server has SMTP; the panel's link in it where the server has its address). An e-mail that couldn't be sent is said
 beside its report (what the administrators may see of it: the server's SMTP's own words go to its log), which is
@@ -300,9 +302,47 @@ A company's administrators see its months on its page "Billing", with the comput
 month's computers as CSV. The owner of the server sees every company's counts of a month on the owner's page, and
 downloads them as CSV (a line per company) and the computers of each (as the design says, docs/v1.3.md: their names
 are the companies' data, which the owner sees here only, for invoices). A computer enrolled again (a new key, a new
-id) counts again in that month. The counts are kept five years and stay after a company's removal, with its name; the
-computers' names go with the company. A run counts by how it ended: on the computer, or stopped on the server before
+id) counts again in that month. The counts are kept the owner's years (five by default, [Retention](#retention)) and
+stay after a company's removal, with its name; the computers' names as long as the company keeps its runs, and they go
+with the company. A run counts by how it ended: on the computer, or stopped on the server before
 it started.
+
+## Retention
+
+v1.3, requirement 26a ([v1.3](v1.3.md#26-retention-of-logs-and-output), decided 2026-12-09). Each kind of a company's
+data is kept for a period its administrators choose on its page "Retention", within the least and the most the owner
+of the server sets on the owner's page; a period outside the owner's limits is kept at the nearest, one left at its
+default follows the default. In days:
+
+| Data | Default | The owner's least and most by default |
+| --- | --- | --- |
+| job and action runs, with their output and files | 365 | 30, 1825 |
+| the computers' logs in the kit's Loki | Loki's own (`WMANAGER_LOKI_KEEP`: 90) | 7, Loki's own |
+| security events, their drops and gaps | 365 | 90, 1825 |
+| the inventory's history | 730 | 90, 1825 |
+| ended alerts | 90 | 30, 730 |
+| a lost computer's addresses, after its `found` or its removal | 90 | 30, 365 |
+| monthly compliance reports | 730 | 365, 3650 |
+| diagnostics bundles, from when they began | 14 | 1, 30 |
+| employees who left, after leaving, once no account of theirs is made on a computer | 365 | 30, 3650 |
+
+Once a day for each company (the server looks every hour; a company is done by one server at a time), the server
+deletes what is older; the company's page says when it last did, and what Loki answered. The billing's counts go after
+the owner's years (5 by default; a setting of the owner's page), the computers' names in them with the company's runs.
+Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
+they stay until removed. A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
+in the server's (`retention.limits`). The audit logs are kept whole (their cut is 26b, to come). The backups keep what
+was deleted until they are themselves replaced ([Backup and restore](#backup-and-restore)).
+
+**Loki.** With the kit's Loki (`WMANAGER_LOKI_URL`), a company whose period of logs is shorter than Loki's own
+(`WMANAGER_LOKI_KEEP`, Loki's `retention_period`: the kit sets both from `.env`) gets a request each day to delete its
+lines older than its period (`POST /loki/api/v1/delete` in its tenant, `{computer=~".+"}`, from Loki's own period on);
+Loki carries it out after its cancel period (24 hours). The kit's `loki.yaml` takes deletions
+(`deletion_mode: filter-and-delete`), but not in the audit heads' tenant, which `loki-overrides.yaml` keeps whole and
+for good (`deletion_mode: disabled`, `retention_period: 0s`; a server with another `WMANAGER_LOKI_TENANT` names it
+there). A period longer than Loki's needs `WMANAGER_LOKI_KEEP` raised in `.env`, which changes both. A company with a
+Loki of its own ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)) has its lines kept as that Loki's
+settings say; its page says so.
 
 ## Alerts
 
@@ -347,7 +387,7 @@ panel's health of the computer too). What an alert is of, from a report (a drive
 subject), and a disk's health are cut to 200 bytes, a cut one ending with `…` and 8 hex digits of the whole one's
 SHA-256, so two cut alike stay two alerts. Each computer's alerts are written in a savepoint of their own: one the
 database refuses is left out of that turn (the server's log names the computer), not the company's others.
-Ended alerts are kept 90 days. The company's page says how many are open, its "Alerts" page lists them and those
+Ended alerts are kept the company's period (90 days by default, [Retention](#retention)). The company's page says how many are open, its "Alerts" page lists them and those
 ended in the last 30 days, a computer's page its own; a person sees those of the computers they may see the data of
 ([People's rights](#peoples-rights-in-the-panel)). The company's administrators set which alerts and their
 thresholds on that page (`alert_settings`, in the audit log as `alerts.set`); they count from the next evaluation.

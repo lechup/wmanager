@@ -43,6 +43,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/config"
 	"github.com/lechup/wmanager/server/internal/lokihead"
 	"github.com/lechup/wmanager/server/internal/releases"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -203,6 +204,7 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	panel.PublicURL, panel.TrustedProxies, panel.FilesDir = cfg.PublicURL, cfg.TrustedProxies, cfg.FilesDir
 	panel.AgentDir = cfg.AgentDir
 	panel.LokiURL = cfg.LokiURL // the audit's heads in the server's tenant, the computers' logs each in its company's
+	panel.LokiKeep = cfg.LokiKeep
 	if err := statements.CleanUploads(cfg.FilesDir); err != nil {
 		return fmt.Errorf("WMANAGER_FILES_DIR: %w", err)
 	}
@@ -226,6 +228,9 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		monthly.Mail = cfg.SMTP
 	}
 	go compliance.Loop(ctx, monthly, time.Hour, time.Now)
+	// What the companies keep past their periods, deleted each day; their lines in the kit's Loki too (v1.3, 26a)
+	keeper := &retention.Keeper{Store: s, LokiURL: cfg.LokiURL, LokiKeep: cfg.LokiKeep, Log: log}
+	go keeper.Loop(ctx, time.Hour, time.Now)
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
 		go p.Run(ctx)

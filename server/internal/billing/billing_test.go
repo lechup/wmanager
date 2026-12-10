@@ -11,6 +11,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -18,7 +19,7 @@ import (
 
 // A computer counts in a month at its first contact in it, once, also when removed later; a job's runs count by how
 // they ended and the actions that ran by their name; a company's administrators read their own months with the
-// computers, the owner of the server every company's counts of a month; counts past Keep go.
+// computers, the owner of the server every company's counts of a month; counts past the owner's years go.
 func TestBilling(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -109,8 +110,8 @@ func TestBilling(t *testing.T) {
 		t.Errorf("an administrator's all: %v", err)
 	}
 
-	// Five years on, December's are gone, January's too a month later
-	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { return billing.Prune(ctx, tx, dec.Add(billing.Keep).AddDate(0, 1, 0)) }); err != nil {
+	// Past the owner's five years (by default), December's are gone, January's a month later (retention.Keeper)
+	if err := (&retention.Keeper{Store: s}).Run(ctx, dec.AddDate(5, 1, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if lines, _, _ := billing.Company(ctx, s, admin, acme, dec); len(lines) != 1 || !lines[0].Month.Equal(billing.Month(dec.AddDate(0, 1, 0))) {

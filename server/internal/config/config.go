@@ -43,6 +43,10 @@ type Config struct {
 	LokiURL       string
 	LokiTenant    string
 	LokiHeadEvery time.Duration
+	// LokiKeep is how long that Loki keeps the lines, in days: its retention_period (WMANAGER_LOKI_KEEP, e.g. 90d or
+	// 2160h; default 90d, the kit's), which a company's period of its logs can't pass (v1.3, requirement 26a). 0
+	// without WMANAGER_LOKI_URL.
+	LokiKeep int
 	// FilesDir is where the files added with wmanager-sign add-file are kept, by their hash (WMANAGER_FILES_DIR,
 	// an absolute path; the kit's volume files-data). Without it, add-file is refused.
 	FilesDir string
@@ -120,6 +124,16 @@ func Load(getenv func(string) string) (Config, error) {
 		c.LokiURL = v
 	}
 	c.LokiTenant, c.LokiHeadEvery = "wmanager-server", 5*time.Minute
+	if c.LokiURL != "" {
+		c.LokiKeep = 90
+		if v := getenv("WMANAGER_LOKI_KEEP"); v != "" {
+			d, ok := lokiDays(v)
+			if !ok {
+				return Config{}, errors.New("config: WMANAGER_LOKI_KEEP must be Loki's retention_period: whole days, 1d to 36600d (e.g. 90d, 2160h)")
+			}
+			c.LokiKeep = d
+		}
+	}
 	if v := getenv("WMANAGER_LOKI_TENANT"); v != "" {
 		c.LokiTenant = v
 	}
@@ -209,6 +223,37 @@ func Load(getenv func(string) string) (Config, error) {
 		c.LokiHeadEvery = d
 	}
 	return c, nil
+}
+
+// lokiDays is a period as Loki's retention_period writes it, in whole days: Nd, Nw, or a Go duration of whole days.
+func lokiDays(v string) (int, bool) {
+	n, unit := 0, 0
+	if num, ok := strings.CutSuffix(v, "d"); ok {
+		n, unit = atoi(num), 1
+	} else if num, ok := strings.CutSuffix(v, "w"); ok {
+		n, unit = atoi(num), 7
+	} else if d, err := time.ParseDuration(v); err == nil && d%(24*time.Hour) == 0 && d > 0 && d <= 36600*24*time.Hour {
+		n, unit = int(d/(24*time.Hour)), 1
+	}
+	if n < 1 || n > 36600 || n*unit > 36600 {
+		return 0, false
+	}
+	return n * unit, true
+}
+
+// atoi is a whole number of at most six digits, else -1.
+func atoi(s string) int {
+	if len(s) == 0 || len(s) > 6 {
+		return -1
+	}
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return -1
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n
 }
 
 // secret reads NAME, or the file NAME_FILE names. Setting both is an error, so it is clear which one is used.

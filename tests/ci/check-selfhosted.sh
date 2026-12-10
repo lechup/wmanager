@@ -189,6 +189,10 @@ server_secrets=$(docker inspect "$(docker compose -p "$project" ps -q wmanager)"
 [[ $(docker compose -p "$project" exec -T grafana wget -qO- --header 'X-Scope-OrgID: wmanager-server' \
         --post-data '' 'http://loki:3100/loki/api/v1/delete?query=%7Bjob%3D%22audit-head%22%7D&start=1' 2>/dev/null; echo "rc=$?") != rc=0 ]] &&
     ok "Loki takes no deletion of the audit heads" || fail 'Loki deletes over its API'
+# The server's request to delete a company's lines past its period (v1.3, requirement 26a): taken in its tenant
+[[ $(docker compose -p "$project" exec -T grafana wget -qO- --header "X-Scope-OrgID: $acme_id" \
+        --post-data '' 'http://loki:3100/loki/api/v1/delete?query=%7Bcomputer%3D~%22.%2B%22%7D&start=1&end=2' 2>/dev/null; echo "rc=$?") == rc=0 ]] &&
+    ok "Loki takes the server's deletion of a company's lines" || fail "Loki refuses the deletion of a company's lines"
 heads=''
 for _ in $(seq 1 30); do
     heads=$(docker compose -p "$project" exec -T grafana wget -qO- --header 'X-Scope-OrgID: wmanager-server' \

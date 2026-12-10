@@ -123,3 +123,17 @@ func TestPublicURL(t *testing.T) {
 		t.Fatal("releases over http")
 	}
 }
+
+// The kit's Loki's retention, in days: 90 by default with Loki, none without; as Loki writes its retention_period.
+func TestLokiKeep(t *testing.T) {
+	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_LOKI_KEEP": "30d"})); err != nil || c.LokiKeep != 0 {
+		t.Errorf("without Loki: %d %v", c.LokiKeep, err)
+	}
+	for in, want := range map[string]int{"": 90, "30d": 30, "2160h": 90, "4w": 28, "36600d": 36600,
+		"0d": 0, "12h": 0, "36601d": 0, "-5d": 0, "+5d": 0, "90": 0, "1y": 0, "d": 0, "1000000w": 0} {
+		c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_LOKI_URL": "http://loki:3100", "WMANAGER_LOKI_KEEP": in}))
+		if want == 0 && err == nil || want != 0 && (err != nil || c.LokiKeep != want) {
+			t.Errorf("%q: %d %v", in, c.LokiKeep, err)
+		}
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
 )
@@ -371,8 +372,8 @@ func TestEvaluate(t *testing.T) {
 		t.Fatalf("at most 2: %d", len(e))
 	}
 
-	// Ended long ago: gone
-	if err := alerts.Evaluate(ctx, s, later.Add(alerts.Keep+time.Hour)); err != nil {
+	// Ended past the company's period (90 days by default): gone at the day's deleting
+	if err := (&retention.Keeper{Store: s}).Run(ctx, later.Add(90*retention.Day+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, e, err := alerts.List(ctx, s, admin, acme, all, time.Time{}, 100); err != nil || len(e) != 0 {

@@ -63,6 +63,7 @@ type Server struct {
 	FilesDir  string // where files added with wmanager-sign add-file are kept; "" refuses them
 	AgentDir  string // where the release's signed wmanager-agent.exe is, for installers; "" makes none
 	LokiURL   string // where the computers' logs go, each company in its tenant (its id); "" passes none on
+	LokiKeep  int    // how long that Loki keeps them, in days (WMANAGER_LOKI_KEEP): a company's period of logs at most
 	// LokiClient is the client the logs and a company's own Loki's test line go with (http.DefaultClient when nil)
 	LokiClient *http.Client
 	// InventoryEvery is how often at most a computer's inventory is taken (inventory.Every when 0; tests shorten it)
@@ -203,6 +204,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/compliance/settings", s.full(s.saveCompliance))
 	mux.HandleFunc("GET /c/{company}/billing", s.full(s.billingPage))
 	mux.HandleFunc("GET /c/{company}/billing.csv", s.full(s.billingCSV))
+	mux.HandleFunc("GET /c/{company}/retention", s.full(s.retentionPage))
+	mux.HandleFunc("POST /c/{company}/retention", s.full(s.saveRetention))
 	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
 	mux.HandleFunc("GET /c/{company}/records.csv", s.full(s.recordsCSV))
 	mux.HandleFunc("POST /c/{company}/records/import", s.full(s.importRecords))
@@ -289,6 +292,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/billing", s.owner(s.adminBillingPage))
 	mux.HandleFunc("GET /admin/billing.csv", s.owner(s.adminBillingCSV))
 	mux.HandleFunc("GET /admin/billing-computers.csv", s.owner(s.adminBillingComputers))
+	mux.HandleFunc("GET /admin/retention", s.owner(s.adminRetentionPage))
+	mux.HandleFunc("POST /admin/retention", s.owner(s.saveAdminRetention))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))

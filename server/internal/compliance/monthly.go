@@ -15,11 +15,9 @@ import (
 )
 
 // The monthly report (v1.2, requirement 14): for each company that turned it on, each month's report made once, in
-// its first hours (or when it is turned on), of all its computers; its PDF and CSV kept ReportsKeep as a history for
-// audits, and sent by e-mail to the company's alert addresses, in their language.
-
-// ReportsKeep is how long the monthly reports are kept.
-const ReportsKeep = 2 * 366 * 24 * time.Hour
+// its first hours (or when it is turned on), of all its computers; its PDF and CSV kept the company's period as a
+// history for audits (retention.Reports: 2 years by default; deleted by retention.Keeper), and sent by e-mail to the
+// company's alert addresses, in their language.
 
 // Mailer sends an e-mail with files (mail.Server).
 type Mailer interface {
@@ -44,7 +42,7 @@ func month(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// Run makes the reports of this month not made yet, sends them, and removes those past ReportsKeep.
+// Run makes the reports of this month not made yet, and sends them.
 func (m *Monthly) Run(ctx context.Context, now time.Time) error {
 	this := month(now)
 	type company struct {
@@ -53,9 +51,6 @@ func (m *Monthly) Run(ctx context.Context, now time.Time) error {
 	}
 	var due []company
 	err := m.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM compliance_reports WHERE month < $1`, now.Add(-ReportsKeep)); err != nil {
-			return err
-		}
 		rows, err := tx.Query(ctx, `
 			SELECT c.id, c.name, coalesce(a.lang, 'en'), coalesce(a.emails, '{}')
 			FROM compliance_settings cs JOIN companies c ON c.id = cs.company_id

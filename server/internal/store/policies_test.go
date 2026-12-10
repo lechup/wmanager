@@ -39,11 +39,13 @@ var inserts = []string{
 	`INSERT INTO record_holders (record_id, company_id, employee_id, since) SELECT (SELECT id FROM records WHERE company_id = $1 LIMIT 1), $1, (SELECT id FROM employees WHERE company_id = $1 LIMIT 1), now() WHERE $2::bytea IS NOT NULL`,
 	`INSERT INTO billing_computers (company_id, month, computer_id, computer_name, first_at) SELECT $1, '2026-12-01', encode($2, 'hex'), 'PC', now()`,
 	`INSERT INTO billing_counts (company_id, company_name, month, kind, n) SELECT $1, 'Acme', '2026-12-01', 'action:' || encode($2, 'hex'), 1`,
+	`INSERT INTO retention_periods (company_id, kind, days, set_at) SELECT $1, (ARRAY['runs', 'events'])[get_byte($2, 0) + 1], 100, now()`,
+	`INSERT INTO retention_runs (company_id, ran_at) SELECT $1, now() WHERE $2::bytea IS NOT NULL`,
 }
 
 // The tables written by the server's own work only: a member's transaction (an administrator's too) reads them, as
 // the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023, 00024, 00026, 00027, 00030,
-// 00033, 00034, 00035, 00036, 00037).
+// 00033, 00034, 00035, 00036, 00037, 00038).
 func TestServerOnlyWrites(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -71,7 +73,7 @@ func TestServerOnlyWrites(t *testing.T) {
 		for _, table := range []string{"member_rights", "company_loki", "computers", "admin_lists", "statements", "stored_files",
 			"enrollment_tokens", "wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_events",
 			"security_event_drops", "security_event_gaps", "update_waits", "compliance_settings", "compliance_reports",
-			"sites", "employees", "records", "record_holders", "billing_computers", "billing_counts"} {
+			"sites", "employees", "records", "record_holders", "billing_computers", "billing_counts", "retention_periods", "retention_runs"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)
@@ -95,6 +97,61 @@ func TestServerOnlyWrites(t *testing.T) {
 					args = []any{acme, h}
 				}
 				tag, err := tx.Exec(ctx, sql, args...)
+				var pe *pgconn.PgError
+				switch {
+				case errors.As(err, &pe) && pe.Code == "42501":
+					if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT try`); err != nil {
+						return err
+					}
+				case err != nil || tag.RowsAffected() != 0:
+					t.Errorf("%s: %v %v", sql, tag, err)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The owner's limits of retention are read by every transaction (the companies' pages show them) and written by the
+// server's own work only (migration 00038).
+func TestRetentionLimitsServerOnly(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO retention_limits (kind, least_days, most_days, set_at) VALUES ('runs', 30, 100, now())`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO retention_owner (billing_years, set_at) VALUES (7, now())`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Tx(ctx, store.Who{Account: admin}, func(tx pgx.Tx) error {
+		for _, c := range []struct{ table, set, insert string }{
+			{"retention_limits", "least_days = 1", `INSERT INTO retention_limits (kind, least_days, most_days, set_at) VALUES ('events', 1, 2, now())`},
+			{"retention_owner", "billing_years = 1", `INSERT INTO retention_owner (billing_years, set_at) VALUES (1, now()) ON CONFLICT DO NOTHING`},
+		} {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+c.table).Scan(&n); err != nil || n != 1 {
+				t.Errorf("%s read: %d %v", c.table, n, err)
+			}
+			for _, sql := range []string{`DELETE FROM ` + c.table, `UPDATE ` + c.table + ` SET ` + c.set, c.insert} {
+				if _, err := tx.Exec(ctx, `SAVEPOINT try`); err != nil {
+					return err
+				}
+				tag, err := tx.Exec(ctx, sql)
 				var pe *pgconn.PgError
 				switch {
 				case errors.As(err, &pe) && pe.Code == "42501":
