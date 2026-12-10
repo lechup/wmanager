@@ -354,6 +354,9 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   within its limits;
 - withhold or delay a lost computer's mark, ignore its cut-off, or delete its recovery keys (v1.2, see the same
   list);
+- delete what it keeps before its period, as it always could; with v1.3, also a company's lines in the kit's Loki,
+  which takes deletions but in the audit heads' tenant (see
+  [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
   describes. It can serve an installer of its own or a false chain, or hand it an older signed state (as today).

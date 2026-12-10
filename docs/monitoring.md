@@ -74,7 +74,7 @@ one: the server doesn't connect to its own network for a company (`WMANAGER_PRIV
 Caddy with Docker on a server of your own, for any number of companies. Caddy gets the certificates (Let's Encrypt)
 and serves Grafana and the panel; Loki isn't served outside: the server writes to it inside Docker's networks and
 Grafana reads it there. Loki keeps each company apart (a tenant each) and the logs 90 days (`retention_period` in
-`loki.yaml`); Grafana gets a data source and the alert rules of each company and the dashboards, ready. A small
+`loki.yaml`, from `WMANAGER_LOKI_KEEP` in `.env`; a company may keep its own shorter, [Retention](server.md#retention)); Grafana gets a data source and the alert rules of each company and the dashboards, ready. A small
 server (2 GB of memory) is enough for dozens of computers; the logs are a few MB a day per computer.
 
 On the server, with Docker, the `examples` folder of the release and two names pointing to it:

@@ -186,9 +186,17 @@ docker compose -p "$project" logs wmanager 2>&1 | grep -q '203\.0\.113\.77' &&
 server_secrets=$(docker inspect "$(docker compose -p "$project" ps -q wmanager)" --format '{{range .Mounts}}{{.Destination}} {{end}}')
 [[ $server_secrets == *database-url* && $server_secrets != *migrate-database-url* ]] &&
     ok "the server's container doesn't get the owner's password" || fail "the server's mounts: $server_secrets"
-[[ $(docker compose -p "$project" exec -T grafana wget -qO- --header 'X-Scope-OrgID: wmanager-server' \
-        --post-data '' 'http://loki:3100/loki/api/v1/delete?query=%7Bjob%3D%22audit-head%22%7D&start=1' 2>/dev/null; echo "rc=$?") != rc=0 ]] &&
-    ok "Loki takes no deletion of the audit heads" || fail 'Loki deletes over its API'
+# A deletion's range as the server asks (Loki refuses a start before 2001 as no time at all: 400, not the refusal)
+since=$(( $(date +%s) - 172800 )) until=$(( $(date +%s) - 86400 ))
+heads_delete=$(docker compose -p "$project" exec -T grafana wget -qO- --header 'X-Scope-OrgID: wmanager-server' --post-data '' \
+    "http://loki:3100/loki/api/v1/delete?query=%7Bjob%3D%22audit-head%22%7D&start=$since&end=$until" 2>&1; echo "rc=$?")
+[[ $heads_delete == *403* && $heads_delete != *rc=0 ]] &&
+    ok "Loki takes no deletion of the audit heads (403)" || fail "the audit heads' deletion: $heads_delete"
+# The server's request to delete a company's lines past its period (v1.3, requirement 26a): taken in its tenant
+company_delete=$(docker compose -p "$project" exec -T grafana wget -qO- --header "X-Scope-OrgID: $acme_id" --post-data '' \
+    "http://loki:3100/loki/api/v1/delete?query=%7Bcomputer%3D~%22.%2B%22%7D&start=$since&end=$until" 2>&1; echo "rc=$?")
+[[ $company_delete == *rc=0 ]] &&
+    ok "Loki takes the server's deletion of a company's lines" || fail "a company's deletion: $company_delete"
 heads=''
 for _ in $(seq 1 30); do
     heads=$(docker compose -p "$project" exec -T grafana wget -qO- --header 'X-Scope-OrgID: wmanager-server' \

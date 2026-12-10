@@ -152,9 +152,6 @@ func SubmitMark(ctx context.Context, s *store.Store, accountID, companyID string
 				return err
 			}
 		}
-		if err := computers.PruneAddresses(ctx, tx, now); err != nil {
-			return err
-		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, m.Type+".signed", details)
 		return err
 	})

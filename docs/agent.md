@@ -266,7 +266,8 @@ first state, whatever the company's state says. It is the daily system report of
   out), so one value doesn't keep a computer's inventory away for good. It takes one report of a computer an
   hour (`inventory.Every`), not the same one again (an agent started anew), and answers either as taken. It keeps
   the newest, and each value's change from the one before (added, changed, removed, with its old and new value),
-  for two years (the first report's time moves with them); more than 2,000 changes of one report are kept as one,
+  for the company's period (two years by default, [Retention](server.md#retention); the first report's time moves
+  with them); more than 2,000 changes of one report are kept as one,
   saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
   the report has. The computer's page in the panel shows
   the report, when each value last changed (or the first report), and the newest changes.
@@ -676,8 +677,9 @@ whole send (400; no field's value said back). The server keeps at most 600 a com
 (those new to it) by kind with those the computer says it dropped over its own limit, and at most 12 stretches of a
 log it lost an hour (rolled over while it was off); one send of a computer at a time. After its answer it passes the
 events new to it to the company's Loki as its logs (`job` security-events, at the time it took them, the event's own
-in the line; best effort: kept here either way). They are kept a year, also after the computer's removal (with its
-name). Reporting needs no signature: the computer only tells.
+in the line; best effort: kept here either way). They are kept the company's period (a year by default,
+[Retention](server.md#retention)), also after the computer's removal (with its name). Reporting needs no signature:
+the computer only tells.
 
 The agent reads them itself (`events.ps1`, built in, run by Windows PowerShell as SYSTEM), each log from its last
 record (`events.json`: a first read only sets the bookmarks, from then on, not the whole log; a log empty or not
@@ -737,8 +739,9 @@ GET  /api/agent/v1/releases/<tag>/<name>        a release the server keeps (stag
 The server takes the parts of a run running on that computer, in their order (part 0 begins the file anew), at most
 50 MB in all and two parts at once on the whole server; the end completes it only when the size and SHA-256 are its
 parts'. The run's output says what became of it. Only the company's administrators see the link on the run, and
-download it (the audit log names each download, `action.file_downloaded`); the server keeps it 14 days, and removes a
-file never completed after a day. A run as the person signed in is given no place for one.
+download it (the audit log names each download, `action.file_downloaded`); the server keeps it the company's period
+of diagnostics from when it began (14 days by default, [Retention](server.md#retention)), and removes a file never
+completed after a day. A run as the person signed in is given no place for one.
 
 ## Updates
 

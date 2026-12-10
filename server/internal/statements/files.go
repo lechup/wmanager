@@ -13,18 +13,19 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
 // The file a run of an action approved in advance leaves (the diagnostics bundle, stage 5b-3): the agent gives it in
 // parts while the run runs, then its size and SHA-256, which the server checks against the parts. Only the company's
-// administrators download it (decided 2026-11-30), each download in the audit log; it is kept ActionFileKeep.
+// administrators download it (decided 2026-11-30), each download in the audit log; it is kept the company's
+// period of diagnostics (retention.Diagnostics: 14 days by default, decided 2026-11-30), from when it began.
 
 // Limits of an action's file.
 const (
 	MaxActionFile     = agentproto.MaxActionFile
 	MaxActionFilePart = 4 << 20
-	ActionFileKeep    = 14 * 24 * time.Hour // decided 2026-11-30
 )
 
 // ErrActionFile is a part or an end the file doesn't take: the run not running on this computer, a part not the next, the
@@ -57,11 +58,15 @@ func PutActionFilePart(ctx context.Context, s *store.Store, companyID, computerI
 			return err
 		}
 		if n == 0 {
+			days, err := retention.Days(ctx, tx, companyID, retention.Diagnostics)
+			if err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM action_files WHERE company_id = $1 AND id = $2 AND computer_id = $3`, companyID, id, computerID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO action_files (company_id, id, computer_id, created_at, expires) VALUES ($1, $2, $3, $4, $5)`,
-				companyID, id, computerID, now, now.Add(ActionFileKeep)); err != nil {
+				companyID, id, computerID, now, now.Add(time.Duration(days)*retention.Day)); err != nil {
 				return err
 			}
 		}

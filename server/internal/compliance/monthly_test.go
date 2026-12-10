@@ -14,6 +14,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/mail"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
 )
@@ -133,11 +134,14 @@ func TestMonthly(t *testing.T) {
 	if got, _ := compliance.Reports(ctx, s, admin, other); len(got) != 0 {
 		t.Fatal("a company without the monthly report has one")
 	}
-	// Past two years: removed
+	// Past the company's period (730 days by default): removed at the day's deleting
 	if err := m.Run(ctx, now.AddDate(2, 1, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := compliance.Reports(ctx, s, admin, acme); len(got) != 4 || got[3].Month.Format("2006-01") != "2027-01" {
+	if err := (&retention.Keeper{Store: s}).Run(ctx, now.AddDate(2, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := compliance.Reports(ctx, s, admin, acme); len(got) != 3 || got[2].Month.Format("2006-01") != "2027-02" {
 		t.Fatalf("after two years: %+v", got)
 	}
 }

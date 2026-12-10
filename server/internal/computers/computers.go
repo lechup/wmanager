@@ -365,7 +365,7 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string
 		if err != nil {
 			return err
 		}
-		// The addresses it had while marked lost are kept AddressKeep from now
+		// The addresses it had while marked lost are kept the company's period from now
 		if err := EndAddresses(ctx, tx, id, time.Now()); err != nil {
 			return err
 		}

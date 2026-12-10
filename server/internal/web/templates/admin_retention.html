@@ -1,0 +1,23 @@
+{{define "title"}}{{t "retention.ownertitle"}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$p := .}}
+<p><a href="/admin">{{t "admin.title"}}</a></p>
+<h1>{{t "retention.ownertitle"}}</h1>
+<p class="muted">{{t "retention.ownerintro"}}</p>
+{{if .Saved}}<p class="ok" role="status">{{t "retention.saved"}}</p>{{end}}
+{{if .Bad}}<p class="error" role="alert">{{if eq .Bad "billing"}}{{t "retention.badbilling"}}{{else}}{{t "retention.badowner" (t (print "retention.k." .Bad))}}{{end}}</p>{{end}}
+<form method="post" action="/admin/retention">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <table>
+    <thead><tr><th>{{t "retention.data"}}</th><th>{{t "retention.default"}}</th><th>{{t "retention.least"}}</th><th>{{t "retention.most"}}</th></tr></thead>
+    <tbody>{{range .Rules}}{{$l := index $p.Limits.Of .Kind}}<tr><td>{{t (print "retention.k." .Kind)}}</td><td>{{.Default}}</td>
+    <td><input type="number" name="least_{{.Kind}}" min="1" max="36600" value="{{$l.Least}}" required aria-label="{{t "retention.least"}}: {{t (print "retention.k." .Kind)}}"></td>
+    <td><input type="number" name="most_{{.Kind}}" min="1" max="{{if eq .Kind "loki"}}{{$p.LokiKeep}}{{else}}36600{{end}}" value="{{$l.Most}}" required aria-label="{{t "retention.most"}}: {{t (print "retention.k." .Kind)}}"></td></tr>{{end}}</tbody>
+  </table>
+  <p><label>{{t "retention.billingyears"}} <input type="number" name="billing_years" min="1" max="100" value="{{.Limits.BillingYears}}" required></label></p>
+  <p><button>{{t "retention.save"}}</button></p>
+</form>
+{{if .LokiKeep}}<p class="muted">{{t "retention.lokikeep" .LokiKeep}}</p>{{end}}
+<p class="muted">{{t "retention.audit"}}</p>
+{{end}}
+{{end}}

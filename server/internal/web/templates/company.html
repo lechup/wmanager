@@ -20,7 +20,7 @@
   {{if $.Data.IsAdmin}}<td>{{if eq .Role "person"}}{{$mr := index $.Data.Rights .AccountID}}{{if $mr.Rights}}{{range $mr.Rights}}{{t (print "memberrights.right." .)}}<br>{{end}}{{else}}<span class="muted">{{t "people.nounits"}}</span><br>{{end}}<a href="/c/{{$.Data.Company.ID}}/member/{{.AccountID}}">{{t "memberrights.edit"}}</a>{{end}}</td>{{end}}</tr>{{end}}</tbody>
 </table>
 <h2>{{t "company.computers"}}</h2>
-<p><a href="/c/{{.Company.ID}}/records">{{t "records.title"}}</a>{{if eq .Company.Role "admin"}} · <a href="/c/{{.Company.ID}}/billing">{{t "billing.title"}}</a>{{end}}</p>
+<p><a href="/c/{{.Company.ID}}/records">{{t "records.title"}}</a>{{if eq .Company.Role "admin"}} · <a href="/c/{{.Company.ID}}/billing">{{t "billing.title"}}</a> · <a href="/c/{{.Company.ID}}/retention">{{t "retention.title"}}</a>{{end}}</p>
 {{if .Computers}}
 <p><a href="/c/{{.Company.ID}}/alerts"{{if .Alerts}} class="error"{{end}}>{{t "alerts.link" .Alerts}}</a></p>
 <p><a href="/c/{{.Company.ID}}/inventory">{{t "company.inventory"}}</a> · <a href="/c/{{.Company.ID}}/jobs">{{t "company.jobs"}}</a> · <a href="/c/{{.Company.ID}}/actions">{{t "company.actions"}}</a> · <a href="/c/{{.Company.ID}}/events">{{t "events.title"}}</a> · <a href="/c/{{.Company.ID}}/compliance">{{t "compliance.title"}}</a></p>

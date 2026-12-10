@@ -1,0 +1,203 @@
+package retention
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/billing"
+	"github.com/lechup/wmanager/server/internal/loki"
+	"github.com/lechup/wmanager/server/internal/store"
+)
+
+// Again is how long after a company's deleting the next one is due: a day, less a little, as the Keeper looks every
+// hour.
+const Again = Day - 30*time.Minute
+
+// Keeper deletes, each day, what each company keeps past its periods (docs/v1.3.md "26 Retention of logs and
+// output"), in the server's own work.
+type Keeper struct {
+	Store    *store.Store
+	LokiURL  string // the kit's Loki ("": none), whose tenant of a company is its id
+	LokiKeep int    // its retention, in days (WMANAGER_LOKI_KEEP)
+	Client   *http.Client
+	Log      *slog.Logger
+}
+
+// Deleted is what a company's deleting deleted, by what.
+type Deleted map[string]int64
+
+// Run deletes the billing's counts past the owner's years, and, for each company not done in the last day, what it
+// keeps past its periods; it asks the kit's Loki to delete the company's lines older than its period, when that is
+// shorter than the kit's retention and the company has no Loki of its own.
+func (k *Keeper) Run(ctx context.Context, now time.Time) error {
+	var companies []string
+	err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		lim, err := readLimits(ctx, tx, k.LokiKeep)
+		if err != nil {
+			return err
+		}
+		// The counts for invoices, kept after a company's removal too, and the computers' names with them at most
+		before := billing.Month(now.AddDate(-lim.BillingYears, 0, 0))
+		if _, err := tx.Exec(ctx, `DELETE FROM billing_counts WHERE month < $1`, before); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM billing_computers WHERE month < $1`, before); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		companies, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range companies {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := k.company(ctx, c, now); err != nil {
+			errs = append(errs, fmt.Errorf("the company %s: %w", c, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// company deletes what the company keeps past its periods, once a day (the first server to take its turn: another
+// waits on the row, then finds it done).
+func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) error {
+	deleted := Deleted{}
+	var lokiEnd time.Time
+	err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO retention_runs (company_id) VALUES ($1) ON CONFLICT DO NOTHING`, companyID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE retention_runs SET ran_at = $2 WHERE company_id = $1 AND (ran_at IS NULL OR ran_at <= $3)`,
+			companyID, now, now.Add(-Again))
+		if err != nil || tag.RowsAffected() == 0 {
+			deleted = nil
+			return err
+		}
+		lim, err := readLimits(ctx, tx, k.LokiKeep)
+		if err != nil {
+			return err
+		}
+		ps, err := periods(ctx, tx, companyID, lim, k.LokiKeep)
+		if err != nil {
+			return err
+		}
+		del := func(what, sql string, args ...any) error {
+			tag, err := tx.Exec(ctx, sql, append([]any{companyID}, args...)...)
+			if err == nil && tag.RowsAffected() > 0 {
+				deleted[what] += tag.RowsAffected()
+			}
+			return err
+		}
+		for _, p := range ps {
+			cut := Cut(now, p.Days)
+			var err error
+			switch p.Kind {
+			case Runs:
+				// The runs, with their output and the files they left; the names of the computers the billing counted
+				// (a month once it ended before the cut)
+				err = errors.Join(
+					del("job_runs", `DELETE FROM job_runs WHERE company_id = $1 AND coalesce(ended_at, expires) < $2`, cut),
+					del("action_runs", `DELETE FROM action_runs WHERE company_id = $1 AND coalesce(ended_at, expires) < $2`, cut),
+					del("billing_computers", `DELETE FROM billing_computers WHERE company_id = $1 AND month < $2`, billing.Month(cut)))
+			case Loki:
+				var own bool
+				if err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_loki WHERE company_id = $1)`, companyID).Scan(&own); err == nil &&
+					!own && k.LokiURL != "" && p.Days < k.LokiKeep {
+					lokiEnd = cut
+				}
+			case Events:
+				err = errors.Join(
+					del("security_events", `DELETE FROM security_events WHERE company_id = $1 AND received_at < $2`, cut),
+					del("security_event_drops", `DELETE FROM security_event_drops WHERE company_id = $1 AND hour < $2`, cut),
+					del("security_event_gaps", `DELETE FROM security_event_gaps WHERE company_id = $1 AND received_at < $2`, cut))
+			case Inventory:
+				// What the history knows from moves with it (inventory.Take does the same at each report). Each
+				// computer's row first, then its changes, as Take locks them: a computer with changes before the cut
+				// has its first report before it too
+				err = errors.Join(
+					del("", `UPDATE inventories SET first_at = $2 WHERE company_id = $1 AND first_at < $2`, cut),
+					del("inventory_changes", `DELETE FROM inventory_changes WHERE company_id = $1 AND at < $2`, cut))
+			case Alerts:
+				err = del("alerts", `DELETE FROM alerts WHERE company_id = $1 AND ended_at < $2`, cut)
+			case Addresses:
+				err = del("computer_addresses", `DELETE FROM computer_addresses WHERE company_id = $1 AND ended_at < $2`, cut)
+			case Reports:
+				err = del("compliance_reports", `DELETE FROM compliance_reports WHERE company_id = $1 AND month < $2`, cut)
+			case Diagnostics:
+				// A file is kept its period from when it began, as the period is now (statements.PutActionFilePart sets it)
+				err = errors.Join(
+					del("", `UPDATE action_files SET expires = created_at + make_interval(days => $2)
+					         WHERE company_id = $1 AND expires <> created_at + make_interval(days => $2)`, p.Days),
+					del("action_files", `DELETE FROM action_files WHERE company_id = $1 AND expires <= $2`, now))
+			case Leavers:
+				// An entry of one who left, once no account of theirs is made on a computer (requirement 31), with
+				// their lines in the records' holders (record_holders goes with the employee)
+				err = del("employees", `DELETE FROM employees WHERE company_id = $1 AND left_on < $2 AND NOT account_made`,
+					time.Date(cut.UTC().Year(), cut.UTC().Month(), cut.UTC().Day(), 0, 0, 0, 0, time.UTC))
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", p.Kind, err)
+			}
+		}
+		return nil
+	})
+	if err != nil || deleted == nil {
+		return err
+	}
+	delete(deleted, "")
+	if len(deleted) > 0 && k.Log != nil {
+		k.Log.Info("retention: deleted what the company keeps past its periods", "company", companyID, "deleted", map[string]int64(deleted))
+	}
+	if lokiEnd.IsZero() {
+		return nil
+	}
+	// Loki's lines older than its retention are gone already: the request covers those since, and a day more
+	start := now.Add(-time.Duration(k.LokiKeep+1) * Day)
+	asked := loki.Delete(ctx, k.Client, loki.Target{URL: k.LokiURL, Tenant: companyID}, loki.Lines, start, lokiEnd)
+	why := ""
+	if asked != nil {
+		why = asked.Error()
+		if len(why) > 300 {
+			why = strings.ToValidUTF8(why[:300], "")
+		}
+	}
+	if err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE retention_runs SET loki_at = $2, loki_error = $3 WHERE company_id = $1`, companyID, now, why)
+		return err
+	}); err != nil {
+		return errors.Join(asked, err)
+	}
+	if asked != nil {
+		return fmt.Errorf("asking Loki to delete its lines: %w", asked)
+	}
+	return nil
+}
+
+// Loop runs the Keeper every while, until the context ends.
+func (k *Keeper) Loop(ctx context.Context, every time.Duration, now func() time.Time) {
+	for {
+		if err := k.Run(ctx, now()); err != nil && ctx.Err() == nil && k.Log != nil {
+			k.Log.Warn("retention: deleting what the companies keep past their periods", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
