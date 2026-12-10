@@ -126,10 +126,12 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 					del("security_event_drops", `DELETE FROM security_event_drops WHERE company_id = $1 AND hour < $2`, cut),
 					del("security_event_gaps", `DELETE FROM security_event_gaps WHERE company_id = $1 AND received_at < $2`, cut))
 			case Inventory:
-				// What the history knows from moves with it (inventory.Take does the same at each report)
+				// What the history knows from moves with it (inventory.Take does the same at each report). Each
+				// computer's row first, then its changes, as Take locks them: a computer with changes before the cut
+				// has its first report before it too
 				err = errors.Join(
-					del("inventory_changes", `DELETE FROM inventory_changes WHERE company_id = $1 AND at < $2`, cut),
-					del("", `UPDATE inventories SET first_at = $2 WHERE company_id = $1 AND first_at < $2`, cut))
+					del("", `UPDATE inventories SET first_at = $2 WHERE company_id = $1 AND first_at < $2`, cut),
+					del("inventory_changes", `DELETE FROM inventory_changes WHERE company_id = $1 AND at < $2`, cut))
 			case Alerts:
 				err = del("alerts", `DELETE FROM alerts WHERE company_id = $1 AND ended_at < $2`, cut)
 			case Addresses:
@@ -143,7 +145,8 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 					         WHERE company_id = $1 AND expires <> created_at + make_interval(days => $2)`, p.Days),
 					del("action_files", `DELETE FROM action_files WHERE company_id = $1 AND expires <= $2`, now))
 			case Leavers:
-				// An entry of one who left, once no account of theirs is made on a computer (requirement 31)
+				// An entry of one who left, once no account of theirs is made on a computer (requirement 31), with
+				// their lines in the records' holders (record_holders goes with the employee)
 				err = del("employees", `DELETE FROM employees WHERE company_id = $1 AND left_on < $2 AND NOT account_made`,
 					time.Date(cut.UTC().Year(), cut.UTC().Month(), cut.UTC().Day(), 0, 0, 0, 0, time.UTC))
 			}

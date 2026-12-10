@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Adresele unui calculator pierdut, după ce e găsit",
  "retention.k.reports": "Rapoarte lunare de conformitate",
  "retention.k.diagnostics": "Pachete de diagnosticare",
- "retention.k.leavers": "Angajați plecați, de la plecare (odată ce niciun cont al lor nu mai rămâne pe un calculator)",
+ "retention.k.leavers": "Angajați plecați, de la plecare (odată ce niciun cont al lor nu mai rămâne pe un calculator), cu rândurile lor din „Cine l-a avut”",
  "retention.ownloki": "Loki propriu al firmei le păstrează după propriile setări.",
  "retention.save": "Salvează",
  "retention.saved": "Salvat: noile perioade se aplică de la următoarea ștergere zilnică.",

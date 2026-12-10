@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Las direcciones de un equipo perdido, tras encontrarlo",
  "retention.k.reports": "Informes mensuales de cumplimiento",
  "retention.k.diagnostics": "Paquetes de diagnóstico",
- "retention.k.leavers": "Empleados que se fueron, desde su salida (cuando no queda ninguna cuenta suya en un equipo)",
+ "retention.k.leavers": "Empleados que se fueron, desde su salida (cuando no queda ninguna cuenta suya en un equipo), con sus líneas en «Quién lo tuvo»",
  "retention.ownloki": "El Loki propio de la empresa los guarda según su propia configuración.",
  "retention.save": "Guardar",
  "retention.saved": "Guardado: los nuevos periodos se aplican en el próximo borrado diario.",

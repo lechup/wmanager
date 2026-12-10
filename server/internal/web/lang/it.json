@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Gli indirizzi di un computer smarrito, dopo il ritrovamento",
  "retention.k.reports": "Rapporti mensili di conformità",
  "retention.k.diagnostics": "Pacchetti di diagnostica",
- "retention.k.leavers": "Dipendenti usciti, dall'uscita (quando su nessun computer resta un loro account)",
+ "retention.k.leavers": "Dipendenti usciti, dall'uscita (quando su nessun computer resta un loro account), con le loro righe in «Chi lo ha avuto»",
  "retention.ownloki": "Il Loki proprio dell'azienda li conserva secondo le sue impostazioni.",
  "retention.save": "Salva",
  "retention.saved": "Salvato: i nuovi periodi valgono dalla prossima cancellazione giornaliera.",

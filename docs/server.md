@@ -104,7 +104,7 @@ party id no web page can claim.
   said), and to the company's administrators the forms that prepare a `lost` (lock or wipe, with the recovery
   screen's message) or a `found` as a draft for `wmanager-sign`, its addresses, and what it held, to change (the
   secrets its groups' scripts declare, its package sources' passwords, its groups' `.pfx` files, by the state it
-  applied and the newest that names it; the secrets of the signed jobs it was given; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
+  applied and the newest that names it; the secrets of the signed jobs that named it, which stay when their runs go; its WireGuard tunnels). It warns that it may still be with its employee, and says when its
   agent doesn't ask for marks yet (older than v1.2: the server notes the poll's `mark_after`), when it is Windows
   Home or its system drive has no BitLocker protection (a shutdown at each start instead of the lock), and that a
   locked computer's wipe is complete only once the server's older backups are gone. The company's list marks it,
@@ -324,13 +324,13 @@ default follows the default. In days:
 | a lost computer's addresses, after its `found` or its removal | 90 | 30, 365 |
 | monthly compliance reports | 730 | 365, 3650 |
 | diagnostics bundles, from when they began | 14 | 1, 30 |
-| employees who left, after leaving, once no account of theirs is made on a computer | 365 | 30, 3650 |
+| employees who left, after leaving, once no account of theirs is made on a computer (with their lines in a record's "Who had it") | 365 | 30, 3650 |
 
 Once a day for each company (the server looks every hour; a company is done by one server at a time), the server
 deletes what is older; the company's page says when it last did, and what Loki answered. The billing's counts go after
 the owner's years (5 by default; a setting of the owner's page), the computers' names in them with the company's runs.
 Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
-they stay until removed. A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
+they stay until removed (a record's "Who had it" loses the lines of a leaver deleted). A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
 in the server's (`retention.limits`). The audit logs are kept whole (their cut is 26b, to come). The backups keep what
 was deleted until they are themselves replaced ([Backup and restore](#backup-and-restore)).
 

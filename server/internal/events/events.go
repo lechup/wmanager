@@ -1,6 +1,7 @@
 // Package events keeps the computers' security events (v1.2, requirement 29; decided 2026-12-05, docs/v1.2.md "29
 // Security events"): what each computer reads from Windows' event logs and gives the server, only its kind's fields,
-// at most agentproto.MaxEventsHour an hour (the rest counted by kind), kept the company's period (retention.Events); and the stretches of a log it lost.
+// at most agentproto.MaxEventsHour an hour (the rest counted by kind), kept the company's period (retention.Events);
+// and the stretches of a log it lost.
 package events
 
 import (

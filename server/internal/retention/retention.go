@@ -326,10 +326,11 @@ func admin(ctx context.Context, tx pgx.Tx, accountID, companyID string) error {
 	return nil
 }
 
-// Company is the company's retention, for one of its administrators.
+// Company is the company's retention, for one of its administrators (read as the account: the tables' row-level
+// security too).
 func Company(ctx context.Context, s *store.Store, accountID, companyID string, lokiKeep int) (Settings, error) {
 	var out Settings
-	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := admin(ctx, tx, accountID, companyID); err != nil {
 			return err
 		}

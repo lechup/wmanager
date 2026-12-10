@@ -244,9 +244,9 @@ type key struct{ computer, kind, subject string }
 // EvaluateCompany evaluates the company's alerts now, by its settings: an alert opens for each condition without one
 // open, an open alert ends when its condition is gone (not when the newest report doesn't tell, Known), its kind is
 // turned off or its computer removed, and each run that failed since the company's alerts are evaluated gets its
-// alert, ended at once; each start and end an event. Ended alerts older than the company's period go (retention.Keeper). One server evaluates a company
-// at a time. A computer whose alerts the database refuses (its report's doing) is left out, the others' kept: its
-// error is returned, naming it.
+// alert, ended at once; each start and end an event. Ended alerts older than the company's period go
+// (retention.Keeper). One server evaluates a company at a time. A computer whose alerts the database refuses (its
+// report's doing) is left out, the others' kept: its error is returned, naming it.
 func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now time.Time) error {
 	var failed []error
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -494,7 +494,8 @@ var pointKinds = []string{Job, Action, Admins, SignIns, LogCleared, Service, USB
 // Administrators or a log cleared dropped over a computer's limit an hour (or unreadable) is an alert of its kind too,
 // its subject dropped:hour, its detail how many. The counts of an hour's alert follow the hour's as it grows (no new
 // alert: its e-mail says the count then). Each starts when its event was (at most when the server took it) and ends
-// when the server took it: an event a computer gave late is no older alert, removed past its company's period and found again.
+// when the server took it: an event a computer gave late is no older alert, removed past its company's period and
+// found again.
 func eventAlerts(ctx context.Context, tx pgx.Tx, set Settings, companyID string, from, now time.Time) error {
 	insert := func(kind string, grows bool, query string, args ...any) error {
 		if !set.On(kind) {

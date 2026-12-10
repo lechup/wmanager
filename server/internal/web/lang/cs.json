@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Adresy ztraceného počítače, po jeho nalezení",
  "retention.k.reports": "Měsíční zprávy o shodě",
  "retention.k.diagnostics": "Diagnostické balíčky",
- "retention.k.leavers": "Zaměstnanci, kteří odešli, od odchodu (jakmile na žádném počítači nezůstal jejich účet)",
+ "retention.k.leavers": "Zaměstnanci, kteří odešli, od odchodu (jakmile na žádném počítači nezůstal jejich účet), s jejich řádky v „Kdo ho měl“",
  "retention.ownloki": "Vlastní Loki firmy je uchovává podle svého nastavení.",
  "retention.save": "Uložit",
  "retention.saved": "Uloženo: nové doby platí od příštího denního mazání.",

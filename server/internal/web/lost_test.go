@@ -115,6 +115,13 @@ func TestLostPanel(t *testing.T) {
 	if err := statements.SubmitJob(ctx, e.panel.Store, me, acme, js, ""); err != nil {
 		t.Fatal(err)
 	}
+	// Its run gone past the company's period (v1.3, 26a): the job's secret still held, by the signed job
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM job_runs WHERE company_id = $1`, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// A message the computers don't take, no action: refused, no draft
 	for form, want := range map[string]string{"call \u202esu": "The message isn&#39;t one the computers take", "": "Choose a lock or a wipe."} {

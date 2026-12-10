@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "A lost computer's addresses, after it is found",
  "retention.k.reports": "Monthly compliance reports",
  "retention.k.diagnostics": "Diagnostics bundles",
- "retention.k.leavers": "Employees who left, after leaving (once no account of theirs is left on a computer)",
+ "retention.k.leavers": "Employees who left, after leaving (once no account of theirs is left on a computer), with their lines in “Who had it”",
  "retention.ownloki": "The company's own Loki keeps them as its own settings say.",
  "retention.save": "Save",
  "retention.saved": "Saved: the new periods apply at the next daily deleting.",

@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Les adresses d'un ordinateur perdu, après qu'il est retrouvé",
  "retention.k.reports": "Rapports mensuels de conformité",
  "retention.k.diagnostics": "Paquets de diagnostic",
- "retention.k.leavers": "Employés partis, depuis leur départ (une fois qu'aucun compte à eux ne reste sur un ordinateur)",
+ "retention.k.leavers": "Employés partis, depuis leur départ (une fois qu'aucun compte à eux ne reste sur un ordinateur), avec leurs lignes dans « Qui l'a eu »",
  "retention.ownloki": "Le Loki propre à l'entreprise les conserve selon ses propres réglages.",
  "retention.save": "Enregistrer",
  "retention.saved": "Enregistré : les nouvelles durées s'appliquent à la prochaine suppression quotidienne.",

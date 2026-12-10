@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "De adressen van een verloren computer, nadat hij is gevonden",
  "retention.k.reports": "Maandelijkse nalevingsrapporten",
  "retention.k.diagnostics": "Diagnosepakketten",
- "retention.k.leavers": "Vertrokken medewerkers, vanaf hun vertrek (zodra geen account van hen op een computer staat)",
+ "retention.k.leavers": "Vertrokken medewerkers, vanaf hun vertrek (zodra geen account van hen op een computer staat), met hun regels in ‘Wie het had’",
  "retention.ownloki": "De eigen Loki van het bedrijf bewaart ze volgens zijn eigen instellingen.",
  "retention.save": "Opslaan",
  "retention.saved": "Opgeslagen: de nieuwe periodes gelden vanaf het volgende dagelijkse verwijderen.",

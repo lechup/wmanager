@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Die Adressen eines verlorenen Computers, nach seinem Wiederfinden",
  "retention.k.reports": "Monatliche Compliance-Berichte",
  "retention.k.diagnostics": "Diagnosepakete",
- "retention.k.leavers": "Ausgeschiedene Mitarbeiter, ab dem Ausscheiden (sobald kein Konto von ihnen auf einem Computer bleibt)",
+ "retention.k.leavers": "Ausgeschiedene Mitarbeiter, ab dem Ausscheiden (sobald kein Konto von ihnen auf einem Computer bleibt), mit ihren Zeilen in „Wer es hatte“",
  "retention.ownloki": "Das eigene Loki der Firma bewahrt sie nach seinen eigenen Einstellungen auf.",
  "retention.save": "Speichern",
  "retention.saved": "Gespeichert: die neuen Zeiträume gelten ab dem nächsten täglichen Löschen.",

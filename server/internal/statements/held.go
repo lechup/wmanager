@@ -68,10 +68,9 @@ func HeldOf(ctx context.Context, s *store.Store, accountID, companyID, computerI
 				break
 			}
 		}
-		// The jobs it was given, whatever became of their runs: a run not told started may have run, its secrets fetched
-		rows, err = tx.Query(ctx, `SELECT st.signed FROM job_runs r
-		                           JOIN statements st ON st.company_id = r.company_id AND st.type = 'job' AND st.job = r.job
-		                           WHERE r.company_id = $1 AND r.computer_id = $2`, companyID, computerID)
+		// The jobs it was given, whatever became of their runs (a run not told started may have run, its secrets
+		// fetched): by the signed jobs naming it, which stay, not by the runs, which retention deletes (v1.3, 26a)
+		rows, err = tx.Query(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'job'`, companyID)
 		if err != nil {
 			return err
 		}
@@ -84,7 +83,7 @@ func HeldOf(ctx context.Context, s *store.Store, accountID, companyID, computerI
 			if json.Unmarshal(b, &js) != nil {
 				continue
 			}
-			if j, err := verify.ParseJob(js.Statement); err == nil {
+			if j, err := verify.ParseJob(js.Statement); err == nil && slices.Contains(j.Computers, computerID) {
 				for _, n := range j.Secrets {
 					jobs[n] = true
 				}

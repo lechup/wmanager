@@ -1198,7 +1198,7 @@
  "retention.k.addresses": "Adresy zgubionego komputera, po jego odnalezieniu",
  "retention.k.reports": "Miesięczne raporty zgodności",
  "retention.k.diagnostics": "Paczki diagnostyczne",
- "retention.k.leavers": "Pracownicy, którzy odeszli, od odejścia (gdy na żadnym komputerze nie zostało ich konto)",
+ "retention.k.leavers": "Pracownicy, którzy odeszli, od odejścia (gdy na żadnym komputerze nie zostało ich konto), razem z ich wierszami w „Kto go miał”",
  "retention.ownloki": "Własne Loki firmy przechowuje je tak, jak mówią jego ustawienia.",
  "retention.save": "Zapisz",
  "retention.saved": "Zapisano: nowe okresy obowiązują od najbliższego dziennego usuwania.",
