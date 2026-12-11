@@ -293,6 +293,20 @@ func TestTokenReads(t *testing.T) {
 				return err
 			}
 		}
+		// A row of each sign-in table
+		for _, q := range []string{
+			`INSERT INTO sign_codes (code_hash, account_id, expires_at) VALUES ('\x01', $1, now() + interval '1 hour')`,
+			`INSERT INTO sign_tokens (token_hash, account_id, created_at, expires_at) VALUES ('\x01', $1, now(), now() + interval '1 hour')`,
+			`INSERT INTO signing_keys (id, account_id, cose) VALUES (repeat('d', 64), $1, '\x00')`,
+			`INSERT INTO setup_links (token_hash, account_id, expires_at) VALUES ('\x01', $1, now() + interval '1 hour')`,
+			`INSERT INTO passkeys (id, account_id, rp_id, name, credential) VALUES ('\x01', $1, 'wm.example.com', 'key', '{}')`,
+			`INSERT INTO sessions (token_hash, account_id, stage, expires_at) VALUES ('\x01', $1, 'full', now() + interval '1 hour')`,
+			`INSERT INTO recovery_codes (account_id, code_hash) VALUES ($1, '\x01')`,
+		} {
+			if _, err := tx.Exec(ctx, q, admin); err != nil {
+				return fmt.Errorf("%s: %w", q, err)
+			}
+		}
 		for _, q := range []struct {
 			company string
 			hash    byte
@@ -302,8 +316,29 @@ func TestTokenReads(t *testing.T) {
 			h := make([]byte, 32)
 			h[0] = q.hash
 			if err := tx.QueryRow(ctx, `INSERT INTO api_tokens (company_id, name, hash, rights, all_units, expires, created_at)
-			                            VALUES ($1, $3, $2, '{data}', true, `+q.expires+`, now() - interval '1 day') RETURNING id`,
+			                            VALUES ($1, $3, $2, '{data,records}', true, `+q.expires+`, now() - interval '1 day') RETURNING id`,
 				q.company, h, fmt.Sprint("t", q.hash)).Scan(q.to); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// By its rights: a token of records only reads no computer, one of data with some units no billing
+	var records, someData string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		for _, q := range []struct {
+			hash   byte
+			rights string
+			all    bool
+			to     *string
+		}{{4, "{records}", false, &records}, {5, "{data}", false, &someData}} {
+			h := make([]byte, 32)
+			h[0] = q.hash
+			if err := tx.QueryRow(ctx, `INSERT INTO api_tokens (company_id, name, hash, rights, all_units, computers, expires, created_at)
+			                            VALUES ($1, $2, $3, $4, $5, '{x}', now() + interval '1 day', now()) RETURNING id`,
+				acme, fmt.Sprint("t", q.hash), h, q.rights, q.all).Scan(q.to); err != nil {
 				return err
 			}
 		}
@@ -315,7 +350,8 @@ func TestTokenReads(t *testing.T) {
 	closed := []string{"member_rights", "company_loki", "admin_lists", "statements", "stored_files", "enrollment_tokens",
 		"wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_event_drops", "security_event_gaps",
 		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
-		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states"}
+		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states",
+		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys"}
 	count := func(who store.Who, table string) int {
 		t.Helper()
 		var n int
@@ -337,13 +373,23 @@ func TestTokenReads(t *testing.T) {
 			t.Errorf("the token reads %d rows of %s, closed to it", n, table)
 		}
 	}
+	for who, tables := range map[string]map[string]int{
+		records:  {"records": 1, "employees": 0, "sites": 0, "computers": 0, "security_events": 0, "billing_counts": 0},
+		someData: {"computers": 1, "security_events": 1, "billing_counts": 0, "billing_computers": 0, "records": 0, "employees": 0},
+	} {
+		for table, want := range tables {
+			if n := count(store.Who{Token: who}, table); n != want {
+				t.Errorf("a token of its rights reads %d rows of %s, want %d", n, table, want)
+			}
+		}
+	}
 	if n := count(store.Who{Token: token}, "companies"); n != 1 {
 		t.Errorf("the token reads %d companies, want its own", n)
 	}
 	if n := count(store.Who{Token: token}, "api_tokens"); n != 1 {
 		t.Errorf("the token reads %d tokens, want its own", n)
 	}
-	if n := count(store.Who{Account: admin}, "api_tokens"); n != 3 {
+	if n := count(store.Who{Account: admin}, "api_tokens"); n != 5 {
 		t.Errorf("an administrator reads %d tokens", n)
 	}
 	// The audit log: its company's chain only
@@ -370,7 +416,7 @@ func TestTokenReads(t *testing.T) {
 	// It writes nothing
 	if err := s.Tx(ctx, store.Who{Token: token}, func(tx pgx.Tx) error {
 		for _, sql := range []string{`DELETE FROM computers`, `UPDATE records SET notes = 'x'`, `UPDATE api_tokens SET uses = 9`,
-			`DELETE FROM sites`} {
+			`DELETE FROM sites`, `DELETE FROM companies`, `UPDATE companies SET name = 'x'`, `DELETE FROM accounts`} {
 			if tag, err := tx.Exec(ctx, sql); err != nil || tag.RowsAffected() != 0 {
 				return fmt.Errorf("%s: %v %v", sql, tag, err)
 			}

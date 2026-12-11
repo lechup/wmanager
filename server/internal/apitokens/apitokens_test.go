@@ -98,7 +98,7 @@ func TestTokens(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 	now := time.Now()
-	good := apitokens.Spec{Name: " SIEM ", Rights: []string{"actions", "data"}, Groups: []string{"Office"}, Actions: []string{"restart"},
+	good := apitokens.Spec{Name: " SIEM ", Rights: []string{"actions", "data"}, Groups: []string{"Office", "office"}, Actions: []string{"restart"},
 		Addresses: []netip.Prefix{netip.MustParsePrefix("203.0.113.7/24")}, Expires: now.Add(30 * 24 * time.Hour)}
 
 	// Only the company's administrators
@@ -129,6 +129,9 @@ func TestTokens(t *testing.T) {
 		}
 	}
 	for name, mod := range map[string]func(*apitokens.Spec){
+		"an IPv6 address mapped": func(s *apitokens.Spec) {
+			s.Addresses = []netip.Prefix{netip.MustParsePrefix("::ffff:203.0.113.0/120")}
+		},
 		"an unknown group":           func(s *apitokens.Spec) { s.Groups = []string{"nowhere"} },
 		"an unknown computer":        func(s *apitokens.Spec) { s.Computers = []string{strings.Repeat("c", 64)} },
 		"actions without the right":  func(s *apitokens.Spec) { s.Rights = []string{"data"} },
@@ -137,6 +140,7 @@ func TestTokens(t *testing.T) {
 		"an end passed":              func(s *apitokens.Spec) { s.Expires = now.Add(-time.Minute) },
 	} {
 		sp := good
+		sp.Addresses = append([]netip.Prefix{}, good.Addresses...)
 		mod(&sp)
 		var bad *apitokens.BadError
 		if _, _, err := apitokens.Make(ctx, f.s, f.admin, f.acme, sp, now); !errors.As(err, &bad) {
@@ -148,12 +152,15 @@ func TestTokens(t *testing.T) {
 	if err != nil || len(secret) != apitokens.Length || !strings.HasPrefix(secret, "wmapi_") {
 		t.Fatalf("made: %q %v", secret, err)
 	}
-	if _, _, err := apitokens.Make(ctx, f.s, f.admin, f.acme, good, now); !errors.Is(err, apitokens.ErrExists) {
-		t.Fatalf("a name taken: %v", err)
+	taken := good
+	taken.Name = "siem"
+	if _, _, err := apitokens.Make(ctx, f.s, f.admin, f.acme, taken, now); !errors.Is(err, apitokens.ErrExists) {
+		t.Fatalf("a name taken, in other case: %v", err)
 	}
 	list, err := apitokens.List(ctx, f.s, f.admin, f.acme)
 	if err != nil || len(list) != 1 || list[0].ID != id || list[0].Name != "SIEM" || list[0].CreatedBy != "admin@example.com" ||
-		strings.Join(list[0].Rights, ",") != "actions,data" || list[0].Addresses[0].String() != "203.0.113.0/24" || list[0].Uses != 0 {
+		strings.Join(list[0].Rights, ",") != "actions,data" || list[0].Addresses[0].String() != "203.0.113.0/24" || list[0].Uses != 0 ||
+		len(list[0].Groups) != 1 {
 		t.Fatalf("the list: %+v %v", list, err)
 	}
 	// In the audit log, without the secret
@@ -194,11 +201,8 @@ func TestTokens(t *testing.T) {
 		t.Fatalf("its units: %+v %v", sc, err)
 	}
 
-	// Its uses counted
-	if err := apitokens.Used(ctx, f.s, id, 3, now); err != nil {
-		t.Fatal(err)
-	}
-	if list, _ = apitokens.List(ctx, f.s, f.admin, f.acme); list[0].Uses != 3 || list[0].LastUsed == nil {
+	// Each request counted (the refused ones aren't)
+	if list, _ = apitokens.List(ctx, f.s, f.admin, f.acme); list[0].Uses != 2 || list[0].LastUsed == nil {
 		t.Fatalf("used: %+v", list[0])
 	}
 

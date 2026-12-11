@@ -115,7 +115,10 @@ func (sp *Spec) check(st *verify.State, now time.Time) error {
 	if len(sp.Rights) == 0 || slices.ContainsFunc(sp.Rights, func(r string) bool { return !slices.Contains(Rights, r) }) {
 		return &BadError{"rights"}
 	}
-	sp.Groups = slices.Compact(slices.Sorted(slices.Values(sp.Groups)))
+	// The groups each once, regardless of case (as the state's are); the caller's lists stay as they were
+	sp.Groups, sp.Addresses = slices.Clone(sp.Groups), slices.Clone(sp.Addresses)
+	slices.SortFunc(sp.Groups, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	sp.Groups = slices.CompactFunc(sp.Groups, strings.EqualFold)
 	sp.Computers = slices.Compact(slices.Sorted(slices.Values(sp.Computers)))
 	if sp.AllUnits {
 		sp.Groups, sp.Computers = []string{}, []string{}
@@ -297,8 +300,9 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string
 	})
 }
 
-// Authenticate is the token a request gives (the secret), coming from addr: ErrUnknown for none of this server's,
-// ErrEnded for one past its end, ErrAddress for one that may not come from there.
+// Authenticate is the token a request gives (the secret), coming from addr, and counts the request (its uses and the
+// last one's time): ErrUnknown for none of this server's, ErrEnded for one past its end, ErrAddress for one that may
+// not come from there.
 func Authenticate(ctx context.Context, s *store.Store, secret string, addr netip.Addr, now time.Time) (Token, error) {
 	if len(secret) != Length || !strings.HasPrefix(secret, Prefix) {
 		return Token{}, ErrUnknown
@@ -309,27 +313,25 @@ func Authenticate(ctx context.Context, s *store.Store, secret string, addr netip
 		var err error
 		t, err = scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM api_tokens t LEFT JOIN accounts a ON a.id = t.created_by
 		                                 WHERE t.hash = $1`, h[:]))
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrUnknown
+		case err != nil:
+			return err
+		case !t.Expires.After(now):
+			return ErrEnded
+		case len(t.Addresses) > 0 && !slices.ContainsFunc(t.Addresses, func(p netip.Prefix) bool { return p.Contains(addr.Unmap()) }):
+			return ErrAddress
+		}
+		// Reads are counted, not logged one by one
+		_, err = tx.Exec(ctx, `UPDATE api_tokens SET uses = uses + 1, last_used = greatest(last_used, $2) WHERE id = $1`, t.ID, now)
 		return err
 	})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return Token{}, ErrUnknown
-	case err != nil:
+	if err != nil {
 		return Token{}, err
-	case !t.Expires.After(now):
-		return Token{}, ErrEnded
-	case len(t.Addresses) > 0 && !slices.ContainsFunc(t.Addresses, func(p netip.Prefix) bool { return p.Contains(addr.Unmap()) }):
-		return Token{}, ErrAddress
 	}
+	t.Uses++
 	return t, nil
-}
-
-// Used counts n requests of the token, the last at now (reads are counted, not logged one by one).
-func Used(ctx context.Context, s *store.Store, id string, n int64, now time.Time) error {
-	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE api_tokens SET uses = uses + $2, last_used = greatest(last_used, $3) WHERE id = $1`, id, n, now)
-		return err
-	})
 }
 
 // Scope is the computers of the token's units, as the company's newest state has them (all of them: All).

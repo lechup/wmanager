@@ -32,7 +32,7 @@ import (
 // Prefix is where the API lives.
 const Prefix = "/api/v1/"
 
-// RatePerMinute is how many requests a token makes in a minute at most (decided 2026-12-09).
+// RatePerMinute is how many requests a token makes in a minute at most (decided 2026-12-09), counted by each server.
 const RatePerMinute = 600
 
 // Page sizes of the lists: DefaultLimit unless ?limit= asks for another, at most MaxLimit.
@@ -54,9 +54,7 @@ type API struct {
 	Now func() time.Time
 
 	mu      sync.Mutex
-	windows map[string]window // token id -> its requests in the current minute
-	unsaved map[string]int64  // token id -> requests not counted in the database yet
-	saved   map[string]time.Time
+	windows map[string]window // a token's hash -> its requests in the current minute
 }
 
 type window struct {
@@ -145,6 +143,13 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 			return
 		}
 		now := a.now()
+		// The limit first, by the token given, so requests past it cost the database nothing
+		key := apitokens.Hash(secret)
+		if wait, ok := a.take(string(key[:]), now); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(RatePerMinute)+" requests a minute")
+			return
+		}
 		tok, err := apitokens.Authenticate(r.Context(), a.Store, secret, addr, now)
 		switch {
 		case errors.Is(err, apitokens.ErrUnknown), errors.Is(err, apitokens.ErrEnded):
@@ -158,12 +163,6 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 			a.internal(w, r, err)
 			return
 		}
-		if wait, ok := a.take(tok.ID, now); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			fail(w, http.StatusTooManyRequests, "more than "+strconv.Itoa(RatePerMinute)+" requests a minute")
-			return
-		}
-		a.count(r.Context(), tok.ID, now)
 		if right != "" && (!tok.Has(right) || all && !tok.AllUnits) {
 			msg := "the token hasn't the right " + right
 			if tok.Has(right) {
@@ -181,7 +180,8 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 	}
 }
 
-// take takes one of the token's requests of this minute: false, and how long to wait, when it has none left.
+// take takes one of a token's requests of this minute (key: its hash): false, and how long to wait, when it has none
+// left.
 func (a *API) take(id string, now time.Time) (time.Duration, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -207,32 +207,6 @@ func (a *API) take(id string, now time.Time) (time.Duration, bool) {
 		}
 	}
 	return 0, true
-}
-
-// count counts a request of the token: in the database at most once a minute for each token.
-func (a *API) count(ctx context.Context, id string, now time.Time) {
-	a.mu.Lock()
-	if a.unsaved == nil {
-		a.unsaved, a.saved = map[string]int64{}, map[string]time.Time{}
-	}
-	a.unsaved[id]++
-	n := a.unsaved[id]
-	due := now.Sub(a.saved[id]) >= time.Minute
-	if due {
-		a.unsaved[id], a.saved[id] = 0, now
-	}
-	a.mu.Unlock()
-	if !due {
-		return
-	}
-	if err := apitokens.Used(ctx, a.Store, id, n, now); err != nil {
-		a.mu.Lock()
-		a.unsaved[id] += n
-		a.mu.Unlock()
-		if a.Log != nil {
-			a.Log.Warn("api: counting a token's requests", "err", err)
-		}
-	}
 }
 
 // page is a list's cursor (the last key given, "" for the start) and size.
@@ -274,13 +248,18 @@ func (p page) afterInt() (int64, error) {
 	return n, nil
 }
 
-// next is the cursor of the page after one of n items whose last key is last ("" when it was the last page).
-func (p page) next(n int, last string) string {
-	if n < p.limit {
-		return ""
+// cut keeps the page's items of those read (one more than it holds, to know whether more follow) with their keys,
+// and gives the cursor of the next page ("" when none).
+func cut[T any](p page, items []T, keys []string) ([]T, string) {
+	if len(items) <= p.limit {
+		return items, ""
 	}
-	return base64.RawURLEncoding.EncodeToString([]byte(last))
+	return items[:p.limit], base64.RawURLEncoding.EncodeToString([]byte(keys[p.limit-1]))
 }
+
+// Settle is how old a row of a list numbered as it is added must be to be listed: a transaction that took a number
+// may commit after one that took the next, so the newest rows wait a little, not to be passed by a cursor unseen.
+const Settle = 10 * time.Second
 
 // list is a page of a list and the cursor of the next ("" when none).
 type list[T any] struct {
@@ -382,10 +361,11 @@ func (a *API) computers(w http.ResponseWriter, r *http.Request, q request) {
 	}
 	all, units := q.units()
 	res := list[computerOut]{Items: []computerOut{}}
+	var keys []string
 	err = a.Store.Tx(r.Context(), q.who(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `SELECT `+computerColumns+` FROM computers
 		                                    WHERE company_id = $1 AND id > $2 AND ($3 OR id = ANY($4)) ORDER BY id LIMIT $5`,
-			q.tok.CompanyID, p.after, all, units, p.limit)
+			q.tok.CompanyID, p.after, all, units, p.limit+1)
 		if err != nil {
 			return err
 		}
@@ -396,7 +376,7 @@ func (a *API) computers(w http.ResponseWriter, r *http.Request, q request) {
 				return err
 			}
 			c.Groups = groups(c.ID)
-			res.Items = append(res.Items, c)
+			res.Items, keys = append(res.Items, c), append(keys, c.ID)
 		}
 		return rows.Err()
 	})
@@ -404,9 +384,7 @@ func (a *API) computers(w http.ResponseWriter, r *http.Request, q request) {
 		a.internal(w, r, err)
 		return
 	}
-	if n := len(res.Items); n > 0 {
-		res.Next = p.next(n, res.Items[n-1].ID)
-	}
+	res.Items, res.Next = cut(p, res.Items, keys)
 	out(w, http.StatusOK, res)
 }
 
@@ -502,10 +480,12 @@ func (a *API) changes(w http.ResponseWriter, r *http.Request, q request) {
 		return
 	}
 	res := list[changeOut]{Items: []changeOut{}}
+	var keys []string
 	err = a.Store.Tx(r.Context(), q.who(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), `SELECT id, at, path, kind, old, new FROM inventory_changes
-		                                    WHERE company_id = $1 AND computer_id = $2 AND id > $3 ORDER BY id LIMIT $4`,
-			q.tok.CompanyID, id, after, p.limit)
+		                                    WHERE company_id = $1 AND computer_id = $2 AND id > $3 AND at < $5
+		                                    ORDER BY id LIMIT $4`,
+			q.tok.CompanyID, id, after, p.limit+1, a.now().Add(-Settle))
 		if err != nil {
 			return err
 		}
@@ -517,7 +497,7 @@ func (a *API) changes(w http.ResponseWriter, r *http.Request, q request) {
 				return err
 			}
 			c.Old, c.New = old, nw
-			res.Items = append(res.Items, c)
+			res.Items, keys = append(res.Items, c), append(keys, strconv.FormatInt(c.ID, 10))
 		}
 		return rows.Err()
 	})
@@ -525,9 +505,7 @@ func (a *API) changes(w http.ResponseWriter, r *http.Request, q request) {
 		a.internal(w, r, err)
 		return
 	}
-	if n := len(res.Items); n > 0 {
-		res.Next = p.next(n, strconv.FormatInt(res.Items[n-1].ID, 10))
-	}
+	res.Items, res.Next = cut(p, res.Items, keys)
 	out(w, http.StatusOK, res)
 }
 
@@ -549,9 +527,9 @@ func numbered[T any](a *API, w http.ResponseWriter, r *http.Request, q request, 
 	}
 	all, units := q.units()
 	res := list[T]{Items: []T{}}
-	var last int64
+	var keys []string
 	err = a.Store.Tx(r.Context(), q.who(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), sql, q.tok.CompanyID, after, all, units, computer, p.limit)
+		rows, err := tx.Query(r.Context(), sql, q.tok.CompanyID, after, all, units, computer, p.limit+1, a.now().Add(-Settle))
 		if err != nil {
 			return err
 		}
@@ -561,7 +539,7 @@ func numbered[T any](a *API, w http.ResponseWriter, r *http.Request, q request, 
 			if err != nil {
 				return err
 			}
-			res.Items, last = append(res.Items, item), key
+			res.Items, keys = append(res.Items, item), append(keys, strconv.FormatInt(key, 10))
 		}
 		return rows.Err()
 	})
@@ -569,17 +547,20 @@ func numbered[T any](a *API, w http.ResponseWriter, r *http.Request, q request, 
 		a.internal(w, r, err)
 		return
 	}
-	if n := len(res.Items); n > 0 {
-		res.Next = p.next(n, strconv.FormatInt(last, 10))
-	}
+	res.Items, res.Next = cut(p, res.Items, keys)
 	out(w, http.StatusOK, res)
 }
 
-// unitsWhere keeps a query to the company ($1), after the cursor ($2) by key, to the units ($3 all, $4 the list) and
-// to one computer when asked ($5), at most $6 rows.
-func unitsWhere(key string) string {
+// unitsWhere keeps a query to the company ($1), after the cursor ($2) by key, to the units ($3 all, $4 the list), to
+// one computer when asked ($5), at most $6 rows, and to rows added before $7 by the column added ("": the table has
+// none: its rows are numbered as the server makes them, in one transaction each run's list).
+func unitsWhere(key, added string) string {
+	settled := `$7::timestamptz IS NOT NULL`
+	if added != "" {
+		settled = added + ` < $7`
+	}
 	return ` WHERE company_id = $1 AND ` + key + ` > $2 AND ($3 OR computer_id = ANY($4)) AND ($5 = '' OR computer_id = $5)
-	         ORDER BY ` + key + ` LIMIT $6`
+	         AND ` + settled + ` ORDER BY ` + key + ` LIMIT $6`
 }
 
 type runOut struct {
@@ -603,7 +584,7 @@ type runOut struct {
 
 func (a *API) jobRuns(w http.ResponseWriter, r *http.Request, q request) {
 	numbered(a, w, r, q, `SELECT seq, job, computer_id, status, expires, started_at, ended_at, exit_code, took_ms,
-	                             coalesce(reason, ''), coalesce(output, ''), coalesce(output_cut, false) FROM job_runs`+unitsWhere("seq"),
+	                             coalesce(reason, ''), coalesce(output, ''), coalesce(output_cut, false) FROM job_runs`+unitsWhere("seq", ""),
 		func(rows pgx.Rows) (runOut, int64, error) {
 			var v runOut
 			err := rows.Scan(&v.Seq, &v.Job, &v.Computer, &v.Status, &v.Expires, &v.StartedAt, &v.EndedAt, &v.ExitCode, &v.TookMS,
@@ -615,7 +596,7 @@ func (a *API) jobRuns(w http.ResponseWriter, r *http.Request, q request) {
 func (a *API) actionRuns(w http.ResponseWriter, r *http.Request, q request) {
 	numbered(a, w, r, q, `SELECT seq, id, action, params, computer_id, status, requested_at, expires, started_at, ended_at,
 	                             exit_code, took_ms, coalesce(reason, ''), coalesce(output, ''), coalesce(output_cut, false)
-	                      FROM action_runs`+unitsWhere("seq"),
+	                      FROM action_runs`+unitsWhere("seq", "requested_at"),
 		func(rows pgx.Rows) (runOut, int64, error) {
 			var v runOut
 			var params []byte
@@ -639,7 +620,8 @@ type alertOut struct {
 }
 
 func (a *API) alerts(w http.ResponseWriter, r *http.Request, q request) {
-	numbered(a, w, r, q, `SELECT id, computer_id, computer_name, kind, subject, detail, started_at, ended_at FROM alerts`+unitsWhere("id"),
+	numbered(a, w, r, q, `SELECT id, coalesce(computer_id, ''), computer_name, kind, subject, detail, started_at, ended_at FROM alerts`+
+		unitsWhere("id", "started_at"),
 		func(rows pgx.Rows) (alertOut, int64, error) {
 			var v alertOut
 			err := rows.Scan(&v.ID, &v.Computer, &v.ComputerName, &v.Kind, &v.Subject, &v.Detail, &v.StartedAt, &v.EndedAt)
@@ -661,8 +643,8 @@ type eventOut struct {
 }
 
 func (a *API) events(w http.ResponseWriter, r *http.Request, q request) {
-	numbered(a, w, r, q, `SELECT seq, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at
-	                      FROM security_events`+unitsWhere("seq"),
+	numbered(a, w, r, q, `SELECT seq, coalesce(computer_id, ''), computer_name, kind, at, log, event_id, record, fields, received_at
+	                      FROM security_events`+unitsWhere("seq", "received_at"),
 		func(rows pgx.Rows) (eventOut, int64, error) {
 			var v eventOut
 			var fields []byte
@@ -700,7 +682,7 @@ func (a *API) audit(w http.ResponseWriter, r *http.Request, q request) {
 	}
 	chain := audit.CompanyChain(q.tok.CompanyID)
 	res := auditOut{Items: []auditEntry{}}
-	var last int64
+	var seqs []string
 	// One snapshot: the head (the server's own work reads it), then the entries and the anchor as the token
 	err = a.Store.TxWith(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, store.System,
 		func(tx pgx.Tx) error {
@@ -724,17 +706,18 @@ func (a *API) audit(w http.ResponseWriter, r *http.Request, q request) {
 				res.Anchor = &headOut{an.Seq, hexOf(an.Hash[:])}
 			}
 			rows, err := tx.Query(r.Context(), `SELECT seq, entry, hash FROM audit_log WHERE chain = $1 AND seq > $2 ORDER BY seq LIMIT $3`,
-				chain, after, p.limit)
+				chain, after, p.limit+1)
 			if err != nil {
 				return err
 			}
 			defer rows.Close()
 			for rows.Next() {
 				var e []byte
-				if err := rows.Scan(&last, &e, &hash); err != nil {
+				var seq int64
+				if err := rows.Scan(&seq, &e, &hash); err != nil {
 					return err
 				}
-				res.Items = append(res.Items, auditEntry{e, hexOf(hash)})
+				res.Items, seqs = append(res.Items, auditEntry{e, hexOf(hash)}), append(seqs, strconv.FormatInt(seq, 10))
 			}
 			return rows.Err()
 		})
@@ -742,9 +725,7 @@ func (a *API) audit(w http.ResponseWriter, r *http.Request, q request) {
 		a.internal(w, r, err)
 		return
 	}
-	if n := len(res.Items); n > 0 {
-		res.Next = p.next(n, strconv.FormatInt(last, 10))
-	}
+	res.Items, res.Next = cut(p, res.Items, seqs)
 	out(w, http.StatusOK, res)
 }
 
@@ -837,7 +818,7 @@ func keyed[T any](a *API, w http.ResponseWriter, r *http.Request, sql string, ar
 		return
 	}
 	res := list[T]{Items: []T{}}
-	var last string
+	var keys []string
 	err = a.Store.Tx(r.Context(), q.who(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(r.Context(), sql, args(p)...)
 		if err != nil {
@@ -849,7 +830,7 @@ func keyed[T any](a *API, w http.ResponseWriter, r *http.Request, sql string, ar
 			if err != nil {
 				return err
 			}
-			res.Items, last = append(res.Items, item), key
+			res.Items, keys = append(res.Items, item), append(keys, key)
 		}
 		return rows.Err()
 	})
@@ -857,9 +838,7 @@ func keyed[T any](a *API, w http.ResponseWriter, r *http.Request, sql string, ar
 		a.internal(w, r, err)
 		return
 	}
-	if n := len(res.Items); n > 0 {
-		res.Next = p.next(n, last)
-	}
+	res.Items, res.Next = cut(p, res.Items, keys)
 	out(w, http.StatusOK, res)
 }
 
@@ -869,7 +848,7 @@ func (a *API) records(w http.ResponseWriter, r *http.Request, q request) {
 	                       asset_tag, purchased_on, supplier, invoice, warranty_until, notes, set_at
 	                FROM records WHERE company_id = $1 AND id::text > $2 AND ($3 OR computer_id = ANY($4))
 	                ORDER BY id::text LIMIT $5`,
-		func(p page) []any { return []any{q.tok.CompanyID, p.after, all, units, p.limit} },
+		func(p page) []any { return []any{q.tok.CompanyID, p.after, all, units, p.limit + 1} },
 		func(rows pgx.Rows) (recordOut, string, error) {
 			var v recordOut
 			err := rows.Scan(&v.ID, &v.Computer, &v.Serial, &v.Model, &v.Employee, &v.Site, &v.AssetTag, &v.PurchasedOn, &v.Supplier,
@@ -892,7 +871,7 @@ type employeeOut struct {
 func (a *API) employees(w http.ResponseWriter, r *http.Request, q request) {
 	keyed(a, w, r, `SELECT id::text, name, email, account, coalesce(site_id::text, ''), joined_on, left_on, notes FROM employees
 	                WHERE company_id = $1 AND id::text > $2 ORDER BY id::text LIMIT $3`,
-		func(p page) []any { return []any{q.tok.CompanyID, p.after, p.limit} },
+		func(p page) []any { return []any{q.tok.CompanyID, p.after, p.limit + 1} },
 		func(rows pgx.Rows) (employeeOut, string, error) {
 			var v employeeOut
 			err := rows.Scan(&v.ID, &v.Name, &v.Email, &v.Account, &v.Site, &v.JoinedOn, &v.LeftOn, &v.Notes)
@@ -908,7 +887,7 @@ type siteOut struct {
 
 func (a *API) sites(w http.ResponseWriter, r *http.Request, q request) {
 	keyed(a, w, r, `SELECT id::text, name, notes FROM sites WHERE company_id = $1 AND id::text > $2 ORDER BY id::text LIMIT $3`,
-		func(p page) []any { return []any{q.tok.CompanyID, p.after, p.limit} },
+		func(p page) []any { return []any{q.tok.CompanyID, p.after, p.limit + 1} },
 		func(rows pgx.Rows) (siteOut, string, error) {
 			var v siteOut
 			err := rows.Scan(&v.ID, &v.Name, &v.Notes)

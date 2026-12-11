@@ -29,6 +29,7 @@ type TokensPage struct {
 	Form      TokenForm
 	Bad       string // the field refused: "name", "exists", "rights", "units", "actions", "addresses", "expires"
 	Secret    string // the token just made, shown once
+	Made      string // its name
 	Removed   bool
 	Now       time.Time
 	MaxEnd    string // the furthest end the form takes (YYYY-MM-DD)
@@ -53,7 +54,7 @@ func (s *Server) tokensPage(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	}
 	now := s.Auth.Now()
 	s.showTokens(w, r, ses, TokensPage{Company: c, Removed: r.URL.Query().Get("removed") == "1",
-		Form: TokenForm{Rights: []string{apitokens.RightData}, AllUnits: true, Expires: now.AddDate(0, 3, 0).Format(time.DateOnly)}})
+		Form: TokenForm{Rights: []string{apitokens.RightData}, AllUnits: true, Expires: now.UTC().AddDate(0, 3, 0).Format(time.DateOnly)}})
 }
 
 func (s *Server) showTokens(w http.ResponseWriter, r *http.Request, ses auth.Session, p TokensPage) {
@@ -83,7 +84,8 @@ func (s *Server) showTokens(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		}
 	}
 	p.Rights, p.Now = apitokens.Rights, s.Auth.Now()
-	p.MaxEnd = p.Now.Add(apitokens.MaxLife).Format(time.DateOnly)
+	// A token ends at the end of the day chosen (UTC), at most a year away
+	p.MaxEnd = p.Now.UTC().Add(apitokens.MaxLife - 24*time.Hour).Format(time.DateOnly)
 	status := http.StatusOK
 	if p.Bad != "" {
 		status = http.StatusBadRequest
@@ -126,7 +128,7 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		refuse("expires")
 		return
 	}
-	sp.Expires = end
+	sp.Expires = end.Add(24 * time.Hour) // the end of the day chosen
 	secret, _, err := apitokens.Make(r.Context(), s.Store, ses.AccountID, c.ID, sp, s.Auth.Now())
 	var bad *apitokens.BadError
 	switch {
@@ -139,8 +141,9 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	case err != nil:
 		s.internal(w, r, err)
 	default:
-		s.showTokens(w, r, ses, TokensPage{Company: c, Secret: secret, Form: TokenForm{Name: strings.TrimSpace(f.Name),
-			Rights: []string{apitokens.RightData}, AllUnits: true, Expires: s.Auth.Now().AddDate(0, 3, 0).Format(time.DateOnly)}})
+		s.showTokens(w, r, ses, TokensPage{Company: c, Secret: secret, Made: strings.TrimSpace(f.Name),
+			Form: TokenForm{Rights: []string{apitokens.RightData}, AllUnits: true,
+				Expires: s.Auth.Now().UTC().AddDate(0, 3, 0).Format(time.DateOnly)}})
 	}
 }
 

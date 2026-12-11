@@ -35,7 +35,6 @@ func TestTokensPage(t *testing.T) {
 		"Choose all units, or at least": {"name": {"SIEM"}, "rights": {"data"}, "units": {"some"}, "expires": {end}},
 		"Addresses are IPv4 ones":       {"name": {"SIEM"}, "rights": {"data"}, "units": {"all"}, "expires": {end}, "addresses": {"2001:db8::1"}},
 		"The end is a date after today": {"name": {"SIEM"}, "rights": {"data"}, "units": {"all"}, "expires": {"2020-01-01"}},
-		"Actions need the right":        {"name": {"SIEM"}, "rights": {"data"}, "units": {"all"}, "expires": {end}, "actions": {"restart"}},
 	} {
 		if code, body := owner.post(c+"/tokens", form); code != http.StatusBadRequest || !strings.Contains(body, field) {
 			t.Errorf("%s: %d %.3000s", field, code, body)
@@ -44,7 +43,7 @@ func TestTokensPage(t *testing.T) {
 	code, body := owner.post(c+"/tokens", url.Values{"name": {"SIEM"}, "rights": {"data"}, "units": {"all"}, "expires": {end},
 		"addresses": {"127.0.0.1\n10.0.0.0/8"}})
 	m := apiTokenRe.FindStringSubmatch(body)
-	if code != http.StatusOK || m == nil || !strings.Contains(body, "The token SIEM: copy it now") {
+	if code != http.StatusOK || m == nil || !strings.Contains(body, "The token SIEM: copy it now") || !strings.Contains(body, `name="name" maxlength="100" value=""`) {
 		t.Fatalf("made: %d %.4000s", code, body)
 	}
 	secret := m[1]

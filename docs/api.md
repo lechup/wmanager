@@ -30,8 +30,10 @@ one's time shown on the page, not logged one by one. A token removed or past its
 | `records` | the hardware records of its units' computers; with all units every record, the employees and the sites |
 
 A token never reads the secrets, BitLocker's recovery keys or passwords, the diagnostics bundles, the statements and
-drafts, the admin lists, the settings, the accounts or another company's anything. That holds in the database itself:
-a request with a token reads as the token (row-level security, `wm_token_of`), and only the tables above let it in.
+drafts, the admin lists, the settings, the accounts and their sign-in (passkeys, sessions, setup links, wmanager-sign's
+codes, tokens and keys) or another company's anything. That holds in the database itself: a request with a token reads
+as the token (row-level security, `wm_token_may`), and only the tables above let it in, each by the right it needs (and
+all units, where the table above says so); the server keeps it to its units' computers.
 
 ## Requests
 
@@ -39,11 +41,15 @@ a request with a token reads as the token (row-level security, `wm_token_of`), a
 curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api/v1/computers
 ```
 
-- **At most 600 requests a minute** for each token (each server of several counts its own); past that, 429 with
-  `Retry-After`.
+- **At most 600 requests a minute** for each token (each server of several counts its own), before the token is even
+  looked up; past that, 429 with `Retry-After`. Each request it makes is counted on the page "API tokens".
 - **Lists** come in pages, oldest first (computers, records, employees and sites by their id): `{"items": [...],
   "next": "..."}`. `?limit=` takes 1 to 1000 (100 by default); `?cursor=` takes a page's `next` for the page after; no
   `next` is the last page. The runs, alerts and events take `?computer=<id>` too.
+- **Following a list** with its cursor gives each row once: the inventory's changes, the actions' runs, the alerts and
+  the events are listed 10 seconds after they were added, so that one added in a transaction that ends a little later
+  isn't passed by unseen. A row listed may change after (a run's status and output, an alert's end): a page read again
+  from an earlier cursor shows them as they are now.
 - **Errors** are `{"error": "..."}`: 400 a bad page or value, 401 no token or not a working one, 403 a right the token
   hasn't (or not with all units), or an address it may not come from, 404 a call that isn't one or a computer outside
   its units, 429 too many requests.

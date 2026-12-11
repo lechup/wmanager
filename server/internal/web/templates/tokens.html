@@ -4,7 +4,7 @@
 <p><a href="/c/{{$id}}">{{.Company.Name}}</a></p>
 <h1>{{t "tokens.title"}}</h1>
 <p class="muted">{{t "tokens.intro"}}</p>
-{{if .Secret}}<div class="ok" role="status"><p>{{t "tokens.made" .Form.Name}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
+{{if .Secret}}<div class="ok" role="status"><p>{{t "tokens.made" .Made}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
 {{if .Removed}}<p class="ok" role="status">{{t "tokens.removed"}}</p>{{end}}
 {{if .Bad}}<p class="error" role="alert">{{t (print "tokens.bad." .Bad)}}</p>{{end}}
 {{if .Tokens}}<table>

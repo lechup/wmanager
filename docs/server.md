@@ -219,8 +219,9 @@ data through the API: each with its rights (`data`, `actions`, `records`), its u
 a person's above), the actions it may start, an end at most a year away and optionally the IPv4 addresses it may come
 from. A token is shown once; the server keeps its SHA-256; making and removing one is in the company's audit log
 (`token.make`, `token.remove`), and its requests are counted on the page. A request with a token reads the database as
-the token: only the tables a token may read let it in, and only its company's rows, so the secrets, BitLocker's keys,
-the diagnostics, the statements, the settings and the accounts stay closed to it whatever the server's code does. The
+the token: only the tables a token may read let it in, by its rights, and only its company's rows, so the secrets,
+BitLocker's keys, the diagnostics, the statements, the settings, the accounts and their sign-in stay closed to it
+whatever the server's code does. The
 calls, their rights and their limits (600 requests a minute per token): [The API](api.md).
 
 ## Compliance report

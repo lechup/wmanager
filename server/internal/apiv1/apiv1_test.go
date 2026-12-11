@@ -64,7 +64,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.state()
-	now := time.Now()
+	now := time.Now().Add(-time.Minute) // older than Settle: listed
 	for _, pc := range []struct{ id, company, name string }{{e.pc1, e.acme, "OFFICE-01"}, {e.pc2, e.acme, "OFFICE-02"}, {e.pcOther, e.other, "OTHER-01"}} {
 		e.exec(`INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', $3, $4)`, pc.id, pc.company, pc.name, now)
 		e.exec(`INSERT INTO inventories (computer_id, company_id, first_at, reported_at, said_at, inventory, now, errors)
@@ -81,6 +81,9 @@ func setup(t *testing.T) *env {
 		e.exec(`INSERT INTO records (company_id, computer_id, serial, set_at) VALUES ($1, $2, $3, $4)`, pc.company, pc.id, "SN-"+pc.name, now)
 	}
 	e.exec(`INSERT INTO records (company_id, serial, set_at) VALUES ($1, 'SN-SPARE', now())`, e.acme)
+	// An alert of a computer removed since (none), and one too new to list yet
+	e.exec(`INSERT INTO alerts (company_id, computer_id, computer_name, kind, started_at, ended_at) VALUES ($1, NULL, 'GONE-01', 'offline', $2, $2),
+	        ($1, $3, 'OFFICE-01', 'disk', now(), NULL)`, e.acme, now, e.pc1)
 	e.exec(`INSERT INTO sites (company_id, name) VALUES ($1, 'HQ'), ($2, 'Elsewhere')`, e.acme, e.other)
 	e.exec(`INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Ewa', 'ewa@example.com', now()), ($2, 'Jan', '', now())`, e.acme, e.other)
 	e.exec(`INSERT INTO billing_counts (company_id, company_name, month, kind, n) VALUES ($1, 'Acme', '2026-12-01', 'computers', 2)`, e.acme)
@@ -180,6 +183,11 @@ func TestReads(t *testing.T) {
 	if code := e.get(all, "computers", &pcs); code != http.StatusOK || len(pcs.Items) != 2 {
 		t.Fatalf("all computers: %d %+v", code, pcs)
 	}
+	// A page just full is the last: no next
+	var full items[computerOut]
+	if code := e.get(all, "computers?limit=2", &full); code != http.StatusOK || len(full.Items) != 2 || full.Next != "" {
+		t.Fatalf("a full last page: %d %+v", code, full)
+	}
 	for _, path := range []string{"computers/" + e.pc2, "computers/" + e.pc2 + "/inventory", "computers/" + e.pcOther, "computers/x/changes",
 		"job-runs?computer=" + e.pc2} {
 		if code := e.get(office, path, nil); code != http.StatusNotFound {
@@ -197,14 +205,13 @@ func TestReads(t *testing.T) {
 		t.Fatalf("the first page: %d %+v", code, ch)
 	}
 	next := ch.Next
+	ch = items[changeOut]{}
 	if code := e.get(office, "computers/"+e.pc1+"/changes?limit=1&cursor="+url.QueryEscape(next), &ch); code != http.StatusOK ||
 		len(ch.Items) != 1 || ch.Items[0].Kind != "added" || string(ch.Items[0].New) != `{"size":1}` && string(ch.Items[0].New) != `{"size": 1}` {
 		t.Fatalf("the second page: %d %+v", code, ch)
 	}
-	var end items[changeOut]
-	if code := e.get(office, "computers/"+e.pc1+"/changes?limit=1&cursor="+url.QueryEscape(ch.Next), &end); code != http.StatusOK ||
-		len(end.Items) != 0 || end.Next != "" {
-		t.Fatalf("the end: %d %+v", code, end)
+	if ch.Next != "" {
+		t.Fatalf("the last page has a next: %+v", ch)
 	}
 	for _, q := range []string{"?limit=0", "?limit=1001", "?cursor=***", "?cursor=" + url.QueryEscape("eA")} {
 		if code := e.get(office, "computers/"+e.pc1+"/changes"+q, nil); code != http.StatusBadRequest {
@@ -218,7 +225,11 @@ func TestReads(t *testing.T) {
 		if code := e.get(office, path, &l); code != http.StatusOK || len(l.Items) != 1 || l.Items[0]["computer"] != e.pc1 {
 			t.Errorf("%s: %d %+v", path, code, l)
 		}
-		if code := e.get(all, path, &l); code != http.StatusOK || len(l.Items) != 2 {
+		want := 2
+		if path == "alerts" {
+			want = 3 // the removed computer's too, with none
+		}
+		if code := e.get(all, path, &l); code != http.StatusOK || len(l.Items) != want {
 			t.Errorf("all %s: %d %+v", path, code, l)
 		}
 	}
@@ -329,7 +340,7 @@ func TestRateAndCount(t *testing.T) {
 		t.Fatal("the next minute held back")
 	}
 
-	// Counted in the database at most once a minute
+	// Each request counted
 	secret := e.token(apitokens.Spec{Name: "counted", Rights: []string{"data"}, AllUnits: true})
 	for range 3 {
 		e.get(secret, "token", nil)
@@ -337,7 +348,7 @@ func TestRateAndCount(t *testing.T) {
 	var uses int64
 	if err := e.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT uses FROM api_tokens WHERE name = 'counted'`).Scan(&uses)
-	}); err != nil || uses != 1 {
+	}); err != nil || uses != 3 {
 		t.Fatalf("counted: %d %v", uses, err)
 	}
 
