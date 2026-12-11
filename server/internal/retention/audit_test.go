@@ -99,10 +99,8 @@ func TestAuditCut(t *testing.T) {
 	if err := retention.SetLimits(ctx, f.s, f.owner, lim, 90, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	for chain, want := range map[string]int{audit.ServerChain: 730, audit.CompanyChain(f.acme): 730, audit.CompanyChain(f.other): 0} {
-		if got, err := retention.ChainKeep(ctx, f.s, chain); err != nil || got != want {
-			t.Errorf("the period of %s: %d %v, want %d", chain, got, err, want)
-		}
+	if lim, err := retention.OwnerLimits(ctx, f.s, f.owner, 90); err != nil || lim.AuditDays != 730 {
+		t.Fatalf("the owner's period: %+v %v", lim, err)
 	}
 
 	k := &retention.Keeper{Store: f.s, LokiKeep: 90}
@@ -148,9 +146,21 @@ func TestAuditCut(t *testing.T) {
 		t.Fatalf("the server's audit log cut twice a day: %d entries, %d before", got, n)
 	}
 
+	// A cut is judged by the period in force when it was cut: a state keeping the log whole since doesn't change it
+	f.state(f.acme, 3, 0)
+	for chain, want := range map[string]int{audit.ServerChain: 730, audit.CompanyChain(f.acme): 730} {
+		_, a, err := audit.Read(ctx, f.s, store.System, chain)
+		if err != nil || a == nil {
+			t.Fatalf("%s: %v %v", chain, a, err)
+		}
+		if got, err := retention.CutKeep(ctx, f.s, chain, a); err != nil || got != want {
+			t.Errorf("the period of %s's cut: %d %v, want %d", chain, got, err, want)
+		}
+	}
+
 	// What Acme's administrators see
 	set, err := retention.Company(ctx, f.s, f.admin, f.acme, 90)
-	if err != nil || set.AuditKeep != 730 || set.AuditAnchor == nil || set.AuditAnchor.Seq != 2 {
+	if err != nil || set.AuditKeep != 0 || set.AuditAnchor == nil || set.AuditAnchor.Seq != 2 {
 		t.Fatalf("Acme's settings: %+v %v", set, err)
 	}
 }

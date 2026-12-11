@@ -143,12 +143,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		if err != nil {
 			return err
 		}
-		// A chain cut (26b): judged by its period, against the head seen and when it was seen
-		keep, err := retention.ChainKeep(ctx, s, args[2])
+		// A chain cut (26b): judged by the period in force when it was cut, against the head seen and when
+		keep, err := retention.CutKeep(ctx, s, args[2], anchor)
 		if err != nil {
 			return err
 		}
-		if err := audit.Judge(anchor, seen, seenAt, keep, time.Now()); err != nil {
+		if err := audit.Judge(anchor, seen, seenAt, keep); err != nil {
 			return err
 		}
 		if anchor != nil {

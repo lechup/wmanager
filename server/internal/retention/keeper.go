@@ -39,6 +39,7 @@ type Deleted map[string]int64
 // shorter than the kit's retention and the company has no Loki of its own.
 func (k *Keeper) Run(ctx context.Context, now time.Time) error {
 	var companies []string
+	auditDays := 0
 	err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		lim, err := readLimits(ctx, tx, k.LokiKeep)
 		if err != nil {
@@ -52,20 +53,7 @@ func (k *Keeper) Run(ctx context.Context, now time.Time) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM billing_computers WHERE month < $1`, before); err != nil {
 			return err
 		}
-		// The server's own audit log past the owner's period (26b), once a day: each cut is an entry of its own
-		if lim.AuditDays > 0 {
-			a, err := audit.AnchorOf(ctx, tx, audit.ServerChain)
-			if err != nil {
-				return err
-			}
-			if a == nil || !a.At.After(now.Add(-Again)) {
-				if _, n, err := audit.Cut(ctx, tx, audit.ServerChain, "", lim.AuditDays); err != nil {
-					return fmt.Errorf("the server's audit log: %w", err)
-				} else if n > 0 && k.Log != nil {
-					k.Log.Info("retention: cut the server's audit log past the owner's period", "entries", n)
-				}
-			}
-		}
+		auditDays = lim.AuditDays
 		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
 		if err != nil {
 			return err
@@ -77,6 +65,23 @@ func (k *Keeper) Run(ctx context.Context, now time.Time) error {
 		return err
 	}
 	var errs []error
+	// The server's own audit log past the owner's period (26b), once a day (each cut is an entry of its own), in a
+	// transaction of its own: a failure doesn't hold the companies back
+	if auditDays > 0 {
+		if err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			a, err := audit.AnchorOf(ctx, tx, audit.ServerChain)
+			if err != nil || (a != nil && a.At.After(now.Add(-Again))) {
+				return err
+			}
+			_, n, err := audit.Cut(ctx, tx, audit.ServerChain, "", auditDays)
+			if n > 0 && k.Log != nil {
+				k.Log.Info("retention: cut the server's audit log past the owner's period", "entries", n)
+			}
+			return err
+		}); err != nil {
+			errs = append(errs, fmt.Errorf("cutting the server's audit log: %w", err))
+		}
+	}
 	for _, c := range companies {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -169,29 +174,34 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 				return fmt.Errorf("%s: %w", p.Kind, err)
 			}
 		}
-		// The audit log past the period its newest signed state says (26b), never its newest entry
-		keep, err := AuditKeep(ctx, tx, companyID)
-		if err != nil {
-			return fmt.Errorf("audit: %w", err)
-		}
-		if keep > 0 {
-			if _, n, err := audit.Cut(ctx, tx, audit.CompanyChain(companyID), companyID, keep); err != nil {
-				return fmt.Errorf("audit: %w", err)
-			} else if n > 0 {
-				deleted["audit_log"] = n
-			}
-		}
 		return nil
 	})
 	if err != nil || deleted == nil {
 		return err
+	}
+	// The audit log past the period its newest signed state says (26b), never its newest entry, in a transaction of
+	// its own: a failure keeps the deleting above, and is tried again the next day
+	cutErr := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		keep, err := AuditKeep(ctx, tx, companyID)
+		if err != nil || keep == 0 {
+			return err
+		}
+		_, n, err := audit.Cut(ctx, tx, audit.CompanyChain(companyID), companyID, keep)
+		if n > 0 {
+			deleted["audit_log"] = n
+		}
+		return err
+	})
+	if cutErr != nil {
+		cutErr = fmt.Errorf("cutting the audit log: %w", cutErr)
+		delete(deleted, "audit_log")
 	}
 	delete(deleted, "")
 	if len(deleted) > 0 && k.Log != nil {
 		k.Log.Info("retention: deleted what the company keeps past its periods", "company", companyID, "deleted", map[string]int64(deleted))
 	}
 	if lokiEnd.IsZero() {
-		return nil
+		return cutErr
 	}
 	// Loki's lines older than its retention are gone already: the request covers those since, and a day more
 	start := now.Add(-time.Duration(k.LokiKeep+1) * Day)
@@ -207,12 +217,12 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		_, err := tx.Exec(ctx, `UPDATE retention_runs SET loki_at = $2, loki_error = $3 WHERE company_id = $1`, companyID, now, why)
 		return err
 	}); err != nil {
-		return errors.Join(asked, err)
+		return errors.Join(cutErr, asked, err)
 	}
 	if asked != nil {
-		return fmt.Errorf("asking Loki to delete its lines: %w", asked)
+		return errors.Join(cutErr, fmt.Errorf("asking Loki to delete its lines: %w", asked))
 	}
-	return nil
+	return cutErr
 }
 
 // Loop runs the Keeper every while, until the context ends.

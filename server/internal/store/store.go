@@ -175,6 +175,17 @@ func (s *Store) check(ctx context.Context) error {
 			"change the audit log; run the migrations as another role (WMANAGER_MIGRATE_DATABASE_URL) and the " +
 			"server as a role in " + RuntimeGroup + " only")
 	}
+	// A function of its own in the tables' schema could stand in for one the owner's functions call (v1.3: they
+	// search pg_catalog first, but a role that may make objects there is more than the server needs)
+	var create bool
+	if err := s.Pool.QueryRow(ctx, `SELECT has_schema_privilege(current_user, current_schema(), 'CREATE')`).
+		Scan(&create); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if create {
+		return errors.New("store: the server's database role may create objects in the tables' schema; revoke CREATE " +
+			"on it from the role (PostgreSQL 15 and later don't give it by default)")
+	}
 	db := stdlib.OpenDBFromPool(s.Pool)
 	defer db.Close()
 	p, err := provider(db)

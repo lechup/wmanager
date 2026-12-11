@@ -45,7 +45,7 @@ func cut(s *store.Store, chain string, keep int) (*audit.Anchor, int64, error) {
 // sqlCut calls the database's function as the server's role would, without Cut's choice of the entries.
 func sqlCut(s *store.Store, chain string, upto int64) error {
 	return s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(context.Background(), `SELECT wm_audit_cut($1, $2)`, chain, upto)
+		_, err := tx.Exec(context.Background(), `SELECT wm_audit_cut($1, $2, 730)`, chain, upto)
 		return err
 	})
 }
@@ -76,7 +76,7 @@ func TestCut(t *testing.T) {
 		t.Fatalf("a cut within the period: %v %v", a, err)
 	}
 	a, n, err := cut(s, chain, 730)
-	if err != nil || a == nil || n != 4 || a.Seq != 4 || a.Hash != before[3].Hash {
+	if err != nil || a == nil || n != 4 || a.Seq != 4 || a.Hash != before[3].Hash || a.Keep != 730 {
 		t.Fatalf("the cut: %v %d %v", a, n, err)
 	}
 	head, anchor, err := audit.Verify(ctx, s, store.System, chain, nil)
@@ -94,7 +94,7 @@ func TestCut(t *testing.T) {
 	}
 
 	// Heads seen: after the anchor, linked; at it, its hash; before it, by when they were seen
-	now := time.Now()
+	now := a.At // the cut's time
 	at := func(seq int64) *audit.Head { return &audit.Head{Chain: chain, Seq: seq, Hash: before[seq-1].Hash} }
 	for _, c := range []struct {
 		seen   *audit.Head
@@ -105,15 +105,15 @@ func TestCut(t *testing.T) {
 		{at(5), time.Time{}, 730, nil},
 		{at(4), time.Time{}, 730, nil},
 		{at(2), now.AddDate(0, 0, -800), 730, nil},
-		{at(2), now.AddDate(0, 0, -730), 730, nil},             // a day's leeway
-		{at(2), now.AddDate(0, 0, -728), 730, audit.ErrBroken}, // seen within the period: it can't have been cut
+		{at(2), now.Add(-729*24*time.Hour - 12*time.Hour), 730, nil}, // within a day's leeway
+		{at(2), now.AddDate(0, 0, -728), 730, audit.ErrBroken},       // seen within the period: it can't have been cut
 		{at(2), now.AddDate(0, 0, -800), 1000, audit.ErrBroken},
 		{at(2), time.Time{}, 730, audit.ErrSeenWhen},
 		{at(5), time.Time{}, 0, audit.ErrBroken}, // a chain kept whole
 	} {
 		_, anchor, err := audit.Verify(ctx, s, store.System, chain, c.seen)
 		if err == nil {
-			err = audit.Judge(anchor, c.seen, c.seenAt, c.keep, now)
+			err = audit.Judge(anchor, c.seen, c.seenAt, c.keep)
 		}
 		if !errors.Is(err, c.want) || (c.want == nil && err != nil) {
 			t.Errorf("seen #%d at %v, kept %d: %v, want %v", c.seen.Seq, c.seenAt, c.keep, err, c.want)
@@ -151,9 +151,13 @@ func TestCut(t *testing.T) {
 		{"a delete with the mark set by hand", `SELECT set_config('wmanager.audit_cut', 'server', true);
 		                                          DELETE FROM audit_log WHERE chain = 'server'`, "permission denied"},
 		{"an anchor written", `UPDATE audit_anchors SET seq = 6`, "permission denied"},
-		{"the newest entry cut", `SELECT wm_audit_cut('server', 7)`, "never the newest"},
-		{"an entry cut already", `SELECT wm_audit_cut('server', 3)`, "cut already"},
-		{"a chain that isn't", `SELECT wm_audit_cut('company:nothing', 1)`, "no chain"},
+		{"the newest entry cut", `SELECT wm_audit_cut('server', 7, 730)`, "never the newest"},
+		// The head is the server's role's to write: the newest stored counts
+		{"the newest entry cut, the head moved back", `UPDATE audit_heads SET seq = 5 WHERE chain = 'server';
+		                                                SELECT wm_audit_cut('server', 7, 730)`, "never the newest"},
+		{"an entry cut already", `SELECT wm_audit_cut('server', 3, 730)`, "cut already"},
+		{"a chain that isn't", `SELECT wm_audit_cut('company:nothing', 1, 730)`, "no chain"},
+		{"a period too short", `SELECT wm_audit_cut('server', 6, 729)`, "730 to 36600"},
 	} {
 		err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, c.sql); return err })
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -168,7 +172,7 @@ func TestCut(t *testing.T) {
 		                           INSERT INTO audit_anchors VALUES ('server', 100)`); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `SELECT wm_audit_cut('server', 6)`); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT wm_audit_cut('server', 6, 730)`); err != nil {
 			return err
 		}
 		return rollback
@@ -176,7 +180,7 @@ func TestCut(t *testing.T) {
 		t.Fatalf("a cut with a temporary table of the caller's: %v", err)
 	}
 	// Outside the server's own work
-	if err := s.Tx(ctx, store.Who{}, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, `SELECT wm_audit_cut('server', 6)`); return err }); err == nil ||
+	if err := s.Tx(ctx, store.Who{}, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, `SELECT wm_audit_cut('server', 6, 730)`); return err }); err == nil ||
 		!strings.Contains(err.Error(), "own work only") {
 		t.Fatalf("a cut outside the server's own work: %v", err)
 	}
@@ -198,7 +202,7 @@ func TestCut(t *testing.T) {
 		t.Fatalf("an entry's time as the insert says: %v %v", old, err)
 	}
 
-	// The tables' owner deletes only through the function
+	// The tables' owner deletes only through the function, or with its mark set by hand (as it could drop the trigger)
 	own, err := pgx.Connect(ctx, d.OwnerURL)
 	if err != nil {
 		t.Fatal(err)
@@ -254,5 +258,57 @@ func TestCutReadBy(t *testing.T) {
 	}
 	if got, entries, err := audit.After(ctx, s, store.Who{Account: outsider}, chain, 0); err != nil || got != nil || len(entries) != 0 {
 		t.Fatalf("an outsider's: %v %d %v", got, len(entries), err)
+	}
+}
+
+// TestCutShadowing: with a schema the server's role could write in (the kit's isn't), a function of its own doesn't
+// stand in for a built-in one the audit functions call (their search_path starts with pg_catalog); the server refuses
+// such a role.
+func TestCutShadowing(t *testing.T) {
+	d := storetest.NewDB(t)
+	s, ctx := d.Store, context.Background()
+	appendN(t, s, audit.ServerChain, "", 3)
+	age(t, s, audit.ServerChain, 2, 800)
+	su := storetest.Superuser(t, s)
+	defer su.Close(ctx)
+	var server string
+	if err := s.Pool.QueryRow(ctx, `SELECT current_user`).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := su.Exec(ctx, `GRANT CREATE ON SCHEMA public TO `+server); err != nil {
+		t.Fatal(err)
+	}
+	defer su.Exec(ctx, `REVOKE CREATE ON SCHEMA public FROM `+server)
+	if _, err := store.Open(ctx, d.URL); err == nil || !strings.Contains(err.Error(), "may create") {
+		t.Fatalf("a server's role that may create in the tables' schema: %v", err)
+	}
+	for _, f := range []string{
+		`CREATE FUNCTION public.hashtextextended(text, integer) RETURNS bigint LANGUAGE plpgsql AS $$
+		 BEGIN RAISE EXCEPTION 'hijacked as %', current_user; END $$`,
+		`CREATE FUNCTION public.hashtextextended(text, bigint) RETURNS bigint LANGUAGE plpgsql AS $$
+		 BEGIN RAISE EXCEPTION 'hijacked as %', current_user; END $$`,
+		`CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$ SELECT '2000-01-01'::timestamptz $$`,
+	} {
+		if _, err := s.Pool.Exec(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL search_path = public, pg_catalog`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT wm_audit_cut('server', 2, 730)`); err != nil {
+			return err
+		}
+		_, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "test.event", nil)
+		return err
+	}); err != nil {
+		t.Fatalf("a cut with functions of the server's role: %v", err)
+	}
+	var old bool
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT added < now() - interval '1 day' FROM audit_log WHERE chain = 'server' AND seq = 4`).Scan(&old)
+	}); err != nil || old {
+		t.Fatalf("an entry's time from a function of the server's role: %v %v", old, err)
 	}
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -177,7 +176,7 @@ func TestAuditKeepPages(t *testing.T) {
 	if code, body := owner.post("/admin/retention", form); code != http.StatusOK || !strings.Contains(body, `name="audit_days" min="730" max="36600" value="1000"`) {
 		t.Fatalf("1000 days: %d %.4000s", code, body)
 	}
-	if keep, err := retention.ChainKeep(ctx, e.panel.Store, audit.ServerChain); err != nil || keep != 1000 {
-		t.Fatalf("kept: %d %v", keep, err)
+	if lim, err := retention.OwnerLimits(ctx, e.panel.Store, me, 0); err != nil || lim.AuditDays != 1000 {
+		t.Fatalf("kept: %+v %v", lim, err)
 	}
 }

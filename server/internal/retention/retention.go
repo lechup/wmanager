@@ -439,9 +439,15 @@ func SetPeriods(ctx context.Context, s *store.Store, accountID, companyID string
 // AuditKeep is the period of the company's audit log in days, as its newest signed state says (0: kept whole, as when
 // it has none): what the server may cut, and wmanager-sign judges a cut by (v1.3, requirement 26b).
 func AuditKeep(ctx context.Context, tx pgx.Tx, companyID string) (int, error) {
+	return keepAt(ctx, tx, companyID, nil)
+}
+
+// keepAt is AuditKeep as of a time: by the newest state the server had taken then (nil: now).
+func keepAt(ctx context.Context, tx pgx.Tx, companyID string, at *time.Time) (int, error) {
 	var raw []byte
 	err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
-	                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
+	                           AND ($2::timestamptz IS NULL OR created_at <= $2)
+	                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID, at).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	} else if err != nil {
@@ -458,20 +464,21 @@ func AuditKeep(ctx context.Context, tx pgx.Tx, companyID string) (int, error) {
 	return st.AuditKeep, nil
 }
 
-// ChainKeep is the period of a chain of the audit log in days (0: kept whole): a company's, as its newest signed
-// state says; the server's, as its owner set it.
-func ChainKeep(ctx context.Context, s *store.Store, chain string) (int, error) {
+// CutKeep is the period a chain's cut is judged by (audit.Judge), in days (0: kept whole), as in force when it was
+// cut: a company's, as the newest state the server had taken then signs it; the server's, as the owner had set it (the
+// period the anchor keeps: the owner's setting is neither signed nor kept over time).
+func CutKeep(ctx context.Context, s *store.Store, chain string, a *audit.Anchor) (int, error) {
+	if a == nil {
+		return 0, nil
+	}
+	company, ok := strings.CutPrefix(chain, "company:")
+	if !ok {
+		return a.Keep, nil
+	}
 	keep := 0
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var err error
-		if company, ok := strings.CutPrefix(chain, "company:"); ok {
-			keep, err = AuditKeep(ctx, tx, company)
-			return err
-		}
-		err = tx.QueryRow(ctx, `SELECT coalesce(audit_days, 0) FROM retention_owner`).Scan(&keep)
-		if errors.Is(err, pgx.ErrNoRows) {
-			err = nil
-		}
+		keep, err = keepAt(ctx, tx, company, &a.At)
 		return err
 	})
 	return keep, err
