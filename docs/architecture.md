@@ -355,7 +355,8 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
 - withhold or delay a lost computer's mark, ignore its cut-off, or delete its recovery keys (v1.2, see the same
   list);
 - delete what it keeps before its period, as it always could; with v1.3, also a company's lines in the kit's Loki,
-  which takes deletions but in the audit heads' tenant (see
+  which takes deletions but in the audit heads' tenant, and an audit log's entries older than 730 days, which
+  `wmanager-sign` calls broken when its signed period doesn't allow the cut (see
   [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
@@ -754,14 +755,17 @@ Each of these is decided in [v2](v2.md#43-remote-work).
   v1.3), and in `wmanager-sign`, which remembers the head it saw last and warns when the history the server shows no
   longer leads to it. Only the copies off the server's host count against a hack of that host: `wmanager-sign`, the
   SIEM, or a Loki elsewhere (the self-hosting kit puts Loki next to the server). What they protect is the history up
-  to the head they saw. The log can be exported, with its hashes, as CSV and JSON.
+  to the head they saw. The log can be exported, with its hashes, as CSV and JSON. With v1.3 (26b) a chain may be cut
+  at its start past a period of 730 days or more (a company's signed in its state, the server's the owner's): it is
+  checked from then on from its anchor, the last entry cut, and the database lets the server's role cut nothing
+  younger than 730 days nor the newest entry ([Retention](server.md#retention)).
 - **The panel is minimal:** few screens (companies, computers, groups and their files, jobs, installers, accounts,
   audit log), HTML from Go templates, no frontend framework and no build step. JavaScript only for passkeys, in one
   small static file. A strict Content Security Policy (no inline scripts), CSRF tokens, and sessions kept in the
   database.
 - **Data:** PostgreSQL, with the files kept by their SHA-256. `selfhosted.sh` gets backup and restore of the
   database. The migrations run as the role that owns the tables, and the server as another role that may only
-  read and add audit entries. Row-level security is a second barrier against a query that forgets its company, not
+  read and add audit entries (and cut those older than 730 days through a function of the owner's, v1.3). Row-level security is a second barrier against a query that forgets its company, not
   against SQL injection or a hacked server: any SQL can set the settings it goes by. So other readers, such as
   Grafana's role, get only views of their own (the computers' last contact), never the tables.
 

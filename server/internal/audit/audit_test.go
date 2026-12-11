@@ -48,21 +48,21 @@ func TestChain(t *testing.T) {
 	if h.Seq != 5 {
 		t.Fatalf("seq %d", h.Seq)
 	}
-	got, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &h)
+	got, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &h)
 	if err != nil || got != h {
 		t.Fatalf("%v %v", got, err)
 	}
-	recs, _ := audit.Read(ctx, s, store.System, audit.ServerChain)
+	recs, _, _ := audit.Read(ctx, s, store.System, audit.ServerChain)
 	early := audit.Head{Chain: audit.ServerChain, Seq: 2, Hash: recs[1].Hash}
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &early); err != nil {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &early); err != nil {
 		t.Fatalf("an older head seen: %v", err)
 	}
 	fake := early
 	fake.Hash[0] ^= 1
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &fake); !errors.Is(err, audit.ErrBroken) {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &fake); !errors.Is(err, audit.ErrBroken) {
 		t.Fatalf("a head that isn't in the chain: %v", err)
 	}
-	if _, err := audit.Verify(ctx, s, store.System, "company:00000000-0000-0000-0000-000000000000", nil); !errors.Is(err, audit.ErrNoChain) {
+	if _, _, err := audit.Verify(ctx, s, store.System, "company:00000000-0000-0000-0000-000000000000", nil); !errors.Is(err, audit.ErrNoChain) {
 		t.Fatalf("an unknown chain: %v", err)
 	}
 }
@@ -85,7 +85,7 @@ func TestConcurrentAppends(t *testing.T) {
 	for err := range errs {
 		t.Fatal(err)
 	}
-	h, err := audit.Verify(context.Background(), s, store.System, audit.ServerChain, nil)
+	h, _, err := audit.Verify(context.Background(), s, store.System, audit.ServerChain, nil)
 	if err != nil || h.Seq != 40 {
 		t.Fatalf("%v %v", h, err)
 	}
@@ -97,7 +97,7 @@ func TestTamperingIsSeen(t *testing.T) {
 	s := storetest.New(t)
 	ctx := context.Background()
 	appendN(t, s, audit.ServerChain, "", 3)
-	recs, _ := audit.Read(ctx, s, store.System, audit.ServerChain)
+	recs, _, _ := audit.Read(ctx, s, store.System, audit.ServerChain)
 	seen := audit.Head{Chain: audit.ServerChain, Seq: 3, Hash: recs[2].Hash}
 
 	admin := storetest.Superuser(t, s)
@@ -113,7 +113,7 @@ func TestTamperingIsSeen(t *testing.T) {
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("changing an entry: %v, %d rows", err, tag.RowsAffected())
 	}
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); !errors.Is(err, audit.ErrBroken) {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); !errors.Is(err, audit.ErrBroken) {
 		t.Fatalf("a changed entry: %v", err)
 	}
 	// Recompute every hash after the change, as a hacked server could: the chain is whole again, but it no
@@ -130,14 +130,14 @@ func TestTamperingIsSeen(t *testing.T) {
 		admin.Exec(ctx, `UPDATE audit_log SET hash = $2 WHERE chain = 'server' AND seq = $1`, r.seq, h)
 		prev = h
 	}
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); !errors.Is(err, audit.ErrBroken) {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); !errors.Is(err, audit.ErrBroken) {
 		t.Fatalf("a recomputed chain against the head the server keeps: %v", err)
 	}
 	admin.Exec(ctx, `UPDATE audit_heads SET hash = $1 WHERE chain = 'server'`, prev)
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
 		t.Fatalf("a chain and head both recomputed: %v", err)
 	}
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &seen); !errors.Is(err, audit.ErrBroken) {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, &seen); !errors.Is(err, audit.ErrBroken) {
 		t.Fatalf("a recomputed chain against the head seen before: %v", err)
 	}
 }
@@ -161,19 +161,19 @@ func TestRowLevelSecurity(t *testing.T) {
 		t.Fatal(err)
 	}
 	chain := audit.CompanyChain(acme)
-	if recs, err := audit.Read(ctx, s, store.Who{Account: member}, chain); err != nil || len(recs) != 2 {
+	if recs, _, err := audit.Read(ctx, s, store.Who{Account: member}, chain); err != nil || len(recs) != 2 {
 		t.Fatalf("a member reads %d entries: %v", len(recs), err)
 	}
-	if recs, err := audit.Read(ctx, s, store.Who{Account: outsider}, chain); err != nil || len(recs) != 0 {
+	if recs, _, err := audit.Read(ctx, s, store.Who{Account: outsider}, chain); err != nil || len(recs) != 0 {
 		t.Fatalf("an outsider reads %d entries: %v", len(recs), err)
 	}
-	if recs, err := audit.Read(ctx, s, store.Who{Account: owner}, chain); err != nil || len(recs) != 0 {
+	if recs, _, err := audit.Read(ctx, s, store.Who{Account: owner}, chain); err != nil || len(recs) != 0 {
 		t.Fatalf("the owner reads %d entries of a company it isn't in: %v", len(recs), err)
 	}
-	if recs, err := audit.Read(ctx, s, store.Who{Account: owner}, audit.ServerChain); err != nil || len(recs) == 0 {
+	if recs, _, err := audit.Read(ctx, s, store.Who{Account: owner}, audit.ServerChain); err != nil || len(recs) == 0 {
 		t.Fatalf("the owner reads %d entries of the server: %v", len(recs), err)
 	}
-	if recs, _ := audit.Read(ctx, s, store.Who{Account: member}, audit.ServerChain); len(recs) != 0 {
+	if recs, _, _ := audit.Read(ctx, s, store.Who{Account: member}, audit.ServerChain); len(recs) != 0 {
 		t.Fatalf("a member reads %d entries of the server", len(recs))
 	}
 	for name, q := range map[string]string{
@@ -216,9 +216,9 @@ func TestExports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recs, _ := audit.Read(ctx, s, store.System, audit.ServerChain)
+	recs, _, _ := audit.Read(ctx, s, store.System, audit.ServerChain)
 	var j bytes.Buffer
-	if err := audit.ExportJSON(&j, recs); err != nil {
+	if err := audit.ExportJSON(&j, nil, recs); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(j.String(), `"entry":{"seq":1,`) || !strings.Contains(j.String(), `"action":"company.create"`) ||
@@ -267,7 +267,7 @@ func TestVerifyWhileEntriesAreAdded(t *testing.T) {
 			return
 		default:
 		}
-		if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
+		if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
 			t.Fatalf("verify while appending: %v", err)
 		}
 	}
@@ -279,7 +279,7 @@ func TestVerifyByOutsiderSaysNothing(t *testing.T) {
 	owner, _ := accounts.CreateAccount(ctx, s, accounts.SystemActor, "owner@example.com", "", "a long enough password", true)
 	outsider, _ := accounts.CreateAccount(ctx, s, accounts.Actor{AccountID: owner}, "o@example.com", "", "a long enough password", false)
 	acme, _ := accounts.CreateCompany(ctx, s, accounts.Actor{AccountID: owner}, "Acme")
-	if _, err := audit.Verify(ctx, s, store.Who{Account: outsider}, audit.CompanyChain(acme), nil); !errors.Is(err, audit.ErrNoChain) {
+	if _, _, err := audit.Verify(ctx, s, store.Who{Account: outsider}, audit.CompanyChain(acme), nil); !errors.Is(err, audit.ErrNoChain) {
 		t.Fatalf("an outsider verifying a company's chain: %v", err)
 	}
 }

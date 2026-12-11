@@ -1,6 +1,8 @@
 // Package audit is the audit log (requirement 25): who did what and when, in chains that can't be changed
 // unnoticed. Each entry holds the hash of the one before; the newest hash, the head, is written down off the
-// server (docs/architecture.md, "The server inside"), so the history up to a head seen there can be checked.
+// server (docs/architecture.md, "The server inside"), so the history up to a head seen there can be checked. A chain
+// may lose its oldest entries past its period (v1.3, requirement 26b): it is checked from then on from its anchor,
+// the last entry cut (Cut, Judge).
 package audit
 
 import (
@@ -105,32 +107,76 @@ type Record struct {
 	Hash  [32]byte
 }
 
-// Read returns a chain's entries in order, checking each link. who decides, through row-level security, which
-// chains can be read.
-func Read(ctx context.Context, s *store.Store, who store.Who, chain string) ([]Record, error) {
+// Anchor is the last entry cut off a chain's start (v1.3, requirement 26b): its number and hash, which the entry after
+// it links to, when it was cut (by the database's clock), and the period in days the server cut by.
+type Anchor struct {
+	Seq  int64
+	Hash [32]byte
+	At   time.Time
+	Keep int
+}
+
+func (a *Anchor) String() string { return fmt.Sprintf("#%d %x", a.Seq, a.Hash) }
+
+// Read returns a chain's entries in order, checking each link, from its anchor (nil when it was never cut). who
+// decides, through row-level security, which chains can be read.
+func Read(ctx context.Context, s *store.Store, who store.Who, chain string) ([]Record, *Anchor, error) {
 	var out []Record
-	err := s.Tx(ctx, who, func(tx pgx.Tx) error {
+	var a *Anchor
+	err := s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
 		var err error
-		out, err = readTx(ctx, tx, chain, -1, true)
+		if a, err = anchorOf(ctx, tx, chain); err != nil {
+			return err
+		}
+		out, err = readTx(ctx, tx, chain, a, -1, true)
 		return err
 	})
-	return out, err
+	return out, a, err
 }
+
+// snapshot reads a chain and its anchor as one, should a cut be made meanwhile.
+var snapshot = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 
 // ReadUnchecked returns a chain's entries as stored, with their stored hashes, without checking the links: for
-// the export of a chain that may be broken, which is when someone needs it most.
-func ReadUnchecked(ctx context.Context, s *store.Store, who store.Who, chain string) ([]Record, error) {
+// the export of a chain that may be broken, which is when someone needs it most. With them, its anchor (nil when it
+// was never cut).
+func ReadUnchecked(ctx context.Context, s *store.Store, who store.Who, chain string) ([]Record, *Anchor, error) {
 	var out []Record
-	err := s.Tx(ctx, who, func(tx pgx.Tx) error {
+	var a *Anchor
+	err := s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
 		var err error
-		out, err = readTx(ctx, tx, chain, -1, false)
+		if a, err = anchorOf(ctx, tx, chain); err != nil {
+			return err
+		}
+		out, err = readTx(ctx, tx, chain, a, -1, false)
 		return err
 	})
-	return out, err
+	return out, a, err
 }
 
-// readTx reads a chain up to entry upTo (all of it when upTo < 0), checking each link when check is set.
-func readTx(ctx context.Context, tx pgx.Tx, chain string, upTo int64, check bool) ([]Record, error) {
+// AnchorOf reads a chain's anchor in the transaction (nil: never cut).
+func AnchorOf(ctx context.Context, tx pgx.Tx, chain string) (*Anchor, error) {
+	return anchorOf(ctx, tx, chain)
+}
+
+// anchorOf reads a chain's anchor (nil: never cut).
+func anchorOf(ctx context.Context, tx pgx.Tx, chain string) (*Anchor, error) {
+	var a Anchor
+	var hash []byte
+	err := tx.QueryRow(ctx, `SELECT seq, hash, cut_at, keep_days FROM audit_anchors WHERE chain = $1`, chain).
+		Scan(&a.Seq, &hash, &a.At, &a.Keep)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	copy(a.Hash[:], hash)
+	return &a, nil
+}
+
+// readTx reads a chain up to entry upTo (all of it when upTo < 0), checking each link when check is set: from the
+// anchor a, or from the chain's start when a is nil.
+func readTx(ctx context.Context, tx pgx.Tx, chain string, a *Anchor, upTo int64, check bool) ([]Record, error) {
 	rows, err := tx.Query(ctx, `SELECT seq, entry, hash FROM audit_log WHERE chain = $1 AND ($2 < 0 OR seq <= $2)
 	                            ORDER BY seq`, chain, upTo)
 	if err != nil {
@@ -138,7 +184,10 @@ func readTx(ctx context.Context, tx pgx.Tx, chain string, upTo int64, check bool
 	}
 	defer rows.Close()
 	var out []Record
-	prev := make([]byte, 32)
+	prev, first := make([]byte, 32), int64(1)
+	if a != nil {
+		prev, first = a.Hash[:], a.Seq+1
+	}
 	for rows.Next() {
 		var seq int64
 		var raw, stored []byte
@@ -157,7 +206,7 @@ func readTx(ctx context.Context, tx pgx.Tx, chain string, upTo int64, check bool
 			return nil, fmt.Errorf("%w: entry %d: %v", ErrBroken, seq, err)
 		}
 		h := link(prev, raw)
-		want := int64(len(out) + 1)
+		want := first + int64(len(out))
 		if e.Seq != seq || seq != want || e.Chain != chain || !bytes.Equal(h[:], stored) {
 			return nil, fmt.Errorf("%w at entry %d", ErrBroken, want)
 		}
@@ -170,30 +219,34 @@ func readTx(ctx context.Context, tx pgx.Tx, chain string, upTo int64, check bool
 // ErrNoChain means there is no such chain, or none who may read.
 var ErrNoChain = errors.New("audit: no such chain")
 
-// Verify checks a whole chain: each link, that it ends at the head the server keeps for it, and, when a head
-// seen elsewhere is given (e.g. the one wmanager-sign remembers), that the chain still leads to it. Only the last
-// check catches someone with the database itself, who can rewrite the entries and the head together.
+// Verify checks a whole chain, from its anchor when it was cut: each link, that it ends at the head the server keeps
+// for it, and, when a head seen elsewhere is given (e.g. the one wmanager-sign remembers), that the chain still leads
+// to it. Only the last check catches someone with the database itself, who can rewrite the entries and the head
+// together. A head seen before the anchor can't be linked to: Judge tells whether the cut may have taken it.
 //
 // The head and the entries are read in one snapshot, so entries added meanwhile don't look like a break.
-func Verify(ctx context.Context, s *store.Store, who store.Who, chain string, seen *Head) (Head, error) {
-	h, _, err := Check(ctx, s, who, chain, seen)
-	return h, err
+func Verify(ctx context.Context, s *store.Store, who store.Who, chain string, seen *Head) (Head, *Anchor, error) {
+	h, a, _, err := Check(ctx, s, who, chain, seen)
+	return h, a, err
 }
 
 // Check is Verify that also returns the entries it checked, from the same snapshot.
-func Check(ctx context.Context, s *store.Store, who store.Who, chain string, seen *Head) (Head, []Record, error) {
-	head, recs, err := check(ctx, s, who, chain, seen)
+func Check(ctx context.Context, s *store.Store, who store.Who, chain string, seen *Head) (
+	Head, *Anchor, []Record, error) {
+	head, a, recs, err := check(ctx, s, who, chain, seen)
 	if err != nil {
-		return head, nil, err
+		return head, a, nil, err
 	}
-	return head, recs, nil
+	return head, a, recs, nil
 }
 
-func check(ctx context.Context, s *store.Store, who store.Who, chain string, seen *Head) (Head, []Record, error) {
+func check(ctx context.Context, s *store.Store, who store.Who, chain string, seen *Head) (
+	Head, *Anchor, []Record, error) {
 	var kept Head
 	var recs []Record
+	var a *Anchor
 	found := false
-	err := s.TxWith(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, store.System,
+	err := s.TxWith(ctx, snapshot, store.System,
 		func(tx pgx.Tx) error {
 			var hash []byte
 			err := tx.QueryRow(ctx, `SELECT seq, hash FROM audit_heads WHERE chain = $1`, chain).Scan(&kept.Seq, &hash)
@@ -208,42 +261,146 @@ func check(ctx context.Context, s *store.Store, who store.Who, chain string, see
 			if err := store.SetWho(ctx, tx, who); err != nil {
 				return err
 			}
+			if a, err = anchorOf(ctx, tx, chain); err != nil {
+				return err
+			}
 			upTo := kept.Seq
 			if !found {
 				upTo = -1
 			}
-			recs, err = readTx(ctx, tx, chain, upTo, true)
+			recs, err = readTx(ctx, tx, chain, a, upTo, true)
 			return err
 		})
 	if err != nil {
-		return Head{}, nil, err
+		return Head{}, nil, nil, err
 	}
 	if !found {
-		if len(recs) > 0 {
-			return Head{}, nil, fmt.Errorf("%w: entries without a head", ErrBroken)
+		if len(recs) > 0 || a != nil {
+			return Head{}, a, nil, fmt.Errorf("%w: entries without a head", ErrBroken)
 		}
-		return Head{}, nil, ErrNoChain
+		return Head{}, nil, nil, ErrNoChain
 	}
 	if len(recs) == 0 && !who.System {
-		return Head{}, nil, ErrNoChain // not readable by who: say nothing about it
+		return Head{}, nil, nil, ErrNoChain // not readable by who: say nothing about it
 	}
 	head := Head{Chain: chain}
 	if len(recs) > 0 {
 		head.Seq, head.Hash = recs[len(recs)-1].Entry.Seq, recs[len(recs)-1].Hash
+	} else if a != nil {
+		head.Seq, head.Hash = a.Seq, a.Hash // never so: a cut leaves the newest entry
 	}
 	if head != kept {
-		return head, nil, fmt.Errorf("%w: it ends at #%d, the head kept is #%d", ErrBroken, head.Seq, kept.Seq)
+		return head, a, nil, fmt.Errorf("%w: it ends at #%d, the head kept is #%d", ErrBroken, head.Seq, kept.Seq)
 	}
 	if seen != nil {
-		if seen.Chain != chain || seen.Seq < 1 || seen.Seq > int64(len(recs)) || recs[seen.Seq-1].Hash != seen.Hash {
-			return head, nil, fmt.Errorf("%w: it no longer leads to the head seen (%s)", ErrBroken, seen)
+		first := int64(1)
+		if a != nil {
+			first = a.Seq + 1
+		}
+		switch {
+		case seen.Chain != chain || seen.Seq < 1 || seen.Seq > head.Seq:
+			return head, a, nil, fmt.Errorf("%w: it no longer leads to the head seen (%s)", ErrBroken, seen)
+		case a != nil && seen.Seq == a.Seq:
+			if a.Hash != seen.Hash {
+				return head, a, nil, fmt.Errorf("%w: its anchor isn't the head seen (%s)", ErrBroken, seen)
+			}
+		case seen.Seq < first: // cut: Judge
+		case recs[seen.Seq-first].Hash != seen.Hash:
+			return head, a, nil, fmt.Errorf("%w: it no longer leads to the head seen (%s)", ErrBroken, seen)
 		}
 	}
-	return head, recs, nil
+	return head, a, recs, nil
 }
 
-// ExportJSON writes a chain as JSON lines: each entry exactly as hashed, with its hash, so anyone can check it.
-func ExportJSON(w io.Writer, recs []Record) error {
+// Leeway is how much the clocks of the server and of whoever saw a head may differ, when a cut is judged.
+const Leeway = 24 * time.Hour
+
+// ErrSeenWhen means a head seen before a chain's anchor was given without the time it was seen: the cut can't be
+// judged against it.
+var ErrSeenWhen = errors.New("audit: the head seen is before the chain's cut; give the time it was seen")
+
+// Judge says whether a chain's cut is one its period allows (docs/v1.3.md "26 Retention of logs and output"), keep
+// being the period in days in force when it was cut (0: the chain was kept whole then), and, when given, a head seen
+// off the server at seenAt (Loki's time, wmanager-sign's own): a cut of a chain kept whole is broken; so is one whose
+// anchor passes a head seen less than the period before the cut (less Leeway), as the entries after a head were added
+// after it was seen and a cut takes only entries older than the period. A head at or after the anchor is checked by
+// Verify.
+func Judge(a *Anchor, seen *Head, seenAt time.Time, keep int) error {
+	switch {
+	case a == nil:
+		return nil
+	case keep <= 0:
+		return fmt.Errorf("%w: it was cut (up to %s) while it was kept whole", ErrBroken, a)
+	case seen == nil || seen.Seq >= a.Seq:
+		return nil
+	case seenAt.IsZero():
+		return ErrSeenWhen
+	case seenAt.After(a.At.Add(-time.Duration(keep)*24*time.Hour + Leeway)):
+		return fmt.Errorf("%w: its cut (up to %s, on %s) passes the head seen at %s (%s), less than its period of %d "+
+			"days before", ErrBroken, a, a.At.UTC().Format(time.RFC3339), seenAt.UTC().Format(time.RFC3339), seen, keep)
+	}
+	return nil
+}
+
+// Cut cuts off a chain's entries added more than keep days ago (by the database's clock), but its newest, in the
+// transaction tx, which must be the server's own (store.System): through wm_audit_cut, which refuses entries added
+// less than 730 days ago, and an entry audit.cut naming the anchor, with the period. It returns the anchor, nil when
+// there was nothing to cut.
+func Cut(ctx context.Context, tx pgx.Tx, chain, companyID string, keep int) (a *Anchor, cut int64, err error) {
+	if keep < 730 {
+		return nil, 0, fmt.Errorf("audit: a period of %d days is less than 730", keep)
+	}
+	// Up to the entry before the first one added since (the times follow the numbers but for transactions side by
+	// side, which the first one since bounds), and never the newest
+	var upto, from int64
+	if err := tx.QueryRow(ctx, `
+		SELECT least(coalesce((SELECT min(seq) FROM audit_log
+		                       WHERE chain = $1 AND added >= clock_timestamp() - make_interval(days => $2)),
+		                      (SELECT max(seq) FROM audit_log WHERE chain = $1)) - 1,
+		             (SELECT coalesce(max(seq), 0) - 1 FROM audit_log WHERE chain = $1)),
+		       (SELECT coalesce(max(seq), 0) FROM audit_anchors WHERE chain = $1)`,
+		chain, keep).Scan(&upto, &from); err != nil {
+		return nil, 0, fmt.Errorf("audit: %w", err)
+	}
+	if upto <= from {
+		return nil, 0, nil
+	}
+	a = &Anchor{}
+	var hash []byte
+	if err := tx.QueryRow(ctx, `SELECT anchor_seq, anchor_hash FROM wm_audit_cut($1, $2, $3)`, chain, upto, keep).
+		Scan(&a.Seq, &hash); err != nil {
+		return nil, 0, fmt.Errorf("audit: %w", err)
+	}
+	copy(a.Hash[:], hash)
+	if err := tx.QueryRow(ctx, `SELECT cut_at FROM audit_anchors WHERE chain = $1`, chain).Scan(&a.At); err != nil {
+		return nil, 0, fmt.Errorf("audit: %w", err)
+	}
+	a.Keep = keep
+	if _, err := Append(ctx, tx, chain, companyID, "system", "audit.cut", map[string]any{
+		"seq": a.Seq, "hash": hex.EncodeToString(a.Hash[:]), "keep_days": keep, "entries": upto - from}); err != nil {
+		return nil, 0, err
+	}
+	return a, upto - from, nil
+}
+
+// ExportJSON writes a chain as JSON lines: each entry exactly as hashed, with its hash, so anyone can check it; a
+// chain cut first has a line of its anchor, which the first entry links to.
+func ExportJSON(w io.Writer, a *Anchor, recs []Record) error {
+	if a != nil {
+		type anchor struct {
+			Seq   int64     `json:"seq"`
+			Hash  string    `json:"hash"`
+			CutAt time.Time `json:"cut_at"`
+		}
+		line, err := json.Marshal(map[string]anchor{"anchor": {a.Seq, hex.EncodeToString(a.Hash[:]), a.At.UTC()}},
+			json.Deterministic(true))
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(append(line, '\n')); err != nil {
+			return err
+		}
+	}
 	for _, r := range recs {
 		line, err := json.Marshal(struct {
 			Entry jsontext.Value `json:"entry"`
@@ -295,12 +452,17 @@ func cell(v string) string {
 // MaxAfter is how many entries After returns at most.
 const MaxAfter = 1000
 
-// After returns a chain's entries after seq, in order, as stored and unchecked, at most MaxAfter: for
-// wmanager-sign, which links them itself from the head it saw last. who decides, through row-level security,
-// which chains can be read.
-func After(ctx context.Context, s *store.Store, who store.Who, chain string, seq int64) ([][]byte, error) {
+// After returns a chain's entries after seq, in order, as stored and unchecked, at most MaxAfter, and its anchor (nil
+// when it was never cut): for wmanager-sign, which links them itself, from the anchor when it was cut. who decides,
+// through row-level security, which chains can be read.
+func After(ctx context.Context, s *store.Store, who store.Who, chain string, seq int64) (*Anchor, [][]byte, error) {
 	var out [][]byte
-	err := s.Tx(ctx, who, func(tx pgx.Tx) error {
+	var a *Anchor
+	err := s.TxWith(ctx, snapshot, who, func(tx pgx.Tx) error {
+		var err error
+		if a, err = anchorOf(ctx, tx, chain); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT entry FROM audit_log WHERE chain = $1 AND seq > $2 ORDER BY seq LIMIT $3`,
 			chain, seq, MaxAfter)
 		if err != nil {
@@ -309,5 +471,5 @@ func After(ctx context.Context, s *store.Store, who store.Who, chain string, seq
 		out, err = pgx.CollectRows(rows, pgx.RowTo[[]byte])
 		return err
 	})
-	return out, err
+	return a, out, err
 }

@@ -6,8 +6,9 @@
 //	wmanager-server healthcheck                 ask the running server's /healthz (for Docker's health check)
 //	wmanager-server create-owner <e-mail>       make the owner of the server; asks for the password
 //	wmanager-server unlock <e-mail>             end an account's lockout after wrong second-factor codes
-//	wmanager-server audit verify <chain> [<seq>:<hash>]
+//	wmanager-server audit verify <chain> [<seq>:<hash> [<time seen>]]
 //	                                            check a chain of the audit log, and that it leads to a head seen
+//	                                            (one before the chain's cut: by when it was seen, e.g. Loki's time)
 //	wmanager-server audit export <chain> json|csv
 //	                                            write a chain of the audit log
 //
@@ -63,7 +64,7 @@ const usage = `usage:
   wmanager-server serve | migrate | healthcheck
   wmanager-server create-owner <e-mail>
   wmanager-server unlock <e-mail>
-  wmanager-server audit verify <chain> [<seq>:<hash>]
+  wmanager-server audit verify <chain> [<seq>:<hash> [<time seen, RFC 3339>]]
   wmanager-server audit export <chain> json|csv`
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) error {
@@ -123,29 +124,48 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		fmt.Fprintf(stdout, "%s unlocked\n", args[1])
 		return nil
-	case args[0] == "audit" && len(args) >= 3 && args[1] == "verify" && len(args) <= 4:
+	case args[0] == "audit" && len(args) >= 3 && args[1] == "verify" && len(args) <= 5:
 		var seen *audit.Head
-		if len(args) == 4 {
+		var seenAt time.Time
+		if len(args) >= 4 {
 			h, err := parseHead(args[2], args[3])
 			if err != nil {
 				return err
 			}
 			seen = &h
 		}
-		head, err := audit.Verify(ctx, s, store.System, args[2], seen)
+		if len(args) == 5 {
+			if seenAt, err = time.Parse(time.RFC3339Nano, args[4]); err != nil {
+				return errors.New("the time a head was seen is RFC 3339, e.g. 2026-12-10T08:00:00Z (Loki's)")
+			}
+		}
+		head, anchor, err := audit.Verify(ctx, s, store.System, args[2], seen)
 		if err != nil {
 			return err
+		}
+		// A chain cut (26b): judged by the period in force when it was cut, against the head seen and when
+		keep, err := retention.CutKeep(ctx, s, args[2], anchor)
+		if err != nil {
+			return err
+		}
+		if err := audit.Judge(anchor, seen, seenAt, keep); err != nil {
+			return err
+		}
+		if anchor != nil {
+			fmt.Fprintf(stdout, "the chain is whole from its cut (up to %d:%x, on %s); its head: %d:%x\n",
+				anchor.Seq, anchor.Hash, anchor.At.UTC().Format(time.RFC3339), head.Seq, head.Hash)
+			return nil
 		}
 		fmt.Fprintf(stdout, "the chain is whole; its head: %d:%x\n", head.Seq, head.Hash)
 		return nil
 	case args[0] == "audit" && len(args) == 4 && args[1] == "export":
-		recs, err := audit.Read(ctx, s, store.System, args[2])
+		recs, anchor, err := audit.Read(ctx, s, store.System, args[2])
 		if err != nil {
 			return err
 		}
 		switch args[3] {
 		case "json":
-			return audit.ExportJSON(stdout, recs)
+			return audit.ExportJSON(stdout, anchor, recs)
 		case "csv":
 			return audit.ExportCSV(stdout, recs)
 		}

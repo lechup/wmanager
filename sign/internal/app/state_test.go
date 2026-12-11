@@ -759,6 +759,23 @@ func TestStateMaintenance(t *testing.T) {
 	}
 }
 
+// The audit log's period (v1.3, 26b) signed as the draft has it, and shown before.
+func TestStateAuditKeep(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	d := draft([]verify.Computer{office3}, map[string]string{})
+	d["audit_keep"] = 800
+	srv.Draft(w.anna.account, acme, "state", d)
+	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "The audit log's period, in days (0: kept whole; the server may cut older entries off its start): 800") {
+		t.Fatalf("not shown:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st == nil || st.AuditKeep != 800 {
+		t.Fatalf("the state signed: %+v", st)
+	}
+}
+
 // A state's version checked before it is signed (stage 6d, decided 2026-12-01): its files against its release's
 // SHA256SUMS fetched from the releases (GitHub's; here a test's), signed with the release certificate the state
 // names; a file the release doesn't name so, another certificate's release, or one that can't be fetched: not signed.

@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: a sua chave deste túnel é também a de outro computador, cada um assinando-a (uma cópia do disco de um computador?): não é mostrada",
  "wireguard.why.stale": "assinada em %s: com mais de 7 dias; o computador assina-a de novo num dia, uma vez ligado",
  "wireguard.why.future": "assinada em %s: mais de 5 minutos depois da hora deste computador (um relógio está errado)",
- "wireguard.why.cloned": "a mesma chave é assinada também por %s (uma cópia do disco de um computador?): nenhuma é mostrada"
+ "wireguard.why.cloned": "a mesma chave é assinada também por %s (uma cópia do disco de um computador?): nenhuma é mostrada",
+ "state.auditkeep": "O período do registo de auditoria, em dias (0: completo; o servidor pode cortar as entradas mais antigas do seu início): %s"
 }

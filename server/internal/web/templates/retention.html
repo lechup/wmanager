@@ -17,7 +17,19 @@
   </table>
   <p><button>{{t "retention.save"}}</button></p>
 </form>
-<p class="muted">{{t "retention.audit"}} {{t "retention.billing" .Settings.BillingYears}}</p>
+<h2>{{t "retention.audittitle"}}</h2>
+<p>{{if .Settings.AuditKeep}}{{t "retention.auditsigned" .Settings.AuditKeep}}{{else}}{{t "retention.auditwhole"}}{{end}}</p>
+{{with .Settings.AuditAnchor}}<p class="muted">{{t "retention.auditcut" .Seq (time .At)}}</p>{{end}}
+{{if .AuditSaved}}<p class="ok" role="status">{{t "retention.auditsaved"}}</p>{{end}}
+{{with .AuditFlash}}<p class="error" role="alert">{{t .Key}}</p>{{end}}
+{{with .Next}}{{if and .OldAudit (not .Draft.AuditKeep)}}<p class="muted">{{t "retention.auditold" .OldAudit .Computers}}</p>
+{{else}}<form method="post" action="/c/{{$id}}/state/audit" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}">
+  <label>{{t "retention.auditdays"}} <input type="number" name="audit_keep" min="730" max="36600" value="{{if .Draft.AuditKeep}}{{.Draft.AuditKeep}}{{end}}"></label>
+  <p class="muted">{{t "retention.auditnext"}}</p>
+  <p><button>{{t "retention.auditset"}}</button></p>
+</form>{{end}}{{end}}
+<p class="muted">{{t "retention.billing" .Settings.BillingYears}}</p>
 <p class="muted">{{t "retention.backups"}}</p>
 {{with .Settings.RanAt}}<p class="muted">{{t "retention.ran" (timep .)}}</p>{{end}}
 {{with .Settings.LokiAt}}<p class="muted">{{t "retention.lokiasked" (timep .)}}</p>{{end}}

@@ -1,10 +1,19 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/retention"
+	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // A company's administrators set its periods within the owner's limits, which the owner sets on a page of the
@@ -72,5 +81,102 @@ func TestRetentionPages(t *testing.T) {
 	}
 	if code, _ := person.get("/admin/retention"); code != http.StatusNotFound {
 		t.Errorf("a person's owner page: %d", code)
+	}
+}
+
+// The audit log's period (26b): set in the next state's draft from the company's retention page, once every computer's
+// agent takes it; the server's own, on the owner's page.
+func TestAuditKeepPages(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	c := "/c/" + acme
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := func() verify.StateDraft {
+		t.Helper()
+		n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.Draft
+	}
+	seen := func() string {
+		t.Helper()
+		m := regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`).FindStringSubmatch(owner.last)
+		if m == nil {
+			return "00"
+		}
+		return m[1]
+	}
+
+	// A computer of v1.2 refuses a state with it: not offered, and refused
+	exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $3, '\x00', 'OFFICE-01', 4), ($2, $3, '\x00', 'OFFICE-02', 3)`,
+		strings.Repeat("a", 64), strings.Repeat("b", 64), acme)
+	if code, body := owner.get(c + "/retention"); code != http.StatusOK || !strings.Contains(body, "The signed state keeps the audit log whole.") ||
+		!strings.Contains(body, "1 of the 2 computers have an agent older than v1.3") || strings.Contains(body, `name="audit_keep"`) {
+		t.Fatalf("not offered: %d %.4000s", code, body)
+	}
+	if code, body := owner.post(c+"/state/audit", url.Values{"seen": {seen()}, "audit_keep": {"800"}}); code != http.StatusConflict ||
+		!strings.Contains(body, "Not every computer&#39;s agent takes") || next().AuditKeep != 0 {
+		t.Fatalf("refused: %d %.4000s", code, body)
+	}
+
+	// Every computer takes it
+	exec(`UPDATE computers SET state_level = 4`)
+	owner.get(c + "/retention")
+	if !strings.Contains(owner.last, `name="audit_keep" min="730" max="36600" value=""`) {
+		t.Fatalf("offered: %.4000s", owner.last)
+	}
+	if code, body := owner.post(c+"/state/audit", url.Values{"seen": {seen()}, "audit_keep": {"729"}}); code != http.StatusBadRequest ||
+		!strings.Contains(body, "The audit log&#39;s period is 730 days or more") || next().AuditKeep != 0 {
+		t.Fatalf("729 days: %d %.4000s", code, body)
+	}
+	if code, body := owner.post(c+"/state/audit", url.Values{"seen": {seen()}, "audit_keep": {"800"}}); code != http.StatusOK ||
+		!strings.Contains(body, "The period is in the next state&#39;s draft") || !strings.Contains(body, `value="800"`) || next().AuditKeep != 800 {
+		t.Fatalf("set: %d %.4000s", code, body)
+	}
+	if code, _ := owner.post(c+"/state/audit", url.Values{"seen": {"00"}, "audit_keep": {"900"}}); code != http.StatusConflict || next().AuditKeep != 800 {
+		t.Fatalf("a draft changed since: %d", code)
+	}
+	// A computer of v1.2 enrolled after: the state's page warns
+	exec(`UPDATE computers SET state_level = 3 WHERE name = 'OFFICE-02'`)
+	if _, body := owner.get(c + "/state"); !strings.Contains(body, "1 of the 2 computers have an agent older than v1.3, which refuses") {
+		t.Fatalf("the state's warning: %.4000s", body)
+	}
+	// Kept whole again: always allowed
+	owner.get(c + "/retention")
+	if code, _ := owner.post(c+"/state/audit", url.Values{"seen": {seen()}, "audit_keep": {""}}); code != http.StatusOK || next().AuditKeep != 0 {
+		t.Fatalf("whole: %d", code)
+	}
+
+	// The server's own: on the owner's page
+	owner.get("/admin/retention")
+	form := url.Values{"billing_years": {"5"}}
+	for _, k := range []struct{ kind, least, most string }{{"runs", "30", "1825"}, {"loki", "7", "90"}, {"events", "90", "1825"},
+		{"inventory", "90", "1825"}, {"alerts", "30", "730"}, {"addresses", "30", "365"}, {"reports", "365", "3650"},
+		{"diagnostics", "1", "30"}, {"leavers", "30", "3650"}} {
+		form.Set("least_"+k.kind, k.least)
+		form.Set("most_"+k.kind, k.most)
+	}
+	form.Set("audit_days", "500")
+	if code, body := owner.post("/admin/retention", form); code != http.StatusBadRequest || !strings.Contains(body, "The server&#39;s audit log is kept 730 days") {
+		t.Fatalf("500 days: %d %.4000s", code, body)
+	}
+	form.Set("audit_days", "1000")
+	if code, body := owner.post("/admin/retention", form); code != http.StatusOK || !strings.Contains(body, `name="audit_days" min="730" max="36600" value="1000"`) {
+		t.Fatalf("1000 days: %d %.4000s", code, body)
+	}
+	if lim, err := retention.OwnerLimits(ctx, e.panel.Store, me, 0); err != nil || lim.AuditDays != 1000 {
+		t.Fatalf("kept: %+v %v", lim, err)
 	}
 }

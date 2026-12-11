@@ -118,7 +118,7 @@ func TestPeriods(t *testing.T) {
 	if days(retention.Runs) != 30 || days(retention.Events) != 365 {
 		t.Errorf("chosen: %d %d", days(retention.Runs), days(retention.Events))
 	}
-	recs, err := audit.Read(ctx, f.s, store.System, audit.CompanyChain(f.acme))
+	recs, _, err := audit.Read(ctx, f.s, store.System, audit.CompanyChain(f.acme))
 	if err != nil || len(recs) == 0 {
 		t.Fatal(recs, err)
 	}
@@ -129,7 +129,7 @@ func TestPeriods(t *testing.T) {
 	if err := retention.SetPeriods(ctx, f.s, f.admin, f.acme, map[retention.Kind]int{retention.Runs: 30}, 90, now); err != nil {
 		t.Fatal(err)
 	}
-	if recs, _ := audit.Read(ctx, f.s, store.System, audit.CompanyChain(f.acme)); len(recs) != n {
+	if recs, _, _ := audit.Read(ctx, f.s, store.System, audit.CompanyChain(f.acme)); len(recs) != n {
 		t.Errorf("no change, an entry: %d", len(recs))
 	}
 	for k, d := range map[retention.Kind]int{retention.Runs: 29, retention.Loki: 91, retention.Diagnostics: 31, "nothing": 10} {
@@ -161,7 +161,7 @@ func TestPeriods(t *testing.T) {
 	if days(retention.Runs) != 60 {
 		t.Errorf("clamped to the owner's least: %d", days(retention.Runs))
 	}
-	srv, err := audit.Read(ctx, f.s, store.System, audit.ServerChain)
+	srv, _, err := audit.Read(ctx, f.s, store.System, audit.ServerChain)
 	if err != nil || len(srv) == 0 || srv[len(srv)-1].Entry.Action != "retention.limits" || len(srv[len(srv)-1].Entry.Details) != 2 {
 		t.Errorf("the owner's entry: %+v %v", srv, err)
 	}

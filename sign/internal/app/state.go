@@ -438,6 +438,13 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 			add("  %s", l)
 		}
 	}
+	// The audit log's period (v1.3, 26b): what the server may cut off its start, which this program judges a cut by
+	switch {
+	case old.AuditKeep != next.AuditKeep && !whole:
+		add("%s", a.t("state.auditkeep", fmt.Sprintf("%d -> %d", old.AuditKeep, next.AuditKeep)))
+	case whole && next.AuditKeep != 0:
+		add("%s", a.t("state.auditkeep", strconv.Itoa(next.AuditKeep)))
+	}
 
 	// Files, by path.
 	paths := slices.Sorted(maps.Keys(next.Files))
@@ -1013,7 +1020,8 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 	next := verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: a.signedAt(), Company: ch.CompanyID(),
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
-		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions, Maintenance: dr.Filled().Maintenance}
+		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions,
+		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep}
 	for _, p := range dr.People {
 		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
 			if *xs == nil {

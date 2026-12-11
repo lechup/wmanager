@@ -221,7 +221,8 @@ type Computer struct {
 	// copy has (zero for none). Shown; what it holds counts only Proven (the server has that state).
 	Held, Applied verify.Position
 	Proven        bool
-	// StateLevel is the level of the state's format its agent takes (1: v1.0's; verify.StateLevel and on: v1.1's)
+	// StateLevel is the level of the state's format its agent takes (1: v1.0's; verify.MaintenanceLevel: v1.1's;
+	// verify.AuditKeepLevel: v1.3's)
 	StateLevel int
 	// Lost is its newest mark's action while that is a lost one ("lock", "wipe"; an ended one too, as a found ends
 	// it), "" otherwise: the server cuts it off (v1.2, requirement 30)
@@ -230,11 +231,11 @@ type Computer struct {
 	TakesMarks bool
 }
 
-// TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.StateLevel): the
+// TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.MaintenanceLevel): the
 // panel offers it only then, as an agent of v1.0 refuses such a state.
 func TakeMaintenance(list []Computer) bool {
 	for _, c := range list {
-		if c.StateLevel < verify.StateLevel {
+		if c.StateLevel < verify.MaintenanceLevel {
 			return false
 		}
 	}

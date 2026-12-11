@@ -238,7 +238,7 @@ func TestWrongCodesLockTheAccountLongerEachTime(t *testing.T) {
 	if err := signsIn(); err != nil {
 		t.Fatalf("after a first lockout again: %v", err)
 	}
-	recs, err := audit.Read(ctx, s, store.System, audit.ServerChain)
+	recs, _, err := audit.Read(ctx, s, store.System, audit.ServerChain)
 	if err != nil {
 		t.Fatal(err)
 	}

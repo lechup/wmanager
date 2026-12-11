@@ -112,7 +112,7 @@ func TestMarks(t *testing.T) {
 		t.Fatalf("another company's member: %v", err)
 	}
 	// The audit log: who signed what
-	recs, err := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
+	recs, _, err := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestMarkSteps(t *testing.T) {
 	if err != nil || st == nil || st.Step != "locked" || st.Detail != "restarting" || st.Mark != hex.EncodeToString(h[:]) {
 		t.Fatalf("the last step: %+v %v", st, err)
 	}
-	recs, _ := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
+	recs, _, _ := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.company))
 	var steps []string
 	for _, r := range recs {
 		if r.Entry.Action == "lost.step" {

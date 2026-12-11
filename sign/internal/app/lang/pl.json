@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: jego klucz tego tunelu jest też kluczem innego komputera, każdy go podpisuje (kopia dysku jednego komputera?): nie jest wypisany",
  "wireguard.why.stale": "podpisany %s: starszy niż 7 dni; komputer podpisuje go ponownie w ciągu doby od włączenia",
  "wireguard.why.future": "podpisany %s: ponad 5 minut po czasie tego komputera (któryś zegar źle chodzi)",
- "wireguard.why.cloned": "ten sam klucz podpisuje też %s (kopia dysku jednego komputera?): żaden nie jest wypisany"
+ "wireguard.why.cloned": "ten sam klucz podpisuje też %s (kopia dysku jednego komputera?): żaden nie jest wypisany",
+ "state.auditkeep": "Okres dziennika audytu, w dniach (0: w całości; serwer może odciąć starsze wpisy z jego początku): %s"
 }

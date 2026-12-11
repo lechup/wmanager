@@ -333,7 +333,7 @@ func TestEvaluate(t *testing.T) {
 	if got, err := alerts.SettingsOf(ctx, s, person, acme); err != nil || got.OffDays != 4 || !slices.Equal(got.Kinds, set.Kinds) {
 		t.Fatalf("kept: %+v %v", got, err)
 	}
-	_, recs, err := audit.Check(ctx, s, store.Who{Account: admin}, audit.CompanyChain(acme), nil)
+	_, _, recs, err := audit.Check(ctx, s, store.Who{Account: admin}, audit.CompanyChain(acme), nil)
 	if err != nil || len(recs) != 1 || recs[0].Entry.Action != "alerts.set" || recs[0].Entry.Details["off_days"] != float64(4) {
 		t.Fatalf("audited: %+v %v", recs, err)
 	}

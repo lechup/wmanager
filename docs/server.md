@@ -41,8 +41,9 @@ party id no web page can claim.
 - **The owner** makes companies, invites accounts and puts them into companies. An invited person gets a one-time
   link (valid 7 days) from the owner and sets their own password and second factor; the owner never knows them. A
   lost or expired link is replaced with "New link".
-- **A company's page** shows its people and its audit log, checked link by link, with an export as JSON lines (to
-  check the hashes) or CSV, and its administrators who sign, with the company's fingerprint.
+- **A company's page** shows its people and its audit log, checked link by link (from its anchor once it was cut,
+  [Retention](#retention)), with an export as JSON lines (to check the hashes; a log cut starts with a line of its
+  anchor) or CSV, and its administrators who sign, with the company's fingerprint.
 - **[wmanager-sign](sign.md)** connects with a code from the page "Account", made within 10 minutes of the second factor. It
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect
@@ -139,8 +140,9 @@ The database has these roles, the first two made at PostgreSQL's first start (`p
 
 - `wmanager_owner` owns the tables; the migrations run as it, in their own container. The server's container never
   gets its password.
-- `wmanager`, in the group `wmanager_runtime`, is the server's own: it may only read and add audit entries, and it
-  can't turn row-level security off. The server, and the migrations after they run, refuse a role that could.
+- `wmanager`, in the group `wmanager_runtime`, is the server's own: it may only read and add audit entries (and cut a
+  chain's entries older than 730 days, through the owner's function: [Retention](#retention)), and it can't turn
+  row-level security off. The server, and the migrations after they run, refuse a role that could.
 - `wmanager_grafana`, in the group `wmanager_monitor`, is Grafana's (made at each start by `postgres/roles.sh`, so a
   kit set up before gets it too): it reads the computers' names, ids, when they enrolled and their last contact, and
   the companies' names; no key, address, account, statement, secret or audit entry. The migrations grant it that
@@ -309,7 +311,7 @@ it started.
 
 ## Retention
 
-v1.3, requirement 26a ([v1.3](v1.3.md#26-retention-of-logs-and-output), decided 2026-12-09). Each kind of a company's
+v1.3, requirements 26a and 26b ([v1.3](v1.3.md#26-retention-of-logs-and-output), decided 2026-12-09). Each kind of a company's
 data is kept for a period its administrators choose on its page "Retention", within the least and the most the owner
 of the server sets on the owner's page; a period outside the owner's limits is kept at the nearest, one left at its
 default follows the default. In days:
@@ -331,8 +333,23 @@ deletes what is older; the company's page says when it last did, and what Loki a
 the owner's years (5 by default; a setting of the owner's page), the computers' names in them with the company's runs.
 Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
 they stay until removed (a record's "Who had it" loses the lines of a leaver deleted). A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
-in the server's (`retention.limits`). The audit logs are kept whole (their cut is 26b, to come). The backups keep what
-was deleted until they are themselves replaced ([Backup and restore](#backup-and-restore)).
+in the server's (`retention.limits`). The backups keep what was deleted until they are themselves replaced
+([Backup and restore](#backup-and-restore)).
+
+**The audit logs** (v1.3, 26b) are kept whole, unless a period is set: a company's in its signed state (`audit_keep`,
+[The company's state](state.md#what-a-state-holds), set on its page "Retention" into the next state's draft, once
+every computer's agent takes it), the server's own on the owner's page; 730 days or more either way. Once a day the
+server cuts the entries older than the period off the chain's start, never the newest, and adds an entry `audit.cut`
+naming the last one cut (its number and hash), the chain's anchor, which the chain is checked from from then on
+(the company's page shows it). The database holds the limits, for the server's role: each entry's time is set by a
+trigger to the database's own clock, and only a function of the tables' owner deletes for it, the oldest entries of
+one chain, none added less than 730 days ago nor the newest stored, keeping the anchor and the period it cut by in a
+table only the owner writes; the append-only trigger lets no other delete through. The functions find the built-in
+ones first, and the server refuses a role that may create objects in the tables' schema. Someone with the database's
+owner (who can set the function's mark, or drop the trigger) or a superuser deletes what they like: the heads off the
+server's host catch that ([The audit log off the server](#the-audit-log-off-the-server)).
+[`wmanager-sign`](sign.md#the-audit-log) judges a cut by the period it signed and the heads it saw, each with its own
+time.
 
 **Loki.** With the kit's Loki (`WMANAGER_LOKI_URL`), a company whose period of logs is shorter than Loki's own
 (`WMANAGER_LOKI_KEEP`, Loki's `retention_period`: the kit sets both from `.env`) gets a request each day to delete its
@@ -440,8 +457,15 @@ Every few minutes the server writes each chain's newest head to Loki, in the ten
 data source "Loki wmanager-server", `{job="audit-head"}`). Check a chain against a head seen there:
 
 ```bash
-docker compose exec wmanager /usr/local/bin/wmanager-server audit verify company:<id> <seq>:<hash>
+docker compose exec wmanager /usr/local/bin/wmanager-server audit verify company:<id> <seq>:<hash> [<time>]
 ```
+
+A chain cut ([Retention](#retention)) is checked from its anchor: a head seen after it must still be on the chain, one
+at it must be its anchor, and one before it is judged by its time in Loki (RFC 3339, e.g. `2026-12-10T08:00:00Z`): a
+cut that passes a head seen less than the chain's period before the cut (with a day's leeway for the clocks) took
+entries the period kept, and the chain is broken; so is a cut made while the chain was kept whole. The period is the
+one in force when the chain was cut: a company's, as the newest state the server had taken then signs it; the
+server's, as the anchor keeps it.
 
 A head in the kit's Loki is on the same host, so it counts against a database changed by mistake or by someone
 who reached only the database; against a hack of the whole host, only a copy elsewhere counts (a Loki of its own,
@@ -474,7 +498,7 @@ Run inside the container, e.g. `docker compose exec wmanager /usr/local/bin/wman
 | --- | --- |
 | `create-owner <e-mail>` | makes the owner (`./selfhosted.sh create-owner` runs it) |
 | `unlock <e-mail>` | ends a lockout after wrong second-factor codes |
-| `audit verify <chain> [<seq>:<hash>]` | checks a chain, and that it leads to a head seen elsewhere |
+| `audit verify <chain> [<seq>:<hash> [<time>]]` | checks a chain, and that it leads to a head seen elsewhere (one before the chain's cut, by when it was seen) |
 | `audit export <chain> json\|csv` | writes a chain |
 | `migrate` | migrates the database as the owner of the tables |
 | `healthcheck` | Docker's health check |

@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: la sua chiave di questo tunnel è anche quella di un altro computer, ognuno la firma (una copia del disco di un computer?): non stampata",
  "wireguard.why.stale": "firmata il %s: più vecchia di 7 giorni; il computer la firma di nuovo entro un giorno una volta acceso",
  "wireguard.why.future": "firmata il %s: più di 5 minuti dopo l'ora di questo computer (un orologio è sbagliato)",
- "wireguard.why.cloned": "la stessa chiave è firmata anche da %s (una copia del disco di un computer?): nessuna viene stampata"
+ "wireguard.why.cloned": "la stessa chiave è firmata anche da %s (una copia del disco di un computer?): nessuna viene stampata",
+ "state.auditkeep": "Il periodo del registro di audit, in giorni (0: per intero; il server può tagliare le voci più vecchie al suo inizio): %s"
 }
