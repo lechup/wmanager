@@ -23,8 +23,9 @@ It speaks English, German, French, Spanish, Italian, Polish, Dutch, Portuguese, 
 ## The parts
 
 - **wmanager-server** ([docs/server.md](docs/server.md)): the panel, the companies and their accounts, the
-  computers, the signed statements, the jobs' and actions' results, the inventory, the logs passed to Loki. Run with
-  the self-hosting kit (`examples/selfhosted`: the server, PostgreSQL, Loki, Grafana and Caddy, with Docker).
+  computers, the signed statements, the jobs' and actions' results, the inventory, the logs passed to Loki, and an
+  API for other programs with the company's tokens ([docs/api.md](docs/api.md)). Run with the self-hosting kit
+  (`examples/selfhosted`: the server, PostgreSQL, Loki, Grafana and Caddy, with Docker).
 - **wmanager-sign** ([docs/sign.md](docs/sign.md)): the program each administrator signs with, with a security key
   (FIDO2) or Windows Hello: the company's admin list, its state (what its computers have), single jobs. It shows
   everything before it signs, as it will act.

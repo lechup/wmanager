@@ -142,7 +142,8 @@ The database has these roles, the first two made at PostgreSQL's first start (`p
   gets its password.
 - `wmanager`, in the group `wmanager_runtime`, is the server's own: it may only read and add audit entries (and cut a
   chain's entries older than 730 days, through the owner's function: [Retention](#retention)), and it can't turn
-  row-level security off. The server, and the migrations after they run, refuse a role that could.
+  row-level security off, nor create objects in the tables' schema. The server, and the migrations after they run,
+  refuse a role that could. A request with an API token reads as the token ([API tokens](#api-tokens)).
 - `wmanager_grafana`, in the group `wmanager_monitor`, is Grafana's (made at each start by `postgres/roles.sh`, so a
   kit set up before gets it too): it reads the computers' names, ids, when they enrolled and their last contact, and
   the companies' names; no key, address, account, statement, secret or audit entry. The migrations grant it that
@@ -210,6 +211,18 @@ kept on the server (`member_rights`), not signed: a hacked server shows its data
 company's audit log (`member.rights`). The company's audit log itself is every member's to read. The rights the
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
+
+## API tokens
+
+v1.3, requirement 22. A company's administrators make tokens on its page "API tokens", for other programs to read its
+data through the API: each with its rights (`data`, `actions`, `records`), its units (all, or groups and computers, as
+a person's above), the actions it may start, an end at most a year away and optionally the IPv4 addresses it may come
+from. A token is shown once; the server keeps its SHA-256; making and removing one is in the company's audit log
+(`token.make`, `token.remove`), and its requests are counted on the page. A request with a token reads the database as
+the token: only the tables a token may read let it in, by its rights, and only its company's rows, so the secrets,
+BitLocker's keys, the diagnostics, the statements, the settings, the accounts and their sign-in stay closed to it
+whatever the server's code does. The
+calls, their rights and their limits (600 requests a minute per token): [The API](api.md).
 
 ## Compliance report
 
