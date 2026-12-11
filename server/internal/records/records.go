@@ -240,6 +240,14 @@ func (a Actor) check(ctx context.Context, tx pgx.Tx, companyID string, all bool)
 	return nil
 }
 
+// may is the actor's check of a record's computer for saveRecord (nil: any).
+func (a Actor) may() func(computer string) bool {
+	if a.Token == nil {
+		return nil
+	}
+	return a.mayComputer
+}
+
 // mayComputer says whether the actor changes a record of the computer ("": equipment not enrolled, all units only).
 func (a Actor) mayComputer(computer string) bool {
 	if a.Token == nil || a.Token.All {
@@ -437,17 +445,9 @@ func SaveEmployeeBy(ctx context.Context, s *store.Store, by Actor, companyID str
 		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
-		// A token doesn't see the panel's accounts: an employee's link to one stays as it is
-		if by.Token != nil {
-			e.PanelAccount = ""
-			if e.ID != "" && isUUID(e.ID) {
-				if err := tx.QueryRow(ctx, `SELECT coalesce(panel_account::text, '') FROM employees WHERE company_id = $1 AND id = $2`,
-					companyID, e.ID).Scan(&e.PanelAccount); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
-			}
-		}
-		saved, changed, err := saveEmployee(ctx, tx, by.setBy(), companyID, e, adminAccounts, now)
+		// A token doesn't see the panel's accounts: an employee's link to one stays as it is (saveEmployee keeps it,
+		// under the employee's lock)
+		saved, changed, err := saveEmployee(ctx, tx, by.setBy(), companyID, e, adminAccounts, by.Token != nil, now)
 		e.ID = saved.ID
 		if err != nil || changed == nil {
 			return err
@@ -459,7 +459,12 @@ func SaveEmployeeBy(ctx context.Context, s *store.Store, by Actor, companyID str
 
 // saveEmployee is SaveEmployee's work in a transaction of an administrator's, without the audit entry: the employee
 // as saved, and the fields that changed (nil for none).
-func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e Employee, adminAccounts []string, now time.Time) (Employee, []string, error) {
+// keepPanel keeps an employee's link to a panel's account as it is (an API token's change: it doesn't see them).
+func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e Employee, adminAccounts []string, keepPanel bool,
+	now time.Time) (Employee, []string, error) {
+	if keepPanel {
+		e.PanelAccount = ""
+	}
 	if err := e.Check(); err != nil {
 		return e, nil, err
 	}
@@ -519,6 +524,9 @@ func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e
 		}
 		if old.AccountMade && !strings.EqualFold(old.Account, e.Account) {
 			return e, nil, ErrAccountMade
+		}
+		if keepPanel {
+			e.PanelAccount = old.PanelAccount
 		}
 		changed = employeeChanges(old, e)
 		if len(changed) == 0 {
@@ -692,23 +700,7 @@ func SaveBy(ctx context.Context, s *store.Store, by Actor, companyID string, rec
 		if err := by.check(ctx, tx, companyID, false); err != nil {
 			return err
 		}
-		if rec.ID != "" {
-			if !isUUID(rec.ID) {
-				return ErrNotFound
-			}
-			var was string
-			err := tx.QueryRow(ctx, `SELECT coalesce(computer_id, '') FROM records WHERE company_id = $1 AND id = $2 FOR UPDATE`,
-				companyID, rec.ID).Scan(&was)
-			if errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(was) {
-				return ErrNotFound
-			} else if err != nil {
-				return err
-			}
-		}
-		if !by.mayComputer(rec.ComputerID) {
-			return ErrNotYours
-		}
-		saved, changed, err := saveRecord(ctx, tx, by.setBy(), companyID, rec, now)
+		saved, changed, err := saveRecord(ctx, tx, by.setBy(), companyID, rec, by.may(), now)
 		if err != nil || changed == nil {
 			rec.ID = saved.ID
 			return err
@@ -721,7 +713,10 @@ func SaveBy(ctx context.Context, s *store.Store, by Actor, companyID string, rec
 
 // saveRecord is Save's work in a transaction of an administrator's, without the audit entry: the record as saved,
 // and the fields that changed (nil for none).
-func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec Record, now time.Time) (Record, []string, error) {
+// may (nil: any) is whether the actor may change a record of the computer: the record's as it was, read under its lock
+// after the employee's (as saveEmployee locks them), and the one it gets.
+func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec Record, may func(computer string) bool,
+	now time.Time) (Record, []string, error) {
 	if rec.ComputerID != "" {
 		rec.Serial = "x" // checked below, once the inventory's is known
 	}
@@ -744,6 +739,9 @@ func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec
 		}
 	}
 	if rec.ComputerID != "" {
+		if may != nil && !may(rec.ComputerID) { // before anything about the computer is told
+			return rec, nil, ErrNotYours
+		}
 		var serial, model *string
 		err := tx.QueryRow(ctx, `SELECT i.inventory->'system'->>'serial', i.inventory->'system'->>'model'
 		                         FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id
@@ -772,6 +770,9 @@ func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec
 	var changed []string
 	var oldHolder string
 	if rec.ID == "" {
+		if may != nil && !may(rec.ComputerID) {
+			return rec, nil, ErrNotYours
+		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO records (company_id, computer_id, serial, model, employee_id, site_id, asset_tag, purchased_on, supplier,
 			                     invoice, warranty_until, notes, set_at, set_by)
@@ -793,7 +794,7 @@ func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec
 			return rec, nil, err
 		}
 		old, err := pgx.CollectExactlyOneRow(rows, scanRecord)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && may != nil && !may(old.ComputerID) {
 			return rec, nil, ErrNotFound
 		} else if err != nil {
 			return rec, nil, err
@@ -806,6 +807,9 @@ func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec
 		}
 		if rec.ComputerID != "" && rec.Model == "" {
 			rec.Model = old.Model
+		}
+		if may != nil && !may(rec.ComputerID) {
+			return rec, nil, ErrNotYours
 		}
 		oldHolder = old.EmployeeID
 		changed = recordChanges(old, rec)
@@ -867,17 +871,10 @@ func RemoveBy(ctx context.Context, s *store.Store, by Actor, companyID, id strin
 		if err := by.check(ctx, tx, companyID, false); err != nil {
 			return err
 		}
-		var was string
-		err := tx.QueryRow(ctx, `SELECT coalesce(computer_id, '') FROM records WHERE company_id = $1 AND id = $2 FOR UPDATE`,
-			companyID, id).Scan(&was)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(was) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
+		// (A record of a computer outside a token's units is "not found": the transaction is rolled back)
 		var computer string
 		if err := tx.QueryRow(ctx, `DELETE FROM records WHERE company_id = $1 AND id = $2 RETURNING coalesce(computer_id, '')`,
-			companyID, id).Scan(&computer); errors.Is(err, pgx.ErrNoRows) {
+			companyID, id).Scan(&computer); errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(computer) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
@@ -961,7 +958,7 @@ func sameCompany(ctx context.Context, tx pgx.Tx, companyID, id, table string) er
 		return nil
 	}
 	if !isUUID(id) {
-		return ErrNotFound
+		return bad(strings.TrimSuffix(table, "s"))
 	}
 	var ok bool
 	if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE company_id = $1 AND id = $2)`, table),
@@ -969,7 +966,7 @@ func sameCompany(ctx context.Context, tx pgx.Tx, companyID, id, table string) er
 		return err
 	}
 	if !ok {
-		return ErrNotFound
+		return bad(strings.TrimSuffix(table, "s")) // an employee or a site of another company, or none
 	}
 	return nil
 }

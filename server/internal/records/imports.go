@@ -274,7 +274,7 @@ func ImportRecords(ctx context.Context, s *store.Store, accountID, companyID str
 				return bad("employee")
 			}
 		}
-		_, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, now)
+		_, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
 		switch {
 		case err != nil:
 			return err
@@ -372,7 +372,7 @@ func ImportEmployees(ctx context.Context, s *store.Store, accountID, companyID s
 				return err
 			}
 		}
-		_, changed, err := saveEmployee(ctx, tx, accountID, companyID, e, adminAccounts, now)
+		_, changed, err := saveEmployee(ctx, tx, accountID, companyID, e, adminAccounts, false, now)
 		switch {
 		case err != nil:
 			return err
@@ -454,7 +454,7 @@ func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, c
 			return err
 		}
 		rec.ComputerID = computerID
-		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, now)
+		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
 		if err != nil {
 			return err
 		}

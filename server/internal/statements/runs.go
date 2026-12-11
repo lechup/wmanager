@@ -150,6 +150,9 @@ var (
 // LostAction is the only action approved in advance a computer marked lost runs: isolation (decided 2026-12-05).
 const LostAction = "isolate"
 
+// ReleaseAction is the action that lifts an isolation: like isolation, only people start it, never an API token.
+const ReleaseAction = "release"
+
 // q is a query on the kind's table and id (written {runs}, {key} and {may_lost}: never anything a request gives).
 func (k RunKind) q(sql string) string {
 	return strings.NewReplacer("{runs}", k.table, "{key}", k.key, "{may_lost}", k.lost, "{name}", k.name).Replace(sql)

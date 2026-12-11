@@ -422,7 +422,7 @@ func TestWrites(t *testing.T) {
 		want         int
 	}{
 		"outside its units":         {office, "actions/restart/start", startIn{Computers: []string{e.pc2}}, http.StatusForbidden},
-		"no computers":              {office, "actions/restart/start", startIn{}, http.StatusForbidden},
+		"no computers":              {office, "actions/restart/start", startIn{}, http.StatusBadRequest},
 		"an action it doesn't name": {office, "actions/isolate/start", startIn{Computers: []string{e.pc1}}, http.StatusForbidden},
 		"without the right":         {data, "actions/restart/start", startIn{Computers: []string{e.pc1}}, http.StatusForbidden},
 		"a parameter it hasn't":     {office, "actions/restart/start", startIn{Computers: []string{e.pc1}, Params: map[string]string{"x": "1"}}, http.StatusBadRequest},
@@ -439,6 +439,12 @@ func TestWrites(t *testing.T) {
 	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusTooManyRequests {
 		t.Errorf("a fourth start this hour: %d", code)
 	}
+	// A computer marked lost runs isolation only
+	e.exec(`UPDATE computers SET lost = 'lock' WHERE id = $1`, e.pc1)
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusConflict {
+		t.Errorf("a lost computer: %d", code)
+	}
+	e.exec(`UPDATE computers SET lost = NULL WHERE id = $1`, e.pc1)
 
 	// The records of its units' computers
 	var recs items[recordOut]
@@ -460,7 +466,9 @@ func TestWrites(t *testing.T) {
 		body         any
 		want         int
 	}{
-		"another computer's record":       {"PUT", "records/" + ids["SN-OFFICE-01"], recordIn{Computer: e.pc1}, http.StatusNotFound},
+		"another computer's record":       {"PUT", "records/" + ids["SN-OFFICE-01"], recordIn{Serial: "X"}, http.StatusNotFound},
+		"naming another computer":         {"PUT", "records/" + ids["SN-OFFICE-01"], recordIn{Computer: e.pc1}, http.StatusForbidden},
+		"another company's site":          {"PUT", "records/" + ids["SN-OFFICE-02"], recordIn{Computer: e.pc2, Site: "00000000-0000-4000-8000-000000000000"}, http.StatusBadRequest},
 		"moved to another computer":       {"PUT", "records/" + ids["SN-OFFICE-02"], recordIn{Computer: e.pc1}, http.StatusForbidden},
 		"equipment not enrolled":          {"POST", "records", recordIn{Serial: "SN-NEW"}, http.StatusForbidden},
 		"a record not enrolled's removed": {"DELETE", "records/" + ids["SN-SPARE"], nil, http.StatusNotFound},

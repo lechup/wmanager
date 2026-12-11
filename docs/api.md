@@ -56,10 +56,12 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
   from an earlier cursor shows them as they are now.
 - **Errors** are `{"error": "..."}`: 400 a bad page, body or value, 401 no token or not a working one, 403 a right the
   token hasn't (or not with all units), an action it doesn't name, a computer outside its units, or an address it may
-  not come from, 404 a call that isn't one, or an item outside its units, 409 a name taken or an item in use, 429 too
-  many requests (or an action's runs this hour on a computer).
-- **Bodies** are JSON objects with exactly the members a call takes; dates are `YYYY-MM-DD` (or "" for none). A `PUT`
-  sets every member (one left out is emptied).
+  not come from, 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
+  action on a computer marked lost (which runs isolation only), 429 too many requests (or an action's runs this hour
+  on a computer).
+- **Bodies** are JSON objects with exactly the members a call takes; dates are `YYYY-MM-DD` (or "" for none); an
+  `employee` or `site` named is one of the company's (400 otherwise). A `PUT` sets every member (one left out is
+  emptied), but a record's `computer`, which it keeps while that computer is enrolled.
 - Times are RFC 3339, in UTC; a computer's id is the 64 hex characters of its key.
 
 ## Calls

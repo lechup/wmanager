@@ -44,6 +44,10 @@ func (a *API) startAction(w http.ResponseWriter, r *http.Request, q request) {
 	if in.Params == nil {
 		in.Params = map[string]string{}
 	}
+	if len(in.Computers) == 0 {
+		fail(w, http.StatusBadRequest, "no computers")
+		return
+	}
 	by := statements.Starter{Token: &statements.TokenStarter{ID: q.tok.ID, Name: q.tok.Name, MadeBy: q.tok.CreatedBy,
 		Actions: q.tok.Actions, May: q.scope.May}}
 	id, err := statements.StartActionBy(r.Context(), a.Store, by, q.tok.CompanyID, r.PathValue("action"), in.Computers, in.Params, a.now())

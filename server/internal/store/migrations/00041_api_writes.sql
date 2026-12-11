@@ -3,6 +3,8 @@
 
 -- +goose Up
 ALTER TABLE action_runs ADD COLUMN requested_by_token uuid REFERENCES api_tokens ON DELETE SET NULL;
+CREATE INDEX action_runs_token ON action_runs (requested_by_token) WHERE requested_by_token IS NOT NULL;
 
 -- +goose Down
+DROP INDEX action_runs_token;
 ALTER TABLE action_runs DROP COLUMN requested_by_token;

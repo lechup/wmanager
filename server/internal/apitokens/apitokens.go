@@ -53,7 +53,7 @@ const (
 const MaxLife = 365 * 24 * time.Hour
 
 // Never are the actions no token starts, whatever it names: the isolation and its lifting, which only people start.
-var Never = []string{statements.LostAction, "release"}
+var Never = []string{statements.LostAction, statements.ReleaseAction}
 
 // Limits of a token's lists.
 const (

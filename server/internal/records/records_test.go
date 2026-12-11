@@ -88,6 +88,7 @@ func TestEdits(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t)
 	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	var bad *records.BadError
 
 	site, err := records.SaveSite(ctx, f.s, f.admin, f.acme, records.Site{Name: "Kraków office"})
 	if err != nil {
@@ -121,7 +122,7 @@ func TestEdits(t *testing.T) {
 	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan K.", Account: "JKOWALSKI"}, nil, now); !errors.Is(err, records.ErrAccountTaken) {
 		t.Errorf("an account taken: %v", err)
 	}
-	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "X", SiteID: "00000000-0000-0000-0000-000000000000"}, nil, now); !errors.Is(err, records.ErrNotFound) {
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "X", SiteID: "00000000-0000-0000-0000-000000000000"}, nil, now); !errors.As(err, &bad) || bad.Field != "site" {
 		t.Errorf("another company's site: %v", err)
 	}
 	if _, err := records.SaveEmployee(ctx, f.s, f.person, f.acme, records.Employee{Name: "X"}, nil, now); !errors.Is(err, records.ErrNotAdmin) {
@@ -432,5 +433,48 @@ func TestImportMatching(t *testing.T) {
 	}
 	if r, _, _ := records.Of(ctx, f.s, f.admin, f.acme, "", f.pc2, nil); r.EmployeeID == "" {
 		t.Errorf("Ewa's computer lost its holder: %+v", r)
+	}
+}
+
+// A record's save and an employee's leaving, side by side, lock the employee before the record both: neither waits
+// for the other forever (a deadlock the API's token check once made, the panel's saves too).
+func TestLockOrder(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	emp, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Ewa"}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{Serial: "SN-1", EmployeeID: emp}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What an employee's leaving does: the employee's row, then the records it holds
+	tx, err := f.s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := store.SetWho(ctx, tx, store.System); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM employees WHERE id = $1 FOR UPDATE`, emp); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{ID: rec, Serial: "SN-1", EmployeeID: emp, Notes: "x"}, now)
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond) // the save waits for the employee
+	if _, err := tx.Exec(ctx, `UPDATE records SET notes = 'left' WHERE employee_id = $1`, emp); err != nil {
+		t.Fatalf("the leaving's update: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the record's save: %v", err)
 	}
 }

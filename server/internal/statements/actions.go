@@ -92,7 +92,8 @@ func StartActionBy(ctx context.Context, s *store.Store, by Starter, companyID, a
 		// actions it names on the computers of its units
 		may := func(string) bool { return false }
 		if by.Token != nil {
-			if !slices.Contains(by.Token.Actions, action) {
+			// (isolation and its lifting never, whatever a token names)
+			if !slices.Contains(by.Token.Actions, action) || action == LostAction || action == ReleaseAction {
 				return ErrNotTokens
 			}
 			may = by.Token.May
@@ -137,7 +138,8 @@ func StartActionBy(ctx context.Context, s *store.Store, by Starter, companyID, a
 			}
 			// A computer marked lost runs isolation only (v1.2, requirement 30)
 			var lost bool
-			if err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2`, companyID, c).
+			// (the computer's row locked: starts side by side count its runs this hour one after the other)
+			if err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2 FOR UPDATE`, companyID, c).
 				Scan(&lost); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
