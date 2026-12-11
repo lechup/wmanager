@@ -29,8 +29,9 @@ ZIP and the Linux program too, which Authenticode can't.
 programs are built in the image `tools/release-image` names, pinned by its digest (Go, and for `wmanager-sign` on
 Linux its C toolchain and libfido2), with no paths, build id or VCS stamp; the ZIP has the tagged commit's times and
 fixed permissions and order. So CI's build and the maintainer's are the same, byte for byte, and the maintainer signs
-only what they built themselves too. A new Go version is a new line in `tools/release-image`, in a pull request. CI
-builds a release twice and compares on every change (`tests/ci/check-release.sh`).
+only what they built themselves too. A new Go version replaces the line in `tools/release-image` (with the server's
+Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and compares on every change
+(`tests/ci/check-release.sh`).
 
 ## Releasing
 
