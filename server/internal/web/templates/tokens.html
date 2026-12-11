@@ -1,0 +1,45 @@
+{{define "title"}}{{t "tokens.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$p := .}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a></p>
+<h1>{{t "tokens.title"}}</h1>
+<p class="muted">{{t "tokens.intro"}}</p>
+{{if .Secret}}<div class="ok" role="status"><p>{{t "tokens.made" .Form.Name}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
+{{if .Removed}}<p class="ok" role="status">{{t "tokens.removed"}}</p>{{end}}
+{{if .Bad}}<p class="error" role="alert">{{t (print "tokens.bad." .Bad)}}</p>{{end}}
+{{if .Tokens}}<table>
+  <thead><tr><th>{{t "tokens.name"}}</th><th>{{t "tokens.rights"}}</th><th>{{t "tokens.units"}}</th><th>{{t "tokens.expires"}}</th><th>{{t "tokens.used"}}</th><th></th></tr></thead>
+  <tbody>{{range .Tokens}}<tr>
+    <td>{{.Name}}<br><span class="muted">{{t "tokens.madeby" .CreatedBy (time .CreatedAt)}}</span></td>
+    <td>{{range $i, $r := .Rights}}{{if $i}}, {{end}}{{t (print "tokens.r." $r)}}{{end}}{{if .Actions}}<br><span class="muted">{{t "tokens.actions"}}: {{range $i, $a := .Actions}}{{if $i}}, {{end}}<code>{{$a}}</code>{{end}}</span>{{end}}</td>
+    <td>{{if .AllUnits}}{{t "tokens.allunits"}}{{else}}{{range $i, $g := .Groups}}{{if $i}}, {{end}}<code>{{$g}}</code>{{end}}{{if .Computers}}{{if .Groups}}; {{end}}{{t "tokens.ncomputers" (len .Computers)}}{{end}}{{end}}{{if .Addresses}}<br><span class="muted">{{t "tokens.from"}} {{range $i, $a := .Addresses}}{{if $i}}, {{end}}{{$a}}{{end}}</span>{{end}}</td>
+    <td>{{time .Expires}}{{if .Expires.Before $p.Now}} <span class="error">{{t "tokens.ended"}}</span>{{end}}</td>
+    <td>{{if .LastUsed}}{{timep .LastUsed}} ({{.Uses}}){{else}}<span class="muted">{{t "tokens.never"}}</span>{{end}}</td>
+    <td><form method="post" action="/c/{{$id}}/tokens/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "tokens.remove"}}</button></form></td>
+  </tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "tokens.none"}}</p>{{end}}
+
+<h2>{{t "tokens.new"}}</h2>
+{{$f := .Form}}
+<form method="post" action="/c/{{$id}}/tokens" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "tokens.name"}} <input name="name" maxlength="100" value="{{$f.Name}}" required{{if or (eq .Bad "name") (eq .Bad "exists")}} aria-invalid="true"{{end}}></label>
+<fieldset><legend>{{t "tokens.rights"}}</legend>
+{{range .Rights}}<label class="check"><input type="checkbox" name="rights" value="{{.}}"{{if has $f.Rights .}} checked{{end}}> {{t (print "tokens.right." .)}}</label>{{end}}
+</fieldset>
+<fieldset><legend>{{t "tokens.units"}}</legend>
+<label class="check"><input type="radio" name="units" value="all"{{if $f.AllUnits}} checked{{end}}> {{t "tokens.allunits"}}</label>
+<label class="check"><input type="radio" name="units" value="some"{{if not $f.AllUnits}} checked{{end}}> {{t "tokens.someunits"}}</label>
+<div class="row">{{range .Groups}}<label class="check"><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $f.Groups .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "people.nogroups"}}</span>{{end}}</div>
+<div class="row">{{range .Computers}}<label class="check"><input type="checkbox" name="computers" value="{{.ID}}"{{if has $f.Computers .ID}} checked{{end}}> {{.Name}} <code>{{slice .ID 0 8}}</code></label>{{else}}<span class="muted">{{t "state.nocomputers"}}</span>{{end}}</div>
+</fieldset>
+<fieldset><legend>{{t "tokens.actions"}}</legend>
+<p class="muted">{{t "tokens.actionshelp"}}</p>
+<div class="row">{{range .Actions}}<label class="check"><input type="checkbox" name="actions" value="{{.}}"{{if has $f.Actions .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<span class="muted">{{t "tokens.noactions"}}</span>{{end}}</div>
+</fieldset>
+<label>{{t "tokens.expires"}} <input type="date" name="expires" value="{{$f.Expires}}" max="{{.MaxEnd}}" required></label>
+<label>{{t "tokens.addresses"}} <textarea name="addresses" rows="2">{{$f.Addresses}}</textarea></label>
+<p class="muted">{{t "tokens.addresseshelp"}}</p>
+<p><button>{{t "tokens.make"}}</button></p>
+</form>
+{{end}}
+{{end}}

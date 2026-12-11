@@ -1,0 +1,74 @@
+# The API
+
+v1.3, requirement 22 ([its design](v1.3.md#22-api-and-webhooks)). Other programs (a SIEM, an inventory, a script)
+read a company's data through JSON calls under `/api/v1/`, each with a token the company's administrators made on its
+page "API tokens". This part reads; starting the actions approved in advance and editing the records come next.
+
+## Tokens
+
+An administrator makes a token with:
+
+- **a name**, unique in the company;
+- **its rights**: `data`, `actions`, `records` (below);
+- **its units**: all of the company's computers, or groups and single computers, as a person's
+  ([People's rights in the panel](server.md#peoples-rights-in-the-panel)): a group's computers are those the
+  company's newest state puts in it, its default groups too, so they follow the state;
+- **the actions** approved in advance it may start (with the right `actions`; never `isolate` or `release`, which
+  only people start);
+- **an end**, at most a year away;
+- optionally **the addresses** it may come from: IPv4 addresses or ranges (clients over IPv6 reach the server through
+  Docker's proxy from one address).
+
+The token (`wmapi_` and 43 characters) is shown once; the server keeps its SHA-256. Making and removing one is in the
+company's audit log (`token.make`, `token.remove`, by the administrator); its requests are counted, with the last
+one's time shown on the page, not logged one by one. A token removed or past its end gets 401.
+
+| Right | Reads |
+| --- | --- |
+| `data` | the computers of its units, their inventory and its changes, their job and action runs with their output, alerts and security events; with all units also the audit log and the billing months |
+| `actions` | the actions it may start, with the computers of its units that run each |
+| `records` | the hardware records of its units' computers; with all units every record, the employees and the sites |
+
+A token never reads the secrets, BitLocker's recovery keys or passwords, the diagnostics bundles, the statements and
+drafts, the admin lists, the settings, the accounts or another company's anything. That holds in the database itself:
+a request with a token reads as the token (row-level security, `wm_token_of`), and only the tables above let it in.
+
+## Requests
+
+```bash
+curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api/v1/computers
+```
+
+- **At most 600 requests a minute** for each token (each server of several counts its own); past that, 429 with
+  `Retry-After`.
+- **Lists** come in pages, oldest first (computers, records, employees and sites by their id): `{"items": [...],
+  "next": "..."}`. `?limit=` takes 1 to 1000 (100 by default); `?cursor=` takes a page's `next` for the page after; no
+  `next` is the last page. The runs, alerts and events take `?computer=<id>` too.
+- **Errors** are `{"error": "..."}`: 400 a bad page or value, 401 no token or not a working one, 403 a right the token
+  hasn't (or not with all units), or an address it may not come from, 404 a call that isn't one or a computer outside
+  its units, 429 too many requests.
+- Times are RFC 3339, in UTC; a computer's id is the 64 hex characters of its key.
+
+## Calls
+
+| Call | Right | Gives |
+| --- | --- | --- |
+| `GET /api/v1/token` | | the token: its name, company, rights, units, actions, end |
+| `GET /api/v1/computers` | `data` | a page of computers: `id`, `name`, `groups` (the newest state's), `enrolled_at`, `last_contact`, `lost` (`lock` or `wipe` while marked lost) |
+| `GET /api/v1/computers/{id}` | `data` | one computer |
+| `GET /api/v1/computers/{id}/inventory` | `data` | its newest inventory: `inventory`, `now` (what changes at each report), `errors`, `first_at`, `reported_at` |
+| `GET /api/v1/computers/{id}/changes` | `data` | a page of its inventory's changes: `id`, `at`, `path`, `kind` (`added`, `changed`, `removed`, `many`), `old`, `new` |
+| `GET /api/v1/job-runs` | `data` | a page of single jobs' runs: `seq`, `job`, `computer`, `status`, `expires`, `started_at`, `ended_at`, `exit_code`, `took_ms`, `reason`, `output`, `output_cut` |
+| `GET /api/v1/action-runs` | `data` | a page of actions' runs: as the jobs', with `id`, `action`, `params`, `requested_at` |
+| `GET /api/v1/alerts` | `data` | a page of alerts: `id`, `computer`, `computer_name`, `kind`, `subject`, `detail`, `started_at`, `ended_at` (none while open) |
+| `GET /api/v1/events` | `data` | a page of security events: `seq`, `computer`, `computer_name`, `kind`, `at`, `log`, `event_id`, `record`, `fields`, `received_at` |
+| `GET /api/v1/audit` | `data`, all units | a page of the company's audit log: each `entry` exactly as hashed, with its `hash`; the `head` the server keeps, and the `anchor` of a log cut at its start |
+| `GET /api/v1/billing/{YYYY-MM}` | `data`, all units | a month's counts by kind, and the computers seen |
+| `GET /api/v1/records` | `records` | a page of hardware records: `id`, `computer`, `serial`, `model`, `employee`, `site`, `asset_tag`, `purchased_on`, `supplier`, `invoice`, `warranty_until`, `notes`, `set_at` |
+| `GET /api/v1/employees` | `records`, all units | a page of employees: `id`, `name`, `email`, `account`, `site`, `joined_on`, `left_on`, `notes` |
+| `GET /api/v1/sites` | `records`, all units | a page of sites: `id`, `name`, `notes` |
+| `GET /api/v1/actions` | `actions` | the actions the token may start that the newest state has: `name`, `params`, `per_hour`, `limit`, `computers` |
+
+The audit log through the API checks as its export does: each entry's hash is the SHA-256 of the hash before (32
+zero bytes before the first entry, or the anchor's) and the entry's bytes; the last one is the head
+([The audit log off the server](server.md#the-audit-log-off-the-server)).

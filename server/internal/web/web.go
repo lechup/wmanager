@@ -32,6 +32,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/alerts"
+	"github.com/lechup/wmanager/server/internal/apiv1"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -207,6 +208,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/retention", s.full(s.retentionPage))
 	mux.HandleFunc("POST /c/{company}/retention", s.full(s.saveRetention))
 	mux.HandleFunc("POST /c/{company}/state/audit", s.full(s.saveAuditKeep))
+	mux.HandleFunc("GET /c/{company}/tokens", s.full(s.tokensPage))
+	mux.HandleFunc("POST /c/{company}/tokens", s.full(s.makeToken))
+	mux.HandleFunc("POST /c/{company}/tokens/{token}/remove", s.full(s.removeToken))
 	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
 	mux.HandleFunc("GET /c/{company}/records.csv", s.full(s.recordsCSV))
 	mux.HandleFunc("POST /c/{company}/records/import", s.full(s.importRecords))
@@ -308,6 +312,8 @@ func (s *Server) Handler() http.Handler {
 		PublicURL: func() string { return s.PublicURL }, FilesDir: func() string { return s.FilesDir },
 		Notify: s.Hub.Notify}
 	top.Handle(signapi.Prefix, api.Handler())
+	tokens := &apiv1.API{Store: s.Store, Log: s.Log, ClientAddr: s.clientAddr, Now: s.Auth.Now}
+	top.Handle(apiv1.Prefix, tokens.Handler())
 	agents := &agentapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, Hub: &s.Hub, ClientAddr: s.clientAddr, Stop: s.stop,
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
 		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL },

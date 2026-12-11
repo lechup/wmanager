@@ -767,7 +767,8 @@ Each of these is decided in [v2](v2.md#43-remote-work).
   database.
 - **Data:** PostgreSQL, with the files kept by their SHA-256. `selfhosted.sh` gets backup and restore of the
   database. The migrations run as the role that owns the tables, and the server as another role that may only
-  read and add audit entries (and cut those older than 730 days through a function of the owner's, v1.3). Row-level security is a second barrier against a query that forgets its company, not
+  read and add audit entries (and cut those older than 730 days through a function of the owner's, v1.3); a request
+  with an API token reads as the token, which only the tables it may read let in (v1.3, [The API](api.md)). Row-level security is a second barrier against a query that forgets its company, not
   against SQL injection or a hacked server: any SQL can set the settings it goes by. So other readers, such as
   Grafana's role, get only views of their own (the computers' last contact), never the tables.
 

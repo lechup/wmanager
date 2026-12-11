@@ -96,33 +96,46 @@ func scopeOf(ctx context.Context, tx pgx.Tx, accountID, companyID string) (Scope
 	if err != nil {
 		return Scope{}, err
 	}
+	st, err := NewestStateTx(ctx, tx, companyID)
+	if err != nil || st == nil {
+		return sc, err
+	}
+	in := UnitComputers(st, mr.Groups, mr.Computers)
+	for _, r := range mr.Rights {
+		sc.computers[r] = in
+	}
+	return sc, nil
+}
+
+// NewestStateTx is the company's newest state the server has, parsed (nil: none), in a transaction that sees the
+// company's statements.
+func NewestStateTx(ctx context.Context, tx pgx.Tx, companyID string) (*verify.State, error) {
 	var raw []byte
-	err = tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
-	                        ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
+	err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+	                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return sc, nil
+		return nil, nil
 	}
 	if err != nil {
-		return Scope{}, err
+		return nil, err
 	}
-	st, err := parsedState(raw)
-	if err != nil {
-		return Scope{}, err
-	}
+	return parsedState(raw)
+}
+
+// UnitComputers is the computers of units, as the state has them: those listed, and those of the groups (their
+// default groups too, regardless of case). A computer the state doesn't list is in no unit.
+func UnitComputers(st *verify.State, groups, computers []string) map[string]bool {
 	in := map[string]bool{}
 	for _, pc := range st.Computers {
-		mine := slices.Contains(mr.Computers, pc.ID)
+		mine := slices.Contains(computers, pc.ID)
 		for _, g := range st.ViewOf(pc.ID).Groups {
-			mine = mine || slices.ContainsFunc(mr.Groups, func(u string) bool { return strings.EqualFold(u, g) })
+			mine = mine || slices.ContainsFunc(groups, func(u string) bool { return strings.EqualFold(u, g) })
 		}
 		if mine {
 			in[pc.ID] = true
 		}
 	}
-	for _, r := range mr.Rights {
-		sc.computers[r] = in
-	}
-	return sc, nil
+	return in
 }
 
 // ScopeOf is the account's scope in the company's panel, for one of its members.

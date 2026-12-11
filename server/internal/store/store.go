@@ -60,6 +60,12 @@ BEGIN
                    AND policyname = 'computers_monitor') THEN
         CREATE POLICY computers_monitor ON computers FOR SELECT TO ` + MonitorGroup + ` USING (true);
     END IF;
+    -- The companies have row-level security since v1.3 (closed to an API token)
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid = 'companies'::regclass AND relrowsecurity)
+       AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'companies'
+                       AND policyname = 'companies_monitor') THEN
+        CREATE POLICY companies_monitor ON companies FOR SELECT TO ` + MonitorGroup + ` USING (true);
+    END IF;
 END $$`
 
 // migrateLockWait is how long a migration waits for a lock (PostgreSQL's lock_timeout).
@@ -209,6 +215,7 @@ func (s *Store) Close() { s.Pool.Close() }
 type Who struct {
 	Account string // the signed-in account's id, or ""
 	System  bool   // the server's own work
+	Token   string // an API token's id (v1.3, requirement 22), or "": it reads only what its policies let it
 }
 
 // System is the server's own work: sign-in, the audit log, background jobs.
@@ -236,7 +243,7 @@ func SetWho(ctx context.Context, tx pgx.Tx, who Who) error {
 	if who.System {
 		system = "on"
 	}
-	_, err := tx.Exec(ctx, `SELECT set_config('wmanager.system', $1, true), set_config('wmanager.account', $2, true)`,
-		system, who.Account)
+	_, err := tx.Exec(ctx, `SELECT set_config('wmanager.system', $1, true), set_config('wmanager.account', $2, true),
+	                               set_config('wmanager.token', $3, true)`, system, who.Account, who.Token)
 	return err
 }

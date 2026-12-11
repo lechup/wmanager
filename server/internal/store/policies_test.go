@@ -254,3 +254,137 @@ func TestRecoveryPasswordsServerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// An API token (v1.3, requirement 22) reads its company's rows of the tables its policies name, and nothing else: not
+// another company's, not the secrets, keys, statements or settings, nothing once it ended; it writes nothing (the
+// server's own work does, after checking its rights); it reads its own row of api_tokens only (migration 00040).
+func TestTokenReads(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, other, admin, token, ended, otherToken string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		for _, q := range []struct {
+			sql string
+			to  *string
+		}{{`INSERT INTO companies (name) VALUES ('Acme') RETURNING id`, &acme}, {`INSERT INTO companies (name) VALUES ('Other') RETURNING id`, &other},
+			{`INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`, &admin}} {
+			if err := tx.QueryRow(ctx, q.sql).Scan(q.to); err != nil {
+				return err
+			}
+		}
+		for i, c := range []string{acme, other} {
+			if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, c); err != nil {
+				return err
+			}
+			pc := strings.Repeat(string(rune('a'+i)), 64)
+			h := make([]byte, 32)
+			h[31] = byte(i) // a hash of each company's own
+			for _, q := range inserts {
+				args := []any{c, h}
+				if strings.Contains(q, "repeat('a', 64)") {
+					q, args = strings.ReplaceAll(q, "repeat('a', 64)", "$3::text"), append(args, pc)
+				}
+				if _, err := tx.Exec(ctx, q, args...); err != nil {
+					return fmt.Errorf("%s: %w", q, err)
+				}
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, said_at, inventory, now, errors)
+			                           VALUES ($2, $1, now(), now(), now(), '{}', '{}', '{}')`, c, pc); err != nil {
+				return err
+			}
+		}
+		for _, q := range []struct {
+			company string
+			hash    byte
+			expires string
+			to      *string
+		}{{acme, 1, "now() + interval '1 day'", &token}, {acme, 2, "now() - interval '1 second'", &ended}, {other, 3, "now() + interval '1 day'", &otherToken}} {
+			h := make([]byte, 32)
+			h[0] = q.hash
+			if err := tx.QueryRow(ctx, `INSERT INTO api_tokens (company_id, name, hash, rights, all_units, expires, created_at)
+			                            VALUES ($1, $3, $2, '{data}', true, `+q.expires+`, now() - interval '1 day') RETURNING id`,
+				q.company, h, fmt.Sprint("t", q.hash)).Scan(q.to); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	open := []string{"computers", "inventories", "security_events", "sites", "employees", "records", "billing_computers", "billing_counts"}
+	closed := []string{"member_rights", "company_loki", "admin_lists", "statements", "stored_files", "enrollment_tokens",
+		"wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_event_drops", "security_event_gaps",
+		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
+		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states"}
+	count := func(who store.Who, table string) int {
+		t.Helper()
+		var n int
+		if err := s.Tx(ctx, who, func(tx pgx.Tx) error { return tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n) }); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		return n
+	}
+	for _, table := range open {
+		if n := count(store.Who{Token: token}, table); n != 1 {
+			t.Errorf("the token reads %d rows of %s, want its company's one", n, table)
+		}
+		if n := count(store.Who{Token: ended}, table); n != 0 {
+			t.Errorf("an ended token reads %d rows of %s", n, table)
+		}
+	}
+	for _, table := range closed {
+		if n := count(store.Who{Token: token}, table); n != 0 {
+			t.Errorf("the token reads %d rows of %s, closed to it", n, table)
+		}
+	}
+	if n := count(store.Who{Token: token}, "companies"); n != 1 {
+		t.Errorf("the token reads %d companies, want its own", n)
+	}
+	if n := count(store.Who{Token: token}, "api_tokens"); n != 1 {
+		t.Errorf("the token reads %d tokens, want its own", n)
+	}
+	if n := count(store.Who{Account: admin}, "api_tokens"); n != 3 {
+		t.Errorf("an administrator reads %d tokens", n)
+	}
+	// The audit log: its company's chain only
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		a, o, h := "company:"+acme, "company:"+other, make([]byte, 32)
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_heads (chain, seq, hash) VALUES ('server', 1, $1), ($2, 1, $1), ($3, 1, $1)`,
+			h, a, o); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_log (chain, seq, company_id, entry, hash) VALUES ('server', 1, NULL, '{}', $1),
+		                           ($2, 1, $4, '{}', $1), ($3, 1, $5, '{}', $1)`, h, a, o, acme, other); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var chain string
+	if err := s.Tx(ctx, store.Who{Token: token}, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT string_agg(chain, ',') FROM audit_log`).Scan(&chain)
+	}); err != nil || chain != "company:"+acme {
+		t.Fatalf("the token's audit log: %q %v", chain, err)
+	}
+	// It writes nothing
+	if err := s.Tx(ctx, store.Who{Token: token}, func(tx pgx.Tx) error {
+		for _, sql := range []string{`DELETE FROM computers`, `UPDATE records SET notes = 'x'`, `UPDATE api_tokens SET uses = 9`,
+			`DELETE FROM sites`} {
+			if tag, err := tx.Exec(ctx, sql); err != nil || tag.RowsAffected() != 0 {
+				return fmt.Errorf("%s: %v %v", sql, tag, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Tx(ctx, store.Who{Token: token}, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO sites (company_id, name) VALUES ($1, 'x')`, acme)
+		return err
+	})
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) || pe.Code != "42501" {
+		t.Fatalf("an insert: %v", err)
+	}
+}
