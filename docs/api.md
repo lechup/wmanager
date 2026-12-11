@@ -1,8 +1,8 @@
 # The API
 
 v1.3, requirement 22 ([its design](v1.3.md#22-api-and-webhooks)). Other programs (a SIEM, an inventory, a script)
-read a company's data through JSON calls under `/api/v1/`, each with a token the company's administrators made on its
-page "API tokens". This part reads; starting the actions approved in advance and editing the records come next.
+read a company's data through JSON calls under `/api/v1/`, start the actions approved in advance and keep the
+hardware records, each call with a token the company's administrators made on its page "API tokens".
 
 ## Tokens
 
@@ -23,11 +23,15 @@ The token (`wmapi_` and 43 characters) is shown once; the server keeps its SHA-2
 company's audit log (`token.make`, `token.remove`, by the administrator); its requests are counted, with the last
 one's time shown on the page, not logged one by one. A token removed or past its end gets 401.
 
-| Right | Reads |
+| Right | Reads, does |
 | --- | --- |
-| `data` | the computers of its units, their inventory and its changes, their job and action runs with their output, alerts and security events; with all units also the audit log and the billing months |
-| `actions` | the actions it may start, with the computers of its units that run each |
-| `records` | the hardware records of its units' computers; with all units every record, the employees and the sites |
+| `data` | reads the computers of its units, their inventory and its changes, their job and action runs with their output, alerts and security events; with all units also the audit log and the billing months |
+| `actions` | lists the actions it may start, with the computers of its units that run each, and starts them there |
+| `records` | reads and changes the hardware records of its units' computers; with all units every record (equipment not enrolled too), the employees and the sites |
+
+Each change a token makes is in the company's audit log as the panel's are, by the token (`token:<id>`, with its
+name and who made it): `action.started`, `record.set`, `record.remove`, `employee.set`, `employee.remove`,
+`site.set`, `site.remove`. An action's runs started by a token name it.
 
 A token never reads the secrets, BitLocker's recovery keys or passwords, the diagnostics bundles, the statements and
 drafts, the admin lists, the settings, the accounts and their sign-in (passkeys, sessions, setup links, wmanager-sign's
@@ -50,9 +54,14 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
   the events are listed 10 seconds after they were added, so that one added in a transaction that ends a little later
   isn't passed by unseen. A row listed may change after (a run's status and output, an alert's end): a page read again
   from an earlier cursor shows them as they are now.
-- **Errors** are `{"error": "..."}`: 400 a bad page or value, 401 no token or not a working one, 403 a right the token
-  hasn't (or not with all units), or an address it may not come from, 404 a call that isn't one or a computer outside
-  its units, 429 too many requests.
+- **Errors** are `{"error": "..."}`: 400 a bad page, body or value, 401 no token or not a working one, 403 a right the
+  token hasn't (or not with all units), an action it doesn't name, a computer outside its units, or an address it may
+  not come from, 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
+  action on a computer marked lost (which runs isolation only), 429 too many requests (or an action's runs this hour
+  on a computer).
+- **Bodies** are JSON objects with exactly the members a call takes; dates are `YYYY-MM-DD` (or "" for none); an
+  `employee` or `site` named is one of the company's (400 otherwise). A `PUT` sets every member (one left out is
+  emptied), but a record's `computer`, which it keeps while that computer is enrolled.
 - Times are RFC 3339, in UTC; a computer's id is the 64 hex characters of its key.
 
 ## Calls
@@ -74,6 +83,10 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
 | `GET /api/v1/employees` | `records`, all units | a page of employees: `id`, `name`, `email`, `account`, `site`, `joined_on`, `left_on`, `notes` |
 | `GET /api/v1/sites` | `records`, all units | a page of sites: `id`, `name`, `notes` |
 | `GET /api/v1/actions` | `actions` | the actions the token may start that the newest state has: `name`, `params`, `per_hour`, `limit`, `computers` |
+| `POST /api/v1/actions/{name}/start` | `actions` | starts the action on `computers` (ids of its units that run it) with `params` (each a string, within the state's limits): 201, `{"id": ...}`, the runs' id in `/action-runs`; as from the panel, a computer runs it at most `per_hour` times an hour, and a computer marked lost runs isolation only |
+| `POST /api/v1/records`, `PUT /api/v1/records/{id}`, `DELETE /api/v1/records/{id}` | `records` | a record: `computer` (of its units; "" only with all units), `serial`, `model`, `employee`, `site`, `asset_tag`, `purchased_on`, `supplier`, `invoice`, `warranty_until`, `notes`; 201 or 200 `{"id": ...}`, 204 when removed. An enrolled computer's serial and model are its inventory's |
+| `POST /api/v1/employees`, `PUT /api/v1/employees/{id}`, `DELETE /api/v1/employees/{id}` | `records`, all units | an employee: `name`, `email`, `account` (their Windows account, fixed once made), `site`, `joined_on`, `left_on` (who leaves gives the equipment back), `notes`; a link to a panel's account stays as it is |
+| `POST /api/v1/sites`, `PUT /api/v1/sites/{id}`, `DELETE /api/v1/sites/{id}` | `records`, all units | a site: `name`, `notes`; one in use isn't removed |
 
 The audit log through the API checks as its export does: each entry's hash is the SHA-256 of the hash before (32
 zero bytes before the first entry, or the anchor's) and the entry's bytes; the last one is the head

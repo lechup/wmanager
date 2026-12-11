@@ -35,8 +35,8 @@ const (
 	RightData = "data"
 	// RightActions lists and starts the actions approved in advance it names, on the computers of its units.
 	RightActions = "actions"
-	// RightRecords reads (and, later, edits) the hardware records of its units' computers; with all units, every
-	// record, the employees and the sites.
+	// RightRecords reads and changes the hardware records of its units' computers; with all units, every record, the
+	// employees and the sites.
 	RightRecords = "records"
 )
 
@@ -53,7 +53,7 @@ const (
 const MaxLife = 365 * 24 * time.Hour
 
 // Never are the actions no token starts, whatever it names: the isolation and its lifting, which only people start.
-var Never = []string{statements.LostAction, "release"}
+var Never = []string{statements.LostAction, statements.ReleaseAction}
 
 // Limits of a token's lists.
 const (

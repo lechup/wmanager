@@ -50,6 +50,30 @@ type ActionDelivery struct {
 // on it in the last hour fewer than its limit. It returns the run's id.
 func StartAction(ctx context.Context, s *store.Store, accountID, companyID, action string, computers []string,
 	params map[string]string, now time.Time) (string, error) {
+	return StartActionBy(ctx, s, Starter{Account: accountID}, companyID, action, computers, params, now)
+}
+
+// Starter is who starts an action: an account of the company (an administrator, or a person with the right
+// "actions" for their units), or an API token (v1.3, requirement 22b), whose right the API checked: the actions it
+// names, on the computers of its units.
+type Starter struct {
+	Account string
+	Token   *TokenStarter
+}
+
+// TokenStarter is an API token as an action's start sees it.
+type TokenStarter struct {
+	ID, Name, MadeBy string
+	Actions          []string                   // the actions it may start
+	May              func(computer string) bool // a computer of its units
+}
+
+// ErrNotTokens is an action an API token doesn't name.
+var ErrNotTokens = errors.New("statements: an action the token may not start")
+
+// StartActionBy is StartAction by a starter.
+func StartActionBy(ctx context.Context, s *store.Store, by Starter, companyID, action string, computers []string,
+	params map[string]string, now time.Time) (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -59,14 +83,29 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 	if err != nil {
 		return "", err
 	}
+	tokenID := ""
+	if by.Token != nil {
+		tokenID = by.Token.ID
+	}
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		// An administrator, or a person with the right "actions", for the computers of their units only
-		sc, err := scopeOf(ctx, tx, accountID, companyID)
-		if err != nil {
-			return err
-		}
-		if !sc.Any(RightActions) {
-			return ErrNotAdmin
+		// An administrator, or a person with the right "actions", for the computers of their units only; a token, the
+		// actions it names on the computers of its units
+		may := func(string) bool { return false }
+		if by.Token != nil {
+			// (isolation and its lifting never, whatever a token names)
+			if !slices.Contains(by.Token.Actions, action) || action == LostAction || action == ReleaseAction {
+				return ErrNotTokens
+			}
+			may = by.Token.May
+		} else {
+			sc, err := scopeOf(ctx, tx, by.Account, companyID)
+			if err != nil {
+				return err
+			}
+			if !sc.Any(RightActions) {
+				return ErrNotAdmin
+			}
+			may = func(c string) bool { return sc.May(RightActions, c) }
 		}
 		var signed []byte // the newest state, as NewestState (the panel's page) has it
 		err = tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
@@ -94,12 +133,13 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 		}
 		for _, c := range computers {
 			if !slices.ContainsFunc(st.Computers, func(x verify.Computer) bool { return x.ID == c }) || !a.MayRun(st.ViewOf(c).Groups) ||
-				!sc.May(RightActions, c) {
+				may == nil || !may(c) {
 				return ErrNotForThem
 			}
 			// A computer marked lost runs isolation only (v1.2, requirement 30)
 			var lost bool
-			if err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2`, companyID, c).
+			// (the computer's row locked: starts side by side count its runs this hour one after the other)
+			if err := tx.QueryRow(ctx, `SELECT lost IS NOT NULL FROM computers WHERE company_id = $1 AND id = $2 FOR UPDATE`, companyID, c).
 				Scan(&lost); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
@@ -115,14 +155,19 @@ func StartAction(ctx context.Context, s *store.Store, accountID, companyID, acti
 			if n >= a.PerHour {
 				return ErrTooOften
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO action_runs (company_id, id, computer_id, action, params, requested_by, requested_at, expires)
-			                           SELECT $1, $2, id, $3, $4, $5, $6, $7 FROM computers WHERE company_id = $1 AND id = $8`,
-				companyID, id, action, raw, accountID, now, now.Add(ActionWait), c); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO action_runs (company_id, id, computer_id, action, params, requested_by,
+			                                                   requested_by_token, requested_at, expires)
+			                           SELECT $1, $2, id, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8 FROM computers
+			                           WHERE company_id = $1 AND id = $9`,
+				companyID, id, action, raw, by.Account, tokenID, now, now.Add(ActionWait), c); err != nil {
 				return err
 			}
 		}
-		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "action.started",
-			map[string]any{"action": action, "id": id, "computers": len(computers), "params": params})
+		actor, details := "account:"+by.Account, map[string]any{"action": action, "id": id, "computers": len(computers), "params": params}
+		if by.Token != nil {
+			actor, details["token_name"], details["token_made_by"] = "token:"+by.Token.ID, by.Token.Name, by.Token.MadeBy
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, actor, "action.started", details)
 		return err
 	})
 	return id, err

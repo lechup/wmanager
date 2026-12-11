@@ -1,10 +1,12 @@
 package apiv1
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -352,4 +354,166 @@ func TestRateAndCount(t *testing.T) {
 		t.Fatalf("counted: %d %v", uses, err)
 	}
 
+}
+
+func (e *env) send(secret, method, path string, body any, v any) int {
+	e.t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		rdr = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, e.srv.URL+Prefix+path, rdr)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if v != nil && resp.StatusCode < 300 && resp.StatusCode != http.StatusNoContent {
+		if err := json.UnmarshalRead(resp.Body, v); err != nil {
+			e.t.Fatalf("%s %s: %v", method, path, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+// lastEntry is the company's newest audit entry.
+func (e *env) lastEntry() audit.Entry {
+	e.t.Helper()
+	recs, _, err := audit.Read(context.Background(), e.s, store.System, audit.CompanyChain(e.acme))
+	if err != nil || len(recs) == 0 {
+		e.t.Fatalf("the audit log: %v", err)
+	}
+	return recs[len(recs)-1].Entry
+}
+
+// The writes (22b): a token starts the actions it names on its units' computers, and changes the records of its
+// units' computers (with all units: any record, the employees and the sites), each in the audit log as the token's.
+func TestWrites(t *testing.T) {
+	e := setup(t)
+	office := e.token(apitokens.Spec{Name: "office", Rights: []string{"data", "actions"}, Groups: []string{"office"}, Actions: []string{"restart"}})
+	data := e.token(apitokens.Spec{Name: "data", Rights: []string{"data"}, AllUnits: true})
+	all := e.token(apitokens.Spec{Name: "all", Rights: []string{"records"}, AllUnits: true})
+	finance := e.token(apitokens.Spec{Name: "finance", Rights: []string{"records"}, Computers: []string{e.pc2}})
+
+	// Starting an action
+	var started startOut
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, &started); code != http.StatusCreated || started.ID == "" {
+		t.Fatalf("started: %d %+v", code, started)
+	}
+	var byToken bool
+	if err := e.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `SELECT requested_by_token IS NOT NULL AND requested_by IS NULL FROM action_runs WHERE id = $1`,
+			started.ID).Scan(&byToken)
+	}); err != nil || !byToken {
+		t.Fatalf("the run's requester: %v %v", byToken, err)
+	}
+	if en := e.lastEntry(); en.Action != "action.started" || !strings.HasPrefix(en.Actor, "token:") || en.Details["token_name"] != "office" ||
+		en.Details["token_made_by"] != "admin@example.com" {
+		t.Fatalf("the audit entry: %+v", en)
+	}
+	for name, c := range map[string]struct {
+		secret, path string
+		body         any
+		want         int
+	}{
+		"outside its units":         {office, "actions/restart/start", startIn{Computers: []string{e.pc2}}, http.StatusForbidden},
+		"no computers":              {office, "actions/restart/start", startIn{}, http.StatusBadRequest},
+		"an action it doesn't name": {office, "actions/isolate/start", startIn{Computers: []string{e.pc1}}, http.StatusForbidden},
+		"without the right":         {data, "actions/restart/start", startIn{Computers: []string{e.pc1}}, http.StatusForbidden},
+		"a parameter it hasn't":     {office, "actions/restart/start", startIn{Computers: []string{e.pc1}, Params: map[string]string{"x": "1"}}, http.StatusBadRequest},
+		"not the JSON":              {office, "actions/restart/start", map[string]any{"computer": e.pc1}, http.StatusBadRequest},
+	} {
+		if code := e.send(c.secret, "POST", c.path, c.body, nil); code != c.want {
+			t.Errorf("%s: %d, want %d", name, code, c.want)
+		}
+	}
+	// As often as it may in an hour (3), then refused
+	for range 2 {
+		e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil)
+	}
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusTooManyRequests {
+		t.Errorf("a fourth start this hour: %d", code)
+	}
+	// A computer marked lost runs isolation only
+	e.exec(`UPDATE computers SET lost = 'lock' WHERE id = $1`, e.pc1)
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusConflict {
+		t.Errorf("a lost computer: %d", code)
+	}
+	e.exec(`UPDATE computers SET lost = NULL WHERE id = $1`, e.pc1)
+
+	// The records of its units' computers
+	var recs items[recordOut]
+	e.get(all, "records", &recs)
+	ids := map[string]string{}
+	for _, r := range recs.Items {
+		ids[r.Serial] = r.ID
+	}
+	var savedRec savedOut
+	if code := e.send(finance, "PUT", "records/"+ids["SN-OFFICE-02"], recordIn{Computer: e.pc2, AssetTag: "A-2", PurchasedOn: "2026-01-31"}, &savedRec); code != http.StatusOK ||
+		savedRec.ID != ids["SN-OFFICE-02"] {
+		t.Fatalf("a record of its units changed: %d %+v", code, savedRec)
+	}
+	if en := e.lastEntry(); en.Action != "record.set" || en.Details["token_name"] != "finance" {
+		t.Fatalf("the record's entry: %+v", en)
+	}
+	for name, c := range map[string]struct {
+		method, path string
+		body         any
+		want         int
+	}{
+		"another computer's record":       {"PUT", "records/" + ids["SN-OFFICE-01"], recordIn{Serial: "X"}, http.StatusNotFound},
+		"naming another computer":         {"PUT", "records/" + ids["SN-OFFICE-01"], recordIn{Computer: e.pc1}, http.StatusForbidden},
+		"another company's site":          {"PUT", "records/" + ids["SN-OFFICE-02"], recordIn{Computer: e.pc2, Site: "00000000-0000-4000-8000-000000000000"}, http.StatusBadRequest},
+		"moved to another computer":       {"PUT", "records/" + ids["SN-OFFICE-02"], recordIn{Computer: e.pc1}, http.StatusForbidden},
+		"equipment not enrolled":          {"POST", "records", recordIn{Serial: "SN-NEW"}, http.StatusForbidden},
+		"a record not enrolled's removed": {"DELETE", "records/" + ids["SN-SPARE"], nil, http.StatusNotFound},
+		"a bad date":                      {"PUT", "records/" + ids["SN-OFFICE-02"], recordIn{Computer: e.pc2, PurchasedOn: "31.01.2026"}, http.StatusBadRequest},
+		"a site, without all units":       {"POST", "sites", siteIn{Name: "Branch"}, http.StatusForbidden},
+		"an employee, without all units":  {"POST", "employees", employeeIn{Name: "Ola"}, http.StatusForbidden},
+	} {
+		if code := e.send(finance, c.method, c.path, c.body, nil); code != c.want {
+			t.Errorf("%s: %d, want %d", name, code, c.want)
+		}
+	}
+	if code := e.send(finance, "DELETE", "records/"+ids["SN-OFFICE-02"], nil, nil); code != http.StatusNoContent {
+		t.Fatalf("a record of its units removed: %d", code)
+	}
+
+	// With all units: equipment not enrolled, the sites and the employees
+	var site, emp, rec savedOut
+	if code := e.send(all, "POST", "sites", siteIn{Name: "Branch", Notes: "2nd floor"}, &site); code != http.StatusCreated || site.ID == "" {
+		t.Fatalf("a site: %d %+v", code, site)
+	}
+	if code := e.send(all, "POST", "sites", siteIn{Name: "branch"}, nil); code != http.StatusConflict {
+		t.Errorf("a site's name taken: %d", code)
+	}
+	if code := e.send(all, "POST", "employees", employeeIn{Name: "Ola", Site: site.ID, JoinedOn: "2026-12-01"}, &emp); code != http.StatusCreated {
+		t.Fatalf("an employee: %d", code)
+	}
+	if code := e.send(all, "POST", "records", recordIn{Serial: "SN-NEW", Employee: emp.ID}, &rec); code != http.StatusCreated {
+		t.Fatalf("equipment not enrolled: %d", code)
+	}
+	if code := e.send(all, "DELETE", "sites/"+site.ID, nil, nil); code != http.StatusConflict {
+		t.Errorf("a site in use removed: %d", code)
+	}
+	if code := e.send(all, "PUT", "employees/"+emp.ID, employeeIn{Name: "Ola Nowak"}, nil); code != http.StatusOK {
+		t.Errorf("an employee changed: %d", code)
+	}
+	if code := e.send(all, "DELETE", "employees/"+emp.ID, nil, nil); code != http.StatusNoContent {
+		t.Errorf("an employee removed: %d", code)
+	}
+	if code := e.send(all, "DELETE", "sites/"+site.ID, nil, nil); code != http.StatusNoContent {
+		t.Errorf("a site removed: %d", code)
+	}
+	if en := e.lastEntry(); en.Action != "site.remove" || !strings.HasPrefix(en.Actor, "token:") || en.Details["token_name"] != "all" {
+		t.Fatalf("the last entry: %+v", en)
+	}
+	if code := e.send(all, "DELETE", "sites/"+site.ID, nil, nil); code != http.StatusNotFound {
+		t.Errorf("a site removed twice: %d", code)
+	}
 }

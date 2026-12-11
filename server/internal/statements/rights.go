@@ -3,6 +3,7 @@ package statements
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"maps"
 	"slices"
@@ -235,4 +236,33 @@ func SetMemberRights(ctx context.Context, s *store.Store, adminID, companyID, pe
 				"computers": len(mr.Computers)})
 		return err
 	})
+}
+
+// AdminAccounts are the company's newest state's admin_account and its next state's draft's ("" for none), which no
+// employee's Windows account may be (provisioning would take it over), as the server's own work reads them.
+func AdminAccounts(ctx context.Context, s *store.Store, companyID string) ([]string, error) {
+	var out []string
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		st, err := NewestStateTx(ctx, tx, companyID)
+		if err != nil {
+			return err
+		}
+		if st != nil {
+			out = append(out, st.Settings.AdminAccount)
+		}
+		var body []byte
+		err = tx.QueryRow(ctx, `SELECT body FROM next_states WHERE company_id = $1`, companyID).Scan(&body)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		var d verify.StateDraft
+		if err := json.Unmarshal(body, &d); err != nil {
+			return err
+		}
+		out = append(out, d.Settings.AdminAccount)
+		return nil
+	})
+	return out, err
 }
