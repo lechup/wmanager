@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -50,6 +51,20 @@ func (k *Keeper) Run(ctx context.Context, now time.Time) error {
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM billing_computers WHERE month < $1`, before); err != nil {
 			return err
+		}
+		// The server's own audit log past the owner's period (26b), once a day: each cut is an entry of its own
+		if lim.AuditDays > 0 {
+			a, err := audit.AnchorOf(ctx, tx, audit.ServerChain)
+			if err != nil {
+				return err
+			}
+			if a == nil || !a.At.After(now.Add(-Again)) {
+				if _, n, err := audit.Cut(ctx, tx, audit.ServerChain, "", lim.AuditDays); err != nil {
+					return fmt.Errorf("the server's audit log: %w", err)
+				} else if n > 0 && k.Log != nil {
+					k.Log.Info("retention: cut the server's audit log past the owner's period", "entries", n)
+				}
+			}
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
 		if err != nil {
@@ -152,6 +167,18 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.Kind, err)
+			}
+		}
+		// The audit log past the period its newest signed state says (26b), never its newest entry
+		keep, err := AuditKeep(ctx, tx, companyID)
+		if err != nil {
+			return fmt.Errorf("audit: %w", err)
+		}
+		if keep > 0 {
+			if _, n, err := audit.Cut(ctx, tx, audit.CompanyChain(companyID), companyID, keep); err != nil {
+				return fmt.Errorf("audit: %w", err)
+			} else if n > 0 {
+				deleted["audit_log"] = n
 			}
 		}
 		return nil

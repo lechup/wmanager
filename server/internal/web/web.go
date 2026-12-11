@@ -206,6 +206,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/billing.csv", s.full(s.billingCSV))
 	mux.HandleFunc("GET /c/{company}/retention", s.full(s.retentionPage))
 	mux.HandleFunc("POST /c/{company}/retention", s.full(s.saveRetention))
+	mux.HandleFunc("POST /c/{company}/state/audit", s.full(s.saveAuditKeep))
 	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
 	mux.HandleFunc("GET /c/{company}/records.csv", s.full(s.recordsCSV))
 	mux.HandleFunc("POST /c/{company}/records/import", s.full(s.importRecords))
@@ -867,6 +868,7 @@ type CompanyPage struct {
 	LokiCleared bool
 	Entries     []audit.Record // newest first, at most 100
 	Total       int
+	Anchor      *audit.Anchor // the last entry cut off the chain's start, nil when none (v1.3, requirement 26b)
 	Head        string
 	Broken      string
 }
@@ -1022,12 +1024,12 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.internal(w, r, err)
 		return
 	}
-	head, recs, err := audit.Check(r.Context(), s.Store, who, audit.CompanyChain(c.ID), nil)
+	head, anchor, recs, err := audit.Check(r.Context(), s.Store, who, audit.CompanyChain(c.ID), nil)
 	switch {
 	case errors.Is(err, audit.ErrBroken):
 		p.Broken = err.Error()
 		// Show what is stored, unchecked, so the break can be seen.
-		if recs, err = audit.ReadUnchecked(r.Context(), s.Store, who, audit.CompanyChain(c.ID)); err != nil {
+		if recs, anchor, err = audit.ReadUnchecked(r.Context(), s.Store, who, audit.CompanyChain(c.ID)); err != nil {
 			s.internal(w, r, err)
 			return
 		}
@@ -1037,7 +1039,7 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 	default:
 		p.Head = fmt.Sprintf("%d:%x", head.Seq, head.Hash)
 	}
-	p.Total = len(recs)
+	p.Anchor, p.Total = anchor, len(recs)
 	for i := len(recs) - 1; i >= 0 && len(p.Entries) < 100; i-- {
 		p.Entries = append(p.Entries, recs[i])
 	}
@@ -1207,7 +1209,7 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	// The entries as stored, with their stored hashes: a broken chain is exported too, which is when it is needed.
-	recs, err := audit.ReadUnchecked(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID))
+	recs, anchor, err := audit.ReadUnchecked(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID))
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -1218,7 +1220,7 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request, ses auth.Se
 		err, name = audit.ExportCSV(&buf, recs), name+".csv"
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	} else {
-		err, name = audit.ExportJSON(&buf, recs), name+".jsonl"
+		err, name = audit.ExportJSON(&buf, anchor, recs), name+".jsonl"
 		w.Header().Set("Content-Type", "application/jsonl; charset=utf-8")
 	}
 	if err != nil {
@@ -1250,7 +1252,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	}
 	var recs []audit.Record
 	if err == nil {
-		recs, err = audit.ReadUnchecked(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.ServerChain)
+		recs, _, err = audit.ReadUnchecked(r.Context(), s.Store, store.Who{Account: ses.AccountID}, audit.ServerChain)
 	}
 	if err != nil {
 		s.internal(w, r, err)

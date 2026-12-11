@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: de sleutel van deze tunnel is ook die van een andere computer, elk ondertekent hem (een kopie van de schijf van een computer?): niet getoond",
  "wireguard.why.stale": "ondertekend op %s: ouder dan 7 dagen; de computer ondertekent hem opnieuw binnen een dag zodra hij aan staat",
  "wireguard.why.future": "ondertekend op %s: meer dan 5 minuten na de tijd van deze computer (een klok loopt verkeerd)",
- "wireguard.why.cloned": "dezelfde sleutel is ook ondertekend door %s (een kopie van de schijf van een computer?): geen van beide wordt getoond"
+ "wireguard.why.cloned": "dezelfde sleutel is ook ondertekend door %s (een kopie van de schijf van een computer?): geen van beide wordt getoond",
+ "state.auditkeep": "De periode van het auditlogboek, in dagen (0: volledig; de server mag oudere items van het begin afknippen): %s"
 }

@@ -128,7 +128,8 @@ const MaxSerial = 1 << 53
 var members = map[string]struct{ required, optional []string }{
 	TypeAdmins: {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
 	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
-		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"}, []string{"maintenance"}},
+		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"},
+		[]string{"maintenance", "audit_keep"}},
 	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
@@ -434,8 +435,12 @@ type State struct {
 	// Actions are the actions approved in advance (requirement 18): started from the panel without a key.
 	Actions []Action `json:"actions"`
 	// Maintenance is the groups' maintenance windows and the restart in them (v1.1, requirement 34); none in a state
-	// an agent of v1.0 takes (StateLevel).
+	// an agent of v1.0 takes (MaintenanceLevel).
 	Maintenance *Maintenance `json:"maintenance,omitzero"`
+	// AuditKeep is the company's audit log's period in days (v1.3, requirement 26b): what is older may be cut off the
+	// chain's start; 0 (left out) keeps it whole, as in a state an agent of v1.2 takes (AuditKeepLevel). The agents
+	// don't use it: it is signed so that wmanager-sign knows what the server may cut.
+	AuditKeep int `json:"audit_keep,omitzero"`
 }
 
 // Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
@@ -545,6 +550,9 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	if err := checkMaintenance(s.Maintenance); err != nil {
+		return nil, err
+	}
+	if err := checkAuditKeep(s.AuditKeep); err != nil {
 		return nil, err
 	}
 	return &s, nil

@@ -46,6 +46,8 @@ func TestStateMembers(t *testing.T) {
 			s.Maintenance = verify.DefaultMaintenance()
 			s.Maintenance.Windows["office"] = verify.Window{Days: []string{"Friday", "Saturday"}, Start: "22:00", End: "02:00"}
 		},
+		"the audit log kept 2 years":   func(s *verify.State) { s.AuditKeep = verify.MinAuditKeep },
+		"the audit log kept 100 years": func(s *verify.State) { s.AuditKeep = verify.MaxAuditKeep },
 	}
 	for name, mod := range good {
 		t.Run(name, func(t *testing.T) {
@@ -72,6 +74,9 @@ func TestStateMembers(t *testing.T) {
 		"a notice of 0 minutes":        func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.NoticeMinutes = 0 },
 		"a notice of 61 minutes":       func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.NoticeMinutes = 61 },
 		"a deadline of 15 days":        func(s *verify.State) { s.Maintenance = verify.DefaultMaintenance(); s.Maintenance.DeadlineDays = 15 },
+		"the audit log kept 729 days":  func(s *verify.State) { s.AuditKeep = verify.MinAuditKeep - 1 },
+		"the audit log kept too long":  func(s *verify.State) { s.AuditKeep = verify.MaxAuditKeep + 1 },
+		"the audit log kept -1 days":   func(s *verify.State) { s.AuditKeep = -1 },
 		"drivers without the updates": func(s *verify.State) {
 			s.Maintenance = verify.DefaultMaintenance()
 			s.Maintenance.InstallUpdates, s.Maintenance.UpdateDrivers = false, true
@@ -172,6 +177,8 @@ func TestStateMembers(t *testing.T) {
 		"maintenance's windows left out":  {`"actions":[]`, `"actions":[],"maintenance":{"restart":true,"notice_minutes":15,"deadline_days":3,"install_updates":true}`},
 		"maintenance's false written out": {`"actions":[]`, `"actions":[],"maintenance":{"restart":true,"notice_minutes":15,"deadline_days":3,"install_updates":true,"update_drivers":false,"windows":{}}`},
 		"an unknown member":               {`"actions":[]`, `"actions":[],"maintenance2":{}`},
+		"audit_keep 0 written out":        {`"actions":[]`, `"actions":[],"audit_keep":0`},
+		"audit_keep null":                 {`"actions":[]`, `"actions":[],"audit_keep":null`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(raw, edit[0]) {
@@ -429,5 +436,20 @@ func TestDraftMaintenance(t *testing.T) {
 	s.Maintenance = nil
 	if d := verify.DraftOf(&s); d.Maintenance != nil || d.Check() != nil {
 		t.Fatal("none")
+	}
+}
+
+// A draft carries the audit log's period, checked as the state's (v1.3, requirement 26b).
+func TestDraftAuditKeep(t *testing.T) {
+	c := newCompany(t)
+	s := state(t, c, 1)
+	s.AuditKeep = 1000
+	d := verify.DraftOf(&s)
+	if d.AuditKeep != 1000 || d.Check() != nil {
+		t.Fatalf("%+v %v", d.AuditKeep, d.Check())
+	}
+	d.AuditKeep = 365
+	if err := d.Check(); !errors.Is(err, verify.ErrStatement) {
+		t.Fatalf("a period of 365 days: %v", err)
 	}
 }

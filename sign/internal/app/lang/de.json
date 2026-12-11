@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: sein Schlüssel dieses Tunnels ist auch der eines anderen Computers, jeder signiert ihn (eine Kopie der Festplatte eines Computers?): nicht ausgegeben",
  "wireguard.why.stale": "signiert am %s: älter als 7 Tage; der Computer signiert ihn innerhalb eines Tages erneut, sobald er läuft",
  "wireguard.why.future": "signiert am %s: mehr als 5 Minuten nach der Zeit dieses Computers (eine Uhr geht falsch)",
- "wireguard.why.cloned": "derselbe Schlüssel ist auch von %s signiert (eine Kopie der Festplatte eines Computers?): keiner wird ausgegeben"
+ "wireguard.why.cloned": "derselbe Schlüssel ist auch von %s signiert (eine Kopie der Festplatte eines Computers?): keiner wird ausgegeben",
+ "state.auditkeep": "Der Zeitraum des Audit-Protokolls, in Tagen (0: vollständig; der Server darf ältere Einträge an seinem Anfang abschneiden): %s"
 }

@@ -152,7 +152,7 @@ func TestSend(t *testing.T) {
 	if _, err := alerts.Webhooks(ctx, s, person, acme); !errors.Is(err, alerts.ErrNotAdmin) {
 		t.Fatalf("a person's list: %v", err)
 	}
-	_, recs, err := audit.Check(ctx, s, store.Who{Account: admin}, audit.CompanyChain(acme), nil)
+	_, _, recs, err := audit.Check(ctx, s, store.Who{Account: admin}, audit.CompanyChain(acme), nil)
 	if err != nil || len(recs) != 1+4+4 {
 		t.Fatalf("audited: %d %v", len(recs), err)
 	}

@@ -5,7 +5,7 @@
 <h1>{{t "retention.ownertitle"}}</h1>
 <p class="muted">{{t "retention.ownerintro"}}</p>
 {{if .Saved}}<p class="ok" role="status">{{t "retention.saved"}}</p>{{end}}
-{{if .Bad}}<p class="error" role="alert">{{if eq .Bad "billing"}}{{t "retention.badbilling"}}{{else}}{{t "retention.badowner" (t (print "retention.k." .Bad))}}{{end}}</p>{{end}}
+{{if .Bad}}<p class="error" role="alert">{{if eq .Bad "billing"}}{{t "retention.badbilling"}}{{else if eq .Bad "server_audit"}}{{t "retention.badserveraudit"}}{{else}}{{t "retention.badowner" (t (print "retention.k." .Bad))}}{{end}}</p>{{end}}
 <form method="post" action="/admin/retention">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <table>
@@ -15,9 +15,10 @@
     <td><input type="number" name="most_{{.Kind}}" min="1" max="{{if eq .Kind "loki"}}{{$p.LokiKeep}}{{else}}36600{{end}}" value="{{$l.Most}}" required aria-label="{{t "retention.most"}}: {{t (print "retention.k." .Kind)}}"></td></tr>{{end}}</tbody>
   </table>
   <p><label>{{t "retention.billingyears"}} <input type="number" name="billing_years" min="1" max="100" value="{{.Limits.BillingYears}}" required></label></p>
+  <p><label>{{t "retention.serveraudit"}} <input type="number" name="audit_days" min="730" max="36600" value="{{if .Limits.AuditDays}}{{.Limits.AuditDays}}{{end}}"{{if eq .Bad "server_audit"}} aria-invalid="true"{{end}}></label></p>
   <p><button>{{t "retention.save"}}</button></p>
 </form>
 {{if .LokiKeep}}<p class="muted">{{t "retention.lokikeep" .LokiKeep}}</p>{{end}}
-<p class="muted">{{t "retention.audit"}}</p>
+<p class="muted">{{t "retention.ownerauditnote"}}</p>
 {{end}}
 {{end}}

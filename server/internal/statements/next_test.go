@@ -101,7 +101,7 @@ func TestNextState(t *testing.T) {
 		!slices.Equal(sent.DefaultNew, []string{"new"}) || sent.Settings.UpdateTime != "12:00" {
 		t.Fatalf("the waiting draft's body: %+v, %v", sent, err)
 	}
-	_, recs, err := audit.Check(ctx, e.s, store.Who{Account: e.admin}, audit.CompanyChain(e.company), nil)
+	_, _, recs, err := audit.Check(ctx, e.s, store.Who{Account: e.admin}, audit.CompanyChain(e.company), nil)
 	if err != nil || recs[len(recs)-1].Entry.Action != "state.sent" {
 		t.Fatalf("the audit log: %v", err)
 	}

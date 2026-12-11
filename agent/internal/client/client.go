@@ -234,7 +234,7 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10) +
-		"&level=" + strconv.Itoa(verify.StateLevel) + // the state's format it takes: with maintenance (v1.1)
+		"&level=" + strconv.Itoa(verify.StateLevel) + // the state's format it takes: with the audit log's period (v1.3)
 		"&bitlocker" // the recovery keys the server holds, which it gives again when one is missing (v1.2)
 	if markAfter != nil { // the newest lost or found mark after the one held (v1.2)
 		path += "&mark_after=" + markAfterOf(*markAfter)

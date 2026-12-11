@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: cheia lui a acestui tunel este și a altui calculator, fiecare semnând-o (o copie a discului unui calculator?): nu este afișată",
  "wireguard.why.stale": "semnată la %s: mai veche de 7 zile; calculatorul o semnează din nou într-o zi după ce este pornit",
  "wireguard.why.future": "semnată la %s: la mai mult de 5 minute după ora acestui calculator (un ceas merge greșit)",
- "wireguard.why.cloned": "aceeași cheie este semnată și de %s (o copie a discului unui calculator?): niciuna nu este afișată"
+ "wireguard.why.cloned": "aceeași cheie este semnată și de %s (o copie a discului unui calculator?): niciuna nu este afișată",
+ "state.auditkeep": "Perioada jurnalului de audit, în zile (0: întreg; serverul poate tăia intrările mai vechi de la începutul său): %s"
 }

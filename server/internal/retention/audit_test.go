@@ -1,0 +1,156 @@
+package retention_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json/v2"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/retention"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/server/internal/store/storetest"
+	"github.com/lechup/wmanager/verify"
+)
+
+// state keeps a state of the company's with the audit log's period keep, unsigned: the server reads what it keeps.
+func (f *fixture) state(company string, serial int64, keep int) {
+	f.t.Helper()
+	zero := strings.Repeat("0", 64)
+	d := verify.StateDraft{Settings: verify.DefaultSettings(), AuditKeep: keep}.Filled()
+	st := verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: time.Now().UTC().Truncate(time.Second),
+		Company: zero, Admins: 1, Serial: serial, Server: "https://wmanager.example", Release: zero, Computers: d.Computers,
+		Default: d.Default, DefaultNew: d.DefaultNew, Files: d.Files, Version: verify.Version{Name: "v1.3.0", Files: d.Version.Files,
+			Groups: d.Version.Groups}, Settings: d.Settings, Secrets: map[string]string{}, People: d.People, Actions: d.Actions,
+		AuditKeep: keep}
+	raw, err := verify.Marshal(st)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := verify.ParseState(raw); err != nil {
+		f.t.Fatal(err)
+	}
+	signed, err := json.Marshal(verify.Signed{Statement: raw})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	h := sha256.Sum256(raw)
+	f.exec(`INSERT INTO statements (company_id, hash, type, serial, admins, signed, signed_by) VALUES ($1, $2, 'state', $3, 1, $4, 'test')`,
+		company, h[:], serial, signed)
+}
+
+func (f *fixture) entries(chain, company string, n int) {
+	f.t.Helper()
+	for range n {
+		if err := f.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+			_, err := audit.Append(context.Background(), tx, chain, company, "system", "test.event", nil)
+			return err
+		}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+// age makes a chain's entries up to upto look added days ago, as only a superuser can (the triggers skipped).
+func (f *fixture) age(chain string, upto int64, days int) {
+	f.t.Helper()
+	ctx := context.Background()
+	su := storetest.Superuser(f.t, f.s)
+	defer su.Close(ctx)
+	if _, err := su.Exec(ctx, `SET session_replication_role = replica`); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := su.Exec(ctx, `UPDATE audit_log SET added = now() - make_interval(days => $3) WHERE chain = $1 AND seq <= $2`,
+		chain, upto, days); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// TestAuditCut: the keeper cuts a company's audit log past the period its newest state signs, and the server's past
+// the owner's; a chain without a period is kept whole.
+func TestAuditCut(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.state(f.acme, 1, 0)
+	f.state(f.acme, 2, 730) // the newest counts
+	f.state(f.other, 1, 0)
+	for _, c := range []struct{ chain, company string }{{audit.CompanyChain(f.acme), f.acme}, {audit.CompanyChain(f.other), f.other},
+		{audit.ServerChain, ""}} {
+		f.entries(c.chain, c.company, 3)
+		f.age(c.chain, 2, 800)
+	}
+
+	// The owner's period of the server's audit log: 730 days at least, or none
+	lim, err := retention.OwnerLimits(ctx, f.s, f.owner, 90)
+	if err != nil || lim.AuditDays != 0 {
+		t.Fatalf("the owner's limits: %+v %v", lim, err)
+	}
+	lim.AuditDays = 729
+	var bad *retention.BadError
+	if err := retention.SetLimits(ctx, f.s, f.owner, lim, 90, time.Now()); !errors.As(err, &bad) || bad.Kind != retention.ServerAudit {
+		t.Fatalf("a period of 729 days: %v", err)
+	}
+	lim.AuditDays = 730
+	if err := retention.SetLimits(ctx, f.s, f.owner, lim, 90, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for chain, want := range map[string]int{audit.ServerChain: 730, audit.CompanyChain(f.acme): 730, audit.CompanyChain(f.other): 0} {
+		if got, err := retention.ChainKeep(ctx, f.s, chain); err != nil || got != want {
+			t.Errorf("the period of %s: %d %v, want %d", chain, got, err, want)
+		}
+	}
+
+	k := &retention.Keeper{Store: f.s, LokiKeep: 90}
+	if err := k.Run(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	anchor := func(chain string) *audit.Anchor {
+		t.Helper()
+		var a *audit.Anchor
+		if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			var err error
+			a, err = audit.AnchorOf(ctx, tx, chain)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	if a := anchor(audit.CompanyChain(f.acme)); a == nil || a.Seq != 2 {
+		t.Fatalf("Acme's audit log: %v", a)
+	}
+	if a := anchor(audit.CompanyChain(f.other)); a != nil {
+		t.Fatalf("a company's kept whole: %v", a)
+	}
+	if a := anchor(audit.ServerChain); a == nil || a.Seq != 2 {
+		t.Fatalf("the server's audit log: %v", a)
+	}
+	// Each chain checks from its anchor, and says it was cut
+	for _, chain := range []string{audit.CompanyChain(f.acme), audit.ServerChain} {
+		recs, a, err := audit.Read(ctx, f.s, store.System, chain)
+		if err != nil || a == nil || recs[len(recs)-1].Entry.Action != "audit.cut" || recs[len(recs)-1].Entry.Details["keep_days"] != 730.0 {
+			t.Fatalf("%s after the cut: %v %v", chain, a, err)
+		}
+	}
+
+	// The next turn, the same day: nothing more (the new entries are young), and no entry of a cut
+	f.age(audit.ServerChain, 5, 800)
+	n := f.count(`SELECT count(*) FROM audit_log WHERE chain = 'server'`)
+	if err := k.Run(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.count(`SELECT count(*) FROM audit_log WHERE chain = 'server'`); got != n || anchor(audit.ServerChain).Seq != 2 {
+		t.Fatalf("the server's audit log cut twice a day: %d entries, %d before", got, n)
+	}
+
+	// What Acme's administrators see
+	set, err := retention.Company(ctx, f.s, f.admin, f.acme, 90)
+	if err != nil || set.AuditKeep != 730 || set.AuditAnchor == nil || set.AuditAnchor.Seq != 2 {
+		t.Fatalf("Acme's settings: %+v %v", set, err)
+	}
+}

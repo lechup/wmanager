@@ -80,6 +80,7 @@
 <h2>{{t "audit.title"}}</h2>
 {{if .Broken}}<p class="error" role="alert">{{t "audit.broken" .Broken}}</p>
 {{else}}<p class="ok">{{t "audit.whole" .Total .Head}}</p>{{end}}
+{{with .Anchor}}<p class="muted">{{t "audit.cutfrom" .Seq (time .At)}}</p>{{end}}
 <p>{{t "audit.export"}} <a href="/c/{{.Company.ID}}/audit.json">JSON</a> · <a href="/c/{{.Company.ID}}/audit.csv">CSV</a></p>
 {{template "entries" .Entries}}
 {{end}}

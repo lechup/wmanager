@@ -377,14 +377,14 @@ func peopleApart(s *State, a *Admins) error {
 // groups' maintenance windows, and the restart a computer needs, in its window after a notice to the signed-in user,
 // who may postpone it until a deadline. A state without it is v1.0's: no computer restarts by itself. An agent of
 // v1.0 refuses a state with it (it parses strictly), so the panel offers it once every computer's agent takes it
-// (StateLevel).
+// (MaintenanceLevel).
 type Maintenance struct {
 	Restart       bool `json:"restart"`        // a restart needed happens in the window, after the notice
 	NoticeMinutes int  `json:"notice_minutes"` // the notice before it (1 to 60)
 	DeadlineDays  int  `json:"deadline_days"`  // how long the user may postpone it (0 to 14 days)
 	// InstallUpdates: Windows' updates installed in the window (requirement 15, decided 2026-12-02: security,
 	// critical, rollups, definitions and plain updates); UpdateDrivers: drivers too, with them only. Left out when
-	// false (a state of level 2, before them, has neither), each true one makes the state level 3's (StateLevel)
+	// false (a state of level 2, before them, has neither), each true one makes the state level 3's (MaintenanceLevel)
 	InstallUpdates bool              `json:"install_updates,omitzero"`
 	UpdateDrivers  bool              `json:"update_drivers,omitzero"`
 	Windows        map[string]Window `json:"windows"` // by group; a computer without one has the company's
@@ -398,10 +398,32 @@ type Window struct {
 	End   string   `json:"end"`
 }
 
-// StateLevel is the level of the state's format a computer must take for a state with Maintenance: its agent tells
-// the level it takes (an agent of v1.0 tells none: level 1; 2 took the maintenance without Windows' updates, an
-// agent of v1.1 before them, which refuses a state naming them: 3).
-const StateLevel = 3
+// StateLevel is the level of the state's format this code takes, which an agent tells in its poll: an agent of v1.0
+// tells none (level 1); 2 took the maintenance without Windows' updates; 3 took them (MaintenanceLevel); 4 takes the
+// audit log's period (AuditKeepLevel). An agent parses a state strictly, so a state is given only what every
+// computer of the company takes.
+const StateLevel = 4
+
+// MaintenanceLevel is the level a computer must take for a state with Maintenance (v1.1).
+const MaintenanceLevel = 3
+
+// AuditKeepLevel is the level a computer must take for a state with AuditKeep (v1.3, requirement 26b).
+const AuditKeepLevel = 4
+
+// The audit log's period (State.AuditKeep), in days: 0 keeps it whole, else from MinAuditKeep to MaxAuditKeep
+// (decided 2026-12-09: 2 years at least).
+const (
+	MinAuditKeep = 730
+	MaxAuditKeep = 36600
+)
+
+// checkAuditKeep checks a state's audit log period.
+func checkAuditKeep(days int) error {
+	if days != 0 && (days < MinAuditKeep || days > MaxAuditKeep) {
+		return bad("state: audit_keep 0, or %d to %d days", MinAuditKeep, MaxAuditKeep)
+	}
+	return nil
+}
 
 // DefaultMaintenance is the maintenance a next state starts with once every computer of the company takes it
 // (decided 2026-12-02: the restart in the window and Windows' updates installed in it on by default, which an
@@ -578,6 +600,8 @@ type StateDraft struct {
 	Actions    []Action          `json:"actions"`
 	// Maintenance is v1.1's (nil: none, a state v1.0's agents take)
 	Maintenance *Maintenance `json:"maintenance,omitzero"`
+	// AuditKeep is v1.3's: the audit log's period in days (0: whole, a state v1.2's agents take)
+	AuditKeep int `json:"audit_keep,omitzero"`
 }
 
 // DraftOf is the draft of a state as it is: where the next one starts.
@@ -588,7 +612,7 @@ func DraftOf(s *State) StateDraft {
 	}
 	return StateDraft{Computers: s.Computers, Default: s.Default, DefaultNew: s.DefaultNew, Files: s.Files,
 		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People, Actions: s.Actions,
-		Maintenance: s.Maintenance}
+		Maintenance: s.Maintenance, AuditKeep: s.AuditKeep}
 }
 
 // Filled is the draft with every list and map it lacks made empty, as a state writes them.
@@ -655,7 +679,7 @@ func (d StateDraft) Check() error {
 	st := State{Format: Format, Type: TypeState, SignedAt: time.Unix(1, 0).UTC(), Company: zero, Admins: 1, Serial: 1,
 		Server: "https://wmanager.invalid", Release: d.Release, Computers: d.Computers, Default: d.Default,
 		DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings, Secrets: map[string]string{},
-		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance}
+		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance, AuditKeep: d.AuditKeep}
 	if st.Release == "" {
 		st.Release = zero
 	}

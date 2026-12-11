@@ -564,7 +564,8 @@ func (a *API) auditAfter(w http.ResponseWriter, r *http.Request, account string)
 		a.failErr(w, r, err)
 		return
 	}
-	entries, err := audit.After(r.Context(), a.Store, store.Who{Account: account}, audit.CompanyChain(company), after)
+	anchor, entries, err := audit.After(r.Context(), a.Store, store.Who{Account: account}, audit.CompanyChain(company),
+		after)
 	if err != nil {
 		a.failErr(w, r, err)
 		return
@@ -572,9 +573,19 @@ func (a *API) auditAfter(w http.ResponseWriter, r *http.Request, account string)
 	if entries == nil {
 		entries = [][]byte{}
 	}
+	// The anchor of a chain cut (v1.3, requirement 26b): its first entry links to it
+	type cut struct {
+		Seq  int64  `json:"seq"`
+		Hash string `json:"hash"`
+	}
+	var c *cut
+	if anchor != nil {
+		c = &cut{anchor.Seq, hex.EncodeToString(anchor.Hash[:])}
+	}
 	out(w, http.StatusOK, struct {
+		Anchor  *cut     `json:"anchor,omitzero"`
 		Entries [][]byte `json:"entries"`
-	}{entries})
+	}{c, entries})
 }
 
 // wireguard is the public keys of the company's computers' WireGuard tunnels, each as the computer signed it, with

@@ -69,12 +69,20 @@ week's order, from `start` to `end` (HH:mm, the computer's time; an end not afte
 computer's window is that of the first of its groups that has one (its own before the default ones, as for the
 version), else the company's: the scheduled update's days, from its time for two hours. An agent of v1.0 parses a
 state strictly and refuses one with `maintenance`, so each agent tells the level of the format it takes
-(`verify.StateLevel`, 3 for v1.1; in its poll, kept by the server), and the panel offers the member once every
+(`verify.MaintenanceLevel`, 3 for v1.1; in its poll, kept by the server), and the panel offers the member once every
 computer of the company takes it; the next state then starts with it, the restart and Windows' updates on (decided
 2026-12-02), for an administrator to change before signing. A computer of v1.0 enrolled after is warned of (on the page and where the
 state is sent): it keeps its state until it runs v1.1; an agent put back to v1.0 says no level again and counts as
 one. Signing it needs `wmanager-sign` v1.1: an older one reads drafts strictly too and refuses the member. A draft
 saved before the newest state had the member keeps the newest's, so none is dropped unseen.
+
+`audit_keep` (v1.3, requirement 26b, [its design](v1.3.md#26-retention-of-logs-and-output)) is the company's audit
+log's period in days, 730 to 36600; left out, the log is kept whole. The agents don't act on it: it is signed so that
+`wmanager-sign` knows what the server may cut off the log's start ([Retention](server.md#retention)), and judges a cut
+by it. It is the format's level 4 (`verify.AuditKeepLevel`): an agent of v1.2 and before parses a state strictly and
+refuses one with it, so, as for `maintenance`, the panel offers it once every computer of the company tells level 4
+(`verify.StateLevel` is 4 since v1.3), and the state's page warns of a computer that doesn't. It is set on the
+company's page "Retention", into the next state's draft.
 
 ## Editing in the panel
 

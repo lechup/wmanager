@@ -14,7 +14,7 @@ import (
 
 // The maintenance of the next state (v1.1, requirement 34; docs/v1.1.md): the restart in the window, its notice and
 // its deadline, and the groups' windows; offered once every computer's agent takes a state with it
-// (verify.StateLevel), when the next state starts with the default (the restart on, decided 2026-12-02).
+// (verify.MaintenanceLevel), when the next state starts with the default (the restart on, decided 2026-12-02).
 
 // MaintenancePage is the next state's maintenance, for an administrator.
 type MaintenancePage struct {

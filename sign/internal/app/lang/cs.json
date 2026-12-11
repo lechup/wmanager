@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: jeho klíč tohoto tunelu patří i jinému počítači, každý ho podepisuje (kopie disku jednoho počítače?): nevypisuje se",
  "wireguard.why.stale": "podepsaný dne %s: starší než 7 dní; počítač ho znovu podepíše do jednoho dne od zapnutí",
  "wireguard.why.future": "podepsaný dne %s: více než 5 minut po čase tohoto počítače (nějaké hodiny jdou špatně)",
- "wireguard.why.cloned": "stejný klíč podepisuje i %s (kopie disku jednoho počítače?): nevypisuje se žádný"
+ "wireguard.why.cloned": "stejný klíč podepisuje i %s (kopie disku jednoho počítače?): nevypisuje se žádný",
+ "state.auditkeep": "Období auditního záznamu, ve dnech (0: celý; server smí odříznout starší záznamy z jeho začátku): %s"
 }

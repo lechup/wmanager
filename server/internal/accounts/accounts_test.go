@@ -55,10 +55,10 @@ func TestOnlyTheOwnerMakesAccountsAndCompanies(t *testing.T) {
 		t.Fatalf("the owner is in %d companies", len(cs))
 	}
 	// Each change is in the audit log: the server's chain and the company's.
-	if _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
+	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
 		t.Fatal(err)
 	}
-	recs, err := audit.Read(ctx, s, store.System, audit.CompanyChain(acme))
+	recs, _, err := audit.Read(ctx, s, store.System, audit.CompanyChain(acme))
 	if err != nil || len(recs) != 2 || recs[1].Entry.Action != "member.set" || recs[1].Entry.Actor != "account:"+owner {
 		t.Fatalf("%+v %v", recs, err)
 	}

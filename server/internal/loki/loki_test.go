@@ -121,7 +121,7 @@ func TestOwnLoki(t *testing.T) {
 		t.Fatalf("nowhere: %v %v", ok, err)
 	}
 
-	_, recs, err := audit.Check(ctx, s, store.Who{Account: admin}, audit.CompanyChain(company), nil)
+	_, _, recs, err := audit.Check(ctx, s, store.Who{Account: admin}, audit.CompanyChain(company), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

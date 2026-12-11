@@ -67,7 +67,7 @@ func TestBitLockerKeys(t *testing.T) {
 	if err != nil || pw != pwA || k.Drive != "C:" {
 		t.Fatalf("shown %+v %v", k, err)
 	}
-	recs, err := audit.Read(ctx, srv.Store, store.Who{Account: admin}, audit.CompanyChain(acme))
+	recs, _, err := audit.Read(ctx, srv.Store, store.Who{Account: admin}, audit.CompanyChain(acme))
 	if err != nil {
 		t.Fatal(err)
 	}

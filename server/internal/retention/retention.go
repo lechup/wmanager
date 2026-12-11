@@ -7,10 +7,12 @@ package retention
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +20,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Kind is a kind of data kept for a period.
@@ -80,6 +83,9 @@ func (e *BadError) Error() string { return fmt.Sprintf("retention: %s out of its
 // Billing is the BadError kind of the billing's years.
 const Billing Kind = "billing"
 
+// ServerAudit is the BadError kind of the server's audit log's period.
+const ServerAudit Kind = "server_audit"
+
 // kinds are the kinds that apply: Loki's only with the kit's Loki (lokiKeep: its retention in days, 0 for none).
 func kinds(lokiKeep int) []Rule {
 	var out []Rule
@@ -102,10 +108,12 @@ func KindsOf(lokiKeep int) []Rule { return kinds(lokiKeep) }
 // Limit is the owner's least and most of a kind, in days.
 type Limit struct{ Least, Most int }
 
-// Limits are the owner of the server's: each kind's least and most, and the years the billing's counts are kept.
+// Limits are the owner of the server's: each kind's least and most, the years the billing's counts are kept, and the
+// server's own audit log's period in days (0: kept whole; v1.3, requirement 26b).
 type Limits struct {
 	Of           map[Kind]Limit
 	BillingYears int
+	AuditDays    int
 }
 
 // readLimits reads the owner's limits: the defaults where the owner set none, Loki's most never past the kit's.
@@ -137,7 +145,8 @@ func readLimits(ctx context.Context, tx pgx.Tx, lokiKeep int) (Limits, error) {
 	if err := rows.Err(); err != nil {
 		return l, err
 	}
-	err = tx.QueryRow(ctx, `SELECT billing_years FROM retention_owner`).Scan(&l.BillingYears)
+	err = tx.QueryRow(ctx, `SELECT billing_years, coalesce(audit_days, 0) FROM retention_owner`).
+		Scan(&l.BillingYears, &l.AuditDays)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = nil
 	}
@@ -237,7 +246,7 @@ func OwnerLimits(ctx context.Context, s *store.Store, accountID string, lokiKeep
 }
 
 // Check checks the owner's limits: each kind's least and most within 1 and MaxDays (Loki's most at most the kit's
-// retention), the billing's years 1 to MaxBilling.
+// retention), the billing's years 1 to MaxBilling, the server's audit log's days 0 (whole) or 730 to MaxDays.
 func (l Limits) Check(lokiKeep int) error {
 	for _, r := range kinds(lokiKeep) {
 		v, ok := l.Of[r.Kind]
@@ -247,6 +256,9 @@ func (l Limits) Check(lokiKeep int) error {
 	}
 	if l.BillingYears < 1 || l.BillingYears > MaxBilling {
 		return &BadError{Billing}
+	}
+	if l.AuditDays != 0 && (l.AuditDays < verify.MinAuditKeep || l.AuditDays > MaxDays) {
+		return &BadError{ServerAudit}
 	}
 	return nil
 }
@@ -285,12 +297,19 @@ func SetLimits(ctx context.Context, s *store.Store, accountID string, l Limits, 
 		}
 		if l.BillingYears != old.BillingYears {
 			changed["billing_years"] = l.BillingYears
-			if l.BillingYears == BillingYears {
+		}
+		if l.AuditDays != old.AuditDays {
+			changed["audit_days"] = l.AuditDays
+		}
+		if l.BillingYears != old.BillingYears || l.AuditDays != old.AuditDays {
+			if l.BillingYears == BillingYears && l.AuditDays == 0 {
 				_, err = tx.Exec(ctx, `DELETE FROM retention_owner`)
 			} else {
-				_, err = tx.Exec(ctx, `INSERT INTO retention_owner (billing_years, set_at, set_by) VALUES ($1, $2, $3)
-				                       ON CONFLICT (only_row) DO UPDATE SET billing_years = $1, set_at = $2, set_by = $3`,
-					l.BillingYears, now, accountID)
+				_, err = tx.Exec(ctx, `INSERT INTO retention_owner (billing_years, audit_days, set_at, set_by)
+				                       VALUES ($1, nullif($2, 0), $3, $4)
+				                       ON CONFLICT (only_row) DO UPDATE
+				                       SET billing_years = $1, audit_days = nullif($2, 0), set_at = $3, set_by = $4`,
+					l.BillingYears, l.AuditDays, now, accountID)
 			}
 			if err != nil {
 				return err
@@ -309,9 +328,11 @@ type Settings struct {
 	Periods      []Period
 	OwnLoki      bool // its computers' logs go to its own Loki, which keeps them as its own settings say
 	BillingYears int
-	RanAt        *time.Time // the server's last deleting
-	LokiAt       *time.Time // its last request to the kit's Loki
-	LokiError    string     // what Loki answered it, when not a yes
+	AuditKeep    int           // its audit log's period in days, from its newest signed state (0: kept whole)
+	AuditAnchor  *audit.Anchor // the last entry cut off its audit log, nil when none
+	RanAt        *time.Time    // the server's last deleting
+	LokiAt       *time.Time    // its last request to the kit's Loki
+	LokiError    string        // what Loki answered it, when not a yes
 }
 
 // admin checks that the account is one of the company's administrators.
@@ -343,6 +364,12 @@ func Company(ctx context.Context, s *store.Store, accountID, companyID string, l
 		}
 		out.BillingYears = lim.BillingYears
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_loki WHERE company_id = $1)`, companyID).Scan(&out.OwnLoki); err != nil {
+			return err
+		}
+		if out.AuditKeep, err = AuditKeep(ctx, tx, companyID); err != nil {
+			return err
+		}
+		if out.AuditAnchor, err = audit.AnchorOf(ctx, tx, audit.CompanyChain(companyID)); err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `SELECT ran_at, loki_at, loki_error FROM retention_runs WHERE company_id = $1`, companyID).
@@ -407,4 +434,45 @@ func SetPeriods(ctx context.Context, s *store.Store, accountID, companyID string
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "retention.set", changed)
 		return err
 	})
+}
+
+// AuditKeep is the period of the company's audit log in days, as its newest signed state says (0: kept whole, as when
+// it has none): what the server may cut, and wmanager-sign judges a cut by (v1.3, requirement 26b).
+func AuditKeep(ctx context.Context, tx pgx.Tx, companyID string) (int, error) {
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+	                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	var signed verify.Signed
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		return 0, err
+	}
+	st, err := verify.ParseState(signed.Statement) // checked when kept
+	if err != nil {
+		return 0, err
+	}
+	return st.AuditKeep, nil
+}
+
+// ChainKeep is the period of a chain of the audit log in days (0: kept whole): a company's, as its newest signed
+// state says; the server's, as its owner set it.
+func ChainKeep(ctx context.Context, s *store.Store, chain string) (int, error) {
+	keep := 0
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var err error
+		if company, ok := strings.CutPrefix(chain, "company:"); ok {
+			keep, err = AuditKeep(ctx, tx, company)
+			return err
+		}
+		err = tx.QueryRow(ctx, `SELECT coalesce(audit_days, 0) FROM retention_owner`).Scan(&keep)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		return err
+	})
+	return keep, err
 }

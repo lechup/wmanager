@@ -277,5 +277,6 @@
  "wireguard.clonedkey": "%s: its key of this tunnel is another computer's too, each signing it (a copy of one computer's disk?): not printed",
  "wireguard.why.stale": "signed %s: older than 7 days; the computer signs it again within a day once it is on",
  "wireguard.why.future": "signed %s: more than 5 minutes after this computer's time (a clock is off)",
- "wireguard.why.cloned": "the same key is signed by %s too (a copy of one computer's disk?): neither is printed"
+ "wireguard.why.cloned": "the same key is signed by %s too (a copy of one computer's disk?): neither is printed",
+ "state.auditkeep": "The audit log's period, in days (0: kept whole; the server may cut older entries off its start): %s"
 }
