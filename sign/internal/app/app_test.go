@@ -48,7 +48,9 @@ type person struct {
 	rewriteState func(st **verify.Signed, reported *int64)
 	rewriteFile  func(content []byte) []byte
 	rewriteAudit func(after string, entries [][]byte) [][]byte
-	rewriteJob   func(job *verify.Signed)
+	// rewriteAnchor changes the audit log's anchor the server gives (v1.3, 26b)
+	rewriteAnchor func(a **api.AuditAnchor)
+	rewriteJob    func(job *verify.Signed)
 	// rewriteWireGuard changes its answers to GET .../wireguard, rewriteMarks those to GET .../marks.
 	rewriteWireGuard func(keys []api.WireGuardKey) []api.WireGuardKey
 	rewriteMarks     func(marks []verify.Signed) []verify.Signed
@@ -131,14 +133,20 @@ func (l lying) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		l.p.rewriteState(&st.State, &st.Reported)
 		out = st
-	case l.p.rewriteAudit != nil && strings.HasSuffix(r.URL.Path, "/audit"):
+	case (l.p.rewriteAudit != nil || l.p.rewriteAnchor != nil) && strings.HasSuffix(r.URL.Path, "/audit"):
 		var au struct {
-			Entries [][]byte `json:"entries"`
+			Anchor  *api.AuditAnchor `json:"anchor,omitzero"`
+			Entries [][]byte         `json:"entries"`
 		}
 		if err := json.UnmarshalRead(resp.Body, &au); err != nil {
 			return nil, err
 		}
-		au.Entries = l.p.rewriteAudit(r.URL.Query().Get("after"), au.Entries)
+		if l.p.rewriteAudit != nil {
+			au.Entries = l.p.rewriteAudit(r.URL.Query().Get("after"), au.Entries)
+		}
+		if l.p.rewriteAnchor != nil {
+			l.p.rewriteAnchor(&au.Anchor)
+		}
 		if au.Entries == nil {
 			au.Entries = [][]byte{}
 		}

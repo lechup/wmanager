@@ -278,5 +278,12 @@
  "wireguard.why.stale": "firmada el %s: más de 7 días; el ordenador la vuelve a firmar en un día una vez encendido",
  "wireguard.why.future": "firmada el %s: más de 5 minutos después de la hora de este ordenador (un reloj va mal)",
  "wireguard.why.cloned": "la misma clave la firma también %s (¿una copia del disco de un ordenador?): no se muestra ninguna",
- "state.auditkeep": "El período del registro de auditoría, en días (0: completo; el servidor puede cortar las entradas más antiguas de su inicio): %s"
+ "state.auditkeep": "El período del registro de auditoría, en días (0: completo; el servidor puede cortar las entradas más antiguas de su inicio): %s",
+ "audit.badanchor": "su ancla (la última entrada cortada de su inicio) no es válida",
+ "audit.cutwhole": "las entradas hasta la %d se cortaron de su inicio, pero el estado firmado conserva el registro completo",
+ "audit.cutchanged": "la última entrada cortada de su inicio, la %d, no es la que vio",
+ "audit.cutpasses": "las entradas hasta la %d se cortaron de su inicio, más allá de la entrada %d vista aquí el %s, hace menos del período firmado de %d días",
+ "audit.cutnewest": "se cortó hasta la entrada %d, la más reciente, que un corte nunca toma",
+ "status.auditcut": "  registro de auditoría: entrada %s, %d nuevas desde la última vez que miró, el historial enlazado desde la entrada %d (su inicio se cortó)",
+ "audit.nowcut": "El registro del servidor se cortó hasta la entrada %d; su entrada más reciente ahora, con el historial enlazado desde ahí: %s"
 }

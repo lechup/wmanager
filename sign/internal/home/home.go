@@ -5,9 +5,9 @@
 //	servers/<host[_port]>/
 //	    token.json                 the sign API's token and when it ends
 //	    keys.json                  the signing keys made here: their ids, public keys and credential ids
-//	companies/<id>.json            each company's fingerprint and the whole chain it verified (and its states and
-//	                               the newest audit entry seen), under the company's
-//	                               own id (the hash of its first admin list)
+//	companies/<id>.json            each company's fingerprint and the whole chain it verified (and its states, the
+//	                               newest audit entry seen and those seen within the log's period), under the
+//	                               company's own id (the hash of its first admin list)
 //
 // The chains are what protect the administrator against a server that shows an older chain or another one: they
 // are written only after being checked, and only ever replaced by a longer chain that starts with them.
@@ -229,8 +229,14 @@ type Company struct {
 	// the newer admin list have it, so the next state is shown against it too while it isn't older than the others.
 	Former *verify.Signed `json:"former,omitzero"`
 	// Audits is the newest entry of the company's audit log seen here, for each server: the whole history a
-	// server shows later must lead to it.
+	// server shows later must lead to it (or, once cut, be judged by when it was seen).
 	Audits map[string]AuditHead `json:"audits,omitzero"`
+	// AuditSeen is the entries of the audit log seen here within its period, for each server, oldest first: the first
+	// seen each day (v1.3, 26b). A cut of the log's start may not pass one seen less than the period ago.
+	AuditSeen map[string][]AuditHead `json:"audit_seen,omitzero"`
+	// AuditAnchors is the last entry cut off the start of the audit log, for each server, as taken here (v1.3, 26b):
+	// a cut is judged when its anchor moves past it.
+	AuditAnchors map[string]AuditHead `json:"audit_anchors,omitzero"`
 
 	// Added is the files added here with add-file, by their hash: a file that isn't text is signed only when it
 	// was added here, from the administrator's own disk.
@@ -240,7 +246,8 @@ type Company struct {
 	// 30): a server that no longer shows it withholds it.
 	Marks map[string]verify.Signed `json:"marks,omitzero"`
 
-	accepted map[string]bool // heads accepted anew in this run: they replace the one kept
+	accepted map[string]bool      // heads accepted anew in this run: they replace the one kept
+	forgot   map[string]time.Time // the heads seen before these times are forgotten (SeeAudit), in the file too
 }
 
 // AddedFile is a file added here: its name on this computer, its size, and when it was signed in a state.
@@ -250,22 +257,125 @@ type AddedFile struct {
 	At   time.Time `json:"at"`
 }
 
-// AuditHead is an entry of an audit log: its number and its hash (of the one before and its own bytes).
+// AuditHead is an entry of an audit log: its number and its hash (of the one before and its own bytes), and when it
+// was seen here as the log's newest, by this computer's clock (zero: before v1.3, not known).
 type AuditHead struct {
-	Seq  int64    `json:"seq"`
-	Hash [32]byte `json:"hash"`
+	Seq  int64     `json:"seq"`
+	Hash [32]byte  `json:"hash"`
+	At   time.Time `json:"at,omitzero"`
+	// Replaced: of a history replaced since by audit accept (in AuditSeen): its time still bounds a cut (the entries
+	// numbered after it were added after it was seen, in either history), its hash no longer counts
+	Replaced bool `json:"replaced,omitzero"`
 }
 
-// AcceptAudit replaces the head kept for a server with another, as the administrator decides (e.g. after the
-// server was moved or restored).
-func (c *Company) AcceptAudit(server string, head AuditHead) {
+// SeeAudit keeps head, seen now as a server's newest entry, as the newest seen and among those seen within the
+// period of keepDays (the first of each day; the ones seen more than the period and a day ago are forgotten, as no
+// cut can be judged by them). A period of 0 (the log kept whole) keeps them MinKeep days, should a period come later.
+//
+// anchor is the log's anchor, nil when it wasn't cut.
+func (c *Company) SeeAudit(server string, head AuditHead, anchor *AuditHead, keepDays int) {
+	if c.Audits == nil {
+		c.Audits = map[string]AuditHead{}
+	}
+	if c.AuditSeen == nil {
+		c.AuditSeen = map[string][]AuditHead{}
+	}
+	if c.AuditAnchors == nil {
+		c.AuditAnchors = map[string]AuditHead{}
+	}
+	if was, ok := c.AuditAnchors[server]; anchor != nil && (!ok || was.Seq < anchor.Seq) {
+		c.AuditAnchors[server] = *anchor
+	}
+	c.Audits[server] = head
+	seen := c.AuditSeen[server]
+	if n := len(seen); n == 0 || !sameDay(seen[n-1].At, head.At) || seen[n-1].Seq > head.Seq {
+		seen = append(seen, head)
+	}
+	c.AuditSeen[server] = forget(seen, head.At, keepDays)
+	if c.forgot == nil {
+		c.forgot = map[string]time.Time{}
+	}
+	c.forgot[server] = since(head.At, keepDays)
+}
+
+// MinKeep is the shortest period of an audit log, in days (verify.MinAuditKeep).
+const MinKeep = 730
+
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.UTC().Date()
+	by, bm, bd := b.UTC().Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// forget drops the heads seen more than the period of keepDays and a day before now.
+func forget(seen []AuditHead, now time.Time, keepDays int) []AuditHead {
+	from := since(now, keepDays)
+	return slices.DeleteFunc(seen, func(h AuditHead) bool { return h.At.Before(from) })
+}
+
+// since is the time before which a head seen no longer bounds a cut: the period of keepDays (MinKeep at least) and a
+// day before now.
+func since(now time.Time, keepDays int) time.Time {
+	return now.Add(-time.Duration(max(keepDays, MinKeep)+1) * 24 * time.Hour)
+}
+
+// mergeSeen is the heads seen of two copies of a company, oldest first, the first of each day.
+func mergeSeen(a, b []AuditHead) []AuditHead {
+	all := slices.Concat(a, b)
+	slices.SortStableFunc(all, func(x, y AuditHead) int {
+		if c := x.At.Compare(y.At); c != 0 {
+			return c
+		}
+		return cmpInt(x.Seq, y.Seq)
+	})
+	var out []AuditHead
+	for _, h := range all {
+		if n := len(out); n == 0 || !sameDay(out[n-1].At, h.At) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func cmpInt(a, b int64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// AcceptAudit replaces the head kept for a server with another, and the anchor with the log's now (nil: not cut), as
+// the administrator decides (e.g. after the server was moved or restored). The heads seen before stay, as of the
+// history replaced: when they were seen still bounds a cut.
+func (c *Company) AcceptAudit(server string, head AuditHead, anchor *AuditHead) {
 	if c.Audits == nil {
 		c.Audits = map[string]AuditHead{}
 	}
 	if c.accepted == nil {
 		c.accepted = map[string]bool{}
 	}
+	if c.AuditSeen == nil {
+		c.AuditSeen = map[string][]AuditHead{}
+	}
+	old := slices.Clone(c.AuditSeen[server])
+	if was, ok := c.Audits[server]; ok {
+		old = append(old, was)
+	}
+	for i := range old {
+		old[i].Replaced = true
+	}
 	c.Audits[server], c.accepted[server] = head, true
+	c.AuditSeen[server] = append(old, head)
+	if c.AuditAnchors == nil {
+		c.AuditAnchors = map[string]AuditHead{}
+	}
+	delete(c.AuditAnchors, server)
+	if anchor != nil {
+		c.AuditAnchors[server] = *anchor
+	}
 }
 
 // Serial is a state's serial, or 0 for none.
@@ -391,6 +501,13 @@ func (h *Home) SetCompany(c *Company, ch *verify.Chain) error {
 		return err
 	}
 	name, servers, state, mine, former, audits := c.Name, maps.Clone(c.Servers), c.State, c.Mine, c.Former, maps.Clone(c.Audits)
+	seen, anchors := maps.Clone(c.AuditSeen), maps.Clone(c.AuditAnchors)
+	if seen == nil {
+		seen = map[string][]AuditHead{}
+	}
+	if anchors == nil {
+		anchors = map[string]AuditHead{}
+	}
 	added := maps.Clone(c.Added)
 	if added == nil {
 		added = map[string]AddedFile{}
@@ -430,15 +547,31 @@ func (h *Home) SetCompany(c *Company, ch *verify.Chain) error {
 				marks[id] = m
 			}
 		}
-		// An audit head seen only moves forward, unless the administrator accepted another.
+		// An audit head seen only moves forward, unless the administrator accepted another; the heads seen within
+		// the period are those of both copies.
 		for srv, oh := range old.Audits {
 			if nh, ok := audits[srv]; !c.accepted[srv] && (!ok || nh.Seq < oh.Seq) {
 				audits[srv] = oh
 			}
 		}
+		for srv, was := range old.AuditSeen {
+			if !c.accepted[srv] {
+				seen[srv] = mergeSeen(was, seen[srv])
+			}
+		}
+		// What this run forgot, the other copy doesn't bring back
+		for srv, from := range c.forgot {
+			seen[srv] = slices.DeleteFunc(slices.Clone(seen[srv]), func(h AuditHead) bool { return h.At.Before(from) })
+		}
+		for srv, oa := range old.AuditAnchors {
+			if na, ok := anchors[srv]; !c.accepted[srv] && (!ok || na.Seq < oa.Seq) {
+				anchors[srv] = oa
+			}
+		}
 	}
 	return writeJSON(p, Company{Name: name, Fingerprint: verify.Fingerprint(ch.Company), Servers: servers, Chain: ch.Signed,
-		State: state, Mine: mine, Former: former, Audits: audits, Added: added, Marks: marks})
+		State: state, Mine: mine, Former: former, Audits: audits, AuditSeen: seen, AuditAnchors: anchors, Added: added,
+		Marks: marks})
 }
 
 // markTime is a kept mark's signing time (zero for one that doesn't read: it was checked when it was kept).

@@ -278,5 +278,12 @@
  "wireguard.why.stale": "ondertekend op %s: ouder dan 7 dagen; de computer ondertekent hem opnieuw binnen een dag zodra hij aan staat",
  "wireguard.why.future": "ondertekend op %s: meer dan 5 minuten na de tijd van deze computer (een klok loopt verkeerd)",
  "wireguard.why.cloned": "dezelfde sleutel is ook ondertekend door %s (een kopie van de schijf van een computer?): geen van beide wordt getoond",
- "state.auditkeep": "De periode van het auditlogboek, in dagen (0: volledig; de server mag oudere items van het begin afknippen): %s"
+ "state.auditkeep": "De periode van het auditlogboek, in dagen (0: volledig; de server mag oudere items van het begin afknippen): %s",
+ "audit.badanchor": "zijn anker (het laatste item dat van het begin is afgeknipt) is er geen",
+ "audit.cutwhole": "de items tot %d zijn van het begin afgeknipt, maar de ondertekende staat bewaart het logboek volledig",
+ "audit.cutchanged": "het laatste item dat van het begin is afgeknipt, %d, is niet het item dat u zag",
+ "audit.cutpasses": "de items tot %d zijn van het begin afgeknipt, voorbij item %d dat hier op %s is gezien, minder dan de ondertekende periode van %d dagen geleden",
+ "audit.cutnewest": "het is afgeknipt tot item %d, het nieuwste, dat een knip nooit neemt",
+ "status.auditcut": "  auditlogboek: item %s, %d nieuw sinds je keek, de geschiedenis gekoppeld vanaf item %d (het begin is afgeknipt)",
+ "audit.nowcut": "Het logboek van de server is afgeknipt tot item %d; het nieuwste item nu, de geschiedenis vanaf daar gekoppeld: %s"
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/alerts"
+	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/compliance"
@@ -622,6 +623,51 @@ func (s *Server) Packages(account, company string) map[string]map[string]string 
 		s.t.Fatal(err)
 	}
 	return p
+}
+
+// AuditEntries adds n entries to the company's audit log, as the server's own events.
+func (s *Server) AuditEntries(company string, n int) {
+	s.t.Helper()
+	for range n {
+		if err := s.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+			_, err := audit.Append(context.Background(), tx, audit.CompanyChain(company), company, "system", "test.event",
+				nil)
+			return err
+		}); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
+
+// CutAudit makes the company's audit entries up to upto look added days ago (as only a superuser can), then cuts
+// those older than keep days off the log's start (v1.3, 26b), as the server's daily turn does, whatever the state
+// signs (a hacked server too). It returns the anchor's number, 0 when nothing was cut.
+func (s *Server) CutAudit(company string, upto int64, days, keep int) int64 {
+	s.t.Helper()
+	ctx := context.Background()
+	su := s.superuser()
+	if _, err := su.Exec(ctx, `SET session_replication_role = replica`); err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := su.Exec(ctx, `UPDATE audit_log SET added = now() - make_interval(days => $3)
+	                          WHERE chain = $1 AND seq <= $2`, audit.CompanyChain(company), upto, days); err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := su.Exec(ctx, `SET session_replication_role = DEFAULT`); err != nil {
+		s.t.Fatal(err)
+	}
+	var a *audit.Anchor
+	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var err error
+		a, _, err = audit.Cut(ctx, tx, audit.CompanyChain(company), company, keep)
+		return err
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+	if a == nil {
+		return 0
+	}
+	return a.Seq
 }
 
 // Lists is the company's admin lists as the server keeps them.

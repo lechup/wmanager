@@ -126,12 +126,14 @@ func (a *App) status(ctx context.Context) error {
 				}
 			}
 			a.say("status.state", serial, waiting)
-			head, n, err := a.checkAudit(ctx, s, c, held, ch)
+			head, n, from, err := a.checkAudit(ctx, s, c, held, ch)
 			switch {
 			case errors.Is(err, ErrAuditBroken):
 				alarm = cmp.Or(alarm, err)
 			case err != nil:
 				a.say("status.error", show.Visible(held.Name), err.Error())
+			case from > 0:
+				a.say("status.auditcut", headString(head), n, from)
 			case head.Seq > 0:
 				a.say("status.audit", headString(head), n)
 			}

@@ -278,5 +278,12 @@
  "wireguard.why.stale": "assinada em %s: com mais de 7 dias; o computador assina-a de novo num dia, uma vez ligado",
  "wireguard.why.future": "assinada em %s: mais de 5 minutos depois da hora deste computador (um relógio está errado)",
  "wireguard.why.cloned": "a mesma chave é assinada também por %s (uma cópia do disco de um computador?): nenhuma é mostrada",
- "state.auditkeep": "O período do registo de auditoria, em dias (0: completo; o servidor pode cortar as entradas mais antigas do seu início): %s"
+ "state.auditkeep": "O período do registo de auditoria, em dias (0: completo; o servidor pode cortar as entradas mais antigas do seu início): %s",
+ "audit.badanchor": "a sua âncora (a última entrada cortada do início) não é válida",
+ "audit.cutwhole": "as entradas até à %d foram cortadas do início, mas o estado assinado guarda o registo completo",
+ "audit.cutchanged": "a última entrada cortada do início, a %d, não é a que viu",
+ "audit.cutpasses": "as entradas até à %d foram cortadas do início, para lá da entrada %d vista aqui em %s, há menos do que o período assinado de %d dias",
+ "audit.cutnewest": "foi cortado até à entrada %d, a mais recente, que um corte nunca leva",
+ "status.auditcut": "  registo de auditoria: entrada %s, %d novas desde a última vez que viu, o histórico ligado a partir da entrada %d (o seu início foi cortado)",
+ "audit.nowcut": "O registo do servidor foi cortado até à entrada %d; a sua entrada mais recente agora, com o histórico ligado a partir daí: %s"
 }

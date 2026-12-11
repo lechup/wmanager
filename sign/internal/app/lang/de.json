@@ -278,5 +278,12 @@
  "wireguard.why.stale": "signiert am %s: älter als 7 Tage; der Computer signiert ihn innerhalb eines Tages erneut, sobald er läuft",
  "wireguard.why.future": "signiert am %s: mehr als 5 Minuten nach der Zeit dieses Computers (eine Uhr geht falsch)",
  "wireguard.why.cloned": "derselbe Schlüssel ist auch von %s signiert (eine Kopie der Festplatte eines Computers?): keiner wird ausgegeben",
- "state.auditkeep": "Der Zeitraum des Audit-Protokolls, in Tagen (0: vollständig; der Server darf ältere Einträge an seinem Anfang abschneiden): %s"
+ "state.auditkeep": "Der Zeitraum des Audit-Protokolls, in Tagen (0: vollständig; der Server darf ältere Einträge an seinem Anfang abschneiden): %s",
+ "audit.badanchor": "sein Anker (der letzte am Anfang abgeschnittene Eintrag) ist keiner",
+ "audit.cutwhole": "die Einträge bis %d wurden am Anfang abgeschnitten, aber der signierte Zustand bewahrt das Protokoll vollständig auf",
+ "audit.cutchanged": "der letzte am Anfang abgeschnittene Eintrag, %d, ist nicht der, den Sie gesehen haben",
+ "audit.cutpasses": "die Einträge bis %d wurden am Anfang abgeschnitten, über Eintrag %d hinaus, der hier am %s gesehen wurde, vor weniger als dem signierten Zeitraum von %d Tagen",
+ "audit.cutnewest": "es wurde bis Eintrag %d abgeschnitten, seinem neuesten, den ein Schnitt nie nimmt",
+ "status.auditcut": "  Prüfprotokoll: Eintrag %s, %d neu seit Ihrem letzten Aufruf, die Historie ab Eintrag %d verkettet (sein Anfang wurde abgeschnitten)",
+ "audit.nowcut": "Das Protokoll des Servers wurde bis Eintrag %d abgeschnitten; sein jetzt neuester Eintrag, die Historie ab dort verkettet: %s"
 }

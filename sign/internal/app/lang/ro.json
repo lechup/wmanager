@@ -278,5 +278,12 @@
  "wireguard.why.stale": "semnată la %s: mai veche de 7 zile; calculatorul o semnează din nou într-o zi după ce este pornit",
  "wireguard.why.future": "semnată la %s: la mai mult de 5 minute după ora acestui calculator (un ceas merge greșit)",
  "wireguard.why.cloned": "aceeași cheie este semnată și de %s (o copie a discului unui calculator?): niciuna nu este afișată",
- "state.auditkeep": "Perioada jurnalului de audit, în zile (0: întreg; serverul poate tăia intrările mai vechi de la începutul său): %s"
+ "state.auditkeep": "Perioada jurnalului de audit, în zile (0: întreg; serverul poate tăia intrările mai vechi de la începutul său): %s",
+ "audit.badanchor": "ancora sa (ultima intrare tăiată de la început) nu este validă",
+ "audit.cutwhole": "intrările până la %d au fost tăiate de la început, dar starea semnată păstrează jurnalul întreg",
+ "audit.cutchanged": "ultima intrare tăiată de la început, %d, nu este cea pe care ați văzut-o",
+ "audit.cutpasses": "intrările până la %d au fost tăiate de la început, dincolo de intrarea %d văzută aici la %s, acum mai puțin decât perioada semnată de %d zile",
+ "audit.cutnewest": "a fost tăiat până la intrarea %d, cea mai nouă, pe care o tăiere nu o ia niciodată",
+ "status.auditcut": "  jurnal de audit: intrarea %s, noi de când v-ați uitat: %d, istoricul legat de la intrarea %d (începutul a fost tăiat)",
+ "audit.nowcut": "Jurnalul serverului a fost tăiat până la intrarea %d; cea mai nouă intrare acum, cu istoricul legat de acolo: %s"
 }

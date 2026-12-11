@@ -278,5 +278,12 @@
  "wireguard.why.stale": "signée le %s : plus de 7 jours ; l'ordinateur la signe de nouveau dans la journée une fois allumé",
  "wireguard.why.future": "signée le %s : plus de 5 minutes après l'heure de cet ordinateur (une horloge est décalée)",
  "wireguard.why.cloned": "la même clé est aussi signée par %s (une copie du disque d'un ordinateur ?) : aucune n'est affichée",
- "state.auditkeep": "La durée du journal d'audit, en jours (0 : en entier ; le serveur peut couper les entrées plus anciennes à son début) : %s"
+ "state.auditkeep": "La durée du journal d'audit, en jours (0 : en entier ; le serveur peut couper les entrées plus anciennes à son début) : %s",
+ "audit.badanchor": "son ancre (la dernière entrée coupée à son début) n'en est pas une",
+ "audit.cutwhole": "les entrées jusqu'à %d ont été coupées à son début, mais l'état signé conserve le journal en entier",
+ "audit.cutchanged": "la dernière entrée coupée à son début, %d, n'est pas celle que vous avez vue",
+ "audit.cutpasses": "les entrées jusqu'à %d ont été coupées à son début, au-delà de l'entrée %d vue ici le %s, il y a moins que la durée signée de %d jours",
+ "audit.cutnewest": "il a été coupé jusqu'à l'entrée %d, la plus récente, qu'une coupe ne prend jamais",
+ "status.auditcut": "  journal d'audit : entrée %s, %d nouvelles depuis votre dernier passage, l'historique lié depuis l'entrée %d (son début a été coupé)",
+ "audit.nowcut": "Le journal du serveur a été coupé jusqu'à l'entrée %d ; son entrée la plus récente à présent, l'historique lié depuis là : %s"
 }
