@@ -170,10 +170,38 @@ func shiftAudit(t *testing.T, p *person, d time.Duration) {
 	}
 }
 
+// stripAudit takes the times off the entries the person saw, and their list, as a home of before v1.3 has them.
+func stripAudit(t *testing.T, p *person) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(p.home.Dir, "companies", "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("the company's file: %v %v", files, err)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range c["audits"].(map[string]any) {
+		delete(h.(map[string]any), "at")
+	}
+	delete(c, "audit_seen")
+	if raw, err = json.Marshal(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files[0], raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A log cut at its start (v1.3, 26b) is linked from its anchor; a cut is judged by the period the newest state signs
-// and the entries seen within it, each by when it was seen: none passing one seen less than the period ago, none of a
-// log kept whole, none standing on an entry with another hash. A cut taken once isn't judged again; the first time a
-// log is seen, nothing judges its cut.
+// and the entries seen within it, each by when it was seen: none passing one seen less than the period ago (a day's
+// leeway), none of a log kept whole, none standing on an entry with another hash, none taking the newest entry. A cut
+// taken once isn't judged again; the first time a log is seen, nothing judges its cut; an entry seen before v1.3 counts
+// as seen now.
 func TestAuditCut(t *testing.T) {
 	w := setup(t)
 	srv, acme := w.srv, w.company
@@ -185,59 +213,77 @@ func TestAuditCut(t *testing.T) {
 	seen, _, _ := auditOf(t, w.anna.must("", ""))
 	srv.AuditEntries(acme, 5)
 	newest, _, _ := auditOf(t, w.anna.must("", ""))
+	broken := func(want string) {
+		t.Helper()
+		if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, want) {
+			t.Fatalf("want %q and a broken log: %v\n%s", want, err, out)
+		}
+	}
 
-	// Entries before the one seen, cut: fine, and linked from the anchor
+	// Entries before the one seen, cut: fine, linked from the anchor, the cut entries not counted as new
 	if a := srv.CutAudit(acme, int64(seen-1), 800, 730); a != int64(seen-1) {
 		t.Fatalf("the cut: %d", a)
 	}
-	if s, fresh, _ := auditOf(t, w.anna.must("", "")); s != newest+1 || fresh != 1 { // the cut's own entry
-		t.Fatalf("after a cut before the entry seen: %d, %d new", s, fresh)
+	out := w.anna.must("", "")
+	if s, fresh, _ := auditOf(t, out); s != newest+1 || fresh != 1 || !strings.Contains(out, fmt.Sprintf("linked from entry %d", seen-1)) {
+		t.Fatalf("after a cut before the entry seen: %d, %d new\n%s", s, fresh, out)
 	}
-	// Bob sees the log for the first time, cut: nothing judges it
-	auditOf(t, w.bob.must("", ""))
+	_, _, hash := auditOf(t, out)
+
+	// A server that says its newest entry was cut too (hiding what follows): broken
+	w.anna.rewriteAnchor = func(a **api.AuditAnchor) { *a = &api.AuditAnchor{Seq: int64(newest + 1), Hash: hash} }
+	w.anna.rewriteAudit = func(after string, e [][]byte) [][]byte { return nil }
+	broken(fmt.Sprintf("it was cut up to entry %d, its newest", newest+1))
+	w.anna.rewriteAnchor, w.anna.rewriteAudit = nil, nil
 
 	// A cut past the entry Anna saw today: broken
 	srv.AuditEntries(acme, 1)
 	srv.CutAudit(acme, int64(newest), 800, 730)
-	out, err := w.anna.run("", "")
-	if !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, fmt.Sprintf("entries up to %d were cut off its start, past entry %d seen here on", newest, seen)) ||
-		!strings.Contains(out, "less than the signed period of 730 days ago") {
-		t.Fatalf("a cut past an entry seen today: %v\n%s", err, out)
-	}
-	// Seen 800 days ago (the period and its leeway past): the cut is one the period allows
-	shiftAudit(t, w.anna, -800*24*time.Hour)
+	broken(fmt.Sprintf("entries up to %d were cut off its start, past entry %d seen here on", newest, seen))
+	// Seen 728.5 days ago: within the period but for the day's leeway, still broken; 729.5 days ago: allowed
+	shiftAudit(t, w.anna, -(728*24+12)*time.Hour)
+	broken("less than the signed period of 730 days ago")
+	shiftAudit(t, w.anna, -24*time.Hour)
 	if s, _, _ := auditOf(t, w.anna.must("", "")); s != newest+3 {
 		t.Fatalf("a cut past entries seen long ago: %d", s)
 	}
 
-	// The anchor taken, with another hash: broken
+	// The anchor taken, with another hash: broken; one that isn't one: broken
 	w.anna.rewriteAnchor = func(a **api.AuditAnchor) {
 		if *a != nil {
 			(*a).Hash = strings.Repeat("0", 64)
 		}
 	}
-	if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, fmt.Sprintf("the last entry cut off its start, %d, is not the one you saw", newest)) {
-		t.Fatalf("an anchor with another hash: %v\n%s", err, out)
-	}
+	broken(fmt.Sprintf("the last entry cut off its start, %d, is not the one you saw", newest))
 	w.anna.rewriteAnchor = func(a **api.AuditAnchor) {
 		if *a != nil {
 			(*a).Hash = "zz"
 		}
 	}
-	if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, "its anchor (the last entry cut off its start) isn't one") {
-		t.Fatalf("an anchor that isn't one: %v\n%s", err, out)
-	}
+	broken("its anchor (the last entry cut off its start) isn't one")
 	w.anna.rewriteAnchor = nil
+
+	// An entry seen before v1.3 (no time) counts as seen now: a cut past it is broken
+	s, _, _ := auditOf(t, w.anna.must("", ""))
+	stripAudit(t, w.anna)
+	srv.AuditEntries(acme, 2)
+	srv.CutAudit(acme, int64(s+1), 800, 730)
+	broken(fmt.Sprintf("past entry %d seen here on", s))
+	if out := w.anna.must("yes\n", "audit", "accept", "Acme"); !strings.Contains(out, fmt.Sprintf("was cut up to entry %d", s+1)) {
+		t.Fatalf("audit accept shows the anchor: %s", out)
+	}
 
 	// The next state keeps the log whole: a new cut is broken, the one taken before isn't
 	delete(d, "audit_keep")
 	srv.Draft(w.anna.account, acme, "state", d)
 	w.anna.must("1\nyes\n", "sign", "Acme")
-	s, _, _ := auditOf(t, w.anna.must("", ""))
+	s, _, _ = auditOf(t, w.anna.must("", ""))
 	srv.AuditEntries(acme, 2)
 	srv.CutAudit(acme, int64(s), 800, 730)
-	if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, fmt.Sprintf("entries up to %d were cut off its start, but the state you signed keeps the log whole", s)) {
-		t.Fatalf("a cut of a log kept whole: %v\n%s", err, out)
+	broken(fmt.Sprintf("entries up to %d were cut off its start, but the state you signed keeps the log whole", s))
+	// Bob sees the log for the first time, cut while kept whole: nothing here judges it
+	if out := w.bob.must("", ""); !strings.Contains(out, fmt.Sprintf("linked from entry %d", s)) {
+		t.Fatalf("Bob's first look: %s", out)
 	}
 	// Taken as it is now, once its administrator knows why
 	if out := w.anna.must("yes\n", "audit", "accept", "Acme"); !strings.Contains(out, "is taken as it is now") {

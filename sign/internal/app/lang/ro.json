@@ -282,5 +282,8 @@
  "audit.badanchor": "ancora sa (ultima intrare tăiată de la început) nu este validă",
  "audit.cutwhole": "intrările până la %d au fost tăiate de la început, dar starea semnată păstrează jurnalul întreg",
  "audit.cutchanged": "ultima intrare tăiată de la început, %d, nu este cea pe care ați văzut-o",
- "audit.cutpasses": "intrările până la %d au fost tăiate de la început, dincolo de intrarea %d văzută aici la %s, acum mai puțin decât perioada semnată de %d zile"
+ "audit.cutpasses": "intrările până la %d au fost tăiate de la început, dincolo de intrarea %d văzută aici la %s, acum mai puțin decât perioada semnată de %d zile",
+ "audit.cutnewest": "a fost tăiat până la intrarea %d, cea mai nouă, pe care o tăiere nu o ia niciodată",
+ "status.auditcut": "  jurnal de audit: intrarea %s, noi de când v-ați uitat: %d, istoricul legat de la intrarea %d (începutul a fost tăiat)",
+ "audit.nowcut": "Jurnalul serverului a fost tăiat până la intrarea %d; cea mai nouă intrare acum, cu istoricul legat de acolo: %s"
 }

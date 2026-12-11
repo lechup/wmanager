@@ -235,12 +235,23 @@ func TestAuditSeen(t *testing.T) {
 		got.AuditAnchors[server].Seq != 3 {
 		t.Fatalf("merged: %+v %+v %+v", s, got.Audits, got.AuditAnchors)
 	}
-	// Accepted anew: the entries and the anchor of before go
-	got.AcceptAudit(server, at(2, day.AddDate(0, 0, 734)), nil)
+	// Forgotten in a later run, though the file still has them
+	later, _, _ := h.Company(ch.CompanyID())
+	later.SeeAudit(server, at(40, day.AddDate(0, 0, 733+501)), nil, 730)
+	if err := h.SetCompany(later, ch); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ = h.Company(ch.CompanyID()); len(got.AuditSeen[server]) != 2 || got.AuditSeen[server][0].Seq != 30 {
+		t.Fatalf("forgotten on disk: %+v", got.AuditSeen[server])
+	}
+	// Accepted anew: the anchor of before goes; the entries seen before stay, as of the history replaced
+	got.AcceptAudit(server, at(2, day.AddDate(0, 0, 734+501)), nil)
 	if err := h.SetCompany(got, ch); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ = h.Company(ch.CompanyID()); len(got.AuditSeen[server]) != 1 || got.Audits[server].Seq != 2 || len(got.AuditAnchors) != 0 {
-		t.Fatalf("accepted: %+v %+v %+v", got.AuditSeen, got.Audits, got.AuditAnchors)
+	got, _, _ = h.Company(ch.CompanyID())
+	s := got.AuditSeen[server]
+	if len(s) != 4 || !s[0].Replaced || !s[2].Replaced || s[3].Replaced || s[3].Seq != 2 || got.Audits[server].Seq != 2 || len(got.AuditAnchors) != 0 {
+		t.Fatalf("accepted: %+v %+v %+v", s, got.Audits, got.AuditAnchors)
 	}
 }

@@ -282,5 +282,8 @@
  "audit.badanchor": "la sua ancora (l'ultima voce tagliata all'inizio) non è valida",
  "audit.cutwhole": "le voci fino alla %d sono state tagliate all'inizio, ma lo stato firmato conserva il registro per intero",
  "audit.cutchanged": "l'ultima voce tagliata all'inizio, la %d, non è quella che hai visto",
- "audit.cutpasses": "le voci fino alla %d sono state tagliate all'inizio, oltre la voce %d vista qui il %s, meno del periodo firmato di %d giorni fa"
+ "audit.cutpasses": "le voci fino alla %d sono state tagliate all'inizio, oltre la voce %d vista qui il %s, meno del periodo firmato di %d giorni fa",
+ "audit.cutnewest": "è stato tagliato fino alla voce %d, la più recente, che un taglio non prende mai",
+ "status.auditcut": "  registro di audit: voce %s, %d nuove dall'ultima volta che hai guardato, la storia collegata dalla voce %d (il suo inizio è stato tagliato)",
+ "audit.nowcut": "Il registro del server è stato tagliato fino alla voce %d; la sua voce più recente ora, con la storia collegata da lì: %s"
 }

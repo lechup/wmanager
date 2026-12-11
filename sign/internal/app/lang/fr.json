@@ -282,5 +282,8 @@
  "audit.badanchor": "son ancre (la dernière entrée coupée à son début) n'en est pas une",
  "audit.cutwhole": "les entrées jusqu'à %d ont été coupées à son début, mais l'état signé conserve le journal en entier",
  "audit.cutchanged": "la dernière entrée coupée à son début, %d, n'est pas celle que vous avez vue",
- "audit.cutpasses": "les entrées jusqu'à %d ont été coupées à son début, au-delà de l'entrée %d vue ici le %s, il y a moins que la durée signée de %d jours"
+ "audit.cutpasses": "les entrées jusqu'à %d ont été coupées à son début, au-delà de l'entrée %d vue ici le %s, il y a moins que la durée signée de %d jours",
+ "audit.cutnewest": "il a été coupé jusqu'à l'entrée %d, la plus récente, qu'une coupe ne prend jamais",
+ "status.auditcut": "  journal d'audit : entrée %s, %d nouvelles depuis votre dernier passage, l'historique lié depuis l'entrée %d (son début a été coupé)",
+ "audit.nowcut": "Le journal du serveur a été coupé jusqu'à l'entrée %d ; son entrée la plus récente à présent, l'historique lié depuis là : %s"
 }

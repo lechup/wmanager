@@ -282,5 +282,8 @@
  "audit.badanchor": "sein Anker (der letzte am Anfang abgeschnittene Eintrag) ist keiner",
  "audit.cutwhole": "die Einträge bis %d wurden am Anfang abgeschnitten, aber der signierte Zustand bewahrt das Protokoll vollständig auf",
  "audit.cutchanged": "der letzte am Anfang abgeschnittene Eintrag, %d, ist nicht der, den Sie gesehen haben",
- "audit.cutpasses": "die Einträge bis %d wurden am Anfang abgeschnitten, über Eintrag %d hinaus, der hier am %s gesehen wurde, vor weniger als dem signierten Zeitraum von %d Tagen"
+ "audit.cutpasses": "die Einträge bis %d wurden am Anfang abgeschnitten, über Eintrag %d hinaus, der hier am %s gesehen wurde, vor weniger als dem signierten Zeitraum von %d Tagen",
+ "audit.cutnewest": "es wurde bis Eintrag %d abgeschnitten, seinem neuesten, den ein Schnitt nie nimmt",
+ "status.auditcut": "  Prüfprotokoll: Eintrag %s, %d neu seit Ihrem letzten Aufruf, die Historie ab Eintrag %d verkettet (sein Anfang wurde abgeschnitten)",
+ "audit.nowcut": "Das Protokoll des Servers wurde bis Eintrag %d abgeschnitten; sein jetzt neuester Eintrag, die Historie ab dort verkettet: %s"
 }

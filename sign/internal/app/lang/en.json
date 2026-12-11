@@ -282,5 +282,8 @@
  "audit.badanchor": "its anchor (the last entry cut off its start) isn't one",
  "audit.cutwhole": "entries up to %d were cut off its start, but the state you signed keeps the log whole",
  "audit.cutchanged": "the last entry cut off its start, %d, is not the one you saw",
- "audit.cutpasses": "entries up to %d were cut off its start, past entry %d seen here on %s, less than the signed period of %d days ago"
+ "audit.cutpasses": "entries up to %d were cut off its start, past entry %d seen here on %s, less than the signed period of %d days ago",
+ "audit.cutnewest": "it was cut up to entry %d, its newest, which a cut never takes",
+ "status.auditcut": "  audit log: entry %s, %d new since you looked, the history linked from entry %d (its start was cut)",
+ "audit.nowcut": "The server's log was cut up to entry %d; its newest entry now, the history linked from there: %s"
 }

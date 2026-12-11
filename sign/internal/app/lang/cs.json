@@ -280,7 +280,10 @@
  "wireguard.why.cloned": "stejný klíč podepisuje i %s (kopie disku jednoho počítače?): nevypisuje se žádný",
  "state.auditkeep": "Období auditního záznamu, ve dnech (0: celý; server smí odříznout starší záznamy z jeho začátku): %s",
  "audit.badanchor": "jeho kotva (poslední záznam odříznutý ze začátku) není platná",
- "audit.cutwhole": "záznamy po %d byly odříznuty z jeho začátku, ale podepsaný stav uchovává záznam celý",
+ "audit.cutwhole": "záznamy do %d byly odříznuty z jeho začátku, ale podepsaný stav uchovává záznam celý",
  "audit.cutchanged": "poslední záznam odříznutý ze začátku, %d, není ten, který jste viděli",
- "audit.cutpasses": "záznamy po %d byly odříznuty z jeho začátku, za záznamem %d viděným zde %s, před méně než podepsaným obdobím %d dní"
+ "audit.cutpasses": "záznamy do %d byly odříznuty z jeho začátku, za záznamem %d viděným zde %s, před méně než podepsaným obdobím %d dní",
+ "audit.cutnewest": "byl odříznut až do záznamu %d, svého nejnovějšího, který odříznutí nikdy nebere",
+ "status.auditcut": "  auditní záznam: záznam %s, nových od posledního pohledu: %d, historie navázaná od záznamu %d (jeho začátek byl odříznut)",
+ "audit.nowcut": "Záznam na serveru byl odříznut do záznamu %d; jeho nejnovější záznam teď, historie navázaná odtud: %s"
 }

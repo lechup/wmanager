@@ -246,7 +246,8 @@ type Company struct {
 	// 30): a server that no longer shows it withholds it.
 	Marks map[string]verify.Signed `json:"marks,omitzero"`
 
-	accepted map[string]bool // heads accepted anew in this run: they replace the one kept
+	accepted map[string]bool      // heads accepted anew in this run: they replace the one kept
+	forgot   map[string]time.Time // the heads seen before these times are forgotten (SeeAudit), in the file too
 }
 
 // AddedFile is a file added here: its name on this computer, its size, and when it was signed in a state.
@@ -262,6 +263,9 @@ type AuditHead struct {
 	Seq  int64     `json:"seq"`
 	Hash [32]byte  `json:"hash"`
 	At   time.Time `json:"at,omitzero"`
+	// Replaced: of a history replaced since by audit accept (in AuditSeen): its time still bounds a cut (the entries
+	// numbered after it were added after it was seen, in either history), its hash no longer counts
+	Replaced bool `json:"replaced,omitzero"`
 }
 
 // SeeAudit keeps head, seen now as a server's newest entry, as the newest seen and among those seen within the
@@ -288,6 +292,10 @@ func (c *Company) SeeAudit(server string, head AuditHead, anchor *AuditHead, kee
 		seen = append(seen, head)
 	}
 	c.AuditSeen[server] = forget(seen, head.At, keepDays)
+	if c.forgot == nil {
+		c.forgot = map[string]time.Time{}
+	}
+	c.forgot[server] = since(head.At, keepDays)
 }
 
 // MinKeep is the shortest period of an audit log, in days (verify.MinAuditKeep).
@@ -301,8 +309,14 @@ func sameDay(a, b time.Time) bool {
 
 // forget drops the heads seen more than the period of keepDays and a day before now.
 func forget(seen []AuditHead, now time.Time, keepDays int) []AuditHead {
-	since := now.Add(-time.Duration(max(keepDays, MinKeep)+1) * 24 * time.Hour)
-	return slices.DeleteFunc(seen, func(h AuditHead) bool { return h.At.Before(since) })
+	from := since(now, keepDays)
+	return slices.DeleteFunc(seen, func(h AuditHead) bool { return h.At.Before(from) })
+}
+
+// since is the time before which a head seen no longer bounds a cut: the period of keepDays (MinKeep at least) and a
+// day before now.
+func since(now time.Time, keepDays int) time.Time {
+	return now.Add(-time.Duration(max(keepDays, MinKeep)+1) * 24 * time.Hour)
 }
 
 // mergeSeen is the heads seen of two copies of a company, oldest first, the first of each day.
@@ -334,7 +348,8 @@ func cmpInt(a, b int64) int {
 }
 
 // AcceptAudit replaces the head kept for a server with another, and the anchor with the log's now (nil: not cut), as
-// the administrator decides (e.g. after the server was moved or restored).
+// the administrator decides (e.g. after the server was moved or restored). The heads seen before stay, as of the
+// history replaced: when they were seen still bounds a cut.
 func (c *Company) AcceptAudit(server string, head AuditHead, anchor *AuditHead) {
 	if c.Audits == nil {
 		c.Audits = map[string]AuditHead{}
@@ -342,12 +357,18 @@ func (c *Company) AcceptAudit(server string, head AuditHead, anchor *AuditHead) 
 	if c.accepted == nil {
 		c.accepted = map[string]bool{}
 	}
-	c.Audits[server], c.accepted[server] = head, true
-	// The heads seen before were of the history replaced
 	if c.AuditSeen == nil {
 		c.AuditSeen = map[string][]AuditHead{}
 	}
-	c.AuditSeen[server] = []AuditHead{head}
+	old := slices.Clone(c.AuditSeen[server])
+	if was, ok := c.Audits[server]; ok {
+		old = append(old, was)
+	}
+	for i := range old {
+		old[i].Replaced = true
+	}
+	c.Audits[server], c.accepted[server] = head, true
+	c.AuditSeen[server] = append(old, head)
 	if c.AuditAnchors == nil {
 		c.AuditAnchors = map[string]AuditHead{}
 	}
@@ -537,6 +558,10 @@ func (h *Home) SetCompany(c *Company, ch *verify.Chain) error {
 			if !c.accepted[srv] {
 				seen[srv] = mergeSeen(was, seen[srv])
 			}
+		}
+		// What this run forgot, the other copy doesn't bring back
+		for srv, from := range c.forgot {
+			seen[srv] = slices.DeleteFunc(slices.Clone(seen[srv]), func(h AuditHead) bool { return h.At.Before(from) })
 		}
 		for srv, oa := range old.AuditAnchors {
 			if na, ok := anchors[srv]; !c.accepted[srv] && (!ok || na.Seq < oa.Seq) {

@@ -282,5 +282,8 @@
  "audit.badanchor": "su ancla (la última entrada cortada de su inicio) no es válida",
  "audit.cutwhole": "las entradas hasta la %d se cortaron de su inicio, pero el estado firmado conserva el registro completo",
  "audit.cutchanged": "la última entrada cortada de su inicio, la %d, no es la que vio",
- "audit.cutpasses": "las entradas hasta la %d se cortaron de su inicio, más allá de la entrada %d vista aquí el %s, hace menos del período firmado de %d días"
+ "audit.cutpasses": "las entradas hasta la %d se cortaron de su inicio, más allá de la entrada %d vista aquí el %s, hace menos del período firmado de %d días",
+ "audit.cutnewest": "se cortó hasta la entrada %d, la más reciente, que un corte nunca toma",
+ "status.auditcut": "  registro de auditoría: entrada %s, %d nuevas desde la última vez que miró, el historial enlazado desde la entrada %d (su inicio se cortó)",
+ "audit.nowcut": "El registro del servidor se cortó hasta la entrada %d; su entrada más reciente ahora, con el historial enlazado desde ahí: %s"
 }
