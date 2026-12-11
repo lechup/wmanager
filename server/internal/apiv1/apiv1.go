@@ -1,7 +1,8 @@
 // Package apiv1 is the API a company's tokens use (v1.3, requirement 22; docs/api.md): JSON under /api/v1/, each
 // request with a token of the panel's page "API tokens" (Authorization: Bearer wmapi_...). A token reads what its
 // rights and units allow, as the database lets it (store.Who.Token: only the tables it may read let it in), at most
-// RatePerMinute requests a minute. Its reads are counted, not logged one by one.
+// RatePerMinute requests a minute; it starts the actions it names and changes the records (writes.go), each change in
+// the audit log as the token's. Its requests are counted, its reads not logged one by one.
 package apiv1
 
 import (
@@ -97,6 +98,17 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"employees", a.authed(apitokens.RightRecords, true, a.employees))
 	mux.HandleFunc("GET "+Prefix+"sites", a.authed(apitokens.RightRecords, true, a.sites))
 	mux.HandleFunc("GET "+Prefix+"actions", a.authed(apitokens.RightActions, false, a.actions))
+	// The writes (22b)
+	mux.HandleFunc("POST "+Prefix+"actions/{action}/start", a.authed(apitokens.RightActions, false, a.startAction))
+	mux.HandleFunc("POST "+Prefix+"records", a.authed(apitokens.RightRecords, false, a.saveRecord))
+	mux.HandleFunc("PUT "+Prefix+"records/{id}", a.authed(apitokens.RightRecords, false, a.saveRecord))
+	mux.HandleFunc("DELETE "+Prefix+"records/{id}", a.authed(apitokens.RightRecords, false, a.removeRecord))
+	mux.HandleFunc("POST "+Prefix+"employees", a.authed(apitokens.RightRecords, true, a.saveEmployee))
+	mux.HandleFunc("PUT "+Prefix+"employees/{id}", a.authed(apitokens.RightRecords, true, a.saveEmployee))
+	mux.HandleFunc("DELETE "+Prefix+"employees/{id}", a.authed(apitokens.RightRecords, true, a.removeEmployee))
+	mux.HandleFunc("POST "+Prefix+"sites", a.authed(apitokens.RightRecords, true, a.saveSite))
+	mux.HandleFunc("PUT "+Prefix+"sites/{id}", a.authed(apitokens.RightRecords, true, a.saveSite))
+	mux.HandleFunc("DELETE "+Prefix+"sites/{id}", a.authed(apitokens.RightRecords, true, a.removeSite))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if _, pattern := mux.Handler(r); pattern == "" {

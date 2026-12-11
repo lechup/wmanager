@@ -207,7 +207,63 @@ func role(ctx context.Context, tx pgx.Tx, accountID, companyID string, admin boo
 }
 
 func entry(ctx context.Context, tx pgx.Tx, accountID, companyID, action string, details map[string]any) error {
-	_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, action, details)
+	return Actor{Account: accountID}.entry(ctx, tx, companyID, action, details)
+}
+
+// ErrNotYours is a record of a computer outside an API token's units, or without one for a token without all units.
+var ErrNotYours = errors.New("records: a computer outside the token's units")
+
+// Actor is who changes the records: one of the company's administrators (Account), or an API token (Token; v1.3,
+// requirement 22), whose right the API checked; its units decide which records it changes, and the employees and the
+// sites need all of them.
+type Actor struct {
+	Account string
+	Token   *TokenActor
+}
+
+// TokenActor is an API token as the records see it: its id, name and who made it (for the audit log), and its units.
+type TokenActor struct {
+	ID, Name, MadeBy string
+	All              bool                       // all units
+	May              func(computer string) bool // a computer of its units
+}
+
+// check checks the actor may change the company's records (all: the employees, the sites, any record).
+func (a Actor) check(ctx context.Context, tx pgx.Tx, companyID string, all bool) error {
+	if a.Token == nil {
+		_, err := role(ctx, tx, a.Account, companyID, true)
+		return err
+	}
+	if all && !a.Token.All {
+		return ErrNotYours
+	}
+	return nil
+}
+
+// mayComputer says whether the actor changes a record of the computer ("": equipment not enrolled, all units only).
+func (a Actor) mayComputer(computer string) bool {
+	if a.Token == nil || a.Token.All {
+		return true
+	}
+	return computer != "" && a.Token.May != nil && a.Token.May(computer)
+}
+
+// setBy is the account a change is set by ("" for a token: the audit log names it).
+func (a Actor) setBy() string {
+	if a.Token != nil {
+		return ""
+	}
+	return a.Account
+}
+
+// entry adds the change to the company's audit log: a token's with its name and who made it.
+func (a Actor) entry(ctx context.Context, tx pgx.Tx, companyID, action string, details map[string]any) error {
+	actor := "account:" + a.Account
+	if a.Token != nil {
+		actor = "token:" + a.Token.ID
+		details["token_name"], details["token_made_by"] = a.Token.Name, a.Token.MadeBy
+	}
+	_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, actor, action, details)
 	return err
 }
 
@@ -233,11 +289,16 @@ func Sites(ctx context.Context, s *store.Store, accountID, companyID string) ([]
 
 // SaveSite adds a site (its ID "") or changes one, as one of the company's administrators asks.
 func SaveSite(ctx context.Context, s *store.Store, accountID, companyID string, site Site) (string, error) {
+	return SaveSiteBy(ctx, s, Actor{Account: accountID}, companyID, site)
+}
+
+// SaveSiteBy is SaveSite by an actor.
+func SaveSiteBy(ctx context.Context, s *store.Store, by Actor, companyID string, site Site) (string, error) {
 	if err := site.Check(); err != nil {
 		return "", err
 	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
 		var taken bool
@@ -261,18 +322,23 @@ func SaveSite(ctx context.Context, s *store.Store, accountID, companyID string, 
 		} else if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return entry(ctx, tx, accountID, companyID, "site.set", map[string]any{"site": site.ID, "name": site.Name})
+		return by.entry(ctx, tx, companyID, "site.set", map[string]any{"site": site.ID, "name": site.Name})
 	})
 	return site.ID, unique(err)
 }
 
 // RemoveSite removes a site no employee and no record names, as one of the company's administrators asks.
 func RemoveSite(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
+	return RemoveSiteBy(ctx, s, Actor{Account: accountID}, companyID, id)
+}
+
+// RemoveSiteBy is RemoveSite by an actor.
+func RemoveSiteBy(ctx context.Context, s *store.Store, by Actor, companyID, id string) error {
 	if !isUUID(id) {
 		return ErrNotFound
 	}
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
 		var used bool
@@ -290,7 +356,7 @@ func RemoveSite(ctx context.Context, s *store.Store, accountID, companyID, id st
 		} else if err != nil {
 			return err
 		}
-		return entry(ctx, tx, accountID, companyID, "site.remove", map[string]any{"site": id, "name": name})
+		return by.entry(ctx, tx, companyID, "site.remove", map[string]any{"site": id, "name": name})
 	})
 }
 
@@ -361,16 +427,32 @@ func EmployeeOf(ctx context.Context, s *store.Store, accountID, companyID, id st
 // employee's account can't be. The audit entry names the fields that changed, not their values. An employee who
 // leaves (Left set) gives the equipment they hold back.
 func SaveEmployee(ctx context.Context, s *store.Store, accountID, companyID string, e Employee, adminAccounts []string, now time.Time) (string, error) {
+	return SaveEmployeeBy(ctx, s, Actor{Account: accountID}, companyID, e, adminAccounts, now)
+}
+
+// SaveEmployeeBy is SaveEmployee by an actor.
+func SaveEmployeeBy(ctx context.Context, s *store.Store, by Actor, companyID string, e Employee, adminAccounts []string,
+	now time.Time) (string, error) {
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
-		saved, changed, err := saveEmployee(ctx, tx, accountID, companyID, e, adminAccounts, now)
+		// A token doesn't see the panel's accounts: an employee's link to one stays as it is
+		if by.Token != nil {
+			e.PanelAccount = ""
+			if e.ID != "" && isUUID(e.ID) {
+				if err := tx.QueryRow(ctx, `SELECT coalesce(panel_account::text, '') FROM employees WHERE company_id = $1 AND id = $2`,
+					companyID, e.ID).Scan(&e.PanelAccount); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+			}
+		}
+		saved, changed, err := saveEmployee(ctx, tx, by.setBy(), companyID, e, adminAccounts, now)
 		e.ID = saved.ID
 		if err != nil || changed == nil {
 			return err
 		}
-		return entry(ctx, tx, accountID, companyID, "employee.set", map[string]any{"employee": e.ID, "changed": changed})
+		return by.entry(ctx, tx, companyID, "employee.set", map[string]any{"employee": e.ID, "changed": changed})
 	})
 	return e.ID, unique(err)
 }
@@ -451,7 +533,8 @@ func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e
 		}
 	}
 	if e.Left != nil { // what they held goes back
-		if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL, set_at = $3, set_by = $4 WHERE company_id = $1 AND employee_id = $2`,
+		if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL, set_at = $3, set_by = nullif($4, '')::uuid
+		                           WHERE company_id = $1 AND employee_id = $2`,
 			companyID, e.ID, now, accountID); err != nil {
 			return e, nil, err
 		}
@@ -481,11 +564,16 @@ func employeeChanges(old, e Employee) []string {
 // RemoveEmployee removes an employee's entry, as one of the company's administrators asks: refused while wmanager's
 // account of theirs may still be on a computer (AccountMade), which leaving and then removing it ends (requirement 31).
 func RemoveEmployee(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
+	return RemoveEmployeeBy(ctx, s, Actor{Account: accountID}, companyID, id)
+}
+
+// RemoveEmployeeBy is RemoveEmployee by an actor.
+func RemoveEmployeeBy(ctx context.Context, s *store.Store, by Actor, companyID, id string) error {
 	if !isUUID(id) {
 		return ErrNotFound
 	}
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+		if err := by.check(ctx, tx, companyID, true); err != nil {
 			return err
 		}
 		var made bool
@@ -503,7 +591,7 @@ func RemoveEmployee(ctx context.Context, s *store.Store, accountID, companyID, i
 		if _, err := tx.Exec(ctx, `DELETE FROM employees WHERE company_id = $1 AND id = $2`, companyID, id); err != nil {
 			return err
 		}
-		return entry(ctx, tx, accountID, companyID, "employee.remove", map[string]any{"employee": id})
+		return by.entry(ctx, tx, companyID, "employee.remove", map[string]any{"employee": id})
 	})
 }
 
@@ -594,17 +682,39 @@ func Of(ctx context.Context, s *store.Store, accountID, companyID, id, computer 
 // computer the serial number and the model are taken from its newest inventory when it gives them. A new holder ends
 // the last one's holding and starts theirs. The audit entry names the fields that changed.
 func Save(ctx context.Context, s *store.Store, accountID, companyID string, rec Record, now time.Time) (string, error) {
+	return SaveBy(ctx, s, Actor{Account: accountID}, companyID, rec, now)
+}
+
+// SaveBy is Save by an actor: an API token's records only of its units' computers, both the record's and the one it
+// gets (one without a computer with all units only).
+func SaveBy(ctx context.Context, s *store.Store, by Actor, companyID string, rec Record, now time.Time) (string, error) {
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+		if err := by.check(ctx, tx, companyID, false); err != nil {
 			return err
 		}
-		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, now)
+		if rec.ID != "" {
+			if !isUUID(rec.ID) {
+				return ErrNotFound
+			}
+			var was string
+			err := tx.QueryRow(ctx, `SELECT coalesce(computer_id, '') FROM records WHERE company_id = $1 AND id = $2 FOR UPDATE`,
+				companyID, rec.ID).Scan(&was)
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(was) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+		}
+		if !by.mayComputer(rec.ComputerID) {
+			return ErrNotYours
+		}
+		saved, changed, err := saveRecord(ctx, tx, by.setBy(), companyID, rec, now)
 		if err != nil || changed == nil {
 			rec.ID = saved.ID
 			return err
 		}
 		rec = saved
-		return entry(ctx, tx, accountID, companyID, "record.set", map[string]any{"record": rec.ID, "computer": rec.ComputerID, "changed": changed})
+		return by.entry(ctx, tx, companyID, "record.set", map[string]any{"record": rec.ID, "computer": rec.ComputerID, "changed": changed})
 	})
 	return rec.ID, unique(err)
 }
@@ -665,7 +775,8 @@ func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO records (company_id, computer_id, serial, model, employee_id, site_id, asset_tag, purchased_on, supplier,
 			                     invoice, warranty_until, notes, set_at, set_by)
-			VALUES ($1, nullif($2, ''), $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8, $9, $10, $11, $12, $13, $14)
+			VALUES ($1, nullif($2, ''), $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8, $9, $10, $11, $12, $13,
+			        nullif($14, '')::uuid)
 			RETURNING id`,
 			companyID, rec.ComputerID, rec.Serial, rec.Model, rec.EmployeeID, rec.SiteID, rec.AssetTag, rec.Purchased,
 			rec.Supplier, rec.Invoice, rec.WarrantyUntil, rec.Notes, now, accountID).Scan(&rec.ID); err != nil {
@@ -704,7 +815,7 @@ func saveRecord(ctx context.Context, tx pgx.Tx, accountID, companyID string, rec
 		if _, err := tx.Exec(ctx, `
 			UPDATE records SET computer_id = nullif($3, ''), serial = $4, model = $5, employee_id = nullif($6, '')::uuid,
 			       site_id = nullif($7, '')::uuid, asset_tag = $8, purchased_on = $9, supplier = $10, invoice = $11,
-			       warranty_until = $12, notes = $13, set_at = $14, set_by = $15
+			       warranty_until = $12, notes = $13, set_at = $14, set_by = nullif($15, '')::uuid
 			WHERE company_id = $1 AND id = $2`,
 			companyID, rec.ID, rec.ComputerID, rec.Serial, rec.Model, rec.EmployeeID, rec.SiteID, rec.AssetTag, rec.Purchased,
 			rec.Supplier, rec.Invoice, rec.WarrantyUntil, rec.Notes, now, accountID); err != nil {
@@ -744,11 +855,24 @@ func recordChanges(old, r Record) []string {
 
 // Remove removes a record, with its holders' history, as one of the company's administrators asks.
 func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
+	return RemoveBy(ctx, s, Actor{Account: accountID}, companyID, id)
+}
+
+// RemoveBy is Remove by an actor: an API token's records only of its units' computers.
+func RemoveBy(ctx context.Context, s *store.Store, by Actor, companyID, id string) error {
 	if !isUUID(id) {
 		return ErrNotFound
 	}
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+		if err := by.check(ctx, tx, companyID, false); err != nil {
+			return err
+		}
+		var was string
+		err := tx.QueryRow(ctx, `SELECT coalesce(computer_id, '') FROM records WHERE company_id = $1 AND id = $2 FOR UPDATE`,
+			companyID, id).Scan(&was)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(was) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
 		}
 		var computer string
@@ -758,7 +882,7 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string
 		} else if err != nil {
 			return err
 		}
-		return entry(ctx, tx, accountID, companyID, "record.remove", map[string]any{"record": id, "computer": computer})
+		return by.entry(ctx, tx, companyID, "record.remove", map[string]any{"record": id, "computer": computer})
 	})
 }
 

@@ -215,10 +215,10 @@ state](state.md#editing-in-the-panel), People), with units of their own.
 ## API tokens
 
 v1.3, requirement 22. A company's administrators make tokens on its page "API tokens", for other programs to read its
-data through the API: each with its rights (`data`, `actions`, `records`), its units (all, or groups and computers, as
+data through the API, start the actions approved in advance and keep the hardware records: each with its rights (`data`, `actions`, `records`), its units (all, or groups and computers, as
 a person's above), the actions it may start, an end at most a year away and optionally the IPv4 addresses it may come
 from. A token is shown once; the server keeps its SHA-256; making and removing one is in the company's audit log
-(`token.make`, `token.remove`), and its requests are counted on the page. A request with a token reads the database as
+(`token.make`, `token.remove`), as each change it makes is (by `token:<id>`), and its requests are counted on the page. A request with a token reads the database as
 the token: only the tables a token may read let it in, by its rights, and only its company's rows, so the secrets,
 BitLocker's keys, the diagnostics, the statements, the settings, the accounts and their sign-in stay closed to it
 whatever the server's code does. The
