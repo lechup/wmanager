@@ -2,6 +2,8 @@ module github.com/lechup/wmanager
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/fxamacker/cbor/v2 v2.10.0
