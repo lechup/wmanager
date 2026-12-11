@@ -278,5 +278,9 @@
  "wireguard.why.stale": "podepsaný dne %s: starší než 7 dní; počítač ho znovu podepíše do jednoho dne od zapnutí",
  "wireguard.why.future": "podepsaný dne %s: více než 5 minut po čase tohoto počítače (nějaké hodiny jdou špatně)",
  "wireguard.why.cloned": "stejný klíč podepisuje i %s (kopie disku jednoho počítače?): nevypisuje se žádný",
- "state.auditkeep": "Období auditního záznamu, ve dnech (0: celý; server smí odříznout starší záznamy z jeho začátku): %s"
+ "state.auditkeep": "Období auditního záznamu, ve dnech (0: celý; server smí odříznout starší záznamy z jeho začátku): %s",
+ "audit.badanchor": "jeho kotva (poslední záznam odříznutý ze začátku) není platná",
+ "audit.cutwhole": "záznamy po %d byly odříznuty z jeho začátku, ale podepsaný stav uchovává záznam celý",
+ "audit.cutchanged": "poslední záznam odříznutý ze začátku, %d, není ten, který jste viděli",
+ "audit.cutpasses": "záznamy po %d byly odříznuty z jeho začátku, za záznamem %d viděným zde %s, před méně než podepsaným obdobím %d dní"
 }

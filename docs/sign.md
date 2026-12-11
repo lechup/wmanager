@@ -349,6 +349,17 @@ ends with an error. Once you know why (a server moved or restored), take the log
 wmanager-sign audit accept Acme
 ```
 
+**A log cut at its start** (v1.3, [Retention](server.md#retention)): a company's state may sign a period for its audit
+log (`audit_keep`, 730 days or more), past which the server cuts the oldest entries off, leaving an anchor (the last
+entry cut) that the log is linked from. `wmanager-sign` remembers the entries it saw within the period, the first of
+each day and the newest, each with the time it saw it by this computer's clock (older ones it forgets). A new cut is
+broken when the newest state held here keeps the log whole, when its anchor passes an entry seen here less than the
+period ago (a day's leeway for the clocks: the entries after one were added after it was seen, and a cut takes only
+entries older than the period), or when it stands on an entry seen here with another hash; otherwise the log is
+checked from the anchor on. A cut taken once isn't judged again (a period changed later doesn't make it broken), and
+the first time a log is seen here, nothing judges its cut, as nothing judges its history before. `audit accept`
+takes the anchor too. A `wmanager-sign` older than v1.3 calls a cut log broken: update it first.
+
 ## What it refuses
 
 - **A chain that doesn't start with the one it holds**, whatever id the server lists the company under. A server

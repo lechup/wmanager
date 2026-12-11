@@ -278,5 +278,9 @@
  "wireguard.why.stale": "signed %s: older than 7 days; the computer signs it again within a day once it is on",
  "wireguard.why.future": "signed %s: more than 5 minutes after this computer's time (a clock is off)",
  "wireguard.why.cloned": "the same key is signed by %s too (a copy of one computer's disk?): neither is printed",
- "state.auditkeep": "The audit log's period, in days (0: kept whole; the server may cut older entries off its start): %s"
+ "state.auditkeep": "The audit log's period, in days (0: kept whole; the server may cut older entries off its start): %s",
+ "audit.badanchor": "its anchor (the last entry cut off its start) isn't one",
+ "audit.cutwhole": "entries up to %d were cut off its start, but the state you signed keeps the log whole",
+ "audit.cutchanged": "the last entry cut off its start, %d, is not the one you saw",
+ "audit.cutpasses": "entries up to %d were cut off its start, past entry %d seen here on %s, less than the signed period of %d days ago"
 }

@@ -336,13 +336,22 @@ func (c *Client) Jobs(ctx context.Context, company string) ([]verify.Signed, err
 	return js.Jobs, err
 }
 
-// AuditAfter is the company's audit entries after seq, as the server stores them: wmanager-sign links them itself.
-func (c *Client) AuditAfter(ctx context.Context, company string, seq int64) ([][]byte, error) {
+// AuditAnchor is the last entry cut off the start of a company's audit log (v1.3, 26b), as the server says: its
+// number and hash, which the first entry after it links to.
+type AuditAnchor struct {
+	Seq  int64  `json:"seq"`
+	Hash string `json:"hash"` // hex
+}
+
+// AuditAfter is the company's audit entries after seq, as the server stores them, and its anchor when the log was
+// cut (nil otherwise): wmanager-sign links them itself.
+func (c *Client) AuditAfter(ctx context.Context, company string, seq int64) (*AuditAnchor, [][]byte, error) {
 	var a struct {
-		Entries [][]byte `json:"entries"`
+		Anchor  *AuditAnchor `json:"anchor"`
+		Entries [][]byte     `json:"entries"`
 	}
 	err := c.do(ctx, http.MethodGet, companyPath(company, "audit")+"?after="+strconv.FormatInt(seq, 10), nil, &a)
-	return a.Entries, err
+	return a.Anchor, a.Entries, err
 }
 
 // WireGuardKey is a computer's WireGuard tunnel's public key as the server passes it on: the computer's id and public

@@ -308,7 +308,9 @@ Show and sign (1-2), quit (q)?
 - **Remote sessions:** the viewer of [remote support](#remote-support) asks `wmanager-sign` to sign each session. It
   shows the computer, the person, what the session may do and how long, and signs it like any statement.
 - **The audit log:** it remembers the newest head of the company's audit log it has seen, and warns when the history
-  the server shows no longer leads to it (see [The server inside](#the-server-inside)).
+  the server shows no longer leads to it (see [The server inside](#the-server-inside)). With v1.3 it also remembers
+  the heads it saw within the log's signed period, each with its own time, and calls a cut of the log's start broken
+  when the period doesn't allow it ([wmanager-sign](sign.md#the-audit-log)).
 - **`wmanager-sign` offers no signing from a phone.** This is the price of the property above.
 
 ### People and their rights

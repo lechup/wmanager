@@ -278,5 +278,9 @@
  "wireguard.why.stale": "firmata il %s: più vecchia di 7 giorni; il computer la firma di nuovo entro un giorno una volta acceso",
  "wireguard.why.future": "firmata il %s: più di 5 minuti dopo l'ora di questo computer (un orologio è sbagliato)",
  "wireguard.why.cloned": "la stessa chiave è firmata anche da %s (una copia del disco di un computer?): nessuna viene stampata",
- "state.auditkeep": "Il periodo del registro di audit, in giorni (0: per intero; il server può tagliare le voci più vecchie al suo inizio): %s"
+ "state.auditkeep": "Il periodo del registro di audit, in giorni (0: per intero; il server può tagliare le voci più vecchie al suo inizio): %s",
+ "audit.badanchor": "la sua ancora (l'ultima voce tagliata all'inizio) non è valida",
+ "audit.cutwhole": "le voci fino alla %d sono state tagliate all'inizio, ma lo stato firmato conserva il registro per intero",
+ "audit.cutchanged": "l'ultima voce tagliata all'inizio, la %d, non è quella che hai visto",
+ "audit.cutpasses": "le voci fino alla %d sono state tagliate all'inizio, oltre la voce %d vista qui il %s, meno del periodo firmato di %d giorni fa"
 }

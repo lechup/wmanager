@@ -193,3 +193,54 @@ func TestStatesOnlyMoveForward(t *testing.T) {
 		}
 	}
 }
+
+// The audit log's entries seen (v1.3, 26b): the newest each time, the first of each day kept within the period and a
+// day, the anchor only moving forward; two copies of a company keep the entries of both; an accepted log starts anew.
+func TestAuditSeen(t *testing.T) {
+	h := &Home{Dir: t.TempDir()}
+	all := lists(t, 1)
+	ch, _ := verify.VerifyChain(verify.Fingerprint(all[0].Hash()), all)
+	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	c := &Company{Name: "Acme"}
+	at := func(seq int64, t time.Time) AuditHead { return AuditHead{Seq: seq, Hash: [32]byte{byte(seq)}, At: t} }
+	c.SeeAudit(server, at(5, day), nil, 730)
+	c.SeeAudit(server, at(7, day.Add(3*time.Hour)), nil, 730) // the same day: only the newest moves
+	c.SeeAudit(server, at(9, day.AddDate(0, 0, 1)), nil, 730)
+	if got := c.AuditSeen[server]; len(got) != 2 || got[0].Seq != 5 || got[1].Seq != 9 || c.Audits[server].Seq != 9 {
+		t.Fatalf("seen: %+v, newest %+v", got, c.Audits[server])
+	}
+	// A year later the first is still within the period; 733 days later the first two are forgotten
+	c.SeeAudit(server, at(20, day.AddDate(1, 0, 0)), &AuditHead{Seq: 3}, 730)
+	if got := c.AuditSeen[server]; len(got) != 3 || c.AuditAnchors[server].Seq != 3 {
+		t.Fatalf("a year later: %+v %+v", got, c.AuditAnchors)
+	}
+	c.SeeAudit(server, at(30, day.AddDate(0, 0, 733)), &AuditHead{Seq: 2}, 730)
+	if got := c.AuditSeen[server]; len(got) != 2 || got[0].Seq != 20 || c.AuditAnchors[server].Seq != 3 {
+		t.Fatalf("733 days later: %+v %+v", got, c.AuditAnchors)
+	}
+	if err := h.SetCompany(c, ch); err != nil {
+		t.Fatal(err)
+	}
+	// Another copy, which saw an entry on another day: both kept
+	other := &Company{}
+	other.SeeAudit(server, at(25, day.AddDate(0, 0, 500)), nil, 730)
+	if err := h.SetCompany(other, ch); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := h.Company(ch.CompanyID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got.AuditSeen[server]; len(s) != 3 || s[0].Seq != 20 || s[1].Seq != 25 || s[2].Seq != 30 || got.Audits[server].Seq != 30 ||
+		got.AuditAnchors[server].Seq != 3 {
+		t.Fatalf("merged: %+v %+v %+v", s, got.Audits, got.AuditAnchors)
+	}
+	// Accepted anew: the entries and the anchor of before go
+	got.AcceptAudit(server, at(2, day.AddDate(0, 0, 734)), nil)
+	if err := h.SetCompany(got, ch); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ = h.Company(ch.CompanyID()); len(got.AuditSeen[server]) != 1 || got.Audits[server].Seq != 2 || len(got.AuditAnchors) != 0 {
+		t.Fatalf("accepted: %+v %+v %+v", got.AuditSeen, got.Audits, got.AuditAnchors)
+	}
+}

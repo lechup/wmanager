@@ -3,12 +3,19 @@ package app
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lechup/wmanager/sign/internal/api"
+	"github.com/lechup/wmanager/verify"
 )
 
 var auditRe = regexp.MustCompile(`audit log: entry (\d+):([0-9a-f]{64}), (\d+) new`)
@@ -122,4 +129,119 @@ func TestAuditLongLog(t *testing.T) {
 	if seq != 2500 || fresh != 2500 || hash != hex.EncodeToString(prev[:]) {
 		t.Fatalf("a long log: %d, %d new, %s", seq, fresh, hash)
 	}
+}
+
+// shiftAudit moves the times the person saw the audit log's entries by d, as if seen then.
+func shiftAudit(t *testing.T, p *person, d time.Duration) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(p.home.Dir, "companies", "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("the company's file: %v %v", files, err)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	shift := func(h any) {
+		m := h.(map[string]any)
+		at, err := time.Parse(time.RFC3339Nano, m["at"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m["at"] = at.Add(d).Format(time.RFC3339Nano)
+	}
+	for _, h := range c["audits"].(map[string]any) {
+		shift(h)
+	}
+	for _, hs := range c["audit_seen"].(map[string]any) {
+		for _, h := range hs.([]any) {
+			shift(h)
+		}
+	}
+	if raw, err = json.Marshal(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files[0], raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A log cut at its start (v1.3, 26b) is linked from its anchor; a cut is judged by the period the newest state signs
+// and the entries seen within it, each by when it was seen: none passing one seen less than the period ago, none of a
+// log kept whole, none standing on an entry with another hash. A cut taken once isn't judged again; the first time a
+// log is seen, nothing judges its cut.
+func TestAuditCut(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}}
+	d := draft([]verify.Computer{office3}, map[string]string{})
+	d["audit_keep"] = 730
+	srv.Draft(w.anna.account, acme, "state", d)
+	w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	seen, _, _ := auditOf(t, w.anna.must("", ""))
+	srv.AuditEntries(acme, 5)
+	newest, _, _ := auditOf(t, w.anna.must("", ""))
+
+	// Entries before the one seen, cut: fine, and linked from the anchor
+	if a := srv.CutAudit(acme, int64(seen-1), 800, 730); a != int64(seen-1) {
+		t.Fatalf("the cut: %d", a)
+	}
+	if s, fresh, _ := auditOf(t, w.anna.must("", "")); s != newest+1 || fresh != 1 { // the cut's own entry
+		t.Fatalf("after a cut before the entry seen: %d, %d new", s, fresh)
+	}
+	// Bob sees the log for the first time, cut: nothing judges it
+	auditOf(t, w.bob.must("", ""))
+
+	// A cut past the entry Anna saw today: broken
+	srv.AuditEntries(acme, 1)
+	srv.CutAudit(acme, int64(newest), 800, 730)
+	out, err := w.anna.run("", "")
+	if !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, fmt.Sprintf("entries up to %d were cut off its start, past entry %d seen here on", newest, seen)) ||
+		!strings.Contains(out, "less than the signed period of 730 days ago") {
+		t.Fatalf("a cut past an entry seen today: %v\n%s", err, out)
+	}
+	// Seen 800 days ago (the period and its leeway past): the cut is one the period allows
+	shiftAudit(t, w.anna, -800*24*time.Hour)
+	if s, _, _ := auditOf(t, w.anna.must("", "")); s != newest+3 {
+		t.Fatalf("a cut past entries seen long ago: %d", s)
+	}
+
+	// The anchor taken, with another hash: broken
+	w.anna.rewriteAnchor = func(a **api.AuditAnchor) {
+		if *a != nil {
+			(*a).Hash = strings.Repeat("0", 64)
+		}
+	}
+	if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, fmt.Sprintf("the last entry cut off its start, %d, is not the one you saw", newest)) {
+		t.Fatalf("an anchor with another hash: %v\n%s", err, out)
+	}
+	w.anna.rewriteAnchor = func(a **api.AuditAnchor) {
+		if *a != nil {
+			(*a).Hash = "zz"
+		}
+	}
+	if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, "its anchor (the last entry cut off its start) isn't one") {
+		t.Fatalf("an anchor that isn't one: %v\n%s", err, out)
+	}
+	w.anna.rewriteAnchor = nil
+
+	// The next state keeps the log whole: a new cut is broken, the one taken before isn't
+	delete(d, "audit_keep")
+	srv.Draft(w.anna.account, acme, "state", d)
+	w.anna.must("1\nyes\n", "sign", "Acme")
+	s, _, _ := auditOf(t, w.anna.must("", ""))
+	srv.AuditEntries(acme, 2)
+	srv.CutAudit(acme, int64(s), 800, 730)
+	if out, err := w.anna.run("", ""); !errors.Is(err, ErrAuditBroken) || !strings.Contains(out, fmt.Sprintf("entries up to %d were cut off its start, but the state you signed keeps the log whole", s)) {
+		t.Fatalf("a cut of a log kept whole: %v\n%s", err, out)
+	}
+	// Taken as it is now, once its administrator knows why
+	if out := w.anna.must("yes\n", "audit", "accept", "Acme"); !strings.Contains(out, "is taken as it is now") {
+		t.Fatalf("audit accept: %s", out)
+	}
+	auditOf(t, w.anna.must("", ""))
 }
