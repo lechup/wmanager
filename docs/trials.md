@@ -3,7 +3,7 @@
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 38,
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 39,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -718,6 +718,36 @@ On the first test machine (Windows 11 Pro from its clean state, Defender's real-
 - **`events.ps1` itself**, run there against another EICAR file, read the detection's 1116 and 1117 (51 seconds
   apart) as `threat` events with every field, the same `detection` in both, its bookmark past them, nothing lost.
 
+## Trial 39: the claims of Keycloak and Authentik (v1.3, before 20a)
+
+Keycloak 26.0.7 (`start-dev`) and Authentik 2024.12.3 (with its PostgreSQL and Redis) in containers, one after the
+other, 2026-12-12: a realm or a provider of their own with a confidential OIDC client, a group `wm-admins` and a user
+in it, each sign-in done as a browser does it (Keycloak's forms; Authentik's flow executor, as its interface drives
+it), the code exchanged and the ID token's claims read:
+
+| | Keycloak | Authentik |
+| --- | --- | --- |
+| groups | `groups: ["wm-admins"]` with a group mapper on the client (`full.path` off, else `/wm-admins`) | `groups: ["wm-admins"]` in its `profile` scope as it comes |
+| `amr`, a password | `[]`: empty until the browser flow's executions are given references (`pwd`, `otp`); then `["pwd"]` | `["pwd"]` |
+| `amr`, a password and a TOTP code | `["pwd", "otp"]` (with the references): no `mfa` | `["pwd", "mfa"]` |
+| `amr`, the sign-in that set the TOTP up | `["pwd"]` (Keycloak's required action doesn't count) | (set up in a flow of its own, after the sign-in) |
+| `acr` | `"1"` signed in now, `"0"` from the provider's session: not the second factor (that wants its levels mapped) | always `goauthentik.io/providers/oauth2/default` |
+| the provider's session | a new token without a sign-in, `auth_time` the old one's | the same |
+| `prompt=login` | a sign-in again, the TOTP code too, `auth_time` now | the same |
+| `max_age=0` | a sign-in again | **ignored**: a token from the session, `auth_time` 3 seconds old (honest) |
+| `email_verified` | `true` (set by its administrator) | `true`, as its default `email` mapping gives it for every user: it proves nothing |
+
+- **The panel checks `auth_time` itself**, as the design says: `prompt=login` does the forcing in both; `max_age`
+  alone isn't enough, as Authentik leaves it out, and only its honest `auth_time` shows it.
+- **An e-mail is trusted by its approved domain**, as the design says, not by `email_verified` alone: Authentik's says
+  `true` of any address its administrator typed.
+- **What proves the second factor is the connection's own list of `amr` values** (`mfa`; Keycloak's `otp`, `hwk`), not
+  `mfa` alone, and not `acr` by default: Keycloak gives no `amr` until its flow names them, so a Keycloak connection
+  without them is a provider that proves none (the panel's own second factor follows, as for Google).
+- **Groups by their names:** both give them; Keycloak's group mapper on the client, its full path off.
+- **Not run here:** Entra ID (decided 2026-12-12: taken by Microsoft's documentation, no trial) and Google Workspace
+  (its SAML attributes, before 20b).
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
@@ -732,14 +762,15 @@ On the first test machine (Windows 11 Pro from its clean state, Defender's real-
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
   computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
   is to be checked on a computer with a GPU before RustDesk's engine is dropped.
-- **v1.3 (trials 29 to 33):** the design stands, with these changes made to it: an employee's account is made in the
+- **v1.3 (trials 29 to 39):** the design stands, with these changes made to it: an employee's account is made in the
   order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
   by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
   Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). The syslog
   receivers' messages are read by rsyslog, Filebeat and, with the decoders in `docs/siem/wazuh/`, Wazuh; a refused
   client certificate is now seen after the handshake (trial 35); Splunk reads them from rsyslog's files with the
   add-on in `docs/siem/splunk/` (trial 36); OpenTelemetry's Collector and Loki read the OTLP receivers' records
-  (trial 37). Left for
-  later: the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
-  Google Workspace with the maintainer's test tenants).
+  (trial 37). SSO (trial 39): Keycloak and Authentik give their groups by name and an honest `auth_time`; the second
+  factor is a connection's own list of `amr` values (Keycloak's `otp` once its flow names it, Authentik's `mfa`); and
+  Authentik ignores `max_age`, so the panel checks `auth_time` itself. Entra ID is taken by its documentation
+  (decided 2026-12-12: no trial); Google Workspace's SAML attributes are left for 20b.
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
