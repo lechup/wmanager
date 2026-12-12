@@ -1422,5 +1422,17 @@
  "sso.approve": "Aprovar",
  "sso.done.refused": "O domínio foi recusado.",
  "sso.refuse": "Recusar",
- "sso.ownerrules": "A equipa do proprietário do servidor (%s) nesta empresa"
+ "sso.ownerrules": "A equipa do proprietário do servidor (%s) nesta empresa",
+ "signin.ssohint": "Com o SSO da sua empresa, deixe a palavra-passe vazia: o fornecedor inicia a sua sessão.",
+ "signin.passwordneeded": "Introduza a palavra-passe: nenhum SSO trata o domínio deste e-mail.",
+ "signin.sso.flow": "O início de sessão por SSO expirou ou não é deste navegador: comece de novo.",
+ "signin.sso.email": "O e-mail do fornecedor não é de um domínio desta ligação, ou não está verificado.",
+ "signin.sso.groups": "O fornecedor não deu grupos, ou omitiu alguns: pergunte ao seu administrador.",
+ "signin.sso.norole": "Os seus grupos no fornecedor não lhe dão nenhum papel aqui: pergunte ao seu administrador.",
+ "signin.sso.exists": "Já existe uma conta com este e-mail: liga-a ao SSO o seu titular, ou o proprietário do servidor.",
+ "signin.sso.notfresh": "O fornecedor não lhe pediu novo início de sessão: tente outra vez.",
+ "signin.sso.provider": "A resposta do fornecedor não confere: tente de novo, ou pergunte ao seu administrador.",
+ "signin.sso.denied": "O fornecedor recusou o início de sessão.",
+ "signin.sso.go": "Continuar para o início de sessão",
+ "error.ssoaccount": "Uma conta do SSO de uma empresa é só dessa empresa."
 }

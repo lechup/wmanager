@@ -25,13 +25,15 @@ const (
 
 // Errors.
 var (
-	ErrNotOwner  = errors.New("accounts: only the owner of the server can do that")
-	ErrExists    = errors.New("accounts: it exists already")
-	ErrBadEmail  = errors.New("accounts: not an e-mail address")
-	ErrBadName   = errors.New("accounts: a name of 1 to 100 printable characters")
-	ErrBadRole   = errors.New("accounts: the role is admin or person")
-	ErrNoAccount = errors.New("accounts: no such account")
-	ErrNoCompany = errors.New("accounts: no such company")
+	ErrNotOwner = errors.New("accounts: only the owner of the server can do that")
+	// ErrSSOAccount is an account of a company's SSO connection put into another company.
+	ErrSSOAccount = errors.New("accounts: an account of a company's SSO connection is that company's only")
+	ErrExists     = errors.New("accounts: it exists already")
+	ErrBadEmail   = errors.New("accounts: not an e-mail address")
+	ErrBadName    = errors.New("accounts: a name of 1 to 100 printable characters")
+	ErrBadRole    = errors.New("accounts: the role is admin or person")
+	ErrNoAccount  = errors.New("accounts: no such account")
+	ErrNoCompany  = errors.New("accounts: no such company")
 )
 
 // Actor is who makes a change: "system" for the server's own commands, or an account.
@@ -172,11 +174,18 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 			return err
 		}
 		var email string
-		if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id = $1`, accountID).Scan(&email); err != nil {
+		var ssoCompany *string
+		if err := tx.QueryRow(ctx, `SELECT a.email, c.company_id::text FROM accounts a LEFT JOIN sso_connections c ON c.id = a.sso_connection
+		                            WHERE a.id = $1`, accountID).Scan(&email, &ssoCompany); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoAccount
 			}
 			return err
+		}
+		// An account of a company's SSO connection is that company's only: its provider taken over opens no other
+		// (v1.3, requirement 20)
+		if ssoCompany != nil && *ssoCompany != companyID {
+			return ErrSSOAccount
 		}
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM companies WHERE id = $1)`, companyID).Scan(&exists); err != nil {
@@ -295,7 +304,7 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, email, name, is_owner, disabled, totp_secret IS NOT NULL,
-		                                   password_hash IS NULL,
+		                                   password_hash IS NULL AND NOT sso,
 		                                   (SELECT max(expires_at) FROM setup_links l WHERE l.account_id = a.id),
 		                                   coalesce(locked_until > now(), false)
 		                            FROM accounts a ORDER BY email`)
@@ -395,7 +404,7 @@ func NewLink(ctx context.Context, s *store.Store, by Actor, accountID string, no
 			return err
 		}
 		var pending bool
-		err := tx.QueryRow(ctx, `SELECT email, password_hash IS NULL FROM accounts WHERE id = $1 FOR UPDATE`, accountID).
+		err := tx.QueryRow(ctx, `SELECT email, password_hash IS NULL AND NOT sso FROM accounts WHERE id = $1 FOR UPDATE`, accountID).
 			Scan(&email, &pending)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoAccount

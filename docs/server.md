@@ -513,8 +513,8 @@ the receivers.
 
 ## SSO for the panel
 
-v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)); this part, 20a's first, is the connections: the
-sign-in through them comes next. A company's administrators set its connection on its page "SSO", the server's owner
+v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)): the connections and the sign-in through them
+(20a; SSO required, ending sessions and the passkeys' checks in an SSO session come next). A company's administrators set its connection on its page "SSO", the server's owner
 theirs (for their own team, in several companies) on "SSO" of the server's page; each an OIDC provider (Entra ID,
 Keycloak, Authentik):
 
@@ -536,6 +536,31 @@ Keycloak, Authentik):
   approves it (`sso.domain.approve`, in the server's audit log and the company's), the owner's own approved as asked;
   the owner refuses or removes any (`sso.domain.refuse`); another issuer sends a company's domains back to the owner's
   approval.
+
+**The sign-in** ([OIDC's code flow](https://openid.net/specs/openid-connect-core-1_0.html) with PKCE and a nonce):
+
+- The sign-in page takes the e-mail without a password: a domain the owner approved for a connection goes to its
+  provider (`login_hint` the e-mail), any other asks for the password; each connection has its own link too,
+  `/signin/sso/<connection's id>`. The sign-in under way is the server's (10 minutes, one-shot), bound to the browser
+  by a cookie of its own (`__Host-wmanager-sso`, SameSite=Lax: the panel's own is Strict); the way to the provider and
+  back into the panel is a page of the panel's own that goes on (its CSP refuses a form's redirect to another site).
+- The provider's answer: the code exchanged with its verifier, the ID token checked (issuer, audience, time, nonce,
+  the provider's keys), every fetch through the webhooks' client, each answer read to 1 MB at most. The e-mail is one
+  of a domain approved for this connection (refused when the provider says it isn't verified: Authentik says it is
+  of any address, so the approved domain is what counts, trial 39); the groups' claim must be there, and Entra ID's
+  overage (`_claim_names`: too many groups left out) refuses the sign-in rather than take the roles away.
+- **The account** is the connection's, found by the issuer and the provider's subject (never the e-mail alone): made
+  at its first sign-in, without a password (no setup link makes one), only when the mapping gives it a role, never
+  one of an e-mail an account has already (its owner links it: to come). An account of a company's connection is that
+  company's only (the owner can't add it to another). **Its roles are set again at each sign-in** in the companies the
+  connection covers (given, changed, taken away; a person's units and rights with them); a membership set by hand, or
+  by another connection, stays as it is; an account of SSO's left with no membership is removed.
+- **The session** names its connection and the provider's time of the sign-in, and lasts 12 hours at most (it goes
+  with its connection). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
+  else the panel's own second factor follows (a TOTP code, set up at the first sign-in, or a passkey).
+- Each sign-in is in the server's audit log and in each covered company's (`sso.signin`: the connection, the subject,
+  the e-mail, the roles given and taken, whether the account was made or removed, whether the provider proved its
+  second factor).
 
 Each change is in the company's audit log, or the server's for the owner's connection (`sso.connection.set`, its
 fields without the secret; `sso.connection.remove`; `sso.domain.ask`, `sso.domain.remove`). The tables are closed to

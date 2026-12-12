@@ -1,0 +1,461 @@
+package sso
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/oauth2"
+
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/store"
+)
+
+// The sign-in through a connection (v1.3, requirement 20a; docs/v1.3.md "20 SSO for the panel"): OIDC's code flow with
+// PKCE and a nonce, the flow kept by the server; the provider's ID token checked (its issuer, audience, time, nonce,
+// keys: go-oidc, its fetches through the guarded, limited client); the e-mail in a domain the owner approved for the
+// connection; the account the connection's, by the issuer and the provider's subject; the roles set again from the
+// groups; the provider's second factor proven by the connection's amr or acr values, else the panel's own next.
+
+// FlowLife is how long a sign-in may take at the provider.
+const FlowLife = 10 * time.Minute
+
+// FreshSkew is how far the provider's clock may be behind for a fresh sign-in's auth_time.
+const FreshSkew = time.Minute
+
+// Errors of a sign-in, each said to the person as it is.
+var (
+	ErrNoDomain       = errors.New("sso: no connection signs in this e-mail's domain")
+	ErrFlow           = errors.New("sso: the sign-in isn't one under way (ended, or another browser's)")
+	ErrProvider       = errors.New("sso: the provider's answer doesn't check")
+	ErrEmail          = errors.New("sso: the provider's e-mail isn't one in a domain this connection signs in, or it isn't verified")
+	ErrGroups         = errors.New("sso: the provider gave no groups, or left some out (too many)")
+	ErrNoRole         = errors.New("sso: the provider's groups give no role here")
+	ErrAccountExists  = errors.New("sso: an account of this e-mail exists already: it is linked by its owner, or the server's")
+	ErrNotFresh       = errors.New("sso: the provider didn't sign in afresh")
+	ErrConnectionGone = errors.New("sso: the connection changed or went during the sign-in")
+)
+
+// Started is a sign-in to send to the provider: its address, and the state to bind to the browser.
+type Started struct {
+	URL, State string
+}
+
+// Result is a sign-in the provider gave: the account, its connection, the provider's time of it, and whether the
+// provider proved its second factor.
+type Result struct {
+	AccountID, ConnectionID string
+	AuthTime                time.Time
+	Proven                  bool
+}
+
+// conn is a connection with its secret, for a sign-in.
+type conn struct {
+	id, company, name, issuer, clientID, secret, groupsClaim string
+	mfaAmr, mfaAcr                                           []string
+	rules                                                    []Rule
+}
+
+func loadConn(ctx context.Context, tx pgx.Tx, where string, arg any) (*conn, error) {
+	var c conn
+	var company *string
+	var mapping []byte
+	err := tx.QueryRow(ctx, `SELECT id, company_id::text, name, issuer, client_id, client_secret, groups_claim, mfa_amr, mfa_acr, mapping
+	                         FROM sso_connections `+where, arg).
+		Scan(&c.id, &company, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.mfaAmr, &c.mfaAcr, &mapping)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if company != nil {
+		c.company = *company
+	}
+	return &c, json.Unmarshal(mapping, &c.rules)
+}
+
+// emailDomain is an e-mail's domain, in lower case ("" for none).
+func emailDomain(email string) string {
+	at := strings.LastIndexByte(email, '@')
+	if at < 1 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(email[at+1:]))
+}
+
+func random() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func hashState(state string) []byte {
+	h := sha256.Sum256([]byte(state))
+	return h[:]
+}
+
+func (c *conn) oauth(p *oidc.Provider, redirect string) *oauth2.Config {
+	return &oauth2.Config{ClientID: c.clientID, ClientSecret: c.secret, Endpoint: p.Endpoint(), RedirectURL: redirect,
+		Scopes: []string{oidc.ScopeOpenID, "email", "profile"}}
+}
+
+// Start starts a sign-in: through the connection whose approved domain the e-mail is in (connectionID ""), or through
+// the connection named (its own link). fresh asks the provider for a fresh sign-in (prompt=login, max_age=0), whose
+// auth_time Finish checks. ErrNoDomain when no connection signs the e-mail in.
+func Start(ctx context.Context, s *store.Store, client *http.Client, email, connectionID, redirect string, fresh bool, now time.Time) (Started, error) {
+	var c *conn
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var err error
+		if connectionID != "" {
+			c, err = loadConn(ctx, tx, `WHERE id::text = $1`, connectionID)
+		} else {
+			c, err = loadConn(ctx, tx, `WHERE id = (SELECT connection_id FROM sso_domains WHERE domain = $1 AND approved_at IS NOT NULL)`,
+				emailDomain(email))
+		}
+		return err
+	})
+	if err != nil {
+		return Started{}, err
+	}
+	if c == nil {
+		return Started{}, ErrNoDomain
+	}
+	p, err := Discover(ctx, client, c.issuer)
+	if err != nil {
+		return Started{}, errors.Join(ErrProvider, err)
+	}
+	state, nonce, verifier := random(), random(), oauth2.GenerateVerifier()
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The flows past their time go as new ones come
+		if _, err := tx.Exec(ctx, `DELETE FROM sso_flows WHERE expires_at < $1`, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sso_flows (state_hash, connection_id, issuer, nonce, verifier, fresh, created_at, expires_at)
+		                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, hashState(state), c.id, c.issuer, nonce, verifier, fresh, now, now.Add(FlowLife))
+		return err
+	})
+	if err != nil {
+		return Started{}, err
+	}
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if email != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("login_hint", email))
+	}
+	if fresh {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"), oauth2.SetAuthURLParam("max_age", "0"))
+	}
+	return Started{URL: c.oauth(p, redirect).AuthCodeURL(state, opts...), State: state}, nil
+}
+
+// Cancel ends a sign-in under way the provider refused (the person cancelled): its flow goes.
+func Cancel(ctx context.Context, s *store.Store, state string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM sso_flows WHERE state_hash = $1`, hashState(state))
+		return err
+	})
+}
+
+// claims are the ID token's claims a sign-in reads; the groups by the connection's claim.
+type claims struct {
+	Subject       string                    `json:"sub"`
+	Email         string                    `json:"email"`
+	EmailVerified *bool                     `json:"email_verified"`
+	Name          string                    `json:"name"`
+	AMR           []string                  `json:"amr"`
+	ACR           string                    `json:"acr"`
+	AuthTime      int64                     `json:"auth_time"`
+	ClaimNames    map[string]string         `json:"_claim_names"` // Entra ID's: the groups left out (too many)
+	HasGroups     *bool                     `json:"hasgroups"`    // Entra ID's implicit flow's: the same
+	Raw           map[string]jsontext.Value `json:"-"`
+}
+
+// groupsOf reads the connection's claim of the groups: a list of strings (one string is one group). ErrGroups when the
+// claim isn't there, or the provider says it left some out.
+func groupsOf(raw map[string]jsontext.Value, cl claims, claim string) ([]string, error) {
+	if _, over := cl.ClaimNames[claim]; over || (cl.HasGroups != nil && *cl.HasGroups) {
+		return nil, ErrGroups
+	}
+	v, ok := raw[claim]
+	if !ok {
+		return nil, ErrGroups
+	}
+	var list []string
+	if err := json.Unmarshal(v, &list); err == nil {
+		return list, nil
+	}
+	var one string
+	if err := json.Unmarshal(v, &one); err == nil {
+		return []string{one}, nil
+	}
+	return nil, ErrGroups
+}
+
+// given is a role a connection's mapping gives in a company.
+type given struct {
+	Role          string
+	Units, Rights []string
+}
+
+// roles are the roles the mapping gives an account of these groups, by company: an administrator's over a person's,
+// a person's units and rights joined; the companies the connection covers (its company, or those the owner's rules
+// name), each with its role or none.
+func (c *conn) roles(groups []string) (map[string]*given, []string) {
+	out := map[string]*given{}
+	covered := []string{}
+	for _, r := range c.rules {
+		company := c.company
+		if company == "" {
+			company = r.Company
+		}
+		if !slices.Contains(covered, company) {
+			covered = append(covered, company)
+		}
+		if !slices.Contains(groups, r.Group) {
+			continue
+		}
+		g := out[company]
+		if g == nil {
+			g = &given{Role: r.Role}
+			out[company] = g
+		}
+		if r.Role == RoleAdmin {
+			g.Role, g.Units, g.Rights = RoleAdmin, nil, nil
+		} else if g.Role == RolePerson {
+			g.Units = slices.Compact(slices.Sorted(slices.Values(append(g.Units, r.Units...))))
+			g.Rights = slices.Compact(slices.Sorted(slices.Values(append(g.Rights, r.Rights...))))
+		}
+	}
+	if c.company != "" && !slices.Contains(covered, c.company) {
+		covered = append(covered, c.company)
+	}
+	slices.Sort(covered)
+	return out, covered
+}
+
+// Finish finishes a sign-in the provider sent back: the flow of the state (one-shot, in its time, its connection's
+// issuer the same); the code exchanged (PKCE); the ID token checked; the e-mail in a domain the owner approved for the
+// connection (verified, where the provider says); the groups there (none left out); the account found by the
+// connection, the issuer and the subject, or made (without a password) when the mapping gives it a role, never one of
+// an e-mail an account has already; the roles of the covered companies set again (those set by hand stay); an account
+// left with no membership removed. In the server's audit log and each covered company's (sso.signin).
+func Finish(ctx context.Context, s *store.Store, client *http.Client, state, code, redirect string, now time.Time) (Result, error) {
+	var c *conn
+	var nonce, verifier, issuer string
+	var fresh bool
+	var started time.Time
+	expired := false
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var connID string
+		var expires time.Time
+		err := tx.QueryRow(ctx, `DELETE FROM sso_flows WHERE state_hash = $1 RETURNING connection_id, issuer, nonce, verifier, fresh, created_at, expires_at`,
+			hashState(state)).Scan(&connID, &issuer, &nonce, &verifier, &fresh, &started, &expires)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrFlow
+		}
+		if err != nil {
+			return err
+		}
+		if now.After(expires) { // gone all the same (committed): one-shot
+			expired = true
+			return nil
+		}
+		c, err = loadConn(ctx, tx, `WHERE id = $1`, connID)
+		return err
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	if expired {
+		return Result{}, ErrFlow
+	}
+	if c == nil || c.issuer != issuer {
+		return Result{}, ErrConnectionGone
+	}
+	limited := Limited(client)
+	p, err := Discover(ctx, client, c.issuer)
+	if err != nil {
+		return Result{}, errors.Join(ErrProvider, err)
+	}
+	octx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, limited), 15*time.Second)
+	defer cancel()
+	tok, err := c.oauth(p, redirect).Exchange(octx, code, oauth2.VerifierOption(verifier))
+	if err != nil {
+		return Result{}, errors.Join(ErrProvider, err)
+	}
+	rawID, _ := tok.Extra("id_token").(string)
+	if rawID == "" {
+		return Result{}, ErrProvider
+	}
+	idt, err := p.Verifier(&oidc.Config{ClientID: c.clientID, Now: func() time.Time { return now }}).Verify(oidc.ClientContext(octx, limited), rawID)
+	if err != nil {
+		return Result{}, errors.Join(ErrProvider, err)
+	}
+	if idt.Nonce != nonce {
+		return Result{}, ErrProvider
+	}
+	var cl claims
+	var raw map[string]jsontext.Value
+	if err := idt.Claims(&cl); err != nil {
+		return Result{}, errors.Join(ErrProvider, err)
+	}
+	if err := idt.Claims(&raw); err != nil {
+		return Result{}, errors.Join(ErrProvider, err)
+	}
+	authTime := idt.IssuedAt
+	if cl.AuthTime > 0 {
+		authTime = time.Unix(cl.AuthTime, 0)
+	}
+	// A fresh sign-in asked for: the provider's auth_time says it (Authentik leaves max_age out, trial 39)
+	if fresh && (cl.AuthTime == 0 || authTime.Before(started.Add(-FreshSkew))) {
+		return Result{}, ErrNotFresh
+	}
+	email := strings.ToLower(strings.TrimSpace(cl.Email))
+	if email == "" || (cl.EmailVerified != nil && !*cl.EmailVerified) || len(cl.Subject) == 0 || len(cl.Subject) > 255 {
+		return Result{}, ErrEmail
+	}
+	groups, err := groupsOf(raw, cl, c.groupsClaim)
+	if err != nil {
+		return Result{}, err
+	}
+	proven := slices.ContainsFunc(cl.AMR, func(v string) bool { return slices.Contains(c.mfaAmr, v) }) ||
+		(cl.ACR != "" && slices.Contains(c.mfaAcr, cl.ACR))
+	res := Result{ConnectionID: c.id, AuthTime: authTime, Proven: proven}
+	removed := false
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The e-mail's domain, approved for this very connection
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_domains WHERE domain = $1 AND connection_id = $2 AND approved_at IS NOT NULL)`,
+			emailDomain(email), c.id).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrEmail
+		}
+		// The connection, locked: one sign-in's roles at a time, and its mapping as read
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM sso_connections WHERE id = $1 FOR UPDATE`, c.id); err != nil {
+			return err
+		}
+		give, covered := c.roles(groups)
+		var accountID string
+		err := tx.QueryRow(ctx, `SELECT account_id FROM sso_identities WHERE connection_id = $1 AND issuer = $2 AND subject = $3`,
+			c.id, c.issuer, cl.Subject).Scan(&accountID)
+		made := false
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if len(give) == 0 {
+				return ErrNoRole
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE email = $1)`, email).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return ErrAccountExists
+			}
+			name := strings.TrimSpace(cl.Name)
+			if len([]rune(name)) > 100 {
+				name = string([]rune(name)[:100])
+			}
+			if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, name, sso, sso_connection) VALUES ($1, $2, true, $3) RETURNING id`,
+				email, name, c.id).Scan(&accountID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
+				c.id, c.issuer, cl.Subject, accountID, now); err != nil {
+				return err
+			}
+			made = true
+		case err != nil:
+			return err
+		}
+		res.AccountID = accountID
+		set, taken, err := setRoles(ctx, tx, accountID, c.id, give, covered)
+		if err != nil {
+			return err
+		}
+		var left int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE account_id = $1`, accountID).Scan(&left); err != nil {
+			return err
+		}
+		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
+			"given": set, "taken": taken, "provider_mfa": proven}
+		if left == 0 {
+			// An account of SSO's left with no membership goes; one made by hand stays as it was
+			d["removed"] = true
+			if _, err := tx.Exec(ctx, `DELETE FROM accounts WHERE id = $1 AND sso`, accountID); err != nil {
+				return err
+			}
+		}
+		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.signin", d); err != nil {
+			return err
+		}
+		for _, company := range covered {
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.signin", d); err != nil {
+				return err
+			}
+		}
+		removed = left == 0 // committed (the roles taken, the account gone), then refused
+		return nil
+	})
+	if err == nil && removed {
+		return Result{}, ErrNoRole
+	}
+	return res, err
+}
+
+// setRoles sets an account's roles in the companies a connection covers: given, changed, taken away; a membership
+// set by hand (or by another connection) stays as it is. It returns the roles given and taken, by company.
+func setRoles(ctx context.Context, tx pgx.Tx, accountID, connID string, give map[string]*given, covered []string) (map[string]string, []string, error) {
+	set := map[string]string{}
+	taken := []string{}
+	for _, company := range covered {
+		var role string
+		var by *string
+		err := tx.QueryRow(ctx, `SELECT role, sso_connection::text FROM memberships WHERE account_id = $1 AND company_id = $2 FOR UPDATE`,
+			accountID, company).Scan(&role, &by)
+		has := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil, err
+		}
+		if has && (by == nil || *by != connID) {
+			continue // set by hand, or by another connection: it stays
+		}
+		g := give[company]
+		if g == nil {
+			if has {
+				if _, err := tx.Exec(ctx, `DELETE FROM memberships WHERE account_id = $1 AND company_id = $2`, accountID, company); err != nil {
+					return nil, nil, err
+				}
+				taken = append(taken, company)
+			}
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role, sso_connection) VALUES ($1, $2, $3, $4)
+		                           ON CONFLICT (account_id, company_id) DO UPDATE SET role = EXCLUDED.role, sso_connection = EXCLUDED.sso_connection`,
+			accountID, company, g.Role, connID); err != nil {
+			return nil, nil, err
+		}
+		if g.Role == RolePerson {
+			if _, err := tx.Exec(ctx, `INSERT INTO member_rights (account_id, company_id, groups, computers, rights) VALUES ($1, $2, $3, '{}', $4)
+			                           ON CONFLICT (account_id, company_id) DO UPDATE SET groups = EXCLUDED.groups, computers = '{}', rights = EXCLUDED.rights`,
+				accountID, company, g.Units, g.Rights); err != nil {
+				return nil, nil, err
+			}
+		} else if _, err := tx.Exec(ctx, `DELETE FROM member_rights WHERE account_id = $1 AND company_id = $2`, accountID, company); err != nil {
+			return nil, nil, err
+		}
+		set[company] = g.Role
+	}
+	return set, taken, nil
+}

@@ -283,6 +283,15 @@ func TestTokenReads(t *testing.T) {
 				fmt.Sprintf("c%d.example", i), conn); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at)
+			                           VALUES ($1, 'https://idp.example.com', $2, $3, now())`, conn, fmt.Sprint("s", i), admin); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_flows (state_hash, connection_id, issuer, nonce, verifier, fresh, created_at, expires_at)
+			                           VALUES ($1, $2, 'https://idp.example.com', 'n', 'v', false, now(), now() + interval '10 minutes')`,
+				[]byte{byte(i)}, conn); err != nil {
+				return err
+			}
 		}
 		for i, c := range []string{acme, other} {
 			if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, c); err != nil {
@@ -364,7 +373,7 @@ func TestTokenReads(t *testing.T) {
 		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
 		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states",
 		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys", "company_events", "company_event_heads", "receivers", "sso_connections",
-		"sso_domains"}
+		"sso_domains", "sso_identities", "sso_flows"}
 	count := func(who store.Who, table string) int {
 		t.Helper()
 		var n int

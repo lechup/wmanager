@@ -1422,5 +1422,17 @@
  "sso.approve": "Approva",
  "sso.done.refused": "Il dominio è rifiutato.",
  "sso.refuse": "Rifiuta",
- "sso.ownerrules": "Il team del proprietario del server (%s) in questa azienda"
+ "sso.ownerrules": "Il team del proprietario del server (%s) in questa azienda",
+ "signin.ssohint": "Con l'SSO della tua azienda, lascia vuota la password: ti fa accedere il suo fornitore.",
+ "signin.passwordneeded": "Inserisci la password: nessun SSO gestisce il dominio di questa e-mail.",
+ "signin.sso.flow": "L'accesso tramite SSO è scaduto o non è di questo browser: ricomincia.",
+ "signin.sso.email": "L'e-mail del fornitore non è di un dominio di questa connessione, o non è verificata.",
+ "signin.sso.groups": "Il fornitore non ha dato gruppi, o ne ha omessi alcuni: chiedi al tuo amministratore.",
+ "signin.sso.norole": "I tuoi gruppi presso il fornitore non ti danno alcun ruolo qui: chiedi al tuo amministratore.",
+ "signin.sso.exists": "Esiste già un account con questa e-mail: lo collega all'SSO il suo titolare, o il proprietario del server.",
+ "signin.sso.notfresh": "Il fornitore non ti ha fatto accedere di nuovo: riprova.",
+ "signin.sso.provider": "La risposta del fornitore non torna: riprova, o chiedi al tuo amministratore.",
+ "signin.sso.denied": "Il fornitore ha rifiutato l'accesso.",
+ "signin.sso.go": "Continua all'accesso",
+ "error.ssoaccount": "Un account dell'SSO di un'azienda appartiene solo a quell'azienda."
 }

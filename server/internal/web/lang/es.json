@@ -1422,5 +1422,17 @@
  "sso.approve": "Aprobar",
  "sso.done.refused": "El dominio se ha rechazado.",
  "sso.refuse": "Rechazar",
- "sso.ownerrules": "El equipo del propietario del servidor (%s) en esta empresa"
+ "sso.ownerrules": "El equipo del propietario del servidor (%s) en esta empresa",
+ "signin.ssohint": "Con el SSO de su empresa, deje la contraseña vacía: su proveedor le inicia la sesión.",
+ "signin.passwordneeded": "Escriba su contraseña: ningún SSO gestiona el dominio de este correo.",
+ "signin.sso.flow": "El inicio de sesión por SSO caducó o no es de este navegador: empiece de nuevo.",
+ "signin.sso.email": "El correo del proveedor no es de un dominio de esta conexión, o no está verificado.",
+ "signin.sso.groups": "El proveedor no dio grupos, o dejó fuera algunos: pregunte a su administrador.",
+ "signin.sso.norole": "Sus grupos en el proveedor no le dan ningún rol aquí: pregunte a su administrador.",
+ "signin.sso.exists": "Ya existe una cuenta con este correo: la vincula al SSO su titular, o el propietario del servidor.",
+ "signin.sso.notfresh": "El proveedor no le pidió iniciar sesión de nuevo: inténtelo otra vez.",
+ "signin.sso.provider": "La respuesta del proveedor no cuadra: inténtelo de nuevo, o pregunte a su administrador.",
+ "signin.sso.denied": "El proveedor rechazó el inicio de sesión.",
+ "signin.sso.go": "Continuar al inicio de sesión",
+ "error.ssoaccount": "Una cuenta del SSO de una empresa es solo de esa empresa."
 }

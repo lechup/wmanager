@@ -1422,5 +1422,17 @@
  "sso.approve": "Approuver",
  "sso.done.refused": "Le domaine est refusé.",
  "sso.refuse": "Refuser",
- "sso.ownerrules": "L'équipe du propriétaire du serveur (%s) dans cette entreprise"
+ "sso.ownerrules": "L'équipe du propriétaire du serveur (%s) dans cette entreprise",
+ "signin.ssohint": "Avec le SSO de votre entreprise, laissez le mot de passe vide : son fournisseur vous connecte.",
+ "signin.passwordneeded": "Entrez votre mot de passe : aucun SSO ne connecte le domaine de cet e-mail.",
+ "signin.sso.flow": "La connexion par SSO a expiré ou n'est pas de ce navigateur : recommencez.",
+ "signin.sso.email": "L'e-mail du fournisseur n'est pas d'un domaine de cette connexion, ou il n'est pas vérifié.",
+ "signin.sso.groups": "Le fournisseur n'a donné aucun groupe, ou en a omis : demandez à votre administrateur.",
+ "signin.sso.norole": "Vos groupes chez le fournisseur ne vous donnent aucun rôle ici : demandez à votre administrateur.",
+ "signin.sso.exists": "Un compte de cet e-mail existe déjà : son titulaire le lie au SSO, ou le propriétaire du serveur.",
+ "signin.sso.notfresh": "Le fournisseur ne vous a pas fait vous reconnecter : réessayez.",
+ "signin.sso.provider": "La réponse du fournisseur ne se vérifie pas : réessayez, ou demandez à votre administrateur.",
+ "signin.sso.denied": "Le fournisseur a refusé la connexion.",
+ "signin.sso.go": "Continuer vers la connexion",
+ "error.ssoaccount": "Un compte du SSO d'une entreprise n'appartient qu'à cette entreprise."
 }

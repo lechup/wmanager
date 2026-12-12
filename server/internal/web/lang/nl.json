@@ -1422,5 +1422,17 @@
  "sso.approve": "Goedkeuren",
  "sso.done.refused": "Het domein is geweigerd.",
  "sso.refuse": "Weigeren",
- "sso.ownerrules": "Het team van de eigenaar van de server (%s) in dit bedrijf"
+ "sso.ownerrules": "Het team van de eigenaar van de server (%s) in dit bedrijf",
+ "signin.ssohint": "Met de SSO van uw bedrijf laat u het wachtwoord leeg: de provider meldt u aan.",
+ "signin.passwordneeded": "Voer uw wachtwoord in: geen SSO meldt het domein van dit e-mailadres aan.",
+ "signin.sso.flow": "De aanmelding via SSO is verlopen of niet van deze browser: begin opnieuw.",
+ "signin.sso.email": "Het e-mailadres van de provider hoort niet bij een domein van deze verbinding, of het is niet geverifieerd.",
+ "signin.sso.groups": "De provider gaf geen groepen, of liet er weg: vraag het uw beheerder.",
+ "signin.sso.norole": "Uw groepen bij de provider geven u hier geen rol: vraag het uw beheerder.",
+ "signin.sso.exists": "Er bestaat al een account met dit e-mailadres: de eigenaar koppelt het aan SSO, of de eigenaar van de server.",
+ "signin.sso.notfresh": "De provider liet u niet opnieuw aanmelden: probeer het nog eens.",
+ "signin.sso.provider": "Het antwoord van de provider klopt niet: probeer het opnieuw, of vraag het uw beheerder.",
+ "signin.sso.denied": "De provider weigerde de aanmelding.",
+ "signin.sso.go": "Verder naar de aanmelding",
+ "error.ssoaccount": "Een account van de SSO van een bedrijf hoort alleen bij dat bedrijf."
 }

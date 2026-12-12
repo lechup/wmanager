@@ -1422,5 +1422,17 @@
  "sso.approve": "Aprobă",
  "sso.done.refused": "Domeniul a fost refuzat.",
  "sso.refuse": "Refuză",
- "sso.ownerrules": "Echipa proprietarului serverului (%s) în această firmă"
+ "sso.ownerrules": "Echipa proprietarului serverului (%s) în această firmă",
+ "signin.ssohint": "Cu SSO-ul firmei, lăsați parola goală: furnizorul ei vă autentifică.",
+ "signin.passwordneeded": "Introduceți parola: niciun SSO nu autentifică domeniul acestui e-mail.",
+ "signin.sso.flow": "Autentificarea prin SSO a expirat sau nu este din acest browser: începeți din nou.",
+ "signin.sso.email": "E-mailul furnizorului nu este dintr-un domeniu al acestei conexiuni, sau nu este verificat.",
+ "signin.sso.groups": "Furnizorul nu a dat grupuri, sau a omis unele: întrebați administratorul.",
+ "signin.sso.norole": "Grupurile dvs. la furnizor nu vă dau niciun rol aici: întrebați administratorul.",
+ "signin.sso.exists": "Există deja un cont cu acest e-mail: îl leagă de SSO titularul său, sau proprietarul serverului.",
+ "signin.sso.notfresh": "Furnizorul nu v-a cerut să vă autentificați din nou: încercați încă o dată.",
+ "signin.sso.provider": "Răspunsul furnizorului nu se verifică: încercați din nou, sau întrebați administratorul.",
+ "signin.sso.denied": "Furnizorul a refuzat autentificarea.",
+ "signin.sso.go": "Continuați la autentificare",
+ "error.ssoaccount": "Un cont din SSO-ul unei firme aparține doar acelei firme."
 }

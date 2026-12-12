@@ -33,7 +33,8 @@ func CreateSetupLink(ctx context.Context, tx pgx.Tx, accountID string, now time.
 
 func (s *Service) setupAccount(ctx context.Context, tx pgx.Tx, token string, lock bool) (id, email string, err error) {
 	q := `SELECT a.id, a.email FROM setup_links l JOIN accounts a ON a.id = l.account_id
-	      WHERE l.token_hash = $1 AND l.expires_at > $2 AND NOT a.disabled AND a.password_hash IS NULL`
+	      WHERE l.token_hash = $1 AND l.expires_at > $2 AND NOT a.disabled AND a.password_hash IS NULL
+	        AND NOT a.sso`
 	if lock {
 		q += ` FOR UPDATE OF a` // the account row serializes two uses of one link
 	}
