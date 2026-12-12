@@ -1376,9 +1376,9 @@
  "sso.bad.name": "The name is 1 to 100 characters.",
  "sso.bad.issuer": "The issuer is an https:// address, without a query.",
  "sso.bad.client_id": "The client's id is 1 to 300 characters.",
- "sso.bad.client_secret": "The client's secret is needed the first time (it is kept, never shown).",
+ "sso.bad.client_secret": "The client's secret is needed the first time, and again when the issuer or the client changes (it is kept, never shown); one line of at most 2000 characters.",
  "sso.bad.groups_claim": "The groups' claim is one word.",
- "sso.bad.mfa": "At most 10 values each, one line each.",
+ "sso.bad.mfa": "At most 10 values of each kind, comma-separated.",
  "sso.bad.mapping": "A rule names a group and a role (an administrator has no units or rights); the owner's name a company; at most 50.",
  "sso.bad.domain": "The domain is a host name, e.g. acme.example.",
  "sso.bad.discovery": "The issuer's discovery couldn't be read:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "acr values that prove it",
  "sso.mfahelp": "Comma-separated: e.g. mfa (Entra ID, Authentik), otp (Keycloak, once its flow names it). A sign-in without one of them is followed by the panel's own second factor.",
  "sso.mapping": "Mapping",
- "sso.mappinghelp": "Each group (or role) of the provider to a role here: an administrator, or a person with rights in units (the state's groups, comma-separated; none: all). The roles are set again at each sign-in.",
+ "sso.mappinghelp": "Each group (or role) of the provider to a role here: an administrator, or a person with rights in units (the state's groups, comma-separated: at least one unit and one right). The roles are set again at each sign-in.",
  "sso.group": "Group",
  "sso.company": "Company",
  "sso.role": "Role",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Ask for the domain",
  "sso.alldomains": "All the connections' domains",
  "sso.asked": "asked",
- "sso.approve": "Approve"
+ "sso.approve": "Approve",
+ "sso.done.refused": "The domain is refused.",
+ "sso.refuse": "Refuse",
+ "sso.ownerrules": "The server owner's team (%s) in this company"
 }

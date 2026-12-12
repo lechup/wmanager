@@ -35,8 +35,14 @@ type SSOPage struct {
 	Callback   string // the redirect URI to give the provider ("" without the server's public address)
 	Bad        string // the field refused
 	Why        string // why the issuer's discovery couldn't be read
-	Done       string // what was just done: saved, removed, asked, domainremoved, approved
+	Done       string // what was just done: one of ssoDone
+	// OwnerName and OwnerRules are the owner's connection's rules for this company (a company's page)
+	OwnerName  string
+	OwnerRules []sso.Rule
 }
+
+// ssoDone are what a page's ?done= may say (anything else says nothing).
+var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused"}
 
 // SSOForm is the connection's form, as set or as sent.
 type SSOForm struct {
@@ -86,7 +92,9 @@ func (s *Server) ssoPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	if !ok {
 		return
 	}
-	p.Done = r.URL.Query().Get("done")
+	if d := r.URL.Query().Get("done"); slices.Contains(ssoDone, d) {
+		p.Done = d
+	}
 	s.showSSO(w, r, ses, p, nil)
 }
 
@@ -98,6 +106,12 @@ func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		return
 	}
 	p.Connection, p.Domains, p.Rights = c, ds, statements.ServerRights
+	if !p.Owner {
+		if p.OwnerName, p.OwnerRules, err = sso.OwnerRules(r.Context(), s.Store, ses.AccountID, p.Company.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	if p.Owner {
 		if p.All, err = sso.AllDomains(r.Context(), s.Store, ses.AccountID); err != nil {
 			s.internal(w, r, err)
@@ -240,6 +254,15 @@ func (s *Server) ssoApprove(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		return
 	}
 	http.Redirect(w, r, "/admin/sso?done=approved", http.StatusSeeOther)
+}
+
+// ssoRefuse removes any connection's domain, for the owner.
+func (s *Server) ssoRefuse(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	if err := sso.Refuse(r.Context(), s.Store, ses.AccountID, r.PostFormValue("domain")); err != nil {
+		s.ssoError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/sso?done=refused", http.StatusSeeOther)
 }
 
 // hasRight says whether a row of the mapping gives a right (the template's checkboxes).

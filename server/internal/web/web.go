@@ -232,6 +232,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/sso/domain", s.owner(s.ssoAskDomain))
 	mux.HandleFunc("POST /admin/sso/domain/remove", s.owner(s.ssoRemoveDomain))
 	mux.HandleFunc("POST /admin/sso/approve", s.owner(s.ssoApprove))
+	mux.HandleFunc("POST /admin/sso/refuse", s.owner(s.ssoRefuse))
 	mux.HandleFunc("GET /c/{company}/records", s.full(s.recordsPage))
 	mux.HandleFunc("GET /c/{company}/records.csv", s.full(s.recordsCSV))
 	mux.HandleFunc("POST /c/{company}/records/import", s.full(s.importRecords))

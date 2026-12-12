@@ -36,6 +36,9 @@
 </form>
 {{if .Connection}}<form method="post" action="{{.Base}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "sso.remove"}}</button></form>{{end}}
 
+{{if .OwnerRules}}<h2>{{t "sso.ownerrules" .OwnerName}}</h2>
+<ul>{{range .OwnerRules}}<li><code>{{.Group}}</code> → {{t (print "sso.role." .Role)}}{{if .Units}}: {{range $i, $u := .Units}}{{if $i}}, {{end}}<code>{{$u}}</code>{{end}}; {{range $i, $r := .Rights}}{{if $i}}, {{end}}{{t (print "tokens.r." $r)}}{{end}}{{end}}</li>{{end}}</ul>{{end}}
+
 <h2>{{t "sso.domains"}}</h2>
 <p class="muted">{{if .Owner}}{{t "sso.ownerdomainshelp"}}{{else}}{{t "sso.domainshelp"}}{{end}}</p>
 {{if .Domains}}<ul>{{range .Domains}}<li><code>{{.Domain}}</code> {{if .ApprovedAt}}<span class="ok">{{t "sso.approved" (timep .ApprovedAt)}}</span>{{else}}<span class="muted">{{t "sso.waiting"}}</span>{{end}}
@@ -49,7 +52,8 @@
 {{if .All}}<table>
 <thead><tr><th>{{t "sso.domain"}}</th><th>{{t "sso.company"}}</th><th>{{t "sso.asked"}}</th><th></th></tr></thead>
 <tbody>{{range .All}}<tr><td><code>{{.Domain}}</code></td><td>{{if .CompanyName}}{{.CompanyName}}{{else}}{{t "sso.ownertitle"}}{{end}}</td><td>{{time .AskedAt}}</td>
-<td>{{if .ApprovedAt}}<span class="ok">{{t "sso.approved" (timep .ApprovedAt)}}</span>{{else}}<form method="post" action="/admin/sso/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{t "sso.approve"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+<td>{{if .ApprovedAt}}<span class="ok">{{t "sso.approved" (timep .ApprovedAt)}}</span>{{else}}<form method="post" action="/admin/sso/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{t "sso.approve"}}</button></form>{{end}}
+<form method="post" action="/admin/sso/refuse"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{if .ApprovedAt}}{{t "sso.removedomain"}}{{else}}{{t "sso.refuse"}}{{end}}</button></form></td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "sso.nodomains"}}</p>{{end}}{{end}}
 {{end}}
 {{end}}

@@ -8,6 +8,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,13 +19,13 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Errors.
@@ -167,20 +169,26 @@ func check(f Form, owner bool, companies map[string]bool) (Form, error) {
 			(owner && !companies[r.Company]) {
 			return f, &BadError{Field: "mapping"}
 		}
+		// A person's units are the state's groups, as a person's rights name them (statements.SetMemberRights): at
+		// least one, with at least one right (member_rights has no "all")
 		units := []string{}
 		for _, g := range r.Units {
 			if g = strings.TrimSpace(g); g == "" {
 				continue
 			}
-			if !printable(g, 100) {
+			if verify.CheckGroupName(g) != nil {
 				return f, &BadError{Field: "mapping"}
 			}
-			units = append(units, g)
+			if !slices.ContainsFunc(units, func(u string) bool { return strings.EqualFold(u, g) }) {
+				units = append(units, g)
+			}
 		}
-		r.Units = slices.Compact(slices.Sorted(slices.Values(units)))
+		slices.Sort(units)
+		r.Units = units
 		r.Rights = slices.Compact(slices.Sorted(slices.Values(r.Rights)))
 		if slices.ContainsFunc(r.Rights, func(x string) bool { return !slices.Contains(statements.ServerRights, x) }) ||
-			(r.Role == RoleAdmin && (len(r.Units) > 0 || len(r.Rights) > 0)) {
+			(r.Role == RoleAdmin && (len(r.Units) > 0 || len(r.Rights) > 0)) ||
+			(r.Role == RolePerson && (len(r.Units) == 0 || len(r.Rights) == 0)) {
 			return f, &BadError{Field: "mapping"}
 		}
 		rules = append(rules, r)
@@ -192,12 +200,98 @@ func check(f Form, owner bool, companies map[string]bool) (Form, error) {
 	return f, nil
 }
 
-// Discover reads an issuer's discovery (its issuer the one given, as OIDC says) through the client (safehttp.Guard:
-// public addresses only, unless the server allows private ones).
+// MaxBody is the most a provider's answer is read to: its discovery, its keys, its token's answer.
+const MaxBody = 1 << 20
+
+// ErrTooLong is a provider's answer longer than MaxBody.
+var ErrTooLong = errors.New("sso: the provider's answer is too long")
+
+// Limited is a client like c whose answers are read to MaxBody at most (one longer fails), so no provider an
+// administrator names fills the server's memory.
+func Limited(c *http.Client) *http.Client {
+	cc := *c
+	base := cc.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	cc.Transport = limitTransport{base}
+	return &cc
+}
+
+type limitTransport struct{ base http.RoundTripper }
+
+func (l limitTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if err == nil {
+		resp.Body = &limitedBody{rc: resp.Body, left: MaxBody}
+	}
+	return resp, err
+}
+
+type limitedBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.left <= 0 { // past the limit: an answer with more is too long
+		var one [1]byte
+		if n, err := b.rc.Read(one[:]); n > 0 {
+			return 0, ErrTooLong
+		} else {
+			return 0, err
+		}
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.rc.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.rc.Close() }
+
+// httpsURL says whether an endpoint the discovery names is an https:// address with a host.
+func httpsURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
+}
+
+// Discover reads an issuer's discovery through the client (safehttp.Guard: public addresses only, unless the server
+// allows private ones; its answers read to MaxBody), its issuer the one given, as OIDC says, and its endpoints
+// https://; the provider it gives keeps using that client. Its errors say no more than the answer's status.
 func Discover(ctx context.Context, client *http.Client, issuer string) (*oidc.Provider, error) {
+	c := Limited(client)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return oidc.NewProvider(oidc.ClientContext(ctx, client), issuer)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("its discovery answered %d", resp.StatusCode)
+	}
+	var pc oidc.ProviderConfig
+	if err := json.UnmarshalRead(resp.Body, &pc); err != nil {
+		if errors.Is(err, ErrTooLong) {
+			return nil, ErrTooLong
+		}
+		return nil, errors.New("its discovery isn't OIDC's JSON")
+	}
+	if pc.IssuerURL != issuer {
+		return nil, errors.New("its discovery names another issuer")
+	}
+	if !httpsURL(pc.AuthURL) || !httpsURL(pc.TokenURL) || !httpsURL(pc.JWKSURL) || (pc.UserInfoURL != "" && !httpsURL(pc.UserInfoURL)) {
+		return nil, errors.New("its discovery's endpoints aren't all https:// addresses")
+	}
+	return pc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), c)), nil
 }
 
 // Set sets a company's connection (companyID) or the owner's ("" ), for one of the company's administrators or the
@@ -244,36 +338,94 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 		if !owner {
 			company = companyID
 		}
-		var tag pgconn.CommandTag
-		var err error
-		if f.ClientSecret == "" { // the secret kept: there must be one
-			tag, err = tx.Exec(ctx, `UPDATE sso_connections SET name = $2, issuer = $3, client_id = $4, groups_claim = $5, mfa_amr = $6,
-			                                                  mfa_acr = $7, mapping = $8, set_at = $9, set_by = $10
-			                         WHERE company_id IS NOT DISTINCT FROM $1`,
-				company, f.Name, f.Issuer, f.ClientID, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
-			if err == nil && tag.RowsAffected() == 0 {
-				return &BadError{Field: "client_secret"}
-			}
+		// The connection as it is, locked: one save at a time
+		var id, issuer, clientID string
+		var oldRules []byte
+		err := tx.QueryRow(ctx, `SELECT id, issuer, client_id, mapping FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
+			Scan(&id, &issuer, &clientID, &oldRules)
+		exists := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		// The secret is given again whenever the issuer or the client changes: one kept never goes to a provider it
+		// wasn't given for
+		if f.ClientSecret == "" && (!exists || issuer != f.Issuer || clientID != f.ClientID) {
+			return &BadError{Field: "client_secret"}
+		}
+		if f.ClientSecret == "" { // the same issuer and client, its row there and locked: the secret kept
+			_, err = tx.Exec(ctx, `UPDATE sso_connections SET name = $2, groups_claim = $3, mfa_amr = $4, mfa_acr = $5, mapping = $6,
+			                                                  set_at = $7, set_by = $8 WHERE id = $1`,
+				id, f.Name, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
 		} else {
-			// The owner's (company NULL) has no unique key ON CONFLICT names: its row is changed or made by hand
-			tag, err = tx.Exec(ctx, `UPDATE sso_connections SET name = $2, issuer = $3, client_id = $4, client_secret = $5, groups_claim = $6,
-			                                                  mfa_amr = $7, mfa_acr = $8, mapping = $9, set_at = $10, set_by = $11
-			                         WHERE company_id IS NOT DISTINCT FROM $1`,
-				company, f.Name, f.Issuer, f.ClientID, f.ClientSecret, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
-			if err == nil && tag.RowsAffected() == 0 {
-				_, err = tx.Exec(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, mfa_amr, mfa_acr,
-				                                                    mapping, set_at, set_by)
-				                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-					company, f.Name, f.Issuer, f.ClientID, f.ClientSecret, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
+			conflict := `(company_id)`
+			if owner {
+				conflict = `((true)) WHERE company_id IS NULL`
 			}
+			err = tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, mfa_amr, mfa_acr,
+			                                                      mapping, set_at, set_by)
+			                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			                         ON CONFLICT `+conflict+` DO UPDATE SET name = EXCLUDED.name, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
+			                           client_secret = EXCLUDED.client_secret, groups_claim = EXCLUDED.groups_claim, mfa_amr = EXCLUDED.mfa_amr,
+			                           mfa_acr = EXCLUDED.mfa_acr, mapping = EXCLUDED.mapping, set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by
+			                         RETURNING id`,
+				company, f.Name, f.Issuer, f.ClientID, f.ClientSecret, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID).Scan(&id)
 		}
 		if err != nil {
 			return err
 		}
-		return appendAudit(ctx, tx, accountID, companyID, "sso.connection.set", map[string]any{"name": f.Name, "issuer": f.Issuer,
-			"client_id": f.ClientID, "secret_changed": f.ClientSecret != "", "groups_claim": f.GroupsClaim, "mfa_amr": f.MFAAmr,
-			"mfa_acr": f.MFAAcr, "mapping": f.Mapping})
+		d := map[string]any{"name": f.Name, "issuer": f.Issuer, "client_id": f.ClientID, "secret_changed": f.ClientSecret != "",
+			"groups_claim": f.GroupsClaim, "mfa_amr": f.MFAAmr, "mfa_acr": f.MFAAcr, "mapping": f.Mapping}
+		// Another issuer is another provider: a company's domains wait for the owner's approval again (the owner's
+		// own are theirs to approve)
+		if exists && issuer != f.Issuer && !owner {
+			tag, err := tx.Exec(ctx, `UPDATE sso_domains SET approved_at = NULL, approved_by = NULL WHERE connection_id = $1 AND approved_at IS NOT NULL`, id)
+			if err != nil {
+				return err
+			}
+			d["domains_to_approve_again"] = tag.RowsAffected()
+		}
+		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.set", d); err != nil {
+			return err
+		}
+		if !owner {
+			return nil
+		}
+		// The owner's: each company its rules name (now or before) sees its own in its audit log
+		var old []Rule
+		_ = json.Unmarshal(oldRules, &old)
+		return ownerMapping(ctx, tx, accountID, old, f.Mapping)
 	})
+}
+
+// ownerMapping appends to each company the owner's connection's rules name (before or now) its own rules, when they
+// changed (sso.owner.mapping): its administrators see who of the owner's team comes in, and how.
+func ownerMapping(ctx context.Context, tx pgx.Tx, accountID string, before, after []Rule) error {
+	of := func(rules []Rule, company string) []Rule {
+		out := []Rule{}
+		for _, r := range rules {
+			if r.Company == company {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	companies := map[string]bool{}
+	for _, r := range append(slices.Clone(before), after...) {
+		companies[r.Company] = true
+	}
+	for _, company := range slices.Sorted(maps.Keys(companies)) {
+		b, a := of(before, company), of(after, company)
+		bj, _ := json.Marshal(b)
+		aj, _ := json.Marshal(a)
+		if string(bj) == string(aj) {
+			continue
+		}
+		if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.owner.mapping",
+			map[string]any{"rules": a}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Remove removes a company's connection or the owner's, its domains with it. In the audit log (sso.connection.remove).
@@ -286,14 +438,25 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID string) er
 		if companyID != "" {
 			company = companyID
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1`, company)
-		if err != nil {
+		var rules []byte
+		var ds []string
+		err := tx.QueryRow(ctx, `DELETE FROM sso_connections c WHERE company_id IS NOT DISTINCT FROM $1
+		                         RETURNING mapping, ARRAY(SELECT domain FROM sso_domains d WHERE d.connection_id = c.id ORDER BY domain)`, company).
+			Scan(&rules, &ds)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNone
+		} else if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNone
+		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.remove", map[string]any{"domains": ds}); err != nil {
+			return err
 		}
-		return appendAudit(ctx, tx, accountID, companyID, "sso.connection.remove", map[string]any{})
+		if companyID != "" {
+			return nil
+		}
+		var old []Rule
+		_ = json.Unmarshal(rules, &old)
+		return ownerMapping(ctx, tx, accountID, old, nil)
 	})
 }
 
@@ -446,15 +609,19 @@ func Approve(ctx context.Context, s *store.Store, accountID, domain string, now 
 			return err
 		}
 		var company *string
+		var conn string
 		err := tx.QueryRow(ctx, `UPDATE sso_domains d SET approved_at = $2, approved_by = $3 FROM sso_connections c
-		                         WHERE d.domain = $1 AND c.id = d.connection_id AND d.approved_at IS NULL RETURNING c.company_id::text`,
-			domain, now, accountID).Scan(&company)
+		                         WHERE d.domain = $1 AND c.id = d.connection_id AND d.approved_at IS NULL RETURNING c.company_id::text, c.name`,
+			domain, now, accountID).Scan(&company, &conn)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
 		} else if err != nil {
 			return err
 		}
-		d := map[string]any{"domain": domain}
+		d := map[string]any{"domain": domain, "connection": conn}
+		if company != nil {
+			d["company"] = *company
+		}
 		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.domain.approve", d); err != nil {
 			return err
 		}
@@ -463,6 +630,66 @@ func Approve(ctx context.Context, s *store.Store, accountID, domain string, now 
 		}
 		return err
 	})
+}
+
+// Refuse removes any connection's domain, for the owner: one asked for that isn't the company's (another's, the
+// owner's team's), or one approved by mistake. In the server's audit log and the company's (sso.domain.refuse).
+func Refuse(ctx context.Context, s *store.Store, accountID, domain string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := accounts.IsOwner(ctx, tx, accountID); err != nil {
+			return err
+		}
+		var company *string
+		var conn string
+		err := tx.QueryRow(ctx, `DELETE FROM sso_domains d USING sso_connections c WHERE d.domain = $1 AND c.id = d.connection_id
+		                         RETURNING c.company_id::text, c.name`, domain).Scan(&company, &conn)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNone
+		} else if err != nil {
+			return err
+		}
+		d := map[string]any{"domain": domain, "connection": conn}
+		if company != nil {
+			d["company"] = *company
+		}
+		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.domain.refuse", d); err != nil {
+			return err
+		}
+		if company != nil {
+			_, err = audit.Append(ctx, tx, audit.CompanyChain(*company), *company, "account:"+accountID, "sso.domain.refuse", d)
+		}
+		return err
+	})
+}
+
+// OwnerRules are the owner's connection's rules for a company (its name, "" when it has none), for the company's
+// administrators: who of the owner's team comes into their company, and how.
+func OwnerRules(ctx context.Context, s *store.Store, accountID, companyID string) (string, []Rule, error) {
+	var name string
+	var out []Rule
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var mapping []byte
+		err := tx.QueryRow(ctx, `SELECT name, mapping FROM sso_connections WHERE company_id IS NULL`).Scan(&name, &mapping)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		var rules []Rule
+		if err := json.Unmarshal(mapping, &rules); err != nil {
+			return err
+		}
+		for _, r := range rules {
+			if r.Company == companyID {
+				out = append(out, r)
+			}
+		}
+		return nil
+	})
+	return name, out, err
 }
 
 // may checks an account may set the connection: a company's administrator, or the owner for the owner's.

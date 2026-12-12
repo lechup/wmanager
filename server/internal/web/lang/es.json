@@ -1376,9 +1376,9 @@
  "sso.bad.name": "El nombre tiene de 1 a 100 caracteres.",
  "sso.bad.issuer": "El emisor es una dirección https://, sin consulta.",
  "sso.bad.client_id": "El id del cliente tiene de 1 a 300 caracteres.",
- "sso.bad.client_secret": "El secreto del cliente se necesita la primera vez (se guarda, nunca se muestra).",
+ "sso.bad.client_secret": "El secreto del cliente se necesita la primera vez, y de nuevo cuando cambia el emisor o el cliente (se guarda, nunca se muestra); una línea de como mucho 2000 caracteres.",
  "sso.bad.groups_claim": "El claim de los grupos es una palabra.",
- "sso.bad.mfa": "Como mucho 10 valores de cada tipo, cada uno en una línea.",
+ "sso.bad.mfa": "Como mucho 10 valores de cada tipo, separados por comas.",
  "sso.bad.mapping": "Una regla indica un grupo y un rol (un administrador no tiene unidades ni derechos); las del propietario indican una empresa; como mucho 50.",
  "sso.bad.domain": "El dominio es un nombre de host, p. ej. acme.example.",
  "sso.bad.discovery": "No se pudo leer el discovery del emisor:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Valores acr que lo prueban",
  "sso.mfahelp": "Separados por comas: p. ej. mfa (Entra ID, Authentik), otp (Keycloak, cuando su flujo los nombra). Un inicio de sesión sin ninguno va seguido del segundo factor propio del panel.",
  "sso.mapping": "Asignación",
- "sso.mappinghelp": "Cada grupo (o rol) del proveedor a un rol aquí: un administrador, o una persona con derechos en unidades (los grupos del estado, separados por comas; ninguno: todos). Los roles se vuelven a fijar en cada inicio de sesión.",
+ "sso.mappinghelp": "Cada grupo (o rol) del proveedor a un rol aquí: un administrador, o una persona con derechos en unidades (los grupos del estado, separados por comas: al menos una unidad y un derecho). Los roles se vuelven a fijar en cada inicio de sesión.",
  "sso.group": "Grupo",
  "sso.company": "Empresa",
  "sso.role": "Rol",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Pedir el dominio",
  "sso.alldomains": "Los dominios de todas las conexiones",
  "sso.asked": "pedido",
- "sso.approve": "Aprobar"
+ "sso.approve": "Aprobar",
+ "sso.done.refused": "El dominio se ha rechazado.",
+ "sso.refuse": "Rechazar",
+ "sso.ownerrules": "El equipo del propietario del servidor (%s) en esta empresa"
 }

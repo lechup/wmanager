@@ -1376,9 +1376,9 @@
  "sso.bad.name": "De naam is 1 tot 100 tekens.",
  "sso.bad.issuer": "De uitgever is een https://-adres, zonder query.",
  "sso.bad.client_id": "De client-id is 1 tot 300 tekens.",
- "sso.bad.client_secret": "Het clientgeheim is de eerste keer nodig (het wordt bewaard, nooit getoond).",
+ "sso.bad.client_secret": "Het clientgeheim is de eerste keer nodig, en opnieuw als de uitgever of de client verandert (het wordt bewaard, nooit getoond); één regel van hoogstens 2000 tekens.",
  "sso.bad.groups_claim": "De claim van de groepen is één woord.",
- "sso.bad.mfa": "Hoogstens 10 waarden per soort, elk op één regel.",
+ "sso.bad.mfa": "Hoogstens 10 waarden per soort, door komma's gescheiden.",
  "sso.bad.mapping": "Een regel noemt een groep en een rol (een beheerder heeft geen eenheden of rechten); die van de eigenaar noemen een bedrijf; hoogstens 50.",
  "sso.bad.domain": "Het domein is een hostnaam, bijv. acme.example.",
  "sso.bad.discovery": "De discovery van de uitgever kon niet worden gelezen:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "acr-waarden die hem bewijzen",
  "sso.mfahelp": "Door komma's gescheiden: bijv. mfa (Entra ID, Authentik), otp (Keycloak, zodra zijn flow ze noemt). Na een aanmelding zonder een van deze volgt de eigen tweede factor van het paneel.",
  "sso.mapping": "Koppeling",
- "sso.mappinghelp": "Elke groep (of rol) van de provider aan een rol hier: een beheerder, of een persoon met rechten in eenheden (de groepen van de toestand, door komma's gescheiden; geen: alle). De rollen worden bij elke aanmelding opnieuw gezet.",
+ "sso.mappinghelp": "Elke groep (of rol) van de provider aan een rol hier: een beheerder, of een persoon met rechten in eenheden (de groepen van de toestand, door komma's gescheiden: minstens één eenheid en één recht). De rollen worden bij elke aanmelding opnieuw gezet.",
  "sso.group": "Groep",
  "sso.company": "Bedrijf",
  "sso.role": "Rol",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Domein aanvragen",
  "sso.alldomains": "De domeinen van alle verbindingen",
  "sso.asked": "aangevraagd",
- "sso.approve": "Goedkeuren"
+ "sso.approve": "Goedkeuren",
+ "sso.done.refused": "Het domein is geweigerd.",
+ "sso.refuse": "Weigeren",
+ "sso.ownerrules": "Het team van de eigenaar van de server (%s) in dit bedrijf"
 }

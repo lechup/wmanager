@@ -520,17 +520,22 @@ Keycloak, Authentik):
 
 - **The provider:** its issuer (an https:// address, its discovery at `/.well-known/openid-configuration` read when
   the connection is saved, through the client the webhooks use: public addresses only, unless
-  `WMANAGER_PRIVATE_TARGETS=allow`), its client's id and secret (kept as a company's Loki token is: written, never
-  shown; the form's empty field keeps it), and the address to register there as its redirect URI,
-  `WMANAGER_PUBLIC_URL` and `/signin/sso/callback` (SSO needs the server's public address).
+  `WMANAGER_PRIVATE_TARGETS=allow`; its answer read to 1 MB at most, its endpoints https://, an error saying no
+  more than its status), its client's id and secret (written, never shown; the form's empty field keeps it, unless
+  the issuer or the client changes: then it is given again, so a kept secret never goes to a provider it wasn't given
+  for), and the address to register there as its redirect URI, `WMANAGER_PUBLIC_URL` and `/signin/sso/callback`
+  (SSO needs the server's public address).
 - **The claim of the groups** (`groups` by default; Entra ID's application roles, `roles`, don't overflow as its groups
   do), and **what proves the provider's second factor**: `amr` values (`mfa` by default; Keycloak's `otp`, once its
   flow names it, [trial 39](trials.md#trial-39-the-claims-of-keycloak-and-authentik-v13-before-20a)) or `acr` values;
   a sign-in proving none is followed by the panel's own second factor.
 - **The mapping:** each group to a role, an administrator or a person with rights (`data`, `actions`) in units (the
-  state's groups; none: all), 50 rules at most; the owner's each naming a company too.
+  state's groups, at least one, with at least one right), 50 rules at most; the owner's each naming a company too,
+  each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`).
 - **The e-mail domains** it signs in: each domain one connection's only; a company's domain waits until the owner
-  approves it (`sso.domain.approve`, in the server's audit log and the company's), the owner's own approved as asked.
+  approves it (`sso.domain.approve`, in the server's audit log and the company's), the owner's own approved as asked;
+  the owner refuses or removes any (`sso.domain.refuse`); another issuer sends a company's domains back to the owner's
+  approval.
 
 Each change is in the company's audit log, or the server's for the owner's connection (`sso.connection.set`, its
 fields without the secret; `sso.connection.remove`; `sso.domain.ask`, `sso.domain.remove`). The tables are closed to

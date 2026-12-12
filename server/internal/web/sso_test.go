@@ -85,7 +85,17 @@ func TestSSOPages(t *testing.T) {
 		!strings.Contains(body, "The domain is approved") {
 		t.Fatalf("approved: %d %.3000s", code, body)
 	}
-	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.connection.set") || !strings.Contains(body, "sso.domain.approve") {
+	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.connection.set") || !strings.Contains(body, "sso.domain.approve") ||
+		!strings.Contains(body, "sso.owner.mapping") {
 		t.Fatalf("the company's audit log: %.6000s", body)
+	}
+	// Acme's page shows the owner's team's rules for Acme; the owner refuses the domain; a done not known says nothing
+	if code, body := owner.get(c + "?done=%3Cb%3Ex"); code != http.StatusOK || !strings.Contains(body, "The server owner&#39;s team (MSP) in this company") ||
+		strings.Contains(body, "sso.done.") {
+		t.Fatalf("Acme's page: %d %.4000s", code, body)
+	}
+	if code, body := owner.post("/admin/sso/refuse", url.Values{"domain": {"acme.example"}}); code != http.StatusOK ||
+		!strings.Contains(body, "The domain is refused") || strings.Contains(body, "<code>acme.example</code>") {
+		t.Fatalf("refused: %d %.3000s", code, body)
 	}
 }

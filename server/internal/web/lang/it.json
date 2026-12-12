@@ -1376,9 +1376,9 @@
  "sso.bad.name": "Il nome ha da 1 a 100 caratteri.",
  "sso.bad.issuer": "L'emittente è un indirizzo https://, senza query.",
  "sso.bad.client_id": "L'id del client ha da 1 a 300 caratteri.",
- "sso.bad.client_secret": "Il segreto del client serve la prima volta (è conservato, mai mostrato).",
+ "sso.bad.client_secret": "Il segreto del client serve la prima volta, e di nuovo quando cambia l'emittente o il client (è conservato, mai mostrato); una riga di al massimo 2000 caratteri.",
  "sso.bad.groups_claim": "Il claim dei gruppi è una parola.",
- "sso.bad.mfa": "Al massimo 10 valori per tipo, ciascuno su una riga.",
+ "sso.bad.mfa": "Al massimo 10 valori per tipo, separati da virgole.",
  "sso.bad.mapping": "Una regola indica un gruppo e un ruolo (un amministratore non ha unità né diritti); quelle del proprietario indicano un'azienda; al massimo 50.",
  "sso.bad.domain": "Il dominio è un nome host, es. acme.example.",
  "sso.bad.discovery": "Il discovery dell'emittente non si è potuto leggere:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Valori acr che lo provano",
  "sso.mfahelp": "Separati da virgole: es. mfa (Entra ID, Authentik), otp (Keycloak, quando il suo flusso li nomina). Un accesso senza nessuno di essi è seguito dal secondo fattore proprio del pannello.",
  "sso.mapping": "Mappatura",
- "sso.mappinghelp": "Ogni gruppo (o ruolo) del fornitore a un ruolo qui: un amministratore, o una persona con diritti in unità (i gruppi dello stato, separati da virgole; nessuno: tutte). I ruoli sono impostati di nuovo a ogni accesso.",
+ "sso.mappinghelp": "Ogni gruppo (o ruolo) del fornitore a un ruolo qui: un amministratore, o una persona con diritti in unità (i gruppi dello stato, separati da virgole: almeno un'unità e un diritto). I ruoli sono impostati di nuovo a ogni accesso.",
  "sso.group": "Gruppo",
  "sso.company": "Azienda",
  "sso.role": "Ruolo",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Chiedi il dominio",
  "sso.alldomains": "I domini di tutte le connessioni",
  "sso.asked": "chiesto",
- "sso.approve": "Approva"
+ "sso.approve": "Approva",
+ "sso.done.refused": "Il dominio è rifiutato.",
+ "sso.refuse": "Rifiuta",
+ "sso.ownerrules": "Il team del proprietario del server (%s) in questa azienda"
 }

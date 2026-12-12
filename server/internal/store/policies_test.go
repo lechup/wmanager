@@ -272,6 +272,18 @@ func TestTokenReads(t *testing.T) {
 				return err
 			}
 		}
+		// A connection of SSO's and its domain (v1.3, 20a), each company's: closed to a token
+		for i, c := range []string{acme, other} {
+			var conn string
+			if err := tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, set_at)
+			                            VALUES ($1, 'IdP', 'https://idp.example.com', 'c', 's', 'groups', now()) RETURNING id`, c).Scan(&conn); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_domains (domain, connection_id, asked_at) VALUES ($1, $2, now())`,
+				fmt.Sprintf("c%d.example", i), conn); err != nil {
+				return err
+			}
+		}
 		for i, c := range []string{acme, other} {
 			if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, c); err != nil {
 				return err

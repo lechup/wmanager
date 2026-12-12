@@ -1376,9 +1376,9 @@
  "sso.bad.name": "Numele are 1 până la 100 de caractere.",
  "sso.bad.issuer": "Emitentul este o adresă https://, fără interogare.",
  "sso.bad.client_id": "Id-ul clientului are 1 până la 300 de caractere.",
- "sso.bad.client_secret": "Secretul clientului este necesar prima dată (este păstrat, niciodată afișat).",
+ "sso.bad.client_secret": "Secretul clientului este necesar prima dată și din nou când se schimbă emitentul sau clientul (este păstrat, niciodată afișat); un rând de cel mult 2000 de caractere.",
  "sso.bad.groups_claim": "Claim-ul grupurilor este un cuvânt.",
- "sso.bad.mfa": "Cel mult 10 valori de fiecare fel, fiecare pe un rând.",
+ "sso.bad.mfa": "Cel mult 10 valori de fiecare fel, separate prin virgulă.",
  "sso.bad.mapping": "O regulă numește un grup și un rol (un administrator nu are unități sau drepturi); cele ale proprietarului numesc o firmă; cel mult 50.",
  "sso.bad.domain": "Domeniul este un nume de gazdă, de ex. acme.example.",
  "sso.bad.discovery": "Discovery-ul emitentului nu a putut fi citit:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Valori acr care îl dovedesc",
  "sso.mfahelp": "Separate prin virgulă: de ex. mfa (Entra ID, Authentik), otp (Keycloak, odată ce fluxul său le numește). O autentificare fără niciuna dintre ele este urmată de al doilea factor propriu al panoului.",
  "sso.mapping": "Asociere",
- "sso.mappinghelp": "Fiecare grup (sau rol) al furnizorului la un rol aici: un administrator, sau o persoană cu drepturi în unități (grupurile stării, separate prin virgulă; niciunul: toate). Rolurile sunt setate din nou la fiecare autentificare.",
+ "sso.mappinghelp": "Fiecare grup (sau rol) al furnizorului la un rol aici: un administrator, sau o persoană cu drepturi în unități (grupurile stării, separate prin virgulă: cel puțin o unitate și un drept). Rolurile sunt setate din nou la fiecare autentificare.",
  "sso.group": "Grup",
  "sso.company": "Firmă",
  "sso.role": "Rol",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Cere domeniul",
  "sso.alldomains": "Domeniile tuturor conexiunilor",
  "sso.asked": "cerut",
- "sso.approve": "Aprobă"
+ "sso.approve": "Aprobă",
+ "sso.done.refused": "Domeniul a fost refuzat.",
+ "sso.refuse": "Refuză",
+ "sso.ownerrules": "Echipa proprietarului serverului (%s) în această firmă"
 }

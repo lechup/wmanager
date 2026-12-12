@@ -1376,9 +1376,9 @@
  "sso.bad.name": "Název má 1 až 100 znaků.",
  "sso.bad.issuer": "Vydavatel je adresa https://, bez dotazu.",
  "sso.bad.client_id": "ID klienta má 1 až 300 znaků.",
- "sso.bad.client_secret": "Tajemství klienta je potřeba poprvé (uchovává se, nikdy se nezobrazí).",
+ "sso.bad.client_secret": "Tajemství klienta je potřeba poprvé a znovu, když se změní vydavatel nebo klient (uchovává se, nikdy se nezobrazí); jeden řádek, nejvýše 2000 znaků.",
  "sso.bad.groups_claim": "Claim skupin je jedno slovo.",
- "sso.bad.mfa": "Nejvýše 10 hodnot každého druhu, každá na jednom řádku.",
+ "sso.bad.mfa": "Nejvýše 10 hodnot každého druhu, oddělených čárkou.",
  "sso.bad.mapping": "Pravidlo uvádí skupinu a roli (administrátor nemá jednotky ani práva); pravidla vlastníka uvádějí firmu; nejvýše 50.",
  "sso.bad.domain": "Doména je název hostitele, např. acme.example.",
  "sso.bad.discovery": "Discovery vydavatele se nepodařilo přečíst:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Hodnoty acr, které ho dokládají",
  "sso.mfahelp": "Oddělené čárkou: např. mfa (Entra ID, Authentik), otp (Keycloak, jakmile je jeho tok uvádí). Po přihlášení bez žádné z nich následuje vlastní druhý faktor panelu.",
  "sso.mapping": "Mapování",
- "sso.mappinghelp": "Každá skupina (nebo role) poskytovatele na roli zde: administrátor, nebo osoba s právy v jednotkách (skupiny ze stavu, oddělené čárkou; žádné: všechny). Role se nastavují znovu při každém přihlášení.",
+ "sso.mappinghelp": "Každá skupina (nebo role) poskytovatele na roli zde: administrátor, nebo osoba s právy v jednotkách (skupiny ze stavu, oddělené čárkou: aspoň jedna jednotka a jedno právo). Role se nastavují znovu při každém přihlášení.",
  "sso.group": "Skupina",
  "sso.company": "Firma",
  "sso.role": "Role",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Požádat o doménu",
  "sso.alldomains": "Domény všech připojení",
  "sso.asked": "požádáno",
- "sso.approve": "Schválit"
+ "sso.approve": "Schválit",
+ "sso.done.refused": "Doména je odmítnuta.",
+ "sso.refuse": "Odmítnout",
+ "sso.ownerrules": "Tým vlastníka serveru (%s) v této firmě"
 }

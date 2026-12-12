@@ -1376,9 +1376,9 @@
  "sso.bad.name": "O nome tem de 1 a 100 caracteres.",
  "sso.bad.issuer": "O emissor é um endereço https://, sem consulta.",
  "sso.bad.client_id": "O id do cliente tem de 1 a 300 caracteres.",
- "sso.bad.client_secret": "O segredo do cliente é necessário na primeira vez (é guardado, nunca mostrado).",
+ "sso.bad.client_secret": "O segredo do cliente é necessário na primeira vez, e de novo quando o emissor ou o cliente mudam (é guardado, nunca mostrado); uma linha de no máximo 2000 caracteres.",
  "sso.bad.groups_claim": "O claim dos grupos é uma palavra.",
- "sso.bad.mfa": "No máximo 10 valores de cada tipo, cada um numa linha.",
+ "sso.bad.mfa": "No máximo 10 valores de cada tipo, separados por vírgulas.",
  "sso.bad.mapping": "Uma regra indica um grupo e um papel (um administrador não tem unidades nem direitos); as do proprietário indicam uma empresa; no máximo 50.",
  "sso.bad.domain": "O domínio é um nome de host, p. ex. acme.example.",
  "sso.bad.discovery": "Não foi possível ler o discovery do emissor:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Valores acr que o provam",
  "sso.mfahelp": "Separados por vírgulas: p. ex. mfa (Entra ID, Authentik), otp (Keycloak, quando o seu fluxo os nomeia). Um início de sessão sem nenhum deles é seguido do segundo fator próprio do painel.",
  "sso.mapping": "Mapeamento",
- "sso.mappinghelp": "Cada grupo (ou papel) do fornecedor para um papel aqui: um administrador, ou uma pessoa com direitos em unidades (os grupos do estado, separados por vírgulas; nenhum: todas). Os papéis são definidos de novo em cada início de sessão.",
+ "sso.mappinghelp": "Cada grupo (ou papel) do fornecedor para um papel aqui: um administrador, ou uma pessoa com direitos em unidades (os grupos do estado, separados por vírgulas: pelo menos uma unidade e um direito). Os papéis são definidos de novo em cada início de sessão.",
  "sso.group": "Grupo",
  "sso.company": "Empresa",
  "sso.role": "Papel",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Pedir o domínio",
  "sso.alldomains": "Os domínios de todas as ligações",
  "sso.asked": "pedido",
- "sso.approve": "Aprovar"
+ "sso.approve": "Aprovar",
+ "sso.done.refused": "O domínio foi recusado.",
+ "sso.refuse": "Recusar",
+ "sso.ownerrules": "A equipa do proprietário do servidor (%s) nesta empresa"
 }

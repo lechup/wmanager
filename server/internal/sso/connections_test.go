@@ -48,22 +48,39 @@ func setup(t *testing.T) *env {
 	return e
 }
 
-// provider is an OIDC provider's discovery: its issuer its own address (and a path), as OIDC wants it.
+// provider is an OIDC provider's discovery for any realm, its issuer its own address and the realm's path, as OIDC
+// wants it; and the realms that answer wrong: "mismatch" names another issuer, "plain" an http:// endpoint, "huge" is
+// longer than MaxBody, "denied" answers 403 with a body.
 func provider(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
-	var issuer string
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/realms/wm/.well-known/openid-configuration" {
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		realm, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/realms/"), "/.well-known/openid-configuration")
+		if !ok || strings.Contains(realm, "/") {
 			http.NotFound(w, r)
 			return
 		}
+		issuer := srv.URL + "/realms/" + realm
+		switch realm {
+		case "denied":
+			http.Error(w, "secret-internal-page "+strings.Repeat("x", 5000), http.StatusForbidden)
+			return
+		case "huge":
+			_, _ = w.Write([]byte(`{"issuer":"` + strings.Repeat("x", sso.MaxBody+10) + `"}`))
+			return
+		case "mismatch":
+			issuer += "x"
+		}
+		ep := issuer
+		if realm == "plain" {
+			ep = strings.Replace(issuer, "https://", "http://", 1)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.MarshalWrite(w, map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/token",
-			"jwks_uri": issuer + "/certs", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		_ = json.MarshalWrite(w, map[string]any{"issuer": issuer, "authorization_endpoint": ep + "/auth", "token_endpoint": ep + "/token",
+			"jwks_uri": ep + "/certs", "id_token_signing_alg_values_supported": []string{"RS256"}})
 	}))
 	t.Cleanup(srv.Close)
-	issuer = srv.URL + "/realms/wm"
-	return srv, issuer
+	return srv, srv.URL + "/realms/wm"
 }
 
 func entries(t *testing.T, s *store.Store, chain string) []string {
@@ -113,12 +130,25 @@ func TestConnections(t *testing.T) {
 			t.Errorf("the rule %+v taken", r)
 		}
 	}
-	// The issuer's discovery not read (another path, an issuer it doesn't name)
-	g := f
-	g.Issuer = srv.URL + "/realms/nope"
+	// The issuer's discovery not read: no such path, another issuer named, an http:// endpoint, an answer too long, a
+	// refusal (its body never said back)
 	var bad *sso.BadError
-	if err := sso.Set(ctx, e.s, client, e.admin, e.acme, g, now); !errors.As(err, &bad) || bad.Field != "discovery" {
-		t.Fatalf("no discovery: %v", err)
+	g := f
+	for _, realm := range []string{"no/such", "mismatch", "plain", "huge", "denied"} {
+		g.Issuer = srv.URL + "/realms/" + realm
+		if err := sso.Set(ctx, e.s, client, e.admin, e.acme, g, now); !errors.As(err, &bad) || bad.Field != "discovery" ||
+			strings.Contains(err.Error(), "secret-internal-page") || len(err.Error()) > 300 {
+			t.Errorf("the realm %s: %.300v", realm, err)
+		}
+	}
+	// A person's rule needs a unit and a right; a unit is a group's name of the state's (folded)
+	for _, r := range []sso.Rule{{Group: "x", Role: sso.RolePerson, Rights: []string{"data"}}, {Group: "x", Role: sso.RolePerson, Units: []string{"office"}},
+		{Group: "x", Role: sso.RolePerson, Units: []string{"bad|name"}, Rights: []string{"data"}}} {
+		g := f
+		g.Mapping = []sso.Rule{r}
+		if err := sso.Set(ctx, e.s, client, e.admin, e.acme, g, now); !errors.As(err, &bad) || bad.Field != "mapping" {
+			t.Errorf("the rule %+v: %v", r, err)
+		}
 	}
 	// No secret the first time
 	g = f
@@ -149,6 +179,16 @@ func TestConnections(t *testing.T) {
 	}); err != nil || secret != "s3cret-value" {
 		t.Fatalf("the secret kept: %q %v", secret, err)
 	}
+	// Another client, or another issuer, without the secret given again: refused (a kept secret never goes to a
+	// provider it wasn't given for)
+	for _, mod := range []func(*sso.Form){func(f *sso.Form) { f.ClientID = "other" }, func(f *sso.Form) { f.Issuer = srv.URL + "/realms/two" }} {
+		g := f
+		g.ClientSecret = ""
+		mod(&g)
+		if err := sso.Set(ctx, e.s, client, e.admin, e.acme, g, now); !errors.As(err, &bad) || bad.Field != "client_secret" {
+			t.Errorf("a change without the secret: %v", err)
+		}
+	}
 	for _, en := range entries(t, e.s, audit.CompanyChain(e.acme)) {
 		if strings.Contains(en, "s3cret") {
 			t.Fatalf("the secret in the audit log: %s", en)
@@ -157,7 +197,8 @@ func TestConnections(t *testing.T) {
 
 	// The owner's: its rules name companies; a company's administrator sets none
 	o := f
-	o.Mapping = []sso.Rule{{Group: "team", Company: e.acme, Role: sso.RoleAdmin}, {Group: "team", Company: e.other, Role: sso.RolePerson}}
+	o.Mapping = []sso.Rule{{Group: "team", Company: e.acme, Role: sso.RoleAdmin}, {Group: "team", Company: e.other, Role: sso.RolePerson, Units: []string{"office"},
+		Rights: []string{"data"}}}
 	if err := sso.Set(ctx, e.s, client, e.admin, "", o, now); !errors.Is(err, sso.ErrNotOwner) {
 		t.Fatalf("an administrator's owner connection: %v", err)
 	}
@@ -174,6 +215,35 @@ func TestConnections(t *testing.T) {
 	}
 	if es := entries(t, e.s, audit.ServerChain); len(es) == 0 || !strings.HasPrefix(es[len(es)-1], "sso.connection.set") {
 		t.Fatalf("the server's audit log: %v", es)
+	}
+	// Each company its rules name sees its own, in its audit log and its administrators' page
+	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.HasPrefix(es[len(es)-1], "sso.owner.mapping") ||
+		!strings.Contains(es[len(es)-1], `"team"`) {
+		t.Fatalf("Acme's audit log: %v", es[len(es)-1])
+	}
+	if name, rules, err := sso.OwnerRules(ctx, e.s, e.admin, e.acme); err != nil || name != "Keycloak" || len(rules) != 1 || rules[0].Role != sso.RoleAdmin {
+		t.Fatalf("the owner's rules for Acme: %q %+v %v", name, rules, err)
+	}
+	if _, _, err := sso.OwnerRules(ctx, e.s, e.person, e.acme); !errors.Is(err, sso.ErrNotAdmin) {
+		t.Fatalf("a person's view of the owner's rules: %v", err)
+	}
+}
+
+// Saved at once the first time, by several: one row, no error.
+func TestConcurrentSaves(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	srv, issuer := provider(t)
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() {
+			errs <- sso.Set(ctx, e.s, srv.Client(), e.owner, "", sso.Form{Name: "IdP", Issuer: issuer, ClientID: "c", ClientSecret: "s"}, time.Now())
+		}()
+	}
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
 	}
 }
 
@@ -231,6 +301,26 @@ func TestDomains(t *testing.T) {
 	}
 	if err := sso.RemoveDomain(ctx, e.s, e.admin, e.acme, "msp.example"); !errors.Is(err, sso.ErrNone) {
 		t.Fatalf("another connection's domain removed: %v", err)
+	}
+	// Another issuer: the company's domains wait for the owner again; the owner refuses one, approved or not
+	if err := sso.Set(ctx, e.s, srv.Client(), e.admin, e.acme, sso.Form{Name: "IdP", Issuer: srv.URL + "/realms/two", ClientID: "c",
+		ClientSecret: "s"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if ds, _ := sso.AllDomains(ctx, e.s, e.owner); ds[0].Domain != "acme.example" || ds[0].ApprovedAt != nil {
+		t.Fatalf("after another issuer: %+v", ds)
+	}
+	if err := sso.Refuse(ctx, e.s, e.admin, "acme.example"); !errors.Is(err, sso.ErrNotOwner) {
+		t.Fatalf("an administrator's refusal: %v", err)
+	}
+	if err := sso.Refuse(ctx, e.s, e.owner, "acme.example"); err != nil {
+		t.Fatal(err)
+	}
+	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.HasPrefix(es[len(es)-1], "sso.domain.refuse") {
+		t.Fatalf("the company's audit log: %v", es)
+	}
+	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
+		t.Fatal(err)
 	}
 	if err := sso.Remove(ctx, e.s, e.admin, e.acme); err != nil {
 		t.Fatal(err)

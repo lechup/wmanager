@@ -1376,9 +1376,9 @@
  "sso.bad.name": "Nazwa ma 1 do 100 znaków.",
  "sso.bad.issuer": "Wystawca to adres https://, bez parametrów.",
  "sso.bad.client_id": "Identyfikator klienta ma 1 do 300 znaków.",
- "sso.bad.client_secret": "Za pierwszym razem potrzebny jest sekret klienta (jest przechowywany, nigdy pokazywany).",
+ "sso.bad.client_secret": "Sekret klienta jest potrzebny za pierwszym razem i ponownie, gdy zmienia się wystawca lub klient (jest przechowywany, nigdy pokazywany); jedna linia, najwyżej 2000 znaków.",
  "sso.bad.groups_claim": "Nazwa claimu grup to jedno słowo.",
- "sso.bad.mfa": "Najwyżej 10 wartości każdego rodzaju, każda w jednej linii.",
+ "sso.bad.mfa": "Najwyżej 10 wartości każdego rodzaju, po przecinku.",
  "sso.bad.mapping": "Reguła wskazuje grupę i rolę (administrator nie ma jednostek ani uprawnień); reguły właściciela wskazują firmę; najwyżej 50.",
  "sso.bad.domain": "Domena to nazwa hosta, np. acme.example.",
  "sso.bad.discovery": "Nie udało się odczytać discovery wystawcy:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Wartości acr, które go potwierdzają",
  "sso.mfahelp": "Po przecinku: np. mfa (Entra ID, Authentik), otp (Keycloak, gdy jego przepływ je nazywa). Po logowaniu bez żadnej z nich panel prosi o własny drugi składnik.",
  "sso.mapping": "Mapowanie",
- "sso.mappinghelp": "Każda grupa (lub rola) u dostawcy na rolę tutaj: administrator albo osoba z uprawnieniami w jednostkach (grupy ze stanu, po przecinku; puste: wszystkie). Role są ustawiane na nowo przy każdym logowaniu.",
+ "sso.mappinghelp": "Każda grupa (lub rola) u dostawcy na rolę tutaj: administrator albo osoba z uprawnieniami w jednostkach (grupy ze stanu, po przecinku: co najmniej jedna jednostka i jedno uprawnienie). Role są ustawiane na nowo przy każdym logowaniu.",
  "sso.group": "Grupa",
  "sso.company": "Firma",
  "sso.role": "Rola",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Poproś o domenę",
  "sso.alldomains": "Domeny wszystkich połączeń",
  "sso.asked": "poproszono",
- "sso.approve": "Zatwierdź"
+ "sso.approve": "Zatwierdź",
+ "sso.done.refused": "Domena odrzucona.",
+ "sso.refuse": "Odrzuć",
+ "sso.ownerrules": "Zespół właściciela serwera (%s) w tej firmie"
 }

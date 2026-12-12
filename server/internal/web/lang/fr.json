@@ -1376,9 +1376,9 @@
  "sso.bad.name": "Le nom fait 1 à 100 caractères.",
  "sso.bad.issuer": "L'émetteur est une adresse https://, sans requête.",
  "sso.bad.client_id": "L'id du client fait 1 à 300 caractères.",
- "sso.bad.client_secret": "Le secret du client est nécessaire la première fois (il est gardé, jamais affiché).",
+ "sso.bad.client_secret": "Le secret du client est nécessaire la première fois, et à nouveau quand l'émetteur ou le client change (il est gardé, jamais affiché) ; une ligne d'au plus 2000 caractères.",
  "sso.bad.groups_claim": "Le claim des groupes est un seul mot.",
- "sso.bad.mfa": "Au plus 10 valeurs de chaque sorte, chacune sur une ligne.",
+ "sso.bad.mfa": "Au plus 10 valeurs de chaque sorte, séparées par des virgules.",
  "sso.bad.mapping": "Une règle nomme un groupe et un rôle (un administrateur n'a ni unités ni droits) ; celles du propriétaire nomment une entreprise ; au plus 50.",
  "sso.bad.domain": "Le domaine est un nom d'hôte, p. ex. acme.example.",
  "sso.bad.discovery": "Le discovery de l'émetteur n'a pas pu être lu :",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "Valeurs acr qui le prouvent",
  "sso.mfahelp": "Séparées par des virgules : p. ex. mfa (Entra ID, Authentik), otp (Keycloak, une fois que son flux les nomme). Une connexion sans l'une d'elles est suivie du propre second facteur du panneau.",
  "sso.mapping": "Correspondance",
- "sso.mappinghelp": "Chaque groupe (ou rôle) du fournisseur vers un rôle ici : un administrateur, ou une personne avec des droits dans des unités (les groupes de l'état, séparés par des virgules ; aucun : toutes). Les rôles sont fixés à nouveau à chaque connexion.",
+ "sso.mappinghelp": "Chaque groupe (ou rôle) du fournisseur vers un rôle ici : un administrateur, ou une personne avec des droits dans des unités (les groupes de l'état, séparés par des virgules : au moins une unité et un droit). Les rôles sont fixés à nouveau à chaque connexion.",
  "sso.group": "Groupe",
  "sso.company": "Entreprise",
  "sso.role": "Rôle",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Demander le domaine",
  "sso.alldomains": "Les domaines de toutes les connexions",
  "sso.asked": "demandé",
- "sso.approve": "Approuver"
+ "sso.approve": "Approuver",
+ "sso.done.refused": "Le domaine est refusé.",
+ "sso.refuse": "Refuser",
+ "sso.ownerrules": "L'équipe du propriétaire du serveur (%s) dans cette entreprise"
 }

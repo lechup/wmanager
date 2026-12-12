@@ -1376,9 +1376,9 @@
  "sso.bad.name": "Der Name hat 1 bis 100 Zeichen.",
  "sso.bad.issuer": "Der Aussteller ist eine https://-Adresse, ohne Abfrage.",
  "sso.bad.client_id": "Die Client-ID hat 1 bis 300 Zeichen.",
- "sso.bad.client_secret": "Das Client-Geheimnis ist beim ersten Mal nötig (es wird aufbewahrt, nie gezeigt).",
+ "sso.bad.client_secret": "Das Client-Geheimnis ist beim ersten Mal nötig, und wieder, wenn sich der Aussteller oder der Client ändert (es wird aufbewahrt, nie gezeigt); eine Zeile von höchstens 2000 Zeichen.",
  "sso.bad.groups_claim": "Der Claim der Gruppen ist ein Wort.",
- "sso.bad.mfa": "Höchstens 10 Werte je Art, jeder in einer Zeile.",
+ "sso.bad.mfa": "Höchstens 10 Werte je Art, durch Kommas getrennt.",
  "sso.bad.mapping": "Eine Regel nennt eine Gruppe und eine Rolle (ein Administrator hat keine Einheiten oder Rechte); die des Eigentümers eine Firma; höchstens 50.",
  "sso.bad.domain": "Die Domain ist ein Hostname, z. B. acme.example.",
  "sso.bad.discovery": "Das Discovery des Ausstellers konnte nicht gelesen werden:",
@@ -1398,7 +1398,7 @@
  "sso.mfaacr": "acr-Werte, die ihn belegen",
  "sso.mfahelp": "Durch Kommas getrennt: z. B. mfa (Entra ID, Authentik), otp (Keycloak, sobald sein Ablauf sie nennt). Einer Anmeldung ohne einen davon folgt der eigene zweite Faktor des Panels.",
  "sso.mapping": "Zuordnung",
- "sso.mappinghelp": "Jede Gruppe (oder Rolle) des Anbieters zu einer Rolle hier: ein Administrator, oder eine Person mit Rechten in Einheiten (die Gruppen des Zustands, durch Kommas getrennt; keine: alle). Die Rollen werden bei jeder Anmeldung neu gesetzt.",
+ "sso.mappinghelp": "Jede Gruppe (oder Rolle) des Anbieters zu einer Rolle hier: ein Administrator, oder eine Person mit Rechten in Einheiten (die Gruppen des Zustands, durch Kommas getrennt: mindestens eine Einheit und ein Recht). Die Rollen werden bei jeder Anmeldung neu gesetzt.",
  "sso.group": "Gruppe",
  "sso.company": "Firma",
  "sso.role": "Rolle",
@@ -1419,5 +1419,8 @@
  "sso.askdomain": "Domain beantragen",
  "sso.alldomains": "Die Domains aller Verbindungen",
  "sso.asked": "beantragt",
- "sso.approve": "Genehmigen"
+ "sso.approve": "Genehmigen",
+ "sso.done.refused": "Die Domain ist abgelehnt.",
+ "sso.refuse": "Ablehnen",
+ "sso.ownerrules": "Das Team des Server-Eigentümers (%s) in dieser Firma"
 }
