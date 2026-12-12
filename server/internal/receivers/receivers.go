@@ -343,7 +343,11 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 	}
 	size := 0
 	for i, e := range evs {
-		size += len(e.Data) + 200
+		if t.kind == "otlp" {
+			size += otlpSize(Event{Seq: e.Seq, At: e.At, Type: e.Type, Kind: e.Kind, Data: e.Data})
+		} else {
+			size += len(e.Data) + 200
+		}
 		if i > 0 && size > MaxBody { // the rest at the next turn
 			evs = evs[:i]
 			break
@@ -360,7 +364,11 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 	why := ""
 	if len(out) > 0 {
 		if err := s.deliver(ctx, t, out, false); err != nil {
-			why, last = alerts.ErrorKey(err), t.seq
+			why = alerts.ErrorKey(err)
+			var passed *Passed
+			if !errors.As(err, &passed) { // tried again at a turn to come; passed over, its error shown
+				last = t.seq
+			}
 			if s.Log != nil {
 				s.Log.Warn("events couldn't be sent to a receiver", "company", t.company, "receiver", t.id, "err", err)
 			}

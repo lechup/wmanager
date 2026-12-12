@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "příjemce ukončil spojení po TLS: důvěřuje klientskému certifikátu (nebo ho vyžaduje)?",
  "receivers.otlpintro": "Příjemce OpenTelemetry dostává události jako logy OTLP přes HTTP (v kódování JSON), každou jako záznam logu s daty události, odeslaný s hlavičkami, které vyžaduje (klíč API); pole popisuje docs/siem.md.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP přes HTTP)",
- "receivers.otlphelp": "Jeho adresa je adresa https:// výše (s cestou /v1/logs, když žádnou nemá), s hlavičkami níže.",
+ "receivers.otlphelp": "Jeho adresa je adresa https:// výše (k cestě se přidá /v1/logs, pokud tak už nekončí, jak to bere OTEL_EXPORTER_OTLP_ENDPOINT), s hlavičkami níže.",
  "receivers.headers": "Hlavičky (jedna na řádek, Název: hodnota; jejich hodnoty se už nikdy nezobrazí)",
  "receivers.tlshelp": "Syslog a OpenTelemetry: TLS příjemce.",
  "receivers.headernames": "hlavičky:",
- "receivers.bad.headers": "Hlaviček je nejvýše 10 řádků Název: hodnota, každý název jednou; Host, Content-*, Connection, Proxy-*, X-Forwarded-* a X-Scope-OrgID nastavuje server sám."
+ "receivers.bad.headers": "Hlaviček je nejvýše 10 řádků Název: hodnota, každý název jednou; Host, Content-*, Connection, Proxy-*, X-Forwarded-* a X-Scope-OrgID nastavuje server sám.",
+ "receivers.newheaders": "Nové hlavičky",
+ "receivers.headersset": "Hlavičky příjemce jsou nahrazeny: pokračuje od své poslední události."
 }

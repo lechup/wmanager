@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "destinatarul a închis conexiunea după TLS: are încredere în certificatul de client (sau cere unul)?",
  "receivers.otlpintro": "Un receptor OpenTelemetry primește evenimentele ca loguri OTLP prin HTTP (în codificarea JSON), fiecare o înregistrare de log cu datele evenimentului, trimisă cu antetele pe care le cere (o cheie API); docs/siem.md numește câmpurile.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP prin HTTP)",
- "receivers.otlphelp": "Adresa sa este adresa https:// de mai sus (cu calea /v1/logs când nu are niciuna), cu antetele de mai jos.",
+ "receivers.otlphelp": "Adresa sa este adresa https:// de mai sus (la cale se adaugă /v1/logs, dacă nu se termină deja așa, cum o ia OTEL_EXPORTER_OTLP_ENDPOINT), cu antetele de mai jos.",
  "receivers.headers": "Antete (unul pe linie, Nume: valoare; valorile lor nu mai sunt afișate)",
  "receivers.tlshelp": "Syslog și OpenTelemetry: TLS-ul receptorului.",
  "receivers.headernames": "antete:",
- "receivers.bad.headers": "Antetele sunt cel mult 10 linii Nume: valoare, fiecare nume o dată; Host, Content-*, Connection, Proxy-*, X-Forwarded-* și X-Scope-OrgID sunt ale serverului."
+ "receivers.bad.headers": "Antetele sunt cel mult 10 linii Nume: valoare, fiecare nume o dată; Host, Content-*, Connection, Proxy-*, X-Forwarded-* și X-Scope-OrgID sunt ale serverului.",
+ "receivers.newheaders": "Antete noi",
+ "receivers.headersset": "Antetele receptorului au fost înlocuite: continuă de la ultimul său eveniment."
 }

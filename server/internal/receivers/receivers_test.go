@@ -500,16 +500,22 @@ func TestOTLP(t *testing.T) {
 	now := time.Now()
 	caPEM, cert := testCA()
 	type got struct {
-		path, auth, ctype string
-		body              []byte
+		path, auth, ctype, key string
+		body                   []byte
 	}
 	var mu sync.Mutex
 	var reqs []got
+	status := http.StatusOK
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
-		reqs = append(reqs, got{r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type"), b})
+		reqs = append(reqs, got{r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type"), r.Header.Get("X-Api-Key"), b})
+		code := status
 		mu.Unlock()
+		if code != http.StatusOK {
+			w.WriteHeader(code)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"partialSuccess":{}}`))
 	}))
@@ -546,7 +552,8 @@ func TestOTLP(t *testing.T) {
 	}
 
 	// A client that may reach 127.0.0.1, as WMANAGER_PRIVATE_TARGETS=allow gives
-	sender := &receivers.Sender{Store: e.s, Client: safehttp.Guard(nil, true), Host: "wm.example.com"}
+	clock := time.Now()
+	sender := &receivers.Sender{Store: e.s, Client: safehttp.Guard(nil, true), Host: "wm.example.com", Now: func() time.Time { return clock }}
 	e.event("alert", "started")
 	if err := sender.Send(ctx); err != nil {
 		t.Fatal(err)
@@ -591,5 +598,54 @@ func TestOTLP(t *testing.T) {
 	}
 	if l, _ := receivers.List(ctx, e.s, e.admin, e.acme); l[0].Error != "" || l[0].SentAt == nil {
 		t.Fatalf("sent: %+v", l[0])
+	}
+
+	// A 400 isn't sent again (OTLP says so): the events passed over, the refusal shown; a 503 is tried again
+	send := func() {
+		t.Helper()
+		mu.Unlock()
+		defer mu.Lock()
+		clock = clock.Add(2 * time.Minute)
+		if err := sender.Send(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status = http.StatusBadRequest
+	e.event("alert", "ended")
+	send()
+	l, _ := receivers.List(ctx, e.s, e.admin, e.acme)
+	if l[0].Error != "alerts.err.status:400" || len(reqs) != 2 {
+		t.Fatalf("a 400: %+v, %d requests", l[0], len(reqs))
+	}
+	seq := l[0].Seq
+	status = http.StatusServiceUnavailable
+	e.event("alert", "started")
+	send()
+	send()
+	if l, _ = receivers.List(ctx, e.s, e.admin, e.acme); l[0].Seq != seq || l[0].Error != "alerts.err.status:503" || len(reqs) != 4 {
+		t.Fatalf("a 503: %+v, %d requests", l[0], len(reqs))
+	}
+
+	// A key changed: the headers replaced, the receiver going on from its last event; the audit log names them only
+	if err := receivers.SetHeaders(ctx, e.s, e.person, e.acme, l[0].ID, nil); !errors.Is(err, receivers.ErrNotAdmin) {
+		t.Fatalf("a person's headers: %v", err)
+	}
+	if err := receivers.SetHeaders(ctx, e.s, e.admin, e.acme, l[0].ID, []receivers.Header{{"Host", "x"}}); err == nil {
+		t.Fatal("a Host header taken")
+	}
+	if err := receivers.SetHeaders(ctx, e.s, e.admin, e.acme, l[0].ID, []receivers.Header{{"X-Api-Key", "n3w-key"}}); err != nil {
+		t.Fatal(err)
+	}
+	status = http.StatusOK
+	send()
+	if last := reqs[len(reqs)-1]; last.auth != "" || last.key != "n3w-key" {
+		t.Fatalf("the new headers: %+v", last)
+	}
+	if l, _ = receivers.List(ctx, e.s, e.admin, e.acme); l[0].Error != "" || l[0].Seq <= seq || strings.Join(l[0].HeaderNames, ",") != "X-Api-Key" {
+		t.Fatalf("after the new headers: %+v", l[0])
+	}
+	recs, _, _ = audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.acme))
+	if last := recs[len(recs)-1]; last.Entry.Action != "receiver.headers" || strings.Contains(string(last.Raw), "n3w-key") {
+		t.Fatalf("the audit log: %s", last.Raw)
 	}
 }

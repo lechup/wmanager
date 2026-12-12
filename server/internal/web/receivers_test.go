@@ -140,4 +140,17 @@ func TestOTLPReceiverPage(t *testing.T) {
 	if _, body := owner.get(c + "/receivers"); strings.Contains(body, "s3cret") {
 		t.Fatalf("a header's value shown: %.4000s", body)
 	}
+	id := regexp.MustCompile(`/receivers/([0-9a-f-]{36})/headers`).FindStringSubmatch(owner.last)
+	if id == nil {
+		t.Fatalf("no new headers: %.4000s", owner.last)
+	}
+	if code, body := owner.post(c+"/receivers/"+id[1]+"/headers", url.Values{"headers": {"Content-Range: x"}}); code != http.StatusBadRequest ||
+		!strings.Contains(body, "X-Scope-OrgID are the server") {
+		t.Fatalf("a refused new header: %d %.3000s", code, body)
+	}
+	code, body = owner.post(c+"/receivers/"+id[1]+"/headers", url.Values{"headers": {"X-Api-Key: n3w-key"}})
+	if code != http.StatusOK || strings.Contains(body, "n3w-key") || !strings.Contains(body, "headers: <code>X-Api-Key</code>") ||
+		!strings.Contains(body, "headers are replaced") {
+		t.Fatalf("new headers: %d %.4000s", code, body)
+	}
 }

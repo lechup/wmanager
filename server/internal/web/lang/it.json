@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "il ricevitore ha chiuso la connessione dopo TLS: si fida del certificato client (o ne chiede uno)?",
  "receivers.otlpintro": "Un ricevitore OpenTelemetry riceve gli eventi come log OTLP su HTTP (nella codifica JSON), ciascuno un record di log con i dati dell'evento, inviato con le intestazioni che richiede (una chiave API); docs/siem.md elenca i campi.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP su HTTP)",
- "receivers.otlphelp": "Il suo indirizzo è quello https:// sopra (con il percorso /v1/logs se non ne ha uno), con le intestazioni sotto.",
+ "receivers.otlphelp": "Il suo indirizzo è quello https:// sopra (al percorso si aggiunge /v1/logs se non termina già così, come fa OTEL_EXPORTER_OTLP_ENDPOINT), con le intestazioni sotto.",
  "receivers.headers": "Intestazioni (una per riga, Nome: valore; i loro valori non vengono più mostrati)",
  "receivers.tlshelp": "Syslog e OpenTelemetry: il TLS del ricevitore.",
  "receivers.headernames": "intestazioni:",
- "receivers.bad.headers": "Le intestazioni sono al massimo 10 righe Nome: valore, ogni nome una volta; Host, Content-*, Connection, Proxy-*, X-Forwarded-* e X-Scope-OrgID le imposta il server."
+ "receivers.bad.headers": "Le intestazioni sono al massimo 10 righe Nome: valore, ogni nome una volta; Host, Content-*, Connection, Proxy-*, X-Forwarded-* e X-Scope-OrgID le imposta il server.",
+ "receivers.newheaders": "Nuove intestazioni",
+ "receivers.headersset": "Le intestazioni del ricevitore sono state sostituite: riprende dal suo ultimo evento."
 }

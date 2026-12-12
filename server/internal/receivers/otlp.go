@@ -17,7 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/lechup/wmanager/server/internal/alerts"
+	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -34,11 +37,19 @@ type Header struct {
 const MaxHeaders = 10
 
 // refusedHeaders are the headers an administrator doesn't set: those of HTTP itself, which the server sets, and those
-// that name a tenant or a client to a proxy or a store in front (Loki's X-Scope-OrgID: the server's own Loki, reached as
-// a private target, would take another company's tenant).
-var refusedHeaders = []string{"host", "content-length", "content-type", "content-encoding", "transfer-encoding",
-	"connection", "keep-alive", "te", "trailer", "upgrade", "expect", "user-agent", "via", "forwarded", "x-real-ip",
-	"x-scope-orgid"}
+// that name a tenant, an organization or a method to a proxy or a store in front (Loki's X-Scope-OrgID: the server's own
+// Loki, reached as a private target, would take another company's tenant). Content-*, Proxy-* and X-Forwarded-* are
+// refused whole; a name is compared in lower case, its underscores as dashes (as some proxies take them).
+var refusedHeaders = []string{"host", "connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "expect",
+	"user-agent", "via", "forwarded", "x-real-ip", "x-scope-orgid", "x-grafana-org-id", "x-http-method-override",
+	"x-http-method", "x-method-override"}
+
+// refusedHeader is whether a header's name is one an administrator doesn't set.
+func refusedHeader(name string) bool {
+	n := strings.ReplaceAll(strings.ToLower(name), "_", "-")
+	return slices.Contains(refusedHeaders, n) || strings.HasPrefix(n, "content-") || strings.HasPrefix(n, "proxy-") ||
+		strings.HasPrefix(n, "x-forwarded-")
+}
 
 // ParseHeaders reads an OpenTelemetry receiver's headers from the panel's lines, "Name: value" each.
 func ParseHeaders(text string) ([]Header, error) {
@@ -67,8 +78,7 @@ func checkHeaders(hs []Header) error {
 	for _, h := range hs {
 		n := strings.ToLower(h.Name)
 		if h.Name == "" || len(h.Name) > 100 || strings.ContainsFunc(h.Name, func(r rune) bool { return !tchar(r) }) || seen[n] ||
-			slices.Contains(refusedHeaders, n) || strings.HasPrefix(n, "proxy-") || strings.HasPrefix(n, "x-forwarded-") ||
-			h.Value == "" || len(h.Value) > 4096 || strings.ContainsFunc(h.Value, func(r rune) bool { return r != ' ' && (r < 33 || r > 126) }) {
+			refusedHeader(h.Name) || h.Value == "" || len(h.Value) > 4096 || strings.ContainsFunc(h.Value, func(r rune) bool { return r != ' ' && (r < 33 || r > 126) }) {
 			return &BadError{"headers"}
 		}
 		seen[n] = true
@@ -81,8 +91,8 @@ func tchar(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", r)
 }
 
-// checkOTLP checks an OpenTelemetry receiver's address: an https:// one as the webhooks' are, its path /v1/logs when
-// it has none (OTLP's own, as OTEL_EXPORTER_OTLP_ENDPOINT gives it).
+// checkOTLP checks an OpenTelemetry receiver's address: an https:// one as the webhooks' are, /v1/logs added to its
+// path unless it ends so, as OTEL_EXPORTER_OTLP_ENDPOINT takes a base (Grafana Cloud's /otlp, Loki's /otlp/v1/logs).
 func checkOTLP(address string) (string, error) {
 	address, err := alerts.CheckWebhook(address)
 	if err != nil {
@@ -92,8 +102,8 @@ func checkOTLP(address string) (string, error) {
 	if err != nil {
 		return "", &BadError{"url"}
 	}
-	if u.Path == "" || u.Path == "/" {
-		u.Path = "/v1/logs"
+	if !strings.HasSuffix(u.Path, "/v1/logs") {
+		u.Path = strings.TrimSuffix(u.Path, "/") + "/v1/logs"
 	}
 	if s := u.String(); len(s) <= 500 {
 		return s, nil
@@ -189,41 +199,81 @@ func integer(n int64) otlpValue {
 	return otlpValue{IntValue: &s}
 }
 
-// anyValue is a JSON value as OTLP's AnyValue: an object a key-value list (its null members left out), an array an
-// array, an integral number an int, another a double.
-func anyValue(v any) otlpValue {
-	switch v := v.(type) {
-	case string:
-		return str(v)
-	case bool:
-		return otlpValue{BoolValue: &v}
-	case float64:
-		if v == math.Trunc(v) && math.Abs(v) < 1<<53 {
-			return integer(int64(v))
-		}
-		return otlpValue{DoubleValue: &v}
-	case []any:
-		a := &otlpArray{Values: []otlpValue{}}
-		for _, x := range v {
-			a.Values = append(a.Values, anyValue(x))
-		}
-		return otlpValue{ArrayValue: a}
-	case map[string]any:
-		l := &otlpKVList{Values: []otlpKV{}}
-		for _, k := range slices.Sorted(func(yield func(string) bool) {
-			for k := range v {
-				if !yield(k) {
-					return
-				}
-			}
-		}) {
-			if v[k] != nil {
-				l.Values = append(l.Values, otlpKV{k, anyValue(v[k])})
-			}
-		}
-		return otlpValue{KvlistValue: l}
+// anyOf is a JSON value as OTLP's AnyValue, read from its text: an object a key-value list (its keys in order, its
+// null members left out), an array an array (a null in it an empty value), an integer of int64 an int, another number a
+// double (one out of a double's range, or an integer past int64's, its text as a string), anything unreadable its
+// text as a string.
+func anyOf(raw jsontext.Value) otlpValue {
+	d := jsontext.NewDecoder(bytes.NewReader(raw))
+	v, _, err := readAny(d)
+	if err != nil {
+		return str(string(raw))
 	}
-	return otlpValue{}
+	return v
+}
+
+// readAny reads a JSON value as OTLP's AnyValue, and whether it was null.
+func readAny(d *jsontext.Decoder) (otlpValue, bool, error) {
+	tok, err := d.ReadToken()
+	if err != nil {
+		return otlpValue{}, false, err
+	}
+	switch tok.Kind() {
+	case 'n':
+		return otlpValue{}, true, nil
+	case 't', 'f':
+		b := tok.Bool()
+		return otlpValue{BoolValue: &b}, false, nil
+	case '"':
+		return str(tok.String()), false, nil
+	case '0':
+		return number(tok.String()), false, nil
+	case '[':
+		a := &otlpArray{Values: []otlpValue{}}
+		for d.PeekKind() != ']' {
+			v, _, err := readAny(d)
+			if err != nil {
+				return otlpValue{}, false, err
+			}
+			a.Values = append(a.Values, v)
+		}
+		_, err := d.ReadToken()
+		return otlpValue{ArrayValue: a}, false, err
+	case '{':
+		l := &otlpKVList{Values: []otlpKV{}}
+		for d.PeekKind() != '}' {
+			k, err := d.ReadToken()
+			if err != nil {
+				return otlpValue{}, false, err
+			}
+			key := k.String() // before the next read, which ends the token's life
+			v, null, err := readAny(d)
+			if err != nil {
+				return otlpValue{}, false, err
+			}
+			if !null {
+				l.Values = append(l.Values, otlpKV{key, v})
+			}
+		}
+		_, err := d.ReadToken()
+		return otlpValue{KvlistValue: l}, false, err
+	}
+	return otlpValue{}, false, errors.New("receivers: not a JSON value")
+}
+
+// number is a JSON number's text as OTLP's value.
+func number(text string) otlpValue {
+	if !strings.ContainsAny(text, ".eE") {
+		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return integer(n)
+		}
+		return str(text)
+	}
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsInf(f, 0) {
+		return str(text)
+	}
+	return otlpValue{DoubleValue: &f}
 }
 
 // severityOTLP is OTLP's severity of a syslog one (docs/siem.md): warning WARN (13), notice INFO2 (10), the rest INFO (9).
@@ -237,8 +287,48 @@ func severityOTLP(sev int) (int, string) {
 	return 9, "INFO"
 }
 
+// otlpRecord is an event's record: its time, severity, its data as the body, and its type, kind and number as
+// attributes.
+func otlpRecord(e Event, now time.Time) otlpLog {
+	data := map[string]any{}
+	if len(e.Data) > 0 {
+		_ = json.Unmarshal(e.Data, &data) // for the severity only: the body is read from the text
+	}
+	sev, _ := severity(e, data)
+	n, text := severityOTLP(sev)
+	name := "wmanager." + e.Type
+	if e.Kind != "" {
+		name += "." + e.Kind
+	}
+	attrs := []otlpKV{{"event.name", str(name)}, {"wmanager.event.type", str(e.Type)}}
+	if e.Kind != "" {
+		attrs = append(attrs, otlpKV{"wmanager.event.kind", str(e.Kind)})
+	}
+	if e.Seq > 0 {
+		attrs = append(attrs, otlpKV{"wmanager.event.seq", integer(e.Seq)})
+	}
+	if e.Type == "gap" {
+		attrs = append(attrs, otlpKV{"wmanager.gap.from", integer(e.From)}, otlpKV{"wmanager.gap.to", integer(e.To)})
+	}
+	body := otlpValue{KvlistValue: &otlpKVList{Values: []otlpKV{}}}
+	if len(e.Data) > 0 {
+		body = anyOf(e.Data)
+	}
+	return otlpLog{TimeUnixNano: strconv.FormatInt(e.At.UnixNano(), 10), ObservedTimeUnixNano: strconv.FormatInt(now.UnixNano(), 10),
+		SeverityNumber: n, SeverityText: text, Body: body, Attributes: attrs}
+}
+
+// otlpSize is about the size of an event's record in a request (MaxBody counts it): OTLP's JSON is a few times its data's.
+func otlpSize(e Event) int {
+	b, err := json.Marshal(otlpRecord(e, time.Time{}))
+	if err != nil {
+		return len(e.Data)*8 + 400
+	}
+	return len(b) + 40
+}
+
 // otlpBody is the request of events of the company's: a resource (the server and the company), a scope (wmanager), a
-// record each: its time, severity, its data as the body, and its type, kind and number as attributes.
+// record each.
 func otlpBody(evs []Event, c Company, host string, now time.Time) ([]byte, error) {
 	res := []otlpKV{{"service.name", str("wmanager-server")}, {"wmanager.company.id", str(c.ID)}, {"wmanager.company.name", str(c.Name)}}
 	if host != "" {
@@ -246,31 +336,7 @@ func otlpBody(evs []Event, c Company, host string, now time.Time) ([]byte, error
 	}
 	recs := make([]otlpLog, 0, len(evs))
 	for _, e := range evs {
-		data := map[string]any{}
-		if len(e.Data) > 0 {
-			if err := json.Unmarshal(e.Data, &data); err != nil {
-				data = map[string]any{}
-			}
-		}
-		sev, _ := severity(e, data)
-		n, text := severityOTLP(sev)
-		name := "wmanager." + e.Type
-		if e.Kind != "" {
-			name += "." + e.Kind
-		}
-		attrs := []otlpKV{{"event.name", str(name)}, {"wmanager.event.type", str(e.Type)}}
-		if e.Kind != "" {
-			attrs = append(attrs, otlpKV{"wmanager.event.kind", str(e.Kind)})
-		}
-		if e.Seq > 0 {
-			attrs = append(attrs, otlpKV{"wmanager.event.seq", integer(e.Seq)})
-		}
-		if e.Type == "gap" {
-			attrs = append(attrs, otlpKV{"wmanager.gap.from", integer(e.From)}, otlpKV{"wmanager.gap.to", integer(e.To)})
-		}
-		recs = append(recs, otlpLog{TimeUnixNano: strconv.FormatInt(e.At.UnixNano(), 10),
-			ObservedTimeUnixNano: strconv.FormatInt(now.UnixNano(), 10), SeverityNumber: n, SeverityText: text,
-			Body: anyValue(data), Attributes: attrs})
+		recs = append(recs, otlpRecord(e, now))
 	}
 	return json.Marshal(otlpRequest{ResourceLogs: []otlpResourceLogs{{Resource: otlpResource{Attributes: res},
 		ScopeLogs: []otlpScopeLogs{{Scope: otlpScope{Name: "wmanager", Version: OTLPScopeVersion}, LogRecords: recs}}}}})
@@ -338,16 +404,66 @@ func (s *Sender) otlp(ctx context.Context, t target, evs []Event, test bool) err
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusBadRequest {
+		// OTLP says a request answered 400 isn't sent again: the records it refused are passed over (Loki keeps the others)
+		return &PostError{&Passed{&alerts.StatusError{Code: resp.StatusCode}}}
+	}
 	if resp.StatusCode/100 != 2 {
 		return &PostError{&alerts.StatusError{Code: resp.StatusCode}}
 	}
 	var a otlpAnswer
-	if json.Unmarshal(answer, &a) == nil && len(a.PartialSuccess.RejectedLogRecords) > 0 &&
-		strings.Trim(string(a.PartialSuccess.RejectedLogRecords), `"`) != "0" && s.Log != nil {
-		s.Log.Warn("an OpenTelemetry receiver refused some events", "company", t.company, "receiver", t.id,
-			"refused", strings.Trim(string(a.PartialSuccess.RejectedLogRecords), `"`), "why", a.PartialSuccess.ErrorMessage)
+	if json.Unmarshal(answer, &a) == nil && s.Log != nil {
+		n := strings.Trim(string(a.PartialSuccess.RejectedLogRecords), `"`)
+		if n != "" && n != "0" && n != "null" {
+			s.Log.Warn("an OpenTelemetry receiver refused some events", "company", t.company, "receiver", t.id, "refused", n,
+				"why", a.PartialSuccess.ErrorMessage)
+		} else if a.PartialSuccess.ErrorMessage != "" {
+			s.Log.Warn("an OpenTelemetry receiver's warning", "company", t.company, "receiver", t.id, "why", a.PartialSuccess.ErrorMessage)
+		}
 	}
 	return nil
+}
+
+// Passed is a receiver's refusal of events it won't take if given again (OTLP's 400): they are passed over, the
+// refusal shown as the receiver's error.
+type Passed struct{ Err error }
+
+func (e *Passed) Error() string { return e.Err.Error() }
+func (e *Passed) Unwrap() error { return e.Err }
+
+// SetHeaders replaces an OpenTelemetry receiver's headers, for one of the company's administrators (a key changed:
+// the receiver goes on from its last event). In the company's audit log (receiver.headers, their names only).
+func SetHeaders(ctx context.Context, s *store.Store, accountID, companyID, id string, hs []Header) error {
+	if err := checkHeaders(hs); err != nil {
+		return err
+	}
+	if hs == nil {
+		hs = []Header{}
+	}
+	b, err := json.Marshal(hs)
+	if err != nil {
+		return err
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := admin(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var name string
+		err := tx.QueryRow(ctx, `UPDATE receivers SET headers = $3 WHERE company_id = $1 AND id::text = $2 AND kind = 'otlp' RETURNING name`,
+			companyID, id, string(b)).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNone
+		} else if err != nil {
+			return err
+		}
+		names := []string{}
+		for _, h := range hs {
+			names = append(names, h.Name)
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "receiver.headers",
+			map[string]any{"receiver": id, "name": name, "headers": names})
+		return err
+	})
 }
 
 // tlsConfig is the TLS of a receiver with its own CA or client certificate: serverName the host it checks ("" for

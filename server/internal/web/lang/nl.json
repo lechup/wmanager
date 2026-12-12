@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "de ontvanger verbrak de verbinding na TLS: vertrouwt hij het clientcertificaat (of wil hij er een)?",
  "receivers.otlpintro": "Een OpenTelemetry-ontvanger krijgt de gebeurtenissen als OTLP-logs over HTTP (de JSON-codering), elk een logrecord met de gegevens van de gebeurtenis, verzonden met de headers die hij wil (een API-sleutel); docs/siem.md noemt de velden.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP over HTTP)",
- "receivers.otlphelp": "Het adres is het https://-adres hierboven (met het pad /v1/logs als het er geen heeft), met de headers hieronder.",
+ "receivers.otlphelp": "Het adres is het https://-adres hierboven (aan het pad wordt /v1/logs toegevoegd tenzij het zo eindigt, zoals OTEL_EXPORTER_OTLP_ENDPOINT het neemt), met de headers hieronder.",
  "receivers.headers": "Headers (één per regel, Naam: waarde; hun waarden worden nooit meer getoond)",
  "receivers.tlshelp": "Syslog en OpenTelemetry: de TLS van de ontvanger.",
  "receivers.headernames": "headers:",
- "receivers.bad.headers": "De headers zijn hoogstens 10 regels Naam: waarde, elke naam eenmaal; Host, Content-*, Connection, Proxy-*, X-Forwarded-* en X-Scope-OrgID zet de server zelf."
+ "receivers.bad.headers": "De headers zijn hoogstens 10 regels Naam: waarde, elke naam eenmaal; Host, Content-*, Connection, Proxy-*, X-Forwarded-* en X-Scope-OrgID zet de server zelf.",
+ "receivers.newheaders": "Nieuwe headers",
+ "receivers.headersset": "De headers van de ontvanger zijn vervangen: hij gaat verder vanaf zijn laatste gebeurtenis."
 }

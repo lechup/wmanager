@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "der Empfänger hat die Verbindung nach TLS beendet: vertraut er dem Client-Zertifikat (oder verlangt er eines)?",
  "receivers.otlpintro": "Ein OpenTelemetry-Empfänger bekommt die Ereignisse als OTLP-Logs über HTTP (in der JSON-Kodierung), jedes als Log-Eintrag mit den Daten des Ereignisses, gesendet mit den Headern, die er verlangt (ein API-Schlüssel); docs/siem.md nennt die Felder.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP über HTTP)",
- "receivers.otlphelp": "Seine Adresse ist die https://-Adresse oben (mit dem Pfad /v1/logs, wenn sie keinen hat), mit den Headern unten.",
+ "receivers.otlphelp": "Seine Adresse ist die https://-Adresse oben (an ihren Pfad wird /v1/logs angehängt, außer er endet so, wie OTEL_EXPORTER_OTLP_ENDPOINT es nimmt), mit den Headern unten.",
  "receivers.headers": "Header (einer pro Zeile, Name: Wert; ihre Werte werden nie wieder angezeigt)",
  "receivers.tlshelp": "Syslog und OpenTelemetry: das TLS des Empfängers.",
  "receivers.headernames": "Header:",
- "receivers.bad.headers": "Die Header sind höchstens 10 Zeilen Name: Wert, jeder Name einmal; Host, Content-*, Connection, Proxy-*, X-Forwarded-* und X-Scope-OrgID setzt der Server selbst."
+ "receivers.bad.headers": "Die Header sind höchstens 10 Zeilen Name: Wert, jeder Name einmal; Host, Content-*, Connection, Proxy-*, X-Forwarded-* und X-Scope-OrgID setzt der Server selbst.",
+ "receivers.newheaders": "Neue Header",
+ "receivers.headersset": "Die Header des Empfängers sind ersetzt: er macht bei seinem letzten Ereignis weiter."
 }

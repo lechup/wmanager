@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "el receptor cerró la conexión tras TLS: ¿confía en el certificado de cliente (o pide uno)?",
  "receivers.otlpintro": "Un receptor OpenTelemetry recibe los eventos como logs OTLP por HTTP (en su codificación JSON), cada uno un registro de log con los datos del evento, enviado con las cabeceras que pide (una clave de API); docs/siem.md nombra los campos.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP por HTTP)",
- "receivers.otlphelp": "Su dirección es la https:// de arriba (con la ruta /v1/logs cuando no tiene ninguna), con las cabeceras de abajo.",
+ "receivers.otlphelp": "Su dirección es la https:// de arriba (a su ruta se añade /v1/logs salvo que ya termine así, como lo toma OTEL_EXPORTER_OTLP_ENDPOINT), con las cabeceras de abajo.",
  "receivers.headers": "Cabeceras (una por línea, Nombre: valor; sus valores no se vuelven a mostrar)",
  "receivers.tlshelp": "Syslog y OpenTelemetry: el TLS del receptor.",
  "receivers.headernames": "cabeceras:",
- "receivers.bad.headers": "Las cabeceras son como mucho 10 líneas Nombre: valor, cada nombre una vez; Host, Content-*, Connection, Proxy-*, X-Forwarded-* y X-Scope-OrgID las pone el servidor."
+ "receivers.bad.headers": "Las cabeceras son como mucho 10 líneas Nombre: valor, cada nombre una vez; Host, Content-*, Connection, Proxy-*, X-Forwarded-* y X-Scope-OrgID las pone el servidor.",
+ "receivers.newheaders": "Cabeceras nuevas",
+ "receivers.headersset": "Las cabeceras del receptor se han sustituido: sigue desde su último evento."
 }

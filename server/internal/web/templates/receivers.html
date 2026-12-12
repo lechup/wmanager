@@ -9,6 +9,7 @@
 {{if .Secret}}<div class="ok" role="status"><p>{{t "receivers.secret"}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
 {{if .Cert}}<div class="ok" role="status"><p>{{t "receivers.certmade"}}</p><pre>{{.Cert}}</pre></div>{{end}}
 {{if .Tested}}<p class="ok" role="status">{{t "receivers.tested"}}</p>{{end}}
+{{if .HeadersSet}}<p class="ok" role="status">{{t "receivers.headersset"}}</p>{{end}}
 {{with .TestError}}<p class="error" role="alert">{{t "receivers.testfailed"}} {{tm .}}</p>{{end}}
 {{with .Error}}<p class="error" role="alert">{{t .}}</p>{{end}}
 {{if .Receivers}}<table>
@@ -21,6 +22,7 @@
     <td>{{range $i, $t := .Types}}{{if $i}}, {{end}}{{t (print "receivers.type." $t)}}{{end}}</td>
     <td>{{t "receivers.seq" .Seq}}{{with .SentAt}}, {{timep .}}{{end}}{{if .Error}}<br><span class="error">{{tm .Error}}{{with .ErrorAt}} ({{timep .}}){{end}}</span>{{end}}</td>
     <td><form method="post" action="/c/{{$id}}/receivers/{{.ID}}/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.test"}}</button></form>
+    {{if eq .Kind "otlp"}}<details><summary>{{t "receivers.newheaders"}}</summary><form method="post" action="/c/{{$id}}/receivers/{{.ID}}/headers" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><textarea name="headers" rows="3" placeholder="Authorization: Bearer ..."></textarea><button>{{t "receivers.newheaders"}}</button></form></details>{{end}}
     {{if .ClientCert}}<form method="post" action="/c/{{$id}}/receivers/{{.ID}}/cert"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.newcert"}}</button></form>{{end}}
     <form method="post" action="/c/{{$id}}/receivers/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.remove"}}</button></form></td>
   </tr>{{end}}</tbody>

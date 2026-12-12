@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "odbiorca zakończył połączenie po TLS: czy ufa certyfikatowi klienta (albo go wymaga)?",
  "receivers.otlpintro": "Odbiorca OpenTelemetry dostaje zdarzenia jako logi OTLP po HTTP (w kodowaniu JSON), każde jako rekord logu z danymi zdarzenia, wysłany z nagłówkami, których wymaga (klucz API); pola opisuje docs/siem.md.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP po HTTP)",
- "receivers.otlphelp": "Jego adres to adres https:// powyżej (ze ścieżką /v1/logs, gdy jej nie ma), z nagłówkami poniżej.",
+ "receivers.otlphelp": "Jego adres to adres https:// powyżej (do ścieżki dodawane jest /v1/logs, chyba że już się tak kończy, jak robi to OTEL_EXPORTER_OTLP_ENDPOINT), z nagłówkami poniżej.",
  "receivers.headers": "Nagłówki (jeden w linii, Nazwa: wartość; ich wartości nie będą już pokazane)",
  "receivers.tlshelp": "Syslog i OpenTelemetry: TLS odbiorcy.",
  "receivers.headernames": "nagłówki:",
- "receivers.bad.headers": "Nagłówki to najwyżej 10 linii Nazwa: wartość, każda nazwa raz; Host, Content-*, Connection, Proxy-*, X-Forwarded-* i X-Scope-OrgID ustawia serwer."
+ "receivers.bad.headers": "Nagłówki to najwyżej 10 linii Nazwa: wartość, każda nazwa raz; Host, Content-*, Connection, Proxy-*, X-Forwarded-* i X-Scope-OrgID ustawia serwer.",
+ "receivers.newheaders": "Nowe nagłówki",
+ "receivers.headersset": "Nagłówki odbiorcy zostały wymienione: kontynuuje od swojego ostatniego zdarzenia."
 }

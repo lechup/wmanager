@@ -1329,9 +1329,11 @@
  "alerts.err.clientcert": "le récepteur a fermé la connexion après TLS : fait-il confiance au certificat client (ou en demande-t-il un) ?",
  "receivers.otlpintro": "Un récepteur OpenTelemetry reçoit les événements comme des logs OTLP sur HTTP (son encodage JSON), chacun un enregistrement de log avec les données de l'événement, envoyé avec les en-têtes qu'il demande (une clé d'API) ; docs/siem.md nomme les champs.",
  "receivers.kind.otlp": "OpenTelemetry (OTLP sur HTTP)",
- "receivers.otlphelp": "Son adresse est l'adresse https:// ci-dessus (avec le chemin /v1/logs quand elle n'en a pas), avec les en-têtes ci-dessous.",
+ "receivers.otlphelp": "Son adresse est l'adresse https:// ci-dessus (/v1/logs ajouté à son chemin sauf s'il se termine ainsi, comme OTEL_EXPORTER_OTLP_ENDPOINT le prend), avec les en-têtes ci-dessous.",
  "receivers.headers": "En-têtes (un par ligne, Nom : valeur ; leurs valeurs ne sont plus jamais affichées)",
  "receivers.tlshelp": "Syslog et OpenTelemetry : le TLS du récepteur.",
  "receivers.headernames": "en-têtes :",
- "receivers.bad.headers": "Les en-têtes sont au plus 10 lignes Nom : valeur, chaque nom une fois ; Host, Content-*, Connection, Proxy-*, X-Forwarded-* et X-Scope-OrgID sont ceux du serveur."
+ "receivers.bad.headers": "Les en-têtes sont au plus 10 lignes Nom : valeur, chaque nom une fois ; Host, Content-*, Connection, Proxy-*, X-Forwarded-* et X-Scope-OrgID sont ceux du serveur.",
+ "receivers.newheaders": "Nouveaux en-têtes",
+ "receivers.headersset": "Les en-têtes du récepteur sont remplacés : il reprend à son dernier événement."
 }
