@@ -1,0 +1,155 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/sso"
+)
+
+// The sign-in through SSO (v1.3, requirement 20a): the e-mail of a domain a connection signs in, without a password,
+// goes to its provider (each connection has its own link too); the provider sends the browser back to
+// SSOCallbackPath. The panel's session cookie is SameSite=Strict, so the sign-in under way is the server's, bound to
+// the browser by a cookie of its own (SameSite=Lax: it comes back with the provider's redirect), and the session made
+// at the callback is followed by a page of the panel's own (a redirect from the provider's site would leave the new
+// Strict cookie out of the next request). The panel's CSP (form-action 'self') refuses a form's redirect to another
+// site, so the way to the provider is a page that goes there.
+
+// SSOCookie binds a sign-in under way to its browser: the state the provider sends back.
+const SSOCookie = "__Host-wmanager-sso"
+
+// SSOGo is the page that sends the browser to the provider, or on into the panel.
+type SSOGo struct {
+	URL string
+}
+
+func (s *Server) ssoRedirect() string {
+	if base := strings.TrimSuffix(s.PublicURL, "/"); base != "" {
+		return base + SSOCallbackPath
+	}
+	return ""
+}
+
+// ssoSignInError is the sign-in page's message for an error of a sign-in through SSO.
+func ssoSignInError(err error) (int, string) {
+	switch {
+	case errors.Is(err, sso.ErrNoDomain):
+		return http.StatusBadRequest, "signin.passwordneeded"
+	case errors.Is(err, sso.ErrFlow), errors.Is(err, sso.ErrConnectionGone):
+		return http.StatusBadRequest, "signin.sso.flow"
+	case errors.Is(err, sso.ErrEmail):
+		return http.StatusForbidden, "signin.sso.email"
+	case errors.Is(err, sso.ErrGroups):
+		return http.StatusForbidden, "signin.sso.groups"
+	case errors.Is(err, sso.ErrNoRole):
+		return http.StatusForbidden, "signin.sso.norole"
+	case errors.Is(err, sso.ErrAccountExists):
+		return http.StatusConflict, "signin.sso.exists"
+	case errors.Is(err, sso.ErrNotFresh):
+		return http.StatusForbidden, "signin.sso.notfresh"
+	case errors.Is(err, sso.ErrProvider):
+		return http.StatusBadGateway, "signin.sso.provider"
+	case errors.Is(err, sso.ErrDisabled):
+		return http.StatusForbidden, "signin.sso.disabled"
+	}
+	return authError(err)
+}
+
+// ssoStart starts a sign-in through a connection: the e-mail's (connectionID "") or the one named; fresh asks the
+// provider to sign in afresh (the panel asks for it before a wmanager-sign code or a passkey).
+func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connectionID string, fresh bool) {
+	if err := s.Auth.Allow(s.clientAddr(r)); err != nil {
+		status, key := authError(err)
+		s.render(w, r, status, "signin", nil, Page{Error: key})
+		return
+	}
+	redirect := s.ssoRedirect()
+	if redirect == "" {
+		s.render(w, r, http.StatusServiceUnavailable, "signin", nil, Page{Error: "sso.nopublicurl"})
+		return
+	}
+	st, err := sso.Start(r.Context(), s.Store, s.targetClient(), email, connectionID, redirect, fresh, s.Auth.Now())
+	if err != nil {
+		if errors.Is(err, sso.ErrProvider) {
+			s.Log.Warn("an SSO provider's discovery failed", "connection", connectionID, "err", err)
+		}
+		status, key := ssoSignInError(err)
+		if key == "" {
+			s.internal(w, r, err)
+			return
+		}
+		s.render(w, r, status, "signin", nil, Page{Error: key})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: SSOCookie, Value: st.State, Path: "/", MaxAge: int(sso.FlowLife.Seconds()), Secure: true,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	s.render(w, r, http.StatusOK, "ssogo", nil, Page{Data: SSOGo{URL: st.URL}})
+}
+
+// ssoLink is a connection's own link: its sign-in, whatever the e-mail.
+func (s *Server) ssoLink(w http.ResponseWriter, r *http.Request) {
+	s.ssoStart(w, r, "", r.PathValue("connection"), r.URL.Query().Get("fresh") == "1")
+}
+
+// ssoCallback finishes a sign-in the provider sent back: its state the browser's, the provider's answer checked, a
+// session made (full when the provider proved its second factor, else the panel's own next), then a page of the
+// panel's own that goes on.
+func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(SSOCookie)
+	http.SetCookie(w, &http.Cookie{Name: SSOCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	q := r.URL.Query()
+	state := q.Get("state")
+	if err != nil || state == "" || c.Value != state {
+		s.render(w, r, http.StatusBadRequest, "signin", nil, Page{Error: "signin.sso.flow"})
+		return
+	}
+	if q.Get("error") != "" { // the provider refused (the person cancelled, the app isn't theirs): the flow goes
+		if err := sso.Cancel(r.Context(), s.Store, state); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusForbidden, "signin", nil, Page{Error: "signin.sso.denied"})
+		return
+	}
+	addr := s.clientAddr(r)
+	if err := s.Auth.Allow(addr); err != nil {
+		status, key := authError(err)
+		s.render(w, r, status, "signin", nil, Page{Error: key})
+		return
+	}
+	res, err := sso.Finish(r.Context(), s.Store, s.targetClient(), state, q.Get("code"), s.ssoRedirect(), s.Auth.Now())
+	if err != nil {
+		status, key := ssoSignInError(err)
+		if key == "" {
+			s.internal(w, r, err)
+			return
+		}
+		// Each refusal in the server's log (a provider's e-mail of an account there already is in the audit log too)
+		s.Log.Warn("an SSO sign-in refused", "err", err)
+		s.render(w, r, status, "signin", nil, Page{Error: key})
+		return
+	}
+	tok, err := s.Auth.SignInSSO(r.Context(), addr, res.AccountID, res.ConnectionID, res.AuthTime, res.Proven)
+	if err != nil {
+		status, key := authError(err)
+		if key == "" {
+			s.internal(w, r, err)
+			return
+		}
+		s.render(w, r, status, "signin", nil, Page{Error: key})
+		return
+	}
+	next := "/"
+	if !res.Proven {
+		s.setCookie(w, tok, auth.PasswordStage)
+		next = "/signin/code"
+		if ses, err := s.Auth.Lookup(r.Context(), tok); err == nil && !ses.HasTOTP {
+			next = "/signin/totp"
+		}
+	} else {
+		s.setCookie(w, tok, auth.SSOSessionMax)
+	}
+	s.render(w, r, http.StatusOK, "ssogo", nil, Page{Data: SSOGo{URL: next}})
+}

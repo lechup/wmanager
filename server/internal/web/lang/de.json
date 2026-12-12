@@ -1422,5 +1422,19 @@
  "sso.approve": "Genehmigen",
  "sso.done.refused": "Die Domain ist abgelehnt.",
  "sso.refuse": "Ablehnen",
- "sso.ownerrules": "Das Team des Server-Eigentümers (%s) in dieser Firma"
+ "sso.ownerrules": "Das Team des Server-Eigentümers (%s) in dieser Firma",
+ "signin.ssohint": "Mit dem SSO Ihrer Firma lassen Sie das Passwort leer: ihr Anbieter meldet Sie an.",
+ "signin.passwordneeded": "Geben Sie Ihr Passwort ein: kein SSO meldet die Domain dieser E-Mail an.",
+ "signin.sso.flow": "Die Anmeldung über SSO ist abgelaufen oder nicht von diesem Browser: beginnen Sie neu.",
+ "signin.sso.email": "Die E-Mail des Anbieters gehört zu keiner Domain dieser Verbindung, oder sie ist nicht bestätigt.",
+ "signin.sso.groups": "Der Anbieter hat keine Gruppen gegeben oder einige ausgelassen: fragen Sie Ihren Administrator.",
+ "signin.sso.norole": "Ihre Gruppen beim Anbieter geben Ihnen hier keine Rolle: fragen Sie Ihren Administrator.",
+ "signin.sso.exists": "Ein Konto mit dieser E-Mail gibt es schon: sein Inhaber verbindet es mit SSO, oder der Eigentümer des Servers.",
+ "signin.sso.notfresh": "Der Anbieter hat Sie nicht erneut anmelden lassen: versuchen Sie es noch einmal.",
+ "signin.sso.provider": "Die Antwort des Anbieters stimmt nicht: versuchen Sie es erneut, oder fragen Sie Ihren Administrator.",
+ "signin.sso.denied": "Der Anbieter hat die Anmeldung abgelehnt.",
+ "signin.sso.go": "Weiter zur Anmeldung",
+ "error.ssoaccount": "Ein Konto des SSO einer Firma gehört nur zu dieser Firma.",
+ "signin.sso.disabled": "Dieses Konto ist deaktiviert: fragen Sie den Eigentümer des Servers.",
+ "account.ssofresh": "melden Sie sich bei Ihrem Anbieter erneut an"
 }

@@ -1422,5 +1422,19 @@
  "sso.approve": "Zatwierdź",
  "sso.done.refused": "Domena odrzucona.",
  "sso.refuse": "Odrzuć",
- "sso.ownerrules": "Zespół właściciela serwera (%s) w tej firmie"
+ "sso.ownerrules": "Zespół właściciela serwera (%s) w tej firmie",
+ "signin.ssohint": "Przy logowaniu przez SSO firmy zostaw hasło puste: zaloguje cię jej dostawca.",
+ "signin.passwordneeded": "Wpisz hasło: żadne SSO nie obsługuje domeny tego adresu e-mail.",
+ "signin.sso.flow": "Logowanie przez SSO wygasło albo nie jest z tej przeglądarki: zacznij od nowa.",
+ "signin.sso.email": "E-mail od dostawcy nie należy do domen tego połączenia albo nie jest zweryfikowany.",
+ "signin.sso.groups": "Dostawca nie podał grup albo część pominął: zapytaj administratora.",
+ "signin.sso.norole": "Twoje grupy u dostawcy nie dają tu żadnej roli: zapytaj administratora.",
+ "signin.sso.exists": "Konto z tym adresem e-mail już istnieje: łączy je z SSO jego właściciel albo właściciel serwera.",
+ "signin.sso.notfresh": "Dostawca nie poprosił o ponowne zalogowanie: spróbuj jeszcze raz.",
+ "signin.sso.provider": "Odpowiedź dostawcy się nie zgadza: spróbuj ponownie albo zapytaj administratora.",
+ "signin.sso.denied": "Dostawca odmówił logowania.",
+ "signin.sso.go": "Przejdź do logowania",
+ "error.ssoaccount": "Konto z SSO firmy należy tylko do tej firmy.",
+ "signin.sso.disabled": "To konto jest wyłączone: zapytaj właściciela serwera.",
+ "account.ssofresh": "zaloguj się ponownie u swojego dostawcy"
 }

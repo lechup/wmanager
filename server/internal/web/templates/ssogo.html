@@ -1,0 +1,6 @@
+{{define "title"}}{{t "signin.title"}} · wmanager{{end}}
+{{define "scripts"}}<script src="/static/go.js" defer></script>{{end}}
+{{define "content"}}
+<h1>{{t "signin.title"}}</h1>
+<p><a id="go" href="{{.Data.URL}}">{{t "signin.sso.go"}}</a></p>
+{{end}}

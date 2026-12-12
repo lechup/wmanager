@@ -1422,5 +1422,19 @@
  "sso.approve": "Approve",
  "sso.done.refused": "The domain is refused.",
  "sso.refuse": "Refuse",
- "sso.ownerrules": "The server owner's team (%s) in this company"
+ "sso.ownerrules": "The server owner's team (%s) in this company",
+ "signin.ssohint": "With your company's SSO, leave the password empty: its provider signs you in.",
+ "signin.passwordneeded": "Enter your password: no SSO signs in this e-mail's domain.",
+ "signin.sso.flow": "The sign-in through SSO ended or isn't this browser's: start again.",
+ "signin.sso.email": "The provider's e-mail isn't one this connection signs in, or it isn't verified.",
+ "signin.sso.groups": "The provider gave no groups, or left some out: ask your administrator.",
+ "signin.sso.norole": "Your provider's groups give you no role here: ask your administrator.",
+ "signin.sso.exists": "An account of this e-mail exists already: its owner links it to SSO, or the server's owner does.",
+ "signin.sso.notfresh": "The provider didn't ask you to sign in again: try once more.",
+ "signin.sso.provider": "The provider's answer didn't check: try again, or ask your administrator.",
+ "signin.sso.denied": "The provider refused the sign-in.",
+ "signin.sso.go": "Continue to the sign-in",
+ "error.ssoaccount": "An account of a company's SSO is that company's only.",
+ "signin.sso.disabled": "This account is disabled: ask the server's owner.",
+ "account.ssofresh": "sign in again at your provider"
 }

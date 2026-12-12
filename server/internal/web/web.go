@@ -174,6 +174,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /signin", s.signinPage)
 	mux.HandleFunc("POST /signin", s.signin)
+	mux.HandleFunc("GET /signin/sso/callback", s.ssoCallback)
+	mux.HandleFunc("GET /signin/sso/{connection}", s.ssoLink)
 	mux.HandleFunc("GET /signin/code", s.passwordStep(s.codePage))
 	mux.HandleFunc("POST /signin/code", s.passwordStep(s.code))
 	mux.HandleFunc("GET /signin/totp", s.passwordStep(s.totpPage))
@@ -675,6 +677,11 @@ func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) signin(w http.ResponseWriter, r *http.Request) {
+	// The e-mail without a password: a domain of an SSO connection goes to its provider (v1.3, requirement 20a)
+	if r.PostFormValue("password") == "" {
+		s.ssoStart(w, r, r.PostFormValue("email"), "", false)
+		return
+	}
 	tok, err := s.Auth.SignIn(r.Context(), s.clientAddr(r), r.PostFormValue("email"), r.PostFormValue("password"))
 	if err != nil {
 		status, key := authError(err)
@@ -1310,6 +1317,8 @@ func accountsError(err error) (int, string) {
 		return http.StatusForbidden, "error.forbidden"
 	case errors.Is(err, accounts.ErrNotPending):
 		return http.StatusConflict, "error.notpending"
+	case errors.Is(err, accounts.ErrSSOAccount):
+		return http.StatusConflict, "error.ssoaccount"
 	}
 	return http.StatusInternalServerError, ""
 }

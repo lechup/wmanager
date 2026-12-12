@@ -230,7 +230,15 @@ type Session struct {
 	IsOwner   bool
 	Full      bool // the second factor is given
 	HasTOTP   bool
+	// SSO is the connection a session came through ("" a password's, v1.3 requirement 20), AuthTime the provider's
+	// time of that sign-in
+	SSO      string
+	AuthTime time.Time
 }
+
+// SSOSessionMax is how long a session from SSO lasts at most: an employee removed at the provider loses the panel
+// within a day (docs/v1.3.md "20 SSO for the panel").
+const SSOSessionMax = 12 * time.Hour
 
 func newToken() (token string, hash []byte) {
 	raw := make([]byte, 32)
@@ -345,13 +353,15 @@ type sessionRow struct {
 	accountID, stage       string
 	created, seen, expires time.Time
 	pending                []byte
+	sso                    *string    // the connection of a session from SSO
+	authTime               *time.Time // the provider's time of its sign-in
 }
 
 func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, token string) (*sessionRow, error) {
 	var r sessionRow
-	err := tx.QueryRow(ctx, `SELECT account_id, stage, created_at, last_seen, expires_at, pending_totp
+	err := tx.QueryRow(ctx, `SELECT account_id, stage, created_at, last_seen, expires_at, pending_totp, sso_connection, auth_time
 	                         FROM sessions WHERE token_hash = $1 FOR UPDATE`, tokenHash(token)).
-		Scan(&r.accountID, &r.stage, &r.created, &r.seen, &r.expires, &r.pending)
+		Scan(&r.accountID, &r.stage, &r.created, &r.seen, &r.expires, &r.pending, &r.sso, &r.authTime)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoSession
 	}
@@ -490,12 +500,20 @@ func (s *Service) SecondFactor(ctx context.Context, addr, token, code string) (s
 // second factor is worth nothing after it.
 func (s *Service) makeFull(ctx context.Context, tx pgx.Tx, token string, a *accountRow, how string) (string, error) {
 	now := s.Now()
-	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, tokenHash(token)); err != nil {
+	// A session from SSO stays one (its connection, the provider's time, SSOSessionMax at most)
+	var conn *string
+	var authTime *time.Time
+	if err := tx.QueryRow(ctx, `DELETE FROM sessions WHERE token_hash = $1 RETURNING sso_connection, auth_time`, tokenHash(token)).
+		Scan(&conn, &authTime); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
+	life := SessionMax
+	if conn != nil {
+		life = SSOSessionMax
+	}
 	full, hash := newToken()
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at)
-	                           VALUES ($1, $2, 'full', $3, $3, $4)`, hash, a.id, now, now.Add(SessionMax)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection, auth_time)
+	                           VALUES ($1, $2, 'full', $3, $3, $4, $5, $6)`, hash, a.id, now, now.Add(life), conn, authTime); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE accounts SET failed_codes = 0, lockouts = 0, locked_until = NULL WHERE id = $1`,
@@ -631,6 +649,12 @@ func (s *Service) Lookup(ctx context.Context, token string) (Session, error) {
 			return nil
 		}
 		out.AccountID, out.Full, out.HasTOTP = r.accountID, r.stage == "full", totp != nil
+		if r.sso != nil {
+			out.SSO = *r.sso
+		}
+		if r.authTime != nil {
+			out.AuthTime = *r.authTime
+		}
 		if out.Full && s.Now().Sub(r.seen) > touchEvery {
 			_, err = tx.Exec(ctx, `UPDATE sessions SET last_seen = $2 WHERE token_hash = $1`, tokenHash(token), s.Now())
 		}
@@ -643,6 +667,41 @@ func (s *Service) Lookup(ctx context.Context, token string) (Session, error) {
 		return Session{}, answer
 	}
 	return out, nil
+}
+
+// SignInSSO makes a session for an account a connection of SSO signed in (v1.3, requirement 20; the sso package
+// checked the provider's answer): a full one when the provider proved its second factor (proven), else one at the
+// password step, the panel's own second factor next (SecondFactor, or setting it up: BeginTOTP, ConfirmTOTP). It
+// lasts SSOSessionMax at most, and names the connection and the provider's time of the sign-in.
+func (s *Service) SignInSSO(ctx context.Context, addr, accountID, connectionID string, authTime time.Time, proven bool) (string, error) {
+	if err := s.allow(addr); err != nil {
+		return "", err
+	}
+	ctx = context.WithoutCancel(ctx)
+	var token string
+	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		a, err := loadAccount(ctx, tx, "id = $1", true, accountID)
+		if err != nil {
+			return err
+		}
+		if a == nil || a.disabled {
+			return ErrSignIn
+		}
+		now := s.Now()
+		tok, hash := newToken()
+		if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection, auth_time)
+		                           VALUES ($1, $2, 'password', $3, $3, $4, $5, $6)`, hash, a.id, now, now.Add(PasswordStage), connectionID,
+			authTime); err != nil {
+			return err
+		}
+		token = tok
+		if !proven {
+			return nil
+		}
+		token, err = s.makeFull(ctx, tx, tok, a, "the provider")
+		return err
+	})
+	return token, err
 }
 
 // SignOut ends a session.

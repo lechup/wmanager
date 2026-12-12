@@ -1422,5 +1422,19 @@
  "sso.approve": "Schválit",
  "sso.done.refused": "Doména je odmítnuta.",
  "sso.refuse": "Odmítnout",
- "sso.ownerrules": "Tým vlastníka serveru (%s) v této firmě"
+ "sso.ownerrules": "Tým vlastníka serveru (%s) v této firmě",
+ "signin.ssohint": "Se SSO vaší firmy nechte heslo prázdné: přihlásí vás její poskytovatel.",
+ "signin.passwordneeded": "Zadejte heslo: žádné SSO nepřihlašuje doménu tohoto e-mailu.",
+ "signin.sso.flow": "Přihlášení přes SSO vypršelo nebo není z tohoto prohlížeče: začněte znovu.",
+ "signin.sso.email": "E-mail od poskytovatele nepatří do domén tohoto připojení, nebo není ověřen.",
+ "signin.sso.groups": "Poskytovatel nedal žádné skupiny, nebo některé vynechal: zeptejte se administrátora.",
+ "signin.sso.norole": "Vaše skupiny u poskytovatele vám tu nedávají žádnou roli: zeptejte se administrátora.",
+ "signin.sso.exists": "Účet s tímto e-mailem už existuje: se SSO ho propojí jeho vlastník, nebo vlastník serveru.",
+ "signin.sso.notfresh": "Poskytovatel vás nenechal přihlásit znovu: zkuste to ještě jednou.",
+ "signin.sso.provider": "Odpověď poskytovatele nesouhlasí: zkuste to znovu, nebo se zeptejte administrátora.",
+ "signin.sso.denied": "Poskytovatel přihlášení odmítl.",
+ "signin.sso.go": "Pokračovat k přihlášení",
+ "error.ssoaccount": "Účet ze SSO firmy patří jen této firmě.",
+ "signin.sso.disabled": "Tento účet je zakázán: zeptejte se vlastníka serveru.",
+ "account.ssofresh": "přihlaste se znovu u svého poskytovatele"
 }
