@@ -118,3 +118,46 @@ func TestSyslogReceiversDown(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// 46's way down takes Defender's detections and their alert's kind away, through the forced row security; its way up
+// turns the alert on for a company that saved its settings.
+func TestThreatEventsDown(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	var acme string
+	pc := strings.Repeat("a", 64)
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at)
+		                        VALUES ($1, $2, 'PC', 'threat', now(), 'Microsoft-Windows-Windows Defender/Operational', 1116, 1, '{}', now()),
+		                               ($1, $2, 'PC', 'usb', now(), 'Microsoft-Windows-Partition/Diagnostic', 1006, 2, '{}', now())`, acme, pc)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 45); err != nil {
+		t.Fatalf("down to 45: %v", err)
+	}
+	var n int
+	var kinds []string
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM security_events`).Scan(&n); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at)
+		                        VALUES ($1, '{disk,log_cleared}', 3, 10, 15, 7, 3, now())`, acme)
+		return err
+	}); err != nil || n != 1 {
+		t.Fatalf("down to 45: %d events, %v", n, err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT kinds FROM alert_settings WHERE company_id = $1`, acme).Scan(&kinds)
+	}); err != nil || strings.Join(kinds, ",") != "disk,log_cleared,threat" {
+		t.Fatalf("the settings after 46: %v %v", kinds, err)
+	}
+}

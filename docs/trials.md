@@ -3,7 +3,7 @@
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 37,
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 38,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -704,6 +704,19 @@ header), 2026-12-12, against OTLP's receivers in containers, one at a time:
   one), the level detected from the severity. A record hours older than the newest of its stream is refused, and one
   older than `query_ingesters_within` (3 hours) isn't shown until it reaches the store: Loki's own rules, so the trial's
   records had the time of their sending.
+
+## Trial 38: the fields of Defender's detections (v1.3, 21e)
+
+On the first test machine (Windows 11 Pro from its clean state, Defender's real-time protection on, signatures
+1.437.1.0), the EICAR test file written by PowerShell again, 2026-12-12, to read the fields' names trial 31 hadn't kept:
+
+- **1116 and 1117** came at once, of the provider `Microsoft-Windows-Windows Defender`, their `EventData` named with
+  spaces: `Threat Name`, `Threat ID`, `Severity ID`, `Category ID`, `Source ID`, `Process Name`, `Detection User`,
+  `Path` (`file:_C:\wmtrial\eicar.com`), `Action ID` (9 found, 2 quarantined), `Status Code` (1, 3), `Detection ID`
+  (the same GUID in both), `Error Code`, and each id's name in Windows' language (`Severity Name` "Poważny", `Action
+  Name` "Kwarantanna"). The agent sends the ids, the server names them (`tests/Events.Tests.ps1` holds these fields).
+- **`events.ps1` itself**, run there against another EICAR file, read the detection's 1116 and 1117 (51 seconds
+  apart) as `threat` events with every field, the same `detection` in both, its bookmark past them, nothing lost.
 
 ## What the trials decide
 

@@ -20,7 +20,11 @@ const (
 	EventService      = "service"       // System 7045, a new service
 	EventUSB          = "usb"           // Microsoft-Windows-Partition/Diagnostic 1006 of the bus USB
 	EventLogCleared   = "log_cleared"   // Security 1102 (the Security log), System 104 (another), the event log service's
+	EventThreat       = "threat"        // Defender's 1116 (a threat found) and 1117 (an action taken), v1.3 (trial 31)
 )
+
+// DefenderLog is Defender's log, of its detections (EventThreat).
+const DefenderLog = "Microsoft-Windows-Windows Defender/Operational"
 
 // EventFields are the fields each kind gives: an event with another is refused.
 var EventFields = map[string][]string{
@@ -35,6 +39,10 @@ var EventFields = map[string][]string{
 	EventUSB: {"maker", "model", "serial", "size", "device"},
 	// log: the log cleared; by: who cleared it
 	EventLogCleared: {"log", "by"},
+	// threat: its name (Virus:DOS/EICAR_Test_File) and threat_id; severity, category, source, action and status:
+	// Defender's ids (its names are Windows' language: the server names them); process, user (who ran it), path
+	// (file:_C:\...); detection: the id 1116 and its 1117 share; error: the action's (0x00000000)
+	EventThreat: {"threat", "threat_id", "severity", "category", "source", "process", "user", "path", "action", "status", "detection", "error"},
 }
 
 // EventSource is a log and the ids of a kind's events there.
@@ -50,6 +58,7 @@ var EventSources = map[string][]EventSource{
 	EventService:      {{"System", []int{7045}}},
 	EventUSB:          {{"Microsoft-Windows-Partition/Diagnostic", []int{1006}}},
 	EventLogCleared:   {{"Security", []int{1102}}, {"System", []int{104}}},
+	EventThreat:       {{DefenderLog, []int{1116, 1117}}},
 }
 
 // SecurityEvent is a security event as a computer gives it: its kind, Windows' time of it, its log, its id there and
@@ -85,7 +94,7 @@ func RecordOf(epoch, record int64) int64 { return epoch<<EpochShift + record }
 func (l LostEvents) Renumbered() bool { return l.To&(1<<EpochShift-1) == 1<<EpochShift-1 }
 
 // The logs events are read from.
-var EventLogs = []string{"Security", "System", "Microsoft-Windows-Partition/Diagnostic"}
+var EventLogs = []string{"Security", "System", "Microsoft-Windows-Partition/Diagnostic", DefenderLog}
 
 // Limits of what a computer gives.
 const (

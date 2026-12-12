@@ -75,3 +75,28 @@ func TestRecordOfRenumbered(t *testing.T) {
 		t.Fatal("a log made anew's stretch refused")
 	}
 }
+
+// Defender's detections: its log, 1116 and 1117 only, their fields only.
+func TestCheckThreat(t *testing.T) {
+	now := time.Date(2026, 12, 12, 17, 0, 0, 0, time.UTC)
+	e := SecurityEvent{Kind: EventThreat, At: now.Add(-time.Minute), Log: DefenderLog, ID: 1116, Record: 297,
+		Fields: map[string]string{"threat": "Virus:DOS/EICAR_Test_File", "threat_id": "2147519003", "severity": "5", "category": "42",
+			"source": "3", "process": `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, "user": `WM-TEST-PRO\tester`,
+			"path": `file:_C:\wmtrial\eicar.com`, "action": "9", "status": "1", "detection": "{7437A6C0-5E67-4558-8335-BF9E6114A2D2}",
+			"error": "0x00000000"}}
+	if err := CheckEvent(e, now); err != nil {
+		t.Fatal(err)
+	}
+	e.ID = 1117
+	if err := CheckEvent(e, now); err != nil {
+		t.Fatal(err)
+	}
+	e.ID = 1118
+	if CheckEvent(e, now) == nil {
+		t.Fatal("1118 taken")
+	}
+	e.ID, e.Fields["Severity Name"] = 1116, "Poważny"
+	if CheckEvent(e, now) == nil {
+		t.Fatal("a name of Windows' taken")
+	}
+}

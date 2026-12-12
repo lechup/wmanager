@@ -665,12 +665,14 @@ POST /api/agent/v1/events   {"send": "<32 hex>", "events": [{"kind": "signin_fai
 ```
 
 v1.2, requirement 29 ([Security events](v1.2.md#29-security-events)). The computer gives what it read from
-Windows' event logs, of five kinds, each from its own logs with its own ids and with its own fields only
+Windows' event logs, of six kinds, each from its own logs with its own ids and with its own fields only
 (`agentproto.EventSources`, `EventFields`): `admins` (Security 4732, 4733 of the local Administrators: action,
 member, member_sid, by), `signin_failed` (Security 4625: account, logon_type, status, sub_status, address, process),
 `service` (System 7045: name, program, account), `usb` (Partition/Diagnostic 1006: maker, model, serial, size,
-device) and `log_cleared` (Security 1102 for the Security log, System 104 for another, the event log service's: log,
-by; decided 2026-12-07). Each event names its log and record: one given again is kept once; its time is within the
+device), `log_cleared` (Security 1102 for the Security log, System 104 for another, the event log service's: log,
+by; decided 2026-12-07) and `threat` (v1.3: Defender's 1116, a threat found, and 1117, an action taken, in
+`Microsoft-Windows-Windows Defender/Operational`: threat, threat_id, severity, category, source, process, user, path,
+action, status, detection, error; its ids, not Windows' names in its language, which the panel gives in its own). Each event names its log and record: one given again is kept once; its time is within the
 last year and not more than 10 minutes ahead. A send has an id of its own (the same when it is given again, its answer lost: it counts
 nothing twice), at most 500 events, each field one line of at most 256 characters; one event not in form refuses the
 whole send (400; no field's value said back). The server keeps at most 600 a computer's in an hour, counting the rest
@@ -691,7 +693,10 @@ the Security log (a flood of failed sign-ins doesn't keep the others' places):
   password there by mistake);
 - new services (7045);
 - USB drives (1006 of bus 7: maker, model, serial, size, the device's id; no partition table's bytes);
-- a log cleared (Security 1102, System 104 of the event log service: which log, who cleared it; from `UserData`).
+- a log cleared (Security 1102, System 104 of the event log service: which log, who cleared it; from `UserData`);
+- Defender's detections (1116 and 1117 of Defender's own provider: the threat's name and id, the ids of its severity,
+  category, source, action and status, the process, the user, the path, the detection's id their two share, the
+  action's error; as Defender's XML names them, `Threat Name` and so on, trial 38).
 
 Names are looked up once a read. A query's error fails the read (the bookmarks stay); an event that can't be read
 is counted with those dropped, the others read. A log whose oldest record is past its bookmark lost the records

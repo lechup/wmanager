@@ -1,11 +1,12 @@
 ﻿# The security events after the bookmarks (v1.2, requirement 29; trial 26), built into wmanager-agent, only the
 # fields each kind names: the local Administrators' changes (4732, 4733 of S-1-5-32-544), failed sign-ins (4625; an
 # account name no account the computer knows is masked: a password typed there by mistake), new services (7045), USB
-# drives (1006, bus 7), a log cleared (Security 1102, System 104 of another log). Read as SYSTEM (the Security log is
-# the administrators' only).
+# drives (1006, bus 7), a log cleared (Security 1102, System 104 of another log); and Defender's detections (1116 a
+# threat found, 1117 an action taken: v1.3, trial 31, their ids sent, as Windows words their names in its language).
+# Read as SYSTEM (the Security log is the administrators' only).
 # The small logs first: a flood of failed sign-ins in the Security log doesn't keep the others from their places
-$script:WmEventLogs = [ordered]@{ 'System' = @(7045, 104); 'Microsoft-Windows-Partition/Diagnostic' = @(1006); 'Security' = @(4732, 4733, 4625, 1102) }
-$script:WmEventKinds = @{ 4732 = 'admins'; 4733 = 'admins'; 4625 = 'signin_failed'; 7045 = 'service'; 1006 = 'usb'; 1102 = 'log_cleared'; 104 = 'log_cleared' }
+$script:WmEventLogs = [ordered]@{ 'System' = @(7045, 104); 'Microsoft-Windows-Partition/Diagnostic' = @(1006); 'Microsoft-Windows-Windows Defender/Operational' = @(1116, 1117); 'Security' = @(4732, 4733, 4625, 1102) }
+$script:WmEventKinds = @{ 4732 = 'admins'; 4733 = 'admins'; 4625 = 'signin_failed'; 7045 = 'service'; 1006 = 'usb'; 1102 = 'log_cleared'; 104 = 'log_cleared'; 1116 = 'threat'; 1117 = 'threat' }
 
 # Names looked up once a read (a domain's computer asks its domain controller)
 $script:WmNames = @{}
@@ -40,6 +41,7 @@ function Get-WmWinEvent {
 function ConvertTo-WmSecurityEvent($e, [string]$Log) {
     # Another provider's 104 left out before its XML is read: one that doesn't read isn't counted as a log cleared
     if ($e.Id -in 1102, 104 -and $e.ProviderName -ne 'Microsoft-Windows-Eventlog') { return $null }
+    if ($e.Id -in 1116, 1117 -and $e.ProviderName -ne 'Microsoft-Windows-Windows Defender') { return $null }
     $d = @{}
     $x = [xml]$e.ToXml()
     foreach ($n in @($x.Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.'#text' } }
@@ -68,6 +70,12 @@ function ConvertTo-WmSecurityEvent($e, [string]$Log) {
         $kind = 'log_cleared'
         $f.log = if ($e.Id -eq 1102) { 'Security' } else { $d['Channel'] }
         $f.by = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
+    } elseif ($e.Id -in 1116, 1117) {
+        # Defender's names (Severity Name...) are in Windows' language: its ids go, and the server names them
+        $kind = 'threat'
+        $f.threat = $d['Threat Name']; $f.threat_id = $d['Threat ID']; $f.severity = $d['Severity ID']; $f.category = $d['Category ID']
+        $f.source = $d['Source ID']; $f.process = $d['Process Name']; $f.user = $d['Detection User']; $f.path = $d['Path']
+        $f.action = $d['Action ID']; $f.status = $d['Status Code']; $f.detection = $d['Detection ID']; $f.error = $d['Error Code']
     } else {
         return $null
     }

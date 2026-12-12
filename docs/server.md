@@ -392,6 +392,7 @@ settings:
 | a change of the local Administrators | each one the computer gave ([Security events](agent.md#security-events), v1.2 requirement 29) | on |
 | failed sign-ins | more than 10 within 10 minutes on one computer, by the events' own times (a laptop's tried while off the network count when they come): one alert for each hour of theirs, with how many that hour has | on |
 | an event log cleared | each one (Security 1102, System 104; decided 2026-12-07) | on |
+| a Defender detection | each threat Defender found (its 1116 and 1117 of one detection one alert, by their detection's id; an event without one an alert of its own; v1.3, decided 2026-12-09) | on |
 | a new service, a USB drive plugged in | each one the computer gave | off |
 | a new program | each program the inventory found added, the computer's or a user's (with the user's profile; a user's first sign-in since the agent came lists theirs; a report with more changes than kept each lists none) | off |
 
@@ -403,7 +404,8 @@ certificate is renewed or removed, or 30 days after its expiry, as a leftover). 
 
 The security events' alerts (v1.2) start and end at once, as a run's: each when its event was (at most when the
 server took it), ended when the server took it, each event once, of the computers still there; those of the last 24
-hours come when their kind is turned on. A change of the Administrators or a log cleared that wasn't kept (over the
+hours come when their kind is turned on. A change of the Administrators, a log cleared or a Defender detection that
+wasn't kept (over the
 computer's 600 events an hour, after a flood of failed sign-ins, an attacker's way to hide one; or unreadable) is an
 alert of its kind for each hour with some, with how many. An hour's count in the panel follows the hour's as it
 grows (no new alert: the e-mail says the count then). An event's fields are the computer's words: a field missing is
