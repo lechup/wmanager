@@ -1436,5 +1436,22 @@
  "signin.sso.go": "Pokračovat k přihlášení",
  "error.ssoaccount": "Účet ze SSO firmy patří jen této firmě.",
  "signin.sso.disabled": "Tento účet je zakázán: zeptejte se vlastníka serveru.",
- "account.ssofresh": "přihlaste se znovu u svého poskytovatele"
+ "account.ssofresh": "přihlaste se znovu u svého poskytovatele",
+ "stepup.title": "Ověřte passkey",
+ "stepup.intro": "Po přihlášení přes SSO to vyžaduje teď ověřit váš passkey, za který se firma zaručila: převzatý poskytovatel to sám nezvládne.",
+ "stepup.failed": "Passkey nebyl ověřen: zkuste to znovu.",
+ "stepup.check": "Ověřit můj passkey",
+ "stepup.nopasskey": "Zatím nemáte passkey: přidejte ho na stránce účtu a požádejte firmu, aby se za něj zaručila.",
+ "stepup.back": "Zpět",
+ "vouch.title": "Passkeye k zaručení",
+ "vouch.intro": "Passkeye lidí vaší firmy přihlášených přes SSO tu platí, až se za každý zaručíte: porovnejte kód na jejich obrazovce (vedle sebe, nebo po telefonu: nikdy poslaný odkaz) a zadejte ho.",
+ "vouch.ownerintro": "Passkeye vašeho týmu (SSO vlastníka): jakmile se za jeden zaručíte, platí v každé jejich firmě.",
+ "vouch.done": "Za passkey je zaručeno.",
+ "vouch.bad.code": "To není kód tohoto passkeye: porovnejte znovu.",
+ "vouch.person": "Osoba",
+ "vouch.passkey": "Passkey",
+ "vouch.code": "Kód na jejich obrazovce",
+ "vouch.vouch": "Zaručit se",
+ "vouch.none": "Žádné čekající passkeye.",
+ "account.vouchcode": "kód k zaručení:"
 }

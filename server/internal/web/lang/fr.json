@@ -1436,5 +1436,22 @@
  "signin.sso.go": "Continuer vers la connexion",
  "error.ssoaccount": "Un compte du SSO d'une entreprise n'appartient qu'à cette entreprise.",
  "signin.sso.disabled": "Ce compte est désactivé : demandez au propriétaire du serveur.",
- "account.ssofresh": "reconnectez-vous chez votre fournisseur"
+ "account.ssofresh": "reconnectez-vous chez votre fournisseur",
+ "stepup.title": "Vérifiez votre passkey",
+ "stepup.intro": "Connecté par SSO, ceci demande de vérifier maintenant une de vos passkeys, que votre entreprise a cautionnée : un fournisseur compromis ne le fait pas seul.",
+ "stepup.failed": "La passkey n'a pas été vérifiée : réessayez.",
+ "stepup.check": "Vérifier ma passkey",
+ "stepup.nopasskey": "Vous n'avez pas encore de passkey : ajoutez-en une sur la page de votre compte, puis faites-la cautionner par votre entreprise.",
+ "stepup.back": "Retour",
+ "vouch.title": "Passkeys à cautionner",
+ "vouch.intro": "Les passkeys des personnes de votre entreprise connectées par SSO ne comptent ici qu'une fois que vous cautionnez chacune : comparez le code sur leur écran (côte à côte, ou au téléphone : jamais un lien envoyé) et saisissez-le.",
+ "vouch.ownerintro": "Les passkeys de votre propre équipe (le SSO du propriétaire) : une fois cautionnée, elle compte dans chacune de leurs entreprises.",
+ "vouch.done": "La passkey est cautionnée.",
+ "vouch.bad.code": "Ce n'est pas le code de la passkey : comparez à nouveau.",
+ "vouch.person": "Personne",
+ "vouch.passkey": "Passkey",
+ "vouch.code": "Code sur leur écran",
+ "vouch.vouch": "Cautionner",
+ "vouch.none": "Aucune passkey en attente.",
+ "account.vouchcode": "code pour la caution :"
 }

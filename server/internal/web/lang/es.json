@@ -1436,5 +1436,22 @@
  "signin.sso.go": "Continuar al inicio de sesión",
  "error.ssoaccount": "Una cuenta del SSO de una empresa es solo de esa empresa.",
  "signin.sso.disabled": "Esta cuenta está desactivada: pregunte al propietario del servidor.",
- "account.ssofresh": "inicie sesión de nuevo en su proveedor"
+ "account.ssofresh": "inicie sesión de nuevo en su proveedor",
+ "stepup.title": "Compruebe su passkey",
+ "stepup.intro": "Con sesión iniciada por SSO, esto requiere comprobar ahora una passkey suya avalada por su empresa: un proveedor tomado no lo hace solo.",
+ "stepup.failed": "La passkey no se comprobó: inténtelo de nuevo.",
+ "stepup.check": "Comprobar mi passkey",
+ "stepup.nopasskey": "Aún no tiene passkey: añada una en la página de su cuenta y pida a su empresa que la avale.",
+ "stepup.back": "Volver",
+ "vouch.title": "Passkeys que avalar",
+ "vouch.intro": "Las passkeys de las personas de su empresa que inician sesión por SSO cuentan aquí solo cuando avala cada una: compare el código de su pantalla (al lado, o por teléfono: nunca un enlace enviado) y escríbalo.",
+ "vouch.ownerintro": "Las passkeys de su propio equipo (el SSO del propietario): una vez avalada, cuenta en cada una de sus empresas.",
+ "vouch.done": "La passkey está avalada.",
+ "vouch.bad.code": "Ese no es el código de la passkey: compárelo de nuevo.",
+ "vouch.person": "Persona",
+ "vouch.passkey": "Passkey",
+ "vouch.code": "Código en su pantalla",
+ "vouch.vouch": "Avalar",
+ "vouch.none": "No hay passkeys esperando.",
+ "account.vouchcode": "código para avalar:"
 }

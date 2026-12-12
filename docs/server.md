@@ -514,7 +514,8 @@ the receivers.
 ## SSO for the panel
 
 v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)): the connections and the sign-in through them
-(20a; SSO required, ending sessions and the passkeys' checks in an SSO session come next). A company's administrators set its connection on its page "SSO", the server's owner
+(20a), and the passkeys checked in a session from SSO (SSO required and ending sessions come next). A company's
+administrators set its connection on its page "SSO", the server's owner
 theirs (for their own team, in several companies) on "SSO" of the server's page; each an OIDC provider (Entra ID,
 Keycloak, Authentik):
 
@@ -572,6 +573,24 @@ Keycloak, Authentik):
 Each change is in the company's audit log, or the server's for the owner's connection (`sso.connection.set`, its
 fields without the secret; `sso.connection.remove`; `sso.domain.ask`, `sso.domain.remove`). The tables are closed to
 the API's tokens; a company's administrators read their connection, the server writes.
+
+**A passkey checked in the session.** A provider taken over signs anyone in; what would outlast it (once it is
+fixed) or show a secret wants, in a session from SSO, a passkey of the panel checked in that very session within the
+last 5 minutes, one the company vouched for: enrollment tokens and installers, the company's Loki, receivers, API
+tokens, alert webhooks, the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or
+changing a BitLocker recovery key, and a diagnostics bundle's download. Without one the panel shows a page that
+checks it (the user's verification required) and goes back to the page of the form, or the download's address; a
+session with a password and the panel's second factor needs none.
+
+**Vouching for a passkey.** A passkey of an account from SSO counts in a company only once that company vouched for
+it: its account's page shows each passkey's code (8 hexadecimal digits the server drew at random when it was added:
+from the passkey's id, which its authenticator chooses, a provider taken over could grind one matching the person's
+code); an administrator of the company (their own passkey checked, when signed in through SSO), or the server's
+owner, opens "Passkeys to vouch for", compares the code on the person's screen, side by side or on a call (never a
+link sent: a provider taken over holding the company's mail could read it first), and types it. One vouched for in a
+company counts in no other; the owner's "Passkeys to vouch for" on the server's page lists those of their own team
+(the owner's connection), each vouched for there counting in every company of the team. Each vouching is in the
+company's audit log, or the server's for the owner's (`passkey.vouch`: the e-mail and the code).
 
 ## Computers that are off
 

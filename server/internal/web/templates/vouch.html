@@ -1,0 +1,16 @@
+{{define "title"}}{{t "vouch.title"}} · {{if .Data.Owner}}{{t "sso.ownertitle"}}{{else}}{{.Data.Company.Name}}{{end}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$p := .}}
+<p>{{if .Owner}}<a href="/admin">{{t "admin.title"}}</a>{{else}}<a href="/c/{{.Company.ID}}">{{.Company.Name}}</a>{{end}}</p>
+<h1>{{t "vouch.title"}}</h1>
+<p class="muted">{{if .Owner}}{{t "vouch.ownerintro"}}{{else}}{{t "vouch.intro"}}{{end}}</p>
+{{if .Done}}<p class="ok" role="status">{{t "vouch.done"}}</p>{{end}}
+{{if .Bad}}<p class="error" role="alert">{{t (print "vouch.bad." .Bad)}}</p>{{end}}
+{{if .Waiting}}<table>
+<thead><tr><th>{{t "vouch.person"}}</th><th>{{t "vouch.passkey"}}</th><th>{{t "vouch.code"}}</th></tr></thead>
+<tbody>{{range .Waiting}}<tr><td>{{.Email}}</td><td>{{.Name}}<br><span class="muted">{{time .Created}}</span></td>
+<td><form method="post" action="{{$p.Base}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="passkey" value="{{b64 .ID}}">
+<input name="code" maxlength="12" placeholder="XXXX-XXXX" autocomplete="off" required aria-label="{{t "vouch.code"}}"> <button>{{t "vouch.vouch"}}</button></form></td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "vouch.none"}}</p>{{end}}
+{{end}}
+{{end}}

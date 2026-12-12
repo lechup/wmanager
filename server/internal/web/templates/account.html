@@ -7,7 +7,7 @@
 {{with .Data.Passkeys}}
 <table>
   <thead><tr><th>{{t "admin.name"}}</th><th>{{t "account.added"}}</th><th>{{t "account.used"}}</th><th></th></tr></thead>
-  <tbody>{{range .}}<tr><td>{{.Name}}{{if .Synced}} <span class="muted">({{t "account.synced"}})</span>{{end}}</td>
+  <tbody>{{range .}}<tr><td>{{.Name}}{{if .Synced}} <span class="muted">({{t "account.synced"}})</span>{{end}}{{if $.Session}}{{if $.Session.SSO}}<br><span class="muted">{{t "account.vouchcode"}} <code>{{.Code}}</code></span>{{end}}{{end}}</td>
     <td>{{time .Created}}</td><td>{{with .LastUsed}}{{time .}}{{else}}—{{end}}</td>
     <td><form method="post" action="/account/passkey/remove" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{b64 .ID}}">

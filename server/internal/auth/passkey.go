@@ -69,7 +69,8 @@ type Passkey struct {
 	Name     string
 	Created  time.Time
 	LastUsed *time.Time
-	Synced   bool // backed up, e.g. in a password manager or a phone's account
+	Synced   bool   // backed up, e.g. in a password manager or a phone's account
+	Code     string // its code for a company's vouching (v1.3, requirement 20a), shown to its own account
 }
 
 type user struct {
@@ -443,7 +444,7 @@ func (s *Service) Passkeys(ctx context.Context, token string) ([]Passkey, error)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, name, created_at, last_used_at, credential FROM passkeys
+		rows, err := tx.Query(ctx, `SELECT id, name, created_at, last_used_at, credential, vouch_code FROM passkeys
 		                            WHERE account_id = $1 ORDER BY created_at`, r.accountID)
 		if err != nil {
 			return err
@@ -452,9 +453,10 @@ func (s *Service) Passkeys(ctx context.Context, token string) ([]Passkey, error)
 		for rows.Next() {
 			var p Passkey
 			var raw []byte
-			if err := rows.Scan(&p.ID, &p.Name, &p.Created, &p.LastUsed, &raw); err != nil {
+			if err := rows.Scan(&p.ID, &p.Name, &p.Created, &p.LastUsed, &raw, &p.Code); err != nil {
 				return err
 			}
+			p.Code = vouchCode(p.Code)
 			var c webauthn.Credential
 			if jsonv1.Unmarshal(raw, &c) == nil {
 				p.Synced = c.Flags.BackupState

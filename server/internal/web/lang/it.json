@@ -1436,5 +1436,22 @@
  "signin.sso.go": "Continua all'accesso",
  "error.ssoaccount": "Un account dell'SSO di un'azienda appartiene solo a quell'azienda.",
  "signin.sso.disabled": "Questo account è disattivato: chiedi al proprietario del server.",
- "account.ssofresh": "accedi di nuovo presso il tuo fornitore"
+ "account.ssofresh": "accedi di nuovo presso il tuo fornitore",
+ "stepup.title": "Verifica la tua passkey",
+ "stepup.intro": "Con accesso tramite SSO, questo richiede ora la verifica di una tua passkey garantita dalla tua azienda: un fornitore compromesso non lo fa da solo.",
+ "stepup.failed": "La passkey non è stata verificata: riprova.",
+ "stepup.check": "Verifica la mia passkey",
+ "stepup.nopasskey": "Non hai ancora una passkey: aggiungine una nella pagina del tuo account, poi falla garantire dalla tua azienda.",
+ "stepup.back": "Indietro",
+ "vouch.title": "Passkey da garantire",
+ "vouch.intro": "Le passkey delle persone della tua azienda che accedono tramite SSO contano qui solo dopo che garantisci ciascuna: confronta il codice sul loro schermo (fianco a fianco, o al telefono: mai un link inviato) e digitalo.",
+ "vouch.ownerintro": "Le passkey del tuo team (l'SSO del proprietario): una volta garantita, conta in ciascuna delle loro aziende.",
+ "vouch.done": "La passkey è garantita.",
+ "vouch.bad.code": "Non è il codice della passkey: confrontalo di nuovo.",
+ "vouch.person": "Persona",
+ "vouch.passkey": "Passkey",
+ "vouch.code": "Codice sul loro schermo",
+ "vouch.vouch": "Garantisci",
+ "vouch.none": "Nessuna passkey in attesa.",
+ "account.vouchcode": "codice per la garanzia:"
 }

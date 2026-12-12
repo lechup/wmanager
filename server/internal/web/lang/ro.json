@@ -1436,5 +1436,22 @@
  "signin.sso.go": "Continuați la autentificare",
  "error.ssoaccount": "Un cont din SSO-ul unei firme aparține doar acelei firme.",
  "signin.sso.disabled": "Acest cont este dezactivat: întrebați proprietarul serverului.",
- "account.ssofresh": "autentificați-vă din nou la furnizor"
+ "account.ssofresh": "autentificați-vă din nou la furnizor",
+ "stepup.title": "Verificați passkey-ul",
+ "stepup.intro": "Autentificat prin SSO, aceasta cere acum verificarea unui passkey al dvs. garantat de firmă: un furnizor preluat nu o face singur.",
+ "stepup.failed": "Passkey-ul nu a fost verificat: încercați din nou.",
+ "stepup.check": "Verifică passkey-ul meu",
+ "stepup.nopasskey": "Nu aveți încă un passkey: adăugați unul pe pagina contului, apoi cereți firmei să îl garanteze.",
+ "stepup.back": "Înapoi",
+ "vouch.title": "Passkey-uri de garantat",
+ "vouch.intro": "Passkey-urile persoanelor firmei autentificate prin SSO contează aici doar după ce le garantați pe fiecare: comparați codul de pe ecranul lor (alături, sau la telefon: niciodată un link trimis) și introduceți-l.",
+ "vouch.ownerintro": "Passkey-urile propriei echipe (SSO-ul proprietarului): odată garantat, contează în fiecare dintre firmele lor.",
+ "vouch.done": "Passkey-ul este garantat.",
+ "vouch.bad.code": "Acela nu este codul passkey-ului: comparați din nou.",
+ "vouch.person": "Persoană",
+ "vouch.passkey": "Passkey",
+ "vouch.code": "Codul de pe ecranul lor",
+ "vouch.vouch": "Garantează",
+ "vouch.none": "Niciun passkey în așteptare.",
+ "account.vouchcode": "cod de garantare:"
 }

@@ -1436,5 +1436,22 @@
  "signin.sso.go": "Weiter zur Anmeldung",
  "error.ssoaccount": "Ein Konto des SSO einer Firma gehört nur zu dieser Firma.",
  "signin.sso.disabled": "Dieses Konto ist deaktiviert: fragen Sie den Eigentümer des Servers.",
- "account.ssofresh": "melden Sie sich bei Ihrem Anbieter erneut an"
+ "account.ssofresh": "melden Sie sich bei Ihrem Anbieter erneut an",
+ "stepup.title": "Passkey prüfen",
+ "stepup.intro": "Über SSO angemeldet braucht dies jetzt die Prüfung eines Ihrer Passkeys, für den Ihre Firma gebürgt hat: ein übernommener Anbieter schafft das nicht allein.",
+ "stepup.failed": "Der Passkey wurde nicht geprüft: versuchen Sie es erneut.",
+ "stepup.check": "Meinen Passkey prüfen",
+ "stepup.nopasskey": "Sie haben noch keinen Passkey: fügen Sie einen auf der Seite Ihres Kontos hinzu und lassen Sie Ihre Firma dafür bürgen.",
+ "stepup.back": "Zurück",
+ "vouch.title": "Passkeys zum Bürgen",
+ "vouch.intro": "Die Passkeys der Personen Ihrer Firma, die sich über SSO anmelden, zählen hier erst, wenn Sie für jeden bürgen: vergleichen Sie den Code auf ihrem Bildschirm (nebeneinander oder am Telefon: nie ein gesendeter Link) und geben Sie ihn ein.",
+ "vouch.ownerintro": "Die Passkeys Ihres eigenen Teams (das SSO des Eigentümers): sobald Sie für einen bürgen, zählt er in jeder ihrer Firmen.",
+ "vouch.done": "Für den Passkey ist gebürgt.",
+ "vouch.bad.code": "Das ist nicht der Code des Passkeys: vergleichen Sie erneut.",
+ "vouch.person": "Person",
+ "vouch.passkey": "Passkey",
+ "vouch.code": "Code auf ihrem Bildschirm",
+ "vouch.vouch": "Bürgen",
+ "vouch.none": "Keine wartenden Passkeys.",
+ "account.vouchcode": "Code zum Bürgen:"
 }
