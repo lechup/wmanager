@@ -735,15 +735,18 @@ it), the code exchanged and the ID token's claims read:
 | the provider's session | a new token without a sign-in, `auth_time` the old one's | the same |
 | `prompt=login` | a sign-in again, the TOTP code too, `auth_time` now | the same |
 | `max_age=0` | a sign-in again | **ignored**: a token from the session, `auth_time` 3 seconds old (honest) |
-| `email_verified` | `true` (set by its administrator) | `true` |
+| `email_verified` | `true` (set by its administrator) | `true`, as its default `email` mapping gives it for every user: it proves nothing |
 
-- **The panel checks `auth_time` itself**, as the design says, sending `prompt=login` with `max_age`: Authentik leaves
-  `max_age` out, and only its honest `auth_time` shows it.
+- **The panel checks `auth_time` itself**, as the design says: `prompt=login` does the forcing in both; `max_age`
+  alone isn't enough, as Authentik leaves it out, and only its honest `auth_time` shows it.
+- **An e-mail is trusted by its approved domain**, as the design says, not by `email_verified` alone: Authentik's says
+  `true` of any address its administrator typed.
 - **What proves the second factor is the connection's own list of `amr` values** (`mfa`; Keycloak's `otp`, `hwk`), not
   `mfa` alone, and not `acr` by default: Keycloak gives no `amr` until its flow names them, so a Keycloak connection
   without them is a provider that proves none (the panel's own second factor follows, as for Google).
 - **Groups by their names:** both give them; Keycloak's group mapper on the client, its full path off.
-- **Not run here:** Entra ID and Google Workspace (the maintainer's test tenants), before 20a and 20b.
+- **Not run here:** Entra ID (decided 2026-12-12: taken by Microsoft's documentation, no trial) and Google Workspace
+  (its SAML attributes, before 20b).
 
 ## What the trials decide
 
@@ -759,7 +762,7 @@ it), the code exchanged and the ID token's claims read:
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
   computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
   is to be checked on a computer with a GPU before RustDesk's engine is dropped.
-- **v1.3 (trials 29 to 33):** the design stands, with these changes made to it: an employee's account is made in the
+- **v1.3 (trials 29 to 39):** the design stands, with these changes made to it: an employee's account is made in the
   order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
   by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
   Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). The syslog
@@ -768,7 +771,6 @@ it), the code exchanged and the ID token's claims read:
   add-on in `docs/siem/splunk/` (trial 36); OpenTelemetry's Collector and Loki read the OTLP receivers' records
   (trial 37). SSO (trial 39): Keycloak and Authentik give their groups by name and an honest `auth_time`; the second
   factor is a connection's own list of `amr` values (Keycloak's `otp` once its flow names it, Authentik's `mfa`); and
-  Authentik ignores `max_age`, so the panel checks `auth_time` itself. Left for
-  later: the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
-  Google Workspace with the maintainer's test tenants).
+  Authentik ignores `max_age`, so the panel checks `auth_time` itself. Entra ID is taken by its documentation
+  (decided 2026-12-12: no trial); Google Workspace's SAML attributes are left for 20b.
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
