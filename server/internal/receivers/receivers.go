@@ -36,7 +36,7 @@ import (
 )
 
 // Max is the most receivers a company has, the alerts' webhooks of v1.1 counted (decided 2026-12-09).
-const Max = 10
+const Max = alerts.MaxReceivers
 
 // MaxEvents is the most events one POST carries.
 const MaxEvents = 100
@@ -115,6 +115,10 @@ func AddWebhook(ctx context.Context, s *store.Store, accountID, companyID, name,
 	secret = base64.RawURLEncoding.EncodeToString(b)
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := admin(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		// One addition at a time per company, the alerts' webhooks' too, so two at once can't both pass Max
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('wmanager.webhooks'), hashtext($1))`, companyID); err != nil {
 			return err
 		}
 		var n int
@@ -238,46 +242,76 @@ type target struct {
 	id, company, name, url, secret, err string
 	types                               []string
 	seq                                 int64
+	errorAt                             *time.Time
 }
 
-// Send sends each receiver what follows its last event, at most MaxEvents a receiver a turn; a failure is tried again
-// at the next turn, its error kept as a message of the panel.
+// Workers is how many receivers are sent to at a time: one slow or unreachable holds up no other (as the alerts'
+// sending, four at a time).
+const Workers = 4
+
+// Retry is how long a receiver that failed waits before it is tried again (not each turn).
+const Retry = time.Minute
+
+// MaxBody is the most bytes of events one POST carries (one event at least): a receiver refusing a large body
+// (413) isn't stuck on a batch of large audit entries.
+const MaxBody = 1 << 20
+
+// Send sends each receiver what follows its last event, at most MaxEvents and MaxBody a receiver a turn, Workers at a
+// time; one that failed is tried again after Retry, its error kept as a message of the panel and in the server's log.
+// It returns the database's errors only.
 func (s *Sender) Send(ctx context.Context) error {
 	var targets []target
-	names := map[string]string{}
 	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.types, r.seq
+		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.error_at, r.types, r.seq
 		                            FROM receivers r JOIN companies c ON c.id = r.company_id ORDER BY r.company_id, r.added_at, r.id`)
 		if err != nil {
 			return err
 		}
 		targets, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
 			var t target
-			var company string
-			err := r.Scan(&t.id, &t.company, &company, &t.url, &t.secret, &t.err, &t.types, &t.seq)
-			names[t.company] = company
+			err := r.Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.err, &t.errorAt, &t.types, &t.seq)
 			return t, err
 		})
 		return err
 	}); err != nil {
 		return err
 	}
+	now := s.now()
+	var mu sync.Mutex
 	var errs []error
+	work := make(chan target)
+	var wg sync.WaitGroup
+	for range Workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for t := range work {
+				if err := s.sendTo(ctx, t); err != nil {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+				}
+			}
+		}()
+	}
 	for _, t := range targets {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			break
 		}
-		t.name = names[t.company]
-		if err := s.sendTo(ctx, t); err != nil {
-			errs = append(errs, err)
+		if t.err != "" && t.errorAt != nil && now.Sub(*t.errorAt) < Retry {
+			continue
 		}
+		work <- t
 	}
+	close(work)
+	wg.Wait()
 	return errors.Join(errs...)
 }
 
-// sendTo sends a receiver what follows its last event.
+// sendTo sends a receiver what follows its last event: its types only (the others passed over, up to the newest
+// number when fewer than MaxEvents of its types follow), after a gap when it is behind the events kept.
 func (s *Sender) sendTo(ctx context.Context, t target) error {
-	evs, first, err := feed.After(ctx, s.Store, t.company, t.seq, MaxEvents)
+	evs, first, top, err := feed.AfterOf(ctx, s.Store, t.company, t.seq, t.types, MaxEvents)
 	if err != nil {
 		return err
 	}
@@ -287,29 +321,35 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 		out = append(out, Event{At: s.now().UTC(), Type: "gap", From: t.seq + 1, To: first - 1})
 		last = first - 1
 	}
-	for _, e := range evs {
-		if slices.Contains(t.types, e.Type) {
-			out = append(out, Event{Seq: e.Seq, At: e.At.UTC(), Type: e.Type, Kind: e.Kind, Data: e.Data})
+	size := 0
+	for i, e := range evs {
+		size += len(e.Data) + 200
+		if i > 0 && size > MaxBody { // the rest at the next turn
+			evs = evs[:i]
+			break
 		}
+		out = append(out, Event{Seq: e.Seq, At: e.At.UTC(), Type: e.Type, Kind: e.Kind, Data: e.Data})
 		last = e.Seq
+	}
+	if len(evs) < MaxEvents && size <= MaxBody && top > last { // none of its types up to the newest
+		last = top
 	}
 	if last == t.seq {
 		return nil
 	}
 	why := ""
-	var failed error
 	if len(out) > 0 {
-		if failed = s.post(ctx, t, out, false); failed != nil {
-			why, last = alerts.ErrorKey(failed), t.seq
+		if err := s.post(ctx, t, out, false); err != nil {
+			why, last = alerts.ErrorKey(err), t.seq
 			if s.Log != nil {
-				s.Log.Warn("events couldn't be sent to a receiver", "company", t.company, "receiver", t.id, "err", failed)
+				s.Log.Warn("events couldn't be sent to a receiver", "company", t.company, "receiver", t.id, "err", err)
 			}
 		}
 	}
-	if last == t.seq && why == t.err {
-		return failed
+	if last == t.seq && why == "" {
+		return nil
 	}
-	return errors.Join(failed, s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+	return s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var errorAt, sentAt *time.Time
 		now := s.now()
 		if why != "" {
@@ -320,8 +360,14 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 		_, err := tx.Exec(ctx, `UPDATE receivers SET seq = $2, error = $3, error_at = $4, sent_at = coalesce($6, sent_at)
 		                        WHERE id = $1 AND seq = $5`, t.id, last, why, errorAt, t.seq, sentAt)
 		return err
-	}))
+	})
 }
+
+// PostError is a POST to a receiver that didn't go through (alerts.ErrorKey says it as a message of the panel).
+type PostError struct{ Err error }
+
+func (e *PostError) Error() string { return "receivers: " + e.Err.Error() }
+func (e *PostError) Unwrap() error { return e.Err }
 
 // post sends events to a webhook, signed with its secret.
 func (s *Sender) post(ctx context.Context, t target, evs []Event, test bool) error {
@@ -333,7 +379,7 @@ func (s *Sender) post(ctx context.Context, t target, evs []Event, test bool) err
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return &PostError{err}
 	}
 	ts := time.Now().Unix()
 	req.Header.Set("Content-Type", "application/json")
@@ -345,12 +391,12 @@ func (s *Sender) post(ctx context.Context, t target, evs []Event, test bool) err
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return err
+		return &PostError{err}
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return &alerts.StatusError{Code: resp.StatusCode}
+		return &PostError{&alerts.StatusError{Code: resp.StatusCode}}
 	}
 	return nil
 }
@@ -394,7 +440,7 @@ func (s *Sender) SendTest(ctx context.Context, accountID, companyID, id string) 
 func (s *Sender) Loop(ctx context.Context, every time.Duration) {
 	for {
 		if err := s.Send(ctx); err != nil && ctx.Err() == nil && s.Log != nil {
-			s.Log.Warn("sending the companies' events", "err", err)
+			s.Log.Warn("sending the companies' events to their receivers", "err", err)
 		}
 		select {
 		case <-ctx.Done():

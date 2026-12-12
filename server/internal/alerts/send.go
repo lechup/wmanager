@@ -43,6 +43,8 @@ const (
 	// events are kept for the receivers, decided 2026-12-09).
 	GiveUp        = 24 * time.Hour
 	GiveUpWebhook = 7 * 24 * time.Hour
+	// MaxReceivers is the most receivers of a company's events, these webhooks and its event receivers (v1.3).
+	MaxReceivers = 10
 	// MaxWebhooks is the most webhooks a company has.
 	MaxWebhooks = 5
 	// SignatureHeader carries a webhook's signature: sha256= and the hex HMAC-SHA256, with the webhook's secret, of
@@ -63,6 +65,8 @@ var (
 	ErrBadWebhook = errors.New("alerts: a webhook is an https:// address")
 	// ErrTooManyWebhooks is a company's webhook past MaxWebhooks.
 	ErrTooManyWebhooks = errors.New("alerts: too many webhooks")
+	// ErrTooManyReceivers is a company's webhook past MaxReceivers, its event receivers counted (v1.3).
+	ErrTooManyReceivers = errors.New("alerts: as many receivers of the company's events as it may have")
 	// ErrNoWebhook is a webhook the company doesn't have.
 	ErrNoWebhook = errors.New("alerts: no such webhook")
 	// ErrNoMail is e-mail asked of a server without SMTP, or for a company without addresses.
@@ -174,8 +178,8 @@ func AddWebhook(ctx context.Context, s *store.Store, accountID, companyID, addre
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM receivers WHERE company_id = $1`, companyID).Scan(&all); err != nil {
 			return err
 		}
-		if n+all >= 10 {
-			return ErrTooManyWebhooks
+		if n+all >= MaxReceivers {
+			return ErrTooManyReceivers
 		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO alert_webhooks (company_id, url, secret, seq, added_at, added_by)

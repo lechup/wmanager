@@ -134,7 +134,8 @@ func TestReceivers(t *testing.T) {
 		t.Fatalf("the audit entry: %s", last.Raw)
 	}
 
-	sender := &receivers.Sender{Store: e.s, Client: srv.Client()}
+	clock := time.Now()
+	sender := &receivers.Sender{Store: e.s, Client: srv.Client(), Now: func() time.Time { return clock }}
 	e.event("security", "usb") // not picked
 	e.event("alert", "ended")
 	// (the audit entry of its adding is an event too, picked: type audit)
@@ -159,14 +160,18 @@ func TestReceivers(t *testing.T) {
 	// A failure is kept, and tried again
 	h.status = http.StatusServiceUnavailable
 	e.event("alert", "started")
-	if err := sender.Send(ctx); err == nil {
-		t.Fatal("a failure not said")
+	if err := sender.Send(ctx); err != nil {
+		t.Fatal(err)
 	}
 	list, err := receivers.List(ctx, e.s, e.admin, e.acme)
 	if err != nil || len(list) != 1 || list[0].Error != "alerts.err.status:503" {
 		t.Fatalf("the error kept: %+v %v", list, err)
 	}
 	h.status = 0
+	if err := sender.Send(ctx); err != nil || len(h.bodies) != 2 { // not tried again within Retry
+		t.Fatalf("tried again too soon: %d %v", len(h.bodies), err)
+	}
+	clock = clock.Add(receivers.Retry + time.Second)
 	if err := sender.Send(ctx); err != nil || len(h.bodies) != 3 || h.bodies[2].Events[0].Kind != "started" {
 		t.Fatalf("tried again: %d %v", len(h.bodies), err)
 	}
@@ -174,7 +179,19 @@ func TestReceivers(t *testing.T) {
 		t.Fatalf("the error ended: %+v", list[0])
 	}
 
+	// Events of types it doesn't pick, more than a POST carries, are passed over at once
+	got := len(h.bodies)
+	for range 150 {
+		e.exec(`SELECT wm_event($1, 'security', 'usb', '{}')`, e.acme)
+	}
+	e.event("alert", "picked")
+	if err := sender.Send(ctx); err != nil || len(h.bodies) != got+1 || h.bodies[got].Events[0].Kind != "picked" {
+		t.Fatalf("past the events not picked: %d %v", len(h.bodies)-got, err)
+	}
+
 	// One further behind than the events kept gets a gap first
+	list, _ = receivers.List(ctx, e.s, e.admin, e.acme)
+	was := list[0].Seq
 	e.event("alert", "ended")
 	e.event("alert", "started")
 	e.exec(`UPDATE company_events SET added = now() - interval '8 days' WHERE company_id = $1 AND kind = 'ended' AND seq = (SELECT max(seq) - 1 FROM company_events)`, e.acme)
@@ -188,7 +205,8 @@ func TestReceivers(t *testing.T) {
 		t.Fatal(err)
 	}
 	gap := h.bodies[len(h.bodies)-1].Events
-	if len(gap) != 2 || gap[0].Type != "gap" || gap[0].From == 0 || gap[0].To < gap[0].From || gap[1].Kind != "started" {
+	if len(gap) != 2 || gap[0].Type != "gap" || gap[0].From != was+1 || gap[0].To != was+1 || gap[1].Kind != "started" ||
+		gap[1].Seq != was+2 {
 		t.Fatalf("the gap: %+v", gap)
 	}
 
@@ -220,7 +238,7 @@ func TestReceivers(t *testing.T) {
 	if _, _, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "R9", url, []string{"alert"}, now); !errors.Is(err, receivers.ErrTooMany) {
 		t.Fatalf("an 11th: %v", err)
 	}
-	if _, _, err := alerts.AddWebhook(ctx, e.s, e.admin, e.acme, url+"x", now); !errors.Is(err, alerts.ErrTooManyWebhooks) {
+	if _, _, err := alerts.AddWebhook(ctx, e.s, e.admin, e.acme, url+"x", now); !errors.Is(err, alerts.ErrTooManyReceivers) {
 		t.Fatalf("an 11th alerts' webhook: %v", err)
 	}
 
@@ -230,5 +248,40 @@ func TestReceivers(t *testing.T) {
 	}
 	if err := receivers.Remove(ctx, e.s, e.admin, e.acme, id); !errors.Is(err, receivers.ErrNone) {
 		t.Fatalf("removed twice: %v", err)
+	}
+}
+
+// Two additions at once don't pass the limit of 10, the alerts' webhooks counted.
+func TestLimitSideBySide(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	for i := range 8 {
+		if _, _, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "R"+strconv.Itoa(i), "https://r.example.com/in", []string{"alert"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errs := make(chan error, 3)
+	go func() {
+		_, _, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "X1", "https://r.example.com/in", []string{"alert"}, time.Now())
+		errs <- err
+	}()
+	go func() {
+		_, _, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "X2", "https://r.example.com/in", []string{"alert"}, time.Now())
+		errs <- err
+	}()
+	go func() {
+		_, _, err := alerts.AddWebhook(ctx, e.s, e.admin, e.acme, "https://a.example.com/in", time.Now())
+		errs <- err
+	}()
+	ok := 0
+	for range 3 {
+		if err := <-errs; err == nil {
+			ok++
+		} else if !errors.Is(err, receivers.ErrTooMany) && !errors.Is(err, alerts.ErrTooManyReceivers) {
+			t.Fatal(err)
+		}
+	}
+	if ok != 2 {
+		t.Fatalf("%d of 3 added at once past 8, want 2", ok)
 	}
 }

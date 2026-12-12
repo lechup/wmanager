@@ -492,14 +492,16 @@ dot and the body):
             {"type": "gap", "at": "2026-12-12T09:00:10Z", "from": 42, "to": 57}]}
 ```
 
-Each receiver keeps the last event it got: the next turn (every 10 seconds) sends what follows, its types only (the
-others are passed over), from the event after its adding on. A failure is tried at each turn, its error shown on the
-page; a receiver further behind than the events kept (7 days) first gets a `gap` naming the numbers it missed. Two
-servers sending side by side may send an event twice, never skip one: a receiver tells them by their `seq`. A test
-sends one event of the type `test` (`"test": true`), once a minute. Adding and removing one is in the audit log
-(`receiver.add`, `receiver.remove`), by its host and its address's SHA-256, not the address. A company has 10 at most,
-the alerts' webhooks ([Alerts](#alerts)) counted: these keep their own body (`wmanager.alerts`) and are listed on the
-page with the receivers.
+Each receiver keeps the last event it got: the next turn (every 10 seconds, four receivers at a time, so one slow or
+unreachable holds up no other) sends what follows of its types, at most 100 events and about 1 MB, the others passed
+over; it starts with the events numbered after its adding. One that fails is tried again a minute on, its error shown
+on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
+naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
+it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
+`test` (`"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`receiver.remove`), by its host and its address's SHA-256, not the address. A company has 10 at most, the alerts'
+webhooks ([Alerts](#alerts)) counted: these keep their own body (`wmanager.alerts`) and are listed on the page with
+the receivers.
 
 ## Computers that are off
 

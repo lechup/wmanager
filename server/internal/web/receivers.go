@@ -121,15 +121,22 @@ func (s *Server) testReceiver(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	err := s.Receivers.SendTest(r.Context(), ses.AccountID, c.ID, r.PathValue("receiver"))
+	var failed *receivers.PostError
 	switch {
 	case errors.Is(err, receivers.ErrNotAdmin):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 	case errors.Is(err, receivers.ErrNone):
 		s.fail(w, r, http.StatusNotFound, "error.notfound")
-	case err != nil:
+	case errors.Is(err, receivers.ErrTestTooSoon) || errors.As(err, &failed):
+		// (the detail in the server's log only)
+		if failed != nil && s.Log != nil {
+			s.Log.Warn("a receiver's test", "company", c.ID, "err", err)
+		}
 		p := ReceiversPage{Company: c, TestError: alerts.ErrorKey(err)}
 		p.Form.Types = []string{"alert", "audit", "security"}
 		s.showReceivers(w, r, ses, p)
+	case err != nil:
+		s.internal(w, r, err)
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/receivers?tested=1", http.StatusSeeOther)
 	}

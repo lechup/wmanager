@@ -125,6 +125,35 @@ func After(ctx context.Context, s *store.Store, companyID string, seq int64, lim
 	return out, first, err
 }
 
+// AfterOf is After for the types given (nil: all), and the newest number given (top): a reader of those types only has
+// read up to top once fewer than limit come.
+func AfterOf(ctx context.Context, s *store.Store, companyID string, seq int64, types []string, limit int) (evs []Event,
+	first, top int64, err error) {
+	err = s.TxWith(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT min(seq) FROM company_events WHERE company_id = $1 AND seq IS NOT NULL),
+		                                           (SELECT seq FROM company_event_heads WHERE company_id = $1) + 1, 1),
+		                                  coalesce((SELECT max(seq) FROM company_events WHERE company_id = $1 AND seq IS NOT NULL), 0)`,
+			companyID).Scan(&first, &top); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT seq, added, type, kind, data FROM company_events
+		                            WHERE company_id = $1 AND seq > $2 AND ($3::text[] IS NULL OR type = ANY($3))
+		                            ORDER BY seq LIMIT $4`, companyID, seq, types, limit)
+		if err != nil {
+			return err
+		}
+		evs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Event, error) {
+			var e Event
+			var data []byte
+			err := r.Scan(&e.Seq, &e.At, &e.Type, &e.Kind, &data)
+			e.Data = data
+			return e, err
+		})
+		return err
+	})
+	return evs, first, top, err
+}
+
 // Prune deletes the company's events added before the time given, in the transaction (the retention's keeper's): those
 // numbered up to the newest number of one added before it, so what is kept is the numbers from one on, and a reader
 // behind is told by the first one kept (an event added earlier but committed later, numbered after one kept, stays).
