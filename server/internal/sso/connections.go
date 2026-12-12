@@ -444,6 +444,17 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID string) er
 		var company any
 		if companyID != "" {
 			company = companyID
+			// A company that requires SSO keeps the connection that signs it in (the owner's naming it would do)
+			var stuck bool
+			if err := tx.QueryRow(ctx, `SELECT sso_required AND NOT EXISTS (SELECT 1 FROM sso_connections k
+			                                   JOIN sso_domains d ON d.connection_id = k.id AND d.approved_at IS NOT NULL
+			                                   WHERE k.company_id IS NULL AND k.mapping @> jsonb_build_array(jsonb_build_object('company', $1::text)))
+			                           FROM companies WHERE id::text = $1`, companyID).Scan(&stuck); err != nil {
+				return err
+			}
+			if stuck {
+				return ErrRequired
+			}
 		}
 		// Its sessions go with it (cascading), and its accounts' wmanager-sign tokens here
 		if _, err := endSessions(ctx, tx, `a.sso_connection = (SELECT id FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1)`, company); err != nil {

@@ -45,6 +45,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/config"
 	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/lokihead"
+	"github.com/lechup/wmanager/server/internal/notices"
 	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/retention"
@@ -251,6 +252,13 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 		monthly.Mail = cfg.SMTP
 	}
 	go compliance.Loop(ctx, monthly, time.Hour, time.Now)
+	// What a company's administrators must know of (an account for a provider that is down signed in, SSO required
+	// set...), e-mailed to each of them (v1.3, requirement 20a)
+	noticer := &notices.Sender{Store: s, Words: web.Words, PanelURL: cfg.PublicURL, Log: log}
+	if cfg.SMTP != nil {
+		noticer.Mail = cfg.SMTP
+	}
+	go noticer.Loop(ctx, time.Minute, time.Now)
 	// What the companies keep past their periods, deleted each day; their lines in the kit's Loki too (v1.3, 26a)
 	keeper := &retention.Keeper{Store: s, LokiURL: cfg.LokiURL, LokiKeep: cfg.LokiKeep, Log: log}
 	go keeper.Loop(ctx, time.Hour, time.Now)

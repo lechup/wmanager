@@ -347,6 +347,7 @@ func AllCompanies(ctx context.Context, s *store.Store, by Actor) ([]Company, err
 // Member is an account in a company.
 type Member struct {
 	AccountID, Email, Name, Role string
+	SSO                          bool // an account from SSO (else a password's)
 }
 
 // Members lists a company's members, for one of its members.
@@ -361,14 +362,14 @@ func Members(ctx context.Context, s *store.Store, accountID, companyID string) (
 		if !ok {
 			return ErrNoCompany
 		}
-		rows, err := tx.Query(ctx, `SELECT a.id, a.email, a.name, m.role FROM memberships m JOIN accounts a ON a.id = m.account_id
+		rows, err := tx.Query(ctx, `SELECT a.id, a.email, a.name, m.role, a.sso FROM memberships m JOIN accounts a ON a.id = m.account_id
 		                            WHERE m.company_id = $1 ORDER BY a.email`, companyID)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Member, error) {
 			var m Member
-			return m, r.Scan(&m.AccountID, &m.Email, &m.Name, &m.Role)
+			return m, r.Scan(&m.AccountID, &m.Email, &m.Name, &m.Role, &m.SSO)
 		})
 		return err
 	})

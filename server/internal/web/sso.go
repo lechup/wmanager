@@ -39,10 +39,12 @@ type SSOPage struct {
 	// OwnerName and OwnerRules are the owner's connection's rules for this company (a company's page)
 	OwnerName  string
 	OwnerRules []sso.Rule
+	// Required is the company's SSO required (a company's page)
+	Required *sso.Required
 }
 
 // ssoDone are what a page's ?done= may say (anything else says nothing).
-var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused"}
+var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused", "required"}
 
 // SSOForm is the connection's form, as set or as sent.
 type SSOForm struct {
@@ -111,6 +113,12 @@ func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 			s.internal(w, r, err)
 			return
 		}
+		req, err := sso.GetRequired(r.Context(), s.Store, ses.AccountID, p.Company.ID)
+		if err != nil {
+			s.ssoError(w, r, err)
+			return
+		}
+		p.Required = &req
 	}
 	if p.Owner {
 		if p.All, err = sso.AllDomains(r.Context(), s.Store, ses.AccountID); err != nil {
@@ -204,7 +212,11 @@ func (s *Server) ssoRemove(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	if !ok {
 		return
 	}
-	if err := sso.Remove(r.Context(), s.Store, ses.AccountID, p.Company.ID); err != nil {
+	if err := sso.Remove(r.Context(), s.Store, ses.AccountID, p.Company.ID); errors.Is(err, sso.ErrRequired) {
+		p.Bad = "required"
+		s.showSSO(w, r, ses, p, nil)
+		return
+	} else if err != nil {
 		s.ssoError(w, r, err)
 		return
 	}
@@ -267,3 +279,67 @@ func (s *Server) ssoRefuse(w http.ResponseWriter, r *http.Request, ses auth.Sess
 
 // hasRight says whether a row of the mapping gives a right (the template's checkboxes).
 func (r SSORow) HasRight(right string) bool { return slices.Contains(r.Rights, right) }
+
+// ssoRequired sets whether the company requires SSO, and its accounts for a provider that is down.
+func (s *Server) ssoRequired(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	by := auth.Opener{AccountID: ses.AccountID, SSO: ses.SSO, SecondFactor: ses.SecondFactor}
+	err := sso.SetRequired(r.Context(), s.Store, by, p.Company.ID, r.PostForm.Get("required") == "on", r.PostForm["breakglass"], s.Auth.Now())
+	switch {
+	case errors.Is(err, sso.ErrBreakglassMany):
+		p.Bad = "breakglassmany"
+	case errors.Is(err, sso.ErrBreakglassAccount):
+		p.Bad = "breakglassaccount"
+	case errors.Is(err, sso.ErrNotCovered):
+		p.Bad = "notcovered"
+	case errors.Is(err, sso.ErrLockout):
+		p.Bad = "lockout"
+	case err != nil:
+		s.ssoError(w, r, err)
+		return
+	default:
+		http.Redirect(w, r, p.Base+"?done=required", http.StatusSeeOther)
+		return
+	}
+	s.showSSO(w, r, ses, p, nil)
+}
+
+// SSORequiredPage tells a member the company requires SSO: its connections' links, and whether the account is one of
+// its two for a provider that is down (which sign in with a password and a passkey).
+type SSORequiredPage struct {
+	Links      []sso.Link
+	Breakglass bool
+}
+
+// opens lets a session into a company that requires SSO only as auth.Opens says; else the page that tells how (false).
+func (s *Server) opens(w http.ResponseWriter, r *http.Request, ses auth.Session, company string) bool {
+	ok, err := s.Auth.Opens(r.Context(), ses, company)
+	if err != nil {
+		s.internal(w, r, err)
+		return false
+	}
+	if ok {
+		return true
+	}
+	if isJSON(r) {
+		jsonOut(w, http.StatusForbidden, []byte(`{"error":"ssorequired"}`))
+		return false
+	}
+	var p SSORequiredPage
+	if p.Links, err = sso.Covering(r.Context(), s.Store, company); err == nil {
+		p.Breakglass, err = s.Auth.Breakglass(r.Context(), ses.AccountID, company)
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return false
+	}
+	s.render(w, r, http.StatusForbidden, "ssorequired", &ses, Page{Data: p})
+	return false
+}

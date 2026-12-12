@@ -253,6 +253,17 @@ func (a *API) company(h authedHandler) authedHandler {
 			fail(w, http.StatusNotFound, "no such company")
 			return
 		}
+		// A company that requires SSO opens to the token as to the session its code came from (v1.3, 20a)
+		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		ok, err := a.Auth.SignOpens(r.Context(), tok, r.PathValue("company"))
+		if err != nil {
+			a.failErr(w, r, err)
+			return
+		}
+		if !ok {
+			fail(w, http.StatusForbidden, "the company requires SSO: a code from a session signed in through it")
+			return
+		}
 		h(w, r, account)
 	}
 }
@@ -273,7 +284,14 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, account string) {
 		return
 	}
 	list := []Company{}
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	for _, c := range cs {
+		if ok, err := a.Auth.SignOpens(r.Context(), tok, c.ID); err != nil {
+			a.failErr(w, r, err)
+			return
+		} else if !ok {
+			continue // a company that requires SSO, the token's session not of it
+		}
 		fp, err := chains.Fingerprint(r.Context(), a.Store, account, c.ID)
 		if err != nil {
 			a.failErr(w, r, err)

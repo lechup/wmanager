@@ -48,6 +48,19 @@
 <p><button>{{t "sso.askdomain"}}</button></p>
 </form>{{end}}
 
+{{with .Required}}<h2>{{t "sso.required"}}</h2>
+<p class="muted">{{t "sso.requiredhelp"}}</p>
+{{if not .Covered}}<p class="muted">{{t "sso.notcoveredyet"}}</p>{{end}}
+<form method="post" action="{{$p.Base}}/required" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label><input type="checkbox" name="required" value="on"{{if .On}} checked{{end}}> {{t "sso.requiredon"}}</label>
+<fieldset><legend>{{t "sso.breakglass"}}</legend>
+<p class="muted">{{t "sso.breakglasshelp"}}</p>
+{{$bg := .Breakglass}}{{range .Candidates}}<label><input type="checkbox" name="breakglass" value="{{.ID}}"{{if has $bg .ID}} checked{{end}}> {{.Email}}{{if not .Passkey}} <span class="error">({{t "sso.nopasskey"}})</span>{{end}}</label>
+{{else}}<p class="muted">{{t "sso.nocandidates"}}</p>{{end}}
+</fieldset>
+<p><button>{{t "sso.saverequired"}}</button></p>
+</form>{{end}}
+
 {{if .Owner}}<h2>{{t "sso.alldomains"}}</h2>
 {{if .All}}<table>
 <thead><tr><th>{{t "sso.domain"}}</th><th>{{t "sso.company"}}</th><th>{{t "sso.asked"}}</th><th></th></tr></thead>
