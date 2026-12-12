@@ -54,7 +54,7 @@
 {{if and $.Data.HasMail .Emails}}<form method="post" action="/c/{{$id}}/alerts/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "alerts.testemail"}}</button></form>{{end}}
 {{end}}
 <h3 id="webhooks">{{t "alerts.webhooks"}}</h3>
-<p class="muted">{{t "alerts.webhookstext"}}</p>
+<p class="muted">{{t "alerts.webhookstext"}} <a href="/c/{{$id}}/receivers">{{t "receivers.title"}}</a></p>
 {{if .NewSecret}}<p class="ok" role="status">{{t "alerts.newsecret"}}</p>
 <pre>{{.NewSecret}}</pre>{{end}}
 {{if .Webhooks}}

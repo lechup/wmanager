@@ -44,6 +44,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/config"
 	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/lokihead"
+	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/safehttp"
@@ -252,8 +253,10 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	// What the companies keep past their periods, deleted each day; their lines in the kit's Loki too (v1.3, 26a)
 	keeper := &retention.Keeper{Store: s, LokiURL: cfg.LokiURL, LokiKeep: cfg.LokiKeep, Log: log}
 	go keeper.Loop(ctx, time.Hour, time.Now)
-	// The companies' events numbered as they come (v1.3, 21a), for the receivers
+	// The companies' events numbered as they come (v1.3, 21a), and sent to their receivers (21b)
 	go feed.Loop(ctx, s, 5*time.Second, log)
+	panel.Receivers = &receivers.Sender{Store: s, Client: safehttp.Guard(nil, cfg.PrivateTargets), Log: log}
+	go panel.Receivers.Loop(ctx, 10*time.Second)
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
 		go p.Run(ctx)
