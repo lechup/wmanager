@@ -1,0 +1,39 @@
+{{define "title"}}{{t "receivers.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a></p>
+<h1>{{t "receivers.title"}}</h1>
+<p class="muted">{{t "receivers.intro" .Max}}</p>
+{{if .Secret}}<div class="ok" role="status"><p>{{t "receivers.secret"}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
+{{if .Tested}}<p class="ok" role="status">{{t "receivers.tested"}}</p>{{end}}
+{{with .TestError}}<p class="error" role="alert">{{t "receivers.testfailed"}} {{tm .}}</p>{{end}}
+{{with .Error}}<p class="error" role="alert">{{t .}}</p>{{end}}
+{{if .Receivers}}<table>
+  <thead><tr><th>{{t "receivers.name"}}</th><th>{{t "receivers.url"}}</th><th>{{t "receivers.types"}}</th><th>{{t "receivers.last"}}</th><th></th></tr></thead>
+  <tbody>{{range .Receivers}}<tr>
+    <td>{{.Name}}<br><span class="muted">{{t (print "receivers.kind." .Kind)}}, {{time .AddedAt}}</span></td>
+    <td><code>{{.URL}}</code></td>
+    <td>{{range $i, $t := .Types}}{{if $i}}, {{end}}{{t (print "receivers.type." $t)}}{{end}}</td>
+    <td>{{t "receivers.seq" .Seq}}{{with .SentAt}}, {{timep .}}{{end}}{{if .Error}}<br><span class="error">{{tm .Error}}{{with .ErrorAt}} ({{timep .}}){{end}}</span>{{end}}</td>
+    <td><form method="post" action="/c/{{$id}}/receivers/{{.ID}}/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.test"}}</button></form>
+    <form method="post" action="/c/{{$id}}/receivers/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.remove"}}</button></form></td>
+  </tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "receivers.none"}}</p>{{end}}
+
+{{if .Webhooks}}<h2>{{t "receivers.alertwebhooks"}}</h2>
+<p class="muted">{{t "receivers.alertwebhookstext"}} <a href="/c/{{$id}}/alerts#webhooks">{{t "alerts.title"}}</a></p>
+<ul>{{range .Webhooks}}<li><code>{{.URL}}</code>{{if .Error}} <span class="error">{{tm .Error}}</span>{{end}}</li>{{end}}</ul>{{end}}
+
+<h2>{{t "receivers.new"}}</h2>
+{{$f := .Form}}
+<form method="post" action="/c/{{$id}}/receivers" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "receivers.name"}} <input name="name" maxlength="100" value="{{$f.Name}}" required></label>
+<label>{{t "receivers.url"}} <input type="url" name="url" maxlength="500" placeholder="https://" value="{{$f.URL}}" required></label>
+<p class="muted">{{t "receivers.urlhelp"}}</p>
+<fieldset><legend>{{t "receivers.types"}}</legend>
+{{range .Types}}<label class="check"><input type="checkbox" name="types" value="{{.}}"{{if has $f.Types .}} checked{{end}}> {{t (print "receivers.typehelp." .)}}</label>{{end}}
+</fieldset>
+<p><button>{{t "receivers.add"}}</button></p>
+</form>
+{{end}}
+{{end}}

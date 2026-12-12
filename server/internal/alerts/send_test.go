@@ -393,3 +393,55 @@ func TestSendEachFromItsOwn(t *testing.T) {
 		t.Fatalf("the new one: %d messages", len(rc.bodies))
 	}
 }
+
+// A webhook is tried a week (GiveUpWebhook, v1.3), not a day as e-mail: down for two days, it gets the alerts after;
+// past the week, they are given up.
+func TestWebhookTriesAWeek(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("f", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'PC', $3)`, pc, acme, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rc := newReceiver(t)
+	_, secret, err := alerts.AddWebhook(ctx, s, admin, acme, rc.srv.URL, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.secret = secret
+	event := func(name string, at time.Time) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `
+				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)
+				           VALUES ($1, $2, 'PC', 'job', $4, 'exit 1', $3, $3) RETURNING id)
+				INSERT INTO alert_events (company_id, alert_id, ended, at) SELECT $1, id, false, $3 FROM a`, acme, pc, at, name)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender := &alerts.Sender{Store: s, Client: safehttp.Guard(rc.srv.Client(), true),
+		Text: func(string, alerts.Alert) string { return "" }, Words: func(_, k string, _ ...any) string { return k }}
+	event("two-days", now)
+	if err := sender.Send(ctx, now.Add(2*24*time.Hour)); err != nil || len(rc.bodies) != 1 || rc.bodies[0].Events[0].Alert.Subject != "two-days" {
+		t.Fatalf("two days late: %v %+v", err, rc.bodies)
+	}
+	event("eight-days", now.Add(time.Hour))
+	if err := sender.Send(ctx, now.Add(8*24*time.Hour)); err != nil || len(rc.bodies) != 1 {
+		t.Fatalf("eight days late: %v %d", err, len(rc.bodies))
+	}
+}

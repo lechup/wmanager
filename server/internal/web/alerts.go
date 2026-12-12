@@ -198,6 +198,8 @@ func (s *Server) addWebhook(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	switch {
 	case errors.Is(err, alerts.ErrNotAdmin), errors.Is(err, alerts.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, alerts.ErrTooManyReceivers):
+		s.showAlerts(w, r, ses, AlertsPage{Error: "receivers.toomany"})
 	case errors.Is(err, alerts.ErrBadWebhook), errors.Is(err, alerts.ErrTooManyWebhooks):
 		s.showAlerts(w, r, ses, AlertsPage{Error: "alerts.badwebhook"})
 	case err != nil:

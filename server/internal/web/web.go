@@ -41,6 +41,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/notify"
+	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
@@ -77,6 +78,8 @@ type Server struct {
 	PrivateTargets bool
 	// Alerts sends the alerts' e-mail and webhooks: here, the tests an administrator asks for (nil: none)
 	Alerts *alerts.Sender
+	// Receivers sends the companies' events (v1.3, 21b); nil: the panel's tests of a receiver are refused
+	Receivers *receivers.Sender
 
 	stop           chan struct{} // closed when the server shuts down: the agents' polls answer at once
 	stopOnce       sync.Once
@@ -208,6 +211,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/retention", s.full(s.retentionPage))
 	mux.HandleFunc("POST /c/{company}/retention", s.full(s.saveRetention))
 	mux.HandleFunc("POST /c/{company}/state/audit", s.full(s.saveAuditKeep))
+	mux.HandleFunc("GET /c/{company}/receivers", s.full(s.receiversPage))
+	mux.HandleFunc("POST /c/{company}/receivers", s.full(s.addReceiver))
+	mux.HandleFunc("POST /c/{company}/receivers/{receiver}/remove", s.full(s.removeReceiver))
+	mux.HandleFunc("POST /c/{company}/receivers/{receiver}/test", s.full(s.testReceiver))
 	mux.HandleFunc("GET /c/{company}/tokens", s.full(s.tokensPage))
 	mux.HandleFunc("POST /c/{company}/tokens", s.full(s.makeToken))
 	mux.HandleFunc("POST /c/{company}/tokens/{token}/remove", s.full(s.removeToken))

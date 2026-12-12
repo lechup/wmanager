@@ -39,8 +39,12 @@ import (
 const (
 	// MaxEvents is the most events one message carries.
 	MaxEvents = 100
-	// GiveUp is how long an event is tried.
-	GiveUp = 24 * time.Hour
+	// GiveUp is how long an event is tried by e-mail; GiveUpWebhook by a webhook (v1.3: as long as the company's
+	// events are kept for the receivers, decided 2026-12-09).
+	GiveUp        = 24 * time.Hour
+	GiveUpWebhook = 7 * 24 * time.Hour
+	// MaxReceivers is the most receivers of a company's events, these webhooks and its event receivers (v1.3).
+	MaxReceivers = 10
 	// MaxWebhooks is the most webhooks a company has.
 	MaxWebhooks = 5
 	// SignatureHeader carries a webhook's signature: sha256= and the hex HMAC-SHA256, with the webhook's secret, of
@@ -61,6 +65,8 @@ var (
 	ErrBadWebhook = errors.New("alerts: a webhook is an https:// address")
 	// ErrTooManyWebhooks is a company's webhook past MaxWebhooks.
 	ErrTooManyWebhooks = errors.New("alerts: too many webhooks")
+	// ErrTooManyReceivers is a company's webhook past MaxReceivers, its event receivers counted (v1.3).
+	ErrTooManyReceivers = errors.New("alerts: as many receivers of the company's events as it may have")
 	// ErrNoWebhook is a webhook the company doesn't have.
 	ErrNoWebhook = errors.New("alerts: no such webhook")
 	// ErrNoMail is e-mail asked of a server without SMTP, or for a company without addresses.
@@ -166,6 +172,14 @@ func AddWebhook(ctx context.Context, s *store.Store, accountID, companyID, addre
 		}
 		if n >= MaxWebhooks {
 			return ErrTooManyWebhooks
+		}
+		// (10 receivers of the company's events at most, these counted: v1.3)
+		var all int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM receivers WHERE company_id = $1`, companyID).Scan(&all); err != nil {
+			return err
+		}
+		if n+all >= MaxReceivers {
+			return ErrTooManyReceivers
 		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO alert_webhooks (company_id, url, secret, seq, added_at, added_by)
@@ -310,12 +324,16 @@ func (s *Sender) sendCompany(ctx context.Context, companyID string, now time.Tim
 	}
 	var errs []error
 	for _, d := range dests {
-		from, evs, err := s.eventsFor(ctx, companyID, d.seq, now)
+		giveUp := GiveUp
+		if d.webhook != "" {
+			giveUp = GiveUpWebhook
+		}
+		from, evs, err := s.eventsFor(ctx, companyID, d.seq, now, giveUp)
 		if err != nil {
 			return err
 		}
 		if from > d.seq && s.Log != nil {
-			s.Log.Warn("alerts given up: not sent within a day", "company", companyID, "webhook", d.webhook, "up_to", from)
+			s.Log.Warn("alerts given up: not sent in time", "company", companyID, "webhook", d.webhook, "up_to", from)
 		}
 		last, why := from, ""
 		if len(evs) > 0 {
@@ -358,13 +376,13 @@ func (s *Sender) sendCompany(ctx context.Context, companyID string, now time.Tim
 }
 
 // eventsFor is the company's events after the place's last one: from what it would get after those given up (older
-// than GiveUp: the events of a company are in the order of their time), at most MaxEvents.
-func (s *Sender) eventsFor(ctx context.Context, companyID string, after int64, now time.Time) (int64, []Event, error) {
+// than giveUp: the events of a company are in the order of their time), at most MaxEvents.
+func (s *Sender) eventsFor(ctx context.Context, companyID string, after int64, now time.Time, giveUp time.Duration) (int64, []Event, error) {
 	var events []Event
 	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var old *int64
 		if err := tx.QueryRow(ctx, `SELECT max(seq) FROM alert_events WHERE company_id = $1 AND seq > $2 AND at < $3`,
-			companyID, after, now.Add(-GiveUp)).Scan(&old); err != nil {
+			companyID, after, now.Add(-giveUp)).Scan(&old); err != nil {
 			return err
 		}
 		if old != nil {
@@ -396,17 +414,17 @@ func (s *Sender) eventsFor(ctx context.Context, companyID string, after int64, n
 // errMail is an error of the server's SMTP (its detail is the server's, not the company's).
 var errMail = errors.New("the e-mail couldn't be sent")
 
-// statusError is a webhook's answer other than 2xx.
-type statusError struct{ code int }
+// StatusError is a webhook's answer other than 2xx.
+type StatusError struct{ Code int }
 
-func (e *statusError) Error() string { return fmt.Sprintf("the webhook answered %d", e.code) }
+func (e *StatusError) Error() string { return fmt.Sprintf("the webhook answered %d", e.Code) }
 
 // ErrorKey is a sending's error as a message of the panel (alerts.err.*, what it names after a colon): what a
 // company's administrators may see of it, without the server's own (its SMTP server, the addresses names resolve to
 // in its network); the error itself goes to the server's log.
 func ErrorKey(err error) string {
 	var re *mail.RefusedError
-	var se *statusError
+	var se *StatusError
 	var ce *tls.CertificateVerificationError
 	var de *net.DNSError
 	var ne net.Error
@@ -420,7 +438,7 @@ func ErrorKey(err error) string {
 	case errors.Is(err, errMail):
 		return "alerts.err.mail"
 	case errors.As(err, &se):
-		return "alerts.err.status:" + strconv.Itoa(se.code)
+		return "alerts.err.status:" + strconv.Itoa(se.Code)
 	case errors.Is(err, safehttp.ErrPrivate):
 		return "alerts.err.private"
 	case errors.As(err, &ce):
@@ -611,7 +629,7 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return &statusError{resp.StatusCode}
+		return &StatusError{Code: resp.StatusCode}
 	}
 	return nil
 }

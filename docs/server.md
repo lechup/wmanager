@@ -442,8 +442,9 @@ the server sends each company's new events, together, to:
 
 Each place keeps the last event it got, and reads from there: what follows goes at the next turn, at most 100 events
 at a time, so a place far behind holds up no other; four companies are sent to at a time, and a webhook gets 10
-seconds. A place that fails is tried at each turn, and an event not sent within a day is given up (e-mail the server
-sends only from some day on doesn't send what came before). An address the e-mail server refuses (a mailbox gone)
+seconds. A place that fails is tried at each turn, and an event not sent within a day is given up by e-mail (e-mail the
+server sends only from some day on doesn't send what came before), within 7 days by a webhook (since v1.3: as long as
+the company's events are kept for the [event receivers](#event-receivers), which list these webhooks too). An address the e-mail server refuses (a mailbox gone)
 doesn't stop the e-mail to the others. The page shows the last error as a message (the e-mail server's own words,
 and the addresses names resolve to, only in the server's log); the timestamp of a webhook's signature is when it is
 sent.
@@ -475,6 +476,32 @@ going on from the last number it got never skips an event committed later. The e
 deleting of [Retention](#retention)), the oldest numbers first, so one further behind learns what it missed. An audit
 entry is passed on as it is: what the audit log keeps of a webhook is its host and its address's SHA-256 (since v1.3),
 not the address, whose path many receivers (Slack's, Teams') take as a secret.
+
+## Event receivers
+
+v1.3, requirement 21b. A company's administrators add, on its page "Event receivers", the places its events ([The
+company's events](#the-companys-events)) go to: for now webhooks (syslog and OpenTelemetry come next), each with a
+name, its https:// address (public unless `WMANAGER_PRIVATE_TARGETS=allow`, as the alerts'), and the types it picks.
+Each gets a POST of JSON, at most 100 events, signed as the alerts' webhooks are (`X-Wmanager-Timestamp`,
+`X-Wmanager-Signature`: `sha256=` and the HMAC-SHA256, with its secret shown once when it is added, of the timestamp, a
+dot and the body):
+
+```json
+{"type": "wmanager.events", "company": {"id": "...", "name": "Acme"},
+ "events": [{"seq": 41, "at": "2026-12-12T09:00:00Z", "type": "alert", "kind": "started", "data": {...}},
+            {"type": "gap", "at": "2026-12-12T09:00:10Z", "from": 42, "to": 57}]}
+```
+
+Each receiver keeps the last event it got: the next turn (every 10 seconds, four receivers at a time, so one slow or
+unreachable holds up no other) sends what follows of its types, at most 100 events and about 1 MB, the others passed
+over; it starts with the events numbered after its adding. One that fails is tried again a minute on, its error shown
+on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
+naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
+it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
+`test` (`"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`receiver.remove`), by its host and its address's SHA-256, not the address. A company has 10 at most, the alerts'
+webhooks ([Alerts](#alerts)) counted: these keep their own body (`wmanager.alerts`) and are listed on the page with
+the receivers.
 
 ## Computers that are off
 
