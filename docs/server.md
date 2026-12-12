@@ -479,10 +479,12 @@ not the address, whose path many receivers (Slack's, Teams') take as a secret.
 
 ## Event receivers
 
-v1.3, requirement 21b. A company's administrators add, on its page "Event receivers", the places its events ([The
-company's events](#the-companys-events)) go to: for now webhooks (syslog and OpenTelemetry come next), each with a
-name, its https:// address (public unless `WMANAGER_PRIVATE_TARGETS=allow`, as the alerts'), and the types it picks.
-Each gets a POST of JSON, at most 100 events, signed as the alerts' webhooks are (`X-Wmanager-Timestamp`,
+v1.3, requirements 21b and 21c. A company's administrators add, on its page "Event receivers", the places its events
+([The company's events](#the-companys-events)) go to: webhooks and syslog over TLS (OpenTelemetry comes next), each
+with a name, its address (public unless `WMANAGER_PRIVATE_TARGETS=allow`, as the alerts'), and the types it picks. A
+syslog receiver gets each event as an RFC 5424 message over TLS, the event's JSON or a CEF line, checked against the
+system's roots or its own CA, with a client certificate the server makes when the SIEM wants one ([The events in a
+SIEM](siem.md)). A webhook, an https:// address, gets a POST of JSON, at most 100 events, signed as the alerts' webhooks are (`X-Wmanager-Timestamp`,
 `X-Wmanager-Signature`: `sha256=` and the HMAC-SHA256, with its secret shown once when it is added, of the timestamp, a
 dot and the body):
 
@@ -498,8 +500,9 @@ over; it starts with the events numbered after its adding. One that fails is tri
 on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
 naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
 it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
-`test` (`"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
-`receiver.remove`), by its host and its address's SHA-256, not the address. A company has 10 at most, the alerts'
+`test` (a webhook's body with `"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`receiver.remove`; a syslog receiver's new client certificate `receiver.cert`), by its host and its address's
+SHA-256, not the address. A company has 10 at most, the alerts'
 webhooks ([Alerts](#alerts)) counted: these keep their own body (`wmanager.alerts`) and are listed on the page with
 the receivers.
 

@@ -3,7 +3,7 @@
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 33,
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 36,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -642,6 +642,53 @@ to minutes so as not to wait hours, 2026-12-10. Lines 3 days and 2 hours old, pu
 - **A request starting at the epoch's first seconds** (`start=1`) is refused as no time at all (400): the kit's CI
   check of the heads' refusal had passed on that 400; it now asks for a real range and wants the 403.
 
+## Trial 35: the syslog receivers in SIEMs (v1.3, 21c)
+
+The server's own sending (`TestSamples` with `WMANAGER_SIEM_ADDRESS`: a message of each type, CEF and JSON, over TLS
+with a client certificate the server made) and its messages, against SIEMs' receivers in containers, one at a time,
+2026-12-12:
+
+- **rsyslog** 8.2404 (GnuTLS, `imtcp`, `x509/certvalid`, the client certificate in its CA file) took all 14 messages,
+  the RFC 5425 framing and the RFC 5424 header split as sent (`RSYSLOG_SyslogProtocol23Format` gave them back
+  unchanged). OpenSSL 3 (`openssl verify -purpose sslclient`) takes the self-signed client certificate as its own
+  anchor too.
+- **A client certificate rsyslog doesn't trust** was refused by closing the connection after the handshake, with no
+  TLS alert: the sender took the turn for sent, and nothing came. Changed: the connection is read a moment before the
+  events are written (first a second; after the review the connection's own time and 0.1 s, which rsyslog's refusal
+  met too), and its end there is a refusal ("the receiver ended the connection after the handshake: does it take the
+  client certificate?"), which the next run showed. Filebeat refused one with an alert (`unknown certificate
+  authority`), seen the same way; a receiver's
+  certificate from a CA not given is refused by the sender (`certificate signed by unknown authority`).
+- **Filebeat** 8.15.3, its TCP input over TLS with `client_authentication: required` and `framing: rfc6587`, then
+  `syslog` (rfc5424), `decode_cef` and `decode_json_fields`: all 14 messages, the header in `log.syslog.*` (facility
+  local0, the severities sent, `appname`, `msgid`, `hostname`), every CEF line decoded without an error (the ECS
+  fields `event.code` the class, `event.action`, `event.outcome`, `event.start`, `observer.*`, `destination.domain`,
+  `source.user.name`, the rest in `cef.extensions.*`), every JSON one in `wmanager.*`.
+- **Wazuh** 4.9.2 (`wazuh-logtest`) decoded neither form itself: its pre-decoding takes no RFC 5424 header nor
+  rsyslog's file lines with an ISO time and no colon after the program, and it has no CEF decoder; it takes no syslog
+  over TLS either. So `docs/siem/wazuh/` has decoders (PCRE2: the JSON by Wazuh's JSON decoder, CEF's header and each
+  key) and rules: all 28 lines (the raw messages and rsyslog's file lines, CEF and JSON) were decoded and met their
+  rule, the levels as `docs/siem.md` says.
+- **Not run:** Microsoft Sentinel (a cloud service): each CEF key is held by a unit test to Microsoft's
+  CommonSecurityLog mapping. Splunk has no CEF mapping of its own published, so it got a trial of its own (36).
+
+## Trial 36: the syslog receivers in Splunk (v1.3, 21c)
+
+Splunk Enterprise 9.3.2 in a container (its trial licence, accepted at the maintainer's request), 2026-12-12, given
+the messages of trial 35 as files: rsyslog's lines (`RSYSLOG_FileFormat`) and the RFC 5424 messages as sent, CEF and
+JSON, each read with the sourcetype of its format from the add-on `docs/siem/splunk/TA-wmanager`:
+
+- **Splunk's TCP input** wasn't used: it breaks a stream into events by a pattern, and RFC 5425's frames have no line
+  break between them, so a message ending in digits (`start=...`) would lose them to the next one's length. rsyslog in
+  front, as for Wazuh.
+- **All 28 lines** were indexed with the event's time, the syslog header cut by `SEDCMD` (in both forms), and each
+  sourcetype's fields found: the JSON's by its paths, CEF's header and every key with its whole value, and the CIM's
+  aliases (`dest`, `dvc`, `user`, `vendor_product`, `signature`).
+- **Found on the way:** an app's search-time fields are its own unless its `metadata/default.meta` exports them
+  (`export = system`): without it only the index-time part worked, and Splunk's automatic pairs cut CEF's values at
+  their first space (`msg=C:`), so the add-on exports them and turns the automatic pairs off for `wmanager:cef`. The
+  container's start chowns `/opt/splunk`, so the add-on is copied in, not mounted.
+
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
 - **The computer's key in the TPM**, for SYSTEM, through NCrypt: the plan stays; the software provider is the
@@ -658,7 +705,10 @@ to minutes so as not to wait hours, 2026-12-10. Lines 3 days and 2 hours old, pu
 - **v1.3 (trials 29 to 33):** the design stands, with these changes made to it: an employee's account is made in the
   order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
   by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
-  Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). Left for
+  Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). The syslog
+  receivers' messages are read by rsyslog, Filebeat and, with the decoders in `docs/siem/wazuh/`, Wazuh; a refused
+  client certificate is now seen after the handshake (trial 35); Splunk reads them from rsyslog's files with the
+  add-on in `docs/siem/splunk/` (trial 36). Left for
   later: the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
   Google Workspace with the maintainer's test tenants).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.

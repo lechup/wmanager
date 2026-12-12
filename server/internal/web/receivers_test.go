@@ -62,3 +62,54 @@ func TestReceiversPage(t *testing.T) {
 		t.Fatalf("the audit log: %.6000s", body)
 	}
 }
+
+// A syslog receiver over TLS: its address and format checked, the client certificate the server made shown to put on
+// the SIEM, until when, and a new one made in one click; a person makes none.
+func TestSyslogReceiverPage(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	person := e.person(owner, "person@example.com", acme, "person")
+	c := "/c/" + acme
+
+	add := url.Values{"kind": {"syslog"}, "name": {"SIEM"}, "address": {"siem.example.com"}, "format": {"cef"}, "types": {"alert"}, "cert": {"1"}}
+	if code, body := owner.post(c+"/receivers", add); code != http.StatusBadRequest || !strings.Contains(body, "The address is a host and a port") ||
+		!strings.Contains(body, `value="syslog" checked`) {
+		t.Fatalf("a bad address: %d %.3000s", code, body)
+	}
+	add.Set("address", "siem.example.com:6514")
+	add.Set("format", "leef")
+	if code, body := owner.post(c+"/receivers", add); code != http.StatusBadRequest || !strings.Contains(body, "Choose JSON or CEF") {
+		t.Fatalf("a bad format: %d %.3000s", code, body)
+	}
+	add.Set("format", "cef")
+	code, body := owner.post(c+"/receivers", add)
+	cert := regexp.MustCompile(`(?s)<div class="ok" role="status"><p>[^<]*</p><pre>(-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----)`).FindStringSubmatch(body)
+	if code != http.StatusOK || cert == nil || strings.Contains(body, "PRIVATE KEY") || !strings.Contains(body, "siem.example.com:6514") ||
+		!strings.Contains(body, "Syslog over TLS (RFC 5425) cef") || !strings.Contains(body, "checked against the system&#39;s roots") ||
+		!strings.Contains(body, `<span class="muted">client certificate until`) {
+		t.Fatalf("added: %d %.4000s", code, body)
+	}
+	id := regexp.MustCompile(`/receivers/([0-9a-f-]{36})/cert`).FindStringSubmatch(body)
+	if id == nil {
+		t.Fatalf("no new certificate: %.4000s", body)
+	}
+	if code, _ := person.post(c+"/receivers/"+id[1]+"/cert", nil); code != http.StatusForbidden {
+		t.Fatalf("a person's new certificate: %d", code)
+	}
+	code, body = owner.post(c+"/receivers/"+id[1]+"/cert", nil)
+	again := regexp.MustCompile(`(?s)<div class="ok" role="status"><p>[^<]*</p><pre>(-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----)`).FindStringSubmatch(body)
+	if code != http.StatusOK || again == nil || again[1] == cert[1] || strings.Contains(body, cert[1]) {
+		t.Fatalf("a new certificate: %d %.4000s", code, body)
+	}
+	if code, _ := owner.post(c+"/receivers/00000000-0000-0000-0000-000000000000/cert", nil); code != http.StatusNotFound {
+		t.Fatalf("no such receiver: %d", code)
+	}
+	if _, body := owner.get(c); !strings.Contains(body, "receiver.cert") {
+		t.Fatalf("the audit log: %.6000s", body)
+	}
+}

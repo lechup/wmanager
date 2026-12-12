@@ -73,6 +73,9 @@ var (
 	ErrNoMail = errors.New("alerts: no e-mail: the server has no SMTP, or the company no addresses")
 	// ErrTestTooSoon is a test asked within TestEvery of the company's last one.
 	ErrTestTooSoon = errors.New("alerts: a test went less than a minute ago")
+	// ErrClientCert is a syslog receiver ending the connection, or sending an alert, right after the handshake: most
+	// often a client certificate it doesn't trust, or none where it wants one (v1.3, 21c).
+	ErrClientCert = errors.New("the receiver ended the connection after the handshake: does it take the client certificate?")
 )
 
 // Event is an alert's start or end, as sent.
@@ -435,6 +438,8 @@ func ErrorKey(err error) string {
 		return "alerts.err.nomail"
 	case errors.Is(err, ErrTestTooSoon):
 		return "alerts.err.toosoon"
+	case errors.Is(err, ErrClientCert):
+		return "alerts.err.clientcert"
 	case errors.Is(err, errMail):
 		return "alerts.err.mail"
 	case errors.As(err, &se):

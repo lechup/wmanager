@@ -43,18 +43,9 @@ func Public(ip netip.Addr) bool {
 	return true
 }
 
-// Guard is a client like base (its TLS settings, its timeout; http.DefaultClient's when nil) that connects to public
-// addresses only, unless allowPrivate, without a proxy (which would connect for it) and without following redirects.
-func Guard(base *http.Client, allowPrivate bool) *http.Client {
-	if base == nil {
-		base = http.DefaultClient
-	}
-	var tr *http.Transport
-	if t, ok := base.Transport.(*http.Transport); ok {
-		tr = t.Clone()
-	} else {
-		tr = http.DefaultTransport.(*http.Transport).Clone()
-	}
+// Dialer is a dialer that connects to public addresses only, unless allowPrivate: each address is checked as it is
+// dialed, so a name that resolves to a private one later is refused too (e.g. a syslog receiver's).
+func Dialer(allowPrivate bool) *net.Dialer {
 	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	if !allowPrivate {
 		d.Control = func(_, address string, _ syscall.RawConn) error {
@@ -69,6 +60,22 @@ func Guard(base *http.Client, allowPrivate bool) *http.Client {
 			return nil
 		}
 	}
+	return d
+}
+
+// Guard is a client like base (its TLS settings, its timeout; http.DefaultClient's when nil) that connects to public
+// addresses only, unless allowPrivate, without a proxy (which would connect for it) and without following redirects.
+func Guard(base *http.Client, allowPrivate bool) *http.Client {
+	if base == nil {
+		base = http.DefaultClient
+	}
+	var tr *http.Transport
+	if t, ok := base.Transport.(*http.Transport); ok {
+		tr = t.Clone()
+	} else {
+		tr = http.DefaultTransport.(*http.Transport).Clone()
+	}
+	d := Dialer(allowPrivate)
 	tr.Proxy = nil
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return d.DialContext(ctx, network, address)

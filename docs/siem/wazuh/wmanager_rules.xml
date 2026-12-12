@@ -1,0 +1,87 @@
+<!--
+  wmanager's events for Wazuh (docs/siem.md), decoded by wmanager_decoders.xml: one rule for each type of event, as
+  JSON (the field "type") or CEF (the field "class", <type>.<kind>). Put it in /var/ossec/etc/rules/. Its ids are 100900
+  to 100929: change them when they are taken.
+-->
+<group name="wmanager,">
+  <rule id="100900" level="0">
+    <decoded_as>wmanager</decoded_as>
+    <description>wmanager: an event</description>
+  </rule>
+
+  <rule id="100901" level="3">
+    <if_sid>100900</if_sid>
+    <field name="type">^report$|^company$|^test$</field>
+    <description>wmanager: $(type) $(kind) for $(company.name)</description>
+  </rule>
+  <rule id="100902" level="3">
+    <if_sid>100900</if_sid>
+    <field name="type">^audit$</field>
+    <description>wmanager: the audit log of $(company.name): $(kind)</description>
+    <group>audit,</group>
+  </rule>
+  <rule id="100903" level="5">
+    <if_sid>100900</if_sid>
+    <field name="type">^run$</field>
+    <description>wmanager: a $(kind) run on a computer of $(company.name): $(data.status)</description>
+  </rule>
+  <rule id="100904" level="8">
+    <if_sid>100903</if_sid>
+    <field name="data.status">^failed$|^refused$</field>
+    <description>wmanager: a $(kind) run $(data.status) on a computer of $(company.name)</description>
+  </rule>
+  <rule id="100905" level="8">
+    <if_sid>100900</if_sid>
+    <field name="type">^alert$</field>
+    <field name="kind">^started$</field>
+    <description>wmanager: alert $(data.kind) on $(data.computer_name) ($(company.name))</description>
+  </rule>
+  <rule id="100906" level="3">
+    <if_sid>100900</if_sid>
+    <field name="type">^alert$</field>
+    <field name="kind">^ended$</field>
+    <description>wmanager: alert $(data.kind) ended on $(data.computer_name) ($(company.name))</description>
+  </rule>
+  <rule id="100907" level="8">
+    <if_sid>100900</if_sid>
+    <field name="type">^security$</field>
+    <description>wmanager: a security event $(kind) on $(data.computer_name) ($(company.name))</description>
+  </rule>
+  <rule id="100908" level="5">
+    <if_sid>100900</if_sid>
+    <field name="type">^computer$</field>
+    <description>wmanager: a computer $(kind) ($(company.name))</description>
+  </rule>
+  <rule id="100909" level="10">
+    <if_sid>100908</if_sid>
+    <field name="kind">^lost_step$</field>
+    <description>wmanager: a lost computer's step $(data.step) on $(data.name) ($(company.name))</description>
+  </rule>
+  <rule id="100910" level="8">
+    <if_sid>100900</if_sid>
+    <field name="type">^gap$</field>
+    <description>wmanager: events $(from) to $(to) are no longer kept ($(company.name))</description>
+  </rule>
+
+  <!-- CEF: the class, and CEF's severity (0 to 10) -->
+  <rule id="100920" level="3">
+    <if_sid>100900</if_sid>
+    <field name="class">\.</field>
+    <description>wmanager: $(cef_name) for $(company_name)</description>
+  </rule>
+  <rule id="100921" level="3">
+    <if_sid>100900</if_sid>
+    <field name="class">^gap$</field>
+    <description>wmanager: $(msg) ($(company_name))</description>
+  </rule>
+  <rule id="100922" level="8">
+    <if_sid>100920, 100921</if_sid>
+    <field name="severity">^5$|^6$</field>
+    <description>wmanager: $(cef_name) for $(company_name) (CEF severity $(severity))</description>
+  </rule>
+  <rule id="100923" level="10">
+    <if_sid>100920</if_sid>
+    <field name="severity">^7$|^8$|^9$|^10$</field>
+    <description>wmanager: $(cef_name) for $(company_name) (CEF severity $(severity))</description>
+  </rule>
+</group>
