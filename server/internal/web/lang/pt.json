@@ -1335,5 +1335,22 @@
  "receivers.headernames": "cabeçalhos:",
  "receivers.bad.headers": "Os cabeçalhos são no máximo 10 linhas Nome: valor, cada nome uma vez; Host, Content-*, Connection, Proxy-*, X-Forwarded-* e X-Scope-OrgID são os do servidor.",
  "receivers.newheaders": "Novos cabeçalhos",
- "receivers.headersset": "Os cabeçalhos do recetor foram substituídos: continua a partir do seu último evento."
+ "receivers.headersset": "Os cabeçalhos do recetor foram substituídos: continua a partir do seu último evento.",
+ "events.kind.threat": "Deteção do Defender",
+ "events.threat": "O Defender encontrou %[1]s (%[2]s) em %[3]s (conta %[4]s)",
+ "events.threat.action": "Ação do Defender sobre %[1]s (%[2]s) em %[3]s: %[4]s",
+ "events.severity.1": "baixa",
+ "events.severity.2": "moderada",
+ "events.severity.4": "alta",
+ "events.severity.5": "grave",
+ "events.action.1": "limpo",
+ "events.action.2": "em quarentena",
+ "events.action.3": "removido",
+ "events.action.6": "permitido",
+ "events.action.8": "como o utilizador escolheu",
+ "events.action.9": "sem ação",
+ "events.action.10": "bloqueado",
+ "alerts.threat": "O Defender encontrou %[1]s: %[2]s",
+ "alerts.threat.dropped": "Deteções do Defender não guardadas: %[1]s (acima do limite de eventos por hora do computador, ou ilegíveis)",
+ "alerts.k.threat": "Uma deteção do Defender (uma ameaça encontrada)"
 }

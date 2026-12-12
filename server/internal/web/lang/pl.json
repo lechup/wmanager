@@ -1335,5 +1335,22 @@
  "receivers.headernames": "nagłówki:",
  "receivers.bad.headers": "Nagłówki to najwyżej 10 linii Nazwa: wartość, każda nazwa raz; Host, Content-*, Connection, Proxy-*, X-Forwarded-* i X-Scope-OrgID ustawia serwer.",
  "receivers.newheaders": "Nowe nagłówki",
- "receivers.headersset": "Nagłówki odbiorcy zostały wymienione: kontynuuje od swojego ostatniego zdarzenia."
+ "receivers.headersset": "Nagłówki odbiorcy zostały wymienione: kontynuuje od swojego ostatniego zdarzenia.",
+ "events.kind.threat": "Wykrycie Defendera",
+ "events.threat": "Defender wykrył %[1]s (%[2]s) w %[3]s (konto %[4]s)",
+ "events.threat.action": "Działanie Defendera wobec %[1]s (%[2]s) w %[3]s: %[4]s",
+ "events.severity.1": "niski",
+ "events.severity.2": "umiarkowany",
+ "events.severity.4": "wysoki",
+ "events.severity.5": "poważny",
+ "events.action.1": "wyczyszczono",
+ "events.action.2": "poddano kwarantannie",
+ "events.action.3": "usunięto",
+ "events.action.6": "dozwolono",
+ "events.action.8": "jak wybrał użytkownik",
+ "events.action.9": "bez działania",
+ "events.action.10": "zablokowano",
+ "alerts.threat": "Defender wykrył %[1]s: %[2]s",
+ "alerts.threat.dropped": "Niezachowane wykrycia Defendera: %[1]s (ponad limit zdarzeń komputera na godzinę lub nieczytelne)",
+ "alerts.k.threat": "Wykrycie Defendera (znalezione zagrożenie)"
 }

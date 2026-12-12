@@ -1335,5 +1335,22 @@
  "receivers.headernames": "headers:",
  "receivers.bad.headers": "De headers zijn hoogstens 10 regels Naam: waarde, elke naam eenmaal; Host, Content-*, Connection, Proxy-*, X-Forwarded-* en X-Scope-OrgID zet de server zelf.",
  "receivers.newheaders": "Nieuwe headers",
- "receivers.headersset": "De headers van de ontvanger zijn vervangen: hij gaat verder vanaf zijn laatste gebeurtenis."
+ "receivers.headersset": "De headers van de ontvanger zijn vervangen: hij gaat verder vanaf zijn laatste gebeurtenis.",
+ "events.kind.threat": "Defender-detectie",
+ "events.threat": "Defender vond %[1]s (%[2]s) in %[3]s (account %[4]s)",
+ "events.threat.action": "Actie van Defender op %[1]s (%[2]s) in %[3]s: %[4]s",
+ "events.severity.1": "laag",
+ "events.severity.2": "gemiddeld",
+ "events.severity.4": "hoog",
+ "events.severity.5": "ernstig",
+ "events.action.1": "opgeschoond",
+ "events.action.2": "in quarantaine",
+ "events.action.3": "verwijderd",
+ "events.action.6": "toegestaan",
+ "events.action.8": "zoals de gebruiker koos",
+ "events.action.9": "geen actie",
+ "events.action.10": "geblokkeerd",
+ "alerts.threat": "Defender vond %[1]s: %[2]s",
+ "alerts.threat.dropped": "Niet bewaarde Defender-detecties: %[1]s (boven de limiet van gebeurtenissen per uur van de computer, of onleesbaar)",
+ "alerts.k.threat": "Een Defender-detectie (een gevonden bedreiging)"
 }

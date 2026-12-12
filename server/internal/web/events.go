@@ -29,8 +29,8 @@ const (
 )
 
 // EventKinds are the kinds of security events in the panel's order.
-var EventKinds = []string{agentproto.EventAdmins, agentproto.EventSignInFailed, agentproto.EventLogCleared, agentproto.EventService,
-	agentproto.EventUSB}
+var EventKinds = []string{agentproto.EventAdmins, agentproto.EventSignInFailed, agentproto.EventLogCleared, agentproto.EventThreat,
+	agentproto.EventService, agentproto.EventUSB}
 
 // EventsPage is the company's list of security events.
 type EventsPage struct {
@@ -192,6 +192,19 @@ func EventText(lang string, e events.Stored) string {
 		return translate(lang, "events.signin", f["account"], how, f["address"], why)
 	case agentproto.EventLogCleared:
 		return translate(lang, "events.log_cleared", f["log"], f["by"])
+	case agentproto.EventThreat:
+		// Defender's ids named in the panel's language (its own names are Windows'): an id not known as it is
+		named := func(what, id string) string {
+			if s := translate(lang, "events."+what+"."+id); !strings.HasPrefix(s, "events.") {
+				return s
+			}
+			return id
+		}
+		path := strings.TrimPrefix(f["path"], "file:_")
+		if e.ID == 1117 {
+			return translate(lang, "events.threat.action", f["threat"], named("severity", f["severity"]), path, named("action", f["action"]))
+		}
+		return translate(lang, "events.threat", f["threat"], named("severity", f["severity"]), path, f["user"])
 	case agentproto.EventService:
 		return translate(lang, "events.service", f["name"], f["program"], f["account"])
 	case agentproto.EventUSB:

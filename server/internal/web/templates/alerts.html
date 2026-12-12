@@ -42,7 +42,7 @@
   <p><label><input type="checkbox" name="kinds" value="job"{{if has .Kinds "job"}} checked{{end}}> {{t "alerts.k.job"}}</label></p>
   <p><label><input type="checkbox" name="kinds" value="action"{{if has .Kinds "action"}} checked{{end}}> {{t "alerts.k.action"}}</label></p>
   <h3>{{t "alerts.k.events"}}</h3>
-  {{range list "admins" "signins" "log_cleared" "service" "usb" "program"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
+  {{range list "admins" "signins" "log_cleared" "threat" "service" "usb" "program"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
   {{end}}  <h3>{{t "alerts.email"}}</h3>
   {{if not $.Data.HasMail}}<p class="muted">{{t "alerts.nomail"}}</p>{{end}}
   <p><label>{{t "alerts.emails"}}<br><textarea name="emails" rows="3" cols="50">{{range .Emails}}{{.}}

@@ -1335,5 +1335,22 @@
  "receivers.headernames": "antete:",
  "receivers.bad.headers": "Antetele sunt cel mult 10 linii Nume: valoare, fiecare nume o dată; Host, Content-*, Connection, Proxy-*, X-Forwarded-* și X-Scope-OrgID sunt ale serverului.",
  "receivers.newheaders": "Antete noi",
- "receivers.headersset": "Antetele receptorului au fost înlocuite: continuă de la ultimul său eveniment."
+ "receivers.headersset": "Antetele receptorului au fost înlocuite: continuă de la ultimul său eveniment.",
+ "events.kind.threat": "Detectare Defender",
+ "events.threat": "Defender a găsit %[1]s (%[2]s) în %[3]s (contul %[4]s)",
+ "events.threat.action": "Acțiunea Defender asupra %[1]s (%[2]s) în %[3]s: %[4]s",
+ "events.severity.1": "scăzută",
+ "events.severity.2": "moderată",
+ "events.severity.4": "ridicată",
+ "events.severity.5": "gravă",
+ "events.action.1": "curățat",
+ "events.action.2": "pus în carantină",
+ "events.action.3": "eliminat",
+ "events.action.6": "permis",
+ "events.action.8": "cum a ales utilizatorul",
+ "events.action.9": "nicio acțiune",
+ "events.action.10": "blocat",
+ "alerts.threat": "Defender a găsit %[1]s: %[2]s",
+ "alerts.threat.dropped": "Detectări Defender nepăstrate: %[1]s (peste limita de evenimente pe oră a computerului, sau ilizibile)",
+ "alerts.k.threat": "O detectare Defender (o amenințare găsită)"
 }

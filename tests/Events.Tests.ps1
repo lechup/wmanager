@@ -60,6 +60,39 @@ Describe 'Read-WmSecurityEvents' {
         $r.bookmarks['Microsoft-Windows-Partition/Diagnostic'] | Should -Be 8
     }
 
+    It 'gives Defender''s detections by their ids (its names are Windows'' language); another provider''s 1116 left out' {
+        # As the test machine's Defender gave them for the EICAR test file (trial 38): 1116 found, 1117 quarantined
+        $d = @{ 'Product Name' = 'Program antywirusowy Microsoft Defender'; 'Threat ID' = '2147519003'; 'Threat Name' = 'Virus:DOS/EICAR_Test_File'
+            'Severity ID' = '5'; 'Severity Name' = 'Poważny'; 'Category ID' = '42'; 'Category Name' = 'Wirus'; 'Source ID' = '3'
+            'Process Name' = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; 'Detection User' = 'WM-TEST-PRO\tester'
+            'Path' = 'file:_C:\wmtrial\eicar.com'; 'Detection ID' = '{7437A6C0-5E67-4558-8335-BF9E6114A2D2}'; 'Error Code' = '0x00000000' }
+        $found = $d.Clone(); $found['Action ID'] = '9'; $found['Action Name'] = 'Nie dotyczy'; $found['Status Code'] = '1'
+        $taken = $d.Clone(); $taken['Action ID'] = '2'; $taken['Action Name'] = 'Kwarantanna'; $taken['Status Code'] = '3'; $taken['Remediation User'] = 'NT AUTHORITY\SYSTEM'
+        $script:logs['Microsoft-Windows-Windows Defender/Operational'] = @(
+            (Ev 1116 297 $found 'Microsoft-Windows-Windows Defender'),
+            (Ev 1117 301 $taken 'Microsoft-Windows-Windows Defender'),
+            (Ev 1116 302 @{ 'Threat Name' = 'not Defender''s' } 'Some-Other-Provider')
+        )
+        $r = Read-WmSecurityEvents -Bookmarks ([pscustomobject]@{ 'Security' = 103; 'System' = 50; 'Microsoft-Windows-Partition/Diagnostic' = 8; 'Microsoft-Windows-Windows Defender/Operational' = 290 }) -Max 500
+        $evs = @($r.events)
+        $evs.Count | Should -Be 2
+        $evs[0].kind | Should -Be 'threat'
+        $evs[0].log | Should -Be 'Microsoft-Windows-Windows Defender/Operational'
+        $evs[0].id | Should -Be 1116
+        $evs[0].fields.threat | Should -Be 'Virus:DOS/EICAR_Test_File'
+        $evs[0].fields.severity | Should -Be '5'
+        $evs[0].fields.category | Should -Be '42'
+        $evs[0].fields.action | Should -Be '9'
+        $evs[0].fields.path | Should -Be 'file:_C:\wmtrial\eicar.com'
+        $evs[0].fields.user | Should -Be 'WM-TEST-PRO\tester'
+        $evs[0].fields.Contains('Severity Name') | Should -BeFalse
+        $evs[1].id | Should -Be 1117
+        $evs[1].fields.action | Should -Be '2'
+        $evs[1].fields.status | Should -Be '3'
+        $evs[1].fields.detection | Should -Be $evs[0].fields.detection
+        $r.bookmarks['Microsoft-Windows-Windows Defender/Operational'] | Should -Be 302
+    }
+
     It 'gives the events after the bookmarks, only their fields; another group''s change and another bus left out' {
         $r = Read-WmSecurityEvents -Bookmarks ([pscustomobject]@{ 'Security' = 100; 'System' = 49; 'Microsoft-Windows-Partition/Diagnostic' = 6 }) -Max 500
         $evs = @($r.events)

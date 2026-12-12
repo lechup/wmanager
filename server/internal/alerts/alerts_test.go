@@ -642,6 +642,10 @@ func TestEventAlerts(t *testing.T) {
 	event(pcA, "log_cleared", "Security", 1102, now.Add(-time.Minute), t1, `{"log":"Security","by":"OFFICE-01\\tester"}`)
 	event(pcA, "service", "System", 7045, now.Add(-time.Minute), t1, `{"name":"Evil","program":"C:\\evil.exe","account":"LocalSystem"}`)
 	event(pcA, "usb", "Microsoft-Windows-Partition/Diagnostic", 1006, now.Add(-time.Minute), t1, `{"maker":"Kingston","model":"DT","serial":"1234"}`)
+	// Defender's detection: its 1116 and 1117 taken together, one alert
+	threat := `{"threat":"Virus:DOS/EICAR_Test_File","severity":"5","path":"file:_C:\\x\\eicar.com","detection":"{7437A6C0}","action":"%s"}`
+	event(pcA, "threat", "Microsoft-Windows-Windows Defender/Operational", 1116, now.Add(-2*time.Minute), t1, fmt.Sprintf(threat, "9"))
+	event(pcA, "threat", "Microsoft-Windows-Windows Defender/Operational", 1117, now.Add(-time.Minute), t1, fmt.Sprintf(threat, "2"))
 	event(pcGone, "admins", "Security", 4732, now.Add(-time.Minute), t1, `{"action":"added","member":"x","by":"y"}`) // a computer removed
 	// A log cleared dropped over the limit (a flood before it)
 	exec(`INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) VALUES ($1, $2, $3, 'log_cleared', 1), ($1, $2, $3, 'usb', 5)`,
@@ -657,6 +661,7 @@ func TestEventAlerts(t *testing.T) {
 		"log_cleared dropped:2026-12-02T10 1",
 		"signins 2026-11-29T10 11",
 		"signins 2026-12-02T09 11",
+		"threat detection:{7437A6C0} Virus:DOS/EICAR_Test_File|file:_C:\\x\\eicar.com",
 	}
 	if got := list(); !slices.Equal(got, want) {
 		t.Fatalf("the alerts:\n%q\nwant\n%q", got, want)
@@ -674,6 +679,8 @@ func TestEventAlerts(t *testing.T) {
 	// Again, more failed sign-ins in the same hour and another clearing dropped: no new alert, their counts as now
 	signins(pcA, 3, now.Add(-20*time.Minute), time.Second, t1.Add(2*time.Minute))
 	exec(`UPDATE security_event_drops SET count = 3 WHERE computer_id = $1 AND kind = 'log_cleared'`, pcA)
+	// The detection's 1117 again, later (a computer's send given again): no new alert
+	event(pcA, "threat", "Microsoft-Windows-Windows Defender/Operational", 1117, now, t1.Add(2*time.Minute), fmt.Sprintf(threat, "2"))
 	evaluate(t1.Add(3 * time.Minute))
 	want[2], want[4] = "log_cleared dropped:2026-12-02T10 3", "signins 2026-12-02T09 14"
 	if got := list(); !slices.Equal(got, want) || sent() != n {
