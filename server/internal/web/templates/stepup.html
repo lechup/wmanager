@@ -1,0 +1,12 @@
+{{define "title"}}{{t "stepup.title"}} · wmanager{{end}}
+{{define "scripts"}}<script src="/static/passkey.js" defer></script>{{end}}
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "stepup.title"}}</h1>
+<p>{{t "stepup.intro"}}</p>
+{{if .HasPasskeys}}<p><button type="button" data-passkey="signin" data-begin="/account/passkey/check/begin" data-finish="/account/passkey/check/finish?next={{urlquery .Next}}" data-csrf="{{$.CSRF}}" data-status="stepup-status" data-failed="{{t "stepup.failed"}}">{{t "stepup.check"}}</button></p>
+<p id="stepup-status" class="error" role="alert"></p>
+{{else}}<p class="error">{{t "stepup.nopasskey"}} <a href="/account">{{t "account.title"}}</a></p>{{end}}
+<p><a href="{{.Next}}">{{t "stepup.back"}}</a></p>
+{{end}}
+{{end}}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
 )
 
@@ -218,5 +219,286 @@ func TestSSOSignIn(t *testing.T) {
 	if code, body := e.browser().post("/signin", url.Values{"email": {"x@other.example"}, "password": {""}}); code != http.StatusBadRequest ||
 		!strings.Contains(body, "Enter your password") {
 		t.Fatalf("no SSO: %d %.2000s", code, body)
+	}
+}
+
+// ssoSignInAs signs a browser in through the provider, its second factor proven.
+func ssoSignInAs(t *testing.T, b *browser, p *ssotest.Provider, email, sub string, groups ...string) {
+	t.Helper()
+	b.get("/signin")
+	_, body := b.post("/signin", url.Values{"email": {email}, "password": {""}})
+	m := regexp.MustCompile(`<a id="go" href="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the sign-in of %s: %.2000s", email, body)
+	}
+	cb, _ := url.Parse(p.Authorize(t, html.UnescapeString(m[1]), map[string]any{"sub": sub, "email": email, "groups": groups,
+		"amr": []string{"mfa"}}))
+	b.get(cb.Path + "?" + cb.RawQuery)
+}
+
+// addPasskey adds a passkey on the account's page (the session fresh: just signed in).
+func addPasskey(t *testing.T, b *browser) *authtest.Passkey {
+	t.Helper()
+	pk := authtest.NewPasskey("wm.example.com", "https://wm.example.com")
+	b.get("/account")
+	_, opts := b.postJSON("/account/passkey/begin", "", nil)
+	answer, err := pk.Register(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := b.postJSON("/account/passkey/finish?name=Key", "", answer); code != http.StatusOK {
+		t.Fatalf("the passkey: %d %s", code, out)
+	}
+	return pk
+}
+
+// checkPasskey checks a passkey in the session, then goes to next.
+func checkPasskey(t *testing.T, b *browser, pk *authtest.Passkey, next string) {
+	t.Helper()
+	b.get("/account")
+	_, opts := b.postJSON("/account/passkey/check/begin", "", nil)
+	a, err := pk.Assert(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := b.postJSON("/account/passkey/check/finish?next="+url.QueryEscape(next), "", a); code != http.StatusOK ||
+		!strings.Contains(string(out), `"redirect":"`+next+`"`) {
+		t.Fatalf("the check: %d %s", code, out)
+	}
+}
+
+var vouchCodeRe = regexp.MustCompile(`code for vouching: <code>([0-9A-F]{4}-[0-9A-F]{4})</code>`)
+
+// vouchCodeOf is the code the account's page shows: the passkey's checked in the session.
+func vouchCodeOf(t *testing.T, b *browser) string {
+	t.Helper()
+	_, body := b.get("/account")
+	m := vouchCodeRe.FindAllStringSubmatch(body, -1)
+	if len(m) != 1 {
+		t.Fatalf("not one code for vouching: %.3000s", body)
+	}
+	return m[0][1]
+}
+
+// waitingID is the id of a passkey on a vouching page, in the row of an e-mail, in the form of an action.
+func waitingID(t *testing.T, body, email, action string) string {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)<td>` + regexp.QuoteMeta(email) + `</td>.*?action="[^"]*` + regexp.QuoteMeta(action) +
+		`" class="inline"><input type="hidden" name="csrf" value="[^"]*"><input type="hidden" name="passkey" value="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no passkey of %s for %s: %.3000s", email, action, body)
+	}
+	return m[1]
+}
+
+// A passkey checked in a session from SSO (v1.3, requirement 20a): an API token, made through SSO, wants a passkey
+// checked within 5 minutes, one the company vouched for; the person's code compared by an administrator (with a
+// password and the panel's second factor, needing no check; or one from SSO, their own passkey checked); 5 minutes
+// on, checked again; a vouching withdrawn; a passkey vouched for removed only with one checked.
+func TestSSOPasskeyCheck(t *testing.T) {
+	e := setup(t)
+	p := ssotest.New(t, "wmanager", "s3cret")
+	p.Now = e.clock.now
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	owner.post("/admin/company", url.Values{"name": {"Beta"}})
+	acme, beta, me := owner.idOf("Acme"), owner.idOf("Beta"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	owner.get("/c/" + acme + "/sso")
+	owner.post("/c/"+acme+"/sso", url.Values{"name": {"IdP"}, "issuer": {p.Issuer}, "client_id": {"wmanager"}, "client_secret": {"s3cret"},
+		"mfa_amr": {"mfa"}, "rule0_group": {"wm-admins"}, "rule0_role": {"admin"}})
+	owner.post("/c/"+acme+"/sso/domain", url.Values{"domain": {"acme.example"}})
+	owner.get("/admin/sso")
+	owner.post("/admin/sso/approve", url.Values{"domain": {"acme.example"}})
+
+	anna := e.browser()
+	ssoSignInAs(t, anna, p, "anna@acme.example", "s-anna", "wm-admins")
+	token := func(name string) url.Values {
+		return url.Values{"name": {name}, "rights": {"data"}, "units": {"all"}, "expires": {e.clock.now().AddDate(0, 1, 0).Format(time.DateOnly)}}
+	}
+	anna.get("/c/" + acme + "/tokens")
+	if code, body := anna.post("/c/"+acme+"/tokens", token("ci")); code != http.StatusForbidden || !strings.Contains(body, "Check your passkey") ||
+		!strings.Contains(body, "no passkey yet") {
+		t.Fatalf("a token without a passkey: %d %.2000s", code, body)
+	}
+	pk := addPasskey(t, anna)
+	if _, body := anna.get("/account"); vouchCodeRe.MatchString(body) || !strings.Contains(body, "Show my passkey&#39;s code") {
+		t.Fatalf("a code shown before a check: %.3000s", body)
+	}
+	// Neither the ceremony of adding a passkey, nor a check's answered without the user's verification, checks one
+	anna.get("/account")
+	_, opts := anna.postJSON("/account/passkey/begin", "", nil)
+	pk.NoUV = true
+	a, err := pk.Assert(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := anna.postJSON("/account/passkey/check/finish", "", a); code == http.StatusOK {
+		t.Fatalf("the ceremony of adding a passkey: %d %s", code, out)
+	}
+	_, opts = anna.postJSON("/account/passkey/check/begin", "", nil)
+	if a, err = pk.Assert(opts); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := anna.postJSON("/account/passkey/check/finish", "", a); code == http.StatusOK {
+		t.Fatalf("a check without the user's verification: %d %s", code, out)
+	}
+	pk.NoUV = false
+	// Checked, its code shown; not vouched for: still refused
+	checkPasskey(t, anna, pk, "/account")
+	code := vouchCodeOf(t, anna)
+	anna.get("/c/" + acme + "/tokens")
+	if status, _ := anna.post("/c/"+acme+"/tokens", token("ci")); status != http.StatusForbidden {
+		t.Fatalf("a passkey not vouched for: %d", status)
+	}
+	// The owner, an administrator of Acme with a password and the panel's second factor, vouches: the code compared
+	if status, body := owner.get("/c/" + acme + "/passkeys"); status != http.StatusOK || !strings.Contains(body, "anna@acme.example") {
+		t.Fatalf("the passkeys waiting: %d %.2000s", status, body)
+	}
+	id := waitingID(t, owner.last, "anna@acme.example", "/passkeys")
+	if status, _ := owner.post("/c/"+acme+"/passkeys", url.Values{"passkey": {id}, "code": {"GGGG-GGGG"}}); status != http.StatusBadRequest {
+		t.Fatalf("a wrong code: %d", status)
+	}
+	if status, body := owner.post("/c/"+acme+"/passkeys", url.Values{"passkey": {id}, "code": {strings.ToLower(code)}}); status != http.StatusOK ||
+		!strings.Contains(body, "The passkey is vouched for") {
+		t.Fatalf("vouched: %d %.2000s", status, body)
+	}
+	// Checked and vouched for: the token made; Beta (not Anna's) answers nothing; 5 minutes on, checked again
+	anna.get("/c/" + acme + "/tokens")
+	if status, body := anna.post("/c/"+acme+"/tokens", token("ci")); status != http.StatusOK || !strings.Contains(body, "copy it now") {
+		t.Fatalf("the token: %d %.2000s", status, body)
+	}
+	if status, _ := anna.get("/c/" + beta + "/passkeys"); status != http.StatusNotFound {
+		t.Fatalf("another company's passkeys: %d", status)
+	}
+	e.clock.add(6 * time.Minute)
+	anna.get("/c/" + acme + "/tokens")
+	if status, _ := anna.post("/c/"+acme+"/tokens", token("ci2")); status != http.StatusForbidden {
+		t.Fatalf("6 minutes on: %d", status)
+	}
+
+	// Bob, an administrator from SSO too: Anna vouches for his passkey only with her own checked
+	bob := e.browser()
+	ssoSignInAs(t, bob, p, "bob@acme.example", "s-bob", "wm-admins")
+	pkb := addPasskey(t, bob)
+	checkPasskey(t, bob, pkb, "/account")
+	bobCode := vouchCodeOf(t, bob)
+	_, body := anna.get("/c/" + acme + "/passkeys")
+	bobID := waitingID(t, body, "bob@acme.example", "/passkeys")
+	if status, body := anna.post("/c/"+acme+"/passkeys", url.Values{"passkey": {bobID}, "code": {bobCode}}); status != http.StatusForbidden ||
+		!strings.Contains(body, "Check your passkey") {
+		t.Fatalf("vouching without a check: %d %.2000s", status, body)
+	}
+	checkPasskey(t, anna, pk, "/c/"+acme+"/passkeys")
+	anna.get("/c/" + acme + "/passkeys")
+	if status, body := anna.post("/c/"+acme+"/passkeys", url.Values{"passkey": {bobID}, "code": {bobCode}}); status != http.StatusOK ||
+		!strings.Contains(body, "The passkey is vouched for") {
+		t.Fatalf("Anna vouching for Bob: %d %.2000s", status, body)
+	}
+	// Vouched for twice (another administrator at the same time): the same
+	owner.get("/c/" + acme + "/passkeys")
+	if status, _ := owner.post("/c/"+acme+"/passkeys", url.Values{"passkey": {bobID}, "code": {bobCode}}); status != http.StatusNotFound {
+		t.Fatalf("vouched for again: %d", status)
+	}
+
+	// A key lost: the owner withdraws Anna's vouching; her passkey, checked, counts no more
+	_, body = owner.get("/c/" + acme + "/passkeys")
+	if status, body := owner.post("/c/"+acme+"/passkeys/withdraw", url.Values{"passkey": {waitingID(t, body, "anna@acme.example", "/withdraw")}}); status != http.StatusOK ||
+		!strings.Contains(body, "The vouching is withdrawn") {
+		t.Fatalf("withdrawn: %d %.2000s", status, body)
+	}
+	anna.get("/c/" + acme + "/tokens")
+	if status, _ := anna.post("/c/"+acme+"/tokens", token("ci3")); status != http.StatusForbidden {
+		t.Fatalf("a vouching withdrawn: %d", status)
+	}
+
+	// Bob's passkey, vouched for, is removed only with one vouched for checked within 5 minutes
+	e.clock.add(6 * time.Minute)
+	_, body = bob.get("/account")
+	pkID := regexp.MustCompile(`name="id" value="([^"]+)"`).FindStringSubmatch(body)[1]
+	if status, body := bob.post("/account/passkey/remove", url.Values{"id": {pkID}}); status != http.StatusForbidden ||
+		!strings.Contains(body, "Check your passkey") {
+		t.Fatalf("a passkey vouched for removed without a check: %d %.2000s", status, body)
+	}
+	checkPasskey(t, bob, pkb, "/account")
+	bob.get("/account")
+	if status, body := bob.post("/account/passkey/remove", url.Values{"id": {pkID}}); status != http.StatusOK || strings.Contains(body, `name="id"`) {
+		t.Fatalf("removed: %d %.2000s", status, body)
+	}
+	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "passkey.vouch") || !strings.Contains(body, "passkey.withdraw") {
+		t.Fatalf("the audit log: %.6000s", body)
+	}
+}
+
+// The owner's team (v1.3, requirement 20a): the owner vouches for its passkeys, not a company's administrators, and
+// the owner's vouching counts in each company of the team.
+func TestSSOOwnerTeamVouch(t *testing.T) {
+	e := setup(t)
+	p := ssotest.New(t, "msp", "s3cret")
+	p.Now = e.clock.now
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	owner.post("/admin/company", url.Values{"name": {"Beta"}})
+	acme, beta := owner.idOf("Acme"), owner.idOf("Beta")
+	owner.get("/admin/sso")
+	owner.post("/admin/sso", url.Values{"name": {"MSP"}, "issuer": {p.Issuer}, "client_id": {"msp"}, "client_secret": {"s3cret"},
+		"mfa_amr": {"mfa"}, "rule0_group": {"team"}, "rule0_company": {acme}, "rule0_role": {"admin"},
+		"rule1_group": {"team"}, "rule1_company": {beta}, "rule1_role": {"admin"}})
+	owner.post("/admin/sso/domain", url.Values{"domain": {"msp.example"}})
+	owner.get("/admin/sso")
+	owner.post("/admin/sso/approve", url.Values{"domain": {"msp.example"}})
+
+	ola := e.browser()
+	ssoSignInAs(t, ola, p, "ola@msp.example", "s-ola", "team")
+	pk := addPasskey(t, ola)
+	// A check's next of another site goes to the panel's own page
+	ola.get("/account")
+	_, opts := ola.postJSON("/account/passkey/check/begin", "", nil)
+	a, err := pk.Assert(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, out := ola.postJSON("/account/passkey/check/finish?next=//evil.example", "", a); status != http.StatusOK ||
+		!strings.Contains(string(out), `"redirect":"/"`) {
+		t.Fatalf("the check (another site's next): %d %s", status, out)
+	}
+	code := vouchCodeOf(t, ola)
+	tokenIn := func(c string) int {
+		t.Helper()
+		ola.get("/c/" + c + "/tokens")
+		status, _ := ola.post("/c/"+c+"/tokens", url.Values{"name": {"ci"}, "rights": {"data"}, "units": {"all"},
+			"expires": {e.clock.now().AddDate(0, 1, 0).Format(time.DateOnly)}})
+		return status
+	}
+	// A company's page doesn't offer the team's passkeys, the owner's own as it is
+	if _, body := owner.get("/c/" + acme + "/passkeys"); strings.Contains(body, "ola@msp.example") || !strings.Contains(body, "No passkeys waiting") {
+		t.Fatalf("the team's passkey on a company's page: %.2000s", body)
+	}
+	if status := tokenIn(acme); status != http.StatusForbidden {
+		t.Fatalf("Acme, not vouched for: %d", status)
+	}
+	// The owner's vouching, for the team: Acme and Beta; then nothing waits there
+	_, body := owner.get("/admin/passkeys")
+	if status, body := owner.post("/admin/passkeys", url.Values{"passkey": {waitingID(t, body, "ola@msp.example", "/passkeys")}, "code": {code}}); status != http.StatusOK ||
+		!strings.Contains(body, "The passkey is vouched for") {
+		t.Fatalf("vouched: %d %.2000s", status, body)
+	}
+	for _, c := range []string{acme, beta} {
+		if status := tokenIn(c); status != http.StatusOK {
+			t.Fatalf("%s, the owner's vouching: %d", c, status)
+		}
+	}
+	if _, body := owner.get("/admin/passkeys"); !strings.Contains(body, "No passkeys waiting") || !strings.Contains(body, "ola@msp.example") {
+		t.Fatalf("the owner's page: %.2000s", body)
+	}
+	// Ola, an administrator of Acme, can't open the owner's page
+	if status, _ := ola.get("/admin/passkeys"); status != http.StatusNotFound {
+		t.Fatalf("the owner's page for a team member: %d", status)
 	}
 }

@@ -69,7 +69,8 @@ type Passkey struct {
 	Name     string
 	Created  time.Time
 	LastUsed *time.Time
-	Synced   bool // backed up, e.g. in a password manager or a phone's account
+	Synced   bool   // backed up, e.g. in a password manager or a phone's account
+	Code     string // its code for a company's vouching (v1.3, requirement 20a), shown to its own account
 }
 
 type user struct {
@@ -443,8 +444,12 @@ func (s *Service) Passkeys(ctx context.Context, token string) ([]Passkey, error)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, name, created_at, last_used_at, credential FROM passkeys
-		                            WHERE account_id = $1 ORDER BY created_at`, r.accountID)
+		// The code for vouching only of the passkey checked in this session: the account's page in a session of a
+		// provider taken over would show the codes of the person's passkeys and of one its taker added.
+		rows, err := tx.Query(ctx, `SELECT p.id, p.name, p.created_at, p.last_used_at, p.credential,
+		                                   CASE WHEN p.id = s.passkey_id THEN p.vouch_code ELSE '' END
+		                            FROM passkeys p LEFT JOIN sessions s ON s.token_hash = $2
+		                            WHERE p.account_id = $1 ORDER BY p.created_at`, r.accountID, tokenHash(token))
 		if err != nil {
 			return err
 		}
@@ -452,9 +457,10 @@ func (s *Service) Passkeys(ctx context.Context, token string) ([]Passkey, error)
 		for rows.Next() {
 			var p Passkey
 			var raw []byte
-			if err := rows.Scan(&p.ID, &p.Name, &p.Created, &p.LastUsed, &raw); err != nil {
+			if err := rows.Scan(&p.ID, &p.Name, &p.Created, &p.LastUsed, &raw, &p.Code); err != nil {
 				return err
 			}
+			p.Code = vouchCode(p.Code)
 			var c webauthn.Credential
 			if jsonv1.Unmarshal(raw, &c) == nil {
 				p.Synced = c.Flags.BackupState
@@ -471,6 +477,9 @@ func (s *Service) RemovePasskey(ctx context.Context, token string, id []byte) er
 	return s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		r, err := s.fullSession(ctx, tx, token)
 		if err != nil {
+			return err
+		}
+		if err := s.mayRemove(ctx, tx, r, token, id); err != nil {
 			return err
 		}
 		var name, email string

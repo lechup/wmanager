@@ -7,12 +7,17 @@
 {{with .Data.Passkeys}}
 <table>
   <thead><tr><th>{{t "admin.name"}}</th><th>{{t "account.added"}}</th><th>{{t "account.used"}}</th><th></th></tr></thead>
-  <tbody>{{range .}}<tr><td>{{.Name}}{{if .Synced}} <span class="muted">({{t "account.synced"}})</span>{{end}}</td>
+  <tbody>{{range .}}<tr><td>{{.Name}}{{if .Synced}} <span class="muted">({{t "account.synced"}})</span>{{end}}{{with .Code}}<br><span class="muted">{{t "account.vouchcode"}} <code>{{.}}</code></span>{{end}}</td>
     <td>{{time .Created}}</td><td>{{with .LastUsed}}{{time .}}{{else}}—{{end}}</td>
     <td><form method="post" action="/account/passkey/remove" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{b64 .ID}}">
       <button type="submit">{{t "account.remove"}}</button></form></td></tr>{{end}}</tbody>
 </table>
+{{if $.Data.CanAdd}}{{with $.Session}}{{if .SSO}}
+<p class="muted">{{t "account.codetext"}}</p>
+<p><button type="button" data-passkey="signin" data-begin="/account/passkey/check/begin" data-finish="/account/passkey/check/finish?next=%2Faccount"
+  data-csrf="{{$.CSRF}}" data-status="code-status" data-failed="{{t "stepup.failed"}}">{{t "account.showcode"}}</button></p>
+<p id="code-status" class="error" role="alert"></p>{{end}}{{end}}{{end}}
 {{else}}<p class="muted">{{t "account.none"}}</p>{{end}}
 {{if .Data.CanAdd}}
 <div class="row">
