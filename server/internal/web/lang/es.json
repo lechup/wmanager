@@ -709,7 +709,7 @@
  "health.wearmore": "Más discos desgastados: %[2]s",
  "health.certificatemore": "Más certificados que caducan o han caducado: %[2]s",
  "events.title": "Eventos de seguridad",
- "events.intro": "Lo que los equipos registraron sobre su seguridad: cambios en los Administradores locales, inicios de sesión fallidos, registros de eventos borrados, servicios nuevos, unidades USB, detecciones de Defender. Los más recientes primero, según la hora de los propios equipos; se guardan durante el periodo de la empresa (Conservación de datos), también tras quitar un equipo (esos los ve un administrador).",
+ "events.intro": "Lo que los equipos registraron sobre su seguridad: cambios en los Administradores locales, inicios de sesión fallidos, registros de eventos borrados, servicios nuevos, unidades USB, detecciones de Defender, instrucciones firmadas que el agente rechazó. Los más recientes primero, según la hora de los propios equipos; se guardan durante el periodo de la empresa (Conservación de datos), también tras quitar un equipo (esos los ve un administrador).",
  "events.when": "Cuándo",
  "events.kind": "Tipo",
  "events.kind.admins": "Administradores locales",
@@ -1352,5 +1352,15 @@
  "events.action.10": "bloqueado",
  "alerts.threat": "Defender encontró %[1]s: %[2]s",
  "alerts.threat.dropped": "Detecciones de Defender no guardadas: %[1]s (por encima del límite de eventos por hora del equipo, o ilegibles)",
- "alerts.k.threat": "Una detección de Defender (una amenaza encontrada)"
+ "alerts.k.threat": "Una detección de Defender (una amenaza encontrada)",
+ "events.kind.refused": "Firma rechazada",
+ "events.refused": "El agente rechazó %[1]s: %[2]s (clave %[3]s)",
+ "events.refusedwhat.admins": "una lista de administradores",
+ "events.refusedwhat.state": "un estado",
+ "events.refusedwhat.mark": "una marca de equipo perdido",
+ "events.refusedwhat.job": "una tarea",
+ "events.refusedwhat.stop": "una parada de tarea",
+ "alerts.refused": "El agente rechazó %[1]s: %[2]s",
+ "alerts.refused.dropped": "Rechazos de instrucciones firmadas no guardados: %[1]s (por encima del límite de eventos por hora del equipo)",
+ "alerts.k.refused": "Una instrucción firmada que el agente rechazó (un estado, una lista de administradores, una parada, una marca de equipo perdido; una tarea rechazada tiene su propia alerta)"
 }

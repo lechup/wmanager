@@ -48,3 +48,20 @@ func TestDefenderPath(t *testing.T) {
 		t.Errorf("empty fields: %s", got)
 	}
 }
+
+// A refusal of the agent's in words: what, why, its key; its alert's.
+func TestRefusedText(t *testing.T) {
+	e := events.Stored{Kind: agentproto.EventRefused, Log: agentproto.AgentLog, ID: 1,
+		Fields: map[string]string{"what": "state", "why": "a signature that doesn't verify", "signer": "k1"}}
+	if got := EventText("pl", e); got != "Agent odrzucił stan: a signature that doesn't verify (klucz k1)" {
+		t.Errorf("the event: %s", got)
+	}
+	e.Fields = map[string]string{"what": "newthing"}
+	if got := EventText("en", e); got != "The agent refused newthing: ? (key ?)" {
+		t.Errorf("an unknown what: %s", got)
+	}
+	a := alerts.Alert{Kind: alerts.Refused, Subject: "7", Detail: "stop\tits signer may not stop it"}
+	if got := AlertText("en", a); got != "The agent refused a job's stop: its signer may not stop it" {
+		t.Errorf("the alert: %s", got)
+	}
+}

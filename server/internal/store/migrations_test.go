@@ -119,8 +119,8 @@ func TestSyslogReceiversDown(t *testing.T) {
 	}
 }
 
-// 46's way down takes Defender's detections and their alert's kind away, through the forced row security; its way up
-// turns the alert on for a company that saved its settings.
+// 46's and 47's ways down take Defender's detections, the agent's refusals and their alerts' kinds away, through the
+// forced row security; their ways up turn the alerts on for a company that saved its settings.
 func TestThreatEventsDown(t *testing.T) {
 	ctx := context.Background()
 	d := storetest.NewDB(t)
@@ -132,6 +132,7 @@ func TestThreatEventsDown(t *testing.T) {
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO security_events (company_id, computer_id, computer_name, kind, at, log, event_id, record, fields, received_at)
 		                        VALUES ($1, $2, 'PC', 'threat', now(), 'Microsoft-Windows-Windows Defender/Operational', 1116, 1, '{}', now()),
+		                               ($1, $2, 'PC', 'refused', now(), 'wmanager', 1, 3, '{}', now()),
 		                               ($1, $2, 'PC', 'usb', now(), 'Microsoft-Windows-Partition/Diagnostic', 1006, 2, '{}', now())`, acme, pc)
 		return err
 	}); err != nil {
@@ -157,7 +158,7 @@ func TestThreatEventsDown(t *testing.T) {
 	}
 	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT kinds FROM alert_settings WHERE company_id = $1`, acme).Scan(&kinds)
-	}); err != nil || strings.Join(kinds, ",") != "disk,log_cleared,threat" {
+	}); err != nil || strings.Join(kinds, ",") != "disk,log_cleared,threat,refused" {
 		t.Fatalf("the settings after 46: %v %v", kinds, err)
 	}
 }

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/servertest"
+	"github.com/lechup/wmanager/verify"
 )
 
 // A computer's security events on the server (v1.2, requirement 29): kept once by their record; at most 600 an hour,
@@ -278,5 +280,61 @@ func TestShipEvents(t *testing.T) {
 	ship()
 	if evs, _, _ := srv.SecurityEvents(pc); asked[4]["Security"] != 3 || evs[agentproto.RecordOf(1, 4)] == "" {
 		t.Fatalf("the new epoch: %v %v", asked[4], evs)
+	}
+}
+
+// The agent's refusals of signed statements (v1.3): a state, an admin list or a job that doesn't check, kept once a
+// statement (the server offers a refused state at each poll; the state held offered again is none), given to the
+// server first with the events read, and forgotten once it took them.
+func TestRefusedSent(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	a.ReadEvents = func(_ context.Context, b map[string]int64, max int) (EventsRead, error) {
+		return EventsRead{Bookmarks: map[string]int64{"Security": 1}}, nil
+	}
+	ship := func() {
+		t.Helper()
+		a.eventsAt = time.Time{}
+		a.shipEvents(ctx)
+	}
+	queued := func() refusedKept {
+		t.Helper()
+		var k refusedKept
+		if err := read(a.Dir, RefusedFile, &k); err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	bad := verify.Signed{Statement: []byte(`{"type":"state","serial":99}`), Key: "not-a-key"}
+	for range 3 { // a poll each
+		if _, err := a.take(&client.News{State: &bad}); !errors.Is(err, ErrRefused) {
+			t.Fatalf("a bad state taken: %v", err)
+		}
+	}
+	if a.Held.State != nil { // the state held, offered again, isn't a refusal
+		held := *a.Held.State
+		_, _ = a.take(&client.News{State: &held})
+	}
+	if _, _, why := a.checkJob(verify.Signed{Statement: []byte(`{"type":"job"}`), Key: "not-a-key"}); why == "" {
+		t.Fatal("a bad job taken")
+	}
+	k := queued()
+	if len(k.Queue) != 2 || k.Queue[0].Fields["what"] != RefusedState || k.Queue[1].Fields["what"] != RefusedJob ||
+		k.Queue[0].Fields["statement"] != statementHash(bad) || k.Queue[0].Fields["signer"] != "not-a-key" || k.Queue[0].Log != agentproto.AgentLog ||
+		k.Queue[1].Record != k.Queue[0].Record+1 {
+		t.Fatalf("the refusals kept: %+v", k)
+	}
+	ship()
+	evs, _, _ := srv.SecurityEvents(pc)
+	if len(evs) != 2 || evs[k.Queue[0].Record] != agentproto.EventRefused || len(queued().Queue) != 0 {
+		t.Fatalf("given: %v, %+v", evs, queued())
+	}
+	// Seen once: offered again, no refusal more
+	_, _ = a.take(&client.News{State: &bad})
+	if len(queued().Queue) != 0 {
+		t.Fatal("a refusal kept twice")
 	}
 }

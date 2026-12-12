@@ -261,9 +261,11 @@ func (a *Agent) takeStops(ctx context.Context, ds []client.Delivery) {
 		}
 		if err != nil {
 			a.Log.Warn("a stop refused", "why", err)
+			a.noteRefused(RefusedStop, d.Signed, err.Error())
 			continue
 		}
 		if !slices.Contains(stop.Computers, a.Identity.Computer) {
+			a.noteRefused(RefusedStop, d.Signed, "the stop doesn't name this computer")
 			continue
 		}
 		j.mu.Lock()
@@ -271,6 +273,7 @@ func (a *Agent) takeStops(ctx context.Context, ds []client.Delivery) {
 		if signer, known := j.signers[stop.Job]; known && !verify.MayStop(stopper, signer) {
 			j.mu.Unlock()
 			a.Log.Warn("a stop of a job its signer may not stop: refused", "job", stop.Job, "by", stopper.Name)
+			a.noteRefused(RefusedStop, d.Signed, "its signer ("+stopper.Name+") may not stop a job of the job's signer")
 			continue
 		}
 		cancel, running := j.cancels[stop.Job]
@@ -441,9 +444,11 @@ func (a *Agent) checkJobAgain(s verify.Signed, again bool) (*verify.Job, time.Du
 		signer = chain.AdminKeys()[s.Key]
 	}
 	if err != nil {
+		a.noteRefused(RefusedJob, s, err.Error())
 		return nil, 0, err.Error()
 	}
 	if !slices.Contains(job.Computers, a.Identity.Computer) {
+		a.noteRefused(RefusedJob, s, "the job doesn't name this computer")
 		return nil, 0, "the job doesn't name this computer"
 	}
 	j := a.jobsState()

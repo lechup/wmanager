@@ -709,7 +709,7 @@
  "health.wearmore": "Mais discos gastos: %[2]s",
  "health.certificatemore": "Mais certificados a expirar ou expirados: %[2]s",
  "events.title": "Eventos de segurança",
- "events.intro": "O que os computadores registaram sobre a sua segurança: alterações dos Administradores locais, inícios de sessão falhados, registos de eventos limpos, novos serviços, unidades USB, deteções do Defender. Os mais recentes primeiro, pela hora dos próprios computadores; guardados durante o período da empresa (Retenção de dados), também após a remoção de um computador (esses vê-os um administrador).",
+ "events.intro": "O que os computadores registaram sobre a sua segurança: alterações dos Administradores locais, inícios de sessão falhados, registos de eventos limpos, novos serviços, unidades USB, deteções do Defender, instruções assinadas recusadas pelo agente. Os mais recentes primeiro, pela hora dos próprios computadores; guardados durante o período da empresa (Retenção de dados), também após a remoção de um computador (esses vê-os um administrador).",
  "events.when": "Quando",
  "events.kind": "Tipo",
  "events.kind.admins": "Administradores locais",
@@ -1352,5 +1352,15 @@
  "events.action.10": "bloqueado",
  "alerts.threat": "O Defender encontrou %[1]s: %[2]s",
  "alerts.threat.dropped": "Deteções do Defender não guardadas: %[1]s (acima do limite de eventos por hora do computador, ou ilegíveis)",
- "alerts.k.threat": "Uma deteção do Defender (uma ameaça encontrada)"
+ "alerts.k.threat": "Uma deteção do Defender (uma ameaça encontrada)",
+ "events.kind.refused": "Assinatura recusada",
+ "events.refused": "O agente recusou %[1]s: %[2]s (chave %[3]s)",
+ "events.refusedwhat.admins": "uma lista de administradores",
+ "events.refusedwhat.state": "um estado",
+ "events.refusedwhat.mark": "uma marca de computador perdido",
+ "events.refusedwhat.job": "uma tarefa",
+ "events.refusedwhat.stop": "uma paragem de tarefa",
+ "alerts.refused": "O agente recusou %[1]s: %[2]s",
+ "alerts.refused.dropped": "Recusas de instruções assinadas não guardadas: %[1]s (acima do limite de eventos por hora do computador)",
+ "alerts.k.refused": "Uma instrução assinada que o agente recusou (um estado, uma lista de administradores, uma paragem, uma marca de computador perdido; uma tarefa recusada tem o seu próprio alerta)"
 }

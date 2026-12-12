@@ -709,7 +709,7 @@
  "health.wearmore": "More disks worn out: %[2]s",
  "health.certificatemore": "More certificates expiring or expired: %[2]s",
  "events.title": "Security events",
- "events.intro": "What the computers logged of their security: changes of the local Administrators, failed sign-ins, event logs cleared, new services, USB drives, Defender's detections. The newest first, by the computers' own times; kept for the company's period (Retention), also after a computer's removal (an administrator sees those).",
+ "events.intro": "What the computers logged of their security: changes of the local Administrators, failed sign-ins, event logs cleared, new services, USB drives, Defender's detections, signed statements the agent refused. The newest first, by the computers' own times; kept for the company's period (Retention), also after a computer's removal (an administrator sees those).",
  "events.when": "When",
  "events.kind": "Kind",
  "events.kind.admins": "Local Administrators",
@@ -1352,5 +1352,15 @@
  "events.action.10": "blocked",
  "alerts.threat": "Defender found %[1]s: %[2]s",
  "alerts.threat.dropped": "Defender detections not kept: %[1]s (over the computer's limit of events an hour, or unreadable)",
- "alerts.k.threat": "A Defender detection (a threat found)"
+ "alerts.k.threat": "A Defender detection (a threat found)",
+ "events.kind.refused": "Refused signature",
+ "events.refused": "The agent refused %[1]s: %[2]s (key %[3]s)",
+ "events.refusedwhat.admins": "an admin list",
+ "events.refusedwhat.state": "a state",
+ "events.refusedwhat.mark": "a lost computer's mark",
+ "events.refusedwhat.job": "a job",
+ "events.refusedwhat.stop": "a job's stop",
+ "alerts.refused": "The agent refused %[1]s: %[2]s",
+ "alerts.refused.dropped": "Refusals of signed statements not kept: %[1]s (over the computer's limit of events an hour)",
+ "alerts.k.refused": "A signed statement the agent refused (a state, an admin list, a stop, a lost computer's mark; a refused job has its own alert)"
 }

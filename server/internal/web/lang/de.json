@@ -709,7 +709,7 @@
  "health.wearmore": "Weitere abgenutzte Datenträger: %[2]s",
  "health.certificatemore": "Weitere ablaufende oder abgelaufene Zertifikate: %[2]s",
  "events.title": "Sicherheitsereignisse",
- "events.intro": "Was die Computer zu ihrer Sicherheit protokolliert haben: Änderungen der lokalen Administratoren, fehlgeschlagene Anmeldungen, gelöschte Ereignisprotokolle, neue Dienste, USB-Laufwerke, Defender-Erkennungen. Die neuesten zuerst, nach der Zeit der Computer selbst; für den Zeitraum der Firma aufbewahrt (Aufbewahrung), auch nach dem Entfernen eines Computers (diese sieht ein Administrator).",
+ "events.intro": "Was die Computer zu ihrer Sicherheit protokolliert haben: Änderungen der lokalen Administratoren, fehlgeschlagene Anmeldungen, gelöschte Ereignisprotokolle, neue Dienste, USB-Laufwerke, Defender-Erkennungen, vom Agenten abgelehnte signierte Anweisungen. Die neuesten zuerst, nach der Zeit der Computer selbst; für den Zeitraum der Firma aufbewahrt (Aufbewahrung), auch nach dem Entfernen eines Computers (diese sieht ein Administrator).",
  "events.when": "Wann",
  "events.kind": "Art",
  "events.kind.admins": "Lokale Administratoren",
@@ -1352,5 +1352,15 @@
  "events.action.10": "blockiert",
  "alerts.threat": "Defender hat %[1]s gefunden: %[2]s",
  "alerts.threat.dropped": "Nicht behaltene Defender-Erkennungen: %[1]s (über dem Limit des Computers an Ereignissen pro Stunde, oder unlesbar)",
- "alerts.k.threat": "Eine Defender-Erkennung (eine gefundene Bedrohung)"
+ "alerts.k.threat": "Eine Defender-Erkennung (eine gefundene Bedrohung)",
+ "events.kind.refused": "Abgelehnte Signatur",
+ "events.refused": "Der Agent hat %[1]s abgelehnt: %[2]s (Schlüssel %[3]s)",
+ "events.refusedwhat.admins": "eine Administratorenliste",
+ "events.refusedwhat.state": "einen Zustand",
+ "events.refusedwhat.mark": "eine Markierung als verloren",
+ "events.refusedwhat.job": "einen Auftrag",
+ "events.refusedwhat.stop": "einen Auftragsstopp",
+ "alerts.refused": "Der Agent hat %[1]s abgelehnt: %[2]s",
+ "alerts.refused.dropped": "Nicht behaltene Ablehnungen signierter Anweisungen: %[1]s (über dem Limit des Computers an Ereignissen pro Stunde)",
+ "alerts.k.refused": "Eine vom Agenten abgelehnte signierte Anweisung (ein Zustand, eine Administratorenliste, ein Stopp, eine Markierung als verloren; ein abgelehnter Auftrag hat seinen eigenen Alarm)"
 }

@@ -39,7 +39,8 @@ const (
 	Admins     = "admins"
 	SignIns    = "signins"
 	LogCleared = "log_cleared"
-	Threat     = "threat" // Defender's detection (v1.3, requirement 21)
+	Threat     = "threat"  // Defender's detection (v1.3, requirement 21)
+	Refused    = "refused" // a signed statement the agent refused that has no run of its own (v1.3, requirement 21)
 	Service    = "service"
 	USB        = "usb"
 	Program    = "program"
@@ -47,7 +48,8 @@ const (
 )
 
 // Kinds are the kinds of alerts in their order.
-var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Job, Action, Admins, SignIns, LogCleared, Threat, Service, USB, Program}
+var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Job, Action, Admins, SignIns, LogCleared, Threat, Refused, Service, USB,
+	Program}
 
 // OffByDefault are the kinds a company's alerts don't have until it turns them on (docs/v1.2.md "29 Security
 // events": frequent, and often no one's concern; the warranty's, decided 2026-12-09, docs/v1.3.md).
