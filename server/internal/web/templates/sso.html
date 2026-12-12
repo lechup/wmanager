@@ -1,0 +1,55 @@
+{{define "title"}}{{t "sso.title"}} · {{if .Data.Owner}}{{t "sso.ownertitle"}}{{else}}{{.Data.Company.Name}}{{end}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$p := .}}
+<p>{{if .Owner}}<a href="/admin">{{t "admin.title"}}</a>{{else}}<a href="/c/{{.Company.ID}}">{{.Company.Name}}</a>{{end}}</p>
+<h1>{{t "sso.title"}}{{if .Owner}} · {{t "sso.ownertitle"}}{{end}}</h1>
+<p class="muted">{{if .Owner}}{{t "sso.ownerintro"}}{{else}}{{t "sso.intro"}}{{end}}</p>
+{{with .Done}}<p class="ok" role="status">{{t (print "sso.done." .)}}</p>{{end}}
+{{if .Bad}}<p class="error" role="alert">{{t (print "sso.bad." .Bad)}}{{with .Why}} <code>{{.}}</code>{{end}}</p>{{end}}
+{{if .Callback}}<p>{{t "sso.callback"}} <code>{{.Callback}}</code></p>{{else}}<p class="error">{{t "sso.nopublicurl"}}</p>{{end}}
+
+<h2>{{t "sso.connection"}}</h2>
+{{with .Connection}}<p class="muted">{{t "sso.setat" (time .SetAt)}}</p>{{end}}
+<form method="post" action="{{.Base}}" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "sso.name"}} <input name="name" maxlength="100" value="{{.Form.Name}}" required></label>
+<label>{{t "sso.issuer"}} <input type="url" name="issuer" maxlength="500" placeholder="https://keycloak.example.com/realms/acme" value="{{.Form.Issuer}}" required></label>
+<label>{{t "sso.clientid"}} <input name="client_id" maxlength="300" value="{{.Form.ClientID}}" required autocomplete="off"></label>
+<label>{{t "sso.secret"}} <input type="password" name="client_secret" maxlength="2000" autocomplete="new-password"{{if .Form.HasSecret}} placeholder="{{t "sso.secretkept"}}"{{else}} required{{end}}></label>
+<label>{{t "sso.groupsclaim"}} <input name="groups_claim" maxlength="100" value="{{.Form.GroupsClaim}}"></label>
+<label>{{t "sso.mfaamr"}} <input name="mfa_amr" maxlength="500" value="{{.Form.MFAAmr}}"></label>
+<label>{{t "sso.mfaacr"}} <input name="mfa_acr" maxlength="500" value="{{.Form.MFAAcr}}"></label>
+<p class="muted">{{t "sso.mfahelp"}}</p>
+<fieldset><legend>{{t "sso.mapping"}}</legend>
+<p class="muted">{{t "sso.mappinghelp"}}</p>
+<table>
+<thead><tr><th>{{t "sso.group"}}</th>{{if .Owner}}<th>{{t "sso.company"}}</th>{{end}}<th>{{t "sso.role"}}</th><th>{{t "sso.units"}}</th><th>{{t "sso.rights"}}</th></tr></thead>
+<tbody>{{range $row := .Rows}}<tr>
+<td><input name="rule{{.I}}_group" maxlength="256" value="{{.Group}}" aria-label="{{t "sso.group"}}"></td>
+{{if $p.Owner}}<td><select name="rule{{.I}}_company" aria-label="{{t "sso.company"}}"><option value=""></option>{{range $p.Companies}}<option value="{{.ID}}"{{if eq .ID $row.Company}} selected{{end}}>{{.Name}}</option>{{end}}</select></td>{{end}}
+<td><select name="rule{{.I}}_role" aria-label="{{t "sso.role"}}"><option value=""></option><option value="admin"{{if eq .Role "admin"}} selected{{end}}>{{t "sso.role.admin"}}</option><option value="person"{{if eq .Role "person"}} selected{{end}}>{{t "sso.role.person"}}</option></select></td>
+<td><input name="rule{{.I}}_units" maxlength="500" value="{{.Units}}" aria-label="{{t "sso.units"}}"></td>
+<td>{{range $p.Rights}}<label class="check"><input type="checkbox" name="rule{{$row.I}}_rights" value="{{.}}"{{if $row.HasRight .}} checked{{end}}> {{t (print "tokens.r." .)}}</label>{{end}}</td>
+</tr>{{end}}</tbody>
+</table>
+</fieldset>
+<p><button>{{t "sso.save"}}</button></p>
+</form>
+{{if .Connection}}<form method="post" action="{{.Base}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "sso.remove"}}</button></form>{{end}}
+
+<h2>{{t "sso.domains"}}</h2>
+<p class="muted">{{if .Owner}}{{t "sso.ownerdomainshelp"}}{{else}}{{t "sso.domainshelp"}}{{end}}</p>
+{{if .Domains}}<ul>{{range .Domains}}<li><code>{{.Domain}}</code> {{if .ApprovedAt}}<span class="ok">{{t "sso.approved" (timep .ApprovedAt)}}</span>{{else}}<span class="muted">{{t "sso.waiting"}}</span>{{end}}
+<form method="post" action="{{$p.Base}}/domain/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{t "sso.removedomain"}}</button></form></li>{{end}}</ul>{{else}}<p class="muted">{{t "sso.nodomains"}}</p>{{end}}
+{{if .Connection}}<form method="post" action="{{.Base}}/domain" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "sso.domain"}} <input name="domain" maxlength="253" placeholder="acme.example" required></label>
+<p><button>{{t "sso.askdomain"}}</button></p>
+</form>{{end}}
+
+{{if .Owner}}<h2>{{t "sso.alldomains"}}</h2>
+{{if .All}}<table>
+<thead><tr><th>{{t "sso.domain"}}</th><th>{{t "sso.company"}}</th><th>{{t "sso.asked"}}</th><th></th></tr></thead>
+<tbody>{{range .All}}<tr><td><code>{{.Domain}}</code></td><td>{{if .CompanyName}}{{.CompanyName}}{{else}}{{t "sso.ownertitle"}}{{end}}</td><td>{{time .AskedAt}}</td>
+<td>{{if .ApprovedAt}}<span class="ok">{{t "sso.approved" (timep .ApprovedAt)}}</span>{{else}}<form method="post" action="/admin/sso/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{t "sso.approve"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "sso.nodomains"}}</p>{{end}}{{end}}
+{{end}}
+{{end}}

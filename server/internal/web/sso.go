@@ -1,0 +1,246 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/sso"
+	"github.com/lechup/wmanager/server/internal/statements"
+)
+
+// SSO for the panel (v1.3, requirement 20; docs/v1.3.md "20 SSO for the panel"), its connections: a company's, set by
+// its administrators on the company's page "SSO"; the owner's, for their own team, on the owner's; the e-mail domains
+// each signs in, asked for there and approved by the owner.
+
+// SSOCallbackPath is the address a provider sends its sign-ins back to (the redirect URI its client names).
+const SSOCallbackPath = "/signin/sso/callback"
+
+// SSOPage is a connection's page: a company's (Owner false) or the owner's.
+type SSOPage struct {
+	Owner      bool
+	Base       string // the page's address
+	Company    accounts.Company
+	Connection *sso.Connection
+	Domains    []sso.Domain // the connection's
+	All        []sso.Domain // all the connections', for the owner to approve
+	Companies  []accounts.Company
+	Rights     []string
+	Form       SSOForm
+	Rows       []SSORow
+	Callback   string // the redirect URI to give the provider ("" without the server's public address)
+	Bad        string // the field refused
+	Why        string // why the issuer's discovery couldn't be read
+	Done       string // what was just done: saved, removed, asked, domainremoved, approved
+}
+
+// SSOForm is the connection's form, as set or as sent.
+type SSOForm struct {
+	Name, Issuer, ClientID, GroupsClaim, MFAAmr, MFAAcr string
+	HasSecret                                           bool
+}
+
+// SSORow is a rule of the mapping in the form, I its number.
+type SSORow struct {
+	I                    int
+	Group, Company, Role string
+	Units                string
+	Rights               []string
+}
+
+// ssoRows are the rules as rows, and a few empty ones to add rules.
+func ssoRows(rules []sso.Rule) []SSORow {
+	var rows []SSORow
+	for i, r := range rules {
+		rows = append(rows, SSORow{I: i, Group: r.Group, Company: r.Company, Role: r.Role, Units: strings.Join(r.Units, ", "), Rights: r.Rights})
+	}
+	for range 3 {
+		rows = append(rows, SSORow{I: len(rows)})
+	}
+	return rows
+}
+
+// ssoTarget is the company a request's connection is (its administrators'), or "" for the owner's: false when the
+// answer was given.
+func (s *Server) ssoTarget(w http.ResponseWriter, r *http.Request, ses auth.Session) (SSOPage, bool) {
+	if r.PathValue("company") == "" {
+		if !ses.IsOwner {
+			s.fail(w, r, http.StatusNotFound, "error.notfound")
+			return SSOPage{}, false
+		}
+		return SSOPage{Owner: true, Base: "/admin/sso"}, true
+	}
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return SSOPage{}, false
+	}
+	return SSOPage{Company: c, Base: "/c/" + c.ID + "/sso"}, true
+}
+
+func (s *Server) ssoPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	p.Done = r.URL.Query().Get("done")
+	s.showSSO(w, r, ses, p, nil)
+}
+
+// showSSO shows the page, its form the connection's (or the one sent, when f isn't nil).
+func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Session, p SSOPage, f *sso.Form) {
+	c, ds, err := sso.Get(r.Context(), s.Store, ses.AccountID, p.Company.ID)
+	if err != nil {
+		s.ssoError(w, r, err)
+		return
+	}
+	p.Connection, p.Domains, p.Rights = c, ds, statements.ServerRights
+	if p.Owner {
+		if p.All, err = sso.AllDomains(r.Context(), s.Store, ses.AccountID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if p.Companies, err = accounts.AllCompanies(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID}); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
+	switch {
+	case f != nil:
+		p.Form = SSOForm{Name: f.Name, Issuer: f.Issuer, ClientID: f.ClientID, GroupsClaim: f.GroupsClaim, MFAAmr: strings.Join(f.MFAAmr, ", "),
+			MFAAcr: strings.Join(f.MFAAcr, ", "), HasSecret: c != nil}
+		p.Rows = ssoRows(f.Mapping)
+	case c != nil:
+		p.Form = SSOForm{Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, GroupsClaim: c.GroupsClaim, MFAAmr: strings.Join(c.MFAAmr, ", "),
+			MFAAcr: strings.Join(c.MFAAcr, ", "), HasSecret: true}
+		p.Rows = ssoRows(c.Mapping)
+	default:
+		p.Form = SSOForm{GroupsClaim: "groups", MFAAmr: "mfa"}
+		p.Rows = ssoRows(nil)
+	}
+	if base := strings.TrimSuffix(s.PublicURL, "/"); base != "" {
+		p.Callback = base + SSOCallbackPath
+	}
+	status := http.StatusOK
+	if p.Bad != "" {
+		status = http.StatusBadRequest
+	}
+	s.render(w, r, status, "sso", &ses, Page{Data: p})
+}
+
+// ssoError answers an error of package sso.
+func (s *Server) ssoError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, sso.ErrNotAdmin):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, sso.ErrNotOwner), errors.Is(err, sso.ErrNone):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	default:
+		s.internal(w, r, err)
+	}
+}
+
+// splitList is a list of values the form gives in one field, by commas or spaces.
+func splitList(v string) []string {
+	return strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' })
+}
+
+func (s *Server) ssoSet(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	v := r.PostForm
+	f := sso.Form{Name: v.Get("name"), Issuer: v.Get("issuer"), ClientID: v.Get("client_id"), ClientSecret: v.Get("client_secret"),
+		GroupsClaim: v.Get("groups_claim"), MFAAmr: splitList(v.Get("mfa_amr")), MFAAcr: splitList(v.Get("mfa_acr"))}
+	for i := 0; i < sso.MaxRules+10; i++ {
+		key := fmt.Sprintf("rule%d_", i)
+		if _, ok := v[key+"group"]; !ok {
+			break
+		}
+		f.Mapping = append(f.Mapping, sso.Rule{Group: v.Get(key + "group"), Company: v.Get(key + "company"), Role: v.Get(key + "role"),
+			Units: strings.Split(v.Get(key+"units"), ","), Rights: v[key+"rights"]})
+	}
+	err := sso.Set(r.Context(), s.Store, s.targetClient(), ses.AccountID, p.Company.ID, f, s.Auth.Now())
+	var bad *sso.BadError
+	switch {
+	case errors.As(err, &bad):
+		p.Bad = bad.Field
+		if bad.Field == "discovery" && bad.Err != nil {
+			p.Why = bad.Err.Error()
+		}
+		f.ClientSecret = ""
+		s.showSSO(w, r, ses, p, &f)
+	case err != nil:
+		s.ssoError(w, r, err)
+	default:
+		http.Redirect(w, r, p.Base+"?done=saved", http.StatusSeeOther)
+	}
+}
+
+func (s *Server) ssoRemove(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := sso.Remove(r.Context(), s.Store, ses.AccountID, p.Company.ID); err != nil {
+		s.ssoError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, p.Base+"?done=removed", http.StatusSeeOther)
+}
+
+func (s *Server) ssoAskDomain(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	err := sso.AskDomain(r.Context(), s.Store, ses.AccountID, p.Company.ID, r.PostFormValue("domain"), s.Auth.Now())
+	var bad *sso.BadError
+	switch {
+	case errors.As(err, &bad):
+		p.Bad = bad.Field
+	case errors.Is(err, sso.ErrTaken):
+		p.Bad = "taken"
+	case errors.Is(err, sso.ErrNoConnection):
+		p.Bad = "noconnection"
+	case err != nil:
+		s.ssoError(w, r, err)
+		return
+	default:
+		http.Redirect(w, r, p.Base+"?done=asked", http.StatusSeeOther)
+		return
+	}
+	s.showSSO(w, r, ses, p, nil)
+}
+
+func (s *Server) ssoRemoveDomain(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := sso.RemoveDomain(r.Context(), s.Store, ses.AccountID, p.Company.ID, r.PostFormValue("domain")); err != nil {
+		s.ssoError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, p.Base+"?done=domainremoved", http.StatusSeeOther)
+}
+
+// ssoApprove approves a company's domain, for the owner.
+func (s *Server) ssoApprove(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	if err := sso.Approve(r.Context(), s.Store, ses.AccountID, r.PostFormValue("domain"), s.Auth.Now()); err != nil {
+		s.ssoError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/sso?done=approved", http.StatusSeeOther)
+}
+
+// hasRight says whether a row of the mapping gives a right (the template's checkboxes).
+func (r SSORow) HasRight(right string) bool { return slices.Contains(r.Rights, right) }

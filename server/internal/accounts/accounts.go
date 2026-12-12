@@ -84,6 +84,15 @@ func isOwner(ctx context.Context, tx pgx.Tx, a Actor) error {
 	return err
 }
 
+// IsOwner checks, within a transaction, that an account is the owner of the server (and not disabled): ErrNotOwner
+// when not (and for no account).
+func IsOwner(ctx context.Context, tx pgx.Tx, accountID string) error {
+	if accountID == "" {
+		return ErrNotOwner
+	}
+	return isOwner(ctx, tx, Actor{AccountID: accountID})
+}
+
 // CreateAccount makes an account. Only the owner of the server, or the server's own command line, makes
 // accounts. The second factor is set up at the first sign-in.
 func CreateAccount(ctx context.Context, s *store.Store, by Actor, email, name, password string, owner bool) (string, error) {
