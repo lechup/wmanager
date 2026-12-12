@@ -18,10 +18,11 @@ rsyslog, Filebeat, Wazuh and Splunk.
   certificate" makes another at once, which the SIEM trusts from then on: the events refused meanwhile wait (tried
   again each minute, kept 7 days) and none is lost.
 - **Each turn** (every 10 seconds, when there are events) is one connection: the events written one after another, at
-  most 100, then the connection closed. A receiver refusing the client certificate often says so only after the
-  handshake, or only closes the connection (rsyslog does): the server reads the connection a second before it
-  writes, and its end or a TLS alert there is a refusal, shown on the page as the receiver's error. An event goes at
-  least once: one sent again has the same `seq` (CEF's `externalId`).
+  most 100, then the connection closed. A receiver refusing the client certificate says so within the handshake (TLS
+  1.2), just after it (TLS 1.3), or only closes the connection (rsyslog does): the server reads the connection a
+  moment before it writes (as long as the connection and its handshake took, and 0.1 s more, a second at most), and
+  its end or a TLS alert about a certificate is a refusal, shown on the page as its own error. An event goes at least
+  once: one sent again has the same `seq` (CEF's `externalId`).
 
 ## The messages
 
@@ -106,6 +107,7 @@ wmanager shows in the CA file.
 
 ```
 global(
+  maxMessageSize="256k"   # before the inputs: an event's JSON can be longer than the default 8k
   DefaultNetstreamDriver="gtls"
   DefaultNetstreamDriverCAFile="/etc/rsyslog.d/wmanager-trust.pem"   # the client certificate (and other CAs)
   DefaultNetstreamDriverCertFile="/etc/rsyslog.d/server.pem"

@@ -653,9 +653,11 @@ with a client certificate the server made) and its messages, against SIEMs' rece
   unchanged). OpenSSL 3 (`openssl verify -purpose sslclient`) takes the self-signed client certificate as its own
   anchor too.
 - **A client certificate rsyslog doesn't trust** was refused by closing the connection after the handshake, with no
-  TLS alert: the sender took the turn for sent, and nothing came. Changed: the connection is read a second before the
-  events are written, and its end there is a refusal ("the receiver ended the connection at once"), which the next run
-  showed. Filebeat refused one with an alert (`unknown certificate authority`), seen the same way; a receiver's
+  TLS alert: the sender took the turn for sent, and nothing came. Changed: the connection is read a moment before the
+  events are written (first a second; after the review the connection's own time and 0.1 s, which rsyslog's refusal
+  met too), and its end there is a refusal ("the receiver ended the connection after the handshake: does it take the
+  client certificate?"), which the next run showed. Filebeat refused one with an alert (`unknown certificate
+  authority`), seen the same way; a receiver's
   certificate from a CA not given is refused by the sender (`certificate signed by unknown authority`).
 - **Filebeat** 8.15.3, its TCP input over TLS with `client_authentication: required` and `framing: rfc6587`, then
   `syslog` (rfc5424), `decode_cef` and `decode_json_fields`: all 14 messages, the header in `log.syslog.*` (facility

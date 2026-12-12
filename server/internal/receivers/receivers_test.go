@@ -306,7 +306,7 @@ type syslogServer struct {
 	certs    []*x509.Certificate // the client certificates seen
 }
 
-func newSyslogServer(t *testing.T) *syslogServer {
+func newSyslogServer(t *testing.T, maxVersion uint16) *syslogServer {
 	t.Helper()
 	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"}, NotBefore: time.Now().Add(-time.Hour),
@@ -318,7 +318,8 @@ func newSyslogServer(t *testing.T) *syslogServer {
 		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
 	srv := &syslogServer{ca: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})), clients: x509.NewCertPool()}
-	cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12,
+		MaxVersion: maxVersion}
 	cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
 		c := cfg.Clone()
 		c.GetConfigForClient = nil
@@ -383,7 +384,7 @@ func TestSyslog(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	now := time.Now()
-	srv := newSyslogServer(t)
+	srv := newSyslogServer(t, 0)
 	for field, args := range map[string][3]string{"address": {"siem.example.com", "cef", ""}, "format": {srv.addr, "leef", ""},
 		"ca": {srv.addr, "cef", "-----BEGIN CERTIFICATE-----\nnope\n-----END CERTIFICATE-----"}} {
 		var bad *receivers.BadError
@@ -406,8 +407,13 @@ func TestSyslog(t *testing.T) {
 	sender := &receivers.Sender{Store: e.s, Dial: (&net.Dialer{}).DialContext, Host: "wm.example.com"}
 	e.event("alert", "started")
 	e.event("alert", "ended")
+	start := time.Now()
 	if err := sender.Send(ctx); err != nil {
 		t.Fatal(err)
+	}
+	// A near receiver's read after the handshake is short: not RefusalWait's second
+	if took := time.Since(start); took >= receivers.RefusalWait {
+		t.Errorf("a delivery took %v", took)
 	}
 	waitFor := func(n int) []string {
 		t.Helper()
@@ -458,5 +464,24 @@ func TestSyslog(t *testing.T) {
 	if last := recs[len(recs)-1]; last.Entry.Action != "receiver.remove" || last.Entry.Details["host"] != srv.addr ||
 		last.Entry.Details["kind"] != "syslog" {
 		t.Fatalf("the audit log: %s", last.Raw)
+	}
+}
+
+// Over TLS 1.2 a receiver refusing the client certificate says so within the handshake: the same refusal; and a short
+// address (host:port) is one.
+func TestSyslogTLS12(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	srv := newSyslogServer(t, tls.VersionTLS12)
+	if _, _, err := receivers.AddSyslog(ctx, e.s, e.admin, e.acme, "Short", "elk:6514", "json", []string{"alert"}, "", false, time.Now()); err != nil {
+		t.Fatalf("a short address: %v", err)
+	}
+	id, _, err := receivers.AddSyslog(ctx, e.s, e.admin, e.acme, "SIEM", srv.addr, "json", []string{"alert"}, srv.ca, true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := &receivers.Sender{Store: e.s, Dial: (&net.Dialer{}).DialContext}
+	if err := sender.SendTest(ctx, e.admin, e.acme, id); alerts.ErrorKey(err) != "alerts.err.clientcert" {
+		t.Fatalf("a certificate the receiver doesn't trust, over TLS 1.2: %v (%s)", err, alerts.ErrorKey(err))
 	}
 }

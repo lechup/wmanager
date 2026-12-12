@@ -237,7 +237,7 @@ func (s *Sender) syslog(ctx context.Context, t target, evs []Event, test bool) e
 	if t.cert != "" {
 		c, err := tls.X509KeyPair([]byte(t.cert), []byte(t.key))
 		if err != nil {
-			return err
+			return &PostError{err}
 		}
 		cfg.Certificates = []tls.Certificate{c}
 	}
@@ -259,6 +259,7 @@ func (s *Sender) syslog(ctx context.Context, t target, evs []Event, test bool) e
 	if dial == nil {
 		return errors.New("receivers: no dialer for the syslog receivers")
 	}
+	start := time.Now()
 	raw, err := dial(ctx, "tcp", t.url)
 	if err != nil {
 		return &PostError{err}
@@ -269,12 +270,14 @@ func (s *Sender) syslog(ctx context.Context, t target, evs []Event, test bool) e
 		_ = conn.SetDeadline(dl)
 	}
 	if err := conn.HandshakeContext(ctx); err != nil {
-		return &PostError{err}
+		return &PostError{certRefused(err)}
 	}
 	// A receiver refusing the client's certificate (or that there is none) says so after the handshake, which the client
 	// thinks done (TLS 1.3), or only closes the connection (rsyslog, trial 35): the connection is read a moment first, and
-	// its end or an alert is a refusal, while nothing is a yes
-	_ = conn.SetReadDeadline(time.Now().Add(RefusalWait))
+	// its end or an alert is a refusal, while nothing is a yes. The moment is the connection's and handshake's own time
+	// (its end comes a round trip after the handshake), with a margin, RefusalWait at most
+	wait := min(max(time.Since(start)+refusalMargin, refusalMargin), RefusalWait)
+	_ = conn.SetReadDeadline(time.Now().Add(wait))
 	if _, err := conn.Read(make([]byte, 512)); !timeout(err) {
 		if err == nil || errors.Is(err, io.EOF) {
 			return &PostError{alerts.ErrClientCert}
@@ -294,9 +297,20 @@ func (s *Sender) syslog(ctx context.Context, t target, evs []Event, test bool) e
 	// What it answers is read a moment too: its end, or nothing, is a yes; an alert a no
 	_ = conn.SetReadDeadline(time.Now().Add(AnswerWait))
 	if _, err := io.Copy(io.Discard, io.LimitReader(conn, 4096)); err != nil && !timeout(err) {
-		return &PostError{err}
+		return &PostError{certRefused(err)}
 	}
 	return nil
+}
+
+// certRefused is a TLS alert of the receiver about a certificate as ErrClientCert: the receiver's own certificate is
+// checked here, so an alert of its about one (an unknown CA, a bad or a missing certificate) is about the client's,
+// as TLS 1.2 refuses it, within the handshake.
+func certRefused(err error) error {
+	var oe *net.OpError
+	if errors.As(err, &oe) && oe.Op == "remote error" && strings.Contains(oe.Err.Error(), "certificate") {
+		return fmt.Errorf("%w (%w)", alerts.ErrClientCert, err)
+	}
+	return err
 }
 
 // timeout is whether err is a read's deadline passing.
@@ -305,9 +319,13 @@ func timeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
-// RefusalWait is how long a syslog receiver's connection is read after the handshake, before the events are written: a
-// refusal of the client certificate comes at once. AnswerWait is how long its answer is read after them.
+// RefusalWait is the longest a syslog receiver's connection is read after the handshake, before the events are written
+// (a near receiver's moment is shorter: the connection's own time and a margin), as a refusal of the client certificate
+// comes at once. AnswerWait is how long its answer is read after them.
 var (
 	RefusalWait = time.Second
 	AnswerWait  = 2 * time.Second
 )
+
+// refusalMargin is added to the connection's own time for the read after the handshake.
+const refusalMargin = 100 * time.Millisecond

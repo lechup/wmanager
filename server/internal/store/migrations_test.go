@@ -80,3 +80,41 @@ func TestMigrationsOverRows(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// 44's way down takes the syslog receivers away, the webhooks kept, through the forced row security that holds the
+// owner too; and a syslog receiver's address, host:port, may be shorter than an https:// one.
+func TestSyslogReceiversDown(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	count := func() (webhooks, syslog int) {
+		t.Helper()
+		if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind = 'webhook'), count(*) FILTER (WHERE kind <> 'webhook') FROM receivers`).
+				Scan(&webhooks, &syslog)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var acme string
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO receivers (company_id, kind, name, url, secret, types, seq, added_at)
+		                        VALUES ($1, 'webhook', 'Hook', 'https://hook.example.com', 's', '{alert}', 0, now()),
+		                               ($1, 'syslog', 'SIEM', 'elk:6514', '', '{alert}', 0, now())`, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 43); err != nil {
+		t.Fatalf("down to 43: %v", err)
+	}
+	if w, s := count(); w != 1 || s != 0 {
+		t.Fatalf("down to 43: %d webhooks, %d syslog receivers", w, s)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

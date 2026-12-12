@@ -10,6 +10,10 @@ ALTER TABLE receivers ADD COLUMN ca text NOT NULL DEFAULT '';          -- PEM: t
 ALTER TABLE receivers ADD COLUMN client_cert text NOT NULL DEFAULT ''; -- PEM: the certificate the server shows ("": none)
 ALTER TABLE receivers ADD COLUMN client_key text NOT NULL DEFAULT '';  -- PEM: its key, the server's own
 ALTER TABLE receivers ADD COLUMN client_until timestamptz;            -- the certificate's end
+-- A syslog receiver's address is host:port, which can be shorter than any https:// one
+ALTER TABLE receivers DROP CONSTRAINT receivers_url_check;
+ALTER TABLE receivers ADD CONSTRAINT receivers_url_check
+    CHECK (length(url) BETWEEN 9 AND 500 OR (kind = 'syslog' AND length(url) BETWEEN 3 AND 300));
 
 -- +goose Down
 ALTER TABLE receivers DROP COLUMN client_until;
@@ -17,6 +21,11 @@ ALTER TABLE receivers DROP COLUMN client_key;
 ALTER TABLE receivers DROP COLUMN client_cert;
 ALTER TABLE receivers DROP COLUMN ca;
 ALTER TABLE receivers DROP COLUMN format;
+-- The forced row security holds the owner too: lifted while the syslog receivers go (as 00031 does)
+ALTER TABLE receivers NO FORCE ROW LEVEL SECURITY;
 DELETE FROM receivers WHERE kind = 'syslog';
+ALTER TABLE receivers FORCE ROW LEVEL SECURITY;
+ALTER TABLE receivers DROP CONSTRAINT receivers_url_check;
+ALTER TABLE receivers ADD CONSTRAINT receivers_url_check CHECK (length(url) BETWEEN 9 AND 500);
 ALTER TABLE receivers DROP CONSTRAINT receivers_kind_check;
 ALTER TABLE receivers ADD CONSTRAINT receivers_kind_check CHECK (kind IN ('webhook'));

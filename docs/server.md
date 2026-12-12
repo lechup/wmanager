@@ -500,7 +500,7 @@ over; it starts with the events numbered after its adding. One that fails is tri
 on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
 naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
 it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
-`test` (`"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`test` (a webhook's body with `"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
 `receiver.remove`; a syslog receiver's new client certificate `receiver.cert`), by its host and its address's
 SHA-256, not the address. A company has 10 at most, the alerts'
 webhooks ([Alerts](#alerts)) counted: these keep their own body (`wmanager.alerts`) and are listed on the page with
