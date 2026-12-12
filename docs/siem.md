@@ -3,8 +3,8 @@
 v1.3, requirement 21c ([its design](v1.3.md#21-export-to-a-siem-the-event-receivers)). A company's syslog receiver
 ([Event receivers](server.md#event-receivers)) gets its events ([The company's events](server.md#the-companys-events))
 over TLS, one syslog message each, the event's JSON or a CEF line. This document is what a SIEM gets, and how
-Elastic, Wazuh, Microsoft Sentinel and Splunk read it; trial 35 ([Trials](trials.md)) checked it against rsyslog,
-Filebeat and Wazuh.
+Elastic, Wazuh, Splunk and Microsoft Sentinel read it; trials 35 and 36 ([Trials](trials.md)) checked it against
+rsyslog, Filebeat, Wazuh and Splunk.
 
 ## The connection
 
@@ -166,7 +166,21 @@ columns of the tables above. Not run in the trial (a cloud service): its mapping
 
 ### Splunk
 
-The JSON format is the simplest: a forwarder's file from rsyslog (above), or Splunk Connect for Syslog, then a
-sourcetype that drops the syslog header and reads the rest as JSON (`KV_MODE = json`), the fields as their JSON paths
-(`company.name`, `data.computer_name`). Not run in the trial (its size and licence): the CEF line is read by a CEF
-add-on with ArcSight's dictionary, as the tables name it.
+Splunk's own TCP input splits a stream by a pattern, not by RFC 5425's lengths (a message ending in digits would be
+cut wrong), so rsyslog (above) or Splunk Connect for Syslog takes the messages and writes them to a file a forwarder
+reads, a sourcetype for each receiver's format: `wmanager:json` or `wmanager:cef`. The add-on
+[siem/splunk/TA-wmanager](siem/splunk/TA-wmanager) (copied to `$SPLUNK_HOME/etc/apps/` where the data is parsed, the
+indexers or a heavy forwarder, and on the search heads) cuts the syslog header off (its time taken first, either as
+rsyslog's file has it or as RFC 5424 sends it) and gives the fields, as trial 36 ran it (Splunk Enterprise 9.3.2):
+
+- `wmanager:json`: every field by its JSON path (`type`, `kind`, `company.name`, `data.status`);
+- `wmanager:cef`: the header (`signature_id` the class, `signature`, `severity_id`) and each key of the tables, its
+  value whole (spaces too; CEF's escapes kept), Splunk's own pairs off (they cut a value at its first space);
+- both: the CIM's `vendor_product` (wmanager), `dest` (the computer's name), `signature`, and `company_id`,
+  `company_name`, `computer_id`; CEF's `dvc` (the server's host) and `user` (an audit entry's actor).
+
+```
+# inputs.conf of the forwarder reading rsyslog's file of a CEF receiver
+[monitor:///var/log/wmanager-cef.log]
+sourcetype = wmanager:cef
+```
