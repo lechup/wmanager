@@ -173,7 +173,16 @@ func (s *Service) freshSession(ctx context.Context, tx pgx.Tx, token string) (*s
 	if r.stage != "full" {
 		return nil, ErrWrongStage
 	}
-	if s.Now().Sub(r.created) > FreshFor {
+	// A session from SSO is as fresh as the provider's sign-in (auth_time), not as the panel's session: one made
+	// from a provider's old session proves no one is there (v1.3, requirement 20)
+	at := r.created
+	if r.sso != nil {
+		if r.authTime == nil {
+			return nil, ErrStale
+		}
+		at = *r.authTime
+	}
+	if s.Now().Sub(at) > FreshFor {
 		return nil, ErrStale
 	}
 	return r, nil

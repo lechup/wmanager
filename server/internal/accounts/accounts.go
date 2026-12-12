@@ -174,9 +174,11 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 			return err
 		}
 		var email string
-		var ssoCompany *string
-		if err := tx.QueryRow(ctx, `SELECT a.email, c.company_id::text FROM accounts a LEFT JOIN sso_connections c ON c.id = a.sso_connection
-		                            WHERE a.id = $1`, accountID).Scan(&email, &ssoCompany); err != nil {
+		var ssoCompany, ssoConn *string
+		var isSSO bool
+		if err := tx.QueryRow(ctx, `SELECT a.email, a.sso, a.sso_connection::text, c.company_id::text FROM accounts a
+		                            LEFT JOIN sso_connections c ON c.id = a.sso_connection
+		                            WHERE a.id = $1`, accountID).Scan(&email, &isSSO, &ssoConn, &ssoCompany); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoAccount
 			}
@@ -184,7 +186,7 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 		}
 		// An account of a company's SSO connection is that company's only: its provider taken over opens no other
 		// (v1.3, requirement 20)
-		if ssoCompany != nil && *ssoCompany != companyID {
+		if (ssoCompany != nil && *ssoCompany != companyID) || (isSSO && ssoConn == nil) {
 			return ErrSSOAccount
 		}
 		var exists bool
@@ -194,8 +196,9 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 		if !exists {
 			return ErrNoCompany
 		}
+		// Set by hand: an SSO connection's mapping no longer changes it (v1.3, requirement 20)
 		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, $3)
-		                           ON CONFLICT (account_id, company_id) DO UPDATE SET role = excluded.role`,
+		                           ON CONFLICT (account_id, company_id) DO UPDATE SET role = excluded.role, sso_connection = NULL`,
 			accountID, companyID, role); err != nil {
 			return err
 		}

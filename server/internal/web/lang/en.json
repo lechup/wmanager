@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "The provider's answer didn't check: try again, or ask your administrator.",
  "signin.sso.denied": "The provider refused the sign-in.",
  "signin.sso.go": "Continue to the sign-in",
- "error.ssoaccount": "An account of a company's SSO is that company's only."
+ "error.ssoaccount": "An account of a company's SSO is that company's only.",
+ "signin.sso.disabled": "This account is disabled: ask the server's owner.",
+ "account.ssofresh": "sign in again at your provider"
 }

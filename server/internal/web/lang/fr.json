@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "La réponse du fournisseur ne se vérifie pas : réessayez, ou demandez à votre administrateur.",
  "signin.sso.denied": "Le fournisseur a refusé la connexion.",
  "signin.sso.go": "Continuer vers la connexion",
- "error.ssoaccount": "Un compte du SSO d'une entreprise n'appartient qu'à cette entreprise."
+ "error.ssoaccount": "Un compte du SSO d'une entreprise n'appartient qu'à cette entreprise.",
+ "signin.sso.disabled": "Ce compte est désactivé : demandez au propriétaire du serveur.",
+ "account.ssofresh": "reconnectez-vous chez votre fournisseur"
 }

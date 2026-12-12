@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "Het antwoord van de provider klopt niet: probeer het opnieuw, of vraag het uw beheerder.",
  "signin.sso.denied": "De provider weigerde de aanmelding.",
  "signin.sso.go": "Verder naar de aanmelding",
- "error.ssoaccount": "Een account van de SSO van een bedrijf hoort alleen bij dat bedrijf."
+ "error.ssoaccount": "Een account van de SSO van een bedrijf hoort alleen bij dat bedrijf.",
+ "signin.sso.disabled": "Dit account is uitgeschakeld: vraag het de eigenaar van de server.",
+ "account.ssofresh": "meld u opnieuw aan bij uw provider"
 }

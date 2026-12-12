@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "La risposta del fornitore non torna: riprova, o chiedi al tuo amministratore.",
  "signin.sso.denied": "Il fornitore ha rifiutato l'accesso.",
  "signin.sso.go": "Continua all'accesso",
- "error.ssoaccount": "Un account dell'SSO di un'azienda appartiene solo a quell'azienda."
+ "error.ssoaccount": "Un account dell'SSO di un'azienda appartiene solo a quell'azienda.",
+ "signin.sso.disabled": "Questo account è disattivato: chiedi al proprietario del server.",
+ "account.ssofresh": "accedi di nuovo presso il tuo fornitore"
 }

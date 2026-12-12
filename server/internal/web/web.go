@@ -679,7 +679,7 @@ func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signin(w http.ResponseWriter, r *http.Request) {
 	// The e-mail without a password: a domain of an SSO connection goes to its provider (v1.3, requirement 20a)
 	if r.PostFormValue("password") == "" {
-		s.ssoStart(w, r, r.PostFormValue("email"), "")
+		s.ssoStart(w, r, r.PostFormValue("email"), "", false)
 		return
 	}
 	tok, err := s.Auth.SignIn(r.Context(), s.clientAddr(r), r.PostFormValue("email"), r.PostFormValue("password"))

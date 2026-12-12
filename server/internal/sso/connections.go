@@ -384,6 +384,13 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 			}
 			d["domains_to_approve_again"] = tag.RowsAffected()
 		}
+		if exists && issuer != f.Issuer { // another provider: the sessions the old one signed in end
+			n, err := endSessions(ctx, tx, `a.sso_connection = $1`, id)
+			if err != nil {
+				return err
+			}
+			d["sessions_ended"] = n
+		}
 		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.set", d); err != nil {
 			return err
 		}
@@ -437,6 +444,10 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID string) er
 		var company any
 		if companyID != "" {
 			company = companyID
+		}
+		// Its sessions go with it (cascading), and its accounts' wmanager-sign tokens here
+		if _, err := endSessions(ctx, tx, `a.sso_connection = (SELECT id FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1)`, company); err != nil {
+			return err
 		}
 		var rules []byte
 		var ds []string
@@ -640,15 +651,20 @@ func Refuse(ctx context.Context, s *store.Store, accountID, domain string) error
 			return err
 		}
 		var company *string
-		var conn string
+		var conn, connID string
 		err := tx.QueryRow(ctx, `DELETE FROM sso_domains d USING sso_connections c WHERE d.domain = $1 AND c.id = d.connection_id
-		                         RETURNING c.company_id::text, c.name`, domain).Scan(&company, &conn)
+		                         RETURNING c.company_id::text, c.name, c.id`, domain).Scan(&company, &conn, &connID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
 		} else if err != nil {
 			return err
 		}
-		d := map[string]any{"domain": domain, "connection": conn}
+		// The domain's accounts of this connection lose their sessions and wmanager-sign tokens at once
+		n, err := endSessions(ctx, tx, `a.sso_connection = $1 AND split_part(a.email, '@', 2) = $2`, connID, domain)
+		if err != nil {
+			return err
+		}
+		d := map[string]any{"domain": domain, "connection": conn, "sessions_ended": n}
 		if company != nil {
 			d["company"] = *company
 		}
@@ -690,6 +706,16 @@ func OwnerRules(ctx context.Context, s *store.Store, accountID, companyID string
 		return nil
 	})
 	return name, out, err
+}
+
+// endSessions ends the panel's sessions and the wmanager-sign tokens of the accounts a WHERE chooses (a: accounts),
+// and returns how many sessions ended.
+func endSessions(ctx context.Context, tx pgx.Tx, where string, args ...any) (int64, error) {
+	if _, err := tx.Exec(ctx, `DELETE FROM sign_tokens t USING accounts a WHERE t.account_id = a.id AND `+where, args...); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM sessions s USING accounts a WHERE s.account_id = a.id AND `+where, args...)
+	return tag.RowsAffected(), err
 }
 
 // may checks an account may set the connection: a company's administrator, or the owner for the owner's.

@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "Die Antwort des Anbieters stimmt nicht: versuchen Sie es erneut, oder fragen Sie Ihren Administrator.",
  "signin.sso.denied": "Der Anbieter hat die Anmeldung abgelehnt.",
  "signin.sso.go": "Weiter zur Anmeldung",
- "error.ssoaccount": "Ein Konto des SSO einer Firma gehört nur zu dieser Firma."
+ "error.ssoaccount": "Ein Konto des SSO einer Firma gehört nur zu dieser Firma.",
+ "signin.sso.disabled": "Dieses Konto ist deaktiviert: fragen Sie den Eigentümer des Servers.",
+ "account.ssofresh": "melden Sie sich bei Ihrem Anbieter erneut an"
 }

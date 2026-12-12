@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
@@ -103,8 +104,10 @@ func TestSignIn(t *testing.T) {
 	if role, _, rights := e.membership(res.AccountID, e.acme); role != sso.RolePerson || rights != "office/data" {
 		t.Fatalf("the role again: %q %q", role, rights)
 	}
-	// Set by hand since: it stays whatever the groups
-	e.exec(`UPDATE memberships SET sso_connection = NULL, role = 'admin' WHERE account_id = $1`, res.AccountID)
+	// Set by hand since (the owner, on the server's page): it stays whatever the groups
+	if err := accounts.AddMember(ctx, e.s, accounts.Actor{AccountID: e.owner}, e.acme, res.AccountID, sso.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
 	anna["groups"] = []string{}
 	if _, err := signIn(t, e, p, "anna@acme.example", "", anna, now); err != nil {
 		t.Fatalf("a membership by hand: %v", err)
@@ -126,6 +129,40 @@ func TestSignIn(t *testing.T) {
 	es := entries(t, e.s, audit.CompanyChain(e.acme))
 	if !strings.HasPrefix(es[len(es)-1], "sso.signin") || !strings.Contains(es[len(es)-1], `"removed":true`) {
 		t.Fatalf("the company's audit log: %s", es[len(es)-1])
+	}
+
+	// A disabled account: refused, not changed nor removed; in the audit log
+	anna["groups"] = []string{"wm-admins"}
+	res, err = signIn(t, e, p, "anna@acme.example", "", anna, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE accounts SET disabled = true WHERE id = $1`, res.AccountID)
+	anna["groups"] = []string{}
+	if _, err := signIn(t, e, p, "anna@acme.example", "", anna, now); !errors.Is(err, sso.ErrDisabled) {
+		t.Fatalf("a disabled account: %v", err)
+	}
+	if role, _, _ := e.membership(res.AccountID, e.acme); role != sso.RoleAdmin {
+		t.Fatalf("a disabled account's role: %q", role)
+	}
+	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.HasPrefix(es[len(es)-1], "sso.refused") {
+		t.Fatalf("the refusal's audit: %s", es[len(es)-1])
+	}
+	// An e-mail that isn't one; a name's controls and bidi left out
+	if _, err := signIn(t, e, p, "x@acme.example", "", map[string]any{"sub": "s-q", "email": "two words@acme.example", "groups": []string{"wm-admins"}},
+		now); !errors.Is(err, sso.ErrEmail) {
+		t.Fatalf("an e-mail that isn't one: %v", err)
+	}
+	cres, err := signIn(t, e, p, "carl@acme.example", "", map[string]any{"sub": "s-c", "email": "carl@acme.example", "name": "Carl\u202e\nX\a",
+		"groups": []string{"wm-admins"}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cname string
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT name FROM accounts WHERE id = $1`, cres.AccountID).Scan(&cname)
+	}); err != nil || cname != "CarlX" {
+		t.Fatalf("the name: %q %v", cname, err)
 	}
 
 	// Refused: no role for a new account; an e-mail an account has; an e-mail outside the domains, or not verified;
@@ -150,6 +187,31 @@ func TestSignIn(t *testing.T) {
 		"groups": []string{"wm-admins"}}, now); !errors.Is(err, sso.ErrAccountExists) {
 		t.Fatalf("an account of the e-mail: %v", err)
 	}
+	// The connection removed and made again (its domain approved again): the account linked again, not refused
+	e.exec(`INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection)
+	        SELECT '\x01', $1, 'full', now(), now(), now() + interval '1 hour', sso_connection FROM accounts WHERE id = $1`, cres.AccountID)
+	if err := sso.Remove(ctx, e.s, e.admin, e.acme); err != nil {
+		t.Fatal(err)
+	}
+	var sessions int
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE account_id = $1`, cres.AccountID).Scan(&sessions)
+	}); err != nil || sessions != 0 {
+		t.Fatalf("its sessions after the connection removed: %d %v", sessions, err)
+	}
+	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, f, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.Approve(ctx, e.s, e.owner, "acme.example", now); err != nil {
+		t.Fatal(err)
+	}
+	again, err := signIn(t, e, p, "carl@acme.example", "", map[string]any{"sub": "s-c", "email": "carl@acme.example", "groups": []string{"wm-admins"}}, now)
+	if err != nil || again.AccountID != cres.AccountID {
+		t.Fatalf("linked again: %+v %v (was %s)", again, err, cres.AccountID)
+	}
 	p.Secret = "wrong"
 	if _, err := signIn(t, e, p, "x@acme.example", "", map[string]any{"sub": "s-w", "email": "w@acme.example", "groups": []string{"wm-admins"}},
 		now); !errors.Is(err, sso.ErrProvider) {
@@ -168,6 +230,10 @@ func TestSignInFlow(t *testing.T) {
 	f := sso.Form{Name: "IdP", Issuer: p.Issuer, ClientID: "wmanager", ClientSecret: "s3cret", Mapping: []sso.Rule{{Group: "g", Role: sso.RoleAdmin}}}
 	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, f, now); err != nil {
 		t.Fatal(err)
+	}
+	conn, _, _ := sso.Get(ctx, e.s, e.admin, e.acme)
+	if _, err := sso.Start(ctx, e.s, p.Client(), "", conn.ID, redirect, false, now); !errors.Is(err, sso.ErrNoDomain) {
+		t.Fatalf("a connection's link without an approved domain: %v", err)
 	}
 	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
 		t.Fatal(err)
@@ -188,7 +254,6 @@ func TestSignInFlow(t *testing.T) {
 		t.Fatalf("twice: %v", err)
 	}
 	// Fresh: an auth_time before the request refused, one after taken; prompt=login and max_age asked
-	conn, _, _ := sso.Get(ctx, e.s, e.admin, e.acme)
 	st, err = sso.Start(ctx, e.s, p.Client(), "", conn.ID, redirect, true, now)
 	if err != nil {
 		t.Fatal(err)
@@ -248,5 +313,24 @@ func TestOwnerSignIn(t *testing.T) {
 		if es := entries(t, e.s, audit.CompanyChain(c)); !strings.HasPrefix(es[len(es)-1], "sso.signin") {
 			t.Fatalf("the audit log of %s: %v", c, es[len(es)-1])
 		}
+	}
+	// Acme dropped from the rules: the role there taken at the next sign-in; Other's audit log gets Other's part only
+	f.ClientSecret, f.Mapping = "", f.Mapping[1:]
+	if err := sso.Set(ctx, e.s, p.Client(), e.owner, "", f, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signIn(t, e, p, "tom@msp.example", "", map[string]any{"sub": "t", "email": "tom@msp.example", "groups": []string{"team"},
+		"amr": []string{"mfa"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if role, _, _ := e.membership(res.AccountID, e.acme); role != "" {
+		t.Fatalf("in Acme after its rules went: %q", role)
+	}
+	es := entries(t, e.s, audit.CompanyChain(e.acme))
+	if last := es[len(es)-1]; !strings.HasPrefix(last, "sso.signin") || !strings.Contains(last, `"taken":true`) {
+		t.Fatalf("Acme's audit log: %s", last)
+	}
+	if last := entries(t, e.s, audit.CompanyChain(e.other)); strings.Contains(last[len(last)-1], e.acme) {
+		t.Fatalf("Other's audit log names Acme: %s", last[len(last)-1])
 	}
 }

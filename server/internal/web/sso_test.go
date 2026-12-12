@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
 )
@@ -170,6 +171,33 @@ func TestSSOSignIn(t *testing.T) {
 	}
 	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.signin") {
 		t.Fatalf("the audit log: %.6000s", body)
+	}
+
+	// A session from SSO is as fresh as the provider's sign-in: 11 minutes on, no wmanager-sign code, a link to sign
+	// in afresh at the provider (prompt=login), after which there is one
+	e.clock.add(11 * time.Minute)
+	anna.get("/account")
+	code, body = anna.post("/account/sign-code", nil)
+	fresh := regexp.MustCompile(`href="(/signin/sso/[0-9a-f-]{36}\?fresh=1)"`).FindStringSubmatch(body)
+	if fresh == nil || signCodeRe.MatchString(body) {
+		t.Fatalf("a stale SSO session's code: %d %.3000s", code, body)
+	}
+	_, body = anna.get(html.UnescapeString(fresh[1]))
+	m = link.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the fresh sign-in's way: %.2000s", body)
+	}
+	cb = p.Authorize(t, html.UnescapeString(m[1]), map[string]any{"sub": "s-anna", "email": "anna@acme.example", "groups": []string{"wm-admins"},
+		"amr": []string{"pwd", "mfa"}})
+	if p.LastAuth.Get("prompt") != "login" {
+		t.Fatalf("not a fresh sign-in: %v", p.LastAuth)
+	}
+	if code, _ := callback(anna, cb); code != http.StatusOK {
+		t.Fatalf("signed in afresh: %d", code)
+	}
+	anna.get("/account")
+	if code, body := anna.post("/account/sign-code", nil); !signCodeRe.MatchString(body) {
+		t.Fatalf("the code after a fresh sign-in: %d %.3000s", code, body)
 	}
 
 	// No second factor proven: the panel's own, set up at the first sign-in

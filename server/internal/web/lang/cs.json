@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "Odpověď poskytovatele nesouhlasí: zkuste to znovu, nebo se zeptejte administrátora.",
  "signin.sso.denied": "Poskytovatel přihlášení odmítl.",
  "signin.sso.go": "Pokračovat k přihlášení",
- "error.ssoaccount": "Účet ze SSO firmy patří jen této firmě."
+ "error.ssoaccount": "Účet ze SSO firmy patří jen této firmě.",
+ "signin.sso.disabled": "Tento účet je zakázán: zeptejte se vlastníka serveru.",
+ "account.ssofresh": "přihlaste se znovu u svého poskytovatele"
 }

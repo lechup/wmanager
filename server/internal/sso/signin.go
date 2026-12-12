@@ -9,9 +9,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"net/mail"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
@@ -44,6 +46,7 @@ var (
 	ErrAccountExists  = errors.New("sso: an account of this e-mail exists already: it is linked by its owner, or the server's")
 	ErrNotFresh       = errors.New("sso: the provider didn't sign in afresh")
 	ErrConnectionGone = errors.New("sso: the connection changed or went during the sign-in")
+	ErrDisabled       = errors.New("sso: the account is disabled")
 )
 
 // Started is a sign-in to send to the provider: its address, and the state to bind to the browser.
@@ -118,7 +121,10 @@ func Start(ctx context.Context, s *store.Store, client *http.Client, email, conn
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var err error
 		if connectionID != "" {
-			c, err = loadConn(ctx, tx, `WHERE id::text = $1`, connectionID)
+			// A connection's own link starts only for one that signs some domain in: no administrator makes the
+			// panel's address a way to any page
+			c, err = loadConn(ctx, tx, `WHERE id::text = $1 AND EXISTS (SELECT 1 FROM sso_domains d WHERE d.connection_id = sso_connections.id
+			                                                            AND d.approved_at IS NOT NULL)`, connectionID)
 		} else {
 			c, err = loadConn(ctx, tx, `WHERE id = (SELECT connection_id FROM sso_domains WHERE domain = $1 AND approved_at IS NOT NULL)`,
 				emailDomain(email))
@@ -321,18 +327,40 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		return Result{}, ErrNotFresh
 	}
 	email := strings.ToLower(strings.TrimSpace(cl.Email))
-	if email == "" || (cl.EmailVerified != nil && !*cl.EmailVerified) || len(cl.Subject) == 0 || len(cl.Subject) > 255 {
+	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 || a.Name != "" ||
+		(cl.EmailVerified != nil && !*cl.EmailVerified) || len(cl.Subject) == 0 || len(cl.Subject) > 255 {
 		return Result{}, ErrEmail
+	}
+	// The provider's name, as the panel keeps a name: its printable characters (no controls, no bidi), 100 at most
+	name := strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) || unicode.In(r, unicode.Cf) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(cl.Name))
+	if r := []rune(name); len(r) > 100 {
+		name = string(r[:100])
 	}
 	groups, err := groupsOf(raw, cl, c.groupsClaim)
 	if err != nil {
 		return Result{}, err
 	}
-	proven := slices.ContainsFunc(cl.AMR, func(v string) bool { return slices.Contains(c.mfaAmr, v) }) ||
-		(cl.ACR != "" && slices.Contains(c.mfaAcr, cl.ACR))
-	res := Result{ConnectionID: c.id, AuthTime: authTime, Proven: proven}
-	removed := false
+	res := Result{ConnectionID: c.id, AuthTime: authTime}
+	var refusal error
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The connection again, locked: one sign-in's roles at a time, its issuer, mapping and second factor's values
+		// as they are now (not as read before the provider's round trips)
+		cur, err := loadConn(ctx, tx, `WHERE id = $1 FOR UPDATE`, c.id)
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.issuer != issuer {
+			refusal = ErrConnectionGone
+			return nil
+		}
+		c = cur
+		res.Proven = slices.ContainsFunc(cl.AMR, func(v string) bool { return slices.Contains(c.mfaAmr, v) }) ||
+			(cl.ACR != "" && slices.Contains(c.mfaAcr, cl.ACR))
 		// The e-mail's domain, approved for this very connection
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_domains WHERE domain = $1 AND connection_id = $2 AND approved_at IS NOT NULL)`,
@@ -340,46 +368,85 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 			return err
 		}
 		if !ok {
-			return ErrEmail
+			refusal = ErrEmail
+			return nil
 		}
-		// The connection, locked: one sign-in's roles at a time, and its mapping as read
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM sso_connections WHERE id = $1 FOR UPDATE`, c.id); err != nil {
-			return err
+		refused := func(why error, d map[string]any) error { // a refusal worth the company's notice, kept
+			refusal = why
+			d["connection"], d["connection_id"], d["subject"], d["email"], d["why"] = c.name, c.id, cl.Subject, email, why.Error()
+			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "sso.refused", d); err != nil {
+				return err
+			}
+			if c.company != "" {
+				_, err := audit.Append(ctx, tx, audit.CompanyChain(c.company), c.company, "system", "sso.refused", d)
+				return err
+			}
+			return nil
 		}
 		give, covered := c.roles(groups)
 		var accountID string
-		err := tx.QueryRow(ctx, `SELECT account_id FROM sso_identities WHERE connection_id = $1 AND issuer = $2 AND subject = $3`,
-			c.id, c.issuer, cl.Subject).Scan(&accountID)
-		made := false
+		var disabled bool
+		err = tx.QueryRow(ctx, `SELECT i.account_id, a.disabled FROM sso_identities i JOIN accounts a ON a.id = i.account_id
+		                        WHERE i.connection_id = $1 AND i.issuer = $2 AND i.subject = $3`, c.id, c.issuer, cl.Subject).Scan(&accountID, &disabled)
+		made, relinked := false, false
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			if len(give) == 0 {
-				return ErrNoRole
-			}
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE email = $1)`, email).Scan(&taken); err != nil {
+			var existing string
+			var isSSO bool
+			var conn *string
+			err := tx.QueryRow(ctx, `SELECT id, sso, sso_connection::text, disabled FROM accounts WHERE email = $1 FOR UPDATE`, email).
+				Scan(&existing, &isSSO, &conn, &disabled)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				if len(give) == 0 {
+					refusal = ErrNoRole
+					return nil
+				}
+				if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, name, sso, sso_connection) VALUES ($1, $2, true, $3) RETURNING id`,
+					email, name, c.id).Scan(&accountID); err != nil {
+					return err
+				}
+				made = true
+			case err != nil:
 				return err
-			}
-			if taken {
-				return ErrAccountExists
-			}
-			name := strings.TrimSpace(cl.Name)
-			if len([]rune(name)) > 100 {
-				name = string([]rune(name)[:100])
-			}
-			if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, name, sso, sso_connection) VALUES ($1, $2, true, $3) RETURNING id`,
-				email, name, c.id).Scan(&accountID); err != nil {
-				return err
+			case isSSO && (conn == nil || *conn == c.id):
+				// An account of SSO's of this e-mail, of this connection (its issuer changed) or of one removed (made
+				// again): linked again, its domain approved for this connection by the owner (again, after either)
+				accountID, relinked = existing, true
+				if _, err := tx.Exec(ctx, `UPDATE accounts SET sso_connection = $2 WHERE id = $1`, accountID, c.id); err != nil {
+					return err
+				}
+			default:
+				// Another account of the e-mail: a provider claiming an e-mail takes no account over
+				return refused(ErrAccountExists, map[string]any{})
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
 				c.id, c.issuer, cl.Subject, accountID, now); err != nil {
 				return err
 			}
-			made = true
 		case err != nil:
 			return err
 		}
+		if disabled { // a disabled account isn't changed, nor removed, nor made again
+			return refused(ErrDisabled, map[string]any{"account": accountID})
+		}
 		res.AccountID = accountID
+		// The companies this connection gave roles in before (a rule removed since takes them away), with those its
+		// rules name now
+		rows, err := tx.Query(ctx, `SELECT company_id::text FROM memberships WHERE account_id = $1 AND sso_connection = $2`, accountID, c.id)
+		if err != nil {
+			return err
+		}
+		had, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, company := range had {
+			if !slices.Contains(covered, company) {
+				covered = append(covered, company)
+			}
+		}
+		slices.Sort(covered)
 		set, taken, err := setRoles(ctx, tx, accountID, c.id, give, covered)
 		if err != nil {
 			return err
@@ -388,30 +455,47 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE account_id = $1`, accountID).Scan(&left); err != nil {
 			return err
 		}
-		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
-			"given": set, "taken": taken, "provider_mfa": proven}
-		if left == 0 {
-			// An account of SSO's left with no membership goes; one made by hand stays as it was
-			d["removed"] = true
+		removed := left == 0
+		if removed {
+			// An account of SSO's left with no membership goes (committed, then the sign-in refused)
 			if _, err := tx.Exec(ctx, `DELETE FROM accounts WHERE id = $1 AND sso`, accountID); err != nil {
 				return err
 			}
+			refusal = ErrNoRole
 		}
+		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
+			"relinked": relinked, "removed": removed, "given": set, "taken": taken, "provider_mfa": res.Proven}
 		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.signin", d); err != nil {
 			return err
 		}
+		// Each company the sign-in opens or closes (and a company's connection's own), with its own part only
 		for _, company := range covered {
-			if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.signin", d); err != nil {
+			role, opened := set[company]
+			closed := slices.Contains(taken, company)
+			if !opened && !closed && company != c.company {
+				continue
+			}
+			cd := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
+				"relinked": relinked, "removed": removed, "provider_mfa": res.Proven}
+			if opened {
+				cd["role"] = role
+			}
+			if closed {
+				cd["taken"] = true
+			}
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.signin", cd); err != nil {
 				return err
 			}
 		}
-		removed = left == 0 // committed (the roles taken, the account gone), then refused
 		return nil
 	})
-	if err == nil && removed {
-		return Result{}, ErrNoRole
+	if err != nil {
+		return Result{}, err
 	}
-	return res, err
+	if refusal != nil {
+		return Result{}, refusal
+	}
+	return res, nil
 }
 
 // setRoles sets an account's roles in the companies a connection covers: given, changed, taken away; a membership

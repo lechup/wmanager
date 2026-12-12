@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "A resposta do fornecedor não confere: tente de novo, ou pergunte ao seu administrador.",
  "signin.sso.denied": "O fornecedor recusou o início de sessão.",
  "signin.sso.go": "Continuar para o início de sessão",
- "error.ssoaccount": "Uma conta do SSO de uma empresa é só dessa empresa."
+ "error.ssoaccount": "Uma conta do SSO de uma empresa é só dessa empresa.",
+ "signin.sso.disabled": "Esta conta está desativada: pergunte ao proprietário do servidor.",
+ "account.ssofresh": "inicie sessão de novo no seu fornecedor"
 }

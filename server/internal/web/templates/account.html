@@ -26,7 +26,7 @@
 
 <h2>wmanager-sign</h2>
 <p>{{t "account.signtext"}}</p>
-{{if .Data.SignStale}}<p class="error" role="alert">{{t "account.signstale"}}</p>{{end}}
+{{if .Data.SignStale}}<p class="error" role="alert">{{t "account.signstale"}}{{with $.Session}}{{if .SSO}} <a href="/signin/sso/{{.SSO}}?fresh=1">{{t "account.ssofresh"}}</a>{{end}}{{end}}</p>{{end}}
 {{if .Data.SignCode}}<div class="notice" role="status"><p>{{t "account.signshow" (time .Data.SignExpires)}}</p>
 <p><code class="secret">{{.Data.SignCode}}</code></p>
 <p><strong>{{t "account.signwarn"}}</strong></p></div>{{end}}

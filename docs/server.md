@@ -540,8 +540,8 @@ Keycloak, Authentik):
 **The sign-in** ([OIDC's code flow](https://openid.net/specs/openid-connect-core-1_0.html) with PKCE and a nonce):
 
 - The sign-in page takes the e-mail without a password: a domain the owner approved for a connection goes to its
-  provider (`login_hint` the e-mail), any other asks for the password; each connection has its own link too,
-  `/signin/sso/<connection's id>`. The sign-in under way is the server's (10 minutes, one-shot), bound to the browser
+  provider (`login_hint` the e-mail), any other asks for the password; each connection that signs some domain in has
+  its own link too, `/signin/sso/<connection's id>`. The sign-in under way is the server's (10 minutes, one-shot), bound to the browser
   by a cookie of its own (`__Host-wmanager-sso`, SameSite=Lax: the panel's own is Strict); the way to the provider and
   back into the panel is a page of the panel's own that goes on (its CSP refuses a form's redirect to another site).
 - The provider's answer: the code exchanged with its verifier, the ID token checked (issuer, audience, time, nonce,
@@ -551,16 +551,23 @@ Keycloak, Authentik):
   overage (`_claim_names`: too many groups left out) refuses the sign-in rather than take the roles away.
 - **The account** is the connection's, found by the issuer and the provider's subject (never the e-mail alone): made
   at its first sign-in, without a password (no setup link makes one), only when the mapping gives it a role, never
-  one of an e-mail an account has already (its owner links it: to come). An account of a company's connection is that
+  one of an e-mail an account has already (the refusal in the audit log, `sso.refused`); an account of SSO's of the
+  e-mail is linked again when its connection was made again or its issuer changed (its domain approved again by the
+  owner, either way). A disabled account is refused, not changed. An account of a company's connection is that
   company's only (the owner can't add it to another). **Its roles are set again at each sign-in** in the companies the
-  connection covers (given, changed, taken away; a person's units and rights with them); a membership set by hand, or
-  by another connection, stays as it is; an account of SSO's left with no membership is removed.
-- **The session** names its connection and the provider's time of the sign-in, and lasts 12 hours at most (it goes
-  with its connection). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
+  connection covers and those it gave roles in before (given, changed, taken away; a person's units and rights with
+  them): a company dropped from the owner's rules loses the team's roles at their next sign-in. A membership set by
+  hand (the owner's page sets it so), or by another connection, stays as it is; an account of SSO's left with no
+  membership is removed.
+- **The session** names its connection and the provider's time of the sign-in, and lasts 12 hours at most; it ends
+  with its connection, when its issuer changes, or when its e-mail's domain is refused (the accounts' wmanager-sign
+  tokens with it). It is as fresh as the provider's sign-in, not the panel's session: a wmanager-sign code or a new
+  passkey, within 10 minutes of a sign-in, wants one the provider made afresh (`prompt=login`, `max_age=0`, its
+  `auth_time` checked: the account page's link signs in again). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
   else the panel's own second factor follows (a TOTP code, set up at the first sign-in, or a passkey).
-- Each sign-in is in the server's audit log and in each covered company's (`sso.signin`: the connection, the subject,
-  the e-mail, the roles given and taken, whether the account was made or removed, whether the provider proved its
-  second factor).
+- Each sign-in is in the server's audit log (`sso.signin`: the connection, the subject, the e-mail, the roles given
+  and taken, whether the account was made, linked again or removed, whether the provider proved its second factor)
+  and in each company it opens or closes, with that company's part only; each sign-in refused is in the server's log.
 
 Each change is in the company's audit log, or the server's for the owner's connection (`sso.connection.set`, its
 fields without the secret; `sso.connection.remove`; `sso.domain.ask`, `sso.domain.remove`). The tables are closed to

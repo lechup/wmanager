@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "La respuesta del proveedor no cuadra: inténtelo de nuevo, o pregunte a su administrador.",
  "signin.sso.denied": "El proveedor rechazó el inicio de sesión.",
  "signin.sso.go": "Continuar al inicio de sesión",
- "error.ssoaccount": "Una cuenta del SSO de una empresa es solo de esa empresa."
+ "error.ssoaccount": "Una cuenta del SSO de una empresa es solo de esa empresa.",
+ "signin.sso.disabled": "Esta cuenta está desactivada: pregunte al propietario del servidor.",
+ "account.ssofresh": "inicie sesión de nuevo en su proveedor"
 }

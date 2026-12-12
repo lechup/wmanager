@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "Răspunsul furnizorului nu se verifică: încercați din nou, sau întrebați administratorul.",
  "signin.sso.denied": "Furnizorul a refuzat autentificarea.",
  "signin.sso.go": "Continuați la autentificare",
- "error.ssoaccount": "Un cont din SSO-ul unei firme aparține doar acelei firme."
+ "error.ssoaccount": "Un cont din SSO-ul unei firme aparține doar acelei firme.",
+ "signin.sso.disabled": "Acest cont este dezactivat: întrebați proprietarul serverului.",
+ "account.ssofresh": "autentificați-vă din nou la furnizor"
 }

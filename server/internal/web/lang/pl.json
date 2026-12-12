@@ -1434,5 +1434,7 @@
  "signin.sso.provider": "Odpowiedź dostawcy się nie zgadza: spróbuj ponownie albo zapytaj administratora.",
  "signin.sso.denied": "Dostawca odmówił logowania.",
  "signin.sso.go": "Przejdź do logowania",
- "error.ssoaccount": "Konto z SSO firmy należy tylko do tej firmy."
+ "error.ssoaccount": "Konto z SSO firmy należy tylko do tej firmy.",
+ "signin.sso.disabled": "To konto jest wyłączone: zapytaj właściciela serwera.",
+ "account.ssofresh": "zaloguj się ponownie u swojego dostawcy"
 }

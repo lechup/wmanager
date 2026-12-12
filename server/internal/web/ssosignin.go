@@ -51,12 +51,15 @@ func ssoSignInError(err error) (int, string) {
 		return http.StatusForbidden, "signin.sso.notfresh"
 	case errors.Is(err, sso.ErrProvider):
 		return http.StatusBadGateway, "signin.sso.provider"
+	case errors.Is(err, sso.ErrDisabled):
+		return http.StatusForbidden, "signin.sso.disabled"
 	}
 	return authError(err)
 }
 
-// ssoStart starts a sign-in through a connection: the e-mail's (connectionID "") or the one named.
-func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connectionID string) {
+// ssoStart starts a sign-in through a connection: the e-mail's (connectionID "") or the one named; fresh asks the
+// provider to sign in afresh (the panel asks for it before a wmanager-sign code or a passkey).
+func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connectionID string, fresh bool) {
 	if err := s.Auth.Allow(s.clientAddr(r)); err != nil {
 		status, key := authError(err)
 		s.render(w, r, status, "signin", nil, Page{Error: key})
@@ -67,7 +70,7 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connect
 		s.render(w, r, http.StatusServiceUnavailable, "signin", nil, Page{Error: "sso.nopublicurl"})
 		return
 	}
-	st, err := sso.Start(r.Context(), s.Store, s.targetClient(), email, connectionID, redirect, false, s.Auth.Now())
+	st, err := sso.Start(r.Context(), s.Store, s.targetClient(), email, connectionID, redirect, fresh, s.Auth.Now())
 	if err != nil {
 		if errors.Is(err, sso.ErrProvider) {
 			s.Log.Warn("an SSO provider's discovery failed", "connection", connectionID, "err", err)
@@ -87,7 +90,7 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connect
 
 // ssoLink is a connection's own link: its sign-in, whatever the e-mail.
 func (s *Server) ssoLink(w http.ResponseWriter, r *http.Request) {
-	s.ssoStart(w, r, "", r.PathValue("connection"))
+	s.ssoStart(w, r, "", r.PathValue("connection"), r.URL.Query().Get("fresh") == "1")
 }
 
 // ssoCallback finishes a sign-in the provider sent back: its state the browser's, the provider's answer checked, a
@@ -123,9 +126,8 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, r, err)
 			return
 		}
-		if errors.Is(err, sso.ErrProvider) {
-			s.Log.Warn("an SSO sign-in's answer didn't check", "err", err)
-		}
+		// Each refusal in the server's log (a provider's e-mail of an account there already is in the audit log too)
+		s.Log.Warn("an SSO sign-in refused", "err", err)
 		s.render(w, r, status, "signin", nil, Page{Error: key})
 		return
 	}
