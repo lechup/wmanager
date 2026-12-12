@@ -1,0 +1,721 @@
+// Package sso is SSO for the panel (v1.3, requirement 20; docs/v1.3.md "20 SSO for the panel"): the connections to
+// the companies' providers and the owner's, the e-mail domains each signs in, and (in parts to come) the sign-in
+// through them.
+package sso
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+)
+
+// Errors.
+var (
+	// ErrNotAdmin is an account that isn't an administrator of the company; ErrNotOwner one that isn't the owner.
+	ErrNotAdmin = chains.ErrNotAdmin
+	ErrNotOwner = accounts.ErrNotOwner
+	// ErrNone is a connection or a domain there isn't.
+	ErrNone = errors.New("sso: no such connection or domain")
+	// ErrTaken is a domain another connection has asked for (each domain one connection's).
+	ErrTaken = errors.New("sso: a domain another connection has")
+	// ErrNoConnection is a domain asked for by a company without a connection.
+	ErrNoConnection = errors.New("sso: the company has no connection")
+)
+
+// BadError is a field of a connection refused: "name", "issuer", "client_id", "client_secret", "groups_claim", "mfa",
+// "mapping", "domain", or "discovery" (the issuer's discovery couldn't be read: Err says why).
+type BadError struct {
+	Field string
+	Err   error
+}
+
+func (e *BadError) Error() string {
+	if e.Err != nil {
+		return "sso: " + e.Field + ": " + e.Err.Error()
+	}
+	return "sso: " + e.Field
+}
+
+func (e *BadError) Unwrap() error { return e.Err }
+
+// Roles a mapping gives: a company's administrator, or a person with rights in units.
+const (
+	RoleAdmin  = accounts.RoleAdmin
+	RolePerson = accounts.RolePerson
+)
+
+// MaxRules is the most rules of a mapping.
+const MaxRules = 50
+
+// Rule maps a group (or an application's role) of the provider to a role: in the connection's company, or (the
+// owner's connection) in the company it names; a person's units (the state's groups, none: all) and rights.
+type Rule struct {
+	Group   string   `json:"group"`
+	Company string   `json:"company,omitzero"` // the owner's connection's
+	Role    string   `json:"role"`
+	Units   []string `json:"units,omitzero"`
+	Rights  []string `json:"rights,omitzero"`
+}
+
+// Connection is a connection as the panel shows it: never its secret.
+type Connection struct {
+	ID          string
+	CompanyID   string // "": the owner's
+	Name        string
+	Issuer      string
+	ClientID    string
+	GroupsClaim string
+	MFAAmr      []string
+	MFAAcr      []string
+	Mapping     []Rule
+	SetAt       time.Time
+}
+
+// Form is a connection as its administrators set it: an empty secret keeps the one kept.
+type Form struct {
+	Name, Issuer, ClientID, ClientSecret, GroupsClaim string
+	MFAAmr, MFAAcr                                    []string
+	Mapping                                           []Rule
+}
+
+// Domain is an e-mail domain a connection signs in, once the owner approved it.
+type Domain struct {
+	Domain       string
+	ConnectionID string
+	CompanyID    string // "": the owner's connection
+	CompanyName  string
+	AskedAt      time.Time
+	ApprovedAt   *time.Time
+}
+
+// printable says whether s is one line of printable characters, of n at most (and at least one).
+func printable(s string, n int) bool {
+	return len([]rune(s)) >= 1 && len([]rune(s)) <= n && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
+}
+
+// values cleans a list of amr or acr values: each printable, at most 10.
+func values(vs []string) ([]string, bool) {
+	out := []string{}
+	for _, v := range vs {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		if !printable(v, 200) {
+			return nil, false
+		}
+		out = append(out, v)
+	}
+	out = append([]string{}, slices.Compact(slices.Sorted(slices.Values(out)))...) // none: an empty list, not NULL
+	return out, len(out) <= 10
+}
+
+// check checks a form, for a company's connection (owner false) or the owner's: the companies a rule may name are
+// known by the caller (companies, the owner's only).
+func check(f Form, owner bool, companies map[string]bool) (Form, error) {
+	f.Name, f.Issuer, f.ClientID, f.GroupsClaim = strings.TrimSpace(f.Name), strings.TrimSpace(f.Issuer), strings.TrimSpace(f.ClientID),
+		strings.TrimSpace(f.GroupsClaim)
+	if !printable(f.Name, 100) {
+		return f, &BadError{Field: "name"}
+	}
+	u, err := url.Parse(f.Issuer)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(f.Issuer) > 500 {
+		return f, &BadError{Field: "issuer"}
+	}
+	if !printable(f.ClientID, 300) {
+		return f, &BadError{Field: "client_id"}
+	}
+	if f.ClientSecret != "" && !printable(f.ClientSecret, 2000) {
+		return f, &BadError{Field: "client_secret"}
+	}
+	if f.GroupsClaim == "" {
+		f.GroupsClaim = "groups"
+	}
+	if !printable(f.GroupsClaim, 100) || strings.ContainsAny(f.GroupsClaim, " \t") {
+		return f, &BadError{Field: "groups_claim"}
+	}
+	var ok1, ok2 bool
+	if f.MFAAmr, ok1 = values(f.MFAAmr); !ok1 {
+		return f, &BadError{Field: "mfa"}
+	}
+	if f.MFAAcr, ok2 = values(f.MFAAcr); !ok2 {
+		return f, &BadError{Field: "mfa"}
+	}
+	rules := []Rule{}
+	for _, r := range f.Mapping {
+		r.Group, r.Company = strings.TrimSpace(r.Group), strings.TrimSpace(r.Company)
+		if r.Group == "" && r.Role == "" { // an empty row of the form
+			continue
+		}
+		if !printable(r.Group, 256) || (r.Role != RoleAdmin && r.Role != RolePerson) || (owner != (r.Company != "")) ||
+			(owner && !companies[r.Company]) {
+			return f, &BadError{Field: "mapping"}
+		}
+		// A person's units are the state's groups, as a person's rights name them (statements.SetMemberRights): at
+		// least one, with at least one right (member_rights has no "all")
+		units := []string{}
+		for _, g := range r.Units {
+			if g = strings.TrimSpace(g); g == "" {
+				continue
+			}
+			if verify.CheckGroupName(g) != nil {
+				return f, &BadError{Field: "mapping"}
+			}
+			if !slices.ContainsFunc(units, func(u string) bool { return strings.EqualFold(u, g) }) {
+				units = append(units, g)
+			}
+		}
+		slices.Sort(units)
+		r.Units = units
+		r.Rights = slices.Compact(slices.Sorted(slices.Values(r.Rights)))
+		if slices.ContainsFunc(r.Rights, func(x string) bool { return !slices.Contains(statements.ServerRights, x) }) ||
+			(r.Role == RoleAdmin && (len(r.Units) > 0 || len(r.Rights) > 0)) ||
+			(r.Role == RolePerson && (len(r.Units) == 0 || len(r.Rights) == 0)) {
+			return f, &BadError{Field: "mapping"}
+		}
+		rules = append(rules, r)
+	}
+	if len(rules) > MaxRules {
+		return f, &BadError{Field: "mapping"}
+	}
+	f.Mapping = rules
+	return f, nil
+}
+
+// MaxBody is the most a provider's answer is read to: its discovery, its keys, its token's answer.
+const MaxBody = 1 << 20
+
+// ErrTooLong is a provider's answer longer than MaxBody.
+var ErrTooLong = errors.New("sso: the provider's answer is too long")
+
+// Limited is a client like c whose answers are read to MaxBody at most (one longer fails), so no provider an
+// administrator names fills the server's memory.
+func Limited(c *http.Client) *http.Client {
+	cc := *c
+	base := cc.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	cc.Transport = limitTransport{base}
+	return &cc
+}
+
+type limitTransport struct{ base http.RoundTripper }
+
+func (l limitTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if err == nil {
+		resp.Body = &limitedBody{rc: resp.Body, left: MaxBody}
+	}
+	return resp, err
+}
+
+type limitedBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.left <= 0 { // past the limit: an answer with more is too long
+		var one [1]byte
+		if n, err := b.rc.Read(one[:]); n > 0 {
+			return 0, ErrTooLong
+		} else {
+			return 0, err
+		}
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.rc.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.rc.Close() }
+
+// httpsURL says whether an endpoint the discovery names is an https:// address with a host.
+func httpsURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
+}
+
+// Discover reads an issuer's discovery through the client (safehttp.Guard: public addresses only, unless the server
+// allows private ones; its answers read to MaxBody), its issuer the one given, as OIDC says, and its endpoints
+// https://; the provider it gives keeps using that client. Its errors say no more than the answer's status.
+func Discover(ctx context.Context, client *http.Client, issuer string) (*oidc.Provider, error) {
+	c := Limited(client)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("its discovery answered %d", resp.StatusCode)
+	}
+	var pc oidc.ProviderConfig
+	if err := json.UnmarshalRead(resp.Body, &pc); err != nil {
+		if errors.Is(err, ErrTooLong) {
+			return nil, ErrTooLong
+		}
+		return nil, errors.New("its discovery isn't OIDC's JSON")
+	}
+	if pc.IssuerURL != issuer {
+		return nil, errors.New("its discovery names another issuer")
+	}
+	if !httpsURL(pc.AuthURL) || !httpsURL(pc.TokenURL) || !httpsURL(pc.JWKSURL) || (pc.UserInfoURL != "" && !httpsURL(pc.UserInfoURL)) {
+		return nil, errors.New("its discovery's endpoints aren't all https:// addresses")
+	}
+	return pc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), c)), nil
+}
+
+// Set sets a company's connection (companyID) or the owner's ("" ), for one of the company's administrators or the
+// owner: its issuer's discovery read first, through client; its secret kept when the form leaves it empty (it must
+// be given the first time). In the company's audit log, or the server's (sso.connection.set: never the secret).
+func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, companyID string, f Form, now time.Time) error {
+	owner := companyID == ""
+	companies := map[string]bool{}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		if owner {
+			rows, err := tx.Query(ctx, `SELECT id::text FROM companies`)
+			if err != nil {
+				return err
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			for _, id := range ids {
+				companies[id] = true
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if f, err = check(f, owner, companies); err != nil {
+		return err
+	}
+	if _, err := Discover(ctx, client, f.Issuer); err != nil {
+		return &BadError{Field: "discovery", Err: err}
+	}
+	mapping, err := json.Marshal(f.Mapping)
+	if err != nil {
+		return err
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var company any
+		if !owner {
+			company = companyID
+		}
+		// The connection as it is, locked: one save at a time
+		var id, issuer, clientID string
+		var oldRules []byte
+		err := tx.QueryRow(ctx, `SELECT id, issuer, client_id, mapping FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
+			Scan(&id, &issuer, &clientID, &oldRules)
+		exists := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		// The secret is given again whenever the issuer or the client changes: one kept never goes to a provider it
+		// wasn't given for
+		if f.ClientSecret == "" && (!exists || issuer != f.Issuer || clientID != f.ClientID) {
+			return &BadError{Field: "client_secret"}
+		}
+		if f.ClientSecret == "" { // the same issuer and client, its row there and locked: the secret kept
+			_, err = tx.Exec(ctx, `UPDATE sso_connections SET name = $2, groups_claim = $3, mfa_amr = $4, mfa_acr = $5, mapping = $6,
+			                                                  set_at = $7, set_by = $8 WHERE id = $1`,
+				id, f.Name, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
+		} else {
+			conflict := `(company_id)`
+			if owner {
+				conflict = `((true)) WHERE company_id IS NULL`
+			}
+			err = tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, mfa_amr, mfa_acr,
+			                                                      mapping, set_at, set_by)
+			                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			                         ON CONFLICT `+conflict+` DO UPDATE SET name = EXCLUDED.name, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
+			                           client_secret = EXCLUDED.client_secret, groups_claim = EXCLUDED.groups_claim, mfa_amr = EXCLUDED.mfa_amr,
+			                           mfa_acr = EXCLUDED.mfa_acr, mapping = EXCLUDED.mapping, set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by
+			                         RETURNING id`,
+				company, f.Name, f.Issuer, f.ClientID, f.ClientSecret, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID).Scan(&id)
+		}
+		if err != nil {
+			return err
+		}
+		d := map[string]any{"name": f.Name, "issuer": f.Issuer, "client_id": f.ClientID, "secret_changed": f.ClientSecret != "",
+			"groups_claim": f.GroupsClaim, "mfa_amr": f.MFAAmr, "mfa_acr": f.MFAAcr, "mapping": f.Mapping}
+		// Another issuer is another provider: a company's domains wait for the owner's approval again (the owner's
+		// own are theirs to approve)
+		if exists && issuer != f.Issuer && !owner {
+			tag, err := tx.Exec(ctx, `UPDATE sso_domains SET approved_at = NULL, approved_by = NULL WHERE connection_id = $1 AND approved_at IS NOT NULL`, id)
+			if err != nil {
+				return err
+			}
+			d["domains_to_approve_again"] = tag.RowsAffected()
+		}
+		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.set", d); err != nil {
+			return err
+		}
+		if !owner {
+			return nil
+		}
+		// The owner's: each company its rules name (now or before) sees its own in its audit log
+		var old []Rule
+		_ = json.Unmarshal(oldRules, &old)
+		return ownerMapping(ctx, tx, accountID, old, f.Mapping)
+	})
+}
+
+// ownerMapping appends to each company the owner's connection's rules name (before or now) its own rules, when they
+// changed (sso.owner.mapping): its administrators see who of the owner's team comes in, and how.
+func ownerMapping(ctx context.Context, tx pgx.Tx, accountID string, before, after []Rule) error {
+	of := func(rules []Rule, company string) []Rule {
+		out := []Rule{}
+		for _, r := range rules {
+			if r.Company == company {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	companies := map[string]bool{}
+	for _, r := range append(slices.Clone(before), after...) {
+		companies[r.Company] = true
+	}
+	for _, company := range slices.Sorted(maps.Keys(companies)) {
+		b, a := of(before, company), of(after, company)
+		bj, _ := json.Marshal(b)
+		aj, _ := json.Marshal(a)
+		if string(bj) == string(aj) {
+			continue
+		}
+		if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.owner.mapping",
+			map[string]any{"rules": a}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Remove removes a company's connection or the owner's, its domains with it. In the audit log (sso.connection.remove).
+func Remove(ctx context.Context, s *store.Store, accountID, companyID string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var company any
+		if companyID != "" {
+			company = companyID
+		}
+		var rules []byte
+		var ds []string
+		err := tx.QueryRow(ctx, `DELETE FROM sso_connections c WHERE company_id IS NOT DISTINCT FROM $1
+		                         RETURNING mapping, ARRAY(SELECT domain FROM sso_domains d WHERE d.connection_id = c.id ORDER BY domain)`, company).
+			Scan(&rules, &ds)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNone
+		} else if err != nil {
+			return err
+		}
+		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.remove", map[string]any{"domains": ds}); err != nil {
+			return err
+		}
+		if companyID != "" {
+			return nil
+		}
+		var old []Rule
+		_ = json.Unmarshal(rules, &old)
+		return ownerMapping(ctx, tx, accountID, old, nil)
+	})
+}
+
+// Get is a company's connection ("" the owner's), nil when it has none, and its domains.
+func Get(ctx context.Context, s *store.Store, accountID, companyID string) (*Connection, []Domain, error) {
+	var c *Connection
+	var ds []Domain
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var company any
+		if companyID != "" {
+			company = companyID
+		}
+		var v Connection
+		var mapping []byte
+		var cid *string
+		err := tx.QueryRow(ctx, `SELECT id, company_id, name, issuer, client_id, groups_claim, mfa_amr, mfa_acr, mapping, set_at
+		                         FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1`, company).
+			Scan(&v.ID, &cid, &v.Name, &v.Issuer, &v.ClientID, &v.GroupsClaim, &v.MFAAmr, &v.MFAAcr, &mapping, &v.SetAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if cid != nil {
+			v.CompanyID = *cid
+		}
+		if err := json.Unmarshal(mapping, &v.Mapping); err != nil {
+			return err
+		}
+		c = &v
+		ds, err = domains(ctx, tx, `WHERE d.connection_id = $1`, v.ID)
+		return err
+	})
+	return c, ds, err
+}
+
+// domains lists the domains a WHERE chooses (d: sso_domains), the oldest asked first.
+func domains(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Domain, error) {
+	rows, err := tx.Query(ctx, `SELECT d.domain, d.connection_id, coalesce(c.company_id::text, ''), coalesce(co.name, ''), d.asked_at, d.approved_at
+	                            FROM sso_domains d JOIN sso_connections c ON c.id = d.connection_id
+	                            LEFT JOIN companies co ON co.id = c.company_id `+where+` ORDER BY d.asked_at, d.domain`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) {
+		var d Domain
+		return d, r.Scan(&d.Domain, &d.ConnectionID, &d.CompanyID, &d.CompanyName, &d.AskedAt, &d.ApprovedAt)
+	})
+}
+
+// checkDomain checks an e-mail domain: a host name of two labels at least, in lower case.
+func checkDomain(d string) (string, error) {
+	d = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(d), "@")))
+	labels := strings.Split(d, ".")
+	if len(d) < 3 || len(d) > 253 || len(labels) < 2 {
+		return "", &BadError{Field: "domain"}
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || strings.HasPrefix(l, "-") || strings.HasSuffix(l, "-") ||
+			strings.ContainsFunc(l, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
+			return "", &BadError{Field: "domain"}
+		}
+	}
+	return d, nil
+}
+
+// AskDomain asks for an e-mail domain for a company's connection ("" the owner's): the owner approves it before it
+// signs anyone in; a domain another connection has is refused (ErrTaken). In the audit log (sso.domain.ask).
+func AskDomain(ctx context.Context, s *store.Store, accountID, companyID, domain string, now time.Time) error {
+	domain, err := checkDomain(domain)
+	if err != nil {
+		return err
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var company any
+		if companyID != "" {
+			company = companyID
+		}
+		var id string
+		if err := tx.QueryRow(ctx, `SELECT id FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1`, company).Scan(&id); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoConnection
+		} else if err != nil {
+			return err
+		}
+		// The owner's own asking needs no approval of theirs
+		var approved any
+		if companyID == "" {
+			approved = now
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO sso_domains (domain, connection_id, asked_at, asked_by, approved_at, approved_by)
+		                          VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::timestamptz IS NULL THEN NULL ELSE $4::uuid END)
+		                          ON CONFLICT (domain) DO NOTHING`, domain, id, now, accountID, approved)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrTaken
+		}
+		return appendAudit(ctx, tx, accountID, companyID, "sso.domain.ask", map[string]any{"domain": domain})
+	})
+}
+
+// RemoveDomain removes a domain of a company's connection ("" the owner's). In the audit log (sso.domain.remove).
+func RemoveDomain(ctx context.Context, s *store.Store, accountID, companyID, domain string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var company any
+		if companyID != "" {
+			company = companyID
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM sso_domains d USING sso_connections c
+		                          WHERE d.domain = $2 AND c.id = d.connection_id AND c.company_id IS NOT DISTINCT FROM $1`, company, domain)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNone
+		}
+		return appendAudit(ctx, tx, accountID, companyID, "sso.domain.remove", map[string]any{"domain": domain})
+	})
+}
+
+// AllDomains are all the connections' domains, for the owner (to approve).
+func AllDomains(ctx context.Context, s *store.Store, accountID string) ([]Domain, error) {
+	var ds []Domain
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := accounts.IsOwner(ctx, tx, accountID); err != nil {
+			return err
+		}
+		var err error
+		ds, err = domains(ctx, tx, ``)
+		return err
+	})
+	return ds, err
+}
+
+// Approve approves a company's domain, for the owner: its connection signs in its addresses from then on. In the
+// server's audit log and the company's (sso.domain.approve), so the company's SIEM sees it.
+func Approve(ctx context.Context, s *store.Store, accountID, domain string, now time.Time) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := accounts.IsOwner(ctx, tx, accountID); err != nil {
+			return err
+		}
+		var company *string
+		var conn string
+		err := tx.QueryRow(ctx, `UPDATE sso_domains d SET approved_at = $2, approved_by = $3 FROM sso_connections c
+		                         WHERE d.domain = $1 AND c.id = d.connection_id AND d.approved_at IS NULL RETURNING c.company_id::text, c.name`,
+			domain, now, accountID).Scan(&company, &conn)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNone
+		} else if err != nil {
+			return err
+		}
+		d := map[string]any{"domain": domain, "connection": conn}
+		if company != nil {
+			d["company"] = *company
+		}
+		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.domain.approve", d); err != nil {
+			return err
+		}
+		if company != nil {
+			_, err = audit.Append(ctx, tx, audit.CompanyChain(*company), *company, "account:"+accountID, "sso.domain.approve", d)
+		}
+		return err
+	})
+}
+
+// Refuse removes any connection's domain, for the owner: one asked for that isn't the company's (another's, the
+// owner's team's), or one approved by mistake. In the server's audit log and the company's (sso.domain.refuse).
+func Refuse(ctx context.Context, s *store.Store, accountID, domain string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := accounts.IsOwner(ctx, tx, accountID); err != nil {
+			return err
+		}
+		var company *string
+		var conn string
+		err := tx.QueryRow(ctx, `DELETE FROM sso_domains d USING sso_connections c WHERE d.domain = $1 AND c.id = d.connection_id
+		                         RETURNING c.company_id::text, c.name`, domain).Scan(&company, &conn)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNone
+		} else if err != nil {
+			return err
+		}
+		d := map[string]any{"domain": domain, "connection": conn}
+		if company != nil {
+			d["company"] = *company
+		}
+		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.domain.refuse", d); err != nil {
+			return err
+		}
+		if company != nil {
+			_, err = audit.Append(ctx, tx, audit.CompanyChain(*company), *company, "account:"+accountID, "sso.domain.refuse", d)
+		}
+		return err
+	})
+}
+
+// OwnerRules are the owner's connection's rules for a company (its name, "" when it has none), for the company's
+// administrators: who of the owner's team comes into their company, and how.
+func OwnerRules(ctx context.Context, s *store.Store, accountID, companyID string) (string, []Rule, error) {
+	var name string
+	var out []Rule
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var mapping []byte
+		err := tx.QueryRow(ctx, `SELECT name, mapping FROM sso_connections WHERE company_id IS NULL`).Scan(&name, &mapping)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		var rules []Rule
+		if err := json.Unmarshal(mapping, &rules); err != nil {
+			return err
+		}
+		for _, r := range rules {
+			if r.Company == companyID {
+				out = append(out, r)
+			}
+		}
+		return nil
+	})
+	return name, out, err
+}
+
+// may checks an account may set the connection: a company's administrator, or the owner for the owner's.
+func may(ctx context.Context, tx pgx.Tx, accountID, companyID string) error {
+	if companyID == "" {
+		return accounts.IsOwner(ctx, tx, accountID)
+	}
+	role, err := chains.Role(ctx, tx, accountID, companyID)
+	if err != nil {
+		return err
+	}
+	if role != RoleAdmin {
+		return ErrNotAdmin
+	}
+	return nil
+}
+
+// appendAudit appends an entry to the company's chain, or the server's for the owner's connection.
+func appendAudit(ctx context.Context, tx pgx.Tx, accountID, companyID, action string, details map[string]any) error {
+	chain, company := audit.ServerChain, ""
+	if companyID != "" {
+		chain, company = audit.CompanyChain(companyID), companyID
+	}
+	_, err := audit.Append(ctx, tx, chain, company, "account:"+accountID, action, details)
+	if err != nil {
+		return fmt.Errorf("sso: the audit log: %w", err)
+	}
+	return nil
+}

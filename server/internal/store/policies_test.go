@@ -272,6 +272,18 @@ func TestTokenReads(t *testing.T) {
 				return err
 			}
 		}
+		// A connection of SSO's and its domain (v1.3, 20a), each company's: closed to a token
+		for i, c := range []string{acme, other} {
+			var conn string
+			if err := tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, set_at)
+			                            VALUES ($1, 'IdP', 'https://idp.example.com', 'c', 's', 'groups', now()) RETURNING id`, c).Scan(&conn); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_domains (domain, connection_id, asked_at) VALUES ($1, $2, now())`,
+				fmt.Sprintf("c%d.example", i), conn); err != nil {
+				return err
+			}
+		}
 		for i, c := range []string{acme, other} {
 			if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, c); err != nil {
 				return err
@@ -351,7 +363,8 @@ func TestTokenReads(t *testing.T) {
 		"wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_event_drops", "security_event_gaps",
 		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
 		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states",
-		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys", "company_events", "company_event_heads", "receivers"}
+		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys", "company_events", "company_event_heads", "receivers", "sso_connections",
+		"sso_domains"}
 	count := func(who store.Who, table string) int {
 		t.Helper()
 		var n int
