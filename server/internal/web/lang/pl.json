@@ -1326,5 +1326,14 @@
  "receivers.bad.format": "Wybierz JSON albo CEF.",
  "receivers.bad.ca": "CA to jeden certyfikat lub więcej w PEM, nic poza tym.",
  "receivers.syslogintro": "Odbiorca syslog dostaje każde zdarzenie jako wiadomość RFC 5424 po TLS (ramki RFC 5425), w JSON albo jako linię CEF; pola i to, jak czytają je Splunk, Elastic, Sentinel i Wazuh, opisuje docs/siem.md.",
- "alerts.err.clientcert": "odbiorca zakończył połączenie po TLS: czy ufa certyfikatowi klienta (albo go wymaga)?"
+ "alerts.err.clientcert": "odbiorca zakończył połączenie po TLS: czy ufa certyfikatowi klienta (albo go wymaga)?",
+ "receivers.otlpintro": "Odbiorca OpenTelemetry dostaje zdarzenia jako logi OTLP po HTTP (w kodowaniu JSON), każde jako rekord logu z danymi zdarzenia, wysłany z nagłówkami, których wymaga (klucz API); pola opisuje docs/siem.md.",
+ "receivers.kind.otlp": "OpenTelemetry (OTLP po HTTP)",
+ "receivers.otlphelp": "Jego adres to adres https:// powyżej (do ścieżki dodawane jest /v1/logs, chyba że już się tak kończy, jak robi to OTEL_EXPORTER_OTLP_ENDPOINT), z nagłówkami poniżej.",
+ "receivers.headers": "Nagłówki (jeden w linii, Nazwa: wartość; ich wartości nie będą już pokazane)",
+ "receivers.tlshelp": "Syslog i OpenTelemetry: TLS odbiorcy.",
+ "receivers.headernames": "nagłówki:",
+ "receivers.bad.headers": "Nagłówki to najwyżej 10 linii Nazwa: wartość, każda nazwa raz; Host, Content-*, Connection, Proxy-*, X-Forwarded-* i X-Scope-OrgID ustawia serwer.",
+ "receivers.newheaders": "Nowe nagłówki",
+ "receivers.headersset": "Nagłówki odbiorcy zostały wymienione: kontynuuje od swojego ostatniego zdarzenia."
 }

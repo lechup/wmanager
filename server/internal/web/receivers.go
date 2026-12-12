@@ -16,23 +16,24 @@ import (
 
 // ReceiversPage is the company's receivers.
 type ReceiversPage struct {
-	Company   accounts.Company
-	Receivers []receivers.Receiver
-	Webhooks  []alerts.Webhook // the alerts' (v1.1)
-	Types     []string
-	Max       int
-	Secret    string // a receiver's just added, shown once
-	Cert      string // a syslog receiver's client certificate just made, to put on the SIEM
-	Formats   []string
-	Now       time.Time
-	WarnFrom  time.Time // a client certificate ending before it is warned of
-	Error     string    // a key of the page's messages
-	TestError string    // a test's failure, as alerts.ErrorKey keeps it
-	Tested    bool
-	Form      struct {
-		Kind, Name, URL, Address, Format, CA string
-		Types                                []string
-		Cert                                 bool
+	Company    accounts.Company
+	Receivers  []receivers.Receiver
+	Webhooks   []alerts.Webhook // the alerts' (v1.1)
+	Types      []string
+	Max        int
+	Secret     string // a receiver's just added, shown once
+	Cert       string // a syslog receiver's client certificate just made, to put on the SIEM
+	HeadersSet bool   // an OpenTelemetry receiver's headers just replaced
+	Formats    []string
+	Now        time.Time
+	WarnFrom   time.Time // a client certificate ending before it is warned of
+	Error      string    // a key of the page's messages
+	TestError  string    // a test's failure, as alerts.ErrorKey keeps it
+	Tested     bool
+	Form       struct {
+		Kind, Name, URL, Address, Format, CA, Headers string
+		Types                                         []string
+		Cert                                          bool
 	}
 }
 
@@ -85,12 +86,20 @@ func (s *Server) addReceiver(w http.ResponseWriter, r *http.Request, ses auth.Se
 	f := &p.Form
 	f.Kind, f.Name, f.URL, f.Types = r.PostForm.Get("kind"), r.PostForm.Get("name"), r.PostForm.Get("url"), r.PostForm["types"]
 	f.Address, f.Format, f.CA, f.Cert = r.PostForm.Get("address"), r.PostForm.Get("format"), r.PostForm.Get("ca"), r.PostForm.Get("cert") == "1"
+	f.Headers = r.PostForm.Get("headers")
 	var secret, cert string
 	var err error
-	if f.Kind == "syslog" {
+	switch f.Kind {
+	case "syslog":
 		_, cert, err = receivers.AddSyslog(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.Address, f.Format, f.Types, f.CA, f.Cert,
 			s.Auth.Now())
-	} else {
+	case "otlp":
+		var hs []receivers.Header
+		if hs, err = receivers.ParseHeaders(f.Headers); err == nil {
+			_, cert, err = receivers.AddOTLP(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.URL, hs, f.Types, f.CA, f.Cert,
+				s.Auth.Now())
+		}
+	default:
 		secret, _, err = receivers.AddWebhook(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.URL, f.Types, s.Auth.Now())
 	}
 	var bad *receivers.BadError
@@ -110,6 +119,41 @@ func (s *Server) addReceiver(w http.ResponseWriter, r *http.Request, ses auth.Se
 	default:
 		p = ReceiversPage{Company: c, Secret: secret, Cert: cert}
 		p.Form.Types = []string{"alert", "audit", "security"}
+	}
+	s.showReceivers(w, r, ses, p)
+}
+
+// setHeaders replaces an OpenTelemetry receiver's headers (a key changed).
+func (s *Server) setHeaders(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	hs, err := receivers.ParseHeaders(r.PostForm.Get("headers"))
+	if err == nil {
+		err = receivers.SetHeaders(r.Context(), s.Store, ses.AccountID, c.ID, r.PathValue("receiver"), hs)
+	}
+	p := ReceiversPage{Company: c}
+	p.Form.Types = []string{"alert", "audit", "security"}
+	var bad *receivers.BadError
+	switch {
+	case errors.As(err, &bad):
+		p.Error = "receivers.bad." + bad.Field
+	case errors.Is(err, receivers.ErrNotAdmin):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+		return
+	case errors.Is(err, receivers.ErrNone):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	case err != nil:
+		s.internal(w, r, err)
+		return
+	default:
+		p.HeadersSet = true
 	}
 	s.showReceivers(w, r, ses, p)
 }

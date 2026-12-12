@@ -3,7 +3,7 @@
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 36,
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 37,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -689,6 +689,23 @@ JSON, each read with the sourcetype of its format from the add-on `docs/siem/spl
   their first space (`msg=C:`), so the add-on exports them and turns the automatic pairs off for `wmanager:cef`. The
   container's start chowns `/opt/splunk`, so the add-on is copied in, not mounted.
 
+## Trial 37: the OpenTelemetry receivers (v1.3, 21d)
+
+The server's own sending (`TestSamples` with `WMANAGER_SIEM_OTLP`: a record of each type, with an `Authorization`
+header), 2026-12-12, against OTLP's receivers in containers, one at a time:
+
+- **OpenTelemetry's Collector** 0.115.1, its `otlp` receiver over HTTPS with `client_ca_file` (the client certificate
+  of trial 35) and the `debug` exporter: all 7 records, decoded as sent (the resource's `service.name`, `host.name`
+  and company, the scope `wmanager` 1, each record's time, `WARN` 13 or `INFO` 9, its data a map, `event.name` and the
+  event's type, kind and number as attributes, a `gap`'s numbers as ints). A client certificate it doesn't know was
+  refused with a TLS alert (`certificate required`), shown as the client certificate's refusal.
+- **Loki** 3.3.2, its own OTLP endpoint (`/otlp/v1/logs`): all 7, the body as the line (JSON, read by `| json`),
+  `service_name` the stream's label, the attributes structured metadata (`wmanager_event_type="gap"` found its
+  one), the level detected from the severity. A record hours older than the newest of its stream is refused, and one
+  older than `query_ingesters_within` (3 hours) isn't shown until it reaches the store: Loki's own rules, so the trial's
+  records had the time of their sending.
+
+## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
 - **The computer's key in the TPM**, for SYSTEM, through NCrypt: the plan stays; the software provider is the
@@ -708,7 +725,8 @@ JSON, each read with the sourcetype of its format from the add-on `docs/siem/spl
   Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). The syslog
   receivers' messages are read by rsyslog, Filebeat and, with the decoders in `docs/siem/wazuh/`, Wazuh; a refused
   client certificate is now seen after the handshake (trial 35); Splunk reads them from rsyslog's files with the
-  add-on in `docs/siem/splunk/` (trial 36). Left for
+  add-on in `docs/siem/splunk/` (trial 36); OpenTelemetry's Collector and Loki read the OTLP receivers' records
+  (trial 37). Left for
   later: the providers' claims for SSO, before 20a (Keycloak and Authentik in containers, Entra ID and
   Google Workspace with the maintainer's test tenants).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.

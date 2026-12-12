@@ -52,6 +52,7 @@ type Receiver struct {
 	HasCA               bool   // a syslog receiver checked against its own CA
 	ClientCert          string // PEM: the client certificate a syslog receiver is shown ("": none)
 	ClientUntil         *time.Time
+	HeaderNames         []string // an OpenTelemetry receiver's headers, by their names (never their values)
 	Types               []string
 	Seq                 int64
 	SentAt              *time.Time
@@ -163,7 +164,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]R
 		if err := admin(ctx, tx, accountID, companyID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, kind, name, url, format, ca <> '', client_cert, client_until, types, seq, sent_at,
+		rows, err := tx.Query(ctx, `SELECT id, kind, name, url, format, ca <> '', client_cert, client_until,
+		                                   ARRAY(SELECT h->>'name' FROM jsonb_array_elements(headers) h), types, seq, sent_at,
 		                                   error, error_at, added_at FROM receivers
 		                            WHERE company_id = $1 ORDER BY lower(name), id`, companyID)
 		if err != nil {
@@ -171,8 +173,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]R
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Receiver, error) {
 			var v Receiver
-			return v, r.Scan(&v.ID, &v.Kind, &v.Name, &v.URL, &v.Format, &v.HasCA, &v.ClientCert, &v.ClientUntil, &v.Types, &v.Seq,
-				&v.SentAt, &v.Error, &v.ErrorAt, &v.AddedAt)
+			return v, r.Scan(&v.ID, &v.Kind, &v.Name, &v.URL, &v.Format, &v.HasCA, &v.ClientCert, &v.ClientUntil, &v.HeaderNames,
+				&v.Types, &v.Seq, &v.SentAt, &v.Error, &v.ErrorAt, &v.AddedAt)
 		})
 		return err
 	})
@@ -255,6 +257,7 @@ func (s *Sender) now() time.Time {
 type target struct {
 	id, company, name, url, secret, err string
 	kind, format, ca, cert, key         string
+	headers                             []byte // an OpenTelemetry receiver's (JSON: its Headers)
 	types                               []string
 	seq                                 int64
 	errorAt                             *time.Time
@@ -278,7 +281,7 @@ func (s *Sender) Send(ctx context.Context) error {
 	var targets []target
 	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.error_at, r.types, r.seq,
-		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key
+		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key, r.headers
 		                            FROM receivers r JOIN companies c ON c.id = r.company_id ORDER BY r.company_id, r.added_at, r.id`)
 		if err != nil {
 			return err
@@ -286,7 +289,7 @@ func (s *Sender) Send(ctx context.Context) error {
 		targets, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
 			var t target
 			err := r.Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.err, &t.errorAt, &t.types, &t.seq, &t.kind, &t.format,
-				&t.ca, &t.cert, &t.key)
+				&t.ca, &t.cert, &t.key, &t.headers)
 			return t, err
 		})
 		return err
@@ -340,7 +343,11 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 	}
 	size := 0
 	for i, e := range evs {
-		size += len(e.Data) + 200
+		if t.kind == "otlp" {
+			size += otlpSize(Event{Seq: e.Seq, At: e.At, Type: e.Type, Kind: e.Kind, Data: e.Data})
+		} else {
+			size += len(e.Data) + 200
+		}
 		if i > 0 && size > MaxBody { // the rest at the next turn
 			evs = evs[:i]
 			break
@@ -357,7 +364,11 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 	why := ""
 	if len(out) > 0 {
 		if err := s.deliver(ctx, t, out, false); err != nil {
-			why, last = alerts.ErrorKey(err), t.seq
+			why = alerts.ErrorKey(err)
+			var passed *Passed
+			if !errors.As(err, &passed) { // tried again at a turn to come; passed over, its error shown
+				last = t.seq
+			}
 			if s.Log != nil {
 				s.Log.Warn("events couldn't be sent to a receiver", "company", t.company, "receiver", t.id, "err", err)
 			}
@@ -429,10 +440,11 @@ func (s *Sender) SendTest(ctx context.Context, accountID, companyID, id string) 
 		if err := admin(ctx, tx, accountID, companyID); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.kind, r.format, r.ca, r.client_cert, r.client_key
+		err := tx.QueryRow(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.kind, r.format, r.ca, r.client_cert, r.client_key,
+		                                r.headers
 		                         FROM receivers r JOIN companies c ON c.id = r.company_id
 		                         WHERE r.company_id = $1 AND r.id::text = $2`, companyID, id).
-			Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.kind, &t.format, &t.ca, &t.cert, &t.key)
+			Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.kind, &t.format, &t.ca, &t.cert, &t.key, &t.headers)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
 		}

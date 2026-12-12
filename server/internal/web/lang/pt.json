@@ -1326,5 +1326,14 @@
  "receivers.bad.format": "Escolha JSON ou CEF.",
  "receivers.bad.ca": "A CA é um ou mais certificados em PEM, nada mais.",
  "receivers.syslogintro": "Um recetor syslog recebe cada evento como mensagem RFC 5424 sobre TLS (enquadramento RFC 5425), o seu JSON ou uma linha CEF; os campos e como o Splunk, o Elastic, o Sentinel e o Wazuh os leem estão em docs/siem.md.",
- "alerts.err.clientcert": "o recetor terminou a ligação após o TLS: confia no certificado de cliente (ou pede um)?"
+ "alerts.err.clientcert": "o recetor terminou a ligação após o TLS: confia no certificado de cliente (ou pede um)?",
+ "receivers.otlpintro": "Um recetor OpenTelemetry recebe os eventos como logs OTLP por HTTP (na codificação JSON), cada um um registo de log com os dados do evento, enviado com os cabeçalhos que pede (uma chave de API); docs/siem.md indica os campos.",
+ "receivers.kind.otlp": "OpenTelemetry (OTLP por HTTP)",
+ "receivers.otlphelp": "O seu endereço é o https:// acima (ao caminho junta-se /v1/logs, a menos que já termine assim, como faz OTEL_EXPORTER_OTLP_ENDPOINT), com os cabeçalhos abaixo.",
+ "receivers.headers": "Cabeçalhos (um por linha, Nome: valor; os seus valores não voltam a ser mostrados)",
+ "receivers.tlshelp": "Syslog e OpenTelemetry: o TLS do recetor.",
+ "receivers.headernames": "cabeçalhos:",
+ "receivers.bad.headers": "Os cabeçalhos são no máximo 10 linhas Nome: valor, cada nome uma vez; Host, Content-*, Connection, Proxy-*, X-Forwarded-* e X-Scope-OrgID são os do servidor.",
+ "receivers.newheaders": "Novos cabeçalhos",
+ "receivers.headersset": "Os cabeçalhos do recetor foram substituídos: continua a partir do seu último evento."
 }

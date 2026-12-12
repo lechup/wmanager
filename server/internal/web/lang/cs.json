@@ -1326,5 +1326,14 @@
  "receivers.bad.format": "Vyberte JSON nebo CEF.",
  "receivers.bad.ca": "CA je jeden certifikát nebo více v PEM, nic jiného.",
  "receivers.syslogintro": "Příjemce syslog dostává každou událost jako zprávu RFC 5424 přes TLS (rámování RFC 5425), její JSON nebo řádek CEF; pole a to, jak je čtou Splunk, Elastic, Sentinel a Wazuh, popisuje docs/siem.md.",
- "alerts.err.clientcert": "příjemce ukončil spojení po TLS: důvěřuje klientskému certifikátu (nebo ho vyžaduje)?"
+ "alerts.err.clientcert": "příjemce ukončil spojení po TLS: důvěřuje klientskému certifikátu (nebo ho vyžaduje)?",
+ "receivers.otlpintro": "Příjemce OpenTelemetry dostává události jako logy OTLP přes HTTP (v kódování JSON), každou jako záznam logu s daty události, odeslaný s hlavičkami, které vyžaduje (klíč API); pole popisuje docs/siem.md.",
+ "receivers.kind.otlp": "OpenTelemetry (OTLP přes HTTP)",
+ "receivers.otlphelp": "Jeho adresa je adresa https:// výše (k cestě se přidá /v1/logs, pokud tak už nekončí, jak to bere OTEL_EXPORTER_OTLP_ENDPOINT), s hlavičkami níže.",
+ "receivers.headers": "Hlavičky (jedna na řádek, Název: hodnota; jejich hodnoty se už nikdy nezobrazí)",
+ "receivers.tlshelp": "Syslog a OpenTelemetry: TLS příjemce.",
+ "receivers.headernames": "hlavičky:",
+ "receivers.bad.headers": "Hlaviček je nejvýše 10 řádků Název: hodnota, každý název jednou; Host, Content-*, Connection, Proxy-*, X-Forwarded-* a X-Scope-OrgID nastavuje server sám.",
+ "receivers.newheaders": "Nové hlavičky",
+ "receivers.headersset": "Hlavičky příjemce jsou nahrazeny: pokračuje od své poslední události."
 }

@@ -216,6 +216,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/receivers/{receiver}/remove", s.full(s.removeReceiver))
 	mux.HandleFunc("POST /c/{company}/receivers/{receiver}/test", s.full(s.testReceiver))
 	mux.HandleFunc("POST /c/{company}/receivers/{receiver}/cert", s.full(s.renewCert))
+	mux.HandleFunc("POST /c/{company}/receivers/{receiver}/headers", s.full(s.setHeaders))
 	mux.HandleFunc("GET /c/{company}/tokens", s.full(s.tokensPage))
 	mux.HandleFunc("POST /c/{company}/tokens", s.full(s.makeToken))
 	mux.HandleFunc("POST /c/{company}/tokens/{token}/remove", s.full(s.removeToken))
