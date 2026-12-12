@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode"
 
+	"encoding/json/v2"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -116,28 +118,51 @@ func clientCert(company, name string, now time.Time) (certPEM, keyPEM string, un
 // certificate, which it returns (PEM, "" for none) to put on the SIEM. In the company's audit log (receiver.add).
 func AddSyslog(ctx context.Context, s *store.Store, accountID, companyID, name, address, format string, types []string, ca string,
 	withCert bool, now time.Time) (id, cert string, err error) {
-	name = strings.TrimSpace(name)
-	if n := len([]rune(name)); n < 1 || n > 100 || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return "", "", &BadError{"name"}
-	}
 	if address, err = checkHostPort(address); err != nil {
 		return "", "", err
 	}
 	if !slices.Contains(Formats, format) {
 		return "", "", &BadError{"format"}
 	}
-	types = slices.Compact(slices.Sorted(slices.Values(types)))
+	return add(ctx, s, accountID, companyID, newReceiver{kind: "syslog", name: name, url: address, audit: "tls://" + address,
+		format: format, types: types, ca: ca, withCert: withCert}, now)
+}
+
+// newReceiver is a syslog or OpenTelemetry receiver to add: audit its address as the audit log names it (a URL).
+type newReceiver struct {
+	kind, name, url, audit, format, ca string
+	types                              []string
+	withCert                           bool
+	headers                            []Header
+}
+
+// add adds a syslog or OpenTelemetry receiver (AddSyslog, AddOTLP): its name, types and CA checked, its client
+// certificate made when it wants one.
+func add(ctx context.Context, s *store.Store, accountID, companyID string, r newReceiver, now time.Time) (id, cert string, err error) {
+	r.name = strings.TrimSpace(r.name)
+	if n := len([]rune(r.name)); n < 1 || n > 100 || strings.ContainsFunc(r.name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", "", &BadError{"name"}
+	}
+	types := slices.Compact(slices.Sorted(slices.Values(r.types)))
 	if len(types) == 0 || slices.ContainsFunc(types, func(t string) bool { return !slices.Contains(Types, t) }) {
 		return "", "", &BadError{"types"}
 	}
-	if ca, err = checkCA(ca); err != nil {
+	ca, err := checkCA(r.ca)
+	if err != nil {
+		return "", "", err
+	}
+	if r.headers == nil {
+		r.headers = []Header{}
+	}
+	headers, err := json.Marshal(r.headers)
+	if err != nil {
 		return "", "", err
 	}
 	var key string
 	var until *time.Time
-	if withCert {
+	if r.withCert {
 		var u time.Time
-		if cert, key, u, err = clientCert(companyID, name, now); err != nil {
+		if cert, key, u, err = clientCert(companyID, r.name, now); err != nil {
 			return "", "", err
 		}
 		until = &u
@@ -158,10 +183,12 @@ func AddSyslog(ctx context.Context, s *store.Store, accountID, companyID, name, 
 			return ErrTooMany
 		}
 		err := tx.QueryRow(ctx, `INSERT INTO receivers (company_id, kind, name, url, secret, types, seq, added_at, added_by, format, ca,
-		                                                client_cert, client_key, client_until)
-		                         VALUES ($1, 'syslog', $2, $3, '', $4,
-		                                 coalesce((SELECT seq FROM company_event_heads WHERE company_id = $1), 0), $5, $6, $7, $8, $9, $10, $11)
-		                         RETURNING id`, companyID, name, address, types, now, accountID, format, ca, cert, key, until).Scan(&id)
+		                                                client_cert, client_key, client_until, headers)
+		                         VALUES ($1, $12, $2, $3, '', $4,
+		                                 coalesce((SELECT seq FROM company_event_heads WHERE company_id = $1), 0), $5, $6, $7, $8, $9, $10, $11,
+		                                 $13)
+		                         RETURNING id`, companyID, r.name, r.url, types, now, accountID, r.format, ca, cert, key, until, r.kind,
+			string(headers)).Scan(&id)
 		var pe *pgconn.PgError
 		if errors.As(err, &pe) && pe.Code == "23505" {
 			return ErrExists
@@ -169,8 +196,18 @@ func AddSyslog(ctx context.Context, s *store.Store, accountID, companyID, name, 
 		if err != nil {
 			return err
 		}
-		d := details(id, "syslog", name, "tls://"+address, types)
-		d["format"], d["own_ca"], d["client_cert"] = format, ca != "", withCert
+		d := details(id, r.kind, r.name, r.audit, types)
+		d["own_ca"], d["client_cert"] = ca != "", r.withCert
+		if r.kind == "syslog" {
+			d["format"] = r.format
+		}
+		if r.kind == "otlp" {
+			names := []string{}
+			for _, h := range r.headers {
+				names = append(names, h.Name)
+			}
+			d["headers"] = names
+		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "receiver.add", d)
 		return err
 	})
@@ -189,7 +226,8 @@ func RenewCert(ctx context.Context, s *store.Store, accountID, companyID, id str
 			return err
 		}
 		var name string
-		err := tx.QueryRow(ctx, `SELECT name FROM receivers WHERE company_id = $1 AND id::text = $2 AND kind = 'syslog' FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT name FROM receivers WHERE company_id = $1 AND id::text = $2 AND kind IN ('syslog', 'otlp')
+		                         FOR UPDATE`,
 			companyID, id).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
@@ -212,10 +250,13 @@ func RenewCert(ctx context.Context, s *store.Store, accountID, companyID, id str
 	return cert, err
 }
 
-// deliver sends events to a receiver: a webhook's POST, or a syslog receiver's messages.
+// deliver sends events to a receiver: a webhook's POST, a syslog receiver's messages, an OpenTelemetry receiver's logs.
 func (s *Sender) deliver(ctx context.Context, t target, evs []Event, test bool) error {
-	if t.kind == "syslog" {
+	switch t.kind {
+	case "syslog":
 		return s.syslog(ctx, t, evs, test)
+	case "otlp":
+		return s.otlp(ctx, t, evs, test)
 	}
 	return s.post(ctx, t, evs, test)
 }
@@ -226,20 +267,9 @@ func (s *Sender) syslog(ctx context.Context, t target, evs []Event, test bool) e
 	if err != nil {
 		return &PostError{err}
 	}
-	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	if t.ca != "" {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(t.ca)) {
-			return &PostError{errors.New("the receiver's CA isn't one")}
-		}
-		cfg.RootCAs = pool
-	}
-	if t.cert != "" {
-		c, err := tls.X509KeyPair([]byte(t.cert), []byte(t.key))
-		if err != nil {
-			return &PostError{err}
-		}
-		cfg.Certificates = []tls.Certificate{c}
+	cfg, err := tlsConfig(t, host)
+	if err != nil {
+		return &PostError{err}
 	}
 	var buf []byte
 	c := Company{t.company, t.name}

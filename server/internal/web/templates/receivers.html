@@ -5,6 +5,7 @@
 <h1>{{t "receivers.title"}}</h1>
 <p class="muted">{{t "receivers.intro" .Max}}</p>
 <p class="muted">{{t "receivers.syslogintro"}}</p>
+<p class="muted">{{t "receivers.otlpintro"}}</p>
 {{if .Secret}}<div class="ok" role="status"><p>{{t "receivers.secret"}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
 {{if .Cert}}<div class="ok" role="status"><p>{{t "receivers.certmade"}}</p><pre>{{.Cert}}</pre></div>{{end}}
 {{if .Tested}}<p class="ok" role="status">{{t "receivers.tested"}}</p>{{end}}
@@ -14,7 +15,7 @@
   <thead><tr><th>{{t "receivers.name"}}</th><th>{{t "receivers.url"}}</th><th>{{t "receivers.types"}}</th><th>{{t "receivers.last"}}</th><th></th></tr></thead>
   <tbody>{{range .Receivers}}<tr>
     <td>{{.Name}}<br><span class="muted">{{t (print "receivers.kind." .Kind)}}{{if eq .Kind "syslog"}} {{.Format}}{{end}}, {{time .AddedAt}}</span></td>
-    <td><code>{{.URL}}</code>{{if eq .Kind "syslog"}}<br><span class="muted">{{if .HasCA}}{{t "receivers.ownca"}}{{else}}{{t "receivers.systemca"}}{{end}}</span>
+    <td><code>{{.URL}}</code>{{with .HeaderNames}}<br><span class="muted">{{t "receivers.headernames"}} {{range $i, $h := .}}{{if $i}}, {{end}}<code>{{$h}}</code>{{end}}</span>{{end}}{{if ne .Kind "webhook"}}<br><span class="muted">{{if .HasCA}}{{t "receivers.ownca"}}{{else}}{{t "receivers.systemca"}}{{end}}</span>
     {{with .ClientUntil}}<br><span class="{{if .Before $.Data.WarnFrom}}error{{else}}muted{{end}}">{{t "receivers.certuntil" (timep .)}}</span>{{end}}
     {{if .ClientCert}}<details><summary>{{t "receivers.showcert"}}</summary><pre>{{.ClientCert}}</pre></details>{{end}}{{end}}</td>
     <td>{{range $i, $t := .Types}}{{if $i}}, {{end}}{{t (print "receivers.type." $t)}}{{end}}</td>
@@ -40,6 +41,10 @@
 <label class="check"><input type="radio" name="kind" value="syslog"{{if eq $f.Kind "syslog"}} checked{{end}}> {{t "receivers.kind.syslog"}}</label>
 <label>{{t "receivers.address"}} <input name="address" maxlength="300" placeholder="siem.example.com:6514" value="{{$f.Address}}"></label>
 <label>{{t "receivers.format"}} <select name="format">{{range .Formats}}<option value="{{.}}"{{if eq . $f.Format}} selected{{end}}>{{t (print "receivers.format." .)}}</option>{{end}}</select></label>
+<label class="check"><input type="radio" name="kind" value="otlp"{{if eq $f.Kind "otlp"}} checked{{end}}> {{t "receivers.kind.otlp"}}</label>
+<p class="muted">{{t "receivers.otlphelp"}}</p>
+<label>{{t "receivers.headers"}} <textarea name="headers" rows="3" placeholder="Authorization: Bearer ...">{{$f.Headers}}</textarea></label>
+<p class="muted">{{t "receivers.tlshelp"}}</p>
 <label>{{t "receivers.ca"}} <textarea name="ca" rows="3" placeholder="-----BEGIN CERTIFICATE-----">{{$f.CA}}</textarea></label>
 <label class="check"><input type="checkbox" name="cert" value="1"{{if $f.Cert}} checked{{end}}> {{t "receivers.wantcert"}}</label>
 </fieldset>

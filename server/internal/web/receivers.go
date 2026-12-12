@@ -30,9 +30,9 @@ type ReceiversPage struct {
 	TestError string    // a test's failure, as alerts.ErrorKey keeps it
 	Tested    bool
 	Form      struct {
-		Kind, Name, URL, Address, Format, CA string
-		Types                                []string
-		Cert                                 bool
+		Kind, Name, URL, Address, Format, CA, Headers string
+		Types                                         []string
+		Cert                                          bool
 	}
 }
 
@@ -85,12 +85,20 @@ func (s *Server) addReceiver(w http.ResponseWriter, r *http.Request, ses auth.Se
 	f := &p.Form
 	f.Kind, f.Name, f.URL, f.Types = r.PostForm.Get("kind"), r.PostForm.Get("name"), r.PostForm.Get("url"), r.PostForm["types"]
 	f.Address, f.Format, f.CA, f.Cert = r.PostForm.Get("address"), r.PostForm.Get("format"), r.PostForm.Get("ca"), r.PostForm.Get("cert") == "1"
+	f.Headers = r.PostForm.Get("headers")
 	var secret, cert string
 	var err error
-	if f.Kind == "syslog" {
+	switch f.Kind {
+	case "syslog":
 		_, cert, err = receivers.AddSyslog(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.Address, f.Format, f.Types, f.CA, f.Cert,
 			s.Auth.Now())
-	} else {
+	case "otlp":
+		var hs []receivers.Header
+		if hs, err = receivers.ParseHeaders(f.Headers); err == nil {
+			_, cert, err = receivers.AddOTLP(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.URL, hs, f.Types, f.CA, f.Cert,
+				s.Auth.Now())
+		}
+	default:
 		secret, _, err = receivers.AddWebhook(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.URL, f.Types, s.Auth.Now())
 	}
 	var bad *receivers.BadError

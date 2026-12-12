@@ -113,3 +113,31 @@ func TestSyslogReceiverPage(t *testing.T) {
 		t.Fatalf("the audit log: %.6000s", body)
 	}
 }
+
+// An OpenTelemetry receiver: its headers' names listed, never their values; a header the server sets refused.
+func TestOTLPReceiverPage(t *testing.T) {
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	c := "/c/" + acme
+
+	add := url.Values{"kind": {"otlp"}, "name": {"Collector"}, "url": {"https://otel.example.com:4318"}, "types": {"alert"},
+		"headers": {"X-Scope-OrgID: other"}}
+	if code, body := owner.post(c+"/receivers", add); code != http.StatusBadRequest || !strings.Contains(body, "X-Scope-OrgID are the server") ||
+		!strings.Contains(body, `value="otlp" checked`) {
+		t.Fatalf("a refused header: %d %.3000s", code, body)
+	}
+	add.Set("headers", "Authorization: Bearer s3cret-token")
+	code, body := owner.post(c+"/receivers", add)
+	if code != http.StatusOK || strings.Contains(body, "s3cret") || !strings.Contains(body, "https://otel.example.com:4318/v1/logs") ||
+		!strings.Contains(body, "OpenTelemetry (OTLP over HTTP)") || !strings.Contains(body, "headers: <code>Authorization</code>") {
+		t.Fatalf("added: %d %.4000s", code, body)
+	}
+	if _, body := owner.get(c + "/receivers"); strings.Contains(body, "s3cret") {
+		t.Fatalf("a header's value shown: %.4000s", body)
+	}
+}

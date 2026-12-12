@@ -1326,5 +1326,12 @@
  "receivers.bad.format": "Choisissez JSON ou CEF.",
  "receivers.bad.ca": "L'AC est un certificat ou plus en PEM, rien d'autre.",
  "receivers.syslogintro": "Un récepteur syslog reçoit chaque événement comme un message RFC 5424 sur TLS (trames RFC 5425), son JSON ou une ligne CEF ; les champs et la façon dont Splunk, Elastic, Sentinel et Wazuh les lisent sont dans docs/siem.md.",
- "alerts.err.clientcert": "le récepteur a fermé la connexion après TLS : fait-il confiance au certificat client (ou en demande-t-il un) ?"
+ "alerts.err.clientcert": "le récepteur a fermé la connexion après TLS : fait-il confiance au certificat client (ou en demande-t-il un) ?",
+ "receivers.otlpintro": "Un récepteur OpenTelemetry reçoit les événements comme des logs OTLP sur HTTP (son encodage JSON), chacun un enregistrement de log avec les données de l'événement, envoyé avec les en-têtes qu'il demande (une clé d'API) ; docs/siem.md nomme les champs.",
+ "receivers.kind.otlp": "OpenTelemetry (OTLP sur HTTP)",
+ "receivers.otlphelp": "Son adresse est l'adresse https:// ci-dessus (avec le chemin /v1/logs quand elle n'en a pas), avec les en-têtes ci-dessous.",
+ "receivers.headers": "En-têtes (un par ligne, Nom : valeur ; leurs valeurs ne sont plus jamais affichées)",
+ "receivers.tlshelp": "Syslog et OpenTelemetry : le TLS du récepteur.",
+ "receivers.headernames": "en-têtes :",
+ "receivers.bad.headers": "Les en-têtes sont au plus 10 lignes Nom : valeur, chaque nom une fois ; Host, Content-*, Connection, Proxy-*, X-Forwarded-* et X-Scope-OrgID sont ceux du serveur."
 }

@@ -1326,5 +1326,12 @@
  "receivers.bad.format": "Scegli JSON o CEF.",
  "receivers.bad.ca": "La CA è uno o più certificati in PEM, nient'altro.",
  "receivers.syslogintro": "Un ricevitore syslog riceve ogni evento come messaggio RFC 5424 su TLS (framing RFC 5425), il suo JSON o una riga CEF; i campi e come li leggono Splunk, Elastic, Sentinel e Wazuh sono in docs/siem.md.",
- "alerts.err.clientcert": "il ricevitore ha chiuso la connessione dopo TLS: si fida del certificato client (o ne chiede uno)?"
+ "alerts.err.clientcert": "il ricevitore ha chiuso la connessione dopo TLS: si fida del certificato client (o ne chiede uno)?",
+ "receivers.otlpintro": "Un ricevitore OpenTelemetry riceve gli eventi come log OTLP su HTTP (nella codifica JSON), ciascuno un record di log con i dati dell'evento, inviato con le intestazioni che richiede (una chiave API); docs/siem.md elenca i campi.",
+ "receivers.kind.otlp": "OpenTelemetry (OTLP su HTTP)",
+ "receivers.otlphelp": "Il suo indirizzo è quello https:// sopra (con il percorso /v1/logs se non ne ha uno), con le intestazioni sotto.",
+ "receivers.headers": "Intestazioni (una per riga, Nome: valore; i loro valori non vengono più mostrati)",
+ "receivers.tlshelp": "Syslog e OpenTelemetry: il TLS del ricevitore.",
+ "receivers.headernames": "intestazioni:",
+ "receivers.bad.headers": "Le intestazioni sono al massimo 10 righe Nome: valore, ogni nome una volta; Host, Content-*, Connection, Proxy-*, X-Forwarded-* e X-Scope-OrgID le imposta il server."
 }

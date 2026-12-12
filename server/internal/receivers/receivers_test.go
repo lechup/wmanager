@@ -29,6 +29,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/receivers"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
 )
@@ -308,18 +309,9 @@ type syslogServer struct {
 
 func newSyslogServer(t *testing.T, maxVersion uint16) *syslogServer {
 	t.Helper()
-	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"}, NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	caDER, _ := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
-	caCert, _ := x509.ParseCertificate(caDER)
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "127.0.0.1"}, NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, _ := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
-	srv := &syslogServer{ca: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})), clients: x509.NewCertPool()}
-	cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12,
-		MaxVersion: maxVersion}
+	caPEM, cert := testCA()
+	srv := &syslogServer{ca: caPEM, clients: x509.NewCertPool()}
+	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, MaxVersion: maxVersion}
 	cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
 		c := cfg.Clone()
 		c.GetConfigForClient = nil
@@ -483,5 +475,121 @@ func TestSyslogTLS12(t *testing.T) {
 	sender := &receivers.Sender{Store: e.s, Dial: (&net.Dialer{}).DialContext}
 	if err := sender.SendTest(ctx, e.admin, e.acme, id); alerts.ErrorKey(err) != "alerts.err.clientcert" {
 		t.Fatalf("a certificate the receiver doesn't trust, over TLS 1.2: %v (%s)", err, alerts.ErrorKey(err))
+	}
+}
+
+// testCA is a CA of a test receiver's own (PEM) and the certificate it signed for 127.0.0.1.
+func testCA() (string, tls.Certificate) {
+	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	caDER, _ := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	caCert, _ := x509.ParseCertificate(caDER)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "127.0.0.1"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})), tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// An OpenTelemetry receiver: OTLP's JSON to its /v1/logs with its headers (their values never listed nor audited), over
+// TLS checked against its own CA, with the client certificate it wants; the headers the server sets refused.
+func TestOTLP(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	caPEM, cert := testCA()
+	type got struct {
+		path, auth, ctype string
+		body              []byte
+	}
+	var mu sync.Mutex
+	var reqs []got
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		reqs = append(reqs, got{r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type"), b})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"partialSuccess":{}}`))
+	}))
+	clients := x509.NewCertPool()
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, ClientCAs: clients, ClientAuth: tls.RequireAndVerifyClientCert}
+	srv.StartTLS()
+	defer srv.Close()
+
+	for _, hs := range []string{"Host: evil", "X-Scope-OrgID: other", "Proxy-Authorization: x", "Authorization", "A: 1\na: 2", "Bad Name: x",
+		"X: caf\u00e9"} {
+		if _, err := receivers.ParseHeaders(hs); err == nil {
+			t.Errorf("headers %q taken", hs)
+		}
+	}
+	hs, err := receivers.ParseHeaders("Authorization: Bearer s3cret-token\n\nX-Api-Key: k\n")
+	if err != nil || len(hs) != 2 {
+		t.Fatalf("headers: %v %v", hs, err)
+	}
+	_, clientPEM, err := receivers.AddOTLP(ctx, e.s, e.admin, e.acme, "Collector", srv.URL, hs, []string{"alert"}, caPEM, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := pem.Decode([]byte(clientPEM))
+	c, _ := x509.ParseCertificate(b.Bytes)
+	clients.AddCert(c)
+	list, _ := receivers.List(ctx, e.s, e.admin, e.acme)
+	if len(list) != 1 || list[0].Kind != "otlp" || list[0].URL != srv.URL+"/v1/logs" || strings.Join(list[0].HeaderNames, ",") != "Authorization,X-Api-Key" {
+		t.Fatalf("the list: %+v", list)
+	}
+	recs, _, _ := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.acme))
+	if last := recs[len(recs)-1]; last.Entry.Action != "receiver.add" || strings.Contains(string(last.Raw), "s3cret") ||
+		!strings.Contains(string(last.Raw), "X-Api-Key") {
+		t.Fatalf("the audit log: %s", last.Raw)
+	}
+
+	// A client that may reach 127.0.0.1, as WMANAGER_PRIVATE_TARGETS=allow gives
+	sender := &receivers.Sender{Store: e.s, Client: safehttp.Guard(nil, true), Host: "wm.example.com"}
+	e.event("alert", "started")
+	if err := sender.Send(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(reqs) != 1 || reqs[0].path != "/v1/logs" || reqs[0].auth != "Bearer s3cret-token" || reqs[0].ctype != "application/json" {
+		t.Fatalf("the requests: %+v", reqs)
+	}
+	var body struct {
+		ResourceLogs []struct {
+			Resource struct {
+				Attributes []struct {
+					Key   string         `json:"key"`
+					Value map[string]any `json:"value"`
+				} `json:"attributes"`
+			} `json:"resource"`
+			ScopeLogs []struct {
+				Scope      map[string]any   `json:"scope"`
+				LogRecords []map[string]any `json:"logRecords"`
+			} `json:"scopeLogs"`
+		} `json:"resourceLogs"`
+	}
+	if err := json.Unmarshal(reqs[0].body, &body); err != nil || len(body.ResourceLogs) != 1 || len(body.ResourceLogs[0].ScopeLogs) != 1 {
+		t.Fatalf("the body: %v %s", err, reqs[0].body)
+	}
+	res := map[string]any{}
+	for _, a := range body.ResourceLogs[0].Resource.Attributes {
+		res[a.Key] = a.Value["stringValue"]
+	}
+	rec := body.ResourceLogs[0].ScopeLogs[0].LogRecords
+	if res["service.name"] != "wmanager-server" || res["wmanager.company.id"] != e.acme || res["host.name"] != "wm.example.com" || len(rec) != 1 ||
+		rec[0]["severityNumber"] != float64(13) || rec[0]["severityText"] != "WARN" {
+		t.Fatalf("the body: %s", reqs[0].body)
+	}
+	if _, ok := rec[0]["timeUnixNano"].(string); !ok {
+		t.Fatalf("timeUnixNano isn't a string: %s", reqs[0].body)
+	}
+	if !strings.Contains(string(reqs[0].body), `{"key":"event.name","value":{"stringValue":"wmanager.alert.started"}}`) ||
+		!strings.Contains(string(reqs[0].body), `"body":{"kvlistValue":{"values":[`) {
+		t.Fatalf("the record: %s", reqs[0].body)
+	}
+	if l, _ := receivers.List(ctx, e.s, e.admin, e.acme); l[0].Error != "" || l[0].SentAt == nil {
+		t.Fatalf("sent: %+v", l[0])
 	}
 }

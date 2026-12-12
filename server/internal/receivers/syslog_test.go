@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"regexp"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lechup/wmanager/server/internal/safehttp"
 )
 
 // sentinel is CEF's dictionary as Microsoft Sentinel's CommonSecurityLog maps it (learn.microsoft.com, "CEF and
@@ -154,6 +157,32 @@ func TestSamples(t *testing.T) {
 	}
 	if err := os.WriteFile(path, []byte(out.String()), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// With WMANAGER_SIEM_OTLP (a URL) they go to that OpenTelemetry receiver too, as OTLP, with an Authorization header
+	// (trial 37), checked against WMANAGER_SIEM_CA with the client certificate of WMANAGER_SIEM_CLIENT when they are set
+	if u := os.Getenv("WMANAGER_SIEM_OTLP"); u != "" {
+		tg := target{id: "trial", company: c.ID, name: c.Name, url: u, kind: "otlp", headers: []byte(`[{"name":"Authorization","value":"Bearer trial"}]`)}
+		if f := os.Getenv("WMANAGER_SIEM_CA"); f != "" {
+			ca, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(os.Getenv("WMANAGER_SIEM_CLIENT"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert, key, _ := strings.Cut(string(b), "-----BEGIN PRIVATE KEY-----")
+			tg.ca, tg.cert, tg.key = string(ca), cert, "-----BEGIN PRIVATE KEY-----"+key
+		}
+		s := &Sender{Client: safehttp.Guard(nil, true), Host: "wm.example.com", Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+		// Their time now: Loki shows lines hours older than its newest only from its store (trial 37)
+		for i := range evs {
+			evs[i].At = time.Now().UTC()
+		}
+		if err := s.otlp(context.Background(), tg, evs, false); err != nil {
+			t.Fatalf("otlp: %v", err)
+		}
+		return
 	}
 	// With WMANAGER_SIEM_ADDRESS (host:port) they go over TLS to that receiver too, checked against the CA in the file
 	// WMANAGER_SIEM_CA, with the client certificate and its key in the file WMANAGER_SIEM_CLIENT (made when it isn't)

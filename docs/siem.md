@@ -1,10 +1,11 @@
 # The events in a SIEM
 
-v1.3, requirement 21c ([its design](v1.3.md#21-export-to-a-siem-the-event-receivers)). A company's syslog receiver
-([Event receivers](server.md#event-receivers)) gets its events ([The company's events](server.md#the-companys-events))
-over TLS, one syslog message each, the event's JSON or a CEF line. This document is what a SIEM gets, and how
-Elastic, Wazuh, Splunk and Microsoft Sentinel read it; trials 35 and 36 ([Trials](trials.md)) checked it against
-rsyslog, Filebeat, Wazuh and Splunk.
+v1.3, requirements 21c and 21d ([their design](v1.3.md#21-export-to-a-siem-the-event-receivers)). A company's syslog
+receiver ([Event receivers](server.md#event-receivers)) gets its events ([The company's
+events](server.md#the-companys-events)) over TLS, one syslog message each, the event's JSON or a CEF line; an
+OpenTelemetry receiver gets them as OTLP logs ([OpenTelemetry](#opentelemetry)). This document is what a SIEM gets,
+and how Elastic, Wazuh, Splunk, Microsoft Sentinel and OpenTelemetry's own read it; trials 35 to 37
+([Trials](trials.md)) checked it against rsyslog, Filebeat, Wazuh, Splunk, OpenTelemetry's Collector and Loki.
 
 ## The connection
 
@@ -186,3 +187,31 @@ rsyslog's file has it or as RFC 5424 sends it) and gives the fields, as trial 36
 [monitor:///var/log/wmanager-cef.log]
 sourcetype = wmanager:cef
 ```
+
+## OpenTelemetry
+
+An OpenTelemetry receiver (v1.3, requirement 21d) gets the events as OTLP logs over HTTP, in OTLP's JSON encoding
+(`Content-Type: application/json`), a POST of at most 100 records at each turn, to its https:// address (its path
+`/v1/logs` when it has none, as `OTEL_EXPORTER_OTLP_ENDPOINT` gives it; a full path is taken as it is, as Loki's
+`/otlp/v1/logs`). TLS is as a syslog receiver's ([The connection](#the-connection)): the system's roots or its own CA,
+and a client certificate the server makes when the receiver wants one. Its headers (`Authorization`, an API key's)
+are set by its administrators, at most 10; their values are kept by the server and never shown again (the page and
+the audit log name them only). The headers the server sets itself, or that name another tenant or client to what is
+in front (`Host`, `Content-*`, `Connection`, `Proxy-*`, `X-Forwarded-*`, `X-Scope-OrgID` and the like), are refused.
+
+- **The resource** (one a request, its company's): `service.name` `wmanager-server`, `host.name` the host of
+  `WMANAGER_PUBLIC_URL`, `wmanager.company.id`, `wmanager.company.name`; the scope `wmanager`, version 1 (of these
+  fields: it changes when they do).
+- **Each record:** `timeUnixNano` the event's time, `observedTimeUnixNano` the sending's; the severity of the syslog
+  table above, as OTLP's: warning `WARN` (13), notice `INFO2` (10), informational `INFO` (9); the body the event's data
+  as a map (its JSON as OTLP's values: objects key-value lists, integral numbers ints, nulls left out); the attributes
+  `event.name` (`wmanager.<type>.<kind>`), `wmanager.event.type`, `wmanager.event.kind`, `wmanager.event.seq` (the
+  number, by which a record sent again is told), and a `gap`'s `wmanager.gap.from` and `wmanager.gap.to`.
+- **The answer:** a 2xx is taken; records refused in part (OTLP's `partialSuccess`) aren't sent again, as OTLP says,
+  and are named in the server's log. Another answer is the receiver's error, tried again a minute on.
+
+As trial 37 ran them: OpenTelemetry's Collector (0.115.1, its `otlp` receiver over TLS with `client_ca_file`) took
+every record with its fields as above; Loki (3.3.2, `/otlp/v1/logs`) keeps the body as the line (JSON, so `| json`
+reads it), `service_name` as the stream's label and the rest as structured metadata (`wmanager_event_type="gap"`); a
+company's Grafana Cloud Loki takes its OTLP address and `Authorization: Basic` with its user and token.
+
