@@ -174,13 +174,24 @@ func AddWebhook(ctx context.Context, s *store.Store, accountID, companyID, addre
 			return err
 		}
 		_, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "alerts.webhook.add",
-			map[string]any{"id": id, "url": address})
+			webhookDetails(id, address))
 		return err
 	})
 	if err != nil {
 		return "", "", err
 	}
 	return id, secret, nil
+}
+
+// webhookDetails is what the audit log keeps of a webhook (v1.3): its host and its address's SHA-256, not the address,
+// whose path is a secret of many receivers' (Slack's, Teams') and which the event receivers pass on with the entry.
+func webhookDetails(id, address string) map[string]any {
+	host := ""
+	if u, err := url.Parse(address); err == nil {
+		host = u.Host
+	}
+	h := sha256.Sum256([]byte(address))
+	return map[string]any{"id": id, "host": host, "url_sha256": hex.EncodeToString(h[:])}
 }
 
 // RemoveWebhook removes the company's webhook, as one of its administrators asks; in the company's audit log.
@@ -198,7 +209,7 @@ func RemoveWebhook(ctx context.Context, s *store.Store, accountID, companyID, id
 			return err
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "alerts.webhook.remove",
-			map[string]any{"id": id, "url": address})
+			webhookDetails(id, address))
 		return err
 	})
 }

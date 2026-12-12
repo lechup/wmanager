@@ -98,12 +98,13 @@ func NumberAll(ctx context.Context, s *store.Store) error {
 }
 
 // After is the company's numbered events after seq, oldest first, at most limit, and the first number it still keeps
-// (0: none kept): a reader whose seq is below it less one missed the ones between (a gap).
+// (when none is kept, the one it gives next): a reader whose seq is below it less one missed the ones between (a gap).
 func After(ctx context.Context, s *store.Store, companyID string, seq int64, limit int) ([]Event, int64, error) {
 	var out []Event
 	var first int64
 	err := s.TxWith(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, store.System, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT coalesce(min(seq), 0) FROM company_events WHERE company_id = $1 AND seq IS NOT NULL`,
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT min(seq) FROM company_events WHERE company_id = $1 AND seq IS NOT NULL),
+		                                           (SELECT seq FROM company_event_heads WHERE company_id = $1) + 1, 1)`,
 			companyID).Scan(&first); err != nil {
 			return err
 		}
@@ -124,9 +125,13 @@ func After(ctx context.Context, s *store.Store, companyID string, seq int64, lim
 	return out, first, err
 }
 
-// Prune deletes the company's events added before the time given, in the transaction (the retention's keeper's).
+// Prune deletes the company's events added before the time given, in the transaction (the retention's keeper's): those
+// numbered up to the newest number of one added before it, so what is kept is the numbers from one on, and a reader
+// behind is told by the first one kept (an event added earlier but committed later, numbered after one kept, stays).
 func Prune(ctx context.Context, tx pgx.Tx, companyID string, before time.Time) (int64, error) {
-	tag, err := tx.Exec(ctx, `DELETE FROM company_events WHERE company_id = $1 AND added < $2`, companyID, before)
+	tag, err := tx.Exec(ctx, `DELETE FROM company_events WHERE company_id = $1 AND seq IS NOT NULL
+	                            AND seq <= (SELECT max(seq) FROM company_events
+	                                        WHERE company_id = $1 AND seq IS NOT NULL AND added < $2)`, companyID, before)
 	return tag.RowsAffected(), err
 }
 

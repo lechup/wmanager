@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -197,5 +198,81 @@ func TestNumbering(t *testing.T) {
 	}
 	if _, first, err := feed.After(ctx, e.s, e.acme, 0, 10); err != nil || first != 2 {
 		t.Fatalf("the first kept: %d %v", first, err)
+	}
+	// What is pruned is a prefix of the numbers: an event added before the cut but committed (numbered) after one
+	// added since goes with it, and none kept still tells the next number
+	e.exec(`UPDATE company_events SET added = now() - interval '6 days' WHERE seq = 2`)
+	e.exec(`UPDATE company_events SET added = now() - interval '8 days' WHERE seq = 3`)
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		n, err := feed.Prune(ctx, tx, e.acme, time.Now().Add(-feed.Keep))
+		if err == nil && n != 2 {
+			t.Errorf("pruned %d, want the prefix of 2", n)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if evs, first, err := feed.After(ctx, e.s, e.acme, 0, 10); err != nil || len(evs) != 0 || first != 4 {
+		t.Fatalf("none kept: %+v %d %v", evs, first, err)
+	}
+}
+
+// Servers numbering side by side give each event one number, the numbers without a hole.
+func TestNumberSideBySide(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	for i := range 200 {
+		e.exec(`SELECT wm_event($1, 'report', $2, '{}')`, e.acme, fmt.Sprint("k", i))
+	}
+	errs := make(chan error, 3)
+	for range 3 {
+		go func() { _, err := feed.Number(ctx, e.s, e.acme); errs <- err }()
+	}
+	for range 3 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	evs, _, err := feed.After(ctx, e.s, e.acme, 0, 1000)
+	if err != nil || len(evs) != 200 {
+		t.Fatalf("%d events: %v", len(evs), err)
+	}
+	for i, ev := range evs {
+		if ev.Seq != int64(i+1) {
+			t.Fatalf("event %d numbered %d", i, ev.Seq)
+		}
+	}
+}
+
+// A lost computer's step is an event as the audit log has it: not each report of the same step within an hour; an
+// audit entry with a NUL in its details is kept, its event too.
+func TestStepsAndNUL(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.exec(`INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, e.pc, e.acme)
+	at := time.Now()
+	for i, d := range []time.Duration{0, 10 * time.Minute, 20 * time.Minute, 90 * time.Minute} {
+		e.exec(`UPDATE computers SET mark_step = 'shutdown', mark_step_mark = '\x01', mark_step_at = $2, mark_step_detail = $3 WHERE id = $1`,
+			e.pc, at.Add(d), fmt.Sprint("report ", i))
+	}
+	e.exec(`UPDATE computers SET mark_step = 'locked', mark_step_at = $2 WHERE id = $1`, e.pc, at.Add(95*time.Minute))
+	var steps []string
+	for _, ev := range e.events(0) {
+		if ev.Kind == "lost_step" {
+			steps = append(steps, string(ev.Data))
+		}
+	}
+	// the first; not the reports 10 minutes after the one before; the one 70 minutes after it; another step
+	if len(steps) != 3 || !strings.Contains(steps[0], `"mark": "01"`) && !strings.Contains(steps[0], `"mark":"01"`) {
+		t.Fatalf("the steps' events: %v", steps)
+	}
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := audit.Append(ctx, tx, audit.CompanyChain(e.acme), e.acme, "system", "test.nul", map[string]any{"x": "a\x00b"})
+		return err
+	}); err != nil {
+		t.Fatalf("an entry with a NUL: %v", err)
+	}
+	if evs := e.events(0); evs[len(evs)-1].Kind != "test.nul" {
+		t.Fatalf("its event: %+v", evs[len(evs)-1])
 	}
 }
