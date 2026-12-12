@@ -1453,5 +1453,12 @@
  "vouch.code": "Kód na jejich obrazovce",
  "vouch.vouch": "Zaručit se",
  "vouch.none": "Žádné čekající passkeye.",
- "account.vouchcode": "kód k zaručení:"
+ "account.vouchcode": "kód k zaručení:",
+ "account.codetext": "Po přihlášení přes SSO platí passkey ve firmě, až se za něj zaručí administrátor: ověřte ho zde, abyste viděli jeho kód, a porovnejte ho s administrátorem vedle sebe nebo po telefonu.",
+ "account.showcode": "Zobrazit kód mého passkeye",
+ "vouch.vouched": "Zaručené",
+ "vouch.withdrawtext": "Odvolejte záruku za ztracený passkey nebo za osobu, která odešla: přestane platit, dokud se za něj znovu nezaručí.",
+ "vouch.at": "Zaručeno",
+ "vouch.withdraw": "Odvolat",
+ "vouch.withdrawn": "Záruka je odvolána."
 }

@@ -1453,5 +1453,12 @@
  "vouch.code": "Codice sul loro schermo",
  "vouch.vouch": "Garantisci",
  "vouch.none": "Nessuna passkey in attesa.",
- "account.vouchcode": "codice per la garanzia:"
+ "account.vouchcode": "codice per la garanzia:",
+ "account.codetext": "Con accesso tramite SSO, una passkey conta nella tua azienda quando un amministratore la garantisce: verificala qui per vederne il codice e confrontalo con lui, fianco a fianco o al telefono.",
+ "account.showcode": "Mostra il codice della mia passkey",
+ "vouch.vouched": "Garantite",
+ "vouch.withdrawtext": "Ritira la garanzia per una passkey persa o di una persona andata via: non conta più finché non viene garantita di nuovo.",
+ "vouch.at": "Garantita",
+ "vouch.withdraw": "Ritira",
+ "vouch.withdrawn": "La garanzia è ritirata."
 }

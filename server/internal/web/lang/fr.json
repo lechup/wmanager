@@ -1453,5 +1453,12 @@
  "vouch.code": "Code sur leur écran",
  "vouch.vouch": "Cautionner",
  "vouch.none": "Aucune passkey en attente.",
- "account.vouchcode": "code pour la caution :"
+ "account.vouchcode": "code pour la caution :",
+ "account.codetext": "Connecté par SSO, une passkey compte dans votre entreprise une fois qu'un administrateur la cautionne : vérifiez-la ici pour voir son code, puis comparez-le avec lui, côte à côte ou au téléphone.",
+ "account.showcode": "Afficher le code de ma passkey",
+ "vouch.vouched": "Cautionnées",
+ "vouch.withdrawtext": "Retirez la caution d'une passkey perdue ou d'une personne partie : elle ne compte plus jusqu'à une nouvelle caution.",
+ "vouch.at": "Cautionnée",
+ "vouch.withdraw": "Retirer",
+ "vouch.withdrawn": "La caution est retirée."
 }

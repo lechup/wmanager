@@ -42,9 +42,11 @@ func (s *Server) stepUp(h handler) handler {
 			h(w, r, ses)
 			return
 		}
-		next := r.URL.Path
+		next := r.URL.EscapedPath()
 		if r.Method != http.MethodGet {
 			next = sectionOf(r.URL.Path)
+		} else if r.URL.RawQuery != "" {
+			next += "?" + r.URL.RawQuery
 		}
 		has := false
 		if rp, err := s.rp(); err == nil { // no public address: no passkeys (nor SSO's sign-in)
@@ -128,8 +130,9 @@ type VouchPage struct {
 	Owner   bool
 	Base    string
 	Waiting []auth.Waiting
+	Vouched []auth.Vouched
 	Bad     string
-	Done    bool
+	Done    string // "vouch", "withdraw"
 }
 
 // vouchTarget is the company of the vouching (its administrators', or the owner's, a member of it or not), or the
@@ -169,7 +172,9 @@ func (s *Server) vouchPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	if !ok {
 		return
 	}
-	p.Done = r.URL.Query().Get("done") == "1"
+	if d := r.URL.Query().Get("done"); d == "vouch" || d == "withdraw" {
+		p.Done = d
+	}
 	s.showVouch(w, r, ses, p)
 }
 
@@ -179,6 +184,10 @@ func (s *Server) showVouch(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 		return
 	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.Vouched, err = s.Auth.VouchedPasskeys(r.Context(), ses.AccountID, p.Company.ID); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -212,6 +221,50 @@ func (s *Server) vouch(w http.ResponseWriter, r *http.Request, ses auth.Session)
 	case err != nil:
 		s.internal(w, r, err)
 	default:
-		http.Redirect(w, r, p.Base+"?done=1", http.StatusSeeOther)
+		http.Redirect(w, r, p.Base+"?done=vouch", http.StatusSeeOther)
 	}
+}
+
+// withdraw withdraws the vouching for a passkey (a key lost, a person gone).
+func (s *Server) withdraw(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.vouchTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	id, err := base64.RawURLEncoding.DecodeString(r.PostFormValue("passkey"))
+	if err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	err = s.Auth.Withdraw(r.Context(), ses.AccountID, p.Company.ID, id)
+	switch {
+	case errors.Is(err, auth.ErrNoPasskey):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case errors.Is(err, auth.ErrNotVoucher):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		http.Redirect(w, r, p.Base+"?done=withdraw", http.StatusSeeOther)
+	}
+}
+
+// passkeyRemove removes a passkey of the account: in a session from SSO, one vouched for wants a passkey vouched for
+// checked first (auth.ErrNotChecked).
+func (s *Server) passkeyRemove(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	id, err := base64.RawURLEncoding.DecodeString(r.PostFormValue("id"))
+	if err != nil {
+		http.Redirect(w, r, "/account", http.StatusSeeOther) // not one of its ids
+		return
+	}
+	err = s.Auth.RemovePasskey(r.Context(), token(r), id)
+	if errors.Is(err, auth.ErrNotChecked) {
+		s.render(w, r, http.StatusForbidden, "stepup", &ses, Page{Data: StepUp{Next: "/account", HasPasskeys: true}})
+		return
+	}
+	if err != nil && !errors.Is(err, auth.ErrNoSuchKey) {
+		s.internal(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }

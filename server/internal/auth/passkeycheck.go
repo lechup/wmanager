@@ -31,6 +31,8 @@ var (
 	ErrNotVoucher = errors.New("auth: only an administrator of the company, or the server's owner, vouches for a passkey")
 	ErrVouchCode  = errors.New("auth: the code isn't the passkey's")
 	ErrNoPasskey  = errors.New("auth: no such passkey waiting here")
+	// ErrNotChecked: a passkey vouched for, in a session from SSO, is removed only with a passkey vouched for checked
+	ErrNotChecked = errors.New("auth: a passkey vouched for wants one checked in this session")
 )
 
 // vouchCode is a passkey's short code as shown: its 8 hexadecimal digits (32 random bits the server drew when it was
@@ -113,6 +115,12 @@ func (s *Service) FinishPasskeyCheck(ctx context.Context, rp RP, addr, token str
 		}
 		if err != nil {
 			return err
+		}
+		// Only a check's own ceremony: one of adding a passkey asks for no verification of the user, and names no
+		// passkey, so its answer would check a security key without its PIN.
+		if sd.UserVerification != protocol.VerificationRequired || len(sd.AllowedCredentialIDs) == 0 {
+			answer = ErrNoCeremony
+			return nil
 		}
 		u, err := s.loadUser(ctx, tx, r.accountID, rp.ID)
 		if err != nil {
@@ -200,12 +208,18 @@ func mayVouch(ctx context.Context, tx pgx.Tx, accountID, companyID string) error
 	return err
 }
 
-// waitingWhere chooses the passkeys waiting in a company ($1; "" the owner's team, vouched by the owner): of accounts
-// from SSO (of a connection of the company's, or the owner's), not vouched for there yet.
-const waitingWhere = `FROM passkeys p JOIN accounts a ON a.id = p.account_id
-	WHERE a.sso AND NOT a.disabled
+// teamWhere chooses the accounts from SSO a company ($1; "" the owner's team) vouches for: the owner's team those of
+// the owner's connection; a company its members from SSO but those (the owner vouches for them: a company's
+// administrator doesn't know the owner's people, whom a provider of the owner's taken over would play).
+const teamWhere = `a.sso AND NOT a.disabled
 	  AND CASE WHEN $1 = '' THEN EXISTS (SELECT 1 FROM sso_connections c WHERE c.id = a.sso_connection AND c.company_id IS NULL)
-	           ELSE EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id::text = $1) END
+	           ELSE EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id::text = $1)
+	                AND NOT EXISTS (SELECT 1 FROM sso_connections c WHERE c.id = a.sso_connection AND c.company_id IS NULL) END`
+
+// waitingWhere chooses the passkeys waiting in a company ($1; "" the owner's team): of its accounts (teamWhere), not
+// vouched for there yet.
+const waitingWhere = `FROM passkeys p JOIN accounts a ON a.id = p.account_id
+	WHERE ` + teamWhere + `
 	  AND NOT EXISTS (SELECT 1 FROM passkey_vouches v WHERE v.passkey_id = p.id
 	                    AND (v.company_id IS NULL OR v.company_id::text = $1))`
 
@@ -252,8 +266,9 @@ func (s *Service) Vouch(ctx context.Context, accountID, companyID string, passke
 		if companyID != "" {
 			company = companyID
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO passkey_vouches (passkey_id, company_id, vouched_by, vouched_at) VALUES ($1, $2, $3, $4)`,
-			passkeyID, company, accountID, s.Now()); err != nil {
+		tag, err := tx.Exec(ctx, `INSERT INTO passkey_vouches (passkey_id, company_id, vouched_by, vouched_at) VALUES ($1, $2, $3, $4)
+		                          ON CONFLICT DO NOTHING`, passkeyID, company, accountID, s.Now())
+		if err != nil || tag.RowsAffected() == 0 { // vouched for by another administrator at the same time
 			return err
 		}
 		chain, c := audit.ServerChain, ""
@@ -263,6 +278,80 @@ func (s *Service) Vouch(ctx context.Context, accountID, companyID string, passke
 		_, err = audit.Append(ctx, tx, chain, c, "account:"+accountID, "passkey.vouch", map[string]any{"email": email, "code": vouchCode(want)})
 		return err
 	})
+}
+
+// Vouched is a passkey a company ("" the owner's team) vouched for.
+type Vouched struct {
+	ID          []byte
+	Name, Email string
+	At          time.Time
+}
+
+// VouchedPasskeys are the passkeys the company vouched for ("" the owner's team), for one of its administrators or
+// the owner: to withdraw one (a key lost).
+func (s *Service) VouchedPasskeys(ctx context.Context, accountID, companyID string) ([]Vouched, error) {
+	var out []Vouched
+	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := mayVouch(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT p.id, p.name, a.email, v.vouched_at FROM passkey_vouches v
+		                            JOIN passkeys p ON p.id = v.passkey_id JOIN accounts a ON a.id = p.account_id
+		                            WHERE `+teamWhere+` AND v.company_id IS NOT DISTINCT FROM nullif($1, '')::uuid
+		                            ORDER BY a.email, p.created_at`, companyID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Vouched, error) {
+			var v Vouched
+			return v, r.Scan(&v.ID, &v.Name, &v.Email, &v.At)
+		})
+		return err
+	})
+	return out, err
+}
+
+// Withdraw withdraws a company's vouching for a passkey ("" the owner's), for one of its administrators or the
+// owner: in the company's audit log, or the server's (passkey.withdraw).
+func (s *Service) Withdraw(ctx context.Context, accountID, companyID string, passkeyID []byte) error {
+	return s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := mayVouch(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var email string
+		err := tx.QueryRow(ctx, `DELETE FROM passkey_vouches v USING passkeys p, accounts a
+		                         WHERE v.passkey_id = $2 AND p.id = v.passkey_id AND a.id = p.account_id AND `+teamWhere+`
+		                           AND v.company_id IS NOT DISTINCT FROM nullif($1, '')::uuid RETURNING a.email`, companyID, passkeyID).Scan(&email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoPasskey
+		} else if err != nil {
+			return err
+		}
+		chain, c := audit.ServerChain, ""
+		if companyID != "" {
+			chain, c = audit.CompanyChain(companyID), companyID
+		}
+		_, err = audit.Append(ctx, tx, chain, c, "account:"+accountID, "passkey.withdraw", map[string]any{"email": email})
+		return err
+	})
+}
+
+// mayRemove checks a session from SSO may remove a passkey of its account: one vouched for anywhere wants a passkey
+// vouched for (anywhere) checked within PasskeyCheckFor, else a provider taken over would remove the administrators'
+// passkeys and lock them out of what a check guards; one vouched for nowhere goes freely.
+func (s *Service) mayRemove(ctx context.Context, tx pgx.Tx, r *sessionRow, token string, id []byte) error {
+	if r.sso == nil {
+		return nil
+	}
+	var ok bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM passkey_vouches WHERE passkey_id = $2)
+	                                OR EXISTS (SELECT 1 FROM sessions s JOIN passkey_vouches v ON v.passkey_id = s.passkey_id
+	                                           WHERE s.token_hash = $1 AND s.passkey_at > $3)`,
+		tokenHash(token), id, s.Now().Add(-PasskeyCheckFor)).Scan(&ok)
+	if err == nil && !ok {
+		err = ErrNotChecked
+	}
+	return err
 }
 
 // normalizeCode is a code as typed, as stored: its digits upper case, the dash and spaces left out.

@@ -1453,5 +1453,12 @@
  "vouch.code": "Código en su pantalla",
  "vouch.vouch": "Avalar",
  "vouch.none": "No hay passkeys esperando.",
- "account.vouchcode": "código para avalar:"
+ "account.vouchcode": "código para avalar:",
+ "account.codetext": "Con sesión por SSO, una passkey cuenta en su empresa cuando un administrador la avala: compruébela aquí para ver su código y compárelo con él, al lado o por teléfono.",
+ "account.showcode": "Mostrar el código de mi passkey",
+ "vouch.vouched": "Avaladas",
+ "vouch.withdrawtext": "Retire el aval de una passkey perdida o de una persona que se fue: deja de contar hasta que se avale de nuevo.",
+ "vouch.at": "Avalada",
+ "vouch.withdraw": "Retirar",
+ "vouch.withdrawn": "El aval está retirado."
 }

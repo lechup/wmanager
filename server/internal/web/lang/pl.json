@@ -1453,5 +1453,12 @@
  "vouch.code": "Kod na ich ekranie",
  "vouch.vouch": "Poręcz",
  "vouch.none": "Brak passkeyów do poręczenia.",
- "account.vouchcode": "kod do poręczenia:"
+ "account.vouchcode": "kod do poręczenia:",
+ "account.codetext": "Po zalogowaniu przez SSO passkey liczy się w firmie, gdy administrator za niego poręczy: sprawdź go tutaj, by zobaczyć jego kod, i porównaj go z administratorem obok siebie albo przez telefon.",
+ "account.showcode": "Pokaż kod mojego passkeya",
+ "vouch.vouched": "Poręczone",
+ "vouch.withdrawtext": "Wycofaj poręczenie zgubionego passkeya albo osoby, która odeszła: przestaje się liczyć do ponownego poręczenia.",
+ "vouch.at": "Poręczony",
+ "vouch.withdraw": "Wycofaj",
+ "vouch.withdrawn": "Poręczenie wycofane."
 }

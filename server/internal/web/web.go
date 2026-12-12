@@ -197,6 +197,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/passkeys", s.full(s.stepUp(s.vouch)))
 	mux.HandleFunc("GET /admin/passkeys", s.owner(s.vouchPage))
 	mux.HandleFunc("POST /admin/passkeys", s.owner(s.vouch))
+	mux.HandleFunc("POST /c/{company}/passkeys/withdraw", s.full(s.stepUp(s.withdraw)))
+	mux.HandleFunc("POST /admin/passkeys/withdraw", s.owner(s.withdraw))
 	mux.HandleFunc("POST /account/passkey/remove", s.full(s.passkeyRemove))
 	mux.HandleFunc("POST /account/sign-code", s.full(s.signCode))
 	mux.HandleFunc("POST /account/sign-revoke", s.full(s.signRevoke))
@@ -1544,18 +1546,4 @@ func (s *Server) passkeyAddFinish(w http.ResponseWriter, r *http.Request, ses au
 		return
 	}
 	jsonOut(w, http.StatusOK, []byte(`{"redirect":"/account"}`))
-}
-
-func (s *Server) passkeyRemove(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	id, err := base64.RawURLEncoding.DecodeString(r.PostFormValue("id"))
-	if err != nil {
-		http.Redirect(w, r, "/account", http.StatusSeeOther) // not one of its ids
-		return
-	}
-	err = s.Auth.RemovePasskey(r.Context(), token(r), id)
-	if err != nil && !errors.Is(err, auth.ErrNoSuchKey) {
-		s.internal(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }

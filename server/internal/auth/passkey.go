@@ -444,8 +444,12 @@ func (s *Service) Passkeys(ctx context.Context, token string) ([]Passkey, error)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, name, created_at, last_used_at, credential, vouch_code FROM passkeys
-		                            WHERE account_id = $1 ORDER BY created_at`, r.accountID)
+		// The code for vouching only of the passkey checked in this session: the account's page in a session of a
+		// provider taken over would show the codes of the person's passkeys and of one its taker added.
+		rows, err := tx.Query(ctx, `SELECT p.id, p.name, p.created_at, p.last_used_at, p.credential,
+		                                   CASE WHEN p.id = s.passkey_id THEN p.vouch_code ELSE '' END
+		                            FROM passkeys p LEFT JOIN sessions s ON s.token_hash = $2
+		                            WHERE p.account_id = $1 ORDER BY p.created_at`, r.accountID, tokenHash(token))
 		if err != nil {
 			return err
 		}
@@ -473,6 +477,9 @@ func (s *Service) RemovePasskey(ctx context.Context, token string, id []byte) er
 	return s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		r, err := s.fullSession(ctx, tx, token)
 		if err != nil {
+			return err
+		}
+		if err := s.mayRemove(ctx, tx, r, token, id); err != nil {
 			return err
 		}
 		var name, email string

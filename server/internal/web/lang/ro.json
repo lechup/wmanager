@@ -1453,5 +1453,12 @@
  "vouch.code": "Codul de pe ecranul lor",
  "vouch.vouch": "Garantează",
  "vouch.none": "Niciun passkey în așteptare.",
- "account.vouchcode": "cod de garantare:"
+ "account.vouchcode": "cod de garantare:",
+ "account.codetext": "Autentificat prin SSO, un passkey contează în firmă după ce un administrator îl garantează: verificați-l aici pentru a-i vedea codul și comparați-l cu administratorul, alături sau la telefon.",
+ "account.showcode": "Arată codul passkey-ului meu",
+ "vouch.vouched": "Garantate",
+ "vouch.withdrawtext": "Retrageți garanția pentru un passkey pierdut sau al unei persoane plecate: nu mai contează până la o nouă garanție.",
+ "vouch.at": "Garantat",
+ "vouch.withdraw": "Retrage",
+ "vouch.withdrawn": "Garanția este retrasă."
 }

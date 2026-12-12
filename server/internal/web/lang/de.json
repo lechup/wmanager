@@ -1453,5 +1453,12 @@
  "vouch.code": "Code auf ihrem Bildschirm",
  "vouch.vouch": "Bürgen",
  "vouch.none": "Keine wartenden Passkeys.",
- "account.vouchcode": "Code zum Bürgen:"
+ "account.vouchcode": "Code zum Bürgen:",
+ "account.codetext": "Über SSO angemeldet zählt ein Passkey in Ihrer Firma, sobald ein Administrator für ihn bürgt: prüfen Sie ihn hier, um seinen Code zu sehen, und vergleichen Sie ihn mit dem Administrator, nebeneinander oder am Telefon.",
+ "account.showcode": "Code meines Passkeys zeigen",
+ "vouch.vouched": "Verbürgt",
+ "vouch.withdrawtext": "Ziehen Sie die Bürgschaft für einen verlorenen Passkey oder eine gegangene Person zurück: er zählt nicht mehr, bis erneut für ihn gebürgt wird.",
+ "vouch.at": "Verbürgt am",
+ "vouch.withdraw": "Zurückziehen",
+ "vouch.withdrawn": "Die Bürgschaft ist zurückgezogen."
 }

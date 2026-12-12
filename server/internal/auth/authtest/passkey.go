@@ -21,6 +21,8 @@ type Passkey struct {
 	key          *ecdsa.PrivateKey
 	id           []byte
 	counter      uint32
+	// NoUV answers with the user's presence only, not their verification (a security key without its PIN)
+	NoUV bool
 }
 
 // NewPasskey makes a passkey for the relying party id and origin.
@@ -104,7 +106,11 @@ func (p *Passkey) Assert(options []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ad := p.authData(0x05, false)
+	flags := byte(0x05) // the user present and verified
+	if p.NoUV {
+		flags = 0x01
+	}
+	ad := p.authData(flags, false)
 	cd := p.clientData("webauthn.get", ch)
 	h := sha256.Sum256(cd)
 	digest := sha256.Sum256(append(append([]byte{}, ad...), h[:]...))

@@ -583,14 +583,20 @@ checks it (the user's verification required) and goes back to the page of the fo
 session with a password and the panel's second factor needs none.
 
 **Vouching for a passkey.** A passkey of an account from SSO counts in a company only once that company vouched for
-it: its account's page shows each passkey's code (8 hexadecimal digits the server drew at random when it was added:
-from the passkey's id, which its authenticator chooses, a provider taken over could grind one matching the person's
-code); an administrator of the company (their own passkey checked, when signed in through SSO), or the server's
-owner, opens "Passkeys to vouch for", compares the code on the person's screen, side by side or on a call (never a
-link sent: a provider taken over holding the company's mail could read it first), and types it. One vouched for in a
-company counts in no other; the owner's "Passkeys to vouch for" on the server's page lists those of their own team
-(the owner's connection), each vouched for there counting in every company of the team. Each vouching is in the
-company's audit log, or the server's for the owner's (`passkey.vouch`: the e-mail and the code).
+it. Its code is 8 hexadecimal digits the server drew at random when it was added (from the passkey's id, which its
+authenticator chooses, a provider taken over could grind one matching the person's code); the account's page shows
+the code of the passkey checked in that session only ("Show my passkey's code" checks one, the user's verification
+required), so a passkey a provider's taker added on the account shows its own code, not the person's. An
+administrator of the company (their own passkey checked, when signed in through SSO), or the server's owner, opens
+"Passkeys to vouch for", compares the code on the person's screen, side by side or on a call (never a link sent: a
+provider taken over holding the company's mail could read it first), and types it. One vouched for in a company
+counts in no other. The passkeys of the owner's own team (the owner's connection) are the owner's to vouch for, on
+"Passkeys to vouch for" of the server's page, each counting in every company of the team; a company's
+administrators, who don't know the owner's people, aren't offered them. The same pages withdraw a vouching (a key
+lost, a person gone). In a session from SSO a passkey vouched for is removed only with a passkey vouched for checked
+within 5 minutes, so a provider taken over can't remove the administrators' passkeys; one vouched for nowhere goes
+freely. Each vouching and withdrawal is in the company's audit log, or the server's for the owner's
+(`passkey.vouch`: the e-mail and the code; `passkey.withdraw`).
 
 ## Computers that are off
 

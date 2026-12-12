@@ -1453,5 +1453,12 @@
  "vouch.code": "Código no ecrã delas",
  "vouch.vouch": "Garantir",
  "vouch.none": "Sem passkeys à espera.",
- "account.vouchcode": "código para garantir:"
+ "account.vouchcode": "código para garantir:",
+ "account.codetext": "Com sessão por SSO, uma passkey conta na sua empresa depois de um administrador a garantir: verifique-a aqui para ver o seu código e compare-o com ele, lado a lado ou por telefone.",
+ "account.showcode": "Mostrar o código da minha passkey",
+ "vouch.vouched": "Garantidas",
+ "vouch.withdrawtext": "Retire a garantia de uma passkey perdida ou de uma pessoa que saiu: deixa de contar até ser garantida de novo.",
+ "vouch.at": "Garantida",
+ "vouch.withdraw": "Retirar",
+ "vouch.withdrawn": "A garantia foi retirada."
 }

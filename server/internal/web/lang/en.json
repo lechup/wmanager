@@ -1453,5 +1453,12 @@
  "vouch.code": "Code on their screen",
  "vouch.vouch": "Vouch",
  "vouch.none": "No passkeys waiting.",
- "account.vouchcode": "code for vouching:"
+ "account.vouchcode": "code for vouching:",
+ "account.codetext": "Signed in through SSO, a passkey counts in your company once an administrator vouches for it: check it here to see its code, then compare it with them, side by side or on a call.",
+ "account.showcode": "Show my passkey's code",
+ "vouch.vouched": "Vouched for",
+ "vouch.withdrawtext": "Withdraw the vouching for a passkey lost, or of a person gone: it counts no more until vouched for again.",
+ "vouch.at": "Vouched",
+ "vouch.withdraw": "Withdraw",
+ "vouch.withdrawn": "The vouching is withdrawn."
 }

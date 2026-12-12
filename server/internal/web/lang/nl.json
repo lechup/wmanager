@@ -1453,5 +1453,12 @@
  "vouch.code": "Code op hun scherm",
  "vouch.vouch": "Instaan",
  "vouch.none": "Geen wachtende passkeys.",
- "account.vouchcode": "code om voor in te staan:"
+ "account.vouchcode": "code om voor in te staan:",
+ "account.codetext": "Aangemeld via SSO telt een passkey in uw bedrijf zodra een beheerder ervoor instaat: controleer hem hier om zijn code te zien en vergelijk die met de beheerder, naast elkaar of telefonisch.",
+ "account.showcode": "Code van mijn passkey tonen",
+ "vouch.vouched": "Ingestaan",
+ "vouch.withdrawtext": "Trek het instaan in voor een verloren passkey of van iemand die vertrokken is: hij telt niet meer tot er opnieuw voor wordt ingestaan.",
+ "vouch.at": "Ingestaan op",
+ "vouch.withdraw": "Intrekken",
+ "vouch.withdrawn": "Het instaan is ingetrokken."
 }
