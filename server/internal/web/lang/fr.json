@@ -709,7 +709,7 @@
  "health.wearmore": "Autres disques usés : %[2]s",
  "health.certificatemore": "Autres certificats qui expirent ou ont expiré : %[2]s",
  "events.title": "Événements de sécurité",
- "events.intro": "Ce que les ordinateurs ont journalisé de leur sécurité : changements des Administrateurs locaux, échecs de connexion, journaux d'événements effacés, nouveaux services, lecteurs USB. Les plus récents d'abord, selon l'heure des ordinateurs eux-mêmes ; conservés pendant la durée de l'entreprise (Conservation des données), même après le retrait d'un ordinateur (un administrateur voit ceux-là).",
+ "events.intro": "Ce que les ordinateurs ont journalisé de leur sécurité : changements des Administrateurs locaux, échecs de connexion, journaux d'événements effacés, nouveaux services, lecteurs USB, détections de Defender. Les plus récents d'abord, selon l'heure des ordinateurs eux-mêmes ; conservés pendant la durée de l'entreprise (Conservation des données), même après le retrait d'un ordinateur (un administrateur voit ceux-là).",
  "events.when": "Quand",
  "events.kind": "Type",
  "events.kind.admins": "Administrateurs locaux",

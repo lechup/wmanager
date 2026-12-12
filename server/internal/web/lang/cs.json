@@ -709,7 +709,7 @@
  "health.wearmore": "Další opotřebené disky: %[2]s",
  "health.certificatemore": "Další certifikáty, které vyprší nebo vypršely: %[2]s",
  "events.title": "Bezpečnostní události",
- "events.intro": "Co počítače zaznamenaly o své bezpečnosti: změny místních Administrátorů, neúspěšná přihlášení, vymazané protokoly událostí, nové služby, disky USB. Nejnovější nejdřív, podle času samotných počítačů; uchovávají se po dobu nastavenou firmou (Uchovávání dat), i po odebrání počítače (ty vidí administrátor).",
+ "events.intro": "Co počítače zaznamenaly o své bezpečnosti: změny místních Administrátorů, neúspěšná přihlášení, vymazané protokoly událostí, nové služby, disky USB, detekce Defenderu. Nejnovější nejdřív, podle času samotných počítačů; uchovávají se po dobu nastavenou firmou (Uchovávání dat), i po odebrání počítače (ty vidí administrátor).",
  "events.when": "Kdy",
  "events.kind": "Druh",
  "events.kind.admins": "Místní Administrátoři",

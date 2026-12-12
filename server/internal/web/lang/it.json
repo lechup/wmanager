@@ -709,7 +709,7 @@
  "health.wearmore": "Altri dischi usurati: %[2]s",
  "health.certificatemore": "Altri certificati in scadenza o scaduti: %[2]s",
  "events.title": "Eventi di sicurezza",
- "events.intro": "Ciò che i computer hanno registrato sulla loro sicurezza: modifiche degli Amministratori locali, accessi non riusciti, registri eventi cancellati, nuovi servizi, unità USB. I più recenti prima, secondo l'ora dei computer stessi; conservati per il periodo dell'azienda (Conservazione dei dati), anche dopo la rimozione di un computer (quelli li vede un amministratore).",
+ "events.intro": "Ciò che i computer hanno registrato sulla loro sicurezza: modifiche degli Amministratori locali, accessi non riusciti, registri eventi cancellati, nuovi servizi, unità USB, rilevamenti di Defender. I più recenti prima, secondo l'ora dei computer stessi; conservati per il periodo dell'azienda (Conservazione dei dati), anche dopo la rimozione di un computer (quelli li vede un amministratore).",
  "events.when": "Quando",
  "events.kind": "Tipo",
  "events.kind.admins": "Amministratori locali",

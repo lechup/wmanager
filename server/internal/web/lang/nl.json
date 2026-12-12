@@ -709,7 +709,7 @@
  "health.wearmore": "Meer versleten schijven: %[2]s",
  "health.certificatemore": "Meer certificaten die bijna verlopen of verlopen zijn: %[2]s",
  "events.title": "Beveiligingsgebeurtenissen",
- "events.intro": "Wat de computers over hun beveiliging hebben vastgelegd: wijzigingen van de lokale Administrators, mislukte aanmeldingen, gewiste gebeurtenislogboeken, nieuwe services, USB-stations. De nieuwste eerst, volgens de tijd van de computers zelf; bewaard voor de periode van het bedrijf (Bewaring), ook na het verwijderen van een computer (die ziet een beheerder).",
+ "events.intro": "Wat de computers over hun beveiliging hebben vastgelegd: wijzigingen van de lokale Administrators, mislukte aanmeldingen, gewiste gebeurtenislogboeken, nieuwe services, USB-stations, Defender-detecties. De nieuwste eerst, volgens de tijd van de computers zelf; bewaard voor de periode van het bedrijf (Bewaring), ook na het verwijderen van een computer (die ziet een beheerder).",
  "events.when": "Wanneer",
  "events.kind": "Soort",
  "events.kind.admins": "Lokale Administrators",

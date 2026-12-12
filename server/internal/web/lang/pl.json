@@ -709,7 +709,7 @@
  "health.wearmore": "Kolejne zużyte dyski: %[2]s",
  "health.certificatemore": "Kolejne certyfikaty, które wygasają lub wygasły: %[2]s",
  "events.title": "Zdarzenia bezpieczeństwa",
- "events.intro": "Co komputery zapisały o swoim bezpieczeństwie: zmiany lokalnych Administratorów, nieudane logowania, wyczyszczone dzienniki zdarzeń, nowe usługi, dyski USB. Najnowsze najpierw, według czasu samych komputerów; przechowywane przez okres ustawiony przez firmę (Przechowywanie danych), także po usunięciu komputera (te widzi administrator).",
+ "events.intro": "Co komputery zapisały o swoim bezpieczeństwie: zmiany lokalnych Administratorów, nieudane logowania, wyczyszczone dzienniki zdarzeń, nowe usługi, dyski USB, wykrycia Defendera. Najnowsze najpierw, według czasu samych komputerów; przechowywane przez okres ustawiony przez firmę (Przechowywanie danych), także po usunięciu komputera (te widzi administrator).",
  "events.when": "Kiedy",
  "events.kind": "Rodzaj",
  "events.kind.admins": "Lokalni Administratorzy",

@@ -62,7 +62,10 @@ func AlertText(lang string, a alerts.Alert) string {
 		}
 		member, by, _ := strings.Cut(a.Detail, "\t")
 		return translate(lang, "alerts.admins."+action, member, by)
-	case a.Kind == alerts.LogCleared || a.Kind == alerts.Threat || a.Kind == alerts.Service || a.Kind == alerts.USB: // two fields, tab-separated
+	case a.Kind == alerts.Threat: // its detail the threat and Defender's path, tab-separated
+		threat, path, _ := strings.Cut(a.Detail, "\t")
+		return translate(lang, "alerts.threat", orAsk(threat), DefenderPath(path))
+	case a.Kind == alerts.LogCleared || a.Kind == alerts.Service || a.Kind == alerts.USB: // two fields, tab-separated
 		one, two, _ := strings.Cut(a.Detail, "\t")
 		return translate(lang, "alerts."+a.Kind, one, two)
 	}

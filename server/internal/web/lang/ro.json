@@ -709,7 +709,7 @@
  "health.wearmore": "Alte discuri uzate: %[2]s",
  "health.certificatemore": "Alte certificate care expiră sau au expirat: %[2]s",
  "events.title": "Evenimente de securitate",
- "events.intro": "Ce au înregistrat calculatoarele despre securitatea lor: schimbări la Administratorii locali, autentificări eșuate, jurnale de evenimente golite, servicii noi, unități USB. Cele mai noi întâi, după ora calculatoarelor înseși; păstrate pe perioada firmei (Păstrarea datelor), și după eliminarea unui calculator (pe acelea le vede un administrator).",
+ "events.intro": "Ce au înregistrat calculatoarele despre securitatea lor: schimbări la Administratorii locali, autentificări eșuate, jurnale de evenimente golite, servicii noi, unități USB, detectări Defender. Cele mai noi întâi, după ora calculatoarelor înseși; păstrate pe perioada firmei (Păstrarea datelor), și după eliminarea unui calculator (pe acelea le vede un administrator).",
  "events.when": "Când",
  "events.kind": "Tip",
  "events.kind.admins": "Administratori locali",

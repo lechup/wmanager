@@ -709,7 +709,7 @@
  "health.wearmore": "More disks worn out: %[2]s",
  "health.certificatemore": "More certificates expiring or expired: %[2]s",
  "events.title": "Security events",
- "events.intro": "What the computers logged of their security: changes of the local Administrators, failed sign-ins, event logs cleared, new services, USB drives. The newest first, by the computers' own times; kept for the company's period (Retention), also after a computer's removal (an administrator sees those).",
+ "events.intro": "What the computers logged of their security: changes of the local Administrators, failed sign-ins, event logs cleared, new services, USB drives, Defender's detections. The newest first, by the computers' own times; kept for the company's period (Retention), also after a computer's removal (an administrator sees those).",
  "events.when": "When",
  "events.kind": "Kind",
  "events.kind.admins": "Local Administrators",

@@ -200,11 +200,12 @@ func EventText(lang string, e events.Stored) string {
 			}
 			return id
 		}
-		path := strings.TrimPrefix(f["path"], "file:_")
 		if e.ID == 1117 {
-			return translate(lang, "events.threat.action", f["threat"], named("severity", f["severity"]), path, named("action", f["action"]))
+			return translate(lang, "events.threat.action", orAsk(f["threat"]), named("severity", orAsk(f["severity"])),
+				DefenderPath(f["path"]), named("action", orAsk(f["action"])))
 		}
-		return translate(lang, "events.threat", f["threat"], named("severity", f["severity"]), path, f["user"])
+		return translate(lang, "events.threat", orAsk(f["threat"]), named("severity", orAsk(f["severity"])), DefenderPath(f["path"]),
+			orAsk(f["user"]))
 	case agentproto.EventService:
 		return translate(lang, "events.service", f["name"], f["program"], f["account"])
 	case agentproto.EventUSB:
@@ -221,6 +222,32 @@ func EventText(lang string, e events.Stored) string {
 		return translate(lang, "events.usb", drive, f["serial"], size)
 	}
 	return e.Kind
+}
+
+// DefenderPath is a detection's path in words: each of its resources (Defender joins them with "; "), a file's without
+// its "file:_", another's (behavior:_, process:_) as "behavior: ..."; "?" for none.
+func DefenderPath(p string) string {
+	var out []string
+	for _, r := range strings.Split(p, ";") {
+		if r = strings.TrimSpace(r); r == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(r, "file:_"); ok {
+			r = rest
+		} else if kind, rest, ok := strings.Cut(r, ":_"); ok {
+			r = kind + ": " + rest
+		}
+		out = append(out, r)
+	}
+	return orAsk(strings.Join(out, "; "))
+}
+
+// orAsk is a field of the computer's words, "?" when it is empty.
+func orAsk(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return s
 }
 
 // EventFieldsOf are an event's fields in its kind's order, as name=value.

@@ -709,7 +709,7 @@
  "health.wearmore": "Mais discos gastos: %[2]s",
  "health.certificatemore": "Mais certificados a expirar ou expirados: %[2]s",
  "events.title": "Eventos de segurança",
- "events.intro": "O que os computadores registaram sobre a sua segurança: alterações dos Administradores locais, inícios de sessão falhados, registos de eventos limpos, novos serviços, unidades USB. Os mais recentes primeiro, pela hora dos próprios computadores; guardados durante o período da empresa (Retenção de dados), também após a remoção de um computador (esses vê-os um administrador).",
+ "events.intro": "O que os computadores registaram sobre a sua segurança: alterações dos Administradores locais, inícios de sessão falhados, registos de eventos limpos, novos serviços, unidades USB, deteções do Defender. Os mais recentes primeiro, pela hora dos próprios computadores; guardados durante o período da empresa (Retenção de dados), também após a remoção de um computador (esses vê-os um administrador).",
  "events.when": "Quando",
  "events.kind": "Tipo",
  "events.kind.admins": "Administradores locais",

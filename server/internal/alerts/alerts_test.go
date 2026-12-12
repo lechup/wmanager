@@ -648,7 +648,8 @@ func TestEventAlerts(t *testing.T) {
 	event(pcA, "threat", "Microsoft-Windows-Windows Defender/Operational", 1117, now.Add(-time.Minute), t1, fmt.Sprintf(threat, "2"))
 	event(pcGone, "admins", "Security", 4732, now.Add(-time.Minute), t1, `{"action":"added","member":"x","by":"y"}`) // a computer removed
 	// A log cleared dropped over the limit (a flood before it)
-	exec(`INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) VALUES ($1, $2, $3, 'log_cleared', 1), ($1, $2, $3, 'usb', 5)`,
+	exec(`INSERT INTO security_event_drops (company_id, computer_id, hour, kind, count) VALUES ($1, $2, $3, 'log_cleared', 1), ($1, $2, $3, 'usb', 5),
+	                                                                                     ($1, $2, $3, 'threat', 2)`,
 		acme, pcA, t1.Truncate(time.Hour))
 	// 11 within 10 minutes at 09:30; 10 within 10 minutes at 08:00 (not over); 11 three days ago, came now
 	signins(pcA, 11, now.Add(-30*time.Minute), 30*time.Second, t1)
@@ -662,6 +663,7 @@ func TestEventAlerts(t *testing.T) {
 		"signins 2026-11-29T10 11",
 		"signins 2026-12-02T09 11",
 		"threat detection:{7437A6C0} Virus:DOS/EICAR_Test_File|file:_C:\\x\\eicar.com",
+		"threat dropped:2026-12-02T10 2",
 	}
 	if got := list(); !slices.Equal(got, want) {
 		t.Fatalf("the alerts:\n%q\nwant\n%q", got, want)

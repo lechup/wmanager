@@ -709,7 +709,7 @@
  "health.wearmore": "Más discos desgastados: %[2]s",
  "health.certificatemore": "Más certificados que caducan o han caducado: %[2]s",
  "events.title": "Eventos de seguridad",
- "events.intro": "Lo que los equipos registraron sobre su seguridad: cambios en los Administradores locales, inicios de sesión fallidos, registros de eventos borrados, servicios nuevos, unidades USB. Los más recientes primero, según la hora de los propios equipos; se guardan durante el periodo de la empresa (Conservación de datos), también tras quitar un equipo (esos los ve un administrador).",
+ "events.intro": "Lo que los equipos registraron sobre su seguridad: cambios en los Administradores locales, inicios de sesión fallidos, registros de eventos borrados, servicios nuevos, unidades USB, detecciones de Defender. Los más recientes primero, según la hora de los propios equipos; se guardan durante el periodo de la empresa (Conservación de datos), también tras quitar un equipo (esos los ve un administrador).",
  "events.when": "Cuándo",
  "events.kind": "Tipo",
  "events.kind.admins": "Administradores locales",

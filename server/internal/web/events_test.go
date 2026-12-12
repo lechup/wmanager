@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/events"
 )
 
@@ -23,5 +24,27 @@ func TestThreatText(t *testing.T) {
 	f["severity"], f["action"] = "7", "77"
 	if got := EventText("en", e); got != `Defender's action on Virus:DOS/EICAR_Test_File (7) in C:\wmtrial\eicar.com: 77` {
 		t.Errorf("unknown ids: %s", got)
+	}
+}
+
+// A detection's path in words, and its alert's: a file's without "file:_", the others' kinds said, "?" for none.
+func TestDefenderPath(t *testing.T) {
+	for in, want := range map[string]string{
+		`file:_C:\x\eicar.com`:                           `C:\x\eicar.com`,
+		`behavior:_process: C:\x.exe, pid:1`:             `behavior: process: C:\x.exe, pid:1`,
+		`containerfile:_C:\a.zip; file:_C:\a.zip->b.exe`: `containerfile: C:\a.zip; C:\a.zip->b.exe`,
+		``: `?`,
+	} {
+		if got := DefenderPath(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	a := alerts.Alert{Kind: alerts.Threat, Subject: "detection:{1}", Detail: "Virus:DOS/EICAR_Test_File\tfile:_C:\\x\\eicar.com"}
+	if got := AlertText("en", a); got != `Defender found Virus:DOS/EICAR_Test_File: C:\x\eicar.com` {
+		t.Errorf("the alert: %s", got)
+	}
+	e := events.Stored{Kind: agentproto.EventThreat, ID: 1116, Fields: map[string]string{"threat": "Behavior:Win32/X"}}
+	if got := EventText("en", e); got != `Defender found Behavior:Win32/X (?) in ? (account ?)` {
+		t.Errorf("empty fields: %s", got)
 	}
 }

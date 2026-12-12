@@ -709,7 +709,7 @@
  "health.wearmore": "Weitere abgenutzte Datenträger: %[2]s",
  "health.certificatemore": "Weitere ablaufende oder abgelaufene Zertifikate: %[2]s",
  "events.title": "Sicherheitsereignisse",
- "events.intro": "Was die Computer zu ihrer Sicherheit protokolliert haben: Änderungen der lokalen Administratoren, fehlgeschlagene Anmeldungen, gelöschte Ereignisprotokolle, neue Dienste, USB-Laufwerke. Die neuesten zuerst, nach der Zeit der Computer selbst; für den Zeitraum der Firma aufbewahrt (Aufbewahrung), auch nach dem Entfernen eines Computers (diese sieht ein Administrator).",
+ "events.intro": "Was die Computer zu ihrer Sicherheit protokolliert haben: Änderungen der lokalen Administratoren, fehlgeschlagene Anmeldungen, gelöschte Ereignisprotokolle, neue Dienste, USB-Laufwerke, Defender-Erkennungen. Die neuesten zuerst, nach der Zeit der Computer selbst; für den Zeitraum der Firma aufbewahrt (Aufbewahrung), auch nach dem Entfernen eines Computers (diese sieht ein Administrator).",
  "events.when": "Wann",
  "events.kind": "Art",
  "events.kind.admins": "Lokale Administratoren",
