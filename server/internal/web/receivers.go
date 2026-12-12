@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/alerts"
@@ -21,12 +22,17 @@ type ReceiversPage struct {
 	Types     []string
 	Max       int
 	Secret    string // a receiver's just added, shown once
-	Error     string // a key of the page's messages
-	TestError string // a test's failure, as alerts.ErrorKey keeps it
+	Cert      string // a syslog receiver's client certificate just made, to put on the SIEM
+	Formats   []string
+	Now       time.Time
+	WarnFrom  time.Time // a client certificate ending before it is warned of
+	Error     string    // a key of the page's messages
+	TestError string    // a test's failure, as alerts.ErrorKey keeps it
 	Tested    bool
 	Form      struct {
-		Name, URL string
-		Types     []string
+		Kind, Name, URL, Address, Format, CA string
+		Types                                []string
+		Cert                                 bool
 	}
 }
 
@@ -53,7 +59,12 @@ func (s *Server) showReceivers(w http.ResponseWriter, r *http.Request, ses auth.
 		s.internal(w, r, err)
 		return
 	}
-	p.Types, p.Max = receivers.Types, receivers.Max
+	p.Types, p.Max, p.Formats = receivers.Types, receivers.Max, receivers.Formats
+	p.Now = s.Auth.Now()
+	p.WarnFrom = p.Now.Add(receivers.CertWarn)
+	if p.Form.Kind == "" {
+		p.Form.Kind, p.Form.Format = "webhook", "cef"
+	}
 	status := http.StatusOK
 	if p.Error != "" {
 		status = http.StatusBadRequest
@@ -71,8 +82,17 @@ func (s *Server) addReceiver(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	p := ReceiversPage{Company: c}
-	p.Form.Name, p.Form.URL, p.Form.Types = r.PostForm.Get("name"), r.PostForm.Get("url"), r.PostForm["types"]
-	secret, _, err := receivers.AddWebhook(r.Context(), s.Store, ses.AccountID, c.ID, p.Form.Name, p.Form.URL, p.Form.Types, s.Auth.Now())
+	f := &p.Form
+	f.Kind, f.Name, f.URL, f.Types = r.PostForm.Get("kind"), r.PostForm.Get("name"), r.PostForm.Get("url"), r.PostForm["types"]
+	f.Address, f.Format, f.CA, f.Cert = r.PostForm.Get("address"), r.PostForm.Get("format"), r.PostForm.Get("ca"), r.PostForm.Get("cert") == "1"
+	var secret, cert string
+	var err error
+	if f.Kind == "syslog" {
+		_, cert, err = receivers.AddSyslog(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.Address, f.Format, f.Types, f.CA, f.Cert,
+			s.Auth.Now())
+	} else {
+		secret, _, err = receivers.AddWebhook(r.Context(), s.Store, ses.AccountID, c.ID, f.Name, f.URL, f.Types, s.Auth.Now())
+	}
 	var bad *receivers.BadError
 	switch {
 	case errors.As(err, &bad):
@@ -88,10 +108,31 @@ func (s *Server) addReceiver(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.internal(w, r, err)
 		return
 	default:
-		p = ReceiversPage{Company: c, Secret: secret}
+		p = ReceiversPage{Company: c, Secret: secret, Cert: cert}
 		p.Form.Types = []string{"alert", "audit", "security"}
 	}
 	s.showReceivers(w, r, ses, p)
+}
+
+// renewCert makes a syslog receiver's client certificate anew, and shows it.
+func (s *Server) renewCert(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	cert, err := receivers.RenewCert(r.Context(), s.Store, ses.AccountID, c.ID, r.PathValue("receiver"), s.Auth.Now())
+	switch {
+	case errors.Is(err, receivers.ErrNotAdmin):
+		s.fail(w, r, http.StatusForbidden, "error.forbidden")
+	case errors.Is(err, receivers.ErrNone):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		p := ReceiversPage{Company: c, Cert: cert}
+		p.Form.Types = []string{"alert", "audit", "security"}
+		s.showReceivers(w, r, ses, p)
+	}
 }
 
 func (s *Server) removeReceiver(w http.ResponseWriter, r *http.Request, ses auth.Session) {

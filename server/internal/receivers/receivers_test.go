@@ -2,11 +2,21 @@ package receivers_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json/v2"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -283,5 +293,170 @@ func TestLimitSideBySide(t *testing.T) {
 	}
 	if ok != 2 {
 		t.Fatalf("%d of 3 added at once past 8, want 2", ok)
+	}
+}
+
+// syslogServer is a syslog receiver over TLS with a CA of its own, which wants a client certificate: it keeps the
+// messages of each connection, framed as RFC 5425 says.
+type syslogServer struct {
+	addr, ca string
+	mu       sync.Mutex
+	clients  *x509.CertPool
+	msgs     []string
+	certs    []*x509.Certificate // the client certificates seen
+}
+
+func newSyslogServer(t *testing.T) *syslogServer {
+	t.Helper()
+	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	caDER, _ := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	caCert, _ := x509.ParseCertificate(caDER)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "127.0.0.1"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
+	srv := &syslogServer{ca: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})), clients: x509.NewCertPool()}
+	cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		c := cfg.Clone()
+		c.GetConfigForClient = nil
+		srv.mu.Lock()
+		c.ClientCAs, c.ClientAuth = srv.clients, tls.RequireAndVerifyClientCert
+		srv.mu.Unlock()
+		return c, nil
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	srv.addr = ln.Addr().String()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				b, _ := io.ReadAll(conn)
+				srv.mu.Lock()
+				defer srv.mu.Unlock()
+				if tc, ok := conn.(*tls.Conn); ok && len(tc.ConnectionState().PeerCertificates) > 0 {
+					srv.certs = append(srv.certs, tc.ConnectionState().PeerCertificates[0])
+				}
+				for len(b) > 0 {
+					n, rest, ok := strings.Cut(string(b), " ")
+					l, err := strconv.Atoi(n)
+					if !ok || err != nil || l > len(rest) {
+						srv.msgs = append(srv.msgs, "BAD FRAME: "+string(b))
+						return
+					}
+					srv.msgs = append(srv.msgs, rest[:l])
+					b = []byte(rest[l:])
+				}
+			}()
+		}
+	}()
+	return srv
+}
+
+func (s *syslogServer) trust(certPEM string) {
+	b, _ := pem.Decode([]byte(certPEM))
+	c, _ := x509.ParseCertificate(b.Bytes)
+	s.mu.Lock()
+	s.clients.AddCert(c)
+	s.mu.Unlock()
+}
+
+func (s *syslogServer) got() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.msgs)
+}
+
+// A syslog receiver over TLS: checked against its own CA, with a client certificate the server made; each event a
+// framed RFC 5424 message with a CEF line; the certificate made anew in one click.
+func TestSyslog(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	srv := newSyslogServer(t)
+	for field, args := range map[string][3]string{"address": {"siem.example.com", "cef", ""}, "format": {srv.addr, "leef", ""},
+		"ca": {srv.addr, "cef", "-----BEGIN CERTIFICATE-----\nnope\n-----END CERTIFICATE-----"}} {
+		var bad *receivers.BadError
+		if _, _, err := receivers.AddSyslog(ctx, e.s, e.admin, e.acme, "SIEM", args[0], args[1], []string{"alert"}, args[2], true, now); !errors.As(err, &bad) ||
+			bad.Field != field {
+			t.Errorf("a bad %s: %v", field, err)
+		}
+	}
+	id, cert, err := receivers.AddSyslog(ctx, e.s, e.admin, e.acme, "SIEM", srv.addr, "cef", []string{"alert"}, srv.ca, true, now)
+	if err != nil || !strings.HasPrefix(cert, "-----BEGIN CERTIFICATE-----") {
+		t.Fatalf("added: %q %v", cert, err)
+	}
+	srv.trust(cert)
+	list, _ := receivers.List(ctx, e.s, e.admin, e.acme)
+	if len(list) != 1 || list[0].Kind != "syslog" || list[0].Format != "cef" || !list[0].HasCA || list[0].ClientCert != cert ||
+		list[0].ClientUntil == nil || list[0].ClientUntil.Sub(now) < 364*24*time.Hour {
+		t.Fatalf("the list: %+v", list)
+	}
+
+	sender := &receivers.Sender{Store: e.s, Dial: (&net.Dialer{}).DialContext, Host: "wm.example.com"}
+	e.event("alert", "started")
+	e.event("alert", "ended")
+	if err := sender.Send(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := func(n int) []string {
+		t.Helper()
+		for range 50 {
+			if m := srv.got(); len(m) >= n {
+				return m
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("got %v", srv.got())
+		return nil
+	}
+	msgs := waitFor(2)
+	if !strings.HasPrefix(msgs[0], "<132>1 ") || !strings.Contains(msgs[0], " wm.example.com wmanager - alert - CEF:0|wmanager|wmanager-server|1|alert.started|") ||
+		!strings.Contains(msgs[1], "|alert.ended|") || strings.Contains(strings.Join(msgs, ""), "BAD FRAME") {
+		t.Fatalf("the messages: %q", msgs)
+	}
+	if list, _ = receivers.List(ctx, e.s, e.admin, e.acme); list[0].Error != "" || list[0].SentAt == nil {
+		t.Fatalf("sent: %+v", list[0])
+	}
+
+	// A test; then a new certificate, which the receiver doesn't trust yet: refused
+	if err := sender.SendTest(ctx, e.admin, e.acme, id); err != nil {
+		t.Fatal(err)
+	}
+	if m := waitFor(3); !strings.Contains(m[2], "|test.test|") {
+		t.Fatalf("the test: %q", m[2])
+	}
+	if _, err := receivers.RenewCert(ctx, e.s, e.person, e.acme, id, now); !errors.Is(err, receivers.ErrNotAdmin) {
+		t.Fatalf("a person's renewal: %v", err)
+	}
+	cert2, err := receivers.RenewCert(ctx, e.s, e.admin, e.acme, id, now.Add(time.Hour))
+	if err != nil || cert2 == cert {
+		t.Fatalf("renewed: %v", err)
+	}
+	e.event("alert", "started")
+	if err := sender.Send(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = receivers.List(ctx, e.s, e.admin, e.acme); list[0].Error != "alerts.err.clientcert" {
+		t.Fatalf("a certificate the receiver doesn't trust: %+v", list[0])
+	}
+	// Removed: the audit log names its host
+	if err := receivers.Remove(ctx, e.s, e.admin, e.acme, id); err != nil {
+		t.Fatal(err)
+	}
+	recs, _, _ := audit.Read(ctx, e.s, store.System, audit.CompanyChain(e.acme))
+	if last := recs[len(recs)-1]; last.Entry.Action != "receiver.remove" || last.Entry.Details["host"] != srv.addr ||
+		last.Entry.Details["kind"] != "syslog" {
+		t.Fatalf("the audit log: %s", last.Raw)
 	}
 }

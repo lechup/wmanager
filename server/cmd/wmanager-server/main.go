@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -255,7 +256,8 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	go keeper.Loop(ctx, time.Hour, time.Now)
 	// The companies' events numbered as they come (v1.3, 21a), and sent to their receivers (21b)
 	go feed.Loop(ctx, s, 5*time.Second, log)
-	panel.Receivers = &receivers.Sender{Store: s, Client: safehttp.Guard(nil, cfg.PrivateTargets), Log: log}
+	panel.Receivers = &receivers.Sender{Store: s, Client: safehttp.Guard(nil, cfg.PrivateTargets),
+		Dial: safehttp.Dialer(cfg.PrivateTargets).DialContext, Host: hostOf(cfg.PublicURL), Log: log}
 	go panel.Receivers.Loop(ctx, 10*time.Second)
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
@@ -310,4 +312,13 @@ func healthcheck(getenv func(string) string) error {
 		return fmt.Errorf("healthz: %s", resp.Status)
 	}
 	return nil
+}
+
+// hostOf is the host of the server's address ("" for none), which a syslog receiver's messages name.
+func hostOf(public string) string {
+	u, err := url.Parse(public)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }

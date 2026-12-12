@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -44,9 +45,13 @@ const MaxEvents = 100
 // Types are the events' types a receiver picks from, in the panel's order.
 var Types = []string{feed.Alert, feed.Audit, feed.Security, feed.Computer, feed.Run, feed.Report, feed.Company}
 
-// Receiver is a company's receiver as the panel shows it (never its secret).
+// Receiver is a company's receiver as the panel shows it (never its secret, nor its client certificate's key).
 type Receiver struct {
 	ID, Kind, Name, URL string
+	Format              string // a syslog receiver's: "json" or "cef"
+	HasCA               bool   // a syslog receiver checked against its own CA
+	ClientCert          string // PEM: the client certificate a syslog receiver is shown ("": none)
+	ClientUntil         *time.Time
 	Types               []string
 	Seq                 int64
 	SentAt              *time.Time
@@ -158,14 +163,16 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]R
 		if err := admin(ctx, tx, accountID, companyID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, kind, name, url, types, seq, sent_at, error, error_at, added_at FROM receivers
+		rows, err := tx.Query(ctx, `SELECT id, kind, name, url, format, ca <> '', client_cert, client_until, types, seq, sent_at,
+		                                   error, error_at, added_at FROM receivers
 		                            WHERE company_id = $1 ORDER BY lower(name), id`, companyID)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Receiver, error) {
 			var v Receiver
-			return v, r.Scan(&v.ID, &v.Kind, &v.Name, &v.URL, &v.Types, &v.Seq, &v.SentAt, &v.Error, &v.ErrorAt, &v.AddedAt)
+			return v, r.Scan(&v.ID, &v.Kind, &v.Name, &v.URL, &v.Format, &v.HasCA, &v.ClientCert, &v.ClientUntil, &v.Types, &v.Seq,
+				&v.SentAt, &v.Error, &v.ErrorAt, &v.AddedAt)
 		})
 		return err
 	})
@@ -185,6 +192,9 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string
 			return ErrNone
 		} else if err != nil {
 			return err
+		}
+		if kind == "syslog" {
+			address = "tls://" + address // as it was added (AddSyslog)
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "receiver.remove",
 			details(id, kind, name, address, nil))
@@ -224,8 +234,12 @@ type Event struct {
 type Sender struct {
 	Store  *store.Store
 	Client *http.Client // the webhooks' (safehttp.Guard, as the alerts')
-	Log    *slog.Logger
-	Now    func() time.Time
+	// Dial dials a syslog receiver (safehttp.Dialer: public addresses only, unless the server allows private ones)
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// Host is the server's host, which a syslog message names (HOSTNAME, CEF's dvchost); "" none
+	Host string
+	Log  *slog.Logger
+	Now  func() time.Time
 
 	mu     sync.Mutex
 	tested map[string]time.Time // each receiver's last test, within alerts.TestEvery
@@ -240,6 +254,7 @@ func (s *Sender) now() time.Time {
 
 type target struct {
 	id, company, name, url, secret, err string
+	kind, format, ca, cert, key         string
 	types                               []string
 	seq                                 int64
 	errorAt                             *time.Time
@@ -262,14 +277,16 @@ const MaxBody = 1 << 20
 func (s *Sender) Send(ctx context.Context) error {
 	var targets []target
 	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.error_at, r.types, r.seq
+		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.error_at, r.types, r.seq,
+		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key
 		                            FROM receivers r JOIN companies c ON c.id = r.company_id ORDER BY r.company_id, r.added_at, r.id`)
 		if err != nil {
 			return err
 		}
 		targets, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
 			var t target
-			err := r.Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.err, &t.errorAt, &t.types, &t.seq)
+			err := r.Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.err, &t.errorAt, &t.types, &t.seq, &t.kind, &t.format,
+				&t.ca, &t.cert, &t.key)
 			return t, err
 		})
 		return err
@@ -339,7 +356,7 @@ func (s *Sender) sendTo(ctx context.Context, t target) error {
 	}
 	why := ""
 	if len(out) > 0 {
-		if err := s.post(ctx, t, out, false); err != nil {
+		if err := s.deliver(ctx, t, out, false); err != nil {
 			why, last = alerts.ErrorKey(err), t.seq
 			if s.Log != nil {
 				s.Log.Warn("events couldn't be sent to a receiver", "company", t.company, "receiver", t.id, "err", err)
@@ -412,8 +429,10 @@ func (s *Sender) SendTest(ctx context.Context, accountID, companyID, id string) 
 		if err := admin(ctx, tx, accountID, companyID); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret FROM receivers r JOIN companies c ON c.id = r.company_id
-		                         WHERE r.company_id = $1 AND r.id::text = $2`, companyID, id).Scan(&t.id, &t.company, &t.name, &t.url, &t.secret)
+		err := tx.QueryRow(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.kind, r.format, r.ca, r.client_cert, r.client_key
+		                         FROM receivers r JOIN companies c ON c.id = r.company_id
+		                         WHERE r.company_id = $1 AND r.id::text = $2`, companyID, id).
+			Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.kind, &t.format, &t.ca, &t.cert, &t.key)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
 		}
@@ -433,7 +452,7 @@ func (s *Sender) SendTest(ctx context.Context, accountID, companyID, id string) 
 	}
 	s.tested[id] = now
 	s.mu.Unlock()
-	return s.post(ctx, t, []Event{{At: now.UTC(), Type: "test", Kind: "test", Data: jsontext.Value(`{}`)}}, true)
+	return s.deliver(ctx, t, []Event{{At: now.UTC(), Type: "test", Kind: "test", Data: jsontext.Value(`{}`)}}, true)
 }
 
 // Loop sends every while, until the context ends.

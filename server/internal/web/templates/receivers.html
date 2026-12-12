@@ -4,18 +4,23 @@
 <p><a href="/c/{{$id}}">{{.Company.Name}}</a></p>
 <h1>{{t "receivers.title"}}</h1>
 <p class="muted">{{t "receivers.intro" .Max}}</p>
+<p class="muted">{{t "receivers.syslogintro"}}</p>
 {{if .Secret}}<div class="ok" role="status"><p>{{t "receivers.secret"}}</p><p><code class="secret">{{.Secret}}</code></p></div>{{end}}
+{{if .Cert}}<div class="ok" role="status"><p>{{t "receivers.certmade"}}</p><pre>{{.Cert}}</pre></div>{{end}}
 {{if .Tested}}<p class="ok" role="status">{{t "receivers.tested"}}</p>{{end}}
 {{with .TestError}}<p class="error" role="alert">{{t "receivers.testfailed"}} {{tm .}}</p>{{end}}
 {{with .Error}}<p class="error" role="alert">{{t .}}</p>{{end}}
 {{if .Receivers}}<table>
   <thead><tr><th>{{t "receivers.name"}}</th><th>{{t "receivers.url"}}</th><th>{{t "receivers.types"}}</th><th>{{t "receivers.last"}}</th><th></th></tr></thead>
   <tbody>{{range .Receivers}}<tr>
-    <td>{{.Name}}<br><span class="muted">{{t (print "receivers.kind." .Kind)}}, {{time .AddedAt}}</span></td>
-    <td><code>{{.URL}}</code></td>
+    <td>{{.Name}}<br><span class="muted">{{t (print "receivers.kind." .Kind)}}{{if eq .Kind "syslog"}} {{.Format}}{{end}}, {{time .AddedAt}}</span></td>
+    <td><code>{{.URL}}</code>{{if eq .Kind "syslog"}}<br><span class="muted">{{if .HasCA}}{{t "receivers.ownca"}}{{else}}{{t "receivers.systemca"}}{{end}}</span>
+    {{with .ClientUntil}}<br><span class="{{if .Before $.Data.WarnFrom}}error{{else}}muted{{end}}">{{t "receivers.certuntil" (timep .)}}</span>{{end}}
+    {{if .ClientCert}}<details><summary>{{t "receivers.showcert"}}</summary><pre>{{.ClientCert}}</pre></details>{{end}}{{end}}</td>
     <td>{{range $i, $t := .Types}}{{if $i}}, {{end}}{{t (print "receivers.type." $t)}}{{end}}</td>
     <td>{{t "receivers.seq" .Seq}}{{with .SentAt}}, {{timep .}}{{end}}{{if .Error}}<br><span class="error">{{tm .Error}}{{with .ErrorAt}} ({{timep .}}){{end}}</span>{{end}}</td>
     <td><form method="post" action="/c/{{$id}}/receivers/{{.ID}}/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.test"}}</button></form>
+    {{if .ClientCert}}<form method="post" action="/c/{{$id}}/receivers/{{.ID}}/cert"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.newcert"}}</button></form>{{end}}
     <form method="post" action="/c/{{$id}}/receivers/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "receivers.remove"}}</button></form></td>
   </tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "receivers.none"}}</p>{{end}}
@@ -28,8 +33,16 @@
 {{$f := .Form}}
 <form method="post" action="/c/{{$id}}/receivers" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>{{t "receivers.name"}} <input name="name" maxlength="100" value="{{$f.Name}}" required></label>
-<label>{{t "receivers.url"}} <input type="url" name="url" maxlength="500" placeholder="https://" value="{{$f.URL}}" required></label>
+<fieldset><legend>{{t "receivers.kind"}}</legend>
+<label class="check"><input type="radio" name="kind" value="webhook"{{if eq $f.Kind "webhook"}} checked{{end}}> {{t "receivers.kind.webhook"}}</label>
+<label>{{t "receivers.url"}} <input type="url" name="url" maxlength="500" placeholder="https://" value="{{$f.URL}}"></label>
 <p class="muted">{{t "receivers.urlhelp"}}</p>
+<label class="check"><input type="radio" name="kind" value="syslog"{{if eq $f.Kind "syslog"}} checked{{end}}> {{t "receivers.kind.syslog"}}</label>
+<label>{{t "receivers.address"}} <input name="address" maxlength="300" placeholder="siem.example.com:6514" value="{{$f.Address}}"></label>
+<label>{{t "receivers.format"}} <select name="format">{{range .Formats}}<option value="{{.}}"{{if eq . $f.Format}} selected{{end}}>{{t (print "receivers.format." .)}}</option>{{end}}</select></label>
+<label>{{t "receivers.ca"}} <textarea name="ca" rows="3" placeholder="-----BEGIN CERTIFICATE-----">{{$f.CA}}</textarea></label>
+<label class="check"><input type="checkbox" name="cert" value="1"{{if $f.Cert}} checked{{end}}> {{t "receivers.wantcert"}}</label>
+</fieldset>
 <fieldset><legend>{{t "receivers.types"}}</legend>
 {{range .Types}}<label class="check"><input type="checkbox" name="types" value="{{.}}"{{if has $f.Types .}} checked{{end}}> {{t (print "receivers.typehelp." .)}}</label>{{end}}
 </fieldset>

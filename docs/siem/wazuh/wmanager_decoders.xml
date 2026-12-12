@@ -1,0 +1,134 @@
+<!--
+  wmanager's events for Wazuh (docs/siem.md): a syslog receiver's messages, the event's JSON or a CEF line, as the
+  manager gets them from rsyslog in front of it (Wazuh takes no syslog over TLS itself) or from a file rsyslog writes.
+  Put this file in /var/ossec/etc/decoders/ and wmanager_rules.xml in /var/ossec/etc/rules/, then restart the manager.
+  Checked with wazuh-logtest 4.9.2 (docs/trials.md, trial 35).
+-->
+
+<!-- The message's start: "wmanager" (APP-NAME), in RFC 5424 "- <type> -" after it, then the JSON or the CEF line -->
+<decoder name="wmanager">
+  <prematch type="pcre2">(?:^|\s)wmanager(?::|\s-\s\S+\s-)?\s(?=CEF:0\|wmanager\||\{)</prematch>
+</decoder>
+
+<!-- JSON: every field of the event (type, kind, seq, at, company.id, company.name, data.*) -->
+<decoder name="wmanager-json">
+  <parent>wmanager</parent>
+  <prematch type="pcre2" offset="after_parent">^\{</prematch>
+  <plugin_decoder offset="after_parent">JSON_Decoder</plugin_decoder>
+</decoder>
+
+<!-- CEF: the header (class is <type>.<kind>), then each extension of CEF's dictionary that wmanager writes; a value
+     keeps CEF's escapes (\= \\ \n) -->
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2" offset="after_parent">^CEF:0\|wmanager\|wmanager-server\|([^|]*)\|((?:[^|\\]|\\.)*)\|((?:[^|\\]|\\.)*)\|(\d+)\|</regex>
+  <order>cef_version, class, cef_name, severity</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?rt=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>rt</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cat=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>cat</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?act=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>act</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?externalId=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>external_id</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?dvchost=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>dvchost</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?dhost=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>dhost</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?suser=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>suser</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?outcome=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>outcome</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?start=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>start</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?end=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>end</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?msg=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>msg</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cs1=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>company_id</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cs2=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>company_name</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cs3=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>cs3</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cs4=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>cs4</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cs5=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>cs5</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cn1=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>cn1</order>
+</decoder>
+
+<decoder name="wmanager-cef">
+  <parent>wmanager</parent>
+  <regex type="pcre2">\|\d+\|(?:.*?\s)?cn2=((?:[^\\=]|\\.)*?)(?=\s[A-Za-z0-9]+=|$)</regex>
+  <order>cn2</order>
+</decoder>
