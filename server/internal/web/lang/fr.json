@@ -709,7 +709,7 @@
  "health.wearmore": "Autres disques usés : %[2]s",
  "health.certificatemore": "Autres certificats qui expirent ou ont expiré : %[2]s",
  "events.title": "Événements de sécurité",
- "events.intro": "Ce que les ordinateurs ont journalisé de leur sécurité : changements des Administrateurs locaux, échecs de connexion, journaux d'événements effacés, nouveaux services, lecteurs USB, détections de Defender. Les plus récents d'abord, selon l'heure des ordinateurs eux-mêmes ; conservés pendant la durée de l'entreprise (Conservation des données), même après le retrait d'un ordinateur (un administrateur voit ceux-là).",
+ "events.intro": "Ce que les ordinateurs ont journalisé de leur sécurité : changements des Administrateurs locaux, échecs de connexion, journaux d'événements effacés, nouveaux services, lecteurs USB, détections de Defender, instructions signées refusées par l'agent. Les plus récents d'abord, selon l'heure des ordinateurs eux-mêmes ; conservés pendant la durée de l'entreprise (Conservation des données), même après le retrait d'un ordinateur (un administrateur voit ceux-là).",
  "events.when": "Quand",
  "events.kind": "Type",
  "events.kind.admins": "Administrateurs locaux",
@@ -1352,5 +1352,16 @@
  "events.action.10": "bloqué",
  "alerts.threat": "Defender a trouvé %[1]s : %[2]s",
  "alerts.threat.dropped": "Détections de Defender non gardées : %[1]s (au-delà de la limite d'événements par heure de l'ordinateur, ou illisibles)",
- "alerts.k.threat": "Une détection de Defender (une menace trouvée)"
+ "alerts.k.threat": "Une détection de Defender (une menace trouvée)",
+ "events.kind.refused": "Signature refusée",
+ "events.refused": "L'agent a refusé %[1]s : %[2]s (clé %[3]s)",
+ "events.refusedwhat.admins": "une liste d'administrateurs",
+ "events.refusedwhat.state": "un état",
+ "events.refusedwhat.mark": "une marque d'ordinateur perdu",
+ "events.refusedwhat.job": "une tâche",
+ "events.refusedwhat.stop": "un arrêt de tâche",
+ "alerts.refused": "L'agent a refusé %[1]s : %[2]s",
+ "alerts.refused.dropped": "Refus d'instructions signées non gardés : %[1]s (au-delà de la limite d'événements par heure de l'ordinateur, ou trop en attente sur l'ordinateur ; tâches refusées comptées aussi)",
+ "alerts.k.refused": "Une instruction signée refusée par l'agent (un état, une liste d'administrateurs, un arrêt, une marque d'ordinateur perdu ; une tâche refusée a sa propre alerte)",
+ "events.refusedwhat.statement": "une instruction qui n'est pas une tâche"
 }

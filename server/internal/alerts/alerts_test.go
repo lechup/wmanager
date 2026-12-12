@@ -697,6 +697,17 @@ func TestEventAlerts(t *testing.T) {
 		t.Fatalf("no action: %q", got)
 	}
 
+	// The agent's refusals (v1.3): a state's alerts; a job's doesn't, as it has its own alert
+	event(pcA, "refused", "wmanager", 1, now, t1.Add(4*time.Minute), `{"what":"state","why":"a signature that doesn't verify","statement":"ab","signer":"k"}`)
+	stateSeq := record
+	event(pcA, "refused", "wmanager", 1, now, t1.Add(4*time.Minute), `{"what":"job","why":"the job doesn't name this computer","statement":"cd","signer":"k"}`)
+	evaluate(t1.Add(5 * time.Minute))
+	want = append(want, fmt.Sprintf("refused %d state|a signature that doesn't verify", stateSeq))
+	slices.Sort(want)
+	if got := list(); !slices.Equal(got, want) {
+		t.Fatalf("refusals: %q", got)
+	}
+
 	// A new service, a USB drive and a new program, turned on: those taken within the day alert too
 	set := alerts.Defaults()
 	set.Kinds = append(set.Kinds, alerts.Service, alerts.USB, alerts.Program)

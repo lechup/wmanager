@@ -709,7 +709,7 @@
  "health.wearmore": "Altri dischi usurati: %[2]s",
  "health.certificatemore": "Altri certificati in scadenza o scaduti: %[2]s",
  "events.title": "Eventi di sicurezza",
- "events.intro": "Ciò che i computer hanno registrato sulla loro sicurezza: modifiche degli Amministratori locali, accessi non riusciti, registri eventi cancellati, nuovi servizi, unità USB, rilevamenti di Defender. I più recenti prima, secondo l'ora dei computer stessi; conservati per il periodo dell'azienda (Conservazione dei dati), anche dopo la rimozione di un computer (quelli li vede un amministratore).",
+ "events.intro": "Ciò che i computer hanno registrato sulla loro sicurezza: modifiche degli Amministratori locali, accessi non riusciti, registri eventi cancellati, nuovi servizi, unità USB, rilevamenti di Defender, istruzioni firmate rifiutate dall'agente. I più recenti prima, secondo l'ora dei computer stessi; conservati per il periodo dell'azienda (Conservazione dei dati), anche dopo la rimozione di un computer (quelli li vede un amministratore).",
  "events.when": "Quando",
  "events.kind": "Tipo",
  "events.kind.admins": "Amministratori locali",
@@ -1352,5 +1352,16 @@
  "events.action.10": "bloccato",
  "alerts.threat": "Defender ha trovato %[1]s: %[2]s",
  "alerts.threat.dropped": "Rilevamenti di Defender non conservati: %[1]s (oltre il limite di eventi orari del computer, o illeggibili)",
- "alerts.k.threat": "Un rilevamento di Defender (una minaccia trovata)"
+ "alerts.k.threat": "Un rilevamento di Defender (una minaccia trovata)",
+ "events.kind.refused": "Firma rifiutata",
+ "events.refused": "L'agente ha rifiutato %[1]s: %[2]s (chiave %[3]s)",
+ "events.refusedwhat.admins": "un elenco di amministratori",
+ "events.refusedwhat.state": "uno stato",
+ "events.refusedwhat.mark": "un contrassegno di computer smarrito",
+ "events.refusedwhat.job": "un'attività",
+ "events.refusedwhat.stop": "un arresto di attività",
+ "alerts.refused": "L'agente ha rifiutato %[1]s: %[2]s",
+ "alerts.refused.dropped": "Rifiuti di istruzioni firmate non conservati: %[1]s (oltre il limite di eventi orari del computer, o troppi in attesa sul computer; contate anche le attività rifiutate)",
+ "alerts.k.refused": "Un'istruzione firmata rifiutata dall'agente (uno stato, un elenco di amministratori, un arresto, un contrassegno di computer smarrito; un'attività rifiutata ha il suo avviso)",
+ "events.refusedwhat.statement": "un'istruzione che non è un'attività"
 }

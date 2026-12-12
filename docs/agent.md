@@ -665,14 +665,26 @@ POST /api/agent/v1/events   {"send": "<32 hex>", "events": [{"kind": "signin_fai
 ```
 
 v1.2, requirement 29 ([Security events](v1.2.md#29-security-events)). The computer gives what it read from
-Windows' event logs, of six kinds, each from its own logs with its own ids and with its own fields only
+Windows' event logs, of six kinds, and its own refusals (a seventh), each from its own logs with its own ids and with
+its own fields only
 (`agentproto.EventSources`, `EventFields`): `admins` (Security 4732, 4733 of the local Administrators: action,
 member, member_sid, by), `signin_failed` (Security 4625: account, logon_type, status, sub_status, address, process),
 `service` (System 7045: name, program, account), `usb` (Partition/Diagnostic 1006: maker, model, serial, size,
 device), `log_cleared` (Security 1102 for the Security log, System 104 for another, the event log service's: log,
 by; decided 2026-12-07) and `threat` (v1.3: Defender's 1116, a threat found, and 1117, an action taken, in
 `Microsoft-Windows-Windows Defender/Operational`: threat, threat_id, severity, category, source, process, user, path,
-action, status, detection, error; its ids, not Windows' names in its language, which the panel gives in its own). Each event names its log and record: one given again is kept once; its time is within the
+action, status, detection, error; its ids, not Windows' names in its language, which the panel gives in its own); and
+`refused` (v1.3: the agent's own, in its log `wmanager`, id 1: what, why, statement, signer), each signed statement it
+refused: an admin list, a state, a lost computer's mark, a job or a job's stop whose signature doesn't verify, whose key
+isn't in the admin list or hasn't the right, that is older than the one held or isn't for this computer; a statement
+handed as a job that isn't one is `statement`. Not a refusal: a job past its expiry, which is normal; the statement
+held offered again; and a job or a stop taken before (ran, running, or its stop kept), checked again since its signer
+left or replaced a key (an agent started anew is handed the last days' stops again), or a job checked again when its
+turn comes. The agent keeps them in `refused.json` (at most 100 waiting, the rest counted dropped; each statement once,
+by its SHA-256, the last 500 remembered: the server offers a refused state again at each poll), each numbered at least
+from its time in microseconds (a removed file, or an older one put back, gives no record the server has), and gives
+them first with the next send of the events read, also when Windows' logs can't be read; forgotten once the server
+took it, and one whose time is now far off the clock counted dropped. Each event names its log and record: one given again is kept once; its time is within the
 last year and not more than 10 minutes ahead. A send has an id of its own (the same when it is given again, its answer lost: it counts
 nothing twice), at most 500 events, each field one line of at most 256 characters; one event not in form refuses the
 whole send (400; no field's value said back). The server keeps at most 600 a computer's in an hour, counting the rest

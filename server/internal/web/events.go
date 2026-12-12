@@ -30,7 +30,7 @@ const (
 
 // EventKinds are the kinds of security events in the panel's order.
 var EventKinds = []string{agentproto.EventAdmins, agentproto.EventSignInFailed, agentproto.EventLogCleared, agentproto.EventThreat,
-	agentproto.EventService, agentproto.EventUSB}
+	agentproto.EventRefused, agentproto.EventService, agentproto.EventUSB}
 
 // EventsPage is the company's list of security events.
 type EventsPage struct {
@@ -192,6 +192,8 @@ func EventText(lang string, e events.Stored) string {
 		return translate(lang, "events.signin", f["account"], how, f["address"], why)
 	case agentproto.EventLogCleared:
 		return translate(lang, "events.log_cleared", f["log"], f["by"])
+	case agentproto.EventRefused:
+		return translate(lang, "events.refused", refusedWhat(lang, f["what"]), orAsk(f["why"]), orAsk(f["signer"]))
 	case agentproto.EventThreat:
 		// Defender's ids named in the panel's language (its own names are Windows'): an id not known as it is
 		named := func(what, id string) string {
@@ -240,6 +242,14 @@ func DefenderPath(p string) string {
 		out = append(out, r)
 	}
 	return orAsk(strings.Join(out, "; "))
+}
+
+// refusedWhat is what the agent refused (its "what"), in words: a kind not known as it is.
+func refusedWhat(lang, what string) string {
+	if s := translate(lang, "events.refusedwhat."+what); !strings.HasPrefix(s, "events.") {
+		return s
+	}
+	return orAsk(what)
 }
 
 // orAsk is a field of the computer's words, "?" when it is empty.

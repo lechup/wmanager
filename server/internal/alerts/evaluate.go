@@ -482,7 +482,7 @@ func Loop(ctx context.Context, s *store.Store, every time.Duration, now func() t
 }
 
 // pointKinds are the kinds of alerts that end as they start: a run, an event.
-var pointKinds = []string{Job, Action, Admins, SignIns, LogCleared, Threat, Service, USB, Program}
+var pointKinds = []string{Job, Action, Admins, SignIns, LogCleared, Threat, Refused, Service, USB, Program}
 
 // eventAlerts adds the alerts of the security events the server took since from (v1.2, requirement 29), of the
 // kinds on, each once, of the computers still there: one for each change of the local Administrators, log cleared,
@@ -544,10 +544,18 @@ func eventAlerts(ctx context.Context, tx pgx.Tx, set Settings, companyID string,
 	                                 ORDER BY e.computer_id, subject, e.at`); err != nil {
 		return err
 	}
-	// A change of the local Administrators, a log cleared or a detection that wasn't kept: over a computer's limit an
-	// hour (a flood of failed sign-ins before it, an attacker's way to hide one) or unreadable: an alert of its kind for
-	// each hour with some (the hours the server counted them since from), how many
-	for _, kind := range []string{Admins, LogCleared, Threat} {
+	// A signed statement the agent refused (v1.3), of what has no run of its own (decided 2026-12-12: a refused job
+	// keeps its own alert): its detail what and why
+	if err := insert(Refused, false, `SELECT e.computer_id, e.seq::text AS subject, `+field("what")+tab+field("why")+` AS detail, e.at,
+	                                         e.received_at AS taken
+	                                  FROM security_events e WHERE e.company_id = $1 AND e.kind = 'refused' AND e.received_at >= $2
+	                                    AND e.fields->>'what' IN ('admins', 'state', 'mark', 'stop', 'statement')`); err != nil {
+		return err
+	}
+	// A change of the local Administrators, a log cleared, a detection or a refusal that wasn't kept: over a computer's
+	// limit an hour (a flood of failed sign-ins before it, an attacker's way to hide one) or unreadable: an alert of its
+	// kind for each hour with some (the hours the server counted them since from), how many
+	for _, kind := range []string{Admins, LogCleared, Threat, Refused} {
 		if err := insert(kind, true, `SELECT d.computer_id, 'dropped:' || to_char(d.hour AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24') AS subject,
 		                              d.count::text AS detail, d.hour AS at, d.hour AS taken
 		                              FROM security_event_drops d WHERE d.company_id = $1 AND d.kind = $4 AND d.hour >= date_trunc('hour', $2::timestamptz)`,

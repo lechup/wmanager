@@ -55,12 +55,15 @@ type eventsKept struct {
 // eventsPending is a send the server didn't answer, given again as it was (its id, events, counts, stretches), and
 // the bookmarks and epochs it moves to once the server takes it.
 type eventsPending struct {
-	Send      string                     `json:"send"`
-	Events    []agentproto.SecurityEvent `json:"events,omitzero"`
-	Dropped   map[string]int             `json:"dropped,omitzero"`
-	Lost      []agentproto.LostEvents    `json:"lost,omitzero"`
-	Bookmarks map[string]int64           `json:"bookmarks"`
-	Epochs    map[string]int64           `json:"epochs,omitzero"`
+	Send string `json:"send"`
+	// Refused is the last of the agent's refusals in it (RefusedFile's record), RefusedDropped those it counts dropped
+	Refused        int64                      `json:"refused,omitzero"`
+	RefusedDropped int                        `json:"refused_dropped,omitzero"`
+	Events         []agentproto.SecurityEvent `json:"events,omitzero"`
+	Dropped        map[string]int             `json:"dropped,omitzero"`
+	Lost           []agentproto.LostEvents    `json:"lost,omitzero"`
+	Bookmarks      map[string]int64           `json:"bookmarks"`
+	Epochs         map[string]int64           `json:"epochs,omitzero"`
 }
 
 // shipEvents gives the server the send pending, else reads the security events after the bookmarks and gives them,
@@ -115,6 +118,7 @@ func (a *Agent) shipEvents(ctx context.Context) {
 	}
 	kept.Sent += len(p.Events)
 	kept.Bookmarks, kept.Epochs, kept.Pending = p.Bookmarks, p.Epochs, nil
+	a.refusedGiven(p.Refused, p.RefusedDropped)
 	if err := write(a.Dir, EventsFile, &kept); err != nil {
 		a.Log.Warn("couldn't keep the security events' bookmarks", "err", err)
 	}
@@ -127,12 +131,16 @@ func (a *Agent) shipEvents(ctx context.Context) {
 // moved), false when the read failed. A log numbered anew since starts an epoch of its own, its stretch lost said from
 // its bookmark to the old epoch's end (agentproto.LostEvents.Renumbered); an event left out (its form, the hour's limit, one that couldn't be read) is counted by kind.
 func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time) (*eventsPending, bool) {
+	refused, rdropped := a.refusedToGive(agentproto.MaxEventsBatch / 5) // the agent's own refusals, first
 	rctx, cancel := context.WithTimeout(ctx, EventsReadFor)
-	got, err := a.ReadEvents(rctx, kept.Bookmarks, agentproto.MaxEventsBatch)
+	got, err := a.ReadEvents(rctx, kept.Bookmarks, agentproto.MaxEventsBatch-len(refused))
 	cancel()
 	if err != nil {
 		a.Log.Warn("couldn't read the security events", "err", err)
-		return nil, false
+		if len(refused) == 0 && rdropped == 0 {
+			return nil, false
+		}
+		got = EventsRead{Bookmarks: maps.Clone(kept.Bookmarks)} // the agent's own refusals go all the same
 	}
 	b := make([]byte, 16)
 	rand.Read(b)
@@ -153,6 +161,22 @@ func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time)
 		if _, ok := agentproto.EventFields[k]; ok && n > 0 {
 			p.Dropped[k] += n
 		}
+	}
+	if rdropped > 0 {
+		p.Dropped[agentproto.EventRefused] += rdropped
+		p.RefusedDropped = rdropped
+	}
+	for _, e := range refused {
+		if kept.Sent+len(p.Events) >= agentproto.MaxEventsHour {
+			break // the hour's: the rest wait for the next
+		}
+		if err := agentproto.CheckEvent(e, now); err != nil { // its time far off the clock now, say: counted, forgotten
+			a.Log.Warn("a refusal left out", "record", e.Record, "err", err)
+			p.Dropped[agentproto.EventRefused]++
+		} else {
+			p.Events = append(p.Events, e)
+		}
+		p.Refused = e.Record
 	}
 	for _, e := range got.Events {
 		e = cleanEvent(e)

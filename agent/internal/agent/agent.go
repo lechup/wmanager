@@ -165,7 +165,8 @@ type Agent struct {
 	// ReadEvents reads the security events after the bookmarks, at most max (winagent; v1.2, requirement 29); nil
 	// reads none, and none are given
 	ReadEvents func(ctx context.Context, bookmarks map[string]int64, max int) (EventsRead, error)
-	eventsAt   time.Time // when the logs were last read
+	eventsAt   time.Time  // when the logs were last read
+	refusedMu  sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
@@ -366,6 +367,7 @@ func (a *Agent) take(n *client.News) (bool, error) {
 	for _, s := range n.Lists {
 		if err := chain.Extend(s); err != nil {
 			refused = append(refused, fmt.Errorf("admin list %d: %w", len(chain.Signed)+1, err))
+			a.noteRefused(RefusedAdmins, s, fmt.Sprintf("admin list %d: %v", len(chain.Signed)+1, err))
 			break // the lists after it can't extend the chain either
 		}
 		changed = true
@@ -375,6 +377,9 @@ func (a *Agent) take(n *client.News) (bool, error) {
 		st, err := a.checkState(chain, *n.State, verify.Position{Admins: held.Admins, Serial: held.Serial})
 		if err != nil {
 			refused = append(refused, fmt.Errorf("state: %w", err))
+			if a.Held.State == nil || statementHash(*n.State) != statementHash(*a.Held.State) { // not the one held, again
+				a.noteRefused(RefusedState, *n.State, err.Error())
+			}
 		} else {
 			s := *n.State
 			held.State, held.Admins, held.Serial = &s, st.Admins, st.Serial
@@ -402,6 +407,9 @@ func (a *Agent) take(n *client.News) (bool, error) {
 			return changed, err
 		} else if err != nil {
 			refused = append(refused, fmt.Errorf("mark: %w", err))
+			if a.mark == nil || statementHash(*n.Mark) != statementHash(*a.mark) { // not the one held, again
+				a.noteRefused(RefusedMark, *n.Mark, err.Error())
+			}
 		} else {
 			changed = true
 		}

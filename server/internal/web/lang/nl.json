@@ -709,7 +709,7 @@
  "health.wearmore": "Meer versleten schijven: %[2]s",
  "health.certificatemore": "Meer certificaten die bijna verlopen of verlopen zijn: %[2]s",
  "events.title": "Beveiligingsgebeurtenissen",
- "events.intro": "Wat de computers over hun beveiliging hebben vastgelegd: wijzigingen van de lokale Administrators, mislukte aanmeldingen, gewiste gebeurtenislogboeken, nieuwe services, USB-stations, Defender-detecties. De nieuwste eerst, volgens de tijd van de computers zelf; bewaard voor de periode van het bedrijf (Bewaring), ook na het verwijderen van een computer (die ziet een beheerder).",
+ "events.intro": "Wat de computers over hun beveiliging hebben vastgelegd: wijzigingen van de lokale Administrators, mislukte aanmeldingen, gewiste gebeurtenislogboeken, nieuwe services, USB-stations, Defender-detecties, door de agent geweigerde ondertekende opdrachten. De nieuwste eerst, volgens de tijd van de computers zelf; bewaard voor de periode van het bedrijf (Bewaring), ook na het verwijderen van een computer (die ziet een beheerder).",
  "events.when": "Wanneer",
  "events.kind": "Soort",
  "events.kind.admins": "Lokale Administrators",
@@ -1352,5 +1352,16 @@
  "events.action.10": "geblokkeerd",
  "alerts.threat": "Defender vond %[1]s: %[2]s",
  "alerts.threat.dropped": "Niet bewaarde Defender-detecties: %[1]s (boven de limiet van gebeurtenissen per uur van de computer, of onleesbaar)",
- "alerts.k.threat": "Een Defender-detectie (een gevonden bedreiging)"
+ "alerts.k.threat": "Een Defender-detectie (een gevonden bedreiging)",
+ "events.kind.refused": "Geweigerde handtekening",
+ "events.refused": "De agent weigerde %[1]s: %[2]s (sleutel %[3]s)",
+ "events.refusedwhat.admins": "een beheerderslijst",
+ "events.refusedwhat.state": "een toestand",
+ "events.refusedwhat.mark": "een markering als verloren",
+ "events.refusedwhat.job": "een taak",
+ "events.refusedwhat.stop": "een taakstop",
+ "alerts.refused": "De agent weigerde %[1]s: %[2]s",
+ "alerts.refused.dropped": "Niet bewaarde weigeringen van ondertekende opdrachten: %[1]s (boven de limiet van gebeurtenissen per uur van de computer, of te veel wachtend op de computer; geweigerde taken meegeteld)",
+ "alerts.k.refused": "Een ondertekende opdracht die de agent weigerde (een toestand, een beheerderslijst, een stop, een markering als verloren; een geweigerde taak heeft een eigen waarschuwing)",
+ "events.refusedwhat.statement": "een opdracht die geen taak is"
 }

@@ -21,7 +21,11 @@ const (
 	EventUSB          = "usb"           // Microsoft-Windows-Partition/Diagnostic 1006 of the bus USB
 	EventLogCleared   = "log_cleared"   // Security 1102 (the Security log), System 104 (another), the event log service's
 	EventThreat       = "threat"        // Defender's 1116 (a threat found) and 1117 (an action taken), v1.3 (trial 31)
+	EventRefused      = "refused"       // the agent's own: a signed statement it refused (v1.3), in AgentLog
 )
+
+// AgentLog is the agent's own log of its refusals (EventRefused): its records numbered by the agent, its one id 1.
+const AgentLog = "wmanager"
 
 // DefenderLog is Defender's log, of its detections (EventThreat).
 const DefenderLog = "Microsoft-Windows-Windows Defender/Operational"
@@ -43,6 +47,9 @@ var EventFields = map[string][]string{
 	// Defender's ids (its names are Windows' language: the server names them); process, user (who ran it), path
 	// (file:_C:\...); detection: the id 1116 and its 1117 share; error: the action's (0x00000000)
 	EventThreat: {"threat", "threat_id", "severity", "category", "source", "process", "user", "path", "action", "status", "detection", "error"},
+	// what: admins (a list), state, mark (a lost computer's), job, stop; why: the agent's reason; statement: its
+	// SHA-256; signer: its key's id
+	EventRefused: {"what", "why", "statement", "signer"},
 }
 
 // EventSource is a log and the ids of a kind's events there.
@@ -59,6 +66,7 @@ var EventSources = map[string][]EventSource{
 	EventUSB:          {{"Microsoft-Windows-Partition/Diagnostic", []int{1006}}},
 	EventLogCleared:   {{"Security", []int{1102}}, {"System", []int{104}}},
 	EventThreat:       {{DefenderLog, []int{1116, 1117}}},
+	EventRefused:      {{AgentLog, []int{1}}},
 }
 
 // SecurityEvent is a security event as a computer gives it: its kind, Windows' time of it, its log, its id there and

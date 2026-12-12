@@ -709,7 +709,7 @@
  "health.wearmore": "Další opotřebené disky: %[2]s",
  "health.certificatemore": "Další certifikáty, které vyprší nebo vypršely: %[2]s",
  "events.title": "Bezpečnostní události",
- "events.intro": "Co počítače zaznamenaly o své bezpečnosti: změny místních Administrátorů, neúspěšná přihlášení, vymazané protokoly událostí, nové služby, disky USB, detekce Defenderu. Nejnovější nejdřív, podle času samotných počítačů; uchovávají se po dobu nastavenou firmou (Uchovávání dat), i po odebrání počítače (ty vidí administrátor).",
+ "events.intro": "Co počítače zaznamenaly o své bezpečnosti: změny místních Administrátorů, neúspěšná přihlášení, vymazané protokoly událostí, nové služby, disky USB, detekce Defenderu, podepsané příkazy odmítnuté agentem. Nejnovější nejdřív, podle času samotných počítačů; uchovávají se po dobu nastavenou firmou (Uchovávání dat), i po odebrání počítače (ty vidí administrátor).",
  "events.when": "Kdy",
  "events.kind": "Druh",
  "events.kind.admins": "Místní Administrátoři",
@@ -1352,5 +1352,16 @@
  "events.action.10": "zablokováno",
  "alerts.threat": "Defender našel %[1]s: %[2]s",
  "alerts.threat.dropped": "Neuchované detekce Defenderu: %[1]s (nad limit událostí počítače za hodinu, nebo nečitelné)",
- "alerts.k.threat": "Detekce Defenderu (nalezená hrozba)"
+ "alerts.k.threat": "Detekce Defenderu (nalezená hrozba)",
+ "events.kind.refused": "Odmítnutý podpis",
+ "events.refused": "Agent odmítl %[1]s: %[2]s (klíč %[3]s)",
+ "events.refusedwhat.admins": "seznam administrátorů",
+ "events.refusedwhat.state": "stav",
+ "events.refusedwhat.mark": "označení ztraceného počítače",
+ "events.refusedwhat.job": "úlohu",
+ "events.refusedwhat.stop": "zastavení úlohy",
+ "alerts.refused": "Agent odmítl %[1]s: %[2]s",
+ "alerts.refused.dropped": "Neuchovaná odmítnutí podepsaných příkazů: %[1]s (nad limit událostí počítače za hodinu, nebo příliš mnoho čekajících na počítači; započítány i odmítnuté úlohy)",
+ "alerts.k.refused": "Podepsaný příkaz odmítnutý agentem (stav, seznam administrátorů, zastavení, označení ztraceného počítače; odmítnutá úloha má vlastní upozornění)",
+ "events.refusedwhat.statement": "příkaz, který není úlohou"
 }

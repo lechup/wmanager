@@ -709,7 +709,7 @@
  "health.wearmore": "Alte discuri uzate: %[2]s",
  "health.certificatemore": "Alte certificate care expiră sau au expirat: %[2]s",
  "events.title": "Evenimente de securitate",
- "events.intro": "Ce au înregistrat calculatoarele despre securitatea lor: schimbări la Administratorii locali, autentificări eșuate, jurnale de evenimente golite, servicii noi, unități USB, detectări Defender. Cele mai noi întâi, după ora calculatoarelor înseși; păstrate pe perioada firmei (Păstrarea datelor), și după eliminarea unui calculator (pe acelea le vede un administrator).",
+ "events.intro": "Ce au înregistrat calculatoarele despre securitatea lor: schimbări la Administratorii locali, autentificări eșuate, jurnale de evenimente golite, servicii noi, unități USB, detectări Defender, instrucțiuni semnate refuzate de agent. Cele mai noi întâi, după ora calculatoarelor înseși; păstrate pe perioada firmei (Păstrarea datelor), și după eliminarea unui calculator (pe acelea le vede un administrator).",
  "events.when": "Când",
  "events.kind": "Tip",
  "events.kind.admins": "Administratori locali",
@@ -1352,5 +1352,16 @@
  "events.action.10": "blocat",
  "alerts.threat": "Defender a găsit %[1]s: %[2]s",
  "alerts.threat.dropped": "Detectări Defender nepăstrate: %[1]s (peste limita de evenimente pe oră a computerului, sau ilizibile)",
- "alerts.k.threat": "O detectare Defender (o amenințare găsită)"
+ "alerts.k.threat": "O detectare Defender (o amenințare găsită)",
+ "events.kind.refused": "Semnătură refuzată",
+ "events.refused": "Agentul a refuzat %[1]s: %[2]s (cheia %[3]s)",
+ "events.refusedwhat.admins": "o listă de administratori",
+ "events.refusedwhat.state": "o stare",
+ "events.refusedwhat.mark": "un marcaj de calculator pierdut",
+ "events.refusedwhat.job": "o sarcină",
+ "events.refusedwhat.stop": "o oprire de sarcină",
+ "alerts.refused": "Agentul a refuzat %[1]s: %[2]s",
+ "alerts.refused.dropped": "Refuzuri de instrucțiuni semnate nepăstrate: %[1]s (peste limita de evenimente pe oră a calculatorului, sau prea multe în așteptare pe calculator; numărate și sarcinile refuzate)",
+ "alerts.k.refused": "O instrucțiune semnată refuzată de agent (o stare, o listă de administratori, o oprire, un marcaj de calculator pierdut; o sarcină refuzată are propria alertă)",
+ "events.refusedwhat.statement": "o instrucțiune care nu este o sarcină"
 }

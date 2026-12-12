@@ -709,7 +709,7 @@
  "health.wearmore": "Kolejne zużyte dyski: %[2]s",
  "health.certificatemore": "Kolejne certyfikaty, które wygasają lub wygasły: %[2]s",
  "events.title": "Zdarzenia bezpieczeństwa",
- "events.intro": "Co komputery zapisały o swoim bezpieczeństwie: zmiany lokalnych Administratorów, nieudane logowania, wyczyszczone dzienniki zdarzeń, nowe usługi, dyski USB, wykrycia Defendera. Najnowsze najpierw, według czasu samych komputerów; przechowywane przez okres ustawiony przez firmę (Przechowywanie danych), także po usunięciu komputera (te widzi administrator).",
+ "events.intro": "Co komputery zapisały o swoim bezpieczeństwie: zmiany lokalnych Administratorów, nieudane logowania, wyczyszczone dzienniki zdarzeń, nowe usługi, dyski USB, wykrycia Defendera, podpisane polecenia odrzucone przez agenta. Najnowsze najpierw, według czasu samych komputerów; przechowywane przez okres ustawiony przez firmę (Przechowywanie danych), także po usunięciu komputera (te widzi administrator).",
  "events.when": "Kiedy",
  "events.kind": "Rodzaj",
  "events.kind.admins": "Lokalni Administratorzy",
@@ -1352,5 +1352,16 @@
  "events.action.10": "zablokowano",
  "alerts.threat": "Defender wykrył %[1]s: %[2]s",
  "alerts.threat.dropped": "Niezachowane wykrycia Defendera: %[1]s (ponad limit zdarzeń komputera na godzinę lub nieczytelne)",
- "alerts.k.threat": "Wykrycie Defendera (znalezione zagrożenie)"
+ "alerts.k.threat": "Wykrycie Defendera (znalezione zagrożenie)",
+ "events.kind.refused": "Odrzucony podpis",
+ "events.refused": "Agent odrzucił %[1]s: %[2]s (klucz %[3]s)",
+ "events.refusedwhat.admins": "listę administratorów",
+ "events.refusedwhat.state": "stan",
+ "events.refusedwhat.mark": "oznaczenie zgubionego komputera",
+ "events.refusedwhat.job": "zadanie",
+ "events.refusedwhat.stop": "zatrzymanie zadania",
+ "alerts.refused": "Agent odrzucił %[1]s: %[2]s",
+ "alerts.refused.dropped": "Niezachowane odrzucenia podpisanych poleceń: %[1]s (ponad limit zdarzeń komputera na godzinę albo za dużo czekających na komputerze; liczone też odrzucone zadania)",
+ "alerts.k.refused": "Podpisane polecenie odrzucone przez agenta (stan, lista administratorów, zatrzymanie, oznaczenie zgubionego komputera; odrzucone zadanie ma własny alert)",
+ "events.refusedwhat.statement": "polecenie, które nie jest zadaniem"
 }
