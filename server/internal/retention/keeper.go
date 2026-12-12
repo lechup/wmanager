@@ -13,6 +13,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/billing"
+	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -122,6 +123,12 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 				deleted[what] += tag.RowsAffected()
 			}
 			return err
+		}
+		// The company's events for the receivers, kept a week (v1.3, 21a)
+		if n, err := feed.Prune(ctx, tx, companyID, now.Add(-feed.Keep)); err != nil {
+			return fmt.Errorf("events: %w", err)
+		} else if n > 0 {
+			deleted["company_events"] = n
 		}
 		for _, p := range ps {
 			cut := Cut(now, p.Days)

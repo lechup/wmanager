@@ -452,6 +452,30 @@ to either (no event; one a minute per company, whether it went through or not), 
 removed (`alerts.webhook.add`, `alerts.webhook.remove`; never its secret). The secrets are kept in the server's
 database, as the company's own Loki token is: a hacked server could sign with them.
 
+## The company's events
+
+v1.3, requirement 21a ([its design](v1.3.md#21-export-to-a-siem-the-event-receivers)). What the event receivers send
+(a SIEM, webhooks; to come in its next parts): each company's events, each with its type, kind and data, numbered from
+1:
+
+| Type | Kinds | Data |
+| --- | --- | --- |
+| `alert` | `started`, `ended` | the alert: `alert`, `computer`, `computer_name`, `kind`, `subject`, `detail`, `started_at`, `ended_at` |
+| `audit` | the entry's action (e.g. `token.make`) | `seq`, `entry` (exactly as hashed), `hash`: a receiver off the server's host holds the chain's heads, and the entries |
+| `security` | the event's kind (e.g. `usb`) | `computer`, `computer_name`, `at`, `log`, `event_id`, `record`, `fields`, `received_at` |
+| `computer` | `enrolled`, `removed`, `lost_step` | `computer`, `name`; `enrolled_at`; a lost computer's `mark`, `step`, `detail`, `at` (as the audit log has its steps: not each report of the same step within an hour) |
+| `run` | `job`, `action` | a run that ended: `seq`, `job` or `id` and `action`, `computer`, `status`, `exit_code`, `took_ms`, `reason`, `started_at`, `ended_at` (never its output) |
+| `report` | `made` | a monthly compliance report's `month`, `made_at` |
+| `company` | (to come with a company's removal, [v1.3](v1.3.md#26-retention-of-logs-and-output)) | |
+
+Triggers of the database write each event in the transaction that makes it (decided 2026-12-12: a part rolled back
+takes its events along, and no path of the code forgets one); the server gives the company's numbers after the commit,
+every few seconds, in the order it sees them committed, under the company's row of `company_event_heads`. So a reader
+going on from the last number it got never skips an event committed later. The events are kept 7 days (the daily
+deleting of [Retention](#retention)), the oldest numbers first, so one further behind learns what it missed. An audit
+entry is passed on as it is: what the audit log keeps of a webhook is its host and its address's SHA-256 (since v1.3),
+not the address, whose path many receivers (Slack's, Teams') take as a secret.
+
 ## Computers that are off
 
 Grafana's dashboard "wmanager-server: computers" (folder wmanager) lists every company's computers, the longest

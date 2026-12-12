@@ -351,7 +351,7 @@ func TestTokenReads(t *testing.T) {
 		"wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_event_drops", "security_event_gaps",
 		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
 		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states",
-		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys"}
+		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys", "company_events", "company_event_heads"}
 	count := func(who store.Who, table string) int {
 		t.Helper()
 		var n int
