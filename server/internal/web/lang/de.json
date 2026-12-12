@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "einen Auftrag",
  "events.refusedwhat.stop": "einen Auftragsstopp",
  "alerts.refused": "Der Agent hat %[1]s abgelehnt: %[2]s",
- "alerts.refused.dropped": "Nicht behaltene Ablehnungen signierter Anweisungen: %[1]s (über dem Limit des Computers an Ereignissen pro Stunde)",
- "alerts.k.refused": "Eine vom Agenten abgelehnte signierte Anweisung (ein Zustand, eine Administratorenliste, ein Stopp, eine Markierung als verloren; ein abgelehnter Auftrag hat seinen eigenen Alarm)"
+ "alerts.refused.dropped": "Nicht behaltene Ablehnungen signierter Anweisungen: %[1]s (über dem Limit des Computers an Ereignissen pro Stunde, oder zu viele auf dem Computer wartend; abgelehnte Aufträge mitgezählt)",
+ "alerts.k.refused": "Eine vom Agenten abgelehnte signierte Anweisung (ein Zustand, eine Administratorenliste, ein Stopp, eine Markierung als verloren; ein abgelehnter Auftrag hat seinen eigenen Alarm)",
+ "events.refusedwhat.statement": "eine Anweisung, die kein Auftrag ist"
 }

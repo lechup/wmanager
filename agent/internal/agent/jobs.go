@@ -261,7 +261,9 @@ func (a *Agent) takeStops(ctx context.Context, ds []client.Delivery) {
 		}
 		if err != nil {
 			a.Log.Warn("a stop refused", "why", err)
-			a.noteRefused(RefusedStop, d.Signed, err.Error())
+			if !a.knownStop(d.Signed) {
+				a.noteRefused(RefusedStop, d.Signed, err.Error())
+			}
 			continue
 		}
 		if !slices.Contains(stop.Computers, a.Identity.Computer) {
@@ -414,6 +416,37 @@ func stateSigned(st *verify.State) time.Time {
 	return st.SignedAt
 }
 
+// knownJob says whether a job (its id read without a check) ran here or runs: a refusal of it now is its signer's
+// removal since (an administrator left, a key replaced), not a statement refused.
+func (a *Agent) knownJob(s verify.Signed) bool {
+	id := jobID(s)
+	if id == "" {
+		return false
+	}
+	j := a.jobsState()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	a.loadJobs(j)
+	_, seen := j.kept.Seen[id]
+	_, running := j.running[id]
+	return seen || running
+}
+
+// knownStop says whether a stop (read without a check) names a job a stop was kept for: one taken before, handed again
+// at the agent's start (the server hands an agent started anew the stops of the last days), its signer removed since.
+func (a *Agent) knownStop(s verify.Signed) bool {
+	st, err := verify.ParseStop(s.Statement)
+	if err != nil {
+		return false
+	}
+	j := a.jobsState()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	a.loadJobs(j)
+	_, kept := j.kept.Stopped[st.Job]
+	return kept
+}
+
 func jobID(s verify.Signed) string {
 	if j, err := verify.ParseJob(s.Statement); err == nil {
 		return j.ID
@@ -444,11 +477,19 @@ func (a *Agent) checkJobAgain(s verify.Signed, again bool) (*verify.Job, time.Du
 		signer = chain.AdminKeys()[s.Key]
 	}
 	if err != nil {
-		a.noteRefused(RefusedJob, s, err.Error())
+		if !again && !a.knownJob(s) { // checked again, or one taken before: its signer removed since, no statement refused
+			what := RefusedJob
+			if jobID(s) == "" {
+				what = RefusedStatement
+			}
+			a.noteRefused(what, s, err.Error())
+		}
 		return nil, 0, err.Error()
 	}
 	if !slices.Contains(job.Computers, a.Identity.Computer) {
-		a.noteRefused(RefusedJob, s, "the job doesn't name this computer")
+		if !again {
+			a.noteRefused(RefusedJob, s, "the job doesn't name this computer")
+		}
 		return nil, 0, "the job doesn't name this computer"
 	}
 	j := a.jobsState()

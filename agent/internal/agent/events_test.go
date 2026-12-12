@@ -322,9 +322,10 @@ func TestRefusedSent(t *testing.T) {
 		t.Fatal("a bad job taken")
 	}
 	k := queued()
-	if len(k.Queue) != 2 || k.Queue[0].Fields["what"] != RefusedState || k.Queue[1].Fields["what"] != RefusedJob ||
+	// The job's statement has no id: a statement, not a job (no run's alert comes for it)
+	if len(k.Queue) != 2 || k.Queue[0].Fields["what"] != RefusedState || k.Queue[1].Fields["what"] != RefusedStatement ||
 		k.Queue[0].Fields["statement"] != statementHash(bad) || k.Queue[0].Fields["signer"] != "not-a-key" || k.Queue[0].Log != agentproto.AgentLog ||
-		k.Queue[1].Record != k.Queue[0].Record+1 {
+		k.Queue[1].Record <= k.Queue[0].Record {
 		t.Fatalf("the refusals kept: %+v", k)
 	}
 	ship()
@@ -336,5 +337,63 @@ func TestRefusedSent(t *testing.T) {
 	_, _ = a.take(&client.News{State: &bad})
 	if len(queued().Queue) != 0 {
 		t.Fatal("a refusal kept twice")
+	}
+}
+
+// The refusals' edges: given while Windows' logs can't be read; numbered past an older file put back (a snapshot),
+// none taken for one the server has; one whose time is far off the clock counted, not given again and again.
+func TestRefusedEdges(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	pc := a.Identity.Computer
+	a.ReadEvents = func(context.Context, map[string]int64, int) (EventsRead, error) {
+		return EventsRead{}, errors.New("no PowerShell")
+	}
+	ship := func() {
+		t.Helper()
+		a.eventsAt = time.Time{}
+		a.shipEvents(ctx)
+	}
+	bad := func(n int) verify.Signed {
+		return verify.Signed{Statement: []byte(fmt.Sprintf(`{"type":"state","serial":%d}`, n)), Key: "not-a-key"}
+	}
+	a.noteRefused(RefusedState, bad(1), "x")
+	ship()
+	if evs, _, _ := srv.SecurityEvents(pc); len(evs) != 1 {
+		t.Fatalf("while the logs can't be read: %v", evs)
+	}
+	// An older file put back
+	var before refusedKept
+	if err := read(a.Dir, RefusedFile, &before); err != nil {
+		t.Fatal(err)
+	}
+	a.noteRefused(RefusedState, bad(2), "x")
+	ship()
+	if err := write(a.Dir, RefusedFile, &before); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Millisecond)
+	a.noteRefused(RefusedState, bad(3), "x")
+	ship()
+	if evs, _, _ := srv.SecurityEvents(pc); len(evs) != 3 {
+		t.Fatalf("after an older file put back: %v", evs)
+	}
+	// Far off the clock: counted dropped, forgotten
+	var k refusedKept
+	if err := read(a.Dir, RefusedFile, &k); err != nil {
+		t.Fatal(err)
+	}
+	k.Queue = append(k.Queue, agentproto.SecurityEvent{Kind: agentproto.EventRefused, At: time.Now().Add(time.Hour), Log: agentproto.AgentLog,
+		ID: 1, Record: k.Next, Fields: map[string]string{"what": "state", "why": "x"}})
+	k.Next++
+	if err := write(a.Dir, RefusedFile, &k); err != nil {
+		t.Fatal(err)
+	}
+	ship()
+	evs, drops, _ := srv.SecurityEvents(pc)
+	if err := read(a.Dir, RefusedFile, &k); err != nil || len(evs) != 3 || drops[agentproto.EventRefused] != 1 || len(k.Queue) != 0 {
+		t.Fatalf("one far off the clock: %v %v %+v %v", evs, drops, k, err)
 	}
 }

@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "un'attività",
  "events.refusedwhat.stop": "un arresto di attività",
  "alerts.refused": "L'agente ha rifiutato %[1]s: %[2]s",
- "alerts.refused.dropped": "Rifiuti di istruzioni firmate non conservati: %[1]s (oltre il limite di eventi orari del computer)",
- "alerts.k.refused": "Un'istruzione firmata rifiutata dall'agente (uno stato, un elenco di amministratori, un arresto, un contrassegno di computer smarrito; un'attività rifiutata ha il suo avviso)"
+ "alerts.refused.dropped": "Rifiuti di istruzioni firmate non conservati: %[1]s (oltre il limite di eventi orari del computer, o troppi in attesa sul computer; contate anche le attività rifiutate)",
+ "alerts.k.refused": "Un'istruzione firmata rifiutata dall'agente (uno stato, un elenco di amministratori, un arresto, un contrassegno di computer smarrito; un'attività rifiutata ha il suo avviso)",
+ "events.refusedwhat.statement": "un'istruzione che non è un'attività"
 }

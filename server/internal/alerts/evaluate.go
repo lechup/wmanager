@@ -549,7 +549,7 @@ func eventAlerts(ctx context.Context, tx pgx.Tx, set Settings, companyID string,
 	if err := insert(Refused, false, `SELECT e.computer_id, e.seq::text AS subject, `+field("what")+tab+field("why")+` AS detail, e.at,
 	                                         e.received_at AS taken
 	                                  FROM security_events e WHERE e.company_id = $1 AND e.kind = 'refused' AND e.received_at >= $2
-	                                    AND e.fields->>'what' IN ('admins', 'state', 'mark', 'stop')`); err != nil {
+	                                    AND e.fields->>'what' IN ('admins', 'state', 'mark', 'stop', 'statement')`); err != nil {
 		return err
 	}
 	// A change of the local Administrators, a log cleared, a detection or a refusal that wasn't kept: over a computer's

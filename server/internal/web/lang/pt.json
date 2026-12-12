@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "uma tarefa",
  "events.refusedwhat.stop": "uma paragem de tarefa",
  "alerts.refused": "O agente recusou %[1]s: %[2]s",
- "alerts.refused.dropped": "Recusas de instruções assinadas não guardadas: %[1]s (acima do limite de eventos por hora do computador)",
- "alerts.k.refused": "Uma instrução assinada que o agente recusou (um estado, uma lista de administradores, uma paragem, uma marca de computador perdido; uma tarefa recusada tem o seu próprio alerta)"
+ "alerts.refused.dropped": "Recusas de instruções assinadas não guardadas: %[1]s (acima do limite de eventos por hora do computador, ou demasiadas à espera no computador; contadas também as tarefas recusadas)",
+ "alerts.k.refused": "Uma instrução assinada que o agente recusou (um estado, uma lista de administradores, uma paragem, uma marca de computador perdido; uma tarefa recusada tem o seu próprio alerta)",
+ "events.refusedwhat.statement": "uma instrução que não é uma tarefa"
 }

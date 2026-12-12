@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "o sarcină",
  "events.refusedwhat.stop": "o oprire de sarcină",
  "alerts.refused": "Agentul a refuzat %[1]s: %[2]s",
- "alerts.refused.dropped": "Refuzuri de instrucțiuni semnate nepăstrate: %[1]s (peste limita de evenimente pe oră a calculatorului)",
- "alerts.k.refused": "O instrucțiune semnată refuzată de agent (o stare, o listă de administratori, o oprire, un marcaj de calculator pierdut; o sarcină refuzată are propria alertă)"
+ "alerts.refused.dropped": "Refuzuri de instrucțiuni semnate nepăstrate: %[1]s (peste limita de evenimente pe oră a calculatorului, sau prea multe în așteptare pe calculator; numărate și sarcinile refuzate)",
+ "alerts.k.refused": "O instrucțiune semnată refuzată de agent (o stare, o listă de administratori, o oprire, un marcaj de calculator pierdut; o sarcină refuzată are propria alertă)",
+ "events.refusedwhat.statement": "o instrucțiune care nu este o sarcină"
 }

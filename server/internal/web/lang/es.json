@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "una tarea",
  "events.refusedwhat.stop": "una parada de tarea",
  "alerts.refused": "El agente rechazó %[1]s: %[2]s",
- "alerts.refused.dropped": "Rechazos de instrucciones firmadas no guardados: %[1]s (por encima del límite de eventos por hora del equipo)",
- "alerts.k.refused": "Una instrucción firmada que el agente rechazó (un estado, una lista de administradores, una parada, una marca de equipo perdido; una tarea rechazada tiene su propia alerta)"
+ "alerts.refused.dropped": "Rechazos de instrucciones firmadas no guardados: %[1]s (por encima del límite de eventos por hora del equipo, o demasiados esperando en el equipo; contadas también las tareas rechazadas)",
+ "alerts.k.refused": "Una instrucción firmada que el agente rechazó (un estado, una lista de administradores, una parada, una marca de equipo perdido; una tarea rechazada tiene su propia alerta)",
+ "events.refusedwhat.statement": "una instrucción que no es una tarea"
 }

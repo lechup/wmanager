@@ -26,8 +26,8 @@ const (
 	MaxRefusedSeen   = 500
 )
 
-// refusedKept is RefusedFile. Next starts at the time of the file's making (in microseconds), so a record isn't one
-// the server has of an earlier file (removed).
+// refusedKept is RefusedFile. Next is the next record: at least the time of the refusal in microseconds, so a record
+// isn't one the server has of an earlier file (removed, or an older copy put back).
 type refusedKept struct {
 	Next    int64                      `json:"next"`
 	Queue   []agentproto.SecurityEvent `json:"queue,omitzero"`
@@ -42,6 +42,8 @@ const (
 	RefusedMark   = "mark" // a lost computer's mark
 	RefusedJob    = "job"
 	RefusedStop   = "stop" // a job's signed stop
+	// RefusedStatement is a statement handed as a job that isn't one (no id to tell its run by): no run's alert comes
+	RefusedStatement = "statement"
 )
 
 // noteRefused keeps a refusal of a signed statement, to give the server: what it is, why, the statement (its hash),
@@ -58,9 +60,9 @@ func (a *Agent) noteRefused(what string, s verify.Signed, why string) {
 	if slices.Contains(k.Seen, hash) {
 		return
 	}
-	if k.Next <= 0 {
-		k.Next = a.now().UnixMicro()
-	}
+	// Numbered from now at least (in microseconds): a file removed, or an older one put back (a snapshot), gives no
+	// record the server has
+	k.Next = max(k.Next, a.now().UnixMicro())
 	k.Seen = append(k.Seen, hash)
 	if len(k.Seen) > MaxRefusedSeen {
 		k.Seen = k.Seen[len(k.Seen)-MaxRefusedSeen:]

@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "a job",
  "events.refusedwhat.stop": "a job's stop",
  "alerts.refused": "The agent refused %[1]s: %[2]s",
- "alerts.refused.dropped": "Refusals of signed statements not kept: %[1]s (over the computer's limit of events an hour)",
- "alerts.k.refused": "A signed statement the agent refused (a state, an admin list, a stop, a lost computer's mark; a refused job has its own alert)"
+ "alerts.refused.dropped": "Refusals of signed statements not kept: %[1]s (over the computer's limit of events an hour, or too many waiting on the computer; refused jobs counted too)",
+ "alerts.k.refused": "A signed statement the agent refused (a state, an admin list, a stop, a lost computer's mark; a refused job has its own alert)",
+ "events.refusedwhat.statement": "a statement that isn't a job"
 }

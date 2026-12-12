@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "une tâche",
  "events.refusedwhat.stop": "un arrêt de tâche",
  "alerts.refused": "L'agent a refusé %[1]s : %[2]s",
- "alerts.refused.dropped": "Refus d'instructions signées non gardés : %[1]s (au-delà de la limite d'événements par heure de l'ordinateur)",
- "alerts.k.refused": "Une instruction signée refusée par l'agent (un état, une liste d'administrateurs, un arrêt, une marque d'ordinateur perdu ; une tâche refusée a sa propre alerte)"
+ "alerts.refused.dropped": "Refus d'instructions signées non gardés : %[1]s (au-delà de la limite d'événements par heure de l'ordinateur, ou trop en attente sur l'ordinateur ; tâches refusées comptées aussi)",
+ "alerts.k.refused": "Une instruction signée refusée par l'agent (un état, une liste d'administrateurs, un arrêt, une marque d'ordinateur perdu ; une tâche refusée a sa propre alerte)",
+ "events.refusedwhat.statement": "une instruction qui n'est pas une tâche"
 }

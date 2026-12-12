@@ -137,7 +137,10 @@ func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time)
 	cancel()
 	if err != nil {
 		a.Log.Warn("couldn't read the security events", "err", err)
-		return nil, false
+		if len(refused) == 0 && rdropped == 0 {
+			return nil, false
+		}
+		got = EventsRead{Bookmarks: maps.Clone(kept.Bookmarks)} // the agent's own refusals go all the same
 	}
 	b := make([]byte, 16)
 	rand.Read(b)
@@ -167,8 +170,9 @@ func (a *Agent) readEvents(ctx context.Context, kept *eventsKept, now time.Time)
 		if kept.Sent+len(p.Events) >= agentproto.MaxEventsHour {
 			break // the hour's: the rest wait for the next
 		}
-		if err := agentproto.CheckEvent(e, now); err != nil { // its time a year past, say: forgotten
+		if err := agentproto.CheckEvent(e, now); err != nil { // its time far off the clock now, say: counted, forgotten
 			a.Log.Warn("a refusal left out", "record", e.Record, "err", err)
+			p.Dropped[agentproto.EventRefused]++
 		} else {
 			p.Events = append(p.Events, e)
 		}

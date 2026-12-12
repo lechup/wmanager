@@ -579,3 +579,36 @@ func TestJobWaitsForSignIn(t *testing.T) {
 		t.Fatalf("once a person signed in: %+v", r)
 	}
 }
+
+// A stop taken, handed again after its signer was replaced (an agent started anew gets the last days' stops): no
+// refusal, as it counted when it came; a stop never taken, by a key not in the list, is one.
+func TestStopRefusedOnce(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Runner = &blockRunner{release: make(chan struct{})}
+	now := srv.Now().Truncate(time.Second)
+	stop := func(job string, by *softkey.Key) verify.Signed {
+		raw, _ := verify.Marshal(verify.Stop{Format: verify.Format, Type: verify.TypeStop, SignedAt: now, Company: acme.chainID, Job: job,
+			Computers: []string{a.Identity.Computer}})
+		s, _ := by.SignStatement(raw, softkey.Options{})
+		return s
+	}
+	taken := stop(strings.Repeat("ab", 16), acme.key)
+	a.takeStops(ctx, []client.Delivery{{Seq: 1, Signed: taken}})
+	acme.replace(t, "Bob")
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := softkey.New(verify.ES256)
+	never := stop(strings.Repeat("cd", 16), other)
+	a.takeStops(ctx, []client.Delivery{{Seq: 1, Signed: taken}, {Seq: 2, Signed: never}})
+	var k refusedKept
+	if err := read(a.Dir, RefusedFile, &k); err != nil {
+		t.Fatal(err)
+	}
+	if len(k.Queue) != 1 || k.Queue[0].Fields["what"] != RefusedStop || k.Queue[0].Fields["statement"] != statementHash(never) {
+		t.Fatalf("the refusals: %+v", k.Queue)
+	}
+}

@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "zadanie",
  "events.refusedwhat.stop": "zatrzymanie zadania",
  "alerts.refused": "Agent odrzucił %[1]s: %[2]s",
- "alerts.refused.dropped": "Niezachowane odrzucenia podpisanych poleceń: %[1]s (ponad limit zdarzeń komputera na godzinę)",
- "alerts.k.refused": "Podpisane polecenie odrzucone przez agenta (stan, lista administratorów, zatrzymanie, oznaczenie zgubionego komputera; odrzucone zadanie ma własny alert)"
+ "alerts.refused.dropped": "Niezachowane odrzucenia podpisanych poleceń: %[1]s (ponad limit zdarzeń komputera na godzinę albo za dużo czekających na komputerze; liczone też odrzucone zadania)",
+ "alerts.k.refused": "Podpisane polecenie odrzucone przez agenta (stan, lista administratorów, zatrzymanie, oznaczenie zgubionego komputera; odrzucone zadanie ma własny alert)",
+ "events.refusedwhat.statement": "polecenie, które nie jest zadaniem"
 }

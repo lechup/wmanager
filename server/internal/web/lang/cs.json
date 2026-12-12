@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "úlohu",
  "events.refusedwhat.stop": "zastavení úlohy",
  "alerts.refused": "Agent odmítl %[1]s: %[2]s",
- "alerts.refused.dropped": "Neuchovaná odmítnutí podepsaných příkazů: %[1]s (nad limit událostí počítače za hodinu)",
- "alerts.k.refused": "Podepsaný příkaz odmítnutý agentem (stav, seznam administrátorů, zastavení, označení ztraceného počítače; odmítnutá úloha má vlastní upozornění)"
+ "alerts.refused.dropped": "Neuchovaná odmítnutí podepsaných příkazů: %[1]s (nad limit událostí počítače za hodinu, nebo příliš mnoho čekajících na počítači; započítány i odmítnuté úlohy)",
+ "alerts.k.refused": "Podepsaný příkaz odmítnutý agentem (stav, seznam administrátorů, zastavení, označení ztraceného počítače; odmítnutá úloha má vlastní upozornění)",
+ "events.refusedwhat.statement": "příkaz, který není úlohou"
 }

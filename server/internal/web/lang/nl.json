@@ -1361,6 +1361,7 @@
  "events.refusedwhat.job": "een taak",
  "events.refusedwhat.stop": "een taakstop",
  "alerts.refused": "De agent weigerde %[1]s: %[2]s",
- "alerts.refused.dropped": "Niet bewaarde weigeringen van ondertekende opdrachten: %[1]s (boven de limiet van gebeurtenissen per uur van de computer)",
- "alerts.k.refused": "Een ondertekende opdracht die de agent weigerde (een toestand, een beheerderslijst, een stop, een markering als verloren; een geweigerde taak heeft een eigen waarschuwing)"
+ "alerts.refused.dropped": "Niet bewaarde weigeringen van ondertekende opdrachten: %[1]s (boven de limiet van gebeurtenissen per uur van de computer, of te veel wachtend op de computer; geweigerde taken meegeteld)",
+ "alerts.k.refused": "Een ondertekende opdracht die de agent weigerde (een toestand, een beheerderslijst, een stop, een markering als verloren; een geweigerde taak heeft een eigen waarschuwing)",
+ "events.refusedwhat.statement": "een opdracht die geen taak is"
 }
