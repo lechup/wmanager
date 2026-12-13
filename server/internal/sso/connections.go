@@ -376,7 +376,8 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 	if f, err = check(f, owner, companies); err != nil {
 		return err
 	}
-	var raw []byte // SAML's metadata pasted or read now (nil: the one kept)
+	var raw []byte          // SAML's metadata pasted or read now (nil: the one kept)
+	var newKey *samlKeyPair // SAML's key, made before the transaction when there may be none
 	switch f.Kind {
 	case KindOIDC:
 		if _, err := Discover(ctx, client, f.Issuer); err != nil {
@@ -400,6 +401,13 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 			}
 			f.Issuer = d.entityID
 		}
+		if !keptSAML {
+			key, cert, err := newSAMLKey(now)
+			if err != nil {
+				return err
+			}
+			newKey = &samlKeyPair{key, cert}
+		}
 	}
 	mapping, err := json.Marshal(f.Mapping)
 	if err != nil {
@@ -418,12 +426,12 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 		}
 		// The connection as it is, locked: one save at a time
 		var id, kind, issuer string
-		var clientID, metadata *string
+		var clientID, metadata, metadataURL *string
 		var readAt *time.Time
 		var oldRules []byte
-		err = tx.QueryRow(ctx, `SELECT id, kind, issuer, client_id, mapping, saml_metadata, saml_read_at FROM sso_connections
+		err = tx.QueryRow(ctx, `SELECT id, kind, issuer, client_id, mapping, saml_metadata, saml_metadata_url, saml_read_at FROM sso_connections
 		                        WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
-			Scan(&id, &kind, &issuer, &clientID, &oldRules, &metadata, &readAt)
+			Scan(&id, &kind, &issuer, &clientID, &oldRules, &metadata, &metadataURL, &readAt)
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -470,6 +478,15 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 				if !exists || kind != KindSAML || metadata == nil || readAt == nil {
 					return &BadError{Field: "metadata", Err: errors.New("paste the metadata or give its address")}
 				}
+				// Read from another address meanwhile (another administrator's save): its address and metadata go
+				// together, so this save, judged by the address before, is refused
+				cur := ""
+				if metadataURL != nil {
+					cur = *metadataURL
+				}
+				if cur != keptURL {
+					return &BadError{Field: "metadata", Err: errors.New("the metadata was read from another address meanwhile: save again")}
+				}
 				md, at, f.Issuer = *metadata, *readAt, issuer
 			}
 			if err := tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, kind, name, issuer, groups_claim, mfa_acr, mapping, saml_metadata,
@@ -485,7 +502,7 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 				now, accountID).Scan(&id); err != nil {
 				return err
 			}
-			if err := ensureSAMLKey(ctx, tx, id, now); err != nil {
+			if err := ensureSAMLKey(ctx, tx, id, newKey, now); err != nil {
 				return err
 			}
 			d["issuer"], d["metadata_url"], d["metadata_sha256"], d["metadata_read"], d["email_attribute"] = f.Issuer, f.MetadataURL,
@@ -507,6 +524,17 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 				return err
 			}
 			d["sessions_ended"] = n
+		}
+		// Another kind is another provider even with the same issuer (Keycloak's SAML entity id is its realm's OIDC
+		// issuer): its identities (a SAML NameID isn't an OIDC subject) and the owner's consents to link go, as an
+		// issuer changed leaves them unmatched; the accounts of SSO's are linked again by their e-mail, in a domain
+		// approved again
+		if exists && kind != f.Kind {
+			for _, table := range []string{"sso_identities", "sso_link_consents"} {
+				if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE connection_id = $1`, id); err != nil {
+					return err
+				}
+			}
 		}
 		// Another issuer sends the domains back to the owner's approval, and the owner's rules may leave a company: a
 		// company that requires SSO keeps a connection that signs it in

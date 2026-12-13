@@ -542,8 +542,11 @@ first, their sign-in next):
   groups (its `Name` or `FriendlyName`), of the e-mail (the `NameID` when left empty), and the `AuthnContextClassRef`
   values that prove the provider's second factor (Authentik's
   `urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract` after TOTP; Keycloak and Google prove none). The
-  audit log's `sso.connection.set` names the kind, the metadata's address and SHA-256, never the metadata; another
-  kind, as another issuer, sends a company's domains back to the owner's approval and ends the sessions of the old one.
+  audit log's `sso.connection.set` names the kind, the metadata's address and SHA-256, never the metadata. A save
+  judged by an address another administrator's save has just replaced is refused (save again). Another kind, as
+  another issuer, is another provider even with the same issuer (Keycloak's SAML entity ID is its realm's OIDC
+  issuer): a company's domains go back to the owner's approval, the old one's sessions end, its identities and the
+  owner's consents to link go, and its accounts are linked again by their e-mail at their next sign-in.
 - **The claim of the groups** (`groups` by default; Entra ID's application roles, `roles`, don't overflow as its groups
   do), and **what proves the provider's second factor**: `amr` values (`mfa` by default; Keycloak's `otp`, once its
   flow names it, [trial 39](trials.md#trial-39-the-claims-of-keycloak-and-authentik-v13-before-20a)) or `acr` values;

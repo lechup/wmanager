@@ -59,6 +59,8 @@ func TestParseIdP(t *testing.T) {
 		want string
 	}{
 		"empty":    {func() []byte { return nil }, "no metadata"},
+		"a nul":    {func() []byte { return []byte(strings.Replace(string(raw), "?>", "?><!-- \x00 -->", 1)) }, "UTF-8 text"},
+		"not utf8": {func() []byte { return []byte(strings.Replace(string(raw), "?>", "?><!-- \xff -->", 1)) }, "UTF-8 text"},
 		"huge":     {func() []byte { return append(raw, bytes.Repeat([]byte(" "), MaxMetadata)...) }, "over 1 MB"},
 		"not xml":  {func() []byte { return []byte("{}") }, "isn't XML"},
 		"not saml": {func() []byte { return []byte("<html/>") }, "isn't SAML's"},
@@ -117,7 +119,7 @@ func TestParseIdP(t *testing.T) {
 		}
 	}
 	// The metadata's address: https://, a host, no user or fragment
-	for s, want := range map[string]bool{"https://idp.example.com/md": true, "http://idp.example.com/md": false, "https:///md": false,
+	for s, want := range map[string]bool{"https://idp.example.com/md": true, "http://idp.example.com/md": false, "HTTPS://idp.example.com/md": false, "https:///md": false,
 		"https://u:p@idp.example.com/md": false, "https://idp.example.com/md#x": false, "https://idp.example.com/" + strings.Repeat("x", 500): false} {
 		if checkMetadataURL(s) != want {
 			t.Errorf("%q: %v", s, !want)

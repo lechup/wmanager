@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/crewjam/saml"
 	"github.com/jackc/pgx/v5"
@@ -73,6 +74,10 @@ func parseIdP(raw []byte, now time.Time) (*idp, error) {
 	}
 	if len(raw) > MaxMetadata {
 		return nil, errors.New("the metadata is over 1 MB")
+	}
+	// UTF-8 text, as the database keeps it (encoding/xml lets a comment carry anything)
+	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		return nil, errors.New("the metadata isn't UTF-8 text")
 	}
 	var root struct{ XMLName xml.Name }
 	if err := xml.Unmarshal(raw, &root); err != nil {
@@ -187,10 +192,11 @@ func fetchMetadata(ctx context.Context, client *http.Client, address string) ([]
 	return raw, nil
 }
 
-// checkMetadataURL checks the address of a provider's metadata: https://, a host, no user, 500 characters at most.
+// checkMetadataURL checks the address of a provider's metadata: https:// (as written: the database checks it so), a
+// host, no user, 500 characters at most.
 func checkMetadataURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Fragment == "" && len(s) <= 500
+	return err == nil && strings.HasPrefix(s, "https://") && u.Host != "" && u.User == nil && u.Fragment == "" && len(s) <= 500
 }
 
 // newSAMLKey makes a connection's key and its self-signed certificate (10 years: the providers that check it don't
@@ -214,17 +220,24 @@ func newSAMLKey(now time.Time) (keyDER, certDER []byte, err error) {
 	return keyDER, certDER, err
 }
 
-// ensureSAMLKey makes a connection's key when it has none (the first save as SAML's); a key made keeps.
-func ensureSAMLKey(ctx context.Context, tx pgx.Tx, connectionID string, now time.Time) error {
+// samlKeyPair is a connection's key and certificate as kept (PKCS #8, DER).
+type samlKeyPair struct{ key, cert []byte }
+
+// ensureSAMLKey keeps a connection's key when it has none (the first save as SAML's): the one made before the
+// transaction (made in it, if none was), not to make it while the transaction holds its locks; a key kept stays.
+func ensureSAMLKey(ctx context.Context, tx pgx.Tx, connectionID string, made *samlKeyPair, now time.Time) error {
 	var has bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_saml_keys WHERE connection_id = $1)`, connectionID).Scan(&has); err != nil || has {
 		return err
 	}
-	key, cert, err := newSAMLKey(now)
-	if err != nil {
-		return err
+	if made == nil {
+		key, cert, err := newSAMLKey(now)
+		if err != nil {
+			return err
+		}
+		made = &samlKeyPair{key, cert}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO sso_saml_keys (connection_id, key, cert, made_at) VALUES ($1, $2, $3, $4)`, connectionID, key, cert, now)
+	_, err := tx.Exec(ctx, `INSERT INTO sso_saml_keys (connection_id, key, cert, made_at) VALUES ($1, $2, $3, $4)`, connectionID, made.key, made.cert, now)
 	return err
 }
 
@@ -269,27 +282,26 @@ func serviceProvider(connectionID, base string, key *rsa.PrivateKey, cert *x509.
 }
 
 // SAMLMetadata is a SAML connection's metadata of the panel, base its public address: what its administrators give
-// the identity provider (its entity id, its assertion consumer service, its keys for signing and encryption).
-// ErrNone when there is no such SAML connection.
+// the identity provider (its entity id, its assertion consumer service, its certificate for signing and encryption;
+// the private key not read). ErrNone when there is no such SAML connection.
 func SAMLMetadata(ctx context.Context, s *store.Store, connectionID, base string) ([]byte, error) {
-	var key *rsa.PrivateKey
-	var cert *x509.Certificate
+	var certDER []byte
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_connections WHERE id::text = $1 AND kind = 'saml')`, connectionID).Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
+		err := tx.QueryRow(ctx, `SELECT k.cert FROM sso_connections c JOIN sso_saml_keys k ON k.connection_id = c.id
+		                         WHERE c.id::text = $1 AND c.kind = 'saml'`, connectionID).Scan(&certDER)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
 		}
-		var err error
-		key, cert, err = samlKey(ctx, tx, connectionID)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	sp, err := serviceProvider(connectionID, base, key, cert)
+	cert, err := x509.ParseCertificate(certDER)
+	if err != nil {
+		return nil, err
+	}
+	sp, err := serviceProvider(connectionID, base, nil, cert)
 	if err != nil {
 		return nil, err
 	}

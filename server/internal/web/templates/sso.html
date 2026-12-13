@@ -20,7 +20,7 @@
 </fieldset>
 <fieldset class="oidc"><legend>{{t "sso.kind.oidc"}}</legend>
 {{if .Callback}}<p>{{t "sso.callback"}} <code>{{.Callback}}</code></p>{{end}}
-<label>{{t "sso.issuer"}} <input type="url" name="issuer" maxlength="500" placeholder="https://keycloak.example.com/realms/acme" value="{{.Form.Issuer}}"></label>
+<label>{{t "sso.issuer"}} <input type="url" name="issuer" maxlength="500" placeholder="https://keycloak.example.com/realms/acme" value="{{if eq .Form.Kind "oidc"}}{{.Form.Issuer}}{{end}}"></label>
 <label>{{t "sso.clientid"}} <input name="client_id" maxlength="300" value="{{.Form.ClientID}}" autocomplete="off"></label>
 <label>{{t "sso.secret"}} <input type="password" name="client_secret" maxlength="2000" autocomplete="new-password"{{if .Form.HasSecret}} placeholder="{{t "sso.secretkept"}}"{{end}}></label>
 <label>{{t "sso.groupsclaim"}} <input name="groups_claim" maxlength="100" value="{{if eq .Form.Kind "oidc"}}{{.Form.GroupsClaim}}{{else}}groups{{end}}"></label>
@@ -30,7 +30,7 @@
 </fieldset>
 <fieldset class="saml"><legend>{{t "sso.kind.saml"}}</legend>
 <p class="muted">{{t "sso.saml.help"}}</p>
-{{with .Form.MetadataReadAt}}<p class="muted">{{t "sso.saml.kept" (timep .) $p.Form.Issuer}} <code>{{$p.Form.MetadataSHA256}}</code></p>{{end}}
+{{with .Form.MetadataReadAt}}<p class="muted">{{t "sso.saml.kept" (timep .) $p.Connection.Issuer}} <code>{{$p.Form.MetadataSHA256}}</code></p>{{end}}
 <label>{{t "sso.saml.url"}} <input type="url" name="metadata_url" maxlength="500" placeholder="https://keycloak.example.com/realms/acme/protocol/saml/descriptor" value="{{.Form.MetadataURL}}"></label>
 <label>{{t "sso.saml.xml"}} <textarea name="metadata_xml" rows="6" spellcheck="false">{{.Form.MetadataXML}}</textarea></label>
 <label>{{t "sso.saml.email"}} <input name="email_attribute" maxlength="200" placeholder="NameID" value="{{.Form.EmailAttribute}}"></label>

@@ -143,6 +143,11 @@ func TestSSOSAMLPages(t *testing.T) {
 		t.Fatalf("saved: %d %.5000s", code, body)
 	}
 
+	// The OIDC fields, hidden, carry no entity id (not a URL at Authentik's: the browser would refuse the form)
+	if m := regexp.MustCompile(`name="issuer"[^>]*value="([^"]*)"`).FindStringSubmatch(body); m == nil || m[1] != "" {
+		t.Fatalf("the issuer's field: %q", m)
+	}
+
 	// The panel's metadata: public, its entity id its own address
 	anon := e.browser()
 	if code, body := anon.get("/signin/saml/" + m[1] + "/metadata"); code != http.StatusOK || !strings.Contains(body, `entityID="`+m[0]+`"`) ||

@@ -156,7 +156,21 @@ func TestSAMLConnections(t *testing.T) {
 		t.Errorf("a SAML sign-in: %v", err)
 	}
 
-	// OIDC's: the secret given again, the key gone, the domain to approve again (another kind, another provider)
+	// An identity of the SAML connection, and the owner's consent to link through it
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, 's1', $3, now())`,
+			c.ID, p.EntityID, e.admin); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sso_link_consents (account_id, connection_id, issuer, given_by, given_at, expires_at)
+		                        VALUES ($1, $2, $3, $4, now(), now() + interval '7 days')`, e.person, c.ID, p.EntityID, e.owner)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// OIDC's: the secret given again, the key gone, the domain to approve again, the identities and consents gone
+	// (another kind, another provider)
 	srv, issuer := provider(t)
 	o := sso.Form{Kind: sso.KindOIDC, Name: "Keycloak", Issuer: issuer, ClientID: "wmanager", Mapping: f.Mapping}
 	if err := sso.Set(ctx, e.s, srv.Client(), e.admin, e.acme, o, now); !errors.As(err, &bad) || bad.Field != "client_secret" {
@@ -179,6 +193,12 @@ func TestSAMLConnections(t *testing.T) {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM sso_saml_keys`).Scan(&keys)
 	}); err != nil || keys != 0 {
 		t.Fatalf("keys: %d %v", keys, err)
+	}
+	var left int
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM sso_identities) + (SELECT count(*) FROM sso_link_consents)`).Scan(&left)
+	}); err != nil || left != 0 {
+		t.Fatalf("identities and consents left: %d %v", left, err)
 	}
 	// SAML's again: a new key, the metadata given again (none kept from before)
 	g = f
@@ -249,5 +269,72 @@ func TestSAMLKindChangeMidSignIn(t *testing.T) {
 	cb, _ := url.Parse(op.Authorize(t, st.URL, map[string]any{"sub": "s1", "email": "a@acme.example", "groups": []string{"g"}}))
 	if _, err := sso.Finish(ctx, e.s, op.Client(), st.State, cb.Query().Get("code"), redirect, now); !errors.Is(err, sso.ErrConnectionGone) {
 		t.Fatalf("SAML's now: %v", err)
+	}
+}
+
+// Two administrators at once: one saves the connection as its page showed it (the metadata kept, from address X)
+// while another reads it from address Y: the first save, judged by X, is refused rather than keep X with Y's
+// metadata.
+func TestSAMLSaveRace(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	p, p2 := ssotest.NewSAML(t), ssotest.NewSAML(t)
+	f := sso.Form{Kind: sso.KindSAML, Name: "IdP", MetadataURL: p.MetadataURL, Mapping: []sso.Rule{{Group: "g", Role: sso.RoleAdmin}}}
+	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, f, now); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := sso.Get(ctx, e.s, e.admin, e.acme)
+
+	// The other administrator's save, under way: the row locked, address Y and its metadata written
+	locked, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE sso_connections SET saml_metadata_url = $2, saml_metadata = $3, issuer = $4 WHERE id = $1`,
+				c.ID, p2.MetadataURL, string(p2.Metadata(t)), p2.EntityID); err != nil {
+				close(locked)
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+	errc := make(chan error, 1)
+	go func() {
+		g := f
+		g.Name = "IdP renamed"
+		errc <- sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, g, now)
+	}()
+	// Wait until the first save waits for the row
+	for i := 0; ; i++ {
+		var waiting int
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if i > 200 {
+			t.Fatal("the save never waited for the row")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var bad *sso.BadError
+	if err := <-errc; !errors.As(err, &bad) || bad.Field != "metadata" || !strings.Contains(bad.Err.Error(), "meanwhile") {
+		t.Fatalf("the first save: %v", err)
+	}
+	if c, _, _ := sso.Get(ctx, e.s, e.admin, e.acme); c.MetadataURL != p2.MetadataURL || c.Issuer != p2.EntityID || c.Name != "IdP" {
+		t.Fatalf("kept: %+v", c)
+	}
+	if p.Reads() != 1 {
+		t.Fatalf("reads: %d", p.Reads())
 	}
 }
