@@ -278,7 +278,9 @@ func serviceProvider(connectionID, base string, key *rsa.PrivateKey, cert *x509.
 	}
 	return &saml.ServiceProvider{EntityID: md.String(), Key: key, Certificate: cert, MetadataURL: *md, AcsURL: *acs,
 		SignatureMethod: dsig.RSASHA256SignatureMethod, MetadataOmitValidUntil: true,
-		AssertionConsumerServiceBindings: []string{saml.HTTPPostBinding}, AuthnNameIDFormat: saml.UnspecifiedNameIDFormat}, nil
+		AssertionConsumerServiceBindings: []string{saml.HTTPPostBinding}, AuthnNameIDFormat: saml.UnspecifiedNameIDFormat,
+		// The NameID's format the provider's (never transient: Finish refuses it), named: Keycloak refuses a request without
+		SendUnspecifiedNameIDFormat: true}, nil
 }
 
 // SAMLMetadata is a SAML connection's metadata of the panel, base its public address: what its administrators give

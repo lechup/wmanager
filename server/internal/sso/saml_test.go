@@ -23,7 +23,7 @@ import (
 // A SAML connection (v1.3, requirement 20b): its metadata read from its address when saved, and again only when the
 // address changes or its administrators ask; or pasted; its entity id the connection's issuer; a key of the panel's
 // own made at its first save as SAML's, kept until it becomes OIDC's; the panel's metadata of it public; its sign-in
-// not yet there.
+// starts.
 func TestSAMLConnections(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
@@ -145,15 +145,15 @@ func TestSAMLConnections(t *testing.T) {
 		t.Fatalf("kept: %v", err)
 	}
 
-	// Its sign-in isn't there yet
+	// Its sign-in starts (20b's second part: TestSAMLSignIn)
 	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
 		t.Fatal(err)
 	}
 	if err := sso.Approve(ctx, e.s, e.owner, "acme.example", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sso.Start(ctx, e.s, client, "a@acme.example", "", "https://wm.example.com/signin/sso/callback", false, now); !errors.Is(err, sso.ErrProvider) {
-		t.Errorf("a SAML sign-in: %v", err)
+	if st, err := sso.Start(ctx, e.s, client, "a@acme.example", "", "https://wm.example.com/signin/sso/callback", false, now); err != nil || !st.SAML {
+		t.Errorf("a SAML sign-in: %+v %v", st, err)
 	}
 
 	// An identity of the SAML connection, and the owner's consent to link through it

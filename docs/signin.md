@@ -21,18 +21,18 @@ flowchart LR
   subgraph server["wmanager-server"]
     web["web: pages, cookies, CSRF"]
     auth["auth: passwords, second factors,<br/>passkeys, sessions, rate limits"]
-    sso["sso: connections, flows,<br/>ID tokens, roles, linking"]
+    sso["sso: connections, flows,<br/>ID tokens, SAML assertions,<br/>roles, linking"]
     signapi["sign API"]
     db[("PostgreSQL: accounts, sessions,<br/>passkeys, sso_flows, sso_identities,<br/>audit log")]
   end
-  idp["The company's OIDC provider<br/>(Entra ID, Keycloak, Authentik)"]
+  idp["The company's OIDC or SAML provider<br/>(Entra ID, Keycloak, Authentik,<br/>Google Workspace)"]
 
   person --> browser
   person --> authn
   browser -- "HTTPS, cookie __Host-wmanager" --> web
   web --> auth
   web --> sso
-  sso -- "discovery, code exchange,<br/>ID token keys" --> idp
+  sso -- "OIDC: discovery, code exchange,<br/>ID token keys. SAML: its metadata<br/>(when saved, or asked)" --> idp
   browser -- "sign-in at the provider" --> idp
   sign -- "code once, then a token" --> signapi
   signapi --> auth
@@ -56,7 +56,8 @@ server needs as they are:
 | A setup link | 7 days, once | a new account's password, then its second factor |
 | The TOTP secret | until the account is linked to SSO | 6-digit codes, 30-second steps, one step either way, a step never used twice |
 | 10 recovery codes | once each | the second factor instead of a code, also when the account is locked; shown once |
-| An SSO sign-in under way (`sso_flows`) | 10 minutes, once | the state (also in the cookie `__Host-wmanager-sso`, SameSite=Lax), the nonce, the PKCE verifier |
+| An SSO sign-in under way (`sso_flows`) | 10 minutes, once | the state (also in the cookie `__Host-wmanager-sso`, SameSite=Lax; SAML's `__Host-wmanager-saml`, SameSite=None), OIDC's nonce and PKCE verifier, or SAML's request's ID |
+| A SAML assertion taken (`sso_saml_assertions`) | until it is past its time | its ID's hash: each assertion once |
 | A `wmanager-sign` code | 5 minutes, once | made in a fresh session, exchanged for a token |
 | A `wmanager-sign` token | 12 hours | the sign API only |
 
@@ -282,8 +283,9 @@ passkeys of the owner's own team are the owner's to vouch for; the owner's vouch
 
 A company's administrators (or the server's owner, for their own team) set an OIDC connection: the provider's issuer,
 its client, the claim of the groups, what proves the provider's second factor (`amr` or `acr` values), the groups'
-mapping to roles, and the e-mail domains it signs in (each approved by the owner). The details are in
-[wmanager-server](server.md#sso-for-the-panel).
+mapping to roles, and the e-mail domains it signs in (each approved by the owner). Or a SAML connection: the
+provider's metadata, the attributes of the groups and of the e-mail (or the NameID), and the `AuthnContextClassRef`
+values that prove its second factor. The details are in [wmanager-server](server.md#sso-for-the-panel).
 
 ### The sign-in
 
@@ -346,6 +348,44 @@ of the panel's own, which then goes on (a redirect from the provider's site woul
 next request). The panel's CSP (`form-action 'self'`) refuses a form's redirect to another site, so the way to the
 provider is a page that goes there too.
 
+### The sign-in through SAML
+
+The same, but the provider's answer comes back as a form posted from its own site:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor P as Person
+  participant B as Browser
+  participant W as web
+  participant S as sso
+  participant DB as PostgreSQL
+  participant IdP as SAML provider
+  P->>B: e-mail, no password
+  B->>W: POST /signin (or GET /signin/sso/<connection>)
+  W->>S: Start
+  S->>DB: the connection, its metadata kept, its key
+  S->>S: AuthnRequest: its ID, the NameID's format unspecified,<br/>ForceAuthn when fresh, signed (RSA-SHA256, the connection's key)
+  S->>DB: sso_flows: state's hash, the request's ID, fresh or not, 10 minutes
+  W-->>B: cookie __Host-wmanager-saml = state (SameSite=None),<br/>a page of the panel's own that goes on
+  B->>IdP: GET the single sign-on service (HTTP-Redirect: SAMLRequest, RelayState = state, the signature)
+  IdP->>P: the provider's sign-in and its second factor (or its session)
+  IdP-->>B: a form that posts itself
+  B->>W: POST /signin/saml/acs: SAMLResponse, RelayState (from the provider's site: the cookie comes, being SameSite=None)
+  W->>W: the cross-origin protection passed by, no CSRF token,<br/>the cookie's state is the RelayState, else refused, the cookie removed
+  W->>S: FinishSAML
+  S->>DB: DELETE the flow by the state's hash (once, expired: refused)
+  S->>S: the response (crewjam/saml): signed by the metadata's certificates (not SHA-1),<br/>the assertion decrypted with the connection's key (CBC only in a signed response),<br/>InResponseTo the flow's request, for the panel (audience, destination, recipient), in its time
+  S->>DB: sso_saml_assertions: its ID, once
+  S->>S: the NameID not transient, AuthnInstant (when fresh: not before the start, a minute's skew),<br/>the e-mail (the attribute, or the NameID), the groups (every value of the attribute)
+  S->>S: proven = the AuthnContextClassRef among the connection's values
+  S->>DB: as OIDC's: the account by the connection, the issuer (the entity ID)<br/>and the NameID, its roles, sso.signin in the audit logs
+  W-->>B: the session's cookie, a page of the panel's own that goes on
+```
+
+A cross-site POST carries only a SameSite=None cookie, so a SAML sign-in under way has one of its own, holding no more
+than the state: a response is taken only for the request of the browser's own sign-in under way, and only once.
+
 ### The account of a sign-in
 
 ```mermaid
@@ -371,9 +411,14 @@ flowchart TD
   ssoacc -- "no" --> exists["Refused: an account of the e-mail<br/>(ErrAccountExists, sso.refused)"]
   ssoacc -- "yes" --> dis2{"Disabled?"}
   dis2 -- "yes" --> refdis
-  dis2 -- "no" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
+  dis2 -- "no" --> known{"Known by the provider under<br/>another subject (this issuer)?"}
+  known -- "no" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
+  known -- "yes" --> consent2{"The owner's consent to let<br/>another account take it?"}
+  consent2 -- "no" --> another["Refused: another person of the e-mail<br/>(ErrAccountExists, sso.refused)"]
+  consent2 -- "yes" --> taken["Taken by this subject: the old one removed,<br/>sessions, wmanager-sign codes and tokens ended"]
   made --> identity["The identity kept:<br/>connection, issuer, subject"]
   relinked --> identity
+  taken --> identity
   identity --> roles["Roles set again in the companies the connection<br/>covers and those it gave roles in before"]
   link --> roles
   roles --> left{"Any membership left?"}
@@ -385,7 +430,10 @@ flowchart TD
 A provider claiming an e-mail takes no account over: an account is found by its connection, the provider's issuer and
 subject. The e-mail finds one in two cases only: an account of the panel's own being linked (by itself, or with the
 owner's consent), and an account of SSO's whose connection is this one with another issuer, or was removed and made
-again; either way the owner approved the e-mail's domain for the connection again. Each refusal worth a company's
+again; either way the owner approved the e-mail's domain for the connection again. Another subject of the same
+provider with an account of SSO's e-mail (an address given to someone else, or edited at a provider that lets its
+people edit it) is refused while the provider knows the account by its own subject; the owner's consent lets it take
+the account (the person's account at the provider made again). Each refusal worth a company's
 notice is in the audit log (`sso.refused`: another account's e-mail or provider's account, a link refused, a disabled
 account).
 
@@ -515,7 +563,7 @@ sequenceDiagram
 | `passkey.add`, `passkey.remove` | a passkey added or removed |
 | `passkey.vouch`, `passkey.withdraw` | a company vouched for a passkey, or withdrew it |
 | `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven |
-| `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, a link refused, disabled) |
+| `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, another subject of an account's e-mail, a link refused, disabled) |
 | `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent; its withdrawal |
 | `sso.breakglass.open`, `sso.breakglass.passkey` | an account kept for a provider that is down opened its company, or added a passkey (e-mailed) |
 | `account.sessions.end` | an account's sessions ended |

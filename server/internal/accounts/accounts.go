@@ -321,10 +321,11 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 		                                   password_hash IS NULL AND NOT sso,
 		                                   (SELECT max(expires_at) FROM setup_links l WHERE l.account_id = a.id),
 		                                   coalesce(locked_until > now(), false), a.sso,
-		                                   CASE WHEN NOT a.is_owner AND NOT a.sso AND NOT a.disabled
+		                                   CASE WHEN NOT a.is_owner AND NOT a.disabled
 		                                             AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
 		                                        THEN (SELECT c.name FROM sso_domains d JOIN sso_connections c ON c.id = d.connection_id
 		                                              WHERE d.domain = substring(a.email from '@([^@]*)$') AND d.approved_at IS NOT NULL
+		                                                AND (NOT a.sso OR a.sso_connection IS NULL OR a.sso_connection = c.id)
 		                                                AND (c.company_id IS NULL OR NOT EXISTS (SELECT 1 FROM memberships m
 		                                                     WHERE m.account_id = a.id AND m.company_id <> c.company_id))) END,
 		                                   (SELECT k.expires_at FROM sso_link_consents k WHERE k.account_id = a.id AND k.expires_at > now())

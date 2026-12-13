@@ -41,6 +41,13 @@ const linkableSQL = `SELECT a.email FROM accounts a
 	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.sso AND NOT a.disabled
 	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)`
 
+// consentableSQL selects an account the owner may consent to link ($1 its id), locked: one to link, or one of SSO's
+// (to be taken by another of the provider's accounts of its e-mail), and its connection.
+const consentableSQL = `SELECT a.email, a.sso, a.sso_connection::text FROM accounts a
+	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.disabled
+	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
+	FOR UPDATE`
+
 // connOfEmail selects the connection whose approved domain the e-mail ($1) is in, and whether the account ($2) is a
 // member of a company other than the connection's (a company's connection's account is that company's only).
 const connOfEmail = `SELECT c.id, c.name, c.issuer,
@@ -90,8 +97,10 @@ func StartLink(ctx context.Context, s *store.Store, client *http.Client, account
 }
 
 // Allow is the server owner's consent to link an account at its next sign-in through the connection of its e-mail's
-// domain, for ConsentLife (given again, from now). In the server's audit log (sso.link.allow). It returns when the
-// consent ends.
+// domain, for ConsentLife (given again, from now). For an account of SSO's of that connection (or of one removed), the
+// consent lets another of the provider's accounts of its e-mail take it at its next sign-in (the person's account at
+// the provider made again; decided 2026-12-13): without it, refused. In the server's audit log (sso.link.allow). It
+// returns when the consent ends.
 func Allow(ctx context.Context, s *store.Store, byID, accountID string, now time.Time) (time.Time, error) {
 	until := now.Add(ConsentLife)
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -104,8 +113,9 @@ func Allow(ctx context.Context, s *store.Store, byID, accountID string, now time
 			return ErrNotOwner
 		}
 		var email, connID, connName, issuer string
-		var other bool
-		if err := tx.QueryRow(ctx, linkableSQL+` FOR UPDATE`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
+		var isSSO, other bool
+		var ofConn *string
+		if err := tx.QueryRow(ctx, consentableSQL, accountID).Scan(&email, &isSSO, &ofConn); errors.Is(err, pgx.ErrNoRows) {
 			return ErrLinkAccount
 		} else if err != nil {
 			return err
@@ -118,6 +128,9 @@ func Allow(ctx context.Context, s *store.Store, byID, accountID string, now time
 		if other {
 			return ErrLinkOther
 		}
+		if isSSO && ofConn != nil && *ofConn != connID { // another connection's
+			return ErrLinkAccount
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sso_link_consents (account_id, connection_id, issuer, given_by, given_at, expires_at)
 		                           VALUES ($1, $2, $3, $4, $5, $6)
 		                           ON CONFLICT (account_id) DO UPDATE SET connection_id = EXCLUDED.connection_id, issuer = EXCLUDED.issuer,
@@ -127,7 +140,7 @@ func Allow(ctx context.Context, s *store.Store, byID, accountID string, now time
 			return err
 		}
 		_, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+byID, "sso.link.allow",
-			map[string]any{"account": accountID, "email": email, "connection": connName, "connection_id": connID, "until": until.UTC()})
+			map[string]any{"account": accountID, "email": email, "connection": connName, "connection_id": connID, "until": until.UTC(), "sso": isSSO})
 		return err
 	})
 	return until, err
