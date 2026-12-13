@@ -177,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /signin", s.signin)
 	mux.HandleFunc("GET /signin/sso/callback", s.ssoCallback)
 	mux.HandleFunc("GET /signin/sso/{connection}", s.ssoLink)
+	mux.HandleFunc("GET /signin/saml/{connection}/metadata", s.samlMetadata)
 	mux.HandleFunc("GET /signin/code", s.passwordStep(s.codePage))
 	mux.HandleFunc("POST /signin/code", s.passwordStep(s.code))
 	mux.HandleFunc("GET /signin/totp", s.passwordStep(s.totpPage))
@@ -243,12 +244,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/sso", s.full(s.ssoPage))
 	mux.HandleFunc("POST /c/{company}/sso", s.full(s.stepUp(s.ssoSet)))
 	mux.HandleFunc("POST /c/{company}/sso/remove", s.full(s.stepUp(s.ssoRemove)))
+	mux.HandleFunc("POST /c/{company}/sso/reread", s.full(s.stepUp(s.ssoReread)))
 	mux.HandleFunc("POST /c/{company}/sso/domain", s.full(s.stepUp(s.ssoAskDomain)))
 	mux.HandleFunc("POST /c/{company}/sso/domain/remove", s.full(s.stepUp(s.ssoRemoveDomain)))
 	mux.HandleFunc("POST /c/{company}/sso/required", s.full(s.stepUp(s.ssoRequired)))
 	mux.HandleFunc("GET /admin/sso", s.owner(s.ssoPage))
 	mux.HandleFunc("POST /admin/sso", s.owner(s.ssoSet))
 	mux.HandleFunc("POST /admin/sso/remove", s.owner(s.ssoRemove))
+	mux.HandleFunc("POST /admin/sso/reread", s.owner(s.ssoReread))
 	mux.HandleFunc("POST /admin/sso/domain", s.owner(s.ssoAskDomain))
 	mux.HandleFunc("POST /admin/sso/domain/remove", s.owner(s.ssoRemoveDomain))
 	mux.HandleFunc("POST /admin/sso/approve", s.owner(s.ssoApprove))
@@ -410,6 +413,9 @@ func limitBody(next http.Handler) http.Handler {
 			// A CSV file of records or employees (v1.3), and its form: one too large is read and said to be, rather than
 			// refused before its form's token is read
 			limit = 16 << 20
+		} else if r.Method == http.MethodPost && (r.URL.Path == "/admin/sso" || (strings.HasPrefix(r.URL.Path, "/c/") && strings.HasSuffix(r.URL.Path, "/sso"))) {
+			// An SSO connection's form: a SAML provider's metadata pasted, 1 MB at most, %-escaped (v1.3, requirement 20b)
+			limit = 3*sso.MaxMetadata + 64<<10
 		} else if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/state/settings") {
 			// The settings' form: up to 500 apps' patterns and 500 packages' 20 processes each, %-escaped
 			limit = 4 << 20

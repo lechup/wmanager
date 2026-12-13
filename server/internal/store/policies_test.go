@@ -292,6 +292,9 @@ func TestTokenReads(t *testing.T) {
 				[]byte{byte(i)}, conn); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_saml_keys (connection_id, key, cert, made_at) VALUES ($1, '\x01', '\x02', now())`, conn); err != nil {
+				return err
+			}
 		}
 		for i, c := range []string{acme, other} {
 			if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, c); err != nil {
@@ -373,7 +376,7 @@ func TestTokenReads(t *testing.T) {
 		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
 		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states",
 		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys", "company_events", "company_event_heads", "receivers", "sso_connections",
-		"sso_domains", "sso_identities", "sso_flows"}
+		"sso_domains", "sso_identities", "sso_flows", "sso_saml_keys"}
 	count := func(who store.Who, table string) int {
 		t.Helper()
 		var n int

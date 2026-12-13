@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -33,9 +34,12 @@ type SSOPage struct {
 	Form       SSOForm
 	Rows       []SSORow
 	Callback   string // the redirect URI to give the provider ("" without the server's public address)
-	Bad        string // the field refused
-	Why        string // why the issuer's discovery couldn't be read
-	Done       string // what was just done: one of ssoDone
+	// SAMLMetadata and SAMLACS are a SAML connection's metadata of the panel (also its entity id) and its assertion
+	// consumer service, to give the identity provider ("" without the server's public address)
+	SAMLMetadata, SAMLACS string
+	Bad                   string // the field refused
+	Why                   string // why the issuer's discovery, or the SAML metadata, couldn't be read
+	Done                  string // what was just done: one of ssoDone
 	// OwnerName and OwnerRules are the owner's connection's rules for this company (a company's page)
 	OwnerName  string
 	OwnerRules []sso.Rule
@@ -44,12 +48,17 @@ type SSOPage struct {
 }
 
 // ssoDone are what a page's ?done= may say (anything else says nothing).
-var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused", "required"}
+var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused", "required", "reread"}
 
-// SSOForm is the connection's form, as set or as sent.
+// SSOForm is the connection's form, as set or as sent: OIDC's fields, and SAML's (the metadata pasted as sent, its
+// address, the attribute of the e-mail; the metadata kept's time and SHA-256).
 type SSOForm struct {
+	Kind                                                string
 	Name, Issuer, ClientID, GroupsClaim, MFAAmr, MFAAcr string
 	HasSecret                                           bool
+	MetadataXML, MetadataURL, EmailAttribute            string
+	MetadataReadAt                                      *time.Time
+	MetadataSHA256                                      string
 }
 
 // SSORow is a rule of the mapping in the form, I its number.
@@ -132,19 +141,30 @@ func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	}
 	switch {
 	case f != nil:
-		p.Form = SSOForm{Name: f.Name, Issuer: f.Issuer, ClientID: f.ClientID, GroupsClaim: f.GroupsClaim, MFAAmr: strings.Join(f.MFAAmr, ", "),
-			MFAAcr: strings.Join(f.MFAAcr, ", "), HasSecret: c != nil}
+		p.Form = SSOForm{Kind: f.Kind, Name: f.Name, Issuer: f.Issuer, ClientID: f.ClientID, GroupsClaim: f.GroupsClaim,
+			MFAAmr: strings.Join(f.MFAAmr, ", "), MFAAcr: strings.Join(f.MFAAcr, ", "), HasSecret: c != nil && c.Kind == sso.KindOIDC,
+			MetadataXML: f.MetadataXML, MetadataURL: f.MetadataURL, EmailAttribute: f.EmailAttribute}
 		p.Rows = ssoRows(f.Mapping)
 	case c != nil:
-		p.Form = SSOForm{Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, GroupsClaim: c.GroupsClaim, MFAAmr: strings.Join(c.MFAAmr, ", "),
-			MFAAcr: strings.Join(c.MFAAcr, ", "), HasSecret: true}
+		p.Form = SSOForm{Kind: c.Kind, Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, GroupsClaim: c.GroupsClaim,
+			MFAAmr: strings.Join(c.MFAAmr, ", "), MFAAcr: strings.Join(c.MFAAcr, ", "), HasSecret: c.Kind == sso.KindOIDC,
+			MetadataURL: c.MetadataURL, EmailAttribute: c.EmailAttribute}
 		p.Rows = ssoRows(c.Mapping)
 	default:
-		p.Form = SSOForm{GroupsClaim: "groups", MFAAmr: "mfa"}
+		p.Form = SSOForm{Kind: sso.KindOIDC, GroupsClaim: "groups", MFAAmr: "mfa"}
 		p.Rows = ssoRows(nil)
+	}
+	if p.Form.Kind == "" {
+		p.Form.Kind = sso.KindOIDC
+	}
+	if c != nil && c.Kind == sso.KindSAML {
+		p.Form.MetadataReadAt, p.Form.MetadataSHA256 = c.MetadataReadAt, c.MetadataSHA256
 	}
 	if base := strings.TrimSuffix(s.PublicURL, "/"); base != "" {
 		p.Callback = base + SSOCallbackPath
+		if c != nil && c.Kind == sso.KindSAML {
+			p.SAMLMetadata, p.SAMLACS = base+sso.SAMLMetadataPath(c.ID), base+sso.SAMLACSPath
+		}
 	}
 	status := http.StatusOK
 	if p.Bad != "" {
@@ -180,8 +200,13 @@ func (s *Server) ssoSet(w http.ResponseWriter, r *http.Request, ses auth.Session
 		return
 	}
 	v := r.PostForm
-	f := sso.Form{Name: v.Get("name"), Issuer: v.Get("issuer"), ClientID: v.Get("client_id"), ClientSecret: v.Get("client_secret"),
-		GroupsClaim: v.Get("groups_claim"), MFAAmr: splitList(v.Get("mfa_amr")), MFAAcr: splitList(v.Get("mfa_acr"))}
+	f := sso.Form{Kind: v.Get("kind"), Name: v.Get("name"), Issuer: v.Get("issuer"), ClientID: v.Get("client_id"), ClientSecret: v.Get("client_secret"),
+		GroupsClaim: v.Get("groups_claim"), MFAAmr: splitList(v.Get("mfa_amr")), MFAAcr: splitList(v.Get("mfa_acr")),
+		MetadataXML: v.Get("metadata_xml"), MetadataURL: v.Get("metadata_url"), EmailAttribute: v.Get("email_attribute")}
+	if f.Kind == sso.KindSAML { // SAML's context values: URIs, one a line or by commas
+		f.MFAAcr = splitList(v.Get("saml_context"))
+		f.GroupsClaim = v.Get("groups_attribute")
+	}
 	for i := 0; i < sso.MaxRules+10; i++ {
 		key := fmt.Sprintf("rule%d_", i)
 		if _, ok := v[key+"group"]; !ok {
@@ -199,7 +224,7 @@ func (s *Server) ssoSet(w http.ResponseWriter, r *http.Request, ses auth.Session
 		return
 	case errors.As(err, &bad):
 		p.Bad = bad.Field
-		if bad.Field == "discovery" && bad.Err != nil {
+		if (bad.Field == "discovery" || bad.Field == "metadata") && bad.Err != nil {
 			p.Why = bad.Err.Error()
 		}
 		f.ClientSecret = ""
@@ -209,6 +234,53 @@ func (s *Server) ssoSet(w http.ResponseWriter, r *http.Request, ses auth.Session
 	default:
 		http.Redirect(w, r, p.Base+"?done=saved", http.StatusSeeOther)
 	}
+}
+
+// ssoReread reads a SAML connection's metadata again from its address (the provider changed its keys).
+func (s *Server) ssoReread(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	p, ok := s.ssoTarget(w, r, ses)
+	if !ok {
+		return
+	}
+	err := sso.Reread(r.Context(), s.Store, s.targetClient(), ses.AccountID, p.Company.ID, s.Auth.Now())
+	var bad *sso.BadError
+	switch {
+	case errors.Is(err, sso.ErrRequired):
+		p.Bad = "required"
+		s.showSSO(w, r, ses, p, nil)
+	case errors.As(err, &bad):
+		p.Bad = bad.Field
+		if bad.Err != nil {
+			p.Why = bad.Err.Error()
+		}
+		s.showSSO(w, r, ses, p, nil)
+	case err != nil:
+		s.ssoError(w, r, err)
+	default:
+		http.Redirect(w, r, p.Base+"?done=reread", http.StatusSeeOther)
+	}
+}
+
+// samlMetadata is a SAML connection's metadata of the panel, for its identity provider: public, as its entity id is
+// its address.
+func (s *Server) samlMetadata(w http.ResponseWriter, r *http.Request) {
+	base := strings.TrimSuffix(s.PublicURL, "/")
+	if base == "" {
+		s.fail(w, r, http.StatusServiceUnavailable, "sso.nopublicurl")
+		return
+	}
+	md, err := sso.SAMLMetadata(r.Context(), s.Store, r.PathValue("connection"), base)
+	if errors.Is(err, sso.ErrNone) {
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/samlmetadata+xml")
+	w.Header().Set("Content-Disposition", `inline; filename="wmanager-saml-metadata.xml"`)
+	_, _ = w.Write(md)
 }
 
 func (s *Server) ssoRemove(w http.ResponseWriter, r *http.Request, ses auth.Session) {

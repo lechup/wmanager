@@ -6,19 +6,38 @@
 <p class="muted">{{if .Owner}}{{t "sso.ownerintro"}}{{else}}{{t "sso.intro"}}{{end}}</p>
 {{with .Done}}<p class="ok" role="status">{{t (print "sso.done." .)}}</p>{{end}}
 {{if .Bad}}<p class="error" role="alert">{{t (print "sso.bad." .Bad)}}{{with .Why}} <code>{{.}}</code>{{end}}</p>{{end}}
-{{if .Callback}}<p>{{t "sso.callback"}} <code>{{.Callback}}</code></p>{{else}}<p class="error">{{t "sso.nopublicurl"}}</p>{{end}}
+{{if not .Callback}}<p class="error">{{t "sso.nopublicurl"}}</p>{{end}}
 
 <h2>{{t "sso.connection"}}</h2>
 {{with .Connection}}<p class="muted">{{t "sso.setat" (time .SetAt)}}</p>{{end}}
-<form method="post" action="{{.Base}}" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .SAMLMetadata}}<p>{{t "sso.saml.spmetadata"}} <a href="{{.SAMLMetadata}}"><code>{{.SAMLMetadata}}</code></a></p>
+<p>{{t "sso.saml.acs"}} <code>{{.SAMLACS}}</code></p>{{end}}
+<form method="post" action="{{.Base}}" class="stack wide sso"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>{{t "sso.name"}} <input name="name" maxlength="100" value="{{.Form.Name}}" required></label>
-<label>{{t "sso.issuer"}} <input type="url" name="issuer" maxlength="500" placeholder="https://keycloak.example.com/realms/acme" value="{{.Form.Issuer}}" required></label>
-<label>{{t "sso.clientid"}} <input name="client_id" maxlength="300" value="{{.Form.ClientID}}" required autocomplete="off"></label>
-<label>{{t "sso.secret"}} <input type="password" name="client_secret" maxlength="2000" autocomplete="new-password"{{if .Form.HasSecret}} placeholder="{{t "sso.secretkept"}}"{{else}} required{{end}}></label>
-<label>{{t "sso.groupsclaim"}} <input name="groups_claim" maxlength="100" value="{{.Form.GroupsClaim}}"></label>
+<fieldset><legend>{{t "sso.kind"}}</legend>
+<label class="check"><input type="radio" name="kind" value="oidc"{{if eq .Form.Kind "oidc"}} checked{{end}}> {{t "sso.kind.oidc"}}</label>
+<label class="check"><input type="radio" name="kind" value="saml"{{if eq .Form.Kind "saml"}} checked{{end}}> {{t "sso.kind.saml"}}</label>
+</fieldset>
+<fieldset class="oidc"><legend>{{t "sso.kind.oidc"}}</legend>
+{{if .Callback}}<p>{{t "sso.callback"}} <code>{{.Callback}}</code></p>{{end}}
+<label>{{t "sso.issuer"}} <input type="url" name="issuer" maxlength="500" placeholder="https://keycloak.example.com/realms/acme" value="{{if eq .Form.Kind "oidc"}}{{.Form.Issuer}}{{end}}"></label>
+<label>{{t "sso.clientid"}} <input name="client_id" maxlength="300" value="{{.Form.ClientID}}" autocomplete="off"></label>
+<label>{{t "sso.secret"}} <input type="password" name="client_secret" maxlength="2000" autocomplete="new-password"{{if .Form.HasSecret}} placeholder="{{t "sso.secretkept"}}"{{end}}></label>
+<label>{{t "sso.groupsclaim"}} <input name="groups_claim" maxlength="100" value="{{if eq .Form.Kind "oidc"}}{{.Form.GroupsClaim}}{{else}}groups{{end}}"></label>
 <label>{{t "sso.mfaamr"}} <input name="mfa_amr" maxlength="500" value="{{.Form.MFAAmr}}"></label>
-<label>{{t "sso.mfaacr"}} <input name="mfa_acr" maxlength="500" value="{{.Form.MFAAcr}}"></label>
+<label>{{t "sso.mfaacr"}} <input name="mfa_acr" maxlength="500" value="{{if eq .Form.Kind "oidc"}}{{.Form.MFAAcr}}{{end}}"></label>
 <p class="muted">{{t "sso.mfahelp"}}</p>
+</fieldset>
+<fieldset class="saml"><legend>{{t "sso.kind.saml"}}</legend>
+<p class="muted">{{t "sso.saml.help"}}</p>
+{{with .Form.MetadataReadAt}}<p class="muted">{{t "sso.saml.kept" (timep .) $p.Connection.Issuer}} <code>{{$p.Form.MetadataSHA256}}</code></p>{{end}}
+<label>{{t "sso.saml.url"}} <input type="url" name="metadata_url" maxlength="500" placeholder="https://keycloak.example.com/realms/acme/protocol/saml/descriptor" value="{{.Form.MetadataURL}}"></label>
+<label>{{t "sso.saml.xml"}} <textarea name="metadata_xml" rows="6" spellcheck="false">{{.Form.MetadataXML}}</textarea></label>
+<label>{{t "sso.saml.email"}} <input name="email_attribute" maxlength="200" placeholder="NameID" value="{{.Form.EmailAttribute}}"></label>
+<label>{{t "sso.saml.groups"}} <input name="groups_attribute" maxlength="100" value="{{if eq .Form.Kind "saml"}}{{.Form.GroupsClaim}}{{else}}groups{{end}}"></label>
+<label>{{t "sso.saml.context"}} <input name="saml_context" maxlength="2000" value="{{if eq .Form.Kind "saml"}}{{.Form.MFAAcr}}{{end}}"></label>
+<p class="muted">{{t "sso.saml.contexthelp"}}</p>
+</fieldset>
 <fieldset><legend>{{t "sso.mapping"}}</legend>
 <p class="muted">{{t "sso.mappinghelp"}}</p>
 <table>
@@ -34,6 +53,7 @@
 </fieldset>
 <p><button>{{t "sso.save"}}</button></p>
 </form>
+{{if and .Connection .Form.MetadataReadAt .Form.MetadataURL}}<form method="post" action="{{.Base}}/reread"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "sso.saml.reread"}}</button></form>{{end}}
 {{if .Connection}}<form method="post" action="{{.Base}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "sso.remove"}}</button></form>{{end}}
 
 {{if .OwnerRules}}<h2>{{t "sso.ownerrules" .OwnerName}}</h2>
