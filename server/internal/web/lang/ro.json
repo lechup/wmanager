@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Citește din nou metadatele",
  "sso.done.reread": "Metadatele au fost citite din nou.",
  "sso.atonce": "Legarea conturilor deodată",
- "sso.atoncehelp": "Acordul dumneavoastră de legare pentru fiecare cont propriu al panoului (cu parolă: nu al dumneavoastră, nici unul păstrat pentru un furnizor căzut) dintr-un domeniu aprobat sau dintre membrii unei firme, ca pe pagina serverului unul câte unul. Fiecare este legat la următoarea autentificare prin conexiunea domeniului e-mailului său în 7 zile, dacă e-mailul de la furnizor este cel al contului. Doar conturile existente acum: unul adăugat mai târziu are nevoie de propriul acord.",
+ "sso.atoncehelp": "Acordul dumneavoastră de legare pentru fiecare cont propriu al panoului (cu parolă: nu al dumneavoastră, nici unul păstrat pentru un furnizor căzut) dintr-un domeniu aprobat sau dintre membrii unei firme, ca pe pagina serverului unul câte unul. Fiecare este legat la următoarea autentificare prin conexiunea domeniului e-mailului său în 7 zile, dacă e-mailul de la furnizor este cel al contului. Doar conturile existente acum: unul adăugat mai târziu are nevoie de propriul acord. Retragerea deodată ia înapoi doar aceste acorduri; un cont SSO își păstrează acordul propriu.",
  "sso.atonce.scope": "Domeniu sau firmă",
  "sso.atonce.tolink": "Conturi de legat",
  "sso.atonce.allowed": "Acorduri",

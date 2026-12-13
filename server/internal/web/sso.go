@@ -121,11 +121,11 @@ func (s *Server) ssoPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	if d := r.URL.Query().Get("done"); slices.Contains(ssoDone, d) {
 		p.Done = d
 		if slices.Contains(ssoCounted, d) { // how many, or nothing said
-			n, err := strconv.Atoi(r.URL.Query().Get("n"))
-			if err != nil || n < 0 {
+			if n, err := strconv.Atoi(r.URL.Query().Get("n")); err != nil || n < 0 {
 				p.Done = ""
+			} else {
+				p.Counted, p.DoneN = true, n
 			}
-			p.Counted, p.DoneN = true, n
 		}
 	}
 	s.showSSO(w, r, ses, p, nil)

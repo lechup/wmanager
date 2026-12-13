@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Metadaten erneut lesen",
  "sso.done.reread": "Die Metadaten sind erneut gelesen.",
  "sso.atonce": "Konten auf einmal verknüpfen",
- "sso.atoncehelp": "Ihre Zustimmung zur Verknüpfung für jedes eigene Konto des Panels (mit Passwort: nicht Ihres und keines, das für einen ausgefallenen Anbieter bereitgehalten wird) einer bestätigten Domain oder unter den Mitgliedern einer Firma, wie auf der Serverseite einzeln. Jedes wird bei seiner nächsten Anmeldung über die Verbindung seiner E-Mail-Domain innerhalb von 7 Tagen verknüpft, wenn die E-Mail des Anbieters die des Kontos ist. Nur die jetzt vorhandenen Konten: ein später hinzugefügtes braucht eine eigene Zustimmung.",
+ "sso.atoncehelp": "Ihre Zustimmung zur Verknüpfung für jedes eigene Konto des Panels (mit Passwort: nicht Ihres und keines, das für einen ausgefallenen Anbieter bereitgehalten wird) einer bestätigten Domain oder unter den Mitgliedern einer Firma, wie auf der Serverseite einzeln. Jedes wird bei seiner nächsten Anmeldung über die Verbindung seiner E-Mail-Domain innerhalb von 7 Tagen verknüpft, wenn die E-Mail des Anbieters die des Kontos ist. Nur die jetzt vorhandenen Konten: ein später hinzugefügtes braucht eine eigene Zustimmung. Ein Zurückziehen auf einmal nimmt nur diese Zustimmungen zurück; ein SSO-Konto behält seine eigene.",
  "sso.atonce.scope": "Domain oder Firma",
  "sso.atonce.tolink": "Zu verknüpfende Konten",
  "sso.atonce.allowed": "Zustimmungen",

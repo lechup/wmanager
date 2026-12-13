@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Metadata opnieuw lezen",
  "sso.done.reread": "De metadata is opnieuw gelezen.",
  "sso.atonce": "Accounts in één keer koppelen",
- "sso.atoncehelp": "Uw toestemming om elk eigen account van het paneel (met een wachtwoord: niet het uwe, noch een account dat bewaard wordt voor een provider die uitvalt) van een goedgekeurd domein, of onder de leden van een bedrijf, te koppelen, zoals op de serverpagina een voor een. Elk wordt binnen 7 dagen gekoppeld bij de volgende aanmelding via de verbinding van het domein van zijn e-mail, als het e-mailadres van de provider dat van het account is. Alleen de accounts die er nu zijn: een later toegevoegd account heeft een eigen toestemming nodig.",
+ "sso.atoncehelp": "Uw toestemming om elk eigen account van het paneel (met een wachtwoord: niet het uwe, noch een account dat bewaard wordt voor een provider die uitvalt) van een goedgekeurd domein, of onder de leden van een bedrijf, te koppelen, zoals op de serverpagina een voor een. Elk wordt binnen 7 dagen gekoppeld bij de volgende aanmelding via de verbinding van het domein van zijn e-mail, als het e-mailadres van de provider dat van het account is. Alleen de accounts die er nu zijn: een later toegevoegd account heeft een eigen toestemming nodig. Intrekken in één keer neemt alleen deze toestemmingen terug; een SSO-account houdt zijn eigen toestemming.",
  "sso.atonce.scope": "Domein of bedrijf",
  "sso.atonce.tolink": "Te koppelen accounts",
  "sso.atonce.allowed": "Toestemmingen",

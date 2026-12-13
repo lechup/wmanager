@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Relire les métadonnées",
  "sso.done.reread": "Les métadonnées sont relues.",
  "sso.atonce": "Lier des comptes en une fois",
- "sso.atoncehelp": "Votre accord pour lier chaque compte propre au panneau (avec un mot de passe : ni le vôtre, ni un compte gardé pour un fournisseur en panne) d'un domaine approuvé, ou parmi les membres d'une entreprise, comme sur la page du serveur un par un. Chacun est lié à sa prochaine connexion par la connexion du domaine de son e-mail sous 7 jours, l'e-mail du fournisseur étant celui du compte. Seuls les comptes présents maintenant : un compte ajouté plus tard demande son propre accord.",
+ "sso.atoncehelp": "Votre accord pour lier chaque compte propre au panneau (avec un mot de passe : ni le vôtre, ni un compte gardé pour un fournisseur en panne) d'un domaine approuvé, ou parmi les membres d'une entreprise, comme sur la page du serveur un par un. Chacun est lié à sa prochaine connexion par la connexion du domaine de son e-mail sous 7 jours, l'e-mail du fournisseur étant celui du compte. Seuls les comptes présents maintenant : un compte ajouté plus tard demande son propre accord. Un retrait en une fois ne reprend que ces accords ; un compte SSO garde le sien.",
  "sso.atonce.scope": "Domaine ou entreprise",
  "sso.atonce.tolink": "Comptes à lier",
  "sso.atonce.allowed": "Accords",

@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Read the metadata again",
  "sso.done.reread": "The metadata is read again.",
  "sso.atonce": "Linking accounts at once",
- "sso.atoncehelp": "Your consent to link, given to every account of the panel's own (with a password: not yours, nor one kept for a provider that is down) of an approved domain, or among a company's members, as on the server's page one at a time. Each is linked at its next sign-in through its e-mail domain's connection within 7 days, the provider's e-mail the same as the account's. Only the accounts there now: one added later needs a consent of its own.",
+ "sso.atoncehelp": "Your consent to link, given to every account of the panel's own (with a password: not yours, nor one kept for a provider that is down) of an approved domain, or among a company's members, as on the server's page one at a time. Each is linked at its next sign-in through its e-mail domain's connection within 7 days, the provider's e-mail the same as the account's. Only the accounts there now: one added later needs a consent of its own. A withdrawal at once takes back these consents only; an account of SSO's keeps its own.",
  "sso.atonce.scope": "Domain or company",
  "sso.atonce.tolink": "Accounts to link",
  "sso.atonce.allowed": "Consents",

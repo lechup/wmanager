@@ -102,17 +102,122 @@ func TestAllowAll(t *testing.T) {
 	}
 	counts(sso.AtOnce{Linkable: 2, Allowed: 1}, sso.AtOnce{Linkable: 1}) // Bea and Gil, Bea's consent; Gil
 
-	// Withdrawn at once: Bea's (Ann's was used); her sign-in refused then
-	if n, err := sso.WithdrawAll(ctx, e.s, e.owner, sso.Scope{Domain: "acme.example"}, now); n != 1 || err != nil {
+	// None to an account of SSO's (Ann's, linked; her consent to be taken given one at a time stays as it is), nor to
+	// the owner of the domain
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE accounts SET email = 'owner@acme.example' WHERE id = $1`, e.owner)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sso.Allow(ctx, e.s, e.owner, ann, now); err != nil {
+		t.Fatalf("Ann's to be taken: %v", err)
+	}
+	counts(sso.AtOnce{Linkable: 2, Allowed: 1}, sso.AtOnce{Linkable: 1})
+	if n, _, err := sso.AllowAll(ctx, e.s, e.owner, sso.Scope{Domain: "acme.example"}, now); n != 2 || err != nil {
+		t.Fatalf("the domain's again: %d %v", n, err)
+	}
+	atOnce := func(action, account string) int {
+		n := 0
+		for _, l := range entries(t, e.s, audit.ServerChain) {
+			if strings.HasPrefix(l, action+" ") && strings.Contains(l, `"at_once":"`) && (account == "" || strings.Contains(l, `"account":"`+account+`"`)) {
+				n++
+			}
+		}
+		return n
+	}
+	if atOnce("sso.link.allow", ann) != 2 || atOnce("sso.link.allow", e.owner) != 0 { // Ann's before her link only (the company's, the domain's)
+		t.Fatalf("Ann's or the owner's at once")
+	}
+
+	// Withdrawn at once: Bea's and Gil's, not Ann's; Bea's sign-in refused then
+	if n, err := sso.WithdrawAll(ctx, e.s, e.owner, sso.Scope{Domain: "acme.example"}, now); n != 2 || err != nil {
 		t.Fatalf("withdrawn: %d %v", n, err)
+	}
+	if atOnce("sso.link.withdraw", "") != 2 {
+		t.Fatalf("the withdrawals in the audit log: %d", atOnce("sso.link.withdraw", ""))
 	}
 	if _, err := signIn(t, e, p, "bea@acme.example", "", map[string]any{"sub": "s-bea", "email": "bea@acme.example", "groups": []string{"wm-admins"}}, now); !errors.Is(err, sso.ErrAccountExists) {
 		t.Fatalf("Bea's after the withdrawal: %v", err)
 	}
-	var n int
-	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM sso_link_consents`).Scan(&n)
-	}); err != nil || n != 0 {
-		t.Fatalf("consents left: %d %v", n, err)
+	left := func() (n int) {
+		t.Helper()
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM sso_link_consents`).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := left(); n != 1 {
+		t.Fatalf("consents left: %d", n)
+	}
+
+	// Past their time: neither counted nor withdrawn
+	if n, _, err := sso.AllowAll(ctx, e.s, e.owner, sso.Scope{Company: e.acme}, now); n != 1 || err != nil {
+		t.Fatalf("Gil's: %d %v", n, err)
+	}
+	later := now.Add(sso.ConsentLife + time.Minute)
+	if ds, cs, err := sso.AtOnceCounts(ctx, e.s, e.owner, later); err != nil || ds["acme.example"].Allowed != 0 || cs[e.acme].Allowed != 0 {
+		t.Fatalf("past their time: %v %v %v", ds, cs, err)
+	}
+	if n, err := sso.WithdrawAll(ctx, e.s, e.owner, sso.Scope{Company: e.acme}, later); n != 0 || err != nil {
+		t.Fatalf("withdrawn past their time: %d %v", n, err)
+	}
+	if n := left(); n != 2 {
+		t.Fatalf("consents left: %d", n)
+	}
+}
+
+// TestAllowAllSignInLock: a consent (one, or at once) while a sign-in holds its connection and wants the account
+// waits for it, not deadlocks: both lock the connection first.
+func TestAllowAllSignInLock(t *testing.T) {
+	for _, single := range []bool{false, true} {
+		e := setup(t)
+		ctx := context.Background()
+		now := time.Now()
+		p := ssotest.New(t, "wmanager", "s3cret")
+		if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, sso.Form{Name: "IdP", Issuer: p.Issuer, ClientID: "wmanager", ClientSecret: "s3cret",
+			Mapping: []sso.Rule{{Group: "wm-admins", Role: sso.RoleAdmin}}}, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
+			t.Fatal(err)
+		}
+		if err := sso.Approve(ctx, e.s, e.owner, "acme.example", now); err != nil {
+			t.Fatal(err)
+		}
+		bea := e.local("bea@acme.example")
+		// A sign-in's locks: its connection, then the account of its e-mail
+		tx, err := e.s.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetWho(ctx, tx, store.System); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT id FROM sso_connections WHERE company_id = $1 FOR UPDATE`, e.acme); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			if single {
+				_, err := sso.Allow(ctx, e.s, e.owner, bea, now)
+				done <- err
+				return
+			}
+			_, _, err := sso.AllowAll(ctx, e.s, e.owner, sso.Scope{Domain: "acme.example"}, now)
+			done <- err
+		}()
+		time.Sleep(700 * time.Millisecond) // the consent at its locks
+		if _, err := tx.Exec(ctx, `SELECT id FROM accounts WHERE id = $1 FOR UPDATE`, bea); err != nil {
+			t.Fatalf("the sign-in's account (single %v): %v", single, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("the consent (single %v): %v", single, err)
+		}
 	}
 }

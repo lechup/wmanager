@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Pobierz metadane ponownie",
  "sso.done.reread": "Metadane pobrane ponownie.",
  "sso.atonce": "Łączenie kont naraz",
- "sso.atoncehelp": "Twoja zgoda na połączenie dla każdego konta panelu z hasłem (poza Twoim i kontami zachowanymi na awarię dostawcy) z zatwierdzonej domeny albo spośród członków firmy, tak jak na stronie serwera dla jednego konta. Każde konto zostanie połączone przy następnym logowaniu przez połączenie swojej domeny w ciągu 7 dni, jeśli adres e-mail od dostawcy jest taki sam jak konta. Tylko konta, które są teraz: konto dodane później potrzebuje osobnej zgody.",
+ "sso.atoncehelp": "Twoja zgoda na połączenie dla każdego konta panelu z hasłem (poza Twoim i kontami zachowanymi na awarię dostawcy) z zatwierdzonej domeny albo spośród członków firmy, tak jak na stronie serwera dla jednego konta. Każde konto zostanie połączone przy następnym logowaniu przez połączenie swojej domeny w ciągu 7 dni, jeśli adres e-mail od dostawcy jest taki sam jak konta. Tylko konta, które są teraz: konto dodane później potrzebuje osobnej zgody. Cofnięcie naraz zabiera tylko te zgody; konto z SSO zachowuje własną.",
  "sso.atonce.scope": "Domena lub firma",
  "sso.atonce.tolink": "Konta do połączenia",
  "sso.atonce.allowed": "Zgody",

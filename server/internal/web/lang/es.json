@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Volver a leer los metadatos",
  "sso.done.reread": "Los metadatos se han vuelto a leer.",
  "sso.atonce": "Vincular cuentas a la vez",
- "sso.atoncehelp": "Su consentimiento para vincular cada cuenta propia del panel (con contraseña: ni la suya, ni una reservada para un proveedor caído) de un dominio aprobado, o entre los miembros de una empresa, como en la página del servidor una a una. Cada una se vincula en su próximo inicio de sesión mediante la conexión del dominio de su correo en 7 días, si el correo del proveedor es el de la cuenta. Solo las cuentas que hay ahora: una añadida después necesita su propio consentimiento.",
+ "sso.atoncehelp": "Su consentimiento para vincular cada cuenta propia del panel (con contraseña: ni la suya, ni una reservada para un proveedor caído) de un dominio aprobado, o entre los miembros de una empresa, como en la página del servidor una a una. Cada una se vincula en su próximo inicio de sesión mediante la conexión del dominio de su correo en 7 días, si el correo del proveedor es el de la cuenta. Solo las cuentas que hay ahora: una añadida después necesita su propio consentimiento. Retirar a la vez solo quita estos consentimientos; una cuenta de SSO conserva el suyo.",
  "sso.atonce.scope": "Dominio o empresa",
  "sso.atonce.tolink": "Cuentas por vincular",
  "sso.atonce.allowed": "Consentimientos",

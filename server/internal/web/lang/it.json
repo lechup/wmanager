@@ -1420,7 +1420,7 @@
  "sso.saml.reread": "Rileggi i metadati",
  "sso.done.reread": "I metadati sono stati riletti.",
  "sso.atonce": "Collegare account in una volta",
- "sso.atoncehelp": "Il tuo consenso al collegamento per ogni account proprio del pannello (con password: non il tuo, né uno tenuto per un provider non disponibile) di un dominio approvato, o tra i membri di un'azienda, come nella pagina del server uno alla volta. Ognuno viene collegato al prossimo accesso tramite la connessione del dominio della sua e-mail entro 7 giorni, se l'e-mail del provider è quella dell'account. Solo gli account presenti ora: uno aggiunto dopo richiede un consenso proprio.",
+ "sso.atoncehelp": "Il tuo consenso al collegamento per ogni account proprio del pannello (con password: non il tuo, né uno tenuto per un provider non disponibile) di un dominio approvato, o tra i membri di un'azienda, come nella pagina del server uno alla volta. Ognuno viene collegato al prossimo accesso tramite la connessione del dominio della sua e-mail entro 7 giorni, se l'e-mail del provider è quella dell'account. Solo gli account presenti ora: uno aggiunto dopo richiede un consenso proprio. Un ritiro in una volta toglie solo questi consensi; un account SSO mantiene il proprio.",
  "sso.atonce.scope": "Dominio o azienda",
  "sso.atonce.tolink": "Account da collegare",
  "sso.atonce.allowed": "Consensi",
