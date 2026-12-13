@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s a adăugat un passkey",
  "notice.breakglass.passkey.body": "%[2]s, unul dintre cele două conturi ale firmei pentru un furnizor căzut, a adăugat un passkey (%[3]s): cu el și parola, contul deschide firma. Dacă nu a fost convenit, încheiați sesiunile contului, scoateți-l dintre cele două și verificați jurnalul de audit.",
  "notice.uncovered.subject": "wmanager · %[1]s: nicio conexiune nu autentifică firma",
- "notice.uncovered.body": "%[1]s cere SSO, dar nicio conexiune nu o mai autentifică (proprietarul serverului și-a schimbat-o sau a refuzat un domeniu): o deschid doar proprietarul serverului și conturile pentru un furnizor căzut. Configurați conexiunea firmei sau dezactivați SSO obligatoriu."
+ "notice.uncovered.body": "%[1]s cere SSO, dar nicio conexiune nu o mai autentifică (proprietarul serverului și-a schimbat-o sau a refuzat un domeniu): o deschid doar proprietarul serverului și conturile pentru un furnizor căzut. Configurați conexiunea firmei sau dezactivați SSO obligatoriu.",
+ "account.sessions": "Sesiuni",
+ "account.sessionstext": "Încheiați deodată toate sesiunile acestui cont și tokenurile lui wmanager-sign, inclusiv aceasta: după un dispozitiv pierdut sau dacă ceva vi se pare străin.",
+ "account.endsessions": "Încheie toate sesiunile mele",
+ "account.endsessions.other": "Încheie sesiunile",
+ "account.ended": "Sesiunile contului și tokenurile lui wmanager-sign sunt încheiate.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s de %[3]s",
+ "notice.change.body": "%[3]s a făcut o schimbare despre care administratorii sunt anunțați: %[2]s. Jurnalul de audit al firmei are detaliile. Dacă nu a fost convenit, încheiați sesiunile contului și verificați jurnalul de audit."
 }

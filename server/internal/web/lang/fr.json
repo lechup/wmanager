@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s : %[2]s a ajouté une passkey",
  "notice.breakglass.passkey.body": "%[2]s, l'un des deux comptes de l'entreprise pour un fournisseur en panne, a ajouté une passkey (%[3]s) : avec elle et le mot de passe, le compte ouvre l'entreprise. Si ce n'était pas convenu, mettez fin aux sessions de ce compte, retirez-le des deux et vérifiez le journal d'audit.",
  "notice.uncovered.subject": "wmanager · %[1]s : aucune connexion ne connecte l'entreprise",
- "notice.uncovered.body": "%[1]s exige le SSO, mais plus aucune connexion ne la connecte (le propriétaire du serveur a changé la sienne ou refusé un domaine) : seuls le propriétaire du serveur et les comptes pour un fournisseur en panne l'ouvrent. Configurez la connexion de l'entreprise, ou levez le SSO exigé."
+ "notice.uncovered.body": "%[1]s exige le SSO, mais plus aucune connexion ne la connecte (le propriétaire du serveur a changé la sienne ou refusé un domaine) : seuls le propriétaire du serveur et les comptes pour un fournisseur en panne l'ouvrent. Configurez la connexion de l'entreprise, ou levez le SSO exigé.",
+ "account.sessions": "Sessions",
+ "account.sessionstext": "Mettez fin d'un coup à toutes les sessions de ce compte et à ses jetons wmanager-sign, celle-ci aussi : après un appareil perdu, ou si quelque chose ne vous dit rien.",
+ "account.endsessions": "Mettre fin à toutes mes sessions",
+ "account.endsessions.other": "Mettre fin aux sessions",
+ "account.ended": "Les sessions du compte et ses jetons wmanager-sign sont terminés.",
+ "notice.change.subject": "wmanager · %[1]s : %[2]s par %[3]s",
+ "notice.change.body": "%[3]s a fait un changement dont les administrateurs sont avertis : %[2]s. Le journal d'audit de l'entreprise en a le détail. Si ce n'était pas convenu, mettez fin aux sessions de ce compte et vérifiez le journal d'audit."
 }

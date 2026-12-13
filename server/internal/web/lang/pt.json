@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s adicionou uma passkey",
  "notice.breakglass.passkey.body": "%[2]s, uma das duas contas da empresa para um fornecedor em falha, adicionou uma passkey (%[3]s): com ela e a palavra-passe, a conta abre a empresa. Se não estava combinado, termine as sessões dessa conta, retire-a das duas e verifique o registo de auditoria.",
  "notice.uncovered.subject": "wmanager · %[1]s: nenhuma ligação inicia sessão na empresa",
- "notice.uncovered.body": "%[1]s exige SSO, mas já nenhuma ligação inicia sessão nela (o proprietário do servidor mudou a sua ou recusou um domínio): só a abrem o proprietário do servidor e as contas para um fornecedor em falha. Configure a ligação da empresa, ou desative o SSO exigido."
+ "notice.uncovered.body": "%[1]s exige SSO, mas já nenhuma ligação inicia sessão nela (o proprietário do servidor mudou a sua ou recusou um domínio): só a abrem o proprietário do servidor e as contas para um fornecedor em falha. Configure a ligação da empresa, ou desative o SSO exigido.",
+ "account.sessions": "Sessões",
+ "account.sessionstext": "Termine de uma vez todas as sessões desta conta e os seus tokens do wmanager-sign, também esta: depois de perder um dispositivo, ou se algo lhe parecer estranho.",
+ "account.endsessions": "Terminar todas as minhas sessões",
+ "account.endsessions.other": "Terminar sessões",
+ "account.ended": "As sessões da conta e os seus tokens do wmanager-sign foram terminados.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s por %[3]s",
+ "notice.change.body": "%[3]s fez uma alteração de que os administradores são avisados: %[2]s. O registo de auditoria da empresa tem os detalhes. Se não estava combinado, termine as sessões dessa conta e verifique o registo de auditoria."
 }

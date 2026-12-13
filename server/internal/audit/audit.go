@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/notices"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -49,6 +50,23 @@ type Head struct {
 }
 
 func (h Head) String() string { return fmt.Sprintf("%s #%d %x", h.Chain, h.Seq, h.Hash) }
+
+// Noticed are the actions of a company's chain e-mailed to all its administrators as well (v1.3, requirement 20a;
+// docs/v1.3.md "20 SSO for the panel"): what would outlast a provider taken over and fixed, or lock the real
+// administrators out. Against a provider that also holds the company's mail, the e-mails can be deleted before they
+// are read; the entry itself goes to the company's receivers.
+var Noticed = map[string]bool{
+	"enrollment-token.made": true, "installer.made": true,
+	"loki.set": true, "loki.cleared": true,
+	"receiver.add": true, "receiver.remove": true, "receiver.cert": true, "receiver.headers": true,
+	"token.make": true, "token.remove": true,
+	"alerts.webhook.add": true, "alerts.webhook.remove": true,
+	"sso.connection.set": true, "sso.connection.remove": true, "sso.owner.mapping": true,
+	"sso.domain.ask": true, "sso.domain.approve": true, "sso.domain.refuse": true, "sso.domain.remove": true,
+	"member.set": true, "member.rights": true,
+	"passkey.vouch": true, "passkey.withdraw": true,
+	"account.sessions.end": true,
+}
 
 // Append adds an entry to a chain, in the transaction of the change it records, so both are kept or neither. The
 // transaction must be the server's own (store.System).
@@ -81,6 +99,17 @@ func Append(ctx context.Context, tx pgx.Tx, chain, companyID, actor, action stri
 	if _, err := tx.Exec(ctx, `INSERT INTO audit_log (chain, seq, company_id, entry, hash) VALUES ($1, $2, $3, $4, $5)`,
 		chain, e.Seq, company, raw, h[:]); err != nil {
 		return Head{}, fmt.Errorf("audit: %w", err)
+	}
+	if companyID != "" && Noticed[action] {
+		by := actor
+		if id, ok := strings.CutPrefix(actor, "account:"); ok {
+			if err := tx.QueryRow(ctx, `SELECT email FROM accounts WHERE id::text = $1`, id).Scan(&by); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return Head{}, fmt.Errorf("audit: %w", err)
+			}
+		}
+		if err := notices.Add(ctx, tx, companyID, "change", map[string]string{"action": action, "by": by}, e.At); err != nil {
+			return Head{}, fmt.Errorf("audit: the notice: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE audit_heads SET seq = $2, hash = $3 WHERE chain = $1`, chain, e.Seq, h[:]); err != nil {
 		return Head{}, fmt.Errorf("audit: %w", err)

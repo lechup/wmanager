@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s hat einen Passkey hinzugefügt",
  "notice.breakglass.passkey.body": "%[2]s, eines der zwei Konten der Firma für einen ausgefallenen Anbieter, hat einen Passkey hinzugefügt (%[3]s): damit und mit dem Passwort öffnet das Konto die Firma. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos, nehmen Sie es aus den zwei Konten heraus und prüfen Sie das Audit-Protokoll.",
  "notice.uncovered.subject": "wmanager · %[1]s: keine Verbindung meldet die Firma an",
- "notice.uncovered.body": "%[1]s verlangt SSO, aber keine Verbindung meldet die Firma mehr an (der Eigentümer des Servers hat seine geändert oder eine Domain abgelehnt): nur der Eigentümer des Servers und die Konten für einen ausgefallenen Anbieter öffnen sie. Richten Sie die Verbindung der Firma ein oder heben Sie SSO verlangt auf."
+ "notice.uncovered.body": "%[1]s verlangt SSO, aber keine Verbindung meldet die Firma mehr an (der Eigentümer des Servers hat seine geändert oder eine Domain abgelehnt): nur der Eigentümer des Servers und die Konten für einen ausgefallenen Anbieter öffnen sie. Richten Sie die Verbindung der Firma ein oder heben Sie SSO verlangt auf.",
+ "account.sessions": "Sitzungen",
+ "account.sessionstext": "Beenden Sie alle Sitzungen dieses Kontos und seine wmanager-sign-Tokens auf einmal, auch diese: nach einem verlorenen Gerät oder wenn Ihnen etwas fremd vorkommt.",
+ "account.endsessions": "Alle meine Sitzungen beenden",
+ "account.endsessions.other": "Sitzungen beenden",
+ "account.ended": "Die Sitzungen und wmanager-sign-Tokens des Kontos sind beendet.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s von %[3]s",
+ "notice.change.body": "%[3]s hat eine Änderung vorgenommen, über die die Administratoren informiert werden: %[2]s. Das Audit-Protokoll der Firma hat die Einzelheiten. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos und prüfen Sie das Audit-Protokoll."
 }

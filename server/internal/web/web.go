@@ -198,6 +198,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/passkeys", s.owner(s.vouchPage))
 	mux.HandleFunc("POST /admin/passkeys", s.owner(s.vouch))
 	mux.HandleFunc("POST /c/{company}/passkeys/withdraw", s.full(s.stepUp(s.withdraw)))
+	// End sessions (v1.3, requirement 20a)
+	mux.HandleFunc("POST /account/sessions/end", s.full(s.endMySessions))
+	mux.HandleFunc("POST /c/{company}/member/{account}/end-sessions", s.full(s.stepUp(s.endMemberSessions)))
+	mux.HandleFunc("POST /admin/sessions/end", s.owner(s.endAccountSessions))
 	mux.HandleFunc("POST /admin/passkeys/withdraw", s.owner(s.withdraw))
 	mux.HandleFunc("POST /account/passkey/remove", s.full(s.passkeyRemove))
 	mux.HandleFunc("POST /account/sign-code", s.full(s.signCode))
@@ -916,6 +920,7 @@ type CompanyPage struct {
 	LokiWhy     string    // and what Loki said
 	LokiSaved   bool      // kept, the test line through
 	LokiCleared bool
+	Ended       bool           // a member's sessions just ended
 	Entries     []audit.Record // newest first, at most 100
 	Total       int
 	Anchor      *audit.Anchor // the last entry cut off the chain's start, nil when none (v1.3, requirement 26b)
@@ -1026,6 +1031,7 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 	}
 	who := store.Who{Account: ses.AccountID}
 	p.Company, p.Members, p.IsAdmin = c, members, c.Role == "admin"
+	p.Ended = r.URL.Query().Get("ended") == "1"
 	if p.Breakglass, err = s.Auth.BreakglassIn(r.Context(), c.ID); err != nil {
 		s.internal(w, r, err)
 		return
@@ -1295,11 +1301,13 @@ type AdminPage struct {
 	Link      string         // a setup link just made, shown once
 	LinkFor   string
 	Roles     []string
+	Ended     bool // an account's sessions just ended
 }
 
 func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Session, status int, p Page) {
 	by := accounts.Actor{AccountID: ses.AccountID}
 	data, _ := p.Data.(AdminPage)
+	data.Ended = r.URL.Query().Get("ended") == "1"
 	var err error
 	if data.Companies, err = accounts.AllCompanies(r.Context(), s.Store, by); err == nil {
 		data.Accounts, err = accounts.List(r.Context(), s.Store, by)
