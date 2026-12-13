@@ -218,6 +218,59 @@ func TestSignIn(t *testing.T) {
 		t.Fatalf("the secret: %v", err)
 	}
 	p.Secret = "s3cret"
+
+	// A token without auth_time: the time of the provider's sign-in not known (zero: never fresh), not the token's iat
+	if res, err := signIn(t, e, p, "carl@acme.example", "", map[string]any{"sub": "s-c", "email": "carl@acme.example",
+		"groups": []string{"wm-admins"}, "auth_time": nil}, now); err != nil || !res.AuthTime.IsZero() {
+		t.Fatalf("no auth_time: %+v %v", res, err)
+	}
+
+	// Another issuer ends the sessions of the accounts the old one signed in, their wmanager-sign tokens and a code
+	// still waiting (it would become a token)
+	e.exec(`INSERT INTO sign_codes (code_hash, account_id, expires_at) VALUES ('\x02', $1, now() + interval '5 minutes')`, cres.AccountID)
+	e.exec(`INSERT INTO sign_tokens (token_hash, account_id, created_at, expires_at) VALUES ('\x03', $1, now(), now() + interval '1 day')`,
+		cres.AccountID)
+	p2 := ssotest.New(t, "wmanager", "s3cret")
+	f2 := f
+	f2.Issuer = p2.Issuer
+	if err := sso.Set(ctx, e.s, p2.Client(), e.admin, e.acme, f2, now); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM sign_codes WHERE account_id = $1) + (SELECT count(*) FROM sign_tokens WHERE account_id = $1)`,
+			cres.AccountID).Scan(&left)
+	}); err != nil || left != 0 {
+		t.Fatalf("wmanager-sign's codes and tokens after another issuer: %d %v", left, err)
+	}
+
+	// The connection removed and made again once more, the account disabled meanwhile: refused before anything changes
+	// (its connection and the provider's identity not set)
+	e.exec(`UPDATE accounts SET disabled = true WHERE id = $1`, cres.AccountID)
+	if err := sso.Remove(ctx, e.s, e.admin, e.acme, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, f, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sso.Approve(ctx, e.s, e.owner, "acme.example", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signIn(t, e, p, "carl@acme.example", "", map[string]any{"sub": "s-c", "email": "carl@acme.example", "groups": []string{"wm-admins"}},
+		now); !errors.Is(err, sso.ErrDisabled) {
+		t.Fatalf("a disabled account linked again: %v", err)
+	}
+	var unset bool
+	var identities int
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT a.sso_connection IS NULL, (SELECT count(*) FROM sso_identities WHERE account_id = a.id) FROM accounts a WHERE a.id = $1`,
+			cres.AccountID).Scan(&unset, &identities)
+	}); err != nil || !unset || identities != 0 {
+		t.Fatalf("a disabled account changed: connection unset %v, identities %d, %v", unset, identities, err)
+	}
 }
 
 // A sign-in's flow: one-shot, in its time; a fresh one's auth_time checked; the connection's issuer changed meanwhile

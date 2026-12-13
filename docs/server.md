@@ -564,9 +564,10 @@ Keycloak, Authentik):
   membership is removed.
 - **The session** names its connection and the provider's time of the sign-in, and lasts 12 hours at most; it ends
   with its connection, when its issuer changes, or when its e-mail's domain is refused (the accounts' wmanager-sign
-  tokens with it). It is as fresh as the provider's sign-in, not the panel's session: a wmanager-sign code or a new
+  codes and tokens with it). It is as fresh as the provider's sign-in, not the panel's session: a wmanager-sign code or a new
   passkey, within 10 minutes of a sign-in, wants one the provider made afresh (`prompt=login`, `max_age=0`, its
-  `auth_time` checked: the account page's link signs in again). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
+  `auth_time` checked: the account page's link signs in again); a token without `auth_time` gives a session never
+  fresh (its `iat` is also given from a provider's session left in the browser). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
   else the panel's own second factor follows (a TOTP code, set up at the first sign-in, or a passkey).
 - Each sign-in is in the server's audit log (`sso.signin`: the connection, the subject, the e-mail, the roles given
   and taken, whether the account was made, linked again or removed, whether the provider proved its second factor)

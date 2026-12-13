@@ -217,6 +217,20 @@ func TestSSOSignIn(t *testing.T) {
 		t.Fatal("into the panel before the second factor")
 	}
 
+	// A token without auth_time: signed in, but the time of the provider's sign-in isn't known, so the session is never
+	// fresh (a token's iat is given from a provider's session left in the browser too): no wmanager-sign code, the link
+	// to sign in afresh
+	cara := e.browser()
+	cb = p.Authorize(t, start(cara, "cara@acme.example"), map[string]any{"sub": "s-cara", "email": "cara@acme.example",
+		"groups": []string{"wm-admins"}, "amr": []string{"mfa"}, "auth_time": nil})
+	if code, body := callback(cara, cb); code != http.StatusOK || link.FindStringSubmatch(body)[1] != "/" {
+		t.Fatalf("no auth_time: %d %.3000s", code, body)
+	}
+	cara.get("/account")
+	if code, body := cara.post("/account/sign-code", nil); signCodeRe.MatchString(body) || !strings.Contains(body, "?fresh=1") {
+		t.Fatalf("a session without auth_time's code: %d %.3000s", code, body)
+	}
+
 	// An e-mail without SSO and without a password: the password asked for; the connection's own link
 	if code, body := e.browser().post("/signin", url.Values{"email": {"x@other.example"}, "password": {""}}); code != http.StatusBadRequest ||
 		!strings.Contains(body, "Enter your password") {

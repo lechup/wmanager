@@ -751,9 +751,12 @@ func OwnerRules(ctx context.Context, s *store.Store, accountID, companyID string
 	return name, out, err
 }
 
-// endSessions ends the panel's sessions and the wmanager-sign tokens of the accounts a WHERE chooses (a: accounts),
-// and returns how many sessions ended.
+// endSessions ends the panel's sessions and the wmanager-sign codes and tokens of the accounts a WHERE chooses (a:
+// accounts), and returns how many sessions ended. A code still waiting goes too: it would become a token.
 func endSessions(ctx context.Context, tx pgx.Tx, where string, args ...any) (int64, error) {
+	if _, err := tx.Exec(ctx, `DELETE FROM sign_codes c USING accounts a WHERE c.account_id = a.id AND `+where, args...); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM sign_tokens t USING accounts a WHERE t.account_id = a.id AND `+where, args...); err != nil {
 		return 0, err
 	}

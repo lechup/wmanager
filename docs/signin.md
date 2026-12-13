@@ -48,7 +48,8 @@ SameSite=Strict, this host only), the server keeping only its SHA-256. A session
 | **At the password step** | a right password; a setup link used; an SSO sign-in whose provider proved no second factor | 10 minutes (`PasswordStage`); it opens only the pages of the second factor |
 | **Full** | the panel's second factor given at the password step (a new token replaces the old one); an SSO sign-in whose provider proved its second factor | ended after 8 hours unused (`SessionIdle`); 7 days at most (`SessionMax`), 12 hours from SSO (`SSOSessionMax`) |
 
-Other secrets of the sign-in, each kept as a hash only:
+Other secrets of the sign-in, kept as hashes, except the TOTP secret and a flow's nonce and verifier, which the
+server needs as they are:
 
 | Secret | Lives | Used for |
 |---|---|---|
@@ -71,6 +72,7 @@ stateDiagram-v2
   state Full {
     direction LR
     [*] --> Fresh
+    [*] --> Settled: SSO, the provider's sign-in<br/>10 minutes old, or its time not known
     Fresh --> Settled: 10 minutes after the second factor<br/>(SSO: after the provider's auth_time)
   }
   Full --> [*]: signed out, 8 hours unused,<br/>7 days (SSO 12 hours),<br/>End sessions, account disabled<br/>or linked to SSO, its connection<br/>removed or its issuer changed<br/>or its domain refused
@@ -79,8 +81,11 @@ stateDiagram-v2
 - **Fresh** (`auth.FreshFor`, 10 minutes): only a fresh session adds a passkey, makes a `wmanager-sign` code, or links
   the account to SSO, so a session stolen later can't make itself a lasting way in. A session from SSO is as fresh as
   the provider's sign-in (the ID token's `auth_time`), not as the panel's session: one made from a provider's session
-  left in the browser proves nobody is there. A settled session gets fresh only by signing in again (from SSO: the
-  account page's link `/signin/sso/<connection>?fresh=1`, which asks the provider for a new sign-in).
+  left in the browser proves nobody is there. A token without `auth_time` gives a session that is never fresh (its
+  `iat` is when the token was made, from a provider's session too). A settled session gets fresh only by signing in
+  again; from SSO through the link `/signin/sso/<connection>?fresh=1`, which asks the provider for a new sign-in
+  (`prompt=login`, `max_age=0`) and refuses one whose `auth_time` is older than the request: the account page gives
+  it with the message that a `wmanager-sign` code wants a fresh sign-in.
 - **A passkey checked** (SSO sessions only, `auth.PasskeyCheckFor`, 5 minutes): see [Passkeys](#passkeys).
 
 ## A new account: the setup link
@@ -98,7 +103,7 @@ sequenceDiagram
   participant A as auth
   participant DB as PostgreSQL
   Owner->>W: invite (e-mail), in the panel
-  W->>DB: account without a password, setup link's hash (7 days)
+  W->>DB: account without a password, setup link's hash (7 days),<br/>account.invite in the audit log
   W-->>Owner: the link, shown once
   Owner-->>Person: the link, by a way of their own
   Person->>B: opens /setup/<token>
@@ -108,7 +113,7 @@ sequenceDiagram
   W-->>B: the page with the e-mail
   B->>W: POST /setup/<token> (password twice)
   W->>A: CompleteSetup
-  A->>A: 12 characters at least, 1024 bytes at most, argon2id
+  A->>A: 20 attempts a minute per address, 12 characters at least,<br/>1024 bytes at most, argon2id
   A->>DB: password hash, link used up, account.setup in the audit log,<br/>session at the password step
   W-->>B: cookie, 303 /signin/totp
   B->>W: GET /signin/totp
@@ -139,27 +144,25 @@ sequenceDiagram
   P->>B: e-mail and password
   B->>W: POST /signin
   W->>A: SignIn
-  A->>A: 20 attempts a minute per address (IPv6: per /64)
+  break more than 20 attempts a minute from the address (IPv6: its /64)
+    W-->>B: 429
+  end
   A->>DB: the account of the e-mail
   A->>A: slowed down per account and address after 5 wrong passwords<br/>(1 s, doubling, 15 min at most), 50 wrong in an hour<br/>from all addresses: new addresses wait
-  A->>A: argon2id (a dummy hash when there is no account: the same work)
-  alt wrong password, no account, no password yet, disabled
-    A-->>W: ErrSignIn, the same answer for each
+  A->>A: argon2id (a dummy hash when there is no account<br/>or it is slowed down: the same work)
+  break wrong password, no account, no password yet, slowed down, disabled
+    A-->>W: ErrSignIn, the same answer for each (why in the server's log)
     W-->>B: 401, the sign-in page again
-  else right
-    A->>DB: session at the password step (10 minutes)
-    W-->>B: cookie, 303 /signin/code (/signin/totp without TOTP yet)
   end
+  A->>DB: session at the password step (10 minutes)
+  W-->>B: cookie, 303 /signin/code (/signin/totp without TOTP yet)
   P->>B: code from the app, or a recovery code
   B->>W: POST /signin/code
-  W->>A: SecondFactor
-  alt a TOTP code, the account not locked
-    A->>DB: code of this or a neighbouring step, newer than the last one used
-  else a recovery code
-    A->>DB: marked used (works while the account is locked)
-  else wrong
-    A->>DB: counted, signin.failed in the audit log<br/>5 in a row: locked 15 min, doubling to 24 h, signin.locked
-    W-->>B: 401 (or 403 locked), the code page again
+  W->>A: SecondFactor (20 attempts a minute per address)
+  A->>DB: a TOTP code (not while locked): this or a neighbouring step,<br/>newer than the last one used, or a recovery code: marked used<br/>(also while locked)
+  break wrong (or locked)
+    A->>DB: counted, signin.failed in the audit log, 5 in a row:<br/>locked 15 min, doubling to 24 h, signin.locked
+    W-->>B: 401 (403 locked), the code page again
   end
   A->>DB: the session at the password step deleted,<br/>a full one under a new token, the account's failures reset,<br/>signin in the audit log (with the second factor)
   W-->>B: new cookie, 303 /
@@ -199,13 +202,12 @@ sequenceDiagram
   B->>W: POST /signin/passkey/finish (the assertion)
   W->>A: FinishPasskeySignIn
   A->>A: challenge, origin, signature, the counter not gone back
-  alt accepted
-    A->>DB: a full session under a new token, signin with second_factor passkey
-    W-->>B: new cookie
-  else refused
-    A->>DB: counted as a wrong code (not while locked)
-    W-->>B: an error
+  break refused
+    A->>DB: counted as a wrong code, signin.failed (not while locked)
+    W-->>B: an error, the code page again
   end
+  A->>DB: a full session under a new token, signin with second_factor passkey
+  W-->>B: new cookie
 ```
 
 ### Adding a passkey
@@ -221,17 +223,16 @@ sequenceDiagram
   B->>W: POST /account/passkey/begin (full session, CSRF)
   W->>A: BeginPasskeyRegistration
   A->>DB: freshSession: full, the second factor within 10 minutes<br/>(SSO: the provider's auth_time within 10 minutes)
-  alt stale
-    W-->>B: sign in again (SSO: the link with fresh=1)
-  else fresh
-    W-->>B: options for navigator.credentials.create
-    B->>P: create the passkey
-    B->>W: POST /account/passkey/finish (name, attestation)
-    W->>A: FinishPasskeyRegistration (fresh again)
-    A->>DB: the passkey with a code of 8 hexadecimal digits drawn at random<br/>(what a company vouches for, for an account from SSO),<br/>passkey.add in the audit log (with synced or not)
-    opt an account a company keeps for a provider that is down
-      A->>DB: sso.breakglass.passkey, e-mailed to the company's administrators
-    end
+  break stale
+    W-->>B: "sign in again"
+  end
+  W-->>B: options for navigator.credentials.create
+  B->>P: create the passkey
+  B->>W: POST /account/passkey/finish (name, attestation)
+  W->>A: FinishPasskeyRegistration (fresh again)
+  A->>DB: the passkey with a code of 8 hexadecimal digits drawn at random<br/>(what a company vouches for, for an account from SSO),<br/>passkey.add in the audit log (with synced or not)
+  opt an account a company keeps for a provider that is down
+    A->>DB: sso.breakglass.passkey, e-mailed to the company's administrators
   end
 ```
 
@@ -240,8 +241,9 @@ sequenceDiagram
 A provider taken over signs anyone in. In a session from SSO, what would outlast that (once it is fixed) or show a
 secret wants a passkey of the panel checked in that very session within the last 5 minutes, one the company vouched
 for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert webhooks, the SSO connection
-and its domains, a person's rights, vouching for another's passkey, ending a member's sessions, BitLocker recovery
-keys, diagnostics bundles. A session with a password and the panel's second factor needs none.
+and its domains, SSO required, a person's rights, vouching for another's passkey or withdrawing it, ending a member's
+sessions, BitLocker recovery keys, diagnostics bundles; and removing one's own passkey that a company vouched for. A
+session with a password and the panel's second factor needs none.
 
 ```mermaid
 sequenceDiagram
@@ -253,11 +255,11 @@ sequenceDiagram
   participant DB as PostgreSQL
   B->>W: a guarded page or form (full SSO session)
   W->>A: PasskeyChecked(session, company)
-  A->>DB: passkey_at within 5 minutes, and that passkey vouched<br/>for by this company (or by the owner, for the owner's team)
+  A->>DB: passkey_at within 5 minutes, and that passkey vouched<br/>for by this company, or by the server's owner (in every company)
   alt checked
     W-->>B: the page, or the change done
   else not checked
-    W-->>B: 403, the page "Check a passkey" (and back to where it was)
+    W-->>B: 403, the page "Check your passkey" (and back to where it was)
     B->>W: POST /account/passkey/check/begin
     W->>A: BeginPasskeyCheck (the user's verification required)
     W-->>B: options for navigator.credentials.get
@@ -273,7 +275,7 @@ sequenceDiagram
 shows its code (the account page shows the code of the passkey checked in that session only), an administrator of the
 company (their own passkey checked, when signed in through SSO) or the server's owner compares it on the person's
 screen, side by side or on a call, and types it ("Passkeys to vouch for"; `passkey.vouch`, `passkey.withdraw`). The
-passkeys of the owner's own team are the owner's to vouch for.
+passkeys of the owner's own team are the owner's to vouch for; the owner's vouching counts in every company.
 
 ## SSO
 
@@ -307,20 +309,24 @@ sequenceDiagram
   IdP-->>B: 302 /signin/sso/callback?code&state
   B->>W: GET /signin/sso/callback (the cookie with it)
   W->>W: the cookie's state is the address's state, else refused,<br/>the cookie removed either way
-  alt the provider answered with an error
+  break the provider answered with an error
     W->>S: Cancel (the flow deleted)
     W-->>B: 403 the sign-in page
   end
+  W->>A: Allow (20 a minute per address)
   W->>S: Finish
   S->>DB: DELETE the flow by the state's hash (once, expired: refused)
   S->>IdP: the code exchanged with the verifier (15 s, answers read to 1 MB)
   S->>S: ID token: signature (the provider's keys), issuer, audience, time, nonce
-  S->>S: auth_time (when fresh: not before the start, a minute's skew)
+  S->>S: auth_time (none: the time not known, never fresh,<br/>when fresh: there, not before the start, a minute's skew)
   S->>S: e-mail valid, ASCII only where it folds into ASCII,<br/>not marked unverified, the groups' claim there (no overage)
   S->>DB: the connection locked, its issuer unchanged
   S->>S: proven = an amr or the acr among the connection's values
   S->>DB: the e-mail's domain approved for this connection
   S->>DB: the account (see the activity below), its roles set again,<br/>sso.signin in the audit logs
+  break refused (each in the server's log)
+    W-->>B: the sign-in page, why
+  end
   S-->>W: account, connection, auth_time, proven
   W->>A: SignInSSO
   alt proven
@@ -345,23 +351,30 @@ provider is a page that goes there too.
 flowchart TD
   start(["The provider's answer checked"]) --> ident{"An account of this connection,<br/>issuer and subject?"}
   ident -- "yes, in a link flow" --> taken["Refused: the provider's account<br/>is another account's (ErrLinkTaken)"]
-  ident -- "yes" --> disabled
-  ident -- "no" --> email{"An account of the e-mail?"}
-  email -- "no, in a link flow" --> wrongmail["Refused: another e-mail<br/>(ErrLinkEmail)"]
+  ident -- "yes" --> dis1{"Disabled?"}
+  dis1 -- "yes" --> refdis["Refused, unchanged<br/>(ErrDisabled)"]
+  dis1 -- "no" --> roles
+  ident -- "no" --> flow{"A link flow?"}
+  flow -- "yes" --> same{"The e-mail's account<br/>the one linking?"}
+  same -- "no (none, or another)" --> wrongmail["Refused: another e-mail<br/>(ErrLinkEmail)"]
+  same -- "yes" --> linkable
+  flow -- "no" --> email{"An account of the e-mail?"}
   email -- "no" --> role{"Does the mapping give<br/>it a role?"}
   role -- "no" --> norole["Refused (ErrNoRole)"]
   role -- "yes" --> made["Made: an account of SSO's,<br/>no password"]
-  email -- "yes" --> linkq{"A link flow of this account,<br/>or the owner's consent<br/>(same issuer, not expired)?"}
-  linkq -- "yes" --> link["Linked: password, TOTP, recovery codes,<br/>setup links, sessions, wmanager-sign<br/>codes and tokens removed, passkeys<br/>and memberships kept"]
-  linkq -- "no" --> ssoacc{"An account of SSO's of this<br/>connection or of one removed?"}
-  ssoacc -- "yes" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
+  email -- "yes" --> consent{"The owner's consent: this connection,<br/>the same issuer, not expired, its giver<br/>still the owner, the account of the<br/>panel's own and not disabled?"}
+  consent -- "yes" --> linkable{"Linkable still? Not the owner, nor SSO's,<br/>disabled or kept for a provider that is<br/>down, and to a company's connection<br/>a member of no other company"}
+  linkable -- "no" --> notlinkable["Refused, nothing changed<br/>(ErrLinkAccount, ErrLinkOther)"]
+  linkable -- "yes" --> link["Linked: password, TOTP, recovery codes,<br/>setup links, sessions, wmanager-sign<br/>codes and tokens removed, passkeys<br/>and memberships kept, the identity kept"]
+  consent -- "no" --> ssoacc{"An account of SSO's of this<br/>connection or of one removed?"}
   ssoacc -- "no" --> exists["Refused: an account of the e-mail<br/>(ErrAccountExists, sso.refused)"]
+  ssoacc -- "yes" --> dis2{"Disabled?"}
+  dis2 -- "yes" --> refdis
+  dis2 -- "no" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
   made --> identity["The identity kept:<br/>connection, issuer, subject"]
   relinked --> identity
-  link --> disabled
-  identity --> disabled{"Disabled?"}
-  disabled -- "yes" --> refdis["Refused, unchanged<br/>(ErrDisabled)"]
-  disabled -- "no" --> roles["Roles set again in the companies the connection<br/>covers and those it gave roles in before"]
+  identity --> roles["Roles set again in the companies the connection<br/>covers and those it gave roles in before"]
+  link --> roles
   roles --> left{"Any membership left?"}
   left -- "yes" --> session(["A session (SignInSSO)"])
   left -- "no, a link" --> rollback["Refused, nothing changed"]
@@ -369,8 +382,11 @@ flowchart TD
 ```
 
 A provider claiming an e-mail takes no account over: an account is found by its connection, the provider's issuer and
-subject, never by the e-mail alone; an account of the panel's own of that e-mail is used only when it is being
-linked.
+subject. The e-mail finds one in two cases only: an account of the panel's own being linked (by itself, or with the
+owner's consent), and an account of SSO's whose connection is this one with another issuer, or was removed and made
+again; either way the owner approved the e-mail's domain for the connection again. Each refusal worth a company's
+notice is in the audit log (`sso.refused`: another account's e-mail or provider's account, a link refused, a disabled
+account).
 
 ### What a session opens: SSO required
 
@@ -411,7 +427,7 @@ sequenceDiagram
   participant IdP as OIDC provider
   alt the account links itself
     B->>W: POST /account/sso/link (full session, CSRF)
-    W->>A: Fresh (the second factor within 10 minutes)
+    W->>A: Fresh (the second factor within 10 minutes, else 403 on the account page)
     W->>S: StartLink
     S->>DB: linkable (not the owner, not SSO's, not disabled,<br/>not kept for a provider that is down), the connection of its domain
     S->>DB: sso_flows with link_account, fresh
@@ -429,10 +445,13 @@ sequenceDiagram
   W->>S: Finish
   S->>S: a link flow: auth_time fresh, the e-mail the account's,<br/>the provider's subject no other account's
   S->>S: a consent: the same issuer, not expired,<br/>given by the owner still
-  S->>DB: the SSO coverage's lock, linkable again,<br/>sso=true, password, TOTP, recovery codes, setup links,<br/>sessions, wmanager-sign codes and tokens removed,<br/>the identity kept, sso.link in the audit logs
-  S->>DB: roles set again (no membership left: refused, nothing changed)
+  S->>DB: the SSO coverage's lock, linkable again,<br/>sso=true, password, TOTP, recovery codes, setup links,<br/>sessions, wmanager-sign codes and tokens removed,<br/>the identity kept
+  S->>DB: roles set again (no membership left: refused, nothing changed),<br/>sso.link and sso.signin in the audit logs
   W->>A: SignInSSO
   W-->>B: a new session from SSO
+  opt the provider proved no second factor
+    Note over B,A: the TOTP secret went with the link:<br/>a new one set up at /signin/totp (or a passkey at /signin/code)
+  end
 ```
 
 The server's owner is never linked (a password and a second factor always open the server), nor an account a company
@@ -456,23 +475,23 @@ sequenceDiagram
   B->>W: POST /account/sign-code (full session, CSRF)
   W->>A: CreateSignCode
   A->>DB: freshSession (10 minutes, SSO: the provider's auth_time)
-  alt stale
+  break stale
     W-->>B: sign in again (SSO: the link with fresh=1)
-  else fresh
-    A->>DB: a code of 10 characters (about 50 bits), its hash, 5 minutes,<br/>the account's earlier code replaced, with the session's<br/>connection and second factor
-    W-->>B: the code, shown once
   end
+  A->>DB: a code of 10 characters (about 50 bits), its hash, 5 minutes,<br/>the account's earlier code replaced, with the session's<br/>connection and second factor
+  W-->>B: the code, shown once
   P->>WS: types the code
   WS->>API: POST /api/sign/v1/login {code}
   API->>A: ExchangeSignCode
   A->>A: per address, and 1000 wrong codes a minute for the whole server
   A->>DB: DELETE the code (once, not expired, account not disabled)
-  A->>DB: a token's hash, 12 hours, with the code's connection and second factor
+  A->>DB: a token's hash, 12 hours, with the code's connection and second factor,<br/>sign.connected in the audit log
   API-->>WS: token
   WS->>API: Authorization: Bearer token (SSO required opens as the session the code came from)
 ```
 
-"Disconnect wmanager-sign everywhere" on the page "Account" ends every token of the account and a code still waiting.
+"Disconnect wmanager-sign everywhere" on the page "Account" ends every token of the account and a code still waiting
+(`sign.revoked`).
 
 ## Ending sessions
 
@@ -480,15 +499,16 @@ sequenceDiagram
 |---|---|
 | This session | "Sign out"; 8 hours unused; 7 days (12 hours from SSO); 10 minutes at the password step |
 | All the account's sessions, `wmanager-sign` codes and tokens | "End all my sessions"; an administrator of its company or the server's owner ends them (`account.sessions.end`, the administrator's passkey checked when signed in through SSO); the account linked to SSO |
-| A disabled account's sessions | at once: every lookup checks the account |
-| The sessions of an SSO connection | the connection removed, its issuer changed, or the e-mail's domain refused (with the accounts' `wmanager-sign` tokens) |
+| A disabled account's sessions | at once: every lookup checks the account (`accounts.disabled`: nothing in the panel sets it yet) |
+| The sessions of an SSO connection's accounts | the connection removed, its issuer changed, or the e-mail's domain refused (with the accounts' `wmanager-sign` codes and tokens) |
 
 ## The audit log of signing in
 
 | Action | Written |
 |---|---|
-| `signin` | a full session made, with its second factor (`totp`, `passkey`, `recovery code`, `the provider`) |
-| `signin.failed`, `signin.locked` | a wrong second-factor code; the lockout it started |
+| `signin` | a full session made, with its second factor (`totp`, `passkey`, `recovery code`, `recovery code while locked`, `the provider`) |
+| `signin.failed`, `signin.locked` | a wrong second-factor code (also a passkey refused, or a wrong first code while setting TOTP up); the lockout it started |
+| `account.create`, `account.invite` | the owner made on the command line; an account invited |
 | `account.setup`, `account.newlink`, `account.unlock` | a setup link used; a new one made; a lockout ended |
 | `totp.set` | the TOTP secret kept |
 | `passkey.add`, `passkey.remove` | a passkey added or removed |
@@ -498,5 +518,6 @@ sequenceDiagram
 | `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent; its withdrawal |
 | `sso.breakglass.open`, `sso.breakglass.passkey` | an account kept for a provider that is down opened its company, or added a passkey (e-mailed) |
 | `account.sessions.end` | an account's sessions ended |
+| `sign.connected`, `sign.revoked` | a `wmanager-sign` code exchanged for a token; the account's tokens ended |
 
 Wrong passwords are in the server's log (not the audit log): the address, the account when there is one, and why.
