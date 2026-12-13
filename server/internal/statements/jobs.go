@@ -1,6 +1,7 @@
 package statements
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -91,11 +93,32 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 			return "", nil, err
 		}
 		h, _ := hex.DecodeString(j.Script)
-		var one int
-		if err := tx.QueryRow(ctx, `SELECT 1 FROM files WHERE company_id = $1 AND hash = $2`, companyID, h).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
+		var script []byte
+		if err := tx.QueryRow(ctx, `SELECT content FROM files WHERE company_id = $1 AND hash = $2`, companyID, h).Scan(&script); errors.Is(err, pgx.ErrNoRows) {
 			return "", nil, fmt.Errorf("%w: the script", ErrMissing)
 		} else if err != nil {
 			return "", nil, err
+		}
+		// Its values and life against its script's rules, as the computers check them (v1.3, 31a)
+		if err := verify.CheckJobScript(j, script); err != nil {
+			return "", nil, err
+		}
+		if j.Item != "" {
+			// The library's item it names, word for word; for computers whose agents take it
+			if it, ok := library.Find(j.Item); !ok || it.Kind != "once" || !bytes.Equal(it.Text, script) {
+				return "", nil, ErrNotItem
+			}
+			var old int
+			// (a computer the server doesn't know, never enrolled or removed, counts as one too old)
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM unnest($2::text[]) AS j(id)
+			                            LEFT JOIN computers c ON c.company_id = $1 AND c.id = j.id
+			                            WHERE c.id IS NULL OR c.state_level < $3`,
+				companyID, j.Computers, verify.JobValuesLevel).Scan(&old); err != nil {
+				return "", nil, err
+			}
+			if old > 0 {
+				return "", nil, ErrJobLevel
+			}
 		}
 		// Its runs, one for each of its computers: handed to them at their polls
 		if err := addRuns(ctx, tx, companyID, j); err != nil {
@@ -104,7 +127,11 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 		if err := billing.CountNow(ctx, tx, companyID, billing.Jobs, 1); err != nil { // v1.3, requirement 36
 			return "", nil, err
 		}
-		return j.ID, map[string]any{"job": j.ID, "computers": len(j.Computers), "run_as": j.RunAs, "expires": j.Expires}, nil
+		d := map[string]any{"job": j.ID, "computers": len(j.Computers), "run_as": j.RunAs, "expires": j.Expires}
+		if j.Item != "" {
+			d["item"], d["values"] = j.Item, j.Values
+		}
+		return j.ID, d, nil
 	})
 }
 

@@ -45,6 +45,10 @@ var (
 	ErrNewer      = errors.New("statements: the server has a state with that serial already")
 	ErrBadSecret  = errors.New("statements: a secret's value doesn't match its hash in the state")
 	ErrWrongPlace = errors.New("statements: the state names another server")
+	// ErrJobLevel is a job with an item or values for a computer whose agent doesn't take them (verify.JobValuesLevel)
+	ErrJobLevel = errors.New("statements: a job with values for a computer whose agent is too old to take it")
+	// ErrNotItem is a job naming a library item whose script isn't the item's text
+	ErrNotItem = errors.New("statements: the job's script isn't the library item it names")
 )
 
 // member checks that the account is in the company, and an administrator when admin is set.

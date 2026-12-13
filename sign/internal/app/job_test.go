@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -231,5 +232,64 @@ func TestJobScriptShown(t *testing.T) {
 	srv.Draft(w.anna.account, acme, "job", jobDraftOf(mixed, []string{}, []string{"finance"}))
 	if out := w.anna.must("1\nyes\n", "sign", "Acme"); !strings.Contains(out, "<U+000D>") {
 		t.Fatalf("mixed line ends not shown:\n%s", out)
+	}
+}
+
+// A job of a library item with values (v1.3, 31a): the item shown by its name and revision when its script is word for
+// word this wmanager-sign's, else whole; its values in its script's order; values against its rules refused here.
+func TestJobItemValues(t *testing.T) {
+	w, o3, o7 := withEnrolled(t)
+	srv, acme := w.srv, w.company
+	srv.SetLevel(o3.ID, verify.JobValuesLevel)
+	srv.SetLevel(o7.ID, verify.JobValuesLevel)
+	it, ok := library.Find("bitlocker-new-key")
+	if !ok {
+		t.Fatal("no bitlocker-new-key")
+	}
+	item := func(script, name string, values map[string]string) map[string]any {
+		d := jobDraftOf(script, []string{o3.ID}, []string{})
+		d["valid_for"], d["item"] = 3600, name
+		if values != nil {
+			d["values"] = values
+		}
+		return d
+	}
+	srv.Draft(w.anna.account, acme, "job", item(srv.File(w.anna.account, acme, it.Text), "bitlocker-new-key", nil))
+	out := w.anna.must("1\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "The library's bitlocker-new-key, revision 1, word for word") || strings.Contains(out, "The script (") ||
+		!strings.Contains(out, "is signed and with the server") {
+		t.Fatalf("the library's item: %s", out)
+	}
+
+	// Another script under an item's name: shown whole, with its values; the server refuses it
+	rules := srv.File(w.anna.account, acme, []byte("# wmanager-job-value: account ^[a-z]{1,20}$\n# wmanager-job-value: full_name .{1,100}\nWrite-Output 1\n"))
+	srv.Draft(w.anna.account, acme, "job", item(rules, "employee-join", map[string]string{"full_name": "Jan Kowalski", "account": "jkowalski"}))
+	out, err := w.anna.run("1\nyes\n", "sign", "Acme")
+	if err == nil || !strings.Contains(out, "isn't that item of this wmanager-sign: read it whole") || !strings.Contains(out, "The script (3 lines)") ||
+		!strings.Contains(out, "(each reaches the script only as an environment variable):\n  account: jkowalski\n  full_name: Jan Kowalski\n") {
+		t.Fatalf("another script: %v\n%s", err, out)
+	}
+	// Values against its rules, or a life longer than its script's: refused before anything is shown
+	// (the drafts refused stay waiting, the newest last)
+	srv.Draft(w.anna.account, acme, "job", item(rules, "employee-join", map[string]string{"full_name": "Jan", "account": "J K"}))
+	if _, err := w.anna.run("2\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "rule") {
+		t.Fatalf("a value against its rule: %v", err)
+	}
+	life := srv.File(w.anna.account, acme, []byte("# wmanager-job-life: 30m\nWrite-Output 1\n"))
+	srv.Draft(w.anna.account, acme, "job", item(life, "employee-join", nil))
+	if _, err := w.anna.run("3\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "its script allows 30m") {
+		t.Fatalf("a life too long: %v", err)
+	}
+	// A value with a character that hides or reorders text: refused
+	srv.Draft(w.anna.account, acme, "job", item(rules, "employee-join", map[string]string{"full_name": "Jan Kowalski\u202e", "account": "jk"}))
+	if _, err := w.anna.run("4\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "printable") {
+		t.Fatalf("a hidden character: %v", err)
+	}
+	// verify's words quote the server's script: a terminal's escape in a rule never reaches the screen as it is
+	esc := srv.File(w.anna.account, acme, []byte("# wmanager-job-value: account x\x1b]52;c;aGk=\x07\nWrite-Output 1\n"))
+	srv.Draft(w.anna.account, acme, "job", item(esc, "employee-join", map[string]string{"account": "y"}))
+	out, err = w.anna.run("5\nyes\n", "sign", "Acme")
+	if err == nil || !strings.Contains(err.Error(), "rule") || strings.ContainsAny(err.Error()+out, "\x1b\x07") {
+		t.Fatalf("an escape in a rule: %q\n%q", err, out)
 	}
 }

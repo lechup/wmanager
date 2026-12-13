@@ -162,6 +162,20 @@ releases, and says so.
 `run_as` is `system` or `user`; `expires` is after `start_after` and `signed_at`, and at most 7 days after
 `signed_at`; `limit` is 1 second to a day; computers and secrets each once. When a job may run (the time floor, ids seen before) is stage 5.
 
+A job of a library item with values (v1.3, requirement 31a; [Single jobs](architecture.md#single-jobs)) has two
+members more, neither in a job without them (an agent of v1.2 refuses a job with them, as it should):
+
+```json
+{"item": "employee-join", "values": {"account": "jkowalski", "full_name": "Jan Kowalski"}}
+```
+
+`item` is a library item's name (`[a-z0-9][a-z0-9-]`, 63 characters at most), its job run as `system`; `values` only
+with an item, at most 32, each named `[a-z][a-z0-9_]` (32 characters at most), each one line of printable UTF-8 of
+1000 bytes at most without space around it (no control, formatting, invisible or line-separating character); neither
+given empty. Whether
+they are the ones the script takes, as its rules say, and whether the job lives no longer than the script allows, is
+checked against the script (`CheckJobScript`), wherever the script is at hand. The draft has the same two members.
+
 ### A job's draft
 
 ```json

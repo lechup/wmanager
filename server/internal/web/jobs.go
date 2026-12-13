@@ -32,17 +32,28 @@ type JobsPage struct {
 	Groups    []string
 	Secrets   []string
 	Library   []library.Item // the library's scripts and jobs
-	Error     string         // the form's
-	Saved     bool           // a draft just made: sign it in wmanager-sign
-	Form      JobForm        // as typed, after an error
+	// Values are the library's items that take values (v1.3, 31a), with their rules, for the form's help
+	Values []JobValueItem
+	Error  string  // the form's
+	Why    string  // what the error is about (a value's rule), or ""
+	Saved  bool    // a draft just made: sign it in wmanager-sign
+	Form   JobForm // as typed, after an error
 }
 
 // JobForm is the new job's form as typed.
 type JobForm struct {
 	Computers, Groups, Secrets []string
 	Library, Script, RunAs     string
+	Values                     string // a library item's values, one a line: name=value
 	ValidHours, LimitMinutes   int
 	StartAfter                 string
+}
+
+// JobValueItem is a library item that takes values: its rules, and its job's longest life (0: the form's).
+type JobValueItem struct {
+	Name  string
+	Rules []verify.JobRule
+	Life  time.Duration
 }
 
 // JobRow is a job as the list shows it.
@@ -150,6 +161,9 @@ func (s *Server) showJobs(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 			if it.Kind == "script" || it.Kind == "job" || it.Kind == "once" {
 				p.Library = append(p.Library, it)
 			}
+			if r, err := verify.ParseJobRules(it.Text); it.Kind == "once" && err == nil && len(r.Values) > 0 {
+				p.Values = append(p.Values, JobValueItem{Name: it.Name, Rules: r.Values, Life: r.Life})
+			}
 		}
 	}
 	status := http.StatusOK
@@ -189,7 +203,7 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	}
 	f := JobForm{Computers: r.PostForm["computers"], Groups: r.PostForm["groups"], Secrets: r.PostForm["secrets"],
 		Library: r.PostFormValue("library"), Script: r.PostFormValue("script"), RunAs: r.PostFormValue("run_as"),
-		StartAfter: strings.TrimSpace(r.PostFormValue("start_after"))}
+		StartAfter: strings.TrimSpace(r.PostFormValue("start_after")), Values: r.PostFormValue("values")}
 	f.ValidHours, _ = strconv.Atoi(r.PostFormValue("valid_hours"))
 	f.LimitMinutes, _ = strconv.Atoi(r.PostFormValue("limit_minutes"))
 	fail := func(key string) { s.showJobs(w, r, ses, JobsPage{Error: key, Form: f}) }
@@ -254,6 +268,9 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	}
 	// The script: the library's, as a group's copy is written, or the one typed (Windows' line ends)
 	var text []byte
+	var item string
+	var values map[string]string
+	validFor := time.Duration(f.ValidHours) * time.Hour // a library item's life may shorten it
 	switch {
 	case f.Library != "":
 		it, ok := library.Find(f.Library)
@@ -266,10 +283,47 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 			return
 		}
 		text = it.Text
+		// An item that takes values (v1.3, 31a): checked as wmanager-sign and the computers check them, for computers
+		// whose agents take it; valid no longer than its script allows
+		rules, err := verify.ParseJobRules(it.Text)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if rules.Life > 0 && time.Duration(f.ValidHours)*time.Hour > rules.Life {
+			validFor = rules.Life
+		}
+		if len(rules.Values) > 0 && it.Kind == "once" {
+			values, ok = parseJobValues(f.Values)
+			now := s.Auth.Now()
+			if !ok {
+				fail("jobs.badvalues")
+				return
+			}
+			if err := verify.CheckJobScript(&verify.Job{Item: it.Name, Values: values, RunAs: "system", SignedAt: now,
+				Expires: now.Add(validFor)}, it.Text); err != nil {
+				s.showJobs(w, r, ses, JobsPage{Error: "jobs.badvalues", Why: strings.TrimPrefix(err.Error(), verify.ErrStatement.Error()+": "), Form: f})
+				return
+			}
+			item = it.Name
+			old, err := s.oldAgents(r, ses, c.ID, st, f)
+			if err != nil {
+				s.internal(w, r, err)
+				return
+			}
+			if old != "" {
+				s.showJobs(w, r, ses, JobsPage{Error: "jobs.oldagent", Why: old, Form: f})
+				return
+			}
+		}
 	case strings.TrimSpace(f.Script) != "":
 		text = []byte(strings.ReplaceAll(strings.ReplaceAll(f.Script, "\r\n", "\n"), "\n", "\r\n"))
 	default:
 		fail("jobs.noscript")
+		return
+	}
+	if item == "" && strings.TrimSpace(f.Values) != "" { // values only to an item that takes them
+		fail("jobs.badvalues")
 		return
 	}
 	hash, err := statements.PutFile(r.Context(), s.Store, ses.AccountID, c.ID, text)
@@ -282,9 +336,12 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		return
 	}
 	draft := map[string]any{"computers": nonNil(f.Computers), "groups": nonNil(f.Groups), "script": hex.EncodeToString(hash[:]),
-		"run_as": f.RunAs, "secrets": nonNil(f.Secrets), "valid_for": f.ValidHours * 3600, "limit": f.LimitMinutes * 60}
+		"run_as": f.RunAs, "secrets": nonNil(f.Secrets), "valid_for": int64(validFor / time.Second), "limit": f.LimitMinutes * 60}
 	if !start.IsZero() {
 		draft["start_after"] = start.UTC()
+	}
+	if item != "" {
+		draft["item"], draft["values"] = item, values
 	}
 	body, err := json.Marshal(draft)
 	if err != nil {
@@ -465,4 +522,51 @@ func (s *Server) jobStop(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	default:
 		http.Redirect(w, r, back+"?stopsaved=1", http.StatusSeeOther)
 	}
+}
+
+// parseJobValues reads a library item's values as the form gives them: one a line, name=value (the spaces around
+// each taken off; a name twice refused).
+func parseJobValues(text string) (map[string]string, bool) {
+	out := map[string]string{}
+	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(l, "=")
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if _, twice := out[k]; !ok || k == "" || twice {
+			return nil, false
+		}
+		out[k] = v
+	}
+	return out, true
+}
+
+// oldAgents are the computers a job would run on (those named, and the groups' in the newest state) whose agents
+// don't take a job with values (verify.JobValuesLevel), by name, or "".
+func (s *Server) oldAgents(r *http.Request, ses auth.Session, companyID string, st *verify.State, f JobForm) (string, error) {
+	want := map[string]string{}
+	for _, pc := range st.Computers {
+		if slices.Contains(f.Computers, pc.ID) || slices.ContainsFunc(pc.Groups, func(g string) bool { return slices.Contains(f.Groups, g) }) {
+			want[pc.ID] = pc.Name
+		}
+	}
+	cs, err := computers.List(r.Context(), s.Store, ses.AccountID, companyID)
+	if err != nil {
+		return "", err
+	}
+	var old []string
+	for _, c := range cs {
+		if name, ok := want[c.ID]; ok {
+			delete(want, c.ID)
+			if c.StateLevel < verify.JobValuesLevel {
+				old = append(old, name)
+			}
+		}
+	}
+	for _, name := range want { // not enrolled, or removed: none to take it
+		old = append(old, name)
+	}
+	slices.Sort(old)
+	return strings.Join(old, ", "), nil
 }

@@ -70,7 +70,7 @@ type JobRun struct {
 	Script  []byte            // checked against the job's hash
 	RunAs   string            // "system" or "user"
 	Expires time.Time         // a job run as the user waits for a person to sign in until then
-	Params  map[string]string // an action's parameters, checked: WMANAGER_PARAM_<NAME> in its environment
+	Params  map[string]string // an action's parameters, or a job's values (31a), checked: WMANAGER_PARAM_<NAME> in its environment
 	// File is where an action run as SYSTEM may leave a file for the server (WMANAGER_ACTION_FILE: the diagnostics
 	// bundle), or "".
 	File    string
@@ -656,15 +656,24 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 		_, err := a.Client.File(ctx, job.Script, &script)
 		return err
 	})
+	var refused error // its values and life against its script's rules (v1.3, 31a): refused, never run, its secrets not fetched
 	switch h := sha256.Sum256(script.Bytes()); {
 	case err != nil:
 		err = fmt.Errorf("its script couldn't be fetched: %w", err)
 	case hex.EncodeToString(h[:]) != job.Script:
 		err = errors.New("its script isn't the one the job names")
 	default:
-		secrets, err = a.jobSecrets(ctx, job)
+		if refused = verify.CheckJobScript(job, script.Bytes()); refused == nil {
+			secrets, err = a.jobSecrets(ctx, job)
+		}
 	}
 	<-j.fetches
+	if refused != nil {
+		why := strings.TrimPrefix(refused.Error(), verify.ErrStatement.Error()+": ")
+		a.Log.Warn("a job refused: its values or life against its script's rules", "job", job.ID, "why", why)
+		a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why, TookMs: time.Since(start).Milliseconds()})
+		return
+	}
 	if err != nil {
 		fail(err.Error())
 		return
@@ -685,7 +694,7 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
 	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
-		Limit: time.Duration(job.Limit) * time.Second, Expires: job.Expires}, out.add)
+		Params: job.Values, Limit: time.Duration(job.Limit) * time.Second, Expires: job.Expires}, out.add)
 	j.mu.Lock()
 	stoppedBy, stopped := j.stopped[job.ID]
 	delete(j.stopped, job.ID)

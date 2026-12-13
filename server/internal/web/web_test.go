@@ -2020,6 +2020,9 @@ func TestInstaller(t *testing.T) {
 		{url.Values{"groups": {"office"}, "run_as": {"system"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "Choose a script"},
 		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "valid_hours": {"200"}, "limit_minutes": {"10"}}, "Valid for 1 to 168"},
 		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "secrets": {"Ledger"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "A secret the newest state"},
+		// Values only to a library item that takes them (v1.3, 31a)
+		{url.Values{"groups": {"office"}, "script": {"x"}, "run_as": {"system"}, "values": {"account=x"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "The values aren"},
+		{url.Values{"groups": {"office"}, "library": {"system-report"}, "run_as": {"system"}, "values": {"account=x"}, "valid_hours": {"24"}, "limit_minutes": {"10"}}, "The values aren"},
 	} {
 		if code, body := draftOf(c.form); code != http.StatusBadRequest || !strings.Contains(body, c.want) {
 			t.Errorf("a draft refused (%s): %d", c.want, code)
