@@ -627,6 +627,15 @@ func ParseJob(raw []byte) (*Job, error) {
 	if err := checkJobValues(&j); err != nil {
 		return nil, err
 	}
+	// item and values are there only with something in them: a job with them empty an agent of v1.2 would refuse,
+	// past the server's level check
+	var given struct {
+		Item   *string            `json:"item"`
+		Values *map[string]string `json:"values"`
+	}
+	if err := json.Unmarshal(raw, &given); err != nil || (given.Item != nil && *given.Item == "") || (given.Values != nil && len(*given.Values) == 0) {
+		return nil, bad("job: item or values given empty")
+	}
 	return &j, nil
 }
 

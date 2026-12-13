@@ -263,10 +263,10 @@ func TestJobItemValues(t *testing.T) {
 
 	// Another script under an item's name: shown whole, with its values; the server refuses it
 	rules := srv.File(w.anna.account, acme, []byte("# wmanager-job-value: account ^[a-z]{1,20}$\n# wmanager-job-value: full_name .{1,100}\nWrite-Output 1\n"))
-	srv.Draft(w.anna.account, acme, "job", item(rules, "employee-join", map[string]string{"full_name": "Jan Kowalski‮", "account": "jkowalski"}))
+	srv.Draft(w.anna.account, acme, "job", item(rules, "employee-join", map[string]string{"full_name": "Jan Kowalski", "account": "jkowalski"}))
 	out, err := w.anna.run("1\nyes\n", "sign", "Acme")
 	if err == nil || !strings.Contains(out, "isn't that item of this wmanager-sign: read it whole") || !strings.Contains(out, "The script (3 lines)") ||
-		!strings.Contains(out, "  account: jkowalski\n  full_name: Jan Kowalski<U+202E>") {
+		!strings.Contains(out, "(each reaches the script only as an environment variable):\n  account: jkowalski\n  full_name: Jan Kowalski\n") {
 		t.Fatalf("another script: %v\n%s", err, out)
 	}
 	// Values against its rules, or a life longer than its script's: refused before anything is shown
@@ -279,5 +279,17 @@ func TestJobItemValues(t *testing.T) {
 	srv.Draft(w.anna.account, acme, "job", item(life, "employee-join", nil))
 	if _, err := w.anna.run("3\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "its script allows 30m") {
 		t.Fatalf("a life too long: %v", err)
+	}
+	// A value with a character that hides or reorders text: refused
+	srv.Draft(w.anna.account, acme, "job", item(rules, "employee-join", map[string]string{"full_name": "Jan Kowalski\u202e", "account": "jk"}))
+	if _, err := w.anna.run("4\nyes\n", "sign", "Acme"); err == nil || !strings.Contains(err.Error(), "printable") {
+		t.Fatalf("a hidden character: %v", err)
+	}
+	// verify's words quote the server's script: a terminal's escape in a rule never reaches the screen as it is
+	esc := srv.File(w.anna.account, acme, []byte("# wmanager-job-value: account x\x1b]52;c;aGk=\x07\nWrite-Output 1\n"))
+	srv.Draft(w.anna.account, acme, "job", item(esc, "employee-join", map[string]string{"account": "y"}))
+	out, err = w.anna.run("5\nyes\n", "sign", "Acme")
+	if err == nil || !strings.Contains(err.Error(), "rule") || strings.ContainsAny(err.Error()+out, "\x1b\x07") {
+		t.Fatalf("an escape in a rule: %q\n%q", err, out)
 	}
 }

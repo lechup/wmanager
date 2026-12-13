@@ -270,6 +270,7 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	var text []byte
 	var item string
 	var values map[string]string
+	validFor := time.Duration(f.ValidHours) * time.Hour // a library item's life may shorten it
 	switch {
 	case f.Library != "":
 		it, ok := library.Find(f.Library)
@@ -283,11 +284,14 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		}
 		text = it.Text
 		// An item that takes values (v1.3, 31a): checked as wmanager-sign and the computers check them, for computers
-		// whose agents take it
+		// whose agents take it; valid no longer than its script allows
 		rules, err := verify.ParseJobRules(it.Text)
 		if err != nil {
 			s.internal(w, r, err)
 			return
+		}
+		if rules.Life > 0 && time.Duration(f.ValidHours)*time.Hour > rules.Life {
+			validFor = rules.Life
 		}
 		if len(rules.Values) > 0 && it.Kind == "once" {
 			values, ok = parseJobValues(f.Values)
@@ -296,8 +300,8 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 				fail("jobs.badvalues")
 				return
 			}
-			if err := verify.CheckJobScript(&verify.Job{Item: it.Name, Values: values, SignedAt: now,
-				Expires: now.Add(time.Duration(f.ValidHours) * time.Hour)}, it.Text); err != nil {
+			if err := verify.CheckJobScript(&verify.Job{Item: it.Name, Values: values, RunAs: "system", SignedAt: now,
+				Expires: now.Add(validFor)}, it.Text); err != nil {
 				s.showJobs(w, r, ses, JobsPage{Error: "jobs.badvalues", Why: strings.TrimPrefix(err.Error(), verify.ErrStatement.Error()+": "), Form: f})
 				return
 			}
@@ -332,7 +336,7 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		return
 	}
 	draft := map[string]any{"computers": nonNil(f.Computers), "groups": nonNil(f.Groups), "script": hex.EncodeToString(hash[:]),
-		"run_as": f.RunAs, "secrets": nonNil(f.Secrets), "valid_for": f.ValidHours * 3600, "limit": f.LimitMinutes * 60}
+		"run_as": f.RunAs, "secrets": nonNil(f.Secrets), "valid_for": int64(validFor / time.Second), "limit": f.LimitMinutes * 60}
 	if !start.IsZero() {
 		draft["start_after"] = start.UTC()
 	}
@@ -520,8 +524,8 @@ func (s *Server) jobStop(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	}
 }
 
-// parseJobValues reads a library item's values as the form gives them: one a line, name=value (the value as typed,
-// its spaces kept; a name twice refused).
+// parseJobValues reads a library item's values as the form gives them: one a line, name=value (the spaces around
+// each taken off; a name twice refused).
 func parseJobValues(text string) (map[string]string, bool) {
 	out := map[string]string{}
 	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
@@ -529,7 +533,7 @@ func parseJobValues(text string) (map[string]string, bool) {
 			continue
 		}
 		k, v, ok := strings.Cut(l, "=")
-		k = strings.TrimSpace(k)
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		if _, twice := out[k]; !ok || k == "" || twice {
 			return nil, false
 		}
@@ -553,9 +557,15 @@ func (s *Server) oldAgents(r *http.Request, ses auth.Session, companyID string, 
 	}
 	var old []string
 	for _, c := range cs {
-		if name, ok := want[c.ID]; ok && c.StateLevel < verify.JobValuesLevel {
-			old = append(old, name)
+		if name, ok := want[c.ID]; ok {
+			delete(want, c.ID)
+			if c.StateLevel < verify.JobValuesLevel {
+				old = append(old, name)
+			}
 		}
+	}
+	for _, name := range want { // not enrolled, or removed: none to take it
+		old = append(old, name)
 	}
 	slices.Sort(old)
 	return strings.Join(old, ", "), nil

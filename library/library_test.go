@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -133,6 +134,11 @@ func TestJobRules(t *testing.T) {
 		}
 		if (len(r.Values) > 0 || r.Life > 0) && it.Kind != "once" {
 			t.Errorf("%s: job lines in an item of kind %s", it.Name, it.Kind)
+		}
+		for _, v := range r.Values {
+			if regexp.MustCompile(`\(\?[A-Za-z-]*i`).MatchString(v.Rule) {
+				t.Errorf("%s: rule %s folds case (RE2 takes the Kelvin sign for k): name the letters", it.Name, v.Name)
+			}
 		}
 	}
 }

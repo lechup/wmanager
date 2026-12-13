@@ -109,7 +109,10 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 				return "", nil, ErrNotItem
 			}
 			var old int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM computers WHERE company_id = $1 AND id = ANY($2) AND state_level < $3`,
+			// (a computer the server doesn't know, never enrolled or removed, counts as one too old)
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM unnest($2::text[]) AS j(id)
+			                            LEFT JOIN computers c ON c.company_id = $1 AND c.id = j.id
+			                            WHERE c.id IS NULL OR c.state_level < $3`,
 				companyID, j.Computers, verify.JobValuesLevel).Scan(&old); err != nil {
 				return "", nil, err
 			}

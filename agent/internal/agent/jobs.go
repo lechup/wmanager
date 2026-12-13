@@ -656,24 +656,26 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 		_, err := a.Client.File(ctx, job.Script, &script)
 		return err
 	})
+	var refused error // its values and life against its script's rules (v1.3, 31a): refused, never run, its secrets not fetched
 	switch h := sha256.Sum256(script.Bytes()); {
 	case err != nil:
 		err = fmt.Errorf("its script couldn't be fetched: %w", err)
 	case hex.EncodeToString(h[:]) != job.Script:
 		err = errors.New("its script isn't the one the job names")
 	default:
-		secrets, err = a.jobSecrets(ctx, job)
+		if refused = verify.CheckJobScript(job, script.Bytes()); refused == nil {
+			secrets, err = a.jobSecrets(ctx, job)
+		}
 	}
 	<-j.fetches
-	if err != nil {
-		fail(err.Error())
-		return
-	}
-	// Its values and life against its script's rules (v1.3, 31a): refused, never run, when they break them
-	if err := verify.CheckJobScript(job, script.Bytes()); err != nil {
-		why := strings.TrimPrefix(err.Error(), verify.ErrStatement.Error()+": ")
+	if refused != nil {
+		why := strings.TrimPrefix(refused.Error(), verify.ErrStatement.Error()+": ")
 		a.Log.Warn("a job refused: its values or life against its script's rules", "job", job.ID, "why", why)
 		a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why, TookMs: time.Since(start).Milliseconds()})
+		return
+	}
+	if err != nil {
+		fail(err.Error())
 		return
 	}
 	// Checked once more as it starts: the fetching may have taken until past its time

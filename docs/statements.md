@@ -169,8 +169,10 @@ members more, neither in a job without them (an agent of v1.2 refuses a job with
 {"item": "employee-join", "values": {"account": "jkowalski", "full_name": "Jan Kowalski"}}
 ```
 
-`item` is a library item's name (`[a-z0-9][a-z0-9-]`, 63 characters at most); `values` only with an item, at most 32,
-each named `[a-z][a-z0-9_]` (32 characters at most), each one line of printable UTF-8 of 1000 bytes at most. Whether
+`item` is a library item's name (`[a-z0-9][a-z0-9-]`, 63 characters at most), its job run as `system`; `values` only
+with an item, at most 32, each named `[a-z][a-z0-9_]` (32 characters at most), each one line of printable UTF-8 of
+1000 bytes at most without space around it (no control, formatting, invisible or line-separating character); neither
+given empty. Whether
 they are the ones the script takes, as its rules say, and whether the job lives no longer than the script allows, is
 checked against the script (`CheckJobScript`), wherever the script is at hand. The draft has the same two members.
 

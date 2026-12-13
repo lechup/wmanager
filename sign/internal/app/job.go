@@ -141,11 +141,12 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 		return err
 	}
 	if _, err := verify.ParseJob(raw); err != nil {
-		return a.fail("err.badjob", err.Error())
+		return a.fail("err.badjob", show.Visible(show.Clip(err.Error(), 300)))
 	}
-	// Its values and life as its script's rules say, as the computers check them
+	// Its values and life as its script's rules say, as the computers check them (the words quote the server's
+	// script: clipped, made visible)
 	if err := verify.CheckJobScript(&job, script); err != nil {
-		return a.fail("err.badjob", err.Error())
+		return a.fail("err.badjob", show.Visible(show.Clip(err.Error(), 300)))
 	}
 
 	a.say("job.head", job.ID, show.Visible(h.Name), verify.Fingerprint(ch.Company))
@@ -201,6 +202,9 @@ func (a *App) showJobScript(job *verify.Job, script []byte) {
 		a.showScript(script)
 	}
 	rules, _ := verify.ParseJobRules(script) // checked with the job
+	if len(rules.Values) > 0 {
+		a.say("job.values")
+	}
 	for _, r := range rules.Values {
 		a.say("job.value", r.Name, show.Visible(job.Values[r.Name]))
 	}

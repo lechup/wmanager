@@ -516,23 +516,30 @@ the local administrators and the last signed-in user. It is today's daily system
   - A signed `stop` that arrives before its job is kept, and the job is refused when it comes.
   - A person who is not an administrator stops only the jobs they signed (see
     [People and their rights](#people-and-their-rights)).
-- **A library item with values** (v1.3, requirement 31a): a `once` item of the release whose script names, in lines
-  of its head, each value it takes with a rule, and the longest life of its job:
+- **A library item with values** (v1.3, requirement 31a): a `once` item of the release whose script names, in its
+  head (the comments before its first line of code), each value it takes with a rule, and the longest life of its
+  job:
 
   ```powershell
   # wmanager-job-value: account ^[A-Za-z0-9._-]{1,20}$
   # wmanager-job-life: 2h
   ```
 
-  - **The job holds the item's name and the values** (`item`, `values`; neither in a job without them, which an
-    agent of v1.2 reads as before). A rule is Go's RE2, matched against the whole value; a value is one line of
-    printable text of 1000 bytes at most, 32 values at most.
+  - **The job holds the item's name and the values** (`item`, `values`; neither in a job without them, nor either
+    empty, so a job an agent of v1.2 reads is as before). It runs as SYSTEM. A rule is Go's RE2, a whole expression
+    of its own (its groups closed in it), matched against the whole value, its program at most 1000 instructions
+    (reading a script's rules costs little whoever wrote it: a hacked server's draft, a company's administrator on
+    the shared server); a value is one line of printable text without space around it, of 1000 bytes at most (no
+    control, formatting, invisible or line-separating character), 32 values at most. A job line after the head, or a
+    lone CR in it, is refused: what PowerShell and an editor show as two lines is never one rule. A rule folding case
+    (`(?i)`) is kept out of the library (RE2 takes the Kelvin sign for k): its letters are named.
   - **The rules come from the script**, fetched by the job's hash, never from the server's word: `verify` reads them
     (`ParseJobRules`) and checks the job against them (`CheckJobScript`): every value the script takes given and as
     its rule says, no other, and the job valid no longer after its signing than the script's life. Checked in the
     panel's draft, in `wmanager-sign` before it shows the job, in the server when it takes it, and on each computer
-    after it fetches the script: a job that breaks them is refused there, never run. A plain job of a script with
-    rules lacks its values, so it is refused too.
+    after it fetches the script, before its secrets: a job that breaks them is refused there, never run. A plain job
+    of a script with rules lacks its values, so it is refused too. The panel prepares a job valid no longer than the
+    item's life.
   - **The values reach the script only as environment variables**, `WMANAGER_PARAM_<NAME>` as the actions'
     parameters: a value from the panel, a CSV or an API token never becomes code run as SYSTEM, and a hacked server
     can't stretch a job's life.
@@ -541,7 +548,9 @@ the local administrators and the last signed-in user. It is today's daily system
     and shows the script whole. The server takes a job naming an item only when its script is that item's text.
   - **A job with an item is of the state's level 4** (`verify.JobValuesLevel`): an agent of v1.2 refuses it, so the
     panel prepares one, and the server takes one, only for computers whose agents told the server they take that
-    level.
+    level (a computer the server doesn't know, never enrolled or removed, counts as too old).
+  - **The audit log keeps the values** (decided 2026-12-13): who prepared the account `jkowalski` (Jan Kowalski), on
+    which computers, when; the signed job and the employees' list hold them anyway.
 
 ### Actions approved in advance
 

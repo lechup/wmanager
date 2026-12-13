@@ -34,6 +34,12 @@ func TestParseJobRules(t *testing.T) {
 		"a life of 8 days":   "# wmanager-job-life: 192h\n",
 		"a life not time":    "# wmanager-job-life: soon\n",
 		"no life":            "# wmanager-job-life: 0s\n",
+		// A rule whose groups don't close in it would escape the anchors: ^(?:[a-z]{1,20})|(.*)$
+		"a rule's groups not closed": "# wmanager-job-value: a [a-z]{1,20})|(.*\n",
+		"a large program":            "# wmanager-job-value: a .{1,1000}\n",
+		"33 values":                  strings.Repeat("# wmanager-job-value: a ^a$\n", 33),
+		"a job line after the head":  "# wmanager library: x, revision 1\nWrite-Output 1\n# wmanager-job-life: 2h\n",
+		"a lone CR":                  "# wmanager-job-value: a [a-z]+\r# wmanager-job-life: 2h\n",
 	} {
 		if _, err := verify.ParseJobRules([]byte(script)); err == nil {
 			t.Errorf("%s: taken", name)
@@ -43,7 +49,7 @@ func TestParseJobRules(t *testing.T) {
 
 func TestCheckJobScript(t *testing.T) {
 	job := func() *verify.Job {
-		return &verify.Job{SignedAt: now, Expires: now.Add(2 * time.Hour), Item: "employee-join",
+		return &verify.Job{SignedAt: now, Expires: now.Add(2 * time.Hour), Item: "employee-join", RunAs: "system",
 			Values: map[string]string{"account": "jkowalski", "full_name": "Jan Kowalski-Żak"}}
 	}
 	if err := verify.CheckJobScript(job(), []byte(joinScript)); err != nil {
@@ -64,12 +70,26 @@ func TestCheckJobScript(t *testing.T) {
 			t.Errorf("%s: taken", name)
 		}
 	}
+	// \Q quotes to the rule's end: a literal, anchored still
+	quoted := []byte("# wmanager-job-value: a \\Qx)|(.*\n")
+	if err := verify.CheckJobScript(&verify.Job{Item: "x", RunAs: "system", Values: map[string]string{"a": "x)|(.*"}}, quoted); err != nil {
+		t.Errorf("a quoted rule: %v", err)
+	}
+	if err := verify.CheckJobScript(&verify.Job{Item: "x", RunAs: "system", Values: map[string]string{"a": "x"}}, quoted); err == nil {
+		t.Error("a quoted rule matched in part")
+	}
+	// The cost is bounded before anything compiles: thousands of heavy lines refused at once
+	heavy := strings.Repeat("# wmanager-job-value: a (.{1,1000}){1,9}\n", 5000)
+	start := time.Now()
+	if _, err := verify.ParseJobRules([]byte(heavy)); err == nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("heavy rules: %v in %v", err, time.Since(start))
+	}
 	// A rule with an alternation is matched whole too
 	alt := []byte("# wmanager-job-value: kind a|b\n")
-	if err := verify.CheckJobScript(&verify.Job{Item: "x", Values: map[string]string{"kind": "ab"}}, alt); err == nil {
+	if err := verify.CheckJobScript(&verify.Job{Item: "x", RunAs: "system", Values: map[string]string{"kind": "ab"}}, alt); err == nil {
 		t.Error("an alternation matched in part")
 	}
-	if err := verify.CheckJobScript(&verify.Job{Item: "x", Values: map[string]string{"kind": "b"}}, alt); err != nil {
+	if err := verify.CheckJobScript(&verify.Job{Item: "x", RunAs: "system", Values: map[string]string{"kind": "b"}}, alt); err != nil {
 		t.Errorf("an alternation: %v", err)
 	}
 	// A script without rules: a job without values only
@@ -104,11 +124,16 @@ func TestJobItemValues(t *testing.T) {
 		t.Fatalf("a job with values: %+v %v", got, err)
 	}
 	for name, mod := range map[string]func(*verify.Job){
-		"values without an item": func(j *verify.Job) { j.Values = map[string]string{"a": "b"} },
-		"an item's bad name":     func(j *verify.Job) { j.Item = "../x" },
-		"a value's bad name":     func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"A": "b"} },
-		"a value of two lines":   func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": "b\nc"} },
-		"a long value":           func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": strings.Repeat("b", 1001)} },
+		"values without an item":  func(j *verify.Job) { j.Values = map[string]string{"a": "b"} },
+		"an item's bad name":      func(j *verify.Job) { j.Item = "../x" },
+		"a value's bad name":      func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"A": "b"} },
+		"a value of two lines":    func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": "b\nc"} },
+		"a long value":            func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": strings.Repeat("b", 1001)} },
+		"a line separator":        func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": "b\u2028c"} },
+		"a bidi override":         func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": "b\u202ec"} },
+		"a zero-width space":      func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": "b\u200bc"} },
+		"space around a value":    func(j *verify.Job) { j.Item, j.Values = "x", map[string]string{"a": " b"} },
+		"an item run as the user": func(j *verify.Job) { j.Item, j.RunAs = "x", "user" },
 	} {
 		j := job()
 		mod(&j)
@@ -121,9 +146,18 @@ func TestJobItemValues(t *testing.T) {
 	if err := json.Unmarshal(marshal(t, job()), &obj); err != nil {
 		t.Fatal(err)
 	}
-	obj["values"] = nil
-	nulls, _ := json.Marshal(obj)
-	if _, err := ch.VerifyJob(sign(t, c.anna, nulls), ch.AdminKeys()); err == nil {
-		t.Error("values null: taken")
+	for name, v := range map[string]any{"values null": map[string]any{"values": nil}, "values empty": map[string]any{"values": map[string]any{}},
+		"an item empty": map[string]any{"item": ""}, "an item empty with values empty": map[string]any{"item": "", "values": map[string]any{}}} {
+		o := map[string]any{}
+		for k, x := range obj {
+			o[k] = x
+		}
+		for k, x := range v.(map[string]any) {
+			o[k] = x
+		}
+		raw, _ := json.Marshal(o)
+		if _, err := ch.VerifyJob(sign(t, c.anna, raw), ch.AdminKeys()); err == nil {
+			t.Errorf("%s: taken", name)
+		}
 	}
 }

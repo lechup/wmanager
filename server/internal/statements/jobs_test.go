@@ -142,12 +142,12 @@ func TestJobItem(t *testing.T) {
 	h, _ := PutFile(ctx, e.s, e.admin, e.company, it.Text)
 	other, _ := PutFile(ctx, e.s, e.admin, e.company, []byte("Write-Output 1\n"))
 	n := 0
-	job := func(script [32]byte, item string, values map[string]string) verify.Signed {
+	job := func(script [32]byte, item string, values map[string]string, more ...string) verify.Signed {
 		t.Helper()
 		n++
 		now := time.Now().UTC().Truncate(time.Second)
 		raw, err := verify.Marshal(verify.Job{Format: 1, Type: "job", SignedAt: now, Company: e.chain.CompanyID(),
-			ID: fmt.Sprintf("%032x", n), Computers: []string{pc}, Script: hex.EncodeToString(script[:]), RunAs: "system",
+			ID: fmt.Sprintf("%032x", n), Computers: append([]string{pc}, more...), Script: hex.EncodeToString(script[:]), RunAs: "system",
 			Secrets: []string{}, StartAfter: now, Expires: now.Add(time.Hour), Limit: 600, Item: item, Values: values})
 		if err != nil {
 			t.Fatal(err)
@@ -170,6 +170,8 @@ func TestJobItem(t *testing.T) {
 		"another script":         {job(other, "bitlocker-new-key", nil), ErrNotItem},
 		"no such item":           {job(h, "no-such-item", nil), ErrNotItem},
 		"values it doesn't take": {job(h, "bitlocker-new-key", map[string]string{"account": "x"}), verify.ErrStatement},
+		// a computer the server doesn't know (never enrolled, or removed): none to say it takes the level
+		"a computer not known": {job(h, "bitlocker-new-key", nil, strings.Repeat("b", 64)), ErrJobLevel},
 	} {
 		if err := SubmitJob(ctx, e.s, e.admin, e.company, c.signed, ""); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)

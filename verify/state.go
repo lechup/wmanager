@@ -400,7 +400,7 @@ type Window struct {
 
 // StateLevel is the level of the state's format this code takes, which an agent tells in its poll: an agent of v1.0
 // tells none (level 1); 2 took the maintenance without Windows' updates; 3 took them (MaintenanceLevel); 4 takes the
-// audit log's period (AuditKeepLevel). An agent parses a state strictly, so a state is given only what every
+// audit log's period (AuditKeepLevel), and jobs of a library item with values (JobValuesLevel). An agent parses a state strictly, so a state is given only what every
 // computer of the company takes.
 const StateLevel = 4
 
