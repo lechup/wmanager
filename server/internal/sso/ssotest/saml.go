@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/xml"
 	"math/big"
 	"net/http"
@@ -15,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beevik/etree"
 	"github.com/crewjam/saml"
+	"github.com/crewjam/saml/xmlenc"
 	dsig "github.com/russellhaering/goxmldsig"
 )
 
@@ -80,6 +83,11 @@ type SAMLAnswer struct {
 	Session     saml.Session
 	Now         time.Time
 	AssertionID string
+	// How the provider makes it: its response unsigned (only the assertion signed, as Google and Entra ID do by
+	// default), the assertion encrypted with AES-CBC (Keycloak's), signed with SHA-1; a status other than Success
+	// (the response unsigned then, as a provider refusing may send it)
+	UnsignedResponse, CBC, SHA1 bool
+	Status                      string
 }
 
 // Answer answers the panel's request, the address its sign-in sent the browser to: the panel's metadata trusted, the
@@ -98,6 +106,14 @@ func (p *SAML) Answer(t *testing.T, authURL string, spMetadata []byte, a SAMLAns
 	ssoURL, _ := url.Parse(p.Server.URL + "/saml/sso")
 	idp := &saml.IdentityProvider{Key: key, Certificate: cert, MetadataURL: *mdURL, SSOURL: *ssoURL, Clock: dsig.NewFakeClockAt(a.Now),
 		ServiceProviderProvider: spProvider{md.EntityID: &md}, WantAuthnRequestsSigned: true, RejectSHA1Signatures: true}
+	if a.SHA1 {
+		idp.SignatureMethod = dsig.RSASHA1SignatureMethod
+	}
+	if a.CBC {
+		enc := xmlenc.OAEP()
+		enc.BlockCipher = xmlenc.AES128CBC
+		idp.AssertionEncrypter = enc
+	}
 	req, err := saml.NewIdpAuthnRequest(idp, httptest.NewRequest(http.MethodGet, authURL, nil))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +133,35 @@ func (p *SAML) Answer(t *testing.T, authURL string, spMetadata []byte, a SAMLAns
 	if err != nil {
 		t.Fatal(err)
 	}
-	return form.URL, url.Values{"SAMLResponse": {form.SAMLResponse}, "RelayState": {form.RelayState}}
+	response := form.SAMLResponse
+	if a.UnsignedResponse || a.Status != "" {
+		raw, err := base64.StdEncoding.DecodeString(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := etree.NewDocument()
+		if err := doc.ReadFromBytes(raw); err != nil {
+			t.Fatal(err)
+		}
+		root := doc.Root()
+		for _, el := range root.ChildElements() {
+			switch {
+			case el.Tag == "Signature":
+				root.RemoveChild(el)
+			case el.Tag == "Status" && a.Status != "":
+				for _, code := range el.ChildElements() {
+					if code.Tag == "StatusCode" {
+						code.CreateAttr("Value", a.Status)
+					}
+				}
+			}
+		}
+		if raw, err = doc.WriteToBytes(); err != nil {
+			t.Fatal(err)
+		}
+		response = base64.StdEncoding.EncodeToString(raw)
+	}
+	return form.URL, url.Values{"SAMLResponse": {response}, "RelayState": {form.RelayState}}
 }
 
 // LastRequest is the panel's request in the address its sign-in sent the browser to: whether it asks for a fresh

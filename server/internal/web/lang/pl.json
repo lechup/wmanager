@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Pozwól połączyć z %[1]s",
  "admin.ssoallowed": "połączenie z SSO dozwolone do %[1]s",
+ "admin.ssoallowother": "Pozwól przejąć innemu kontu z %[1]s",
+ "admin.ssoallowedother": "inne konto u dostawcy może je przejąć do %[1]s",
  "admin.ssowithdraw": "Wycofaj zgodę",
  "admin.ssonone": "Żadne połączenie SSO nie loguje e-maila tego konta.",
  "admin.member": "Dodaj do firmy",

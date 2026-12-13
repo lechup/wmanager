@@ -503,6 +503,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		made, relinked := false, false
 		linked := "" // who linked the account by this sign-in: the account itself ("account"), or the owner's consent ("owner")
 		var linkDetail map[string]any
+		var relinkDetail map[string]any // the owner's consent that let this subject take an account of SSO's
 		switch {
 		case err == nil && linkAccount != nil:
 			// A link, by a provider's account that is another account's already (or this one's, linked since)
@@ -519,7 +520,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				by string
 				at time.Time
 			}
-			if err == nil && !isSSO && !disabled && linkAccount == nil {
+			if err == nil && !disabled && linkAccount == nil {
 				var by string
 				var at time.Time
 				err := tx.QueryRow(ctx, `SELECT k.given_by::text, k.given_at FROM sso_link_consents k JOIN accounts o ON o.id = k.given_by
@@ -541,7 +542,7 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				}
 				// The provider's e-mail isn't the account's
 				return refused(ErrLinkEmail, map[string]any{"account": *linkAccount})
-			case linkAccount != nil || consent != nil:
+			case linkAccount != nil || (consent != nil && !isSSO):
 				// The account itself, signed in, links it; or the owner consented
 				accountID, linked = existing, "account"
 				if consent != nil {
@@ -570,9 +571,33 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 				if disabled {
 					return refused(ErrDisabled, map[string]any{"account": existing})
 				}
+				// Not one the provider knows under another subject now, though: another person of the e-mail (an address
+				// given again, or edited at a provider that lets its people edit it) takes no account over; the owner's
+				// consent lets it (the person's account at the provider made again; decided 2026-12-13)
+				var known bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_identities WHERE account_id = $1 AND connection_id = $2 AND issuer = $3)`,
+					existing, c.id, c.issuer).Scan(&known); err != nil {
+					return err
+				}
+				if known && consent == nil {
+					return refused(ErrAccountExists, map[string]any{"account": existing, "another_subject": true})
+				}
 				accountID, relinked = existing, true
 				if _, err := tx.Exec(ctx, `UPDATE accounts SET sso_connection = $2 WHERE id = $1`, accountID, c.id); err != nil {
 					return err
+				}
+				if consent != nil {
+					// Taken by this subject: the other's identity goes, the account's sessions, wmanager-sign codes and
+					// tokens end, the consent is used
+					relinkDetail = map[string]any{"allowed_by": consent.by, "allowed_at": consent.at.UTC()}
+					if _, err := tx.Exec(ctx, `DELETE FROM sso_identities WHERE account_id = $1 AND connection_id = $2`, accountID, c.id); err != nil {
+						return err
+					}
+					for _, table := range []string{"sign_codes", "sign_tokens", "sessions", "sso_link_consents"} {
+						if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE account_id = $1`, accountID); err != nil {
+							return err
+						}
+					}
 				}
 			default:
 				// Another account of the e-mail: a provider claiming an e-mail takes no account over
@@ -652,6 +677,9 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 		}
 		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": a.subject, "email": email, "made": made,
 			"relinked": relinked, "linked": res.Linked, "removed": removed, "given": set, "taken": taken, "provider_mfa": res.Proven}
+		for k, v := range relinkDetail { // taken by another subject, by the owner's consent
+			d["relink_"+k] = v
+		}
 		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.signin", d); err != nil {
 			return err
 		}
@@ -669,6 +697,9 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			}
 			if closed {
 				cd["taken"] = true
+			}
+			for k, v := range relinkDetail {
+				cd["relink_"+k] = v
 			}
 			if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.signin", cd); err != nil {
 				return err

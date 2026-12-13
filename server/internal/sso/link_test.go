@@ -206,10 +206,17 @@ func TestLink(t *testing.T) {
 	if _, err := sso.Allow(ctx, e.s, e.admin, ivy, now); !errors.Is(err, sso.ErrNotOwner) {
 		t.Fatalf("a company's administrator: %v", err)
 	}
-	for who, id := range map[string]string{"the owner": e.owner, "an SSO account": dora, "an account kept": fay} {
+	for who, id := range map[string]string{"the owner": e.owner, "an account kept": fay} {
 		if _, err := sso.Allow(ctx, e.s, e.owner, id, now); !errors.Is(err, sso.ErrLinkAccount) {
 			t.Errorf("a consent for %s: %v", who, err)
 		}
+	}
+	// An account of SSO's of this connection: a consent lets another of the provider's accounts take it (samlsignin_test)
+	if _, err := sso.Allow(ctx, e.s, e.owner, dora, now); err != nil {
+		t.Fatalf("a consent for an SSO account: %v", err)
+	}
+	if err := sso.Withdraw(ctx, e.s, e.owner, dora); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := sso.Allow(ctx, e.s, e.owner, e.person, now); !errors.Is(err, sso.ErrNoDomain) {
 		t.Fatalf("a consent with no connection: %v", err)

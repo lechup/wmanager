@@ -273,6 +273,11 @@ func TestSSOSAMLSignIn(t *testing.T) {
 	if code, body := eve.post(acs, form, cross...); code != http.StatusBadRequest || !strings.Contains(body, "isn&#39;t this browser&#39;s") {
 		t.Fatalf("another browser's: %d %.2000s", code, body)
 	}
+
+	// The owner may let another of the provider's accounts take an account of SSO's (its account there made again)
+	if _, body := owner.get("/admin"); !strings.Contains(body, "Let another account at IdP take it") {
+		t.Fatalf("the owner's page: %.4000s", body)
+	}
 }
 
 // A sign-in through SSO in the browser: the e-mail without a password goes to the provider (a page of the panel's

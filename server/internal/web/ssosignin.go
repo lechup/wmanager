@@ -56,6 +56,8 @@ func ssoSignInError(err error) (int, string) {
 		return http.StatusForbidden, "signin.sso.notfresh"
 	case errors.Is(err, sso.ErrTransient):
 		return http.StatusForbidden, "signin.sso.transient"
+	case errors.Is(err, sso.ErrDenied):
+		return http.StatusForbidden, "signin.sso.denied"
 	case errors.Is(err, sso.ErrProvider):
 		return http.StatusBadGateway, "signin.sso.provider"
 	case errors.Is(err, sso.ErrDisabled):

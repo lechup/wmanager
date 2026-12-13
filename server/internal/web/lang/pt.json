@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Permitir ligar a %[1]s",
  "admin.ssoallowed": "ligação ao SSO permitida até %[1]s",
+ "admin.ssoallowother": "Deixar outra conta de %[1]s assumi-la",
+ "admin.ssoallowedother": "outra conta do fornecedor pode assumi-la até %[1]s",
  "admin.ssowithdraw": "Retirar o consentimento",
  "admin.ssonone": "Nenhuma ligação SSO inicia sessão com o e-mail desta conta.",
  "admin.member": "Adicionar a uma empresa",

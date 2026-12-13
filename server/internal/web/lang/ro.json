@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Permite legarea de %[1]s",
  "admin.ssoallowed": "legarea de SSO permisă până la %[1]s",
+ "admin.ssoallowother": "Permite altui cont de la %[1]s să îl preia",
+ "admin.ssoallowedother": "alt cont de la furnizor îl poate prelua până la %[1]s",
  "admin.ssowithdraw": "Retrage consimțământul",
  "admin.ssonone": "Nicio conexiune SSO nu autentifică e-mailul acestui cont.",
  "admin.member": "Adăugare la o firmă",

@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Koppelen aan %[1]s toestaan",
  "admin.ssoallowed": "koppelen aan SSO toegestaan tot %[1]s",
+ "admin.ssoallowother": "Een ander account bij %[1]s het laten overnemen",
+ "admin.ssoallowedother": "een ander account bij de provider mag het overnemen tot %[1]s",
  "admin.ssowithdraw": "Toestemming intrekken",
  "admin.ssonone": "Geen SSO-verbinding meldt het e-mailadres van dit account aan.",
  "admin.member": "Aan een bedrijf toevoegen",

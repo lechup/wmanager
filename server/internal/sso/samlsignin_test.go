@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/crewjam/saml"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -171,6 +173,25 @@ func TestSAMLSignIn(t *testing.T) {
 		t.Errorf("OIDC's finish: %v", err)
 	}
 
+	// The providers' ways: the assertion signed, the response not (Google's, Entra ID's); AES-CBC inside a signed
+	// response (Keycloak's) taken, inside an unsigned one refused; SHA-1 refused; a status not Success is a refusal
+	ok := func() saml.Session { return session("a@acme.example", passwordOnly, groupsAttr("groups", "wm-admins")) }
+	if res, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: ok(), UnsignedResponse: true})); err != nil || res.AccountID != ann {
+		t.Errorf("the assertion signed only: %+v %v", res, err)
+	}
+	if res, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: ok(), CBC: true})); err != nil || res.AccountID != ann {
+		t.Errorf("CBC, signed: %+v %v", res, err)
+	}
+	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: ok(), CBC: true, UnsignedResponse: true})); !errors.Is(err, sso.ErrProvider) {
+		t.Errorf("CBC, unsigned: %v", err)
+	}
+	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: ok(), SHA1: true})); !errors.Is(err, sso.ErrProvider) {
+		t.Errorf("SHA-1: %v", err)
+	}
+	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: ok(), Status: "urn:oasis:names:tc:SAML:2.0:status:Responder"})); !errors.Is(err, sso.ErrDenied) {
+		t.Errorf("refused at the provider: %v", err)
+	}
+
 	// The e-mail from the connection's attribute, the NameID an opaque id: another account; two values refused
 	f.EmailAttribute = "mail"
 	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, f, now); err != nil {
@@ -190,9 +211,50 @@ func TestSAMLSignIn(t *testing.T) {
 	}); err != nil || email != "b@acme.example" || subject != "8c1f-opaque" {
 		t.Fatalf("the account: %s %s %v", email, subject, err)
 	}
-	withMail.CustomAttributes = append(withMail.CustomAttributes, saml.Attribute{Name: "mail", Values: []saml.AttributeValue{{Value: "c@acme.example"}}})
-	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: withMail})); !errors.Is(err, sso.ErrEmail) {
+	bob := res.AccountID
+	twiceMail := withMail
+	twiceMail.CustomAttributes = append(append([]saml.Attribute{}, withMail.CustomAttributes...), saml.Attribute{Name: "mail",
+		Values: []saml.AttributeValue{{Value: "B@acme.example"}}})
+	if res, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: twiceMail})); err != nil || res.AccountID != bob {
+		t.Errorf("the e-mail sent twice: %+v %v", res, err)
+	}
+	twoMails := withMail
+	twoMails.CustomAttributes = append(append([]saml.Attribute{}, withMail.CustomAttributes...), saml.Attribute{Name: "mail",
+		Values: []saml.AttributeValue{{Value: "c@acme.example"}}})
+	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: twoMails})); !errors.Is(err, sso.ErrEmail) {
 		t.Errorf("two e-mails: %v", err)
+	}
+
+	// Another of the provider's accounts of Bob's e-mail (an address given again, or edited): refused, Bob's account
+	// known under its own subject; the owner's consent lets it take the account, whose other subject then goes
+	other := withMail
+	other.NameID = "9d2e-new"
+	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: other})); !errors.Is(err, sso.ErrAccountExists) {
+		t.Fatalf("another subject: %v", err)
+	}
+	if _, err := sso.Allow(ctx, e.s, e.owner, bob, now); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: other})); err != nil || res.AccountID != bob {
+		t.Fatalf("taken by consent: %+v %v", res, err)
+	}
+	if _, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: withMail})); !errors.Is(err, sso.ErrAccountExists) {
+		t.Errorf("the old subject: %v", err)
+	}
+	if res, err := finish(answer(start(false), ssotest.SAMLAnswer{Session: other})); err != nil || res.AccountID != bob {
+		t.Errorf("the new subject again: %+v %v", res, err)
+	}
+	var refusedAnother, takenBy int
+	for _, l := range entries(t, e.s, audit.ServerChain) {
+		if strings.HasPrefix(l, "sso.refused ") && strings.Contains(l, `"another_subject":true`) {
+			refusedAnother++
+		}
+		if strings.HasPrefix(l, "sso.signin ") && strings.Contains(l, `"relink_allowed_by":"`+e.owner+`"`) {
+			takenBy++
+		}
+	}
+	if refusedAnother != 2 || takenBy != 1 {
+		t.Errorf("the audit log: %d refused, %d taken", refusedAnother, takenBy)
 	}
 
 	// The assertions taken are kept until past their time

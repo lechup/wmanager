@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Povolit propojení s %[1]s",
  "admin.ssoallowed": "propojení se SSO povoleno do %[1]s",
+ "admin.ssoallowother": "Nechat ho převzít jiný účet u %[1]s",
+ "admin.ssoallowedother": "jiný účet u poskytovatele ho může převzít do %[1]s",
  "admin.ssowithdraw": "Odvolat souhlas",
  "admin.ssonone": "E-mail tohoto účtu nepřihlašuje žádné připojení SSO.",
  "admin.member": "Přidat do firmy",

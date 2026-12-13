@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Allow linking to %[1]s",
  "admin.ssoallowed": "linking to SSO allowed until %[1]s",
+ "admin.ssoallowother": "Let another account at %[1]s take it",
+ "admin.ssoallowedother": "another account at the provider may take it until %[1]s",
  "admin.ssowithdraw": "Withdraw the consent",
  "admin.ssonone": "No SSO connection signs this account's e-mail in.",
  "admin.member": "Add to a company",

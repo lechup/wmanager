@@ -28,8 +28,13 @@ import (
 // SAMLResponseMax is the most a SAML response may be, decoded.
 const SAMLResponseMax = 1 << 20
 
-// ErrTransient is a SAML provider's NameID of the transient format: another each sign-in, it can't find an account.
-var ErrTransient = errors.New("sso: the provider's NameID is transient: set it to persistent, or to the e-mail")
+// Errors of a SAML sign-in, each said to the person as it is.
+var (
+	// ErrTransient is a provider's NameID of the transient format: another each sign-in, it can't find an account
+	ErrTransient = errors.New("sso: the provider's NameID is transient: set it to persistent, or to the e-mail")
+	// ErrDenied is a provider's answer that it didn't sign the person in (they cancelled, the app isn't theirs)
+	ErrDenied = errors.New("sso: the provider didn't sign in")
+)
 
 // groupsOverflow is Entra ID's attribute in place of the groups when they are too many (over 150).
 const groupsOverflow = "http://schemas.microsoft.com/claims/groups.link"
@@ -131,6 +136,9 @@ func FinishSAML(ctx context.Context, s *store.Store, state, response, base strin
 		if errors.As(err, &ire) && ire.PrivateErr != nil {
 			err = ire.PrivateErr
 		}
+		if bs := (saml.ErrBadStatus{}); errors.As(err, &bs) { // a status not Success: the person cancelled, or wasn't let in
+			return Result{}, errors.Join(ErrDenied, err)
+		}
 		return Result{}, errors.Join(ErrProvider, err)
 	}
 	if as.ID == "" {
@@ -173,7 +181,10 @@ func FinishSAML(ctx context.Context, s *store.Store, state, response, base strin
 	if nid.Format == string(saml.TransientNameIDFormat) {
 		return Result{}, ErrTransient
 	}
-	a := answer{subject: strings.TrimSpace(nid.Value)}
+	if nid.Value == "" || strings.TrimSpace(nid.Value) != nid.Value { // " bob" isn't "bob": the same as OIDC's subject, never trimmed
+		return Result{}, errors.Join(ErrProvider, errors.New("sso: the NameID is empty, or has spaces at its ends"))
+	}
+	a := answer{subject: nid.Value}
 	if len(as.AuthnStatements) > 0 {
 		st := as.AuthnStatements[0]
 		a.authTime = st.AuthnInstant
@@ -183,7 +194,8 @@ func FinishSAML(ctx context.Context, s *store.Store, state, response, base strin
 	}
 	c := f.c
 	found := false
-	emailValues := -1 // the e-mail's attribute's values (-1 not there)
+	emails := map[string]bool{}             // the e-mail attribute's values, folded (an attribute sent twice, by Name and by FriendlyName, is one)
+	names := make([]string, len(samlNames)) // the first value of each of the name's attributes, in samlNames' order
 	for _, st := range as.AttributeStatements {
 		for _, at := range st.Attributes {
 			is := func(n string) bool { return n != "" && (at.Name == n || at.FriendlyName == n) }
@@ -199,16 +211,23 @@ func FinishSAML(ctx context.Context, s *store.Store, state, response, base strin
 				}
 			}
 			if is(c.emailAttribute) {
-				emailValues = max(emailValues, 0) + len(at.Values)
-				if len(at.Values) > 0 && a.email == "" {
-					a.email = at.Values[0].Value
+				for _, v := range at.Values {
+					if m, _ := foldEmail(strings.TrimSpace(v.Value)); m != "" {
+						emails[m] = true
+						a.email = v.Value
+					}
 				}
 			}
-			for _, n := range samlNames {
-				if a.name == "" && is(n) && len(at.Values) > 0 {
-					a.name = at.Values[0].Value
+			for i, n := range samlNames {
+				if names[i] == "" && is(n) && len(at.Values) > 0 {
+					names[i] = at.Values[0].Value
 				}
 			}
+		}
+	}
+	for _, n := range names {
+		if a.name == "" {
+			a.name = n
 		}
 	}
 	if !found && a.groupsErr == nil {
@@ -217,7 +236,7 @@ func FinishSAML(ctx context.Context, s *store.Store, state, response, base strin
 	switch {
 	case c.emailAttribute == "":
 		a.email = nid.Value
-	case emailValues != 1: // none, or several: which is the person's isn't known
+	case len(emails) != 1: // none, or several: which is the person's isn't known
 		a.email = ""
 	}
 	return signIn(ctx, s, f, a, now)

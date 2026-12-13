@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Consenti il collegamento a %[1]s",
  "admin.ssoallowed": "collegamento all'SSO consentito fino al %[1]s",
+ "admin.ssoallowother": "Lascia che un altro account di %[1]s lo prenda",
+ "admin.ssoallowedother": "un altro account del provider può prenderlo fino al %[1]s",
  "admin.ssowithdraw": "Ritira il consenso",
  "admin.ssonone": "Nessuna connessione SSO fa accedere l'e-mail di questo account.",
  "admin.member": "Aggiungi a un'azienda",

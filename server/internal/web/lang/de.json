@@ -31,6 +31,8 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Verknüpfung mit %[1]s erlauben",
  "admin.ssoallowed": "Verknüpfung mit SSO erlaubt bis %[1]s",
+ "admin.ssoallowother": "Ein anderes Konto bei %[1]s übernehmen lassen",
+ "admin.ssoallowedother": "ein anderes Konto beim Anbieter darf es bis %[1]s übernehmen",
  "admin.ssowithdraw": "Zustimmung zurückziehen",
  "admin.ssonone": "Keine SSO-Verbindung meldet die E-Mail dieses Kontos an.",
  "admin.member": "Zu einer Firma hinzufügen",

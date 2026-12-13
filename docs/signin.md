@@ -411,9 +411,14 @@ flowchart TD
   ssoacc -- "no" --> exists["Refused: an account of the e-mail<br/>(ErrAccountExists, sso.refused)"]
   ssoacc -- "yes" --> dis2{"Disabled?"}
   dis2 -- "yes" --> refdis
-  dis2 -- "no" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
+  dis2 -- "no" --> known{"Known by the provider under<br/>another subject (this issuer)?"}
+  known -- "no" --> relinked["Linked again (its connection<br/>made again, or its issuer changed)"]
+  known -- "yes" --> consent2{"The owner's consent to let<br/>another account take it?"}
+  consent2 -- "no" --> another["Refused: another person of the e-mail<br/>(ErrAccountExists, sso.refused)"]
+  consent2 -- "yes" --> taken["Taken by this subject: the old one removed,<br/>sessions, wmanager-sign codes and tokens ended"]
   made --> identity["The identity kept:<br/>connection, issuer, subject"]
   relinked --> identity
+  taken --> identity
   identity --> roles["Roles set again in the companies the connection<br/>covers and those it gave roles in before"]
   link --> roles
   roles --> left{"Any membership left?"}
@@ -425,7 +430,10 @@ flowchart TD
 A provider claiming an e-mail takes no account over: an account is found by its connection, the provider's issuer and
 subject. The e-mail finds one in two cases only: an account of the panel's own being linked (by itself, or with the
 owner's consent), and an account of SSO's whose connection is this one with another issuer, or was removed and made
-again; either way the owner approved the e-mail's domain for the connection again. Each refusal worth a company's
+again; either way the owner approved the e-mail's domain for the connection again. Another subject of the same
+provider with an account of SSO's e-mail (an address given to someone else, or edited at a provider that lets its
+people edit it) is refused while the provider knows the account by its own subject; the owner's consent lets it take
+the account (the person's account at the provider made again). Each refusal worth a company's
 notice is in the audit log (`sso.refused`: another account's e-mail or provider's account, a link refused, a disabled
 account).
 
@@ -555,7 +563,7 @@ sequenceDiagram
 | `passkey.add`, `passkey.remove` | a passkey added or removed |
 | `passkey.vouch`, `passkey.withdraw` | a company vouched for a passkey, or withdrew it |
 | `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven |
-| `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, a link refused, disabled) |
+| `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, another subject of an account's e-mail, a link refused, disabled) |
 | `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent; its withdrawal |
 | `sso.breakglass.open`, `sso.breakglass.passkey` | an account kept for a provider that is down opened its company, or added a passkey (e-mailed) |
 | `account.sessions.end` | an account's sessions ended |
