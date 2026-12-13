@@ -108,6 +108,74 @@ func TestSSOPages(t *testing.T) {
 	}
 }
 
+// A SAML connection in the panel (v1.3, requirement 20b): its metadata read from its address, or pasted (as large as
+// 1 MB, past the forms' 64 KB), the panel's metadata of it public with its entity id and assertion consumer service,
+// the metadata read again only when asked; a metadata address not found says so.
+func TestSSOSAMLPages(t *testing.T) {
+	e := setup(t)
+	p := ssotest.NewSAML(t)
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	c := "/c/" + acme + "/sso"
+
+	if code, body := owner.get(c); code != http.StatusOK || !strings.Contains(body, `name="kind" value="saml"`) ||
+		!strings.Contains(body, `name="metadata_url"`) || strings.Contains(body, "/reread") {
+		t.Fatalf("the page: %d %.3000s", code, body)
+	}
+	form := url.Values{"kind": {"saml"}, "name": {"Keycloak"}, "metadata_url": {p.Server.URL + "/nope"}, "email_attribute": {"email"},
+		"groups_attribute": {"memberOf"}, "saml_context": {"urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract"},
+		"rule0_group": {"wm-admins"}, "rule0_role": {"admin"}}
+	if code, body := owner.post(c, form); code != http.StatusBadRequest || !strings.Contains(body, "the address answered 404") {
+		t.Fatalf("an address not found: %d %.3000s", code, body)
+	}
+	form.Set("metadata_url", p.MetadataURL)
+	code, body := owner.post(c, form)
+	m := regexp.MustCompile(`https://wm\.example\.com/signin/saml/([0-9a-f-]{36})/metadata`).FindStringSubmatch(body)
+	if code != http.StatusOK || !strings.Contains(body, "The connection is saved") || m == nil || !strings.Contains(body, "https://wm.example.com/signin/saml/acs") ||
+		!strings.Contains(body, `value="memberOf"`) || !strings.Contains(body, `value="email"`) || !strings.Contains(body, "/reread") ||
+		!strings.Contains(body, html.EscapeString(p.EntityID)) || p.Reads() != 1 {
+		t.Fatalf("saved: %d %.5000s", code, body)
+	}
+
+	// The panel's metadata: public, its entity id its own address
+	anon := e.browser()
+	if code, body := anon.get("/signin/saml/" + m[1] + "/metadata"); code != http.StatusOK || !strings.Contains(body, `entityID="`+m[0]+`"`) ||
+		!strings.Contains(body, `use="encryption"`) || !strings.Contains(body, `AuthnRequestsSigned="true"`) {
+		t.Fatalf("the panel's metadata: %d %.3000s", code, body)
+	}
+	if code, _ := anon.get("/signin/saml/00000000-0000-0000-0000-000000000000/metadata"); code != http.StatusNotFound {
+		t.Errorf("no connection: %d", code)
+	}
+
+	// Read again when asked
+	p.Rotate(t)
+	owner.get(c)
+	if code, body := owner.post(c+"/reread", nil); code != http.StatusOK || !strings.Contains(body, "The metadata is read again") || p.Reads() != 2 {
+		t.Fatalf("read again: %d %.3000s", code, body)
+	}
+
+	// Pasted, as large as 1 MB
+	pasted := url.Values{}
+	for k, v := range form {
+		pasted[k] = v
+	}
+	pasted.Del("metadata_url")
+	pasted.Set("metadata_xml", strings.Replace(string(p.Metadata(t)), "?>", "?><!--"+strings.Repeat("x", 300<<10)+"-->", 1))
+	if code, body := owner.post(c, pasted); code != http.StatusOK || !strings.Contains(body, "The connection is saved") || strings.Contains(body, "/reread") {
+		t.Fatalf("pasted: %d %.3000s", code, body)
+	}
+	pasted.Set("metadata_xml", "<html/>")
+	if code, body := owner.post(c, pasted); code != http.StatusBadRequest || !strings.Contains(body, "the metadata isn&#39;t SAML&#39;s") {
+		t.Fatalf("pasted, not SAML's: %d %.3000s", code, body)
+	}
+}
+
 // A sign-in through SSO in the browser: the e-mail without a password goes to the provider (a page of the panel's
 // own that goes there), the provider's answer comes back with the browser's state, a session is made (full: the
 // provider proved its second factor), a page of the panel's own goes on into it; another browser's answer, or the

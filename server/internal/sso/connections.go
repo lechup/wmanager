@@ -80,21 +80,33 @@ type Rule struct {
 type Connection struct {
 	ID          string
 	CompanyID   string // "": the owner's
+	Kind        string // KindOIDC or KindSAML
 	Name        string
-	Issuer      string
-	ClientID    string
-	GroupsClaim string
+	Issuer      string // OIDC's issuer, or the SAML identity provider's entity id
+	ClientID    string // OIDC's
+	GroupsClaim string // the claim, or the SAML attribute, of the groups
 	MFAAmr      []string
-	MFAAcr      []string
+	MFAAcr      []string // acr values, or SAML's AuthnContextClassRef values
 	Mapping     []Rule
 	SetAt       time.Time
+	// SAML's: the metadata's address ("" pasted), when it was read, its SHA-256; the attribute of the e-mail ("" the
+	// NameID)
+	MetadataURL    string
+	MetadataReadAt *time.Time
+	MetadataSHA256 string
+	EmailAttribute string
 }
 
-// Form is a connection as its administrators set it: an empty secret keeps the one kept.
+// Form is a connection as its administrators set it: an empty secret keeps the one kept. A SAML connection's
+// metadata is pasted (MetadataXML), or read from its address (MetadataURL) when the address is new or Reread asks; with
+// neither, the metadata kept stays.
 type Form struct {
+	Kind                                              string // "": OIDC
 	Name, Issuer, ClientID, ClientSecret, GroupsClaim string
 	MFAAmr, MFAAcr                                    []string
 	Mapping                                           []Rule
+	MetadataXML, MetadataURL, EmailAttribute          string
+	Reread                                            bool
 }
 
 // Domain is an e-mail domain a connection signs in, once the owner approved it.
@@ -133,18 +145,40 @@ func values(vs []string) ([]string, bool) {
 func check(f Form, owner bool, companies map[string]bool) (Form, error) {
 	f.Name, f.Issuer, f.ClientID, f.GroupsClaim = strings.TrimSpace(f.Name), strings.TrimSpace(f.Issuer), strings.TrimSpace(f.ClientID),
 		strings.TrimSpace(f.GroupsClaim)
+	f.MetadataXML, f.MetadataURL, f.EmailAttribute = strings.TrimSpace(f.MetadataXML), strings.TrimSpace(f.MetadataURL), strings.TrimSpace(f.EmailAttribute)
+	if f.Kind == "" {
+		f.Kind = KindOIDC
+	}
 	if !printable(f.Name, 100) {
 		return f, &BadError{Field: "name"}
 	}
-	u, err := url.Parse(f.Issuer)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(f.Issuer) > 500 {
-		return f, &BadError{Field: "issuer"}
-	}
-	if !printable(f.ClientID, 300) {
-		return f, &BadError{Field: "client_id"}
-	}
-	if f.ClientSecret != "" && !printable(f.ClientSecret, 2000) {
-		return f, &BadError{Field: "client_secret"}
+	switch f.Kind {
+	case KindOIDC:
+		u, err := url.Parse(f.Issuer)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(f.Issuer) > 500 {
+			return f, &BadError{Field: "issuer"}
+		}
+		if !printable(f.ClientID, 300) {
+			return f, &BadError{Field: "client_id"}
+		}
+		if f.ClientSecret != "" && !printable(f.ClientSecret, 2000) {
+			return f, &BadError{Field: "client_secret"}
+		}
+		f.MetadataXML, f.MetadataURL, f.EmailAttribute, f.Reread = "", "", "", false
+	case KindSAML:
+		// The issuer is the metadata's entity id; no client, no amr
+		f.Issuer, f.ClientID, f.ClientSecret, f.MFAAmr = "", "", "", nil
+		if f.MetadataXML != "" && f.MetadataURL != "" {
+			return f, &BadError{Field: "metadata", Err: errors.New("paste the metadata or give its address, not both")}
+		}
+		if f.MetadataURL != "" && !checkMetadataURL(f.MetadataURL) {
+			return f, &BadError{Field: "metadata_url"}
+		}
+		if f.EmailAttribute != "" && (!printable(f.EmailAttribute, 200) || strings.ContainsAny(f.EmailAttribute, " \t")) {
+			return f, &BadError{Field: "email_attribute"}
+		}
+	default:
+		return f, &BadError{Field: "kind"}
 	}
 	if f.GroupsClaim == "" {
 		f.GroupsClaim = "groups"
@@ -294,14 +328,33 @@ func Discover(ctx context.Context, client *http.Client, issuer string) (*oidc.Pr
 	return pc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), c)), nil
 }
 
-// Set sets a company's connection (companyID) or the owner's ("" ), for one of the company's administrators or the
-// owner: its issuer's discovery read first, through client; its secret kept when the form leaves it empty (it must
-// be given the first time). In the company's audit log, or the server's (sso.connection.set: never the secret).
+// Set sets a company's connection (companyID) or the owner's (""), for one of the company's administrators or the
+// owner. OIDC's: its issuer's discovery read first, through client; its secret kept when the form leaves it empty (it
+// must be given the first time, and again for another issuer or client). SAML's: its metadata pasted, or read through
+// client from its address when the address is new or the form asks it read again (Reread), else the one kept; the
+// metadata's entity id is the connection's issuer; a key of the panel's own is made at its first save as SAML's. In
+// the company's audit log, or the server's (sso.connection.set: never the secret).
 func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, companyID string, f Form, now time.Time) error {
 	owner := companyID == ""
+	var company any
+	if !owner {
+		company = companyID
+	}
 	companies := map[string]bool{}
+	keptSAML, keptURL := false, "" // a SAML connection's metadata kept, and its address
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := may(ctx, tx, accountID, companyID); err != nil {
+			return err
+		}
+		var kind string
+		var u *string
+		err := tx.QueryRow(ctx, `SELECT kind, saml_metadata_url FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1`, company).Scan(&kind, &u)
+		if err == nil && kind == KindSAML {
+			keptSAML = true
+			if u != nil {
+				keptURL = *u
+			}
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		if owner {
@@ -323,8 +376,30 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 	if f, err = check(f, owner, companies); err != nil {
 		return err
 	}
-	if _, err := Discover(ctx, client, f.Issuer); err != nil {
-		return &BadError{Field: "discovery", Err: err}
+	var raw []byte // SAML's metadata pasted or read now (nil: the one kept)
+	switch f.Kind {
+	case KindOIDC:
+		if _, err := Discover(ctx, client, f.Issuer); err != nil {
+			return &BadError{Field: "discovery", Err: err}
+		}
+	case KindSAML:
+		switch {
+		case f.MetadataXML != "":
+			raw = []byte(f.MetadataXML)
+		case f.MetadataURL != "" && (f.Reread || !keptSAML || f.MetadataURL != keptURL):
+			if raw, err = fetchMetadata(ctx, client, f.MetadataURL); err != nil {
+				return &BadError{Field: "metadata", Err: err}
+			}
+		case !keptSAML:
+			return &BadError{Field: "metadata", Err: errors.New("paste the metadata or give its address")}
+		}
+		if raw != nil {
+			d, err := parseIdP(raw, now)
+			if err != nil {
+				return &BadError{Field: "metadata", Err: err}
+			}
+			f.Issuer = d.entityID
+		}
 	}
 	mapping, err := json.Marshal(f.Mapping)
 	if err != nil {
@@ -334,10 +409,6 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 		if err := may(ctx, tx, accountID, companyID); err != nil {
 			return err
 		}
-		var company any
-		if !owner {
-			company = companyID
-		}
 		if err := coverageLock(ctx, tx); err != nil {
 			return err
 		}
@@ -346,52 +417,91 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 			return err
 		}
 		// The connection as it is, locked: one save at a time
-		var id, issuer, clientID string
+		var id, kind, issuer string
+		var clientID, metadata *string
+		var readAt *time.Time
 		var oldRules []byte
-		err = tx.QueryRow(ctx, `SELECT id, issuer, client_id, mapping FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
-			Scan(&id, &issuer, &clientID, &oldRules)
+		err = tx.QueryRow(ctx, `SELECT id, kind, issuer, client_id, mapping, saml_metadata, saml_read_at FROM sso_connections
+		                        WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
+			Scan(&id, &kind, &issuer, &clientID, &oldRules, &metadata, &readAt)
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		// The secret is given again whenever the issuer or the client changes: one kept never goes to a provider it
-		// wasn't given for
-		if f.ClientSecret == "" && (!exists || issuer != f.Issuer || clientID != f.ClientID) {
-			return &BadError{Field: "client_secret"}
+		conflict := `(company_id)`
+		if owner {
+			conflict = `((true)) WHERE company_id IS NULL`
 		}
-		if f.ClientSecret == "" { // the same issuer and client, its row there and locked: the secret kept
-			_, err = tx.Exec(ctx, `UPDATE sso_connections SET name = $2, groups_claim = $3, mfa_amr = $4, mfa_acr = $5, mapping = $6,
-			                                                  set_at = $7, set_by = $8 WHERE id = $1`,
-				id, f.Name, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
-		} else {
-			conflict := `(company_id)`
-			if owner {
-				conflict = `((true)) WHERE company_id IS NULL`
+		d := map[string]any{"kind": f.Kind, "name": f.Name, "groups_claim": f.GroupsClaim, "mfa_acr": f.MFAAcr, "mapping": f.Mapping}
+		switch f.Kind {
+		case KindOIDC:
+			// The secret is given again whenever the issuer or the client changes: one kept never goes to a provider it
+			// wasn't given for
+			if f.ClientSecret == "" && (!exists || kind != KindOIDC || issuer != f.Issuer || clientID == nil || *clientID != f.ClientID) {
+				return &BadError{Field: "client_secret"}
 			}
-			err = tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, name, issuer, client_id, client_secret, groups_claim, mfa_amr, mfa_acr,
-			                                                      mapping, set_at, set_by)
-			                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-			                         ON CONFLICT `+conflict+` DO UPDATE SET name = EXCLUDED.name, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
-			                           client_secret = EXCLUDED.client_secret, groups_claim = EXCLUDED.groups_claim, mfa_amr = EXCLUDED.mfa_amr,
-			                           mfa_acr = EXCLUDED.mfa_acr, mapping = EXCLUDED.mapping, set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by
-			                         RETURNING id`,
-				company, f.Name, f.Issuer, f.ClientID, f.ClientSecret, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID).Scan(&id)
+			if f.ClientSecret == "" { // the same issuer and client, its row there and locked: the secret kept
+				_, err = tx.Exec(ctx, `UPDATE sso_connections SET name = $2, groups_claim = $3, mfa_amr = $4, mfa_acr = $5, mapping = $6,
+				                                                  set_at = $7, set_by = $8 WHERE id = $1`,
+					id, f.Name, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID)
+			} else {
+				err = tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, kind, name, issuer, client_id, client_secret, groups_claim, mfa_amr,
+				                                                      mfa_acr, mapping, set_at, set_by)
+				                         VALUES ($1, 'oidc', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+				                         ON CONFLICT `+conflict+` DO UPDATE SET kind = 'oidc', name = EXCLUDED.name, issuer = EXCLUDED.issuer,
+				                           client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret, groups_claim = EXCLUDED.groups_claim,
+				                           mfa_amr = EXCLUDED.mfa_amr, mfa_acr = EXCLUDED.mfa_acr, mapping = EXCLUDED.mapping, saml_metadata = NULL,
+				                           saml_metadata_url = NULL, saml_read_at = NULL, email_attribute = NULL, set_at = EXCLUDED.set_at,
+				                           set_by = EXCLUDED.set_by
+				                         RETURNING id`,
+					company, f.Name, f.Issuer, f.ClientID, f.ClientSecret, f.GroupsClaim, f.MFAAmr, f.MFAAcr, string(mapping), now, accountID).Scan(&id)
+			}
+			if err != nil {
+				return err
+			}
+			// No key of SAML's for an OIDC connection
+			if _, err := tx.Exec(ctx, `DELETE FROM sso_saml_keys WHERE connection_id = $1`, id); err != nil {
+				return err
+			}
+			d["issuer"], d["client_id"], d["secret_changed"], d["mfa_amr"] = f.Issuer, f.ClientID, f.ClientSecret != "", f.MFAAmr
+		case KindSAML:
+			md, at := string(raw), now
+			if raw == nil { // the metadata kept: as it is now (changed meanwhile to OIDC's, there is none)
+				if !exists || kind != KindSAML || metadata == nil || readAt == nil {
+					return &BadError{Field: "metadata", Err: errors.New("paste the metadata or give its address")}
+				}
+				md, at, f.Issuer = *metadata, *readAt, issuer
+			}
+			if err := tx.QueryRow(ctx, `INSERT INTO sso_connections (company_id, kind, name, issuer, groups_claim, mfa_acr, mapping, saml_metadata,
+			                                                          saml_metadata_url, saml_read_at, email_attribute, set_at, set_by)
+			                             VALUES ($1, 'saml', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			                             ON CONFLICT `+conflict+` DO UPDATE SET kind = 'saml', name = EXCLUDED.name, issuer = EXCLUDED.issuer,
+			                               client_id = NULL, client_secret = NULL, groups_claim = EXCLUDED.groups_claim, mfa_amr = '{}',
+			                               mfa_acr = EXCLUDED.mfa_acr, mapping = EXCLUDED.mapping, saml_metadata = EXCLUDED.saml_metadata,
+			                               saml_metadata_url = EXCLUDED.saml_metadata_url, saml_read_at = EXCLUDED.saml_read_at,
+			                               email_attribute = EXCLUDED.email_attribute, set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by
+			                             RETURNING id`,
+				company, f.Name, f.Issuer, f.GroupsClaim, f.MFAAcr, string(mapping), md, nullable(f.MetadataURL), at, nullable(f.EmailAttribute),
+				now, accountID).Scan(&id); err != nil {
+				return err
+			}
+			if err := ensureSAMLKey(ctx, tx, id, now); err != nil {
+				return err
+			}
+			d["issuer"], d["metadata_url"], d["metadata_sha256"], d["metadata_read"], d["email_attribute"] = f.Issuer, f.MetadataURL,
+				metadataHash([]byte(md)), raw != nil, f.EmailAttribute
 		}
-		if err != nil {
-			return err
-		}
-		d := map[string]any{"name": f.Name, "issuer": f.Issuer, "client_id": f.ClientID, "secret_changed": f.ClientSecret != "",
-			"groups_claim": f.GroupsClaim, "mfa_amr": f.MFAAmr, "mfa_acr": f.MFAAcr, "mapping": f.Mapping}
-		// Another issuer is another provider: a company's domains wait for the owner's approval again (the owner's
-		// own are theirs to approve)
-		if exists && issuer != f.Issuer && !owner {
+		// Another issuer (or kind) is another provider: a company's domains wait for the owner's approval again (the
+		// owner's own are theirs to approve), and the sessions the old one signed in end
+		changed := exists && (issuer != f.Issuer || kind != f.Kind)
+		if changed && !owner {
 			tag, err := tx.Exec(ctx, `UPDATE sso_domains SET approved_at = NULL, approved_by = NULL WHERE connection_id = $1 AND approved_at IS NOT NULL`, id)
 			if err != nil {
 				return err
 			}
 			d["domains_to_approve_again"] = tag.RowsAffected()
 		}
-		if exists && issuer != f.Issuer { // another provider: the sessions the old one signed in end
+		if changed {
 			n, err := endSessions(ctx, tx, `a.sso_connection = $1`, id)
 			if err != nil {
 				return err
@@ -414,6 +524,20 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 		_ = json.Unmarshal(oldRules, &old)
 		return ownerMapping(ctx, tx, accountID, old, f.Mapping)
 	})
+}
+
+// Reread reads a SAML connection's metadata again from its address (the provider changed its keys), the rest as it
+// is: as Set, in the audit log. ErrNone without a SAML connection read from an address.
+func Reread(ctx context.Context, s *store.Store, client *http.Client, accountID, companyID string, now time.Time) error {
+	c, _, err := Get(ctx, s, accountID, companyID)
+	if err != nil {
+		return err
+	}
+	if c == nil || c.Kind != KindSAML || c.MetadataURL == "" {
+		return ErrNone
+	}
+	return Set(ctx, s, client, accountID, companyID, Form{Kind: KindSAML, Name: c.Name, GroupsClaim: c.GroupsClaim, MFAAcr: c.MFAAcr,
+		Mapping: c.Mapping, MetadataURL: c.MetadataURL, EmailAttribute: c.EmailAttribute, Reread: true}, now)
 }
 
 // ownerMapping appends to each company the owner's connection's rules name (before or now) its own rules, when they
@@ -509,9 +633,12 @@ func Get(ctx context.Context, s *store.Store, accountID, companyID string) (*Con
 		var v Connection
 		var mapping []byte
 		var cid *string
-		err := tx.QueryRow(ctx, `SELECT id, company_id, name, issuer, client_id, groups_claim, mfa_amr, mfa_acr, mapping, set_at
+		err := tx.QueryRow(ctx, `SELECT id, company_id, kind, name, issuer, coalesce(client_id, ''), groups_claim, mfa_amr, mfa_acr, mapping, set_at,
+		                                coalesce(saml_metadata_url, ''), saml_read_at, coalesce(encode(sha256(convert_to(saml_metadata, 'UTF8')), 'hex'), ''),
+		                                coalesce(email_attribute, '')
 		                         FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1`, company).
-			Scan(&v.ID, &cid, &v.Name, &v.Issuer, &v.ClientID, &v.GroupsClaim, &v.MFAAmr, &v.MFAAcr, &mapping, &v.SetAt)
+			Scan(&v.ID, &cid, &v.Kind, &v.Name, &v.Issuer, &v.ClientID, &v.GroupsClaim, &v.MFAAmr, &v.MFAAcr, &mapping, &v.SetAt,
+				&v.MetadataURL, &v.MetadataReadAt, &v.MetadataSHA256, &v.EmailAttribute)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		} else if err != nil {

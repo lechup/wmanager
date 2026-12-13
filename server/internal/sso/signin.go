@@ -74,18 +74,19 @@ func nullable(s string) *string {
 
 // conn is a connection with its secret, for a sign-in.
 type conn struct {
-	id, company, name, issuer, clientID, secret, groupsClaim string
-	mfaAmr, mfaAcr                                           []string
-	rules                                                    []Rule
+	id, company, kind, name, issuer, clientID, secret, groupsClaim string
+	mfaAmr, mfaAcr                                                 []string
+	rules                                                          []Rule
 }
 
 func loadConn(ctx context.Context, tx pgx.Tx, where string, arg any) (*conn, error) {
 	var c conn
 	var company *string
 	var mapping []byte
-	err := tx.QueryRow(ctx, `SELECT id, company_id::text, name, issuer, client_id, client_secret, groups_claim, mfa_amr, mfa_acr, mapping
+	err := tx.QueryRow(ctx, `SELECT id, company_id::text, kind, name, issuer, coalesce(client_id, ''), coalesce(client_secret, ''), groups_claim, mfa_amr,
+	                                mfa_acr, mapping
 	                         FROM sso_connections `+where, arg).
-		Scan(&c.id, &company, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.mfaAmr, &c.mfaAcr, &mapping)
+		Scan(&c.id, &company, &c.kind, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.mfaAmr, &c.mfaAcr, &mapping)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -168,6 +169,9 @@ func start(ctx context.Context, s *store.Store, client *http.Client, email, conn
 	}
 	if c == nil {
 		return Started{}, ErrNoDomain
+	}
+	if c.kind != KindOIDC { // SAML's sign-in comes with 20b's second part
+		return Started{}, errors.Join(ErrProvider, errors.New("sso: a SAML connection's sign-in isn't there yet"))
 	}
 	p, err := Discover(ctx, client, c.issuer)
 	if err != nil {
@@ -322,7 +326,8 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 	if expired {
 		return Result{}, ErrFlow
 	}
-	if c == nil || c.issuer != issuer {
+	// Another issuer, or SAML's now (Keycloak's SAML entity id is its realm's OIDC issuer): another provider
+	if c == nil || c.issuer != issuer || c.kind != KindOIDC {
 		return Result{}, ErrConnectionGone
 	}
 	limited := Limited(client)
@@ -412,7 +417,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		if err != nil {
 			return err
 		}
-		if cur == nil || cur.issuer != issuer {
+		if cur == nil || cur.issuer != issuer || cur.kind != KindOIDC {
 			refusal = ErrConnectionGone
 			return nil
 		}

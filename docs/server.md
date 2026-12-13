@@ -519,7 +519,8 @@ v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel); step by step, 
 next). A company's
 administrators set its connection on its page "SSO", the server's owner
 theirs (for their own team, in several companies) on "SSO" of the server's page; each an OIDC provider (Entra ID,
-Keycloak, Authentik):
+Keycloak, Authentik) or a SAML 2.0 identity provider (20b: Keycloak, Authentik, Google Workspace; the connections
+first, their sign-in next):
 
 - **The provider:** its issuer (an https:// address, its discovery at `/.well-known/openid-configuration` read when
   the connection is saved, through the client the webhooks use: public addresses only, unless
@@ -528,6 +529,21 @@ Keycloak, Authentik):
   the issuer or the client changes: then it is given again, so a kept secret never goes to a provider it wasn't given
   for), and the address to register there as its redirect URI, `WMANAGER_PUBLIC_URL` and `/signin/sso/callback`
   (SSO needs the server's public address).
+- **A SAML provider** instead ([trial 40](trials.md#trial-40-saml-from-keycloak-and-authentik-v13-before-20b)): its
+  metadata pasted (1 MB at most), or its https:// address, read when the connection is saved through the webhooks'
+  client and again only when the address changes or its administrators ask ("Read the metadata again"), so a provider's
+  keys never change unseen. The metadata names one identity provider: its `entityID` (the connection's issuer), a
+  single sign-on service with the HTTP-Redirect binding at an https:// address, and a signing certificate not past its
+  time. The provider is given the panel's metadata of the connection, public at
+  `/signin/saml/<connection's id>/metadata` (that address also the panel's entity ID): its assertion consumer service,
+  `/signin/saml/acs` (HTTP-POST), and the connection's own key (RSA, 2048 bits, a self-signed certificate of 10 years),
+  made at its first save as SAML's and kept in the database like a client's secret (removed when it becomes OIDC's),
+  which signs the panel's requests (RSA-SHA256) and decrypts the assertions encrypted to it. The attribute of the
+  groups (its `Name` or `FriendlyName`), of the e-mail (the `NameID` when left empty), and the `AuthnContextClassRef`
+  values that prove the provider's second factor (Authentik's
+  `urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract` after TOTP; Keycloak and Google prove none). The
+  audit log's `sso.connection.set` names the kind, the metadata's address and SHA-256, never the metadata; another
+  kind, as another issuer, sends a company's domains back to the owner's approval and ends the sessions of the old one.
 - **The claim of the groups** (`groups` by default; Entra ID's application roles, `roles`, don't overflow as its groups
   do), and **what proves the provider's second factor**: `amr` values (`mfa` by default; Keycloak's `otp`, once its
   flow names it, [trial 39](trials.md#trial-39-the-claims-of-keycloak-and-authentik-v13-before-20a)) or `acr` values;
