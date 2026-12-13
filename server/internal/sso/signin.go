@@ -515,12 +515,13 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			err := tx.QueryRow(ctx, `SELECT id, sso, sso_connection::text, disabled FROM accounts WHERE email = $1 FOR UPDATE`, email).
 				Scan(&existing, &isSSO, &conn, &disabled)
 			// The owner's consent: for this connection, its provider the same as then (an issuer changed since is another
-			// provider), not past its time, its owner still the server's; for an account not disabled
+			// provider), not past its time, its owner still the server's; for an account not disabled. One given after
+			// mayLink was read counts from the next sign-in (the coverage's lock wasn't taken first)
 			var consent *struct {
 				by string
 				at time.Time
 			}
-			if err == nil && !disabled && linkAccount == nil {
+			if err == nil && !disabled && linkAccount == nil && mayLink {
 				var by string
 				var at time.Time
 				err := tx.QueryRow(ctx, `SELECT k.given_by::text, k.given_at FROM sso_link_consents k JOIN accounts o ON o.id = k.given_by
