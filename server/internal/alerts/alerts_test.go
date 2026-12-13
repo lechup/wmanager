@@ -881,3 +881,142 @@ func TestWarrantyEndsWithoutInventory(t *testing.T) {
 		t.Fatalf("still open after the warranty was moved on: %v %d", err, open())
 	}
 }
+
+// An employee's account without a password of their own (v1.3, requirement 31): on by default; an alert once its
+// account has been so PasswordAfter, each account its own.
+func TestPasswordCondition(t *testing.T) {
+	f := alerts.Facts{Computer: "pc", LastContact: now, Inventory: map[string]any{"local_accounts": map[string]any{}},
+		PasswordSince: map[string]time.Time{"jk": now.Add(-alerts.PasswordAfter), "new": now.Add(-alerts.PasswordAfter + time.Minute)}}
+	got := alerts.Conditions(alerts.Defaults(), f, now)
+	if want := (alerts.Condition{alerts.Password, "jk", now.Add(-alerts.PasswordAfter).Format("2006-01-02 15:04")}); !slices.Equal(got, []alerts.Condition{want}) {
+		t.Fatalf("on by default: %v", got)
+	}
+	off := alerts.Defaults()
+	off.Kinds = slices.DeleteFunc(off.Kinds, func(k string) bool { return k == alerts.Password })
+	if got := alerts.Conditions(off, f, now); len(got) != 0 {
+		t.Fatalf("turned off: %v", got)
+	}
+	// A report's thousands: MaxAccounts, then one saying how many more; a name bounded
+	long := strings.Repeat("0", 1000)
+	f.PasswordSince = map[string]time.Time{long: now.Add(-alerts.PasswordAfter)}
+	for i := range alerts.MaxAccounts + 1 {
+		f.PasswordSince[fmt.Sprintf("a%03d", i)] = now.Add(-alerts.PasswordAfter)
+	}
+	got = alerts.Conditions(alerts.Defaults(), f, now)
+	if len(got) != alerts.MaxAccounts+1 || got[0].Subject != inventory.Bounded(long) || len(got[0].Subject) > inventory.MaxName ||
+		got[1].Subject != "a000" || got[alerts.MaxAccounts] != (alerts.Condition{alerts.Password, "", "2"}) {
+		t.Fatalf("many: %d %d %v", len(got), len(got[0].Subject), got[len(got)-1])
+	}
+	if !alerts.Known(f, alerts.Password, "") || alerts.Known(alerts.Facts{Inventory: map[string]any{}}, alerts.Password, "jk") {
+		t.Fatal("known: with the section, not without")
+	}
+}
+
+// The alert from the inventory's reports: an enabled employee's local account without a password of their own
+// ("password not required"), 24 hours from the report that first told it so; ended by its own password or its
+// disabling; not an account without the mark, a disabled one, nor one in a shape no payload writes.
+func TestEvaluatePassword(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("e", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'OFFICE-01', $3)`,
+			pc, acme, now.Add(72*time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	emp := strings.Repeat("a", 32)
+	reportRaw := func(at time.Time, raw string) {
+		t.Helper()
+		g, err := inventory.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inventory.Take(ctx, s, computers.Computer{ID: pc, Company: acme, Name: "OFFICE-01"}, g, at, time.Nanosecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := func(at time.Time, accounts string) {
+		t.Helper()
+		reportRaw(at, `{"version":1,"inventory":{"local_accounts":{`+accounts+`}}}`)
+	}
+	open := func(at time.Time) []string {
+		t.Helper()
+		if err := alerts.EvaluateCompany(ctx, s, acme, at); err != nil {
+			t.Fatal(err)
+		}
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, at, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range list {
+			if a.EndedAt == nil && a.Kind == alerts.Password {
+				out = append(out, a.Subject+" "+a.Detail)
+			}
+		}
+		return out
+	}
+	// Not alerts: an account without the mark, a disabled one, a Microsoft account's, and shapes no payload writes
+	other := `"hand":{"enabled":true,"password_required":false},` +
+		`"off":{"enabled":false,"employee":"` + strings.Repeat("b", 32) + `","password_required":false},` +
+		`"msa":{"enabled":true,"source":"MicrosoftAccount","employee":"` + strings.Repeat("c", 32) + `","password_required":false},` +
+		`"odd":{"enabled":"true","employee":"` + strings.Repeat("d", 32) + `","password_required":false},` +
+		`"num":{"enabled":true,"employee":1,"password_required":false},"obj":{"enabled":true,"employee":{},"password_required":false},` +
+		`"scalar":5,"list":[1]`
+	jk := func(enabled, required bool) string {
+		return fmt.Sprintf(`"jk":{"enabled":%t,"employee":"%s","source":"Local","password_required":%t},`, enabled, emp, required) + other
+	}
+	report(now, other)
+	t0 := now.Add(time.Hour) // made at the handover: the hourly run reads the inventory again
+	report(t0, jk(true, false))
+	if got := open(t0.Add(alerts.PasswordAfter - time.Minute)); len(got) != 0 {
+		t.Fatalf("before 24 hours: %v", got)
+	}
+	if got := open(t0.Add(alerts.PasswordAfter)); !slices.Equal(got, []string{"jk " + t0.Format("2006-01-02 15:04")}) {
+		t.Fatalf("after 24 hours: %v", got)
+	}
+	// A report of too many changes to keep each (a feature update's) doesn't hold it back; nor does one that
+	// couldn't read the accounts
+	t1 := t0.Add(alerts.PasswordAfter + time.Hour)
+	var many []string
+	for i := range 2100 {
+		many = append(many, fmt.Sprintf(`"p%d":{"version":"1"}`, i))
+	}
+	reportRaw(t1, `{"version":1,"inventory":{"programs":{`+strings.Join(many, ",")+`},"local_accounts":{`+jk(true, false)+`}}}`)
+	reportRaw(t1.Add(time.Hour), `{"version":1,"inventory":{},"errors":{"local_accounts":"Access denied"}}`)
+	if got := open(t1.Add(time.Hour)); !slices.Equal(got, []string{"jk " + t0.Format("2006-01-02 15:04")}) {
+		t.Fatalf("many changes, the accounts not read: %v", got)
+	}
+	// Disabled: ended; enabled again without a password: 24 hours from then
+	t2 := t1.Add(2 * time.Hour)
+	report(t2, jk(false, false))
+	if got := open(t2); len(got) != 0 {
+		t.Fatalf("disabled: %v", got)
+	}
+	t3 := t2.Add(time.Hour)
+	report(t3, jk(true, false))
+	if got := open(t3.Add(alerts.PasswordAfter - time.Minute)); len(got) != 0 {
+		t.Fatalf("enabled again, before 24 hours: %v", got)
+	}
+	if got := open(t3.Add(alerts.PasswordAfter)); !slices.Equal(got, []string{"jk " + t3.Format("2006-01-02 15:04")}) {
+		t.Fatalf("enabled again, after 24 hours: %v", got)
+	}
+	// Its own password ("password required" set by the hourly run): ended
+	t4 := t3.Add(alerts.PasswordAfter + time.Hour)
+	report(t4, jk(true, true))
+	if got := open(t4); len(got) != 0 {
+		t.Fatalf("its own password: %v", got)
+	}
+}

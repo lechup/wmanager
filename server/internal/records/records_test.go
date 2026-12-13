@@ -478,3 +478,46 @@ func TestLockOrder(t *testing.T) {
 		t.Fatalf("the record's save: %v", err)
 	}
 }
+
+// An employee's Windows accounts, by the inventories' local accounts that hold their mark (v1.3, requirement 31):
+// enabled, their password still to change and since when; another employee's, or an account without the mark, not.
+func TestAccountsOf(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan Kowalski", Account: "jkowalski"}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hex := strings.ReplaceAll(jan, "-", "")
+	first := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		for i, inv := range []string{
+			`{"local_accounts":{"jkowalski":{"enabled":true,"employee":"` + hex + `","password_required":false},"hand":{"enabled":true},` +
+				`"msa":{"enabled":true,"source":"MicrosoftAccount","employee":"` + hex + `"}}}`,
+			`{"local_accounts":{"jkowalski":{"enabled":false,"employee":"` + hex + `","source":"Local","password_required":true},"other":{"enabled":true,"employee":"` + strings.Repeat("c", 32) + `"}}}`,
+		} {
+			if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+			                           VALUES ($1, $2, $3, $3, $4, '{}', '{}')
+			                           ON CONFLICT (computer_id) DO UPDATE SET first_at = $3, inventory = $4`,
+				[]string{f.pc1, f.pc2}[i], f.acme, first, inv); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := records.AccountsOf(ctx, f.s, f.admin, f.acme, jan)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if a := got[0]; a.ComputerName != "OFFICE-01" || a.Name != "jkowalski" || !a.Enabled || !a.NoPassword || !a.Since.Equal(first) {
+		t.Errorf("the first: %+v", a)
+	}
+	if a := got[1]; a.ComputerName != "OFFICE-02" || a.Enabled || a.NoPassword {
+		t.Errorf("the second: %+v", a)
+	}
+	if _, err := records.AccountsOf(ctx, f.s, f.person, f.acme, jan); err == nil {
+		t.Error("a person who isn't an administrator sees them")
+	}
+}

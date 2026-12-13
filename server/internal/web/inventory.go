@@ -22,7 +22,7 @@ import (
 // can show false values of its own.
 
 // The report's sections in the order the page shows them; any other after them, by name.
-var invSections = []string{"system", "last_user", "local_admins", "security", "bitlocker", "defender", "updates",
+var invSections = []string{"system", "last_user", "local_admins", "local_accounts", "security", "bitlocker", "defender", "updates",
 	"disks", "physical_disks", "battery", "activation", "certificates", "programs", "user_programs", "packages", "wireguard"}
 
 // ComputerPage is a computer's page.

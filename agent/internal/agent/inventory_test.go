@@ -78,13 +78,36 @@ func TestInventoryThroughServer(t *testing.T) {
 		t.Fatalf("a profile not read: %v", up)
 	}
 
-	// The server's own pace: one report in inventory.Every, the same one again not kept either
+	// The server's own pace: one report in inventory.Every. One given sooner isn't kept: given again InventoryRetry
+	// later (not before), then kept (an employee's account read at once isn't lost for a day; v1.3, requirement 31)
 	srv.SetInventoryEvery(0)
-	write(`{"version":1,"at":"2026-12-03T12:00:00Z","inventory":{"local_admins":[]},"errors":{}}`, day.Add(40*time.Hour))
+	a.Clock, a.Client.Now = srv.Now, srv.Now // the requests signed at the server's time, as it moves
+	sooner := `{"version":1,"at":"2026-12-03T12:00:00Z","inventory":{"local_admins":[]},"errors":{}}`
+	write(sooner, day.Add(40*time.Hour))
 	a.shipInventory(ctx)
-	if r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); r.Inventory["user_programs"] == nil || !a.reported.Equal(day.Add(40*time.Hour)) {
-		t.Fatal("a report sooner than the server takes them: kept, or given again")
+	if r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); r.Inventory["user_programs"] == nil || a.reported.Equal(day.Add(40*time.Hour)) {
+		t.Fatal("a report sooner than the server takes them: kept, or taken as given")
 	}
+	srv.Advance(InventoryRetry - time.Minute)
+	a.shipInventory(ctx)
+	if a.reported.Equal(day.Add(40 * time.Hour)) {
+		t.Fatal("given again before InventoryRetry")
+	}
+	srv.Advance(time.Minute)
+	a.shipInventory(ctx)
+	if r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer); r.Inventory["user_programs"] != nil || !a.reported.Equal(day.Add(40*time.Hour)) {
+		t.Fatal("a report not kept: not given again past the server's hour")
+	}
+	// The same one again (written anew): not kept, given once more, then left
+	srv.Advance(time.Minute) // a request signed later than the last
+	write(sooner, day.Add(41*time.Hour))
+	a.shipInventory(ctx)
+	srv.Advance(InventoryRetry)
+	a.shipInventory(ctx)
+	if !a.reported.Equal(day.Add(41 * time.Hour)) {
+		t.Fatal("the same report not kept twice: given again")
+	}
+	srv.Advance(time.Minute)
 	srv.SetInventoryEvery(time.Nanosecond)
 
 	// Many changes at once: one change says how many

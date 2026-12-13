@@ -17,15 +17,22 @@
 # sign-in, at the computer; until then anyone at the console can take the account, so the job lives 2 hours at most
 # from its signature. Windows refuses an empty password over the network (LimitBlankPasswordUse, checked on) and
 # Remote Desktop. Never the computer's administrator account (the state's admin_account) nor one Windows makes.
+#
+# Each hour (Invoke-Jobs, Sync-WmEmployeeAccounts): once an employee's account has a password of their own, "password
+# required" and "the password never expires" (decided 2026-12-13); a change of an employee's account read into the
+# inventory again.
 
 $script:WmEmployeeMarkPrefix = 'wmanager:e:'
 $script:WmUsersSid = 'S-1-5-32-545'
 $script:WmLsaKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'
 $script:WmPasswdNotReqd = 0x20       # UF_PASSWD_NOTREQD
 $script:WmPasswordExpired = 0x800000 # UF_PASSWORD_EXPIRED
+$script:WmDontExpirePassword = 0x10000 # UF_DONT_EXPIRE_PASSWD
 $script:WmMinPasswordLengthMax = 14  # Windows' limit, without RelaxMinimumPasswordLengthLimits
 # The names of the accounts Windows makes (WmBuiltinRids tells them by their SIDs, whatever they are named now)
 $script:WmBuiltinNames = @('Administrator', 'Guest', 'DefaultAccount', 'WDAGUtilityAccount')
+# What the hourly run saw of the employees' accounts, to tell a change (Sync-WmEmployeeAccounts)
+$script:WmEmployeeAccountsFile = Join-Path $script:WmStateDir 'employee-accounts.json'
 
 # The minimum password length of this computer's accounts (the SAM's, as "net accounts" reads and sets it), read and
 # set through NetUserModalsGet/NetUserModalsSet: their numbers, whatever Windows' language
@@ -60,17 +67,18 @@ function Set-WmMinPasswordLength { param([Parameter(Mandatory = $true)][int]$Len
 # An account's flags (ADSI's UserFlags) read and written: "password required" and "password expired" are set there,
 # never with "net user". $Name is checked to be an employee's account name first (it is part of an ADSI path).
 function Get-WmUserFlags { param([Parameter(Mandatory = $true)][string]$Name) [int](([ADSI]"WinNT://./$Name,user").UserFlags.Value) }
+# (SetInfo through ADSI's adapter writes a $null to the output, seen in CI: kept out of the callers')
 function Set-WmUserFlags {
     param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][int]$Flags)
     $u = [ADSI]"WinNT://./$Name,user"
     $u.UserFlags.Value = $Flags
-    $u.SetInfo()
+    $null = $u.SetInfo()
 }
 function Set-WmPasswordExpired {
     param([Parameter(Mandatory = $true)][string]$Name)
     $u = [ADSI]"WinNT://./$Name,user"
     $u.PasswordExpired = 1
-    $u.SetInfo()
+    $null = $u.SetInfo()
 }
 
 # Whether Windows refuses an empty password off the console (LimitBlankPasswordUse: on when not there, as it comes)
@@ -174,6 +182,10 @@ function Invoke-WmEmployeeJoin {
                 $required = $false
             }
         }
+        # Windows asks for no new password at the next sign-in while the password never expires: off until the hourly
+        # run sees the employee's own
+        $flags = Get-WmUserFlags -Name $name
+        if ($flags -band $script:WmDontExpirePassword) { Set-WmUserFlags -Name $name -Flags ($flags -band (-bnot $script:WmDontExpirePassword)) }
         if (-not ((Get-WmUserFlags -Name $name) -band $script:WmPasswordExpired)) { Set-WmPasswordExpired -Name $name }
         if ($length -lt $MinLength) {
             Set-WmMinPasswordLength -Length $MinLength
@@ -218,4 +230,52 @@ function Invoke-WmEmployeeJoin {
     if ($made -or $noPassword) {
         Write-Output 'Until the first sign-in anyone at the console can take the account: the employee signs in now.'
     }
+}
+
+# Whether a local account is an employee's (its description the mark, a local account)
+function Test-WmEmployeeAccount {
+    param($User)
+    [string]$User.Description -cmatch '^wmanager:e:[0-9a-f]{32}\z' -and @('', 'Local') -contains [string]$User.PrincipalSource
+}
+
+# Each hour (Invoke-Jobs, as SYSTEM), on an employee's account once it has a password of its own (no longer expired,
+# one set):
+# - "password required": employee-join can't enable an account with it while its empty password is shorter than the
+#   minimum length, so each starts with the length alone (decided 2026-12-13: both from then on);
+# - "the password never expires" (decided 2026-12-13, as Microsoft's security baseline and NIST advise): only then,
+#   as Windows asks for no new password at the next sign-in while it is set.
+# One account that can't be read or set is a warning, the others go on. $true when an employee's account changed
+# since the state last kept (made, gone, enabled, disabled, its password changed or now required): the inventory is
+# read again then, so the panel and the alert after 24 hours know within the hour; the state is kept
+# (Save-WmEmployeeAccounts) once that inventory is written, so a failed one is read again the next hour.
+function Sync-WmEmployeeAccounts {
+    $seen = [ordered]@{}
+    foreach ($u in @(Get-LocalUser | Where-Object { Test-WmEmployeeAccount $_ } | Sort-Object Name)) {
+        try {
+            $flags = Get-WmUserFlags -Name $u.Name
+            $expired = [bool]($flags -band $script:WmPasswordExpired)
+            if (-not $expired -and $null -ne $u.PasswordLastSet) {
+                $want = ($flags -band (-bnot $script:WmPasswdNotReqd)) -bor $script:WmDontExpirePassword
+                if ($want -ne $flags) {
+                    $null = Set-WmUserFlags -Name $u.Name -Flags $want
+                    $flags = $want
+                    Write-WmLog -Key 'jobs.password_required' -Arguments @($u.Name)
+                }
+            }
+            $seen[$u.Name] = '{0}{1}{2}' -f [int][bool]$u.Enabled, [int]$expired, [int](-not ($flags -band $script:WmPasswdNotReqd))
+        } catch {
+            $seen[$u.Name] = '?'
+            Write-WmLog -Key 'jobs.password_required_failed' -Arguments @($u.Name, (Get-WmErrorText $_)) -Level warn
+        }
+    }
+    $script:WmEmployeeAccountsNow = $seen | ConvertTo-Json -Compress
+    $before = ''
+    try { $before = [IO.File]::ReadAllText($script:WmEmployeeAccountsFile) } catch { }
+    -not ($script:WmEmployeeAccountsNow -ceq $before)
+}
+
+# Keeps the employees' accounts' state Sync-WmEmployeeAccounts read last (once the inventory with it is written)
+function Save-WmEmployeeAccounts {
+    if ($null -eq $script:WmEmployeeAccountsNow) { return }
+    [IO.File]::WriteAllText($script:WmEmployeeAccountsFile, $script:WmEmployeeAccountsNow, (New-Object Text.UTF8Encoding $false))
 }

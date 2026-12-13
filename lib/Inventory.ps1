@@ -182,6 +182,47 @@ function Get-WmLocalAdmins {
     } | Sort-Object)
 }
 
+# The local accounts (v1.3, requirement 31), by name: enabled, where it signs in from (PrincipalSource: Local,
+# MicrosoftAccount...), an administrator (a member of Administrators itself), one Windows makes, the employee's id of
+# a wmanager employee's account (its description's mark), whether its password must be changed at the next sign-in,
+# and whether one is required (an employee's without one of their own yet, as employee-join leaves it until the hourly
+# run sees their own: the panel's list, an alert after 24 hours). Read from the accounts' flags (ADSI), never by
+# trying a sign-in, which would log a failed one. One that can't be read is in -Errors (the server keeps what it had
+# of it); the first WmMaxLocalAccounts by name, so a computer's accounts can't make the report one the server refuses.
+$script:WmMaxLocalAccounts = 200
+function Get-WmLocalAccounts {
+    param([hashtable]$Errors = @{})
+    $admins = @(Get-WmAdminSidList)
+    $out = [ordered]@{}
+    foreach ($u in @(Get-LocalUser | Sort-Object Name | Select-Object -First $script:WmMaxLocalAccounts)) {
+        try { $flags = Read-WmAccountFlags -Name $u.Name }
+        catch { $Errors["local_accounts/$($u.Name)"] = [string]$_.Exception.Message; continue }
+        $a = [ordered]@{
+            enabled           = [bool]$u.Enabled
+            source            = [string]$u.PrincipalSource
+            admin             = $admins -contains $u.SID.Value
+            builtin           = @(500, 501, 503, 504) -contains [long](([string]$u.SID.Value) -split '-')[-1]
+            password_change   = [bool]($flags -band 0x800000)   # UF_PASSWORD_EXPIRED
+            password_required = -not ($flags -band 0x20)        # UF_PASSWD_NOTREQD
+        }
+        if ([string]$u.Description -cmatch '^wmanager:e:([0-9a-f]{32})\z') { $a.employee = $Matches[1] }
+        $out[$u.Name] = $a
+    }
+    $out
+}
+
+# The SIDs of the members of the local Administrators group themselves (ADSI, as Get-WmLocalAdmins)
+function Get-WmAdminSidList {
+    $name = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+    @(([ADSI]"WinNT://./$name,group").psbase.Invoke('Members') | ForEach-Object {
+        $bytes = $_.GetType().InvokeMember('objectSid', 'GetProperty', $null, $_, $null)
+        (New-Object System.Security.Principal.SecurityIdentifier($bytes, 0)).Value
+    })
+}
+
+# A local account's flags (ADSI's UserFlags)
+function Read-WmAccountFlags { param([Parameter(Mandatory = $true)][string]$Name) [int](([ADSI]"WinNT://./$Name,user").UserFlags.Value) }
+
 # The report, read from this computer
 function Get-WmInventory {
     # An error a command only writes (a WMI hiccup) stops its section, as one it throws: the section is in errors and
@@ -355,6 +396,7 @@ function Get-WmInventory {
     }
 
     & $section 'local_admins' { $inv.local_admins = @(Get-WmLocalAdmins) }
+    & $section 'local_accounts' { $inv.local_accounts = Get-WmLocalAccounts -Errors $errors }
     & $section 'last_user' { $inv.last_user = Get-WmLastUser }
     & $section 'programs' { $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries) }
     # The Chocolatey packages installed, by id in lower case: their versions (v1.1, requirement 32: the panel's versions

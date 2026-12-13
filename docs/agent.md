@@ -209,7 +209,10 @@ first state, whatever the company's state says. It is the daily system report of
                  "certificates": { "<thumbprint>": { "subject": "CN=...", "issuer": "CN=...", "not_after": "2027-06-01T00:00:00Z" } },
                  "programs": { "7-Zip 24.08 (x64)": { "version": "24.08", "publisher": "Igor Pavlov" } },
                  "user_programs": { "C:\\Users\\anna": { "Zoom Workplace": { "version": "6.2.11" } } },
-                 "packages": { "7zip": "24.08", "vlc": "3.0.21" } },
+                 "packages": { "7zip": "24.08", "vlc": "3.0.21" },
+                 "local_accounts": { "jkowalski": { "enabled": true, "source": "Local", "admin": false, "builtin": false,
+                                                    "employee": "<the employee's id, 32 hex digits>",
+                                                    "password_change": true, "password_required": false } } },
   "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } },
            "updates": { "failed_30d": 0, "last_search": "2026-12-01T07:00:00Z",
                         "waiting": { "<update id>": { "kb": "KB5046617", "title": "...", "kind": "security", "size_mb": 812.4,
@@ -217,6 +220,17 @@ first state, whatever the company's state says. It is the daily system report of
   "errors": { "programs": "Access denied", "user_programs/C:\\Users\\jan": "not signed in: its programs as last read" } }
 ```
 
+- **`local_accounts`** (v1.3, requirement 31) are the computer's local accounts by name: enabled, where it signs in
+  from (`PrincipalSource`), an administrator itself, one Windows makes, the employee's id of an account whose
+  description holds an employee's mark ([v1.3](v1.3.md#31-an-employee-joining-and-leaving)), and from its flags (never
+  by trying a sign-in, which would log a failed one) whether its password must be changed at the next sign-in and
+  whether one is required; the first 200 by name, one that can't be read in the errors (`local_accounts/<name>`).
+  The employee's page lists their accounts; an enabled one without a password of their own ("password not required")
+  alerts after 24 hours ([Alerts](server.md#alerts)). The hourly run of the group scripts sets "password required"
+  and "the password never expires" on an employee's account once it has a password of its own, and reads the
+  inventory again when one of them changed, keeping their state once that report is written. A report the server
+  didn't keep, given sooner than it takes them (once an hour), the agent gives again 61 minutes later, unless a newer
+  one comes first: an employee's account read again isn't lost for a day.
 - **The payload** reads each section under `Stop`: an error a command only writes (a WMI hiccup) puts the section in
   errors, rather than values made empty or "off" by it. The programs are the computer's (`programs`) and, by the
   profile's folder, those of each user signed in at the time (`user_programs`): no hive is loaded for it (a user signing

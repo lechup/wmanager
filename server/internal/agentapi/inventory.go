@@ -36,7 +36,8 @@ func (a *API) inventory(w http.ResponseWriter, r *http.Request, c computers.Comp
 		a.failErr(w, r, err)
 		return
 	}
-	// One given sooner than the server takes them, or the same again: answered as taken, so it isn't given again
+	// One given sooner than the server takes them, or the same again: answered 200 with kept false, so the agent gives
+	// it again once past the server's hour (an employee's account read again isn't lost for a day; v1.3), and no more
 	out(w, http.StatusOK, struct {
 		Kept bool `json:"kept"`
 	}{taken})

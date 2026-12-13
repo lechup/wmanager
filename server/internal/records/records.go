@@ -87,6 +87,20 @@ type Holding struct {
 	Until                                             *time.Time
 }
 
+// Account is an employee's Windows account on a computer as its newest inventory tells it (v1.3, requirement 31:
+// the local accounts whose description holds the employee's mark): enabled, and whether it has no password of the
+// employee's own yet ("password not required", as employee-join leaves it until the payload's hourly run sees one),
+// since when as far as the inventory knows.
+type Account struct {
+	ComputerID, ComputerName, Name string
+	Enabled, NoPassword            bool
+	Since                          time.Time // the last change of its enabled, mark or "password required" (or the first report)
+}
+
+// MaxAccountsShown is the most of an employee's accounts the employee's page lists: the inventories are the computers'
+// own words, and a hacked one could have thousands.
+const MaxAccountsShown = 100
+
 var (
 	// The state's admin_account's rules (verify/state.go, lib/Groups.ps1's Test-WmAccountName): a letter or digit
 	// first, then up to 19 letters, digits, ., _ and -, not ending in a dot
@@ -389,6 +403,46 @@ func Employees(ctx context.Context, s *store.Store, accountID, companyID string)
 			return err
 		}
 		out, err = pgx.CollectRows(rows, scanEmployee)
+		return err
+	})
+	return out, err
+}
+
+// AccountsOf are the employee's Windows accounts on the company's computers, by their inventories (local ones, as the
+// payload acts on), for one of its administrators: by computer, then name, at most MaxAccountsShown.
+func AccountsOf(ctx context.Context, s *store.Store, accountID, companyID, id string) ([]Account, error) {
+	if !isUUID(id) {
+		return nil, ErrNotFound
+	}
+	var out []Account
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT c.id, c.name, a.key, a.value->'enabled' = 'true'::jsonb, a.value->'password_required' = 'false'::jsonb,
+			       greatest(i.first_at, (SELECT max(ch.at) FROM inventory_changes ch
+			                             WHERE ch.computer_id = c.id AND ch.company_id = c.company_id
+			                               AND ch.path IN (ARRAY['local_accounts', a.key, 'password_required'],
+			                                               ARRAY['local_accounts', a.key, 'enabled'],
+			                                               ARRAY['local_accounts', a.key, 'employee'])))
+			FROM inventories i JOIN computers c ON c.id = i.computer_id AND c.company_id = i.company_id,
+			     jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object' THEN i.inventory->'local_accounts'
+			                     ELSE '{}'::jsonb END) a
+			WHERE i.company_id = $1 AND jsonb_typeof(a.value) = 'object' AND a.value->>'employee' = replace($2::uuid::text, '-', '')
+			  AND coalesce(a.value->>'source', '') IN ('', 'Local')
+			ORDER BY c.name, c.id, a.key
+			LIMIT $3`, companyID, id, MaxAccountsShown)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Account, error) {
+			var a Account
+			var enabled, none *bool
+			err := r.Scan(&a.ComputerID, &a.ComputerName, &a.Name, &enabled, &none, &a.Since)
+			a.Enabled, a.NoPassword = enabled != nil && *enabled, none != nil && *none
+			return a, err
+		})
 		return err
 	})
 	return out, err

@@ -294,8 +294,29 @@ func markAfterOf(t time.Time) string {
 }
 
 // SendInventory gives the server the computer's daily inventory, as the payload writes it (lib\Inventory.ps1).
-func (c *Client) SendInventory(ctx context.Context, report []byte) error {
-	return c.post(ctx, "inventory", report)
+// Kept says whether the server kept it: not one given sooner than it takes them (once an hour), or the same again.
+func (c *Client) SendInventory(ctx context.Context, report []byte) (kept bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, AnswerTimeout+StallTimeout)
+	defer cancel()
+	resp, err := c.send(ctx, http.MethodPost, "inventory", report, true, true)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, c.refusal(resp, raw)
+	}
+	var out struct {
+		Kept *bool `json:"kept"`
+	}
+	if json.Unmarshal(raw, &out) != nil || out.Kept == nil {
+		return true, nil // a server that doesn't say: as before, taken
+	}
+	return *out.Kept, nil
 }
 
 // SignWireGuardKey is a WireGuard tunnel's public key signed with the computer's key at the time given, as the

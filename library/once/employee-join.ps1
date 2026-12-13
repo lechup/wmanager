@@ -20,3 +20,4 @@ try {
     Write-Output "Not done: $($_.Exception.Message)"
     exit 1
 }
+Write-Output 'The panel shows the account within the hour, as the next hourly run reads the inventory again.'
