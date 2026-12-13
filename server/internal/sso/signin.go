@@ -54,12 +54,20 @@ type Started struct {
 	URL, State string
 }
 
-// Result is a sign-in the provider gave: the account, its connection, the provider's time of it, and whether the
-// provider proved its second factor.
+// Result is a sign-in the provider gave: the account, its connection, the provider's time of it, whether the
+// provider proved its second factor, and whether the sign-in linked the account (its sessions ended).
 type Result struct {
 	AccountID, ConnectionID string
 	AuthTime                time.Time
-	Proven                  bool
+	Proven, Linked          bool
+}
+
+// nullable is NULL for "".
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // conn is a connection with its secret, for a sign-in.
@@ -117,6 +125,11 @@ func (c *conn) oauth(p *oidc.Provider, redirect string) *oauth2.Config {
 // the connection named (its own link). fresh asks the provider for a fresh sign-in (prompt=login, max_age=0), whose
 // auth_time Finish checks. ErrNoDomain when no connection signs the e-mail in.
 func Start(ctx context.Context, s *store.Store, client *http.Client, email, connectionID, redirect string, fresh bool, now time.Time) (Started, error) {
+	return start(ctx, s, client, email, connectionID, redirect, fresh, "", now)
+}
+
+// start starts a sign-in, or a link by the account linkAccount ("" a sign-in).
+func start(ctx context.Context, s *store.Store, client *http.Client, email, connectionID, redirect string, fresh bool, linkAccount string, now time.Time) (Started, error) {
 	var c *conn
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var err error
@@ -147,8 +160,9 @@ func Start(ctx context.Context, s *store.Store, client *http.Client, email, conn
 		if _, err := tx.Exec(ctx, `DELETE FROM sso_flows WHERE expires_at < $1`, now); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO sso_flows (state_hash, connection_id, issuer, nonce, verifier, fresh, created_at, expires_at)
-		                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, hashState(state), c.id, c.issuer, nonce, verifier, fresh, now, now.Add(FlowLife))
+		_, err := tx.Exec(ctx, `INSERT INTO sso_flows (state_hash, connection_id, issuer, nonce, verifier, fresh, created_at, expires_at, link_account)
+		                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, hashState(state), c.id, c.issuer, nonce, verifier, fresh, now, now.Add(FlowLife),
+			nullable(linkAccount))
 		return err
 	})
 	if err != nil {
@@ -253,19 +267,23 @@ func (c *conn) roles(groups []string) (map[string]*given, []string) {
 // issuer the same); the code exchanged (PKCE); the ID token checked; the e-mail in a domain the owner approved for the
 // connection (verified, where the provider says); the groups there (none left out); the account found by the
 // connection, the issuer and the subject, or made (without a password) when the mapping gives it a role, never one of
-// an e-mail an account has already; the roles of the covered companies set again (those set by hand stay); an account
-// left with no membership removed. In the server's audit log and each covered company's (sso.signin).
+// an e-mail an account has already unless it links that account (its own link, StartLink, or the owner's consent,
+// Allow: sso.link); the roles of the covered companies set again (those set by hand stay); an account left with no
+// membership removed (one just linked isn't linked instead). In the server's audit log and each covered company's
+// (sso.signin).
 func Finish(ctx context.Context, s *store.Store, client *http.Client, state, code, redirect string, now time.Time) (Result, error) {
 	var c *conn
 	var nonce, verifier, issuer string
+	var linkAccount *string
 	var fresh bool
 	var started time.Time
 	expired := false
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var connID string
 		var expires time.Time
-		err := tx.QueryRow(ctx, `DELETE FROM sso_flows WHERE state_hash = $1 RETURNING connection_id, issuer, nonce, verifier, fresh, created_at, expires_at`,
-			hashState(state)).Scan(&connID, &issuer, &nonce, &verifier, &fresh, &started, &expires)
+		err := tx.QueryRow(ctx, `DELETE FROM sso_flows WHERE state_hash = $1
+		                         RETURNING connection_id, issuer, nonce, verifier, fresh, created_at, expires_at, link_account::text`,
+			hashState(state)).Scan(&connID, &issuer, &nonce, &verifier, &fresh, &started, &expires, &linkAccount)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrFlow
 		}
@@ -389,14 +407,41 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		err = tx.QueryRow(ctx, `SELECT i.account_id, a.disabled FROM sso_identities i JOIN accounts a ON a.id = i.account_id
 		                        WHERE i.connection_id = $1 AND i.issuer = $2 AND i.subject = $3`, c.id, c.issuer, cl.Subject).Scan(&accountID, &disabled)
 		made, relinked := false, false
+		linked := "" // who linked the account by this sign-in: the account itself ("account"), or the owner's consent ("owner")
 		switch {
+		case err == nil && linkAccount != nil:
+			// A link, by a provider's account that is another account's already (or this one's, linked since)
+			refusal = ErrLinkTaken
+			return nil
 		case errors.Is(err, pgx.ErrNoRows):
 			var existing string
 			var isSSO bool
 			var conn *string
 			err := tx.QueryRow(ctx, `SELECT id, sso, sso_connection::text, disabled FROM accounts WHERE email = $1 FOR UPDATE`, email).
 				Scan(&existing, &isSSO, &conn, &disabled)
+			var consent bool
+			if err == nil && !isSSO && linkAccount == nil {
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_link_consents WHERE account_id = $1 AND connection_id = $2 AND expires_at > $3)`,
+					existing, c.id, now).Scan(&consent); err != nil {
+					return err
+				}
+			}
 			switch {
+			case linkAccount != nil && (err != nil || existing != *linkAccount):
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+				refusal = ErrLinkEmail // the provider's e-mail isn't the account's
+				return nil
+			case linkAccount != nil || consent:
+				// The account itself, signed in, links it; or the owner consented
+				accountID, linked = existing, "account"
+				if consent {
+					linked = "owner"
+				}
+				if err := link(ctx, tx, c, accountID, cl.Subject, now); err != nil {
+					return err
+				}
 			case errors.Is(err, pgx.ErrNoRows):
 				if len(give) == 0 {
 					refusal = ErrNoRole
@@ -420,9 +465,11 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 				// Another account of the e-mail: a provider claiming an e-mail takes no account over
 				return refused(ErrAccountExists, map[string]any{})
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
-				c.id, c.issuer, cl.Subject, accountID, now); err != nil {
-				return err
+			if linked == "" { // a link makes its own
+				if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
+					c.id, c.issuer, cl.Subject, accountID, now); err != nil {
+					return err
+				}
 			}
 		case err != nil:
 			return err
@@ -456,6 +503,9 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 			return err
 		}
 		removed := left == 0
+		if removed && linked != "" { // not linked, then: the account stays as it was
+			return errLinkNoRole
+		}
 		if removed {
 			// An account of SSO's left with no membership goes (committed, then the sign-in refused)
 			if _, err := tx.Exec(ctx, `DELETE FROM accounts WHERE id = $1 AND sso`, accountID); err != nil {
@@ -463,8 +513,29 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 			}
 			refusal = ErrNoRole
 		}
+		res.Linked = linked != ""
+		if res.Linked {
+			// In the server's audit log and each company the account is a member of (how it signs in changed)
+			ld := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "by": linked}
+			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.link", ld); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT company_id::text FROM memberships WHERE account_id = $1 ORDER BY 1`, accountID)
+			if err != nil {
+				return err
+			}
+			member, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			for _, company := range member {
+				if _, err := audit.Append(ctx, tx, audit.CompanyChain(company), company, "account:"+accountID, "sso.link", ld); err != nil {
+					return err
+				}
+			}
+		}
 		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
-			"relinked": relinked, "removed": removed, "given": set, "taken": taken, "provider_mfa": res.Proven}
+			"relinked": relinked, "linked": res.Linked, "removed": removed, "given": set, "taken": taken, "provider_mfa": res.Proven}
 		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.signin", d); err != nil {
 			return err
 		}
@@ -489,6 +560,9 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		}
 		return nil
 	})
+	if errors.Is(err, errLinkNoRole) {
+		return Result{}, ErrNoRole
+	}
 	if err != nil {
 		return Result{}, err
 	}

@@ -53,6 +53,14 @@ func ssoSignInError(err error) (int, string) {
 		return http.StatusBadGateway, "signin.sso.provider"
 	case errors.Is(err, sso.ErrDisabled):
 		return http.StatusForbidden, "signin.sso.disabled"
+	case errors.Is(err, sso.ErrLinkAccount):
+		return http.StatusForbidden, "signin.sso.linkaccount"
+	case errors.Is(err, sso.ErrLinkEmail):
+		return http.StatusForbidden, "signin.sso.linkemail"
+	case errors.Is(err, sso.ErrLinkTaken):
+		return http.StatusConflict, "signin.sso.linktaken"
+	case errors.Is(err, sso.ErrLinkOther):
+		return http.StatusForbidden, "signin.sso.linkother"
 	}
 	return authError(err)
 }
@@ -60,6 +68,38 @@ func ssoSignInError(err error) (int, string) {
 // ssoStart starts a sign-in through a connection: the e-mail's (connectionID "") or the one named; fresh asks the
 // provider to sign in afresh (the panel asks for it before a wmanager-sign code or a passkey).
 func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connectionID string, fresh bool) {
+	s.ssoGo(w, r, func(redirect string) (sso.Started, error) {
+		return sso.Start(r.Context(), s.Store, s.targetClient(), email, connectionID, redirect, fresh, s.Auth.Now())
+	})
+}
+
+// ssoLinkAccount links the account signed in (a password and the second factor) to the SSO connection of its
+// e-mail's domain (v1.3, requirement 20a): a sign-in through it, the provider's e-mail the account's; from then on
+// only through the provider.
+func (s *Server) ssoLinkAccount(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.ssoGo(w, r, func(redirect string) (sso.Started, error) {
+		return sso.StartLink(r.Context(), s.Store, s.targetClient(), ses.AccountID, redirect, s.Auth.Now())
+	})
+}
+
+// ssoLinkAllow is the server owner's consent to link an account to SSO at its next sign-in through the connection of
+// its e-mail's domain, for sso.ConsentLife.
+func (s *Server) ssoLinkAllow(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	_, err := sso.Allow(r.Context(), s.Store, ses.AccountID, r.PostFormValue("account"), s.Auth.Now())
+	switch {
+	case errors.Is(err, sso.ErrLinkAccount):
+		s.fail(w, r, http.StatusBadRequest, "signin.sso.linkaccount")
+	case errors.Is(err, sso.ErrNoDomain):
+		s.fail(w, r, http.StatusBadRequest, "admin.ssonone")
+	case err != nil:
+		s.internal(w, r, err)
+	default:
+		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	}
+}
+
+// ssoGo starts a sign-in (or a link) and sends the browser to the provider, its state bound to the browser.
+func (s *Server) ssoGo(w http.ResponseWriter, r *http.Request, begin func(redirect string) (sso.Started, error)) {
 	if err := s.Auth.Allow(s.clientAddr(r)); err != nil {
 		status, key := authError(err)
 		s.render(w, r, status, "signin", nil, Page{Error: key})
@@ -70,10 +110,10 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connect
 		s.render(w, r, http.StatusServiceUnavailable, "signin", nil, Page{Error: "sso.nopublicurl"})
 		return
 	}
-	st, err := sso.Start(r.Context(), s.Store, s.targetClient(), email, connectionID, redirect, fresh, s.Auth.Now())
+	st, err := begin(redirect)
 	if err != nil {
 		if errors.Is(err, sso.ErrProvider) {
-			s.Log.Warn("an SSO provider's discovery failed", "connection", connectionID, "err", err)
+			s.Log.Warn("an SSO provider's discovery failed", "err", err)
 		}
 		status, key := ssoSignInError(err)
 		if key == "" {

@@ -45,6 +45,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/signapi"
+	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -202,6 +203,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /account/sessions/end", s.full(s.endMySessions))
 	mux.HandleFunc("POST /c/{company}/member/{account}/end-sessions", s.full(s.stepUp(s.endMemberSessions)))
 	mux.HandleFunc("POST /admin/sessions/end", s.owner(s.endAccountSessions))
+	mux.HandleFunc("POST /account/sso/link", s.full(s.ssoLinkAccount))
+	mux.HandleFunc("POST /admin/sso/link-allow", s.owner(s.ssoLinkAllow))
 	mux.HandleFunc("POST /admin/passkeys/withdraw", s.owner(s.withdraw))
 	mux.HandleFunc("POST /account/passkey/remove", s.full(s.passkeyRemove))
 	mux.HandleFunc("POST /account/sign-code", s.full(s.signCode))
@@ -1498,7 +1501,8 @@ type AccountPage struct {
 	CanAdd      bool   // the panel knows its own address (WMANAGER_PUBLIC_URL), which passkeys need
 	SignCode    string // a code for wmanager-sign, shown once
 	SignExpires time.Time
-	SignStale   bool // a code needs the second factor given within auth.FreshFor
+	SignStale   bool   // a code needs the second factor given within auth.FreshFor
+	LinkVia     string // the SSO connection (its name) the account may be linked to (v1.3, requirement 20a)
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -1513,6 +1517,10 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 	}
 	_, rpErr := s.rp()
 	data.Passkeys, data.CanAdd = keys, rpErr == nil
+	if _, data.LinkVia, err = sso.Linkable(r.Context(), s.Store, ses.AccountID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "account", &ses, Page{Data: data})
 }
 

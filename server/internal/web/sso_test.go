@@ -778,3 +778,82 @@ func TestEndSessions(t *testing.T) {
 		t.Fatalf("Pat still signed in: %.1000s", body)
 	}
 }
+
+// An account of the panel's own links itself to SSO from its page (the connection of its e-mail's domain): through
+// the provider, then only through it, its password no more; the owner allows another's link at its next sign-in.
+func TestSSOLink(t *testing.T) {
+	e := setup(t)
+	p := ssotest.New(t, "wmanager", "s3cret")
+	p.Now = e.clock.now
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	dora := e.person(owner, "dora@acme.example", acme, "person")
+	e.person(owner, "ivy@acme.example", acme, "person")
+	if _, body := dora.get("/account"); strings.Contains(body, "/account/sso/link") {
+		t.Fatalf("a link with no connection: %.2000s", body)
+	}
+	owner.get("/c/" + acme + "/sso")
+	owner.post("/c/"+acme+"/sso", url.Values{"name": {"IdP"}, "issuer": {p.Issuer}, "client_id": {"wmanager"}, "client_secret": {"s3cret"},
+		"mfa_amr": {"mfa"}, "rule0_group": {"wm-admins"}, "rule0_role": {"admin"}})
+	owner.post("/c/"+acme+"/sso/domain", url.Values{"domain": {"acme.example"}})
+	owner.get("/admin/sso")
+	owner.post("/admin/sso/approve", url.Values{"domain": {"acme.example"}})
+
+	// Dora links hers: to the provider, back signed in through it
+	if _, body := dora.get("/account"); !strings.Contains(body, "Link to IdP") {
+		t.Fatalf("no link on her page: %.3000s", body)
+	}
+	_, body := dora.post("/account/sso/link", nil)
+	m := regexp.MustCompile(`<a id="go" href="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the link's way to the provider: %.2000s", body)
+	}
+	cb, _ := url.Parse(p.Authorize(t, html.UnescapeString(m[1]), map[string]any{"sub": "s-dora", "email": "dora@acme.example",
+		"groups": []string{}, "amr": []string{"mfa"}}))
+	dora.get(cb.Path + "?" + cb.RawQuery)
+	if code, body := dora.get("/account"); code != http.StatusOK || strings.Contains(body, "/account/sso/link") {
+		t.Fatalf("Dora after the link: %d %.3000s", code, body)
+	}
+	if code, body := dora.get("/c/" + acme); code != http.StatusOK {
+		t.Fatalf("her company: %d %.2000s", code, body)
+	}
+	// Her password no more
+	again := e.browser()
+	again.get("/signin")
+	if code, body := again.post("/signin", url.Values{"email": {"dora@acme.example"}, "password": {pw}}); code < 400 {
+		t.Fatalf("her password after the link: %d %.2000s", code, body)
+	}
+	if _, body := owner.get("/admin"); !regexp.MustCompile(`dora@acme.example</td><td>[^<]*</td>\s*<td>SSO`).MatchString(body) {
+		t.Fatalf("an account of SSO on the owner's page: %.4000s", body)
+	}
+
+	// The owner allows Ivy's; her next sign-in through the provider links hers
+	ivy := e.browser()
+	ssoSignInAs(t, ivy, p, "ivy@acme.example", "s-ivy")
+	if !strings.Contains(ivy.last, "An account of this e-mail exists already") {
+		t.Fatalf("Ivy without the owner's consent: %.2000s", ivy.last)
+	}
+	_, body = owner.get("/admin")
+	if !strings.Contains(body, "Allow linking to IdP") {
+		t.Fatalf("no consent on the owner's page: %.4000s", body)
+	}
+	if code, body := owner.post("/admin/sso/link-allow", url.Values{"account": {owner.idOf("ivy@acme.example")}}); code != http.StatusOK ||
+		!strings.Contains(body, "linking to SSO allowed until") {
+		t.Fatalf("the consent: %d %.4000s", code, body)
+	}
+	if code, _ := owner.post("/admin/sso/link-allow", url.Values{"account": {me}}); code != http.StatusBadRequest {
+		t.Fatalf("a consent for the owner: %d", code)
+	}
+	ssoSignInAs(t, ivy, p, "ivy@acme.example", "s-ivy")
+	if code, body := ivy.get("/account"); code != http.StatusOK || strings.Contains(body, "/account/sso/link") {
+		t.Fatalf("Ivy linked: %d %.3000s", code, body)
+	}
+	if _, body := owner.get("/admin"); !regexp.MustCompile(`ivy@acme.example</td><td>[^<]*</td>\s*<td>SSO`).MatchString(body) {
+		t.Fatalf("Ivy of SSO on the owner's page: %.4000s", body)
+	}
+}
