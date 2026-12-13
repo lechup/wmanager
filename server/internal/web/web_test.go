@@ -2103,7 +2103,7 @@ func TestInstaller(t *testing.T) {
 		t.Fatal("the form lacks the item's values")
 	}
 	for _, bad := range []string{"employee=" + emp + "\naccount=j kowalski\nfull_name=Jan\nmin_length=12", // against its rule
-		"employee=" + emp + "\naccount=jk\nfull_name=Jan", // one missing
+		"employee=" + emp + "\naccount=jk\nfull_name=Jan",                          // one missing
 		"employee=" + emp + "\naccount=jk\nfull_name=Jan\nmin_length=12\nnote=x"} { // one it doesn't take
 		if code, body := draftOf(join(bad)); code != http.StatusBadRequest || !strings.Contains(body, "The values aren") {
 			t.Errorf("values refused (%q): %d", bad, code)

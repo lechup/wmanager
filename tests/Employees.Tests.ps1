@@ -10,6 +10,8 @@ BeforeAll {
     . (Join-Path $root 'lib\Employees.ps1')
     $script:emp = 'a' * 32
     $script:mark = 'wmanager:e:' + $script:emp
+    # Windows refusing a password by its policy, as ADSI throws it (HRESULT 0x800708C5, NERR_PasswordTooShort)
+    $script:tooShort = New-Object System.Runtime.InteropServices.COMException('The password does not meet the password policy requirements.', -2147022651)
 }
 
 Describe 'Invoke-WmEmployeeJoin' {
@@ -26,12 +28,13 @@ Describe 'Invoke-WmEmployeeJoin' {
         Mock Get-WmAdminSids { @() }
         Mock Remove-WmAdminMember { $script:order.Add('not admin') }
         Mock Get-WmUserFlags { $script:flags }
-        Mock Set-WmUserFlags { $script:order.Add('required'); $script:flags = $Flags }
+        Mock Set-WmUserFlags { $script:order.Add(('flags {0:x}' -f $Flags)); $script:flags = $Flags }
         Mock Set-WmPasswordExpired { $script:order.Add('expired'); $script:flags = $script:flags -bor 0x800000 }
         Mock Get-WmMinPasswordLength { $script:length }
         Mock Set-WmMinPasswordLength { $script:order.Add("length $Length"); $script:length = $Length }
         Mock Enable-LocalUser { $script:order.Add('enabled') }
         Mock Disable-LocalUser { $script:order.Add('disabled') }
+        Mock Get-WmStateAdminAccount { 'it-admin' }
     }
 
     It 'refuses values its rules would' {
@@ -50,29 +53,38 @@ Describe 'Invoke-WmEmployeeJoin' {
         Should -Invoke New-LocalUser -Times 0
     }
 
-    It 'makes the account without a password, "password required" set before the minimum length is raised' {
+    It 'makes the account disabled without a password, "password required" set before the length is raised, enabled last' {
         $out = @(Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp -MinLength 12)
-        Should -Invoke New-LocalUser -Times 1 -Exactly -ParameterFilter { $NoPassword -and $Name -eq 'jkowalski' -and $Description -ceq $script:mark -and $FullName -eq 'Jan Kowalski' }
-        ($script:order -join ', ') | Should -Be 'new, group S-1-5-32-545, required, length 12, enabled'
+        Should -Invoke New-LocalUser -Times 1 -Exactly -ParameterFilter { $NoPassword -and $Disabled -and $Name -eq 'jkowalski' -and $Description -ceq $script:mark -and $FullName -eq 'Jan Kowalski' }
+        ($script:order -join ', ') | Should -Be 'new, group S-1-5-32-545, flags 800201, length 12, enabled'
         $script:flags | Should -Be 0x800201   # required now, still expired
-        ($out -join "`n") | Should -BeLike '*was made for the employee*at least 12 characters*'
+        ($out -join "`n") | Should -BeLike '*was made for the employee*at least 12 characters*anyone at the console*'
         ($out -join "`n") | Should -Not -BeLike '*stays off*'
     }
 
     It 'keeps "password required" off when Windows refuses it as the length is raised already, the length keeping it' {
         $script:length = 14
-        Mock Set-WmUserFlags { throw 'The password does not meet the password policy requirements.' }
+        Mock Set-WmUserFlags { throw $script:tooShort }
         $out = @(Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp -MinLength 12)
         Should -Invoke Set-WmMinPasswordLength -Times 0
         ($script:order -join ', ') | Should -Be 'new, group S-1-5-32-545, enabled'
         ($out -join "`n") | Should -BeLike '*stays off*minimum length of 14*'
     }
 
-    It 'fails, the account disabled, when "password required" is refused with no minimum length' {
-        Mock Set-WmUserFlags { throw 'refused' }
-        { Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp } | Should -Throw 'refused'
+    It 'sets "password not required" again when Windows refuses to enable the account, the length keeping it' {
+        Mock Enable-LocalUser { if (-not ($script:flags -band 0x20)) { throw 'refused' }; $script:order.Add('enabled') }
+        $out = @(Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp -MinLength 12)
+        ($script:order -join ', ') | Should -Be 'new, group S-1-5-32-545, flags 800201, length 12, flags 800221, enabled'
+        ($out -join "`n") | Should -BeLike '*stays off*minimum length of 12*'
+    }
+
+    It 'fails, the account disabled and said so, when "password required" is refused for another reason' {
+        Mock Set-WmUserFlags { throw 'Access is denied.' }
+        $script:length = 14
+        $out = @(try { Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp } catch { "threw: $($_.Exception.Message)" })
+        $out[-1] | Should -Be 'threw: Access is denied.'
+        ($out -join "`n") | Should -BeLike '*jkowalski is disabled*'
         Should -Invoke Enable-LocalUser -Times 0
-        Should -Invoke Disable-LocalUser -Times 1 -Exactly
     }
 
     It 'fails, the account disabled, when a policy keeps the minimum length lower' {
@@ -80,6 +92,34 @@ Describe 'Invoke-WmEmployeeJoin' {
         { Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*stayed at 7*'
         Should -Invoke Enable-LocalUser -Times 0
         Should -Invoke Disable-LocalUser -Times 1 -Exactly
+    }
+
+    It 'says so when the account can''t be disabled after a failure' {
+        Mock Set-WmMinPasswordLength { $script:length = 7 }
+        Mock Disable-LocalUser { throw 'busy' }
+        $out = @(try { Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp } catch { 'threw' })
+        ($out -join "`n") | Should -BeLike '*could NOT be disabled (busy): disable it by hand*threw'
+    }
+
+    It 'leaves an account that was enabled as it was when a step fails' {
+        Mock Get-WmLocalUserOrNull { [pscustomobject]@{ Name = 'jkowalski'; SID = [pscustomobject]@{ Value = $script:sid }; Description = $script:mark; Enabled = $true; PasswordLastSet = (Get-Date) } }
+        Mock Set-WmMinPasswordLength { $script:length = 7 }
+        $out = @(try { Invoke-WmEmployeeJoin -Account 'jkowalski' -FullName 'Jan Kowalski' -Employee $script:emp } catch { 'threw' })
+        ($out -join "`n") | Should -BeLike '*stays enabled, as it was*threw'
+        Should -Invoke Disable-LocalUser -Times 0
+    }
+
+    It 'refuses the computer''s administrator account and those Windows makes' {
+        foreach ($name in @('IT-Admin', 'Administrator', 'guest')) {
+            { Invoke-WmEmployeeJoin -Account $name -FullName 'X' -Employee $script:emp } | Should -Throw '*administrator account''s, or one Windows makes*'
+        }
+        foreach ($sid in @('S-1-5-21-1-2-3-500', 'S-1-5-21-1-2-3-501')) {
+            Mock Get-WmLocalUserOrNull { [pscustomobject]@{ Name = 'boss'; SID = [pscustomobject]@{ Value = $sid }; Description = $script:mark } }
+            { Invoke-WmEmployeeJoin -Account 'boss' -FullName 'X' -Employee $script:emp } | Should -Throw '*one Windows makes, or not a local one*'
+        }
+        Mock Get-WmLocalUserOrNull { [pscustomobject]@{ Name = 'jk'; SID = [pscustomobject]@{ Value = $script:sid }; Description = $script:mark; PrincipalSource = 'MicrosoftAccount' } }
+        { Invoke-WmEmployeeJoin -Account 'jk' -FullName 'X' -Employee $script:emp } | Should -Throw '*not a local one*'
+        $script:order.Count | Should -Be 0
     }
 
     It 'leaves an account of that name without this employee''s mark as it is' {
@@ -100,7 +140,16 @@ Describe 'Invoke-WmEmployeeJoin' {
         Should -Invoke New-LocalUser -Times 0
         Should -Invoke Set-LocalUser -Times 1 -Exactly -ParameterFilter { $Name -eq 'JKowalski' -and $FullName -eq 'Jan Kowalski-Nowak' }
         ($script:order -join ', ') | Should -Be 'set, not admin, expired, enabled'
-        ($out -join "`n") | Should -BeLike '*was an administrator*enabled again*keep their password*'
+        ($out -join "`n") | Should -BeLike '*was an administrator*enabled again*set their password at their next sign-in*anyone at the console*'
+    }
+
+    It 'says an employee who had a password keeps it' {
+        Mock Get-WmLocalUserOrNull { [pscustomobject]@{ Name = 'jk'; SID = [pscustomobject]@{ Value = $script:sid }; Description = $script:mark; PasswordLastSet = (Get-Date) } }
+        $script:flags = 0x201
+        $script:length = 12
+        $out = @(Invoke-WmEmployeeJoin -Account 'jk' -FullName 'Jan' -Employee $script:emp)
+        ($out -join "`n") | Should -BeLike '*keep their password*'
+        ($out -join "`n") | Should -Not -BeLike '*anyone at the console*'
     }
 }
 
@@ -125,7 +174,9 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $u.Description | Should -BeExactly $script:mark
         $u.FullName | Should -BeExactly 'Zażółć Gęślą'
         $flags = Get-WmUserFlags -Name 'wmci-emp1'
-        $flags -band 0x20 | Should -Be 0
+        Write-Host ("first account: flags 0x{0:x}; {1}" -f $flags, ($out -join ' | '))
+        # "password required" set, or put off again as Windows refused to enable the account with it, and said so
+        if ($flags -band 0x20) { ($out -join "`n") | Should -BeLike '*stays off*' }
         $flags -band 0x800000 | Should -Not -Be 0
         Get-WmMinPasswordLength | Should -Be 12
         @(Get-WmAdminSids) | Should -Not -Contain $u.SID.Value
@@ -137,10 +188,21 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $u = Get-LocalUser -Name 'wmci-emp2'
         $u.Enabled | Should -BeTrue
         $flags = Get-WmUserFlags -Name 'wmci-emp2'
+        Write-Host ("second account: flags 0x{0:x}; {1}" -f $flags, ($out -join ' | '))
         $flags -band 0x800000 | Should -Not -Be 0
         # "password required" either set, or kept off and said so (Windows refuses it while the length is above 0)
         if ($flags -band 0x20) { ($out -join "`n") | Should -BeLike '*stays off*' }
         Get-WmMinPasswordLength | Should -Be 12
+    }
+
+    It 'enables again an account that never had a password, disabled since' {
+        Disable-LocalUser -Name 'wmci-emp2'
+        $out = @(Invoke-WmEmployeeJoin -Account 'wmci-emp2' -FullName 'Second' -Employee ('b' * 32) -MinLength 12)
+        $flags = Get-WmUserFlags -Name 'wmci-emp2'
+        Write-Host ("second account again: flags 0x{0:x}; {1}" -f $flags, ($out -join ' | '))
+        (Get-LocalUser -Name 'wmci-emp2').Enabled | Should -BeTrue
+        $flags -band 0x800000 | Should -Not -Be 0
+        if ($flags -band 0x20) { ($out -join "`n") | Should -BeLike '*stays off*' }
     }
 
     It 'leaves an account without the mark, and another employee''s, as they are' {

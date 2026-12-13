@@ -11,9 +11,12 @@
 # Joining: the account made without a password, with "password required" and "change the password at the next
 # sign-in", a standard user; the computer's minimum password length raised to the job's value (12 to 14) if lower,
 # read back. In that order, as trial 29 found: "password required" can't be set while the empty password is shorter
-# than the minimum length. The employee sets their own password at the first sign-in, at the computer; until then
-# anyone at the console can take the account, so the job lives 2 hours at most from its signature. Windows refuses an
-# empty password over the network (LimitBlankPasswordUse, checked on) and Remote Desktop.
+# than the minimum length (so on a computer whose length is raised already it stays off, and the length alone keeps
+# the new password from staying empty). The account is made disabled and enabled last: a job stopped on the way (its
+# time limit, the agent stopping, a restart) leaves none open. The employee sets their own password at the first
+# sign-in, at the computer; until then anyone at the console can take the account, so the job lives 2 hours at most
+# from its signature. Windows refuses an empty password over the network (LimitBlankPasswordUse, checked on) and
+# Remote Desktop. Never the computer's administrator account (the state's admin_account) nor one Windows makes.
 
 $script:WmEmployeeMarkPrefix = 'wmanager:e:'
 $script:WmUsersSid = 'S-1-5-32-545'
@@ -21,6 +24,8 @@ $script:WmLsaKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'
 $script:WmPasswdNotReqd = 0x20       # UF_PASSWD_NOTREQD
 $script:WmPasswordExpired = 0x800000 # UF_PASSWORD_EXPIRED
 $script:WmMinPasswordLengthMax = 14  # Windows' limit, without RelaxMinimumPasswordLengthLimits
+# The names of the accounts Windows makes (WmBuiltinRids tells them by their SIDs, whatever they are named now)
+$script:WmBuiltinNames = @('Administrator', 'Guest', 'DefaultAccount', 'WDAGUtilityAccount')
 
 # The minimum password length of this computer's accounts (the SAM's, as "net accounts" reads and sets it), read and
 # set through NetUserModalsGet/NetUserModalsSet: their numbers, whatever Windows' language
@@ -74,6 +79,24 @@ function Test-WmBlankPasswordLimited {
     $null -eq $v -or [int]$v -ne 0
 }
 
+# Whether an error is Windows refusing a password by its policy (NERR_PasswordTooShort, 2245: ADSI's HRESULT
+# 0x800708C5, or a Win32 error), anywhere in its exceptions
+function Test-WmPolicyRefusal {
+    param($ErrorRecord)
+    $e = $ErrorRecord.Exception
+    while ($e) {
+        if (($e.HResult -band 0xFFFF) -eq 2245 -or ($e -is [System.ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 2245)) { return $true }
+        $e = $e.InnerException
+    }
+    $false
+}
+
+# The administrator account the state's settings name (admin_account), as the agent's stages applied them last; ""
+# for none, or when they can't be read
+function Get-WmStateAdminAccount {
+    try { [string](([IO.File]::ReadAllText($script:WmAgentSettingsFile) | ConvertFrom-Json).admin_account) } catch { '' }
+}
+
 # The local account $Name, $null when there is none
 function Get-WmLocalUserOrNull {
     param([Parameter(Mandatory = $true)][string]$Name)
@@ -84,15 +107,18 @@ function Get-WmLocalUserOrNull {
 # Checks a job's values again (the job's rules said so; a function run another way says it too)
 function Assert-WmEmployeeValues {
     param([string]$Account, [string]$Employee, [string]$FullName, [int]$MinLength = 12, [switch]$NoLength)
-    if ($Account -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,18}[A-Za-z0-9_-])?$') { throw "The account's name '$Account' isn't an employee's account name." }
-    if ($Employee -cnotmatch '^[0-9a-f]{32}$') { throw "The employee's id isn't 32 hex digits." }
-    if ($PSBoundParameters.ContainsKey('FullName') -and ($FullName.Length -lt 1 -or $FullName.Length -gt 100)) { throw "The employee's full name isn't 1 to 100 characters." }
+    if ($Account -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,18}[A-Za-z0-9_-])?\z') { throw "The account's name '$Account' isn't an employee's account name." }
+    if ($Employee -cnotmatch '^[0-9a-f]{32}\z') { throw "The employee's id isn't 32 hex digits." }
+    # Characters as the job's rule counts them (a character beyond the BMP is two UTF-16 units)
+    $chars = $FullName.Length - [regex]::Matches([string]$FullName, '[\uDC00-\uDFFF]').Count
+    if ($PSBoundParameters.ContainsKey('FullName') -and ($chars -lt 1 -or $chars -gt 100)) { throw "The employee's full name isn't 1 to 100 characters." }
     if (-not $NoLength -and ($MinLength -lt 12 -or $MinLength -gt $script:WmMinPasswordLengthMax)) { throw "The minimum password length $MinLength isn't 12 to $($script:WmMinPasswordLengthMax)." }
 }
 
 # Makes the employee's account, or enables it again for the same employee, and raises the minimum password length.
-# Writes what it did, for the job's output; throws when it can't, the account then disabled (never left open). An
-# account of that name without this employee's mark is left as it is.
+# Writes what it did, for the job's output; throws when it can't, after saying in what state the account is (a new
+# one, or one disabled before, disabled; one enabled before, as it was). An account of that name without this
+# employee's mark, the computer's administrator account and those Windows makes are left as they are.
 function Invoke-WmEmployeeJoin {
     param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$FullName,
           [Parameter(Mandatory = $true)][string]$Employee, [int]$MinLength = 12)
@@ -100,19 +126,35 @@ function Invoke-WmEmployeeJoin {
     if (-not (Test-WmBlankPasswordLimited)) {
         throw 'LimitBlankPasswordUse is off on this computer: an account without a password could be signed in to over the network. Turn it on first.'
     }
+    $admin = Get-WmStateAdminAccount
+    if ($script:WmBuiltinNames -contains $Account -or ($admin -and $Account -ieq $admin)) {
+        throw "The name $Account is the computer's administrator account's, or one Windows makes: not an employee's."
+    }
     $mark = $script:WmEmployeeMarkPrefix + $Employee
+    # The slow steps first (the native code compiled, the length read), before there is an account to leave open
+    $length = Get-WmMinPasswordLength
     $user = Get-WmLocalUserOrNull -Name $Account
     $made = $false
+    $wasEnabled = $false
+    $noPassword = $true
     if ($null -ne $user) {
         if ($user.Description -cne $mark) {
             throw "An account named $Account is on this computer, not this employee's (made by hand, or another employee's): left as it is."
         }
+        $rid = [long](([string]$user.SID.Value) -split '-')[-1]
+        if ($script:WmBuiltinRids -contains $rid -or ($user.PrincipalSource -and [string]$user.PrincipalSource -ne 'Local')) {
+            throw "The account $Account is one Windows makes, or not a local one: left as it is."
+        }
+        $wasEnabled = [bool]$user.Enabled
+        $noPassword = $null -eq $user.PasswordLastSet
     } else {
-        # Empty, expired, "password not required": the only way Windows makes an account without a password
-        $user = New-LocalUser -Name $Account -NoPassword -FullName $FullName -Description $mark -ErrorAction Stop
+        # Empty, expired, "password not required": the only way Windows makes an account without a password; disabled
+        # until the end
+        $user = New-LocalUser -Name $Account -NoPassword -Disabled -FullName $FullName -Description $mark -ErrorAction Stop
         $made = $true
     }
     $name = $user.Name
+    $required = $true
     try {
         if (-not $made) { Set-LocalUser -Name $name -FullName $FullName -ErrorAction Stop }
         # A standard user: in Users (to sign in at the console), not in Administrators
@@ -123,18 +165,16 @@ function Invoke-WmEmployeeJoin {
             Write-Output "The account $name was an administrator: now a standard user."
         }
         $flags = Get-WmUserFlags -Name $name
-        $required = $true
         if ($flags -band $script:WmPasswdNotReqd) {
             try { Set-WmUserFlags -Name $name -Flags ($flags -band (-bnot $script:WmPasswdNotReqd)) }
             catch {
                 # Refused while the empty password is shorter than the minimum length (trial 29): the length, raised
                 # below if lower, keeps the new password from staying empty
-                if ((Get-WmMinPasswordLength) -lt 1) { throw }
+                if (-not (Test-WmPolicyRefusal $_)) { throw }
                 $required = $false
             }
         }
         if (-not ((Get-WmUserFlags -Name $name) -band $script:WmPasswordExpired)) { Set-WmPasswordExpired -Name $name }
-        $length = Get-WmMinPasswordLength
         if ($length -lt $MinLength) {
             Set-WmMinPasswordLength -Length $MinLength
             $length = Get-WmMinPasswordLength
@@ -143,18 +183,39 @@ function Invoke-WmEmployeeJoin {
             }
             Write-Output "The computer's minimum password length raised to $length."
         }
-        Enable-LocalUser -Name $name -ErrorAction Stop
+        # Enabled last. Windows may refuse it while an empty password is shorter than the minimum length and required:
+        # then "password not required" again, the length keeping the new password from staying empty
+        if (-not $wasEnabled) {
+            try { Enable-LocalUser -Name $name -ErrorAction Stop }
+            catch {
+                $flags = Get-WmUserFlags -Name $name
+                if ($flags -band $script:WmPasswdNotReqd) { throw }
+                Set-WmUserFlags -Name $name -Flags ($flags -bor $script:WmPasswdNotReqd)
+                $required = $false
+                Enable-LocalUser -Name $name -ErrorAction Stop
+            }
+        }
     } catch {
-        try { Disable-LocalUser -Name $name -ErrorAction Stop } catch { }
-        throw
+        $why = $_
+        if ($wasEnabled) {
+            Write-Output "The account $name stays enabled, as it was before the job."
+        } else {
+            try { Disable-LocalUser -Name $name -ErrorAction Stop; Write-Output "The account $name is disabled." }
+            catch { Write-Output "The account $name could NOT be disabled ($($_.Exception.Message)): disable it by hand." }
+        }
+        throw $why
     }
     if ($made) {
         Write-Output "The account $name was made for the employee: a standard user without a password until their first sign-in at this computer, where they set their own (at least $length characters)."
+    } elseif ($noPassword) {
+        Write-Output "The account $name of the employee was enabled again: they set their password at their next sign-in at this computer (at least $length characters)."
     } else {
         Write-Output "The account $name of the employee was enabled again: they keep their password, and are asked to change it at their next sign-in."
     }
     if (-not $required) {
         Write-Output "Its ""password required"" stays off (Windows refuses it while the minimum length is above 0): the minimum length of $length keeps the new password from staying empty."
     }
-    Write-Output 'Until the first sign-in anyone at the console can take the account: the employee signs in now.'
+    if ($made -or $noPassword) {
+        Write-Output 'Until the first sign-in anyone at the console can take the account: the employee signs in now.'
+    }
 }
