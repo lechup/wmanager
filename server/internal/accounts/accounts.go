@@ -176,6 +176,11 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 		var email string
 		var ssoCompany, ssoConn *string
 		var isSSO bool
+		// The account locked first, then read by a statement of its own (read committed: a link to SSO committed while
+		// this waited is seen), as a link checks the account's other companies with it locked (v1.3, requirement 20a)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE`, accountID); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT a.email, a.sso, a.sso_connection::text, c.company_id::text FROM accounts a
 		                            LEFT JOIN sso_connections c ON c.id = a.sso_connection
 		                            WHERE a.id = $1`, accountID).Scan(&email, &isSSO, &ssoConn, &ssoCompany); err != nil {
@@ -297,6 +302,12 @@ type AccountInfo struct {
 	Pending                  bool       // no password yet: the setup link hasn't been used
 	LinkExpires              *time.Time // when its setup link stops working, if it has one
 	Locked                   bool       // locked now after wrong codes
+	// SSO: an account of SSO's; LinkVia the connection (its name) it may be linked to (v1.3, requirement 20a: its
+	// e-mail's domain's, approved; not the owner's, nor an account kept for a provider that is down), LinkAllowed until
+	// when the owner's consent to link it waits
+	SSO         bool
+	LinkVia     string
+	LinkAllowed *time.Time
 }
 
 // List returns every account, for the owner of the server.
@@ -309,15 +320,27 @@ func List(ctx context.Context, s *store.Store, by Actor) ([]AccountInfo, error) 
 		rows, err := tx.Query(ctx, `SELECT id, email, name, is_owner, disabled, totp_secret IS NOT NULL,
 		                                   password_hash IS NULL AND NOT sso,
 		                                   (SELECT max(expires_at) FROM setup_links l WHERE l.account_id = a.id),
-		                                   coalesce(locked_until > now(), false)
+		                                   coalesce(locked_until > now(), false), a.sso,
+		                                   CASE WHEN NOT a.is_owner AND NOT a.sso AND NOT a.disabled
+		                                             AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
+		                                        THEN (SELECT c.name FROM sso_domains d JOIN sso_connections c ON c.id = d.connection_id
+		                                              WHERE d.domain = substring(a.email from '@([^@]*)$') AND d.approved_at IS NOT NULL
+		                                                AND (c.company_id IS NULL OR NOT EXISTS (SELECT 1 FROM memberships m
+		                                                     WHERE m.account_id = a.id AND m.company_id <> c.company_id))) END,
+		                                   (SELECT k.expires_at FROM sso_link_consents k WHERE k.account_id = a.id AND k.expires_at > now())
 		                            FROM accounts a ORDER BY email`)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (AccountInfo, error) {
 			var a AccountInfo
-			return a, r.Scan(&a.ID, &a.Email, &a.Name, &a.Owner, &a.Disabled, &a.HasTOTP, &a.Pending, &a.LinkExpires,
-				&a.Locked)
+			var via *string
+			err := r.Scan(&a.ID, &a.Email, &a.Name, &a.Owner, &a.Disabled, &a.HasTOTP, &a.Pending, &a.LinkExpires,
+				&a.Locked, &a.SSO, &via, &a.LinkAllowed)
+			if via != nil {
+				a.LinkVia = *via
+			}
+			return a, err
 		})
 		return err
 	})

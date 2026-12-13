@@ -33,6 +33,13 @@
 <p class="muted">{{t "account.sessionstext"}}</p>
 <form method="post" action="/account/sessions/end" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}">
   <button type="submit">{{t "account.endsessions"}}</button></form>
+{{with .Data.LinkError}}<p class="error" role="alert">{{t .}}</p>{{end}}
+{{with .Data.LinkVia}}
+<h2>{{t "account.sso"}}</h2>
+<p>{{t "account.ssotext" .}}</p>
+<form method="post" action="/account/sso/link" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button type="submit">{{t "account.ssolink" .}}</button></form>
+{{end}}
 
 <h2>wmanager-sign</h2>
 <p>{{t "account.signtext"}}</p>
