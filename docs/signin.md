@@ -488,6 +488,12 @@ sequenceDiagram
     S->>DB: sso_link_consents: connection, issuer, 7 days,<br/>sso.link.allow in the audit log
     P->>B: signs in with the e-mail, no password
     B->>IdP: an ordinary SSO sign-in
+  else the owner allows them at once (20c)
+    O->>W: POST /admin/sso/link-allow-all (domain or company)
+    W->>S: AllowAll
+    S->>DB: the domain's accounts, or the company's members, linkable now:<br/>each its sso_link_consents and sso.link.allow (at_once)
+    P->>B: signs in with the e-mail, no password
+    B->>IdP: an ordinary SSO sign-in
   end
   IdP-->>B: 302 /signin/sso/callback
   B->>W: GET /signin/sso/callback
@@ -564,7 +570,7 @@ sequenceDiagram
 | `passkey.vouch`, `passkey.withdraw` | a company vouched for a passkey, or withdrew it |
 | `sso.signin` | a sign-in through SSO: connection, subject, e-mail, roles given and taken, made, linked again or removed, proven |
 | `sso.refused` | an SSO sign-in refused worth the company's notice (an e-mail of another account, another subject of an account's e-mail, a link refused, disabled) |
-| `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent; its withdrawal |
+| `sso.link`, `sso.link.allow`, `sso.link.withdraw` | an account linked; the owner's consent (`at_once`: given at once for a domain or a company); its withdrawal |
 | `sso.breakglass.open`, `sso.breakglass.passkey` | an account kept for a provider that is down opened its company, or added a passkey (e-mailed) |
 | `account.sessions.end` | an account's sessions ended |
 | `sign.connected`, `sign.revoked` | a `wmanager-sign` code exchanged for a token; the account's tokens ended |

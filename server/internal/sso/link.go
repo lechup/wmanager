@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -211,4 +212,189 @@ func link(ctx context.Context, tx pgx.Tx, c *conn, accountID, subject string, no
 	_, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
 		c.id, c.issuer, subject, accountID, now)
 	return err
+}
+
+// The owner's consent at once (v1.3, requirement 20c; decided 2026-12-13): for every account of the panel's own an
+// approved domain has (Scope.Domain), or among a company's members (Scope.Company), each as Allow gives it, for its
+// e-mail's domain's connection, until its next sign-in through it within ConsentLife. Only the accounts there when
+// it is given: one added later needs a consent of its own.
+
+// Scope is the accounts of a consent at once: of an approved domain, or a company's members (one of the two).
+type Scope struct{ Domain, Company string }
+
+// AtOnce is how many accounts a scope has to link (Linkable: as Allow would take them) and how many of its accounts
+// have a consent (Allowed: also one to let another of a provider's accounts take an account of SSO's).
+type AtOnce struct{ Linkable, Allowed int }
+
+// candidatesSQL selects the accounts a consent at once gives a consent to ($1 an approved domain or "", $2 a
+// company's id or ""): Allow's (linkable, its e-mail's domain approved, a company's connection's not a member of
+// another company), each with its connection, locked.
+const candidatesSQL = `SELECT a.id::text, a.email, c.id::text, c.name, c.issuer ` + candidatesFrom + `
+	ORDER BY a.email
+	FOR UPDATE OF a`
+
+// candidatesFrom is candidatesSQL's accounts.
+const candidatesFrom = `FROM accounts a
+	JOIN sso_domains d ON d.domain = lower(substring(a.email from '@([^@]*)$')) AND d.approved_at IS NOT NULL
+	JOIN sso_connections c ON c.id = d.connection_id
+	WHERE NOT a.is_owner AND NOT a.sso AND NOT a.disabled
+	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)
+	  AND (c.company_id IS NULL OR NOT EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id <> c.company_id))
+	  AND ($1 = '' OR d.domain = $1)
+	  AND ($2 = '' OR EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id::text = $2))`
+
+// inScope is a scope's accounts ($1 a domain or "", $2 a company's id or ""), any.
+const inScope = `($1 = '' OR lower(substring(a.email from '@([^@]*)$')) = $1)
+	  AND ($2 = '' OR EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id::text = $2))`
+
+// ErrScope is a consent at once neither for a domain nor for a company (or for both).
+var ErrScope = errors.New("sso: a consent at once is for a domain or a company")
+
+// check refuses a scope that isn't one of the two.
+func (sc Scope) check() error {
+	if (sc.Domain == "") == (sc.Company == "") {
+		return ErrScope
+	}
+	return nil
+}
+
+func (sc Scope) detail() string {
+	if sc.Domain != "" {
+		return "domain " + sc.Domain
+	}
+	return "company " + sc.Company
+}
+
+// isOwnerTx refuses an account that isn't the server's owner (ErrNotOwner).
+func isOwnerTx(ctx context.Context, tx pgx.Tx, byID string) error {
+	var owner bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE id::text = $1 AND is_owner AND NOT disabled)`,
+		byID).Scan(&owner); err != nil {
+		return err
+	}
+	if !owner {
+		return ErrNotOwner
+	}
+	return nil
+}
+
+// AllowAll is the server owner's consent at once: Allow's for each account of the scope there is to link, each in
+// the server's audit log (sso.link.allow, at_once the scope). It returns how many were given (none: 0), and when they
+// end.
+func AllowAll(ctx context.Context, s *store.Store, byID string, sc Scope, now time.Time) (int, time.Time, error) {
+	sc.Domain = strings.ToLower(strings.TrimSpace(sc.Domain))
+	if err := sc.check(); err != nil {
+		return 0, time.Time{}, err
+	}
+	until := now.Add(ConsentLife)
+	n := 0
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := isOwnerTx(ctx, tx, byID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, candidatesSQL, sc.Domain, sc.Company)
+		if err != nil {
+			return err
+		}
+		type cand struct{ id, email, conn, name, issuer string }
+		cs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (cand, error) {
+			var c cand
+			return c, r.Scan(&c.id, &c.email, &c.conn, &c.name, &c.issuer)
+		})
+		if err != nil {
+			return err
+		}
+		for _, c := range cs {
+			if _, err := tx.Exec(ctx, `INSERT INTO sso_link_consents (account_id, connection_id, issuer, given_by, given_at, expires_at)
+			                           VALUES ($1, $2, $3, $4, $5, $6)
+			                           ON CONFLICT (account_id) DO UPDATE SET connection_id = EXCLUDED.connection_id, issuer = EXCLUDED.issuer,
+			                                                                  given_by = EXCLUDED.given_by, given_at = EXCLUDED.given_at,
+			                                                                  expires_at = EXCLUDED.expires_at`,
+				c.id, c.conn, c.issuer, byID, now, until); err != nil {
+				return err
+			}
+			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+byID, "sso.link.allow",
+				map[string]any{"account": c.id, "email": c.email, "connection": c.name, "connection_id": c.conn, "until": until.UTC(),
+					"at_once": sc.detail()}); err != nil {
+				return err
+			}
+		}
+		n = len(cs)
+		return nil
+	})
+	return n, until, err
+}
+
+// WithdrawAll takes back the server owner's consents of every account of the scope not past their time (any consent:
+// Allow's, AllowAll's), each in the server's audit log (sso.link.withdraw, at_once the scope). It returns how many.
+func WithdrawAll(ctx context.Context, s *store.Store, byID string, sc Scope, now time.Time) (int, error) {
+	sc.Domain = strings.ToLower(strings.TrimSpace(sc.Domain))
+	if err := sc.check(); err != nil {
+		return 0, err
+	}
+	n := 0
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := isOwnerTx(ctx, tx, byID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `DELETE FROM sso_link_consents k USING accounts a
+		                            WHERE a.id = k.account_id AND k.expires_at > $3 AND `+inScope+`
+		                            RETURNING a.id::text, a.email`, sc.Domain, sc.Company, now)
+		if err != nil {
+			return err
+		}
+		type gone struct{ id, email string }
+		gs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (gone, error) {
+			var g gone
+			return g, r.Scan(&g.id, &g.email)
+		})
+		if err != nil {
+			return err
+		}
+		for _, g := range gs {
+			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+byID, "sso.link.withdraw",
+				map[string]any{"account": g.id, "email": g.email, "at_once": sc.detail()}); err != nil {
+				return err
+			}
+		}
+		n = len(gs)
+		return nil
+	})
+	return n, err
+}
+
+// AtOnceCounts is, for the server's owner, each approved domain's and each company's AtOnce (those with neither
+// left out), by the domain and by the company's id.
+func AtOnceCounts(ctx context.Context, s *store.Store, byID string, now time.Time) (domains, companies map[string]AtOnce, err error) {
+	domains, companies = map[string]AtOnce{}, map[string]AtOnce{}
+	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := isOwnerTx(ctx, tx, byID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `WITH cand AS (SELECT a.id, d.domain `+candidatesFrom+`),
+			given AS (SELECT a.id, lower(substring(a.email from '@([^@]*)$')) AS domain FROM sso_link_consents k JOIN accounts a ON a.id = k.account_id
+			          WHERE k.expires_at > $3)
+			SELECT 'd', domain, 1, 0 FROM cand
+			UNION ALL SELECT 'c', m.company_id::text, 1, 0 FROM cand JOIN memberships m ON m.account_id = cand.id
+			UNION ALL SELECT 'd', domain, 0, 1 FROM given WHERE domain IN (SELECT d.domain FROM sso_domains d WHERE d.approved_at IS NOT NULL)
+			UNION ALL SELECT 'c', m.company_id::text, 0, 1 FROM given JOIN memberships m ON m.account_id = given.id`, "", "", now)
+		if err != nil {
+			return err
+		}
+		var kind, key string
+		var l, a int
+		_, err = pgx.ForEachRow(rows, []any{&kind, &key, &l, &a}, func() error {
+			m := domains
+			if kind == "c" {
+				m = companies
+			}
+			c := m[key]
+			c.Linkable += l
+			c.Allowed += a
+			m[key] = c
+			return nil
+		})
+		return err
+	})
+	return domains, companies, err
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -120,6 +121,37 @@ func (s *Server) ssoLinkAllow(w http.ResponseWriter, r *http.Request, ses auth.S
 	default:
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 	}
+}
+
+// ssoAllowAll is the server owner's consent at once: every account of an approved domain, or among a company's
+// members, there is to link (20c).
+func (s *Server) ssoAllowAll(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	sc := sso.Scope{Domain: r.PostFormValue("domain"), Company: r.PostFormValue("company")}
+	n, _, err := sso.AllowAll(r.Context(), s.Store, ses.AccountID, sc, s.Auth.Now())
+	if err != nil {
+		s.ssoAtOnceError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/sso?done=allowall&n="+strconv.Itoa(n), http.StatusSeeOther)
+}
+
+// ssoWithdrawAll takes the server owner's consents of a domain's accounts, or a company's members', back.
+func (s *Server) ssoWithdrawAll(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	sc := sso.Scope{Domain: r.PostFormValue("domain"), Company: r.PostFormValue("company")}
+	n, err := sso.WithdrawAll(r.Context(), s.Store, ses.AccountID, sc, s.Auth.Now())
+	if err != nil {
+		s.ssoAtOnceError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/sso?done=withdrawall&n="+strconv.Itoa(n), http.StatusSeeOther)
+}
+
+func (s *Server) ssoAtOnceError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, sso.ErrScope) {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	s.ssoError(w, r, err)
 }
 
 // ssoLinkWithdraw takes the server owner's consent to link an account back.
