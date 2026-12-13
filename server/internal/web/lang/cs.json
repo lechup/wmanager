@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s přidal(a) passkey",
  "notice.breakglass.passkey.body": "%[2]s, jeden ze dvou účtů firmy pro výpadek poskytovatele, přidal(a) passkey (%[3]s): s ním a heslem účet otevře firmu. Pokud to nebylo domluveno, ukončete relace účtu, odeberte ho ze dvou účtů a zkontrolujte auditní záznam.",
  "notice.uncovered.subject": "wmanager · %[1]s: žádné připojení nepřihlašuje do firmy",
- "notice.uncovered.body": "Firma %[1]s vyžaduje SSO, ale žádné připojení do ní už nepřihlašuje (vlastník serveru změnil své nebo odmítl doménu): otevřou ji jen vlastník serveru a účty pro výpadek poskytovatele. Nastavte připojení firmy, nebo vyžadování SSO vypněte."
+ "notice.uncovered.body": "Firma %[1]s vyžaduje SSO, ale žádné připojení do ní už nepřihlašuje (vlastník serveru změnil své nebo odmítl doménu): otevřou ji jen vlastník serveru a účty pro výpadek poskytovatele. Nastavte připojení firmy, nebo vyžadování SSO vypněte.",
+ "account.sessions": "Relace",
+ "account.sessionstext": "Ukončete najednou všechny relace tohoto účtu a jeho tokeny wmanager-sign, i tuto: po ztrátě zařízení, nebo když vám něco nesedí.",
+ "account.endsessions": "Ukončit všechny mé relace",
+ "account.endsessions.other": "Ukončit relace",
+ "account.ended": "Relace účtu a jeho tokeny wmanager-sign jsou ukončeny.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s, %[3]s",
+ "notice.change.body": "%[3]s provedl(a) změnu, o které se administrátoři dozvídají: %[2]s. Podrobnosti jsou v auditním záznamu firmy. Pokud to nebylo domluveno, ukončete relace účtu a zkontrolujte auditní záznam."
 }

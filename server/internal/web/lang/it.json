@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s ha aggiunto una passkey",
  "notice.breakglass.passkey.body": "%[2]s, uno dei due account dell'azienda per un fornitore non disponibile, ha aggiunto una passkey (%[3]s): con essa e la password l'account apre l'azienda. Se non era concordato, termina le sessioni dell'account, toglilo dai due e controlla il registro di audit.",
  "notice.uncovered.subject": "wmanager · %[1]s: nessuna connessione fa accedere all'azienda",
- "notice.uncovered.body": "%[1]s richiede l'SSO, ma nessuna connessione fa più accedere all'azienda (il proprietario del server ha cambiato la sua o rifiutato un dominio): la aprono solo il proprietario del server e gli account per un fornitore non disponibile. Imposta la connessione dell'azienda, o disattiva l'SSO richiesto."
+ "notice.uncovered.body": "%[1]s richiede l'SSO, ma nessuna connessione fa più accedere all'azienda (il proprietario del server ha cambiato la sua o rifiutato un dominio): la aprono solo il proprietario del server e gli account per un fornitore non disponibile. Imposta la connessione dell'azienda, o disattiva l'SSO richiesto.",
+ "account.sessions": "Sessioni",
+ "account.sessionstext": "Termina in una volta tutte le sessioni di questo account e i suoi token di wmanager-sign, anche questa: dopo aver perso un dispositivo, o se qualcosa non ti torna.",
+ "account.endsessions": "Termina tutte le mie sessioni",
+ "account.endsessions.other": "Termina sessioni",
+ "account.ended": "Le sessioni dell'account e i suoi token di wmanager-sign sono terminati.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s da %[3]s",
+ "notice.change.body": "%[3]s ha fatto una modifica di cui gli amministratori vengono avvisati: %[2]s. Il registro di audit dell'azienda ne ha i dettagli. Se non era concordato, termina le sessioni dell'account e controlla il registro di audit."
 }

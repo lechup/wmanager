@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s heeft een passkey toegevoegd",
  "notice.breakglass.passkey.body": "%[2]s, een van de twee accounts van het bedrijf voor een uitgevallen provider, heeft een passkey toegevoegd (%[3]s): daarmee en met het wachtwoord opent het account het bedrijf. Was dat niet afgesproken, beëindig dan de sessies van het account, haal het uit de twee en controleer het auditlogboek.",
  "notice.uncovered.subject": "wmanager · %[1]s: geen verbinding meldt het bedrijf aan",
- "notice.uncovered.body": "%[1]s vereist SSO, maar geen verbinding meldt het bedrijf nog aan (de eigenaar van de server heeft de zijne gewijzigd of een domein geweigerd): alleen de eigenaar van de server en de accounts voor een uitgevallen provider openen het. Stel de verbinding van het bedrijf in, of hef SSO vereist op."
+ "notice.uncovered.body": "%[1]s vereist SSO, maar geen verbinding meldt het bedrijf nog aan (de eigenaar van de server heeft de zijne gewijzigd of een domein geweigerd): alleen de eigenaar van de server en de accounts voor een uitgevallen provider openen het. Stel de verbinding van het bedrijf in, of hef SSO vereist op.",
+ "account.sessions": "Sessies",
+ "account.sessionstext": "Beëindig in één keer alle sessies van dit account en zijn wmanager-sign-tokens, ook deze: na een verloren apparaat, of als iets u vreemd voorkomt.",
+ "account.endsessions": "Al mijn sessies beëindigen",
+ "account.endsessions.other": "Sessies beëindigen",
+ "account.ended": "De sessies en wmanager-sign-tokens van het account zijn beëindigd.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s door %[3]s",
+ "notice.change.body": "%[3]s heeft een wijziging gemaakt waarover de beheerders worden ingelicht: %[2]s. Het auditlogboek van het bedrijf heeft de details. Was dat niet afgesproken, beëindig dan de sessies van het account en controleer het auditlogboek."
 }

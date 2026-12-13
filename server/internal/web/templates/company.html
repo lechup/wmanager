@@ -14,11 +14,12 @@
 </table>
 {{else}}<p class="muted">{{t "company.nochain"}}</p>{{end}}
 <h2>{{t "company.people"}}</h2>
+{{if .Ended}}<p class="ok" role="status">{{t "account.ended"}}</p>{{end}}
 <table>
   <thead><tr><th>{{t "admin.email"}}</th><th>{{t "admin.name"}}</th><th>{{t "admin.role"}}</th><th>{{t "company.signsin"}}</th>{{if .IsAdmin}}<th>{{t "memberrights.title"}}</th>{{end}}</tr></thead>
   <tbody>{{range .Members}}<tr><td>{{.Email}}</td><td>{{.Name}}</td><td>{{t (print "role." .Role)}}</td>
   <td>{{if .SSO}}{{t "company.signsin.sso"}}{{else if has $.Data.Breakglass .AccountID}}{{t "company.signsin.breakglass"}}{{else}}{{t "company.signsin.password"}}{{end}}</td>
-  {{if $.Data.IsAdmin}}<td>{{if eq .Role "person"}}{{$mr := index $.Data.Rights .AccountID}}{{if $mr.Rights}}{{range $mr.Rights}}{{t (print "memberrights.right." .)}}<br>{{end}}{{else}}<span class="muted">{{t "people.nounits"}}</span><br>{{end}}<a href="/c/{{$.Data.Company.ID}}/member/{{.AccountID}}">{{t "memberrights.edit"}}</a>{{end}}</td>{{end}}</tr>{{end}}</tbody>
+  {{if $.Data.IsAdmin}}<td><form method="post" action="/c/{{$.Data.Company.ID}}/member/{{.AccountID}}/end-sessions" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{t "account.endsessions.other"}}</button></form><br>{{if eq .Role "person"}}{{$mr := index $.Data.Rights .AccountID}}{{if $mr.Rights}}{{range $mr.Rights}}{{t (print "memberrights.right." .)}}<br>{{end}}{{else}}<span class="muted">{{t "people.nounits"}}</span><br>{{end}}<a href="/c/{{$.Data.Company.ID}}/member/{{.AccountID}}">{{t "memberrights.edit"}}</a>{{end}}</td>{{end}}</tr>{{end}}</tbody>
 </table>
 <h2>{{t "company.computers"}}</h2>
 <p><a href="/c/{{.Company.ID}}/records">{{t "records.title"}}</a>{{if eq .Company.Role "admin"}} · <a href="/c/{{.Company.ID}}/billing">{{t "billing.title"}}</a> · <a href="/c/{{.Company.ID}}/retention">{{t "retention.title"}}</a> · <a href="/c/{{.Company.ID}}/receivers">{{t "receivers.title"}}</a> · <a href="/c/{{.Company.ID}}/tokens">{{t "tokens.title"}}</a> · <a href="/c/{{.Company.ID}}/sso">{{t "sso.title"}}</a> · <a href="/c/{{.Company.ID}}/passkeys">{{t "vouch.title"}}</a>{{end}}</p>

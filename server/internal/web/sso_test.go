@@ -682,3 +682,80 @@ func TestSSORequired(t *testing.T) {
 		t.Fatalf("Paul, lifted: %d", code)
 	}
 }
+
+// End sessions (v1.3, requirement 20a): an administrator ends a member's sessions and wmanager-sign tokens (not a
+// person, not of another company's account), the account its own, the owner anyone's; each change of the list is
+// e-mailed to the company's administrators.
+func TestEndSessions(t *testing.T) {
+	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	owner.post("/admin/company", url.Values{"name": {"Beta"}})
+	acme, beta := owner.idOf("Acme"), owner.idOf("Beta")
+	m := &pageMail{}
+	ns := &notices.Sender{Store: e.panel.Store, Mail: m, Words: Words, PanelURL: "https://wm.example.com", Log: e.panel.Log}
+	mails := func() string {
+		t.Helper()
+		if err := ns.Send(context.Background(), e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		out := strings.Join(m.sent, "\n")
+		m.sent = nil
+		return out
+	}
+	pat := e.person(owner, "pat@example.com", acme, "admin")
+	paul := e.person(owner, "paul@example.com", acme, "person")
+	quinn := e.person(owner, "quinn@example.com", acme, "person")
+	e.person(owner, "zed@example.com", beta, "admin")
+	owner.get("/admin")
+	patID, paulID, zedID := owner.idOf("pat@example.com"), owner.idOf("paul@example.com"), owner.idOf("zed@example.com")
+	if got := mails(); !strings.Contains(got, "pat@example.com|wmanager · Acme: member.set by owner@example.com|") {
+		t.Fatalf("a membership's e-mail: %s", got)
+	}
+	paulTok, _ := paul.signIn()
+
+	// A person can't; nor an administrator for another company's account
+	quinn.get("/c/" + acme)
+	if code, _ := quinn.post("/c/"+acme+"/member/"+paulID+"/end-sessions", nil); code != http.StatusForbidden {
+		t.Fatalf("a person: %d", code)
+	}
+	pat.get("/c/" + acme)
+	if code, _ := pat.post("/c/"+acme+"/member/"+zedID+"/end-sessions", nil); code != http.StatusNotFound {
+		t.Fatalf("another company's account: %d", code)
+	}
+	// Pat ends Paul's: his session and wmanager-sign token go; Acme's administrators e-mailed
+	pat.get("/c/" + acme)
+	if code, body := pat.post("/c/"+acme+"/member/"+paulID+"/end-sessions", nil); code != http.StatusOK ||
+		!strings.Contains(body, "sessions and wmanager-sign tokens are ended") {
+		t.Fatalf("Paul's ended: %d %.2000s", code, body)
+	}
+	if _, body := paul.get("/account"); !strings.Contains(body, `name="password"`) {
+		t.Fatalf("Paul still signed in: %.1000s", body)
+	}
+	if code, _ := e.api("GET", "me", paulTok, nil); code != http.StatusUnauthorized {
+		t.Fatalf("Paul's token: %d", code)
+	}
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: account.sessions.end by pat@example.com|") {
+		t.Fatalf("the e-mail: %s", got)
+	}
+	// Quinn ends their own (this one too)
+	quinn.get("/account")
+	quinn.post("/account/sessions/end", nil)
+	if _, body := quinn.get("/account"); !strings.Contains(body, `name="password"`) {
+		t.Fatalf("Quinn still signed in: %.1000s", body)
+	}
+	// The owner ends Pat's; in the server's audit log
+	owner.get("/admin")
+	if code, body := owner.post("/admin/sessions/end", url.Values{"account": {patID}}); code != http.StatusOK ||
+		!strings.Contains(body, "sessions and wmanager-sign tokens are ended") || !strings.Contains(body, "account.sessions.end") {
+		t.Fatalf("Pat's ended by the owner: %d %.3000s", code, body)
+	}
+	if _, body := pat.get("/account"); !strings.Contains(body, `name="password"`) {
+		t.Fatalf("Pat still signed in: %.1000s", body)
+	}
+}

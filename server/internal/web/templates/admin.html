@@ -14,6 +14,7 @@
 </form>
 
 <h2>{{t "admin.accounts"}}</h2>
+{{if .Ended}}<p class="ok" role="status">{{t "account.ended"}}</p>{{end}}
 <table>
   <thead><tr><th>{{t "admin.email"}}</th><th>{{t "admin.name"}}</th><th></th><th></th></tr></thead>
   <tbody>{{range .Accounts}}<tr>
@@ -22,6 +23,9 @@
     <td>{{if .Locked}}<form method="post" action="/admin/unlock" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="email" value="{{.Email}}">
       <button type="submit">{{t "admin.unlock"}}</button></form>{{end}}
+      <form method="post" action="/admin/sessions/end" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
+      <button type="submit">{{t "account.endsessions.other"}}</button></form>
       {{if .Pending}}<form method="post" action="/admin/link" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
       <button type="submit">{{t "admin.newlink"}}</button></form>{{end}}</td>

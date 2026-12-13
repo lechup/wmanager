@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s added a passkey",
  "notice.breakglass.passkey.body": "%[2]s, one of the company's two accounts for a provider that is down, added a passkey (%[3]s): with it and the password, the account opens the company. If that wasn't arranged, end their sessions, take the account off the two and check the audit log.",
  "notice.uncovered.subject": "wmanager · %[1]s: no connection signs the company in",
- "notice.uncovered.body": "%[1]s requires SSO, but no connection signs it in any more (the server's owner changed theirs, or refused a domain): only the server's owner and the accounts for a provider that is down open it. Set up the company's connection, or lift SSO required."
+ "notice.uncovered.body": "%[1]s requires SSO, but no connection signs it in any more (the server's owner changed theirs, or refused a domain): only the server's owner and the accounts for a provider that is down open it. Set up the company's connection, or lift SSO required.",
+ "account.sessions": "Sessions",
+ "account.sessionstext": "End every session of this account and its wmanager-sign tokens at once, this one too: after a device lost, or anything you don't recognise.",
+ "account.endsessions": "End all my sessions",
+ "account.endsessions.other": "End sessions",
+ "account.ended": "The account's sessions and wmanager-sign tokens are ended.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s by %[3]s",
+ "notice.change.body": "%[3]s made a change the administrators are told of: %[2]s. The company's audit log has its details. If it wasn't arranged, end their sessions and check the audit log."
 }

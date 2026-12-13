@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s añadió una passkey",
  "notice.breakglass.passkey.body": "%[2]s, una de las dos cuentas de la empresa para un proveedor caído, añadió una passkey (%[3]s): con ella y la contraseña, la cuenta abre la empresa. Si no estaba acordado, termine las sesiones de esa cuenta, quítela de las dos y revise el registro de auditoría.",
  "notice.uncovered.subject": "wmanager · %[1]s: ninguna conexión inicia sesión en la empresa",
- "notice.uncovered.body": "%[1]s requiere SSO, pero ya ninguna conexión inicia sesión en ella (el propietario del servidor cambió la suya o rechazó un dominio): solo la abren el propietario del servidor y las cuentas para un proveedor caído. Configure la conexión de la empresa o desactive el SSO requerido."
+ "notice.uncovered.body": "%[1]s requiere SSO, pero ya ninguna conexión inicia sesión en ella (el propietario del servidor cambió la suya o rechazó un dominio): solo la abren el propietario del servidor y las cuentas para un proveedor caído. Configure la conexión de la empresa o desactive el SSO requerido.",
+ "account.sessions": "Sesiones",
+ "account.sessionstext": "Termine de una vez todas las sesiones de esta cuenta y sus tokens de wmanager-sign, también esta: tras perder un dispositivo, o si algo no le resulta familiar.",
+ "account.endsessions": "Terminar todas mis sesiones",
+ "account.endsessions.other": "Terminar sesiones",
+ "account.ended": "Las sesiones de la cuenta y sus tokens de wmanager-sign han terminado.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s por %[3]s",
+ "notice.change.body": "%[3]s hizo un cambio del que se avisa a los administradores: %[2]s. El registro de auditoría de la empresa tiene los detalles. Si no estaba acordado, termine las sesiones de esa cuenta y revise el registro de auditoría."
 }

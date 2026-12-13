@@ -29,6 +29,11 @@
 <p id="passkey-status" class="error" role="status"></p>
 {{else}}<p class="muted">{{t "account.nopublicurl"}}</p>{{end}}
 
+<h2>{{t "account.sessions"}}</h2>
+<p class="muted">{{t "account.sessionstext"}}</p>
+<form method="post" action="/account/sessions/end" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">{{t "account.endsessions"}}</button></form>
+
 <h2>wmanager-sign</h2>
 <p>{{t "account.signtext"}}</p>
 {{if .Data.SignStale}}<p class="error" role="alert">{{t "account.signstale"}}{{with $.Session}}{{if .SSO}} <a href="/signin/sso/{{.SSO}}?fresh=1">{{t "account.ssofresh"}}</a>{{end}}{{end}}</p>{{end}}

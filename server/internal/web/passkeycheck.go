@@ -268,3 +268,54 @@ func (s *Server) passkeyRemove(w http.ResponseWriter, r *http.Request, ses auth.
 	}
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
+
+// End sessions (v1.3, requirement 20a): an account's sessions and wmanager-sign tokens ended at once, by the account
+// itself (its own page), an administrator of a company it is a member of (the company's member list, their passkey
+// checked when signed in through SSO), or the server's owner (the server's page).
+
+// endMySessions ends every session of the signed-in account, this one too.
+func (s *Server) endMySessions(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	if _, err := s.Auth.EndSessions(r.Context(), ses.AccountID, ses.AccountID, ""); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.clearCookie(w)
+	http.Redirect(w, r, "/signin", http.StatusSeeOther)
+}
+
+// endMemberSessions ends a member's sessions, for an administrator of the company.
+func (s *Server) endMemberSessions(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	_, err := s.Auth.EndSessions(r.Context(), ses.AccountID, r.PathValue("account"), c.ID)
+	switch {
+	case errors.Is(err, auth.ErrNotYours):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.internal(w, r, err)
+	case r.PathValue("account") == ses.AccountID:
+		s.clearCookie(w)
+		http.Redirect(w, r, "/signin", http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"?ended=1", http.StatusSeeOther)
+	}
+}
+
+// endAccountSessions ends an account's sessions, for the server's owner.
+func (s *Server) endAccountSessions(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	account := r.PostFormValue("account")
+	_, err := s.Auth.EndSessions(r.Context(), ses.AccountID, account, "")
+	switch {
+	case errors.Is(err, auth.ErrNotYours):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.internal(w, r, err)
+	case account == ses.AccountID:
+		s.clearCookie(w)
+		http.Redirect(w, r, "/signin", http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, "/admin?ended=1", http.StatusSeeOther)
+	}
+}

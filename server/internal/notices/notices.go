@@ -77,7 +77,8 @@ func (s *Sender) Send(ctx context.Context, now time.Time) error {
 			return err
 		}
 		rows, err := tx.Query(ctx, `UPDATE admin_notices SET next_try = $2
-		                            WHERE id IN (SELECT id FROM admin_notices WHERE next_try <= $1 ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
+		                            WHERE id IN (SELECT id FROM admin_notices WHERE next_try <= $1 OR next_try = at -- one not taken yet: at once
+		                                         ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
 		                            RETURNING id`, now, now.Add(Retry))
 		if err != nil {
 			return err

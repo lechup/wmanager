@@ -514,7 +514,8 @@ the receivers.
 ## SSO for the panel
 
 v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)): the connections and the sign-in through them
-(20a), the passkeys checked in a session from SSO, and SSO required (ending sessions comes next). A company's
+(20a), the passkeys checked in a session from SSO, SSO required and ending sessions (linking an account comes
+next). A company's
 administrators set its connection on its page "SSO", the server's owner
 theirs (for their own team, in several companies) on "SSO" of the server's page; each an OIDC provider (Entra ID,
 Keycloak, Authentik):
@@ -615,13 +616,25 @@ not named, or named but signed in with a code). Others see a page saying how to 
 says how each member signs in. Each change is in the audit log (`sso.required`: on or off, the accounts named) and
 e-mailed to the administrators.
 
+**End sessions.** An account's sessions and `wmanager-sign` codes and tokens end at once: the account's own (its
+page, "End all my sessions", this session too), a member's by an administrator of its company (the company's member
+list, their passkey checked when signed in through SSO), anyone's by the server's owner (the server's page). In the
+server's audit log, and the company's when ended from it (`account.sessions.end`).
+
 **The administrators' e-mails.** What a company's administrators must know of is written with the change itself and
 e-mailed after, within a minute, to the address of each administrator of the company (its accounts, not the alerts'
 addresses), in the alerts' language; a sender takes each for 5 minutes (two servers side by side send it once); one
 the server's SMTP refuses is tried again 5 minutes on, a day on given up (refused for some addresses only, it went
 to the others, and isn't sent again); a server without SMTP sends none. The same change is in the company's audit log, which its receivers get: against a provider
 that also holds the company's mail, the e-mails can be deleted before they are read, and only a receiver off that
-provider (a SIEM) is sure to see them.
+provider (a SIEM) is sure to see them. Besides SSO required, its accounts' openings and their passkeys, and a
+company left without a connection, each entry of the company's audit log of these is e-mailed (its action and who
+made it): an enrollment token or an installer made (`enrollment-token.made`, `installer.made`), the company's Loki
+(`loki.set`, `loki.cleared`), receivers (`receiver.add`, `.remove`, `.cert`, `.headers`), API tokens (`token.make`,
+`token.remove`), alert webhooks (`alerts.webhook.add`, `.remove`), the SSO connection, its domains and the owner's
+rules for the company (`sso.connection.set`, `.remove`, `sso.domain.ask`, `.remove`, `sso.owner.mapping`),
+memberships and a person's rights (`member.set`, `member.rights`), vouching (`passkey.vouch`, `.withdraw`) and
+another's sessions ended (`account.sessions.end`).
 
 ## Computers that are off
 

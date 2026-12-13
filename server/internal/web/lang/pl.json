@@ -1494,5 +1494,12 @@
  "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s dodał(a) passkey",
  "notice.breakglass.passkey.body": "%[2]s, jedno z dwóch kont firmy na awarię dostawcy, dodał(a) passkey (%[3]s): z nim i hasłem to konto otwiera firmę. Jeśli to nie było uzgodnione, zakończ sesje tego konta, usuń je z dwóch kont awaryjnych i sprawdź dziennik audytu.",
  "notice.uncovered.subject": "wmanager · %[1]s: żadne połączenie nie loguje do firmy",
- "notice.uncovered.body": "Firma %[1]s wymaga SSO, ale żadne połączenie już do niej nie loguje (właściciel serwera zmienił swoje albo odrzucił domenę): otwierają ją tylko właściciel serwera i konta na awarię dostawcy. Ustaw połączenie firmy albo wyłącz wymagane SSO."
+ "notice.uncovered.body": "Firma %[1]s wymaga SSO, ale żadne połączenie już do niej nie loguje (właściciel serwera zmienił swoje albo odrzucił domenę): otwierają ją tylko właściciel serwera i konta na awarię dostawcy. Ustaw połączenie firmy albo wyłącz wymagane SSO.",
+ "account.sessions": "Sesje",
+ "account.sessionstext": "Zakończ naraz wszystkie sesje tego konta i jego tokeny wmanager-sign, także tę: po zgubieniu urządzenia albo gdy coś wygląda obco.",
+ "account.endsessions": "Zakończ wszystkie moje sesje",
+ "account.endsessions.other": "Zakończ sesje",
+ "account.ended": "Sesje konta i jego tokeny wmanager-sign zostały zakończone.",
+ "notice.change.subject": "wmanager · %[1]s: %[2]s, %[3]s",
+ "notice.change.body": "%[3]s wprowadził(a) zmianę, o której są powiadamiani administratorzy: %[2]s. Szczegóły są w dzienniku audytu firmy. Jeśli to nie było uzgodnione, zakończ sesje tego konta i sprawdź dziennik audytu."
 }
