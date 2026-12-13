@@ -4,7 +4,7 @@
 <p>{{if .Owner}}<a href="/admin">{{t "admin.title"}}</a>{{else}}<a href="/c/{{.Company.ID}}">{{.Company.Name}}</a>{{end}}</p>
 <h1>{{t "sso.title"}}{{if .Owner}} · {{t "sso.ownertitle"}}{{end}}</h1>
 <p class="muted">{{if .Owner}}{{t "sso.ownerintro"}}{{else}}{{t "sso.intro"}}{{end}}</p>
-{{with .Done}}<p class="ok" role="status">{{t (print "sso.done." .)}}</p>{{end}}
+{{with .Done}}<p class="ok" role="status">{{if $p.Counted}}{{t (print "sso.done." .) $p.DoneN}}{{else}}{{t (print "sso.done." .)}}{{end}}</p>{{end}}
 {{if .Bad}}<p class="error" role="alert">{{t (print "sso.bad." .Bad)}}{{with .Why}} <code>{{.}}</code>{{end}}</p>{{end}}
 {{if not .Callback}}<p class="error">{{t "sso.nopublicurl"}}</p>{{end}}
 
@@ -87,6 +87,15 @@
 <tbody>{{range .All}}<tr><td><code>{{.Domain}}</code></td><td>{{if .CompanyName}}{{.CompanyName}}{{else}}{{t "sso.ownertitle"}}{{end}}</td><td>{{time .AskedAt}}</td>
 <td>{{if .ApprovedAt}}<span class="ok">{{t "sso.approved" (timep .ApprovedAt)}}</span>{{else}}<form method="post" action="/admin/sso/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{t "sso.approve"}}</button></form>{{end}}
 <form method="post" action="/admin/sso/refuse"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="domain" value="{{.Domain}}"><button>{{if .ApprovedAt}}{{t "sso.removedomain"}}{{else}}{{t "sso.refuse"}}{{end}}</button></form></td></tr>{{end}}</tbody>
-</table>{{else}}<p class="muted">{{t "sso.nodomains"}}</p>{{end}}{{end}}
+</table>{{else}}<p class="muted">{{t "sso.nodomains"}}</p>{{end}}
+
+<h2>{{t "sso.atonce"}}</h2>
+<p class="muted">{{t "sso.atoncehelp"}}</p>
+{{if .AtOnce}}<table>
+<thead><tr><th>{{t "sso.atonce.scope"}}</th><th>{{t "sso.atonce.tolink"}}</th><th>{{t "sso.atonce.allowed"}}</th><th></th></tr></thead>
+<tbody>{{range .AtOnce}}<tr><td>{{if .Domain}}<code>{{.Domain}}</code>{{else}}{{.Name}}{{end}}</td><td>{{.Linkable}}</td><td>{{.Allowed}}</td>
+<td>{{if .Linkable}}<form method="post" action="/admin/sso/link-allow-all" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{if .Domain}}<input type="hidden" name="domain" value="{{.Domain}}">{{else}}<input type="hidden" name="company" value="{{.Company}}">{{end}}<button>{{t "sso.atonce.allow" .Linkable}}</button></form>{{end}}
+{{if .Allowed}}<form method="post" action="/admin/sso/link-withdraw-all" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{if .Domain}}<input type="hidden" name="domain" value="{{.Domain}}">{{else}}<input type="hidden" name="company" value="{{.Company}}">{{end}}<button>{{t "sso.atonce.withdraw" .Allowed}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "sso.atonce.none"}}</p>{{end}}{{end}}
 {{end}}
 {{end}}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +41,11 @@ type SSOPage struct {
 	Bad                   string // the field refused
 	Why                   string // why the issuer's discovery, or the SAML metadata, couldn't be read
 	Done                  string // what was just done: one of ssoDone
+	Counted               bool   // Done says how many (DoneN): a consent at once given or withdrawn
+	DoneN                 int
+	// AtOnce is the owner's consents at once (20c): each approved domain's, then each company's, with accounts to link
+	// or consents
+	AtOnce []SSOAtOnce
 	// OwnerName and OwnerRules are the owner's connection's rules for this company (a company's page)
 	OwnerName  string
 	OwnerRules []sso.Rule
@@ -48,7 +54,16 @@ type SSOPage struct {
 }
 
 // ssoDone are what a page's ?done= may say (anything else says nothing).
-var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused", "required", "reread"}
+var ssoDone = []string{"saved", "removed", "asked", "domainremoved", "approved", "refused", "required", "reread", "allowall", "withdrawall"}
+
+// ssoCounted are the ssoDone that say how many (?n=).
+var ssoCounted = []string{"allowall", "withdrawall"}
+
+// SSOAtOnce is a row of the owner's consents at once: a domain's, or a company's (its id and name).
+type SSOAtOnce struct {
+	Domain, Company, Name string
+	sso.AtOnce
+}
 
 // SSOForm is the connection's form, as set or as sent: OIDC's fields, and SAML's (the metadata pasted as sent, its
 // address, the attribute of the e-mail; the metadata kept's time and SHA-256).
@@ -105,6 +120,13 @@ func (s *Server) ssoPage(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 	}
 	if d := r.URL.Query().Get("done"); slices.Contains(ssoDone, d) {
 		p.Done = d
+		if slices.Contains(ssoCounted, d) { // how many, or nothing said
+			if n, err := strconv.Atoi(r.URL.Query().Get("n")); err != nil || n < 0 {
+				p.Done = ""
+			} else {
+				p.Counted, p.DoneN = true, n
+			}
+		}
 	}
 	s.showSSO(w, r, ses, p, nil)
 }
@@ -137,6 +159,21 @@ func (s *Server) showSSO(w http.ResponseWriter, r *http.Request, ses auth.Sessio
 		if p.Companies, err = accounts.AllCompanies(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID}); err != nil {
 			s.internal(w, r, err)
 			return
+		}
+		domains, companies, err := sso.AtOnceCounts(r.Context(), s.Store, ses.AccountID, s.Auth.Now())
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		for _, d := range p.All {
+			if n, ok := domains[d.Domain]; ok && d.ApprovedAt != nil {
+				p.AtOnce = append(p.AtOnce, SSOAtOnce{Domain: d.Domain, AtOnce: n})
+			}
+		}
+		for _, c := range p.Companies {
+			if n, ok := companies[c.ID]; ok {
+				p.AtOnce = append(p.AtOnce, SSOAtOnce{Company: c.ID, Name: c.Name, AtOnce: n})
+			}
 		}
 	}
 	switch {

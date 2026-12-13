@@ -208,6 +208,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /account/sso/link", s.full(s.ssoLinkAccount))
 	mux.HandleFunc("POST /admin/sso/link-allow", s.owner(s.ssoLinkAllow))
 	mux.HandleFunc("POST /admin/sso/link-withdraw", s.owner(s.ssoLinkWithdraw))
+	mux.HandleFunc("POST /admin/sso/link-allow-all", s.owner(s.ssoAllowAll))
+	mux.HandleFunc("POST /admin/sso/link-withdraw-all", s.owner(s.ssoWithdrawAll))
 	mux.HandleFunc("POST /admin/passkeys/withdraw", s.owner(s.withdraw))
 	mux.HandleFunc("POST /account/passkey/remove", s.full(s.passkeyRemove))
 	mux.HandleFunc("POST /account/sign-code", s.full(s.signCode))

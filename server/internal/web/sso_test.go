@@ -1088,4 +1088,37 @@ func TestSSOLink(t *testing.T) {
 	if code, body := stan.post("/account/sso/link", nil); code != http.StatusForbidden || !strings.Contains(body, "sign in again before linking") {
 		t.Fatalf("a link from a session not fresh: %d %.2000s", code, body)
 	}
+
+	// The owner's consent at once (20c): Stan's, the domain's and Acme's one account left to link
+	if _, body := owner.get("/admin/sso"); strings.Count(body, "Allow linking (accounts: 1)") != 2 {
+		t.Fatalf("no consent at once: %.6000s", body)
+	}
+	if code, body := owner.post("/admin/sso/link-allow-all", url.Values{"domain": {"acme.example"}}); code != http.StatusOK ||
+		!strings.Contains(body, "Consent to link given for 7 days (accounts: 1).") || strings.Count(body, "Withdraw the consents (1)") != 2 {
+		t.Fatalf("given at once: %d %.6000s", code, body)
+	}
+	if _, body := owner.get("/admin"); !strings.Contains(body, "linking to SSO allowed until") {
+		t.Fatalf("Stan's consent on the owner's page: %.4000s", body)
+	}
+	// Neither by a member, nor for a domain and a company both, nor without the form's token
+	stan.get("/account")
+	if code, _ := stan.post("/admin/sso/link-allow-all", url.Values{"company": {acme}}); code != http.StatusNotFound {
+		t.Fatalf("a consent at once by a member: %d", code)
+	}
+	owner.get("/admin/sso")
+	if code, _ := owner.post("/admin/sso/link-allow-all", url.Values{"domain": {"acme.example"}, "company": {acme}}); code != http.StatusBadRequest {
+		t.Fatalf("a domain and a company: %d", code)
+	}
+	owner.get("/admin/sso")
+	if code, _ := owner.post("/admin/sso/link-withdraw-all", url.Values{"company": {acme}, "csrf": {"x"}}); code != http.StatusForbidden {
+		t.Fatalf("a withdrawal without the form's token: %d", code)
+	}
+	owner.get("/admin/sso")
+	if code, body := owner.post("/admin/sso/link-withdraw-all", url.Values{"company": {acme}}); code != http.StatusOK ||
+		!strings.Contains(body, "Consents withdrawn: 1.") || strings.Contains(body, "Withdraw the consents") {
+		t.Fatalf("withdrawn at once: %d %.6000s", code, body)
+	}
+	if _, body := owner.get("/admin"); strings.Contains(body, "linking to SSO allowed until") {
+		t.Fatalf("Stan's consent after the withdrawal: %.4000s", body)
+	}
 }

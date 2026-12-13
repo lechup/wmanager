@@ -680,17 +680,22 @@ new TOTP): a sign-in through the connection made afresh at the provider (`prompt
 `auth_time` checked: a provider's session left in the browser links nothing), whose e-mail must be the account's and
 whose provider's account no other account has. Or the server's owner allows it on the server's page ("Allow linking
 to …"; for an account of SSO's, "Let another account at … take it", above), for 7 days, at the account's next
-sign-in through that connection (given again, from then; "Withdraw the consent" takes it back): only through the provider the connection had then (its issuer changed since, the consent
-links nothing), while the one who gave it is still the server's owner. A provider's e-mail with a character other
+sign-in through that connection (given again, from then; "Withdraw the consent" takes it back): only through the
+provider the connection had then (its issuer changed since, the consent links nothing), while the one who gave it is
+still the server's owner. The owner's SSO page gives it at once ("Linking accounts at once", 20c) to every account of
+the panel's own an approved domain has, or among a company's members, that could be linked then, each as if given one
+at a time (one added later needs its own; an account of SSO's never gets one at once), and takes back at once a
+domain's or a company's consents of the accounts of the panel's own (an account of SSO's, one at a time). A
+consent locks the connection before the account, as a sign-in does. A provider's e-mail with a character other
 than ASCII that folds into ASCII (the Kelvin sign into "k") is refused, so it can't pass for an account's. Neither
 the server's owner (a password and a second factor always open the server), nor an account a company keeps for a
 provider that is down, nor a disabled one is linked; nor, to a company's connection, an account that is a member of
 another company (an account of a company's connection is that company's only; a membership added at the same time
 waits for the link and is refused), nor one the link would leave with no membership. The consent and its withdrawal
-are in the server's audit log (`sso.link.allow`, `sso.link.withdraw`), the link in the server's and each of the
-account's companies' (`sso.link`: the connection, the subject, the e-mail, `by` the account or the owner's consent,
-with who gave it and when), a link refused (another e-mail, a provider's account another's) as a sign-in refused
-(`sso.refused`).
+are in the server's audit log (`sso.link.allow`, `sso.link.withdraw`; `at_once` the domain or the company), the link
+in the server's and each of the account's companies' (`sso.link`: the connection, the subject, the e-mail, `by` the
+account or the owner's consent, with who gave it and when), a link refused (another e-mail, a provider's account
+another's) as a sign-in refused (`sso.refused`).
 
 **End sessions.** An account's sessions and `wmanager-sign` codes and tokens end at once: the account's own (its
 page, "End all my sessions", this session too), a member's by an administrator of its company (the company's member
