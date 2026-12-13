@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Twoje grupy u dostawcy nie dają tu żadnej roli: zapytaj administratora.",
  "signin.sso.exists": "Konto z tym adresem e-mail już istnieje: łączy je z SSO jego właściciel albo właściciel serwera.",
  "signin.sso.notfresh": "Dostawca nie poprosił o ponowne zalogowanie: spróbuj jeszcze raz.",
+ "signin.sso.transient": "NameID od dostawcy jest typu transient, czyli przy każdym logowaniu inny, więc nie wskazuje Twojego konta: jego administratorzy muszą ustawić typ persistent albo adres e-mail.",
  "signin.sso.provider": "Odpowiedź dostawcy się nie zgadza: spróbuj ponownie albo zapytaj administratora.",
  "signin.sso.denied": "Dostawca odmówił logowania.",
  "signin.sso.go": "Przejdź do logowania",

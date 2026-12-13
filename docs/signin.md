@@ -21,18 +21,18 @@ flowchart LR
   subgraph server["wmanager-server"]
     web["web: pages, cookies, CSRF"]
     auth["auth: passwords, second factors,<br/>passkeys, sessions, rate limits"]
-    sso["sso: connections, flows,<br/>ID tokens, roles, linking"]
+    sso["sso: connections, flows,<br/>ID tokens, SAML assertions,<br/>roles, linking"]
     signapi["sign API"]
     db[("PostgreSQL: accounts, sessions,<br/>passkeys, sso_flows, sso_identities,<br/>audit log")]
   end
-  idp["The company's OIDC provider<br/>(Entra ID, Keycloak, Authentik)"]
+  idp["The company's OIDC or SAML provider<br/>(Entra ID, Keycloak, Authentik,<br/>Google Workspace)"]
 
   person --> browser
   person --> authn
   browser -- "HTTPS, cookie __Host-wmanager" --> web
   web --> auth
   web --> sso
-  sso -- "discovery, code exchange,<br/>ID token keys" --> idp
+  sso -- "OIDC: discovery, code exchange,<br/>ID token keys. SAML: its metadata<br/>(when saved, or asked)" --> idp
   browser -- "sign-in at the provider" --> idp
   sign -- "code once, then a token" --> signapi
   signapi --> auth
@@ -56,7 +56,8 @@ server needs as they are:
 | A setup link | 7 days, once | a new account's password, then its second factor |
 | The TOTP secret | until the account is linked to SSO | 6-digit codes, 30-second steps, one step either way, a step never used twice |
 | 10 recovery codes | once each | the second factor instead of a code, also when the account is locked; shown once |
-| An SSO sign-in under way (`sso_flows`) | 10 minutes, once | the state (also in the cookie `__Host-wmanager-sso`, SameSite=Lax), the nonce, the PKCE verifier |
+| An SSO sign-in under way (`sso_flows`) | 10 minutes, once | the state (also in the cookie `__Host-wmanager-sso`, SameSite=Lax; SAML's `__Host-wmanager-saml`, SameSite=None), OIDC's nonce and PKCE verifier, or SAML's request's ID |
+| A SAML assertion taken (`sso_saml_assertions`) | until it is past its time | its ID's hash: each assertion once |
 | A `wmanager-sign` code | 5 minutes, once | made in a fresh session, exchanged for a token |
 | A `wmanager-sign` token | 12 hours | the sign API only |
 
@@ -282,8 +283,9 @@ passkeys of the owner's own team are the owner's to vouch for; the owner's vouch
 
 A company's administrators (or the server's owner, for their own team) set an OIDC connection: the provider's issuer,
 its client, the claim of the groups, what proves the provider's second factor (`amr` or `acr` values), the groups'
-mapping to roles, and the e-mail domains it signs in (each approved by the owner). The details are in
-[wmanager-server](server.md#sso-for-the-panel).
+mapping to roles, and the e-mail domains it signs in (each approved by the owner). Or a SAML connection: the
+provider's metadata, the attributes of the groups and of the e-mail (or the NameID), and the `AuthnContextClassRef`
+values that prove its second factor. The details are in [wmanager-server](server.md#sso-for-the-panel).
 
 ### The sign-in
 
@@ -345,6 +347,44 @@ under way is the server's, bound to the browser by its own Lax cookie, and the n
 of the panel's own, which then goes on (a redirect from the provider's site would leave the Strict cookie out of the
 next request). The panel's CSP (`form-action 'self'`) refuses a form's redirect to another site, so the way to the
 provider is a page that goes there too.
+
+### The sign-in through SAML
+
+The same, but the provider's answer comes back as a form posted from its own site:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor P as Person
+  participant B as Browser
+  participant W as web
+  participant S as sso
+  participant DB as PostgreSQL
+  participant IdP as SAML provider
+  P->>B: e-mail, no password
+  B->>W: POST /signin (or GET /signin/sso/<connection>)
+  W->>S: Start
+  S->>DB: the connection, its metadata kept, its key
+  S->>S: AuthnRequest: its ID, the NameID's format unspecified,<br/>ForceAuthn when fresh, signed (RSA-SHA256, the connection's key)
+  S->>DB: sso_flows: state's hash, the request's ID, fresh or not, 10 minutes
+  W-->>B: cookie __Host-wmanager-saml = state (SameSite=None),<br/>a page of the panel's own that goes on
+  B->>IdP: GET the single sign-on service (HTTP-Redirect: SAMLRequest, RelayState = state, the signature)
+  IdP->>P: the provider's sign-in and its second factor (or its session)
+  IdP-->>B: a form that posts itself
+  B->>W: POST /signin/saml/acs: SAMLResponse, RelayState (from the provider's site: the cookie comes, being SameSite=None)
+  W->>W: the cross-origin protection passed by, no CSRF token,<br/>the cookie's state is the RelayState, else refused, the cookie removed
+  W->>S: FinishSAML
+  S->>DB: DELETE the flow by the state's hash (once, expired: refused)
+  S->>S: the response (crewjam/saml): signed by the metadata's certificates (not SHA-1),<br/>the assertion decrypted with the connection's key (CBC only in a signed response),<br/>InResponseTo the flow's request, for the panel (audience, destination, recipient), in its time
+  S->>DB: sso_saml_assertions: its ID, once
+  S->>S: the NameID not transient, AuthnInstant (when fresh: not before the start, a minute's skew),<br/>the e-mail (the attribute, or the NameID), the groups (every value of the attribute)
+  S->>S: proven = the AuthnContextClassRef among the connection's values
+  S->>DB: as OIDC's: the account by the connection, the issuer (the entity ID)<br/>and the NameID, its roles, sso.signin in the audit logs
+  W-->>B: the session's cookie, a page of the panel's own that goes on
+```
+
+A cross-site POST carries only a SameSite=None cookie, so a SAML sign-in under way has one of its own, holding no more
+than the state: a response is taken only for the request of the browser's own sign-in under way, and only once.
 
 ### The account of a sign-in
 

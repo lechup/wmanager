@@ -519,8 +519,7 @@ v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel); step by step, 
 next). A company's
 administrators set its connection on its page "SSO", the server's owner
 theirs (for their own team, in several companies) on "SSO" of the server's page; each an OIDC provider (Entra ID,
-Keycloak, Authentik) or a SAML 2.0 identity provider (20b: Keycloak, Authentik, Google Workspace; the connections
-first, their sign-in next):
+Keycloak, Authentik) or a SAML 2.0 identity provider (20b: Keycloak, Authentik, Google Workspace):
 
 - **The provider:** its issuer (an https:// address, its discovery at `/.well-known/openid-configuration` read when
   the connection is saved, through the client the webhooks use: public addresses only, unless
@@ -593,6 +592,31 @@ first, their sign-in next):
 - Each sign-in is in the server's audit log (`sso.signin`: the connection, the subject, the e-mail, the roles given
   and taken, whether the account was made, linked again or removed, whether the provider proved its second factor)
   and in each company it opens or closes, with that company's part only; each sign-in refused is in the server's log.
+
+**A SAML connection's sign-in** (20b, [trial 40](trials.md#trial-40-saml-from-keycloak-and-authentik-v13-before-20b);
+step by step in [Signing in to the panel](signin.md#the-sign-in-through-saml)) is the same from the account on:
+
+- The request goes to the provider's single sign-on service by the HTTP-Redirect binding, signed with the
+  connection's key (RSA-SHA256), its RelayState the sign-in's state; the NameID's format is left to the provider
+  (named "unspecified": Keycloak wants it named); a fresh sign-in asks for `ForceAuthn`. The sign-in under way is
+  bound to the browser by a cookie of its own, `__Host-wmanager-saml`, SameSite=None, as the provider's answer is a
+  form posted from its site (a SameSite=Lax cookie wouldn't come with it).
+- The answer is posted to `/signin/saml/acs` (the cross-origin protection passed by: the signature and the browser's
+  sign-in under way check it instead), 1 MB at most, and checked by [crewjam/saml](https://github.com/crewjam/saml):
+  signed (the response or its assertion) by a certificate of the metadata kept, never with SHA-1; an encrypted
+  assertion decrypted with the connection's key, an AES-CBC one only inside a signed response; answering the request
+  of the browser's sign-in under way; for the panel (its audience, destination and recipient); in its time. Its
+  artifacts and IdP-initiated sign-ins are refused. Each assertion is taken once: its ID kept until it is past its
+  time.
+- The NameID is the provider's subject; a transient one (another each sign-in) is refused, saying so. The e-mail is
+  the attribute named (refused unless it has one value), or the NameID; the groups every value of every attribute of
+  the name given (its `Name` or `FriendlyName`), refused when there is none, or when Entra ID's
+  `http://schemas.microsoft.com/claims/groups.link` says it left them out. The name, when given, is the
+  `displayName`, `http://schemas.microsoft.com/identity/claims/displayname` or `cn` attribute.
+- The provider's second factor is proven by its `AuthnContextClassRef`; the time of its sign-in is the
+  `AuthnInstant`, so a fresh sign-in wants one after the request: Authentik's is its assertion's `NotBefore`
+  (5 minutes back by default, never fresh then: set its "Assertion valid not before" to `minutes=0`, or connect it
+  by OIDC), Keycloak's the time of the sign-in.
 
 Each change is in the company's audit log, or the server's for the owner's connection (`sso.connection.set`, its
 fields without the secret; `sso.connection.remove`; `sso.domain.ask`, `sso.domain.remove`). The tables are closed to

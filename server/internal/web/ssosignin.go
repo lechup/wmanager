@@ -20,6 +20,11 @@ import (
 // SSOCookie binds a sign-in under way to its browser: the state the provider sends back.
 const SSOCookie = "__Host-wmanager-sso"
 
+// SAMLCookie binds a SAML sign-in under way to its browser (v1.3, requirement 20b): the provider posts its answer
+// back from its own site, and a cross-site POST carries only a SameSite=None cookie. It holds no more than the state,
+// which the answer must name as its RelayState and its request answer.
+const SAMLCookie = "__Host-wmanager-saml"
+
 // SSOGo is the page that sends the browser to the provider, or on into the panel.
 type SSOGo struct {
 	URL string
@@ -49,6 +54,8 @@ func ssoSignInError(err error) (int, string) {
 		return http.StatusConflict, "signin.sso.exists"
 	case errors.Is(err, sso.ErrNotFresh):
 		return http.StatusForbidden, "signin.sso.notfresh"
+	case errors.Is(err, sso.ErrTransient):
+		return http.StatusForbidden, "signin.sso.transient"
 	case errors.Is(err, sso.ErrProvider):
 		return http.StatusBadGateway, "signin.sso.provider"
 	case errors.Is(err, sso.ErrDisabled):
@@ -148,8 +155,13 @@ func (s *Server) ssoGo(w http.ResponseWriter, r *http.Request, begin func(redire
 		refuse(status, key)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: SSOCookie, Value: st.State, Path: "/", MaxAge: int(sso.FlowLife.Seconds()), Secure: true,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	if st.SAML {
+		http.SetCookie(w, &http.Cookie{Name: SAMLCookie, Value: st.State, Path: "/", MaxAge: int(sso.FlowLife.Seconds()), Secure: true,
+			HttpOnly: true, SameSite: http.SameSiteNoneMode})
+	} else {
+		http.SetCookie(w, &http.Cookie{Name: SSOCookie, Value: st.State, Path: "/", MaxAge: int(sso.FlowLife.Seconds()), Secure: true,
+			HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	}
 	s.render(w, r, http.StatusOK, "ssogo", nil, Page{Data: SSOGo{URL: st.URL}})
 }
 
@@ -185,6 +197,38 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := sso.Finish(r.Context(), s.Store, s.targetClient(), state, q.Get("code"), s.ssoRedirect(), s.Auth.Now())
+	s.ssoSignedIn(w, r, addr, res, err)
+}
+
+// samlACS is the assertion consumer service (v1.3, requirement 20b): a SAML provider's answer, posted from its site
+// (no CSRF token, the cross-origin protection passed by), its RelayState the browser's sign-in under way, checked as
+// FinishSAML says; then as ssoCallback.
+func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(SAMLCookie)
+	http.SetCookie(w, &http.Cookie{Name: SAMLCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode})
+	state := r.PostFormValue("RelayState")
+	if err != nil || state == "" || c.Value != state {
+		s.render(w, r, http.StatusBadRequest, "signin", nil, Page{Error: "signin.sso.flow"})
+		return
+	}
+	base := strings.TrimSuffix(s.PublicURL, "/")
+	if base == "" {
+		s.render(w, r, http.StatusServiceUnavailable, "signin", nil, Page{Error: "sso.nopublicurl"})
+		return
+	}
+	addr := s.clientAddr(r)
+	if err := s.Auth.Allow(addr); err != nil {
+		status, key := authError(err)
+		s.render(w, r, status, "signin", nil, Page{Error: key})
+		return
+	}
+	res, err := sso.FinishSAML(r.Context(), s.Store, state, r.PostFormValue("SAMLResponse"), base, s.Auth.Now())
+	s.ssoSignedIn(w, r, addr, res, err)
+}
+
+// ssoSignedIn makes the session of a sign-in through SSO (err its refusal): full when the provider proved its second
+// factor, else at the password step with the panel's own next; then a page of the panel's own that goes on.
+func (s *Server) ssoSignedIn(w http.ResponseWriter, r *http.Request, addr string, res sso.Result, err error) {
 	if err != nil {
 		status, key := ssoSignInError(err)
 		if key == "" {

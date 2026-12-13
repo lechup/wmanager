@@ -30,6 +30,9 @@ import (
 // connection; the account the connection's, by the issuer and the provider's subject; the roles set again from the
 // groups; the provider's second factor proven by the connection's amr or acr values, else the panel's own next.
 
+// CallbackPath is the panel's redirect URI of OIDC's sign-ins, after its public address.
+const CallbackPath = "/signin/sso/callback"
+
 // FlowLife is how long a sign-in may take at the provider.
 const FlowLife = 10 * time.Minute
 
@@ -50,9 +53,11 @@ var (
 	ErrDisabled       = errors.New("sso: the account is disabled")
 )
 
-// Started is a sign-in to send to the provider: its address, and the state to bind to the browser.
+// Started is a sign-in to send to the provider: its address, and the state to bind to the browser; SAML's when the
+// provider posts its answer back (a cross-site POST: the browser's cookie of it must be SameSite=None).
 type Started struct {
 	URL, State string
+	SAML       bool
 }
 
 // Result is a sign-in the provider gave: the account, its connection, the provider's time of it (zero when its token
@@ -75,6 +80,7 @@ func nullable(s string) *string {
 // conn is a connection with its secret, for a sign-in.
 type conn struct {
 	id, company, kind, name, issuer, clientID, secret, groupsClaim string
+	emailAttribute                                                 string // SAML's ("" the NameID)
 	mfaAmr, mfaAcr                                                 []string
 	rules                                                          []Rule
 }
@@ -83,10 +89,10 @@ func loadConn(ctx context.Context, tx pgx.Tx, where string, arg any) (*conn, err
 	var c conn
 	var company *string
 	var mapping []byte
-	err := tx.QueryRow(ctx, `SELECT id, company_id::text, kind, name, issuer, coalesce(client_id, ''), coalesce(client_secret, ''), groups_claim, mfa_amr,
-	                                mfa_acr, mapping
+	err := tx.QueryRow(ctx, `SELECT id, company_id::text, kind, name, issuer, coalesce(client_id, ''), coalesce(client_secret, ''), groups_claim,
+	                                coalesce(email_attribute, ''), mfa_amr, mfa_acr, mapping
 	                         FROM sso_connections `+where, arg).
-		Scan(&c.id, &company, &c.kind, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.mfaAmr, &c.mfaAcr, &mapping)
+		Scan(&c.id, &company, &c.kind, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.emailAttribute, &c.mfaAmr, &c.mfaAcr, &mapping)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -170,25 +176,15 @@ func start(ctx context.Context, s *store.Store, client *http.Client, email, conn
 	if c == nil {
 		return Started{}, ErrNoDomain
 	}
-	if c.kind != KindOIDC { // SAML's sign-in comes with 20b's second part
-		return Started{}, errors.Join(ErrProvider, errors.New("sso: a SAML connection's sign-in isn't there yet"))
+	if c.kind == KindSAML {
+		return startSAML(ctx, s, c, redirect, fresh, linkAccount, now)
 	}
 	p, err := Discover(ctx, client, c.issuer)
 	if err != nil {
 		return Started{}, errors.Join(ErrProvider, err)
 	}
 	state, nonce, verifier := random(), random(), oauth2.GenerateVerifier()
-	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		// The flows past their time go as new ones come
-		if _, err := tx.Exec(ctx, `DELETE FROM sso_flows WHERE expires_at < $1`, now); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO sso_flows (state_hash, connection_id, issuer, nonce, verifier, fresh, created_at, expires_at, link_account)
-		                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, hashState(state), c.id, c.issuer, nonce, verifier, fresh, now, now.Add(FlowLife),
-			nullable(linkAccount))
-		return err
-	})
-	if err != nil {
+	if err := saveFlow(ctx, s, state, c, nonce, verifier, fresh, linkAccount, now); err != nil {
 		return Started{}, err
 	}
 	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
@@ -199,6 +195,78 @@ func start(ctx context.Context, s *store.Store, client *http.Client, email, conn
 		opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"), oauth2.SetAuthURLParam("max_age", "0"))
 	}
 	return Started{URL: c.oauth(p, redirect).AuthCodeURL(state, opts...), State: state}, nil
+}
+
+// saveFlow keeps a sign-in under way, bound to its state: nonce OIDC's nonce, or SAML's request's ID; verifier PKCE's
+// ("" SAML's). The flows past their time go as new ones come.
+func saveFlow(ctx context.Context, s *store.Store, state string, c *conn, nonce, verifier string, fresh bool, linkAccount string, now time.Time) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM sso_flows WHERE expires_at < $1`, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sso_flows (state_hash, connection_id, issuer, nonce, verifier, fresh, created_at, expires_at, link_account)
+		                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, hashState(state), c.id, c.issuer, nonce, verifier, fresh, now, now.Add(FlowLife),
+			nullable(linkAccount))
+		return err
+	})
+}
+
+// flow is a sign-in under way, taken (one-shot): its connection as it is now, and as it was when it started (its
+// issuer).
+type flow struct {
+	c                       *conn
+	issuer, nonce, verifier string
+	fresh                   bool
+	started                 time.Time
+	linkAccount             *string
+}
+
+// takeFlow takes the sign-in under way of the state, gone once taken (in its time or not). ErrFlow when there is none
+// or it is past its time; ErrConnectionGone when its connection went, or has another issuer or another kind since
+// (Keycloak's SAML entity id is its realm's OIDC issuer: another provider all the same).
+func takeFlow(ctx context.Context, s *store.Store, state, kind string, now time.Time) (flow, error) {
+	var f flow
+	expired := false
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var connID string
+		var expires time.Time
+		err := tx.QueryRow(ctx, `DELETE FROM sso_flows WHERE state_hash = $1
+		                         RETURNING connection_id, issuer, nonce, verifier, fresh, created_at, expires_at, link_account::text`,
+			hashState(state)).Scan(&connID, &f.issuer, &f.nonce, &f.verifier, &f.fresh, &f.started, &expires, &f.linkAccount)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrFlow
+		}
+		if err != nil {
+			return err
+		}
+		if now.After(expires) { // gone all the same (committed): one-shot
+			expired = true
+			return nil
+		}
+		f.c, err = loadConn(ctx, tx, `WHERE id = $1`, connID)
+		return err
+	})
+	if err != nil {
+		return flow{}, err
+	}
+	if expired {
+		return flow{}, ErrFlow
+	}
+	if f.c == nil || f.c.issuer != f.issuer || f.c.kind != kind {
+		return flow{}, ErrConnectionGone
+	}
+	return f, nil
+}
+
+// answer is what a provider says of its sign-in, its signature checked: OIDC's ID token, or SAML's assertion.
+type answer struct {
+	subject, email, name string
+	emailVerified        *bool     // OIDC's email_verified, where the provider says
+	authTime             time.Time // its time of the sign-in; zero not known (never fresh)
+	amr                  []string  // OIDC's
+	acr                  string    // OIDC's acr, or SAML's AuthnContextClassRef
+	groups               []string
+	groupsErr            error // the groups not there, or some left out (ErrGroups)
 }
 
 // Cancel ends a sign-in under way the provider refused (the person cancelled): its flow goes.
@@ -295,41 +363,11 @@ func (c *conn) roles(groups []string) (map[string]*given, []string) {
 // membership removed (one just linked isn't linked instead). In the server's audit log and each covered company's
 // (sso.signin).
 func Finish(ctx context.Context, s *store.Store, client *http.Client, state, code, redirect string, now time.Time) (Result, error) {
-	var c *conn
-	var nonce, verifier, issuer string
-	var linkAccount *string
-	var fresh bool
-	var started time.Time
-	expired := false
-	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		var connID string
-		var expires time.Time
-		err := tx.QueryRow(ctx, `DELETE FROM sso_flows WHERE state_hash = $1
-		                         RETURNING connection_id, issuer, nonce, verifier, fresh, created_at, expires_at, link_account::text`,
-			hashState(state)).Scan(&connID, &issuer, &nonce, &verifier, &fresh, &started, &expires, &linkAccount)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrFlow
-		}
-		if err != nil {
-			return err
-		}
-		if now.After(expires) { // gone all the same (committed): one-shot
-			expired = true
-			return nil
-		}
-		c, err = loadConn(ctx, tx, `WHERE id = $1`, connID)
-		return err
-	})
+	f, err := takeFlow(ctx, s, state, KindOIDC, now)
 	if err != nil {
 		return Result{}, err
 	}
-	if expired {
-		return Result{}, ErrFlow
-	}
-	// Another issuer, or SAML's now (Keycloak's SAML entity id is its realm's OIDC issuer): another provider
-	if c == nil || c.issuer != issuer || c.kind != KindOIDC {
-		return Result{}, ErrConnectionGone
-	}
+	c, nonce, verifier := f.c, f.nonce, f.verifier
 	limited := Limited(client)
 	p, err := Discover(ctx, client, c.issuer)
 	if err != nil {
@@ -366,17 +404,28 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 	if cl.AuthTime > 0 {
 		authTime = time.Unix(cl.AuthTime, 0)
 	}
+	groups, gerr := groupsOf(raw, cl, c.groupsClaim)
+	return signIn(ctx, s, f, answer{subject: cl.Subject, email: cl.Email, emailVerified: cl.EmailVerified, name: cl.Name, authTime: authTime,
+		amr: cl.AMR, acr: cl.ACR, groups: groups, groupsErr: gerr}, now)
+}
+
+// signIn is the part of a sign-in after the provider's answer, OIDC's or SAML's: the sign-in fresh when asked for (the
+// provider's time of it within FreshSkew of its start); the e-mail; the groups; the account found, made or linked;
+// its roles set again; the audit log.
+func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time) (Result, error) {
+	c, issuer, linkAccount, authTime := f.c, f.issuer, f.linkAccount, a.authTime
 	// A provider's clock ahead of the panel's would make its sign-in fresh for longer than auth.FreshFor
 	if authTime.After(now) {
 		authTime = now
 	}
-	// A fresh sign-in asked for: the provider's auth_time says it (Authentik leaves max_age out, trial 39)
-	if fresh && (authTime.IsZero() || authTime.Before(started.Add(-FreshSkew))) {
+	// A fresh sign-in asked for: the provider's time of it says it (Authentik leaves max_age out, trial 39; its SAML
+	// AuthnInstant is its assertion's NotBefore, trial 40)
+	if f.fresh && (authTime.IsZero() || authTime.Before(f.started.Add(-FreshSkew))) {
 		return Result{}, ErrNotFresh
 	}
-	email, folded := foldEmail(strings.TrimSpace(cl.Email))
-	if a, err := mail.ParseAddress(email); !folded || err != nil || a.Address != email || len(email) > 254 || a.Name != "" ||
-		(cl.EmailVerified != nil && !*cl.EmailVerified) || len(cl.Subject) == 0 || len(cl.Subject) > 255 {
+	email, folded := foldEmail(strings.TrimSpace(a.email))
+	if ad, err := mail.ParseAddress(email); !folded || err != nil || ad.Address != email || len(email) > 254 || ad.Name != "" ||
+		(a.emailVerified != nil && !*a.emailVerified) || len(a.subject) == 0 || len(a.subject) > 255 {
 		return Result{}, ErrEmail
 	}
 	// The provider's name, as the panel keeps a name: its printable characters (no controls, no bidi), 100 at most
@@ -385,17 +434,17 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 			return -1
 		}
 		return r
-	}, strings.TrimSpace(cl.Name))
+	}, strings.TrimSpace(a.name))
 	if r := []rune(name); len(r) > 100 {
 		name = string(r[:100])
 	}
-	groups, err := groupsOf(raw, cl, c.groupsClaim)
-	if err != nil {
-		return Result{}, err
+	if a.groupsErr != nil {
+		return Result{}, a.groupsErr
 	}
+	groups := a.groups
 	res := Result{ConnectionID: c.id, AuthTime: authTime}
 	var refusal error
-	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		// A sign-in that may link an account (its own link, or the owner's consent for the e-mail's account) takes the
 		// SSO coverage's lock before the connection's and the account's, as a connection's change and SSO required's
 		// accounts take it: one order, no deadlock
@@ -417,13 +466,13 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		if err != nil {
 			return err
 		}
-		if cur == nil || cur.issuer != issuer || cur.kind != KindOIDC {
+		if cur == nil || cur.issuer != issuer || cur.kind != c.kind {
 			refusal = ErrConnectionGone
 			return nil
 		}
 		c = cur
-		res.Proven = slices.ContainsFunc(cl.AMR, func(v string) bool { return slices.Contains(c.mfaAmr, v) }) ||
-			(cl.ACR != "" && slices.Contains(c.mfaAcr, cl.ACR))
+		res.Proven = slices.ContainsFunc(a.amr, func(v string) bool { return slices.Contains(c.mfaAmr, v) }) ||
+			(a.acr != "" && slices.Contains(c.mfaAcr, a.acr))
 		// The e-mail's domain, approved for this very connection
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_domains WHERE domain = $1 AND connection_id = $2 AND approved_at IS NOT NULL)`,
@@ -436,7 +485,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		}
 		refused := func(why error, d map[string]any) error { // a refusal worth the company's notice, kept
 			refusal = why
-			d["connection"], d["connection_id"], d["subject"], d["email"], d["why"] = c.name, c.id, cl.Subject, email, why.Error()
+			d["connection"], d["connection_id"], d["subject"], d["email"], d["why"] = c.name, c.id, a.subject, email, why.Error()
 			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "system", "sso.refused", d); err != nil {
 				return err
 			}
@@ -450,7 +499,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		var accountID string
 		var disabled bool
 		err = tx.QueryRow(ctx, `SELECT i.account_id, a.disabled FROM sso_identities i JOIN accounts a ON a.id = i.account_id
-		                        WHERE i.connection_id = $1 AND i.issuer = $2 AND i.subject = $3`, c.id, c.issuer, cl.Subject).Scan(&accountID, &disabled)
+		                        WHERE i.connection_id = $1 AND i.issuer = $2 AND i.subject = $3`, c.id, c.issuer, a.subject).Scan(&accountID, &disabled)
 		made, relinked := false, false
 		linked := "" // who linked the account by this sign-in: the account itself ("account"), or the owner's consent ("owner")
 		var linkDetail map[string]any
@@ -499,7 +548,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 					linked = "owner"
 					linkDetail = map[string]any{"allowed_by": consent.by, "allowed_at": consent.at.UTC()}
 				}
-				if err := link(ctx, tx, c, accountID, cl.Subject, now); err != nil {
+				if err := link(ctx, tx, c, accountID, a.subject, now); err != nil {
 					return err
 				}
 			case errors.Is(err, pgx.ErrNoRows):
@@ -531,7 +580,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 			}
 			if linked == "" { // a link makes its own
 				if _, err := tx.Exec(ctx, `INSERT INTO sso_identities (connection_id, issuer, subject, account_id, created_at) VALUES ($1, $2, $3, $4, $5)`,
-					c.id, c.issuer, cl.Subject, accountID, now); err != nil {
+					c.id, c.issuer, a.subject, accountID, now); err != nil {
 					return err
 				}
 			}
@@ -580,7 +629,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		res.Linked = linked != ""
 		if res.Linked {
 			// In the server's audit log and each company the account is a member of (how it signs in changed)
-			ld := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "by": linked}
+			ld := map[string]any{"connection": c.name, "connection_id": c.id, "subject": a.subject, "email": email, "by": linked}
 			for k, v := range linkDetail {
 				ld[k] = v
 			}
@@ -601,7 +650,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 				}
 			}
 		}
-		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
+		d := map[string]any{"connection": c.name, "connection_id": c.id, "subject": a.subject, "email": email, "made": made,
 			"relinked": relinked, "linked": res.Linked, "removed": removed, "given": set, "taken": taken, "provider_mfa": res.Proven}
 		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.signin", d); err != nil {
 			return err
@@ -613,7 +662,7 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 			if !opened && !closed && company != c.company {
 				continue
 			}
-			cd := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "made": made,
+			cd := map[string]any{"connection": c.name, "connection_id": c.id, "subject": a.subject, "email": email, "made": made,
 				"relinked": relinked, "removed": removed, "provider_mfa": res.Proven}
 			if opened {
 				cd["role"] = role

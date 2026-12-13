@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "I tuoi gruppi presso il fornitore non ti danno alcun ruolo qui: chiedi al tuo amministratore.",
  "signin.sso.exists": "Esiste già un account con questa e-mail: lo collega all'SSO il suo titolare, o il proprietario del server.",
  "signin.sso.notfresh": "Il fornitore non ti ha fatto accedere di nuovo: riprova.",
+ "signin.sso.transient": "Il NameID del provider è transient, diverso a ogni accesso, quindi non trova il tuo account: i suoi amministratori devono impostarlo su persistent o sull'e-mail.",
  "signin.sso.provider": "La risposta del fornitore non torna: riprova, o chiedi al tuo amministratore.",
  "signin.sso.denied": "Il fornitore ha rifiutato l'accesso.",
  "signin.sso.go": "Continua all'accesso",

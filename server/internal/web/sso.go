@@ -19,7 +19,7 @@ import (
 // each signs in, asked for there and approved by the owner.
 
 // SSOCallbackPath is the address a provider sends its sign-ins back to (the redirect URI its client names).
-const SSOCallbackPath = "/signin/sso/callback"
+const SSOCallbackPath = sso.CallbackPath
 
 // SSOPage is a connection's page: a company's (Owner false) or the owner's.
 type SSOPage struct {

@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Os seus grupos no fornecedor não lhe dão nenhum papel aqui: pergunte ao seu administrador.",
  "signin.sso.exists": "Já existe uma conta com este e-mail: liga-a ao SSO o seu titular, ou o proprietário do servidor.",
  "signin.sso.notfresh": "O fornecedor não lhe pediu novo início de sessão: tente outra vez.",
+ "signin.sso.transient": "O NameID do fornecedor é transient, diferente em cada início de sessão, por isso não encontra a sua conta: os administradores devem defini-lo como persistent ou como o e-mail.",
  "signin.sso.provider": "A resposta do fornecedor não confere: tente de novo, ou pergunte ao seu administrador.",
  "signin.sso.denied": "O fornecedor recusou o início de sessão.",
  "signin.sso.go": "Continuar para o início de sessão",

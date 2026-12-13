@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Ihre Gruppen beim Anbieter geben Ihnen hier keine Rolle: fragen Sie Ihren Administrator.",
  "signin.sso.exists": "Ein Konto mit dieser E-Mail gibt es schon: sein Inhaber verbindet es mit SSO, oder der Eigentümer des Servers.",
  "signin.sso.notfresh": "Der Anbieter hat Sie nicht erneut anmelden lassen: versuchen Sie es noch einmal.",
+ "signin.sso.transient": "Die NameID des Anbieters ist transient, bei jeder Anmeldung eine andere, und findet Ihr Konto daher nicht: Seine Administratoren stellen sie auf persistent oder auf die E-Mail-Adresse um.",
  "signin.sso.provider": "Die Antwort des Anbieters stimmt nicht: versuchen Sie es erneut, oder fragen Sie Ihren Administrator.",
  "signin.sso.denied": "Der Anbieter hat die Anmeldung abgelehnt.",
  "signin.sso.go": "Weiter zur Anmeldung",

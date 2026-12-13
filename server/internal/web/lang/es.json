@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Sus grupos en el proveedor no le dan ningún rol aquí: pregunte a su administrador.",
  "signin.sso.exists": "Ya existe una cuenta con este correo: la vincula al SSO su titular, o el propietario del servidor.",
  "signin.sso.notfresh": "El proveedor no le pidió iniciar sesión de nuevo: inténtelo otra vez.",
+ "signin.sso.transient": "El NameID del proveedor es transient, distinto en cada inicio de sesión, así que no encuentra su cuenta: sus administradores deben ponerlo en persistent o en el correo electrónico.",
  "signin.sso.provider": "La respuesta del proveedor no cuadra: inténtelo de nuevo, o pregunte a su administrador.",
  "signin.sso.denied": "El proveedor rechazó el inicio de sesión.",
  "signin.sso.go": "Continuar al inicio de sesión",

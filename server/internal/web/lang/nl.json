@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Uw groepen bij de provider geven u hier geen rol: vraag het uw beheerder.",
  "signin.sso.exists": "Er bestaat al een account met dit e-mailadres: de eigenaar koppelt het aan SSO, of de eigenaar van de server.",
  "signin.sso.notfresh": "De provider liet u niet opnieuw aanmelden: probeer het nog eens.",
+ "signin.sso.transient": "De NameID van de provider is transient, bij elke aanmelding een andere, en vindt uw account dus niet: de beheerders zetten hem op persistent of op het e-mailadres.",
  "signin.sso.provider": "Het antwoord van de provider klopt niet: probeer het opnieuw, of vraag het uw beheerder.",
  "signin.sso.denied": "De provider weigerde de aanmelding.",
  "signin.sso.go": "Verder naar de aanmelding",

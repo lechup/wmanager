@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crewjam/saml"
+
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/notices"
+	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
 )
 
@@ -178,6 +181,97 @@ func TestSSOSAMLPages(t *testing.T) {
 	pasted.Set("metadata_xml", "<html/>")
 	if code, body := owner.post(c, pasted); code != http.StatusBadRequest || !strings.Contains(body, "the metadata isn&#39;t SAML&#39;s") {
 		t.Fatalf("pasted, not SAML's: %d %.3000s", code, body)
+	}
+}
+
+// A SAML sign-in in the browser (v1.3, requirement 20b): the e-mail goes to the provider (a page that goes there, the
+// browser's sign-in under way in a cookie of its own, SameSite=None), the provider's answer posted back from its own
+// site (the cross-origin protection passed by, no CSRF token), a session made: at the password step, the panel's own
+// second factor next, when the provider proved none; full when it did. Without the browser's cookie, refused.
+func TestSSOSAMLSignIn(t *testing.T) {
+	e := setup(t)
+	p := ssotest.NewSAML(t)
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+	const twoFactor = "urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract"
+
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	c := "/c/" + acme + "/sso"
+	owner.get(c)
+	_, body := owner.post(c, url.Values{"kind": {"saml"}, "name": {"IdP"}, "metadata_url": {p.MetadataURL}, "groups_attribute": {"groups"},
+		"saml_context": {twoFactor}, "rule0_group": {"wm-admins"}, "rule0_role": {"admin"}})
+	m := regexp.MustCompile(`https://wm\.example\.com/signin/saml/([0-9a-f-]{36})/metadata`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("saved: %.3000s", body)
+	}
+	owner.post(c+"/domain", url.Values{"domain": {"acme.example"}})
+	owner.get("/admin/sso")
+	if code, body := owner.post("/admin/sso/approve", url.Values{"domain": {"acme.example"}}); code != http.StatusOK {
+		t.Fatalf("approved: %d %.2000s", code, body)
+	}
+	_, md := e.browser().get("/signin/saml/" + m[1] + "/metadata")
+
+	// The connection's own link: the cookie of the sign-in under way SameSite=None (the answer is a cross-site POST)
+	resp, err := e.srv.Client().Get(e.srv.URL + "/signin/sso/" + m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if sc := strings.Join(resp.Header.Values("Set-Cookie"), "\n"); !strings.Contains(sc, SAMLCookie+"=") || !strings.Contains(sc, "SameSite=None") ||
+		!strings.Contains(sc, "Secure") || !strings.Contains(sc, "HttpOnly") || strings.Contains(sc, SSOCookie+"=") {
+		t.Fatalf("the cookie: %s", sc)
+	}
+
+	signIn := func(b *browser, acr string) (string, url.Values) {
+		t.Helper()
+		b.get("/signin")
+		_, body := b.post("/signin", url.Values{"email": {"ann@acme.example"}, "password": {""}})
+		m := regexp.MustCompile(`<a id="go" href="([^"]+)"`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("the sign-in: %.2000s", body)
+		}
+		acs, form := p.Answer(t, html.UnescapeString(m[1]), []byte(md), ssotest.SAMLAnswer{Now: e.clock.now(), Session: saml.Session{
+			NameID: "ann@acme.example", NameIDFormat: string(saml.EmailAddressNameIDFormat), AuthnContextClassRef: acr,
+			CustomAttributes: []saml.Attribute{{Name: "groups", Values: []saml.AttributeValue{{Value: "wm-admins"}}}}}})
+		return strings.TrimPrefix(acs, "https://wm.example.com"), form
+	}
+	cross := []string{"Sec-Fetch-Site", "cross-site", "Origin", p.Server.URL}
+
+	// A password only at the provider: the panel's own second factor next (its TOTP set up first)
+	ann := e.browser()
+	acs, form := signIn(ann, "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport")
+	if acs != sso.SAMLACSPath {
+		t.Fatalf("the ACS: %s", acs)
+	}
+	if code, body := ann.post(acs, form, cross...); code != http.StatusOK || !strings.Contains(body, `href="/signin/totp"`) {
+		t.Fatalf("signed in: %d %.3000s", code, body)
+	}
+	if code, body := ann.get("/signin/totp"); code != http.StatusOK || !secretRe.MatchString(body) {
+		t.Fatalf("the TOTP's setup: %d %.2000s", code, body)
+	}
+	if _, body := ann.get("/c/" + acme); strings.Contains(body, "/c/"+acme+"/sso") {
+		t.Fatal("a full session without the second factor")
+	}
+
+	// Its second factor proven: a full session
+	bob := e.browser()
+	acs, form = signIn(bob, twoFactor)
+	if code, body := bob.post(acs, form, cross...); code != http.StatusOK || !strings.Contains(body, `href="/"`) {
+		t.Fatalf("proven: %d %.3000s", code, body)
+	}
+	if code, body := bob.get("/c/" + acme); code != http.StatusOK || !strings.Contains(body, "Acme") {
+		t.Fatalf("the company: %d %.2000s", code, body)
+	}
+
+	// Another browser's answer (without its cookie): refused
+	eve, other := e.browser(), e.browser()
+	acs, form = signIn(other, twoFactor)
+	if code, body := eve.post(acs, form, cross...); code != http.StatusBadRequest || !strings.Contains(body, "isn&#39;t this browser&#39;s") {
+		t.Fatalf("another browser's: %d %.2000s", code, body)
 	}
 }
 

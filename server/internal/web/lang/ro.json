@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Grupurile dvs. la furnizor nu vă dau niciun rol aici: întrebați administratorul.",
  "signin.sso.exists": "Există deja un cont cu acest e-mail: îl leagă de SSO titularul său, sau proprietarul serverului.",
  "signin.sso.notfresh": "Furnizorul nu v-a cerut să vă autentificați din nou: încercați încă o dată.",
+ "signin.sso.transient": "NameID-ul furnizorului este transient, altul la fiecare autentificare, deci nu vă găsește contul: administratorii lui îl setează pe persistent sau pe adresa de e-mail.",
  "signin.sso.provider": "Răspunsul furnizorului nu se verifică: încercați din nou, sau întrebați administratorul.",
  "signin.sso.denied": "Furnizorul a refuzat autentificarea.",
  "signin.sso.go": "Continuați la autentificare",

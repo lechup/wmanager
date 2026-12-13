@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Vaše skupiny u poskytovatele vám tu nedávají žádnou roli: zeptejte se administrátora.",
  "signin.sso.exists": "Účet s tímto e-mailem už existuje: se SSO ho propojí jeho vlastník, nebo vlastník serveru.",
  "signin.sso.notfresh": "Poskytovatel vás nenechal přihlásit znovu: zkuste to ještě jednou.",
+ "signin.sso.transient": "NameID poskytovatele je typu transient, při každém přihlášení jiné, takže váš účet nenajde: jeho správci ho nastaví na persistent, nebo na e-mail.",
  "signin.sso.provider": "Odpověď poskytovatele nesouhlasí: zkuste to znovu, nebo se zeptejte administrátora.",
  "signin.sso.denied": "Poskytovatel přihlášení odmítl.",
  "signin.sso.go": "Pokračovat k přihlášení",

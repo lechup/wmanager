@@ -1455,6 +1455,7 @@
  "signin.sso.norole": "Your provider's groups give you no role here: ask your administrator.",
  "signin.sso.exists": "An account of this e-mail exists already: its owner links it to SSO, or the server's owner does.",
  "signin.sso.notfresh": "The provider didn't ask you to sign in again: try once more.",
+ "signin.sso.transient": "The provider's NameID is transient, a new one each sign-in, so it can't find your account: its administrators set it to persistent, or to the e-mail.",
  "signin.sso.provider": "The provider's answer didn't check: try again, or ask your administrator.",
  "signin.sso.denied": "The provider refused the sign-in.",
  "signin.sso.go": "Continue to the sign-in",

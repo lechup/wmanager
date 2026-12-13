@@ -178,6 +178,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /signin/sso/callback", s.ssoCallback)
 	mux.HandleFunc("GET /signin/sso/{connection}", s.ssoLink)
 	mux.HandleFunc("GET /signin/saml/{connection}/metadata", s.samlMetadata)
+	mux.HandleFunc("POST "+sso.SAMLACSPath, s.samlACS)
 	mux.HandleFunc("GET /signin/code", s.passwordStep(s.codePage))
 	mux.HandleFunc("POST /signin/code", s.passwordStep(s.code))
 	mux.HandleFunc("GET /signin/totp", s.passwordStep(s.totpPage))
@@ -351,6 +352,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/unlock", s.owner(s.unlock))
 
 	cop := http.NewCrossOriginProtection()
+	// A SAML provider posts its answer from its own site: checked by its signature and the browser's sign-in under way
+	// instead (v1.3, requirement 20b)
+	cop.AddInsecureBypassPattern("POST " + sso.SAMLACSPath)
 	top := http.NewServeMux()
 	top.Handle("/", cop.Handler(limitBody(mux)))
 	api := &signapi.API{Store: s.Store, Auth: s.Auth, Log: s.Log, ClientAddr: s.clientAddr,
@@ -413,6 +417,9 @@ func limitBody(next http.Handler) http.Handler {
 			// A CSV file of records or employees (v1.3), and its form: one too large is read and said to be, rather than
 			// refused before its form's token is read
 			limit = 16 << 20
+		} else if r.Method == http.MethodPost && r.URL.Path == sso.SAMLACSPath {
+			// A SAML provider's answer: base64 of sso.SAMLResponseMax, %-escaped
+			limit = 3*sso.SAMLResponseMax + 64<<10
 		} else if r.Method == http.MethodPost && (r.URL.Path == "/admin/sso" || (strings.HasPrefix(r.URL.Path, "/c/") && strings.HasSuffix(r.URL.Path, "/sso"))) {
 			// An SSO connection's form: a SAML provider's metadata pasted, 1 MB at most, %-escaped (v1.3, requirement 20b)
 			limit = 3*sso.MaxMetadata + 64<<10
