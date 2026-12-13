@@ -513,7 +513,8 @@ the receivers.
 
 ## SSO for the panel
 
-v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)): the connections and the sign-in through them
+v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel); step by step, with diagrams, in
+[Signing in to the panel](signin.md)): the connections and the sign-in through them
 (20a), the passkeys checked in a session from SSO, SSO required and ending sessions (linking an account comes
 next). A company's
 administrators set its connection on its page "SSO", the server's owner

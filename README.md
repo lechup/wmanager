@@ -64,6 +64,8 @@ and takes each new state, job and action as soon as the server has it; its logs 
 - [Groups](docs/groups.md): what a group's files do: packages, scripts, jobs, sign-in, startup and event scripts, the
   library
 - [wmanager-server](docs/server.md): running it, its settings, the releases it keeps, the audit log, backups
+- [Signing in to the panel](docs/signin.md): passwords, second factors, passkeys, SSO and sessions, step by step,
+  with UML diagrams
 - [wmanager-sign](docs/sign.md): connecting, signing keys, the admin lists, signing states and jobs, versions
 - [The company's state](docs/state.md) and [Signed statements](docs/statements.md): what computers have, and its
   format
