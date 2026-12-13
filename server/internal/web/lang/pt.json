@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Permitir ligar a %[1]s",
  "admin.ssoallowed": "ligação ao SSO permitida até %[1]s",
+ "admin.ssowithdraw": "Retirar o consentimento",
  "admin.ssonone": "Nenhuma ligação SSO inicia sessão com o e-mail desta conta.",
  "admin.member": "Adicionar a uma empresa",
  "admin.name": "Nome",
@@ -1511,6 +1512,7 @@
  "account.sso": "Início de sessão por SSO",
  "account.ssotext": "O domínio do seu e-mail inicia sessão por %[1]s. Ligada a ela, esta conta inicia sessão só através do fornecedor: a palavra-passe, o TOTP e os códigos de recuperação são removidos e as sessões terminadas. As suas chaves de acesso ficam.",
  "account.ssolink": "Ligar a %[1]s",
+ "account.ssostale": "Para sua segurança, inicie sessão novamente antes de ligar esta conta ao SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s por %[3]s",
  "notice.change.body": "%[3]s fez uma alteração de que os administradores são avisados: %[2]s. O registo de auditoria da empresa tem os detalhes. Se não estava combinado, termine as sessões dessa conta e verifique o registo de auditoria."
 }

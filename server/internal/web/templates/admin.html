@@ -29,6 +29,9 @@
       {{if .LinkVia}}<form method="post" action="/admin/sso/link-allow" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
       <button type="submit">{{t "admin.ssoallow" .LinkVia}}</button></form>{{end}}
+      {{if .LinkAllowed}}<form method="post" action="/admin/sso/link-withdraw" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
+      <button type="submit">{{t "admin.ssowithdraw"}}</button></form>{{end}}
       {{if .Pending}}<form method="post" action="/admin/link" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="account" value="{{.ID}}">
       <button type="submit">{{t "admin.newlink"}}</button></form>{{end}}</td>

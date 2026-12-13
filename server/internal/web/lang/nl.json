@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Koppelen aan %[1]s toestaan",
  "admin.ssoallowed": "koppelen aan SSO toegestaan tot %[1]s",
+ "admin.ssowithdraw": "Toestemming intrekken",
  "admin.ssonone": "Geen SSO-verbinding meldt het e-mailadres van dit account aan.",
  "admin.member": "Aan een bedrijf toevoegen",
  "admin.name": "Naam",
@@ -1511,6 +1512,7 @@
  "account.sso": "Aanmelden via SSO",
  "account.ssotext": "Het domein van uw e-mailadres meldt aan via %[1]s. Daaraan gekoppeld meldt dit account zich alleen nog via de provider aan: het wachtwoord, de TOTP en de herstelcodes worden verwijderd en de sessies beëindigd. Uw passkeys blijven.",
  "account.ssolink": "Koppelen aan %[1]s",
+ "account.ssostale": "Meld u voor uw veiligheid opnieuw aan voordat u dit account aan SSO koppelt.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s door %[3]s",
  "notice.change.body": "%[3]s heeft een wijziging gemaakt waarover de beheerders worden ingelicht: %[2]s. Het auditlogboek van het bedrijf heeft de details. Was dat niet afgesproken, beëindig dan de sessies van het account en controleer het auditlogboek."
 }

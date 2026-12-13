@@ -70,16 +70,29 @@ func ssoSignInError(err error) (int, string) {
 func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request, email, connectionID string, fresh bool) {
 	s.ssoGo(w, r, func(redirect string) (sso.Started, error) {
 		return sso.Start(r.Context(), s.Store, s.targetClient(), email, connectionID, redirect, fresh, s.Auth.Now())
+	}, func(status int, key string) {
+		s.render(w, r, status, "signin", nil, Page{Error: key})
 	})
 }
 
 // ssoLinkAccount links the account signed in (a password and the second factor) to the SSO connection of its
-// e-mail's domain (v1.3, requirement 20a): a sign-in through it, the provider's e-mail the account's; from then on
-// only through the provider.
+// e-mail's domain (v1.3, requirement 20a): a sign-in through it, made afresh, the provider's e-mail the account's; from
+// then on only through the provider. Its second factor given within auth.FreshFor, as for a passkey: a session stolen
+// later would link the account and set up its new TOTP. Refused, the account's page says why.
 func (s *Server) ssoLinkAccount(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	refuse := func(status int, key string) {
+		s.accountPage(w, r, ses, AccountPage{LinkError: key}, status)
+	}
+	if err := s.Auth.Fresh(r.Context(), token(r)); errors.Is(err, auth.ErrStale) {
+		refuse(http.StatusForbidden, "account.ssostale")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	s.ssoGo(w, r, func(redirect string) (sso.Started, error) {
 		return sso.StartLink(r.Context(), s.Store, s.targetClient(), ses.AccountID, redirect, s.Auth.Now())
-	})
+	}, refuse)
 }
 
 // ssoLinkAllow is the server owner's consent to link an account to SSO at its next sign-in through the connection of
@@ -91,6 +104,8 @@ func (s *Server) ssoLinkAllow(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.fail(w, r, http.StatusBadRequest, "signin.sso.linkaccount")
 	case errors.Is(err, sso.ErrNoDomain):
 		s.fail(w, r, http.StatusBadRequest, "admin.ssonone")
+	case errors.Is(err, sso.ErrLinkOther):
+		s.fail(w, r, http.StatusBadRequest, "signin.sso.linkother")
 	case err != nil:
 		s.internal(w, r, err)
 	default:
@@ -98,16 +113,26 @@ func (s *Server) ssoLinkAllow(w http.ResponseWriter, r *http.Request, ses auth.S
 	}
 }
 
-// ssoGo starts a sign-in (or a link) and sends the browser to the provider, its state bound to the browser.
-func (s *Server) ssoGo(w http.ResponseWriter, r *http.Request, begin func(redirect string) (sso.Started, error)) {
+// ssoLinkWithdraw takes the server owner's consent to link an account back.
+func (s *Server) ssoLinkWithdraw(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	if err := sso.Withdraw(r.Context(), s.Store, ses.AccountID, r.PostFormValue("account")); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
+// ssoGo starts a sign-in (or a link) and sends the browser to the provider, its state bound to the browser; refused,
+// refuse says why.
+func (s *Server) ssoGo(w http.ResponseWriter, r *http.Request, begin func(redirect string) (sso.Started, error), refuse func(status int, key string)) {
 	if err := s.Auth.Allow(s.clientAddr(r)); err != nil {
 		status, key := authError(err)
-		s.render(w, r, status, "signin", nil, Page{Error: key})
+		refuse(status, key)
 		return
 	}
 	redirect := s.ssoRedirect()
 	if redirect == "" {
-		s.render(w, r, http.StatusServiceUnavailable, "signin", nil, Page{Error: "sso.nopublicurl"})
+		refuse(http.StatusServiceUnavailable, "sso.nopublicurl")
 		return
 	}
 	st, err := begin(redirect)
@@ -120,7 +145,7 @@ func (s *Server) ssoGo(w http.ResponseWriter, r *http.Request, begin func(redire
 			s.internal(w, r, err)
 			return
 		}
-		s.render(w, r, status, "signin", nil, Page{Error: key})
+		refuse(status, key)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: SSOCookie, Value: st.State, Path: "/", MaxAge: int(sso.FlowLife.Seconds()), Secure: true,

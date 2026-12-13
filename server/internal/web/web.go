@@ -205,6 +205,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/sessions/end", s.owner(s.endAccountSessions))
 	mux.HandleFunc("POST /account/sso/link", s.full(s.ssoLinkAccount))
 	mux.HandleFunc("POST /admin/sso/link-allow", s.owner(s.ssoLinkAllow))
+	mux.HandleFunc("POST /admin/sso/link-withdraw", s.owner(s.ssoLinkWithdraw))
 	mux.HandleFunc("POST /admin/passkeys/withdraw", s.owner(s.withdraw))
 	mux.HandleFunc("POST /account/passkey/remove", s.full(s.passkeyRemove))
 	mux.HandleFunc("POST /account/sign-code", s.full(s.signCode))
@@ -1503,13 +1504,15 @@ type AccountPage struct {
 	SignExpires time.Time
 	SignStale   bool   // a code needs the second factor given within auth.FreshFor
 	LinkVia     string // the SSO connection (its name) the account may be linked to (v1.3, requirement 20a)
+	LinkError   string // why a link was refused (a message's key)
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	s.accountPage(w, r, ses, AccountPage{})
 }
 
-func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, ses auth.Session, data AccountPage) {
+// accountPage shows the account's page, with the status given (200 if none).
+func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, ses auth.Session, data AccountPage, status ...int) {
 	keys, err := s.Auth.Passkeys(r.Context(), token(r))
 	if err != nil {
 		s.internal(w, r, err)
@@ -1521,7 +1524,11 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.internal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "account", &ses, Page{Data: data})
+	code := http.StatusOK
+	if len(status) > 0 {
+		code = status[0]
+	}
+	s.render(w, r, code, "account", &ses, Page{Data: data})
 }
 
 // signCode shows a code for wmanager-sign once, in this response.

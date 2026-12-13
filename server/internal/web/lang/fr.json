@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Autoriser la liaison à %[1]s",
  "admin.ssoallowed": "liaison au SSO autorisée jusqu'au %[1]s",
+ "admin.ssowithdraw": "Retirer le consentement",
  "admin.ssonone": "Aucune connexion SSO ne connecte l'e-mail de ce compte.",
  "admin.member": "Ajouter à une entreprise",
  "admin.name": "Nom",
@@ -1511,6 +1512,7 @@
  "account.sso": "Connexion par SSO",
  "account.ssotext": "Le domaine de votre e-mail se connecte par %[1]s. Lié à elle, ce compte ne se connecte plus que par le fournisseur : son mot de passe, son TOTP et ses codes de récupération sont supprimés et ses sessions terminées. Vos clés d'accès restent.",
  "account.ssolink": "Lier à %[1]s",
+ "account.ssostale": "Pour votre sécurité, reconnectez-vous avant de lier ce compte au SSO.",
  "notice.change.subject": "wmanager · %[1]s : %[2]s par %[3]s",
  "notice.change.body": "%[3]s a fait un changement dont les administrateurs sont avertis : %[2]s. Le journal d'audit de l'entreprise en a le détail. Si ce n'était pas convenu, mettez fin aux sessions de ce compte et vérifiez le journal d'audit."
 }

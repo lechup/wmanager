@@ -165,6 +165,15 @@ func checkPasskeyName(n string) error {
 	return nil
 }
 
+// Fresh says whether a session is full with its second factor given within FreshFor (ErrStale when not): for what a
+// session stolen later mustn't do, as linking the account to SSO (v1.3, requirement 20a).
+func (s *Service) Fresh(ctx context.Context, token string) error {
+	return s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := s.freshSession(ctx, tx, token)
+		return err
+	})
+}
+
 // freshSession loads a full session whose second factor was given within FreshFor.
 func (s *Service) freshSession(ctx context.Context, tx pgx.Tx, token string) (*sessionRow, error) {
 	r, err := s.loadSession(ctx, tx, token)

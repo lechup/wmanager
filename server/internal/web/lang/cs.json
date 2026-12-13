@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Povolit propojení s %[1]s",
  "admin.ssoallowed": "propojení se SSO povoleno do %[1]s",
+ "admin.ssowithdraw": "Odvolat souhlas",
  "admin.ssonone": "E-mail tohoto účtu nepřihlašuje žádné připojení SSO.",
  "admin.member": "Přidat do firmy",
  "admin.name": "Jméno",
@@ -1511,6 +1512,7 @@
  "account.sso": "Přihlášení přes SSO",
  "account.ssotext": "Doména vašeho e-mailu se přihlašuje přes %[1]s. Po propojení se tento účet přihlašuje jen přes poskytovatele: jeho heslo, TOTP a záchranné kódy se odstraní a jeho relace skončí. Vaše přístupové klíče zůstanou.",
  "account.ssolink": "Propojit s %[1]s",
+ "account.ssostale": "Pro vaši bezpečnost se před propojením tohoto účtu se SSO přihlaste znovu.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s, %[3]s",
  "notice.change.body": "%[3]s provedl(a) změnu, o které se administrátoři dozvídají: %[2]s. Podrobnosti jsou v auditním záznamu firmy. Pokud to nebylo domluveno, ukončete relace účtu a zkontrolujte auditní záznam."
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
@@ -94,6 +95,23 @@ func loadConn(ctx context.Context, tx pgx.Tx, where string, arg any) (*conn, err
 		c.company = *company
 	}
 	return &c, json.Unmarshal(mapping, &c.rules)
+}
+
+// foldEmail is a provider's e-mail in lower case, as the panel keeps e-mails; false when a character other than ASCII
+// folds into ASCII (the Kelvin sign into "k"): another e-mail would pass for an account's.
+func foldEmail(e string) (string, bool) {
+	ok := true
+	out := strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf {
+			return unicode.ToLower(r)
+		}
+		l := unicode.ToLower(r)
+		if l < utf8.RuneSelf {
+			ok = false
+		}
+		return l
+	}, e)
+	return out, ok
 }
 
 // emailDomain is an e-mail's domain, in lower case ("" for none).
@@ -344,8 +362,8 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 	if fresh && (cl.AuthTime == 0 || authTime.Before(started.Add(-FreshSkew))) {
 		return Result{}, ErrNotFresh
 	}
-	email := strings.ToLower(strings.TrimSpace(cl.Email))
-	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 || a.Name != "" ||
+	email, folded := foldEmail(strings.TrimSpace(cl.Email))
+	if a, err := mail.ParseAddress(email); !folded || err != nil || a.Address != email || len(email) > 254 || a.Name != "" ||
 		(cl.EmailVerified != nil && !*cl.EmailVerified) || len(cl.Subject) == 0 || len(cl.Subject) > 255 {
 		return Result{}, ErrEmail
 	}
@@ -366,6 +384,21 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 	res := Result{ConnectionID: c.id, AuthTime: authTime}
 	var refusal error
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// A sign-in that may link an account (its own link, or the owner's consent for the e-mail's account) takes the
+		// SSO coverage's lock before the connection's and the account's, as a connection's change and SSO required's
+		// accounts take it: one order, no deadlock
+		mayLink := linkAccount != nil
+		if !mayLink {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_link_consents k JOIN accounts a ON a.id = k.account_id
+			                                           WHERE a.email = $1 AND k.connection_id = $2)`, email, c.id).Scan(&mayLink); err != nil {
+				return err
+			}
+		}
+		if mayLink {
+			if err := coverageLock(ctx, tx); err != nil {
+				return err
+			}
+		}
 		// The connection again, locked: one sign-in's roles at a time, its issuer, mapping and second factor's values
 		// as they are now (not as read before the provider's round trips)
 		cur, err := loadConn(ctx, tx, `WHERE id = $1 FOR UPDATE`, c.id)
@@ -408,21 +441,35 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		                        WHERE i.connection_id = $1 AND i.issuer = $2 AND i.subject = $3`, c.id, c.issuer, cl.Subject).Scan(&accountID, &disabled)
 		made, relinked := false, false
 		linked := "" // who linked the account by this sign-in: the account itself ("account"), or the owner's consent ("owner")
+		var linkDetail map[string]any
 		switch {
 		case err == nil && linkAccount != nil:
 			// A link, by a provider's account that is another account's already (or this one's, linked since)
-			refusal = ErrLinkTaken
-			return nil
+			return refused(ErrLinkTaken, map[string]any{"account": *linkAccount, "taken_by": accountID})
 		case errors.Is(err, pgx.ErrNoRows):
 			var existing string
 			var isSSO bool
 			var conn *string
 			err := tx.QueryRow(ctx, `SELECT id, sso, sso_connection::text, disabled FROM accounts WHERE email = $1 FOR UPDATE`, email).
 				Scan(&existing, &isSSO, &conn, &disabled)
-			var consent bool
-			if err == nil && !isSSO && linkAccount == nil {
-				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_link_consents WHERE account_id = $1 AND connection_id = $2 AND expires_at > $3)`,
-					existing, c.id, now).Scan(&consent); err != nil {
+			// The owner's consent: for this connection, its provider the same as then (an issuer changed since is another
+			// provider), not past its time, its owner still the server's; for an account not disabled
+			var consent *struct {
+				by string
+				at time.Time
+			}
+			if err == nil && !isSSO && !disabled && linkAccount == nil {
+				var by string
+				var at time.Time
+				err := tx.QueryRow(ctx, `SELECT k.given_by::text, k.given_at FROM sso_link_consents k JOIN accounts o ON o.id = k.given_by
+				                         WHERE k.account_id = $1 AND k.connection_id = $2 AND k.issuer = $3 AND k.expires_at > $4
+				                           AND o.is_owner AND NOT o.disabled`, existing, c.id, c.issuer, now).Scan(&by, &at)
+				if err == nil {
+					consent = &struct {
+						by string
+						at time.Time
+					}{by, at}
+				} else if !errors.Is(err, pgx.ErrNoRows) {
 					return err
 				}
 			}
@@ -431,13 +478,14 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 					return err
 				}
-				refusal = ErrLinkEmail // the provider's e-mail isn't the account's
-				return nil
-			case linkAccount != nil || consent:
+				// The provider's e-mail isn't the account's
+				return refused(ErrLinkEmail, map[string]any{"account": *linkAccount})
+			case linkAccount != nil || consent != nil:
 				// The account itself, signed in, links it; or the owner consented
 				accountID, linked = existing, "account"
-				if consent {
+				if consent != nil {
 					linked = "owner"
+					linkDetail = map[string]any{"allowed_by": consent.by, "allowed_at": consent.at.UTC()}
 				}
 				if err := link(ctx, tx, c, accountID, cl.Subject, now); err != nil {
 					return err
@@ -517,6 +565,9 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 		if res.Linked {
 			// In the server's audit log and each company the account is a member of (how it signs in changed)
 			ld := map[string]any{"connection": c.name, "connection_id": c.id, "subject": cl.Subject, "email": email, "by": linked}
+			for k, v := range linkDetail {
+				ld[k] = v
+			}
 			if _, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sso.link", ld); err != nil {
 				return err
 			}

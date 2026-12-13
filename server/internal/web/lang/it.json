@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Consenti il collegamento a %[1]s",
  "admin.ssoallowed": "collegamento all'SSO consentito fino al %[1]s",
+ "admin.ssowithdraw": "Ritira il consenso",
  "admin.ssonone": "Nessuna connessione SSO fa accedere l'e-mail di questo account.",
  "admin.member": "Aggiungi a un'azienda",
  "admin.name": "Nome",
@@ -1511,6 +1512,7 @@
  "account.sso": "Accesso tramite SSO",
  "account.ssotext": "Il dominio della tua e-mail accede tramite %[1]s. Collegato a essa, questo account accede solo tramite il fornitore: la password, il TOTP e i codici di recupero vengono rimossi e le sessioni terminate. Le tue passkey restano.",
  "account.ssolink": "Collega a %[1]s",
+ "account.ssostale": "Per la tua sicurezza, accedi di nuovo prima di collegare questo account all'SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s da %[3]s",
  "notice.change.body": "%[3]s ha fatto una modifica di cui gli amministratori vengono avvisati: %[2]s. Il registro di audit dell'azienda ne ha i dettagli. Se non era concordato, termina le sessioni dell'account e controlla il registro di audit."
 }

@@ -15,7 +15,7 @@ import (
 // Linking an account of the panel's own (a password and a second factor, e.g. from an invitation) to SSO (v1.3,
 // requirement 20a; docs/v1.3.md "20 SSO for the panel"): the account itself, signed in, signs in once through the
 // connection of its e-mail's domain (StartLink); or the server's owner consents to link it at its next sign-in through
-// that connection, for ConsentLife (Allow). Linked, it signs in only through the provider: its password, TOTP,
+// that connection, for ConsentLife (Allow; Withdraw takes it back). Linked, it signs in only through the provider: its password, TOTP,
 // recovery codes and setup links go, and its sessions and wmanager-sign tokens end. Its passkeys stay (the checks of
 // an SSO session's), its memberships too (set by hand: the mapping leaves them as they are). Neither the server's
 // owner (a password and a second factor always open the server) nor an account a company keeps for a provider that
@@ -41,19 +41,29 @@ const linkableSQL = `SELECT a.email FROM accounts a
 	WHERE a.id::text = $1 AND NOT a.is_owner AND NOT a.sso AND NOT a.disabled
 	  AND NOT EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.account_id = a.id)`
 
-// connOfEmail selects the connection whose approved domain the e-mail ($1) is in.
-const connOfEmail = `SELECT c.id, c.name FROM sso_domains d JOIN sso_connections c ON c.id = d.connection_id
+// connOfEmail selects the connection whose approved domain the e-mail ($1) is in, and whether the account ($2) is a
+// member of a company other than the connection's (a company's connection's account is that company's only).
+const connOfEmail = `SELECT c.id, c.name, c.issuer,
+	       c.company_id IS NOT NULL AND EXISTS (SELECT 1 FROM memberships m WHERE m.account_id::text = $2 AND m.company_id <> c.company_id)
+	FROM sso_domains d JOIN sso_connections c ON c.id = d.connection_id
 	WHERE d.domain = $1 AND d.approved_at IS NOT NULL`
 
 // Linkable is the connection an account may be linked to (its e-mail's domain's), by id and name; "" when none, or
-// when the account isn't one to link.
+// when the account isn't one to link (nor to that connection: a member of another company).
 func Linkable(ctx context.Context, s *store.Store, accountID string) (id, name string, err error) {
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		var email string
+		var email, issuer string
+		var other bool
 		if err := tx.QueryRow(ctx, linkableSQL, accountID).Scan(&email); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, connOfEmail, emailDomain(email)).Scan(&id, &name)
+		if err := tx.QueryRow(ctx, connOfEmail, emailDomain(email), accountID).Scan(&id, &name, &issuer, &other); err != nil {
+			return err
+		}
+		if other {
+			id, name = "", ""
+		}
+		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil
@@ -61,9 +71,10 @@ func Linkable(ctx context.Context, s *store.Store, accountID string) (id, name s
 	return id, name, err
 }
 
-// StartLink starts a link by the account itself: a sign-in through the connection of its e-mail's domain, whose
-// Finish links it when the provider's e-mail is the account's. ErrLinkAccount for an account not to link; ErrNoDomain
-// when no connection signs its e-mail in.
+// StartLink starts a link by the account itself: a sign-in through the connection of its e-mail's domain, made afresh
+// at the provider (a provider's session left in the browser links nothing), whose Finish links it when the provider's
+// e-mail is the account's. ErrLinkAccount for an account not to link; ErrNoDomain when no connection signs its e-mail
+// in. The caller checks the panel's own second factor is fresh (auth.Service.Fresh).
 func StartLink(ctx context.Context, s *store.Store, client *http.Client, accountID, redirect string, now time.Time) (Started, error) {
 	var email string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -75,7 +86,7 @@ func StartLink(ctx context.Context, s *store.Store, client *http.Client, account
 	if err != nil {
 		return Started{}, err
 	}
-	return start(ctx, s, client, email, "", redirect, false, accountID, now)
+	return start(ctx, s, client, email, "", redirect, true, accountID, now)
 }
 
 // Allow is the server owner's consent to link an account at its next sign-in through the connection of its e-mail's
@@ -92,22 +103,27 @@ func Allow(ctx context.Context, s *store.Store, byID, accountID string, now time
 		if !owner {
 			return ErrNotOwner
 		}
-		var email, connID, connName string
+		var email, connID, connName, issuer string
+		var other bool
 		if err := tx.QueryRow(ctx, linkableSQL+` FOR UPDATE`, accountID).Scan(&email); errors.Is(err, pgx.ErrNoRows) {
 			return ErrLinkAccount
 		} else if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, connOfEmail, emailDomain(email)).Scan(&connID, &connName); errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, connOfEmail, emailDomain(email), accountID).Scan(&connID, &connName, &issuer, &other); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoDomain
 		} else if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO sso_link_consents (account_id, connection_id, given_by, given_at, expires_at)
-		                           VALUES ($1, $2, $3, $4, $5)
-		                           ON CONFLICT (account_id) DO UPDATE SET connection_id = EXCLUDED.connection_id, given_by = EXCLUDED.given_by,
-		                                                                  given_at = EXCLUDED.given_at, expires_at = EXCLUDED.expires_at`,
-			accountID, connID, byID, now, until); err != nil {
+		if other {
+			return ErrLinkOther
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sso_link_consents (account_id, connection_id, issuer, given_by, given_at, expires_at)
+		                           VALUES ($1, $2, $3, $4, $5, $6)
+		                           ON CONFLICT (account_id) DO UPDATE SET connection_id = EXCLUDED.connection_id, issuer = EXCLUDED.issuer,
+		                                                                  given_by = EXCLUDED.given_by, given_at = EXCLUDED.given_at,
+		                                                                  expires_at = EXCLUDED.expires_at`,
+			accountID, connID, issuer, byID, now, until); err != nil {
 			return err
 		}
 		_, err := audit.Append(ctx, tx, audit.ServerChain, "", "account:"+byID, "sso.link.allow",
@@ -115,6 +131,33 @@ func Allow(ctx context.Context, s *store.Store, byID, accountID string, now time
 		return err
 	})
 	return until, err
+}
+
+// Withdraw takes the server owner's consent to link an account back (one given by mistake: until it's used or past
+// its time, any provider's account of that e-mail takes the account). In the server's audit log (sso.link.withdraw)
+// when there was one.
+func Withdraw(ctx context.Context, s *store.Store, byID, accountID string) error {
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var owner bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE id::text = $1 AND is_owner AND NOT disabled)`,
+			byID).Scan(&owner); err != nil {
+			return err
+		}
+		if !owner {
+			return ErrNotOwner
+		}
+		var email string
+		err := tx.QueryRow(ctx, `DELETE FROM sso_link_consents k USING accounts a WHERE k.account_id::text = $1 AND a.id = k.account_id
+		                         RETURNING a.email`, accountID).Scan(&email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.ServerChain, "", "account:"+byID, "sso.link.withdraw", map[string]any{"account": accountID, "email": email})
+		return err
+	})
 }
 
 // link links an account of the panel's own (locked by the caller) to a connection, the provider's subject its

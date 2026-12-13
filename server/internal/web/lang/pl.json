@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Pozwól połączyć z %[1]s",
  "admin.ssoallowed": "połączenie z SSO dozwolone do %[1]s",
+ "admin.ssowithdraw": "Wycofaj zgodę",
  "admin.ssonone": "Żadne połączenie SSO nie loguje e-maila tego konta.",
  "admin.member": "Dodaj do firmy",
  "admin.name": "Nazwa",
@@ -1511,6 +1512,7 @@
  "account.sso": "Logowanie przez SSO",
  "account.ssotext": "Domena Twojego e-maila loguje się przez %[1]s. Po połączeniu to konto loguje się tylko przez dostawcę: jego hasło, TOTP i kody odzyskiwania zostaną usunięte, a sesje zakończone. Twoje passkeye zostają.",
  "account.ssolink": "Połącz z %[1]s",
+ "account.ssostale": "Dla bezpieczeństwa zaloguj się ponownie, zanim połączysz to konto z SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s, %[3]s",
  "notice.change.body": "%[3]s wprowadził(a) zmianę, o której są powiadamiani administratorzy: %[2]s. Szczegóły są w dzienniku audytu firmy. Jeśli to nie było uzgodnione, zakończ sesje tego konta i sprawdź dziennik audytu."
 }

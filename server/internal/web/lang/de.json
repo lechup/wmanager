@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Verknüpfung mit %[1]s erlauben",
  "admin.ssoallowed": "Verknüpfung mit SSO erlaubt bis %[1]s",
+ "admin.ssowithdraw": "Zustimmung zurückziehen",
  "admin.ssonone": "Keine SSO-Verbindung meldet die E-Mail dieses Kontos an.",
  "admin.member": "Zu einer Firma hinzufügen",
  "admin.name": "Name",
@@ -1511,6 +1512,7 @@
  "account.sso": "Anmeldung über SSO",
  "account.ssotext": "Die Domain Ihrer E-Mail meldet sich über %[1]s an. Damit verknüpft, meldet sich dieses Konto nur noch über den Anbieter an: sein Passwort, TOTP und seine Wiederherstellungscodes werden entfernt und seine Sitzungen beendet. Ihre Passkeys bleiben.",
  "account.ssolink": "Mit %[1]s verknüpfen",
+ "account.ssostale": "Melden Sie sich zu Ihrer Sicherheit erneut an, bevor Sie dieses Konto mit SSO verknüpfen.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s von %[3]s",
  "notice.change.body": "%[3]s hat eine Änderung vorgenommen, über die die Administratoren informiert werden: %[2]s. Das Audit-Protokoll der Firma hat die Einzelheiten. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos und prüfen Sie das Audit-Protokoll."
 }

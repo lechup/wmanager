@@ -31,6 +31,7 @@
  "admin.ssoaccount": "SSO",
  "admin.ssoallow": "Allow linking to %[1]s",
  "admin.ssoallowed": "linking to SSO allowed until %[1]s",
+ "admin.ssowithdraw": "Withdraw the consent",
  "admin.ssonone": "No SSO connection signs this account's e-mail in.",
  "admin.member": "Add to a company",
  "admin.name": "Name",
@@ -1511,6 +1512,7 @@
  "account.sso": "Sign-in through SSO",
  "account.ssotext": "Your e-mail's domain signs in through %[1]s. Linked to it, this account signs in only through the provider: its password, TOTP and recovery codes are removed and its sessions end. Your passkeys stay.",
  "account.ssolink": "Link to %[1]s",
+ "account.ssostale": "For your safety, sign in again before linking this account to SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s by %[3]s",
  "notice.change.body": "%[3]s made a change the administrators are told of: %[2]s. The company's audit log has its details. If it wasn't arranged, end their sessions and check the audit log."
 }

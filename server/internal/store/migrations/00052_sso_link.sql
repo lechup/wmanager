@@ -10,6 +10,7 @@ ALTER TABLE sso_flows ADD COLUMN link_account uuid REFERENCES accounts ON DELETE
 CREATE TABLE sso_link_consents (
     account_id    uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
     connection_id uuid NOT NULL REFERENCES sso_connections ON DELETE CASCADE,
+    issuer        text NOT NULL, -- the connection's then: another provider since takes no account by it
     given_by      uuid REFERENCES accounts ON DELETE SET NULL,
     given_at      timestamptz NOT NULL,
     expires_at    timestamptz NOT NULL

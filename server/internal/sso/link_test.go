@@ -3,6 +3,7 @@ package sso_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/sso"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
@@ -38,14 +40,14 @@ func (e *env) count(sql string, args ...any) int {
 	return n
 }
 
-// an account of the panel's own: a password, TOTP, a recovery code, a setup link and a session; a member of these
-// companies, set by hand.
+// an account of the panel's own: a password, TOTP (two wrong codes, a lockout), a recovery code, a setup link, a
+// session, a wmanager-sign code and token; a member of these companies, set by hand.
 func (e *env) local(email string, companies ...string) string {
 	e.t.Helper()
 	var id string
 	if err := e.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
 		ctx := context.Background()
-		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash, totp_secret) VALUES ($1, 'x', '\x01') RETURNING id`, email).
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash, totp_secret, failed_codes, lockouts) VALUES ($1, 'x', '\x01', 2, 1) RETURNING id`, email).
 			Scan(&id); err != nil {
 			return err
 		}
@@ -57,6 +59,12 @@ func (e *env) local(email string, companies ...string) string {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at)
 		                           VALUES (gen_random_uuid()::text::bytea, $1, 'full', now(), now(), now() + interval '1 hour')`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sign_codes (code_hash, account_id, expires_at) VALUES (gen_random_uuid()::text::bytea, $1, now() + interval '5 minutes')`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sign_tokens (token_hash, account_id, created_at, expires_at) VALUES (gen_random_uuid()::text::bytea, $1, now(), now() + interval '1 day')`, id); err != nil {
 			return err
 		}
 		for _, c := range companies {
@@ -113,6 +121,13 @@ func TestLink(t *testing.T) {
 	if _, err := linkIn(t, e, p, dora, map[string]any{"sub": "s-dora", "email": "dorota@acme.example", "groups": []string{}}, now); !errors.Is(err, sso.ErrLinkEmail) {
 		t.Fatalf("another e-mail: %v", err)
 	}
+	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.HasPrefix(es[len(es)-1], "sso.refused") {
+		t.Fatalf("the refusal not in the audit log: %s", es[len(es)-1])
+	}
+	// The link made afresh at the provider
+	if p.LastAuth.Get("prompt") != "login" || p.LastAuth.Get("max_age") != "0" {
+		t.Fatalf("a link not made afresh: %v", p.LastAuth)
+	}
 	gus, err := signIn(t, e, p, "gus@acme.example", "", map[string]any{"sub": "s-gus", "email": "gus@acme.example", "groups": []string{"wm-admins"}}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +150,12 @@ func TestLink(t *testing.T) {
 	}
 	// A member of another company too: not of Acme's connection
 	erin := e.local("erin@acme.example", e.acme, e.other)
+	if l, _, err := sso.Linkable(ctx, e.s, erin); err != nil || l != "" {
+		t.Fatalf("a member of another company offered a link: %q %v", l, err)
+	}
+	if _, err := sso.Allow(ctx, e.s, e.owner, erin, now); !errors.Is(err, sso.ErrLinkOther) {
+		t.Fatalf("a consent for a member of another company: %v", err)
+	}
 	if _, err := linkIn(t, e, p, erin, map[string]any{"sub": "s-erin", "email": "erin@acme.example", "groups": []string{}}, now); !errors.Is(err, sso.ErrLinkOther) {
 		t.Fatalf("a member of another company: %v", err)
 	}
@@ -151,11 +172,11 @@ func TestLink(t *testing.T) {
 	if err != nil || res.AccountID != dora || !res.Linked || !res.Proven {
 		t.Fatalf("linked: %+v %v", res, err)
 	}
-	if n := e.count(`SELECT count(*) FROM accounts WHERE id = $1 AND sso AND sso_connection IS NOT NULL AND password_hash IS NULL AND totp_secret IS NULL`,
-		dora); n != 1 {
+	if n := e.count(`SELECT count(*) FROM accounts WHERE id = $1 AND sso AND sso_connection IS NOT NULL AND password_hash IS NULL AND totp_secret IS NULL
+	                 AND failed_codes = 0 AND lockouts = 0`, dora); n != 1 {
 		t.Fatal("Dora's account not linked")
 	}
-	for _, table := range []string{"recovery_codes", "setup_links", "sessions"} {
+	for _, table := range []string{"recovery_codes", "setup_links", "sessions", "sign_codes", "sign_tokens"} {
 		if n := e.count(`SELECT count(*) FROM `+table+` WHERE account_id = $1`, dora); n != 0 {
 			t.Errorf("%s left: %d", table, n)
 		}
@@ -193,6 +214,11 @@ func TestLink(t *testing.T) {
 	if _, err := sso.Allow(ctx, e.s, e.owner, e.person, now); !errors.Is(err, sso.ErrNoDomain) {
 		t.Fatalf("a consent with no connection: %v", err)
 	}
+	// A character folding into ASCII (the Kelvin sign) passes for no e-mail
+	if _, err := signIn(t, e, p, "ivy@acme.example", "", map[string]any{"sub": "s-k", "email": "\u212Aate@acme.example", "groups": []string{"wm-admins"}},
+		now); !errors.Is(err, sso.ErrEmail) {
+		t.Fatalf("the Kelvin sign: %v", err)
+	}
 	until, err := sso.Allow(ctx, e.s, e.owner, ivy, now)
 	if err != nil || !until.Equal(now.Add(sso.ConsentLife)) {
 		t.Fatalf("the consent: %v %v", until, err)
@@ -206,17 +232,95 @@ func TestLink(t *testing.T) {
 		t.Fatalf("a consent past its time: %v", err)
 	}
 	unchanged("Ivy", ivy)
+	p.Now = func() time.Time { return now }
+	if _, err := sso.Allow(ctx, e.s, e.owner, ivy, now); err != nil {
+		t.Fatal(err)
+	}
+	// Not by another account's link flow (Hal's, through Ivy's e-mail): the consent stays Ivy's, unused
+	if _, err := linkIn(t, e, p, hal, map[string]any{"sub": "s-ivy", "email": "ivy@acme.example", "groups": []string{}}, now); !errors.Is(err, sso.ErrLinkEmail) {
+		t.Fatalf("another account's link through Ivy's e-mail: %v", err)
+	}
+	unchanged("Ivy", ivy)
+	unchanged("Hal", hal)
+	// Not when the connection's provider changed since, nor given by an account no longer the owner, nor for an account
+	// disabled
+	for name, change := range map[string][2]string{
+		"another provider":   {`UPDATE sso_link_consents SET issuer = 'https://old.example' WHERE account_id = $1`, `UPDATE sso_link_consents SET issuer = (SELECT issuer FROM sso_connections WHERE id = connection_id) WHERE account_id = $1`},
+		"not the owner's":    {`UPDATE sso_link_consents SET given_by = '` + e.admin + `' WHERE account_id = $1`, `UPDATE sso_link_consents SET given_by = '` + e.owner + `' WHERE account_id = $1`},
+		"a disabled account": {`UPDATE accounts SET disabled = true WHERE id = $1`, `UPDATE accounts SET disabled = false WHERE id = $1`},
+	} {
+		e.exec(change[0], ivy)
+		if _, err := signIn(t, e, p, "ivy@acme.example", "", claims, now); !errors.Is(err, sso.ErrAccountExists) {
+			t.Errorf("%s: %v", name, err)
+		}
+		e.exec(change[1], ivy)
+	}
+	unchanged("Ivy", ivy)
+	// Withdrawn: gone (only by the owner), in the audit log; given again
+	if err := sso.Withdraw(ctx, e.s, e.admin, ivy); !errors.Is(err, sso.ErrNotOwner) {
+		t.Fatalf("withdrawn by an administrator: %v", err)
+	}
+	if err := sso.Withdraw(ctx, e.s, e.owner, ivy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signIn(t, e, p, "ivy@acme.example", "", claims, now); !errors.Is(err, sso.ErrAccountExists) {
+		t.Fatalf("a consent withdrawn: %v", err)
+	}
+	if es := strings.Join(entries(t, e.s, audit.ServerChain), "\n"); !strings.Contains(es, `sso.link.withdraw {`) {
+		t.Fatalf("the withdrawal's entry: %s", es)
+	}
 	if _, err := sso.Allow(ctx, e.s, e.owner, ivy, now); err != nil {
 		t.Fatal(err)
 	}
 	later = now.Add(time.Hour)
+	p.Now = func() time.Time { return later }
 	if res, err := signIn(t, e, p, "ivy@acme.example", "", claims, later); err != nil || res.AccountID != ivy || !res.Linked {
 		t.Fatalf("linked by the consent: %+v %v", res, err)
 	}
 	if n := e.count(`SELECT count(*) FROM sso_link_consents WHERE account_id = $1`, ivy); n != 0 {
 		t.Fatalf("the consent left: %d", n)
 	}
-	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.Contains(strings.Join(es, "\n"), `"by":"owner"`) {
-		t.Fatalf("the consent's link: %s", strings.Join(es, "\n"))
+	for _, chain := range []string{audit.ServerChain, audit.CompanyChain(e.acme)} {
+		if es := strings.Join(entries(t, e.s, chain), "\n"); !strings.Contains(es, `"allowed_by":"`+e.owner+`"`) || !strings.Contains(es, `"by":"owner"`) {
+			t.Fatalf("the consent's link in %s: %s", chain, es)
+		}
+	}
+}
+
+// A link and a membership added in another company at once: the membership waits for the link (the account locked),
+// then is refused, an account of a company's connection being that company's only.
+func TestLinkAddMember(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	p := ssotest.New(t, "wmanager", "s3cret")
+	if err := sso.Set(ctx, e.s, p.Client(), e.admin, e.acme, sso.Form{Name: "IdP", Issuer: p.Issuer, ClientID: "wmanager", ClientSecret: "s3cret",
+		Mapping: []sso.Rule{{Group: "wm-admins", Role: sso.RoleAdmin}}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dora := e.local("dora@acme.example", e.acme)
+	added := make(chan error, 1)
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		// The link's own change, under the account's lock (as Finish holds it)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE`, dora); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE accounts SET sso = true, sso_connection = (SELECT id FROM sso_connections WHERE company_id = $2) WHERE id = $1`,
+			dora, e.acme); err != nil {
+			return err
+		}
+		go func() {
+			added <- accounts.AddMember(ctx, e.s, accounts.Actor{AccountID: e.owner}, e.other, dora, "person")
+		}()
+		select {
+		case err := <-added:
+			return fmt.Errorf("the membership didn't wait for the link: %v", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-added; !errors.Is(err, accounts.ErrSSOAccount) {
+		t.Fatalf("a membership in another company during the link: %v", err)
 	}
 }
