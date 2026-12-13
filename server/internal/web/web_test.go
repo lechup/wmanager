@@ -2076,6 +2076,62 @@ func TestInstaller(t *testing.T) {
 	if !found {
 		t.Fatal("the library's job, its start, in the draft")
 	}
+	// A library item with values (v1.3, 31a): refused for an agent too old to take it, or values against the item's
+	// rules; else drafted with its item and values (the spaces around them taken off), valid no longer than its life
+	setLevel := func(l int) {
+		t.Helper()
+		if err := e.panel.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(context.Background(), `UPDATE computers SET state_level = $2 WHERE id = $1`, pc.id, l)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	emp := strings.Repeat("a", 32)
+	join := func(values string) url.Values {
+		return url.Values{"computers": {pc.id}, "library": {"employee-join"}, "run_as": {"system"}, "valid_hours": {"24"},
+			"limit_minutes": {"10"}, "values": {values}}
+	}
+	good := "employee=" + emp + "\naccount=jkowalski\r\n full_name = Jan Kowalski \nmin_length=12"
+	setLevel(3)
+	if code, body := draftOf(join(good)); code != http.StatusBadRequest || !strings.Contains(body, "too old to take a job with values") {
+		t.Fatalf("a job with values for an old agent: %d", code)
+	}
+	setLevel(verify.JobValuesLevel)
+	owner.get("/c/" + acme + "/jobs")
+	if !strings.Contains(owner.last, "employee-join") || !strings.Contains(owner.last, "min_length") {
+		t.Fatal("the form lacks the item's values")
+	}
+	for _, bad := range []string{"employee=" + emp + "\naccount=j kowalski\nfull_name=Jan\nmin_length=12", // against its rule
+		"employee=" + emp + "\naccount=jk\nfull_name=Jan", // one missing
+		"employee=" + emp + "\naccount=jk\nfull_name=Jan\nmin_length=12\nnote=x"} { // one it doesn't take
+		if code, body := draftOf(join(bad)); code != http.StatusBadRequest || !strings.Contains(body, "The values aren") {
+			t.Errorf("values refused (%q): %d", bad, code)
+		}
+	}
+	if code, _ := draftOf(join(good)); code != http.StatusOK {
+		t.Fatalf("a job with values: %d %.2000s", code, owner.last)
+	}
+	joinItem, _ := library.Find("employee-join")
+	joinHash := sha256.Sum256(joinItem.Text)
+	drafts, _ = statements.Drafts(context.Background(), e.panel.Store, account, acme)
+	found = false
+	for _, d := range drafts {
+		full, _ := statements.DraftBody(context.Background(), e.panel.Store, account, acme, d.ID)
+		var j struct {
+			Script   string            `json:"script"`
+			Item     string            `json:"item"`
+			Values   map[string]string `json:"values"`
+			ValidFor int               `json:"valid_for"`
+		}
+		if d.Type == "job" && jsonv2.Unmarshal(full.Body, &j) == nil && j.Script == hex.EncodeToString(joinHash[:]) {
+			found = j.Item == "employee-join" && j.ValidFor == 7200 && maps.Equal(j.Values, map[string]string{"employee": emp,
+				"account": "jkowalski", "full_name": "Jan Kowalski", "min_length": "12"})
+		}
+	}
+	if !found {
+		t.Fatal("the job with values: its item, values and life in the draft")
+	}
 	// A person sees the jobs, makes none
 	person.get("/c/" + acme + "/jobs")
 	if strings.Contains(person.last, "Make the draft") {
