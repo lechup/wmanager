@@ -285,11 +285,10 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $u = [ADSI]'WinNT://./wmci-emp3,user'
         $u.PasswordExpired = 0
         $u.SetInfo()
-        $Error.Clear()
+        # Its one value: $true (ADSI's SetInfo wrote a $null before it once)
         $r = @(Sync-WmEmployeeAccounts)
-        Write-Host ("sync: [{0}] ({1}); flags 0x{2:x}; errors: {3}" -f ($r -join ','), (($r | ForEach-Object { if ($null -eq $_) { 'null' } else { $_.GetType().Name } }) -join ','),
-            (Get-WmUserFlags -Name 'wmci-emp3'), (@($Error | ForEach-Object { [string]$_ }) -join ' / '))
-        $r | Should -Be @($true)
+        $r.Count | Should -Be 1
+        $r[0] | Should -BeTrue
         Save-WmEmployeeAccounts
         (Get-WmUserFlags -Name 'wmci-emp3') -band 0x20 | Should -Be 0
         (Get-WmUserFlags -Name 'wmci-emp3') -band 0x10000 | Should -Not -Be 0

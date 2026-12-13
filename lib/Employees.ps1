@@ -67,17 +67,18 @@ function Set-WmMinPasswordLength { param([Parameter(Mandatory = $true)][int]$Len
 # An account's flags (ADSI's UserFlags) read and written: "password required" and "password expired" are set there,
 # never with "net user". $Name is checked to be an employee's account name first (it is part of an ADSI path).
 function Get-WmUserFlags { param([Parameter(Mandatory = $true)][string]$Name) [int](([ADSI]"WinNT://./$Name,user").UserFlags.Value) }
+# (SetInfo through ADSI's adapter writes a $null to the output, seen in CI: kept out of the callers')
 function Set-WmUserFlags {
     param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][int]$Flags)
     $u = [ADSI]"WinNT://./$Name,user"
     $u.UserFlags.Value = $Flags
-    $u.SetInfo()
+    $null = $u.SetInfo()
 }
 function Set-WmPasswordExpired {
     param([Parameter(Mandatory = $true)][string]$Name)
     $u = [ADSI]"WinNT://./$Name,user"
     $u.PasswordExpired = 1
-    $u.SetInfo()
+    $null = $u.SetInfo()
 }
 
 # Whether Windows refuses an empty password off the console (LimitBlankPasswordUse: on when not there, as it comes)
@@ -256,7 +257,7 @@ function Sync-WmEmployeeAccounts {
             if (-not $expired -and $null -ne $u.PasswordLastSet) {
                 $want = ($flags -band (-bnot $script:WmPasswdNotReqd)) -bor $script:WmDontExpirePassword
                 if ($want -ne $flags) {
-                    Set-WmUserFlags -Name $u.Name -Flags $want
+                    $null = Set-WmUserFlags -Name $u.Name -Flags $want
                     $flags = $want
                     Write-WmLog -Key 'jobs.password_required' -Arguments @($u.Name)
                 }
