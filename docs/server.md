@@ -632,9 +632,9 @@ company left without a connection, each entry of the company's audit log of thes
 made it): an enrollment token or an installer made (`enrollment-token.made`, `installer.made`), the company's Loki
 (`loki.set`, `loki.cleared`), receivers (`receiver.add`, `.remove`, `.cert`, `.headers`), API tokens (`token.make`,
 `token.remove`), alert webhooks (`alerts.webhook.add`, `.remove`), the SSO connection, its domains and the owner's
-rules for the company (`sso.connection.set`, `.remove`, `sso.domain.ask`, `.remove`, `sso.owner.mapping`),
-memberships and a person's rights (`member.set`, `member.rights`), vouching (`passkey.vouch`, `.withdraw`) and
-another's sessions ended (`account.sessions.end`).
+rules for the company (`sso.connection.set`, `.remove`, `sso.domain.ask`, `.approve`, `.refuse`, `.remove`,
+`sso.owner.mapping`), memberships and a person's rights (`member.set`, `member.rights`), vouching (`passkey.vouch`,
+`.withdraw`) and another's sessions ended (`account.sessions.end`).
 
 ## Computers that are off
 

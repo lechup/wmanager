@@ -381,6 +381,12 @@ func TestSSOPasskeyCheck(t *testing.T) {
 	if status, _ := anna.post("/c/"+acme+"/tokens", token("ci2")); status != http.StatusForbidden {
 		t.Fatalf("6 minutes on: %d", status)
 	}
+	// "End sessions" from the member list: the check goes back to the list (a member's own page is a person's rights)
+	anna.get("/c/" + acme)
+	if status, body := anna.post("/c/"+acme+"/member/"+me+"/end-sessions", nil); status != http.StatusForbidden ||
+		!strings.Contains(body, `<a href="/c/`+acme+`">`) {
+		t.Fatalf("End sessions unchecked: %d %.2000s", status, body)
+	}
 
 	// Bob, an administrator from SSO too: Anna vouches for his passkey only with her own checked
 	bob := e.browser()
@@ -695,6 +701,7 @@ func TestEndSessions(t *testing.T) {
 	owner.post("/admin/company", url.Values{"name": {"Acme"}})
 	owner.post("/admin/company", url.Values{"name": {"Beta"}})
 	acme, beta := owner.idOf("Acme"), owner.idOf("Beta")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {owner.idOf("owner@example.com")}, "role": {"admin"}})
 	m := &pageMail{}
 	ns := &notices.Sender{Store: e.panel.Store, Mail: m, Words: Words, PanelURL: "https://wm.example.com", Log: e.panel.Log}
 	mails := func() string {
@@ -711,7 +718,7 @@ func TestEndSessions(t *testing.T) {
 	pat := e.person(owner, "pat@example.com", acme, "admin")
 	paul := e.person(owner, "paul@example.com", acme, "person")
 	quinn := e.person(owner, "quinn@example.com", acme, "person")
-	e.person(owner, "zed@example.com", beta, "admin")
+	zed := e.person(owner, "zed@example.com", beta, "admin")
 	owner.get("/admin")
 	patID, paulID, zedID := owner.idOf("pat@example.com"), owner.idOf("paul@example.com"), owner.idOf("zed@example.com")
 	if got := mails(); !strings.Contains(got, "pat@example.com|wmanager · Acme: member.set by owner@example.com|") {
@@ -740,8 +747,20 @@ func TestEndSessions(t *testing.T) {
 	if code, _ := e.api("GET", "me", paulTok, nil); code != http.StatusUnauthorized {
 		t.Fatalf("Paul's token: %d", code)
 	}
-	if got := mails(); !strings.Contains(got, "|wmanager · Acme: account.sessions.end by pat@example.com|") {
-		t.Fatalf("the e-mail: %s", got)
+	if got := mails(); strings.Count(got, "|wmanager · Acme: account.sessions.end by pat@example.com|") != 1 {
+		t.Fatalf("the e-mail, once: %s", got)
+	}
+	// The owner, an administrator of Acme too, ends from Acme no sessions of an account not in it (the entry would be
+	// in Acme's audit log)
+	owner.get("/c/" + acme)
+	if code, _ := owner.post("/c/"+acme+"/member/"+zedID+"/end-sessions", nil); code != http.StatusNotFound {
+		t.Fatalf("the owner, another company's account from Acme: %d", code)
+	}
+	if code, _ := zed.get("/c/" + beta); code != http.StatusOK {
+		t.Fatalf("Zed signed out: %d", code)
+	}
+	if got := mails(); got != "" {
+		t.Fatalf("an e-mail of nothing ended: %s", got)
 	}
 	// Quinn ends their own (this one too)
 	quinn.get("/account")

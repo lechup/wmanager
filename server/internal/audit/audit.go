@@ -51,8 +51,6 @@ type Head struct {
 
 func (h Head) String() string { return fmt.Sprintf("%s #%d %x", h.Chain, h.Seq, h.Hash) }
 
-// Append adds an entry to a chain, in the transaction of the change it records, so both are kept or neither. The
-// transaction must be the server's own (store.System).
 // Noticed are the actions of a company's chain e-mailed to all its administrators as well (v1.3, requirement 20a;
 // docs/v1.3.md "20 SSO for the panel"): what would outlast a provider taken over and fixed, or lock the real
 // administrators out. Against a provider that also holds the company's mail, the e-mails can be deleted before they
@@ -63,13 +61,15 @@ var Noticed = map[string]bool{
 	"receiver.add": true, "receiver.remove": true, "receiver.cert": true, "receiver.headers": true,
 	"token.make": true, "token.remove": true,
 	"alerts.webhook.add": true, "alerts.webhook.remove": true,
-	"sso.connection.set": true, "sso.connection.remove": true, "sso.domain.ask": true, "sso.domain.remove": true,
-	"sso.owner.mapping": true,
+	"sso.connection.set": true, "sso.connection.remove": true, "sso.owner.mapping": true,
+	"sso.domain.ask": true, "sso.domain.approve": true, "sso.domain.refuse": true, "sso.domain.remove": true,
 	"member.set": true, "member.rights": true,
 	"passkey.vouch": true, "passkey.withdraw": true,
 	"account.sessions.end": true,
 }
 
+// Append adds an entry to a chain, in the transaction of the change it records, so both are kept or neither. The
+// transaction must be the server's own (store.System).
 func Append(ctx context.Context, tx pgx.Tx, chain, companyID, actor, action string, details map[string]any) (Head, error) {
 	if (chain == ServerChain) != (companyID == "") || (companyID != "" && chain != CompanyChain(companyID)) {
 		return Head{}, fmt.Errorf("audit: chain %q doesn't fit company %q", chain, companyID)

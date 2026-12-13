@@ -17,7 +17,7 @@ func TestLocalPath(t *testing.T) {
 func TestSectionOf(t *testing.T) {
 	for p, want := range map[string]string{
 		"/c/x/tokens": "/c/x/tokens", "/c/x/tokens/7/remove": "/c/x/tokens", "/c/x/computer/pc/bitlocker-key": "/c/x/computer/pc",
-		"/c/x/loki-clear": "/c/x", "/c/x/token": "/c/x", "/c/x/installer": "/c/x", "/c/x/member/a": "/c/x/member/a",
+		"/c/x/loki-clear": "/c/x", "/c/x/token": "/c/x", "/c/x/installer": "/c/x", "/c/x/member/a": "/c/x/member/a", "/c/x/member/a/end-sessions": "/c/x",
 		"/c/x/alerts/webhook/remove": "/c/x/alerts", "/c/x/sso/domain": "/c/x/sso", "/c/x/receivers/r/cert": "/c/x/receivers",
 		"/c/x/passkeys": "/c/x/passkeys", "/c/x": "/c/x", "/admin": "/",
 	} {

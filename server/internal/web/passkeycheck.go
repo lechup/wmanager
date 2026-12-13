@@ -60,7 +60,7 @@ func (s *Server) stepUp(h handler) handler {
 }
 
 // sectionOf is the page of a form checked (its address the form's): a computer's, a member's, a section's of its own,
-// or the company's (an enrollment token's, an installer's, the Loki's).
+// or the company's (an enrollment token's, an installer's, the Loki's, a member's "End sessions").
 func sectionOf(path string) string {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) < 2 || parts[0] != "c" {
@@ -68,6 +68,8 @@ func sectionOf(path string) string {
 	}
 	base := "/c/" + parts[1]
 	switch {
+	case len(parts) == 5 && parts[2] == "member" && parts[4] == "end-sessions": // the member list's form
+		return base
 	case len(parts) >= 4 && (parts[2] == "computer" || parts[2] == "member"):
 		return base + "/" + parts[2] + "/" + parts[3]
 	case len(parts) >= 3 && slices.Contains([]string{"receivers", "tokens", "sso", "alerts", "passkeys"}, parts[2]):
