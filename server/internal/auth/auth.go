@@ -234,6 +234,8 @@ type Session struct {
 	// time of that sign-in
 	SSO      string
 	AuthTime time.Time
+	// SecondFactor is how the session gave its second factor ("totp", "passkey", "recovery code", "the provider")
+	SecondFactor string
 }
 
 // SSOSessionMax is how long a session from SSO lasts at most: an employee removed at the provider loses the panel
@@ -355,13 +357,15 @@ type sessionRow struct {
 	pending                []byte
 	sso                    *string    // the connection of a session from SSO
 	authTime               *time.Time // the provider's time of its sign-in
+	factor                 *string    // its second factor, once given
 }
 
 func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, token string) (*sessionRow, error) {
 	var r sessionRow
-	err := tx.QueryRow(ctx, `SELECT account_id, stage, created_at, last_seen, expires_at, pending_totp, sso_connection, auth_time
+	err := tx.QueryRow(ctx, `SELECT account_id, stage, created_at, last_seen, expires_at, pending_totp, sso_connection, auth_time,
+	                                second_factor
 	                         FROM sessions WHERE token_hash = $1 FOR UPDATE`, tokenHash(token)).
-		Scan(&r.accountID, &r.stage, &r.created, &r.seen, &r.expires, &r.pending, &r.sso, &r.authTime)
+		Scan(&r.accountID, &r.stage, &r.created, &r.seen, &r.expires, &r.pending, &r.sso, &r.authTime, &r.factor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoSession
 	}
@@ -512,10 +516,12 @@ func (s *Service) makeFull(ctx context.Context, tx pgx.Tx, token string, a *acco
 		life = SSOSessionMax
 	}
 	full, hash := newToken()
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection, auth_time)
-	                           VALUES ($1, $2, 'full', $3, $3, $4, $5, $6)`, hash, a.id, now, now.Add(life), conn, authTime); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection, auth_time,
+	                                                 second_factor)
+	                           VALUES ($1, $2, 'full', $3, $3, $4, $5, $6, $7)`, hash, a.id, now, now.Add(life), conn, authTime, how); err != nil {
 		return "", err
 	}
+
 	if _, err := tx.Exec(ctx, `UPDATE accounts SET failed_codes = 0, lockouts = 0, locked_until = NULL WHERE id = $1`,
 		a.id); err != nil {
 		return "", err
@@ -654,6 +660,9 @@ func (s *Service) Lookup(ctx context.Context, token string) (Session, error) {
 		}
 		if r.authTime != nil {
 			out.AuthTime = *r.authTime
+		}
+		if r.factor != nil {
+			out.SecondFactor = *r.factor
 		}
 		if out.Full && s.Now().Sub(r.seen) > touchEvery {
 			_, err = tx.Exec(ctx, `UPDATE sessions SET last_seen = $2 WHERE token_hash = $1`, tokenHash(token), s.Now())

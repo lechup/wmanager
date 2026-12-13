@@ -514,7 +514,7 @@ the receivers.
 ## SSO for the panel
 
 v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)): the connections and the sign-in through them
-(20a), and the passkeys checked in a session from SSO (SSO required and ending sessions come next). A company's
+(20a), the passkeys checked in a session from SSO, and SSO required (ending sessions comes next). A company's
 administrators set its connection on its page "SSO", the server's owner
 theirs (for their own team, in several companies) on "SSO" of the server's page; each an OIDC provider (Entra ID,
 Keycloak, Authentik):
@@ -597,6 +597,31 @@ lost, a person gone). In a session from SSO a passkey vouched for is removed onl
 within 5 minutes, so a provider taken over can't remove the administrators' passkeys; one vouched for nowhere goes
 freely. Each vouching and withdrawal is in the company's audit log, or the server's for the owner's
 (`passkey.vouch`: the e-mail and the code; `passkey.withdraw`).
+
+**SSO required.** A company's administrators may require SSO on its page "SSO" (their passkey checked, when signed
+in through SSO): its members then open it, in the panel and in `wmanager-sign` (a token opens it as the session its
+code came from), only after a sign-in through a connection that covers it, its own or the owner's whose rules name
+it, with a domain approved. The company's API tokens are the company's, not a member's, and keep working. Without a
+connection that covers it SSO can't be required; while it is required, no change of the company's leaves it without
+one (its connection removed, its issuer changed, its last domain removed: refused), and one of the owner's that does
+(their connection, their rules, a domain refused) goes, the company told (`sso.uncovered` in its audit log, an e-mail
+to its administrators). The server's owner still opens it with a password and the second factor. At most two
+members with a password are named for a provider that is down: they open it with their password and a passkey (not
+a TOTP code nor a recovery code). The first opening of the company in each such session, and with each such token of
+`wmanager-sign`, is in its audit log (`sso.breakglass.open`) and e-mailed to all its administrators, whenever the
+session began; a passkey such an account adds is too (`sso.breakglass.passkey`), since one holding its password and
+TOTP code could add one. The panel refuses a setting that would lock the session making it out (a password's session
+not named, or named but signed in with a code). Others see a page saying how to sign in. The company's member list
+says how each member signs in. Each change is in the audit log (`sso.required`: on or off, the accounts named) and
+e-mailed to the administrators.
+
+**The administrators' e-mails.** What a company's administrators must know of is written with the change itself and
+e-mailed after, within a minute, to the address of each administrator of the company (its accounts, not the alerts'
+addresses), in the alerts' language; a sender takes each for 5 minutes (two servers side by side send it once); one
+the server's SMTP refuses is tried again 5 minutes on, a day on given up (refused for some addresses only, it went
+to the others, and isn't sent again); a server without SMTP sends none. The same change is in the company's audit log, which its receivers get: against a provider
+that also holds the company's mail, the e-mails can be deleted before they are read, and only a receiver off that
+provider (a SIEM) is sure to see them.
 
 ## Computers that are off
 

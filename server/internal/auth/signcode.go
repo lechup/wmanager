@@ -65,8 +65,10 @@ func (s *Service) CreateSignCode(ctx context.Context, sessionToken string) (stri
 		if _, err := tx.Exec(ctx, `DELETE FROM sign_tokens WHERE expires_at <= $1`, s.Now()); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO sign_codes (code_hash, account_id, expires_at) VALUES ($1, $2, $3)`,
-			signCodeHash(code), r.accountID, expires)
+		// The code (and its token) opens a company that requires SSO as its session does
+		_, err = tx.Exec(ctx, `INSERT INTO sign_codes (code_hash, account_id, expires_at, sso_connection, second_factor)
+		                       SELECT $1, $2, $3, sso_connection, second_factor FROM sessions WHERE token_hash = $4`,
+			signCodeHash(code), r.accountID, expires, tokenHash(sessionToken))
 		return err
 	})
 	return code, expires, err
@@ -117,9 +119,11 @@ func (s *Service) ExchangeSignCode(ctx context.Context, addr, code string) (toke
 	err = s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		var email string
 		var disabled bool
+		var conn, factor *string
 		err := tx.QueryRow(ctx, `DELETE FROM sign_codes c USING accounts a
 		                         WHERE c.code_hash = $1 AND c.expires_at > $2 AND a.id = c.account_id
-		                         RETURNING a.id, a.email, a.disabled`, signCodeHash(code), s.Now()).Scan(&accountID, &email, &disabled)
+		                         RETURNING a.id, a.email, a.disabled, c.sso_connection, c.second_factor`, signCodeHash(code), s.Now()).
+			Scan(&accountID, &email, &disabled, &conn, &factor)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && disabled) {
 			answer = ErrSignCode
 			return nil
@@ -130,8 +134,8 @@ func (s *Service) ExchangeSignCode(ctx context.Context, addr, code string) (toke
 		var hash []byte
 		token, hash = newToken()
 		expires = s.Now().Add(SignTokenLife)
-		if _, err := tx.Exec(ctx, `INSERT INTO sign_tokens (token_hash, account_id, created_at, expires_at)
-		                           VALUES ($1, $2, $3, $4)`, hash, accountID, s.Now(), expires); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO sign_tokens (token_hash, account_id, created_at, expires_at, sso_connection, second_factor)
+		                           VALUES ($1, $2, $3, $4, $5, $6)`, hash, accountID, s.Now(), expires, conn, factor); err != nil {
 			return err
 		}
 		_, err = audit.Append(ctx, tx, audit.ServerChain, "", "account:"+accountID, "sign.connected",

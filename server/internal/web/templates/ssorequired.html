@@ -1,0 +1,10 @@
+{{define "title"}}{{t "ssorequired.title"}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "ssorequired.title"}}</h1>
+<p>{{t "ssorequired.intro"}}</p>
+{{if .Links}}<ul>{{range .Links}}<li><a href="/signin/sso/{{.ID}}">{{t "ssorequired.signin" .Name}}</a></li>{{end}}</ul>{{end}}
+{{if .Breakglass}}<p class="muted">{{t "ssorequired.breakglass"}}</p>{{end}}
+<p><a href="/">{{t "stepup.back"}}</a></p>
+{{end}}
+{{end}}

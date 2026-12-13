@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json/v2"
 	"html"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
+	"github.com/lechup/wmanager/server/internal/notices"
 	"github.com/lechup/wmanager/server/internal/sso/ssotest"
 )
 
@@ -500,5 +502,183 @@ func TestSSOOwnerTeamVouch(t *testing.T) {
 	// Ola, an administrator of Acme, can't open the owner's page
 	if status, _ := ola.get("/admin/passkeys"); status != http.StatusNotFound {
 		t.Fatalf("the owner's page for a team member: %d", status)
+	}
+}
+
+// SSO required (v1.3, requirement 20a): only with a connection that signs the company in, not when it would lock the
+// session setting it out; then a member with a password is refused (the panel and wmanager-sign), one from SSO and
+// the owner aren't, an account for a provider that is down opens it only with a passkey, each such sign-in e-mailed
+// to the administrators; the company's connection stays while it is required; lifted.
+func TestSSORequired(t *testing.T) {
+	e := setup(t)
+	p := ssotest.New(t, "wmanager", "s3cret")
+	p.Now = e.clock.now
+	e.panel.LokiClient, e.panel.PrivateTargets, e.panel.PublicURL = p.Client(), true, "https://wm.example.com"
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme, me := owner.idOf("Acme"), owner.idOf("owner@example.com")
+	owner.post("/admin/member", url.Values{"company": {acme}, "account": {me}, "role": {"admin"}})
+	pat := e.person(owner, "pat@example.com", acme, "admin")
+	paul := e.person(owner, "paul@example.com", acme, "person")
+	m := &pageMail{}
+	ns := &notices.Sender{Store: e.panel.Store, Mail: m, Words: Words, PanelURL: "https://wm.example.com", Log: e.panel.Log}
+	mails := func() string {
+		t.Helper()
+		if err := ns.Send(context.Background(), e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		out := strings.Join(m.sent, "\n")
+		m.sent = nil
+		return out
+	}
+
+	owner.get("/c/" + acme + "/sso")
+	if code, body := owner.post("/c/"+acme+"/sso/required", url.Values{"required": {"on"}}); code != http.StatusBadRequest ||
+		!strings.Contains(body, "No connection signs this company in") {
+		t.Fatalf("no connection: %d %.2000s", code, body)
+	}
+	owner.post("/c/"+acme+"/sso", url.Values{"name": {"IdP"}, "issuer": {p.Issuer}, "client_id": {"wmanager"}, "client_secret": {"s3cret"},
+		"mfa_amr": {"mfa"}, "rule0_group": {"wm-admins"}, "rule0_role": {"admin"}})
+	owner.post("/c/"+acme+"/sso/domain", url.Values{"domain": {"acme.example"}})
+	owner.get("/admin/sso")
+	owner.post("/admin/sso/approve", url.Values{"domain": {"acme.example"}})
+
+	_, body := pat.get("/c/" + acme + "/sso")
+	idOf := func(email string) string {
+		t.Helper()
+		m := regexp.MustCompile(`name="breakglass" value="([0-9a-f-]{36})"> ` + regexp.QuoteMeta(email)).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("no candidate %s: %.3000s", email, body)
+		}
+		return m[1]
+	}
+	patID, paulID, ownerID := idOf("pat@example.com"), idOf("paul@example.com"), idOf("owner@example.com")
+	// Pat (a password and a TOTP code) would lock themself out, named or not; three accounts are too many
+	for _, bg := range [][]string{nil, {patID}} {
+		pat.get("/c/" + acme + "/sso")
+		if code, body := pat.post("/c/"+acme+"/sso/required", url.Values{"required": {"on"}, "breakglass": bg}); code != http.StatusBadRequest ||
+			!strings.Contains(body, "would lock you out") {
+			t.Fatalf("a lockout (%v): %d %.2000s", bg, code, body)
+		}
+	}
+	if code, body := pat.post("/c/"+acme+"/sso/required", url.Values{"required": {"on"}, "breakglass": {patID, paulID, ownerID}}); code != http.StatusBadRequest ||
+		!strings.Contains(body, "at most two") {
+		t.Fatalf("three: %d %.2000s", code, body)
+	}
+	// The owner requires it, Pat and Paul for a provider that is down: the administrators e-mailed
+	owner.get("/c/" + acme + "/sso")
+	if code, body := owner.post("/c/"+acme+"/sso/required", url.Values{"required": {"on"}, "breakglass": {patID, paulID}}); code != http.StatusOK ||
+		!strings.Contains(body, "SSO required is saved") {
+		t.Fatalf("required: %d %.2000s", code, body)
+	}
+	if got := mails(); !strings.Contains(got, "owner@example.com,pat@example.com|wmanager · Acme: SSO is required now|") ||
+		!strings.Contains(got, "Accounts for a provider that is down: pat@example.com, paul@example.com.") {
+		t.Fatalf("the e-mail: %s", got)
+	}
+	// Pat and Paul (a TOTP code) are refused, told how; the owner and Anna (from SSO) aren't
+	for _, b := range []*browser{pat, paul} {
+		if code, body := b.get("/c/" + acme + "/inventory"); code != http.StatusForbidden || !strings.Contains(body, "This company requires SSO") ||
+			!strings.Contains(body, "Sign in through IdP") || !strings.Contains(body, "sign in with your password and a passkey") {
+			t.Fatalf("a password's session: %d %.2000s", code, body)
+		}
+	}
+	if code, _ := owner.get("/c/" + acme); code != http.StatusOK {
+		t.Fatalf("the owner: %d", code)
+	}
+	anna := e.browser()
+	ssoSignInAs(t, anna, p, "anna@acme.example", "s-anna", "wm-admins")
+	if code, body := anna.get("/c/" + acme); code != http.StatusOK || !strings.Contains(body, "<td>SSO</td>") ||
+		!strings.Contains(body, "password and passkey (provider down)") || !strings.Contains(body, "<td>password</td>") {
+		t.Fatalf("Anna: %d %.4000s", code, body)
+	}
+	// wmanager-sign: Pat's token (from a TOTP session) opens Acme no more, nor lists it; Anna's does
+	patTok, _ := pat.signIn()
+	if code, out := e.api("GET", "companies/"+acme+"/chain", patTok, nil); code != http.StatusForbidden || !strings.Contains(string(out), "requires SSO") {
+		t.Fatalf("Pat's token: %d %s", code, out)
+	}
+	if _, out := e.api("GET", "me", patTok, nil); strings.Contains(string(out), acme) {
+		t.Fatalf("Pat's companies: %s", out)
+	}
+	annaTok, _ := anna.signIn()
+	if code, out := e.api("GET", "companies/"+acme+"/chain", annaTok, nil); code == http.StatusForbidden {
+		t.Fatalf("Anna's token: %d %s", code, out)
+	}
+	// Pat adds a passkey (the administrators e-mailed: one with Pat's password and code could), signs in with it: Acme
+	// opens, its first opening in the session and with a token of wmanager-sign each noted once
+	pk := addPasskey(t, pat)
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: pat@example.com added a passkey|") {
+		t.Fatalf("the passkey's e-mail: %s", got)
+	}
+	pat.post("/signout", nil)
+	e.clock.add(time.Minute)
+	pat.get("/signin")
+	pat.post("/signin", url.Values{"email": {"pat@example.com"}, "password": {pw}})
+	_, opts := pat.postJSON("/signin/passkey/begin", "", nil)
+	a, err := pk.Assert(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := pat.postJSON("/signin/passkey/finish", "", a); code != http.StatusOK {
+		t.Fatalf("Pat's passkey: %d %s", code, out)
+	}
+	if got := mails(); got != "" {
+		t.Fatalf("e-mailed before Acme opened: %s", got)
+	}
+	for range 2 {
+		if code, _ := pat.get("/c/" + acme); code != http.StatusOK {
+			t.Fatalf("Pat with a passkey: %d", code)
+		}
+	}
+	if got := mails(); strings.Count(got, "|wmanager · Acme: pat@example.com signed in for a provider that is down|") != 1 ||
+		!strings.Contains(got, "opened it with a password and a passkey") {
+		t.Fatalf("the opening's e-mail: %s", got)
+	}
+	patTok, _ = pat.signIn()
+	for range 2 {
+		if code, out := e.api("GET", "companies/"+acme+"/chain", patTok, nil); code == http.StatusForbidden {
+			t.Fatalf("Pat's token from a passkey: %d %s", code, out)
+		}
+	}
+	if got := mails(); strings.Count(got, "signed in for a provider that is down") != 1 {
+		t.Fatalf("the token's e-mail: %s", got)
+	}
+	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.breakglass.open") || !strings.Contains(body, "sso.breakglass.passkey") ||
+		!strings.Contains(body, "sso.required") {
+		t.Fatalf("the audit log: %.6000s", body)
+	}
+	// The company's connection, and its last domain, stay while it is required
+	owner.get("/c/" + acme + "/sso")
+	if code, body := owner.post("/c/"+acme+"/sso/remove", nil); code != http.StatusBadRequest || !strings.Contains(body, "lift SSO required first") {
+		t.Fatalf("the connection removed: %d %.2000s", code, body)
+	}
+	if code, body := owner.post("/c/"+acme+"/sso/domain/remove", url.Values{"domain": {"acme.example"}}); code != http.StatusBadRequest ||
+		!strings.Contains(body, "lift SSO required first") {
+		t.Fatalf("the domain removed: %d %.2000s", code, body)
+	}
+	// The owner refuses the domain (theirs to do): Acme is told no connection signs it in
+	owner.get("/admin/sso")
+	if code, _ := owner.post("/admin/sso/refuse", url.Values{"domain": {"acme.example"}}); code != http.StatusOK {
+		t.Fatalf("refused: %d", code)
+	}
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: no connection signs the company in|") {
+		t.Fatalf("uncovered: %s", got)
+	}
+	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.uncovered") {
+		t.Fatalf("the audit log: %.6000s", body)
+	}
+	// Lifted: Paul opens it again; e-mailed
+	owner.get("/c/" + acme + "/sso")
+	if code, _ := owner.post("/c/"+acme+"/sso/required", nil); code != http.StatusOK {
+		t.Fatalf("lifted: %d", code)
+	}
+	if got := mails(); !strings.Contains(got, "wmanager · Acme: SSO is no longer required|Acme no longer requires SSO") || strings.Contains(got, "EXTRA") {
+		t.Fatalf("the e-mail: %s", got)
+	}
+	if code, _ := paul.get("/c/" + acme); code != http.StatusOK {
+		t.Fatalf("Paul, lifted: %d", code)
 	}
 }

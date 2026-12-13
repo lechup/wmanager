@@ -237,6 +237,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/sso/remove", s.full(s.stepUp(s.ssoRemove)))
 	mux.HandleFunc("POST /c/{company}/sso/domain", s.full(s.stepUp(s.ssoAskDomain)))
 	mux.HandleFunc("POST /c/{company}/sso/domain/remove", s.full(s.stepUp(s.ssoRemoveDomain)))
+	mux.HandleFunc("POST /c/{company}/sso/required", s.full(s.stepUp(s.ssoRequired)))
 	mux.HandleFunc("GET /admin/sso", s.owner(s.ssoPage))
 	mux.HandleFunc("POST /admin/sso", s.owner(s.ssoSet))
 	mux.HandleFunc("POST /admin/sso/remove", s.owner(s.ssoRemove))
@@ -541,6 +542,10 @@ func (s *Server) full(h handler) http.HandlerFunc {
 				return
 			}
 			s.fail(w, r, http.StatusForbidden, "error.forbidden")
+			return
+		}
+		// A company that requires SSO opens only as auth.Opens says (v1.3, requirement 20a)
+		if company := r.PathValue("company"); company != "" && !s.opens(w, r, ses, company) {
 			return
 		}
 		h(w, r, ses)
@@ -895,6 +900,7 @@ type CompanyPage struct {
 	Company     accounts.Company
 	IsAdmin     bool
 	Members     []accounts.Member
+	Breakglass  []string                           // the accounts for a provider that is down, when the company requires SSO
 	Rights      map[string]statements.MemberRights // the people's rights in the panel, by account (for an administrator)
 	Computers   []computers.Computer
 	Alerts      int               // the open alerts of the computers shown
@@ -1020,6 +1026,10 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 	}
 	who := store.Who{Account: ses.AccountID}
 	p.Company, p.Members, p.IsAdmin = c, members, c.Role == "admin"
+	if p.Breakglass, err = s.Auth.BreakglassIn(r.Context(), c.ID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	if p.Computers, err = computers.List(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
 		s.internal(w, r, err)
 		return

@@ -296,9 +296,11 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, rp RP, token, n
 		if err != nil {
 			return err
 		}
-		_, err = audit.Append(ctx, tx, audit.ServerChain, "", "account:"+r.accountID, "passkey.add",
-			map[string]any{"email": u.email, "name": strings.TrimSpace(name), "synced": cred.Flags.BackupState})
-		return err
+		if _, err = audit.Append(ctx, tx, audit.ServerChain, "", "account:"+r.accountID, "passkey.add",
+			map[string]any{"email": u.email, "name": strings.TrimSpace(name), "synced": cred.Flags.BackupState}); err != nil {
+			return err
+		}
+		return s.noteBreakglassPasskey(ctx, tx, r.accountID, u.email, strings.TrimSpace(name))
 	})
 	if err != nil {
 		return err
