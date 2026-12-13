@@ -681,7 +681,8 @@ func (s *Service) Lookup(ctx context.Context, token string) (Session, error) {
 // SignInSSO makes a session for an account a connection of SSO signed in (v1.3, requirement 20; the sso package
 // checked the provider's answer): a full one when the provider proved its second factor (proven), else one at the
 // password step, the panel's own second factor next (SecondFactor, or setting it up: BeginTOTP, ConfirmTOTP). It
-// lasts SSOSessionMax at most, and names the connection and the provider's time of the sign-in.
+// lasts SSOSessionMax at most, and names the connection and the provider's time of the sign-in (zero: not known, and
+// the session never fresh).
 func (s *Service) SignInSSO(ctx context.Context, addr, accountID, connectionID string, authTime time.Time, proven bool) (string, error) {
 	if err := s.allow(addr); err != nil {
 		return "", err
@@ -698,9 +699,13 @@ func (s *Service) SignInSSO(ctx context.Context, addr, accountID, connectionID s
 		}
 		now := s.Now()
 		tok, hash := newToken()
+		var at *time.Time // a provider's time not known (no auth_time): NULL, never fresh
+		if !authTime.IsZero() {
+			at = &authTime
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection, auth_time)
 		                           VALUES ($1, $2, 'password', $3, $3, $4, $5, $6)`, hash, a.id, now, now.Add(PasswordStage), connectionID,
-			authTime); err != nil {
+			at); err != nil {
 			return err
 		}
 		token = tok

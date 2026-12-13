@@ -55,8 +55,9 @@ type Started struct {
 	URL, State string
 }
 
-// Result is a sign-in the provider gave: the account, its connection, the provider's time of it, whether the
-// provider proved its second factor, and whether the sign-in linked the account (its sessions ended).
+// Result is a sign-in the provider gave: the account, its connection, the provider's time of it (zero when its token
+// has no auth_time: a time not known is never fresh), whether the provider proved its second factor, and whether the
+// sign-in linked the account (its sessions ended).
 type Result struct {
 	AccountID, ConnectionID string
 	AuthTime                time.Time
@@ -354,12 +355,18 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 	if err := idt.Claims(&raw); err != nil {
 		return Result{}, errors.Join(ErrProvider, err)
 	}
-	authTime := idt.IssuedAt
+	// The provider's time of its sign-in: its auth_time only. A token's iat is when the token was made, also from a
+	// provider's session left in the browser, so a session without auth_time is never fresh (auth.freshSession)
+	var authTime time.Time
 	if cl.AuthTime > 0 {
 		authTime = time.Unix(cl.AuthTime, 0)
 	}
+	// A provider's clock ahead of the panel's would make its sign-in fresh for longer than auth.FreshFor
+	if authTime.After(now) {
+		authTime = now
+	}
 	// A fresh sign-in asked for: the provider's auth_time says it (Authentik leaves max_age out, trial 39)
-	if fresh && (cl.AuthTime == 0 || authTime.Before(started.Add(-FreshSkew))) {
+	if fresh && (authTime.IsZero() || authTime.Before(started.Add(-FreshSkew))) {
 		return Result{}, ErrNotFresh
 	}
 	email, folded := foldEmail(strings.TrimSpace(cl.Email))
@@ -504,7 +511,11 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 				return err
 			case isSSO && (conn == nil || *conn == c.id):
 				// An account of SSO's of this e-mail, of this connection (its issuer changed) or of one removed (made
-				// again): linked again, its domain approved for this connection by the owner (again, after either)
+				// again): linked again, its domain approved for this connection by the owner (again, after either). A
+				// disabled one is refused before anything changes: the refusal commits its audit entry
+				if disabled {
+					return refused(ErrDisabled, map[string]any{"account": existing})
+				}
 				accountID, relinked = existing, true
 				if _, err := tx.Exec(ctx, `UPDATE accounts SET sso_connection = $2 WHERE id = $1`, accountID, c.id); err != nil {
 					return err

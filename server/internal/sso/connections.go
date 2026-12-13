@@ -464,7 +464,7 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID string, no
 		if err != nil {
 			return err
 		}
-		// Its sessions go with it (cascading), and its accounts' wmanager-sign tokens here
+		// Its sessions go with it (cascading), and its accounts' wmanager-sign codes and tokens here
 		if _, err := endSessions(ctx, tx, `a.sso_connection = (SELECT id FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1)`, company); err != nil {
 			return err
 		}
@@ -699,7 +699,7 @@ func Refuse(ctx context.Context, s *store.Store, accountID, domain string, now t
 		} else if err != nil {
 			return err
 		}
-		// The domain's accounts of this connection lose their sessions and wmanager-sign tokens at once
+		// The domain's accounts of this connection lose their sessions and wmanager-sign codes and tokens at once
 		n, err := endSessions(ctx, tx, `a.sso_connection = $1 AND split_part(a.email, '@', 2) = $2`, connID, domain)
 		if err != nil {
 			return err
@@ -751,9 +751,12 @@ func OwnerRules(ctx context.Context, s *store.Store, accountID, companyID string
 	return name, out, err
 }
 
-// endSessions ends the panel's sessions and the wmanager-sign tokens of the accounts a WHERE chooses (a: accounts),
-// and returns how many sessions ended.
+// endSessions ends the panel's sessions and the wmanager-sign codes and tokens of the accounts a WHERE chooses (a:
+// accounts), and returns how many sessions ended. A code still waiting goes too: it would become a token.
 func endSessions(ctx context.Context, tx pgx.Tx, where string, args ...any) (int64, error) {
+	if _, err := tx.Exec(ctx, `DELETE FROM sign_codes c USING accounts a WHERE c.account_id = a.id AND `+where, args...); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM sign_tokens t USING accounts a WHERE t.account_id = a.id AND `+where, args...); err != nil {
 		return 0, err
 	}

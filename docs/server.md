@@ -513,7 +513,8 @@ the receivers.
 
 ## SSO for the panel
 
-v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel)): the connections and the sign-in through them
+v1.3, requirement 20 ([its design](v1.3.md#20-sso-for-the-panel); step by step, with diagrams, in
+[Signing in to the panel](signin.md)): the connections and the sign-in through them
 (20a), the passkeys checked in a session from SSO, SSO required and ending sessions (linking an account comes
 next). A company's
 administrators set its connection on its page "SSO", the server's owner
@@ -530,7 +531,9 @@ Keycloak, Authentik):
 - **The claim of the groups** (`groups` by default; Entra ID's application roles, `roles`, don't overflow as its groups
   do), and **what proves the provider's second factor**: `amr` values (`mfa` by default; Keycloak's `otp`, once its
   flow names it, [trial 39](trials.md#trial-39-the-claims-of-keycloak-and-authentik-v13-before-20a)) or `acr` values;
-  a sign-in proving none is followed by the panel's own second factor.
+  a sign-in proving none is followed by the panel's own second factor. The provider's `auth_time` must be in the ID
+  token, or its sessions are never fresh (no wmanager-sign code, no new passkey, no link): Entra ID gives it only as
+  an optional claim (the app's "Token configuration", "Add optional claim", ID, `auth_time`).
 - **The mapping:** each group to a role, an administrator or a person with rights (`data`, `actions`) in units (the
   state's groups, at least one, with at least one right), 50 rules at most; the owner's each naming a company too,
   each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`).
@@ -563,9 +566,10 @@ Keycloak, Authentik):
   membership is removed.
 - **The session** names its connection and the provider's time of the sign-in, and lasts 12 hours at most; it ends
   with its connection, when its issuer changes, or when its e-mail's domain is refused (the accounts' wmanager-sign
-  tokens with it). It is as fresh as the provider's sign-in, not the panel's session: a wmanager-sign code or a new
+  codes and tokens with it). It is as fresh as the provider's sign-in, not the panel's session: a wmanager-sign code or a new
   passkey, within 10 minutes of a sign-in, wants one the provider made afresh (`prompt=login`, `max_age=0`, its
-  `auth_time` checked: the account page's link signs in again). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
+  `auth_time` checked: the account page's link signs in again); a token without `auth_time` gives a session never
+  fresh (its `iat` is also given from a provider's session left in the browser). When the token's `amr` or `acr` holds one of the connection's values, it is full at once;
   else the panel's own second factor follows (a TOTP code, set up at the first sign-in, or a passkey).
 - Each sign-in is in the server's audit log (`sso.signin`: the connection, the subject, the e-mail, the roles given
   and taken, whether the account was made, linked again or removed, whether the provider proved its second factor)
