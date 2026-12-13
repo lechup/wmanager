@@ -492,8 +492,9 @@ func TestAccountsOf(t *testing.T) {
 	first := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		for i, inv := range []string{
-			`{"local_accounts":{"jkowalski":{"enabled":true,"employee":"` + hex + `","password_change":true},"hand":{"enabled":true}}}`,
-			`{"local_accounts":{"jkowalski":{"enabled":false,"employee":"` + hex + `","password_change":false},"other":{"enabled":true,"employee":"` + strings.Repeat("c", 32) + `"}}}`,
+			`{"local_accounts":{"jkowalski":{"enabled":true,"employee":"` + hex + `","password_required":false},"hand":{"enabled":true},` +
+				`"msa":{"enabled":true,"source":"MicrosoftAccount","employee":"` + hex + `"}}}`,
+			`{"local_accounts":{"jkowalski":{"enabled":false,"employee":"` + hex + `","source":"Local","password_required":true},"other":{"enabled":true,"employee":"` + strings.Repeat("c", 32) + `"}}}`,
 		} {
 			if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
 			                           VALUES ($1, $2, $3, $3, $4, '{}', '{}')
@@ -510,10 +511,10 @@ func TestAccountsOf(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if a := got[0]; a.ComputerName != "OFFICE-01" || a.Name != "jkowalski" || !a.Enabled || !a.PasswordChange || !a.Since.Equal(first) {
+	if a := got[0]; a.ComputerName != "OFFICE-01" || a.Name != "jkowalski" || !a.Enabled || !a.NoPassword || !a.Since.Equal(first) {
 		t.Errorf("the first: %+v", a)
 	}
-	if a := got[1]; a.ComputerName != "OFFICE-02" || a.Enabled || a.PasswordChange {
+	if a := got[1]; a.ComputerName != "OFFICE-02" || a.Enabled || a.NoPassword {
 		t.Errorf("the second: %+v", a)
 	}
 	if _, err := records.AccountsOf(ctx, f.s, f.person, f.acme, jan); err == nil {

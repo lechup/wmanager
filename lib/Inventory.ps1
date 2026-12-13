@@ -184,14 +184,19 @@ function Get-WmLocalAdmins {
 
 # The local accounts (v1.3, requirement 31), by name: enabled, where it signs in from (PrincipalSource: Local,
 # MicrosoftAccount...), an administrator (a member of Administrators itself), one Windows makes, the employee's id of
-# a wmanager employee's account (its description's mark), whether its password must be changed at the next sign-in (an
-# employee's without one of their own yet: the panel's list, an alert after 24 hours) and whether one is required.
-# Read from the accounts' flags (ADSI), never by trying a sign-in, which would log a failed one.
+# a wmanager employee's account (its description's mark), whether its password must be changed at the next sign-in,
+# and whether one is required (an employee's without one of their own yet, as employee-join leaves it until the hourly
+# run sees their own: the panel's list, an alert after 24 hours). Read from the accounts' flags (ADSI), never by
+# trying a sign-in, which would log a failed one. One that can't be read is in -Errors (the server keeps what it had
+# of it); the first WmMaxLocalAccounts by name, so a computer's accounts can't make the report one the server refuses.
+$script:WmMaxLocalAccounts = 200
 function Get-WmLocalAccounts {
+    param([hashtable]$Errors = @{})
     $admins = @(Get-WmAdminSidList)
     $out = [ordered]@{}
-    foreach ($u in @(Get-LocalUser | Sort-Object Name)) {
-        $flags = Read-WmAccountFlags -Name $u.Name
+    foreach ($u in @(Get-LocalUser | Sort-Object Name | Select-Object -First $script:WmMaxLocalAccounts)) {
+        try { $flags = Read-WmAccountFlags -Name $u.Name }
+        catch { $Errors["local_accounts/$($u.Name)"] = [string]$_.Exception.Message; continue }
         $a = [ordered]@{
             enabled           = [bool]$u.Enabled
             source            = [string]$u.PrincipalSource
@@ -391,7 +396,7 @@ function Get-WmInventory {
     }
 
     & $section 'local_admins' { $inv.local_admins = @(Get-WmLocalAdmins) }
-    & $section 'local_accounts' { $inv.local_accounts = Get-WmLocalAccounts }
+    & $section 'local_accounts' { $inv.local_accounts = Get-WmLocalAccounts -Errors $errors }
     & $section 'last_user' { $inv.last_user = Get-WmLastUser }
     & $section 'programs' { $inv.programs = ConvertTo-WmProgramList -Entries @(Get-WmProgramEntries) }
     # The Chocolatey packages installed, by id in lower case: their versions (v1.1, requirement 32: the panel's versions

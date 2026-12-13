@@ -14,7 +14,7 @@
     'step.event_tasks'              = 'Tarefas dos scripts de evento'
     'step.inventory'                = 'Inventário'
     'step.audit'                    = 'Auditoria de segurança'
-    'step.employees'                 = 'Contas dos funcionários'
+    'step.employees'                = 'Contas dos funcionários'
     'action.restart_message'        = 'wmanager: este computador reinicia dentro de {0} minutos. Guarde o seu trabalho.'
     'step.packages'                 = 'Pacotes'
     'step.privacy'                  = 'Privacidade'

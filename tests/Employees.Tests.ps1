@@ -143,6 +143,15 @@ Describe 'Invoke-WmEmployeeJoin' {
         ($out -join "`n") | Should -BeLike '*was an administrator*enabled again*set their password at their next sign-in*anyone at the console*'
     }
 
+    It 'takes "the password never expires" off an account that had it, so Windows asks for the new password' {
+        Mock Get-WmLocalUserOrNull { [pscustomobject]@{ Name = 'jk'; SID = [pscustomobject]@{ Value = $script:sid }; Description = $script:mark; PasswordLastSet = (Get-Date) } }
+        $script:flags = 0x10201
+        $script:length = 12
+        $null = Invoke-WmEmployeeJoin -Account 'jk' -FullName 'Jan' -Employee $script:emp
+        ($script:order -join ', ') | Should -Be 'set, group S-1-5-32-545, flags 201, expired, enabled'
+        $script:flags | Should -Be 0x800201
+    }
+
     It 'says an employee who had a password keeps it' {
         Mock Get-WmLocalUserOrNull { [pscustomobject]@{ Name = 'jk'; SID = [pscustomobject]@{ Value = $script:sid }; Description = $script:mark; PasswordLastSet = (Get-Date) } }
         $script:flags = 0x201
@@ -170,24 +179,41 @@ Describe 'Sync-WmEmployeeAccounts' {
         Mock Write-WmLog { }
     }
 
-    It 'sets "password required" on an employee''s account with a password of its own, only that one' {
+    It 'sets "password required" and "the password never expires" on an employee''s account with a password of its own, only that one' {
         Sync-WmEmployeeAccounts | Should -BeTrue
-        ($script:set -join ', ') | Should -Be 'own 201'
+        ($script:set -join ', ') | Should -Be 'own 10201'
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'jobs.password_required' -and $Arguments[0] -eq 'own' }
+        $script:set.Clear()
+        $null = Sync-WmEmployeeAccounts
+        $script:set.Count | Should -Be 0   # set already
     }
 
-    It 'tells a change of an employee''s account from none' {
+    It 'tells a change of an employee''s account from none, the state kept once the inventory is written' {
         Sync-WmEmployeeAccounts | Should -BeTrue
+        Save-WmEmployeeAccounts
         Sync-WmEmployeeAccounts | Should -BeFalse
         $script:userFlags['new'] = 0x221   # its password changed at the first sign-in
         $script:users[0].PasswordLastSet = Get-Date
         Sync-WmEmployeeAccounts | Should -BeTrue
-        $script:userFlags['new'] | Should -Be 0x201
+        $script:userFlags['new'] | Should -Be 0x10201
+        Sync-WmEmployeeAccounts | Should -BeTrue   # the inventory with it not written: told again
+        Save-WmEmployeeAccounts
         Sync-WmEmployeeAccounts | Should -BeFalse
         $script:users[1].Enabled = $false
         Sync-WmEmployeeAccounts | Should -BeTrue
+        Save-WmEmployeeAccounts
         $script:users[2].Enabled = $false   # not an employee's: no change of theirs
         Sync-WmEmployeeAccounts | Should -BeFalse
+    }
+
+    It 'goes on past an account it can''t read, and tells it as a change' {
+        Mock Get-WmUserFlags { if ($Name -eq 'new') { throw 'ADSI' }; $script:userFlags[$Name] }
+        Sync-WmEmployeeAccounts | Should -BeTrue
+        ($script:set -join ', ') | Should -Be 'own 10201'
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'jobs.password_required_failed' -and $Arguments[0] -eq 'new' -and $Level -eq 'warn' }
+        Save-WmEmployeeAccounts
+        Mock Get-WmUserFlags { $script:userFlags[$Name] }
+        Sync-WmEmployeeAccounts | Should -BeTrue
     }
 
     It 'says when "password required" can''t be set, and goes on' {
@@ -259,8 +285,14 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $u = [ADSI]'WinNT://./wmci-emp3,user'
         $u.PasswordExpired = 0
         $u.SetInfo()
-        Sync-WmEmployeeAccounts | Should -BeTrue
+        $Error.Clear()
+        $r = @(Sync-WmEmployeeAccounts)
+        Write-Host ("sync: [{0}] ({1}); flags 0x{2:x}; errors: {3}" -f ($r -join ','), (($r | ForEach-Object { if ($null -eq $_) { 'null' } else { $_.GetType().Name } }) -join ','),
+            (Get-WmUserFlags -Name 'wmci-emp3'), (@($Error | ForEach-Object { [string]$_ }) -join ' / '))
+        $r | Should -Be @($true)
+        Save-WmEmployeeAccounts
         (Get-WmUserFlags -Name 'wmci-emp3') -band 0x20 | Should -Be 0
+        (Get-WmUserFlags -Name 'wmci-emp3') -band 0x10000 | Should -Not -Be 0
         $a = (Get-WmLocalAccounts)['wmci-emp3']
         $a.employee | Should -Be ('d' * 32)
         $a.password_change | Should -BeFalse
@@ -268,6 +300,12 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $a.admin | Should -BeFalse
         $a.builtin | Should -BeFalse
         Sync-WmEmployeeAccounts | Should -BeFalse
+        # The employee back: "the password never expires" off, so Windows asks for a new one at the next sign-in
+        $null = Invoke-WmEmployeeJoin -Account 'wmci-emp3' -FullName 'Third' -Employee ('d' * 32) -MinLength 12
+        $flags = Get-WmUserFlags -Name 'wmci-emp3'
+        Write-Host ("third account back: flags 0x{0:x}" -f $flags)
+        $flags -band 0x10000 | Should -Be 0
+        $flags -band 0x800000 | Should -Not -Be 0
     }
 
     It 'leaves an account without the mark, and another employee''s, as they are' {

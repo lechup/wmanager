@@ -30,6 +30,10 @@ const RunsWithin = 24 * time.Hour
 // inventory.MaxCertificates).
 const MaxDrives = 26
 
+// MaxAccounts is the most employees' accounts without a password of their own that are an alert each, a computer's
+// first by their names (as MaxDrives); past them, one alert of the kind with no subject says how many more.
+const MaxAccounts = 20
+
 // Facts are what the server knows of one computer for its alerts.
 type Facts struct {
 	Computer    string
@@ -42,8 +46,12 @@ type Facts struct {
 	PendingSince time.Time
 	// WarrantyUntil is the end of the warranty its hardware record names (nil for none)
 	WarrantyUntil *time.Time
-	// PasswordSince are its employees' accounts (the inventory's local_accounts with an employee's mark), enabled and
-	// whose password must still be changed, by name: since when, as far as the inventory knows (v1.3, requirement 31)
+	// PasswordSince are its employees' accounts (the inventory's local_accounts with an employee's mark, local ones),
+	// enabled and without a password of their own ("password not required": as employee-join leaves one until the
+	// payload's hourly run sees the employee's own, and an empty one can't be otherwise above the minimum length), by
+	// name: since when, as far as the inventory knows: the last change of the account's enabled, mark or "password
+	// required", or the first report (v1.3, requirement 31). Not a report of too many changes to keep each (one of
+	// path {}): a feature update's would hold every open alert of the kind back a day
 	PasswordSince map[string]time.Time
 }
 
@@ -132,10 +140,16 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 		}
 	}
 	if s.On(Password) {
+		n := 0
 		for _, name := range slices.Sorted(maps.Keys(f.PasswordSince)) {
 			if since := f.PasswordSince[name]; now.Sub(since) >= PasswordAfter {
-				out = append(out, Condition{Password, name, since.UTC().Format("2006-01-02 15:04")})
+				if n++; n <= MaxAccounts {
+					out = append(out, Condition{Password, inventory.Bounded(name), since.UTC().Format("2006-01-02 15:04")})
+				}
 			}
+		}
+		if n > MaxAccounts {
+			out = append(out, Condition{Password, "", strconv.Itoa(n - MaxAccounts)})
 		}
 	}
 	return out
@@ -296,11 +310,14 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			       CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object' THEN '{}'::jsonb END,
 			       (SELECT jsonb_object_agg(a.key, greatest(i.first_at, (SELECT max(ch.at) FROM inventory_changes ch
 			                                   WHERE ch.computer_id = c.id AND ch.company_id = c.company_id
-			                                     AND (ch.path = '{}' OR ch.path = ARRAY['local_accounts', a.key, 'password_change']))))
+			                                     AND ch.path IN (ARRAY['local_accounts', a.key, 'password_required'],
+			                                                     ARRAY['local_accounts', a.key, 'enabled'],
+			                                                     ARRAY['local_accounts', a.key, 'employee']))))
 			        FROM jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object' THEN i.inventory->'local_accounts'
 			                             ELSE '{}'::jsonb END) a
 			        WHERE jsonb_typeof(a.value) = 'object' AND jsonb_typeof(a.value->'employee') = 'string'
-			          AND a.value->'enabled' = 'true'::jsonb AND a.value->'password_change' = 'true'::jsonb)
+			          AND coalesce(a.value->>'source', '') IN ('', 'Local')
+			          AND a.value->'enabled' = 'true'::jsonb AND a.value->'password_required' = 'false'::jsonb)
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id AND i.company_id = c.company_id
 			WHERE c.company_id = $1`, companyID)
 		if err != nil {

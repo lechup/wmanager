@@ -14,7 +14,7 @@
     'step.event_tasks'              = 'Úlohy skriptů událostí'
     'step.inventory'                = 'Inventář'
     'step.audit'                    = 'Audit zabezpečení'
-    'step.employees'                 = 'Účty zaměstnanců'
+    'step.employees'                = 'Účty zaměstnanců'
     'action.restart_message'        = 'wmanager: tento počítač se za {0} minut restartuje. Uložte si práci.'
     'step.packages'                 = 'Balíčky'
     'step.privacy'                  = 'Ochrana osobních údajů'

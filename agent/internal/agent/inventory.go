@@ -9,20 +9,26 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/internal/agentproto"
 )
 
 // The inventory (requirement 12, docs/agent.md "The inventory"): the payload writes the computer's report once a
-// day (state\inventory.json, whole); the agent gives each new one to the server. One the server will never take
-// (400) isn't given again; on anything else it is, the next round.
+// day (state\inventory.json, whole), and at once when an employee's account changed (v1.3, requirement 31); the
+// agent gives each new one to the server. One the server will never take (400) isn't given again; on anything else it
+// is, the next round. One the server didn't keep, given sooner than it takes them (once an hour), is given again once
+// InventoryRetry later, unless a newer one comes first: a change read at once isn't lost for a day.
 //
 // The public keys of the computer's WireGuard tunnels in it (v1.1, requirement 40; decided 2026-12-03) are given
 // apart, whatever became of the report, each signed with the computer's key and the time: when they differ from
 // those given last, and again at least once in agentproto.WireGuardResign. An administrator adds them on the
 // company's VPN server from wmanager-sign, which checks the signatures and takes none signed more than 7 days ago,
 // so a hacked server can't put a key of its own in a computer's place, nor long pass off one the computer had before.
+
+// InventoryRetry is how long after a report the server didn't keep it is given again: past the server's hour.
+const InventoryRetry = 61 * time.Minute
 
 // maxReport is the largest report given: the server takes no larger.
 const maxReport = 2 << 20
@@ -43,6 +49,9 @@ func (a *Agent) shipReport(ctx context.Context) {
 	if err != nil || !info.Mode().IsRegular() || info.ModTime().Equal(a.reported) {
 		return
 	}
+	if info.ModTime().Equal(a.notKept) && a.now().Before(a.retryAt) {
+		return
+	}
 	if info.Size() > maxReport {
 		a.reported = info.ModTime()
 		a.Log.Warn("the inventory is larger than the server takes; not given", "bytes", info.Size())
@@ -52,8 +61,10 @@ func (a *Agent) shipReport(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	switch err := a.Client.SendInventory(ctx, b); {
-	case err == nil:
+	switch kept, err := a.Client.SendInventory(ctx, b); {
+	case err == nil && !kept && !info.ModTime().Equal(a.notKept):
+		a.notKept, a.retryAt = info.ModTime(), a.now().Add(InventoryRetry)
+	case err == nil: // kept, or not kept a second time: the same as the server has
 		a.reported = info.ModTime()
 	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusRequestEntityTooLarge:
 		a.reported = info.ModTime()

@@ -117,7 +117,7 @@ func TestRecordsPanel(t *testing.T) {
 	}
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE inventories SET inventory = inventory || jsonb_build_object('local_accounts',
-		                          jsonb_build_object('jkowalski', jsonb_build_object('enabled', true, 'password_change', true,
+		                          jsonb_build_object('jkowalski', jsonb_build_object('enabled', true, 'password_required', false,
 		                            'employee', replace($2::uuid::text, '-', ''))))
 		                        WHERE computer_id = $1`, pc, jan)
 		return err

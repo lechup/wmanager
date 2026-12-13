@@ -53,6 +53,8 @@ func AlertText(lang string, a alerts.Alert) string {
 		return translate(lang, "health."+a.HealthKind(), a.HealthOf(), a.Detail)
 	case a.Kind == alerts.Disk && a.Subject == "": // the drives past alerts.MaxDrives
 		return translate(lang, "alerts.diskmore", a.Subject, a.Detail)
+	case a.Kind == alerts.Password && a.Subject == "": // the accounts past alerts.MaxAccounts
+		return translate(lang, "alerts.passwordmore", a.Subject, a.Detail)
 	case (a.Kind == alerts.Admins || a.Kind == alerts.LogCleared || a.Kind == alerts.Threat || a.Kind == alerts.Refused) &&
 		strings.HasPrefix(a.Subject, "dropped:"): // how many
 		return translate(lang, "alerts."+a.Kind+".dropped", a.Detail)

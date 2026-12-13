@@ -23,6 +23,6 @@
 <h2>{{t "employees.held"}}</h2>
 {{if .Held}}<ul>{{range .Held}}<li><a href="/c/{{$id}}/record?id={{.RecordID}}">{{if .ComputerName}}{{.ComputerName}}{{else}}{{.Serial}}{{end}}</a>{{if .Model}} ({{.Model}}){{end}}: {{time .Since}} – {{if .Until}}{{timep .Until}}{{else}}{{t "records.now"}}{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.heldnone"}}</p>{{end}}
 <h2>{{t "employees.accounts"}}</h2>
-{{if .Accounts}}<ul>{{range .Accounts}}<li><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a>: <code>{{.Name}}</code>{{if not .Enabled}} <span class="muted">({{t "employees.account.disabled"}})</span>{{end}}{{if .PasswordChange}} <span class="error">{{t "employees.account.nopassword" (time .Since)}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.accountsnone"}}</p>{{end}}{{end}}
+{{if .Accounts}}<ul>{{range .Accounts}}<li><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a>: <code>{{.Name}}</code>{{if not .Enabled}} <span class="muted">({{t "employees.account.disabled"}})</span>{{end}}{{if and .Enabled .NoPassword}} <span class="error">{{t "employees.account.nopassword" (time .Since)}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.accountsnone"}}</p>{{end}}{{end}}
 {{end}}
 {{end}}

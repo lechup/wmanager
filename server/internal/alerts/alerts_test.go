@@ -896,11 +896,25 @@ func TestPasswordCondition(t *testing.T) {
 	if got := alerts.Conditions(off, f, now); len(got) != 0 {
 		t.Fatalf("turned off: %v", got)
 	}
+	// A report's thousands: MaxAccounts, then one saying how many more; a name bounded
+	long := strings.Repeat("0", 1000)
+	f.PasswordSince = map[string]time.Time{long: now.Add(-alerts.PasswordAfter)}
+	for i := range alerts.MaxAccounts + 1 {
+		f.PasswordSince[fmt.Sprintf("a%03d", i)] = now.Add(-alerts.PasswordAfter)
+	}
+	got = alerts.Conditions(alerts.Defaults(), f, now)
+	if len(got) != alerts.MaxAccounts+1 || got[0].Subject != inventory.Bounded(long) || len(got[0].Subject) > inventory.MaxName ||
+		got[1].Subject != "a000" || got[alerts.MaxAccounts] != (alerts.Condition{alerts.Password, "", "2"}) {
+		t.Fatalf("many: %d %d %v", len(got), len(got[0].Subject), got[len(got)-1])
+	}
+	if !alerts.Known(f, alerts.Password, "") || alerts.Known(alerts.Facts{Inventory: map[string]any{}}, alerts.Password, "jk") {
+		t.Fatal("known: with the section, not without")
+	}
 }
 
-// The alert from the inventory's reports: an enabled employee's account whose password must still be changed, from
-// the report that first told it; ended by the report of its own password; not an account without the mark, nor a
-// disabled one.
+// The alert from the inventory's reports: an enabled employee's local account without a password of their own
+// ("password not required"), 24 hours from the report that first told it so; ended by its own password or its
+// disabling; not an account without the mark, a disabled one, nor one in a shape no payload writes.
 func TestEvaluatePassword(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -923,15 +937,19 @@ func TestEvaluatePassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	emp := strings.Repeat("a", 32)
-	report := func(at time.Time, accounts string) {
+	reportRaw := func(at time.Time, raw string) {
 		t.Helper()
-		g, err := inventory.Parse([]byte(`{"version":1,"inventory":{"local_accounts":{` + accounts + `}}}`))
+		g, err := inventory.Parse([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := inventory.Take(ctx, s, computers.Computer{ID: pc, Company: acme, Name: "OFFICE-01"}, g, at, time.Nanosecond); err != nil {
 			t.Fatal(err)
 		}
+	}
+	report := func(at time.Time, accounts string) {
+		t.Helper()
+		reportRaw(at, `{"version":1,"inventory":{"local_accounts":{`+accounts+`}}}`)
 	}
 	open := func(at time.Time) []string {
 		t.Helper()
@@ -950,18 +968,55 @@ func TestEvaluatePassword(t *testing.T) {
 		}
 		return out
 	}
-	other := `"hand":{"enabled":true,"password_change":true},"off":{"enabled":false,"employee":"` + strings.Repeat("b", 32) + `","password_change":true}`
-	report(now, `"jk":{"enabled":true,"employee":"`+emp+`","password_change":false},`+other)
-	t0 := now.Add(time.Hour) // made at the handover: the job reads the inventory again
-	report(t0, `"jk":{"enabled":true,"employee":"`+emp+`","password_change":true},`+other)
+	// Not alerts: an account without the mark, a disabled one, a Microsoft account's, and shapes no payload writes
+	other := `"hand":{"enabled":true,"password_required":false},` +
+		`"off":{"enabled":false,"employee":"` + strings.Repeat("b", 32) + `","password_required":false},` +
+		`"msa":{"enabled":true,"source":"MicrosoftAccount","employee":"` + strings.Repeat("c", 32) + `","password_required":false},` +
+		`"odd":{"enabled":"true","employee":"` + strings.Repeat("d", 32) + `","password_required":false},` +
+		`"num":{"enabled":true,"employee":1,"password_required":false},"obj":{"enabled":true,"employee":{},"password_required":false},` +
+		`"scalar":5,"list":[1]`
+	jk := func(enabled, required bool) string {
+		return fmt.Sprintf(`"jk":{"enabled":%t,"employee":"%s","source":"Local","password_required":%t},`, enabled, emp, required) + other
+	}
+	report(now, other)
+	t0 := now.Add(time.Hour) // made at the handover: the hourly run reads the inventory again
+	report(t0, jk(true, false))
 	if got := open(t0.Add(alerts.PasswordAfter - time.Minute)); len(got) != 0 {
 		t.Fatalf("before 24 hours: %v", got)
 	}
 	if got := open(t0.Add(alerts.PasswordAfter)); !slices.Equal(got, []string{"jk " + t0.Format("2006-01-02 15:04")}) {
 		t.Fatalf("after 24 hours: %v", got)
 	}
-	report(t0.Add(alerts.PasswordAfter+time.Hour), `"jk":{"enabled":true,"employee":"`+emp+`","password_change":false},`+other)
-	if got := open(t0.Add(alerts.PasswordAfter + time.Hour)); len(got) != 0 {
+	// A report of too many changes to keep each (a feature update's) doesn't hold it back; nor does one that
+	// couldn't read the accounts
+	t1 := t0.Add(alerts.PasswordAfter + time.Hour)
+	var many []string
+	for i := range 2100 {
+		many = append(many, fmt.Sprintf(`"p%d":{"version":"1"}`, i))
+	}
+	reportRaw(t1, `{"version":1,"inventory":{"programs":{`+strings.Join(many, ",")+`},"local_accounts":{`+jk(true, false)+`}}}`)
+	reportRaw(t1.Add(time.Hour), `{"version":1,"inventory":{},"errors":{"local_accounts":"Access denied"}}`)
+	if got := open(t1.Add(time.Hour)); !slices.Equal(got, []string{"jk " + t0.Format("2006-01-02 15:04")}) {
+		t.Fatalf("many changes, the accounts not read: %v", got)
+	}
+	// Disabled: ended; enabled again without a password: 24 hours from then
+	t2 := t1.Add(2 * time.Hour)
+	report(t2, jk(false, false))
+	if got := open(t2); len(got) != 0 {
+		t.Fatalf("disabled: %v", got)
+	}
+	t3 := t2.Add(time.Hour)
+	report(t3, jk(true, false))
+	if got := open(t3.Add(alerts.PasswordAfter - time.Minute)); len(got) != 0 {
+		t.Fatalf("enabled again, before 24 hours: %v", got)
+	}
+	if got := open(t3.Add(alerts.PasswordAfter)); !slices.Equal(got, []string{"jk " + t3.Format("2006-01-02 15:04")}) {
+		t.Fatalf("enabled again, after 24 hours: %v", got)
+	}
+	// Its own password ("password required" set by the hourly run): ended
+	t4 := t3.Add(alerts.PasswordAfter + time.Hour)
+	report(t4, jk(true, true))
+	if got := open(t4); len(got) != 0 {
 		t.Fatalf("its own password: %v", got)
 	}
 }

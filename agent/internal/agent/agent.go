@@ -197,6 +197,8 @@ type Agent struct {
 
 	shipAt   time.Time  // when the outbox was last given the server
 	reported time.Time  // the time of the inventory last given the server (its file's)
+	notKept  time.Time  // the time of an inventory the server didn't keep (given sooner than it takes them)
+	retryAt  time.Time  // when that one is given again
 	mu       sync.Mutex // one Step at a time
 	chain    *verify.Chain
 	sentHeld string // the held state given to the server when it asked, once each

@@ -104,6 +104,22 @@ Describe 'Get-WmLocalAccounts' {
         $a.anna.password_change | Should -BeFalse
         $a.anna.password_required | Should -BeTrue
     }
+
+    It 'leaves out an account it can''t read, in the errors, and the others past the most' {
+        Mock Get-WmAdminSidList { @() }
+        Mock Get-LocalUser {
+            foreach ($n in @('b', 'a', 'c')) { [pscustomobject]@{ Name = $n; Enabled = $true; PrincipalSource = 'Local'; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-2-3-1001' }; Description = '' } }
+        }
+        Mock Read-WmAccountFlags { if ($Name -eq 'b') { throw 'ADSI' }; 0x201 }
+        $errors = @{}
+        $old = $script:WmMaxLocalAccounts
+        try {
+            $script:WmMaxLocalAccounts = 2
+            $a = Get-WmLocalAccounts -Errors $errors
+        } finally { $script:WmMaxLocalAccounts = $old }
+        @($a.Keys) | Should -Be @('a')
+        $errors['local_accounts/b'] | Should -Be 'ADSI'
+    }
 }
 
 Describe 'Get-WmInventory' {
