@@ -748,6 +748,55 @@ it), the code exchanged and the ID token's claims read:
 - **Not run here:** Entra ID (decided 2026-12-12: taken by Microsoft's documentation, no trial) and Google Workspace
   (its SAML attributes, before 20b).
 
+## Trial 40: SAML from Keycloak and Authentik (v1.3, before 20b)
+
+Keycloak 26.0.7 (`start-dev`) and Authentik 2024.12.3 (with its PostgreSQL and Redis) in containers, one after the
+other, 2026-12-13, each with a SAML client or provider for the panel (entity id `https://wm.example.com/saml/metadata`,
+its ACS `/signin/saml/acs`, NameID the e-mail), groups `wm-admins` and `helpdesk` and users with a password, one also
+with TOTP. The service provider's side was [crewjam/saml](https://github.com/crewjam/saml) v0.6.3 (BSD-2-Clause;
+goxmldsig v1.6.1, Apache-2.0; beevik/etree v1.8.1, BSD-2-Clause; jonboulle/clockwork v0.5.0, Apache-2.0): each sign-in
+SP-initiated (the AuthnRequest by redirect, the response POSTed), driven as a browser does it (Keycloak's forms;
+Authentik's flow executor), and its response read by `ServiceProvider.ParseResponse`:
+
+| | Keycloak | Authentik |
+| --- | --- | --- |
+| signatures | the client made from the panel's metadata turns on a signed AuthnRequest and an encrypted assertion; the assertion signed, the response signed, both or neither as set | the assertion or the response (one of them required with a signing key) |
+| encryption | aes128-cbc and rsa-oaep-mgf1p to the panel's key (decrypted by crewjam/saml) | only with an encryption key chosen (not tried) |
+| NameID | `emailAddress`, the e-mail | `emailAddress`, the e-mail (the Email mapping chosen as NameID) |
+| groups | `groups`, **one `Attribute` element per group** (its mapper's "single" off), basic name format | `http://schemas.xmlsoap.org/claims/Group`, one `Attribute` with every group as a value |
+| e-mail attribute | `email` | `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress` |
+| `AuthnContextClassRef`, a password | `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified` | `...:PasswordProtectedTransport` |
+| `AuthnContextClassRef`, a password and TOTP | `...:unspecified`: **no second factor shown** | `...:MobileTwoFactorContract` |
+| the provider's session | a response without a sign-in, `AuthnInstant` the old one's | a response at once, without a sign-in (its `AuthnInstant`: below) |
+| `ForceAuthn="true"` | a sign-in again, TOTP too, `AuthnInstant` now | **ignored**: a response from the session |
+| `AuthnInstant` | the sign-in's time | **the assertion's `NotBefore`**: 5 minutes before the response by default (`assertion_valid_not_before`), "now" with it at 0, fresh or not |
+| Conditions | 1 minute | 5 minutes either side |
+
+crewjam/saml refused a response with no signature on the response or the assertion, a signed e-mail changed, and a
+response to another request; it took the **same response twice** (it keeps no record of the assertions it took).
+govulncheck v1.9.0 found nothing in crewjam/saml, goxmldsig or etree.
+
+Google Workspace was taken from its documentation, no trial (decided 2026-12-13): a custom SAML app signs the assertion
+(the whole response with "Signed response"), its NameID format and value chosen (the primary e-mail by default), its
+attributes named freely, the groups chosen (75 at most) given as the values of one attribute, only those the user is a
+member of (directly or through nesting); nothing is said of `ForceAuthn`, of `AuthnInstant` or of the authentication
+context, and a third party's sample response (2022) has `AuthnContextClassRef` `...:unspecified`.
+
+- **A signature required:** on the response or the assertion (crewjam/saml takes either, and refuses a response with
+  neither); an encrypted assertion taken when the provider encrypts it.
+- **Each assertion's id kept** until its `NotOnOrAfter`, and a response with one seen refused: crewjam/saml takes a
+  response twice.
+- **Groups gathered from every `Attribute` of the connection's name** (Keycloak, its mapper's "single" off, gives one
+  element per group), and the attribute's name a connection's setting (`groups`, Authentik's URI, or whatever Google's
+  administrator typed).
+- **What proves the second factor is the connection's own list of `AuthnContextClassRef` values** (Authentik's
+  `MobileTwoFactorContract`), none by default: Keycloak proves none, nor Google by that sample, and the panel's second
+  factor follows.
+- **Freshness by `AuthnInstant`** (decided 2026-12-13, as `auth_time` for OIDC): a fresh sign-in (`ForceAuthn`) is one
+  whose `AuthnInstant` is after the panel's request, less a minute. Keycloak passes; Authentik's SAML never does by
+  default, and with its offset at 0 an old session would pass, so wmanager's documentation recommends OIDC for
+  Authentik; Google's is not known until a real Workspace tries it.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
@@ -762,7 +811,7 @@ it), the code exchanged and the ID token's claims read:
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
   computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
   is to be checked on a computer with a GPU before RustDesk's engine is dropped.
-- **v1.3 (trials 29 to 39):** the design stands, with these changes made to it: an employee's account is made in the
+- **v1.3 (trials 29 to 40):** the design stands, with these changes made to it: an employee's account is made in the
   order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
   by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
   Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). The syslog
@@ -772,5 +821,10 @@ it), the code exchanged and the ID token's claims read:
   (trial 37). SSO (trial 39): Keycloak and Authentik give their groups by name and an honest `auth_time`; the second
   factor is a connection's own list of `amr` values (Keycloak's `otp` once its flow names it, Authentik's `mfa`); and
   Authentik ignores `max_age`, so the panel checks `auth_time` itself. Entra ID is taken by its documentation
-  (decided 2026-12-12: no trial); Google Workspace's SAML attributes are left for 20b.
+  (decided 2026-12-12: no trial). SAML (trial 40): crewjam/saml stays, a signature required and each assertion's id
+  kept (it takes a response twice), the groups gathered from every attribute of their name, the second factor a
+  connection's list of `AuthnContextClassRef` values (Keycloak proves none, nor Google by a sample), and a fresh
+  sign-in judged by `AuthnInstant` (decided 2026-12-13): Authentik's SAML ignores `ForceAuthn` and dates `AuthnInstant` by its
+  assertion's offset, so OIDC is recommended for it; Google Workspace is taken by its documentation, its `ForceAuthn`
+  and `AuthnInstant` known only once a real Workspace tries them.
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
