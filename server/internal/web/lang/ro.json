@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "parolă și passkey (furnizor căzut)",
  "notice.footer": "Firma: %[1]s · %[2]s\nPanoul: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s s-a autentificat pentru un furnizor căzut",
- "notice.breakglass.body": "%[2]s, unul dintre cele două conturi ale firmei pentru un furnizor căzut, s-a autentificat cu parolă și passkey. Dacă nu a fost convenit, încheiați sesiunile contului și verificați jurnalul de audit.",
+ "notice.breakglass.body": "%[2]s, unul dintre cele două conturi ale firmei pentru un furnizor căzut, a deschis-o cu parolă și passkey. Dacă nu a fost convenit, încheiați sesiunile contului și verificați jurnalul de audit.",
  "notice.required.on.subject": "wmanager · %[1]s: SSO este acum obligatoriu",
  "notice.required.on.body": "Firma cere acum SSO. Conturi pentru un furnizor căzut: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: SSO nu mai este obligatoriu",
- "notice.required.off.body": "Firma nu mai cere SSO: membrii ei se autentifică și cu parolă. Dacă nu a fost convenit, verificați jurnalul de audit."
+ "notice.required.off.body": "Firma %[1]s nu mai cere SSO: membrii ei se autentifică și cu parolă. Dacă nu a fost convenit, verificați jurnalul de audit.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s a adăugat un passkey",
+ "notice.breakglass.passkey.body": "%[2]s, unul dintre cele două conturi ale firmei pentru un furnizor căzut, a adăugat un passkey (%[3]s): cu el și parola, contul deschide firma. Dacă nu a fost convenit, încheiați sesiunile contului, scoateți-l dintre cele două și verificați jurnalul de audit.",
+ "notice.uncovered.subject": "wmanager · %[1]s: nicio conexiune nu autentifică firma",
+ "notice.uncovered.body": "%[1]s cere SSO, dar nicio conexiune nu o mai autentifică (proprietarul serverului și-a schimbat-o sau a refuzat un domeniu): o deschid doar proprietarul serverului și conturile pentru un furnizor căzut. Configurați conexiunea firmei sau dezactivați SSO obligatoriu."
 }

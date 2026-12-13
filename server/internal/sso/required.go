@@ -50,11 +50,59 @@ type Candidate struct {
 	Passkey   bool
 }
 
-// coveredSQL says whether a connection signs a company ($1) in: its own, or the owner's whose rules name it, with a
-// domain approved.
-const coveredSQL = `EXISTS (SELECT 1 FROM sso_connections k JOIN sso_domains d ON d.connection_id = k.id AND d.approved_at IS NOT NULL
-	WHERE k.company_id::text = $1
-	   OR (k.company_id IS NULL AND k.mapping @> jsonb_build_array(jsonb_build_object('company', $1::text))))`
+// coveredOf says whether a connection signs a company (its id's text, as SQL) in: its own, or the owner's whose rules
+// name it, with a domain approved.
+func coveredOf(id string) string {
+	return `EXISTS (SELECT 1 FROM sso_connections k JOIN sso_domains d ON d.connection_id = k.id AND d.approved_at IS NOT NULL
+	WHERE k.company_id::text = ` + id + `
+	   OR (k.company_id IS NULL AND k.mapping @> jsonb_build_array(jsonb_build_object('company', ` + id + `))))`
+}
+
+var coveredSQL = coveredOf("$1::text")
+
+// A company that requires SSO keeps a connection that signs it in: what could take its last one (a connection
+// removed, its issuer changed, a domain removed or refused, the owner's rules) takes coverageLock first, as setting SSO
+// required does, so two of them side by side don't each see the other's connection; then each newly uncovered
+// company refuses a company's change (ErrRequired), and is noted for an owner's (keepCovered).
+func coverageLock(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('wmanager: the SSO coverage'))`)
+	return err
+}
+
+// uncovered are the companies that require SSO no connection signs in.
+func uncovered(ctx context.Context, tx pgx.Tx) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT c.id::text FROM companies c WHERE c.sso_required AND NOT `+coveredOf("c.id::text")+` ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// keepCovered checks, after a change, that no company requiring SSO was left without a connection by it (before:
+// uncovered before it): a company's change is refused; the owner's (their connection, a domain refused) goes, each
+// company it left uncovered told (its audit log, sso.uncovered, and a notice to its administrators: only the owner and
+// its accounts for a provider that is down open it now).
+func keepCovered(ctx context.Context, tx pgx.Tx, before []string, owner bool, accountID string, now time.Time) error {
+	after, err := uncovered(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, c := range after {
+		if slices.Contains(before, c) {
+			continue
+		}
+		if !owner {
+			return ErrRequired
+		}
+		if err := appendAudit(ctx, tx, accountID, c, "sso.uncovered", nil); err != nil {
+			return err
+		}
+		if err := notices.Add(ctx, tx, c, "uncovered", nil, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // GetRequired is a company's SSO required, for one of its administrators.
 func GetRequired(ctx context.Context, s *store.Store, accountID, companyID string) (Required, error) {
@@ -96,11 +144,15 @@ func SetRequired(ctx context.Context, s *store.Store, by auth.Opener, companyID 
 		if err := may(ctx, tx, by.AccountID, companyID); err != nil {
 			return err
 		}
+		// The lock first, then each read a statement of its own: it sees what a change before it committed
+		if err := coverageLock(ctx, tx); err != nil {
+			return err
+		}
 		var was, covered bool
 		var before []string
 		if err := tx.QueryRow(ctx, `SELECT sso_required, `+coveredSQL+`, ARRAY(SELECT account_id::text FROM sso_breakglass
 		                                   WHERE company_id = c.id ORDER BY account_id)
-		                           FROM companies c WHERE c.id::text = $1 FOR UPDATE`, companyID).Scan(&was, &covered, &before); err != nil {
+		                           FROM companies c WHERE c.id::text = $1`, companyID).Scan(&was, &covered, &before); err != nil {
 			return err
 		}
 		if on && !covered {
@@ -135,7 +187,7 @@ func SetRequired(ctx context.Context, s *store.Store, by auth.Opener, companyID 
 			}
 		}
 		if on {
-			ok, err := auth.OpensTx(ctx, tx, by, companyID)
+			ok, _, err := auth.OpensTx(ctx, tx, by, companyID)
 			if err != nil {
 				return err
 			}

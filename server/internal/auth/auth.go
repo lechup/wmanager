@@ -521,11 +521,7 @@ func (s *Service) makeFull(ctx context.Context, tx pgx.Tx, token string, a *acco
 	                           VALUES ($1, $2, 'full', $3, $3, $4, $5, $6, $7)`, hash, a.id, now, now.Add(life), conn, authTime, how); err != nil {
 		return "", err
 	}
-	if conn == nil && how == "passkey" { // an account for a provider that is down, maybe
-		if err := s.noteBreakglass(ctx, tx, a); err != nil {
-			return "", err
-		}
-	}
+
 	if _, err := tx.Exec(ctx, `UPDATE accounts SET failed_codes = 0, lockouts = 0, locked_until = NULL WHERE id = $1`,
 		a.id); err != nil {
 		return "", err

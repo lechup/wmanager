@@ -18,11 +18,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/mail"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
-// GiveUp is how long a notice is tried.
-const GiveUp = 24 * time.Hour
+// GiveUp is how long a notice is tried; Retry how long a sender holds the notices it took (two servers side by side
+// send each once), and when one the SMTP refused is tried again.
+const (
+	GiveUp = 24 * time.Hour
+	Retry  = 5 * time.Minute
+)
 
 // Add writes a notice for a company's administrators, in the transaction of its change: its kind (the e-mail's
 // words, notice.<kind>.subject and .body) and its detail (the words' arguments, by name).
@@ -34,7 +39,7 @@ func Add(ctx context.Context, tx pgx.Tx, companyID, kind string, detail map[stri
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO admin_notices (company_id, kind, detail, at) VALUES ($1, $2, $3, $4)`, companyID, kind, raw, at)
+	_, err = tx.Exec(ctx, `INSERT INTO admin_notices (company_id, kind, detail, at, next_try) VALUES ($1, $2, $3, $4, $4)`, companyID, kind, raw, at)
 	return err
 }
 
@@ -63,19 +68,30 @@ type notice struct {
 	to                  []string
 }
 
-// Send sends the notices waiting, oldest first; those of a day ago given up.
+// Send sends the notices due, oldest first, each taken for Retry (another sender leaves it); those of a day ago
+// given up.
 func (s *Sender) Send(ctx context.Context, now time.Time) error {
 	var ns []notice
 	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM admin_notices WHERE at < $1 OR $2`, now.Add(-GiveUp), s.Mail == nil); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT n.id, n.company_id, c.name, n.kind, n.detail, n.at, coalesce(l.lang, 'en'),
+		rows, err := tx.Query(ctx, `UPDATE admin_notices SET next_try = $2
+		                            WHERE id IN (SELECT id FROM admin_notices WHERE next_try <= $1 ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
+		                            RETURNING id`, now, now.Add(Retry))
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT n.id, n.company_id, c.name, n.kind, n.detail, n.at, coalesce(l.lang, 'en'),
 		                                   coalesce((SELECT array_agg(a.email ORDER BY a.email) FROM memberships m JOIN accounts a ON a.id = m.account_id
 		                                             WHERE m.company_id = n.company_id AND m.role = 'admin' AND NOT a.disabled), '{}')
 		                            FROM admin_notices n JOIN companies c ON c.id = n.company_id
 		                            LEFT JOIN alert_settings l ON l.company_id = n.company_id
-		                            ORDER BY n.id LIMIT 100`)
+		                            WHERE n.id = ANY($1) ORDER BY n.id`, ids)
 		if err != nil {
 			return err
 		}
@@ -95,6 +111,11 @@ func (s *Sender) Send(ctx context.Context, now time.Time) error {
 	var errs []error
 	for _, n := range ns {
 		err := s.send(ctx, n, now)
+		var re *mail.RefusedError
+		if errors.As(err, &re) && !re.All { // sent to the others: a mailbox gone isn't sent to again
+			s.Log.Warn("a notice to the administrators refused for some", "company", n.company, "kind", n.kind, "err", err)
+			err = nil
+		}
 		if err != nil {
 			s.Log.Warn("a notice to the administrators not sent", "company", n.company, "kind", n.kind, "err", err)
 			errs = append(errs, err)

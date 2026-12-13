@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "contraseña y passkey (proveedor caído)",
  "notice.footer": "Empresa: %[1]s · %[2]s\nEl panel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s inició sesión por un proveedor caído",
- "notice.breakglass.body": "%[2]s, una de las dos cuentas de la empresa para un proveedor caído, inició sesión con contraseña y passkey. Si no estaba acordado, termine las sesiones de esa cuenta y revise el registro de auditoría.",
+ "notice.breakglass.body": "%[2]s, una de las dos cuentas de la empresa para un proveedor caído, la abrió con contraseña y passkey. Si no estaba acordado, termine las sesiones de esa cuenta y revise el registro de auditoría.",
  "notice.required.on.subject": "wmanager · %[1]s: ahora se requiere SSO",
  "notice.required.on.body": "La empresa requiere ahora SSO. Cuentas para un proveedor caído: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: ya no se requiere SSO",
- "notice.required.off.body": "La empresa ya no requiere SSO: sus miembros entran también con contraseña. Si no estaba acordado, revise el registro de auditoría."
+ "notice.required.off.body": "La empresa %[1]s ya no requiere SSO: sus miembros entran también con contraseña. Si no estaba acordado, revise el registro de auditoría.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s añadió una passkey",
+ "notice.breakglass.passkey.body": "%[2]s, una de las dos cuentas de la empresa para un proveedor caído, añadió una passkey (%[3]s): con ella y la contraseña, la cuenta abre la empresa. Si no estaba acordado, termine las sesiones de esa cuenta, quítela de las dos y revise el registro de auditoría.",
+ "notice.uncovered.subject": "wmanager · %[1]s: ninguna conexión inicia sesión en la empresa",
+ "notice.uncovered.body": "%[1]s requiere SSO, pero ya ninguna conexión inicia sesión en ella (el propietario del servidor cambió la suya o rechazó un dominio): solo la abren el propietario del servidor y las cuentas para un proveedor caído. Configure la conexión de la empresa o desactive el SSO requerido."
 }

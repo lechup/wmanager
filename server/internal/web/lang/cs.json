@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "heslo a passkey (výpadek poskytovatele)",
  "notice.footer": "Firma: %[1]s · %[2]s\nPanel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s se přihlásil(a) pro výpadek poskytovatele",
- "notice.breakglass.body": "%[2]s, jeden ze dvou účtů firmy pro výpadek poskytovatele, se přihlásil(a) heslem a passkeyem. Pokud to nebylo domluveno, ukončete relace účtu a zkontrolujte auditní záznam.",
+ "notice.breakglass.body": "%[2]s, jeden ze dvou účtů firmy pro výpadek poskytovatele, ji otevřel(a) heslem a passkeyem. Pokud to nebylo domluveno, ukončete relace účtu a zkontrolujte auditní záznam.",
  "notice.required.on.subject": "wmanager · %[1]s: SSO je nyní vyžadováno",
  "notice.required.on.body": "Firma nyní vyžaduje SSO. Účty pro výpadek poskytovatele: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: SSO už není vyžadováno",
- "notice.required.off.body": "Firma už nevyžaduje SSO: její členové se přihlašují i heslem. Pokud to nebylo domluveno, zkontrolujte auditní záznam."
+ "notice.required.off.body": "Firma %[1]s už nevyžaduje SSO: její členové se přihlašují i heslem. Pokud to nebylo domluveno, zkontrolujte auditní záznam.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s přidal(a) passkey",
+ "notice.breakglass.passkey.body": "%[2]s, jeden ze dvou účtů firmy pro výpadek poskytovatele, přidal(a) passkey (%[3]s): s ním a heslem účet otevře firmu. Pokud to nebylo domluveno, ukončete relace účtu, odeberte ho ze dvou účtů a zkontrolujte auditní záznam.",
+ "notice.uncovered.subject": "wmanager · %[1]s: žádné připojení nepřihlašuje do firmy",
+ "notice.uncovered.body": "Firma %[1]s vyžaduje SSO, ale žádné připojení do ní už nepřihlašuje (vlastník serveru změnil své nebo odmítl doménu): otevřou ji jen vlastník serveru a účty pro výpadek poskytovatele. Nastavte připojení firmy, nebo vyžadování SSO vypněte."
 }

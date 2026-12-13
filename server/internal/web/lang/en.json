@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "password and passkey (provider down)",
  "notice.footer": "Company: %[1]s · %[2]s\nThe panel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s signed in for a provider that is down",
- "notice.breakglass.body": "%[2]s, one of the company's two accounts for a provider that is down, signed in with a password and a passkey. If that wasn't arranged, end their sessions and check the audit log.",
+ "notice.breakglass.body": "%[2]s, one of the company's two accounts for a provider that is down, opened it with a password and a passkey. If that wasn't arranged, end their sessions and check the audit log.",
  "notice.required.on.subject": "wmanager · %[1]s: SSO is required now",
  "notice.required.on.body": "The company requires SSO now. Accounts for a provider that is down: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: SSO is no longer required",
- "notice.required.off.body": "The company no longer requires SSO: its members sign in with a password too. If that wasn't arranged, check the audit log."
+ "notice.required.off.body": "%[1]s no longer requires SSO: its members sign in with a password too. If that wasn't arranged, check the audit log.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s added a passkey",
+ "notice.breakglass.passkey.body": "%[2]s, one of the company's two accounts for a provider that is down, added a passkey (%[3]s): with it and the password, the account opens the company. If that wasn't arranged, end their sessions, take the account off the two and check the audit log.",
+ "notice.uncovered.subject": "wmanager · %[1]s: no connection signs the company in",
+ "notice.uncovered.body": "%[1]s requires SSO, but no connection signs it in any more (the server's owner changed theirs, or refused a domain): only the server's owner and the accounts for a provider that is down open it. Set up the company's connection, or lift SSO required."
 }

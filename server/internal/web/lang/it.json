@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "password e passkey (fornitore non disponibile)",
  "notice.footer": "Azienda: %[1]s · %[2]s\nIl pannello: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s ha effettuato l'accesso per un fornitore non disponibile",
- "notice.breakglass.body": "%[2]s, uno dei due account dell'azienda per un fornitore non disponibile, ha effettuato l'accesso con password e passkey. Se non era concordato, termina le sessioni dell'account e controlla il registro di audit.",
+ "notice.breakglass.body": "%[2]s, uno dei due account dell'azienda per un fornitore non disponibile, l'ha aperta con password e passkey. Se non era concordato, termina le sessioni dell'account e controlla il registro di audit.",
  "notice.required.on.subject": "wmanager · %[1]s: ora l'SSO è richiesto",
  "notice.required.on.body": "L'azienda ora richiede l'SSO. Account per un fornitore non disponibile: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: l'SSO non è più richiesto",
- "notice.required.off.body": "L'azienda non richiede più l'SSO: i suoi membri accedono anche con password. Se non era concordato, controlla il registro di audit."
+ "notice.required.off.body": "L'azienda %[1]s non richiede più l'SSO: i suoi membri accedono anche con password. Se non era concordato, controlla il registro di audit.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s ha aggiunto una passkey",
+ "notice.breakglass.passkey.body": "%[2]s, uno dei due account dell'azienda per un fornitore non disponibile, ha aggiunto una passkey (%[3]s): con essa e la password l'account apre l'azienda. Se non era concordato, termina le sessioni dell'account, toglilo dai due e controlla il registro di audit.",
+ "notice.uncovered.subject": "wmanager · %[1]s: nessuna connessione fa accedere all'azienda",
+ "notice.uncovered.body": "%[1]s richiede l'SSO, ma nessuna connessione fa più accedere all'azienda (il proprietario del server ha cambiato la sua o rifiutato un dominio): la aprono solo il proprietario del server e gli account per un fornitore non disponibile. Imposta la connessione dell'azienda, o disattiva l'SSO richiesto."
 }

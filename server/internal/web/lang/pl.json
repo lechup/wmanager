@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "hasło i passkey (awaria dostawcy)",
  "notice.footer": "Firma: %[1]s · %[2]s\nPanel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s zalogował(a) się na awarię dostawcy",
- "notice.breakglass.body": "%[2]s, jedno z dwóch kont firmy na awarię dostawcy, zalogował(a) się hasłem i passkeyem. Jeśli to nie było uzgodnione, zakończ sesje tego konta i sprawdź dziennik audytu.",
+ "notice.breakglass.body": "%[2]s, jedno z dwóch kont firmy na awarię dostawcy, otworzył(a) ją hasłem i passkeyem. Jeśli to nie było uzgodnione, zakończ sesje tego konta i sprawdź dziennik audytu.",
  "notice.required.on.subject": "wmanager · %[1]s: SSO jest teraz wymagane",
  "notice.required.on.body": "Firma wymaga teraz SSO. Konta na awarię dostawcy: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: SSO nie jest już wymagane",
- "notice.required.off.body": "Firma nie wymaga już SSO: osoby z firmy logują się też hasłem. Jeśli to nie było uzgodnione, sprawdź dziennik audytu."
+ "notice.required.off.body": "Firma %[1]s nie wymaga już SSO: osoby z firmy logują się też hasłem. Jeśli to nie było uzgodnione, sprawdź dziennik audytu.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s dodał(a) passkey",
+ "notice.breakglass.passkey.body": "%[2]s, jedno z dwóch kont firmy na awarię dostawcy, dodał(a) passkey (%[3]s): z nim i hasłem to konto otwiera firmę. Jeśli to nie było uzgodnione, zakończ sesje tego konta, usuń je z dwóch kont awaryjnych i sprawdź dziennik audytu.",
+ "notice.uncovered.subject": "wmanager · %[1]s: żadne połączenie nie loguje do firmy",
+ "notice.uncovered.body": "Firma %[1]s wymaga SSO, ale żadne połączenie już do niej nie loguje (właściciel serwera zmienił swoje albo odrzucił domenę): otwierają ją tylko właściciel serwera i konta na awarię dostawcy. Ustaw połączenie firmy albo wyłącz wymagane SSO."
 }

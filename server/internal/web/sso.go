@@ -193,6 +193,10 @@ func (s *Server) ssoSet(w http.ResponseWriter, r *http.Request, ses auth.Session
 	err := sso.Set(r.Context(), s.Store, s.targetClient(), ses.AccountID, p.Company.ID, f, s.Auth.Now())
 	var bad *sso.BadError
 	switch {
+	case errors.Is(err, sso.ErrRequired): // another issuer would leave the company that requires SSO without it
+		p.Bad = "required"
+		s.showSSO(w, r, ses, p, &f)
+		return
 	case errors.As(err, &bad):
 		p.Bad = bad.Field
 		if bad.Field == "discovery" && bad.Err != nil {
@@ -212,7 +216,7 @@ func (s *Server) ssoRemove(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	if !ok {
 		return
 	}
-	if err := sso.Remove(r.Context(), s.Store, ses.AccountID, p.Company.ID); errors.Is(err, sso.ErrRequired) {
+	if err := sso.Remove(r.Context(), s.Store, ses.AccountID, p.Company.ID, s.Auth.Now()); errors.Is(err, sso.ErrRequired) {
 		p.Bad = "required"
 		s.showSSO(w, r, ses, p, nil)
 		return
@@ -252,7 +256,11 @@ func (s *Server) ssoRemoveDomain(w http.ResponseWriter, r *http.Request, ses aut
 	if !ok {
 		return
 	}
-	if err := sso.RemoveDomain(r.Context(), s.Store, ses.AccountID, p.Company.ID, r.PostFormValue("domain")); err != nil {
+	if err := sso.RemoveDomain(r.Context(), s.Store, ses.AccountID, p.Company.ID, r.PostFormValue("domain"), s.Auth.Now()); errors.Is(err, sso.ErrRequired) {
+		p.Bad = "required"
+		s.showSSO(w, r, ses, p, nil)
+		return
+	} else if err != nil {
 		s.ssoError(w, r, err)
 		return
 	}
@@ -270,7 +278,7 @@ func (s *Server) ssoApprove(w http.ResponseWriter, r *http.Request, ses auth.Ses
 
 // ssoRefuse removes any connection's domain, for the owner.
 func (s *Server) ssoRefuse(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	if err := sso.Refuse(r.Context(), s.Store, ses.AccountID, r.PostFormValue("domain")); err != nil {
+	if err := sso.Refuse(r.Context(), s.Store, ses.AccountID, r.PostFormValue("domain"), s.Auth.Now()); err != nil {
 		s.ssoError(w, r, err)
 		return
 	}
@@ -320,7 +328,7 @@ type SSORequiredPage struct {
 
 // opens lets a session into a company that requires SSO only as auth.Opens says; else the page that tells how (false).
 func (s *Server) opens(w http.ResponseWriter, r *http.Request, ses auth.Session, company string) bool {
-	ok, err := s.Auth.Opens(r.Context(), ses, company)
+	ok, err := s.Auth.Opens(r.Context(), token(r), ses, company)
 	if err != nil {
 		s.internal(w, r, err)
 		return false

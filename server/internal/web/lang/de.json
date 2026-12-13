@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "Passwort und Passkey (Anbieter ausgefallen)",
  "notice.footer": "Firma: %[1]s · %[2]s\nDas Panel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s hat sich für einen ausgefallenen Anbieter angemeldet",
- "notice.breakglass.body": "%[2]s, eines der zwei Konten der Firma für einen ausgefallenen Anbieter, hat sich mit Passwort und Passkey angemeldet. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos und prüfen Sie das Audit-Protokoll.",
+ "notice.breakglass.body": "%[2]s, eines der zwei Konten der Firma für einen ausgefallenen Anbieter, hat sie mit Passwort und Passkey geöffnet. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos und prüfen Sie das Audit-Protokoll.",
  "notice.required.on.subject": "wmanager · %[1]s: SSO wird jetzt verlangt",
  "notice.required.on.body": "Die Firma verlangt jetzt SSO. Konten für einen ausgefallenen Anbieter: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: SSO wird nicht mehr verlangt",
- "notice.required.off.body": "Die Firma verlangt kein SSO mehr: ihre Mitglieder melden sich auch mit Passwort an. War das nicht abgesprochen, prüfen Sie das Audit-Protokoll."
+ "notice.required.off.body": "Die Firma %[1]s verlangt kein SSO mehr: ihre Mitglieder melden sich auch mit Passwort an. War das nicht abgesprochen, prüfen Sie das Audit-Protokoll.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s hat einen Passkey hinzugefügt",
+ "notice.breakglass.passkey.body": "%[2]s, eines der zwei Konten der Firma für einen ausgefallenen Anbieter, hat einen Passkey hinzugefügt (%[3]s): damit und mit dem Passwort öffnet das Konto die Firma. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos, nehmen Sie es aus den zwei Konten heraus und prüfen Sie das Audit-Protokoll.",
+ "notice.uncovered.subject": "wmanager · %[1]s: keine Verbindung meldet die Firma an",
+ "notice.uncovered.body": "%[1]s verlangt SSO, aber keine Verbindung meldet die Firma mehr an (der Eigentümer des Servers hat seine geändert oder eine Domain abgelehnt): nur der Eigentümer des Servers und die Konten für einen ausgefallenen Anbieter öffnen sie. Richten Sie die Verbindung der Firma ein oder heben Sie SSO verlangt auf."
 }

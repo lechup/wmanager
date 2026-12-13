@@ -607,8 +607,12 @@ func TestSSORequired(t *testing.T) {
 	if code, out := e.api("GET", "companies/"+acme+"/chain", annaTok, nil); code == http.StatusForbidden {
 		t.Fatalf("Anna's token: %d %s", code, out)
 	}
-	// Pat with a passkey: Acme opens; the administrators e-mailed; in the audit log
+	// Pat adds a passkey (the administrators e-mailed: one with Pat's password and code could), signs in with it: Acme
+	// opens, its first opening in the session and with a token of wmanager-sign each noted once
 	pk := addPasskey(t, pat)
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: pat@example.com added a passkey|") {
+		t.Fatalf("the passkey's e-mail: %s", got)
+	}
 	pat.post("/signout", nil)
 	e.clock.add(time.Minute)
 	pat.get("/signin")
@@ -621,26 +625,57 @@ func TestSSORequired(t *testing.T) {
 	if code, out := pat.postJSON("/signin/passkey/finish", "", a); code != http.StatusOK {
 		t.Fatalf("Pat's passkey: %d %s", code, out)
 	}
-	if code, _ := pat.get("/c/" + acme); code != http.StatusOK {
-		t.Fatalf("Pat with a passkey: %d", code)
+	if got := mails(); got != "" {
+		t.Fatalf("e-mailed before Acme opened: %s", got)
 	}
-	if got := mails(); !strings.Contains(got, "|wmanager · Acme: pat@example.com signed in for a provider that is down|") {
-		t.Fatalf("the e-mail: %s", got)
+	for range 2 {
+		if code, _ := pat.get("/c/" + acme); code != http.StatusOK {
+			t.Fatalf("Pat with a passkey: %d", code)
+		}
 	}
-	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.breakglass.signin") || !strings.Contains(body, "sso.required") {
+	if got := mails(); strings.Count(got, "|wmanager · Acme: pat@example.com signed in for a provider that is down|") != 1 ||
+		!strings.Contains(got, "opened it with a password and a passkey") {
+		t.Fatalf("the opening's e-mail: %s", got)
+	}
+	patTok, _ = pat.signIn()
+	for range 2 {
+		if code, out := e.api("GET", "companies/"+acme+"/chain", patTok, nil); code == http.StatusForbidden {
+			t.Fatalf("Pat's token from a passkey: %d %s", code, out)
+		}
+	}
+	if got := mails(); strings.Count(got, "signed in for a provider that is down") != 1 {
+		t.Fatalf("the token's e-mail: %s", got)
+	}
+	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.breakglass.open") || !strings.Contains(body, "sso.breakglass.passkey") ||
+		!strings.Contains(body, "sso.required") {
 		t.Fatalf("the audit log: %.6000s", body)
 	}
-	// The company's connection stays while it is required
+	// The company's connection, and its last domain, stay while it is required
 	owner.get("/c/" + acme + "/sso")
 	if code, body := owner.post("/c/"+acme+"/sso/remove", nil); code != http.StatusBadRequest || !strings.Contains(body, "lift SSO required first") {
 		t.Fatalf("the connection removed: %d %.2000s", code, body)
+	}
+	if code, body := owner.post("/c/"+acme+"/sso/domain/remove", url.Values{"domain": {"acme.example"}}); code != http.StatusBadRequest ||
+		!strings.Contains(body, "lift SSO required first") {
+		t.Fatalf("the domain removed: %d %.2000s", code, body)
+	}
+	// The owner refuses the domain (theirs to do): Acme is told no connection signs it in
+	owner.get("/admin/sso")
+	if code, _ := owner.post("/admin/sso/refuse", url.Values{"domain": {"acme.example"}}); code != http.StatusOK {
+		t.Fatalf("refused: %d", code)
+	}
+	if got := mails(); !strings.Contains(got, "|wmanager · Acme: no connection signs the company in|") {
+		t.Fatalf("uncovered: %s", got)
+	}
+	if _, body := owner.get("/c/" + acme); !strings.Contains(body, "sso.uncovered") {
+		t.Fatalf("the audit log: %.6000s", body)
 	}
 	// Lifted: Paul opens it again; e-mailed
 	owner.get("/c/" + acme + "/sso")
 	if code, _ := owner.post("/c/"+acme+"/sso/required", nil); code != http.StatusOK {
 		t.Fatalf("lifted: %d", code)
 	}
-	if got := mails(); !strings.Contains(got, "wmanager · Acme: SSO is no longer required") {
+	if got := mails(); !strings.Contains(got, "wmanager · Acme: SSO is no longer required|Acme no longer requires SSO") || strings.Contains(got, "EXTRA") {
 		t.Fatalf("the e-mail: %s", got)
 	}
 	if code, _ := paul.get("/c/" + acme); code != http.StatusOK {

@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "wachtwoord en passkey (provider uitgevallen)",
  "notice.footer": "Bedrijf: %[1]s · %[2]s\nHet panel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s heeft zich aangemeld voor een uitgevallen provider",
- "notice.breakglass.body": "%[2]s, een van de twee accounts van het bedrijf voor een uitgevallen provider, heeft zich aangemeld met wachtwoord en passkey. Was dat niet afgesproken, beëindig dan de sessies van het account en controleer het auditlogboek.",
+ "notice.breakglass.body": "%[2]s, een van de twee accounts van het bedrijf voor een uitgevallen provider, heeft het geopend met wachtwoord en passkey. Was dat niet afgesproken, beëindig dan de sessies van het account en controleer het auditlogboek.",
  "notice.required.on.subject": "wmanager · %[1]s: SSO is nu vereist",
  "notice.required.on.body": "Het bedrijf vereist nu SSO. Accounts voor een uitgevallen provider: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: SSO is niet meer vereist",
- "notice.required.off.body": "Het bedrijf vereist geen SSO meer: de leden melden zich ook met een wachtwoord aan. Was dat niet afgesproken, controleer dan het auditlogboek."
+ "notice.required.off.body": "Het bedrijf %[1]s vereist geen SSO meer: de leden melden zich ook met een wachtwoord aan. Was dat niet afgesproken, controleer dan het auditlogboek.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s heeft een passkey toegevoegd",
+ "notice.breakglass.passkey.body": "%[2]s, een van de twee accounts van het bedrijf voor een uitgevallen provider, heeft een passkey toegevoegd (%[3]s): daarmee en met het wachtwoord opent het account het bedrijf. Was dat niet afgesproken, beëindig dan de sessies van het account, haal het uit de twee en controleer het auditlogboek.",
+ "notice.uncovered.subject": "wmanager · %[1]s: geen verbinding meldt het bedrijf aan",
+ "notice.uncovered.body": "%[1]s vereist SSO, maar geen verbinding meldt het bedrijf nog aan (de eigenaar van de server heeft de zijne gewijzigd of een domein geweigerd): alleen de eigenaar van de server en de accounts voor een uitgevallen provider openen het. Stel de verbinding van het bedrijf in, of hef SSO vereist op."
 }

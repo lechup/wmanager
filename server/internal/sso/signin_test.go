@@ -190,7 +190,7 @@ func TestSignIn(t *testing.T) {
 	// The connection removed and made again (its domain approved again): the account linked again, not refused
 	e.exec(`INSERT INTO sessions (token_hash, account_id, stage, created_at, last_seen, expires_at, sso_connection)
 	        SELECT '\x01', $1, 'full', now(), now(), now() + interval '1 hour', sso_connection FROM accounts WHERE id = $1`, cres.AccountID)
-	if err := sso.Remove(ctx, e.s, e.admin, e.acme); err != nil {
+	if err := sso.Remove(ctx, e.s, e.admin, e.acme, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	var sessions int

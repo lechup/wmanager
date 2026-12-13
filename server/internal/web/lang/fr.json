@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "mot de passe et passkey (fournisseur en panne)",
  "notice.footer": "Entreprise : %[1]s · %[2]s\nLe panneau : %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s : %[2]s s'est connecté pour un fournisseur en panne",
- "notice.breakglass.body": "%[2]s, l'un des deux comptes de l'entreprise pour un fournisseur en panne, s'est connecté avec un mot de passe et une passkey. Si ce n'était pas convenu, mettez fin aux sessions de ce compte et vérifiez le journal d'audit.",
+ "notice.breakglass.body": "%[2]s, l'un des deux comptes de l'entreprise pour un fournisseur en panne, l'a ouverte avec un mot de passe et une passkey. Si ce n'était pas convenu, mettez fin aux sessions de ce compte et vérifiez le journal d'audit.",
  "notice.required.on.subject": "wmanager · %[1]s : le SSO est désormais exigé",
  "notice.required.on.body": "L'entreprise exige désormais le SSO. Comptes pour un fournisseur en panne : %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s : le SSO n'est plus exigé",
- "notice.required.off.body": "L'entreprise n'exige plus le SSO : ses membres se connectent aussi par mot de passe. Si ce n'était pas convenu, vérifiez le journal d'audit."
+ "notice.required.off.body": "L'entreprise %[1]s n'exige plus le SSO : ses membres se connectent aussi par mot de passe. Si ce n'était pas convenu, vérifiez le journal d'audit.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s : %[2]s a ajouté une passkey",
+ "notice.breakglass.passkey.body": "%[2]s, l'un des deux comptes de l'entreprise pour un fournisseur en panne, a ajouté une passkey (%[3]s) : avec elle et le mot de passe, le compte ouvre l'entreprise. Si ce n'était pas convenu, mettez fin aux sessions de ce compte, retirez-le des deux et vérifiez le journal d'audit.",
+ "notice.uncovered.subject": "wmanager · %[1]s : aucune connexion ne connecte l'entreprise",
+ "notice.uncovered.body": "%[1]s exige le SSO, mais plus aucune connexion ne la connecte (le propriétaire du serveur a changé la sienne ou refusé un domaine) : seuls le propriétaire du serveur et les comptes pour un fournisseur en panne l'ouvrent. Configurez la connexion de l'entreprise, ou levez le SSO exigé."
 }

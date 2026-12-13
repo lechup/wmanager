@@ -338,10 +338,17 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 		if !owner {
 			company = companyID
 		}
+		if err := coverageLock(ctx, tx); err != nil {
+			return err
+		}
+		before, err := uncovered(ctx, tx)
+		if err != nil {
+			return err
+		}
 		// The connection as it is, locked: one save at a time
 		var id, issuer, clientID string
 		var oldRules []byte
-		err := tx.QueryRow(ctx, `SELECT id, issuer, client_id, mapping FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
+		err = tx.QueryRow(ctx, `SELECT id, issuer, client_id, mapping FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1 FOR UPDATE`, company).
 			Scan(&id, &issuer, &clientID, &oldRules)
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -391,6 +398,11 @@ func Set(ctx context.Context, s *store.Store, client *http.Client, accountID, co
 			}
 			d["sessions_ended"] = n
 		}
+		// Another issuer sends the domains back to the owner's approval, and the owner's rules may leave a company: a
+		// company that requires SSO keeps a connection that signs it in
+		if err := keepCovered(ctx, tx, before, owner, accountID, now); err != nil {
+			return err
+		}
 		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.set", d); err != nil {
 			return err
 		}
@@ -436,7 +448,7 @@ func ownerMapping(ctx context.Context, tx pgx.Tx, accountID string, before, afte
 }
 
 // Remove removes a company's connection or the owner's, its domains with it. In the audit log (sso.connection.remove).
-func Remove(ctx context.Context, s *store.Store, accountID, companyID string) error {
+func Remove(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := may(ctx, tx, accountID, companyID); err != nil {
 			return err
@@ -444,17 +456,13 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID string) er
 		var company any
 		if companyID != "" {
 			company = companyID
-			// A company that requires SSO keeps the connection that signs it in (the owner's naming it would do)
-			var stuck bool
-			if err := tx.QueryRow(ctx, `SELECT sso_required AND NOT EXISTS (SELECT 1 FROM sso_connections k
-			                                   JOIN sso_domains d ON d.connection_id = k.id AND d.approved_at IS NOT NULL
-			                                   WHERE k.company_id IS NULL AND k.mapping @> jsonb_build_array(jsonb_build_object('company', $1::text)))
-			                           FROM companies WHERE id::text = $1`, companyID).Scan(&stuck); err != nil {
-				return err
-			}
-			if stuck {
-				return ErrRequired
-			}
+		}
+		if err := coverageLock(ctx, tx); err != nil {
+			return err
+		}
+		before, err := uncovered(ctx, tx)
+		if err != nil {
+			return err
 		}
 		// Its sessions go with it (cascading), and its accounts' wmanager-sign tokens here
 		if _, err := endSessions(ctx, tx, `a.sso_connection = (SELECT id FROM sso_connections WHERE company_id IS NOT DISTINCT FROM $1)`, company); err != nil {
@@ -462,12 +470,16 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID string) er
 		}
 		var rules []byte
 		var ds []string
-		err := tx.QueryRow(ctx, `DELETE FROM sso_connections c WHERE company_id IS NOT DISTINCT FROM $1
+		err = tx.QueryRow(ctx, `DELETE FROM sso_connections c WHERE company_id IS NOT DISTINCT FROM $1
 		                         RETURNING mapping, ARRAY(SELECT domain FROM sso_domains d WHERE d.connection_id = c.id ORDER BY domain)`, company).
 			Scan(&rules, &ds)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
 		} else if err != nil {
+			return err
+		}
+		// A company that requires SSO keeps a connection that signs it in (the owner's naming it would do)
+		if err := keepCovered(ctx, tx, before, companyID == "", accountID, now); err != nil {
 			return err
 		}
 		if err := appendAudit(ctx, tx, accountID, companyID, "sso.connection.remove", map[string]any{"domains": ds}); err != nil {
@@ -588,7 +600,7 @@ func AskDomain(ctx context.Context, s *store.Store, accountID, companyID, domain
 }
 
 // RemoveDomain removes a domain of a company's connection ("" the owner's). In the audit log (sso.domain.remove).
-func RemoveDomain(ctx context.Context, s *store.Store, accountID, companyID, domain string) error {
+func RemoveDomain(ctx context.Context, s *store.Store, accountID, companyID, domain string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := may(ctx, tx, accountID, companyID); err != nil {
 			return err
@@ -597,6 +609,13 @@ func RemoveDomain(ctx context.Context, s *store.Store, accountID, companyID, dom
 		if companyID != "" {
 			company = companyID
 		}
+		if err := coverageLock(ctx, tx); err != nil {
+			return err
+		}
+		before, err := uncovered(ctx, tx)
+		if err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM sso_domains d USING sso_connections c
 		                          WHERE d.domain = $2 AND c.id = d.connection_id AND c.company_id IS NOT DISTINCT FROM $1`, company, domain)
 		if err != nil {
@@ -604,6 +623,9 @@ func RemoveDomain(ctx context.Context, s *store.Store, accountID, companyID, dom
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNone
+		}
+		if err := keepCovered(ctx, tx, before, companyID == "", accountID, now); err != nil {
+			return err
 		}
 		return appendAudit(ctx, tx, accountID, companyID, "sso.domain.remove", map[string]any{"domain": domain})
 	})
@@ -656,14 +678,21 @@ func Approve(ctx context.Context, s *store.Store, accountID, domain string, now 
 
 // Refuse removes any connection's domain, for the owner: one asked for that isn't the company's (another's, the
 // owner's team's), or one approved by mistake. In the server's audit log and the company's (sso.domain.refuse).
-func Refuse(ctx context.Context, s *store.Store, accountID, domain string) error {
+func Refuse(ctx context.Context, s *store.Store, accountID, domain string, now time.Time) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := accounts.IsOwner(ctx, tx, accountID); err != nil {
 			return err
 		}
+		if err := coverageLock(ctx, tx); err != nil {
+			return err
+		}
+		before, err := uncovered(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var company *string
 		var conn, connID string
-		err := tx.QueryRow(ctx, `DELETE FROM sso_domains d USING sso_connections c WHERE d.domain = $1 AND c.id = d.connection_id
+		err = tx.QueryRow(ctx, `DELETE FROM sso_domains d USING sso_connections c WHERE d.domain = $1 AND c.id = d.connection_id
 		                         RETURNING c.company_id::text, c.name, c.id`, domain).Scan(&company, &conn, &connID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNone
@@ -683,9 +712,12 @@ func Refuse(ctx context.Context, s *store.Store, accountID, domain string) error
 			return err
 		}
 		if company != nil {
-			_, err = audit.Append(ctx, tx, audit.CompanyChain(*company), *company, "account:"+accountID, "sso.domain.refuse", d)
+			if _, err = audit.Append(ctx, tx, audit.CompanyChain(*company), *company, "account:"+accountID, "sso.domain.refuse", d); err != nil {
+				return err
+			}
 		}
-		return err
+		// The owner's refusal goes, a company it leaves without a connection told
+		return keepCovered(ctx, tx, before, true, accountID, now)
 	})
 }
 

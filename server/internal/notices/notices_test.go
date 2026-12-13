@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/mail"
 	"github.com/lechup/wmanager/server/internal/notices"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -73,8 +74,12 @@ func TestNotices(t *testing.T) {
 	if err := ns.Send(ctx, now); err == nil {
 		t.Fatal("a refusal not said")
 	}
+	// Tried again Retry on, not before (a sender taking it holds it as long)
 	m.fail = nil
-	if err := ns.Send(ctx, now.Add(time.Hour)); err != nil {
+	if err := ns.Send(ctx, now.Add(time.Minute)); err != nil || len(m.sent) != 0 {
+		t.Fatalf("tried again at once: %v %d", err, len(m.sent))
+	}
+	if err := ns.Send(ctx, now.Add(notices.Retry)); err != nil {
 		t.Fatal(err)
 	}
 	want := "a@example.com,b@example.com|pl:notice.breakglass.subject:Acme:y:x@example.com|pl:notice.breakglass.body:Acme:y:x@example.com\n\n" +
@@ -95,6 +100,16 @@ func TestNotices(t *testing.T) {
 	add()
 	if err := ns.Send(ctx, now.Add(25*time.Hour)); err != nil || len(m.sent) != 1 {
 		t.Fatalf("a day on: %v %d", err, len(m.sent))
+	}
+	// Refused for some addresses: sent to the others, not again
+	add()
+	m.fail = &mail.RefusedError{Refused: []string{"b@example.com"}}
+	if err := ns.Send(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	m.fail = nil
+	if err := ns.Send(ctx, now.Add(2*time.Hour)); err != nil || len(m.sent) != 1 {
+		t.Fatalf("a partial refusal sent again: %v %d", err, len(m.sent))
 	}
 	add()
 	ns.Mail = nil

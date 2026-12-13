@@ -26,6 +26,11 @@ ALTER TABLE sign_codes ADD COLUMN sso_connection uuid REFERENCES sso_connections
 ALTER TABLE sign_codes ADD COLUMN second_factor text;
 ALTER TABLE sign_tokens ADD COLUMN sso_connection uuid REFERENCES sso_connections ON DELETE CASCADE;
 ALTER TABLE sign_tokens ADD COLUMN second_factor text;
+-- The companies an account for a provider that is down opened in this session or with this token, each noted once
+-- (its audit log, an e-mail to its administrators)
+ALTER TABLE sessions ADD COLUMN breakglass_noted uuid[] NOT NULL DEFAULT '{}';
+ALTER TABLE sign_tokens ADD COLUMN breakglass_noted uuid[] NOT NULL DEFAULT '{}';
+GRANT UPDATE ON sign_tokens TO wmanager_runtime;
 
 -- What the company's administrators are e-mailed (an account for a provider that is down signed in, SSO required
 -- set...), each to all of them, written with the change itself and sent after; given up a day on.
@@ -35,9 +40,11 @@ CREATE TABLE admin_notices (
     kind       text NOT NULL CHECK (length(kind) BETWEEN 1 AND 100),
     detail     jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(detail) = 'object'),
     at         timestamptz NOT NULL,
+    next_try   timestamptz NOT NULL, -- claimed by a sender until then, or tried again then
     error      text NOT NULL DEFAULT ''
 );
 CREATE INDEX admin_notices_at ON admin_notices (at);
+CREATE INDEX admin_notices_next ON admin_notices (next_try);
 ALTER TABLE admin_notices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_notices FORCE ROW LEVEL SECURITY;
 CREATE POLICY admin_notices_system ON admin_notices TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
@@ -48,6 +55,9 @@ GRANT USAGE ON SEQUENCE admin_notices_id_seq TO wmanager_runtime;
 REVOKE ALL ON admin_notices FROM wmanager_runtime;
 REVOKE ALL ON SEQUENCE admin_notices_id_seq FROM wmanager_runtime;
 DROP TABLE admin_notices;
+REVOKE UPDATE ON sign_tokens FROM wmanager_runtime;
+ALTER TABLE sign_tokens DROP COLUMN breakglass_noted;
+ALTER TABLE sessions DROP COLUMN breakglass_noted;
 ALTER TABLE sign_tokens DROP COLUMN second_factor;
 ALTER TABLE sign_tokens DROP COLUMN sso_connection;
 ALTER TABLE sign_codes DROP COLUMN second_factor;

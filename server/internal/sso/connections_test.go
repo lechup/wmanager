@@ -299,7 +299,7 @@ func TestDomains(t *testing.T) {
 	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.HasPrefix(es[len(es)-1], "sso.domain.approve") {
 		t.Fatalf("the company's audit log: %v", es)
 	}
-	if err := sso.RemoveDomain(ctx, e.s, e.admin, e.acme, "msp.example"); !errors.Is(err, sso.ErrNone) {
+	if err := sso.RemoveDomain(ctx, e.s, e.admin, e.acme, "msp.example", time.Now()); !errors.Is(err, sso.ErrNone) {
 		t.Fatalf("another connection's domain removed: %v", err)
 	}
 	// Another issuer: the company's domains wait for the owner again; the owner refuses one, approved or not
@@ -310,10 +310,10 @@ func TestDomains(t *testing.T) {
 	if ds, _ := sso.AllDomains(ctx, e.s, e.owner); ds[0].Domain != "acme.example" || ds[0].ApprovedAt != nil {
 		t.Fatalf("after another issuer: %+v", ds)
 	}
-	if err := sso.Refuse(ctx, e.s, e.admin, "acme.example"); !errors.Is(err, sso.ErrNotOwner) {
+	if err := sso.Refuse(ctx, e.s, e.admin, "acme.example", time.Now()); !errors.Is(err, sso.ErrNotOwner) {
 		t.Fatalf("an administrator's refusal: %v", err)
 	}
-	if err := sso.Refuse(ctx, e.s, e.owner, "acme.example"); err != nil {
+	if err := sso.Refuse(ctx, e.s, e.owner, "acme.example", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if es := entries(t, e.s, audit.CompanyChain(e.acme)); !strings.HasPrefix(es[len(es)-1], "sso.domain.refuse") {
@@ -322,7 +322,7 @@ func TestDomains(t *testing.T) {
 	if err := sso.AskDomain(ctx, e.s, e.admin, e.acme, "acme.example", now); err != nil {
 		t.Fatal(err)
 	}
-	if err := sso.Remove(ctx, e.s, e.admin, e.acme); err != nil {
+	if err := sso.Remove(ctx, e.s, e.admin, e.acme, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if ds, _ := sso.AllDomains(ctx, e.s, e.owner); len(ds) != 1 || ds[0].Domain != "msp.example" {

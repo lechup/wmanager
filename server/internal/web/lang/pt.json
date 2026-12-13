@@ -1486,9 +1486,13 @@
  "company.signsin.breakglass": "palavra-passe e passkey (fornecedor em falha)",
  "notice.footer": "Empresa: %[1]s · %[2]s\nO painel: %[3]s",
  "notice.breakglass.subject": "wmanager · %[1]s: %[2]s iniciou sessão por um fornecedor em falha",
- "notice.breakglass.body": "%[2]s, uma das duas contas da empresa para um fornecedor em falha, iniciou sessão com palavra-passe e passkey. Se não estava combinado, termine as sessões dessa conta e verifique o registo de auditoria.",
+ "notice.breakglass.body": "%[2]s, uma das duas contas da empresa para um fornecedor em falha, abriu-a com palavra-passe e passkey. Se não estava combinado, termine as sessões dessa conta e verifique o registo de auditoria.",
  "notice.required.on.subject": "wmanager · %[1]s: o SSO é agora exigido",
  "notice.required.on.body": "A empresa exige agora SSO. Contas para um fornecedor em falha: %[2]s.",
  "notice.required.off.subject": "wmanager · %[1]s: o SSO já não é exigido",
- "notice.required.off.body": "A empresa já não exige SSO: os seus membros entram também com palavra-passe. Se não estava combinado, verifique o registo de auditoria."
+ "notice.required.off.body": "A empresa %[1]s já não exige SSO: os seus membros entram também com palavra-passe. Se não estava combinado, verifique o registo de auditoria.",
+ "notice.breakglass.passkey.subject": "wmanager · %[1]s: %[2]s adicionou uma passkey",
+ "notice.breakglass.passkey.body": "%[2]s, uma das duas contas da empresa para um fornecedor em falha, adicionou uma passkey (%[3]s): com ela e a palavra-passe, a conta abre a empresa. Se não estava combinado, termine as sessões dessa conta, retire-a das duas e verifique o registo de auditoria.",
+ "notice.uncovered.subject": "wmanager · %[1]s: nenhuma ligação inicia sessão na empresa",
+ "notice.uncovered.body": "%[1]s exige SSO, mas já nenhuma ligação inicia sessão nela (o proprietário do servidor mudou a sua ou recusou um domínio): só a abrem o proprietário do servidor e as contas para um fornecedor em falha. Configure a ligação da empresa, ou desative o SSO exigido."
 }
