@@ -130,7 +130,8 @@ var members = map[string]struct{ required, optional []string }{
 	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
 		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"},
 		[]string{"maintenance", "audit_keep"}},
-	TypeJob:     {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"}, nil},
+	TypeJob: {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"},
+		[]string{"item", "values"}},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
 	TypeSession: {[]string{"format", "type", "signed_at", "company", "id", "computer", "person", "viewer_key", "may", "open_by", "max_length"}, nil},
 	TypeLost:    {[]string{"format", "type", "signed_at", "company", "computer", "admins", "action"}, []string{"message"}},
@@ -574,6 +575,11 @@ type Job struct {
 	StartAfter time.Time `json:"start_after"`
 	Expires    time.Time `json:"expires"` // at most 7 days after signing
 	Limit      int64     `json:"limit"`   // seconds the script may run
+	// Item and Values (v1.3, requirement 31a; JobValuesLevel): the library's item the script is, by its name, and the
+	// values its script takes (CheckJobScript checks them against its rules). Neither in a job without them, which an
+	// agent of v1.2 reads as before.
+	Item   string            `json:"item,omitempty"`
+	Values map[string]string `json:"values,omitempty"`
 }
 
 // MaxJobLife is how long after signing a job may be valid.
@@ -617,6 +623,9 @@ func ParseJob(raw []byte) (*Job, error) {
 		return nil, bad("job: valid for more than %v after signing", MaxJobLife)
 	case j.Limit < 1 || j.Limit > int64((24*time.Hour).Seconds()):
 		return nil, bad("job: limit of %d seconds", j.Limit)
+	}
+	if err := checkJobValues(&j); err != nil {
+		return nil, err
 	}
 	return &j, nil
 }

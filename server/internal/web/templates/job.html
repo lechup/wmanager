@@ -12,6 +12,8 @@
   <tr><th>{{t "jobs.runas"}}</th><td>{{t (print "jobs.as." .Job.RunAs)}}</td></tr>
   <tr><th>{{t "jobs.limitminutes"}}</th><td>{{.LimitMinutes}}</td></tr>
   <tr><th>{{t "jobs.secrets"}}</th><td>{{join .Job.Secrets}}</td></tr>
+  {{with .Job.Item}}<tr><th>{{t "jobs.item"}}</th><td><code>{{.}}</code></td></tr>{{end}}
+  {{range $k, $v := .Job.Values}}<tr><th>{{t "jobs.value" $k}}</th><td>{{$v}}</td></tr>{{end}}
   </tbody>
 </table>
 <h2>{{t "jobs.runs"}}</h2>

@@ -123,3 +123,16 @@ func TestActions(t *testing.T) {
 		t.Fatalf("not in the library: %v", want)
 	}
 }
+
+// Every item's job lines read (v1.3, 31a): a rule that doesn't compile would refuse each job of the item.
+func TestJobRules(t *testing.T) {
+	for _, it := range Items() {
+		r, err := verify.ParseJobRules(it.Text)
+		if err != nil {
+			t.Errorf("%s: %v", it.Name, err)
+		}
+		if (len(r.Values) > 0 || r.Life > 0) && it.Kind != "once" {
+			t.Errorf("%s: job lines in an item of kind %s", it.Name, it.Kind)
+		}
+	}
+}

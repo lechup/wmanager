@@ -516,6 +516,32 @@ the local administrators and the last signed-in user. It is today's daily system
   - A signed `stop` that arrives before its job is kept, and the job is refused when it comes.
   - A person who is not an administrator stops only the jobs they signed (see
     [People and their rights](#people-and-their-rights)).
+- **A library item with values** (v1.3, requirement 31a): a `once` item of the release whose script names, in lines
+  of its head, each value it takes with a rule, and the longest life of its job:
+
+  ```powershell
+  # wmanager-job-value: account ^[A-Za-z0-9._-]{1,20}$
+  # wmanager-job-life: 2h
+  ```
+
+  - **The job holds the item's name and the values** (`item`, `values`; neither in a job without them, which an
+    agent of v1.2 reads as before). A rule is Go's RE2, matched against the whole value; a value is one line of
+    printable text of 1000 bytes at most, 32 values at most.
+  - **The rules come from the script**, fetched by the job's hash, never from the server's word: `verify` reads them
+    (`ParseJobRules`) and checks the job against them (`CheckJobScript`): every value the script takes given and as
+    its rule says, no other, and the job valid no longer after its signing than the script's life. Checked in the
+    panel's draft, in `wmanager-sign` before it shows the job, in the server when it takes it, and on each computer
+    after it fetches the script: a job that breaks them is refused there, never run. A plain job of a script with
+    rules lacks its values, so it is refused too.
+  - **The values reach the script only as environment variables**, `WMANAGER_PARAM_<NAME>` as the actions'
+    parameters: a value from the panel, a CSV or an API token never becomes code run as SYSTEM, and a hacked server
+    can't stretch a job's life.
+  - **`wmanager-sign` shows the item by its name and revision** when the script is word for word the item of its
+    own release (the server's word not taken for what it is), then the values in the script's order; else it says so
+    and shows the script whole. The server takes a job naming an item only when its script is that item's text.
+  - **A job with an item is of the state's level 4** (`verify.JobValuesLevel`): an agent of v1.2 refuses it, so the
+    panel prepares one, and the server takes one, only for computers whose agents told the server they take that
+    level.
 
 ### Actions approved in advance
 

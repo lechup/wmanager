@@ -551,6 +551,39 @@ func (s *Server) SpoilSecret(company, name string, value []byte) {
 	}
 }
 
+// ReplaceJob puts another job signed by one of the company's administrators, of the same id, in the place of one
+// kept (its runs' script too), as a hacked server could hand it, past the server's checks (the values' against its
+// script's rules, the item's text, the computers' level).
+func (s *Server) ReplaceJob(company, id string, signed verify.Signed) {
+	s.t.Helper()
+	j, err := verify.ParseJob(signed.Statement)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	h := signed.Hash()
+	script, _ := hex.DecodeString(j.Script)
+	db := s.superuser()
+	if tag, err := db.Exec(context.Background(), `UPDATE statements SET signed = $3, hash = $4 WHERE company_id = $1 AND type = 'job' AND job = $2`,
+		company, id, raw, h[:]); err != nil || tag.RowsAffected() != 1 {
+		s.t.Fatalf("the job not replaced: %v", err)
+	}
+	if _, err := db.Exec(context.Background(), `UPDATE job_runs SET script = $3 WHERE company_id = $1 AND job = $2`, company, id, script); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// SetLevel is the state's level a computer's agent told the server it takes.
+func (s *Server) SetLevel(computer string, level int) {
+	s.t.Helper()
+	if _, err := s.superuser().Exec(context.Background(), `UPDATE computers SET state_level = $2 WHERE id = $1`, computer, level); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // SetInventoryEvery is how often at most a computer's inventory is taken (0: the server's own, inventory.Every).
 func (s *Server) SetInventoryEvery(d time.Duration) { s.ownPanel().InventoryEvery = d }
 

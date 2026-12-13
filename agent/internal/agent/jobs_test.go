@@ -612,3 +612,82 @@ func TestStopRefusedOnce(t *testing.T) {
 		t.Fatalf("the refusals: %+v", k.Queue)
 	}
 }
+
+// A job of a library item with values (v1.3, 31a): its values reach the script as WMANAGER_PARAM_<NAME>; one whose
+// values break its script's rules (handed by a hacked server, past its checks) is refused, never run.
+func TestJobValues(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	run := &fakeRunner{out: []string{"made"}}
+	a.Runner = run
+	now := srv.Now().Truncate(time.Second)
+	a.Clock = func() time.Time { return now }
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: a.Identity.Computer, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil { // its level told to the server
+		t.Fatal(err)
+	}
+	script := []byte("# wmanager-job-value: account ^[a-z]{1,20}$\n# wmanager-job-life: 2h\nWrite-Output \"made $env:WMANAGER_PARAM_ACCOUNT\"\n")
+	hash := srv.File(acme.admin, acme.id, script)
+	job := func(id, account string) verify.Signed {
+		raw, err := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID,
+			ID: id, Computers: []string{a.Identity.Computer}, Script: hash, RunAs: "system", Secrets: []string{},
+			StartAfter: now, Expires: now.Add(2 * time.Hour), Limit: 60, Item: "employee-join", Values: map[string]string{"account": account}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := acme.key.SignStatement(raw, softkey.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	// The server takes a job with values only of the library's items (its own tests): this one comes past it, as the
+	// agent checks it whatever the server
+	plain := func(id string) verify.Signed {
+		raw, err := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID,
+			ID: id, Computers: []string{a.Identity.Computer}, Script: srv.File(acme.admin, acme.id, []byte("Write-Output 1\n")),
+			RunAs: "system", Secrets: []string{}, StartAfter: now, Expires: now.Add(time.Hour), Limit: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := acme.key.SignStatement(raw, softkey.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	id1, id2 := strings.Repeat("a1", 16), strings.Repeat("b2", 16)
+	srv.SubmitJob(acme.admin, acme.id, plain(id1))
+	srv.ReplaceJob(acme.id, id1, job(id1, "jkowalski"))
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if run.count() != 1 || run.runs[0].Params["account"] != "jkowalski" || len(run.runs[0].Params) != 1 {
+		t.Fatalf("the run: %+v", run.runs)
+	}
+	if r := srv.JobRun(acme.id, id1, a.Identity.Computer); r.Status != "done" {
+		t.Fatalf("the run on the server: %+v", r)
+	}
+
+	// A value against its rule, past the server: refused
+	srv.SubmitJob(acme.admin, acme.id, plain(id2))
+	srv.ReplaceJob(acme.id, id2, job(id2, "j kowalski"))
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if run.count() != 1 {
+		t.Fatalf("a job against its rules run: %+v", run.runs)
+	}
+	if r := srv.JobRun(acme.id, id2, a.Identity.Computer); r.Status != "refused" || !strings.Contains(r.Reason, "rule") {
+		t.Fatalf("the refusal on the server: %+v", r)
+	}
+}

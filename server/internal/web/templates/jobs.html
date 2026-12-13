@@ -15,7 +15,7 @@
 {{else}}<p class="muted">{{t "jobs.none"}}</p>{{end}}
 {{if .IsAdmin}}
 <h2>{{t "jobs.new"}}</h2>
-{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{t .Error}}{{with .Why}} <code>{{.}}</code>{{end}}</p>{{end}}
 {{if not .Computers}}<p class="muted">{{t "jobs.nostate"}}</p>{{else}}
 <form method="post" action="/c/{{.Company.ID}}/jobs/draft">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -30,6 +30,9 @@
   <label>{{t "jobs.fromlibrary"}} <select name="library"><option value="">{{t "jobs.typed"}}</option>
   {{range .Library}}<option value="{{.Name}}"{{if eq $.Data.Form.Library .Name}} selected{{end}}>{{.Name}} ({{.Summary}})</option>{{end}}</select></label>
   <label>{{t "jobs.scripttext"}}<br><textarea name="script" rows="10" cols="80" spellcheck="false">{{.Form.Script}}</textarea></label>
+  {{if .Values}}<label>{{t "jobs.values"}}<br><textarea name="values" rows="4" cols="80" spellcheck="false" placeholder="account=jkowalski">{{.Form.Values}}</textarea></label>
+  <p class="muted">{{t "jobs.valueshelp"}}</p>
+  <ul class="muted">{{range .Values}}<li><code>{{.Name}}</code>: {{range $i, $r := .Rules}}{{if $i}}, {{end}}<code>{{$r.Name}}</code> <code>{{$r.Rule}}</code>{{end}}{{with .Life}}; {{t "jobs.valueslife" .String}}{{end}}</li>{{end}}</ul>{{end}}
   </fieldset>
   <fieldset><legend>{{t "jobs.how"}}</legend>
   <label><input type="radio" name="run_as" value="system"{{if ne .Form.RunAs "user"}} checked{{end}}> {{t "jobs.as.system"}}</label>

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/internal/show"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/sign/internal/api"
 	"github.com/lechup/wmanager/sign/internal/home"
 	"github.com/lechup/wmanager/verify"
@@ -31,6 +32,9 @@ type jobDraft struct {
 	StartAfter time.Time `json:"start_after,omitzero"` // none: at once
 	ValidFor   int64     `json:"valid_for"`            // seconds after signing, at most 7 days
 	Limit      int64     `json:"limit"`                // seconds it may run
+	// Item and Values: a job of a library item with values (v1.3, 31a), checked here against its script's rules
+	Item   string            `json:"item,omitzero"`
+	Values map[string]string `json:"values,omitzero"`
 }
 
 // stopDraft stops a job on some of its computers.
@@ -130,12 +134,17 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 	}
 	job := verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: ch.CompanyID(),
 		ID: hex.EncodeToString(id), Computers: computers, Script: dr.Script, RunAs: dr.RunAs, Secrets: secrets,
-		StartAfter: start, Expires: now.Add(time.Duration(dr.ValidFor) * time.Second), Limit: dr.Limit}
+		StartAfter: start, Expires: now.Add(time.Duration(dr.ValidFor) * time.Second), Limit: dr.Limit,
+		Item: dr.Item, Values: dr.Values}
 	raw, err := verify.Marshal(job)
 	if err != nil {
 		return err
 	}
 	if _, err := verify.ParseJob(raw); err != nil {
+		return a.fail("err.badjob", err.Error())
+	}
+	// Its values and life as its script's rules say, as the computers check them
+	if err := verify.CheckJobScript(&job, script); err != nil {
 		return a.fail("err.badjob", err.Error())
 	}
 
@@ -153,7 +162,7 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 		a.say("job.secrets", show.Visible(strings.Join(secrets, ", ")))
 	}
 	a.say("job.times", a.when(job.StartAfter), a.when(job.Expires), (time.Duration(job.Limit) * time.Second).String())
-	a.showScript(script)
+	a.showJobScript(&job, script)
 	if ok, err := a.confirm("sign.confirm"); err != nil || !ok {
 		if err == nil {
 			a.say("sign.cancelled")
@@ -175,6 +184,26 @@ func (a *App) signJob(ctx context.Context, s *session, c api.Company, h *home.Co
 	}
 	a.say("job.signed", job.ID[:8], show.Visible(h.Name))
 	return nil
+}
+
+// showJobScript shows a job's script: a library item's by its name and revision when it is word for word the item
+// of this wmanager-sign's own release (the server's word not taken for what it is), else whole; then its values, in
+// its script's order.
+func (a *App) showJobScript(job *verify.Job, script []byte) {
+	if job.Item == "" {
+		a.showScript(script)
+		return
+	}
+	if it, ok := library.Find(job.Item); ok && it.Kind == "once" && bytes.Equal(it.Text, script) {
+		a.say("job.item", show.Visible(it.Name), it.Revision)
+	} else {
+		a.say("job.itemother", show.Visible(job.Item))
+		a.showScript(script)
+	}
+	rules, _ := verify.ParseJobRules(script) // checked with the job
+	for _, r := range rules.Values {
+		a.say("job.value", r.Name, show.Visible(job.Values[r.Name]))
+	}
 }
 
 // signStop builds a stop of a job signed before, on some of its computers. The job is fetched by its id and its
@@ -238,7 +267,7 @@ func (a *App) signStop(ctx context.Context, s *session, c api.Company, h *home.C
 	if job.Expires.Before(a.Now()) {
 		a.say("stop.expired")
 	}
-	a.showScript(script)
+	a.showJobScript(job, script)
 	if ok, err := a.confirm("sign.confirm"); err != nil || !ok {
 		if err == nil {
 			a.say("sign.cancelled")
