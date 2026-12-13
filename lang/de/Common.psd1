@@ -14,6 +14,7 @@
     'step.event_tasks'              = 'Aufgaben der Ereignisskripte'
     'step.inventory'                = 'Inventar'
     'step.audit'                    = 'Sicherheitsüberwachung'
+    'step.employees'                 = 'Konten der Mitarbeitenden'
     'action.restart_message'        = 'wmanager: Dieser Computer wird in {0} Minuten neu gestartet. Speichern Sie Ihre Arbeit.'
     'step.packages'                 = 'Pakete'
     'step.privacy'                  = 'Datenschutz'

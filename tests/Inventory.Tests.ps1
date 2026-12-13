@@ -80,6 +80,32 @@ Describe 'ConvertTo-WmBitLockerDrive' {
     }
 }
 
+Describe 'Get-WmLocalAccounts' {
+    It 'tells each local account: enabled, its source, an administrator, one Windows makes, an employee''s, its password' {
+        Mock Get-WmAdminSidList { @('S-1-5-21-1-2-3-500', 'S-1-5-21-1-2-3-1002') }
+        Mock Get-LocalUser {
+            [pscustomobject]@{ Name = 'Administrator'; Enabled = $false; PrincipalSource = 'Local'; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-2-3-500' }; Description = 'Built-in' }
+            [pscustomobject]@{ Name = 'jkowalski'; Enabled = $true; PrincipalSource = 'Local'; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-2-3-1001' }; Description = 'wmanager:e:' + ('a' * 32) }
+            [pscustomobject]@{ Name = 'anna'; Enabled = $true; PrincipalSource = 'MicrosoftAccount'; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-2-3-1002' }; Description = 'wmanager:e:' + ('B' * 32) }
+        }
+        Mock Read-WmAccountFlags { switch ($Name) { 'jkowalski' { 0x800221 } default { 0x201 } } }
+        $a = Get-WmLocalAccounts
+        @($a.Keys) | Should -Be @('Administrator', 'anna', 'jkowalski')
+        $a.Administrator.builtin | Should -BeTrue
+        $a.Administrator.admin | Should -BeTrue
+        $a.Administrator.enabled | Should -BeFalse
+        $a.Administrator.Contains('employee') | Should -BeFalse
+        $a.jkowalski.employee | Should -Be ('a' * 32)
+        $a.jkowalski.password_change | Should -BeTrue
+        $a.jkowalski.password_required | Should -BeFalse
+        $a.jkowalski.admin | Should -BeFalse
+        $a.anna.source | Should -Be 'MicrosoftAccount'
+        $a.anna.Contains('employee') | Should -BeFalse   # not the mark (upper case)
+        $a.anna.password_change | Should -BeFalse
+        $a.anna.password_required | Should -BeTrue
+    }
+}
+
 Describe 'Get-WmInventory' {
     It 'reports what it can, and each section it can''t in errors' {
         Mock Get-WmLastUser { 'AzureAD\JanKowalski' }

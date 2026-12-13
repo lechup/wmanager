@@ -20,3 +20,10 @@ try {
     Write-Output "Not done: $($_.Exception.Message)"
     exit 1
 }
+# The inventory read again at once: the server knows the account, its password still to set, from now (the alert
+# after 24 hours counts from then)
+try {
+    . (Join-Path $root 'lib\Inventory.ps1')
+    $null = Sync-WmEmployeeAccounts
+    $null = Invoke-WmInventory -Hours 0
+} catch { Write-Output "The inventory couldn't be read again now ($($_.Exception.Message)): the next hour's run does it." }

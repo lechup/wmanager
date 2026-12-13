@@ -109,6 +109,29 @@ func TestRecordsPanel(t *testing.T) {
 	if !strings.Contains(owner.last, "Assigned to <strong>Jan Kowalski</strong>") || !strings.Contains(owner.last, "not the employee&#39;s Windows account") {
 		t.Errorf("the computer's page: %.3000s", owner.last)
 	}
+	// The employee's Windows account on OFFICE-01, as its inventory tells it (v1.3, requirement 31): its password
+	// still to set, on the employee's page; the computer's page shows its local accounts
+	owner.get(c + "/employee/" + jan)
+	if !strings.Contains(owner.last, "None the computers&#39; inventories tell") {
+		t.Errorf("the employee's page without accounts: %.3000s", owner.last)
+	}
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE inventories SET inventory = inventory || jsonb_build_object('local_accounts',
+		                          jsonb_build_object('jkowalski', jsonb_build_object('enabled', true, 'password_change', true,
+		                            'employee', replace($2::uuid::text, '-', ''))))
+		                        WHERE computer_id = $1`, pc, jan)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(c + "/employee/" + jan)
+	if !strings.Contains(owner.last, "/computer/"+pc+`">OFFICE-01</a>: <code>jkowalski</code>`) || !strings.Contains(owner.last, "no password of their own yet, since") {
+		t.Errorf("the employee's page: %.3000s", owner.last)
+	}
+	owner.get(c + "/computer/" + pc)
+	if !strings.Contains(owner.last, "Local accounts") || !strings.Contains(owner.last, "jkowalski") {
+		t.Errorf("the computer's local accounts: %.3000s", owner.last)
+	}
 	owner.get(c)
 	if !strings.Contains(owner.last, "record.set") || !strings.Contains(owner.last, "employee.set") || strings.Contains(owner.last, "IT-0042") {
 		t.Errorf("the audit log: what changed, not the values")

@@ -64,6 +64,8 @@ type EmployeePage struct {
 	Sites    []records.Site
 	Members  []accounts.Member
 	Held     []records.Holding
+	// Accounts are the employee's Windows accounts on the computers, by their inventories (v1.3, requirement 31)
+	Accounts []records.Account
 	Error    string
 	Field    string
 	Saved    bool
@@ -427,6 +429,9 @@ func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 		}
 	case id != "new":
 		p.Employee, p.Held, err = records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, id)
+	}
+	if err == nil && p.Employee.ID != "" {
+		p.Accounts, err = records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, p.Employee.ID)
 	}
 	if s.refusal(w, r, err) {
 		return

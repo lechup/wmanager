@@ -26,6 +26,8 @@ $script:WmPasswordExpired = 0x800000 # UF_PASSWORD_EXPIRED
 $script:WmMinPasswordLengthMax = 14  # Windows' limit, without RelaxMinimumPasswordLengthLimits
 # The names of the accounts Windows makes (WmBuiltinRids tells them by their SIDs, whatever they are named now)
 $script:WmBuiltinNames = @('Administrator', 'Guest', 'DefaultAccount', 'WDAGUtilityAccount')
+# What the hourly run saw of the employees' accounts, to tell a change (Sync-WmEmployeeAccounts)
+$script:WmEmployeeAccountsFile = Join-Path $script:WmStateDir 'employee-accounts.json'
 
 # The minimum password length of this computer's accounts (the SAM's, as "net accounts" reads and sets it), read and
 # set through NetUserModalsGet/NetUserModalsSet: their numbers, whatever Windows' language
@@ -218,4 +220,38 @@ function Invoke-WmEmployeeJoin {
     if ($made -or $noPassword) {
         Write-Output 'Until the first sign-in anyone at the console can take the account: the employee signs in now.'
     }
+}
+
+# Whether a local account is an employee's (its description the mark, a local account)
+function Test-WmEmployeeAccount {
+    param($User)
+    [string]$User.Description -cmatch '^wmanager:e:[0-9a-f]{32}\z' -and @('', 'Local') -contains [string]$User.PrincipalSource
+}
+
+# Each hour (Invoke-Jobs, as SYSTEM): "password required" set on an employee's account once it has a password of its
+# own (no longer expired, one set): employee-join can't enable an account with it while its empty password is shorter
+# than the minimum length, so each starts with the length alone (decided 2026-12-13: both from then on). $true when
+# an employee's account changed since the last run (made, gone, enabled, disabled, its password changed or now
+# required): the inventory is read again then, so the panel and the alert after 24 hours know at once.
+function Sync-WmEmployeeAccounts {
+    $seen = [ordered]@{}
+    foreach ($u in @(Get-LocalUser | Where-Object { Test-WmEmployeeAccount $_ } | Sort-Object Name)) {
+        $flags = Get-WmUserFlags -Name $u.Name
+        $expired = [bool]($flags -band $script:WmPasswordExpired)
+        if (-not $expired -and ($flags -band $script:WmPasswdNotReqd) -and $null -ne $u.PasswordLastSet) {
+            try {
+                Set-WmUserFlags -Name $u.Name -Flags ($flags -band (-bnot $script:WmPasswdNotReqd))
+                $flags = $flags -band (-bnot $script:WmPasswdNotReqd)
+                Write-WmLog -Key 'jobs.password_required' -Arguments @($u.Name)
+            } catch {
+                Write-WmLog -Key 'jobs.password_required_failed' -Arguments @($u.Name, (Get-WmErrorText $_)) -Level warn
+            }
+        }
+        $seen[$u.Name] = '{0}{1}{2}' -f [int][bool]$u.Enabled, [int]$expired, [int](-not ($flags -band $script:WmPasswdNotReqd))
+    }
+    $now = $seen | ConvertTo-Json -Compress
+    $before = try { [IO.File]::ReadAllText($script:WmEmployeeAccountsFile) } catch { '' }
+    if ($now -ceq $before) { return $false }
+    [IO.File]::WriteAllText($script:WmEmployeeAccountsFile, $now, (New-Object Text.UTF8Encoding $false))
+    $true
 }

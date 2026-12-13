@@ -881,3 +881,87 @@ func TestWarrantyEndsWithoutInventory(t *testing.T) {
 		t.Fatalf("still open after the warranty was moved on: %v %d", err, open())
 	}
 }
+
+// An employee's account without a password of their own (v1.3, requirement 31): on by default; an alert once its
+// account has been so PasswordAfter, each account its own.
+func TestPasswordCondition(t *testing.T) {
+	f := alerts.Facts{Computer: "pc", LastContact: now, Inventory: map[string]any{"local_accounts": map[string]any{}},
+		PasswordSince: map[string]time.Time{"jk": now.Add(-alerts.PasswordAfter), "new": now.Add(-alerts.PasswordAfter + time.Minute)}}
+	got := alerts.Conditions(alerts.Defaults(), f, now)
+	if want := (alerts.Condition{alerts.Password, "jk", now.Add(-alerts.PasswordAfter).Format("2006-01-02 15:04")}); !slices.Equal(got, []alerts.Condition{want}) {
+		t.Fatalf("on by default: %v", got)
+	}
+	off := alerts.Defaults()
+	off.Kinds = slices.DeleteFunc(off.Kinds, func(k string) bool { return k == alerts.Password })
+	if got := alerts.Conditions(off, f, now); len(got) != 0 {
+		t.Fatalf("turned off: %v", got)
+	}
+}
+
+// The alert from the inventory's reports: an enabled employee's account whose password must still be changed, from
+// the report that first told it; ended by the report of its own password; not an account without the mark, nor a
+// disabled one.
+func TestEvaluatePassword(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme, admin string
+	pc := strings.Repeat("e", 64)
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO accounts (email, password_hash) VALUES ('admin@example.com', 'x') RETURNING id`).Scan(&admin); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'admin')`, admin, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'OFFICE-01', $3)`,
+			pc, acme, now.Add(72*time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	emp := strings.Repeat("a", 32)
+	report := func(at time.Time, accounts string) {
+		t.Helper()
+		g, err := inventory.Parse([]byte(`{"version":1,"inventory":{"local_accounts":{` + accounts + `}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inventory.Take(ctx, s, computers.Computer{ID: pc, Company: acme, Name: "OFFICE-01"}, g, at, time.Nanosecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func(at time.Time) []string {
+		t.Helper()
+		if err := alerts.EvaluateCompany(ctx, s, acme, at); err != nil {
+			t.Fatal(err)
+		}
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, at, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range list {
+			if a.EndedAt == nil && a.Kind == alerts.Password {
+				out = append(out, a.Subject+" "+a.Detail)
+			}
+		}
+		return out
+	}
+	other := `"hand":{"enabled":true,"password_change":true},"off":{"enabled":false,"employee":"` + strings.Repeat("b", 32) + `","password_change":true}`
+	report(now, `"jk":{"enabled":true,"employee":"`+emp+`","password_change":false},`+other)
+	t0 := now.Add(time.Hour) // made at the handover: the job reads the inventory again
+	report(t0, `"jk":{"enabled":true,"employee":"`+emp+`","password_change":true},`+other)
+	if got := open(t0.Add(alerts.PasswordAfter - time.Minute)); len(got) != 0 {
+		t.Fatalf("before 24 hours: %v", got)
+	}
+	if got := open(t0.Add(alerts.PasswordAfter)); !slices.Equal(got, []string{"jk " + t0.Format("2006-01-02 15:04")}) {
+		t.Fatalf("after 24 hours: %v", got)
+	}
+	report(t0.Add(alerts.PasswordAfter+time.Hour), `"jk":{"enabled":true,"employee":"`+emp+`","password_change":false},`+other)
+	if got := open(t0.Add(alerts.PasswordAfter + time.Hour)); len(got) != 0 {
+		t.Fatalf("its own password: %v", got)
+	}
+}

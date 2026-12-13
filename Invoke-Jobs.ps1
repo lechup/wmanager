@@ -3,7 +3,9 @@
 # - scripts (groups/<group>/scripts/*.ps1) whose content changed since their last successful run;
 #   a failed one is tried again after 20 hours, or at once when its content changes;
 # - jobs (groups/<group>/jobs/hourly|daily|weekly/*.ps1) whose time has come;
-# - the daily inventory (lib\Inventory.ps1), and the security audit on (lib\Audit.ps1, v1.2).
+# - the daily inventory (lib\Inventory.ps1), and the security audit on (lib\Audit.ps1, v1.2);
+# - "password required" on employees' accounts that have a password of their own (lib\Employees.ps1, v1.3), the
+#   inventory read again at once when one changed.
 # Output goes to the daily log logs\jobs-YYYY-MM-DD.log and, through the agent, to Loki.
 [CmdletBinding()]
 param([string]$Lang)
@@ -16,6 +18,7 @@ $here = $PSScriptRoot
 . (Join-Path $here 'lib\Task.ps1')
 . (Join-Path $here 'lib\Inventory.ps1')
 . (Join-Path $here 'lib\Audit.ps1')
+. (Join-Path $here 'lib\Employees.ps1')
 Initialize-WmLanguage -Lang $Lang
 
 # Without wmanager-agent, nothing (lib\Common.ps1): the settings and the content are the company's state's
@@ -27,9 +30,13 @@ $lock = Enter-WmLock
 if (-not $lock) { exit 0 }
 
 Initialize-WmLog 'jobs' -Daily
+# Employees' accounts (v1.3): "password required" once one has a password of its own; a change read at once
+$script:WmEmployeesChanged = $false
+$null = Invoke-WmStep 'step.employees' { $script:WmEmployeesChanged = Sync-WmEmployeeAccounts }
 # With wmanager-agent, once a day: the inventory, for the agent to give the server (also while the copy waits for its
-# first state: the panel shows the computer's inventory before a state lists it)
-$null = Invoke-WmStep 'step.inventory' { Invoke-WmInventory -Hours 20 }
+# first state: the panel shows the computer's inventory before a state lists it); at once after an employee's account
+# changed
+$null = Invoke-WmStep 'step.inventory' { Invoke-WmInventory -Hours $(if ($script:WmEmployeesChanged) { 0 } else { 20 }) }
 # The security audit wmanager-agent reads events of, on again where a policy turned it off (v1.2)
 $null = Invoke-WmStep 'step.audit' { Enable-WmSecurityAudit }
 # The agent's copy has no state now: nothing runs, and the jobs' state, their times and the event tasks stay as they

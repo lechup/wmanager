@@ -14,6 +14,7 @@
     'step.event_tasks'              = 'Sarcinile scripturilor de eveniment'
     'step.inventory'                = 'Inventar'
     'step.audit'                    = 'Auditul de securitate'
+    'step.employees'                 = 'Conturile angajaților'
     'action.restart_message'        = 'wmanager: acest calculator repornește în {0} minute. Salvează-ți munca.'
     'step.packages'                 = 'Pachete'
     'step.privacy'                  = 'Confidențialitate'

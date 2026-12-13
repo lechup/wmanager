@@ -158,7 +158,20 @@ func TestThreatEventsDown(t *testing.T) {
 	}
 	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT kinds FROM alert_settings WHERE company_id = $1`, acme).Scan(&kinds)
-	}); err != nil || strings.Join(kinds, ",") != "disk,log_cleared,threat,refused" {
+	}); err != nil || strings.Join(kinds, ",") != "disk,log_cleared,threat,refused,password" {
 		t.Fatalf("the settings after 46: %v %v", kinds, err)
+	}
+	// The alert of an employee's account without a password of their own (55, v1.3 requirement 31): on for the
+	// companies that saved their settings, off again below it
+	if err := store.MigrateTo(ctx, d.OwnerURL, 54); err != nil {
+		t.Fatalf("down to 54: %v", err)
+	}
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT kinds FROM alert_settings WHERE company_id = $1`, acme).Scan(&kinds)
+	}); err != nil || strings.Join(kinds, ",") != "disk,log_cleared,threat,refused" {
+		t.Fatalf("the settings at 54: %v %v", kinds, err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up again: %v", err)
 	}
 }

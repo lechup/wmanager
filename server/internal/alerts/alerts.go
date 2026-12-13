@@ -27,7 +27,8 @@ import (
 // was refused; and of the security events (v1.2, requirement 29): a change of the local Administrators, failed
 // sign-ins over SignInsOver within SignInsWithin on one computer, a log cleared, a new service, a USB drive plugged
 // in, a new program (the inventory's programs added); and the hardware's warranty ending within WarrantyDays (v1.3,
-// requirement 35: the computer's record's).
+// requirement 35: the computer's record's); an employee's account without a password of their own PasswordAfter after
+// the inventory first told it (v1.3, requirement 31).
 const (
 	Off        = "off"
 	Disk       = "disk"
@@ -45,11 +46,12 @@ const (
 	USB        = "usb"
 	Program    = "program"
 	Warranty   = "warranty"
+	Password   = "password" // an employee's account still without a password of their own (v1.3, requirement 31)
 )
 
 // Kinds are the kinds of alerts in their order.
-var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Job, Action, Admins, SignIns, LogCleared, Threat, Refused, Service, USB,
-	Program}
+var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Password, Job, Action, Admins, SignIns, LogCleared, Threat, Refused,
+	Service, USB, Program}
 
 // OffByDefault are the kinds a company's alerts don't have until it turns them on (docs/v1.2.md "29 Security
 // events": frequent, and often no one's concern; the warranty's, decided 2026-12-09, docs/v1.3.md).
@@ -57,6 +59,11 @@ var OffByDefault = []string{Service, USB, Program, Warranty}
 
 // WarrantyDays is how long before the warranty's end its alert starts; it ends the day after.
 const WarrantyDays = 30
+
+// PasswordAfter is how long an employee's account may be without a password of their own before its alert (v1.3,
+// requirement 31, docs/v1.3.md: made for them at the handover, anyone at the console can take it until their first
+// sign-in): since the inventory first told it, which employee-join reads again at its end.
+const PasswordAfter = 24 * time.Hour
 
 // Failed sign-ins alert when more than SignInsOver are within SignInsWithin on one computer, by the events' own times
 // (a laptop's tried while it was off the network count when they come): once an hour of theirs.

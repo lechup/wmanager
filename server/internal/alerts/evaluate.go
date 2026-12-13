@@ -42,6 +42,9 @@ type Facts struct {
 	PendingSince time.Time
 	// WarrantyUntil is the end of the warranty its hardware record names (nil for none)
 	WarrantyUntil *time.Time
+	// PasswordSince are its employees' accounts (the inventory's local_accounts with an employee's mark), enabled and
+	// whose password must still be changed, by name: since when, as far as the inventory knows (v1.3, requirement 31)
+	PasswordSince map[string]time.Time
 }
 
 // Condition is one thing wrong with a computer now: an alert's kind, subject and detail (see Alert).
@@ -128,6 +131,13 @@ func Conditions(s Settings, f Facts, now time.Time) []Condition {
 			out = append(out, Condition{Health, i.Kind + ":" + i.Of, i.Value})
 		}
 	}
+	if s.On(Password) {
+		for _, name := range slices.Sorted(maps.Keys(f.PasswordSince)) {
+			if since := f.PasswordSince[name]; now.Sub(since) >= PasswordAfter {
+				out = append(out, Condition{Password, name, since.UTC().Format("2006-01-02 15:04")})
+			}
+		}
+	}
 	return out
 }
 
@@ -186,6 +196,9 @@ func Known(f Facts, kind, subject string) bool {
 		default:
 			ok = true
 		}
+		return ok
+	case Password: // an account the report no longer has, or one with a password of its own now: its alert ends
+		_, ok := has(f.Inventory, "local_accounts")
 		return ok
 	}
 	return true
@@ -279,7 +292,15 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			       greatest(i.first_at, (SELECT max(ch.at) FROM inventory_changes ch
 			                             WHERE ch.computer_id = c.id AND ch.company_id = c.company_id
 			                               AND (ch.path = '{updates,reboot_pending}' OR ch.path = '{}'))),
-			       (SELECT r.warranty_until::timestamp AT TIME ZONE 'UTC' FROM records r WHERE r.computer_id = c.id AND r.company_id = c.company_id)
+			       (SELECT r.warranty_until::timestamp AT TIME ZONE 'UTC' FROM records r WHERE r.computer_id = c.id AND r.company_id = c.company_id),
+			       CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object' THEN '{}'::jsonb END,
+			       (SELECT jsonb_object_agg(a.key, greatest(i.first_at, (SELECT max(ch.at) FROM inventory_changes ch
+			                                   WHERE ch.computer_id = c.id AND ch.company_id = c.company_id
+			                                     AND (ch.path = '{}' OR ch.path = ARRAY['local_accounts', a.key, 'password_change']))))
+			        FROM jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object' THEN i.inventory->'local_accounts'
+			                             ELSE '{}'::jsonb END) a
+			        WHERE jsonb_typeof(a.value) = 'object' AND jsonb_typeof(a.value->'employee') = 'string'
+			          AND a.value->'enabled' = 'true'::jsonb AND a.value->'password_change' = 'true'::jsonb)
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id AND i.company_id = c.company_id
 			WHERE c.company_id = $1`, companyID)
 		if err != nil {
@@ -292,14 +313,22 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			var lastBoot *string
 			var def, defNow, disks, updates, pd, pdNow, bat, act, certs []byte
 			var pending *time.Time
+			var accounts, passwords []byte
 			if err := rows.Scan(&f.Computer, &name, &f.LastContact, &reported, &lastBoot, &def, &defNow, &disks, &updates, &pd, &pdNow,
-				&bat, &act, &certs, &pending, &f.WarrantyUntil); err != nil {
+				&bat, &act, &certs, &pending, &f.WarrantyUntil, &accounts, &passwords); err != nil {
 				rows.Close()
 				return err
 			}
 			if reported {
 				f.Inventory = map[string]any{"defender": object(def), "updates": object(updates), "physical_disks": object(pd),
 					"activation": object(act), "certificates": object(certs)}
+				if accounts != nil { // only that it is there (Known): its accounts are in PasswordSince
+					f.Inventory["local_accounts"] = map[string]any{}
+				}
+				var since map[string]time.Time
+				if passwords != nil && json.Unmarshal(passwords, &since) == nil {
+					f.PasswordSince = since
+				}
 				f.Now = map[string]any{"defender": object(defNow), "disks": object(disks), "physical_disks": object(pdNow),
 					"battery": object(bat)}
 				if lastBoot != nil {

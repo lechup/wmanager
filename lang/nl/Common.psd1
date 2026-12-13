@@ -14,6 +14,7 @@
     'step.event_tasks'              = 'Taken van de gebeurtenisscripts'
     'step.inventory'                = 'Inventaris'
     'step.audit'                    = 'Beveiligingsaudit'
+    'step.employees'                 = 'Accounts van medewerkers'
     'action.restart_message'        = 'wmanager: deze computer start over {0} minuten opnieuw op. Sla je werk op.'
     'step.packages'                 = 'Pakketten'
     'step.privacy'                  = 'Privacy'

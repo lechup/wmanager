@@ -14,6 +14,7 @@
     'step.event_tasks'              = 'Zadania skryptów zdarzeń'
     'step.inventory'                = 'Inwentaryzacja'
     'step.audit'                    = 'Audyt bezpieczeństwa'
+    'step.employees'                 = 'Konta pracowników'
     'action.restart_message'        = 'wmanager: ten komputer uruchomi się ponownie za {0} min. Zapisz swoją pracę.'
     'step.packages'                 = 'Paczki'
     'step.privacy'                  = 'Prywatność'
