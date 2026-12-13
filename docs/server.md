@@ -531,7 +531,9 @@ Keycloak, Authentik):
 - **The claim of the groups** (`groups` by default; Entra ID's application roles, `roles`, don't overflow as its groups
   do), and **what proves the provider's second factor**: `amr` values (`mfa` by default; Keycloak's `otp`, once its
   flow names it, [trial 39](trials.md#trial-39-the-claims-of-keycloak-and-authentik-v13-before-20a)) or `acr` values;
-  a sign-in proving none is followed by the panel's own second factor.
+  a sign-in proving none is followed by the panel's own second factor. The provider's `auth_time` must be in the ID
+  token, or its sessions are never fresh (no wmanager-sign code, no new passkey, no link): Entra ID gives it only as
+  an optional claim (the app's "Token configuration", "Add optional claim", ID, `auth_time`).
 - **The mapping:** each group to a role, an administrator or a person with rights (`data`, `actions`) in units (the
   state's groups, at least one, with at least one right), 50 rules at most; the owner's each naming a company too,
   each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`).

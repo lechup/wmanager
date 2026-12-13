@@ -224,6 +224,11 @@ func TestSignIn(t *testing.T) {
 		"groups": []string{"wm-admins"}, "auth_time": nil}, now); err != nil || !res.AuthTime.IsZero() {
 		t.Fatalf("no auth_time: %+v %v", res, err)
 	}
+	// One ahead of the panel's clock: taken as now, so it isn't fresh for longer
+	if res, err := signIn(t, e, p, "carl@acme.example", "", map[string]any{"sub": "s-c", "email": "carl@acme.example",
+		"groups": []string{"wm-admins"}, "auth_time": now.Add(time.Hour).Unix()}, now); err != nil || !res.AuthTime.Equal(now) {
+		t.Fatalf("auth_time ahead: %+v %v", res, err)
+	}
 
 	// Another issuer ends the sessions of the accounts the old one signed in, their wmanager-sign tokens and a code
 	// still waiting (it would become a token)

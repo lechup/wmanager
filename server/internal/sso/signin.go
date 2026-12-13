@@ -361,8 +361,12 @@ func Finish(ctx context.Context, s *store.Store, client *http.Client, state, cod
 	if cl.AuthTime > 0 {
 		authTime = time.Unix(cl.AuthTime, 0)
 	}
+	// A provider's clock ahead of the panel's would make its sign-in fresh for longer than auth.FreshFor
+	if authTime.After(now) {
+		authTime = now
+	}
 	// A fresh sign-in asked for: the provider's auth_time says it (Authentik leaves max_age out, trial 39)
-	if fresh && (cl.AuthTime == 0 || authTime.Before(started.Add(-FreshSkew))) {
+	if fresh && (authTime.IsZero() || authTime.Before(started.Add(-FreshSkew))) {
 		return Result{}, ErrNotFresh
 	}
 	email, folded := foldEmail(strings.TrimSpace(cl.Email))

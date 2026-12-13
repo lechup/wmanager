@@ -82,7 +82,8 @@ stateDiagram-v2
   the account to SSO, so a session stolen later can't make itself a lasting way in. A session from SSO is as fresh as
   the provider's sign-in (the ID token's `auth_time`), not as the panel's session: one made from a provider's session
   left in the browser proves nobody is there. A token without `auth_time` gives a session that is never fresh (its
-  `iat` is when the token was made, from a provider's session too). A settled session gets fresh only by signing in
+  `iat` is when the token was made, from a provider's session too; Entra ID gives `auth_time` only as an optional
+  claim, to be added to its app's ID token). A settled session gets fresh only by signing in
   again; from SSO through the link `/signin/sso/<connection>?fresh=1`, which asks the provider for a new sign-in
   (`prompt=login`, `max_age=0`) and refuses one whose `auth_time` is older than the request: the account page gives
   it with the message that a `wmanager-sign` code wants a fresh sign-in.
@@ -318,7 +319,7 @@ sequenceDiagram
   S->>DB: DELETE the flow by the state's hash (once, expired: refused)
   S->>IdP: the code exchanged with the verifier (15 s, answers read to 1 MB)
   S->>S: ID token: signature (the provider's keys), issuer, audience, time, nonce
-  S->>S: auth_time (none: the time not known, never fresh,<br/>when fresh: there, not before the start, a minute's skew)
+  S->>S: auth_time (none: the time not known, never fresh,<br/>ahead of the panel's clock: now, when fresh: there,<br/>not before the start, a minute's skew)
   S->>S: e-mail valid, ASCII only where it folds into ASCII,<br/>not marked unverified, the groups' claim there (no overage)
   S->>DB: the connection locked, its issuer unchanged
   S->>S: proven = an amr or the acr among the connection's values
