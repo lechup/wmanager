@@ -187,8 +187,11 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         } finally {
             Unregister-ScheduledTask -TaskName 'wm-ci-jobs-system' -Confirm:$false
         }
-        $log = Get-Content -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))) | Where-Object { $_ -like '*40-user*' -or $_ -like '*ran as*' }
+        $all = @(Get-Content -LiteralPath (Join-Path $script:WmLogDir ('jobs-{0}.log' -f (Get-Date -Format 'yyyy-MM-dd'))))
+        $log = $all | Where-Object { $_ -like '*40-user*' -or $_ -like '*ran as*' }
         $log | ForEach-Object { Write-Host $_ }
+        # The signed-in users read (a run without anyone signed in too): else every run-as user script would wait
+        ($all -join "`n") | Should -Not -Match ([regex]::Escape((Get-WmText 'managed.sessions_failed' @('')).TrimEnd()))
         $sessions = @(Get-ChildItem -LiteralPath 'C:\wm-ci' -Filter 'user-*.txt' -ErrorAction SilentlyContinue)
         if ($sessions.Count -eq 0 -and -not ($log -match '40-user')) { Set-ItResult -Skipped -Because 'nobody is signed in on this runner'; return }
         $text = Get-Content -LiteralPath $sessions[0].FullName

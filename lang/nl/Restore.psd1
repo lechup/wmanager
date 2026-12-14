@@ -23,5 +23,6 @@
     'restore.confirm_admin_again'                = 'De mensen die de inrichting standaardgebruiker heeft gemaakt weer beheerder maken?'
     'restore.admin_again'                        = '{0} is weer beheerder.'
     'restore.admin_again_failed'                 = '{0} kon niet weer beheerder worden: {1}'
+    'restore.admin_gone'                         = 'Het account {0} staat niet meer op deze computer: niemand om weer beheerder te maken.'
     'restore.admin_account_stays'                = 'Het beheerdersaccount {0} blijft (weer zichtbaar op het aanmeldscherm); verwijder het met de hand als het niet nodig is.'
 }

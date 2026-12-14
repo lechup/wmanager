@@ -375,15 +375,32 @@ function Set-WmAccounts {
     if ($groups.Count -gt 0) { Write-WmLog -Key 'provision.admins_groups' -Arguments @($groups -join ', ') -Level warn }
 }
 
-# Restore-Backup.ps1: the people provisioning made standard users become administrators again. The administrator
-# account stays (removing an account could lose its files); it shows on the sign-in screen again with the journal.
+# Whether $Sid is of an account of this computer (in $LocalDomain) that isn't there any more
+function Test-WmLocalAccountGone {
+    param([Parameter(Mandatory = $true)][string]$Sid, [Parameter(Mandatory = $true)][string]$LocalDomain)
+    try { $domain = (New-Object System.Security.Principal.SecurityIdentifier $Sid).AccountDomainSid } catch { return $false }
+    if (-not $domain -or $domain.Value -ne $LocalDomain) { return $false }
+    try { $null = Get-LocalUser -SID $Sid -ErrorAction Stop; return $false }
+    catch { return ([string]$_.FullyQualifiedErrorId -like 'UserNotFound*') }
+}
+
+# Restore-Backup.ps1: the people provisioning (or employee-adopt) made standard users become administrators again; an
+# account removed since is skipped. The administrator account stays (removing an account could lose its files); it
+# shows on the sign-in screen again with the journal.
 function Restore-WmDemotedAdmins {
     if (-not (Test-Path -LiteralPath $script:WmDemotedFile)) { return }
     $sids = @(Get-Content -LiteralPath $script:WmDemotedFile | Where-Object { $_ -match '^S-1-' } | Select-Object -Unique)
     $admins = @(Get-WmAdminSids)
     $failed = $false
+    # This computer's own accounts' domain (a domain's or a cloud account's SID isn't in it)
+    $localDomain = try { [string]@(Get-LocalUser -ErrorAction Stop | Select-Object -First 1)[0].SID.AccountDomainSid.Value } catch { '' }
     foreach ($sid in $sids) {
         $name = Get-WmSidName $sid
+        # A local account removed since (employee-remove): nothing to make an administrator again
+        if ($localDomain -and (Test-WmLocalAccountGone -Sid $sid -LocalDomain $localDomain)) {
+            Write-WmLog -Key 'restore.admin_gone' -Arguments @($sid)
+            continue
+        }
         try {
             if ($admins -notcontains $sid) { Add-WmAdminMember -Sid $sid }
             Write-WmLog -Key 'restore.admin_again' -Arguments @($name)

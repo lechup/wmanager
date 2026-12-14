@@ -23,5 +23,6 @@
     'restore.confirm_admin_again'                = 'Vrátit práva správce lidem, které instalace udělala standardními uživateli?'
     'restore.admin_again'                        = '{0} je opět správce.'
     'restore.admin_again_failed'                 = '{0} se nepodařilo znovu udělat správcem: {1}'
+    'restore.admin_gone'                         = 'Účet {0} už na tomto počítači není: není koho znovu udělat správcem.'
     'restore.admin_account_stays'                = 'Účet správce {0} zůstává (opět vidět na přihlašovací obrazovce); odstraňte ho ručně, pokud není potřeba.'
 }

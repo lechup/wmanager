@@ -66,6 +66,8 @@ and takes each new state, job and action as soon as the server has it; its logs 
 - [wmanager-server](docs/server.md): running it, its settings, the releases it keeps, the audit log, backups
 - [Signing in to the panel](docs/signin.md): passwords, second factors, passkeys, SSO and sessions, step by step,
   with UML diagrams
+- [Employees' accounts](docs/employees.md): an employee's local account made, adopted, watched each hour and removed,
+  with diagrams
 - [wmanager-sign](docs/sign.md): connecting, signing keys, the admin lists, signing states and jobs, versions
 - [The company's state](docs/state.md) and [Signed statements](docs/statements.md): what computers have, and its
   format
