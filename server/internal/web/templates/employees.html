@@ -16,6 +16,12 @@
 </tbody>
 </table>
 {{else}}<p class="muted">{{t "employees.none"}}</p>{{end}}
+<h2 id="leavers">{{t "leave.share"}}</h2>
+{{if eq .Saved "share"}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
+{{if .ShareError}}<p class="error" role="alert">{{t .ShareError}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/employees/leavers-share" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "leave.sharepath"}} <input name="share" value="{{.LeaversShare}}" maxlength="600" placeholder="\\nas\leavers"{{if .ShareError}} aria-invalid="true" autofocus{{end}}></label> <button>{{t "records.save"}}</button></form>
+<p class="muted">{{t "leave.sharehelp"}}</p>
 <h2>{{t "records.import"}}</h2>
 <p class="muted">{{t "employees.importhelp"}}</p>
 <form method="post" action="/c/{{$id}}/employees/import" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="file" name="file" accept=".csv,text/csv" required> <button>{{t "records.importbutton"}}</button></form>

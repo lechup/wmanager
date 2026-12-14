@@ -77,11 +77,16 @@ type Draft struct {
 	Batch string `json:"batch,omitzero"`
 }
 
-// NewDraft is a draft to keep: its type and body.
+// NewDraft is a draft to keep: its type and body, and its key (Once; "" for none): one draft of a key waits at a
+// time (v1.3, 31b: a leave's on a computer, so a second click drafts nothing more).
 type NewDraft struct {
 	Type string
 	Body []byte
+	Once string
 }
+
+// ErrDrafted is a draft whose key another waiting draft has.
+var ErrDrafted = errors.New("statements: a draft of that key waits already")
 
 // SaveDraft keeps a draft made by one of the company's administrators.
 func SaveDraft(ctx context.Context, s *store.Store, accountID, companyID, typ string, body []byte) (string, error) {
@@ -95,7 +100,14 @@ func SaveDraft(ctx context.Context, s *store.Store, accountID, companyID, typ st
 // SaveDrafts keeps drafts made together by one of the company's administrators, in their order: two or more are a
 // batch, which wmanager-sign signs together. All are kept or none.
 func SaveDrafts(ctx context.Context, s *store.Store, accountID, companyID string, ds []NewDraft) ([]string, error) {
-	if len(ds) == 0 {
+	return SaveDraftsWith(ctx, s, accountID, companyID, ds, nil)
+}
+
+// SaveDraftsWith keeps drafts as SaveDrafts does, with what else changes with them (with: run first, in the same
+// transaction, the server's own then, which checks who asks itself): all of it is done, or none.
+func SaveDraftsWith(ctx context.Context, s *store.Store, accountID, companyID string, ds []NewDraft,
+	with func(context.Context, pgx.Tx) error) ([]string, error) {
+	if len(ds) == 0 && with == nil { // none, only with what else changes
 		return nil, ErrBadDraft
 	}
 	for _, d := range ds {
@@ -108,11 +120,44 @@ func SaveDrafts(ctx context.Context, s *store.Store, accountID, companyID string
 		}
 	}
 	var ids []string
-	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+	who := store.Who{Account: accountID}
+	if with != nil {
+		who = store.System
+	}
+	err := s.Tx(ctx, who, func(tx pgx.Tx) error {
 		ids = nil
+		if with != nil { // the server's own transaction: who asks checked first
+			if err := member(ctx, tx, accountID, companyID, true); err != nil {
+				return err
+			}
+			if err := with(ctx, tx); err != nil {
+				return err
+			}
+		}
 		return saveDrafts(ctx, tx, accountID, companyID, ds, &ids)
 	})
+	if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "drafts_once" {
+		return nil, ErrDrafted
+	}
 	return ids, err
+}
+
+// WaitingOnce are the keys of the company's waiting drafts that begin with the prefix, for one of its
+// administrators.
+func WaitingOnce(ctx context.Context, s *store.Store, accountID, companyID, prefix string) ([]string, error) {
+	var out []string
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT once_key FROM drafts WHERE company_id = $1 AND starts_with(once_key, $2)`, companyID, prefix)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	return out, err
 }
 
 // saveDrafts keeps drafts checked by SaveDrafts in a transaction of the administrator's.
@@ -137,9 +182,9 @@ func saveDrafts(ctx context.Context, tx pgx.Tx, accountID, companyID string, ds 
 	}
 	for i, d := range ds {
 		var id string
-		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, batch, place)
-		                            VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-			companyID, d.Type, d.Body, accountID, batch, i).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, batch, place, once_key)
+		                            VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')) RETURNING id`,
+			companyID, d.Type, d.Body, accountID, batch, i, d.Once).Scan(&id); err != nil {
 			return err
 		}
 		*ids = append(*ids, id)

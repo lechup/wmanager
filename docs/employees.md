@@ -219,6 +219,65 @@ Not tried yet:
   themselves, whose reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't
   copied either; they are in the company's Microsoft 365 as the others.
 
+### Leaving, from the panel
+
+v1.3, requirement 31b. An administrator starts an employee's leave from the employee's page, in the "Leaving" part.
+
+- **The share** for the leavers' profiles is set once, on the employees page, as `\\server\share` with up to 7
+  folders. The panel checks it as a leave's job is checked, and the change goes in the company's audit log
+  (`company.leavers_share`). It is kept in its own table, which only the company's administrators read and only the
+  server writes (`company_leavers`). The path itself isn't secret: the audit log and the leave's jobs and runs name
+  it. Its login is the state's two secrets `LeaversShareUser` and `LeaversSharePassword`:
+  - with both, each leave's job names them;
+  - with neither, the copy connects as the computer itself;
+  - with one only, the page says so, and the copy also connects as the computer itself.
+
+  Empty, the profiles aren't copied.
+- **"Prepare the leave"** takes the leave date. The date runs from the joining to today: the job disables the account
+  at once, so someone leaving later is marked on the day. The panel then:
+  - drafts `employee-leave` for each computer and account whose inventory has the employee's mark. Each gets its own
+    job, because an adopted account's name may differ between computers, and a computer may hold two;
+  - keeps the drafts together, for `wmanager-sign sign <company>` to sign together
+    ([Drafts made together](sign.md#drafts-made-together));
+  - marks the employee as left on the date, in the same transaction as the drafts, under the employee's lock. Only
+    that field changes. A second leave meanwhile with another date is refused.
+
+  Each value is checked against the item's rules, as `wmanager-sign` and the computers check it. An agent too old
+  for values refuses the whole leave, and no draft is made then. With no computer and account to draft for, the
+  employee is only marked as left.
+- **A leave's draft waits once.** Each draft carries a key: the item, the employee, the computer and the account
+  (`drafts.once_key`, unique while the draft waits). A second click, or a second administrator, drafts nothing more,
+  and the page shows those computers as "drafted, waiting for wmanager-sign". Signing the draft frees the key: its run
+  shows from then on.
+- **The page shows how the leave stands** on each computer and account: the newest `employee-leave` run there,
+  linked to its job. The server knows a run's employee by its value `employee` and keeps the job's values with the run
+  (`job_runs.employee`, `job_runs.job_values`), so it tells the accounts apart by the value `account`. A run is
+  finished only when it is done with exit code 0.
+- **Where a run didn't finish** (failed, expired, refused, stopped, or a copy cut short), the button drafts the leave
+  again on those computers and accounts only. The new jobs keep the leave's date, so a copy goes on in the same
+  folder. They name the company's share as it is now, as the page shows it and as the state's login is for: a share
+  changed meanwhile gets the copy anew. Once a leave's job is drafted or ran, the date stays: saving the employee
+  with another date, or none, is refused, from the panel and the API alike (checked under the employee's lock). An
+  employee whose leave ran as a job of its own, not marked as left, takes its runs' date.
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant Panel
+    participant Server
+    participant Sign as wmanager-sign
+    participant Agent as wmanager-agent (each computer)
+    Admin->>Panel: the employee's page: Leaving, the date
+    Panel->>Server: their accounts by the inventories, the newest leave run on each, the drafts waiting
+    Panel->>Panel: employee-leave on each computer and account not finished nor drafted: values checked, agents new enough
+    Panel->>Server: in one transaction: the employee marked as left, the drafts together, one per key
+    Admin->>Sign: sign Acme: the batch, each job shown and signed
+    Sign->>Server: the signed jobs, their drafts gone
+    Agent->>Server: poll: the job, its run told (job_runs.employee, job_values)
+    Agent->>Server: the run's end (done, exit code)
+    Admin->>Panel: the employee's page: finished, or drafted again where it isn't
+```
+
 ## employee-remove
 
 ```mermaid

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
@@ -55,6 +56,9 @@ type EmployeesPage struct {
 	Sites     map[string]string
 	Saved     string
 	Import    *ImportResult
+	// LeaversShare is the company's share for the leavers' profiles (v1.3, 31b), ShareError its form's error
+	LeaversShare string
+	ShareError   string
 }
 
 // EmployeePage is an employee's form, with the equipment they had.
@@ -66,9 +70,11 @@ type EmployeePage struct {
 	Held     []records.Holding
 	// Accounts are the employee's Windows accounts on the computers, by their inventories (v1.3, requirement 31)
 	Accounts []records.Account
-	Error    string
-	Field    string
-	Saved    bool
+	// Leave is how their leave stands (v1.3, 31b)
+	Leave *LeaveInfo
+	Error string
+	Field string
+	Saved bool
 }
 
 // SitesPage is the company's sites.
@@ -309,6 +315,8 @@ func recordError(err error) (key, field string) {
 		return "records.computertaken", ""
 	case errors.Is(err, records.ErrInUse):
 		return "records.inuse", ""
+	case errors.Is(err, records.ErrLeaveDated):
+		return "leave.datefixed", "left"
 	}
 	return "error.badinput", ""
 }
@@ -323,7 +331,8 @@ func (s *Server) refusal(w http.ResponseWriter, r *http.Request, err error) bool
 	case err != nil:
 		var be *records.BadError
 		if errors.As(err, &be) || errors.Is(err, records.ErrAccountTaken) || errors.Is(err, records.ErrAccountMade) ||
-			errors.Is(err, records.ErrNameTaken) || errors.Is(err, records.ErrComputerTaken) || errors.Is(err, records.ErrInUse) {
+			errors.Is(err, records.ErrNameTaken) || errors.Is(err, records.ErrComputerTaken) || errors.Is(err, records.ErrInUse) ||
+			errors.Is(err, records.ErrLeaveDated) {
 			return false
 		}
 		s.internal(w, r, err)
@@ -387,8 +396,18 @@ func (s *Server) employeesPage(w http.ResponseWriter, r *http.Request, ses auth.
 
 // showEmployees shows the company's employees, with an import's result when there is one.
 func (s *Server) showEmployees(w http.ResponseWriter, r *http.Request, ses auth.Session, res *ImportResult) {
+	s.showEmployeesWith(w, r, ses, res, "")
+}
+
+// showEmployeesWith shows the employees, with the leavers' share form's error (a key of the panel's texts, or "").
+func (s *Server) showEmployeesWith(w http.ResponseWriter, r *http.Request, ses auth.Session, res *ImportResult, shareError string) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
+		return
+	}
+	share, err := records.LeaversShare(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
 		return
 	}
 	list, err := records.Employees(r.Context(), s.Store, ses.AccountID, c.ID)
@@ -402,11 +421,14 @@ func (s *Server) showEmployees(w http.ResponseWriter, r *http.Request, ses auth.
 		return
 	}
 	status := http.StatusOK
-	if res != nil && res.Error != "" {
+	if (res != nil && res.Error != "") || shareError != "" {
 		status = http.StatusBadRequest
 	}
+	if shareError != "" {
+		share = r.PostFormValue("share")
+	}
 	s.render(w, r, status, "employees", &ses, Page{Data: EmployeesPage{Company: c, Employees: list, Sites: sites,
-		Saved: r.URL.Query().Get("done"), Import: res}})
+		Saved: r.URL.Query().Get("done"), Import: res, LeaversShare: share, ShareError: shareError}})
 }
 
 func (s *Server) employeePage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -415,6 +437,12 @@ func (s *Server) employeePage(w http.ResponseWriter, r *http.Request, ses auth.S
 
 // showEmployee shows an employee's form: typed (after an error) or the kept one ({id} "new" for a new one).
 func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.Session, typed *records.Employee, fault error) {
+	s.showEmployeeWith(w, r, ses, typed, fault, nil)
+}
+
+// showEmployeeWith shows an employee's form, with their leave's error (leaveFault, or nil).
+func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses auth.Session, typed *records.Employee, fault error,
+	leaveFault *LeaveInfo) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
@@ -436,6 +464,18 @@ func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 	if s.refusal(w, r, err) {
 		return
 	}
+	if err == nil && p.Employee.ID != "" {
+		if p.Leave, _, err = s.leaveOf(r, ses, c, p.Employee, p.Accounts); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if n, err := strconv.Atoi(r.URL.Query().Get("leave")); err == nil && n >= 0 {
+			p.Leave.Drafted = n
+		}
+		if leaveFault != nil {
+			p.Leave.Error, p.Leave.Why = leaveFault.Error, leaveFault.Why
+		}
+	}
 	if p.Sites, err = records.Sites(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
 		s.internal(w, r, err)
 		return
@@ -445,8 +485,10 @@ func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	status := http.StatusOK
-	if fault != nil {
+	if fault != nil || leaveFault != nil {
 		status = http.StatusBadRequest
+	}
+	if fault != nil {
 		p.Error, p.Field = recordError(fault)
 	}
 	s.render(w, r, status, "employee", &ses, Page{Data: p})
@@ -502,6 +544,11 @@ func (s *Server) saveEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 	id, err := records.SaveEmployee(r.Context(), s.Store, ses.AccountID, c.ID, e, admins, s.Auth.Now())
 	if s.refusal(w, r, err) {
 		return
+	}
+	if errors.Is(err, records.ErrLeaveDated) { // the leave's date shown as it stays
+		if old, _, lerr := records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID); lerr == nil {
+			e.Left = old.Left
+		}
 	}
 	if err != nil {
 		s.showEmployee(w, r, ses, &e, err)
