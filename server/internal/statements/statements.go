@@ -168,21 +168,46 @@ func WaitingOnce(ctx context.Context, s *store.Store, accountID, companyID, pref
 	return out, err
 }
 
-// Joining is how many employee-join jobs for the computer wait: drafted, or signed with a run not ended (v1.3,
-// 31b-3: a reset now would remove the account they make). For one of the company's administrators.
-func Joining(ctx context.Context, s *store.Store, accountID, companyID, computerID string) (int, error) {
+// Joining is how many employee-join and employee-adopt jobs for the computer wait (v1.3, 31b-3: a reset now would
+// remove the account they make or mark, one the inventory doesn't show yet): drafted from the panel; signed with a run
+// not ended (one waiting past its expiry aside); or done since the computer's newest inventory, which shows the
+// account only from the next. For one of the company's administrators.
+func Joining(ctx context.Context, s *store.Store, accountID, companyID, computerID string, now time.Time) (int, error) {
 	var n int
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM drafts WHERE company_id = $1 AND starts_with(once_key, 'employee-join:')
-		                                   AND right(once_key, length($2) + 1) = ':' || $2)
-		                              + (SELECT count(*) FROM job_runs WHERE company_id = $1 AND computer_id = $2
-		                                   AND item = 'employee-join' AND status IN ('waiting', 'running'))`,
-			companyID, computerID).Scan(&n)
+		return tx.QueryRow(ctx, `
+			SELECT (SELECT count(*) FROM drafts WHERE company_id = $1
+			          AND ((starts_with(once_key, 'employee-join:') AND right(once_key, length($2) + 1) = ':' || $2)
+			            OR (starts_with(once_key, 'employee-adopt:') AND strpos(once_key, ':' || $2 || ':') > 0)))
+			     + (SELECT count(*) FROM job_runs r WHERE r.company_id = $1 AND r.computer_id = $2
+			          AND r.item IN ('employee-join', 'employee-adopt')
+			          AND ((r.status = 'running') OR (r.status = 'waiting' AND r.expires > $3)
+			            OR (r.status = 'done' AND r.exit_code = 0 AND r.ended_at > coalesce(
+			                  (SELECT i.reported_at FROM inventories i WHERE i.company_id = $1 AND i.computer_id = $2), '-infinity'))))`,
+			companyID, computerID, now).Scan(&n)
 	})
 	return n, err
+}
+
+// Resetting is a reset of the computer pending (v1.3, 31b-3): drafted from the panel, signed with a run not ended (one
+// waiting past its expiry aside), or the computer marked as being reset. For one of the company's administrators.
+func Resetting(ctx context.Context, s *store.Store, accountID, companyID, computerID string, now time.Time) (bool, error) {
+	var yes bool
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM drafts WHERE company_id = $1 AND once_key = 'reset:' || $2)
+			    OR EXISTS (SELECT 1 FROM job_runs WHERE company_id = $1 AND computer_id = $2 AND item = 'reset'
+			                 AND (status = 'running' OR (status = 'waiting' AND expires > $3)))
+			    OR EXISTS (SELECT 1 FROM computers WHERE company_id = $1 AND id = $2 AND reset_at IS NOT NULL)`,
+			companyID, computerID, now).Scan(&yes)
+	})
+	return yes, err
 }
 
 // saveDrafts keeps drafts checked by SaveDrafts in a transaction of the administrator's.

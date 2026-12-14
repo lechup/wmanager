@@ -184,28 +184,91 @@ func TestLeaverComputer(t *testing.T) {
 
 	// OFFICE-01 reset: the job drafted, no values; once
 	if code := reset(pc, false); code != http.StatusOK || !strings.Contains(owner.last, "The reset is drafted") ||
-		!strings.Contains(owner.last, "A reset of this computer waits to be signed.") {
+		!strings.Contains(owner.last, "A reset of this computer waits, or runs.") {
 		t.Fatalf("the reset: %d %.6000s", code, owner.last)
 	}
 	if ds, js := drafts(); len(ds) != 1 || js[0].Item != "reset" || len(js[0].Computers) != 1 || js[0].Computers[0] != pc || len(js[0].Values) != 0 {
 		t.Fatalf("the reset's draft: %+v %+v", ds, js)
 	}
-	refused(reset(pc, false), "A reset of this computer waits to be signed already", "a second reset")
+	refused(reset(pc, false), "A reset of this computer waits, or runs, already", "a second reset")
+	// A give meanwhile: refused (the reset would remove the account made); "Give to" not offered
+	if !strings.Contains(owner.last, "A reset of this computer waits, or runs.") ||
+		strings.Contains(owner.last, `giveto" class="row"><input type="hidden" name="computer" value="`+pc+`"`) {
+		t.Fatalf("OFFICE-01 with a reset waiting: %.8000s", owner.last)
+	}
+	owner.get(c + "/employee/" + ola + "?give=" + pc)
+	if code, _ := owner.post(c+"/employee/"+ola+"/give", url.Values{"computer": {pc}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "A reset of this computer waits, or runs: the account would go with it") {
+		t.Fatalf("a give while a reset waits: %d %.6000s", code, owner.last)
+	}
+	// (signed, its run waiting: the same; past its expiry: not; the computer marked as being reset: the same)
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
+	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item)
+	     VALUES ($1, $2, $3, 'waiting', now() + interval '1 hour', '\x`+strings.Repeat("00", 32)+`', 'reset')`,
+		acme, strings.Repeat("e", 32), pc)
+	refused(reset(pc, false), "A reset of this computer waits, or runs, already", "a reset with one's run waiting")
+	sql(`UPDATE job_runs SET expires = now() - interval '1 minute' WHERE job = $1`, strings.Repeat("e", 32))
+	sql(`UPDATE computers SET reset_at = now() WHERE id = $1`, pc)
+	refused(reset(pc, false), "A reset of this computer waits, or runs, already", "a reset of a computer being reset")
+	sql(`UPDATE computers SET reset_at = NULL WHERE id = $1`, pc)
 
 	// A join for OFFICE-01 waiting (Ola given it): no reset
 	owner.get(c + "/employee/" + ola + "?give=" + pc)
 	if code, _ := owner.post(c+"/employee/"+ola+"/give", url.Values{"computer": {pc}}); code != http.StatusOK {
 		t.Fatalf("Ola given OFFICE-01: %d %.3000s", code, owner.last)
 	}
-	refused(reset(pc, false), "An employee-join for this computer waits", "a reset with a join waiting")
+	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join waiting")
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 	// (signed, its run not ended: the same)
 	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item, employee)
 	     VALUES ($1, $2, $3, 'waiting', now() + interval '1 hour', '\x`+strings.Repeat("00", 32)+`', 'employee-join', $4)`,
 		acme, strings.Repeat("f", 32), pc, hexOf(ola))
-	refused(reset(pc, false), "An employee-join for this computer waits", "a reset with a join's run waiting")
+	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join's run waiting")
+	// past its expiry, not polled yet: not waiting; done since the newest inventory: still counted; inventoried: not
+	sql(`UPDATE job_runs SET expires = now() - interval '1 minute' WHERE job = $1`, strings.Repeat("f", 32))
+	owner.get(c + "/employee/" + jan)
+	if !strings.Contains(owner.last, `employee/`+jan+`/reset" class="row"><input type="hidden" name="csrf" value="`) {
+		t.Fatalf("a join's run expired still counted: %.8000s", owner.last)
+	}
 	sql(`UPDATE job_runs SET status = 'done', exit_code = 0, ended_at = now() WHERE job = $1`, strings.Repeat("f", 32))
+	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join done, not inventoried")
+	sql(`UPDATE inventories SET reported_at = now() + interval '1 minute' WHERE computer_id = $1`, pc)
+	// An adoption drafted for the computer: the same
+	sql(`INSERT INTO drafts (company_id, type, body, created_by, once_key) VALUES ($1, 'job', '{}', $2, $3)`,
+		acme, me, "employee-adopt:"+hexOf(ola)+":"+pc+":olas")
+	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with an adoption drafted")
+	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
+
+	// Kai, who left too, with an account on OFFICE-01: their leave waiting, no reset; failed, only with the word; the
+	// give's removal of Jan's accounts unaffected
+	kai := employee("Kai Nowak", "kai")
+	sql(`UPDATE inventories SET inventory = jsonb_set(inventory, '{local_accounts,kai}', $2::jsonb) WHERE computer_id = $1`,
+		pc, `{"enabled": false, "source": "Local", "employee": "`+hexOf(kai)+`"}`)
+	owner.get(c + "/employee/" + kai)
+	if code, _ := owner.post(c+"/employee/"+kai+"/leave", url.Values{"left": {today}}); code != http.StatusOK {
+		t.Fatalf("Kai's leave: %d %.3000s", code, owner.last)
+	}
+	owner.get(c + "/employee/" + jan)
+	if !strings.Contains(owner.last, "Others who left have accounts here too, which a reset removes as well: Kai Nowak (kai)") ||
+		!strings.Contains(owner.last, "Their leave still runs here") {
+		t.Fatalf("another leaver's leave waiting: %.8000s", owner.last)
+	}
+	refused(reset(pc, true), "The leave of others who left still runs on this computer", "a reset while another leaver's leave waits")
+	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
+	values, _ := json.Marshal(map[string]string{"employee": hexOf(kai), "account": "kai", "share": `\\nas\leavers`, "leave_date": today})
+	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, started_at, ended_at, exit_code, script, item, employee, job_values)
+	     VALUES ($1, $2, $3, 'done', now() + interval '1 day', now(), now(), 3, '\x`+strings.Repeat("00", 32)+`', 'employee-leave', $4, $5)`,
+		acme, strings.Repeat("9", 32), pc, hexOf(kai), values)
+	owner.get(c + "/employee/" + jan)
+	if !strings.Contains(owner.last, "Their leave didn&#39;t finish here with a copy of each profile.") ||
+		!strings.Contains(owner.last, `<input type="checkbox" name="nocopy" required>`) {
+		t.Fatalf("another leaver's copy failed: %.8000s", owner.last)
+	}
+	refused(reset(pc, false), "The leave of others who left didn&#39;t finish on this computer", "a reset without another leaver's copy")
+	if code := reset(pc, true); code != http.StatusOK || !strings.Contains(owner.last, "The reset is drafted") {
+		t.Fatalf("the reset with the word: %d %.6000s", code, owner.last)
+	}
+	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 
 	// OFFICE-01 given to Ewa from Jan's page: her give, from Jan, the removal checked (copied)
 	owner.get(c + "/employee/" + jan + "/giveto?computer=" + pc + "&to=" + ewa)

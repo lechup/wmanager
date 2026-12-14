@@ -405,12 +405,24 @@ Decided 2026-12-14:
   was set, the administrator confirms that the profile goes without a copy. The removal's box is checked by default
   only after a copy. Neither is prepared while the leave still runs there or waits to be signed.
 - **Others' accounts.** A reset is refused while an employee who stays has an account on the computer: the reset
-  would remove theirs too. The page lists those employees and still offers "Give to". A reset is also refused while
-  an `employee-join` for the computer waits, drafted or signed with a run not ended, because the reset would remove
-  the account it makes.
+  would remove theirs too. The page lists those employees and still offers "Give to". Others who left with an
+  account there lose their profiles to a reset as well, so the same rules hold for them: no reset while their leave
+  runs or waits there, and without each copy only with the administrator's word.
+- **Accounts on their way.** A reset is also refused while an `employee-join` or `employee-adopt` for the computer
+  waits, because it would remove the account that job makes or marks. That covers a join or an adoption drafted from
+  the panel, one signed with a run not ended (one waiting past its expiry aside), and one done since the computer's
+  newest inventory, which shows the account only from the next one, about an hour later.
+- **A reset pending.** While a reset of the computer is pending (drafted, signed with a run not ended, or the
+  computer marked as being reset), neither a second reset nor any give of the computer is prepared: the reset would
+  remove the account made.
 - **Waiting once.** A reset's draft waits once per computer (`reset:<computer>`). An `employee-remove` draft waits
   once per employee, computer and account. A second click drafts nothing more.
 - **Not in the state.** A computer not in the newest state is listed but takes no job.
+- **What it doesn't see.**
+  - The checks run as the page asks, before the drafts are kept, so two administrators' different actions at the
+    same instant (one's give, the other's reset of the same computer) can both be drafted.
+  - A job drafted on the jobs page carries no key, so only its run is seen, once it is signed.
+  - Each job is still shown whole in `wmanager-sign` before it is signed.
 
 ```mermaid
 sequenceDiagram

@@ -43,8 +43,12 @@ type LeaverComputer struct {
 	Busy     bool     // a leave's run there hasn't ended, or its draft waits
 	Copied   bool     // the leave finished on each of their accounts there, its profile copied to a share
 	Others   []string // employees who stay with an account there ("name (account)")
-	Joining  int      // employee-join jobs for it waiting (drafted, or their runs not ended)
-	Waiting  bool     // a reset's draft waits
+	Joining  int      // employee-join or employee-adopt jobs for it waiting (drafted, run not ended, or not inventoried yet)
+	// Others who left with an account there too ("name (account)"), which a reset removes as well: their leave there
+	// running or waiting, or finished with each profile copied
+	Leavers                    []string
+	LeaversBusy, LeaversCopied bool
+	Waiting                    bool // a reset is pending: drafted, its run not ended, or the computer marked as being reset
 }
 
 // AfterInfo is what a leaver's page shows of their computers.
@@ -70,14 +74,16 @@ func (s *Server) leaverComputers(r *http.Request, ses auth.Session, c accounts.C
 		lc.Busy = lc.Busy || row.Drafted || (row.Run != nil && !row.Run.Ended())
 		lc.Copied = lc.Copied && row.Run != nil && row.Run.Succeeded() && row.Run.Values["share"] != ""
 	}
-	keys, err := statements.WaitingOnce(r.Context(), s.Store, ses.AccountID, c.ID, resetItem+":")
-	if err != nil {
-		return nil, err
-	}
+	now := s.Auth.Now()
+	leaves := map[string]*LeaveInfo{} // other leavers' leaves, read once
 	for i := range out {
 		lc := &out[i]
-		lc.Waiting = slices.Contains(keys, resetKey(lc.ID))
-		if lc.Joining, err = statements.Joining(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID); err != nil {
+		lc.LeaversCopied = true
+		var err error
+		if lc.Waiting, err = statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID, now); err != nil {
+			return nil, err
+		}
+		if lc.Joining, err = statements.Joining(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID, now); err != nil {
 			return nil, err
 		}
 		holders, err := records.AccountsOn(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID)
@@ -85,12 +91,48 @@ func (s *Server) leaverComputers(r *http.Request, ses auth.Session, c accounts.C
 			return nil, err
 		}
 		for _, h := range holders {
-			if h.EmployeeID != e.ID && !h.Left {
+			switch {
+			case h.EmployeeID == e.ID:
+			case !h.Left:
 				lc.Others = append(lc.Others, h.EmployeeName+" ("+h.Name+")")
+			default:
+				lc.Leavers = append(lc.Leavers, h.EmployeeName+" ("+h.Name+")")
+				leave, ok := leaves[h.EmployeeID]
+				if !ok {
+					if leave, err = s.leaveOfID(r, ses, c, h.EmployeeID); err != nil {
+						return nil, err
+					}
+					leaves[h.EmployeeID] = leave
+				}
+				// Their leave's row of this account here (none: not copied)
+				j := slices.IndexFunc(leave.Rows, func(row LeaveRow) bool {
+					return row.ComputerID == lc.ID && strings.EqualFold(row.Name, h.Name)
+				})
+				if j < 0 {
+					lc.LeaversCopied = false
+					continue
+				}
+				row := leave.Rows[j]
+				lc.LeaversBusy = lc.LeaversBusy || row.Drafted || (row.Run != nil && !row.Run.Ended())
+				lc.LeaversCopied = lc.LeaversCopied && row.Run != nil && row.Run.Succeeded() && row.Run.Values["share"] != ""
 			}
 		}
 	}
 	return out, nil
+}
+
+// leaveOfID is an employee's leave, by their id.
+func (s *Server) leaveOfID(r *http.Request, ses auth.Session, c accounts.Company, id string) (*LeaveInfo, error) {
+	e, _, err := records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	accts, err := records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	leave, _, err := s.leaveOf(r, ses, c, e, accts)
+	return leave, err
 }
 
 // afterOf is what a leaver's page shows of their computers (nil for one who hasn't left, or has none).
@@ -181,12 +223,25 @@ func (s *Server) resetComputer(w http.ResponseWriter, r *http.Request, ses auth.
 		fail(key, "")
 		return
 	}
+	if lc.Waiting {
+		fail("after.waitingalready", "")
+		return
+	}
 	if len(lc.Others) > 0 {
 		fail("after.otherserr", strings.Join(lc.Others, ", "))
 		return
 	}
 	if lc.Joining > 0 {
 		fail("after.joiningerr", "")
+		return
+	}
+	// The other leavers' profiles there go too: the same rules
+	if lc.LeaversBusy {
+		fail("after.leaversbusyerr", strings.Join(lc.Leavers, ", "))
+		return
+	}
+	if !lc.LeaversCopied && r.PostFormValue("nocopy") != "on" {
+		fail("after.leaversnocopyerr", strings.Join(lc.Leavers, ", "))
 		return
 	}
 	st, err := s.newestState(r, ses, c.ID)

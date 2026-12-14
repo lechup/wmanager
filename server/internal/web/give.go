@@ -297,6 +297,14 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 		fail("give.notinstate", "")
 		return
 	}
+	// A reset pending would remove the account made
+	if resetting, err := statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, computer, s.Auth.Now()); err != nil {
+		s.internal(w, r, err)
+		return
+	} else if resetting {
+		fail("give.resetting", "")
+		return
+	}
 	it, life, err := itemRules(joinItem)
 	if err != nil {
 		s.internal(w, r, err)
