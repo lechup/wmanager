@@ -126,7 +126,10 @@ func SaveDraftsWith(ctx context.Context, s *store.Store, accountID, companyID st
 	}
 	err := s.Tx(ctx, who, func(tx pgx.Tx) error {
 		ids = nil
-		if with != nil {
+		if with != nil { // the server's own transaction: who asks checked first
+			if err := member(ctx, tx, accountID, companyID, true); err != nil {
+				return err
+			}
 			if err := with(ctx, tx); err != nil {
 				return err
 			}

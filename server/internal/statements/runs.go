@@ -420,10 +420,10 @@ func EmployeeRuns(ctx context.Context, s *store.Store, accountID, companyID, emp
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (computer_id, lower(job_values->>'account')) job, job_values, computer_id, status,
-		                                   expires, started_at, ended_at, exit_code, took_ms, reason
+		// The newest first: the first of each key kept (the key's case folded in Go, as the page's)
+		rows, err := tx.Query(ctx, `SELECT job, job_values, computer_id, status, expires, started_at, ended_at, exit_code, took_ms, reason
 		                            FROM job_runs WHERE company_id = $1 AND employee = $2 AND item = $3 AND employee <> ''
-		                            ORDER BY computer_id, lower(job_values->>'account'), seq DESC`, companyID, employee, item)
+		                            ORDER BY seq DESC`, companyID, employee, item)
 		if err != nil {
 			return err
 		}
@@ -437,7 +437,9 @@ func EmployeeRuns(ctx context.Context, s *store.Store, accountID, companyID, emp
 			if r.Status == "waiting" && !now.Before(r.Expires) {
 				r.Status = "expired"
 			}
-			out[RunKey(r.Computer, r.Values["account"])] = r
+			if k := RunKey(r.Computer, r.Values["account"]); out[k].Job == "" {
+				out[k] = r
+			}
 		}
 		return rows.Err()
 	})

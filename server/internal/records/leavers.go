@@ -3,6 +3,7 @@ package records
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,23 @@ import (
 
 // MaxLeaversShare is the longest share kept (the item's rule allows less).
 const MaxLeaversShare = 600
+
+// LeaveItem is the library's item of a leave.
+const LeaveItem = "employee-leave"
+
+// LeaveKeyPrefix begins the keys of an employee's leave's drafts (their id, 32 hex digits): the computer and the
+// account follow.
+func LeaveKeyPrefix(employee string) string { return LeaveItem + ":" + employee + ":" }
+
+// leaveStarted is an employee's leave whose jobs are drafted or ran (their run kept, or their draft waiting).
+func leaveStarted(ctx context.Context, tx pgx.Tx, companyID, id string) (bool, error) {
+	emp := strings.ReplaceAll(id, "-", "")
+	var started bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job_runs WHERE company_id = $1 AND employee = $2 AND item = $3)
+	                         OR EXISTS (SELECT 1 FROM drafts WHERE company_id = $1 AND starts_with(once_key, $4))`,
+		companyID, emp, LeaveItem, LeaveKeyPrefix(emp)).Scan(&started)
+	return started, err
+}
 
 // ErrLeftOther is a leave whose employee is marked as left on another date meanwhile (the copies' folders are named
 // by it).
@@ -48,8 +66,12 @@ func SetLeaversShare(ctx context.Context, s *store.Store, accountID, companyID, 
 		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
+		// The company's row locked first: the share's may not be there yet
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
+			return err
+		}
 		var before string
-		err := tx.QueryRow(ctx, `SELECT share FROM company_leavers WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&before)
+		err := tx.QueryRow(ctx, `SELECT share FROM company_leavers WHERE company_id = $1`, companyID).Scan(&before)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

@@ -552,8 +552,8 @@ func TestMarkLeft(t *testing.T) {
 	if err := mark(f.person, jan, "2026-12-14"); !errors.Is(err, records.ErrNotAdmin) {
 		t.Fatalf("a person's: %v", err)
 	}
-	if err := mark(f.other_, jan, "2026-12-14"); err == nil {
-		t.Fatal("another company's administrator marked")
+	if err := mark(f.other_, jan, "2026-12-14"); !errors.Is(err, records.ErrNotMember) {
+		t.Fatalf("another company's administrator: %v", err)
 	}
 	if err := mark(f.admin, "nope", "2026-12-14"); !errors.Is(err, records.ErrNotFound) {
 		t.Fatalf("no such employee: %v", err)
@@ -586,5 +586,40 @@ func TestMarkLeft(t *testing.T) {
 	}
 	if es := entries(t, f, "employee.set"); len(es) != 2 || !strings.Contains(es[1], `"left"`) {
 		t.Errorf("employee.set entries: %v", es)
+	}
+
+	// The date of a leave not started yet changes; once a leave's draft waits or its job ran, it stays (however
+	// saved: the panel's form, the API)
+	e.Left, e.PanelAccount = day("2026-12-12"), "" // no longer a member: the employee's form saves no panel account
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, now); err != nil {
+		t.Fatalf("a leave not started: %v", err)
+	}
+	hex := strings.ReplaceAll(jan, "-", "")
+	for _, q := range []string{
+		`INSERT INTO drafts (company_id, type, body, created_by, once_key) VALUES ($1, 'job', '{}', $3, 'employee-leave:' || $2 || ':pc:jan')`,
+		`DELETE FROM drafts WHERE company_id = $1 AND $2::text IS NOT NULL AND $3::uuid IS NOT NULL`,
+		`INSERT INTO job_runs (company_id, job, computer_id, expires, script, item, employee)
+		 SELECT $1, repeat('9', 32), (SELECT id FROM computers WHERE company_id = $1 LIMIT 1), now(), decode(repeat('00', 32), 'hex'), 'employee-leave', $2
+		 WHERE $3::uuid IS NOT NULL`,
+	} {
+		if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, q, f.acme, hex, f.admin)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(q, "DELETE") {
+			continue
+		}
+		for _, left := range []*time.Time{day("2026-12-11"), nil} {
+			e.Left = left
+			if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, now); !errors.Is(err, records.ErrLeaveDated) {
+				t.Fatalf("the date of a leave started (%.20s), to %v: %v", q, left, err)
+			}
+		}
+	}
+	e.Left, e.Notes = day("2026-12-12"), "the same date"
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, now); err != nil {
+		t.Fatalf("the same date: %v", err)
 	}
 }

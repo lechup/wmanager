@@ -24,8 +24,9 @@ import (
 // leave's job checks it; the leave drafted on each computer and account of theirs, together, the employee marked as
 // left in the same transaction; a second click drafts nothing more while the drafts wait; the share's secrets named
 // when the state has both; the leave's runs shown by computer and account, linked to their job, and drafted again
-// where they didn't finish with the leave's own date and share; the date fixed from then on; refused for an agent
-// too old for values, outside the joining to today, and to a person.
+// where they didn't finish with the leave's own date (its runs' when the employee isn't marked) and the company's
+// share now; the date fixed from then on; refused for an agent too old for values, outside the joining to today,
+// and to a person.
 func TestEmployeeLeave(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
@@ -165,7 +166,8 @@ func TestEmployeeLeave(t *testing.T) {
 	}
 	// A second click while it waits: nothing more drafted; it shows as waiting
 	if code := leave(ola, today); code != http.StatusOK || !strings.Contains(owner.last, "drafted, waiting for wmanager-sign") ||
-		!strings.Contains(owner.last, "wait to be signed (1)") || strings.Contains(owner.last, "Prepare the leave") {
+		!strings.Contains(owner.last, "wait to be signed (1)") || strings.Contains(owner.last, "Prepare the leave") ||
+		strings.Contains(owner.last, "Marked as left.") || strings.Contains(owner.last, "drafted (") {
 		t.Fatalf("a second click: %d %.5000s", code, owner.last)
 	}
 	if ds, _ := drafts(); len(ds) != 1 {
@@ -248,7 +250,7 @@ func TestEmployeeLeave(t *testing.T) {
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 
 	// Its runs, by account: jk-old's copy failed, jkowalski's done, Jan K's waits; the share changed meanwhile.
-	// Drafted again for jk-old only, with the leave's date and share
+	// Drafted again for jk-old only, with the leave's date and the share now
 	if code, _ := owner.post(c+"/employees/leavers-share", url.Values{"share": {`\\nas2\other`}}); code != http.StatusOK {
 		t.Fatalf("the share changed: %d", code)
 	}
@@ -263,7 +265,8 @@ func TestEmployeeLeave(t *testing.T) {
 	}
 	owner.get(c + "/employee/" + jan)
 	for _, want := range []string{"exit code 12", "exit code 0", "finished", "/jobs/" + strings.Repeat("c", 32), "waiting",
-		"Prepare the leave again on the computers it didn", "(1)", `value="` + today + `"`, "readonly"} {
+		"Prepare the leave again on the computers it didn&#39;t end on (1)", `name="left" value="` + today + `" max="` + today + `" required readonly`,
+		`copied to \\nas2\other`} {
 		if !strings.Contains(owner.last, want) {
 			t.Fatalf("the leave's runs lack %q: %.6000s", want, owner.last)
 		}
@@ -273,7 +276,7 @@ func TestEmployeeLeave(t *testing.T) {
 	}
 	ds, js = drafts()
 	if len(ds) != 1 || ds[0].Batch != "" || js[0].Computers[0] != pc || js[0].Values["account"] != "jk-old" ||
-		js[0].Values["leave_date"] != today || js[0].Values["share"] != `\\nas\leavers` {
+		js[0].Values["leave_date"] != today || js[0].Values["share"] != `\\nas2\other` {
 		t.Fatalf("the leave again: %+v %+v", ds, js)
 	}
 	// The run's link is a page of the panel's (the job's; this one has no signed job), not an unknown address
@@ -284,10 +287,31 @@ func TestEmployeeLeave(t *testing.T) {
 		t.Fatalf("an unknown address answers as a page: %.300s", owner.last)
 	}
 
-	// The leave's date stays: the employee's form refuses another
+	// The leave's date stays: the employee's form refuses another, the date shown as it stays
 	owner.get(c + "/employee/" + jan)
 	if code, _ := owner.post(c+"/employee/"+jan, url.Values{"name": {"Jan Kowalski"}, "account": {"jkowalski"}, "joined": {"2026-01-05"},
-		"left": {"2026-02-01"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "stays once its jobs are drafted") || leftOn(jan) != today {
-		t.Fatalf("another leave date: %d %s", code, leftOn(jan))
+		"left": {"2026-02-01"}}); code != http.StatusBadRequest || !strings.Contains(owner.last, "stays once its jobs are drafted") ||
+		leftOn(jan) != today || strings.Contains(owner.last, "2026-02-01") {
+		t.Fatalf("another leave date: %d %s %.3000s", code, leftOn(jan), owner.last)
+	}
+
+	// Piotr's leave ran as a job of its own before (on 2026-02-01, not finished), the employee not marked: the
+	// leave takes its runs' date, whatever the form's
+	piotr, piotrEmp := employee("Piotr Wo", "pwo")
+	accountOn(pc2, "pwo", piotrEmp)
+	values, _ := json.Marshal(map[string]string{"employee": piotrEmp, "account": "pwo", "share": "", "leave_date": "2026-02-01"})
+	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item, employee, job_values, reason)
+	     VALUES ($1, $2, $3, 'failed', now() + interval '1 day', '\x`+strings.Repeat("00", 32)+`', 'employee-leave', $4, $5, 'x')`,
+		acme, strings.Repeat("f", 32), pc2, piotrEmp, values)
+	owner.get(c + "/employee/" + piotr)
+	if !strings.Contains(owner.last, `name="left" value="2026-02-01"`) {
+		t.Fatalf("Piotr's leave's date: %.5000s", owner.last)
+	}
+	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
+	if code := leave(piotr, today); code != http.StatusOK || leftOn(piotr) != "2026-02-01" {
+		t.Fatalf("Piotr's leave: %d %s %.3000s", code, leftOn(piotr), owner.last)
+	}
+	if _, js := drafts(); len(js) != 1 || js[0].Values["leave_date"] != "2026-02-01" || js[0].Values["share"] != `\\nas2\other` {
+		t.Fatalf("Piotr's leave's job: %+v", js)
 	}
 }

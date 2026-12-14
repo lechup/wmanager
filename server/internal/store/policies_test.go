@@ -41,11 +41,12 @@ var inserts = []string{
 	`INSERT INTO billing_counts (company_id, company_name, month, kind, n) SELECT $1, 'Acme', '2026-12-01', 'action:' || encode($2, 'hex'), 1`,
 	`INSERT INTO retention_periods (company_id, kind, days, set_at) SELECT $1, (ARRAY['runs', 'events'])[get_byte($2, 0) + 1], 100, now()`,
 	`INSERT INTO retention_runs (company_id, ran_at) SELECT $1, now() WHERE $2::bytea IS NOT NULL`,
+	`INSERT INTO company_leavers (company_id, share, set_at) SELECT $1, '\\nas\leavers', now() WHERE $2::bytea IS NOT NULL`,
 }
 
 // The tables written by the server's own work only: a member's transaction (an administrator's too) reads them, as
 // the panel does, but neither adds, changes nor removes a row (migrations 00020, 00023, 00024, 00026, 00027, 00030,
-// 00033, 00034, 00035, 00036, 00037, 00038).
+// 00033, 00034, 00035, 00036, 00037, 00038, 00058).
 func TestServerOnlyWrites(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -73,7 +74,8 @@ func TestServerOnlyWrites(t *testing.T) {
 		for _, table := range []string{"member_rights", "company_loki", "computers", "admin_lists", "statements", "stored_files",
 			"enrollment_tokens", "wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_events",
 			"security_event_drops", "security_event_gaps", "update_waits", "compliance_settings", "compliance_reports",
-			"sites", "employees", "records", "record_holders", "billing_computers", "billing_counts", "retention_periods", "retention_runs"} {
+			"sites", "employees", "records", "record_holders", "billing_computers", "billing_counts", "retention_periods", "retention_runs",
+			"company_leavers"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)
@@ -379,7 +381,7 @@ func TestTokenReads(t *testing.T) {
 		"update_waits", "compliance_settings", "compliance_reports", "record_holders", "retention_periods", "retention_runs",
 		"memberships", "accounts", "sessions", "recovery_codes", "secrets", "action_files", "alert_settings", "next_states",
 		"sign_codes", "sign_tokens", "signing_keys", "setup_links", "passkeys", "company_events", "company_event_heads", "receivers", "sso_connections",
-		"sso_domains", "sso_identities", "sso_flows", "sso_saml_keys", "sso_saml_assertions"}
+		"sso_domains", "sso_identities", "sso_flows", "sso_saml_keys", "sso_saml_assertions", "company_leavers"}
 	count := func(who store.Who, table string) int {
 		t.Helper()
 		var n int

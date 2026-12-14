@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -316,6 +315,8 @@ func recordError(err error) (key, field string) {
 		return "records.computertaken", ""
 	case errors.Is(err, records.ErrInUse):
 		return "records.inuse", ""
+	case errors.Is(err, records.ErrLeaveDated):
+		return "leave.datefixed", "left"
 	}
 	return "error.badinput", ""
 }
@@ -330,7 +331,8 @@ func (s *Server) refusal(w http.ResponseWriter, r *http.Request, err error) bool
 	case err != nil:
 		var be *records.BadError
 		if errors.As(err, &be) || errors.Is(err, records.ErrAccountTaken) || errors.Is(err, records.ErrAccountMade) ||
-			errors.Is(err, records.ErrNameTaken) || errors.Is(err, records.ErrComputerTaken) || errors.Is(err, records.ErrInUse) {
+			errors.Is(err, records.ErrNameTaken) || errors.Is(err, records.ErrComputerTaken) || errors.Is(err, records.ErrInUse) ||
+			errors.Is(err, records.ErrLeaveDated) {
 			return false
 		}
 		s.internal(w, r, err)
@@ -534,33 +536,6 @@ func (s *Server) saveEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.showEmployee(w, r, ses, &e, &records.BadError{Field: "left"})
 		return
 	}
-	// A leave's date stays once its jobs are drafted or ran (v1.3, 31b): the copies' folders are named by it
-	if e.ID != "" {
-		old, _, err := records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
-		if s.refusal(w, r, err) {
-			return
-		}
-		if err != nil {
-			s.internal(w, r, err)
-			return
-		}
-		if !sameDay(old.Left, e.Left) {
-			accts, err := records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
-			if err != nil {
-				s.internal(w, r, err)
-				return
-			}
-			info, _, err := s.leaveOf(r, ses, c, old, accts)
-			if err != nil {
-				s.internal(w, r, err)
-				return
-			}
-			if info.Started {
-				s.showEmployeeWith(w, r, ses, &e, nil, &LeaveInfo{Error: "leave.datefixed"})
-				return
-			}
-		}
-	}
 	admins, err := s.adminAccountsOf(r, ses, c.ID)
 	if err != nil {
 		s.internal(w, r, err)
@@ -569,6 +544,11 @@ func (s *Server) saveEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 	id, err := records.SaveEmployee(r.Context(), s.Store, ses.AccountID, c.ID, e, admins, s.Auth.Now())
 	if s.refusal(w, r, err) {
 		return
+	}
+	if errors.Is(err, records.ErrLeaveDated) { // the leave's date shown as it stays
+		if old, _, lerr := records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID); lerr == nil {
+			e.Left = old.Left
+		}
 	}
 	if err != nil {
 		s.showEmployee(w, r, ses, &e, err)
@@ -683,12 +663,4 @@ func (s *Server) computerRecord(r *http.Request, ses auth.Session, c accounts.Co
 		}
 	}
 	return nil
-}
-
-// sameDay is two dates the same, or both none.
-func sameDay(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return a.Equal(*b)
 }

@@ -225,8 +225,9 @@ v1.3, requirement 31b. An administrator starts an employee's leave from the empl
 
 - **The share** for the leavers' profiles is set once, on the employees page, as `\\server\share` with up to 7
   folders. The panel checks it as a leave's job is checked, and the change goes in the company's audit log
-  (`company.leavers_share`). It is kept in its own table, which only the company's administrators read
-  (`company_leavers`). Its login is the state's two secrets `LeaversShareUser` and `LeaversSharePassword`:
+  (`company.leavers_share`). It is kept in its own table, which only the company's administrators read and only the
+  server writes (`company_leavers`). The path itself isn't secret: the audit log and the leave's jobs and runs name
+  it. Its login is the state's two secrets `LeaversShareUser` and `LeaversSharePassword`:
   - with both, each leave's job names them;
   - with neither, the copy connects as the computer itself;
   - with one only, the page says so, and the copy also connects as the computer itself.
@@ -253,9 +254,11 @@ v1.3, requirement 31b. An administrator starts an employee's leave from the empl
   (`job_runs.employee`, `job_runs.job_values`), so it tells the accounts apart by the value `account`. A run is
   finished only when it is done with exit code 0.
 - **Where a run didn't finish** (failed, expired, refused, stopped, or a copy cut short), the button drafts the leave
-  again on those computers and accounts only. The new jobs keep the leave's date and the share their run named, so
-  they go on in the same folders. Once a leave's job is drafted or ran, the date stays: the employee's form refuses
-  another.
+  again on those computers and accounts only. The new jobs keep the leave's date, so a copy goes on in the same
+  folder. They name the company's share as it is now, as the page shows it and as the state's login is for: a share
+  changed meanwhile gets the copy anew. Once a leave's job is drafted or ran, the date stays: saving the employee
+  with another date, or none, is refused, from the panel and the API alike (checked under the employee's lock). An
+  employee whose leave ran as a job of its own, not marked as left, takes its runs' date.
 
 ```mermaid
 sequenceDiagram

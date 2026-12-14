@@ -35,6 +35,9 @@ var (
 	ErrAccountTaken = errors.New("records: another employee has that Windows account")
 	// ErrAccountMade is a change of a Windows account wmanager made already.
 	ErrAccountMade = errors.New("records: the Windows account was made, its name stays")
+	// ErrLeaveDated is a change of the date of a leave whose jobs are drafted or ran (v1.3, 31b): the copies'
+	// folders are named by it.
+	ErrLeaveDated = errors.New("records: the employee's leave started, its date stays")
 	// ErrNameTaken is a site's name the company has already.
 	ErrNameTaken = errors.New("records: the company has a site of that name")
 	// ErrComputerTaken is a computer that has a record already.
@@ -578,6 +581,13 @@ func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e
 		}
 		if old.AccountMade && !strings.EqualFold(old.Account, e.Account) {
 			return e, nil, ErrAccountMade
+		}
+		if old.Left != nil && !sameDate(old.Left, e.Left) {
+			if started, err := leaveStarted(ctx, tx, companyID, e.ID); err != nil {
+				return e, nil, err
+			} else if started {
+				return e, nil, ErrLeaveDated
+			}
 		}
 		if keepPanel {
 			e.PanelAccount = old.PanelAccount

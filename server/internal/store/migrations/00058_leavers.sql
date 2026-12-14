@@ -11,14 +11,15 @@ CREATE TABLE company_leavers (
     set_at     timestamptz NOT NULL,
     set_by     uuid REFERENCES accounts ON DELETE SET NULL
 );
--- The company's administrators read it; the server writes it, after its check that an administrator asked
+-- The company's administrators read it; the server alone writes it, after its check that an administrator asked
+-- (a policy to read and one to write, as 00020 split company_loki's)
 ALTER TABLE company_leavers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE company_leavers FORCE ROW LEVEL SECURITY;
-CREATE POLICY company_leavers_admin ON company_leavers TO wmanager_runtime
+CREATE POLICY company_leavers_read ON company_leavers FOR SELECT TO wmanager_runtime
     USING (wm_system() OR EXISTS (SELECT 1 FROM memberships m JOIN accounts a ON a.id = m.account_id
                                   WHERE m.company_id = company_leavers.company_id AND m.account_id = wm_account()
-                                    AND m.role = 'admin' AND NOT a.disabled))
-    WITH CHECK (wm_system());
+                                    AND m.role = 'admin' AND NOT a.disabled));
+CREATE POLICY company_leavers_system ON company_leavers TO wmanager_runtime USING (wm_system()) WITH CHECK (wm_system());
 GRANT SELECT, INSERT, UPDATE, DELETE ON company_leavers TO wmanager_runtime;
 
 -- The employee of a run of the library's employees' jobs (their value "employee", 32 hex digits; '' for another

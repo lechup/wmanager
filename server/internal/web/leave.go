@@ -24,13 +24,13 @@ import (
 // An employee leaving, from their page (v1.3, requirement 31b; docs/employees.md "Leaving, from the panel"): the
 // date, then employee-leave on each computer and account of theirs, drafted together for wmanager-sign, the
 // employee marked as left in the same transaction. The page shows how the leave stands on each computer and account;
-// where it didn't finish (failed, expired, refused, stopped) it is drafted again, with the leave's own date and
-// share, so the copy goes on in the same folder. A leave's draft waiting for wmanager-sign isn't drafted again (its
-// key: the item, the employee, the computer, the account).
+// where it didn't finish (failed, expired, refused, stopped) it is drafted again, with the leave's own date (the
+// records refuse another once it started), so the copy goes on in the same folder of the company's share. A leave's
+// draft waiting for wmanager-sign isn't drafted again (its key: the item, the employee, the computer, the account).
 
 // The library's item of a leave, and the secrets of its share's login (its job names them when the state has both).
 const (
-	leaveItem         = "employee-leave"
+	leaveItem         = records.LeaveItem
 	leaversShareUser  = "LeaversShareUser"
 	leaversSharePass  = "LeaversSharePassword"
 	leaveLimitSeconds = jobMaxMinutes * 60 // a copy may last: one cut short is gone on with by the next job
@@ -38,7 +38,7 @@ const (
 
 // leaveKey is the key of a leave's draft for the employee (32 hex digits) on a computer and account.
 func leaveKey(employee, computer, account string) string {
-	return leaveItem + ":" + employee + ":" + computer + ":" + strings.ToLower(account)
+	return records.LeaveKeyPrefix(employee) + computer + ":" + strings.ToLower(account)
 }
 
 // LeaveRow is a computer and account of the employee's, and how the leave stands there.
@@ -87,7 +87,7 @@ func (s *Server) leaveOf(r *http.Request, ses auth.Session, c accounts.Company, 
 	if err != nil {
 		return nil, nil, err
 	}
-	keys, err := statements.WaitingOnce(r.Context(), s.Store, ses.AccountID, c.ID, leaveItem+":"+emp+":")
+	keys, err := statements.WaitingOnce(r.Context(), s.Store, ses.AccountID, c.ID, records.LeaveKeyPrefix(emp))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -205,6 +205,8 @@ func (s *Server) leaveEmployee(w http.ResponseWriter, r *http.Request, ses auth.
 	case s.refusal(w, r, err):
 	case err != nil:
 		s.internal(w, r, err)
+	case len(drafts) == 0 && e.Left != nil: // nothing more to do: as it stands
+		http.Redirect(w, r, "/c/"+c.ID+"/employee/"+e.ID+"#leave", http.StatusSeeOther)
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/employee/"+e.ID+"?leave="+strconv.Itoa(len(drafts))+"#leave", http.StatusSeeOther)
 	}
@@ -242,8 +244,8 @@ func checkLeaveValues(it library.Item, life time.Duration, values map[string]str
 }
 
 // leaveDrafts are employee-leave's jobs for the pending computers and accounts, one each (an account's name may
-// differ between them), each with its key, checked against the item's rules, for agents that take values. A
-// computer's leave that ran before keeps its share.
+// differ between them), each with its key, checked against the item's rules, for agents that take values. The share
+// is the company's now, as the page shows it and the state's login is for it.
 func (s *Server) leaveDrafts(r *http.Request, ses auth.Session, c accounts.Company, e records.Employee, when time.Time,
 	info *LeaveInfo, st *verify.State, pending []LeaveRow) ([]statements.NewDraft, error) {
 	it, life, err := leaveItemRules()
@@ -270,9 +272,6 @@ func (s *Server) leaveDrafts(r *http.Request, ses auth.Session, c accounts.Compa
 	var out []statements.NewDraft
 	for _, row := range pending {
 		share := info.Share
-		if row.Run != nil {
-			share = row.Run.Values["share"]
-		}
 		secrets := []string{}
 		if share != "" && info.Secrets == 2 {
 			secrets = []string{leaversShareUser, leaversSharePass}
