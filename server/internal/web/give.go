@@ -189,9 +189,18 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 			if pc.ID == chosen {
 				give.Chosen = &gc
 				give.Holder = gc.HolderID == "" || gc.HolderID == e.ID
+				// Its groups as they will be: the next state's, which a give measures against
+				groups := pc.Groups
+				n, err := statements.NextState(r.Context(), s.Store, ses.AccountID, c.ID, s.draftDefaults())
+				if err != nil {
+					return nil, nil, err
+				}
+				if i := slices.IndexFunc(n.Draft.Computers, func(x verify.Computer) bool { return x.ID == pc.ID }); i >= 0 {
+					groups = n.Draft.Computers[i].Groups
+				}
 				for _, g := range statements.Groups(verify.DraftOf(st)) {
 					give.Groups = append(give.Groups, GiveGroup{Name: g.Name, Default: g.Default,
-						Checked: g.Default || slices.ContainsFunc(pc.Groups, func(x string) bool { return strings.EqualFold(x, g.Name) })})
+						Checked: g.Default || slices.ContainsFunc(groups, func(x string) bool { return strings.EqualFold(x, g.Name) })})
 				}
 			}
 		}
@@ -200,7 +209,11 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 	if st == nil {
 		return give, adopt, nil
 	}
-	rows, err := records.Adoptable(r.Context(), s.Store, ses.AccountID, c.ID, e.Account, st.Settings.AdminAccount)
+	ids := make([]string, len(st.Computers))
+	for i, pc := range st.Computers {
+		ids[i] = pc.ID
+	}
+	rows, err := records.Adoptable(r.Context(), s.Store, ses.AccountID, c.ID, e.Account, st.Settings.AdminAccount, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -209,9 +222,6 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 		return nil, nil, err
 	}
 	for _, a := range rows {
-		if !slices.ContainsFunc(st.Computers, func(pc verify.Computer) bool { return pc.ID == a.ComputerID }) {
-			continue
-		}
 		adopt.Rows = append(adopt.Rows, AdoptRow{Account: a, Value: a.ComputerID + ":" + a.Name,
 			Checked: e.Account != "" && strings.EqualFold(a.Name, e.Account), Drafted: slices.Contains(keys, adoptKey(emp, a.ComputerID, a.Name))})
 	}
@@ -316,21 +326,28 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 	join := statements.NewDraft{Type: verify.TypeJob, Body: body, Once: joinKey(values["employee"], computer)}
 	ids, err := statements.SaveDraftsWith(r.Context(), s.Store, ses.AccountID, c.ID, []statements.NewDraft{join},
 		func(ctx context.Context, tx pgx.Tx) ([]statements.NewDraft, error) {
-			if err := records.Give(ctx, tx, ses.AccountID, c.ID, e.ID, computer, holder, now); err != nil {
-				return nil, err
-			}
+			// The next state first, as a state's keeping locks the company before the audit log's head and a record
 			d, err := statements.NextDraft(ctx, tx, ses.AccountID, c.ID, s.draftDefaults(), func(d *verify.StateDraft) error {
 				i := slices.IndexFunc(d.Computers, func(x verify.Computer) bool { return x.ID == pc.ID })
 				if i < 0 {
 					return statements.ErrNotEnrolled // gone from the next state
 				}
-				if sameGroups(d.Computers[i].Groups, groups) {
+				own := slices.DeleteFunc(slices.Clone(d.Computers[i].Groups), func(g string) bool { return isDefault(*d, g) })
+				if sameGroups(own, groups) {
 					return nil
 				}
-				return statements.SetComputer(d, pc.ID, d.Computers[i].Name, true, groups)
+				// The default groups it names stay named (every computer has them anyway)
+				kept := slices.DeleteFunc(slices.Clone(d.Computers[i].Groups), func(g string) bool { return !isDefault(*d, g) })
+				return statements.SetComputer(d, pc.ID, d.Computers[i].Name, true, append(kept, groups...))
 			})
-			if err != nil || d == nil {
+			if err != nil {
 				return nil, err
+			}
+			if err := records.Give(ctx, tx, ses.AccountID, c.ID, e.ID, computer, holder, now); err != nil {
+				return nil, err
+			}
+			if d == nil {
+				return nil, nil
 			}
 			return []statements.NewDraft{*d}, nil
 		})
@@ -468,6 +485,11 @@ func (s *Server) adoptAccounts(w http.ResponseWriter, r *http.Request, ses auth.
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/employee/"+e.ID+"?adopted="+strconv.Itoa(len(drafts))+"#adopt", http.StatusSeeOther)
 	}
+}
+
+// isDefault is a default group of the draft's (every computer has it), case aside.
+func isDefault(d verify.StateDraft, g string) bool {
+	return slices.ContainsFunc(d.Default, func(x string) bool { return strings.EqualFold(x, g) })
 }
 
 // sameGroups is two lists of a computer's groups the same, order and case aside.

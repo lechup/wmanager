@@ -303,7 +303,7 @@ func newPersonKey(t *testing.T) verify.Key {
 
 // The next state drafted with an action's others (v1.3, 31b-2): made from the newest state, nil when the action
 // changes nothing; refused while the next state differs from the newest (edited back to it, drafted) or a state draft
-// waits; the next state saved as drafted.
+// waits, unless the next state is sent with the change already; the next state saved as drafted.
 func TestNextDraft(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
@@ -318,7 +318,12 @@ func TestNextDraft(t *testing.T) {
 		})
 		return out, err
 	}
-	office := func(d *verify.StateDraft) error { d.Default = append(d.Default, "office"); return nil }
+	office := func(d *verify.StateDraft) error {
+		if !slices.Contains(d.Default, "office") {
+			d.Default = append(d.Default, "office")
+		}
+		return nil
+	}
 	if _, err := draft(office); !errors.Is(err, ErrNoState) {
 		t.Fatalf("no state: %v", err)
 	}
@@ -356,10 +361,40 @@ func TestNextDraft(t *testing.T) {
 	if _, err := EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error { d.Default = before; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SaveDraft(ctx, e.s, e.admin, e.company, verify.TypeState, []byte(`{}`)); err != nil {
+	id, err := SaveDraft(ctx, e.s, e.admin, e.company, verify.TypeState, []byte(`{}`))
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
 		t.Fatalf("a state draft waiting: %v", err)
+	}
+	// The next state with the change, not sent: refused; sent: nothing more to draft; another state draft waiting
+	// without it: refused
+	if n, err = NextState(ctx, e.s, e.admin, e.company, def); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, office); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM drafts WHERE id = $1`, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
+		t.Fatalf("the change in a next state not sent: %v", err)
+	}
+	if _, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := draft(office); d != nil || err != nil {
+		t.Fatalf("the change in the next state sent: %+v %v", d, err)
+	}
+	if _, err := SaveDraft(ctx, e.s, e.admin, e.company, verify.TypeState, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
+		t.Fatalf("another state draft waiting without the change: %v", err)
 	}
 }

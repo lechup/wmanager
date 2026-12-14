@@ -236,7 +236,8 @@ func TestEmployeeGive(t *testing.T) {
 		t.Fatalf("drafts after the refusals: %d", n)
 	}
 	owner.get(c + "/employee/" + ewa + "?give=" + pc)
-	if !strings.Contains(owner.last, `name="holder">`) || !strings.Contains(owner.last, "Jan Kowalski holds it now") {
+	if !strings.Contains(owner.last, `name="holder">`) || !strings.Contains(owner.last, "Jan Kowalski holds it now") ||
+		!strings.Contains(owner.last, `value="sales" checked>`) {
 		t.Fatalf("OFFICE-01 held by Jan: %.6000s", owner.last)
 	}
 	if code := give(ewa, pc, false, "office", "sales"); code != http.StatusOK || holder(pc) != jan || !strings.Contains(owner.last, "The drafts are made (1)") {

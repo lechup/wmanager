@@ -605,7 +605,7 @@ func saveEmployee(ctx context.Context, tx pgx.Tx, accountID, companyID string, e
 		}
 	}
 	if e.Left != nil { // what they held goes back; their accounts' drafts go
-		if err := dropJoins(ctx, tx, companyID, e.ID); err != nil {
+		if err := dropJoins(ctx, tx, companyID, e.ID, now); err != nil {
 			return e, nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL, set_at = $3, set_by = nullif($4, '')::uuid
@@ -663,7 +663,7 @@ func RemoveEmployeeBy(ctx context.Context, s *store.Store, by Actor, companyID, 
 		if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL WHERE company_id = $1 AND employee_id = $2`, companyID, id); err != nil {
 			return err
 		}
-		if err := dropJoins(ctx, tx, companyID, id); err != nil { // their accounts' drafts go with them
+		if err := dropJoins(ctx, tx, companyID, id, time.Now()); err != nil { // their accounts' drafts go with them
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM employees WHERE company_id = $1 AND id = $2`, companyID, id); err != nil {

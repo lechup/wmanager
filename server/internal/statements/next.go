@@ -247,6 +247,10 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
+		// The company's row first, as NextDraft takes it: one state draft from a base at a time
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
+			return err
+		}
 		n, err := nextState(ctx, tx, companyID, def, true)
 		if err != nil {
 			return err
@@ -285,11 +289,13 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 
 // NextDraft is, in the caller's transaction (the server's own, the administrator checked: SaveDraftsWith), the next
 // state changed by edit, as a draft to sign with the action's others (v1.3, 31b-2: a computer given, its groups); nil
-// when edit changes nothing in the next state (it has what the action wants, so it will be). Refused (ErrNextEdited)
-// when the next state differs from the newest (edited, or sent and not signed yet) or a state draft waits, as their
-// changes would go with the action's unseen. Made from the newest state as signed, none of the editor's defaults
-// added (a maintenance the administrator didn't see); the next state saved as drafted, the draft sent from it, as
-// EditNext and SendNext do. One at a time for a company, as a state is kept.
+// when edit changes nothing: in the newest state with nothing pending, or, while a state draft sent from the next
+// state waits, in it, every other waiting state draft and the next state (it will be so once signed). Otherwise
+// refused (ErrNextEdited) while the next state differs from the newest (edited, or sent and not signed yet) or a
+// state draft waits, as their changes would go with the action's unseen. Made from the newest state as signed, none
+// of the editor's defaults added (a maintenance the administrator didn't see); the next state saved as drafted, the
+// draft sent from it, as EditNext and SendNext do. One at a time for a company, as a state is kept: the caller takes
+// no lock before it that a state's keeping takes after the company's (the audit log's head, an employee, a record).
 func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def Defaults, edit func(*verify.StateDraft) error) (*NewDraft, error) {
 	// The company's row first: the next state's may not be there yet
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
@@ -310,23 +316,62 @@ func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def 
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE company_id = $1 AND type = 'state')`, companyID).Scan(&waiting); err != nil {
 		return nil, err
 	}
-	// The next state with it: the same, nothing to draft
-	before, err := verify.Marshal(n.Draft)
+	// unchanged is a draft edit changes nothing in
+	unchanged := func(d verify.StateDraft) (bool, error) {
+		d = d.Filled()
+		before, err := verify.Marshal(d)
+		if err != nil {
+			return false, err
+		}
+		d.Computers = slices.Clone(d.Computers)
+		if err := edit(&d); err != nil {
+			return false, err
+		}
+		after, err := verify.Marshal(d.Filled())
+		return bytes.Equal(before, after), err
+	}
+	same, err := unchanged(n.Draft)
 	if err != nil {
 		return nil, err
 	}
-	nd := n.Draft
-	nd.Computers = slices.Clone(nd.Computers)
-	if err := edit(&nd); err != nil {
-		return nil, err
-	}
-	if after, err := verify.Marshal(nd.Filled()); err != nil {
-		return nil, err
-	} else if bytes.Equal(before, after) {
+	if n.Seen != fresh.Seen || waiting {
+		// Pending: the same only in a sent next state, and every waiting state draft, too
+		if !same {
+			return nil, ErrNextEdited
+		}
+		rows, err := tx.Query(ctx, `SELECT body, from_next FROM drafts WHERE company_id = $1 AND type = 'state'`, companyID)
+		if err != nil {
+			return nil, err
+		}
+		type stateDraft struct {
+			body     []byte
+			fromNext bool
+		}
+		ds, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (stateDraft, error) {
+			var d stateDraft
+			return d, r.Scan(&d.body, &d.fromNext)
+		})
+		if err != nil {
+			return nil, err
+		}
+		sent := false
+		for _, w := range ds {
+			var d verify.StateDraft
+			if json.Unmarshal(w.body, &d) != nil {
+				return nil, ErrNextEdited
+			}
+			if ok, err := unchanged(d); err != nil || !ok {
+				return nil, ErrNextEdited
+			}
+			sent = sent || w.fromNext
+		}
+		if !sent {
+			return nil, ErrNextEdited
+		}
 		return nil, nil
 	}
-	if n.Seen != fresh.Seen || waiting {
-		return nil, ErrNextEdited
+	if same {
+		return nil, nil
 	}
 	st, err := newestState(ctx, tx, companyID)
 	if err != nil {

@@ -65,9 +65,10 @@ func Give(ctx context.Context, tx pgx.Tx, accountID, companyID, employeeID, comp
 
 // Adoptable are the local accounts of the company's computers employee-adopt may take, by their inventories: local,
 // not one Windows makes, without an employee's mark, not named admin (the state's administrator account, "" for
-// none); those named name first (case aside), then by computer and name, at most MaxAccountsShown. For one of its
-// administrators. The job checks the rest itself (a description of wmanager's).
-func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name, admin string) ([]Account, error) {
+// none), on one of the computers (the newest state's); those named name first (case aside), then by computer and
+// name, at most MaxAccountsShown. For one of its administrators. The job checks the rest itself (a description of
+// wmanager's).
+func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name, admin string, computers []string) ([]Account, error) {
 	var out []Account
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
@@ -80,9 +81,9 @@ func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name, 
 			                     ELSE '{}'::jsonb END) a
 			WHERE i.company_id = $1 AND jsonb_typeof(a.value) = 'object' AND coalesce(a.value->>'employee', '') = ''
 			  AND coalesce(a.value->>'source', '') IN ('', 'Local') AND a.value->'builtin' IS DISTINCT FROM 'true'::jsonb
-			  AND lower(a.key) <> lower($4)
+			  AND lower(a.key) <> lower($4) AND c.id = ANY($5)
 			ORDER BY lower(a.key) = lower($2) DESC, c.name, c.id, a.key
-			LIMIT $3`, companyID, name, MaxAccountsShown, admin)
+			LIMIT $3`, companyID, name, MaxAccountsShown, admin, computers)
 		if err != nil {
 			return err
 		}

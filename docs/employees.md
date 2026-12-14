@@ -114,8 +114,10 @@ computer" part. It is offered to an employee who hasn't left, once their Windows
   drafts the next state with them. It is made from the newest state as signed, with none of the editor's defaults
   (a maintenance the administrator didn't see). It goes first in the batch, and is sent from the next state, as the
   editor's "send" does. It is refused while the next state has changes of its own not signed yet (edited, or sent
-  and waiting): those are sent or undone first, so nothing unseen goes with the handover. Groups the next state has
-  for the computer already draft no state. One company's such drafts are made one at a time.
+  and waiting): those are sent or undone first, so nothing unseen goes with the handover. The one exception: a next
+  state sent and waiting that gives the computer these groups already (every waiting state draft does), as it will
+  once signed; then no state is drafted. The form checks the groups as the next state has them. One company's state
+  drafts are made one at a time (its row locked first, as a state's keeping does).
 - **"The employee holds the equipment"** names them as the holder in the computer's record (a record made when it
   has none). The box is checked when the computer is free, unchecked when another employee holds it. Several
   employees' accounts may be on one computer, but the record has one holder: the administrator chooses each time.
@@ -123,8 +125,10 @@ computer" part. It is offered to an employee who hasn't left, once their Windows
   length of 12. It lives 2 hours, so it is signed at the handover. One such draft waits at a time for an employee and
   a computer (its key, as a leave's).
 - **An employee who leaves, or is removed,** takes their waiting `employee-join` and `employee-adopt` drafts with
-  them; a state drafted with a join stays, as the computer's groups. The server also refuses either job signed for
-  an employee of the list who left.
+  them; a state drafted with a join stays, as the computer's groups. Such jobs signed already whose runs no computer
+  took yet end refused ("the employee left"); one a computer fetched already may still run, and the leave's job
+  disables its account again. The server also refuses either job signed for an employee of the list who left (the
+  employee locked, so a leave meanwhile waits for the signature and then ends its runs).
 
 The drafts, the next state and the record change in one transaction: all of it, or none.
 
