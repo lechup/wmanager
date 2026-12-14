@@ -305,8 +305,7 @@ Describe 'Invoke-WmEmployeeRemove' {
         Mock Get-WmLocalUserOrNull { if ($Name -eq 'it-admin') { $script:adminUser } else { $script:user } }
         Mock Get-WmAccountSessionIds { $script:sessions }
         Mock Close-WmSessionById { $script:order.Add("signed out $Id") }
-        Mock Get-WmAccountProcessIds { @() }
-        Mock Stop-Process { }
+        Mock Stop-WmAccountProcesses { 0 }
         Mock Disable-WmAutoLogon { $false }
         # Read again by its SID before each removal
         Mock Get-LocalUser { $script:user } -ParameterFilter { $SID }
@@ -420,7 +419,7 @@ Describe 'Invoke-WmEmployeeLeave' {
         $script:user = [pscustomobject]@{ Name = 'jkowalski'; SID = (New-Object System.Security.Principal.SecurityIdentifier($script:sid)); Description = $script:mark; PrincipalSource = 'Local'; Enabled = $true }
         $script:adminUser = [pscustomobject]@{ Name = 'it-admin'; SID = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-1005')); Enabled = $true }
         $script:sessions = @()
-        $script:procs = @()
+        $script:procs = 0
         $script:profile = 'C:\Users\jkowalski'
         $script:loadedFor = 0
         $script:profileCalls = 0
@@ -429,14 +428,15 @@ Describe 'Invoke-WmEmployeeLeave' {
             ExcludeFiles = @(); ExcludeDirs = @() }
         $script:code = 1
         $script:log = @()
+        # robocopy's summary (its labels in Windows' language): it got to the end
+        $script:summary = @('               Total    Copied   Skipped  Mismatch    FAILED    Extras', '    Pliki :      1200      1200         0         0         0         0')
         $script:robo = $null
         Mock Get-WmStateAdminAccount { 'it-admin' }
         Mock Get-WmLocalUserOrNull { if ($Name -eq 'it-admin') { $script:adminUser } else { $script:user } }
         Mock Disable-LocalUser { $script:order.Add('disabled') }
         Mock Get-WmAccountSessionIds { $script:sessions }
         Mock Close-WmSessionById { $script:order.Add("signed out $Id") }
-        Mock Get-WmAccountProcessIds { $script:procs }
-        Mock Stop-Process { $script:order.Add("ended $Id") }
+        Mock Stop-WmAccountProcesses { if ($script:procs) { $script:order.Add("ended $script:procs") }; $script:procs }
         Mock Disable-WmAutoLogon { $false }
         Mock Get-WmUserProfile {
             $script:profileCalls++
@@ -448,7 +448,7 @@ Describe 'Invoke-WmEmployeeLeave' {
         Mock Invoke-WmRobocopy {
             $script:robo = @{ Source = $Source; Destination = $Destination; Skip = $Skip; SkipFiles = $SkipFiles; ShareUser = $ShareUser; SharePassword = $SharePassword }
             $script:order.Add('copied')
-            Set-Content -LiteralPath $Log -Value $script:log -Encoding Unicode
+            Set-Content -LiteralPath $Log -Value (@($script:log) + @($script:summary)) -Encoding Unicode
             $script:code
         }
         $script:leave = @{ Account = 'jkowalski'; Employee = $script:emp; Share = '\\fs01\leavers\2026'; LeaveDate = '2026-12-14'
@@ -457,9 +457,9 @@ Describe 'Invoke-WmEmployeeLeave' {
 
     It 'disables the account at once, signs it out, ends its processes, then copies its profile into <share>\<account>-<date>\<computer>' {
         $script:sessions = @(4)
-        $script:procs = @(77, 78)
+        $script:procs = 2
         $out = @(Invoke-WmEmployeeLeave @script:leave)
-        ($script:order -join ', ') | Should -Be 'disabled, signed out 4, ended 77, ended 78, copied'
+        ($script:order -join ', ') | Should -Be 'disabled, signed out 4, ended 2, copied'
         $script:robo.Source | Should -Be 'C:\Users\jkowalski'
         $script:robo.Destination | Should -Be ('\\fs01\leavers\2026\jkowalski-2026-12-14\' + $env:COMPUTERNAME)
         $script:robo.Skip | Should -Be @('C:\Users\jkowalski\AppData\Local\Microsoft\WindowsApps', 'C:\Users\jkowalski\AppData\Local\Temp', 'C:\Users\jkowalski\AppData\Local\Microsoft\OneDrive')
@@ -496,15 +496,15 @@ Describe 'Invoke-WmEmployeeLeave' {
             '2026/12/14 10:00:03 BŁĄD 5 (0x00000005) Skanowanie katalogu źródłowego C:\Users\jkowalski\Zażółć\',
             '2026/12/14 10:00:04 ERROR 5 (0x00000005) Copying File C:\Users\other\x.txt')
         $out = New-Object System.Collections.Generic.List[string]
-        { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*2 file(s) or folder(s) couldn''t be copied*run again*'
+        { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*copy isn''t complete*run again*'
         $text = $out -join "`n"
-        $text | Should -BeLike '*copied to * in part: 1199 of its 1200 files*'
+        $text | Should -BeLike '*copied to * in part.*'
         $text | Should -BeLike '*2 file(s) encrypted by EFS stay in the profile*tajne.docx*b.txt*'
         $text | Should -BeLike '*3 file(s) and 1 folder(s) of OneDrive kept only in the cloud left out*'
         $text | Should -BeLike '*1 file(s) marked offline left out*old.pst*'
         $text | Should -BeLike '*1 file(s) no copy can read*wsl.sock*'
-        $text | Should -BeLike '*couldn''t be copied:*Documents\a b.txt (error 32)*Zażółć (error 5)*'
-        $text | Should -Not -BeLike '*other\x.txt*'
+        $text | Should -BeLike '*2 file(s) or folder(s) of the profile couldn''t be copied:*Documents\a b.txt (error 32)*Zażółć (error 5)*'
+        $text | Should -BeLike '*robocopy also failed at:*Copying File C:\Users\other\x.txt*'
         $text | Should -Not -BeLike '*copy is complete*'
     }
 
@@ -519,16 +519,37 @@ Describe 'Invoke-WmEmployeeLeave' {
         ($out -join "`n") | Should -BeLike '*copy is complete*'
         $script:robo.Skip | Should -Contain 'C:\Users\jkowalski\OneDrive - Firma\Projekty'
         $script:robo.SkipFiles | Should -Be @('C:\Users\jkowalski\OneDrive - Firma\a.docx', 'C:\Users\jkowalski\wsl.sock')
+        # A folder of the share that couldn't be made, beside them: not complete
+        $script:log += '2026/12/14 10:00:03 ERROR 206 (0x000000CE) Creating Destination Directory \\fs01\leavers\2026\jkowalski-2026-12-14\PC1\Documents\'
+        $out = New-Object System.Collections.Generic.List[string]
+        { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*copy isn''t complete*'
+        ($out -join "`n") | Should -BeLike '*robocopy also failed at:*Creating Destination Directory*'
     }
 
-    It 'takes no copy as complete when robocopy fails past the profile''s files, finds a mismatch, or doesn''t run' {
+    It 'takes no copy as complete when robocopy fails past the profile''s files, finds a mismatch, doesn''t run or doesn''t finish' {
         $script:code = 8
         $script:log = @('2026/12/14 10:00:01 ERROR 5 (0x00000005) Accessing Destination Directory \\fs01\leavers\2026\jkowalski-2026-12-14\PC1\')
-        { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*exit code 8*Accessing Destination*run again*'
-        $script:code = 5
-        { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*same name*exit code 5*'
+        $out = New-Object System.Collections.Generic.List[string]
+        { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*copy isn''t complete*run again*'
+        ($out -join "`n") | Should -BeLike '*also failed at:*Accessing Destination*'
+        $script:log = @()
+        $out.Clear()
+        { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*copy isn''t complete*'
+        ($out -join "`n") | Should -BeLike '*exit code 8, its log naming nothing*'
+        # 12: failed and mismatched, the failures listed all the same
+        $script:code = 12
+        $script:log = @('2026/12/14 10:00:01 ERROR 5 (0x00000005) Copying File C:\Users\jkowalski\a.txt')
+        $out.Clear()
+        { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*copy isn''t complete*'
+        ($out -join "`n") | Should -BeLike '*a.txt (error 5)*same names*exit code 12*'
         $script:code = 16
         { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*exit code 16*'
+        # Not robocopy's own end: it couldn't start (0xC0000142), or the log has no summary
+        $script:code = -1073741502
+        { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*exit code -1073741502*'
+        $script:code = 1
+        $script:summary = @()
+        { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*didn''t finish*no summary*'
     }
 
     It 'goes on with an account disabled already (a copy cut short); copies nothing without a share or a profile' {
@@ -590,6 +611,7 @@ Describe 'The native helpers of leaving and removing' {
         $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         @(Get-WmAccountProcessIds -Sid $me) | Should -Contain $PID
         @(Get-WmAccountProcessIds -Sid 'S-1-5-21-1-2-3-1001').Count | Should -Be 0
+        Stop-WmAccountProcesses -Sid 'S-1-5-21-1-2-3-1001' | Should -Be 0
     }
 
     It 'reads a profile as robocopy copies it: junctions and the folders left out passed by, files marked offline listed' {
@@ -613,7 +635,7 @@ Describe 'The native helpers of leaving and removing' {
 }
 
 Describe 'Read-WmRobocopyFailures' {
-    It 'reads each path robocopy couldn''t copy once, with its error, in any language, under the profile only' {
+    It 'reads each path of the profile robocopy couldn''t copy once, with its error, in any language; the other failures as lines' {
         $log = Join-Path $TestDrive 'robocopy.log'
         Set-Content -LiteralPath $log -Encoding Unicode -Value @(
             '-------------------------------------------------------------------------------',
@@ -626,8 +648,11 @@ Describe 'Read-WmRobocopyFailures' {
             '2026/12/14 10:00:03 FEHLER 5 (0x00000005) Quellverzeichnis wird überprüft C:\Users\Jan Kowalski\Gęś\',
             '2026/12/14 10:00:04 ERROR 5 (0x00000005) Copying File C:\Users\Jan Kowalskiego\y.txt',
             '2026/12/14 10:00:05 ERROR 53 (0x00000035) Accessing Destination Directory \\fs01\leavers\x\')
-        $f = @(Read-WmRobocopyFailures -Log $log -Source 'C:\Users\Jan Kowalski')
+        $all = @(Read-WmRobocopyFailures -Log $log -Source 'C:\Users\Jan Kowalski')
+        $f = @($all | Where-Object { $_.Source })
         $f.Count | Should -Be 2
+        @($all | Where-Object { -not $_.Source } | ForEach-Object { $_.Path }) |
+            Should -Be @('Copying File C:\Users\Jan Kowalskiego\y.txt', 'Accessing Destination Directory \\fs01\leavers\x\')
         $f[0].Path | Should -Be 'C:\Users\Jan Kowalski\AppData\x.exe'
         $f[0].Error | Should -Be 1920
         $f[0].Folder | Should -BeFalse
@@ -944,9 +969,13 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
             Register-ScheduledTask -TaskName 'wm-ci-leave' -Action $action -Principal $principal -Force | Out-Null
             try {
                 Start-ScheduledTask -TaskName 'wm-ci-leave'
+                # Queued or not run yet (0x41303) at first: waited for too
                 $deadline = (Get-Date).AddMinutes(6)
-                do { Start-Sleep -Seconds 3 } while ((Get-Date) -lt $deadline -and (Get-ScheduledTask -TaskName 'wm-ci-leave').State -eq 'Running')
-                $code = (Get-ScheduledTaskInfo -TaskName 'wm-ci-leave').LastTaskResult
+                do {
+                    Start-Sleep -Seconds 3
+                    $state = (Get-ScheduledTask -TaskName 'wm-ci-leave').State
+                    $code = (Get-ScheduledTaskInfo -TaskName 'wm-ci-leave').LastTaskResult
+                } while ((Get-Date) -lt $deadline -and ($state -in @('Queued', 'Running') -or $code -eq 0x41303))
             } finally { Unregister-ScheduledTask -TaskName 'wm-ci-leave' -Confirm:$false }
             $text = (Get-Content -LiteralPath $out -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
             Write-Host "$Name as SYSTEM, exit $code`n$text"

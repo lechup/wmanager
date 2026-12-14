@@ -236,7 +236,8 @@ func TestEmployeeLeaveRules(t *testing.T) {
 	check("share", []string{"", `\\fs01\leavers`, `\\fs01.corp.example\Leavers$\2026`, `\\127.0.0.1\wmci-leavers`, `\\nas\Dział IT\Odeszli`},
 		[]string{`C:\leavers`, `\\fs01`, `\\fs01\`, `\\fs01\..\x`, `\\fs01\a\..`, `\\fs01\a\\b`, `\\fs01\a/b`, `//fs01/a`, `\\fs01\ a`,
 			`\\fs01\a\.x`, `\\-fs\a`, `\\fs01\a b\`, `\\fs01\a"b`, `\\fs01\a*`, `\\fs01\a\b\c\d\e\f\g\h\i`, `/MOV`,
-			`\\fs01.\a`, `\\fs01-\a`, "\\\\fs01\\\u00a0a", `\\fs01\` + strings.Repeat("x", 81), "\\\\fs01\\a\\\u00a0b"})
+			`\\fs01.\a`, `\\fs01-\a`, "\\\\fs01\\\u00a0a", `\\fs01\` + strings.Repeat("x", 81), "\\\\fs01\\a\\\u00a0b",
+			"\\\\fs01\\a\\b\vc", "\\\\fs01\\a\\b\u202ec", "\\\\fs01\\a\u200bb"})
 	check("leave_date", []string{"2026-12-14", "2027-01-31", "2099-02-29"},
 		[]string{"", "26-12-14", "2026-13-01", "2026-12-32", "2026-1-5", "2026-12-14x", "1999-12-31"})
 }

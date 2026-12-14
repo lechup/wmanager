@@ -387,6 +387,38 @@ public static class WmAccountSessionNative {
     struct ProcessInfoEx { public int SessionId; public int ProcessId; public IntPtr ProcessName; public IntPtr UserSid; public int Threads, Handles, Pagefile, PeakPagefile, WorkingSet, PeakWorkingSet; public long UserTime, KernelTime; }
     [DllImport("wtsapi32.dll", EntryPoint = "WTSEnumerateProcessesExW", SetLastError = true)] static extern bool WTSEnumerateProcessesEx(IntPtr server, ref int level, int session, out IntPtr info, out int count);
     [DllImport("wtsapi32.dll", EntryPoint = "WTSFreeMemoryExW")] static extern bool WTSFreeMemoryEx(int type, IntPtr memory, int count);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int id);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int length, out int needed);
+    // The user of a process opened by its handle (TokenUser), null when it can't be read
+    static string UserOf(IntPtr process) {
+        IntPtr token;
+        if (!OpenProcessToken(process, 0x8, out token)) return null;   // TOKEN_QUERY
+        try {
+            int needed;
+            GetTokenInformation(token, 1, IntPtr.Zero, 0, out needed);   // TokenUser
+            if (needed <= 0) return null;
+            IntPtr buffer = Marshal.AllocHGlobal(needed);
+            try {
+                if (!GetTokenInformation(token, 1, buffer, needed, out needed)) return null;
+                return new SecurityIdentifier(Marshal.ReadIntPtr(buffer)).Value;   // TOKEN_USER: SID_AND_ATTRIBUTES, its SID first
+            } finally { Marshal.FreeHGlobal(buffer); }
+        } finally { CloseHandle(token); }
+    }
+    // Ends the processes of that SID: each opened by its id, its user read again on that handle (an id freed meanwhile
+    // may be another's process), ended through the same handle. How many ended.
+    public static int EndProcessesOf(string sid) {
+        int ended = 0;
+        foreach (int id in ProcessesOf(sid)) {
+            IntPtr h = OpenProcess(0x1001, false, id);   // PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) continue;
+            try {
+                if (string.Equals(UserOf(h), sid, StringComparison.OrdinalIgnoreCase) && TerminateProcess(h, 1)) ended++;
+            } finally { CloseHandle(h); }
+        }
+        return ended;
+    }
     public static int[] ProcessesOf(string sid) {
         int level = 1; IntPtr info; int count;
         if (!WTSEnumerateProcessesEx(IntPtr.Zero, ref level, -2, out info, out count)) throw new Win32Exception();   // WTS_ANY_SESSION
@@ -416,12 +448,7 @@ function Stop-WmAccountSessions {
 # A local account's processes outside its sessions ended (a scheduled task of its own, runas from another's session):
 # they would keep its profile loaded, or change it during the copy. How many there were.
 function Get-WmAccountProcessIds { param([Parameter(Mandatory = $true)][string]$Sid) Initialize-WmAccountSessionNative; @([WmAccountSessionNative]::ProcessesOf($Sid)) }
-function Stop-WmAccountProcesses {
-    param([Parameter(Mandatory = $true)][string]$Sid)
-    $ids = @(Get-WmAccountProcessIds -Sid $Sid)
-    foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
-    $ids.Count
-}
+function Stop-WmAccountProcesses { param([Parameter(Mandatory = $true)][string]$Sid) Initialize-WmAccountSessionNative; [WmAccountSessionNative]::EndProcessesOf($Sid) }
 # Its sessions signed out and its other processes ended, said in the job's output
 function Stop-WmAccountUse {
     param([Parameter(Mandatory = $true)][string]$Sid)
@@ -553,18 +580,46 @@ public static class WmNetOnly {
         IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInformation info);
     [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr handle, out int code);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    // Runs commandLine (application, hidden, the caller's environment) and waits for its exit code
+    [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int cls, ref ExtendedLimit info, int length);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [StructLayout(LayoutKind.Sequential)]
+    struct BasicLimit {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags; public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+        public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass, SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong Reads, Writes, Others, ReadBytes, WriteBytes, OtherBytes; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ExtendedLimit { public BasicLimit Basic; public IoCounters Io; public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed; }
+    // Runs commandLine (application, hidden, the caller's environment) and waits for its exit code. The process is in
+    // a job object that ends it when the job's handle closes: when this process ends, however it is killed, robocopy
+    // and its logon session (the share's login) end with it.
     public static int Run(string application, string commandLine, string user, string domain, string password) {
         IntPtr token;
         if (!LogonUserW(user, domain, password, 9, 3, out token)) throw new Win32Exception(Marshal.GetLastWin32Error(), "LogonUser");   // NEW_CREDENTIALS, WINNT50
         ProcessInformation pi = new ProcessInformation();
+        IntPtr job = IntPtr.Zero;
         try {
+            job = CreateJobObjectW(IntPtr.Zero, null);
+            if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
+            ExtendedLimit limit = new ExtendedLimit();
+            limit.Basic.LimitFlags = 0x2000;   // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if (!SetInformationJobObject(job, 9, ref limit, Marshal.SizeOf(typeof(ExtendedLimit))))   // JobObjectExtendedLimitInformation
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject");
             StartupInfo si = new StartupInfo();
             si.cb = Marshal.SizeOf(typeof(StartupInfo));
-            if (!CreateProcessAsUserW(token, application, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, 0x08000000,
-                    IntPtr.Zero, null, ref si, out pi))   // CREATE_NO_WINDOW
+            if (!CreateProcessAsUserW(token, application, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, 0x08000004,
+                    IntPtr.Zero, null, ref si, out pi))   // CREATE_NO_WINDOW | CREATE_SUSPENDED
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessAsUser");
+            if (!AssignProcessToJobObject(job, pi.hProcess)) {
+                int e = Marshal.GetLastWin32Error();
+                TerminateProcess(pi.hProcess, 1);
+                throw new Win32Exception(e, "AssignProcessToJobObject");
+            }
+            ResumeThread(pi.hThread);
             WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
             int code;
             if (!GetExitCodeProcess(pi.hProcess, out code)) throw new Win32Exception(Marshal.GetLastWin32Error(), "GetExitCodeProcess");
@@ -572,6 +627,7 @@ public static class WmNetOnly {
         } finally {
             if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
             if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            if (job != IntPtr.Zero) CloseHandle(job);
             CloseHandle(token);
         }
     }
@@ -702,15 +758,16 @@ function Get-WmProfileSkipped {
 # robocopy of a profile in backup mode (/B: past the files' permissions, as SYSTEM may), going on file by file where a
 # copy before stopped (a file there already, of the same size and time, is passed by); the folders in $Skip and the
 # files in $SkipFiles left out, as many as its command line holds (the rest fail, and are taken as left out). With
-# $ShareUser, the share's login on the network only (Initialize-WmNetOnlyNative); without, the computer's own. Its log
-# in Unicode at $Log; returns robocopy's exit code (bits: 1 copied, 2 extra, 4 mismatched, 8 failed, 16 none).
+# $ShareUser (DOMAIN\user, user@domain, or an account of the share's server: user, .\user), the share's login on the
+# network only (Initialize-WmNetOnlyNative); without, the computer's own. Its log in Unicode at $Log; returns robocopy's
+# exit code (bits: 1 copied, 2 extra, 4 mismatched, 8 failed, 16 none; another value: it didn't run as robocopy).
 $script:WmMaxCommandLine = 30000
 function Invoke-WmRobocopy {
     param([Parameter(Mandatory = $true)][string]$Source, [Parameter(Mandatory = $true)][string]$Destination,
           [Parameter(Mandatory = $true)][string]$Log, [string[]]$Skip = @(), [string[]]$SkipFiles = @(),
           [AllowEmptyString()][string]$ShareUser = '', [AllowEmptyString()][string]$SharePassword = '')
     $arguments = New-Object System.Collections.Generic.List[string]
-    foreach ($a in @($Source, $Destination, '/E', '/B', '/COPY:DAT', '/DCOPY:T', '/XJ', '/XA:EO', '/R:1', '/W:1', '/NP', '/NDL', '/NFL', "/UNILOG:$Log")) { $arguments.Add($a) }
+    foreach ($a in @($Source, $Destination, '/E', '/B', '/COPY:DAT', '/DCOPY:T', '/XJ', '/XA:EO', '/R:1', '/W:1', '/NP', '/NDL', '/NFL', '/BYTES', "/UNILOG:$Log")) { $arguments.Add($a) }
     $length = ($arguments | Measure-Object -Property Length -Sum).Sum + 200
     foreach ($group in @(@{ Switch = '/XD'; Paths = $Skip }, @{ Switch = '/XF'; Paths = $SkipFiles })) {
         if (@($group.Paths).Count -eq 0) { continue }
@@ -728,26 +785,33 @@ function Invoke-WmRobocopy {
     }
     # Each argument quoted when it holds a space: none holds a quote nor ends in a backslash (the values' rules)
     $commandLine = (@('robocopy.exe') + @($arguments) | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    # DOMAIN\user, user@domain; a bare name or .\name is an account of the share's server (as Windows takes it there)
     $domain = $null
     $user = $ShareUser
-    if ($ShareUser -match '^(?<domain>[^\\@]+)\\(?<user>[^\\@]+)$') { $domain = $Matches['domain']; $user = $Matches['user'] }
+    if ($ShareUser -match '^(?<domain>[^\\@]+)\\(?<user>[^\\]+)$') { $domain = $Matches['domain']; $user = $Matches['user'] }
+    if ($user -notmatch '@' -and (-not $domain -or $domain -eq '.')) { $domain = ([regex]::Match($Destination, '^\\\\([^\\]+)\\')).Groups[1].Value }
     Initialize-WmNetOnlyNative
     [WmNetOnly]::Run((Join-Path $env:SystemRoot 'System32\Robocopy.exe'), $commandLine, $user, $domain, $SharePassword)
 }
 
-# The paths a robocopy log says it couldn't copy, with the error (a line "... ERROR 5 (0x00000005) Copying File
-# C:\Users\...": the words in Windows' language, the code and the path not), each once, under $Source only; Folder
-# when the path is a folder's (robocopy ends it with a backslash)
+# What a robocopy log says it couldn't do, each once (a line "... ERROR 5 (0x00000005) Copying File C:\Users\...": the
+# words in Windows' language, the code and the path not): a path under $Source with its error (Folder when robocopy
+# ends it with a backslash), or, Source $false, a line that names none of the profile's (the share's folders, say)
 function Read-WmRobocopyFailures {
     param([Parameter(Mandatory = $true)][string]$Log, [Parameter(Mandatory = $true)][string]$Source)
     if (-not (Test-Path -LiteralPath $Log)) { return @() }
     $root = $Source.TrimEnd('\') + '\'
     $seen = [ordered]@{}
     foreach ($line in (Get-Content -LiteralPath $Log -Encoding Unicode)) {
-        if ($line -notmatch '\s(\d+) \(0x[0-9A-Fa-f]{8}\) .*?\s([A-Za-z]:\\.*?)(\\?)\s*$') { continue }
-        $path = $Matches[2]
-        if (-not ($path + '\').StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or $seen.Contains($path)) { continue }
-        $seen[$path] = [pscustomobject]@{ Path = $path; Error = [long]$Matches[1]; Folder = [bool]$Matches[3] }
+        if ($line -notmatch '\s(\d+) \(0x[0-9A-Fa-f]{8}\) (.*)$') { continue }
+        $number = [long]$Matches[1]
+        $rest = $Matches[2].Trim()
+        if ($line -match '\s(\d+) \(0x[0-9A-Fa-f]{8}\) .*?\s([A-Za-z]:\\.*?)(\\?)\s*$' -and ($Matches[2] + '\').StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+            $item = [pscustomobject]@{ Path = $Matches[2]; Error = $number; Folder = [bool]$Matches[3]; Source = $true }
+        } else {
+            $item = [pscustomobject]@{ Path = $rest; Error = $number; Folder = $false; Source = $false }
+        }
+        if (-not $seen.Contains($item.Path)) { $seen[$item.Path] = $item }
     }
     @($seen.Values)
 }
@@ -800,34 +864,42 @@ function Invoke-WmEmployeeLeave {
     $scan = Get-WmProfileScan -Path $source -Skip $skip
     $work = Join-Path ([IO.Path]::GetTempPath()) ('wmanager-leave-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work -Force
+    $failed = @()
+    $other = @()
     try {
         $log = Join-Path $work 'robocopy.log'
         $code = Invoke-WmRobocopy -Source $source -Destination $destination -Log $log -Skip (@($skip) + @($scan.ExcludeDirs)) `
             -SkipFiles @($scan.ExcludeFiles) -ShareUser $ShareUser -SharePassword $SharePassword
-        $tail = { @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue | Where-Object { $_ -match '\(0x[0-9A-Fa-f]{8}\)' } | Select-Object -Last 3) -join ' ' }
-        if ($code -ge 16) { throw "robocopy couldn't copy the profile to $destination (exit code $code): $(& $tail) The job can run again." }
-        $failed = @()
+        $lines = @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue)
+        $tail = (@($lines | Where-Object { $_ -match '\(0x[0-9A-Fa-f]{8}\)' } | Select-Object -Last 3) -join ' ').Trim()
+        # 16: nothing copied; below 0 or above: not robocopy's own end (it couldn't start, or was ended)
+        if ($code -lt 0 -or $code -ge 16) { throw "robocopy couldn't copy the profile to $destination (exit code $code): $tail The job can run again." }
+        # Its summary, the numbers of its table (in any language): robocopy got to the end
+        if (-not @($lines | Where-Object { $_ -match ':\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s+\d+\s*$' }).Count) {
+            throw "robocopy didn't finish the copy to $destination (exit code $code, no summary in its log): the job can run again to go on."
+        }
         if ($code -band 8) {
             # Below 8 every file is copied, a retry's too; the cloud's and the special ones are left out, not failed
             $raw = @(Read-WmRobocopyFailures -Log $log -Source $source)
             $files = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
             foreach ($f in $scan.ExcludeFiles) { $null = $files.Add($f) }
-            $failed = @($raw | Where-Object {
+            $failed = @($raw | Where-Object { $_.Source } | Where-Object {
                 $p = $_.Path
                 -not ($files.Contains($p) -or @($scan.ExcludeDirs | Where-Object { ($p + '\').StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count)
             })
-            if ($raw.Count -eq 0) { throw "robocopy couldn't copy all of the profile to $destination (exit code $code): $(& $tail) The job can run again to go on." }
+            $other = @($raw | Where-Object { -not $_.Source })
+            if ($raw.Count -eq 0) { $other = @([pscustomobject]@{ Path = "exit code $code, its log naming nothing"; Error = 0; Folder = $false; Source = $false }) }
         }
-        if ($code -band 4) { throw "robocopy found files and folders of the same name in $destination already (exit code $code): $(& $tail)" }
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $failedFiles = @($failed | Where-Object { -not $_.Folder }).Count
+    $mismatch = [bool]($code -band 4)
+    $complete = $failed.Count -eq 0 -and $other.Count -eq 0 -and -not $mismatch
     $megabytes = ([Math]::Round($scan.Bytes / 1MB, 1)).ToString([Globalization.CultureInfo]::InvariantCulture)
-    if ($failed.Count -eq 0) {
+    if ($complete) {
         Write-Output ("Its profile {0} is copied to {1}: {2} files, {3} MB." -f $source, $destination, $scan.Files, $megabytes)
     } else {
-        Write-Output ("Its profile {0} is copied to {1} in part: {2} of its {3} files." -f $source, $destination, [Math]::Max(0, $scan.Files - $failedFiles), $scan.Files)
+        Write-Output ("Its profile {0} is copied to {1} in part." -f $source, $destination)
     }
     Write-Output 'Left out: the apps'' aliases, the temporary files, OneDrive''s program.'
     if ($scan.EncryptedCount -gt 0) {
@@ -850,10 +922,15 @@ function Invoke-WmEmployeeLeave {
         Write-WmListed -Items $scan.Unread -Count $scan.UnreadCount
     }
     if ($failed.Count -gt 0) {
-        Write-Output "$($failed.Count) file(s) or folder(s) couldn't be copied:"
+        Write-Output "$($failed.Count) file(s) or folder(s) of the profile couldn't be copied:"
         Write-WmListed -Items @($failed | ForEach-Object { '{0} (error {1})' -f $_.Path, $_.Error }) -Count $failed.Count
-        throw "$($failed.Count) file(s) or folder(s) couldn't be copied (listed above): the job can run again to go on."
     }
+    if ($other.Count -gt 0) {
+        Write-Output 'robocopy also failed at:'
+        Write-WmListed -Items @($other | ForEach-Object { $_.Path }) -Count $other.Count
+    }
+    if ($mismatch) { Write-Output "robocopy found files and folders of the same names, one a file and the other a folder, in $destination already (exit code $code)." }
+    if (-not $complete) { throw "The copy isn't complete (listed above): the job can run again to go on." }
     Write-Output 'The copy is complete.'
 }
 
