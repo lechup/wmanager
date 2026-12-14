@@ -581,6 +581,37 @@ Describe 'Invoke-WmEmployeeLeave' {
     }
 }
 
+Describe 'The native helpers of leaving and removing' {
+    It 'compiles in Windows PowerShell 5.1' {
+        { Initialize-WmAccountSessionNative; Initialize-WmNetOnlyNative; Initialize-WmProfileScanNative } | Should -Not -Throw
+    }
+
+    It 'finds the processes of an account by its SID, in any session' {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        @(Get-WmAccountProcessIds -Sid $me) | Should -Contain $PID
+        @(Get-WmAccountProcessIds -Sid 'S-1-5-21-1-2-3-1001').Count | Should -Be 0
+    }
+
+    It 'reads a profile as robocopy copies it: junctions and the folders left out passed by, files marked offline listed' {
+        $root = Join-Path $TestDrive 'profile'
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'Documents\Zażółć') -Force
+        Set-Content -LiteralPath (Join-Path $root 'a.txt') -Value 'abc' -NoNewline
+        Set-Content -LiteralPath (Join-Path $root 'Documents\Zażółć\b.txt') -Value 'defgh' -NoNewline
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'AppData\Local\Temp') -Force
+        Set-Content -LiteralPath (Join-Path $root 'AppData\Local\Temp\t.txt') -Value 'x'
+        $null = New-Item -ItemType Junction -Path (Join-Path $root 'Application Data') -Target $env:SystemRoot
+        $old = New-Item -ItemType File -Path (Join-Path $root 'Documents\old.pst') -Value 'pst' -Force
+        $old.Attributes = $old.Attributes -bor [IO.FileAttributes]::Offline
+        $scan = Get-WmProfileScan -Path $root -Skip @(Join-Path $root 'AppData\Local\Temp')
+        $scan.Files | Should -Be 2
+        $scan.Bytes | Should -Be 8
+        $scan.OfflineCount | Should -Be 1
+        $scan.Offline | Should -Be @((Join-Path $root 'Documents\old.pst'))
+        $scan.CloudFilesCount + $scan.EncryptedCount + $scan.SpecialCount + $scan.UnreadCount | Should -Be 0
+        @($scan.ExcludeFiles).Count + @($scan.ExcludeDirs).Count | Should -Be 0
+    }
+}
+
 Describe 'Read-WmRobocopyFailures' {
     It 'reads each path robocopy couldn''t copy once, with its error, in any language, under the profile only' {
         $log = Join-Path $TestDrive 'robocopy.log'

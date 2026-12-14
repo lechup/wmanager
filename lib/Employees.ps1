@@ -601,7 +601,8 @@ public sealed class WmProfileScan {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string Alternate;
     }
-    [StructLayout(LayoutKind.Sequential)] struct TokenPrivilege { public int Count; public long Luid; public int Attributes; }
+    // TOKEN_PRIVILEGES with one LUID_AND_ATTRIBUTES: a LUID is two 32-bit halves (aligned on 4, not 8)
+    [StructLayout(LayoutKind.Sequential)] struct TokenPrivilege { public int Count; public uint LuidLow; public int LuidHigh; public int Attributes; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern IntPtr FindFirstFileExW(string name, int level, out FindData data, int op, IntPtr filter, int flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileW(IntPtr h, out FindData data);
@@ -612,7 +613,7 @@ public sealed class WmProfileScan {
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivilege state, int length, IntPtr previous, IntPtr returned);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-    const uint Directory = 0x10, Reparse = 0x400, Offline = 0x1000, Encrypt = 0x4000, RecallOnOpen = 0x40000, RecallOnAccess = 0x400000;
+    const uint Directory = 0x10, Reparse = 0x400, OfflineAttribute = 0x1000, Encrypt = 0x4000, RecallOnOpen = 0x40000, RecallOnAccess = 0x400000;
     const uint MountPoint = 0xA0000003, SymLink = 0xA000000C;
     static readonly uint[] SpecialTags = { 0x80000023, 0xA000001D, 0x8000001B, 0x80000024, 0x80000025, 0x80000026 };
     const int Max = 1000;
@@ -628,8 +629,11 @@ public sealed class WmProfileScan {
         IntPtr token;
         if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) return;   // TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
         try {
+            long luid;
+            if (!LookupPrivilegeValueW(null, "SeBackupPrivilege", out luid)) return;
             TokenPrivilege p = new TokenPrivilege();
-            if (!LookupPrivilegeValueW(null, "SeBackupPrivilege", out p.Luid)) return;
+            p.LuidLow = (uint)(luid & 0xFFFFFFFF);
+            p.LuidHigh = (int)(luid >> 32);
             p.Count = 1;
             p.Attributes = 2;   // SE_PRIVILEGE_ENABLED
             AdjustTokenPrivileges(token, false, ref p, 0, IntPtr.Zero, IntPtr.Zero);
@@ -665,10 +669,10 @@ public sealed class WmProfileScan {
                     } else if (Array.IndexOf(SpecialTags, tag) >= 0) {
                         Add(s.Special, ref s.SpecialCount, path);
                         s.ExcludeFiles.Add(path);
-                    } else if ((d.Attributes & RecallOnAccess) != 0 || ((d.Attributes & Offline) != 0 && Cloud(tag))) {
+                    } else if ((d.Attributes & RecallOnAccess) != 0 || ((d.Attributes & OfflineAttribute) != 0 && Cloud(tag))) {
                         Add(s.CloudFiles, ref s.CloudFilesCount, path);
-                        if ((d.Attributes & Offline) == 0) s.ExcludeFiles.Add(path);
-                    } else if ((d.Attributes & Offline) != 0) {
+                        if ((d.Attributes & OfflineAttribute) == 0) s.ExcludeFiles.Add(path);
+                    } else if ((d.Attributes & OfflineAttribute) != 0) {
                         Add(s.Offline, ref s.OfflineCount, path);
                     } else {
                         s.Files++;
