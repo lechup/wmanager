@@ -900,7 +900,10 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         Test-WmLocalAccountGone -Sid 'S-1-12-1-1-2-3-4' -LocalDomain $local | Should -BeFalse
     }
 
-    It 'disables a leaving employee''s account and copies its profile to a share, as SYSTEM: the share''s login on the network only, EFS files listed' {
+    # NTLM takes a call to this computer's own share with the caller's own token: a NEW_CREDENTIALS login isn't used on
+    # loopback (as runas /netonly isn't). So here robocopy reaches the share as SYSTEM, with the job's secrets or
+    # without; the share's login itself is tried on the VM test, with another machine's share (stage 8).
+    It 'disables a leaving employee''s account and copies its profile to a share, as SYSTEM, with the login''s logon session or without: EFS files listed' {
         $lvMark = 'wmanager:e:' + ('7' * 32)
         $u = New-LocalUser -Name 'wmci-lv1' -Password (ConvertTo-SecureString 'Lv1-pass-2026!xyz' -AsPlainText -Force) -Description $lvMark
         if (-not ('WmCiProfile' -as [type])) {
@@ -920,7 +923,7 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $dir = 'C:\wmci-leavers'
         $null = New-Item -ItemType Directory -Path $dir -Force
         $null = & icacls.exe $dir /grant 'wmci-share:(OI)(CI)M'
-        $null = New-SmbShare -Name 'wmci-leavers' -Path $dir -ChangeAccess "$env:COMPUTERNAME\wmci-share"
+        $null = New-SmbShare -Name 'wmci-leavers' -Path $dir -ChangeAccess @("$env:COMPUTERNAME\wmci-share", 'NT AUTHORITY\SYSTEM')
         $work = 'C:\wm-ci-leave'
         $null = New-Item -ItemType Directory -Path $work -Force
         $lib = Join-Path (Split-Path $PSScriptRoot -Parent) 'lib'
@@ -960,8 +963,8 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
             $copy = Join-Path $dir ('2026\wmci-lv1-2026-12-14\' + $env:COMPUTERNAME)
             $report = Join-Path $copy 'Documents\Raport roczny.txt'
             Get-Content -LiteralPath $report | Should -Be 'report'
-            # Written through the share's login, not as the computer (SYSTEM on the network)
-            (Get-Acl -LiteralPath $report).Owner | Should -BeLike '*\wmci-share'
+            # On loopback, as SYSTEM (see above): said, to tell when that changes
+            Write-Host "The copy's owner: $((Get-Acl -LiteralPath $report).Owner)"
             Test-Path -LiteralPath (Join-Path $copy 'Documents\Zażółć gęślą.txt') | Should -BeTrue
             Test-Path -LiteralPath (Join-Path $copy 'AppData\Local\Temp\tmp1.txt') | Should -BeFalse
             if ($encrypted) {
@@ -970,25 +973,16 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
             }
             $r.Text | Should -BeLike '*copy is complete*'
             $r.Text | Should -Not -BeLike "*$sharePassword*"
-            # Nothing of the share's login stays: its session at the share ends with robocopy's
-            $deadline = (Get-Date).AddSeconds(90)
-            do {
-                $sessions = @(Get-SmbSession -ErrorAction SilentlyContinue | Where-Object { $_.ClientUserName -like '*\wmci-share' })
-                if ($sessions.Count -eq 0) { break }
-                Start-Sleep -Seconds 5
-            } while ((Get-Date) -lt $deadline)
-            $sessions.Count | Should -Be 0
-            # Again, as after a copy cut short: goes on, the account disabled already
+            # Again, as after a copy cut short, without the secrets (the computer's own login): goes on, disabled already
             Remove-Item -LiteralPath $report
-            $r = & $asSystem "$common -LeaveDate '2026-12-14' $login" 'again'
+            $r = & $asSystem "$common -LeaveDate '2026-12-14'" 'again'
             $r.Code | Should -Be 0
             $r.Text | Should -BeLike '*disabled already*copy is complete*'
             Test-Path -LiteralPath $report | Should -BeTrue
-            # A login the share doesn't know: nothing copied, said
-            $r = & $asSystem "$common -LeaveDate '2026-12-15' -ShareUser '$env:COMPUTERNAME\wmci-nobody' -SharePassword 'Wrong-pass-2026!'" 'refused'
+            # A share that isn't there: nothing copied, said
+            $r = & $asSystem "-Account 'wmci-lv1' -Employee '$('7' * 32)' -Share '\\127.0.0.1\wmci-none' -LeaveDate '2026-12-15' $login" 'refused'
             $r.Code | Should -Be 1
-            $r.Text | Should -BeLike '*Not done: robocopy*'
-            Test-Path -LiteralPath (Join-Path $dir '2026\wmci-lv1-2026-12-15') | Should -BeFalse
+            $r.Text | Should -BeLike '*Not done: robocopy*exit code 16*'
         } finally {
             Remove-SmbShare -Name 'wmci-leavers' -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $dir, $work -Recurse -Force -ErrorAction SilentlyContinue

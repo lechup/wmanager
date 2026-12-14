@@ -210,9 +210,14 @@ during the copy. The share's login is robocopy's alone, on the network only, in 
 shares, two jobs don't meet, and it ends with robocopy, a job killed at its time limit too. The account and its
 profile stay; `employee-remove` takes them once the copy is done.
 
-Not tried yet (trial 30 had no Microsoft account): whether `/XJ` passes by OneDrive's folders themselves, whose
-reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't copied either; they are
-in the company's Microsoft 365 as the others.
+Not tried yet:
+
+- **The share's login on the network:** CI copies to the runner's own share, and NTLM takes a call to the computer's
+  own share with the caller's token (a `NEW_CREDENTIALS` login isn't used on loopback, as `runas /netonly` isn't), so
+  there `robocopy` reaches the share as SYSTEM. The full VM test (stage 8) copies to another machine's share.
+- **OneDrive's folders and `/XJ`** (trial 30 had no Microsoft account): whether `/XJ` passes by OneDrive's folders
+  themselves, whose reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't
+  copied either; they are in the company's Microsoft 365 as the others.
 
 ## employee-remove
 
