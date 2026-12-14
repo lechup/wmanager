@@ -23,6 +23,20 @@
 <h2>{{t "employees.held"}}</h2>
 {{if .Held}}<ul>{{range .Held}}<li><a href="/c/{{$id}}/record?id={{.RecordID}}">{{if .ComputerName}}{{.ComputerName}}{{else}}{{.Serial}}{{end}}</a>{{if .Model}} ({{.Model}}){{end}}: {{time .Since}} – {{if .Until}}{{timep .Until}}{{else}}{{t "records.now"}}{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.heldnone"}}</p>{{end}}
 <h2>{{t "employees.accounts"}}</h2>
-{{if .Accounts}}<ul>{{range .Accounts}}<li><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a>: <code>{{.Name}}</code>{{if not .Enabled}} <span class="muted">({{t "employees.account.disabled"}})</span>{{end}}{{if and .Enabled .NoPassword}} <span class="error">{{t "employees.account.nopassword" (time .Since)}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.accountsnone"}}</p>{{end}}{{end}}
+{{if .Accounts}}<ul>{{range .Accounts}}<li><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a>: <code>{{.Name}}</code>{{if not .Enabled}} <span class="muted">({{t "employees.account.disabled"}})</span>{{end}}{{if and .Enabled .NoPassword}} <span class="error">{{t "employees.account.nopassword" (time .Since)}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.accountsnone"}}</p>{{end}}
+{{with .Leave}}<h2 id="leave">{{t "leave.title"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}{{if .Why}} ({{.Why}}){{end}}</p>{{end}}
+{{if and .Drafted (ne .Drafted "0")}}<p class="ok" role="status">{{t "leave.drafted" .Drafted}} <code>wmanager-sign sign {{$.Data.Company.Name}}</code></p>{{else if .Drafted}}<p class="ok" role="status">{{t "leave.marked"}}</p>{{end}}
+{{if .Rows}}<table>
+<thead><tr><th>{{t "company.computer"}}</th><th>{{t "employees.account"}}</th><th>{{t "leave.status"}}</th></tr></thead>
+<tbody>{{range .Rows}}<tr><td><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a></td><td><code>{{.Name}}</code></td>
+<td>{{with .Run}}<a href="/c/{{$id}}/job/{{.Job}}">{{t (print "jobs.status." .Status)}}</a>{{with .ExitText}}, {{t "jobs.exitcode" .}}{{end}}{{if .Succeeded}} · {{t "leave.copied"}}{{end}}{{else}}<span class="muted">{{t "leave.notyet"}}</span>{{end}}{{if not .InState}} <span class="muted">({{t "leave.notinstate"}})</span>{{end}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "leave.noaccounts"}}</p>{{end}}
+{{if .Done}}<p class="ok">{{t "leave.done"}}</p>{{end}}
+{{if or .Pending (not $e.Left)}}<p class="muted">{{if not .Rows}}{{t "leave.markonly"}}{{else if .Share}}{{t "leave.copyto" .Share}} {{if eq .Secrets 2}}{{t "leave.withlogin"}}{{else if eq .Secrets 1}}<span class="error">{{t "leave.onesecret"}}</span>{{else}}{{t "leave.ascomputer"}}{{end}}{{else}}{{t "leave.nocopy"}} <a href="/c/{{$id}}/employees#leavers">{{t "leave.setshare"}}</a>{{end}}</p>
+<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/leave" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "leave.date"}} <input type="date" name="left" value="{{if $e.Left}}{{date $e.Left}}{{else}}{{.Today}}{{end}}" max="{{.Today}}" required{{if $e.Left}} readonly{{end}}></label>
+<button>{{if .Started}}{{t "leave.again" .Pending}}{{else if .Pending}}{{t "leave.prepare" .Pending}}{{else}}{{t "leave.mark"}}{{end}}</button></form>
+<p class="muted">{{t "leave.help"}}</p>{{end}}{{end}}{{end}}
 {{end}}
 {{end}}

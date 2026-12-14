@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,9 +97,14 @@ func addRuns(ctx context.Context, tx pgx.Tx, companyID string, j *verify.Job) er
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script, item)
-	                       SELECT $1, $2, id, $3, $4, $6 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
-		companyID, j.ID, j.Expires, script, j.Computers, j.Item)
+	// A library job for an employee (v1.3, 31b) names them by its value "employee": the employee's page shows its runs
+	employee := ""
+	if j.Item != "" {
+		employee = j.Values["employee"]
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script, item, employee)
+	                       SELECT $1, $2, id, $3, $4, $6, $7 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
+		companyID, j.ID, j.Expires, script, j.Computers, j.Item, employee)
 	return err
 }
 
@@ -392,6 +398,60 @@ func Runs(ctx context.Context, s *store.Store, accountID, companyID, job string,
 		return err
 	})
 	return out, err
+}
+
+// EmployeeRun is the newest run of a library item for an employee on a computer (v1.3, 31b), as Runs shows it.
+type EmployeeRun struct {
+	Job string
+	RunInfo
+}
+
+// EmployeeRuns are the newest run of the library's item for the employee (their id, 32 hex digits) on each computer,
+// by the computer's id, for one of the company's administrators.
+func EmployeeRuns(ctx context.Context, s *store.Store, accountID, companyID, employee, item string, now time.Time) (map[string]EmployeeRun, error) {
+	out := map[string]EmployeeRun{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (computer_id) job, computer_id, status, expires, started_at, ended_at, exit_code,
+		                                   took_ms, reason
+		                            FROM job_runs WHERE company_id = $1 AND employee = $2 AND item = $3 AND employee <> ''
+		                            ORDER BY computer_id, seq DESC`, companyID, employee, item)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r EmployeeRun
+			if err := rows.Scan(&r.Job, &r.Computer, &r.Status, &r.Expires, &r.StartedAt, &r.EndedAt, &r.ExitCode, &r.TookMs,
+				&r.Reason); err != nil {
+				return err
+			}
+			if r.Status == "waiting" && !now.Before(r.Expires) {
+				r.Status = "expired"
+			}
+			out[r.Computer] = r
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// Ended is a run that ended: by itself (done, failed) or not (expired, refused, stopped).
+func (r RunInfo) Ended() bool { return r.Status != "waiting" && r.Status != "running" }
+
+// ExitText is its exit code as text ("" for none).
+func (r RunInfo) ExitText() string {
+	if r.ExitCode == nil {
+		return ""
+	}
+	return strconv.Itoa(*r.ExitCode)
+}
+
+// Succeeded is a run that ended with exit code 0.
+func (r RunInfo) Succeeded() bool {
+	return r.Status == RunDone && r.ExitCode != nil && *r.ExitCode == 0
 }
 
 // RunCounts are, for each of the company's jobs, how many of its runs are in each status (as Runs shows them), for

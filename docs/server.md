@@ -304,7 +304,8 @@ Only the company's administrators edit them, and read the employees and who had 
 records of their units' computers, with the employee's name, never equipment not enrolled, the employees or the
 sites. Each change is in the company's audit log (`site.set`, `site.remove` with the site's name; `employee.set`,
 `employee.remove`, `record.set`, `record.remove` naming the fields that changed and employees by their id, never the
-values).
+values; `company.leavers_share` with the share's path before and after, v1.3, 31b). An employee's leave is started
+from their page ([Leaving, from the panel](employees.md#leaving-from-the-panel)).
 
 ## Billing
 

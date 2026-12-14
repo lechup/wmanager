@@ -219,6 +219,53 @@ Not tried yet:
   themselves, whose reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't
   copied either; they are in the company's Microsoft 365 as the others.
 
+### Leaving, from the panel
+
+v1.3, requirement 31b. An administrator starts an employee's leave from the employee's page, in the "Leaving" part.
+
+- **The share** for the leavers' profiles is set once, on the employees page, as `\\server\share` with up to 7
+  folders. The panel checks it by `employee-leave`'s own rule, and the change goes in the company's audit log
+  (`company.leavers_share`). Its login is the state's two secrets `LeaversShareUser` and `LeaversSharePassword`:
+  - with both, each leave's job names them;
+  - with neither, the copy connects as the computer itself;
+  - with one only, the page says so, and the copy also connects as the computer itself.
+  
+  Empty, the profiles aren't copied.
+- **"Prepare the leave"** takes the leave date. The date runs from the joining to today: the job disables the account
+  at once, so someone leaving later is marked on the day. The panel then:
+  - drafts `employee-leave` for each computer whose inventory has the employee's account (their mark). Each computer
+    gets its own job, because an adopted account's name may differ between computers;
+  - keeps the drafts together, for `wmanager-sign sign <company>` to sign together
+    ([Drafts made together](sign.md#drafts-made-together));
+  - marks the employee as left on the date.
+
+  Each value is checked against the item's rules, as `wmanager-sign` and the computers check it. An agent too old
+  for values refuses the whole leave, and no draft is made then.
+- **The page shows how the leave stands** on each computer: the newest `employee-leave` run for the employee there.
+  The server knows a run's employee by its value `employee`, kept with the run (`job_runs.employee`). A run is
+  finished only when it is done with exit code 0.
+- **Where a run didn't finish** (failed, expired, refused, stopped, or a copy cut short), the button drafts the leave
+  again on those computers only. The new jobs keep the first leave date, so they go on with the same folders: once a
+  date is set, it stays.
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant Panel
+    participant Server
+    participant Sign as wmanager-sign
+    participant Agent as wmanager-agent (each computer)
+    Admin->>Panel: the employee's page: Leaving, the date
+    Panel->>Server: their accounts by the inventories, the newest leave run on each computer
+    Panel->>Panel: employee-leave on each computer not finished: values checked, agents new enough
+    Panel->>Server: the drafts, together; the employee marked as left
+    Admin->>Sign: sign Acme: the batch, each job shown and signed
+    Sign->>Server: the signed jobs
+    Agent->>Server: poll: the job, its run told (job_runs.employee)
+    Agent->>Server: the run's end (done, exit code)
+    Admin->>Panel: the employee's page: finished, or drafted again where it isn't
+```
+
 ## employee-remove
 
 ```mermaid
