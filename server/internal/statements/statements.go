@@ -168,6 +168,56 @@ func WaitingOnce(ctx context.Context, s *store.Store, accountID, companyID, pref
 	return out, err
 }
 
+// Joining is how many employee-join and employee-adopt jobs for the computer wait (v1.3, 31b-3: a reset now would
+// remove the account they make or mark, one the inventory doesn't show yet): drafted from the panel; signed with a run
+// not ended (one waiting past its expiry aside); or done since the computer's newest inventory, which shows the
+// account only from the next (or, within a day, until the newest inventory shows the account with its mark: a report
+// kept after the run may be older than it, or keep the accounts of one before). For one of the company's
+// administrators.
+func Joining(ctx context.Context, s *store.Store, accountID, companyID, computerID string, now time.Time) (int, error) {
+	var n int
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+			SELECT (SELECT count(*) FROM drafts WHERE company_id = $1
+			          AND ((starts_with(once_key, 'employee-join:') AND right(once_key, length($2) + 1) = ':' || $2)
+			            OR (starts_with(once_key, 'employee-adopt:') AND strpos(once_key, ':' || $2 || ':') > 0)))
+			     + (SELECT count(*) FROM job_runs r WHERE r.company_id = $1 AND r.computer_id = $2
+			          AND r.item IN ('employee-join', 'employee-adopt')
+			          AND ((r.status = 'running') OR (r.status = 'waiting' AND r.expires > $3)
+			            OR (r.status = 'done' AND r.exit_code = 0 AND (r.ended_at > coalesce(
+			                  (SELECT i.reported_at FROM inventories i WHERE i.company_id = $1 AND i.computer_id = $2), '-infinity')
+			                OR (r.ended_at > $3 - interval '1 day' AND NOT EXISTS (
+			                  SELECT 1 FROM inventories i, jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object'
+			                                                              THEN i.inventory->'local_accounts' ELSE '{}'::jsonb END) a
+			                  WHERE i.company_id = $1 AND i.computer_id = $2 AND lower(a.key) = lower(r.job_values->>'account')
+			                    AND jsonb_typeof(a.value) = 'object' AND a.value->>'employee' = r.employee))))))`,
+			companyID, computerID, now).Scan(&n)
+	})
+	return n, err
+}
+
+// Resetting is a reset of the computer pending (v1.3, 31b-3): drafted from the panel, or signed with a run not ended
+// (one waiting past its expiry aside); reset, the computer marked as being reset with none pending (it comes back as a
+// new one: the mark stays on this one until it is removed, or comes off as it asks again, not reset). For one of the
+// company's administrators.
+func Resetting(ctx context.Context, s *store.Store, accountID, companyID, computerID string, now time.Time) (pending, reset bool, err error) {
+	err = s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM drafts WHERE company_id = $1 AND once_key = 'reset:' || $2)
+			    OR EXISTS (SELECT 1 FROM job_runs WHERE company_id = $1 AND computer_id = $2 AND item = 'reset'
+			                 AND (status = 'running' OR (status = 'waiting' AND expires > $3))),
+			       EXISTS (SELECT 1 FROM computers WHERE company_id = $1 AND id = $2 AND reset_at IS NOT NULL)`,
+			companyID, computerID, now).Scan(&pending, &reset)
+	})
+	return pending, reset && !pending, err
+}
+
 // saveDrafts keeps drafts checked by SaveDrafts in a transaction of the administrator's.
 func saveDrafts(ctx context.Context, tx pgx.Tx, accountID, companyID string, ds []NewDraft, ids *[]string) error {
 	if err := member(ctx, tx, accountID, companyID, true); err != nil {

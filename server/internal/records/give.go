@@ -98,3 +98,43 @@ func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name, 
 	})
 	return out, err
 }
+
+// AccountHolder is an account of an employee of the list's on a computer, by its inventory (v1.3, 31b-3).
+type AccountHolder struct {
+	Account
+	EmployeeID, EmployeeName string
+	Left                     bool
+}
+
+// AccountsOn are the accounts of the company's employees on a computer, by its inventory (local ones with an
+// employee's mark of the list's), for one of its administrators: by name.
+func AccountsOn(ctx context.Context, s *store.Store, accountID, companyID, computerID string) ([]AccountHolder, error) {
+	var out []AccountHolder
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT c.id, c.name, a.key, a.value->'enabled' = 'true'::jsonb, e.id::text, e.name, e.left_on IS NOT NULL
+			FROM inventories i JOIN computers c ON c.id = i.computer_id AND c.company_id = i.company_id,
+			     jsonb_each(CASE WHEN jsonb_typeof(i.inventory->'local_accounts') = 'object' THEN i.inventory->'local_accounts'
+			                     ELSE '{}'::jsonb END) a
+			     JOIN employees e ON e.company_id = $1 AND replace(e.id::text, '-', '') = a.value->>'employee'
+			WHERE i.company_id = $1 AND i.computer_id = $2 AND jsonb_typeof(a.value) = 'object'
+			  AND coalesce(a.value->>'source', '') IN ('', 'Local')
+			ORDER BY a.key
+			LIMIT $3`, companyID, computerID, MaxAccountsShown)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (AccountHolder, error) {
+			var a AccountHolder
+			var enabled *bool
+			err := r.Scan(&a.ComputerID, &a.ComputerName, &a.Name, &enabled, &a.EmployeeID, &a.EmployeeName, &a.Left)
+			a.Enabled = enabled != nil && *enabled
+			return a, err
+		})
+		return err
+	})
+	return out, err
+}
