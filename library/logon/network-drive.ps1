@@ -1,4 +1,4 @@
-﻿# wmanager library: network-drive, revision 2
+﻿# wmanager library: network-drive, revision 3
 # Network drives at every sign-in: with each person's own login (asked once, then remembered) or a shared one.
 #
 # Sign-in script: wmanager runs it at every sign-in, as the person who signs in, hidden, at most 5 minutes. A drive
@@ -12,6 +12,11 @@
 # - One shared login from the company's secrets: delete "off: " in the line below, add the two secrets' names in the
 #   panel and their values with wmanager-sign secret set <company> ShareUser (and SharePassword). Every user of these
 #   computers can read them, so give that login access to these shares only.
+# - {user} in a share's path is the name of the account signing in (\\nas\home\{user}): one line gives each person
+#   their own folder. Only with each person's own login: the shared one would open every person's folder to everyone,
+#   so the script refuses it then.
+# Windows takes one login per server: two shares of one server with different logins fail (error 1219), so a server's
+# shares go with one login each person.
 # off: wmanager-secrets: ShareUser, SharePassword
 $ErrorActionPreference = 'Stop'
 
@@ -19,12 +24,28 @@ $ErrorActionPreference = 'Stop'
 $Drives = @(
     @{ Drive = 'Z:'; Share = '\\nas\documents' }
     # @{ Drive = 'Y:'; Share = '\\nas\scans' }
+    # @{ Drive = 'H:'; Share = '\\nas\home\{user}' }   # each person's own folder
 )
 # ------------------------------------------------------------------------------------------------------------
 
+# The share of a drive for the account signing in: {user} in its path (after the server) is the account's name; only
+# with each person's own login ($Shared: the shared login from the secrets, refused then).
+function Resolve-DriveShare {
+    param([string]$Share, [string]$User, [bool]$Shared)
+    if ($Share -notmatch '^\\\\[^\\{}]+\\[^\\]+') { throw "A share is \\server\share, not '$Share'" }
+    if ($Share -match '(?i)\{(?!user\})') { throw "'$Share': {user} is the only name in braces a share takes" }
+    if ($Share -notmatch '(?i)\{user\}') { return $Share }
+    if ($Shared) {
+        throw "'$Share' takes {user}, each person's own folder: only with each person's own login, never the shared one (ShareUser), which would open every person's folder to everyone"
+    }
+    if (-not $User -or $User -match '[\\/:*?"<>|\p{Cc}]' -or $User -match '^\.+$') { throw "This account's name ('$User') can't go in a share's path" }
+    $Share -ireplace '\{user\}', $User.Replace('$', '$$')   # a $ in the name as it is, not a regex's group
+}
+
+$sharedUser = $env:WMANAGER_SECRET_SHAREUSER
 foreach ($d in $Drives) {
     if ($d.Drive -notmatch '^[A-Za-z]:$') { throw "A drive is a letter with a colon, e.g. 'Z:', not '$($d.Drive)'" }
-    if ($d.Share -notmatch '^\\\\[^\\]+\\[^\\]+') { throw "A share is \\server\share, not '$($d.Share)'" }
+    $d.Share = Resolve-DriveShare -Share $d.Share -User $env:USERNAME -Shared ([bool]$sharedUser)
 }
 
 # WNetAddConnection2 maps a drive with a login it is given (without one it would log on anonymously, not with the
@@ -109,7 +130,6 @@ function Invoke-NetUse {
 }
 
 $remember = 0x1          # CONNECT_UPDATE_PROFILE: remembered, like a drive mapped in Explorer
-$sharedUser = $env:WMANAGER_SECRET_SHAREUSER
 $failed = 0
 
 foreach ($d in $Drives) {

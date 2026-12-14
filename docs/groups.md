@@ -196,6 +196,14 @@ drive that is there and reachable as it is and maps any other, remembered like a
   with that login, without asking. Every user of the group's computers can read it (see above): give it access to
   these shares only.
 
+**Each person's own folder:** `{user}` in a share's path (after the server, in any case) is the name of the account
+signing in (`%USERNAME%`), so one line, `@{ Drive = 'H:'; Share = '\\nas\home\{user}' }`, gives every employee a
+drive of their own (`\\nas\home\jkowalski` for `jkowalski`). Only with each person's own login: with the shared one
+the script refuses such a line (the log says why, the job ends with an error) and maps none of the drives, as that
+login would open every person's folder to everyone. A name that can't be a folder (`..`, `\`, `:` and the like) is
+refused too, and so is another name in braces. Windows takes one login per server: shares of one server with two
+logins fail with error 1219, so give a person's drives of one server the same login.
+
 What the VM tests showed, for a script of your own: `WNetAddConnection2` (behind Explorer's "Map network drive")
 without a login logs on anonymously instead of taking the remembered one, which `net use` does; what the "Remember"
 box of Windows' own login window keeps was not taken when the drive reconnected (wrong password at the server), while
@@ -225,7 +233,7 @@ signed. `wmanager-sign` shows a copy as its changes from the library's revision,
 | `check-updates` | job, daily | Last successful Windows Update installation, a restart pending for too long (pending and the computer up for that many days); **fails** when behind | 40 days, 7 days |
 | `check-defender` | job, daily | Real-time protection, signature age, last scan, threats found; **fails** on a problem; passes when another antivirus is registered and Defender is passive | 3 days, 14 days, 1 day |
 | `system-report` | job, daily | The daily report described under **Jobs** above (no thresholds) | none |
-| `network-drive` | sign-in script | Network drives at every sign-in, see [Network drives](#network-drives): with each person's own login (asked once, then kept in their Credential Manager) or, after one line is changed, a shared login from the secrets | the drives (letter and `\\server\share`) |
+| `network-drive` | sign-in script | Network drives at every sign-in, see [Network drives](#network-drives): with each person's own login (asked once, then kept in their Credential Manager) or, after one line is changed, a shared login from the secrets; `{user}` in a share's path gives each person their own folder | the drives (letter and `\\server\share`, `{user}` for the account's name) |
 
 `library/actions/` holds the actions an administrator approves in advance (restart, a Defender scan, isolating the
 computer, a diagnostics bundle...), which the panel then starts without a signature each time
