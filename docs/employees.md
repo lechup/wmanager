@@ -8,7 +8,8 @@ the library's single jobs `library/once/employee-*.ps1`, `lib/Employees.ps1` (th
 ([Alerts](server.md#alerts)).
 
 An employee's account is a local standard account whose description is the employee's mark, `wmanager:e:` and the
-employee's id in 32 hex digits. Only these jobs write it; an account without it is never touched by them.
+employee's id in 32 hex digits. Only these jobs write it: `employee-adopt` puts it on an account from before
+wmanager; the others touch only an account that has it.
 
 ## An account's life
 
@@ -20,24 +21,28 @@ stateDiagram-v2
     [*] --> NoPassword: employee-join makes it
     [*] --> NoPassword: employee-adopt, an account without a password
     [*] --> OwnPassword: employee-adopt, an account with one
+    [*] --> Disabled: employee-adopt, a disabled account
     NoPassword --> OwnPassword: the employee's first sign-in at the computer
     NoPassword --> NoPassword: 24 hours on, the alert
     OwnPassword --> OwnPassword: each hour, "password required" and "never expires"
     OwnPassword --> Disabled: employee-leave
     NoPassword --> Disabled: employee-leave
-    Disabled --> NoPassword: employee-join again, the same employee
+    Disabled --> OwnPassword: employee-join again, its password kept, a change asked
+    Disabled --> NoPassword: employee-join again, an account that never had one
     Disabled --> [*]: employee-remove, the account and its profile
 ```
 
 - **No password of their own:** an account `employee-join` made, or one `employee-adopt` found without a password.
   It has "password not required" and "change the password at the next sign-in"; the computer's minimum password
   length (12 to 14) keeps the new password from staying empty. Anyone at the console can take it until the
-  employee's first sign-in, so the job lives 2 hours at most, and the panel alerts 24 hours after the inventory
-  first told it so.
+  employee's first sign-in, so `employee-join` lives 2 hours at most (`employee-adopt` 24: it makes no account), and
+  the panel alerts 24 hours after the inventory first told it so.
 - **Their own password:** the payload's hourly run sees it (no longer expired, one set) and sets "password required"
   and "the password never expires" (decided 2026-12-13).
-- **Disabled:** `employee-leave` signs the employee out and disables the account, after copying the profile when the
-  company gave a share (coming in 31a). Only a disabled account can be removed (decided 2026-12-14).
+- **Disabled:** `employee-leave` signs the employee out and disables the account at once, then copies the profile
+  when the company gave a share (coming in 31a). Only a disabled account can be removed (decided 2026-12-14).
+  `employee-join` for the same employee enables it again: a password it had is kept, with a change asked at the
+  next sign-in.
 
 ## A job, from the panel to the computer
 
@@ -109,7 +114,10 @@ flowchart TD
     E -- "taken: it has a password" --> G[Its password as it was]
     F --> H[The employee's mark, in Users]
     G --> H
-    H --> I[Out of Administrators,<br>noted for Restore-Backup.ps1 first]
+    H --> J{An administrator?}
+    J -- yes --> I[Out of Administrators,<br>noted for Restore-Backup.ps1 first]
+    J -- no --> K[Done]
+    I --> K
 ```
 
 The password is told without a sign-in (which would log a failed one and count a bad password): with the length
@@ -127,7 +135,7 @@ flowchart TD
     A[Each local account with an employee's mark] --> B{Not expired,<br>a password set?}
     B -- yes --> C[Password required,<br>never expires]
     B -- no --> D[Left as it is]
-    C --> E{Any account changed since the state kept?<br>made, gone, enabled, disabled, its password}
+    C --> E{Any account changed since the state kept?<br>made, gone, enabled, disabled,<br>its first password}
     D --> E
     E -- yes --> F[The inventory read again now]
     E -- no --> G[The inventory once a day]
@@ -150,15 +158,21 @@ hour of the employee's own password. At most 20 a computer, then one alert sayin
 flowchart TD
     A[The account with this employee's mark,<br>local, not the administrator account] --> B{Disabled?}
     B -- "no: enabled" --> X[Refused: employee-leave first]
-    B -- yes --> C[Its sessions signed out]
+    B -- yes --> C[Its sessions signed out, told by its SID;<br>automatic sign-in as it off]
     C --> D{A profile?}
     D -- yes --> E[Waited for it to be unloaded,<br>2 minutes at most]
     E -- "still in use" --> Y[Failed: the account stays,<br>the job can run again]
-    E --> F[The profile removed as Windows does it]
-    D -- no --> G[The account removed]
-    F --> G
-    G --> H[Its SID off the list Restore-Backup.ps1 reads]
+    E --> R1{Still disabled,<br>still the employee's?}
+    R1 -- yes --> F[The profile removed as Windows does it]
+    R1 -- no --> Z[Failed: left as it is]
+    D -- no --> R2{Still disabled,<br>still the employee's?}
+    F --> R2
+    R2 -- yes --> G[The account removed]
+    R2 -- no --> Z
 ```
 
-Removing can't be undone: the panel prepares it once the leave's copy is done, or when the administrator confirms
-the profile is to go (31b).
+The account is read again by its SID before the profile and before the account go, since another job of the same
+computer (the agent runs a few at once) may enable it meanwhile. Its SID may stay on the list of demoted
+administrators (`state\accounts-demoted.txt`, which other jobs write at the same time): `Restore-Backup.ps1` skips
+an account of this computer that is gone. Removing can't be undone: the panel prepares it once the leave's copy is
+done, or when the administrator confirms the profile is to go (31b).

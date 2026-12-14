@@ -23,5 +23,6 @@
     'restore.confirm_admin_again'                = 'Przywrócić uprawnienia administratora osobom, które provisioning zrobił zwykłymi użytkownikami?'
     'restore.admin_again'                        = '{0} jest znowu administratorem.'
     'restore.admin_again_failed'                 = 'Nie udało się przywrócić uprawnień administratora dla {0}: {1}'
+    'restore.admin_gone'                         = 'Konta {0} nie ma już na tym komputerze: nie ma komu przywrócić uprawnień administratora.'
     'restore.admin_account_stays'                = 'Konto administratora {0} zostaje (znowu widoczne na ekranie logowania); usuń je ręcznie, jeśli jest niepotrzebne.'
 }

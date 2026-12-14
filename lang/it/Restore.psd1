@@ -23,5 +23,6 @@
     'restore.confirm_admin_again'                = 'Ridare i diritti di amministratore alle persone che l''installazione ha reso utenti standard?'
     'restore.admin_again'                        = '{0} è di nuovo amministratore.'
     'restore.admin_again_failed'                 = 'Impossibile rendere di nuovo amministratore {0}: {1}'
+    'restore.admin_gone'                         = 'L''account {0} non è più su questo computer: nessuno da rendere di nuovo amministratore.'
     'restore.admin_account_stays'                = 'L''account amministratore {0} resta (di nuovo visibile nella schermata di accesso); rimuoverlo a mano se non serve.'
 }

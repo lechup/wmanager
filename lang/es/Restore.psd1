@@ -23,5 +23,6 @@
     'restore.confirm_admin_again'                = '¿Devolver los derechos de administrador a las personas que la instalación convirtió en usuarios estándar?'
     'restore.admin_again'                        = '{0} vuelve a ser administrador.'
     'restore.admin_again_failed'                 = '{0} no pudo volver a ser administrador: {1}'
+    'restore.admin_gone'                         = 'La cuenta {0} ya no está en este equipo: nadie a quien volver a hacer administrador.'
     'restore.admin_account_stays'                = 'La cuenta de administrador {0} se queda (de nuevo visible en la pantalla de inicio de sesión); elimínela a mano si no hace falta.'
 }

@@ -23,5 +23,6 @@
     'restore.confirm_admin_again'                = 'Die Personen, die die Einrichtung zu Standardbenutzern gemacht hat, wieder zu Administratoren machen?'
     'restore.admin_again'                        = '{0} ist wieder Administrator.'
     'restore.admin_again_failed'                 = '{0} konnte nicht wieder Administrator werden: {1}'
+    'restore.admin_gone'                         = 'Das Konto {0} ist nicht mehr auf diesem Computer: niemand wird wieder Administrator.'
     'restore.admin_account_stays'                = 'Das Administratorkonto {0} bleibt (wieder auf dem Anmeldebildschirm sichtbar); bei Bedarf von Hand entfernen.'
 }
