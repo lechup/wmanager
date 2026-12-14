@@ -497,6 +497,8 @@
  "lost.wiping": "Je označen k vymazání: ukončí to jen nalezení.",
  "lost.notlost": "Není označen jako ztracený: není co ukončit.",
  "lost.reported": "Počítač ohlásil, %s: %s.",
+ "computer.resetting": "Resetuje se: reset Windows (odebrat vše) zahájen %s. Server odstranil jeho klíče pro obnovení BitLocker a nepřijímá žádné, dokud označení trvá. Po resetu se počítač vrátí jako nový, jakmile osoba u jeho obrazovky nainstaluje wmanager; pokud se serveru ozve znovu hodinu po zahájení, reset se nezdařil.",
+ "computer.resetfailed": "Reset Windows neproběhl (zjištěno %s: jeho úloha skončila chybou, nebo se počítač serveru ozval znovu hodinu po zahájení): označení je odebráno a jeho klíče pro obnovení se opět přijímají.",
  "lost.step.shutdown": "při každém startu se vypne (bez uzamčení BitLockerem)",
  "lost.step.locking": "klíče hotové, přichází obnovení BitLockeru",
  "lost.step.locked": "uzamčen: vynucené obnovení BitLockeru, restart",

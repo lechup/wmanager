@@ -351,7 +351,8 @@ says `bitlocker` in its poll, whose answer then lists the ids the server holds (
 one the computer has is missing (a backup restored), the agent gives its keys again. The passwords are in a table of the
 server's own work only, as the secrets' values; the company's members see the ids and since when; a computer marked
 lost with a wipe has its keys deleted, the poll leaves `bitlocker_held` out and none is taken (409; [A computer marked
-lost](#a-computer-marked-lost)); one of its
+lost](#a-computer-marked-lost)), and so has one being reset, from its reset's run's start (v1.3, the library's
+`reset`; the agent gives none for an hour after it, [Employees' accounts](employees.md#reset)); one of its
 administrators sees a password on the computer's page (a form, POST), the showing in the company's audit log
 (`bitlocker.key_shown`, with the computer, the drive and the id). Neither the request's body nor a password is ever
 logged.

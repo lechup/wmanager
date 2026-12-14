@@ -497,6 +497,8 @@
  "lost.wiping": "Está marcado para apagar: só um encontrado termina isso.",
  "lost.notlost": "Não está marcado como perdido: não há marca a terminar.",
  "lost.reported": "O computador comunicou, %s: %s.",
+ "computer.resetting": "A ser reposto: reposição do Windows (remover tudo) iniciada %s. O servidor eliminou as suas chaves de recuperação do BitLocker e não aceita nenhuma enquanto a marca se mantiver. Reposto, o computador volta como um novo quando uma pessoa ao seu ecrã instala o wmanager; se voltar a contactar o servidor uma hora após o início, a reposição falhou.",
+ "computer.resetfailed": "A reposição do Windows não aconteceu (verificado %s: a sua tarefa terminou com um erro, ou o computador voltou a contactar o servidor uma hora após o início): a marca foi retirada e as suas chaves de recuperação voltam a ser aceites.",
  "lost.step.shutdown": "desliga-se em cada arranque (sem bloqueio BitLocker)",
  "lost.step.locking": "as suas chaves prontas, a recuperação do BitLocker a chegar",
  "lost.step.locked": "bloqueado: recuperação do BitLocker forçada, a reiniciar",

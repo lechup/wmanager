@@ -981,3 +981,54 @@ function Save-WmEmployeeAccounts {
     if ($null -eq $script:WmEmployeeAccountsNow) { return }
     [IO.File]::WriteAllText($script:WmEmployeeAccountsFile, $script:WmEmployeeAccountsNow, (New-Object Text.UTF8Encoding $false))
 }
+
+# --- A Windows reset (v1.3, requirement 31; docs/v1.3.md "reset")
+
+# reagentc, a function of its own for the tests: its output, and its exit code last.
+function Invoke-WmResetReagentc {
+    param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    $out = & (Join-Path $env:SystemRoot 'System32\reagentc.exe') @Arguments 2>&1 | Out-String
+    $out.Trim()
+    $LASTEXITCODE
+}
+
+# Whether Windows' recovery environment is on: its location, which reagentc /info names only then (its words are the
+# system's language, the path isn't; a recovery image's location, which it may name too, isn't WindowsRE's).
+function Test-WmResetRecovery {
+    $r = @(Invoke-WmResetReagentc -Arguments @('/info'))
+    [bool]([string]$r[0] -match '\\\\\?\\GLOBALROOT\\[^\r\n]*\\WindowsRE')
+}
+
+# MDM_RemoteWipe's doWipeMethod, a function of its own for the tests: the WMI bridge's method, as SYSTEM; its return
+# value (0: Windows restarts into the reset some seconds after).
+function Invoke-WmResetMethod {
+    $ns = 'root\cimv2\mdm\dmmap'
+    $instance = Get-CimInstance -Namespace $ns -ClassName MDM_RemoteWipe -Filter "ParentID='./Vendor/MSFT' and InstanceID='RemoteWipe'" -ErrorAction Stop
+    if (-not $instance) { throw 'Windows has no MDM_RemoteWipe here' }
+    $session = New-CimSession -ErrorAction Stop
+    try {
+        $params = New-Object Microsoft.Management.Infrastructure.CimMethodParametersCollection
+        $params.Add([Microsoft.Management.Infrastructure.CimMethodParameter]::Create('param', '', 'String', 'In'))
+        $r = $session.InvokeMethod($ns, $instance, 'doWipeMethod', $params)
+        if ($r -and $r.ReturnValue -and $null -ne $r.ReturnValue.Value) { [long]$r.ReturnValue.Value } else { [long]0 }
+    } finally {
+        Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue
+    }
+}
+
+# Windows' reset, "remove everything" (doWipeMethod: not the lost wipe's protected one, so a reset that fails leaves
+# the computer usable). It needs the recovery environment, put back when it is off. The server marked the computer
+# as being reset when the run started (its BitLocker keys deleted); a throw, before the call or by it, takes the mark
+# off (the job's exit code). Windows restarts some seconds after the call, so the job's end may never be told.
+function Invoke-WmWindowsReset {
+    if (-not (Test-WmResetRecovery)) {
+        $r = @(Invoke-WmResetReagentc -Arguments @('/enable'))
+        if (-not (Test-WmResetRecovery)) { throw "Windows' recovery environment is off and couldn't be put back (reagentc /enable: exit code $($r[-1]): $($r[0])): no reset." }
+        Write-Output "Windows' recovery environment was off: put back."
+    }
+    Write-Output "Windows' reset (remove everything) is called."
+    $code = Invoke-WmResetMethod
+    if ($code -ne 0) { throw "Windows didn't start its reset (doWipeMethod returned $code)." }
+    Write-Output 'Windows restarts into its reset in a few seconds. The computer comes back as a new one: Windows'' setup asks for an account at its screen, then a person there installs wmanager from the company''s installer.'
+}

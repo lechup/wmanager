@@ -96,9 +96,9 @@ func addRuns(ctx context.Context, tx pgx.Tx, companyID string, j *verify.Job) er
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script)
-	                       SELECT $1, $2, id, $3, $4 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
-		companyID, j.ID, j.Expires, script, j.Computers)
+	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script, item)
+	                       SELECT $1, $2, id, $3, $4, $6 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
+		companyID, j.ID, j.Expires, script, j.Computers, j.Item)
 	return err
 }
 
@@ -138,13 +138,13 @@ func WaitingJobs(ctx context.Context, s *store.Store, companyID, computerID stri
 }
 
 // RunKind is the kind of run a computer tells of: a signed job's, or an action's approved in advance.
-type RunKind struct{ table, key, lost, name string }
+type RunKind struct{ table, key, lost, name, item string }
 
 // The kinds of runs: their table, the column of their id, and which of them a computer marked lost may start ($2 is
 // the computer: v1.2, requirement 30).
 var (
-	JobRuns    = RunKind{"job_runs", "job", "false", "''"}
-	ActionRuns = RunKind{"action_runs", "id", "action = '" + LostAction + "'", "action"}
+	JobRuns    = RunKind{"job_runs", "job", "false", "''", "item"}
+	ActionRuns = RunKind{"action_runs", "id", "action = '" + LostAction + "'", "action", "''"}
 )
 
 // LostAction is the only action approved in advance a computer marked lost runs: isolation (decided 2026-12-05).
@@ -153,9 +153,10 @@ const LostAction = "isolate"
 // ReleaseAction is the action that lifts an isolation: like isolation, only people start it, never an API token.
 const ReleaseAction = "release"
 
-// q is a query on the kind's table and id (written {runs}, {key} and {may_lost}: never anything a request gives).
+// q is a query on the kind's table and id (written {runs}, {key}, {may_lost}, {name} and {item}: never anything a
+// request gives).
 func (k RunKind) q(sql string) string {
-	return strings.NewReplacer("{runs}", k.table, "{key}", k.key, "{may_lost}", k.lost, "{name}", k.name).Replace(sql)
+	return strings.NewReplacer("{runs}", k.table, "{key}", k.key, "{may_lost}", k.lost, "{name}", k.name, "{item}", k.item).Replace(sql)
 }
 
 // StartRun is the computer telling it starts the job's run.
@@ -163,12 +164,25 @@ func StartRun(ctx context.Context, s *store.Store, companyID, computerID, job st
 	return JobRuns.Start(ctx, s, companyID, computerID, job, now)
 }
 
-// Start is the computer telling it starts the run.
+// Start is the computer telling it starts the run; a run of the library's reset marks the computer as being reset
+// (startReset).
 func (k RunKind) Start(ctx context.Context, s *store.Store, companyID, computerID, id string, now time.Time) error {
-	return runUpdate(ctx, s, k.q(`UPDATE {runs} SET status = 'running', started_at = $4
-	                               WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status = 'waiting'
-	                                 AND ({may_lost} OR NOT EXISTS (SELECT 1 FROM computers c WHERE c.id = $2 AND c.lost IS NOT NULL))`),
-		companyID, computerID, id, now)
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var item string
+		err := tx.QueryRow(ctx, k.q(`UPDATE {runs} SET status = 'running', started_at = $4
+		                             WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status = 'waiting'
+		                               AND ({may_lost} OR NOT EXISTS (SELECT 1 FROM computers c WHERE c.id = $2 AND c.lost IS NOT NULL))
+		                             RETURNING {item}`), companyID, computerID, id, now).Scan(&item)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoRun
+		} else if err != nil {
+			return err
+		}
+		if k == JobRuns && item == ResetItem {
+			return startReset(ctx, tx, companyID, computerID, id, now)
+		}
+		return nil
+	})
 }
 
 // ErrOutputFull is a run whose output the server keeps no more of (MaxOutput): the computer stops giving it.
@@ -238,15 +252,21 @@ func (k RunKind) End(ctx context.Context, s *store.Store, companyID, computerID,
 	}
 	reason = strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", ""), "?")
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		var name string
+		var name, item string
 		err := tx.QueryRow(ctx, k.q(`UPDATE {runs} SET status = $4, exit_code = $5, took_ms = $6, reason = $7, ended_at = $8
 		                             WHERE company_id = $1 AND computer_id = $2 AND {key} = $3 AND status IN ('waiting', 'running')
-		                             RETURNING {name}`),
-			companyID, computerID, job, e.Status, e.ExitCode, e.TookMs, reason, now).Scan(&name)
+		                             RETURNING {name}, {item}`),
+			companyID, computerID, job, e.Status, e.ExitCode, e.TookMs, reason, now).Scan(&name, &item)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoRun
 		} else if err != nil {
 			return err
+		}
+		// A reset whose script says it didn't start it (refused, or ended with an error): the mark taken off at once
+		if k == JobRuns && item == ResetItem && (e.Status == RunRefused || e.Status == RunDone && e.ExitCode != nil && *e.ExitCode != 0) {
+			if err := endReset(ctx, tx, companyID, computerID, job, "", now); err != nil {
+				return err
+			}
 		}
 		// Counted for billing (v1.3, requirement 36): a job's runs by how they ended, the actions that ran
 		kind := ""
@@ -264,19 +284,6 @@ func (k RunKind) End(ctx context.Context, s *store.Store, companyID, computerID,
 			return nil
 		}
 		return billing.Count(ctx, tx, companyID, kind, 1, now)
-	})
-}
-
-func runUpdate(ctx context.Context, s *store.Store, sql string, args ...any) error {
-	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, sql, args...)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNoRun
-		}
-		return nil
 	})
 }
 

@@ -22,6 +22,13 @@ const (
 	BitLockerReadFor = 2 * time.Minute
 )
 
+// ResetItem is the library's item of a Windows reset; ResetKeysFor, how long after its run's start the agent gives
+// no keys: the server's hour (it takes the mark off then), and a margin for the two clocks.
+const (
+	ResetItem    = "reset"
+	ResetKeysFor = time.Hour + 5*time.Minute
+)
+
 // shipBitLocker reads the keys when it is time (at once after the agent starts, then every BitLockerEvery, or at
 // once when the server lacks one), and gives them when they aren't those given last (the first time after the agent
 // starts, always) or the server lacks one. A set the server will never take (400) isn't given again until it
@@ -36,6 +43,11 @@ func (a *Agent) shipBitLocker(ctx context.Context) {
 		return
 	}
 	now := a.now()
+	// None after a reset's start, which the server deleted them at and takes none for (Windows restarts into the
+	// reset a few seconds after its call; one that didn't happen has them given again after this)
+	if t := a.resetAt.Load(); t != 0 && now.Sub(time.Unix(0, t)) < ResetKeysFor && !now.Before(time.Unix(0, t)) {
+		return
+	}
 	if !a.bitlockerAt.IsZero() && !a.bitlockerLacking && now.Sub(a.bitlockerAt) < BitLockerEvery && !now.Before(a.bitlockerAt) {
 		return
 	}

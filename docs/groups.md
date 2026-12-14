@@ -234,7 +234,7 @@ never a group's (the panel doesn't add one to a group): `bitlocker-new-key` (v1.
 after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), and `employee-join`,
 `employee-adopt`, `employee-leave` and `employee-remove` (v1.3, 31), an employee's local account made, one from
 before wmanager made theirs, one disabled with its profile copied to the company's share when they leave, and one
-removed after: jobs with values ([Single jobs](architecture.md#single-jobs),
+removed after, and `reset`, Windows' reset for a computer that goes to someone new: jobs with values ([Single jobs](architecture.md#single-jobs),
 [Employees' accounts](employees.md)).
 
 - **Alerts:** a check job that finds a problem ends with exit code 1, which wmanager logs as an error with

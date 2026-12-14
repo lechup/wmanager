@@ -497,6 +497,8 @@
  "lost.wiping": "Il est marqué à effacer : seul un retrouvé y met fin.",
  "lost.notlost": "Il n’est pas marqué perdu : il n’y a pas de marque à terminer.",
  "lost.reported": "L’ordinateur a signalé, %s : %s.",
+ "computer.resetting": "En cours de réinitialisation : réinitialisation de Windows (tout supprimer) lancée %s. Le serveur a supprimé ses clés de récupération BitLocker et n'en accepte aucune tant que la marque reste. Réinitialisé, l'ordinateur revient comme un nouveau dès qu'une personne devant son écran installe wmanager ; s'il interroge de nouveau le serveur une heure après le début, la réinitialisation a échoué.",
+ "computer.resetfailed": "La réinitialisation de Windows n'a pas eu lieu (constaté %s : sa tâche s'est terminée par une erreur, ou l'ordinateur a interrogé de nouveau le serveur une heure après le début) : la marque est retirée et ses clés de récupération sont de nouveau acceptées.",
  "lost.step.shutdown": "il s’éteint à chaque démarrage (pas de verrouillage BitLocker)",
  "lost.step.locking": "ses clés prêtes, la récupération BitLocker arrive",
  "lost.step.locked": "verrouillé : récupération BitLocker forcée, redémarrage",

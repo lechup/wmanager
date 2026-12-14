@@ -31,8 +31,9 @@ const maxReadAhead = 5 * time.Minute
 // ErrBitLockerKeys is a set of keys the server won't take: none of it is kept.
 var ErrBitLockerKeys = errors.New("not the computer's BitLocker recovery keys")
 
-// ErrWiped is a computer marked lost with a wipe (v1.2, requirement 30): the server keeps none of its recovery keys.
-var ErrWiped = errors.New("inventory: the computer is marked to be wiped: the server keeps none of its recovery keys")
+// ErrWiped is a computer marked lost with a wipe (v1.2, requirement 30), or being reset (v1.3, requirement 31): the
+// server keeps none of its recovery keys.
+var ErrWiped = errors.New("inventory: the computer is marked to be wiped or reset: the server keeps none of its recovery keys")
 
 // ErrNoBitLockerKey is a key the server doesn't hold.
 var ErrNoBitLockerKey = errors.New("inventory: no such recovery key")
@@ -91,11 +92,12 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 		// wiped, whose keys the server deleted (a mark signed meanwhile waits for this lock: statements.SubmitMark)
 		var last *time.Time
 		var lost string
-		if err := tx.QueryRow(ctx, `SELECT bitlocker_read_at, coalesce(lost, '') FROM computers WHERE id = $1 FOR NO KEY UPDATE`, c.ID).
-			Scan(&last, &lost); err != nil {
+		var reset bool
+		if err := tx.QueryRow(ctx, `SELECT bitlocker_read_at, coalesce(lost, ''), reset_at IS NOT NULL FROM computers WHERE id = $1 FOR NO KEY UPDATE`, c.ID).
+			Scan(&last, &lost, &reset); err != nil {
 			return err
 		}
-		if lost == "wipe" {
+		if lost == "wipe" || reset {
 			return ErrWiped
 		}
 		// A time kept from a clock far ahead (since put right) holds no later set off; the computer's own times are
@@ -142,14 +144,16 @@ func TakeBitLockerKeys(ctx context.Context, s *store.Store, c computers.Computer
 
 // HeldBitLockerKeys are the ids of the recovery keys the server holds of a computer, sorted: the poll tells the
 // computer, which gives them again when one it has is missing (after a backup was restored). Nil for a computer
-// marked to be wiped (v1.2, requirement 30): its keys aren't asked for.
+// marked to be wiped (v1.2, requirement 30) or being reset (v1.3, requirement 31): its keys aren't asked for.
 func HeldBitLockerKeys(ctx context.Context, s *store.Store, computerID string) ([]string, error) {
 	ids := []string{}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		// None asked for from a computer marked to be wiped (nil: not said), which would otherwise send them at each
 		// round, refused (ErrWiped)
 		var lost string
-		if err := tx.QueryRow(ctx, `SELECT coalesce(lost, '') FROM computers WHERE id = $1`, computerID).Scan(&lost); err == nil && lost == "wipe" {
+		var reset bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce(lost, ''), reset_at IS NOT NULL FROM computers WHERE id = $1`, computerID).
+			Scan(&lost, &reset); err == nil && (lost == "wipe" || reset) {
 			ids = nil
 			return nil
 		}

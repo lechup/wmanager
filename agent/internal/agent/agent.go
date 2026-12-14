@@ -186,6 +186,9 @@ type Agent struct {
 	bitlockerHeld    []string
 	bitlockerAt      time.Time
 	bitlockerLacking bool
+	// resetAt is when a run of the library's reset started (Unix nanoseconds, zero: none since the agent started):
+	// the keys aren't given for ResetKeysFor after it (v1.3, requirement 31)
+	resetAt atomic.Int64
 	// releaseFor and releaseAt: a version's release that couldn't be fetched, and when it is tried again
 	releaseFor string
 	releaseAt  time.Time

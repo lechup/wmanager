@@ -692,6 +692,9 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 		return
 	}
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
+	if job.Item == ResetItem {
+		a.resetAt.Store(a.now().UnixNano())
+	}
 	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
 		Params: job.Values, Limit: time.Duration(job.Limit) * time.Second, Expires: job.Expires}, out.add)

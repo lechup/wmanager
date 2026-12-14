@@ -319,7 +319,7 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			          AND coalesce(a.value->>'source', '') IN ('', 'Local')
 			          AND a.value->'enabled' = 'true'::jsonb AND a.value->'password_required' = 'false'::jsonb)
 			FROM computers c LEFT JOIN inventories i ON i.computer_id = c.id AND i.company_id = c.company_id
-			WHERE c.company_id = $1`, companyID)
+			WHERE c.company_id = $1 AND c.reset_at IS NULL`, companyID) // one being reset has none (v1.3, 31): reset, it comes back as a new one
 		if err != nil {
 			return err
 		}
