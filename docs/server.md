@@ -100,8 +100,8 @@ party id no web page can claim.
   computer is cut off. A `lost` that wipes deletes the computer's recovery keys at once (in the audit entry:
   `keys_deleted`), and the server neither asks for nor takes any of it (409) while its newest mark is that wipe; a
   run of the library's `reset` does the same from its start (`computer.reset_started`, with `keys_deleted`) until the
-  reset is found not to have happened (`computer.reset_failed`: its script's error, or the computer asking again an
-  hour after; [Employees' accounts](employees.md#reset)). The
+  reset is found not to have happened (`computer.reset_failed`: the run refused, its script's error, or the computer
+  asking again an hour after the run; [Employees' accounts](employees.md#reset)). The
   public address of each request of a computer marked lost is kept (`computer_addresses`: each change of address with
   its first and last time), seen by the company's administrators only, for the company's period after its `found` or
   its removal (90 days by default, [Retention](#retention)). The panel's computer page shows its marks (who signed them, an ended one

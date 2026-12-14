@@ -293,7 +293,8 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		if rules.Life > 0 && time.Duration(f.ValidHours)*time.Hour > rules.Life {
 			validFor = rules.Life
 		}
-		if len(rules.Values) > 0 && it.Kind == "once" {
+		// The reset names its item too, without values: the server marks the computer by it (v1.3, 31)
+		if it.Kind == "once" && (len(rules.Values) > 0 || it.Name == statements.ResetItem) {
 			values, ok = parseJobValues(f.Values)
 			now := s.Auth.Now()
 			if !ok {
@@ -341,7 +342,10 @@ func (s *Server) jobDraft(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		draft["start_after"] = start.UTC()
 	}
 	if item != "" {
-		draft["item"], draft["values"] = item, values
+		draft["item"] = item
+	}
+	if len(values) > 0 { // none for the reset's (a job's values are never empty)
+		draft["values"] = values
 	}
 	body, err := json.Marshal(draft)
 	if err != nil {

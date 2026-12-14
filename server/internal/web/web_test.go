@@ -2132,6 +2132,29 @@ func TestInstaller(t *testing.T) {
 	if !found {
 		t.Fatal("the job with values: its item, values and life in the draft")
 	}
+	// The reset (v1.3, 31): no values, its item named all the same, for the server's mark
+	if code, _ := draftOf(url.Values{"computers": {pc.id}, "library": {"reset"}, "run_as": {"system"}, "valid_hours": {"24"},
+		"limit_minutes": {"10"}}); code != http.StatusOK {
+		t.Fatalf("a reset's job: %d %.2000s", code, owner.last)
+	}
+	resetItem, _ := library.Find(statements.ResetItem)
+	resetHash := sha256.Sum256(resetItem.Text)
+	drafts, _ = statements.Drafts(context.Background(), e.panel.Store, account, acme)
+	found = false
+	for _, d := range drafts {
+		full, _ := statements.DraftBody(context.Background(), e.panel.Store, account, acme, d.ID)
+		var j struct {
+			Script string            `json:"script"`
+			Item   string            `json:"item"`
+			Values map[string]string `json:"values"`
+		}
+		if d.Type == "job" && jsonv2.Unmarshal(full.Body, &j) == nil && j.Script == hex.EncodeToString(resetHash[:]) {
+			found = j.Item == statements.ResetItem && j.Values == nil
+		}
+	}
+	if !found {
+		t.Fatal("the reset's job: its item in the draft")
+	}
 	// A person sees the jobs, makes none
 	person.get("/c/" + acme + "/jobs")
 	if strings.Contains(person.last, "Make the draft") {

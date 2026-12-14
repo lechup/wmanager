@@ -258,7 +258,8 @@ sequenceDiagram
     participant Agent as Agent (SYSTEM)
     participant Win as Windows
     Admin->>Server: the reset's job, signed in wmanager-sign
-    Agent->>Server: its run starts
+    Agent->>Server: its script fetched
+    Agent->>Server: its run starts (as the script starts)
     Note over Server: the computer marked as being reset:<br>its BitLocker keys deleted,<br>none asked for or taken
     Agent->>Win: reagentc: the recovery environment on
     Agent->>Win: doWipeMethod
@@ -272,7 +273,7 @@ sequenceDiagram
         Win->>Win: restarts, resets (about 50 minutes),<br>then Windows' setup
         Note over Win: a person at the screen makes an account<br>and installs wmanager: a new computer
     end
-    opt the computer asks again an hour after the start
+    opt the computer asks again an hour after the run's end (its start while it runs)
         Agent->>Server: a poll
         Note over Server: not reset: its run failed,<br>the mark off, its keys taken again
     end
@@ -280,7 +281,10 @@ sequenceDiagram
 
 The mark stands from the run's start, not its end: Windows restarts a few seconds after the call, so the run's end
 may never come, and a run that ended without an exit code (the agent stopped as Windows restarted) keeps it. The
-agent gives no keys for that hour either. A reset computer comes back as a new one, with a new id, enrolled by the
+agent tells that start only as the script starts, once the script is fetched, and runs it only once the server has
+it, so a fetch that fails or waits marks nothing; it gives no keys for an hour (and 5 minutes) after, unless the
+script ends with an error. A second reset of the same computer takes the mark's place, the first, ended by itself,
+then failed (it didn't reset the computer). A reset computer comes back as a new one, with a new id, enrolled by the
 person at its screen from the company's installer (its provisioning makes that account standard); the old one stays
 in the panel, marked as being reset, until an administrator removes it. Windows Home's setup asks for a Microsoft
 account, and a computer the company registered in Windows Autopilot goes to the company's sign-in

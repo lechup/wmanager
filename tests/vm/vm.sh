@@ -186,7 +186,7 @@ cmd_create() {
 
 cmd_start() {
     vm_conf "$1"
-    need qemu-system-x86_64 swtpm
+    need qemu-system-x86_64 swtpm python3
     need_kvm
     [[ -f $dir/disk.qcow2 ]] || die "machine $1 does not exist (tests/vm/vm.sh create $1 <iso>)"
     if running; then

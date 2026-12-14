@@ -233,7 +233,8 @@ func TestResetKeys(t *testing.T) {
 	acme := newCompany(t, srv, "Acme")
 	a := enrolled(t, acme)
 	a.Clock, a.Client.Now = srv.Now, srv.Now
-	a.Runner = &fakeRunner{out: []string{"Windows' reset (remove everything) is called."}}
+	run := &fakeRunner{out: []string{"Windows' reset (remove everything) is called."}}
+	a.Runner = run
 	pc := a.Identity.Computer
 	key := agentproto.BitLockerKey{Drive: "C:", Protector: "{52809F70-08C8-47BA-8FAC-8F2AA578A221}",
 		Password: "000000-111111-222222-333333-444444-555555-666666-000011"}
@@ -300,5 +301,28 @@ func TestResetKeys(t *testing.T) {
 	}
 	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
 		t.Fatalf("not reset: its keys refused: %v", err)
+	}
+	// A reset whose script ends with an error (it didn't start it): the mark off at once, the agent's keys given again
+	run.mu.Lock()
+	run.code = 1
+	run.mu.Unlock()
+	id2, at := strings.Repeat("f6", 16), srv.Now().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: at, Company: acme.chainID, ID: id2,
+		Computers: []string{pc}, Script: srv.File(acme.admin, acme.id, it.Text), RunAs: "system", Secrets: []string{},
+		StartAfter: at, Expires: at.Add(24 * time.Hour), Limit: 600, Item: ResetItem})
+	job2, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, job2)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id2, pc); r.Status != "done" || r.ExitCode == nil || *r.ExitCode != 1 {
+		t.Fatalf("a reset that ended with an error: %+v", r)
+	}
+	if a.resetAt.Load() != 0 {
+		t.Fatal("the agent still holds its keys back after a reset that didn't start")
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatalf("a reset that ended with an error: its keys refused: %v", err)
 	}
 }

@@ -467,7 +467,9 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		if since.After(from) {
 			from = since
 		}
-		const why = `CASE WHEN r.exit_code IS NOT NULL THEN 'exit ' || r.exit_code WHEN r.reason <> '' THEN left(r.reason, 200) ELSE r.status END`
+		// (a run failed with a reason and an exit code: a reset's done, found not to have reset its computer; v1.3, 31)
+		const why = `CASE WHEN r.status = 'failed' AND r.reason <> '' THEN left(r.reason, 200) WHEN r.exit_code IS NOT NULL THEN 'exit ' || r.exit_code
+		                  WHEN r.reason <> '' THEN left(r.reason, 200) ELSE r.status END`
 		if set.On(Job) {
 			if _, err := tx.Exec(ctx, `
 				WITH a AS (INSERT INTO alerts (company_id, computer_id, computer_name, kind, subject, detail, started_at, ended_at)

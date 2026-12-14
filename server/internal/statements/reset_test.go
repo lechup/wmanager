@@ -145,7 +145,7 @@ func TestReset(t *testing.T) {
 		t.Fatalf("a refused reset: %+v", m)
 	}
 
-	// A reset done (exit code 0) whose computer asks again an hour after: not reset, its run failed
+	// A reset done (exit code 0) whose computer asks again an hour after its end: not reset, its run failed
 	keys()
 	done := job(reset, ResetItem)
 	if err := StartRun(ctx, e.s, e.company, pc, done, now); err != nil {
@@ -157,8 +157,11 @@ func TestReset(t *testing.T) {
 	if m := read(); m.at == nil || m.keys != 0 {
 		t.Fatalf("a reset done: %+v", m)
 	}
-	// Ended without an exit code (the agent stopped as Windows restarted): the mark stands too
-	if failed, err := CheckReset(ctx, e.s, e.company, pc, &now, now.Add(ResetFor)); err != nil || !failed {
+	// An hour after the start, not yet after the end: nothing
+	if failed, err := CheckReset(ctx, e.s, e.company, pc, &now, now.Add(ResetFor)); err != nil || failed {
+		t.Fatalf("an hour after the start: %v %v", failed, err)
+	}
+	if failed, err := CheckReset(ctx, e.s, e.company, pc, &now, now.Add(time.Minute+ResetFor)); err != nil || !failed {
 		t.Fatalf("an hour after: %v %v", failed, err)
 	}
 	if m := read(); m.at != nil || m.failed == nil {
@@ -174,12 +177,23 @@ func TestReset(t *testing.T) {
 	if status != RunFailed || reason != NotReset || exit == nil || *exit != 0 {
 		t.Fatalf("the run of a reset that didn't happen: %s %q %v", status, reason, exit)
 	}
+	runOf := func(job string) (string, string) {
+		t.Helper()
+		var status, reason string
+		if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT status, reason FROM job_runs WHERE job = $1`, job).Scan(&status, &reason)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return status, reason
+	}
 	// Once only: the mark gone, a check again does nothing
 	if failed, err := CheckReset(ctx, e.s, e.company, pc, &now, now.Add(2*ResetFor)); err != nil || failed {
 		t.Fatalf("again: %v %v", failed, err)
 	}
 
-	// A reset's run that ended failed (no exit code) keeps the mark: Windows may have restarted into the reset
+	// A reset's run that ended failed (no exit code) keeps the mark: Windows may have restarted into the reset; an
+	// hour after that end, the mark goes, the run kept as it ended
 	gone := job(reset, ResetItem)
 	if err := StartRun(ctx, e.s, e.company, pc, gone, now); err != nil {
 		t.Fatal(err)
@@ -196,5 +210,42 @@ func TestReset(t *testing.T) {
 	}
 	if m := read(); m.at == nil {
 		t.Fatalf("after an end told twice: %+v", m)
+	}
+	if failed, err := CheckReset(ctx, e.s, e.company, pc, &now, now.Add(ResetFor)); err != nil || !failed {
+		t.Fatalf("an hour after a failed run: %v %v", failed, err)
+	}
+	if st, why := runOf(gone); st != RunFailed || why != "the agent stopped while it ran" {
+		t.Fatalf("a failed run kept: %s %q", st, why)
+	}
+
+	// Still running an hour after its start (the agent tells it as the script starts): not reset, failed then
+	slow := job(reset, ResetItem)
+	if err := StartRun(ctx, e.s, e.company, pc, slow, now); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err := CheckReset(ctx, e.s, e.company, pc, &now, now.Add(ResetFor)); err != nil || !failed {
+		t.Fatalf("running an hour: %v %v", failed, err)
+	}
+	if st, why := runOf(slow); st != RunFailed || why != NotReset {
+		t.Fatalf("a run still running: %s %q", st, why)
+	}
+
+	// A second reset while one is marked takes its place: the first, done, didn't reset the computer
+	first2 := job(reset, ResetItem)
+	if err := StartRun(ctx, e.s, e.company, pc, first2, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := EndRun(ctx, e.s, e.company, pc, first2, RunEnd{Status: RunDone, ExitCode: code(0)}, now); err != nil {
+		t.Fatal(err)
+	}
+	second := job(reset, ResetItem)
+	if err := StartRun(ctx, e.s, e.company, pc, second, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if m := read(); m.job == nil || *m.job != second {
+		t.Fatalf("the second reset's mark: %+v", m)
+	}
+	if st, why := runOf(first2); st != RunFailed || why != NotResetAgain {
+		t.Fatalf("the first of two: %s %q", st, why)
 	}
 }
