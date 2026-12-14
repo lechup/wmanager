@@ -289,5 +289,9 @@
  "audit.cutpasses": "las entradas hasta la %d se cortaron de su inicio, más allá de la entrada %d vista aquí el %s, hace menos del período firmado de %d días",
  "audit.cutnewest": "se cortó hasta la entrada %d, la más reciente, que un corte nunca toma",
  "status.auditcut": "  registro de auditoría: entrada %s, %d nuevas desde la última vez que miró, el historial enlazado desde la entrada %d (su inicio se cortó)",
- "audit.nowcut": "El registro del servidor se cortó hasta la entrada %d; su entrada más reciente ahora, con el historial enlazado desde ahí: %s"
+ "audit.nowcut": "El registro del servidor se cortó hasta la entrada %d; su entrada más reciente ahora, con el historial enlazado desde ahí: %s",
+ "sign.together": "%d) %d borradores hechos juntos: %s, de %s, %s",
+ "sign.part": "Borrador %d de %d (%s, de %s):",
+ "sign.left": "%d de los %d borradores hechos juntos siguen esperando: fírmelos de nuevo con sign.",
+ "sign.goon": "¿Seguir con el siguiente borrador hecho junto (quedan %d)? Escriba sí:"
 }

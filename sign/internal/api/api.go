@@ -224,6 +224,7 @@ type Draft struct {
 	Body      []byte    `json:"body"`
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
+	Batch     string    `json:"batch"` // the drafts made together by one action of the panel; "" for one alone
 }
 
 // Drafts is the company's drafts waiting to be signed.

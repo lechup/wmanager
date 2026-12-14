@@ -875,6 +875,31 @@ func (s *Server) Draft(account, company, typ string, body any) string {
 	return id
 }
 
+// Typed is a draft's type and body, for DraftsTogether.
+type Typed struct {
+	Type string
+	Body any
+}
+
+// DraftsTogether keeps drafts made together by one action of the panel (a batch), in their order, and returns their
+// ids.
+func (s *Server) DraftsTogether(account, company string, ds ...Typed) []string {
+	s.t.Helper()
+	var in []statements.NewDraft
+	for _, d := range ds {
+		b, err := json.Marshal(d.Body)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		in = append(in, statements.NewDraft{Type: d.Type, Body: b})
+	}
+	ids, err := statements.SaveDrafts(context.Background(), s.Store, account, company, in)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return ids
+}
+
 // File keeps a file of the company, as the panel will, and returns its hash in hex.
 func (s *Server) File(account, company string, content []byte) string {
 	s.t.Helper()

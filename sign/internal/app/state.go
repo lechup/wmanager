@@ -970,18 +970,90 @@ func (a *App) signDraft(ctx context.Context, which string) error {
 		a.say("sign.nodrafts", show.Visible(h.Name))
 		return nil
 	}
-	for i, d := range ds {
-		a.say("sign.draft", i+1, show.Visible(d.Type), show.Visible(d.CreatedBy), d.CreatedAt.Local().Format("2006-01-02 15:04"))
+	// The drafts made together by one action of the panel (v1.3, 31b) are one choice, in their order
+	var choices [][]api.Draft
+	for _, d := range ds {
+		if last := len(choices) - 1; d.Batch != "" && last >= 0 && choices[last][0].Batch == d.Batch {
+			choices[last] = append(choices[last], d)
+			continue
+		}
+		choices = append(choices, []api.Draft{d})
 	}
-	n, err := a.choose(len(ds), "sign.which")
+	for i, x := range choices {
+		at := x[0].CreatedAt.Local().Format("2006-01-02 15:04")
+		if len(x) == 1 {
+			a.say("sign.draft", i+1, show.Visible(x[0].Type), show.Visible(x[0].CreatedBy), at)
+			continue
+		}
+		types := make([]string, len(x))
+		for j, d := range x {
+			types[j] = d.Type
+		}
+		a.say("sign.together", i+1, len(x), show.Visible(strings.Join(types, ", ")), show.Visible(x[0].CreatedBy), at)
+	}
+	n, err := a.choose(len(choices), "sign.which")
 	if err != nil {
 		return err
 	}
-	d, err := s.client.Draft(ctx, c.ID, ds[n].ID)
+	chosen := choices[n]
+	if len(chosen) == 1 {
+		return a.signChosen(ctx, s, c, h, ch, b, chosen[0])
+	}
+	// Together: each shown and signed as alone, one after the other, the security key opened at the first signature
+	// and kept (its PIN asked once, a touch for each). One cancelled or refused waits, and the administrator says
+	// whether to go on with the next: a draft that can't be signed doesn't hold back the others
+	a.kept = &keptKey{}
+	defer func() {
+		if a.kept.d != nil {
+			a.kept.d.Close()
+		}
+		a.kept = nil
+	}()
+	waiting := 0
+	var last error
+	for i, d := range chosen {
+		if i > 0 { // a state signed before it is the base now
+			if b, err = a.loadState(ctx, s, c, h, ch); err != nil {
+				a.say("sign.left", waiting+len(chosen)-i, len(chosen))
+				return err
+			}
+		}
+		a.say("sign.part", i+1, len(chosen), show.Visible(d.Type), show.Visible(d.CreatedBy))
+		before := a.signatures
+		err := a.signChosen(ctx, s, c, h, ch, b, d)
+		if err == nil && a.signatures > before {
+			continue
+		}
+		waiting++
+		if err != nil {
+			last = err
+			fmt.Fprintln(a.errOut(), err)
+		}
+		if i == len(chosen)-1 {
+			break
+		}
+		if ok, cerr := a.confirm("sign.goon", len(chosen)-i-1); cerr != nil || !ok {
+			a.say("sign.left", waiting+len(chosen)-i-1, len(chosen))
+			if cerr != nil {
+				return cerr
+			}
+			return last
+		}
+	}
+	if waiting > 0 {
+		a.say("sign.left", waiting, len(chosen))
+	}
+	return last
+}
+
+// signChosen signs a waiting draft, fetched whole.
+func (a *App) signChosen(ctx context.Context, s *session, c api.Company, h *home.Company, ch *verify.Chain, b *base,
+	chosen api.Draft) error {
+	d, err := s.client.Draft(ctx, c.ID, chosen.ID)
 	if err != nil {
 		return a.apiErr(s, err)
 	}
-	if d.ID != ds[n].ID || d.Type != ds[n].Type {
+	if d.ID != chosen.ID || d.Type != chosen.Type {
 		return a.fail("err.baddraft", "not the draft chosen")
 	}
 	switch d.Type {

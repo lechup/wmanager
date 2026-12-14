@@ -94,11 +94,22 @@ func (a *App) signAsAdmin(s *session, ch *verify.Chain, raw []byte) (verify.Sign
 			return verify.Signed{}, a.fail("err.badstate", err.Error())
 		}
 	}
-	d, pin, err := a.device()
-	if err != nil {
-		return verify.Signed{}, err
+	// Drafts signed together use the security key opened for the first of them, its PIN asked once
+	var d fido.Device
+	var pin string
+	if a.kept != nil && a.kept.d != nil {
+		d, pin = a.kept.d, a.kept.pin
+	} else {
+		var err error
+		if d, pin, err = a.device(); err != nil {
+			return verify.Signed{}, err
+		}
+		if a.kept != nil {
+			a.kept.d, a.kept.pin = d, pin
+		} else {
+			defer d.Close()
+		}
 	}
-	defer d.Close()
 	allowed := map[string]verify.PublicKey{}
 	for id, k := range ch.AdminKeys() {
 		allowed[id] = k.Key
@@ -107,5 +118,9 @@ func (a *App) signAsAdmin(s *session, ch *verify.Chain, raw []byte) (verify.Sign
 	if err != nil {
 		return verify.Signed{}, err
 	}
-	return a.signWith(d, pin, raw, allowed, mine)
+	signed, err := a.signWith(d, pin, raw, allowed, mine)
+	if err == nil {
+		a.signatures++
+	}
+	return signed, err
 }

@@ -289,5 +289,9 @@
  "audit.cutpasses": "le voci fino alla %d sono state tagliate all'inizio, oltre la voce %d vista qui il %s, meno del periodo firmato di %d giorni fa",
  "audit.cutnewest": "è stato tagliato fino alla voce %d, la più recente, che un taglio non prende mai",
  "status.auditcut": "  registro di audit: voce %s, %d nuove dall'ultima volta che hai guardato, la storia collegata dalla voce %d (il suo inizio è stato tagliato)",
- "audit.nowcut": "Il registro del server è stato tagliato fino alla voce %d; la sua voce più recente ora, con la storia collegata da lì: %s"
+ "audit.nowcut": "Il registro del server è stato tagliato fino alla voce %d; la sua voce più recente ora, con la storia collegata da lì: %s",
+ "sign.together": "%d) %d bozze fatte insieme: %s, di %s, %s",
+ "sign.part": "Bozza %d di %d (%s, di %s):",
+ "sign.left": "%d delle %d bozze fatte insieme attendono ancora: firmale di nuovo con sign.",
+ "sign.goon": "Passare alla bozza successiva fatta insieme (ne restano %d)? Digita sì:"
 }
