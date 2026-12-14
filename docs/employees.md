@@ -1,7 +1,8 @@
 # Employees' accounts
 
-What wmanager does with the employees' local Windows accounts (v1.3, requirement 31): made for an employee, adopted
-from before wmanager, watched each hour, and removed once they have left. The decisions and their reasons are in
+What wmanager does with the employees' local Windows accounts (v1.3, requirement 31): made for an employee,
+adopted from before wmanager, watched each hour, disabled with its profile copied when they leave, and removed
+after. The decisions and their reasons are in
 [v1.3](v1.3.md#31-an-employee-joining-and-leaving); this document shows how the parts work together. The code:
 the library's single jobs `library/once/employee-*.ps1`, `lib/Employees.ps1` (the payload), the inventory's
 `local_accounts` ([The inventory](agent.md#the-inventory)) and the alert of an account without a password
@@ -39,8 +40,8 @@ stateDiagram-v2
   the panel alerts 24 hours after the inventory first told it so.
 - **Their own password:** the payload's hourly run sees it (no longer expired, one set) and sets "password required"
   and "the password never expires" (decided 2026-12-13).
-- **Disabled:** `employee-leave` signs the employee out and disables the account at once, then copies the profile
-  when the company gave a share (coming in 31a). Only a disabled account can be removed (decided 2026-12-14).
+- **Disabled:** `employee-leave` disables the account at once and signs the employee out, then copies the profile
+  when the company gave a share. Only a disabled account can be removed (decided 2026-12-14).
   `employee-join` for the same employee enables it again: a password it had is kept, with a change asked at the
   next sign-in.
 
@@ -73,7 +74,9 @@ sequenceDiagram
 ```
 
 A value never becomes code: it reaches the script only as an environment variable, and the functions in
-`lib\Employees.ps1` check it again.
+`lib\Employees.ps1` check it again. A job's secrets (`employee-leave`'s share login) are named in the job and
+signed with it: the agent fetches them for that job only, checks each against the state's hash and masks them in the
+output.
 
 ## employee-join
 
@@ -152,13 +155,77 @@ The alert is of an enabled employee's local account with "password not required"
 with an empty password from "password required" once the length is above 0, and the hourly run sets it within the
 hour of the employee's own password. At most 20 a computer, then one alert saying how many more.
 
+## employee-leave
+
+```mermaid
+flowchart TD
+    A[Values: the share's path or none, the leave date;<br>the account with this employee's mark,<br>local, not the administrator account] --> B{Enabled?}
+    B -- yes --> C[Disabled at once]
+    B -- "no: a copy cut short" --> D[Said: disabled already]
+    C --> E[Its sessions signed out, told by its SID;<br>its other processes ended;<br>automatic sign-in as it off]
+    D --> E
+    E --> F{A share named?}
+    F -- no --> N[Done: the profile stays on the computer]
+    F -- yes --> G{A profile?}
+    G -- no --> N2[Done: nothing to copy]
+    G -- yes --> H[Waited for it to be unloaded,<br>2 minutes at most]
+    H -- "still in use" --> Y[Failed: not copied,<br>the job can run again]
+    H --> I[Read first, with the backup privilege: EFS files,<br>OneDrive's kept only in the cloud, offline,<br>sockets and WSL's links; junctions passed by]
+    I --> J{The job's secrets?}
+    J -- yes --> K[robocopy /B into share\account-date\computer,<br>in a logon session of its own:<br>the share's login on the network only]
+    J -- no --> K2[robocopy /B as the computer itself]
+    K --> M{Every file copied?<br>exit code below 8}
+    K2 --> M
+    M -- yes --> O[Done: the size, the files left out listed]
+    M -- no --> P[Failed: the files listed,<br>the next job goes on]
+```
+
+```mermaid
+sequenceDiagram
+    participant Job as employee-leave (SYSTEM)
+    participant Win as Windows
+    participant Share as The company's share
+    Job->>Win: Disable-LocalUser (by its SID)
+    Job->>Win: WTS: its sessions, by the SID of their token, signed out
+    Job->>Win: WTS: its other processes, in any session, ended
+    Job->>Win: Win32_UserProfile: unloaded?
+    Job->>Win: FindFirstFileEx over the profile (backup privilege): EFS, cloud-only, special, links
+    Job->>Win: LogonUser NEW_CREDENTIALS with LeaversShareUser and LeaversSharePassword
+    Win-->>Job: a token: SYSTEM here, the share's login on the network
+    Job->>Share: robocopy /B /XJ /XA:EO with that token, the aliases, Temp, OneDrive's program and the scan's left out
+    Share-->>Job: the copy, a file already there of the same size and time passed by
+    Note over Job,Share: the logon session, and the share's login, end with robocopy
+    Job->>Job: below exit code 8 complete, else the log read: the files it couldn't copy, in any language
+```
+
+The copy goes into `<share>\<account>-<leave date>\<computer>` (decided 2026-12-14): one folder for each leaver,
+one inside it for each of their computers, whatever day it runs, so the next job goes on with the same copy. Files
+encrypted by EFS aren't copied (a raw copy to a share came out empty, trial 30): they stay in the profile on the
+computer, listed in the job's output. OneDrive's files kept only in the cloud stay in the company's Microsoft 365:
+SYSTEM can't fetch them. Junctions and symbolic links are passed by (`/XJ`): a profile's old junctions would loop, and
+a link the employee made could lead out of the profile. The account's processes outside its sessions (a scheduled
+task of its own, `runas` from another's session) are ended too: they would keep the profile loaded, or change it
+during the copy. The share's login is robocopy's alone, on the network only, in a logon session of its own
+(`LogonUser` with `LOGON32_LOGON_NEW_CREDENTIALS`): nothing of it stays in SYSTEM's own session, which every service
+shares, two jobs don't meet, and it ends with robocopy, a job killed at its time limit too. The account and its
+profile stay; `employee-remove` takes them once the copy is done.
+
+Not tried yet:
+
+- **The share's login on the network:** CI copies to the runner's own share, and NTLM takes a call to the computer's
+  own share with the caller's token (a `NEW_CREDENTIALS` login isn't used on loopback, as `runas /netonly` isn't), so
+  there `robocopy` reaches the share as SYSTEM. The full VM test (stage 8) copies to another machine's share.
+- **OneDrive's folders and `/XJ`** (trial 30 had no Microsoft account): whether `/XJ` passes by OneDrive's folders
+  themselves, whose reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't
+  copied either; they are in the company's Microsoft 365 as the others.
+
 ## employee-remove
 
 ```mermaid
 flowchart TD
     A[The account with this employee's mark,<br>local, not the administrator account] --> B{Disabled?}
     B -- "no: enabled" --> X[Refused: employee-leave first]
-    B -- yes --> C[Its sessions signed out, told by its SID;<br>automatic sign-in as it off]
+    B -- yes --> C[Its sessions signed out, told by its SID;<br>its other processes ended;<br>automatic sign-in as it off]
     C --> D{A profile?}
     D -- yes --> E[Waited for it to be unloaded,<br>2 minutes at most]
     E -- "still in use" --> Y[Failed: the account stays,<br>the job can run again]

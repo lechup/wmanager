@@ -232,8 +232,9 @@ computer, a diagnostics bundle...), which the panel then starts without a signat
 ([Actions approved in advance](agent.md#actions-approved-in-advance)). `library/once/` holds single jobs' scripts,
 never a group's (the panel doesn't add one to a group): `bitlocker-new-key` (v1.2, 27b), which the panel prepares
 after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), and `employee-join`,
-`employee-adopt` and `employee-remove` (v1.3, 31), an employee's local account made, one from before wmanager made
-theirs, and one removed after they left: jobs with values ([Single jobs](architecture.md#single-jobs),
+`employee-adopt`, `employee-leave` and `employee-remove` (v1.3, 31), an employee's local account made, one from
+before wmanager made theirs, one disabled with its profile copied to the company's share when they leave, and one
+removed after: jobs with values ([Single jobs](architecture.md#single-jobs),
 [Employees' accounts](employees.md)).
 
 - **Alerts:** a check job that finds a problem ends with exit code 1, which wmanager logs as an error with
