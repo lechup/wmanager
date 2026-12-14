@@ -49,6 +49,9 @@ var (
 	ErrJobLevel = errors.New("statements: a job with values for a computer whose agent is too old to take it")
 	// ErrNotItem is a job naming a library item whose script isn't the item's text
 	ErrNotItem = errors.New("statements: the job's script isn't the library item it names")
+	// ErrEmployeeLeft is employee-join or employee-adopt for an employee of the list who left (v1.3, 31b): their
+	// account would be made or marked again after their leave
+	ErrEmployeeLeft = errors.New("statements: a job making or adopting an account of an employee who left")
 )
 
 // member checks that the account is in the company, and an administrator when admin is set.
@@ -78,11 +81,13 @@ type Draft struct {
 }
 
 // NewDraft is a draft to keep: its type and body, and its key (Once; "" for none): one draft of a key waits at a
-// time (v1.3, 31b: a leave's on a computer, so a second click drafts nothing more).
+// time (v1.3, 31b: a leave's on a computer, so a second click drafts nothing more). A state drafted from the next
+// state (NextDraft) is sent as SendNext sends it.
 type NewDraft struct {
 	Type string
 	Body []byte
 	Once string
+	sent map[string]any // the next state sent: its audit entry's details
 }
 
 // ErrDrafted is a draft whose key another waiting draft has.
@@ -104,9 +109,10 @@ func SaveDrafts(ctx context.Context, s *store.Store, accountID, companyID string
 }
 
 // SaveDraftsWith keeps drafts as SaveDrafts does, with what else changes with them (with: run first, in the same
-// transaction, the server's own then, which checks who asks itself): all of it is done, or none.
+// transaction, the server's own then, once the administrator is checked; the drafts it gives go first): all of it is
+// done, or none.
 func SaveDraftsWith(ctx context.Context, s *store.Store, accountID, companyID string, ds []NewDraft,
-	with func(context.Context, pgx.Tx) error) ([]string, error) {
+	with func(context.Context, pgx.Tx) ([]NewDraft, error)) ([]string, error) {
 	if len(ds) == 0 && with == nil { // none, only with what else changes
 		return nil, ErrBadDraft
 	}
@@ -130,9 +136,11 @@ func SaveDraftsWith(ctx context.Context, s *store.Store, accountID, companyID st
 			if err := member(ctx, tx, accountID, companyID, true); err != nil {
 				return err
 			}
-			if err := with(ctx, tx); err != nil {
+			first, err := with(ctx, tx)
+			if err != nil {
 				return err
 			}
+			return saveDrafts(ctx, tx, accountID, companyID, append(first, ds...), &ids)
 		}
 		return saveDrafts(ctx, tx, accountID, companyID, ds, &ids)
 	})
@@ -182,10 +190,16 @@ func saveDrafts(ctx context.Context, tx pgx.Tx, accountID, companyID string, ds 
 	}
 	for i, d := range ds {
 		var id string
-		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, batch, place, once_key)
-		                            VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')) RETURNING id`,
-			companyID, d.Type, d.Body, accountID, batch, i, d.Once).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, batch, place, once_key, from_next)
+		                            VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8) RETURNING id`,
+			companyID, d.Type, d.Body, accountID, batch, i, d.Once, d.sent != nil).Scan(&id); err != nil {
 			return err
+		}
+		if d.sent != nil { // as SendNext: the server's own transaction (NextDraft is in one)
+			d.sent["draft"] = id
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.sent", d.sent); err != nil {
+				return err
+			}
 		}
 		*ids = append(*ids, id)
 	}

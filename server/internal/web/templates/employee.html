@@ -24,6 +24,30 @@
 {{if .Held}}<ul>{{range .Held}}<li><a href="/c/{{$id}}/record?id={{.RecordID}}">{{if .ComputerName}}{{.ComputerName}}{{else}}{{.Serial}}{{end}}</a>{{if .Model}} ({{.Model}}){{end}}: {{time .Since}} – {{if .Until}}{{timep .Until}}{{else}}{{t "records.now"}}{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.heldnone"}}</p>{{end}}
 <h2>{{t "employees.accounts"}}</h2>
 {{if .Accounts}}<ul>{{range .Accounts}}<li><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a>: <code>{{.Name}}</code>{{if not .Enabled}} <span class="muted">({{t "employees.account.disabled"}})</span>{{end}}{{if and .Enabled .NoPassword}} <span class="error">{{t "employees.account.nopassword" (time .Since)}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">{{t "employees.accountsnone"}}</p>{{end}}
+{{with .Give}}<h2 id="give">{{t "give.title"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}{{if .Why}} ({{.Why}}){{end}}</p>{{end}}
+{{if gt .Drafted 0}}<p class="ok" role="status">{{t "give.drafted" .Drafted}} <code>wmanager-sign sign {{$.Data.Company.Name}}</code></p>{{end}}
+{{if .Waiting}}<p class="muted">{{t "give.waiting"}} {{range $i, $n := .Waiting}}{{if $i}}, {{end}}{{$n}}{{end}}</p>{{end}}
+{{if .NoState}}<p class="muted">{{t "give.nostate"}}</p>{{else if .NoAccount}}<p class="muted">{{t "give.noaccounthelp"}}</p>{{else}}
+<form method="get" action="/c/{{$id}}/employee/{{$e.ID}}#give" class="row"><label>{{t "company.computer"}} <select name="give">{{range .Computers}}<option value="{{.ID}}"{{if and $.Data.Give.Chosen (eq .ID $.Data.Give.Chosen.ID)}} selected{{end}}>{{.Name}}{{if .Holder}} ({{t "give.heldby" .Holder}}){{end}}{{if .Has}} · {{t "give.has"}}{{end}}</option>{{end}}</select></label> <button>{{t "give.choose"}}</button></form>
+{{with .Chosen}}<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/give" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="computer" value="{{.ID}}">
+<p><strong>{{.Name}}</strong>{{if .Holder}} · {{t "give.heldby" .Holder}}{{end}}</p>
+<fieldset><legend>{{t "give.groups"}}</legend>{{range $.Data.Give.Groups}}<label><input type="checkbox" name="groups" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if .Default}} disabled{{end}}> {{.Name}}{{if .Default}} <span class="muted">({{t "give.default"}})</span>{{end}}</label> {{else}}<span class="muted">{{t "give.nogroups"}}</span>{{end}}</fieldset>
+<p class="muted">{{t "give.groupshelp"}}</p>
+<label><input type="checkbox" name="holder"{{if $.Data.Give.Holder}} checked{{end}}> {{t "give.holder"}}</label>
+{{if and .Holder (ne .HolderID $e.ID)}}<p class="muted">{{t "give.holderhelp" .Holder}}</p>{{end}}
+<p class="muted">{{t "give.help" $e.Account}}</p>
+<p><button>{{t "give.prepare"}}</button></p></form>{{end}}{{end}}{{end}}
+{{with .Adopt}}<h2 id="adopt">{{t "adopt.title"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}{{if .Why}} ({{.Why}}){{end}}</p>{{end}}
+{{if gt .Drafted 0}}<p class="ok" role="status">{{t "adopt.drafted" .Drafted}} <code>wmanager-sign sign {{$.Data.Company.Name}}</code></p>{{end}}
+{{if .Rows}}<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/adopt"><input type="hidden" name="csrf" value="{{$.CSRF}}"><table>
+<thead><tr><th></th><th>{{t "company.computer"}}</th><th>{{t "employees.account"}}</th><th>{{t "leave.status"}}</th></tr></thead>
+<tbody>{{range .Rows}}<tr><td>{{if not .Drafted}}<input type="checkbox" name="account" value="{{.Value}}" aria-label="{{.ComputerName}} {{.Name}}"{{if .Checked}} checked{{end}}>{{end}}</td><td><a href="/c/{{$id}}/computer/{{.ComputerID}}">{{.ComputerName}}</a></td><td><code>{{.Name}}</code></td>
+<td>{{if .Drafted}}{{t "leave.rowdrafted"}}{{else if not .Enabled}}<span class="muted">{{t "employees.account.disabled"}}</span>{{else if .NoPassword}}<span class="error">{{t "adopt.nopassword"}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table>
+<p class="muted">{{t "adopt.help"}}</p>
+<p><button>{{t "adopt.prepare"}}</button></p></form>{{else}}<p class="muted">{{t "adopt.none"}}</p>{{end}}{{end}}
 {{with .Leave}}<h2 id="leave">{{t "leave.title"}}</h2>
 {{if .Error}}<p class="error" role="alert">{{t .Error}}{{if .Why}} ({{.Why}}){{end}}</p>{{end}}
 {{if gt .Drafted 0}}<p class="ok" role="status">{{t "leave.drafted" .Drafted}} <code>wmanager-sign sign {{$.Data.Company.Name}}</code></p>{{else if eq .Drafted 0}}<p class="ok" role="status">{{t "leave.marked"}}</p>{{end}}

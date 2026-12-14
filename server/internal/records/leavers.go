@@ -26,6 +26,23 @@ const LeaveItem = "employee-leave"
 // account follow.
 func LeaveKeyPrefix(employee string) string { return LeaveItem + ":" + employee + ":" }
 
+// dropJoins deletes the employee's waiting drafts of employee-join and employee-adopt (their keys), as they leave or
+// are removed: signed after, they would make or mark an account of theirs again (the server refuses them then too).
+// A state drafted with a join stays: the computer's groups. Such jobs signed already whose runs no computer took yet
+// end refused, never handed out (one a computer fetched already may still run: the leave's job then disables it, as
+// its run is the newer).
+func dropJoins(ctx context.Context, tx pgx.Tx, companyID, id string, now time.Time) error {
+	emp := strings.ReplaceAll(id, "-", "")
+	if _, err := tx.Exec(ctx, `DELETE FROM drafts WHERE company_id = $1 AND (starts_with(once_key, $2) OR starts_with(once_key, $3))`,
+		companyID, "employee-join:"+emp+":", "employee-adopt:"+emp+":"); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'refused', reason = 'the employee left', ended_at = $3
+	                        WHERE company_id = $1 AND employee = $2 AND item IN ('employee-join', 'employee-adopt') AND status = 'waiting'`,
+		companyID, emp, now)
+	return err
+}
+
 // leaveStarted is an employee's leave whose jobs are drafted or ran (their run kept, or their draft waiting).
 func leaveStarted(ctx context.Context, tx pgx.Tx, companyID, id string) (bool, error) {
 	emp := strings.ReplaceAll(id, "-", "")
@@ -121,6 +138,9 @@ func MarkLeft(ctx context.Context, tx pgx.Tx, accountID, companyID, id string, d
 		return bad("left")
 	}
 	if _, err := tx.Exec(ctx, `UPDATE employees SET left_on = $3 WHERE company_id = $1 AND id = $2`, companyID, id, date); err != nil {
+		return err
+	}
+	if err := dropJoins(ctx, tx, companyID, id, now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE records SET employee_id = NULL, set_at = $3, set_by = nullif($4, '')::uuid

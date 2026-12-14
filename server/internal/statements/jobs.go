@@ -119,6 +119,19 @@ func SubmitJob(ctx context.Context, s *store.Store, accountID, companyID string,
 			if old > 0 {
 				return "", nil, ErrJobLevel
 			}
+			// Never an account made or adopted for an employee of the list who left (their drafts go with the leave)
+			if j.Item == "employee-join" || j.Item == "employee-adopt" {
+				// (the employee locked: a leave meanwhile waits, then ends this job's runs not handed out yet)
+				var left bool
+				err := tx.QueryRow(ctx, `SELECT left_on IS NOT NULL FROM employees WHERE company_id = $1
+				                         AND replace(id::text, '-', '') = $2 FOR SHARE`, companyID, j.Values["employee"]).Scan(&left)
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return "", nil, err
+				}
+				if left {
+					return "", nil, ErrEmployeeLeft
+				}
+			}
 		}
 		// Its runs, one for each of its computers: handed to them at their polls
 		if err := addRuns(ctx, tx, companyID, j); err != nil {

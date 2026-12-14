@@ -300,3 +300,101 @@ func newPersonKey(t *testing.T) verify.Key {
 	}
 	return k.ListKey()
 }
+
+// The next state drafted with an action's others (v1.3, 31b-2): made from the newest state, nil when the action
+// changes nothing; refused while the next state differs from the newest (edited back to it, drafted) or a state draft
+// waits, unless the next state is sent with the change already; the next state saved as drafted.
+func TestNextDraft(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	def := Defaults{Release: strings.Repeat("99", 32), Version: "v9.0.0"}
+	draft := func(edit func(*verify.StateDraft) error) (*NewDraft, error) {
+		t.Helper()
+		var out *NewDraft
+		err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			var err error
+			out, err = NextDraft(ctx, tx, e.admin, e.company, def, edit)
+			return err
+		})
+		return out, err
+	}
+	office := func(d *verify.StateDraft) error {
+		if !slices.Contains(d.Default, "office") {
+			d.Default = append(d.Default, "office")
+		}
+		return nil
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNoState) {
+		t.Fatalf("no state: %v", err)
+	}
+	signed := e.state(e.key, 1, server, nil, nil)
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, signed, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := draft(func(*verify.StateDraft) error { return nil }); d != nil || err != nil {
+		t.Fatalf("nothing changed: %+v %v", d, err)
+	}
+	n, err := NextState(ctx, e.s, e.admin, e.company, def)
+	if err != nil || n.Revision != 0 {
+		t.Fatalf("the next state kept for nothing: %+v %v", n, err)
+	}
+	// Edited: refused; edited back: drafted
+	before := slices.Clone(n.Draft.Default)
+	if n, err = EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error { d.Default = []string{"x"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
+		t.Fatalf("the next state edited: %v", err)
+	}
+	if n, err = EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error { d.Default = before; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	d, err := draft(office)
+	if err != nil || d == nil || d.Type != verify.TypeState || d.sent == nil {
+		t.Fatalf("edited back: %+v %v", d, err)
+	}
+	n, err = NextState(ctx, e.s, e.admin, e.company, def)
+	if err != nil || !slices.Contains(n.Draft.Default, "office") || n.Revision != 3 || n.Base != (verify.Position{Admins: 1, Serial: 1}) {
+		t.Fatalf("the next state as drafted: %+v %v", n, err)
+	}
+	// A state draft waiting: refused, the next state as it is aside
+	if _, err := EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, func(d *verify.StateDraft) error { d.Default = before; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	id, err := SaveDraft(ctx, e.s, e.admin, e.company, verify.TypeState, []byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
+		t.Fatalf("a state draft waiting: %v", err)
+	}
+	// The next state with the change, not sent: refused; sent: nothing more to draft; another state draft waiting
+	// without it: refused
+	if n, err = NextState(ctx, e.s, e.admin, e.company, def); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = EditNext(ctx, e.s, e.admin, e.company, n.Seen, def, office); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM drafts WHERE id = $1`, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
+		t.Fatalf("the change in a next state not sent: %v", err)
+	}
+	if _, err := SendNext(ctx, e.s, e.admin, e.company, n.Seen, def); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := draft(office); d != nil || err != nil {
+		t.Fatalf("the change in the next state sent: %+v %v", d, err)
+	}
+	if _, err := SaveDraft(ctx, e.s, e.admin, e.company, verify.TypeState, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft(office); !errors.Is(err, ErrNextEdited) {
+		t.Fatalf("another state draft waiting without the change: %v", err)
+	}
+}

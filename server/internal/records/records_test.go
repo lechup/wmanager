@@ -623,3 +623,70 @@ func TestMarkLeft(t *testing.T) {
 		t.Fatalf("the same date: %v", err)
 	}
 }
+
+// An employee's waiting drafts of employee-join and employee-adopt go as they leave (marked, or their date saved) or
+// are removed, and their such jobs' runs not handed out end refused (v1.3, 31b-2); another employee's stay.
+func TestDropJoins(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	ids := map[string]string{}
+	for _, n := range []string{"Jan", "Ewa", "Ola", "Kai"} {
+		id, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: n, Joined: day("2026-01-05")}, nil, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = id
+	}
+	hex := func(n string) string { return strings.ReplaceAll(ids[n], "-", "") }
+	sql := func(q string, args ...any) {
+		t.Helper()
+		if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, q, args...)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting := func(n string) (drafts, runs int) {
+		t.Helper()
+		if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM drafts WHERE company_id = $1 AND once_key LIKE '%:' || $2 || ':%'),
+			                                (SELECT count(*) FROM job_runs WHERE company_id = $1 AND employee = $2 AND status = 'waiting')`,
+				f.acme, hex(n)).Scan(&drafts, &runs)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	for i, n := range []string{"Jan", "Ewa", "Ola", "Kai"} {
+		for j, item := range []string{"employee-join", "employee-adopt"} {
+			sql(`INSERT INTO drafts (company_id, type, body, created_by, once_key) VALUES ($1, 'job', '{}', $2, $3)`,
+				f.acme, f.admin, item+":"+hex(n)+":"+f.pc1+":x")
+			sql(`INSERT INTO job_runs (company_id, job, computer_id, expires, script, item, employee)
+			     VALUES ($1, $2, $3, now() + interval '1 hour', decode(repeat('00', 32), 'hex'), $4, $5)`,
+				f.acme, strings.Repeat(string(rune('a'+i*2+j)), 32), f.pc1, item, hex(n))
+		}
+	}
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return records.MarkLeft(ctx, tx, f.admin, f.acme, ids["Jan"], *day("2026-12-14"), now)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e, _, _ := records.EmployeeOf(ctx, f.s, f.admin, f.acme, ids["Ewa"])
+	e.Left = day("2026-12-13")
+	if _, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, e, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := records.RemoveEmployee(ctx, f.s, f.admin, f.acme, ids["Ola"]); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"Jan", "Ewa", "Ola"} {
+		if d, r := waiting(n); d != 0 || r != 0 {
+			t.Errorf("%s's joins after their leave: %d drafts, %d runs", n, d, r)
+		}
+	}
+	if d, r := waiting("Kai"); d != 2 || r != 2 {
+		t.Errorf("another employee's: %d drafts, %d runs", d, r)
+	}
+}

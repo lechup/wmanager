@@ -13,7 +13,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/records"
@@ -147,7 +146,9 @@ func (s *Server) leaveEmployee(w http.ResponseWriter, r *http.Request, ses auth.
 		s.internal(w, r, err)
 		return
 	}
-	fail := func(key, why string) { s.showEmployeeWith(w, r, ses, nil, nil, &LeaveInfo{Error: key, Why: why}) }
+	fail := func(key, why string) {
+		s.showEmployeeWith(w, r, ses, nil, nil, &LeaveInfo{Error: key, Why: why}, nil, nil)
+	}
 	accts, err := records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
 	if err != nil {
 		s.internal(w, r, err)
@@ -189,8 +190,8 @@ func (s *Server) leaveEmployee(w http.ResponseWriter, r *http.Request, ses auth.
 		}
 	}
 	now := s.Auth.Now()
-	_, err = statements.SaveDraftsWith(r.Context(), s.Store, ses.AccountID, c.ID, drafts, func(ctx context.Context, tx pgx.Tx) error {
-		return records.MarkLeft(ctx, tx, ses.AccountID, c.ID, e.ID, *when, now)
+	_, err = statements.SaveDraftsWith(r.Context(), s.Store, ses.AccountID, c.ID, drafts, func(ctx context.Context, tx pgx.Tx) ([]statements.NewDraft, error) {
+		return nil, records.MarkLeft(ctx, tx, ses.AccountID, c.ID, e.ID, *when, now)
 	})
 	var bad *records.BadError
 	switch {
@@ -217,38 +218,12 @@ type leaveError struct{ key, why string }
 
 func (e leaveError) Error() string { return e.key + ": " + e.why }
 
-// leaveItemRules are employee-leave's item and its rules, its life as a job's (a day when it names none).
-func leaveItemRules() (library.Item, time.Duration, error) {
-	it, ok := library.Find(leaveItem)
-	if !ok {
-		return it, 0, errors.New("web: the library has no " + leaveItem)
-	}
-	rules, err := verify.ParseJobRules(it.Text)
-	if err != nil {
-		return it, 0, err
-	}
-	life := rules.Life
-	if life <= 0 || life > 24*time.Hour {
-		life = 24 * time.Hour
-	}
-	return it, life, nil
-}
-
-// checkLeaveValues checks a leave's values as wmanager-sign and the computers check them ("" when they pass).
-func checkLeaveValues(it library.Item, life time.Duration, values map[string]string, now time.Time) string {
-	err := verify.CheckJobScript(&verify.Job{Item: it.Name, Values: values, RunAs: "system", SignedAt: now, Expires: now.Add(life)}, it.Text)
-	if err == nil {
-		return ""
-	}
-	return strings.TrimPrefix(err.Error(), verify.ErrStatement.Error()+": ")
-}
-
 // leaveDrafts are employee-leave's jobs for the pending computers and accounts, one each (an account's name may
 // differ between them), each with its key, checked against the item's rules, for agents that take values. The share
 // is the company's now, as the page shows it and the state's login is for it.
 func (s *Server) leaveDrafts(r *http.Request, ses auth.Session, c accounts.Company, e records.Employee, when time.Time,
 	info *LeaveInfo, st *verify.State, pending []LeaveRow) ([]statements.NewDraft, error) {
-	it, life, err := leaveItemRules()
+	it, life, err := itemRules(leaveItem)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +252,7 @@ func (s *Server) leaveDrafts(r *http.Request, ses auth.Session, c accounts.Compa
 			secrets = []string{leaversShareUser, leaversSharePass}
 		}
 		values := map[string]string{"employee": emp, "account": row.Name, "share": share, "leave_date": when.Format("2006-01-02")}
-		if why := checkLeaveValues(it, life, values, now); why != "" {
+		if why := checkItemValues(it, life, values, now); why != "" {
 			return nil, leaveError{"jobs.badvalues", row.ComputerName + ": " + why}
 		}
 		body, err := json.Marshal(map[string]any{"computers": []string{row.ComputerID}, "groups": []string{},
@@ -302,13 +277,13 @@ func (s *Server) saveLeaversShare(w http.ResponseWriter, r *http.Request, ses au
 		return
 	}
 	share := strings.TrimSpace(r.PostFormValue("share"))
-	it, life, err := leaveItemRules()
+	it, life, err := itemRules(leaveItem)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
 	now := s.Auth.Now()
-	if len(share) > records.MaxLeaversShare || checkLeaveValues(it, life, map[string]string{"employee": strings.Repeat("0", 32),
+	if len(share) > records.MaxLeaversShare || checkItemValues(it, life, map[string]string{"employee": strings.Repeat("0", 32),
 		"account": "a", "share": share, "leave_date": now.UTC().Format("2006-01-02")}, now) != "" {
 		s.showEmployeesWith(w, r, ses, nil, "leave.badshare")
 		return

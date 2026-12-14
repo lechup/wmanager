@@ -101,6 +101,55 @@ enable an account whose empty password is "required" once the length is above 0,
 "password not required", the length alone keeping its new password from staying empty, and the hourly run sets
 "required" once the employee has their own.
 
+### Giving a computer, from the panel
+
+v1.3, requirement 31b. An administrator gives an employee a computer from the employee's page, in the "Give a
+computer" part. It is offered to an employee who hasn't left, once their Windows account's name is one
+`employee-join` takes. Decided 2026-12-14:
+
+- **Choose the computer** of the newest state. The list says who holds each one by its record, and where the
+  employee has an account already. The page then shows the state's groups, the computer's own checked.
+- **The groups checked are the computer's groups as they will be.** The default groups, which every computer has,
+  show checked and can't be changed here. When the groups differ from the computer's in the next state, the panel
+  drafts the next state with them. It is made from the newest state as signed, with none of the editor's defaults
+  (a maintenance the administrator didn't see). It goes first in the batch, and is sent from the next state, as the
+  editor's "send" does. It is refused while the next state has changes of its own not signed yet (edited, or sent
+  and waiting): those are sent or undone first, so nothing unseen goes with the handover. The one exception: a next
+  state sent and waiting that gives the computer these groups already (every waiting state draft does), as it will
+  once signed; then no state is drafted. The form checks the groups as the next state has them. One company's state
+  drafts are made one at a time (its row locked first, as a state's keeping does).
+- **"The employee holds the equipment"** names them as the holder in the computer's record (a record made when it
+  has none). The box is checked when the computer is free, unchecked when another employee holds it. Several
+  employees' accounts may be on one computer, but the record has one holder: the administrator chooses each time.
+- **`employee-join`** is drafted for the computer with the employee's id, account, full name and a minimum password
+  length of 12. It lives 2 hours, so it is signed at the handover. One such draft waits at a time for an employee and
+  a computer (its key, as a leave's).
+- **An employee who leaves, or is removed,** takes their waiting `employee-join` and `employee-adopt` drafts with
+  them; a state drafted with a join stays, as the computer's groups. Such jobs signed already whose runs no computer
+  took yet end refused ("the employee left"); one a computer fetched already may still run, and the leave's job
+  disables its account again. The server also refuses either job signed for an employee of the list who left (the
+  employee locked, so a leave meanwhile waits for the signature and then ends its runs).
+
+The drafts, the next state and the record change in one transaction: all of it, or none.
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant Panel
+    participant Server
+    participant Sign as wmanager-sign
+    participant Agent as wmanager-agent
+    Admin->>Panel: the employee's page: Give a computer, the computer chosen
+    Panel->>Server: the newest state's groups, the computer's record
+    Admin->>Panel: the groups, the holder's box
+    Panel->>Panel: employee-join's values checked, the agent new enough
+    Panel->>Server: in one transaction: the record's holder, the next state with the groups (when changed), employee-join
+    Admin->>Sign: sign Acme at the handover: the state, then the job
+    Sign->>Server: the signed state and job
+    Agent->>Server: poll: the state (its groups), the job
+    Agent->>Agent: the account made, the groups' scripts run
+```
+
 ## employee-adopt
 
 For the staff from before v1.3: the employee's mark on an account they already have, so that leaving works on it.
@@ -127,6 +176,38 @@ The password is told without a sign-in (which would log a failed one and count a
 above 0, Windows refuses "password required" only to an empty password. The checks, the length and the password
 come first, the mark and the demotion last, so a job that fails on the way leaves no account marked whose empty
 password the hourly run would take for the employee's own.
+
+### Adopting an account, from the panel
+
+v1.3, requirement 31b. The employee's page lists, in "Adopt an account", the local accounts the computers'
+inventories report that `employee-adopt` may take:
+
+- local ones, not one Windows makes;
+- not marked as anyone's;
+- not the state's administrator account;
+- on a computer of the newest state.
+
+Those named as the employee's account (case aside) come first and are checked. The administrator checks the
+employee's, and the panel drafts `employee-adopt` for each account checked, together, with a minimum password length
+of 12. The job checks the rest itself. The records stay as they are, decided 2026-12-14: they come from the hardware
+list. One draft waits at a time for an employee, a computer and an account.
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant Panel
+    participant Server
+    participant Sign as wmanager-sign
+    participant Agent as wmanager-agent (each computer)
+    Admin->>Panel: the employee's page: Adopt an account
+    Panel->>Server: the inventories' local accounts, the drafts waiting
+    Admin->>Panel: the accounts checked
+    Panel->>Server: employee-adopt for each, together
+    Admin->>Sign: sign Acme: the batch
+    Agent->>Server: poll: the job
+    Agent->>Agent: the mark on the account, a standard user
+    Agent->>Server: the inventory: the account now the employee's
+```
 
 ## The hourly run
 
