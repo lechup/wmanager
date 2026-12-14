@@ -273,6 +273,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/employee/{employee}", s.full(s.saveEmployee))
 	mux.HandleFunc("POST /c/{company}/employee/{employee}/remove", s.full(s.removeEmployee))
 	mux.HandleFunc("POST /c/{company}/employee/{employee}/leave", s.full(s.leaveEmployee))
+	mux.HandleFunc("POST /c/{company}/employee/{employee}/give", s.full(s.giveComputer))
+	mux.HandleFunc("POST /c/{company}/employee/{employee}/adopt", s.full(s.adoptAccounts))
 	mux.HandleFunc("POST /c/{company}/employees/leavers-share", s.full(s.saveLeaversShare))
 	mux.HandleFunc("GET /c/{company}/sites", s.full(s.sitesPage))
 	mux.HandleFunc("POST /c/{company}/sites", s.full(s.saveSite))

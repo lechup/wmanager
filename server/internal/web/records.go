@@ -70,8 +70,11 @@ type EmployeePage struct {
 	Held     []records.Holding
 	// Accounts are the employee's Windows accounts on the computers, by their inventories (v1.3, requirement 31)
 	Accounts []records.Account
-	// Leave is how their leave stands (v1.3, 31b)
+	// Leave is how their leave stands; Give and Adopt give them a computer and adopt an account of theirs (v1.3, 31b;
+	// nil for one who left)
 	Leave *LeaveInfo
+	Give  *GiveInfo
+	Adopt *AdoptInfo
 	Error string
 	Field string
 	Saved bool
@@ -437,12 +440,13 @@ func (s *Server) employeePage(w http.ResponseWriter, r *http.Request, ses auth.S
 
 // showEmployee shows an employee's form: typed (after an error) or the kept one ({id} "new" for a new one).
 func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.Session, typed *records.Employee, fault error) {
-	s.showEmployeeWith(w, r, ses, typed, fault, nil)
+	s.showEmployeeWith(w, r, ses, typed, fault, nil, nil, nil)
 }
 
-// showEmployeeWith shows an employee's form, with their leave's error (leaveFault, or nil).
+// showEmployeeWith shows an employee's form, with the error of their leave, of a computer given or an account
+// adopted (each nil for none).
 func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses auth.Session, typed *records.Employee, fault error,
-	leaveFault *LeaveInfo) {
+	leaveFault *LeaveInfo, giveFault *GiveInfo, adoptFault *AdoptInfo) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
@@ -475,6 +479,20 @@ func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses au
 		if leaveFault != nil {
 			p.Leave.Error, p.Leave.Why = leaveFault.Error, leaveFault.Why
 		}
+		if p.Give, p.Adopt, err = s.joinOf(r, ses, c, p.Employee, p.Accounts); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		switch { // one who left has neither part: the page's own error
+		case giveFault != nil && p.Give != nil:
+			p.Give.Error, p.Give.Why = giveFault.Error, giveFault.Why
+		case adoptFault != nil && p.Adopt != nil:
+			p.Adopt.Error, p.Adopt.Why = adoptFault.Error, adoptFault.Why
+		case giveFault != nil:
+			p.Error = giveFault.Error
+		case adoptFault != nil:
+			p.Error = adoptFault.Error
+		}
 	}
 	if p.Sites, err = records.Sites(r.Context(), s.Store, ses.AccountID, c.ID); err != nil {
 		s.internal(w, r, err)
@@ -485,7 +503,7 @@ func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses au
 		return
 	}
 	status := http.StatusOK
-	if fault != nil || leaveFault != nil {
+	if fault != nil || leaveFault != nil || giveFault != nil || adoptFault != nil {
 		status = http.StatusBadRequest
 	}
 	if fault != nil {
