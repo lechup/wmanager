@@ -197,12 +197,21 @@ drive that is there and reachable as it is and maps any other, remembered like a
   these shares only.
 
 **Each person's own folder:** `{user}` in a share's path (after the server, in any case) is the name of the account
-signing in (`%USERNAME%`), so one line, `@{ Drive = 'H:'; Share = '\\nas\home\{user}' }`, gives every employee a
-drive of their own (`\\nas\home\jkowalski` for `jkowalski`). Only with each person's own login: with the shared one
-the script refuses such a line (the log says why, the job ends with an error) and maps none of the drives, as that
-login would open every person's folder to everyone. A name that can't be a folder (`..`, `\`, `:` and the like) is
-refused too, and so is another name in braces. Windows takes one login per server: shares of one server with two
-logins fail with error 1219, so give a person's drives of one server the same login.
+signing in, so one line, `@{ Drive = 'H:'; Share = '\\nas\home\{user}' }`, gives every employee a drive of their
+own (`\\nas\home\jkowalski` for `jkowalski`). The name is the one Windows has for the account (from its sign-in,
+not `%USERNAME%`, which the person can change): a local account's (wmanager's employees' too), a domain account's
+(its `sAMAccountName`); for an account of Entra ID or Microsoft, the one Windows made at its first sign-in
+(`JanKowalski` for `AzureAD\JanKowalski`; for a Microsoft account, the start of its address), not the address: name
+the folders so, or use the NAS's own per-person share (Synology's `home`) without `{user}`.
+
+Only with each person's own login: with the shared one the script refuses such a line (its log says why, the script
+ends with exit code 1) and maps none of the drives, as that login would open every person's folder to everyone. That
+sees this copy's secrets only: a copy of another group that maps a share of the same server with the shared login,
+run first, gives Windows that login for the server (see below), so don't use one there. A name that can't be a folder
+(a period or a space at either end, `\`, `:` and the like) is refused too, and so is another name in braces
+(`{username}`, taken as mistyped); braces that name nothing (`backup{2024}`) are a folder's own. Windows takes one
+login per server: shares of one server with two logins fail with error 1219, so give a person's drives of one server
+the same login.
 
 What the VM tests showed, for a script of your own: `WNetAddConnection2` (behind Explorer's "Map network drive")
 without a login logs on anonymously instead of taking the remembered one, which `net use` does; what the "Remember"

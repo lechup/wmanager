@@ -13,8 +13,10 @@
 #   panel and their values with wmanager-sign secret set <company> ShareUser (and SharePassword). Every user of these
 #   computers can read them, so give that login access to these shares only.
 # - {user} in a share's path is the name of the account signing in (\\nas\home\{user}): one line gives each person
-#   their own folder. Only with each person's own login: the shared one would open every person's folder to everyone,
-#   so the script refuses it then.
+#   their own folder. The name Windows has for the account: a local one's, a domain's (sAMAccountName); for an
+#   account of Entra ID or Microsoft, the one Windows made at its first sign-in (e.g. JanKowalski), not the address.
+#   Only with each person's own login: the shared one would open every person's folder to everyone, so the script
+#   refuses it then (this copy's secrets only: another group's copy mustn't use one for the same server).
 # Windows takes one login per server: two shares of one server with different logins fail (error 1219), so a server's
 # shares go with one login each person.
 # off: wmanager-secrets: ShareUser, SharePassword
@@ -29,23 +31,29 @@ $Drives = @(
 # ------------------------------------------------------------------------------------------------------------
 
 # The share of a drive for the account signing in: {user} in its path (after the server) is the account's name; only
-# with each person's own login ($Shared: the shared login from the secrets, refused then).
+# with each person's own login ($Shared: the shared login from the secrets, refused then). Another name in braces is
+# taken as one mistyped ({username}); braces otherwise are a folder's own ({2024}).
 function Resolve-DriveShare {
     param([string]$Share, [string]$User, [bool]$Shared)
     if ($Share -notmatch '^\\\\[^\\{}]+\\[^\\]+') { throw "A share is \\server\share, not '$Share'" }
-    if ($Share -match '(?i)\{(?!user\})') { throw "'$Share': {user} is the only name in braces a share takes" }
+    if ($Share -match '(?i)\{(?!user\})[A-Za-z]\w*\}') { throw "'$Share': {user} is the only name in braces a share takes" }
     if ($Share -notmatch '(?i)\{user\}') { return $Share }
     if ($Shared) {
         throw "'$Share' takes {user}, each person's own folder: only with each person's own login, never the shared one (ShareUser), which would open every person's folder to everyone"
     }
-    if (-not $User -or $User -match '[\\/:*?"<>|\p{Cc}]' -or $User -match '^\.+$') { throw "This account's name ('$User') can't go in a share's path" }
+    # A folder's name as Windows takes it: no \ / : * ? " < > |, no control, format, private-use or separator
+    # character, neither a period nor a space at either end (Windows would cut those off, another folder then)
+    if (-not $User -or $User -match '^[.\s]|[.\s]$|[\\/:*?"<>|\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]') {
+        throw "This account's name ('$User') can't go in a share's path"
+    }
     $Share -ireplace '\{user\}', $User.Replace('$', '$$')   # a $ in the name as it is, not a regex's group
 }
 
 $sharedUser = $env:WMANAGER_SECRET_SHAREUSER
 foreach ($d in $Drives) {
     if ($d.Drive -notmatch '^[A-Za-z]:$') { throw "A drive is a letter with a colon, e.g. 'Z:', not '$($d.Drive)'" }
-    $d.Share = Resolve-DriveShare -Share $d.Share -User $env:USERNAME -Shared ([bool]$sharedUser)
+    # The account's name from its sign-in (its token), not the environment the person can change
+    $d.Share = Resolve-DriveShare -Share $d.Share -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name -replace '^.*\\') -Shared ([bool]$sharedUser)
 }
 
 # WNetAddConnection2 maps a drive with a login it is given (without one it would log on anonymously, not with the

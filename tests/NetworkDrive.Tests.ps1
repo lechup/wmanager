@@ -28,8 +28,16 @@ Describe 'Resolve-DriveShare' {
         { Resolve-DriveShare -Share 'nas\documents' -User 'j' -Shared $false } | Should -Throw '*\\server\share*'
         { Resolve-DriveShare -Share '\\{user}\home' -User 'j' -Shared $false } | Should -Throw '*\\server\share*'
         { Resolve-DriveShare -Share '\\nas\home\{computer}' -User 'j' -Shared $false } | Should -Throw '*only name in braces*'
+        { Resolve-DriveShare -Share '\\nas\{username}' -User 'j' -Shared $false } | Should -Throw '*only name in braces*'
         { Resolve-DriveShare -Share '\\nas\home\{user}' -User '' -Shared $false } | Should -Throw '*can''t go in a share''s path*'
         { Resolve-DriveShare -Share '\\nas\home\{user}' -User '..' -Shared $false } | Should -Throw '*can''t go in a share''s path*'
         { Resolve-DriveShare -Share '\\nas\home\{user}' -User 'a\b' -Shared $false } | Should -Throw '*can''t go in a share''s path*'
+        foreach ($bad in @('. ', 'jan.', ' jan', 'jan ', ".jan", "ja`tn", "ja$([char]0x200B)n", "ja$([char]0xE000)n", "ja$([char]0x2028)n")) {
+            { Resolve-DriveShare -Share '\\nas\home\{user}' -User $bad -Shared $false } | Should -Throw '*can''t go in a share''s path*'
+        }
+    }
+    It 'leaves braces that name nothing as a folder''s own' {
+        Resolve-DriveShare -Share '\\nas\backup{2024}' -User 'j' -Shared $true | Should -BeExactly '\\nas\backup{2024}'
+        Resolve-DriveShare -Share '\\nas\{2024}\{user}' -User 'Jan Kowalski' -Shared $false | Should -BeExactly '\\nas\{2024}\Jan Kowalski'
     }
 }
