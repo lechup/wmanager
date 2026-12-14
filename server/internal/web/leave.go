@@ -147,7 +147,7 @@ func (s *Server) leaveEmployee(w http.ResponseWriter, r *http.Request, ses auth.
 		return
 	}
 	fail := func(key, why string) {
-		s.showEmployeeWith(w, r, ses, nil, nil, &LeaveInfo{Error: key, Why: why}, nil, nil)
+		s.showEmployeeWith(w, r, ses, nil, nil, &LeaveInfo{Error: key, Why: why}, nil, nil, nil)
 	}
 	accts, err := records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
 	if err != nil {

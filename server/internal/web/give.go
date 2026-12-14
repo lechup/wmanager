@@ -53,17 +53,25 @@ type GiveGroup struct {
 	Default bool
 }
 
+// GiveFrom is the leaver a computer given comes from (v1.3, 31b-3), and how their leave stands on it: their
+// accounts there can be removed with the give (employee-remove), with their profiles.
+type GiveFrom struct {
+	ID, Name string
+	LeaverComputer
+}
+
 // GiveInfo is what the employee's page shows to give them a computer.
 type GiveInfo struct {
 	Computers []GiveComputer
 	Chosen    *GiveComputer // the computer chosen (?give=), its groups and holder below
 	Groups    []GiveGroup
-	Holder    bool     // the holder's box checked: the computer is free, or theirs
-	Waiting   []string // the computers whose employee-join draft waits for wmanager-sign
-	NoAccount bool     // their Windows account's name isn't one employee-join takes (or none)
-	NoState   bool     // no state yet
-	Drafted   int      // drafts just made (-1: none)
-	Error     string   // a key of the panel's texts
+	Holder    bool      // the holder's box checked: the computer is free, or theirs
+	Waiting   []string  // the computers whose employee-join draft waits for wmanager-sign
+	NoAccount bool      // their Windows account's name isn't one employee-join takes (or none)
+	NoState   bool      // no state yet
+	From      *GiveFrom // the leaver the chosen computer comes from (?from=), nil for none
+	Drafted   int       // drafts just made (-1: none)
+	Error     string    // a key of the panel's texts
 	Why       string
 }
 
@@ -202,6 +210,16 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 					give.Groups = append(give.Groups, GiveGroup{Name: g.Name, Default: g.Default,
 						Checked: g.Default || slices.ContainsFunc(groups, func(x string) bool { return strings.EqualFold(x, g.Name) })})
 				}
+				// From a leaver's page: their accounts there, to remove with it
+				if from := q.Get("from"); from != "" {
+					l, pcs, err := s.leaverState(r, ses, c, from)
+					if err != nil && !errors.Is(err, records.ErrNotFound) {
+						return nil, nil, err
+					}
+					if i := slices.IndexFunc(pcs, func(lc LeaverComputer) bool { return lc.ID == pc.ID }); err == nil && i >= 0 {
+						give.From = &GiveFrom{ID: l.ID, Name: l.Name, LeaverComputer: pcs[i]}
+					}
+				}
 			}
 		}
 	}
@@ -233,9 +251,9 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 func (s *Server) employeeAgain(w http.ResponseWriter, r *http.Request, ses auth.Session, part string, key, why string) {
 	switch part {
 	case "give":
-		s.showEmployeeWith(w, r, ses, nil, nil, nil, &GiveInfo{Error: key, Why: why}, nil)
+		s.showEmployeeWith(w, r, ses, nil, nil, nil, &GiveInfo{Error: key, Why: why}, nil, nil)
 	default:
-		s.showEmployeeWith(w, r, ses, nil, nil, nil, nil, &AdoptInfo{Error: key, Why: why})
+		s.showEmployeeWith(w, r, ses, nil, nil, nil, nil, &AdoptInfo{Error: key, Why: why}, nil)
 	}
 }
 
@@ -313,6 +331,23 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 		fail("editor.nogroup", "")
 		return
 	}
+	// The leaver's accounts there removed with it, when chosen: first, so a name of theirs is free for the join
+	var drafts []statements.NewDraft
+	if from := r.PostFormValue("from"); from != "" && r.PostFormValue("remove") == "on" {
+		removes, key, why, err := s.leaverRemoves(r, ses, c, from, computer, r.PostFormValue("nocopy") == "on", now)
+		if s.refusal(w, r, err) {
+			return
+		}
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if key != "" {
+			fail(key, why)
+			return
+		}
+		drafts = removes
+	}
 	hash, err := statements.PutFile(r.Context(), s.Store, ses.AccountID, c.ID, it.Text)
 	if err != nil {
 		s.internal(w, r, err)
@@ -323,8 +358,8 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.internal(w, r, err)
 		return
 	}
-	join := statements.NewDraft{Type: verify.TypeJob, Body: body, Once: joinKey(values["employee"], computer)}
-	ids, err := statements.SaveDraftsWith(r.Context(), s.Store, ses.AccountID, c.ID, []statements.NewDraft{join},
+	drafts = append(drafts, statements.NewDraft{Type: verify.TypeJob, Body: body, Once: joinKey(values["employee"], computer)})
+	ids, err := statements.SaveDraftsWith(r.Context(), s.Store, ses.AccountID, c.ID, drafts,
 		func(ctx context.Context, tx pgx.Tx) ([]statements.NewDraft, error) {
 			// The next state first, as a state's keeping locks the company before the audit log's head and a record
 			d, err := statements.NextDraft(ctx, tx, ses.AccountID, c.ID, s.draftDefaults(), func(d *verify.StateDraft) error {
@@ -354,6 +389,8 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 	var bad *records.BadError
 	var se *verify.SettingsError
 	switch {
+	case errors.Is(err, statements.ErrDrafted) && len(drafts) > 1:
+		fail("give.waitingremove", "")
 	case errors.Is(err, statements.ErrDrafted):
 		fail("give.waitingalready", "")
 	case errors.Is(err, statements.ErrNextEdited):

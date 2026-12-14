@@ -168,6 +168,23 @@ func WaitingOnce(ctx context.Context, s *store.Store, accountID, companyID, pref
 	return out, err
 }
 
+// Joining is how many employee-join jobs for the computer wait: drafted, or signed with a run not ended (v1.3,
+// 31b-3: a reset now would remove the account they make). For one of the company's administrators.
+func Joining(ctx context.Context, s *store.Store, accountID, companyID, computerID string) (int, error) {
+	var n int
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM drafts WHERE company_id = $1 AND starts_with(once_key, 'employee-join:')
+		                                   AND right(once_key, length($2) + 1) = ':' || $2)
+		                              + (SELECT count(*) FROM job_runs WHERE company_id = $1 AND computer_id = $2
+		                                   AND item = 'employee-join' AND status IN ('waiting', 'running'))`,
+			companyID, computerID).Scan(&n)
+	})
+	return n, err
+}
+
 // saveDrafts keeps drafts checked by SaveDrafts in a transaction of the administrator's.
 func saveDrafts(ctx context.Context, tx pgx.Tx, accountID, companyID string, ds []NewDraft, ids *[]string) error {
 	if err := member(ctx, tx, accountID, companyID, true); err != nil {

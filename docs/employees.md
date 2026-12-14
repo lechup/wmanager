@@ -382,7 +382,57 @@ The account is read again by its SID before the profile and before the account g
 computer (the agent runs a few at once) may enable it meanwhile. Its SID may stay on the list of demoted
 administrators (`state\accounts-demoted.txt`, which other jobs write at the same time): `Restore-Backup.ps1` skips
 an account of this computer that is gone. Removing can't be undone: the panel prepares it once the leave's copy is
-done, or when the administrator confirms the profile is to go (31b).
+done, or when the administrator confirms the profile is to go ([A leaver's computer](#a-leavers-computer-from-the-panel)).
+
+### A leaver's computer, from the panel
+
+v1.3, requirement 31b. Once an employee has left, their page has the part "This employee's computers": each computer
+where the inventory still shows one of their accounts. Each computer goes to someone new, in one of two ways.
+
+- **"Prepare a reset"** drafts [`reset`](#reset) for the computer. Every account and file on it goes, and the
+  computer comes back as a new one, enrolled by a person at its console.
+- **"Give to"** an employee who stays opens that employee's page at "Give a computer", with the computer chosen and
+  the leaver named (`?give=<computer>&from=<leaver>`). The give then shows "Remove their accounts here, with their
+  profiles". When that box is checked, `employee-remove` is drafted for each of the leaver's accounts there, before
+  the new employee's `employee-join`. Both are drafted together, to be signed together, and the removals come first,
+  so a name of the leaver's is free for the join. Without the box, the join is drafted alone and the leaver's
+  disabled accounts stay.
+
+Decided 2026-12-14:
+- **The profile.** Both a reset and a removal destroy the leaver's profile on the computer. So the panel prepares
+  either only once the leave finished there on every account of theirs, with the profile copied to the company's
+  share (a run that succeeded and named a share). Otherwise, for example when the copy keeps failing or no share
+  was set, the administrator confirms that the profile goes without a copy. The removal's box is checked by default
+  only after a copy. Neither is prepared while the leave still runs there or waits to be signed.
+- **Others' accounts.** A reset is refused while an employee who stays has an account on the computer: the reset
+  would remove theirs too. The page lists those employees and still offers "Give to". A reset is also refused while
+  an `employee-join` for the computer waits, drafted or signed with a run not ended, because the reset would remove
+  the account it makes.
+- **Waiting once.** A reset's draft waits once per computer (`reset:<computer>`). An `employee-remove` draft waits
+  once per employee, computer and account. A second click drafts nothing more.
+- **Not in the state.** A computer not in the newest state is listed but takes no job.
+
+```mermaid
+sequenceDiagram
+    participant Admin as Administrator
+    participant Panel
+    participant Sign as wmanager-sign
+    participant PC as The computer
+    Note over Admin,Panel: the leaver's page,<br>the leave ended there
+    alt Reset
+        Admin->>Panel: Prepare a reset
+        Note over Panel: refused while the leave runs, without the copy<br>(unless confirmed), with an account of someone<br>who stays, or with a join waiting
+        Panel->>Panel: reset drafted
+    else Give to an employee who stays
+        Admin->>Panel: Give to, an employee chosen
+        Panel-->>Admin: their page, Give a computer, from the leaver
+        Admin->>Panel: Prepare, removal checked
+        Panel->>Panel: employee-remove for each account,<br>then employee-join, one batch
+    end
+    Admin->>Sign: wmanager-sign sign company
+    Sign->>PC: the jobs, signed
+    Note over PC: reset, or the accounts removed<br>and the new one made
+```
 
 ## reset
 

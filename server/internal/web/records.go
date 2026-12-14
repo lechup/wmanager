@@ -75,6 +75,7 @@ type EmployeePage struct {
 	Leave *LeaveInfo
 	Give  *GiveInfo
 	Adopt *AdoptInfo
+	After *AfterInfo // a leaver's computers (v1.3, 31b-3)
 	Error string
 	Field string
 	Saved bool
@@ -440,13 +441,13 @@ func (s *Server) employeePage(w http.ResponseWriter, r *http.Request, ses auth.S
 
 // showEmployee shows an employee's form: typed (after an error) or the kept one ({id} "new" for a new one).
 func (s *Server) showEmployee(w http.ResponseWriter, r *http.Request, ses auth.Session, typed *records.Employee, fault error) {
-	s.showEmployeeWith(w, r, ses, typed, fault, nil, nil, nil)
+	s.showEmployeeWith(w, r, ses, typed, fault, nil, nil, nil, nil)
 }
 
 // showEmployeeWith shows an employee's form, with the error of their leave, of a computer given or an account
-// adopted (each nil for none).
+// adopted, or of a leaver's computer (each nil for none).
 func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses auth.Session, typed *records.Employee, fault error,
-	leaveFault *LeaveInfo, giveFault *GiveInfo, adoptFault *AdoptInfo) {
+	leaveFault *LeaveInfo, giveFault *GiveInfo, adoptFault *AdoptInfo, afterFault *AfterInfo) {
 	c, ok := s.adminCompany(w, r, ses)
 	if !ok {
 		return
@@ -483,7 +484,15 @@ func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses au
 			s.internal(w, r, err)
 			return
 		}
-		switch { // one who left has neither part: the page's own error
+		if p.After, err = s.afterOf(r, ses, c, p.Employee, p.Leave); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		switch { // one who left has neither part, one who hasn't no computers of a leaver's: the page's own error
+		case afterFault != nil && p.After != nil:
+			p.After.Error, p.After.Why = afterFault.Error, afterFault.Why
+		case afterFault != nil:
+			p.Error = afterFault.Error
 		case giveFault != nil && p.Give != nil:
 			p.Give.Error, p.Give.Why = giveFault.Error, giveFault.Why
 		case adoptFault != nil && p.Adopt != nil:
@@ -503,7 +512,7 @@ func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses au
 		return
 	}
 	status := http.StatusOK
-	if fault != nil || leaveFault != nil || giveFault != nil || adoptFault != nil {
+	if fault != nil || leaveFault != nil || giveFault != nil || adoptFault != nil || afterFault != nil {
 		status = http.StatusBadRequest
 	}
 	if fault != nil {

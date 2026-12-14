@@ -34,6 +34,9 @@
 <p><strong>{{.Name}}</strong>{{if .Holder}} · {{t "give.heldby" .Holder}}{{end}}</p>
 <fieldset><legend>{{t "give.groups"}}</legend>{{range $.Data.Give.Groups}}<label><input type="checkbox" name="groups" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if .Default}} disabled{{end}}> {{.Name}}{{if .Default}} <span class="muted">({{t "give.default"}})</span>{{end}}</label> {{else}}<span class="muted">{{t "give.nogroups"}}</span>{{end}}</fieldset>
 <p class="muted">{{t "give.groupshelp"}}</p>
+{{with $.Data.Give.From}}<fieldset><legend>{{t "give.from" .Name}}</legend><input type="hidden" name="from" value="{{.ID}}">
+{{if .Busy}}<p class="muted">{{t "after.busy"}}</p>{{else}}<label><input type="checkbox" name="remove"{{if .Copied}} checked{{end}}> {{t "give.remove"}} {{range $i, $a := .Accounts}}{{if $i}}, {{end}}<code>{{$a}}</code>{{end}}</label>
+{{if not .Copied}}<p class="error">{{t "after.notcopied"}}</p><label><input type="checkbox" name="nocopy"> {{t "after.nocopyok"}}</label>{{end}}{{end}}</fieldset>{{end}}
 <label><input type="checkbox" name="holder"{{if $.Data.Give.Holder}} checked{{end}}> {{t "give.holder"}}</label>
 {{if and .Holder (ne .HolderID $e.ID)}}<p class="muted">{{t "give.holderhelp" .Holder}}</p>{{end}}
 <p class="muted">{{t "give.help" $e.Account}}</p>
@@ -63,5 +66,15 @@
 <label>{{t "leave.date"}} <input type="date" name="left" value="{{if $e.Left}}{{date $e.Left}}{{else if .Date}}{{.Date}}{{else}}{{.Today}}{{end}}" max="{{.Today}}" required{{if or $e.Left .Date}} readonly{{end}}></label>
 <button>{{if and .Pending .Started}}{{t "leave.again" .Pending}}{{else if .Pending}}{{t "leave.prepare" .Pending}}{{else}}{{t "leave.mark"}}{{end}}</button></form>
 <p class="muted">{{t "leave.help"}}</p>{{end}}{{end}}{{end}}
+{{with .After}}<h2 id="after">{{t "after.title"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}{{if .Why}} ({{.Why}}){{end}}</p>{{end}}
+{{if .Drafted}}<p class="ok" role="status">{{t "after.drafted"}} <code>wmanager-sign sign {{$.Data.Company.Name}}</code></p>{{end}}
+<p class="muted">{{t "after.help"}}</p>
+{{range .Computers}}<h3><a href="/c/{{$id}}/computer/{{.ID}}">{{.Name}}</a></h3>
+<p>{{if .Busy}}<span class="muted">{{t "after.busy"}}</span>{{else if .Copied}}{{t "after.copied"}}{{else}}<span class="error">{{t "after.notcopied"}}</span>{{end}}</p>
+{{if not .InState}}<p class="muted">{{t "leave.notinstate"}}</p>{{else}}{{if not .Busy}}{{if .Waiting}}<p class="muted">{{t "after.resetwaiting"}}</p>{{else if .Others}}<p class="muted">{{t "after.others"}} {{range $i, $o := .Others}}{{if $i}}, {{end}}{{$o}}{{end}}</p>{{else if .Joining}}<p class="muted">{{t "after.joining"}}</p>{{else}}
+<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/reset" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="computer" value="{{.ID}}">{{if not .Copied}}<label><input type="checkbox" name="nocopy" required> {{t "after.nocopyok"}}</label> {{end}}<button>{{t "after.reset"}}</button></form>{{end}}{{end}}
+{{if $.Data.After.Employees}}<form method="get" action="/c/{{$id}}/employee/{{$e.ID}}/giveto" class="row"><input type="hidden" name="computer" value="{{.ID}}"><label>{{t "after.giveto"}} <select name="to">{{range $.Data.After.Employees}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label> <button>{{t "after.give"}}</button></form>{{else}}<p class="muted">{{t "after.noemployees"}}</p>{{end}}{{end}}
+{{end}}{{end}}
 {{end}}
 {{end}}
