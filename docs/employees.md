@@ -109,17 +109,22 @@ computer" part. It is offered to an employee who hasn't left, once their Windows
 
 - **Choose the computer** of the newest state. The list says who holds each one by its record, and where the
   employee has an account already. The page then shows the state's groups, the computer's own checked.
-- **The groups checked are the computer's groups as they will be.** When they differ from the computer's, the panel
-  drafts the next state with them, made from the newest state. It goes first in the batch, and is sent from the next
-  state, as the editor's "send" does. It is refused while the next state has changes of its own not signed yet
-  (edited, or sent and waiting): those are sent or undone first, so nothing unseen goes with the handover. The same
-  groups as the computer's draft no state.
+- **The groups checked are the computer's groups as they will be.** The default groups, which every computer has,
+  show checked and can't be changed here. When the groups differ from the computer's in the next state, the panel
+  drafts the next state with them. It is made from the newest state as signed, with none of the editor's defaults
+  (a maintenance the administrator didn't see). It goes first in the batch, and is sent from the next state, as the
+  editor's "send" does. It is refused while the next state has changes of its own not signed yet (edited, or sent
+  and waiting): those are sent or undone first, so nothing unseen goes with the handover. Groups the next state has
+  for the computer already draft no state. One company's such drafts are made one at a time.
 - **"The employee holds the equipment"** names them as the holder in the computer's record (a record made when it
   has none). The box is checked when the computer is free, unchecked when another employee holds it. Several
   employees' accounts may be on one computer, but the record has one holder: the administrator chooses each time.
 - **`employee-join`** is drafted for the computer with the employee's id, account, full name and a minimum password
   length of 12. It lives 2 hours, so it is signed at the handover. One such draft waits at a time for an employee and
   a computer (its key, as a leave's).
+- **An employee who leaves, or is removed,** takes their waiting `employee-join` and `employee-adopt` drafts with
+  them; a state drafted with a join stays, as the computer's groups. The server also refuses either job signed for
+  an employee of the list who left.
 
 The drafts, the next state and the record change in one transaction: all of it, or none.
 
@@ -175,7 +180,8 @@ inventories report that `employee-adopt` may take:
 
 - local ones, not one Windows makes;
 - not marked as anyone's;
-- not the state's administrator account.
+- not the state's administrator account;
+- on a computer of the newest state.
 
 Those named as the employee's account (case aside) come first and are checked. The administrator checks the
 employee's, and the panel drafts `employee-adopt` for each account checked, together, with a minimum password length

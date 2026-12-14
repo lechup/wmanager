@@ -1198,6 +1198,7 @@
  "give.choose": "Elegir",
  "give.groups": "Los grupos del equipo",
  "give.nogroups": "El estado no tiene grupos.",
+ "give.default": "predeterminado: todos los equipos",
  "give.groupshelp": "Marcados: los grupos del equipo tal como quedarán. Un cambio prepara el estado siguiente con ellos, firmado con la cuenta; el estado siguiente no debe tener otros cambios sin firmar.",
  "give.holder": "El empleado tiene el equipo (su registro)",
  "give.holderhelp": "Ahora lo tiene %s: marcado, el registro pasa a este empleado; la cuenta del anterior se queda en el equipo.",

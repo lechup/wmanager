@@ -45,10 +45,12 @@ type GiveComputer struct {
 	Has      bool // the employee has an account there
 }
 
-// GiveGroup is a group of the newest state, checked when the chosen computer is in it.
+// GiveGroup is a group of the newest state, checked when the chosen computer is in it; a default group every computer
+// has (checked, not to change here).
 type GiveGroup struct {
 	Name    string
 	Checked bool
+	Default bool
 }
 
 // GiveInfo is what the employee's page shows to give them a computer.
@@ -188,13 +190,17 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 				give.Chosen = &gc
 				give.Holder = gc.HolderID == "" || gc.HolderID == e.ID
 				for _, g := range statements.Groups(verify.DraftOf(st)) {
-					give.Groups = append(give.Groups, GiveGroup{Name: g.Name,
-						Checked: slices.ContainsFunc(pc.Groups, func(x string) bool { return strings.EqualFold(x, g.Name) })})
+					give.Groups = append(give.Groups, GiveGroup{Name: g.Name, Default: g.Default,
+						Checked: g.Default || slices.ContainsFunc(pc.Groups, func(x string) bool { return strings.EqualFold(x, g.Name) })})
 				}
 			}
 		}
 	}
-	rows, err := records.Adoptable(r.Context(), s.Store, ses.AccountID, c.ID, e.Account)
+	// The computers of the newest state only (a job names them), never its administrator account (the job refuses it)
+	if st == nil {
+		return give, adopt, nil
+	}
+	rows, err := records.Adoptable(r.Context(), s.Store, ses.AccountID, c.ID, e.Account, st.Settings.AdminAccount)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -202,12 +208,8 @@ func (s *Server) joinOf(r *http.Request, ses auth.Session, c accounts.Company, e
 	if err != nil {
 		return nil, nil, err
 	}
-	admin := ""
-	if st != nil {
-		admin = st.Settings.AdminAccount
-	}
 	for _, a := range rows {
-		if admin != "" && strings.EqualFold(a.Name, admin) { // the job refuses the computer's administrator account
+		if !slices.ContainsFunc(st.Computers, func(pc verify.Computer) bool { return pc.ID == a.ComputerID }) {
 			continue
 		}
 		adopt.Rows = append(adopt.Rows, AdoptRow{Account: a, Value: a.ComputerID + ":" + a.Name,
@@ -285,20 +287,22 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 		fail("jobs.oldagent", old)
 		return
 	}
-	// The groups chosen, in the state's order; the same as the computer's: the state stays
+	// The groups chosen, in the state's order, the default ones aside (every computer has them); as the next state
+	// has them already: no state drafted
 	var groups []string
+	known := 0
 	for _, g := range statements.Groups(verify.DraftOf(st)) {
 		if slices.ContainsFunc(chosen, func(x string) bool { return strings.EqualFold(x, g.Name) }) {
-			groups = append(groups, g.Name)
+			known++
+			if !g.Default {
+				groups = append(groups, g.Name)
+			}
 		}
 	}
-	if len(groups) != len(chosen) {
+	if known != len(chosen) {
 		fail("editor.nogroup", "")
 		return
 	}
-	same := len(groups) == len(pc.Groups) && !slices.ContainsFunc(groups, func(g string) bool {
-		return !slices.ContainsFunc(pc.Groups, func(x string) bool { return strings.EqualFold(x, g) })
-	})
 	hash, err := statements.PutFile(r.Context(), s.Store, ses.AccountID, c.ID, it.Text)
 	if err != nil {
 		s.internal(w, r, err)
@@ -315,11 +319,15 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 			if err := records.Give(ctx, tx, ses.AccountID, c.ID, e.ID, computer, holder, now); err != nil {
 				return nil, err
 			}
-			if same {
-				return nil, nil
-			}
 			d, err := statements.NextDraft(ctx, tx, ses.AccountID, c.ID, s.draftDefaults(), func(d *verify.StateDraft) error {
-				return statements.SetComputer(d, pc.ID, pc.Name, true, groups)
+				i := slices.IndexFunc(d.Computers, func(x verify.Computer) bool { return x.ID == pc.ID })
+				if i < 0 {
+					return statements.ErrNotEnrolled // gone from the next state
+				}
+				if sameGroups(d.Computers[i].Groups, groups) {
+					return nil
+				}
+				return statements.SetComputer(d, pc.ID, d.Computers[i].Name, true, groups)
 			})
 			if err != nil || d == nil {
 				return nil, err
@@ -335,6 +343,10 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 		fail("give.nextedited", "")
 	case errors.Is(err, statements.ErrNoGroup):
 		fail("editor.nogroup", "")
+	case errors.Is(err, statements.ErrNotEnrolled):
+		fail("give.nextedited", "")
+	case errors.Is(err, records.ErrComputerTaken):
+		fail("records.computertaken", "")
 	case errors.Is(err, statements.ErrNoRelease), errors.Is(err, statements.ErrNoState):
 		fail("give.norelease", "")
 	case errors.Is(err, statements.ErrTooMany):
@@ -456,4 +468,12 @@ func (s *Server) adoptAccounts(w http.ResponseWriter, r *http.Request, ses auth.
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/employee/"+e.ID+"?adopted="+strconv.Itoa(len(drafts))+"#adopt", http.StatusSeeOther)
 	}
+}
+
+// sameGroups is two lists of a computer's groups the same, order and case aside.
+func sameGroups(a, b []string) bool {
+	has := func(l []string, g string) bool {
+		return slices.ContainsFunc(l, func(x string) bool { return strings.EqualFold(x, g) })
+	}
+	return !slices.ContainsFunc(a, func(g string) bool { return !has(b, g) }) && !slices.ContainsFunc(b, func(g string) bool { return !has(a, g) })
 }

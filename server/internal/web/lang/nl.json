@@ -1198,6 +1198,7 @@
  "give.choose": "Kiezen",
  "give.groups": "De groepen van de computer",
  "give.nogroups": "De staat heeft geen groepen.",
+ "give.default": "standaard: elke computer",
  "give.groupshelp": "Aangevinkt: de groepen van de computer zoals ze worden. Een wijziging stelt de volgende staat ermee op, ondertekend met het account; de volgende staat mag geen andere niet-ondertekende wijzigingen hebben.",
  "give.holder": "De medewerker heeft de apparatuur (de registratie)",
  "give.holderhelp": "%s heeft hem nu: aangevinkt gaat de registratie naar deze medewerker; het account van de vorige blijft op de computer.",

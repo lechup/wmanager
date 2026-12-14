@@ -168,7 +168,7 @@ func (a *API) failErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, statements.ErrNoChain), errors.Is(err, statements.ErrMissing), errors.Is(err, statements.ErrNewer),
 		errors.Is(err, statements.ErrWrongPlace), errors.Is(err, statements.ErrTooMany), errors.Is(err, statements.ErrJobTaken),
 		errors.Is(err, statements.ErrSame), errors.Is(err, statements.ErrOlderMark), errors.Is(err, statements.ErrMarkAhead),
-		errors.Is(err, statements.ErrJobLevel), errors.Is(err, statements.ErrNotItem):
+		errors.Is(err, statements.ErrJobLevel), errors.Is(err, statements.ErrNotItem), errors.Is(err, statements.ErrEmployeeLeft):
 		fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, chains.ErrBroken):
 		a.Log.Error("sign api: a stored chain doesn't check", "path", r.URL.Path, "err", err)

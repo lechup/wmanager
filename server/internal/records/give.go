@@ -40,7 +40,8 @@ func Give(ctx context.Context, tx pgx.Tx, accountID, companyID, employeeID, comp
 	if !holder {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT `+recordColumns+recordsFrom+` WHERE r.company_id = $1 AND r.computer_id = $2`, companyID, computerID)
+	rows, err := tx.Query(ctx, `SELECT `+recordColumns+recordsFrom+` WHERE r.company_id = $1 AND r.computer_id = $2 FOR UPDATE OF r`,
+		companyID, computerID)
 	if err != nil {
 		return err
 	}
@@ -57,16 +58,16 @@ func Give(ctx context.Context, tx pgx.Tx, accountID, companyID, employeeID, comp
 	rec.EmployeeID = employeeID
 	saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
 	if err != nil || changed == nil {
-		return err
+		return unique(err) // a record made for it meanwhile: ErrComputerTaken
 	}
 	return entry(ctx, tx, accountID, companyID, "record.set", map[string]any{"record": saved.ID, "computer": saved.ComputerID, "changed": changed})
 }
 
 // Adoptable are the local accounts of the company's computers employee-adopt may take, by their inventories: local,
-// not one Windows makes, without an employee's mark; those named name first (case aside), then by computer and name,
-// at most MaxAccountsShown. For one of its administrators. The job checks the rest itself (the state's administrator
-// account, a description of wmanager's).
-func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name string) ([]Account, error) {
+// not one Windows makes, without an employee's mark, not named admin (the state's administrator account, "" for
+// none); those named name first (case aside), then by computer and name, at most MaxAccountsShown. For one of its
+// administrators. The job checks the rest itself (a description of wmanager's).
+func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name, admin string) ([]Account, error) {
 	var out []Account
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
@@ -79,8 +80,9 @@ func Adoptable(ctx context.Context, s *store.Store, accountID, companyID, name s
 			                     ELSE '{}'::jsonb END) a
 			WHERE i.company_id = $1 AND jsonb_typeof(a.value) = 'object' AND coalesce(a.value->>'employee', '') = ''
 			  AND coalesce(a.value->>'source', '') IN ('', 'Local') AND a.value->'builtin' IS DISTINCT FROM 'true'::jsonb
+			  AND lower(a.key) <> lower($4)
 			ORDER BY lower(a.key) = lower($2) DESC, c.name, c.id, a.key
-			LIMIT $3`, companyID, name, MaxAccountsShown)
+			LIMIT $3`, companyID, name, MaxAccountsShown, admin)
 		if err != nil {
 			return err
 		}

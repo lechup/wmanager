@@ -97,3 +97,56 @@ func TestEmployeeRuns(t *testing.T) {
 		t.Fatalf("runs naming an employee: %d %d %v", named, valued, err)
 	}
 }
+
+// employee-join and employee-adopt for an employee of the list who left are refused when signed (v1.3, 31b-2): their
+// account would be made or marked again; for one who hasn't, or one not on the list, taken.
+func TestJoinForLeaver(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	pc := strings.Repeat("a", 64)
+	var left, here string
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $2, '\x00', 'PC', $3)`,
+			pc, e.company, verify.JobValuesLevel); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at, left_on) VALUES ($1, 'Ewa', now(), '2026-02-01')
+		                            RETURNING replace(id::text, '-', '')`, e.company).Scan(&left); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO employees (company_id, name, created_at) VALUES ($1, 'Jan', now())
+		                         RETURNING replace(id::text, '-', '')`, e.company).Scan(&here)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	submit := func(item, employee string) error {
+		t.Helper()
+		it, _ := library.Find(item)
+		h, _ := PutFile(ctx, e.s, e.admin, e.company, it.Text)
+		values := map[string]string{"employee": employee, "account": "jan", "min_length": "12"}
+		if item == "employee-join" {
+			values["full_name"] = "Jan"
+		}
+		n++
+		now := time.Now().UTC().Truncate(time.Second)
+		raw, err := verify.Marshal(verify.Job{Format: 1, Type: "job", SignedAt: now, Company: e.chain.CompanyID(), ID: fmt.Sprintf("%032x", n),
+			Computers: []string{pc}, Script: hex.EncodeToString(h[:]), RunAs: "system", Secrets: []string{}, StartAfter: now,
+			Expires: now.Add(time.Hour), Limit: 600, Item: item, Values: values})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := e.key.SignStatement(raw, softkey.Options{})
+		return SubmitJob(ctx, e.s, e.admin, e.company, s, "")
+	}
+	for _, item := range []string{"employee-join", "employee-adopt"} {
+		if err := submit(item, left); !errors.Is(err, ErrEmployeeLeft) {
+			t.Errorf("%s for one who left: %v", item, err)
+		}
+		for _, emp := range []string{here, strings.Repeat("e", 32)} {
+			if err := submit(item, emp); err != nil {
+				t.Errorf("%s for %s: %v", item, emp, err)
+			}
+		}
+	}
+}

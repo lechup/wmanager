@@ -1198,6 +1198,7 @@
  "give.choose": "Choose",
  "give.groups": "The computer's groups",
  "give.nogroups": "The state has no groups.",
+ "give.default": "default: every computer",
  "give.groupshelp": "Checked: the computer's groups as they will be. A change drafts the next state with them, signed with the account; the next state must have no other change not signed yet.",
  "give.holder": "The employee holds the equipment (its record)",
  "give.holderhelp": "%s holds it now: checked, the record goes to this employee; their account stays on the computer.",

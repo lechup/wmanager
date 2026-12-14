@@ -59,6 +59,8 @@ func TestEmployeeGive(t *testing.T) {
 	sql(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $4, '\x00', 'OFFICE-01', $5),
 	     ($2, $4, '\x00', 'OFFICE-02', $5), ($3, $4, '\x00', 'OFFICE-03', $5)`, pc, pc2, pc3, acme, verify.JobValuesLevel)
 	sql(`INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+	     VALUES ($1, $2, now(), now(), '{"local_accounts": {"pc3user": {"enabled": true, "source": "Local"}}}', '{}', '{}')`, pc3, acme)
+	sql(`INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
 	     VALUES ($1, $3, now(), now(), $4, '{}', '{}'), ($2, $3, now(), now(), $5, '{}', '{}')`, pc, pc2, acme,
 		`{"local_accounts": {"jan.k": {"enabled": true, "source": "Local", "builtin": false},
 		                     "Administrator": {"enabled": false, "source": "Local", "builtin": true},
@@ -77,7 +79,7 @@ func TestEmployeeGive(t *testing.T) {
 	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
 		Company: hex.EncodeToString(h[:]), Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
 		Settings: settings, Computers: []verify.Computer{{ID: pc, Name: "OFFICE-01", Groups: []string{"office"}},
-			{ID: pc2, Name: "OFFICE-02", Groups: []string{"sales"}}},
+			{ID: pc2, Name: "OFFICE-02", Groups: []string{"sales"}}}, Default: []string{"all"},
 		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
 	st, _ := anna.SignStatement(raw, softkey.Options{})
 	if _, err := statements.SubmitState(ctx, e.panel.Store, "https://wm.example.com", me, acme, st, "", nil); err != nil {
@@ -164,7 +166,8 @@ func TestEmployeeGive(t *testing.T) {
 		}
 	}
 	owner.get(c + "/employee/" + jan + "?give=" + pc)
-	for _, want := range []string{`value="office" checked`, `value="sales">`, `name="holder" checked`, "makes the account jkowalski"} {
+	for _, want := range []string{`value="office" checked>`, `value="sales">`, `value="all" checked disabled>`, `name="holder" checked`,
+		"makes the account jkowalski"} {
 		if !strings.Contains(owner.last, want) {
 			t.Fatalf("OFFICE-01 chosen lacks %q: %.6000s", want, owner.last)
 		}
@@ -193,8 +196,9 @@ func TestEmployeeGive(t *testing.T) {
 	}
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 
-	// Another group: the next state with them, first in the batch, sent from the next state
-	if code := give(jan, pc, true, "sales", "office"); code != http.StatusOK || !strings.Contains(owner.last, "The drafts are made (2)") {
+	// Another group (a default one given too, aside): the next state with them, first in the batch, sent from the
+	// next state, made from the newest state as signed (no maintenance added)
+	if code := give(jan, pc, true, "sales", "office", "all"); code != http.StatusOK || !strings.Contains(owner.last, "The drafts are made (2)") {
 		t.Fatalf("OFFICE-01 given with sales: %d %.3000s", code, owner.last)
 	}
 	ds, jobs, state = drafts()
@@ -202,8 +206,9 @@ func TestEmployeeGive(t *testing.T) {
 		t.Fatalf("the batch: %+v", ds)
 	}
 	if i := slices.IndexFunc(state.Computers, func(x verify.Computer) bool { return x.ID == pc }); i < 0 ||
-		!slices.Equal(state.Computers[i].Groups, []string{"office", "sales"}) || state.Settings.AdminAccount != "wmadmin" {
-		t.Fatalf("the state's draft: %+v", state.Computers)
+		!slices.Equal(state.Computers[i].Groups, []string{"office", "sales"}) || state.Settings.AdminAccount != "wmadmin" ||
+		state.Maintenance != nil || !slices.Equal(state.Default, []string{"all"}) {
+		t.Fatalf("the state's draft: %+v %+v", state.Computers, state.Maintenance)
 	}
 	if n := count(`SELECT count(*) FROM drafts WHERE company_id = $1 AND type = 'state' AND from_next`, acme); n != 1 {
 		t.Fatalf("the state's draft from the next state: %d", n)
@@ -216,20 +221,25 @@ func TestEmployeeGive(t *testing.T) {
 		t.Errorf("the state's sending not in the audit log")
 	}
 
-	// Ewa on OFFICE-02 with another group: the next state has a change not signed yet, refused; as it is, given.
-	// OFFICE-01 is Jan's: the box unchecked, the holder stays
+	// Ewa on OFFICE-02 with another group: the next state has a change not signed yet, refused, the holder's change
+	// with it; OFFICE-01 with its groups as the newest state has them, not as they will be: refused; as they will be,
+	// given. OFFICE-01 is Jan's: the box unchecked, the holder stays
 	ewa := employee("Ewa Nowak", "enowak")
-	if code := give(ewa, pc2, true, "office"); code != http.StatusBadRequest || !strings.Contains(owner.last, "changes not signed yet") {
-		t.Fatalf("a give with the next state changed: %d %.3000s", code, owner.last)
+	if code := give(ewa, pc2, true, "office"); code != http.StatusBadRequest || !strings.Contains(owner.last, "changes not signed yet") ||
+		holder(pc2) != "" {
+		t.Fatalf("a give with the next state changed: %d %s %.3000s", code, holder(pc2), owner.last)
+	}
+	if code := give(ewa, pc, false, "office"); code != http.StatusBadRequest || !strings.Contains(owner.last, "changes not signed yet") {
+		t.Fatalf("a give against the groups as they will be: %d %.3000s", code, owner.last)
 	}
 	if n := count(`SELECT count(*) FROM drafts WHERE company_id = $1`, acme); n != 2 {
-		t.Fatalf("drafts after the refusal: %d", n)
+		t.Fatalf("drafts after the refusals: %d", n)
 	}
 	owner.get(c + "/employee/" + ewa + "?give=" + pc)
 	if !strings.Contains(owner.last, `name="holder">`) || !strings.Contains(owner.last, "Jan Kowalski holds it now") {
 		t.Fatalf("OFFICE-01 held by Jan: %.6000s", owner.last)
 	}
-	if code := give(ewa, pc, false, "office"); code != http.StatusOK || holder(pc) != jan {
+	if code := give(ewa, pc, false, "office", "sales"); code != http.StatusOK || holder(pc) != jan || !strings.Contains(owner.last, "The drafts are made (1)") {
 		t.Fatalf("OFFICE-01 given to Ewa too: %d %s %.3000s", code, holder(pc), owner.last)
 	}
 
@@ -241,7 +251,7 @@ func TestEmployeeGive(t *testing.T) {
 		t.Fatalf("a person's give: %d", code)
 	}
 	sql(`UPDATE computers SET state_level = 3 WHERE id = $1`, pc2)
-	if code := give(ewa, pc2, true, "sales"); code != http.StatusBadRequest || !strings.Contains(owner.last, "OFFICE-02") {
+	if code := give(ewa, pc2, true, "sales"); code != http.StatusBadRequest || !strings.Contains(owner.last, "too old to take a job with values") {
 		t.Fatalf("an agent too old: %d %.3000s", code, owner.last)
 	}
 	sql(`UPDATE computers SET state_level = $2 WHERE id = $1`, pc2, verify.JobValuesLevel)
@@ -253,9 +263,25 @@ func TestEmployeeGive(t *testing.T) {
 	if code := give(nobody, pc2, true, "sales"); code != http.StatusBadRequest || !strings.Contains(owner.last, "isn&#39;t one employee-join takes") {
 		t.Fatalf("a give without an account: %d %.3000s", code, owner.last)
 	}
-	sql(`UPDATE employees SET left_on = '2026-02-01' WHERE id = $1`, ewa)
+	// Ewa leaves: her waiting join's draft goes with it; nothing given to her after
+	if n := count(`SELECT count(*) FROM drafts WHERE company_id = $1 AND starts_with(once_key, 'employee-join:' || $2)`, acme,
+		strings.ReplaceAll(ewa, "-", "")); n != 1 {
+		t.Fatalf("Ewa's join waiting: %d", n)
+	}
+	owner.get(c + "/employee/" + ewa)
+	if code, _ := owner.post(c+"/employee/"+ewa+"/leave", url.Values{"left": {e.clock.now().UTC().Format("2006-01-02")}}); code != http.StatusOK {
+		t.Fatalf("Ewa's leave: %d %.3000s", code, owner.last)
+	}
+	if n := count(`SELECT count(*) FROM drafts WHERE company_id = $1 AND starts_with(once_key, 'employee-join:' || $2)`, acme,
+		strings.ReplaceAll(ewa, "-", "")); n != 0 {
+		t.Fatalf("Ewa's join after her leave: %d", n)
+	}
 	if code := give(ewa, pc2, true, "sales"); code != http.StatusBadRequest || !strings.Contains(owner.last, "The employee left") {
 		t.Fatalf("a give to one who left: %d %.3000s", code, owner.last)
+	}
+	if code, _ := owner.post(c+"/employee/"+ewa+"/adopt", url.Values{"account": {pc + ":jan.k"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "The employee left") {
+		t.Fatalf("an adoption for one who left: %d %.3000s", code, owner.last)
 	}
 	owner.get(c + "/employee/" + ewa)
 	if strings.Contains(owner.last, "Give a computer") || strings.Contains(owner.last, "Adopt an account") {
@@ -272,7 +298,7 @@ func TestEmployeeGive(t *testing.T) {
 		strings.Contains(owner.last, `:jan.k" aria-label="OFFICE-01 jan.k" checked`) {
 		t.Fatalf("the adoptable accounts: %.8000s", owner.last)
 	}
-	for _, not := range []string{":Administrator", ":wmadmin", ":olis", ":msa"} {
+	for _, not := range []string{":Administrator", ":wmadmin", ":olis", ":msa", ":pc3user"} {
 		if strings.Contains(owner.last, not+`"`) {
 			t.Fatalf("%s offered to adopt", not)
 		}
@@ -289,6 +315,14 @@ func TestEmployeeGive(t *testing.T) {
 	if code := adopt(pc + ":wmadmin"); code != http.StatusBadRequest || !strings.Contains(owner.last, "isn&#39;t one to adopt any more") {
 		t.Fatalf("the administrator account: %d %.3000s", code, owner.last)
 	}
+	if code := adopt(pc3 + ":pc3user"); code != http.StatusBadRequest || !strings.Contains(owner.last, "isn&#39;t one to adopt any more") {
+		t.Fatalf("a computer not in the state: %d %.3000s", code, owner.last)
+	}
+	sql(`UPDATE computers SET state_level = 3 WHERE id = $1`, pc2)
+	if code := adopt(pc2 + ":JKowalski"); code != http.StatusBadRequest || !strings.Contains(owner.last, "too old to take a job with values") {
+		t.Fatalf("an adoption for an agent too old: %d %.3000s", code, owner.last)
+	}
+	sql(`UPDATE computers SET state_level = $2 WHERE id = $1`, pc2, verify.JobValuesLevel)
 	if code := adopt(pc2+":JKowalski", pc+":jan.k"); code != http.StatusOK || !strings.Contains(owner.last, "The drafts are made (2)") {
 		t.Fatalf("adopted: %d %.3000s", code, owner.last)
 	}

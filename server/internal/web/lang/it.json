@@ -1198,6 +1198,7 @@
  "give.choose": "Scegli",
  "give.groups": "I gruppi del computer",
  "give.nogroups": "Lo stato non ha gruppi.",
+ "give.default": "predefinito: ogni computer",
  "give.groupshelp": "Selezionati: i gruppi del computer come saranno. Una modifica prepara lo stato successivo con essi, firmato con l'account; lo stato successivo non deve avere altre modifiche non firmate.",
  "give.holder": "Il dipendente ha l'apparecchiatura (la sua scheda)",
  "give.holderhelp": "Ora ce l'ha %s: selezionato, la scheda passa a questo dipendente; l'account del precedente resta sul computer.",

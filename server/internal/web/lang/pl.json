@@ -1198,6 +1198,7 @@
  "give.choose": "Wybierz",
  "give.groups": "Grupy komputera",
  "give.nogroups": "Stan nie ma grup.",
+ "give.default": "domyślna: każdy komputer",
  "give.groupshelp": "Zaznaczone: grupy komputera, jakie będą. Zmiana przygotowuje następny stan z nimi, podpisywany razem z kontem; następny stan nie może mieć innych niepodpisanych zmian.",
  "give.holder": "Pracownik jest posiadaczem sprzętu (rekord)",
  "give.holderhelp": "Teraz ma go %s: zaznaczone, rekord przechodzi na tego pracownika; konto poprzedniego zostaje na komputerze.",

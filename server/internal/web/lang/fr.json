@@ -1198,6 +1198,7 @@
  "give.choose": "Choisir",
  "give.groups": "Les groupes de l'ordinateur",
  "give.nogroups": "L'état n'a aucun groupe.",
+ "give.default": "par défaut : chaque ordinateur",
  "give.groupshelp": "Cochés : les groupes de l'ordinateur tels qu'ils seront. Un changement prépare l'état suivant avec eux, signé avec le compte ; l'état suivant ne doit avoir aucun autre changement non signé.",
  "give.holder": "L'employé détient le matériel (sa fiche)",
  "give.holderhelp": "%s le détient maintenant : coché, la fiche passe à cet employé ; le compte du précédent reste sur l'ordinateur.",

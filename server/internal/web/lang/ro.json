@@ -1198,6 +1198,7 @@
  "give.choose": "Alege",
  "give.groups": "Grupurile calculatorului",
  "give.nogroups": "Starea nu are grupuri.",
+ "give.default": "implicit: fiecare calculator",
  "give.groupshelp": "Bifate: grupurile calculatorului așa cum vor fi. O schimbare pregătește starea următoare cu ele, semnată împreună cu contul; starea următoare nu trebuie să aibă alte schimbări nesemnate.",
  "give.holder": "Angajatul deține echipamentul (fișa lui)",
  "give.holderhelp": "Acum îl are %s: bifat, fișa trece la acest angajat; contul celui dinainte rămâne pe calculator.",

@@ -49,6 +49,9 @@ var (
 	ErrJobLevel = errors.New("statements: a job with values for a computer whose agent is too old to take it")
 	// ErrNotItem is a job naming a library item whose script isn't the item's text
 	ErrNotItem = errors.New("statements: the job's script isn't the library item it names")
+	// ErrEmployeeLeft is employee-join or employee-adopt for an employee of the list who left (v1.3, 31b): their
+	// account would be made or marked again after their leave
+	ErrEmployeeLeft = errors.New("statements: a job making or adopting an account of an employee who left")
 )
 
 // member checks that the account is in the company, and an administrator when admin is set.

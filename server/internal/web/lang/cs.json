@@ -1198,6 +1198,7 @@
  "give.choose": "Vybrat",
  "give.groups": "Skupiny počítače",
  "give.nogroups": "Stav nemá žádné skupiny.",
+ "give.default": "výchozí: každý počítač",
  "give.groupshelp": "Zaškrtnuté: skupiny počítače, jak budou. Změna připraví další stav s nimi, podepsaný spolu s účtem; další stav nesmí mít jiné nepodepsané změny.",
  "give.holder": "Zaměstnanec drží vybavení (jeho záznam)",
  "give.holderhelp": "Teď ho má %s: zaškrtnuté, záznam přejde na tohoto zaměstnance; účet předchozího na počítači zůstane.",

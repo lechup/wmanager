@@ -1198,6 +1198,7 @@
  "give.choose": "Escolher",
  "give.groups": "Os grupos do computador",
  "give.nogroups": "O estado não tem grupos.",
+ "give.default": "predefinido: todos os computadores",
  "give.groupshelp": "Marcados: os grupos do computador como ficarão. Uma alteração prepara o estado seguinte com eles, assinado com a conta; o estado seguinte não pode ter outras alterações por assinar.",
  "give.holder": "O funcionário fica com o equipamento (o seu registo)",
  "give.holderhelp": "Agora está com %s: marcado, o registo passa para este funcionário; a conta do anterior fica no computador.",

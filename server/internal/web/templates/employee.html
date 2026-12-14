@@ -32,7 +32,7 @@
 <form method="get" action="/c/{{$id}}/employee/{{$e.ID}}#give" class="row"><label>{{t "company.computer"}} <select name="give">{{range .Computers}}<option value="{{.ID}}"{{if and $.Data.Give.Chosen (eq .ID $.Data.Give.Chosen.ID)}} selected{{end}}>{{.Name}}{{if .Holder}} ({{t "give.heldby" .Holder}}){{end}}{{if .Has}} · {{t "give.has"}}{{end}}</option>{{end}}</select></label> <button>{{t "give.choose"}}</button></form>
 {{with .Chosen}}<form method="post" action="/c/{{$id}}/employee/{{$e.ID}}/give" class="stack wide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="computer" value="{{.ID}}">
 <p><strong>{{.Name}}</strong>{{if .Holder}} · {{t "give.heldby" .Holder}}{{end}}</p>
-<fieldset><legend>{{t "give.groups"}}</legend>{{range $.Data.Give.Groups}}<label><input type="checkbox" name="groups" value="{{.Name}}"{{if .Checked}} checked{{end}}> {{.Name}}</label> {{else}}<span class="muted">{{t "give.nogroups"}}</span>{{end}}</fieldset>
+<fieldset><legend>{{t "give.groups"}}</legend>{{range $.Data.Give.Groups}}<label><input type="checkbox" name="groups" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if .Default}} disabled{{end}}> {{.Name}}{{if .Default}} <span class="muted">({{t "give.default"}})</span>{{end}}</label> {{else}}<span class="muted">{{t "give.nogroups"}}</span>{{end}}</fieldset>
 <p class="muted">{{t "give.groupshelp"}}</p>
 <label><input type="checkbox" name="holder"{{if $.Data.Give.Holder}} checked{{end}}> {{t "give.holder"}}</label>
 {{if and .Holder (ne .HolderID $e.ID)}}<p class="muted">{{t "give.holderhelp" .Holder}}</p>{{end}}

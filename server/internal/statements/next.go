@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -283,11 +284,17 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 }
 
 // NextDraft is, in the caller's transaction (the server's own, the administrator checked: SaveDraftsWith), the next
-// state changed by edit, made from the newest state, as a draft to sign with the action's others (v1.3, 31b-2: a
-// computer given, its groups); nil when edit changes nothing. Refused (ErrNextEdited) when the next state differs
-// from the newest (edited, or sent and not signed yet) or a state draft waits, as their changes would go with the
-// action's unseen. The next state is saved as edited and the draft sent from it, as EditNext and SendNext do.
+// state changed by edit, as a draft to sign with the action's others (v1.3, 31b-2: a computer given, its groups); nil
+// when edit changes nothing in the next state (it has what the action wants, so it will be). Refused (ErrNextEdited)
+// when the next state differs from the newest (edited, or sent and not signed yet) or a state draft waits, as their
+// changes would go with the action's unseen. Made from the newest state as signed, none of the editor's defaults
+// added (a maintenance the administrator didn't see); the next state saved as drafted, the draft sent from it, as
+// EditNext and SendNext do. One at a time for a company, as a state is kept.
 func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def Defaults, edit func(*verify.StateDraft) error) (*NewDraft, error) {
+	// The company's row first: the next state's may not be there yet
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
+		return nil, err
+	}
 	n, err := nextState(ctx, tx, companyID, def, true) // its row locked
 	if err != nil {
 		return nil, err
@@ -299,7 +306,33 @@ func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def 
 	if fresh.Newest == (verify.Position{}) {
 		return nil, ErrNoState
 	}
-	d := fresh.Draft
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE company_id = $1 AND type = 'state')`, companyID).Scan(&waiting); err != nil {
+		return nil, err
+	}
+	// The next state with it: the same, nothing to draft
+	before, err := verify.Marshal(n.Draft)
+	if err != nil {
+		return nil, err
+	}
+	nd := n.Draft
+	nd.Computers = slices.Clone(nd.Computers)
+	if err := edit(&nd); err != nil {
+		return nil, err
+	}
+	if after, err := verify.Marshal(nd.Filled()); err != nil {
+		return nil, err
+	} else if bytes.Equal(before, after) {
+		return nil, nil
+	}
+	if n.Seen != fresh.Seen || waiting {
+		return nil, ErrNextEdited
+	}
+	st, err := newestState(ctx, tx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	d := verify.DraftOf(st)
 	if err := edit(&d); err != nil {
 		return nil, err
 	}
@@ -307,16 +340,6 @@ func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def 
 	body, err := verify.Marshal(d)
 	if err != nil {
 		return nil, err
-	}
-	if h := sha256.Sum256(body); hex.EncodeToString(h[:]) == fresh.Seen {
-		return nil, nil
-	}
-	var waiting bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE company_id = $1 AND type = 'state')`, companyID).Scan(&waiting); err != nil {
-		return nil, err
-	}
-	if n.Seen != fresh.Seen || waiting {
-		return nil, ErrNextEdited
 	}
 	switch {
 	case d.Release == "" || d.Version.Name == "":
@@ -327,16 +350,42 @@ func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def 
 	if err := d.Check(); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO next_states (company_id, body, revision, base_admins, base_serial, updated_by)
-	                           VALUES ($1, $2, 1, $3, $4, $5)
-	                           ON CONFLICT (company_id) DO UPDATE SET body = $2, revision = next_states.revision + 1, base_admins = $3,
-	                                                                 base_serial = $4, updated_by = $5, updated_at = now()`,
+	if n.Revision == 0 {
+		tag, err := tx.Exec(ctx, `INSERT INTO next_states (company_id, body, revision, base_admins, base_serial, updated_by)
+		                          VALUES ($1, $2, 1, $3, $4, $5) ON CONFLICT (company_id) DO NOTHING`,
+			companyID, body, fresh.Newest.Admins, fresh.Newest.Serial, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() != 1 { // another's first edit, just now
+			return nil, ErrNextEdited
+		}
+	} else if _, err := tx.Exec(ctx, `UPDATE next_states SET body = $2, revision = revision + 1, base_admins = $3, base_serial = $4,
+	                                   updated_by = $5, updated_at = now() WHERE company_id = $1`,
 		companyID, body, fresh.Newest.Admins, fresh.Newest.Serial, accountID); err != nil {
 		return nil, err
 	}
 	h := sha256.Sum256(body)
 	return &NewDraft{Type: verify.TypeState, Body: body, sent: map[string]any{"revision": n.Revision + 1,
 		"seen": hex.EncodeToString(h[:]), "computers": len(d.Computers), "files": len(d.Files)}}, nil
+}
+
+// newestState is the company's newest state, as kept.
+func newestState(ctx context.Context, tx pgx.Tx, companyID string) (*verify.State, error) {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+	                            ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var signed verify.Signed
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		return nil, err
+	}
+	st, err := verify.ParseState(signed.Statement)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	return st, nil
 }
 
 // settleNext drops the company's next state when the state just kept is it: the next one is made from that state
