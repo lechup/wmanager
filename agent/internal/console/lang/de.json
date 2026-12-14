@@ -51,9 +51,9 @@
  "status.position": "%d, unter der Administratorenliste %d",
  "status.service": "Der Dienst %s: %s.",
  "uninstall.cancelled": "Es wurde nichts entfernt.",
- "uninstall.confirm": "wmanager-agent von diesem Computer entfernen: seinen Dienst, seinen Schlüssel und seinen Ordner? Er muss danach erneut registriert werden. Geben Sie %s ein, um ihn zu entfernen:",
+ "uninstall.confirm": "wmanager von diesem Computer entfernen: Dienst und Schlüssel des Agenten, die Aufgaben von wmanager und C:\\ProgramData\\wmanager (die Skripte, ihre Protokolle und das Rückgängig-Journal der Bereitstellung; um die Änderungen der Bereitstellung rückgängig zu machen, zuerst Restore-Backup.ps1 ausführen)? Das Administratorkonto bleibt. Der Computer muss danach erneut registriert werden. Geben Sie %s ein, um ihn zu entfernen:",
  "uninstall.done": "Entfernt. Entfernen Sie den Computer auch auf der Seite der Firma.",
- "usage": "Aufruf: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server Adresse] [-lang Code]",
+ "usage": "Aufruf: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server Adresse] [-lang Code] [-yes]",
  "word.y": "j",
  "word.yes": "ja"
 }

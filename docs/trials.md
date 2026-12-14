@@ -816,6 +816,37 @@ serial and UUID, the disk's serial, the network card's address: `tests/vm/vm.sh`
 - **After it:** Windows' setup asked for the country and the keyboard; nothing more was done there (Home goes on to a
   Microsoft account, trial 33).
 
+## Trial 42: uninstall from a single job (v1.3, 26c-1)
+
+On the first test machine (Windows 11 Pro, Polish), 2026-12-14. The machine was set up as an enrolled computer is,
+without a server:
+- the service `wmanager` and the program under Program Files;
+- a machine key `wmanager-agent`;
+- the payload under `C:\ProgramData\wmanager`, with its sign-in and startup tasks under `\wmanager\`;
+- a separate administrator account.
+
+`library\once\uninstall.ps1` then ran as SYSTEM from a task, as the agent runs a job.
+
+- **The ScheduledTasks module is slow as SYSTEM:** its first cmdlet (`New-ScheduledTaskAction`) took 54 seconds
+  in one try and didn't end within 90 seconds in another, while the same took no time as an administrator over SSH.
+  A task given a time two minutes on before such a wait could be past its start by the time it is registered, so
+  the script and the agent use the Task Scheduler's COM (`Schedule.Service`) instead, which answers at once and
+  doesn't depend on Windows' language. Windows PowerShell also stops a script with `$ErrorActionPreference = 'Stop'`
+  at a native program's words on stderr when they are redirected, so the check of the agent's `-yes` runs with
+  `Continue`. It asks `isolation status`, which changes nothing. `status` panicked on the trial's empty identity
+  file, and now shows what id the file holds.
+- **The job:** it ended with "uninstall started" and exit code 0, after 60 seconds to 3 minutes, most of it
+  PowerShell starting as SYSTEM. The task `\wmanager-uninstall` was there, as SYSTEM, its start two minutes on, its
+  command line as written.
+- **The task:** it ran `wmanager-agent uninstall -yes`, which took 5 to 6 minutes on the machine, again mostly
+  PowerShell starting as SYSTEM to remove the tasks, within the task's 30 minutes. Then the task deleted itself.
+  Gone after it:
+  - the service, the key, `C:\ProgramData\wmanager` whole;
+  - the tasks under `\wmanager\` and the folder;
+  - the program, put aside until the restart.
+
+  After a restart `C:\Program Files\wmanager` was gone too. The administrator account stayed.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

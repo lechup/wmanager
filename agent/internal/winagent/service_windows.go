@@ -205,6 +205,9 @@ func Uninstall() error {
 		if err := windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
 			return fmt.Errorf("removing %s at the next restart: %w", aside, err)
 		}
+		// The folder after it, then (Windows removes an empty folder so; one with anything else in it stays)
+		d, _ := windows.UTF16PtrFromString(dir)
+		windows.MoveFileEx(d, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 	}
 	os.Remove(dir) // when empty
 	return nil

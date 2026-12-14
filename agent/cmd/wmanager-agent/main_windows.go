@@ -48,6 +48,7 @@ func main() {
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")
 	withSecrets := fs.Bool("secrets", false, "verify: the secrets' values too (the payload's, as SYSTEM)")
+	yes := fs.Bool("yes", false, "uninstall: without asking (the library's uninstall runs it so, from a task)")
 	lang := fs.String("lang", "", "the language: en, de, fr, es, it, pl, nl, pt, ro, cs (else WMANAGER_LANG, else Windows')")
 	fs.SetOutput(os.Stderr)
 	args := os.Args[1:]
@@ -68,14 +69,14 @@ func main() {
 		os.Exit(2)
 	}
 	c.Lang = console.Language(*lang)
-	code := run(c, cmd, *server, *withSecrets)
-	if cmd != "update-check" { // a task runs it, with a console nobody sees
+	code := run(c, cmd, *server, *withSecrets, *yes)
+	if cmd != "update-check" && !*yes { // a task runs it, with a console nobody sees
 		pauseIfOwnConsole(c)
 	}
 	os.Exit(code)
 }
 
-func run(c *console.Console, cmd, server string, withSecrets bool) int {
+func run(c *console.Console, cmd, server string, withSecrets, yes bool) int {
 	dir, err := winagent.Folder()
 	if err != nil {
 		c.Say("err.generic", err.Error())
@@ -93,7 +94,7 @@ func run(c *console.Console, cmd, server string, withSecrets bool) int {
 	case "status":
 		return status(c, dir)
 	case "uninstall":
-		return uninstall(c, dir)
+		return uninstall(c, dir, yes)
 	case "verify":
 		return verifyCmd(dir, withSecrets)
 	case "update-check": // the task an update made runs it, from the old program (docs/agent.md "Updates")
@@ -323,7 +324,11 @@ func status(c *console.Console, dir string) int {
 	} else if windows.GetCurrentProcessToken().IsElevated() {
 		c.Say("err.generic", show.Clip(err.Error(), 300))
 	}
-	c.Say("status.enrolled", show.Visible(id.Name), id.Computer[:8], fingerprint, show.Visible(id.Server))
+	short := id.Computer // an identity file not as enrollment writes it (a short id) says so, no panic
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	c.Say("status.enrolled", show.Visible(id.Name), show.Visible(short), fingerprint, show.Visible(id.Server))
 	c.Say("status.held", lists, held)
 	c.Say("status.service", winagent.ServiceName, winagent.ServiceState())
 	if iso, err := winagent.Isolated(); err == nil && iso != nil {
@@ -332,26 +337,36 @@ func status(c *console.Console, dir string) int {
 	return 0
 }
 
-func uninstall(c *console.Console, dir string) int {
+func uninstall(c *console.Console, dir string, yes bool) int {
 	if !elevated(c) {
 		return 1
 	}
-	word := c.T("word.yes")
-	a, err := c.Ask("uninstall.confirm", word)
-	if err != nil || !strings.EqualFold(console.Plain(a), console.Plain(word)) {
-		c.Say("uninstall.cancelled")
-		return 1
+	if !yes { // -yes: the library's uninstall, from a task nobody watches (v1.3, 26c)
+		word := c.T("word.yes")
+		a, err := c.Ask("uninstall.confirm", word)
+		if err != nil || !strings.EqualFold(console.Plain(a), console.Plain(word)) {
+			c.Say("uninstall.cancelled")
+			return 1
+		}
 	}
 	// An isolated computer is let out first (its record lost too): no agent would be left to lift it
 	if code := liftIsolation(c, true); code != 0 {
 		return code
 	}
+	// The agent, then the payload: its tasks and C:\ProgramData\wmanager whole (the scripts, the verified copy, the
+	// logs, the undo journal); the administrator account and provisioning's changes stay (v1.3, 26c)
 	var errs []error
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
 	if managed, err := winagent.ManagedFolder(); err != nil {
 		errs = append(errs, err)
 	} else { // the verified copy, and one half made or set aside
 		errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"), winagent.RemoveFolder(managed+".old"))
+	}
+	errs = append(errs, winagent.RemoveTasks())
+	if root, err := winagent.Root(); err != nil {
+		errs = append(errs, err)
+	} else {
+		errs = append(errs, winagent.RemoveFolder(root))
 	}
 	if err := errors.Join(errs...); err != nil {
 		c.Say("err.generic", err.Error())

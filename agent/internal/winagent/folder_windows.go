@@ -26,6 +26,15 @@ const rootSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 const writeRights = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA |
 	windows.FILE_WRITE_ATTRIBUTES | windows.GENERIC_WRITE | windows.GENERIC_ALL | 0x40 | 0x10000 | 0x40000 | 0x80000
 
+// Root is wmanager's folder: C:\ProgramData\wmanager, the payload's and the agent's (v1.3, 26c: uninstall removes it).
+func Root() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", fmt.Errorf("ProgramData: %w", err)
+	}
+	return filepath.Join(pd, "wmanager"), nil
+}
+
 // Folder is the agent's folder: C:\ProgramData\wmanager\state\agent.
 func Folder() (string, error) {
 	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)

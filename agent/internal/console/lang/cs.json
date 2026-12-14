@@ -51,9 +51,9 @@
  "status.position": "%d, pod seznamem správců %d",
  "status.service": "Služba %s: %s.",
  "uninstall.cancelled": "Nic nebylo odebráno.",
- "uninstall.confirm": "Odebrat wmanager-agent z tohoto počítače: jeho službu, klíč a složku? Bude nutné ho znovu zaregistrovat. Zadejte %s pro odebrání:",
+ "uninstall.confirm": "Odebrat wmanager z tohoto počítače: službu a klíč agenta, úlohy wmanager a C:\\ProgramData\\wmanager (skripty, jejich protokoly a deník pro vrácení zřizování; chcete-li vrátit změny zřizování, nejprve spusťte Restore-Backup.ps1)? Účet správce zůstane. Počítač bude nutné znovu zaregistrovat. Zadejte %s pro odebrání:",
  "uninstall.done": "Odebráno. Odeberte počítač i na stránce firmy.",
- "usage": "Použití: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adresa] [-lang kód]",
+ "usage": "Použití: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adresa] [-lang kód] [-yes]",
  "word.y": "a",
  "word.yes": "ano"
 }

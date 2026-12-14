@@ -153,6 +153,30 @@ func schtasks() string {
 	return filepath.Join(sys, "schtasks.exe")
 }
 
+// tasksScript removes the payload's tasks (\wmanager\, lib\Task.ps1) and their folder, through the Task Scheduler's
+// COM: schtasks can't remove a folder, and the ScheduledTasks module may take a minute or more to load as SYSTEM
+// (v1.3, 26c). A folder that isn't there: nothing to do.
+const tasksScript = `$ErrorActionPreference = 'Stop'
+$s = New-Object -ComObject Schedule.Service
+$s.Connect()
+try { $f = $s.GetFolder('\wmanager') } catch { if ($_.Exception.HResult -in -2147024894, -2147024893) { return }; throw }
+foreach ($t in @($f.GetTasks(1))) { $f.DeleteTask($t.Name, 0) }
+$s.GetFolder('\').DeleteFolder('wmanager', 0)`
+
+// RemoveTasks removes the payload's scheduled tasks and their folder \wmanager\ (none: nothing to do).
+func RemoveTasks() error {
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return fmt.Errorf("the system folder: %w", err)
+	}
+	ps := filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe")
+	out, err := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", tasksScript).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("removing wmanager's tasks: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 func removeRollback() {
 	exec.Command(schtasks(), "/Delete", "/TN", rollbackTask, "/F").Run()
 }

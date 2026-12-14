@@ -868,7 +868,7 @@ computer's view of it as JSON (`agent.Copy`): the statement's hash and position,
 the state lists it, its groups in order, the files it has (by path under `managed\files`, with their SHA-256), the
 wmanager version it takes and the settings. The payload acts on that view only, not on `state.json` read again, and
 checks each file's hash as it reads it. It exits with 1, the reason on stderr, when anything doesn't check.
-`uninstall` removes the copy with the agent's folder.
+`uninstall` removes the copy with the agent's folder, and the rest of `C:\ProgramData\wmanager` with it.
 
 The secrets' values the agent fetched for the state applied are kept in its folder (`secrets.bin`), sealed with
 DPAPI for SYSTEM, written once the copy is in place: that stops plain reading of the file, not a local
@@ -887,13 +887,26 @@ the service:
 wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 wmanager-agent status        what the computer is enrolled as, and the service's state
 wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
-wmanager-agent uninstall     remove the service, the computer's key and the agent's folder
+wmanager-agent uninstall     remove wmanager: the service, the computer's key, wmanager's tasks and C:\ProgramData\wmanager
 ```
 
 Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives
 the server's address (else it is asked) and `-lang` the language (else `WMANAGER_LANG`, else Windows' display
 language; English by default, wmanager's ten languages). The token is always typed, never given on the command
 line. Run by a double click, it waits for Enter at the end so that its last words can be read.
+
+`uninstall` asks first, as the word to type, and `-yes` leaves that out. The library's single job `uninstall` runs
+it so from a task, as a company leaves the server (v1.3, 26c), and the run doesn't wait for Enter. It lifts an
+isolation, then removes:
+- the service and the program (put aside until the next restart while it runs);
+- the computer's key;
+- the agent's folder and the verified copy;
+- the payload's tasks (`\wmanager\` in the Task Scheduler, the folder with them);
+- `C:\ProgramData\wmanager` whole: the scripts, their logs, the inventory and the undo journal.
+
+What stays is what `Restore-Backup.ps1` leaves too: the separate administrator account and provisioning's changes.
+Run `Restore-Backup.ps1` first to undo those, as the question says. The computer then never asks the server again;
+enrolled again, it is a new one.
 
 - **The conversation** (`agent/internal/enroll`): the server's address, the token, then the company the server says
   it is for, the fingerprint (checked against the company's admin chain; asked again up to three times), the
