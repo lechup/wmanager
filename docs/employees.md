@@ -283,8 +283,8 @@ The mark stands from the run's start, not its end: Windows restarts a few second
 may never come, and a run that ended without an exit code (the agent stopped as Windows restarted) keeps it. The
 agent tells that start only as the script starts, once the script is fetched, and runs it only once the server has
 it, so a fetch that fails or waits marks nothing; it gives no keys for an hour (and 5 minutes) after, unless the
-script ends with an error. A second reset of the same computer takes the mark's place, the first, ended by itself,
-then failed (it didn't reset the computer). A reset computer comes back as a new one, with a new id, enrolled by the
+script ends with an error, and ends a reset it couldn't tell the server of as refused. A second reset of the same
+computer takes the mark's place, the first, done or still running, then failed (it didn't reset the computer). A reset computer comes back as a new one, with a new id, enrolled by the
 person at its screen from the company's installer (its provisioning makes that account standard); the old one stays
 in the panel, marked as being reset, until an administrator removes it. Windows Home's setup asks for a Microsoft
 account, and a computer the company registered in Windows Autopilot goes to the company's sign-in

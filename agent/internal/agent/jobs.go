@@ -642,8 +642,10 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 		case client.Status(err) == http.StatusConflict:
 			a.Log.Warn("a job the server no longer has waiting: not run", "job", job.ID)
 			return false
-		case err != nil && reset:
-			fail("the server couldn't be told the reset starts, which it marks the computer at: not run (" + err.Error() + ")")
+		case err != nil && reset: // refused, not failed: the server takes a mark its start may have set off at once
+			why := "the server couldn't be told the reset starts, which it marks the computer at: not run (" + err.Error() + ")"
+			a.Log.Warn("a reset not run", "job", job.ID, "why", why)
+			a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why, TookMs: time.Since(start).Milliseconds()})
 			return false
 		case err != nil:
 			a.Log.Warn("couldn't tell the server a job starts; it runs", "job", job.ID, "err", err)

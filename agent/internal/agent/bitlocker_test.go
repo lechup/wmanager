@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -226,7 +227,7 @@ func TestBitLockerRoundsFailing(t *testing.T) {
 
 // A Windows reset (v1.3, requirement 31): the run of the library's reset marks the computer at its start, its keys
 // deleted on the server and none taken or asked for at its polls; the agent gives none after it. A computer that
-// asks the server again an hour after the start wasn't reset: its run failed, its keys taken again.
+// asks the server again an hour after the run's end wasn't reset: its run failed, its keys taken again.
 func TestResetKeys(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)
@@ -325,4 +326,43 @@ func TestResetKeys(t *testing.T) {
 	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
 		t.Fatalf("a reset that ended with an error: its keys refused: %v", err)
 	}
+	// Its start told, the server's answer lost: not run, ended refused, so the mark the start set goes at once
+	a.Client.HTTP.Transport = &lostAnswer{next: a.Client.HTTP.Transport, end: "/" + strings.Repeat("a7", 16) + "/start"}
+	ran := run.count()
+	srv.Advance(time.Second) // the script fetched again: the same request at the same time would be a replay
+	id3, at3 := strings.Repeat("a7", 16), srv.Now().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: at3, Company: acme.chainID, ID: id3,
+		Computers: []string{pc}, Script: srv.File(acme.admin, acme.id, it.Text), RunAs: "system", Secrets: []string{},
+		StartAfter: at3, Expires: at3.Add(24 * time.Hour), Limit: 600, Item: ResetItem})
+	job3, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, job3)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id3, pc); r.Status != "refused" || !strings.Contains(r.Reason, "couldn't be told the reset starts") {
+		t.Fatalf("a reset whose start's answer was lost: %+v", r)
+	}
+	if run.count() != ran || a.resetAt.Load() != 0 {
+		t.Fatal("a reset whose start's answer was lost ran")
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatalf("a reset not run: its keys refused: %v", err)
+	}
+}
+
+// lostAnswer gives the server the requests whose path ends so, then loses its answer (the network, after the server
+// took it).
+type lostAnswer struct {
+	next http.RoundTripper
+	end  string
+}
+
+func (l *lostAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.next.RoundTrip(r)
+	if err == nil && strings.HasSuffix(r.URL.Path, l.end) {
+		resp.Body.Close()
+		return nil, errors.New("the answer lost (the test's)")
+	}
+	return resp, err
 }

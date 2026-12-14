@@ -22,8 +22,10 @@ const (
 	BitLockerReadFor = 2 * time.Minute
 )
 
-// ResetItem is the library's item of a Windows reset; ResetKeysFor, how long after its run's start the agent gives
-// no keys: the server's hour (it takes the mark off then), and a margin for the two clocks.
+// ResetItem is the library's item of a Windows reset; ResetKeysFor, how long after its script starts the agent
+// gives no keys: the server's hour (counted from the run's end, a minute later; it takes the mark off then), and a
+// margin. Past it, the agent gives them only when the server says it lacks them, so a mark still standing costs a
+// refused send.
 const (
 	ResetItem    = "reset"
 	ResetKeysFor = time.Hour + 5*time.Minute

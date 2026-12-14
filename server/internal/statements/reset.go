@@ -23,9 +23,9 @@ import (
 // ResetItem is the library's item of a Windows reset.
 const ResetItem = "reset"
 
-// ResetFor is how long after a reset's start a computer that asks the server again is taken as not reset: the
-// reset itself, from its call to Windows' setup, took about 50 minutes on the test machines (trial 33), and the
-// computer asks no more once Windows restarts into it.
+// ResetFor is how long after a reset's run ended (after its start while it runs) a computer that asks the server
+// again is taken as not reset: Windows restarts into the reset a few seconds after the call (35 seconds on trial
+// 41's), and the computer asks no more once it has.
 const ResetFor = time.Hour
 
 // NotReset is the reason given to a reset's run that didn't reset the computer, by the computer asking again;
@@ -38,19 +38,21 @@ const (
 // startReset marks the computer as being reset by the job's run (in the run's start, its row locked): its keys
 // deleted. The computer's row is updated before the keys, as the keys' sends lock it before they write
 // (inventory.TakeBitLockerKeys). A mark of another reset's run takes this one's place: that one, ended by itself,
-// didn't reset the computer (one starting at this moment, its row locked, is left as it is).
+// didn't reset the computer, done or still running (one ending at this moment, its row locked, is left to its end).
 func startReset(ctx context.Context, tx pgx.Tx, companyID, computerID, job string, now time.Time) error {
 	var before *string
-	if err := tx.QueryRow(ctx, `UPDATE computers c SET reset_at = $2, reset_job = $3, reset_failed_at = NULL
-	                            FROM (SELECT reset_job FROM computers WHERE id = $1) old
-	                            WHERE c.id = $1 RETURNING old.reset_job`, computerID, now, job).Scan(&before); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT reset_job FROM computers WHERE id = $1 FOR NO KEY UPDATE`, computerID).Scan(&before); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE computers SET reset_at = $2, reset_job = $3, reset_failed_at = NULL WHERE id = $1`,
+		computerID, now, job); err != nil {
 		return err
 	}
 	if before != nil && *before != job {
-		if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', reason = $4, ended_at = $5, exit_code = NULL
-		                           WHERE (company_id, job, computer_id) IN (SELECT company_id, job, computer_id FROM job_runs
-		                                  WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status = 'done'
-		                                  FOR UPDATE SKIP LOCKED)`, companyID, computerID, *before, NotResetAgain, now); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', reason = $4, ended_at = $5
+		                          WHERE (company_id, job, computer_id) IN (SELECT company_id, job, computer_id FROM job_runs
+		                                 WHERE company_id = $1 AND computer_id = $2 AND job = $3 AND status IN ('done', 'running')
+		                                 FOR UPDATE SKIP LOCKED)`, companyID, computerID, *before, NotResetAgain, now); err != nil {
 			return err
 		}
 	}
@@ -118,14 +120,15 @@ func CheckReset(ctx context.Context, s *store.Store, companyID, computerID strin
 				companyID, computerID, *job, NotReset, now); err != nil {
 				return err
 			}
-			if status == "running" { // counted as it ends (one done was counted done)
-				if err := billing.Count(ctx, tx, companyID, billing.JobRunsFailed, 1, now); err != nil {
-					return err
-				}
-			}
 		}
 		done = true
-		return endReset(ctx, tx, companyID, computerID, *job, NotReset, now)
+		if err := endReset(ctx, tx, companyID, computerID, *job, NotReset, now); err != nil {
+			return err
+		}
+		if status == "running" { // counted as it ends, after the mark as a run's end does (one done was counted done)
+			return billing.Count(ctx, tx, companyID, billing.JobRunsFailed, 1, now)
+		}
+		return nil
 	})
 	return done, err
 }
