@@ -305,6 +305,8 @@ Describe 'Invoke-WmEmployeeRemove' {
         Mock Get-WmLocalUserOrNull { if ($Name -eq 'it-admin') { $script:adminUser } else { $script:user } }
         Mock Get-WmAccountSessionIds { $script:sessions }
         Mock Close-WmSessionById { $script:order.Add("signed out $Id") }
+        Mock Get-WmAccountProcessIds { @() }
+        Mock Stop-Process { }
         Mock Disable-WmAutoLogon { $false }
         # Read again by its SID before each removal
         Mock Get-LocalUser { $script:user } -ParameterFilter { $SID }
@@ -418,11 +420,13 @@ Describe 'Invoke-WmEmployeeLeave' {
         $script:user = [pscustomobject]@{ Name = 'jkowalski'; SID = (New-Object System.Security.Principal.SecurityIdentifier($script:sid)); Description = $script:mark; PrincipalSource = 'Local'; Enabled = $true }
         $script:adminUser = [pscustomobject]@{ Name = 'it-admin'; SID = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-1005')); Enabled = $true }
         $script:sessions = @()
+        $script:procs = @()
         $script:profile = 'C:\Users\jkowalski'
         $script:loadedFor = 0
         $script:profileCalls = 0
         $script:scan = [pscustomobject]@{ Files = 1200; Bytes = 1572864; Encrypted = @(); EncryptedCount = 0; CloudFiles = @(); CloudFilesCount = 0
-            CloudDirs = @(); CloudDirsCount = 0; Unread = @(); UnreadCount = 0 }
+            CloudDirs = @(); CloudDirsCount = 0; Offline = @(); OfflineCount = 0; Special = @(); SpecialCount = 0; Unread = @(); UnreadCount = 0
+            ExcludeFiles = @(); ExcludeDirs = @() }
         $script:code = 1
         $script:log = @()
         $script:robo = $null
@@ -431,6 +435,8 @@ Describe 'Invoke-WmEmployeeLeave' {
         Mock Disable-LocalUser { $script:order.Add('disabled') }
         Mock Get-WmAccountSessionIds { $script:sessions }
         Mock Close-WmSessionById { $script:order.Add("signed out $Id") }
+        Mock Get-WmAccountProcessIds { $script:procs }
+        Mock Stop-Process { $script:order.Add("ended $Id") }
         Mock Disable-WmAutoLogon { $false }
         Mock Get-WmUserProfile {
             $script:profileCalls++
@@ -439,10 +445,8 @@ Describe 'Invoke-WmEmployeeLeave' {
         }
         Mock Start-Sleep { }
         Mock Get-WmProfileScan { $script:scan }
-        Mock Connect-WmShare { $script:order.Add("connected $Root as $User") }
-        Mock Disconnect-WmShare { $script:order.Add("disconnected $Root") }
         Mock Invoke-WmRobocopy {
-            $script:robo = @{ Source = $Source; Destination = $Destination; Skip = $Skip }
+            $script:robo = @{ Source = $Source; Destination = $Destination; Skip = $Skip; SkipFiles = $SkipFiles; ShareUser = $ShareUser; SharePassword = $SharePassword }
             $script:order.Add('copied')
             Set-Content -LiteralPath $Log -Value $script:log -Encoding Unicode
             $script:code
@@ -451,24 +455,39 @@ Describe 'Invoke-WmEmployeeLeave' {
             ShareUser = 'CORP\svc-leavers'; SharePassword = 'Leavers-pass-1!' }
     }
 
-    It 'disables the account at once, signs it out, then copies its profile into <share>\<account>-<date>\<computer>' {
+    It 'disables the account at once, signs it out, ends its processes, then copies its profile into <share>\<account>-<date>\<computer>' {
         $script:sessions = @(4)
+        $script:procs = @(77, 78)
         $out = @(Invoke-WmEmployeeLeave @script:leave)
-        ($script:order -join ', ') | Should -Be 'disabled, signed out 4, connected \\fs01\leavers as CORP\svc-leavers, copied, disconnected \\fs01\leavers'
+        ($script:order -join ', ') | Should -Be 'disabled, signed out 4, ended 77, ended 78, copied'
         $script:robo.Source | Should -Be 'C:\Users\jkowalski'
         $script:robo.Destination | Should -Be ('\\fs01\leavers\2026\jkowalski-2026-12-14\' + $env:COMPUTERNAME)
         $script:robo.Skip | Should -Be @('C:\Users\jkowalski\AppData\Local\Microsoft\WindowsApps', 'C:\Users\jkowalski\AppData\Local\Temp', 'C:\Users\jkowalski\AppData\Local\Microsoft\OneDrive')
-        ($out -join "`n") | Should -BeLike '*jkowalski is disabled*1 session(s) signed out*copied to \\fs01\leavers\2026\jkowalski-2026-12-14\*: 1200 files, 1.5 MB*copy is complete*'
+        $script:robo.ShareUser | Should -Be 'CORP\svc-leavers'
+        $script:robo.SharePassword | Should -Be 'Leavers-pass-1!'
+        ($out -join "`n") | Should -BeLike '*jkowalski is disabled*1 session(s) signed out*2 other process(es) ended*copied to \\fs01\leavers\2026\jkowalski-2026-12-14\*: 1200 files, 1.5 MB*copy is complete*'
+        ($out -join "`n") | Should -Not -BeLike '*Leavers-pass-1!*'
         Should -Invoke Disable-WmAutoLogon -Times 1 -Exactly -ParameterFilter { $Name -eq 'jkowalski' }
         Should -Invoke Get-WmProfileScan -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Users\jkowalski' -and $Skip.Count -eq 3 }
         Should -Invoke Get-WmStateAdminAccount -Times 1 -Exactly -ParameterFilter { $Strict }
     }
 
-    It 'lists the files encrypted by EFS and the cloud''s left out, and fails on files it couldn''t copy, the share let go' {
+    It 'takes a copy whose retries worked as complete (robocopy below 8), the error lines of the retries notwithstanding' {
+        $script:code = 1
+        $script:log = @('2026/12/14 10:00:01 ERROR 32 (0x00000020) Copying File C:\Users\jkowalski\Documents\a b.txt', 'Waiting 1 seconds... Retrying...')
+        $out = @(Invoke-WmEmployeeLeave @script:leave)
+        ($out -join "`n") | Should -BeLike '*1200 files*copy is complete*'
+    }
+
+    It 'lists the files left out (EFS, offline, special) and the cloud''s, and fails on files it couldn''t copy' {
         $script:scan.Encrypted = @('C:\Users\jkowalski\Documents\tajne.docx', 'C:\Users\jkowalski\Desktop\b.txt')
         $script:scan.EncryptedCount = 2
         $script:scan.CloudFilesCount = 3
         $script:scan.CloudDirsCount = 1
+        $script:scan.Offline = @('C:\Users\jkowalski\old.pst')
+        $script:scan.OfflineCount = 1
+        $script:scan.Special = @('C:\Users\jkowalski\wsl.sock')
+        $script:scan.SpecialCount = 1
         $script:code = 9
         $script:log = @(
             '2026/12/14 10:00:01 ERROR 32 (0x00000020) Copying File C:\Users\jkowalski\Documents\a b.txt',
@@ -479,21 +498,37 @@ Describe 'Invoke-WmEmployeeLeave' {
         $out = New-Object System.Collections.Generic.List[string]
         { Invoke-WmEmployeeLeave @script:leave | ForEach-Object { $out.Add($_) } } | Should -Throw '*2 file(s) or folder(s) couldn''t be copied*run again*'
         $text = $out -join "`n"
+        $text | Should -BeLike '*copied to * in part: 1199 of its 1200 files*'
         $text | Should -BeLike '*2 file(s) encrypted by EFS stay in the profile*tajne.docx*b.txt*'
         $text | Should -BeLike '*3 file(s) and 1 folder(s) of OneDrive kept only in the cloud left out*'
+        $text | Should -BeLike '*1 file(s) marked offline left out*old.pst*'
+        $text | Should -BeLike '*1 file(s) no copy can read*wsl.sock*'
         $text | Should -BeLike '*couldn''t be copied:*Documents\a b.txt (error 32)*Zażółć (error 5)*'
         $text | Should -Not -BeLike '*other\x.txt*'
         $text | Should -Not -BeLike '*copy is complete*'
-        $script:order[-1] | Should -Be 'disconnected \\fs01\leavers'
     }
 
-    It 'takes no copy as complete when robocopy fails past the profile''s files, or doesn''t run' {
+    It 'hands robocopy the cloud''s and the special ones to leave out, and takes their failures as left out' {
+        $script:scan.ExcludeDirs = @('C:\Users\jkowalski\OneDrive - Firma\Projekty')
+        $script:scan.ExcludeFiles = @('C:\Users\jkowalski\OneDrive - Firma\a.docx', 'C:\Users\jkowalski\wsl.sock')
+        $script:code = 8
+        $script:log = @(
+            '2026/12/14 10:00:01 ERROR 362 (0x0000016A) Copying File C:\Users\jkowalski\OneDrive - Firma\a.docx',
+            '2026/12/14 10:00:02 ERROR 362 (0x0000016A) Scanning Source Directory C:\Users\jkowalski\OneDrive - Firma\Projekty\Q1\')
+        $out = @(Invoke-WmEmployeeLeave @script:leave)
+        ($out -join "`n") | Should -BeLike '*copy is complete*'
+        $script:robo.Skip | Should -Contain 'C:\Users\jkowalski\OneDrive - Firma\Projekty'
+        $script:robo.SkipFiles | Should -Be @('C:\Users\jkowalski\OneDrive - Firma\a.docx', 'C:\Users\jkowalski\wsl.sock')
+    }
+
+    It 'takes no copy as complete when robocopy fails past the profile''s files, finds a mismatch, or doesn''t run' {
         $script:code = 8
         $script:log = @('2026/12/14 10:00:01 ERROR 5 (0x00000005) Accessing Destination Directory \\fs01\leavers\2026\jkowalski-2026-12-14\PC1\')
         { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*exit code 8*Accessing Destination*run again*'
+        $script:code = 5
+        { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*same name*exit code 5*'
         $script:code = 16
         { $null = Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*exit code 16*'
-        Should -Invoke Disconnect-WmShare -Times 2 -Exactly
     }
 
     It 'goes on with an account disabled already (a copy cut short); copies nothing without a share or a profile' {
@@ -515,9 +550,7 @@ Describe 'Invoke-WmEmployeeLeave' {
         $script:leave.ShareUser = ''
         $script:leave.SharePassword = ''
         $null = Invoke-WmEmployeeLeave @script:leave
-        Should -Invoke Connect-WmShare -Times 0
-        Should -Invoke Disconnect-WmShare -Times 0
-        Should -Invoke Invoke-WmRobocopy -Times 1 -Exactly
+        $script:robo.ShareUser | Should -Be ''
         $script:leave.ShareUser = 'CORP\svc-leavers'
         { Invoke-WmEmployeeLeave @script:leave } | Should -Throw '*both secrets*'
         Should -Invoke Disable-LocalUser -Times 1 -Exactly
@@ -530,7 +563,7 @@ Describe 'Invoke-WmEmployeeLeave' {
     }
 
     It 'refuses a share or a date that isn''t one, another''s account, the administrator account, before changing anything' {
-        foreach ($bad in @('C:\leavers', '\\fs01', '\\fs01\..\x', '\\fs01\a/b', "\\fs01\a`nb", '\\fs01\a\b\c\d\e\f\g\h\i', ('\\fs01\' + ('x' * 81)))) {
+        foreach ($bad in @('C:\leavers', '\\fs01', '\\fs01\..\x', '\\fs01\a/b', "\\fs01\a`nb", '\\fs01\a\b\c\d\e\f\g\h\i', ('\\fs01\' + ('x' * 81)), "\\fs01\$([char]0xa0)a")) {
             $l = $script:leave.Clone(); $l.Share = $bad
             { Invoke-WmEmployeeLeave @l } | Should -Throw '*isn''t a share''s path*'
         }
@@ -566,7 +599,9 @@ Describe 'Read-WmRobocopyFailures' {
         $f.Count | Should -Be 2
         $f[0].Path | Should -Be 'C:\Users\Jan Kowalski\AppData\x.exe'
         $f[0].Error | Should -Be 1920
+        $f[0].Folder | Should -BeFalse
         $f[1].Path | Should -Be 'C:\Users\Jan Kowalski\Gęś'
+        $f[1].Folder | Should -BeTrue
         @(Read-WmRobocopyFailures -Log (Join-Path $TestDrive 'none.log') -Source 'C:\Users\x').Count | Should -Be 0
     }
 }
@@ -834,7 +869,7 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         Test-WmLocalAccountGone -Sid 'S-1-12-1-1-2-3-4' -LocalDomain $local | Should -BeFalse
     }
 
-    It 'disables a leaving employee''s account and copies its profile to a share: EFS files listed, the temporary ones left out' {
+    It 'disables a leaving employee''s account and copies its profile to a share, as SYSTEM: the share''s login on the network only, EFS files listed' {
         $lvMark = 'wmanager:e:' + ('7' * 32)
         $u = New-LocalUser -Name 'wmci-lv1' -Password (ConvertTo-SecureString 'Lv1-pass-2026!xyz' -AsPlainText -Force) -Description $lvMark
         if (-not ('WmCiProfile' -as [type])) {
@@ -848,44 +883,84 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $efs = New-Item -ItemType File -Path (Join-Path $prof 'Documents\tajne.txt') -Value 'efs' -Force
         $encrypted = $true
         try { $efs.Encrypt() } catch { $encrypted = $false; Write-Host "EFS not on this runner: $($_.Exception.Message)" }
-        # The company's share: a folder, a login of its own with the right to change it
+        # The company's share: a folder, a login of its own with the right to change it (a throwaway runner's)
         $sharePassword = 'Share-pass-2026!xyz'
         $null = New-LocalUser -Name 'wmci-share' -Password (ConvertTo-SecureString $sharePassword -AsPlainText -Force)
         $dir = 'C:\wmci-leavers'
         $null = New-Item -ItemType Directory -Path $dir -Force
         $null = & icacls.exe $dir /grant 'wmci-share:(OI)(CI)M'
         $null = New-SmbShare -Name 'wmci-leavers' -Path $dir -ChangeAccess "$env:COMPUTERNAME\wmci-share"
+        $work = 'C:\wm-ci-leave'
+        $null = New-Item -ItemType Directory -Path $work -Force
+        $lib = Join-Path (Split-Path $PSScriptRoot -Parent) 'lib'
+        # Invoke-WmEmployeeLeave as SYSTEM (as the agent runs a job), from a scheduled task: its output and exit code
+        $asSystem = {
+            param([string]$Arguments, [string]$Name)
+            $script = Join-Path $work "$Name.ps1"
+            $out = Join-Path $work "$Name.txt"
+            Set-Content -LiteralPath $script -Encoding UTF8 -Value @(
+                '$ErrorActionPreference = ''Stop''',
+                ". '$lib\Common.ps1'; . '$lib\Accounts.ps1'; . '$lib\Employees.ps1'",
+                "`$script:WmAgentSettingsFile = '$($script:WmAgentSettingsFile)'",
+                "try { Invoke-WmEmployeeLeave $Arguments *>&1 | Out-File -LiteralPath '$out' -Encoding UTF8; exit 0 }",
+                "catch { ('Not done: ' + `$_.Exception.Message) | Out-File -LiteralPath '$out' -Encoding UTF8 -Append; exit 1 }")
+            $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
+            $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            Register-ScheduledTask -TaskName 'wm-ci-leave' -Action $action -Principal $principal -Force | Out-Null
+            try {
+                Start-ScheduledTask -TaskName 'wm-ci-leave'
+                $deadline = (Get-Date).AddMinutes(6)
+                do { Start-Sleep -Seconds 3 } while ((Get-Date) -lt $deadline -and (Get-ScheduledTask -TaskName 'wm-ci-leave').State -eq 'Running')
+                $code = (Get-ScheduledTaskInfo -TaskName 'wm-ci-leave').LastTaskResult
+            } finally { Unregister-ScheduledTask -TaskName 'wm-ci-leave' -Confirm:$false }
+            $text = (Get-Content -LiteralPath $out -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
+            Write-Host "$Name as SYSTEM, exit $code`n$text"
+            [pscustomobject]@{ Code = $code; Text = $text }
+        }
+        $login = "-ShareUser '$env:COMPUTERNAME\wmci-share' -SharePassword '$sharePassword'"
+        $common = "-Account 'wmci-lv1' -Employee '$('7' * 32)' -Share '\\127.0.0.1\wmci-leavers\2026'"
         try {
-            $leave = @{ Account = 'wmci-lv1'; Employee = ('7' * 32); Share = '\\127.0.0.1\wmci-leavers\2026'; LeaveDate = '2026-12-14'
-                ShareUser = "$env:COMPUTERNAME\wmci-share"; SharePassword = $sharePassword }
-            { Invoke-WmEmployeeLeave -Account 'wmci-lv1' -Employee ('8' * 32) -Share $leave.Share -LeaveDate '2026-12-14' } | Should -Throw '*isn''t this employee''s*'
+            { Invoke-WmEmployeeLeave -Account 'wmci-lv1' -Employee ('8' * 32) -Share '\\127.0.0.1\wmci-leavers' -LeaveDate '2026-12-14' } | Should -Throw '*isn''t this employee''s*'
             (Get-LocalUser -Name 'wmci-lv1').Enabled | Should -BeTrue
-            $out = @(Invoke-WmEmployeeLeave @leave)
-            Write-Host ($out -join "`n")
+            $r = & $asSystem "$common -LeaveDate '2026-12-14' $login" 'first'
+            $r.Code | Should -Be 0
             (Get-LocalUser -Name 'wmci-lv1').Enabled | Should -BeFalse
             $copy = Join-Path $dir ('2026\wmci-lv1-2026-12-14\' + $env:COMPUTERNAME)
-            Get-Content -LiteralPath (Join-Path $copy 'Documents\Raport roczny.txt') | Should -Be 'report'
+            $report = Join-Path $copy 'Documents\Raport roczny.txt'
+            Get-Content -LiteralPath $report | Should -Be 'report'
+            # Written through the share's login, not as the computer (SYSTEM on the network)
+            (Get-Acl -LiteralPath $report).Owner | Should -BeLike '*\wmci-share'
             Test-Path -LiteralPath (Join-Path $copy 'Documents\Zażółć gęślą.txt') | Should -BeTrue
             Test-Path -LiteralPath (Join-Path $copy 'AppData\Local\Temp\tmp1.txt') | Should -BeFalse
             if ($encrypted) {
                 Test-Path -LiteralPath (Join-Path $copy 'Documents\tajne.txt') | Should -BeFalse
-                ($out -join "`n") | Should -BeLike '*1 file(s) encrypted by EFS*Documents\tajne.txt*'
+                $r.Text | Should -BeLike '*1 file(s) encrypted by EFS*Documents\tajne.txt*'
             }
-            ($out -join "`n") | Should -BeLike '*copy is complete*'
+            $r.Text | Should -BeLike '*copy is complete*'
+            $r.Text | Should -Not -BeLike "*$sharePassword*"
+            # Nothing of the share's login stays: its session at the share ends with robocopy's
+            $deadline = (Get-Date).AddSeconds(90)
+            do {
+                $sessions = @(Get-SmbSession -ErrorAction SilentlyContinue | Where-Object { $_.ClientUserName -like '*\wmci-share' })
+                if ($sessions.Count -eq 0) { break }
+                Start-Sleep -Seconds 5
+            } while ((Get-Date) -lt $deadline)
+            $sessions.Count | Should -Be 0
             # Again, as after a copy cut short: goes on, the account disabled already
-            Remove-Item -LiteralPath (Join-Path $copy 'Documents\Raport roczny.txt')
-            $out = @(Invoke-WmEmployeeLeave @leave)
-            ($out -join "`n") | Should -BeLike '*disabled already*copy is complete*'
-            Test-Path -LiteralPath (Join-Path $copy 'Documents\Raport roczny.txt') | Should -BeTrue
-            # The share's login let go after the copy
-            @(Get-SmbConnection -ServerName '127.0.0.1' -ErrorAction SilentlyContinue | Where-Object { $_.ShareName -eq 'wmci-leavers' }).Count | Should -Be 0
-            # A login the share doesn't know (refused, or another login for the same server: error 1219): nothing copied
-            { $null = Invoke-WmEmployeeLeave -Account 'wmci-lv1' -Employee ('7' * 32) -Share $leave.Share -LeaveDate '2026-12-15' -ShareUser "$env:COMPUTERNAME\wmci-nobody" -SharePassword 'Wrong-pass-2026!' } |
-                Should -Throw
+            Remove-Item -LiteralPath $report
+            $r = & $asSystem "$common -LeaveDate '2026-12-14' $login" 'again'
+            $r.Code | Should -Be 0
+            $r.Text | Should -BeLike '*disabled already*copy is complete*'
+            Test-Path -LiteralPath $report | Should -BeTrue
+            # A login the share doesn't know: nothing copied, said
+            $r = & $asSystem "$common -LeaveDate '2026-12-15' -ShareUser '$env:COMPUTERNAME\wmci-nobody' -SharePassword 'Wrong-pass-2026!'" 'refused'
+            $r.Code | Should -Be 1
+            $r.Text | Should -BeLike '*Not done: robocopy*'
             Test-Path -LiteralPath (Join-Path $dir '2026\wmci-lv1-2026-12-15') | Should -BeFalse
         } finally {
             Remove-SmbShare -Name 'wmci-leavers' -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $dir, $work -Recurse -Force -ErrorAction SilentlyContinue
             $p = Get-WmUserProfile -Sid $u.SID.Value
             if ($p) { Remove-WmUserProfile -UserProfile $p }
         }

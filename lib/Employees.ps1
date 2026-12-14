@@ -381,6 +381,25 @@ public static class WmAccountSessionNative {
         return ids.ToArray();
     }
     public static void Logoff(int id) { if (!WTSLogoffSession(IntPtr.Zero, id, true)) throw new Win32Exception(); }
+    // The processes whose token's user is the account of that SID, in any session (a task of its own, runas, what a
+    // sign-out left)
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfoEx { public int SessionId; public int ProcessId; public IntPtr ProcessName; public IntPtr UserSid; public int Threads, Handles, Pagefile, PeakPagefile, WorkingSet, PeakWorkingSet; public long UserTime, KernelTime; }
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSEnumerateProcessesExW", SetLastError = true)] static extern bool WTSEnumerateProcessesEx(IntPtr server, ref int level, int session, out IntPtr info, out int count);
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSFreeMemoryExW")] static extern bool WTSFreeMemoryEx(int type, IntPtr memory, int count);
+    public static int[] ProcessesOf(string sid) {
+        int level = 1; IntPtr info; int count;
+        if (!WTSEnumerateProcessesEx(IntPtr.Zero, ref level, -2, out info, out count)) throw new Win32Exception();   // WTS_ANY_SESSION
+        List<int> ids = new List<int>();
+        try {
+            int size = Marshal.SizeOf(typeof(ProcessInfoEx));
+            for (int i = 0; i < count; i++) {
+                ProcessInfoEx p = (ProcessInfoEx)Marshal.PtrToStructure(new IntPtr(info.ToInt64() + i * size), typeof(ProcessInfoEx));
+                if (p.UserSid != IntPtr.Zero && string.Equals(new SecurityIdentifier(p.UserSid).Value, sid, StringComparison.OrdinalIgnoreCase)) ids.Add(p.ProcessId);
+            }
+        } finally { WTSFreeMemoryEx(1, info, count); }   // WTSTypeProcessInfoLevel1
+        return ids.ToArray();
+    }
 }
 '@
 }
@@ -392,6 +411,24 @@ function Stop-WmAccountSessions {
     $ids = @(Get-WmAccountSessionIds -Sid $Sid)
     foreach ($id in $ids) { Close-WmSessionById -Id $id }
     $ids.Count
+}
+
+# A local account's processes outside its sessions ended (a scheduled task of its own, runas from another's session):
+# they would keep its profile loaded, or change it during the copy. How many there were.
+function Get-WmAccountProcessIds { param([Parameter(Mandatory = $true)][string]$Sid) Initialize-WmAccountSessionNative; @([WmAccountSessionNative]::ProcessesOf($Sid)) }
+function Stop-WmAccountProcesses {
+    param([Parameter(Mandatory = $true)][string]$Sid)
+    $ids = @(Get-WmAccountProcessIds -Sid $Sid)
+    foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    $ids.Count
+}
+# Its sessions signed out and its other processes ended, said in the job's output
+function Stop-WmAccountUse {
+    param([Parameter(Mandatory = $true)][string]$Sid)
+    $signedOut = Stop-WmAccountSessions -Sid $Sid
+    if ($signedOut -gt 0) { Write-Output "Its $signedOut session(s) signed out." }
+    try { $ended = Stop-WmAccountProcesses -Sid $Sid } catch { Write-Output "Its other processes couldn't be read ($($_.Exception.Message))."; return }
+    if ($ended -gt 0) { Write-Output "Its $ended other process(es) ended." }
 }
 
 # An account's profile as Windows keeps it (Win32_UserProfile: its folder, whether it is loaded), $null for none; and
@@ -450,7 +487,8 @@ function Disable-WmEmployeeAutoLogon {
 # Removing (employee-remove): the employee's account and its profile, once they have left. Decided 2026-12-14: only a
 # disabled account, as employee-leave leaves it, so a removal signed by mistake can't take the data of someone
 # working. Its sessions signed out first (a disabled account's may still be open), the profile removed as Windows does
-# it, then the account; a profile that can't be removed keeps the account, so the job can run again. The account is
+# it (its other processes ended first, which would keep it loaded), then the account; a profile that can't be removed
+# keeps the account, so the job can run again. The account is
 # read again (still disabled, still the employee's) before the profile and the account go: a job of the same computer
 # may change it meanwhile. Automatic sign-in as it is turned off (its password would stay in the registry or the LSA).
 # Its SID stays in state\accounts-demoted.txt, which other jobs may write at the same time: Restore-Backup.ps1 skips
@@ -466,8 +504,7 @@ function Invoke-WmEmployeeRemove {
         throw "The account $Account is enabled: an employee who left has theirs disabled first (employee-leave). Left as it is."
     }
     $name = $user.Name
-    $signedOut = Stop-WmAccountSessions -Sid $sid
-    if ($signedOut -gt 0) { Write-Output "Its $signedOut session(s) signed out." }
+    Stop-WmAccountUse -Sid $sid
     Disable-WmEmployeeAutoLogon -Name $name
     # Still disabled, still the employee's: read again by its SID before each removal
     $still = {
@@ -489,44 +526,68 @@ function Invoke-WmEmployeeRemove {
     Write-Output "The account $name was removed."
 }
 
-# A share's login for SYSTEM's own connections (Windows' WNetAddConnection2, not kept past the job): the password
-# never on a command line (net use would show it to whatever reads the processes' command lines). Windows keeps one
-# login per server for a session (error 1219).
-function Initialize-WmShareNative {
-    if ('WmShareNative' -as [type]) { return }
+# robocopy with the share's login on the network only: a logon session of its own (LogonUser's
+# LOGON32_LOGON_NEW_CREDENTIALS), so locally it is still SYSTEM (its backup privilege too) and the login goes only
+# with what robocopy opens on the network. Nothing of it stays in SYSTEM's own session (every service's): no other
+# process uses the share's login, no other login of SYSTEM's to that server meets it (error 1219), two jobs don't
+# share it, and it ends with robocopy, a job killed at its time limit too. The password never on a command line.
+function Initialize-WmNetOnlyNative {
+    if ('WmNetOnly' -as [type]) { return }
     Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-public static class WmShareNative {
+using System.Text;
+public static class WmNetOnly {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    class NetResource { public int Scope; public int Type; public int DisplayType; public int Usage; public string LocalName; public string RemoteName; public string Comment; public string Provider; }
-    [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetAddConnection2W(NetResource resource, string password, string user, int flags);
-    [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetCancelConnection2W(string name, int flags, bool force);
-    public static void Connect(string remote, string user, string password) {
-        NetResource r = new NetResource();
-        r.Type = 1;   // RESOURCETYPE_DISK
-        r.RemoteName = remote;
-        int e = WNetAddConnection2W(r, password, user, 0);   // not CONNECT_UPDATE_PROFILE: gone with the session
-        if (e != 0) throw new Win32Exception(e);
+    struct StartupInfo {
+        public int cb; public string lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
     }
-    public static void Disconnect(string remote) { WNetCancelConnection2W(remote, 0, true); }
+    [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool LogonUserW(string user, string domain, string password, int type, int provider, out IntPtr token);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessAsUserW(IntPtr token, string application, StringBuilder commandLine, IntPtr processAttributes,
+        IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInformation info);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr handle, out int code);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    // Runs commandLine (application, hidden, the caller's environment) and waits for its exit code
+    public static int Run(string application, string commandLine, string user, string domain, string password) {
+        IntPtr token;
+        if (!LogonUserW(user, domain, password, 9, 3, out token)) throw new Win32Exception(Marshal.GetLastWin32Error(), "LogonUser");   // NEW_CREDENTIALS, WINNT50
+        ProcessInformation pi = new ProcessInformation();
+        try {
+            StartupInfo si = new StartupInfo();
+            si.cb = Marshal.SizeOf(typeof(StartupInfo));
+            if (!CreateProcessAsUserW(token, application, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, 0x08000000,
+                    IntPtr.Zero, null, ref si, out pi))   // CREATE_NO_WINDOW
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessAsUser");
+            WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+            int code;
+            if (!GetExitCodeProcess(pi.hProcess, out code)) throw new Win32Exception(Marshal.GetLastWin32Error(), "GetExitCodeProcess");
+            return code;
+        } finally {
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            CloseHandle(token);
+        }
+    }
 }
 '@
 }
-function Connect-WmShare {
-    param([Parameter(Mandatory = $true)][string]$Root, [Parameter(Mandatory = $true)][string]$User, [Parameter(Mandatory = $true)][string]$Password)
-    Initialize-WmShareNative
-    [WmShareNative]::Connect($Root, $User, $Password)
-}
-function Disconnect-WmShare { param([Parameter(Mandatory = $true)][string]$Root) Initialize-WmShareNative; [WmShareNative]::Disconnect($Root) }
 
-# What of a profile robocopy copies, read before it (FindFirstFileEx, long paths too): the files it copies (Files,
-# Bytes); those it leaves out and the job lists: encrypted by EFS (Encrypted: a raw copy to a share came out empty,
-# trial 30), OneDrive's kept only in the cloud (CloudFiles, CloudDirs: OFFLINE or RECALL_ON_DATA_ACCESS, a folder
-# RECALL_ON_OPEN; SYSTEM can't fetch them); folders it couldn't read (Unread). Junctions and symbolic links are
-# passed by, as robocopy's /XJ does (a profile's old junctions would loop; a link could lead out of the profile), and
-# the folders in $Skip. Each list holds 1000 at most, its count past that in *Count.
+# What of a profile robocopy copies, read before it (FindFirstFileEx with the backup privilege, as robocopy /B reads;
+# long paths too): the files it copies (Files, Bytes); those it leaves out and the job lists: encrypted by EFS
+# (Encrypted: a raw copy to a share came out empty, trial 30), OneDrive's kept only in the cloud (CloudFiles,
+# CloudDirs: a cloud file's reparse point, OFFLINE or RECALL_ON_DATA_ACCESS; a folder RECALL_ON_OPEN: SYSTEM can't
+# fetch them), marked offline otherwise (Offline: robocopy's /XA:O leaves them out), ones no copy can read (Special:
+# Unix sockets, WSL's links and devices, apps' aliases); folders it couldn't read (Unread). Junctions and symbolic
+# links are passed by, as robocopy's /XJ does (a profile's old junctions would loop; a link could lead out of the
+# profile), and the folders in $Skip. ExcludeFiles and ExcludeDirs are the cloud's and the special ones robocopy is to
+# leave out, whole; each list to show holds 1000 at most, its count in *Count.
 function Initialize-WmProfileScanNative {
     if ('WmProfileScan' -as [type]) { return }
     Add-Type -TypeDefinition @'
@@ -540,18 +601,42 @@ public sealed class WmProfileScan {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string Alternate;
     }
+    [StructLayout(LayoutKind.Sequential)] struct TokenPrivilege { public int Count; public long Luid; public int Attributes; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern IntPtr FindFirstFileExW(string name, int level, out FindData data, int op, IntPtr filter, int flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileW(IntPtr h, out FindData data);
     [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LookupPrivilegeValueW(string system, string name, out long luid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivilege state, int length, IntPtr previous, IntPtr returned);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     const uint Directory = 0x10, Reparse = 0x400, Offline = 0x1000, Encrypt = 0x4000, RecallOnOpen = 0x40000, RecallOnAccess = 0x400000;
     const uint MountPoint = 0xA0000003, SymLink = 0xA000000C;
+    static readonly uint[] SpecialTags = { 0x80000023, 0xA000001D, 0x8000001B, 0x80000024, 0x80000025, 0x80000026 };
     const int Max = 1000;
     public long Files, Bytes;
-    public List<string> Encrypted = new List<string>(), CloudFiles = new List<string>(), CloudDirs = new List<string>(), Unread = new List<string>();
-    public int EncryptedCount, CloudFilesCount, CloudDirsCount, UnreadCount;
+    public List<string> Encrypted = new List<string>(), CloudFiles = new List<string>(), CloudDirs = new List<string>(),
+        Offline = new List<string>(), Special = new List<string>(), Unread = new List<string>();
+    public int EncryptedCount, CloudFilesCount, CloudDirsCount, OfflineCount, SpecialCount, UnreadCount;
+    public List<string> ExcludeFiles = new List<string>(), ExcludeDirs = new List<string>();
     static void Add(List<string> list, ref int count, string item) { count++; if (list.Count < Max) list.Add(item); }
+    static bool Cloud(uint tag) { return (tag & 0xFFFF0FFF) == 0x9000001A; }
+    // The backup privilege on (SYSTEM holds it): folders whose permissions leave SYSTEM out are read as robocopy /B does
+    static void Backup() {
+        IntPtr token;
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) return;   // TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+        try {
+            TokenPrivilege p = new TokenPrivilege();
+            if (!LookupPrivilegeValueW(null, "SeBackupPrivilege", out p.Luid)) return;
+            p.Count = 1;
+            p.Attributes = 2;   // SE_PRIVILEGE_ENABLED
+            AdjustTokenPrivileges(token, false, ref p, 0, IntPtr.Zero, IntPtr.Zero);
+        } finally { CloseHandle(token); }
+    }
     public static WmProfileScan Of(string root, string[] skip) {
+        Backup();
         WmProfileScan s = new WmProfileScan();
         HashSet<string> skipped = new HashSet<string>(skip, StringComparer.OrdinalIgnoreCase);
         Stack<string> dirs = new Stack<string>();
@@ -569,15 +654,22 @@ public sealed class WmProfileScan {
                 do {
                     if (d.Name == "." || d.Name == "..") continue;
                     string path = dir + "\\" + d.Name;
-                    if ((d.Attributes & Reparse) != 0 && (d.Tag == MountPoint || d.Tag == SymLink)) continue;
+                    uint tag = (d.Attributes & Reparse) != 0 ? d.Tag : 0;
+                    if (tag == MountPoint || tag == SymLink) continue;
                     if ((d.Attributes & Directory) != 0) {
                         if (skipped.Contains(path)) continue;
-                        if ((d.Attributes & (RecallOnOpen | RecallOnAccess)) != 0) { Add(s.CloudDirs, ref s.CloudDirsCount, path); continue; }
+                        if ((d.Attributes & (RecallOnOpen | RecallOnAccess)) != 0) { Add(s.CloudDirs, ref s.CloudDirsCount, path); s.ExcludeDirs.Add(path); continue; }
                         dirs.Push(path);
                     } else if ((d.Attributes & Encrypt) != 0) {
                         Add(s.Encrypted, ref s.EncryptedCount, path);
-                    } else if ((d.Attributes & (Offline | RecallOnAccess)) != 0) {
+                    } else if (Array.IndexOf(SpecialTags, tag) >= 0) {
+                        Add(s.Special, ref s.SpecialCount, path);
+                        s.ExcludeFiles.Add(path);
+                    } else if ((d.Attributes & RecallOnAccess) != 0 || ((d.Attributes & Offline) != 0 && Cloud(tag))) {
                         Add(s.CloudFiles, ref s.CloudFilesCount, path);
+                        if ((d.Attributes & Offline) == 0) s.ExcludeFiles.Add(path);
+                    } else if ((d.Attributes & Offline) != 0) {
+                        Add(s.Offline, ref s.OfflineCount, path);
                     } else {
                         s.Files++;
                         s.Bytes += ((long)d.SizeHigh << 32) | d.SizeLow;
@@ -604,47 +696,77 @@ function Get-WmProfileSkipped {
 }
 
 # robocopy of a profile in backup mode (/B: past the files' permissions, as SYSTEM may), going on file by file where a
-# copy before stopped (a file there already, of the same size and time, is passed by). Its log in Unicode at $Log;
-# returns robocopy's exit code (below 8: all copied, 8 and up: files that couldn't be, 16: none).
+# copy before stopped (a file there already, of the same size and time, is passed by); the folders in $Skip and the
+# files in $SkipFiles left out, as many as its command line holds (the rest fail, and are taken as left out). With
+# $ShareUser, the share's login on the network only (Initialize-WmNetOnlyNative); without, the computer's own. Its log
+# in Unicode at $Log; returns robocopy's exit code (bits: 1 copied, 2 extra, 4 mismatched, 8 failed, 16 none).
+$script:WmMaxCommandLine = 30000
 function Invoke-WmRobocopy {
     param([Parameter(Mandatory = $true)][string]$Source, [Parameter(Mandatory = $true)][string]$Destination,
-          [Parameter(Mandatory = $true)][string]$Log, [string[]]$Skip = @())
-    $arguments = @($Source, $Destination, '/E', '/B', '/COPY:DAT', '/DCOPY:T', '/XJ', '/XA:EO', '/R:1', '/W:1', '/NP', '/NDL', '/NFL',
-        "/UNILOG:$Log")
-    if ($Skip.Count -gt 0) { $arguments += @('/XD') + $Skip }
-    $null = & robocopy.exe @arguments
-    $LASTEXITCODE
+          [Parameter(Mandatory = $true)][string]$Log, [string[]]$Skip = @(), [string[]]$SkipFiles = @(),
+          [AllowEmptyString()][string]$ShareUser = '', [AllowEmptyString()][string]$SharePassword = '')
+    $arguments = New-Object System.Collections.Generic.List[string]
+    foreach ($a in @($Source, $Destination, '/E', '/B', '/COPY:DAT', '/DCOPY:T', '/XJ', '/XA:EO', '/R:1', '/W:1', '/NP', '/NDL', '/NFL', "/UNILOG:$Log")) { $arguments.Add($a) }
+    $length = ($arguments | Measure-Object -Property Length -Sum).Sum + 200
+    foreach ($group in @(@{ Switch = '/XD'; Paths = $Skip }, @{ Switch = '/XF'; Paths = $SkipFiles })) {
+        if (@($group.Paths).Count -eq 0) { continue }
+        $arguments.Add($group.Switch)
+        foreach ($p in $group.Paths) {
+            if ($length + $p.Length + 3 -gt $script:WmMaxCommandLine) { break }
+            $arguments.Add($p)
+            $length += $p.Length + 3
+        }
+    }
+    if (-not $ShareUser) {
+        $argv = $arguments.ToArray()
+        $null = & robocopy.exe @argv
+        return $LASTEXITCODE
+    }
+    # Each argument quoted when it holds a space: none holds a quote nor ends in a backslash (the values' rules)
+    $commandLine = (@('robocopy.exe') + @($arguments) | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $domain = $null
+    $user = $ShareUser
+    if ($ShareUser -match '^(?<domain>[^\\@]+)\\(?<user>[^\\@]+)$') { $domain = $Matches['domain']; $user = $Matches['user'] }
+    Initialize-WmNetOnlyNative
+    [WmNetOnly]::Run((Join-Path $env:SystemRoot 'System32\Robocopy.exe'), $commandLine, $user, $domain, $SharePassword)
 }
 
 # The paths a robocopy log says it couldn't copy, with the error (a line "... ERROR 5 (0x00000005) Copying File
-# C:\Users\...": the words in Windows' language, the code and the path not), each once, under $Source only
+# C:\Users\...": the words in Windows' language, the code and the path not), each once, under $Source only; Folder
+# when the path is a folder's (robocopy ends it with a backslash)
 function Read-WmRobocopyFailures {
     param([Parameter(Mandatory = $true)][string]$Log, [Parameter(Mandatory = $true)][string]$Source)
     if (-not (Test-Path -LiteralPath $Log)) { return @() }
     $root = $Source.TrimEnd('\') + '\'
     $seen = [ordered]@{}
     foreach ($line in (Get-Content -LiteralPath $Log -Encoding Unicode)) {
-        if ($line -notmatch '\s(\d+) \(0x[0-9A-Fa-f]{8}\) .*?\s([A-Za-z]:\\.*?)\\?\s*$') { continue }
+        if ($line -notmatch '\s(\d+) \(0x[0-9A-Fa-f]{8}\) .*?\s([A-Za-z]:\\.*?)(\\?)\s*$') { continue }
         $path = $Matches[2]
         if (-not ($path + '\').StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or $seen.Contains($path)) { continue }
-        $seen[$path] = [int]$Matches[1]
+        $seen[$path] = [pscustomobject]@{ Path = $path; Error = [long]$Matches[1]; Folder = [bool]$Matches[3] }
     }
-    @($seen.Keys | ForEach-Object { [pscustomobject]@{ Path = $_; Error = $seen[$_] } })
+    @($seen.Values)
 }
 
-# Leaving (employee-leave): the employee's account disabled at once (no new sign-in), its sessions signed out,
-# automatic sign-in as it off; then, when the job names a share, its profile copied there by robocopy in backup mode,
-# into <share>\<account>-<leave date>\<computer> (decided 2026-12-14: one folder for each leaver, one inside for each
-# of their computers, whatever day the copy runs). The share's login comes from the job's secrets LeaversShareUser
-# and LeaversSharePassword (both or neither: without them, the computer's own, as SYSTEM connects). Left out, and
-# said: files encrypted by EFS (they stay in the profile on this computer), OneDrive's kept only in the cloud (they
-# stay in the company's Microsoft 365), the apps' aliases, the temporary files, OneDrive's program. A copy cut short is
-# gone on with by the next job, file by file; files robocopy couldn't copy are listed and the job fails, so the
-# panel doesn't take the copy as done. The account and its profile stay (employee-remove takes them). Only an account
-# with this employee's mark; never one Windows makes, the computer's administrator account, nor one not local.
+# Leaving (employee-leave): the employee's account disabled at once (no new sign-in), its sessions signed out and its
+# other processes ended, automatic sign-in as it off; then, when the job names a share, its profile copied there by
+# robocopy in backup mode, into <share>\<account>-<leave date>\<computer> (decided 2026-12-14: one folder for each
+# leaver, one inside for each of their computers, whatever day the copy runs). The share's login comes from the job's
+# secrets LeaversShareUser and LeaversSharePassword (both or neither: without them, the computer's own), used by
+# robocopy alone on the network (Invoke-WmRobocopy). Left out, and said: files encrypted by EFS (they stay in the
+# profile on this computer), OneDrive's kept only in the cloud (they stay in the company's Microsoft 365), files marked
+# offline, ones no copy can read, the apps' aliases, the temporary files, OneDrive's program. A copy cut short is gone
+# on with by the next job, file by file; files robocopy couldn't copy are listed and the job fails, so the panel
+# doesn't take the copy as done. The account and its profile stay (employee-remove takes them). Only an account with
+# this employee's mark; never one Windows makes, the computer's administrator account, nor one not local.
 $script:WmShareRoot = '^\\\\[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\\[^\\/:*?"<>|.\s][^\\/:*?"<>|]{0,79}'
 $script:WmLeaversShare = $script:WmShareRoot + '(?:\\[^\\/:*?"<>|.\s][^\\/:*?"<>|]{0,79}){0,7}\z'
 $script:WmMaxListed = 50
+function Write-WmListed {
+    param([string[]]$Items, [int]$Count)
+    $Items | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output "  $_" }
+    if ($Count -gt $script:WmMaxListed) { Write-Output "  ... and $($Count - $script:WmMaxListed) more." }
+}
 function Invoke-WmEmployeeLeave {
     param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$Employee,
           [AllowEmptyString()][string]$Share = '', [Parameter(Mandatory = $true)][string]$LeaveDate,
@@ -661,8 +783,7 @@ function Invoke-WmEmployeeLeave {
     } else {
         Write-Output "The account $name was disabled already."
     }
-    $signedOut = Stop-WmAccountSessions -Sid $sid
-    if ($signedOut -gt 0) { Write-Output "Its $signedOut session(s) signed out." }
+    Stop-WmAccountUse -Sid $sid
     Disable-WmEmployeeAutoLogon -Name $name
     if (-not $Share) { Write-Output 'No share given: its profile stays on this computer, not copied.'; return }
     $waited = Wait-WmProfileUnloaded -Sid $sid
@@ -673,48 +794,60 @@ function Invoke-WmEmployeeLeave {
     $destination = '{0}\{1}-{2}\{3}' -f $Share.TrimEnd('\'), $name, $LeaveDate, $env:COMPUTERNAME
     $skip = @(Get-WmProfileSkipped -Path $source)
     $scan = Get-WmProfileScan -Path $source -Skip $skip
-    $root = ([regex]::Match($Share, $script:WmShareRoot)).Value
     $work = Join-Path ([IO.Path]::GetTempPath()) ('wmanager-leave-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work -Force
-    $connected = $false
     try {
-        if ($ShareUser) { Connect-WmShare -Root $root -User $ShareUser -Password $SharePassword; $connected = $true }
         $log = Join-Path $work 'robocopy.log'
-        $code = Invoke-WmRobocopy -Source $source -Destination $destination -Log $log -Skip $skip
-        if ($code -ge 16) {
-            $tail = @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' '
-            throw "robocopy couldn't copy the profile to $destination (exit code $code): $tail"
+        $code = Invoke-WmRobocopy -Source $source -Destination $destination -Log $log -Skip (@($skip) + @($scan.ExcludeDirs)) `
+            -SkipFiles @($scan.ExcludeFiles) -ShareUser $ShareUser -SharePassword $SharePassword
+        $tail = { @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue | Where-Object { $_ -match '\(0x[0-9A-Fa-f]{8}\)' } | Select-Object -Last 3) -join ' ' }
+        if ($code -ge 16) { throw "robocopy couldn't copy the profile to $destination (exit code $code): $(& $tail) The job can run again." }
+        $failed = @()
+        if ($code -band 8) {
+            # Below 8 every file is copied, a retry's too; the cloud's and the special ones are left out, not failed
+            $raw = @(Read-WmRobocopyFailures -Log $log -Source $source)
+            $files = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+            foreach ($f in $scan.ExcludeFiles) { $null = $files.Add($f) }
+            $failed = @($raw | Where-Object {
+                $p = $_.Path
+                -not ($files.Contains($p) -or @($scan.ExcludeDirs | Where-Object { ($p + '\').StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count)
+            })
+            if ($raw.Count -eq 0) { throw "robocopy couldn't copy all of the profile to $destination (exit code $code): $(& $tail) The job can run again to go on." }
         }
-        $failed = @(Read-WmRobocopyFailures -Log $log -Source $source)
-        if ($code -ge 8 -and $failed.Count -eq 0) {
-            # Failures the log doesn't tie to a file of the profile (the share's folder, say)
-            $tail = @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue | Where-Object { $_ -match '\(0x[0-9A-Fa-f]{8}\)' } | Select-Object -Last 3) -join ' '
-            throw "robocopy couldn't copy all of the profile to $destination (exit code $code): $tail The job can run again to go on."
-        }
+        if ($code -band 4) { throw "robocopy found files and folders of the same name in $destination already (exit code $code): $(& $tail)" }
     } finally {
-        if ($connected) { Disconnect-WmShare -Root $root }
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $copied = [Math]::Max(0, $scan.Files - $failed.Count)
-    Write-Output ("Its profile {0} is copied to {1}: {2} files, {3} MB." -f $source, $destination, $copied,
-        ([Math]::Round($scan.Bytes / 1MB, 1)).ToString([Globalization.CultureInfo]::InvariantCulture))
+    $failedFiles = @($failed | Where-Object { -not $_.Folder }).Count
+    $megabytes = ([Math]::Round($scan.Bytes / 1MB, 1)).ToString([Globalization.CultureInfo]::InvariantCulture)
+    if ($failed.Count -eq 0) {
+        Write-Output ("Its profile {0} is copied to {1}: {2} files, {3} MB." -f $source, $destination, $scan.Files, $megabytes)
+    } else {
+        Write-Output ("Its profile {0} is copied to {1} in part: {2} of its {3} files." -f $source, $destination, [Math]::Max(0, $scan.Files - $failedFiles), $scan.Files)
+    }
     Write-Output 'Left out: the apps'' aliases, the temporary files, OneDrive''s program.'
     if ($scan.EncryptedCount -gt 0) {
         Write-Output "$($scan.EncryptedCount) file(s) encrypted by EFS stay in the profile on this computer, not copied:"
-        $scan.Encrypted | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output "  $_" }
-        if ($scan.EncryptedCount -gt $script:WmMaxListed) { Write-Output "  ... and $($scan.EncryptedCount - $script:WmMaxListed) more." }
+        Write-WmListed -Items $scan.Encrypted -Count $scan.EncryptedCount
     }
     if ($scan.CloudFilesCount + $scan.CloudDirsCount -gt 0) {
         Write-Output "$($scan.CloudFilesCount) file(s) and $($scan.CloudDirsCount) folder(s) of OneDrive kept only in the cloud left out: they stay in the company's Microsoft 365."
     }
+    if ($scan.OfflineCount -gt 0) {
+        Write-Output "$($scan.OfflineCount) file(s) marked offline left out (robocopy copies none), they stay in the profile on this computer:"
+        Write-WmListed -Items $scan.Offline -Count $scan.OfflineCount
+    }
+    if ($scan.SpecialCount -gt 0) {
+        Write-Output "$($scan.SpecialCount) file(s) no copy can read (sockets, WSL's links, apps' aliases) left out:"
+        Write-WmListed -Items $scan.Special -Count $scan.SpecialCount
+    }
     if ($scan.UnreadCount -gt 0) {
         Write-Output "$($scan.UnreadCount) folder(s) couldn't be read before the copy:"
-        $scan.Unread | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output "  $_" }
+        Write-WmListed -Items $scan.Unread -Count $scan.UnreadCount
     }
     if ($failed.Count -gt 0) {
         Write-Output "$($failed.Count) file(s) or folder(s) couldn't be copied:"
-        $failed | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output ("  {0} (error {1})" -f $_.Path, $_.Error) }
-        if ($failed.Count -gt $script:WmMaxListed) { Write-Output "  ... and $($failed.Count - $script:WmMaxListed) more." }
+        Write-WmListed -Items @($failed | ForEach-Object { '{0} (error {1})' -f $_.Path, $_.Error }) -Count $failed.Count
         throw "$($failed.Count) file(s) or folder(s) couldn't be copied (listed above): the job can run again to go on."
     }
     Write-Output 'The copy is complete.'

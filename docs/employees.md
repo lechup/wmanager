@@ -1,7 +1,8 @@
 # Employees' accounts
 
-What wmanager does with the employees' local Windows accounts (v1.3, requirement 31): made for an employee, adopted
-from before wmanager, watched each hour, disabled with its profile copied when they leave, and removed after. The decisions and their reasons are in
+What wmanager does with the employees' local Windows accounts (v1.3, requirement 31): made for an employee,
+adopted from before wmanager, watched each hour, disabled with its profile copied when they leave, and removed
+after. The decisions and their reasons are in
 [v1.3](v1.3.md#31-an-employee-joining-and-leaving); this document shows how the parts work together. The code:
 the library's single jobs `library/once/employee-*.ps1`, `lib/Employees.ps1` (the payload), the inventory's
 `local_accounts` ([The inventory](agent.md#the-inventory)) and the alert of an account without a password
@@ -161,7 +162,7 @@ flowchart TD
     A[Values: the share's path or none, the leave date;<br>the account with this employee's mark,<br>local, not the administrator account] --> B{Enabled?}
     B -- yes --> C[Disabled at once]
     B -- "no: a copy cut short" --> D[Said: disabled already]
-    C --> E[Its sessions signed out, told by its SID;<br>automatic sign-in as it off]
+    C --> E[Its sessions signed out, told by its SID;<br>its other processes ended;<br>automatic sign-in as it off]
     D --> E
     E --> F{A share named?}
     F -- no --> N[Done: the profile stays on the computer]
@@ -169,11 +170,12 @@ flowchart TD
     G -- no --> N2[Done: nothing to copy]
     G -- yes --> H[Waited for it to be unloaded,<br>2 minutes at most]
     H -- "still in use" --> Y[Failed: not copied,<br>the job can run again]
-    H --> I[Read first: EFS files, OneDrive's<br>kept only in the cloud, junctions passed by]
-    I --> J[Connected with the job's secrets,<br>WNetAddConnection2]
-    J --> K[robocopy /B into<br>share\account-date\computer]
-    K --> L[The connection let go]
-    L --> M{Every file copied?}
+    H --> I[Read first, with the backup privilege: EFS files,<br>OneDrive's kept only in the cloud, offline,<br>sockets and WSL's links; junctions passed by]
+    I --> J{The job's secrets?}
+    J -- yes --> K[robocopy /B into share\account-date\computer,<br>in a logon session of its own:<br>the share's login on the network only]
+    J -- no --> K2[robocopy /B as the computer itself]
+    K --> M{Every file copied?<br>exit code below 8}
+    K2 --> M
     M -- yes --> O[Done: the size, the files left out listed]
     M -- no --> P[Failed: the files listed,<br>the next job goes on]
 ```
@@ -185,13 +187,15 @@ sequenceDiagram
     participant Share as The company's share
     Job->>Win: Disable-LocalUser (by its SID)
     Job->>Win: WTS: its sessions, by the SID of their token, signed out
+    Job->>Win: WTS: its other processes, in any session, ended
     Job->>Win: Win32_UserProfile: unloaded?
-    Job->>Win: FindFirstFileEx over the profile: EFS, cloud-only, links
-    Job->>Share: WNetAddConnection2 with LeaversShareUser and LeaversSharePassword
-    Job->>Share: robocopy /B /XJ /XA:EO, the aliases, Temp and OneDrive's program left out
+    Job->>Win: FindFirstFileEx over the profile (backup privilege): EFS, cloud-only, special, links
+    Job->>Win: LogonUser NEW_CREDENTIALS with LeaversShareUser and LeaversSharePassword
+    Win-->>Job: a token: SYSTEM here, the share's login on the network
+    Job->>Share: robocopy /B /XJ /XA:EO with that token, the aliases, Temp, OneDrive's program and the scan's left out
     Share-->>Job: the copy, a file already there of the same size and time passed by
-    Job->>Share: WNetCancelConnection2
-    Job->>Job: the log read: the files it couldn't copy, in any language
+    Note over Job,Share: the logon session, and the share's login, end with robocopy
+    Job->>Job: below exit code 8 complete, else the log read: the files it couldn't copy, in any language
 ```
 
 The copy goes into `<share>\<account>-<leave date>\<computer>` (decided 2026-12-14): one folder for each leaver,
@@ -199,8 +203,16 @@ one inside it for each of their computers, whatever day it runs, so the next job
 encrypted by EFS aren't copied (a raw copy to a share came out empty, trial 30): they stay in the profile on the
 computer, listed in the job's output. OneDrive's files kept only in the cloud stay in the company's Microsoft 365:
 SYSTEM can't fetch them. Junctions and symbolic links are passed by (`/XJ`): a profile's old junctions would loop, and
-a link the employee made could lead out of the profile. The account and its profile stay; `employee-remove` takes
-them once the copy is done.
+a link the employee made could lead out of the profile. The account's processes outside its sessions (a scheduled
+task of its own, `runas` from another's session) are ended too: they would keep the profile loaded, or change it
+during the copy. The share's login is robocopy's alone, on the network only, in a logon session of its own
+(`LogonUser` with `LOGON32_LOGON_NEW_CREDENTIALS`): nothing of it stays in SYSTEM's own session, which every service
+shares, two jobs don't meet, and it ends with robocopy, a job killed at its time limit too. The account and its
+profile stay; `employee-remove` takes them once the copy is done.
+
+Not tried yet (trial 30 had no Microsoft account): whether `/XJ` passes by OneDrive's folders themselves, whose
+reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't copied either; they are
+in the company's Microsoft 365 as the others.
 
 ## employee-remove
 
@@ -208,7 +220,7 @@ them once the copy is done.
 flowchart TD
     A[The account with this employee's mark,<br>local, not the administrator account] --> B{Disabled?}
     B -- "no: enabled" --> X[Refused: employee-leave first]
-    B -- yes --> C[Its sessions signed out, told by its SID;<br>automatic sign-in as it off]
+    B -- yes --> C[Its sessions signed out, told by its SID;<br>its other processes ended;<br>automatic sign-in as it off]
     C --> D{A profile?}
     D -- yes --> E[Waited for it to be unloaded,<br>2 minutes at most]
     E -- "still in use" --> Y[Failed: the account stays,<br>the job can run again]
