@@ -71,6 +71,18 @@ ovmf_file() {
     die "OVMF files not found ($*); install the ovmf package"
 }
 
+# The machine's own hardware identity, made once and kept through snapshots: the SMBIOS serial and UUID, the disk's
+# serial and the network card's address. QEMU's defaults are every QEMU machine's, and Windows' setup after a reset
+# took them for another organisation's registration in Windows Autopilot (docs/trials.md, trial 33).
+vm_identity() {
+    local f=$dir/identity
+    if [[ ! -s $f ]]; then
+        python3 -c 'import os, uuid; r = os.urandom(9).hex().upper()
+print("WMT" + r[:12], uuid.uuid4(), "52:54:00:%s:%s:%s" % (r[12:14].lower(), r[14:16].lower(), r[16:18].lower()))' > "$f"
+    fi
+    read -r id_serial id_uuid id_mac < "$f"
+}
+
 running() { [[ -f $dir/qemu.pid ]] && kill -0 "$(cat "$dir/qemu.pid")" 2>/dev/null; }
 
 # Sends QMP commands (JSON lines) to the machine and prints the answers
@@ -190,7 +202,8 @@ cmd_start() {
     for _ in $(seq 1 50); do [[ -S $dir/swtpm.sock ]] && break; sleep 0.1; done
 
     # qemu option values: a comma inside a path is written twice
-    local d=${dir//,/,,} iso cds=() code
+    local d=${dir//,/,,} iso cds=() code id_serial id_uuid id_mac
+    vm_identity
     code=$(ovmf_file /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_CODE.secboot.fd)
     if [[ -f $dir/install.iso ]]; then
         iso=$(cat "$dir/install.iso")
@@ -199,15 +212,16 @@ cmd_start() {
     fi
     if ! qemu-system-x86_64 \
         -name "wm-test-$1" -enable-kvm -machine q35,smm=on \
+        -uuid "$id_uuid" -smbios "type=1,serial=$id_serial" -smbios "type=3,serial=$id_serial" \
         -cpu host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time -smp 4 -m "$memory" \
         -global driver=cfi.pflash01,property=secure,value=on \
         -drive "if=pflash,format=raw,unit=0,readonly=on,file=${code//,/,,}" \
         -drive "if=pflash,format=raw,unit=1,file=$d/OVMF_VARS.fd" \
         -chardev socket,id=chrtpm,path="$d/swtpm.sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
         -device ahci,id=ahci \
-        -drive "file=$d/disk.qcow2,if=none,id=disk0,format=qcow2,discard=unmap" -device ide-hd,drive=disk0,bus=ahci.0,bootindex=1 \
+        -drive "file=$d/disk.qcow2,if=none,id=disk0,format=qcow2,discard=unmap" -device ide-hd,drive=disk0,bus=ahci.0,bootindex=1,serial="$id_serial" \
         "${cds[@]}" \
-        -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22" -device e1000e,netdev=net0 \
+        -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22" -device e1000e,netdev=net0,mac="$id_mac" \
         -device qemu-xhci -device usb-tablet -vga std \
         -display none -vnc "127.0.0.1:$vnc" \
         -qmp "unix:$d/qmp.sock,server=on,wait=off" \
