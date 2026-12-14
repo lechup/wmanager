@@ -201,15 +201,30 @@ func TestLeaverComputer(t *testing.T) {
 		!strings.Contains(owner.last, "A reset of this computer waits, or runs: the account would go with it") {
 		t.Fatalf("a give while a reset waits: %d %.6000s", code, owner.last)
 	}
-	// (signed, its run waiting: the same; past its expiry: not; the computer marked as being reset: the same)
+	// (signed, its run waiting: the same; past its expiry (the server's clock): not; the computer marked as being reset
+	// with none pending: reset, neither a reset nor a give)
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item)
-	     VALUES ($1, $2, $3, 'waiting', now() + interval '1 hour', '\x`+strings.Repeat("00", 32)+`', 'reset')`,
-		acme, strings.Repeat("e", 32), pc)
+	     VALUES ($1, $2, $3, 'waiting', $4, '\x`+strings.Repeat("00", 32)+`', 'reset')`,
+		acme, strings.Repeat("e", 32), pc, e.clock.now().Add(time.Hour))
 	refused(reset(pc, false), "A reset of this computer waits, or runs, already", "a reset with one's run waiting")
-	sql(`UPDATE job_runs SET expires = now() - interval '1 minute' WHERE job = $1`, strings.Repeat("e", 32))
+	sql(`UPDATE job_runs SET expires = $2 WHERE job = $1`, strings.Repeat("e", 32), e.clock.now().Add(-time.Minute))
+	resetForm := `employee/` + jan + `/reset" class="row"><input type="hidden" name="csrf" value="`
+	offered := func(what string) {
+		t.Helper()
+		owner.get(c + "/employee/" + jan)
+		if !strings.Contains(owner.last, resetForm) {
+			t.Fatalf("no reset offered %s: %.8000s", what, owner.last)
+		}
+	}
+	offered("with a reset's run expired")
 	sql(`UPDATE computers SET reset_at = now() WHERE id = $1`, pc)
-	refused(reset(pc, false), "A reset of this computer waits, or runs, already", "a reset of a computer being reset")
+	refused(reset(pc, false), "This computer was reset: it comes back as a new one", "a reset of a computer reset")
+	owner.get(c + "/employee/" + ola + "?give=" + pc)
+	if code, _ := owner.post(c+"/employee/"+ola+"/give", url.Values{"computer": {pc}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "This computer was reset: it comes back as a new one, enrolled again, to give then") {
+		t.Fatalf("a give of a computer reset: %d %.6000s", code, owner.last)
+	}
 	sql(`UPDATE computers SET reset_at = NULL WHERE id = $1`, pc)
 
 	// A join for OFFICE-01 waiting (Ola given it): no reset
@@ -219,24 +234,49 @@ func TestLeaverComputer(t *testing.T) {
 	}
 	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join waiting")
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
-	// (signed, its run not ended: the same)
-	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item, employee)
-	     VALUES ($1, $2, $3, 'waiting', now() + interval '1 hour', '\x`+strings.Repeat("00", 32)+`', 'employee-join', $4)`,
-		acme, strings.Repeat("f", 32), pc, hexOf(ola))
+	// (signed, its run not ended: the same; past its expiry: not; done: until the inventory shows the account, or a
+	// day; failed: not)
+	olaValues, _ := json.Marshal(map[string]string{"employee": hexOf(ola), "account": "ola"})
+	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item, employee, job_values)
+	     VALUES ($1, $2, $3, 'waiting', $5, '\x`+strings.Repeat("00", 32)+`', 'employee-join', $4, $6)`,
+		acme, strings.Repeat("f", 32), pc, hexOf(ola), e.clock.now().Add(time.Hour), olaValues)
 	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join's run waiting")
-	// past its expiry, not polled yet: not waiting; done since the newest inventory: still counted; inventoried: not
-	sql(`UPDATE job_runs SET expires = now() - interval '1 minute' WHERE job = $1`, strings.Repeat("f", 32))
-	owner.get(c + "/employee/" + jan)
-	if !strings.Contains(owner.last, `employee/`+jan+`/reset" class="row"><input type="hidden" name="csrf" value="`) {
-		t.Fatalf("a join's run expired still counted: %.8000s", owner.last)
-	}
+	sql(`UPDATE job_runs SET expires = $2 WHERE job = $1`, strings.Repeat("f", 32), e.clock.now().Add(-time.Minute))
+	offered("with a join's run expired")
 	sql(`UPDATE job_runs SET status = 'done', exit_code = 0, ended_at = now() WHERE job = $1`, strings.Repeat("f", 32))
 	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join done, not inventoried")
 	sql(`UPDATE inventories SET reported_at = now() + interval '1 minute' WHERE computer_id = $1`, pc)
-	// An adoption drafted for the computer: the same
+	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with a join done, a newer inventory without it")
+	sql(`UPDATE inventories SET inventory = jsonb_set(inventory, '{local_accounts,OLA}', $2::jsonb) WHERE computer_id = $1`,
+		pc, `{"enabled": true, "source": "Local", "employee": "`+hexOf(ola)+`"}`)
+	refused(reset(pc, false), "a reset would remove theirs too. Nothing was drafted. (Ola Lis (OLA))", "a reset with the join inventoried")
+	sql(`UPDATE inventories SET inventory = inventory #- '{local_accounts,OLA}' WHERE computer_id = $1`, pc)
+	sql(`UPDATE job_runs SET exit_code = 3 WHERE job = $1`, strings.Repeat("f", 32))
+	offered("with a join failed")
+	// An adoption drafted for the computer: the same; for another computer: not; its run waiting: the same
+	sql(`INSERT INTO drafts (company_id, type, body, created_by, once_key) VALUES ($1, 'job', '{}', $2, $3)`,
+		acme, me, "employee-adopt:"+hexOf(ola)+":"+pc2+":olas")
+	offered("with an adoption drafted for another computer")
 	sql(`INSERT INTO drafts (company_id, type, body, created_by, once_key) VALUES ($1, 'job', '{}', $2, $3)`,
 		acme, me, "employee-adopt:"+hexOf(ola)+":"+pc+":olas")
 	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with an adoption drafted")
+	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
+	sql(`INSERT INTO job_runs (company_id, job, computer_id, status, expires, script, item, employee, job_values)
+	     VALUES ($1, $2, $3, 'waiting', $5, '\x`+strings.Repeat("00", 32)+`', 'employee-adopt', $4, $6)`,
+		acme, strings.Repeat("8", 32), pc, hexOf(ola), e.clock.now().Add(time.Hour), olaValues)
+	refused(reset(pc, false), "An employee-join or employee-adopt for this computer waits", "a reset with an adoption's run waiting")
+	sql(`DELETE FROM job_runs WHERE job = $1`, strings.Repeat("8", 32))
+
+	// An adoption on a computer whose reset waits: refused
+	sql(`INSERT INTO drafts (company_id, type, body, created_by, once_key) VALUES ($1, 'job', '{}', $2, $3)`,
+		acme, me, "reset:"+pc)
+	sql(`UPDATE inventories SET inventory = jsonb_set(inventory, '{local_accounts,olas}', '{"enabled": true, "source": "Local"}'::jsonb) WHERE computer_id = $1`, pc)
+	owner.get(c + "/employee/" + ola)
+	if code, _ := owner.post(c+"/employee/"+ola+"/adopt", url.Values{"account": {pc + ":olas"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "A reset of one of these computers waits or runs") {
+		t.Fatalf("an adoption while a reset waits: %d %.6000s", code, owner.last)
+	}
+	sql(`UPDATE inventories SET inventory = inventory #- '{local_accounts,olas}' WHERE computer_id = $1`, pc)
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 
 	// Kai, who left too, with an account on OFFICE-01: their leave waiting, no reset; failed, only with the word; the
@@ -267,6 +307,16 @@ func TestLeaverComputer(t *testing.T) {
 	refused(reset(pc, false), "The leave of others who left didn&#39;t finish on this computer", "a reset without another leaver's copy")
 	if code := reset(pc, true); code != http.StatusOK || !strings.Contains(owner.last, "The reset is drafted") {
 		t.Fatalf("the reset with the word: %d %.6000s", code, owner.last)
+	}
+	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
+	// (Kai's copied: no word asked)
+	sql(`UPDATE job_runs SET exit_code = 0 WHERE job = $1`, strings.Repeat("9", 32))
+	owner.get(c + "/employee/" + jan)
+	if strings.Contains(owner.last, `name="nocopy" required`) || !strings.Contains(owner.last, resetForm) {
+		t.Fatalf("another leaver's copy done: %.8000s", owner.last)
+	}
+	if code := reset(pc, false); code != http.StatusOK || !strings.Contains(owner.last, "The reset is drafted") {
+		t.Fatalf("the reset, every copy done: %d %.6000s", code, owner.last)
 	}
 	sql(`DELETE FROM drafts WHERE company_id = $1`, acme)
 

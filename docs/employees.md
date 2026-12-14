@@ -411,10 +411,13 @@ Decided 2026-12-14:
 - **Accounts on their way.** A reset is also refused while an `employee-join` or `employee-adopt` for the computer
   waits, because it would remove the account that job makes or marks. That covers a join or an adoption drafted from
   the panel, one signed with a run not ended (one waiting past its expiry aside), and one done since the computer's
-  newest inventory, which shows the account only from the next one, about an hour later.
-- **A reset pending.** While a reset of the computer is pending (drafted, signed with a run not ended, or the
-  computer marked as being reset), neither a second reset nor any give of the computer is prepared: the reset would
-  remove the account made.
+  newest inventory, which shows the account only from the next one, about an hour later. A successful one counts for
+  a day at most until an inventory shows the account with its mark, since a report kept after the run may be older
+  than it.
+- **A reset pending.** While a reset of the computer is pending (drafted, or signed with a run not ended), neither a
+  second reset nor any give or adoption on the computer is prepared: the reset would remove the account made or
+  marked. A computer reset (marked as being reset, none pending) comes back as a new one, so it takes none either,
+  and the page says to remove it from the panel once the new one is enrolled.
 - **Waiting once.** A reset's draft waits once per computer (`reset:<computer>`). An `employee-remove` draft waits
   once per employee, computer and account. A second click drafts nothing more.
 - **Not in the state.** A computer not in the newest state is listed but takes no job.
@@ -433,7 +436,7 @@ sequenceDiagram
     Note over Admin,Panel: the leaver's page,<br>the leave ended there
     alt Reset
         Admin->>Panel: Prepare a reset
-        Note over Panel: refused while the leave runs, without the copy<br>(unless confirmed), with an account of someone<br>who stays, or with a join waiting
+        Note over Panel: refused while a leave there runs, without each copy<br>(unless confirmed), with an account of someone<br>who stays, a join or adoption on its way,<br>or a reset pending
         Panel->>Panel: reset drafted
     else Give to an employee who stays
         Admin->>Panel: Give to, an employee chosen

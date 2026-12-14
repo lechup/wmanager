@@ -297,12 +297,15 @@ func (s *Server) giveComputer(w http.ResponseWriter, r *http.Request, ses auth.S
 		fail("give.notinstate", "")
 		return
 	}
-	// A reset pending would remove the account made
-	if resetting, err := statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, computer, s.Auth.Now()); err != nil {
+	// A reset pending would remove the account made; a computer reset comes back as a new one
+	if pending, reset, err := statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, computer, s.Auth.Now()); err != nil {
 		s.internal(w, r, err)
 		return
-	} else if resetting {
+	} else if pending {
 		fail("give.resetting", "")
+		return
+	} else if reset {
+		fail("give.wasreset", "")
 		return
 	}
 	it, life, err := itemRules(joinItem)
@@ -484,6 +487,16 @@ func (s *Server) adoptAccounts(w http.ResponseWriter, r *http.Request, ses auth.
 		}
 		rows = append(rows, adopt.Rows[i])
 		computers = append(computers, adopt.Rows[i].ComputerID)
+	}
+	// A reset pending would remove the account marked; a computer reset comes back as a new one
+	for _, pc := range slices.Compact(slices.Sorted(slices.Values(computers))) {
+		if pending, reset, err := statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, pc, s.Auth.Now()); err != nil {
+			s.internal(w, r, err)
+			return
+		} else if pending || reset {
+			fail("adopt.resetting", "")
+			return
+		}
 	}
 	if old, err := s.oldAgents(r, ses, c.ID, st, JobForm{Computers: computers}); err != nil {
 		s.internal(w, r, err)

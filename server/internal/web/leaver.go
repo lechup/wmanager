@@ -48,7 +48,8 @@ type LeaverComputer struct {
 	// running or waiting, or finished with each profile copied
 	Leavers                    []string
 	LeaversBusy, LeaversCopied bool
-	Waiting                    bool // a reset is pending: drafted, its run not ended, or the computer marked as being reset
+	Waiting                    bool // a reset is pending: drafted, or its run not ended
+	Reset                      bool // reset: marked as being reset, none pending (it comes back as a new one)
 }
 
 // AfterInfo is what a leaver's page shows of their computers.
@@ -75,12 +76,16 @@ func (s *Server) leaverComputers(r *http.Request, ses auth.Session, c accounts.C
 		lc.Copied = lc.Copied && row.Run != nil && row.Run.Succeeded() && row.Run.Values["share"] != ""
 	}
 	now := s.Auth.Now()
-	leaves := map[string]*LeaveInfo{} // other leavers' leaves, read once
+	type theirLeave struct {
+		runs   map[string]statements.EmployeeRun
+		drafts []string
+	}
+	leaves := map[string]theirLeave{} // other leavers' leave runs and drafts, read once
 	for i := range out {
 		lc := &out[i]
 		lc.LeaversCopied = true
 		var err error
-		if lc.Waiting, err = statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID, now); err != nil {
+		if lc.Waiting, lc.Reset, err = statements.Resetting(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID, now); err != nil {
 			return nil, err
 		}
 		if lc.Joining, err = statements.Joining(r.Context(), s.Store, ses.AccountID, c.ID, lc.ID, now); err != nil {
@@ -97,42 +102,25 @@ func (s *Server) leaverComputers(r *http.Request, ses auth.Session, c accounts.C
 				lc.Others = append(lc.Others, h.EmployeeName+" ("+h.Name+")")
 			default:
 				lc.Leavers = append(lc.Leavers, h.EmployeeName+" ("+h.Name+")")
-				leave, ok := leaves[h.EmployeeID]
+				// Their leave of this account here: its draft waiting, its newest run
+				emp := strings.ReplaceAll(h.EmployeeID, "-", "")
+				leave, ok := leaves[emp]
 				if !ok {
-					if leave, err = s.leaveOfID(r, ses, c, h.EmployeeID); err != nil {
+					if leave.runs, err = statements.EmployeeRuns(r.Context(), s.Store, ses.AccountID, c.ID, emp, leaveItem, now); err != nil {
 						return nil, err
 					}
-					leaves[h.EmployeeID] = leave
+					if leave.drafts, err = statements.WaitingOnce(r.Context(), s.Store, ses.AccountID, c.ID, records.LeaveKeyPrefix(emp)); err != nil {
+						return nil, err
+					}
+					leaves[emp] = leave
 				}
-				// Their leave's row of this account here (none: not copied)
-				j := slices.IndexFunc(leave.Rows, func(row LeaveRow) bool {
-					return row.ComputerID == lc.ID && strings.EqualFold(row.Name, h.Name)
-				})
-				if j < 0 {
-					lc.LeaversCopied = false
-					continue
-				}
-				row := leave.Rows[j]
-				lc.LeaversBusy = lc.LeaversBusy || row.Drafted || (row.Run != nil && !row.Run.Ended())
-				lc.LeaversCopied = lc.LeaversCopied && row.Run != nil && row.Run.Succeeded() && row.Run.Values["share"] != ""
+				run, ran := leave.runs[statements.RunKey(lc.ID, h.Name)]
+				lc.LeaversBusy = lc.LeaversBusy || slices.Contains(leave.drafts, leaveKey(emp, lc.ID, h.Name)) || (ran && !run.Ended())
+				lc.LeaversCopied = lc.LeaversCopied && ran && run.Succeeded() && run.Values["share"] != ""
 			}
 		}
 	}
 	return out, nil
-}
-
-// leaveOfID is an employee's leave, by their id.
-func (s *Server) leaveOfID(r *http.Request, ses auth.Session, c accounts.Company, id string) (*LeaveInfo, error) {
-	e, _, err := records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, id)
-	if err != nil {
-		return nil, err
-	}
-	accts, err := records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
-	if err != nil {
-		return nil, err
-	}
-	leave, _, err := s.leaveOf(r, ses, c, e, accts)
-	return leave, err
 }
 
 // afterOf is what a leaver's page shows of their computers (nil for one who hasn't left, or has none).
@@ -225,6 +213,10 @@ func (s *Server) resetComputer(w http.ResponseWriter, r *http.Request, ses auth.
 	}
 	if lc.Waiting {
 		fail("after.waitingalready", "")
+		return
+	}
+	if lc.Reset {
+		fail("after.wasreset", "")
 		return
 	}
 	if len(lc.Others) > 0 {
