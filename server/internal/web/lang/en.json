@@ -497,6 +497,8 @@
  "lost.wiping": "It is marked to be wiped: only a found ends that.",
  "lost.notlost": "It isn't marked lost: there is no mark to end.",
  "lost.reported": "The computer reported, %s: %s.",
+ "computer.resetting": "Being reset: Windows' reset (remove everything) started %s. The server deleted its BitLocker recovery keys and takes none while the mark stands. Reset, the computer comes back as a new one once a person at its screen installs wmanager; if it asks the server again an hour after the start, the reset failed.",
+ "computer.resetfailed": "Windows' reset didn't happen (seen %s: its job ended with an error, or the computer asked the server again an hour after the start): the mark is gone, and its recovery keys are taken again.",
  "lost.step.shutdown": "it shuts down at each start (no BitLocker lock)",
  "lost.step.locking": "its keys done, BitLocker's recovery coming",
  "lost.step.locked": "locked: BitLocker's recovery forced, restarting",

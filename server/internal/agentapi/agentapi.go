@@ -566,6 +566,13 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		return
 	}
 	defer release()
+	// A computer marked as being reset that asks an hour after the reset's start wasn't reset: the mark goes, its keys
+	// asked for again (v1.3, requirement 31)
+	if failed, err := statements.CheckReset(r.Context(), a.Store, c.Company, c.ID, c.ResetAt, a.Auth.Now()); err != nil {
+		a.Log.Error("agent api: a computer's reset", "err", err)
+	} else if failed {
+		a.Log.Warn("agent api: a computer marked as being reset asked again: not reset", "computer", c.ID)
+	}
 	// What it holds (that statement's hash) and what its verified copy has: kept, the first counting only when
 	// proven, the second only shown. A report that doesn't read is left out; the poll goes on.
 	var heldHash []byte

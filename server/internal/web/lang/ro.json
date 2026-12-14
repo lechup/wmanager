@@ -497,6 +497,8 @@
  "lost.wiping": "Este marcat pentru ștergere: doar o găsire încheie asta.",
  "lost.notlost": "Nu este marcat ca pierdut: nu există niciun marcaj de încheiat.",
  "lost.reported": "Calculatorul a raportat, %s: %s.",
+ "computer.resetting": "Se resetează: resetarea Windows (eliminare totală) a început %s. Serverul i-a șters cheile de recuperare BitLocker și nu acceptă niciuna cât timp rămâne marcajul. Resetat, computerul revine ca unul nou după ce o persoană de la ecranul său instalează wmanager; dacă întreabă din nou serverul la o oră după început, resetarea a eșuat.",
+ "computer.resetfailed": "Resetarea Windows nu a avut loc (constatat %s: sarcina ei s-a încheiat cu o eroare sau computerul a întrebat din nou serverul la o oră după început): marcajul a fost scos, iar cheile sale de recuperare sunt acceptate din nou.",
  "lost.step.shutdown": "se oprește la fiecare pornire (fără blocare BitLocker)",
  "lost.step.locking": "cheile sale gata, vine recuperarea BitLocker",
  "lost.step.locked": "blocat: recuperare BitLocker forțată, repornire",

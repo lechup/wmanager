@@ -634,11 +634,26 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 		a.Log.Warn("a job failed", "job", job.ID, "why", why)
 		a.endRun(tell, job.ID, client.RunEnd{Status: "failed", Reason: why, TookMs: time.Since(start).Milliseconds()})
 	}
-	if err := a.Client.StartRun(ctx, job.ID); client.Status(err) == http.StatusConflict {
-		a.Log.Warn("a job the server no longer has waiting: not run", "job", job.ID)
+	// A reset's start is told only as its script starts, and it runs only once the server has it (v1.3, 31): the
+	// server marks the computer then, its keys deleted, so a fetch that fails or waits marks nothing
+	reset := job.Item == ResetItem
+	tellStart := func() bool {
+		switch err := a.Client.StartRun(ctx, job.ID); {
+		case client.Status(err) == http.StatusConflict:
+			a.Log.Warn("a job the server no longer has waiting: not run", "job", job.ID)
+			return false
+		case err != nil && reset: // refused, not failed: the server takes a mark its start may have set off at once
+			why := "the server couldn't be told the reset starts, which it marks the computer at: not run (" + err.Error() + ")"
+			a.Log.Warn("a reset not run", "job", job.ID, "why", why)
+			a.endRun(tell, job.ID, client.RunEnd{Status: "refused", Reason: why, TookMs: time.Since(start).Milliseconds()})
+			return false
+		case err != nil:
+			a.Log.Warn("couldn't tell the server a job starts; it runs", "job", job.ID, "err", err)
+		}
+		return true
+	}
+	if !reset && !tellStart() {
 		return
-	} else if err != nil {
-		a.Log.Warn("couldn't tell the server a job starts; it runs", "job", job.ID, "err", err)
 	}
 	// Its script and secrets, 2 jobs' at a time (the server gives a computer 2 files at once), asked again while the
 	// server is busy
@@ -691,10 +706,21 @@ func (a *Agent) runJob(parent context.Context, s verify.Signed, job *verify.Job)
 		a.endRun(tell, job.ID, client.RunEnd{Status: status, Reason: why, TookMs: time.Since(start).Milliseconds()})
 		return
 	}
+	var resetAt int64
+	if reset {
+		if !tellStart() {
+			return
+		}
+		resetAt = a.now().UnixNano()
+		a.resetAt.Store(resetAt)
+	}
 	a.Log.Info("a job runs", "job", job.ID, "run_as", job.RunAs, "limit", job.Limit)
 	out := newRunOutput(a, tell, job.ID, secrets)
 	code, err := a.Runner.Run(ctx, JobRun{ID: job.ID, Script: script.Bytes(), RunAs: job.RunAs, Secrets: secrets,
 		Params: job.Values, Limit: time.Duration(job.Limit) * time.Second, Expires: job.Expires}, out.add)
+	if reset && code != nil && *code != 0 { // the script says it didn't start the reset: the keys given again
+		a.resetAt.CompareAndSwap(resetAt, 0)
+	}
 	j.mu.Lock()
 	stoppedBy, stopped := j.stopped[job.ID]
 	delete(j.stopped, job.ID)

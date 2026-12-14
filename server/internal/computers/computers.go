@@ -229,6 +229,9 @@ type Computer struct {
 	Lost string
 	// TakesMarks: its agent asks for its marks at its poll (v1.2): one older acts on a mark once it updates
 	TakesMarks bool
+	// ResetAt is when a run of the library's reset started on it, while it is marked as being reset (nil: it isn't);
+	// ResetFailedAt, when the last reset was found not to have happened (v1.3, requirement 31; statements.StartReset)
+	ResetAt, ResetFailedAt *time.Time
 }
 
 // TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.MaintenanceLevel): the
@@ -382,9 +385,10 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	var spki []byte
 	var last *time.Time
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact, coalesce(lost, ''), takes_marks
+		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact, coalesce(lost, ''), takes_marks,
+		                                reset_at, reset_failed_at
 		                         FROM computers WHERE id = $1`, id).
-			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks)
+			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoComputer
 		}
@@ -536,7 +540,8 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, company_id, name, enrolled_at, last_contact, held_admins, held_serial,
-		                                   applied_admins, applied_serial, held_proven, state_level, coalesce(lost, ''), takes_marks
+		                                   applied_admins, applied_serial, held_proven, state_level, coalesce(lost, ''), takes_marks,
+		                                   reset_at, reset_failed_at
 		                            FROM computers WHERE company_id = $1 ORDER BY name, id`, companyID)
 		if err != nil {
 			return err
@@ -545,7 +550,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string) ([]C
 			var c Computer
 			var last *time.Time
 			err := r.Scan(&c.ID, &c.Company, &c.Name, &c.EnrolledAt, &last, &c.Held.Admins, &c.Held.Serial,
-				&c.Applied.Admins, &c.Applied.Serial, &c.Proven, &c.StateLevel, &c.Lost, &c.TakesMarks)
+				&c.Applied.Admins, &c.Applied.Serial, &c.Proven, &c.StateLevel, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt)
 			if last != nil {
 				c.LastContact = *last
 			}

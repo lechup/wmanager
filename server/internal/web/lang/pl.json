@@ -497,6 +497,8 @@
  "lost.wiping": "Jest oznaczony do wyczyszczenia: kończy to tylko odnalezienie.",
  "lost.notlost": "Nie jest oznaczony jako zgubiony: nie ma oznaczenia do zakończenia.",
  "lost.reported": "Komputer zgłosił, %s: %s.",
+ "computer.resetting": "Resetowany: reset Windows (usuń wszystko) rozpoczęty %s. Serwer usunął jego klucze odzyskiwania BitLocker i nie przyjmuje nowych, dopóki trwa oznaczenie. Po resecie komputer wraca jako nowy, gdy osoba przy nim zainstaluje wmanager; jeśli zapyta serwer ponownie godzinę po starcie, reset się nie udał.",
+ "computer.resetfailed": "Reset Windows się nie odbył (stwierdzone %s: jego zadanie zakończyło się błędem albo komputer zapytał serwer ponownie godzinę po starcie): oznaczenie zdjęte, a jego klucze odzyskiwania są znów przyjmowane.",
  "lost.step.shutdown": "wyłącza się przy każdym starcie (bez blokady BitLockerem)",
  "lost.step.locking": "klucze gotowe, nadchodzi odzyskiwanie BitLockera",
  "lost.step.locked": "zablokowany: wymuszone odzyskiwanie BitLockera, restart",

@@ -497,6 +497,8 @@
  "lost.wiping": "Er ist zum Löschen markiert: Nur ein Wiederfinden beendet das.",
  "lost.notlost": "Er ist nicht als verloren markiert: Es gibt keine Markierung zu beenden.",
  "lost.reported": "Der Computer meldete, %s: %s.",
+ "computer.resetting": "Wird zurückgesetzt: Windows-Zurücksetzung (alles entfernen) gestartet %s. Der Server hat seine BitLocker-Wiederherstellungsschlüssel gelöscht und nimmt keine an, solange die Markierung besteht. Zurückgesetzt kommt der Computer als neuer zurück, sobald eine Person an seinem Bildschirm wmanager installiert; fragt er den Server eine Stunde nach dem Start erneut, ist die Zurücksetzung fehlgeschlagen.",
+ "computer.resetfailed": "Die Windows-Zurücksetzung fand nicht statt (festgestellt %s: ihr Auftrag endete mit einem Fehler, oder der Computer fragte den Server eine Stunde nach dem Start erneut): die Markierung ist entfernt, seine Wiederherstellungsschlüssel werden wieder angenommen.",
  "lost.step.shutdown": "er fährt bei jedem Start herunter (keine BitLocker-Sperre)",
  "lost.step.locking": "seine Schlüssel fertig, die BitLocker-Wiederherstellung kommt",
  "lost.step.locked": "gesperrt: BitLocker-Wiederherstellung erzwungen, Neustart",

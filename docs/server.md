@@ -98,7 +98,10 @@ party id no web page can claim.
   among them); it still gives it admin lists, states, marks, the release's files and the keys' endpoint. The isolation
   runs with the script the computer applied: one changed, or a group given it, after the mark isn't applied while the
   computer is cut off. A `lost` that wipes deletes the computer's recovery keys at once (in the audit entry:
-  `keys_deleted`), and the server neither asks for nor takes any of it (409) while its newest mark is that wipe. The
+  `keys_deleted`), and the server neither asks for nor takes any of it (409) while its newest mark is that wipe; a
+  run of the library's `reset` does the same from its start (`computer.reset_started`, with `keys_deleted`) until the
+  reset is found not to have happened (`computer.reset_failed`: the run refused, its script's error, or the computer
+  asking again an hour after the run; [Employees' accounts](employees.md#reset)). The
   public address of each request of a computer marked lost is kept (`computer_addresses`: each change of address with
   its first and last time), seen by the company's administrators only, for the company's period after its `found` or
   its removal (90 days by default, [Retention](#retention)). The panel's computer page shows its marks (who signed them, an ended one
@@ -399,7 +402,8 @@ settings:
 | a new program | each program the inventory found added, the computer's or a user's (with the user's profile; a user's first sign-in since the agent came lists theirs; a report with more changes than kept each lists none) | off |
 
 An alert opens once, with its value then (the free space, the date, the days, the exit code or the reason), and ends
-when what it is about is right again, its kind is turned off, or its computer is removed (kept under its name); a run
+when what it is about is right again, its kind is turned off, or its computer is removed (kept under its name) or
+marked as being reset (none while the mark stands: reset, it comes back as a new one; v1.3, 31); a run
 that failed is an alert that starts and ends at once. A report that doesn't tell (a part the computer couldn't read)
 leaves an alert open, and a certificate's alert stays the one alert past the certificate's expiry (it ends when the
 certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending.

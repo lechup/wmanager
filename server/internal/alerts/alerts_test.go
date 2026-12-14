@@ -438,6 +438,25 @@ func TestCertificateAndRemoved(t *testing.T) {
 	if open2, ended := list(now.Add(11 * 24 * time.Hour)); len(open2) != 1 || open2[0].ID != open[0].ID || len(ended) != 0 {
 		t.Fatalf("expired: %+v %+v", open2, ended)
 	}
+	// Being reset (v1.3, 31): none, its alert ended; the mark off, the alert again
+	setReset := func(at *time.Time) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE computers SET reset_at = $1`, at)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := now.Add(11 * 24 * time.Hour)
+	setReset(&at)
+	if openR, ended := list(at.Add(time.Second)); len(openR) != 0 || len(ended) != 1 {
+		t.Fatalf("being reset: %+v %+v", openR, ended)
+	}
+	setReset(nil)
+	if openR, _ := list(at.Add(2 * time.Second)); len(openR) != 1 || openR[0].ID == open[0].ID {
+		t.Fatalf("not reset: %+v", openR)
+	}
 	// Removed: its alert ends, kept under its name
 	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `DELETE FROM computers WHERE id = $1`, pc)
@@ -446,13 +465,13 @@ func TestCertificateAndRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	open3, ended := list(now.Add(11*24*time.Hour + time.Minute))
-	if len(open3) != 0 || len(ended) != 1 || ended[0].Computer != "" || ended[0].ComputerName != "OFFICE-09" {
+	if len(open3) != 0 || len(ended) != 2 || ended[0].Computer != "" || ended[0].ComputerName != "OFFICE-09" {
 		t.Fatalf("removed: %+v %+v", open3, ended)
 	}
 	var n int
 	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM alert_events WHERE ended`).Scan(&n)
-	}); err != nil || n != 1 {
+	}); err != nil || n != 2 {
 		t.Fatalf("its end: %d %v", n, err)
 	}
 	if _, ended, err := alerts.List(ctx, s, admin, acme, func(c string) bool { return c != "" }, now.Add(-time.Hour), 100); err != nil || len(ended) != 0 {

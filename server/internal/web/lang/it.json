@@ -497,6 +497,8 @@
  "lost.wiping": "È contrassegnato da cancellare: solo un ritrovamento lo termina.",
  "lost.notlost": "Non è contrassegnato come smarrito: non c'è alcun contrassegno da terminare.",
  "lost.reported": "Il computer ha segnalato, %s: %s.",
+ "computer.resetting": "In ripristino: ripristino di Windows (rimuovi tutto) avviato %s. Il server ha eliminato le sue chiavi di ripristino BitLocker e non ne accetta finché resta il contrassegno. Ripristinato, il computer torna come nuovo quando una persona davanti al suo schermo installa wmanager; se interroga di nuovo il server un'ora dopo l'avvio, il ripristino non è riuscito.",
+ "computer.resetfailed": "Il ripristino di Windows non è avvenuto (rilevato %s: il suo job è terminato con un errore, o il computer ha interrogato di nuovo il server un'ora dopo l'avvio): il contrassegno è stato tolto e le sue chiavi di ripristino sono di nuovo accettate.",
  "lost.step.shutdown": "si spegne a ogni avvio (nessun blocco BitLocker)",
  "lost.step.locking": "le sue chiavi pronte, arriva il ripristino di BitLocker",
  "lost.step.locked": "bloccato: ripristino di BitLocker forzato, riavvio",

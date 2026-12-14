@@ -797,6 +797,25 @@ context, and a third party's sample response (2022) has `AuthnContextClassRef` `
   default, and with its offset at 0 an old session would pass, so wmanager's documentation recommends OIDC for
   Authentik; Google's is not known until a real Workspace tries it.
 
+## Trial 41: a Windows reset on Home, and the old recovery password (v1.3, before 31a's reset)
+
+On the second test machine (Windows 11 Home, build 26300, swtpm), given a hardware identity of its own first (SMBIOS
+serial and UUID, the disk's serial, the network card's address: `tests/vm/vm.sh`), 2026-12-14:
+
+- **Its drive as a company's:** device encryption ended (XTS-AES 128, fully encrypted) with a recovery password and
+  the TPM protector added, protection on, as the `bitlocker` item leaves it.
+- **The reset works on Home:** `MDM_RemoteWipe.doWipeMethod` as SYSTEM from a scheduled task returned 0 after 3
+  minutes (on a host under heavy load; 23 seconds on trial 33's), Windows restarted 35 seconds later into "resetting
+  this PC" and showed the first screen of its setup (the country) about 94 minutes after the call, asking nothing on
+  the way: no question about the TPM or the drive's protection.
+- **The old recovery password opens nothing:** at the setup's screen (Shift+F10), `manage-bde -status c:` says the
+  system drive is no BitLocker volume any more ("BitLocker Version: None", fully decrypted, no key protector): the reset
+  formatted it, its protectors gone with it, and device encryption starts again after the setup with keys of its own.
+  The server deletes the old keys when the reset's run starts all the same, so nobody holds one (a disk read sector
+  by sector for what the format left of the old volume wasn't tried).
+- **After it:** Windows' setup asked for the country and the keyboard; nothing more was done there (Home goes on to a
+  Microsoft account, trial 33).
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
@@ -811,7 +830,7 @@ context, and a third party's sample response (2022) has `AuthnContextClassRef` `
 - **v2 (trials 27 and 28):** privacy mode 2 on RustDeskIddDriver built from its source, signed by a certificate the
   computer trusts, stands for 42a, with the fork's fix; Flutter's own engine showed no crash on the test machine, and
   is to be checked on a computer with a GPU before RustDesk's engine is dropped.
-- **v1.3 (trials 29 to 40):** the design stands, with these changes made to it: an employee's account is made in the
+- **v1.3 (trials 29 to 41):** the design stands, with these changes made to it: an employee's account is made in the
   order the trial found (`New-LocalUser -NoPassword`, "password required" set, then the minimum length), never touched
   by `net user`; the leaver's copy leaves EFS files out and lists them, in backup mode without the restartable one;
   Defender's events are sent by their ids. Loki's own retention leaves the heads' tenant whole (trial 34). The syslog
@@ -826,5 +845,6 @@ context, and a third party's sample response (2022) has `AuthnContextClassRef` `
   connection's list of `AuthnContextClassRef` values (Keycloak proves none, nor Google by a sample), and a fresh
   sign-in judged by `AuthnInstant` (decided 2026-12-13): Authentik's SAML ignores `ForceAuthn` and dates `AuthnInstant` by its
   assertion's offset, so OIDC is recommended for it; Google Workspace is taken by its documentation, its `ForceAuthn`
-  and `AuthnInstant` known only once a real Workspace tries them.
+  and `AuthnInstant` known only once a real Workspace tries them. The reset (trial 41) works on Home as on Pro,
+  asking nothing, and leaves the system drive a new volume: the old recovery password opens nothing.
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.

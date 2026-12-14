@@ -3,14 +3,17 @@ package agent
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
 )
 
 // The recovery keys through the agent's API (v1.2, requirement 27): a computer's set in place of the one before,
@@ -142,10 +145,17 @@ func TestBitLockerRounds(t *testing.T) {
 	posts.mu.Unlock()
 	srv.Advance(BitLockerEvery + time.Second)
 	step(6, 8, "given at the next read")
+	// A reset's run started (v1.3, requirement 31): none read nor given for ResetKeysFor, then as before
+	a.resetAt.Store(a.now().UnixNano())
+	current = keyA
+	srv.Advance(BitLockerEvery + time.Second)
+	step(6, 8, "after a reset's start")
+	srv.Advance(ResetKeysFor)
+	step(7, 9, "a reset that didn't happen")
 	// No reader (not Windows): nothing
 	a.ReadBitLocker = nil
 	srv.Advance(BitLockerEvery + time.Second)
-	step(6, 8, "no reader")
+	step(7, 9, "no reader")
 }
 
 // What goes wrong: a read that fails, or a give, is tried again at the next read, not at each round; a set refused
@@ -213,4 +223,146 @@ func TestBitLockerRoundsFailing(t *testing.T) {
 	if held, err := srv.GiveBitLockerKeys(a.Identity.Computer, nil, "C:", "D:"); err != nil || !slices.Equal(held, []string{keyA, keyD}) {
 		t.Fatalf("held: %v %v", held, err)
 	}
+}
+
+// A Windows reset (v1.3, requirement 31): the run of the library's reset marks the computer at its start, its keys
+// deleted on the server and none taken or asked for at its polls; the agent gives none after it. A computer that
+// asks the server again an hour after the run's end wasn't reset: its run failed, its keys taken again.
+func TestResetKeys(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Clock, a.Client.Now = srv.Now, srv.Now
+	run := &fakeRunner{out: []string{"Windows' reset (remove everything) is called."}}
+	a.Runner = run
+	pc := a.Identity.Computer
+	key := agentproto.BitLockerKey{Drive: "C:", Protector: "{52809F70-08C8-47BA-8FAC-8F2AA578A221}",
+		Password: "000000-111111-222222-333333-444444-555555-666666-000011"}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatal(err)
+	}
+	now := srv.Now().Truncate(time.Second)
+	raw, _ := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: now,
+		Company: acme.chainID, Admins: int64(len(acme.lists)), Serial: 1, Server: srv.URL, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc, Name: "OFFICE-03", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitState(acme.admin, acme.id, st)
+	if _, err := a.Step(ctx); err != nil { // its level told to the server
+		t.Fatal(err)
+	}
+	it, ok := library.Find(ResetItem)
+	if !ok {
+		t.Fatal("no reset in the library")
+	}
+	id := strings.Repeat("e5", 16)
+	raw, err := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: now, Company: acme.chainID,
+		ID: id, Computers: []string{pc}, Script: srv.File(acme.admin, acme.id, it.Text), RunAs: "system", Secrets: []string{},
+		StartAfter: now, Expires: now.Add(24 * time.Hour), Limit: 600, Item: ResetItem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := acme.key.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SubmitJob(acme.admin, acme.id, job)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id, pc); r.Status != "done" {
+		t.Fatalf("the reset's run: %+v", r)
+	}
+	if a.resetAt.Load() == 0 {
+		t.Fatal("the agent didn't note the reset")
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); !errors.Is(err, servertest.ErrWiped) {
+		t.Fatalf("being reset: its keys taken: %v", err)
+	}
+	poll := func() []string {
+		t.Helper()
+		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, -1, -1, -1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.BitLockerHeld
+	}
+	if held := poll(); held != nil {
+		t.Fatalf("being reset: the keys held said: %v", held)
+	}
+	// An hour after: not reset
+	srv.Advance(time.Hour + time.Second)
+	if held := poll(); held == nil || len(held) != 0 {
+		t.Fatalf("not reset: the keys held: %v", held)
+	}
+	if r := srv.JobRun(acme.id, id, pc); r.Status != "failed" || !strings.Contains(r.Reason, "wasn't reset") {
+		t.Fatalf("the run of a reset that didn't happen: %+v", r)
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatalf("not reset: its keys refused: %v", err)
+	}
+	// A reset whose script ends with an error (it didn't start it): the mark off at once, the agent's keys given again
+	run.mu.Lock()
+	run.code = 1
+	run.mu.Unlock()
+	id2, at := strings.Repeat("f6", 16), srv.Now().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: at, Company: acme.chainID, ID: id2,
+		Computers: []string{pc}, Script: srv.File(acme.admin, acme.id, it.Text), RunAs: "system", Secrets: []string{},
+		StartAfter: at, Expires: at.Add(24 * time.Hour), Limit: 600, Item: ResetItem})
+	job2, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, job2)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id2, pc); r.Status != "done" || r.ExitCode == nil || *r.ExitCode != 1 {
+		t.Fatalf("a reset that ended with an error: %+v", r)
+	}
+	if a.resetAt.Load() != 0 {
+		t.Fatal("the agent still holds its keys back after a reset that didn't start")
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatalf("a reset that ended with an error: its keys refused: %v", err)
+	}
+	// Its start told, the server's answer lost: not run, ended refused, so the mark the start set goes at once
+	a.Client.HTTP.Transport = &lostAnswer{next: a.Client.HTTP.Transport, end: "/" + strings.Repeat("a7", 16) + "/start"}
+	ran := run.count()
+	srv.Advance(time.Second) // the script fetched again: the same request at the same time would be a replay
+	id3, at3 := strings.Repeat("a7", 16), srv.Now().Truncate(time.Second)
+	raw, _ = verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: at3, Company: acme.chainID, ID: id3,
+		Computers: []string{pc}, Script: srv.File(acme.admin, acme.id, it.Text), RunAs: "system", Secrets: []string{},
+		StartAfter: at3, Expires: at3.Add(24 * time.Hour), Limit: 600, Item: ResetItem})
+	job3, _ := acme.key.SignStatement(raw, softkey.Options{})
+	srv.SubmitJob(acme.admin, acme.id, job3)
+	if _, err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.jobsState().wg.Wait()
+	if r := srv.JobRun(acme.id, id3, pc); r.Status != "refused" || !strings.Contains(r.Reason, "couldn't be told the reset starts") {
+		t.Fatalf("a reset whose start's answer was lost: %+v", r)
+	}
+	if run.count() != ran || a.resetAt.Load() != 0 {
+		t.Fatal("a reset whose start's answer was lost ran")
+	}
+	if _, err := srv.GiveBitLockerKeys(pc, []agentproto.BitLockerKey{key}); err != nil {
+		t.Fatalf("a reset not run: its keys refused: %v", err)
+	}
+}
+
+// lostAnswer gives the server the requests whose path ends so, then loses its answer (the network, after the server
+// took it).
+type lostAnswer struct {
+	next http.RoundTripper
+	end  string
+}
+
+func (l *lostAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.next.RoundTrip(r)
+	if err == nil && strings.HasSuffix(r.URL.Path, l.end) {
+		resp.Body.Close()
+		return nil, errors.New("the answer lost (the test's)")
+	}
+	return resp, err
 }

@@ -497,6 +497,8 @@
  "lost.wiping": "Hij is gemarkeerd om te wissen: alleen een gevonden beëindigt dat.",
  "lost.notlost": "Hij is niet als verloren gemarkeerd: er is geen markering te beëindigen.",
  "lost.reported": "De computer meldde, %s: %s.",
+ "computer.resetting": "Wordt teruggezet: terugzetten van Windows (alles verwijderen) gestart %s. De server heeft zijn BitLocker-herstelsleutels verwijderd en neemt er geen aan zolang de markering staat. Teruggezet komt de computer terug als een nieuwe zodra iemand aan zijn scherm wmanager installeert; vraagt hij de server een uur na de start opnieuw, dan is het terugzetten mislukt.",
+ "computer.resetfailed": "Het terugzetten van Windows is niet gebeurd (vastgesteld %s: de taak eindigde met een fout, of de computer vroeg de server een uur na de start opnieuw): de markering is weg en zijn herstelsleutels worden weer aangenomen.",
  "lost.step.shutdown": "hij sluit bij elke start af (geen BitLocker-vergrendeling)",
  "lost.step.locking": "zijn sleutels klaar, het herstel van BitLocker komt",
  "lost.step.locked": "vergrendeld: herstel van BitLocker afgedwongen, herstart",

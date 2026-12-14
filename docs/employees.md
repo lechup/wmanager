@@ -2,9 +2,9 @@
 
 What wmanager does with the employees' local Windows accounts (v1.3, requirement 31): made for an employee,
 adopted from before wmanager, watched each hour, disabled with its profile copied when they leave, and removed
-after. The decisions and their reasons are in
+after, or the computer reset for someone new. The decisions and their reasons are in
 [v1.3](v1.3.md#31-an-employee-joining-and-leaving); this document shows how the parts work together. The code:
-the library's single jobs `library/once/employee-*.ps1`, `lib/Employees.ps1` (the payload), the inventory's
+the library's single jobs `library/once/employee-*.ps1` and `reset.ps1`, `lib/Employees.ps1` (the payload), the inventory's
 `local_accounts` ([The inventory](agent.md#the-inventory)) and the alert of an account without a password
 ([Alerts](server.md#alerts)).
 
@@ -243,3 +243,49 @@ computer (the agent runs a few at once) may enable it meanwhile. Its SID may sta
 administrators (`state\accounts-demoted.txt`, which other jobs write at the same time): `Restore-Backup.ps1` skips
 an account of this computer that is gone. Removing can't be undone: the panel prepares it once the leave's copy is
 done, or when the administrator confirms the profile is to go (31b).
+
+## reset
+
+Windows' reset, "remove everything" (`library/once/reset.ps1`): for a computer that goes to someone new after
+`employee-leave` and its copy, when the administrator chooses a reset over a new account. It calls
+`MDM_RemoteWipe`'s `doWipeMethod` as SYSTEM (the lost wipe's protected one, which can leave a computer that can't
+start, isn't used), after it puts Windows' recovery environment back when that is off.
+
+```mermaid
+sequenceDiagram
+    participant Admin as Administrator
+    participant Server
+    participant Agent as Agent (SYSTEM)
+    participant Win as Windows
+    Admin->>Server: the reset's job, signed in wmanager-sign
+    Agent->>Server: its script fetched
+    Agent->>Server: its run starts (as the script starts)
+    Note over Server: the computer marked as being reset:<br>its BitLocker keys deleted,<br>none asked for or taken
+    Agent->>Win: reagentc: the recovery environment on
+    Agent->>Win: doWipeMethod
+    alt Windows doesn't start the reset
+        Win-->>Agent: an error
+        Agent->>Server: its run ends with exit code 1
+        Note over Server: the mark off at once,<br>its keys taken again
+    else it does
+        Win-->>Agent: 0
+        Agent-->>Server: its end, when there is time
+        Win->>Win: restarts, resets (about 50 minutes),<br>then Windows' setup
+        Note over Win: a person at the screen makes an account<br>and installs wmanager: a new computer
+    end
+    opt the computer asks again an hour after the run's end (its start while it runs)
+        Agent->>Server: a poll
+        Note over Server: not reset: its run failed,<br>the mark off, its keys taken again
+    end
+```
+
+The mark stands from the run's start, not its end: Windows restarts a few seconds after the call, so the run's end
+may never come, and a run that ended without an exit code (the agent stopped as Windows restarted) keeps it. The
+agent tells that start only as the script starts, once the script is fetched, and runs it only once the server has
+it, so a fetch that fails or waits marks nothing; it gives no keys for an hour (and 5 minutes) after, unless the
+script ends with an error, and ends a reset it couldn't tell the server of as refused. A second reset of the same
+computer takes the mark's place, the first, done or still running, then failed (it didn't reset the computer). A reset computer comes back as a new one, with a new id, enrolled by the
+person at its screen from the company's installer (its provisioning makes that account standard); the old one stays
+in the panel, marked as being reset, until an administrator removes it. Windows Home's setup asks for a Microsoft
+account, and a computer the company registered in Windows Autopilot goes to the company's sign-in
+([trial 33](trials.md#trial-33-a-windows-reset-from-a-single-job-v13)).

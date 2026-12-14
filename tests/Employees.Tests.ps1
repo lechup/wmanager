@@ -723,6 +723,43 @@ Describe 'Sync-WmEmployeeAccounts' {
     }
 }
 
+Describe 'Invoke-WmWindowsReset' {
+    BeforeEach {
+        $script:re = $true
+        $script:calls = New-Object System.Collections.Generic.List[string]
+        Mock Invoke-WmResetReagentc {
+            $script:calls.Add("reagentc $($Arguments -join ' ')")
+            if ($Arguments[0] -eq '/enable') { if ($script:canEnable) { $script:re = $true }; 'done'; 0; return }
+            if ($script:re) { "Windows RE status: Enabled`r`nWindows RE location: \\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE"; 0 }
+            else { 'Windows RE status: Disabled'; 0 }
+        }
+        Mock Invoke-WmResetMethod { $script:calls.Add('doWipeMethod'); $script:returned }
+        $script:returned = [long]0
+        $script:canEnable = $true
+    }
+    It 'calls the reset when the recovery environment is on, and says the computer comes back as a new one' {
+        $out = @(Invoke-WmWindowsReset)
+        ($script:calls -join ', ') | Should -Be 'reagentc /info, doWipeMethod'
+        ($out -join "`n") | Should -BeLike '*is called*restarts into its reset*new one*installs wmanager*'
+    }
+    It 'puts the recovery environment back first when it is off' {
+        $script:re = $false
+        $out = @(Invoke-WmWindowsReset)
+        ($script:calls -join ', ') | Should -Be 'reagentc /info, reagentc /enable, reagentc /info, doWipeMethod'
+        ($out -join "`n") | Should -BeLike '*was off: put back*is called*'
+    }
+    It 'refuses without the recovery environment, never calling the reset' {
+        $script:re = $false
+        $script:canEnable = $false
+        { $null = Invoke-WmWindowsReset } | Should -Throw '*recovery environment is off*no reset*'
+        $script:calls | Should -Not -Contain 'doWipeMethod'
+    }
+    It 'fails when Windows doesn''t start its reset' {
+        $script:returned = [long]5
+        { $null = Invoke-WmWindowsReset } | Should -Throw '*didn''t start its reset (doWipeMethod returned 5)*'
+    }
+}
+
 Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:WM_CI_INTEGRATION) {
     BeforeAll {
         Mock Write-WmLog { }
