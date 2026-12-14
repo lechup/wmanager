@@ -3,7 +3,9 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -465,7 +467,9 @@ func (s *Server) showEmployeeWith(w http.ResponseWriter, r *http.Request, ses au
 			s.internal(w, r, err)
 			return
 		}
-		p.Leave.Drafted = r.URL.Query().Get("leave")
+		if n, err := strconv.Atoi(r.URL.Query().Get("leave")); err == nil && n >= 0 {
+			p.Leave.Drafted = n
+		}
 		if leaveFault != nil {
 			p.Leave.Error, p.Leave.Why = leaveFault.Error, leaveFault.Why
 		}
@@ -529,6 +533,33 @@ func (s *Server) saveEmployee(w http.ResponseWriter, r *http.Request, ses auth.S
 	if e.Left, err = records.Date(f("left")); err != nil {
 		s.showEmployee(w, r, ses, &e, &records.BadError{Field: "left"})
 		return
+	}
+	// A leave's date stays once its jobs are drafted or ran (v1.3, 31b): the copies' folders are named by it
+	if e.ID != "" {
+		old, _, err := records.EmployeeOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
+		if s.refusal(w, r, err) {
+			return
+		}
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if !sameDay(old.Left, e.Left) {
+			accts, err := records.AccountsOf(r.Context(), s.Store, ses.AccountID, c.ID, e.ID)
+			if err != nil {
+				s.internal(w, r, err)
+				return
+			}
+			info, _, err := s.leaveOf(r, ses, c, old, accts)
+			if err != nil {
+				s.internal(w, r, err)
+				return
+			}
+			if info.Started {
+				s.showEmployeeWith(w, r, ses, &e, nil, &LeaveInfo{Error: "leave.datefixed"})
+				return
+			}
+		}
 	}
 	admins, err := s.adminAccountsOf(r, ses, c.ID)
 	if err != nil {
@@ -652,4 +683,12 @@ func (s *Server) computerRecord(r *http.Request, ses auth.Session, c accounts.Co
 		}
 	}
 	return nil
+}
+
+// sameDay is two dates the same, or both none.
+func sameDay(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }

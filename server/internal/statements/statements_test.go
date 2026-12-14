@@ -138,9 +138,9 @@ func TestDrafts(t *testing.T) {
 
 	// Drafts made together (v1.3, 31b): a batch, in their order (six: by their random ids, one time in 720), after
 	// the lone one; all kept or none
-	together := []NewDraft{{"job", []byte(`{"n":1}`)}, {"state", []byte(`{"n":2}`)}}
+	together := []NewDraft{{Type: "job", Body: []byte(`{"n":1}`)}, {Type: "state", Body: []byte(`{"n":2}`)}}
 	for range 4 {
-		together = append(together, NewDraft{"job", []byte(`{}`)})
+		together = append(together, NewDraft{Type: "job", Body: []byte(`{}`)})
 	}
 	ids, err := SaveDrafts(ctx, e.s, e.admin, e.company, together)
 	if err != nil {
@@ -155,21 +155,46 @@ func TestDrafts(t *testing.T) {
 			t.Fatalf("drafts made together, the %d.: %+v", i+1, ds)
 		}
 	}
-	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{"job", []byte(`{}`)}, {"job", []byte(`[1]`)}}); !errors.Is(err, ErrBadDraft) {
+	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{Type: "job", Body: []byte(`{}`)}, {Type: "job", Body: []byte(`[1]`)}}); !errors.Is(err, ErrBadDraft) {
 		t.Fatalf("one bad of two: %v", err)
 	}
 	many := make([]NewDraft, MaxDrafts-7+1)
 	for i := range many {
-		many[i] = NewDraft{"job", []byte(`{}`)}
+		many[i] = NewDraft{Type: "job", Body: []byte(`{}`)}
 	}
 	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, many); !errors.Is(err, ErrTooMany) {
 		t.Fatalf("past the drafts' bound together: %v", err)
 	}
-	if _, err := SaveDrafts(ctx, e.s, e.person, e.company, []NewDraft{{"job", []byte(`{}`)}, {"job", []byte(`{}`)}}); !errors.Is(err, ErrNotAdmin) {
+	if _, err := SaveDrafts(ctx, e.s, e.person, e.company, []NewDraft{{Type: "job", Body: []byte(`{}`)}, {Type: "job", Body: []byte(`{}`)}}); !errors.Is(err, ErrNotAdmin) {
 		t.Fatalf("a person's drafts together: %v", err)
 	}
 	if ds, _ := Drafts(ctx, e.s, e.admin, e.company); len(ds) != 7 {
 		t.Fatalf("drafts refused together kept: %d", len(ds))
+	}
+
+	// A draft's key (v1.3, 31b): one draft of a key waits at a time; its signing frees it
+	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{Type: "job", Body: []byte(`{}`), Once: "leave:x:pc"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{Type: "job", Body: []byte(`{}`), Once: "leave:x:pc2"},
+		{Type: "job", Body: []byte(`{}`), Once: "leave:x:pc"}}); !errors.Is(err, ErrDrafted) {
+		t.Fatalf("a key's second draft: %v", err)
+	}
+	keys, err := WaitingOnce(ctx, e.s, e.admin, e.company, "leave:x:")
+	if err != nil || len(keys) != 1 || keys[0] != "leave:x:pc" {
+		t.Fatalf("the waiting keys: %v %v", keys, err)
+	}
+	if _, err := WaitingOnce(ctx, e.s, e.person, e.company, "leave:"); !errors.Is(err, ErrNotAdmin) {
+		t.Fatalf("a person's keys: %v", err)
+	}
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM drafts WHERE once_key = 'leave:x:pc'`) // as its signing does
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{Type: "job", Body: []byte(`{}`), Once: "leave:x:pc"}}); err != nil {
+		t.Fatalf("a key freed: %v", err)
 	}
 }
 

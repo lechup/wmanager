@@ -34,7 +34,7 @@ func TestEmployeeRuns(t *testing.T) {
 	leave, _ := PutFile(ctx, e.s, e.admin, e.company, it.Text)
 	emp, other := strings.Repeat("e", 32), strings.Repeat("f", 32)
 	n := 0
-	job := func(employee string, expires time.Duration, computers ...string) string {
+	job := func(employee, account string, expires time.Duration, computers ...string) string {
 		t.Helper()
 		n++
 		now := time.Now().UTC().Truncate(time.Second)
@@ -42,7 +42,7 @@ func TestEmployeeRuns(t *testing.T) {
 		raw, err := verify.Marshal(verify.Job{Format: 1, Type: "job", SignedAt: now, Company: e.chain.CompanyID(), ID: id,
 			Computers: computers, Script: hex.EncodeToString(leave[:]), RunAs: "system", Secrets: []string{},
 			StartAfter: now, Expires: now.Add(expires), Limit: 600, Item: "employee-leave",
-			Values: map[string]string{"employee": employee, "account": "jan", "share": "", "leave_date": "2026-12-14"}})
+			Values: map[string]string{"employee": employee, "account": account, "share": "", "leave_date": "2026-12-14"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,21 +53,24 @@ func TestEmployeeRuns(t *testing.T) {
 		return id
 	}
 	now := time.Now().UTC()
-	first := job(emp, 24*time.Hour, pc, pc2)
+	first := job(emp, "jan", 24*time.Hour, pc, pc2)
 	if err := StartRun(ctx, e.s, e.company, pc, first, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := EndRun(ctx, e.s, e.company, pc, first, RunEnd{Status: RunDone, ExitCode: new(12)}, now); err != nil {
 		t.Fatal(err)
 	}
-	again := job(emp, time.Hour, pc) // the newest on pc, past its time when read 2 hours on
-	job(other, 24*time.Hour, pc)     // another employee's
+	again := job(emp, "Jan", time.Hour, pc)    // the newest on pc for the account, past its time when read 2 hours on
+	other2 := job(emp, "jan-2", time.Hour, pc) // another account of theirs on pc
+	job(other, "jan", 24*time.Hour, pc)        // another employee's
 
 	runs, err := EmployeeRuns(ctx, e.s, e.admin, e.company, emp, "employee-leave", now.Add(2*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 2 || runs[pc].Job != again || runs[pc].Status != "expired" || runs[pc2].Job != first || runs[pc2].Status != "waiting" {
+	a, b, c := runs[RunKey(pc, "jan")], runs[RunKey(pc2, "JAN")], runs[RunKey(pc, "jan-2")]
+	if len(runs) != 3 || a.Job != again || a.Status != "expired" || b.Job != first || b.Status != "waiting" || c.Job != other2 ||
+		a.Values["account"] != "Jan" || b.Values["leave_date"] != "2026-12-14" {
 		t.Fatalf("the employee's runs: %+v", runs)
 	}
 	if runs, _ := EmployeeRuns(ctx, e.s, e.admin, e.company, emp, "employee-remove", now); len(runs) != 0 {
@@ -86,10 +89,11 @@ func TestEmployeeRuns(t *testing.T) {
 	if err := SubmitJob(ctx, e.s, e.admin, e.company, s, ""); err != nil {
 		t.Fatal(err)
 	}
-	var named int
+	var named, valued int
 	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM job_runs WHERE company_id = $1 AND employee <> ''`, e.company).Scan(&named)
-	}); err != nil || named != 4 {
-		t.Fatalf("runs naming an employee: %d %v", named, err)
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE employee <> ''), count(*) FILTER (WHERE job_values <> '{}')
+		                         FROM job_runs WHERE company_id = $1`, e.company).Scan(&named, &valued)
+	}); err != nil || named != 5 || valued != 5 {
+		t.Fatalf("runs naming an employee: %d %d %v", named, valued, err)
 	}
 }

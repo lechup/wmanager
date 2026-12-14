@@ -521,3 +521,70 @@ func TestAccountsOf(t *testing.T) {
 		t.Error("a person who isn't an administrator sees them")
 	}
 }
+
+// An employee marked as left with their leave's drafts (v1.3, 31b): only that field, from the joining to now, in the
+// caller's transaction; marked on that date already, nothing changes; on another, refused; what they held goes back;
+// an administrator's only.
+func TestMarkLeft(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	jan, err := records.SaveEmployee(ctx, f.s, f.admin, f.acme, records.Employee{Name: "Jan Kowalski", Account: "jkowalski",
+		Joined: day("2026-01-05"), PanelAccount: f.person}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := records.Save(ctx, f.s, f.admin, f.acme, records.Record{ComputerID: f.pc1, EmployeeID: jan}, now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := func(by, id, date string) error {
+		return f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return records.MarkLeft(ctx, tx, by, f.acme, id, *day(date), now)
+		})
+	}
+	for _, d := range []string{"2026-01-04", "2026-12-15"} {
+		var bad *records.BadError
+		if err := mark(f.admin, jan, d); !errors.As(err, &bad) || bad.Field != "left" {
+			t.Fatalf("left on %s: %v", d, err)
+		}
+	}
+	if err := mark(f.person, jan, "2026-12-14"); !errors.Is(err, records.ErrNotAdmin) {
+		t.Fatalf("a person's: %v", err)
+	}
+	if err := mark(f.other_, jan, "2026-12-14"); err == nil {
+		t.Fatal("another company's administrator marked")
+	}
+	if err := mark(f.admin, "nope", "2026-12-14"); !errors.Is(err, records.ErrNotFound) {
+		t.Fatalf("no such employee: %v", err)
+	}
+	// Their panel account no longer a member (as SSO's mapping removes it): only the date changes, still
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM memberships WHERE account_id = $1 AND company_id = $2`, f.person, f.acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mark(f.admin, jan, "2026-12-13"); err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := records.EmployeeOf(ctx, f.s, f.admin, f.acme, jan)
+	if err != nil || e.Left == nil || e.Left.Format("2006-01-02") != "2026-12-13" || e.Name != "Jan Kowalski" || e.PanelAccount != f.person {
+		t.Fatalf("marked: %+v %v", e, err)
+	}
+	if r, _, _ := records.Of(ctx, f.s, f.admin, f.acme, rec, "", nil); r.EmployeeID != "" {
+		t.Errorf("the computer still held: %+v", r)
+	}
+	if _, held, _ := records.EmployeeOf(ctx, f.s, f.admin, f.acme, jan); len(held) != 1 || held[0].Until == nil || !held[0].Until.Equal(now) {
+		t.Errorf("Jan's holdings: %+v", held)
+	}
+	if err := mark(f.admin, jan, "2026-12-13"); err != nil {
+		t.Fatalf("again on the date: %v", err)
+	}
+	if err := mark(f.admin, jan, "2026-12-14"); !errors.Is(err, records.ErrLeftOther) {
+		t.Fatalf("on another date: %v", err)
+	}
+	if es := entries(t, f, "employee.set"); len(es) != 2 || !strings.Contains(es[1], `"left"`) {
+		t.Errorf("employee.set entries: %v", es)
+	}
+}

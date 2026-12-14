@@ -97,14 +97,15 @@ func addRuns(ctx context.Context, tx pgx.Tx, companyID string, j *verify.Job) er
 	if err != nil {
 		return err
 	}
-	// A library job for an employee (v1.3, 31b) names them by its value "employee": the employee's page shows its runs
-	employee := ""
-	if j.Item != "" {
-		employee = j.Values["employee"]
+	// A library job for an employee (v1.3, 31b) names them by its value "employee", and keeps its values: the
+	// employee's page shows its runs, by computer and account
+	employee, values := "", map[string]string{}
+	if j.Item != "" && j.Values != nil {
+		employee, values = j.Values["employee"], j.Values
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script, item, employee)
-	                       SELECT $1, $2, id, $3, $4, $6, $7 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
-		companyID, j.ID, j.Expires, script, j.Computers, j.Item, employee)
+	_, err = tx.Exec(ctx, `INSERT INTO job_runs (company_id, job, computer_id, expires, script, item, employee, job_values)
+	                       SELECT $1, $2, id, $3, $4, $6, $7, $8 FROM computers WHERE company_id = $1 AND id = ANY($5)`,
+		companyID, j.ID, j.Expires, script, j.Computers, j.Item, employee, values)
 	return err
 }
 
@@ -400,38 +401,43 @@ func Runs(ctx context.Context, s *store.Store, accountID, companyID, job string,
 	return out, err
 }
 
-// EmployeeRun is the newest run of a library item for an employee on a computer (v1.3, 31b), as Runs shows it.
+// EmployeeRun is the newest run of a library item for an employee on a computer and account (v1.3, 31b), as Runs
+// shows it, with its job's values.
 type EmployeeRun struct {
-	Job string
+	Job    string
+	Values map[string]string
 	RunInfo
 }
 
-// EmployeeRuns are the newest run of the library's item for the employee (their id, 32 hex digits) on each computer,
-// by the computer's id, for one of the company's administrators.
+// RunKey is how EmployeeRuns keys a run: its computer and its value "account" (Windows' names don't tell case).
+func RunKey(computer, account string) string { return computer + "\x00" + strings.ToLower(account) }
+
+// EmployeeRuns are the newest run of the library's item for the employee (their id, 32 hex digits) on each computer
+// and account (RunKey), for one of the company's administrators.
 func EmployeeRuns(ctx context.Context, s *store.Store, accountID, companyID, employee, item string, now time.Time) (map[string]EmployeeRun, error) {
 	out := map[string]EmployeeRun{}
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (computer_id) job, computer_id, status, expires, started_at, ended_at, exit_code,
-		                                   took_ms, reason
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (computer_id, lower(job_values->>'account')) job, job_values, computer_id, status,
+		                                   expires, started_at, ended_at, exit_code, took_ms, reason
 		                            FROM job_runs WHERE company_id = $1 AND employee = $2 AND item = $3 AND employee <> ''
-		                            ORDER BY computer_id, seq DESC`, companyID, employee, item)
+		                            ORDER BY computer_id, lower(job_values->>'account'), seq DESC`, companyID, employee, item)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r EmployeeRun
-			if err := rows.Scan(&r.Job, &r.Computer, &r.Status, &r.Expires, &r.StartedAt, &r.EndedAt, &r.ExitCode, &r.TookMs,
-				&r.Reason); err != nil {
+			if err := rows.Scan(&r.Job, &r.Values, &r.Computer, &r.Status, &r.Expires, &r.StartedAt, &r.EndedAt, &r.ExitCode,
+				&r.TookMs, &r.Reason); err != nil {
 				return err
 			}
 			if r.Status == "waiting" && !now.Before(r.Expires) {
 				r.Status = "expired"
 			}
-			out[r.Computer] = r
+			out[RunKey(r.Computer, r.Values["account"])] = r
 		}
 		return rows.Err()
 	})
