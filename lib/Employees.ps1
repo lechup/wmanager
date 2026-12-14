@@ -28,6 +28,7 @@ $script:WmLsaKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'
 $script:WmPasswdNotReqd = 0x20       # UF_PASSWD_NOTREQD
 $script:WmPasswordExpired = 0x800000 # UF_PASSWORD_EXPIRED
 $script:WmDontExpirePassword = 0x10000 # UF_DONT_EXPIRE_PASSWD
+$script:WmCantChangePassword = 0x40  # UF_PASSWD_CANT_CHANGE
 $script:WmMinPasswordLengthMax = 14  # Windows' limit, without RelaxMinimumPasswordLengthLimits
 # The names of the accounts Windows makes (WmBuiltinRids tells them by their SIDs, whatever they are named now)
 $script:WmBuiltinNames = @('Administrator', 'Guest', 'DefaultAccount', 'WDAGUtilityAccount')
@@ -65,7 +66,8 @@ function Get-WmMinPasswordLength { Initialize-WmEmployeeNative; [WmEmployeeNativ
 function Set-WmMinPasswordLength { param([Parameter(Mandatory = $true)][int]$Length) Initialize-WmEmployeeNative; [WmEmployeeNative]::SetMinLength($Length) }
 
 # An account's flags (ADSI's UserFlags) read and written: "password required" and "password expired" are set there,
-# never with "net user". $Name is checked to be an employee's account name first (it is part of an ADSI path).
+# never with "net user". $Name is an account's name as Get-LocalUser found it, checked first to hold neither "/" nor
+# "," (it is part of an ADSI path).
 function Get-WmUserFlags { param([Parameter(Mandatory = $true)][string]$Name) [int](([ADSI]"WinNT://./$Name,user").UserFlags.Value) }
 # (SetInfo through ADSI's adapter writes a $null to the output, seen in CI: kept out of the callers')
 function Set-WmUserFlags {
@@ -101,8 +103,14 @@ function Test-WmPolicyRefusal {
 
 # The administrator account the state's settings name (admin_account), as the agent's stages applied them last; ""
 # for none, or when they can't be read
+# The state's admin_account ('' for none); -Strict: a settings file that can't be read is an error, not none
 function Get-WmStateAdminAccount {
-    try { [string](([IO.File]::ReadAllText($script:WmAgentSettingsFile) | ConvertFrom-Json).admin_account) } catch { '' }
+    param([switch]$Strict)
+    try { [string](([IO.File]::ReadAllText($script:WmAgentSettingsFile) | ConvertFrom-Json).admin_account) }
+    catch {
+        if ($Strict) { throw "The computer's settings from the company's state can't be read ($($_.Exception.Message)): its administrator account is unknown." }
+        ''
+    }
 }
 
 # The local account $Name, $null when there is none
@@ -235,21 +243,29 @@ function Invoke-WmEmployeeJoin {
 # Adopting (employee-adopt, for the staff from before v1.3): the employee's mark put on an existing local account, so
 # that leaving works on it, and the account made a standard user as provisioning does the console's person (its SID
 # in state\accounts-demoted.txt first, for Restore-Backup.ps1). Its password stays. One without a password (decided
-# 2026-12-14) is asked for one at its next sign-in, the computer's minimum length raised as employee-join does; told
-# without trying a sign-in (which would log a failed one and count a bad password): once the length is above 0,
-# Windows refuses "password required" only to an empty password (trial 29), so "password not required" is set and
-# taken off again, and stays where refused. Its enabled stays as it was. Never the computer's administrator account
-# (the state's admin_account), one Windows makes, one of Microsoft or Entra ID, nor another employee's. Its name as
-# Windows takes local accounts' (spaces, letters of any language), as the account had it before wmanager.
+# 2026-12-14) is asked for one at its next sign-in ("the password never expires" and "the user can't change the
+# password" taken off, as either would keep Windows from asking; automatic sign-in as it turned off), the computer's
+# minimum length raised as employee-join does. Told without trying a sign-in (which would log a failed one and count
+# a bad password): once the length is above 0, Windows refuses "password required" only to an empty password (trial
+# 29), so "password not required" is set and taken off again, and stays where refused. The checks, the length and
+# the password first, the mark and the demotion last: a job that fails on the way leaves no account marked whose
+# password the hourly run would take for the employee's own. An administrator is demoted only while the state's
+# administrator account works (enabled, in Administrators itself), as provisioning makes sure first; without one
+# (decided 2026-12-14) the job refuses and changes nothing. Its enabled stays as it was. Never the computer's
+# administrator account (the state's admin_account, by its SID), one Windows makes, one of Microsoft or Entra ID,
+# another employee's nor one wmanager made otherwise (a description "wmanager:..."). Its name as Windows takes local
+# accounts' (spaces, letters of any language; neither a space nor a period at either end), as the account had it
+# before wmanager.
 $script:WmWindowsAccountName = '^[^"/\\\[\]:;|=,+*?<>@ .](?:[^"/\\\[\]:;|=,+*?<>@]{0,18}[^"/\\\[\]:;|=,+*?<>@ .])?\z'
 function Invoke-WmEmployeeAdopt {
     param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$Employee, [int]$MinLength = 12)
-    if ($Account -cnotmatch $script:WmWindowsAccountName -or $Account -match '\p{C}') { throw "The account's name '$Account' isn't a local account's name." }
+    # As verify checks a value: no control, format, private-use or separator characters
+    if ($Account -cnotmatch $script:WmWindowsAccountName -or $Account -match '[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]') { throw "The account's name '$Account' isn't a local account's name." }
     Assert-WmEmployeeValues -Employee $Employee -MinLength $MinLength
     if (-not (Test-WmBlankPasswordLimited)) {
         throw 'LimitBlankPasswordUse is off on this computer: an account without a password could be signed in to over the network. Turn it on first.'
     }
-    $admin = Get-WmStateAdminAccount
+    $admin = Get-WmStateAdminAccount -Strict
     if ($script:WmBuiltinNames -contains $Account -or ($admin -and $Account -ieq $admin)) {
         throw "The name $Account is the computer's administrator account's, or one Windows makes: not an employee's."
     }
@@ -262,21 +278,20 @@ function Invoke-WmEmployeeAdopt {
         throw "The account $Account is one Windows makes, or not a local one (Microsoft, Entra ID): left as it is."
     }
     $description = [string]$user.Description
-    if ($description -cne $mark -and $description -cmatch '^wmanager:e:') {
-        throw "The account $Account is another employee's: left as it is."
+    if ($description -cne $mark -and $description -cmatch '^wmanager:') {
+        throw "The account $Account is another employee's, or one wmanager made otherwise (""$description""): left as it is."
+    }
+    # The state's administrator account by its SID: Windows may find it by a name that isn't the same to .NET
+    $adminUser = if ($admin) { Get-WmLocalUserOrNull -Name $admin } else { $null }
+    if ($adminUser -and [string]$adminUser.SID.Value -eq [string]$user.SID.Value) {
+        throw "The account $Account is the computer's administrator account: not an employee's."
     }
     $name = $user.Name
-    if ($description -cne $mark) {
-        Set-LocalUser -Name $name -Description $mark -ErrorAction Stop
-        if ($description) { Write-Output "The account $name's description ""$description"" is the employee's mark now." }
-    }
-    # A standard user: in Users (to sign in at the console), not in Administrators, noted for Restore-Backup.ps1 first
-    try { Add-LocalGroupMember -SID $script:WmUsersSid -Member $user.SID.Value -ErrorAction Stop }
-    catch { if ([string]$_.FullyQualifiedErrorId -notlike 'MemberExists*') { throw } }
-    if (@(Get-WmAdminSids) -contains $user.SID.Value) {
-        Add-Content -LiteralPath $script:WmDemotedFile -Value $user.SID.Value -Encoding ASCII -ErrorAction Stop
-        Remove-WmAdminMember -Sid $user.SID.Value
-        Write-Output "The account $name was an administrator: now a standard user (Restore-Backup.ps1 makes it one again)."
+    # An administrator becomes a standard user only while another way to administrator rights works
+    $admins = @(Get-WmAdminSids)
+    $wasAdmin = $admins -contains [string]$user.SID.Value
+    if ($wasAdmin -and -not ($adminUser -and $adminUser.Enabled -and $admins -contains [string]$adminUser.SID.Value)) {
+        throw "The account $Account is an administrator, and the computer's administrator account (the state's admin_account) isn't there, enabled, in Administrators: made a standard user, it could leave none. Left as it is: set the administrator account up first."
     }
     if ($length -lt $MinLength) {
         Set-WmMinPasswordLength -Length $MinLength
@@ -293,15 +308,34 @@ function Invoke-WmEmployeeAdopt {
     try { Set-WmUserFlags -Name $name -Flags ($flags -band (-bnot $script:WmPasswdNotReqd)) }
     catch {
         if (-not (Test-WmPolicyRefusal $_)) {
+            $why = $_
             try { Set-WmUserFlags -Name $name -Flags $flags } catch { }
-            throw
+            throw $why
         }
         $noPassword = $true
     }
     if ($noPassword) {
         $flags = Get-WmUserFlags -Name $name
-        if ($flags -band $script:WmDontExpirePassword) { Set-WmUserFlags -Name $name -Flags ($flags -band (-bnot $script:WmDontExpirePassword)) }
+        $asks = $flags -band (-bnot ($script:WmDontExpirePassword -bor $script:WmCantChangePassword))
+        if ($asks -ne $flags) { Set-WmUserFlags -Name $name -Flags $asks }
         if (-not ((Get-WmUserFlags -Name $name) -band $script:WmPasswordExpired)) { Set-WmPasswordExpired -Name $name }
+        # Signing in automatically with the empty password would fail at each start once the employee has their own
+        try { if (Disable-WmAutoLogon -Name $name) { Write-Output "Automatic sign-in as $name is off." } }
+        catch { Write-Output "Automatic sign-in as $name could NOT be turned off ($($_.Exception.Message)): turn it off by hand." }
+    }
+    # The employee's now: the mark, a standard user (noted for Restore-Backup.ps1 first)
+    if ($description -cne $mark) {
+        Set-LocalUser -Name $name -Description $mark -ErrorAction Stop
+        if ($description) { Write-Output "The account $name's description ""$description"" is the employee's mark now." }
+    }
+    try { Add-LocalGroupMember -SID $script:WmUsersSid -Member $user.SID.Value -ErrorAction Stop }
+    catch { if ([string]$_.FullyQualifiedErrorId -notlike 'MemberExists*') { throw } }
+    if ($wasAdmin) {
+        Add-Content -LiteralPath $script:WmDemotedFile -Value $user.SID.Value -Encoding ASCII -ErrorAction Stop
+        Remove-WmAdminMember -Sid $user.SID.Value
+        Write-Output "The account $name was an administrator: now a standard user (Restore-Backup.ps1 makes it one again)."
+    }
+    if ($noPassword) {
         Write-Output "The account $name is the employee's now. It had no password: they set one at their next sign-in at this computer (at least $length characters); until then anyone at the console can sign in to it, as before."
     } else {
         Write-Output "The account $name is the employee's now: a standard user, its password as it was."
