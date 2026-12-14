@@ -199,4 +199,43 @@ func TestEmployeeRemoveAccountRule(t *testing.T) {
 	if rule("employee-remove") != rule("employee-adopt") {
 		t.Fatal("employee-remove's account rule differs from employee-adopt's")
 	}
+	if rule("employee-leave") != rule("employee-adopt") {
+		t.Fatal("employee-leave's account rule differs from employee-adopt's")
+	}
+}
+
+// employee-leave's share and leave date: a share's path or none, a date; never a local path, a step up or a switch.
+func TestEmployeeLeaveRules(t *testing.T) {
+	it, ok := Find("employee-leave")
+	if !ok {
+		t.Fatal("no employee-leave")
+	}
+	r, err := verify.ParseJobRules(it.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string]*verify.JobRule{}
+	for i := range r.Values {
+		rules[r.Values[i].Name] = &r.Values[i]
+	}
+	if len(rules) != 4 || rules["share"] == nil || rules["leave_date"] == nil || r.Life != 24*time.Hour {
+		t.Fatalf("%+v", r)
+	}
+	check := func(name string, good, bad []string) {
+		for _, s := range good {
+			if err := rules[name].Check(s); err != nil {
+				t.Errorf("%s %q refused: %v", name, s, err)
+			}
+		}
+		for _, s := range bad {
+			if err := rules[name].Check(s); err == nil {
+				t.Errorf("%s %q taken", name, s)
+			}
+		}
+	}
+	check("share", []string{"", `\\fs01\leavers`, `\\fs01.corp.example\Leavers$\2026`, `\\127.0.0.1\wmci-leavers`, `\\nas\Dział IT\Odeszli`},
+		[]string{`C:\leavers`, `\\fs01`, `\\fs01\`, `\\fs01\..\x`, `\\fs01\a\..`, `\\fs01\a\\b`, `\\fs01\a/b`, `//fs01/a`, `\\fs01\ a`,
+			`\\fs01\a\.x`, `\\-fs\a`, `\\fs01\a b\`, `\\fs01\a"b`, `\\fs01\a*`, `\\fs01\a\b\c\d\e\f\g\h\i`, `/MOV`})
+	check("leave_date", []string{"2026-12-14", "2027-01-31", "2099-02-29"},
+		[]string{"", "26-12-14", "2026-13-01", "2026-12-32", "2026-1-5", "2026-12-14x", "1999-12-31"})
 }

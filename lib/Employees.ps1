@@ -403,17 +403,10 @@ function Get-WmUserProfile {
 }
 function Remove-WmUserProfile { param([Parameter(Mandatory = $true)]$UserProfile) Remove-CimInstance -InputObject $UserProfile -ErrorAction Stop }
 
-# Removing (employee-remove): the employee's account and its profile, once they have left. Decided 2026-12-14: only a
-# disabled account, as employee-leave leaves it, so a removal signed by mistake can't take the data of someone
-# working. Its sessions signed out first (a disabled account's may still be open), the profile removed as Windows does
-# it, then the account; a profile that can't be removed keeps the account, so the job can run again. The account is
-# read again (still disabled, still the employee's) before the profile and the account go: a job of the same computer
-# may change it meanwhile. Automatic sign-in as it is turned off (its password would stay in the registry or the LSA).
-# Its SID stays in state\accounts-demoted.txt, which other jobs may write at the same time: Restore-Backup.ps1 skips
-# an account that is gone. Only an account with this employee's mark; never one Windows makes, the computer's
-# administrator account, nor one not local.
-$script:WmProfileUnloadSeconds = 120
-function Invoke-WmEmployeeRemove {
+# The account an employee-remove or employee-leave job names, checked: a local account's name, this employee's mark
+# exactly, local, not one Windows makes nor the computer's administrator account (by its SID; the state's settings
+# read strictly). Returns it; throws, leaving it as it is, otherwise.
+function Get-WmEmployeeAccountChecked {
     param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$Employee)
     if ($Account -cnotmatch $script:WmWindowsAccountName -or $Account -match '[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]') { throw "The account's name '$Account' isn't a local account's name." }
     Assert-WmEmployeeValues -Employee $Employee -NoLength
@@ -429,28 +422,62 @@ function Invoke-WmEmployeeRemove {
     $admin = Get-WmStateAdminAccount -Strict
     $adminUser = if ($admin) { Get-WmLocalUserOrNull -Name $admin } else { $null }
     if ($adminUser -and [string]$adminUser.SID.Value -eq $sid) { throw "The account $Account is the computer's administrator account: left as it is." }
+    $user
+}
+
+# An account's profile once Windows has unloaded it after the sign-out, waited for 2 minutes at most: Profile ($null
+# for none, or one gone meanwhile; Loaded still when the wait ran out) and Seconds waited
+function Wait-WmProfileUnloaded {
+    param([Parameter(Mandatory = $true)][string]$Sid)
+    $userProfile = Get-WmUserProfile -Sid $Sid
+    $waited = 0
+    while ($userProfile -and $userProfile.Loaded -and $waited -lt $script:WmProfileUnloadSeconds) {
+        Start-Sleep -Seconds 2
+        $waited += 2
+        $userProfile = Get-WmUserProfile -Sid $Sid
+    }
+    [pscustomobject]@{ Profile = $userProfile; Seconds = $waited }
+}
+
+# Automatic sign-in as a leaving employee's account turned off (its password would stay in the registry or the LSA);
+# a failure said, not stopping the job
+function Disable-WmEmployeeAutoLogon {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    try { if (Disable-WmAutoLogon -Name $Name) { Write-Output "Automatic sign-in as $Name is off." } }
+    catch { Write-Output "Automatic sign-in as $Name could NOT be turned off ($($_.Exception.Message)): turn it off by hand." }
+}
+
+# Removing (employee-remove): the employee's account and its profile, once they have left. Decided 2026-12-14: only a
+# disabled account, as employee-leave leaves it, so a removal signed by mistake can't take the data of someone
+# working. Its sessions signed out first (a disabled account's may still be open), the profile removed as Windows does
+# it, then the account; a profile that can't be removed keeps the account, so the job can run again. The account is
+# read again (still disabled, still the employee's) before the profile and the account go: a job of the same computer
+# may change it meanwhile. Automatic sign-in as it is turned off (its password would stay in the registry or the LSA).
+# Its SID stays in state\accounts-demoted.txt, which other jobs may write at the same time: Restore-Backup.ps1 skips
+# an account that is gone. Only an account with this employee's mark; never one Windows makes, the computer's
+# administrator account, nor one not local.
+$script:WmProfileUnloadSeconds = 120
+function Invoke-WmEmployeeRemove {
+    param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$Employee)
+    $user = Get-WmEmployeeAccountChecked -Account $Account -Employee $Employee
+    $mark = $script:WmEmployeeMarkPrefix + $Employee
+    $sid = [string]$user.SID.Value
     if ($user.Enabled) {
         throw "The account $Account is enabled: an employee who left has theirs disabled first (employee-leave). Left as it is."
     }
     $name = $user.Name
     $signedOut = Stop-WmAccountSessions -Sid $sid
     if ($signedOut -gt 0) { Write-Output "Its $signedOut session(s) signed out." }
-    try { if (Disable-WmAutoLogon -Name $name) { Write-Output "Automatic sign-in as $name is off." } }
-    catch { Write-Output "Automatic sign-in as $name could NOT be turned off ($($_.Exception.Message)): turn it off by hand." }
+    Disable-WmEmployeeAutoLogon -Name $name
     # Still disabled, still the employee's: read again by its SID before each removal
     $still = {
         $now = Get-LocalUser -SID $user.SID -ErrorAction Stop
         if ($now.Enabled -or [string]$now.Description -cne $mark) { throw "The account $name was enabled or changed meanwhile: left as it is." }
     }
-    $userProfile = Get-WmUserProfile -Sid $sid
-    $waited = 0
-    while ($userProfile -and $userProfile.Loaded -and $waited -lt $script:WmProfileUnloadSeconds) {
-        Start-Sleep -Seconds 2
-        $waited += 2
-        $userProfile = Get-WmUserProfile -Sid $sid
-    }
+    $waited = Wait-WmProfileUnloaded -Sid $sid
+    $userProfile = $waited.Profile
     if ($userProfile) {
-        if ($userProfile.Loaded) { throw "The profile $($userProfile.LocalPath) is still in use $waited seconds after the sign-out: the account stays; the job can run again." }
+        if ($userProfile.Loaded) { throw "The profile $($userProfile.LocalPath) is still in use $($waited.Seconds) seconds after the sign-out: the account stays; the job can run again." }
         & $still
         Remove-WmUserProfile -UserProfile $userProfile
         Write-Output "Its profile $($userProfile.LocalPath) was removed."
@@ -460,6 +487,237 @@ function Invoke-WmEmployeeRemove {
     & $still
     Remove-LocalUser -SID $user.SID -ErrorAction Stop
     Write-Output "The account $name was removed."
+}
+
+# A share's login for SYSTEM's own connections (Windows' WNetAddConnection2, not kept past the job): the password
+# never on a command line (net use would show it to whatever reads the processes' command lines). Windows keeps one
+# login per server for a session (error 1219).
+function Initialize-WmShareNative {
+    if ('WmShareNative' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class WmShareNative {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    class NetResource { public int Scope; public int Type; public int DisplayType; public int Usage; public string LocalName; public string RemoteName; public string Comment; public string Provider; }
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetAddConnection2W(NetResource resource, string password, string user, int flags);
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetCancelConnection2W(string name, int flags, bool force);
+    public static void Connect(string remote, string user, string password) {
+        NetResource r = new NetResource();
+        r.Type = 1;   // RESOURCETYPE_DISK
+        r.RemoteName = remote;
+        int e = WNetAddConnection2W(r, password, user, 0);   // not CONNECT_UPDATE_PROFILE: gone with the session
+        if (e != 0) throw new Win32Exception(e);
+    }
+    public static void Disconnect(string remote) { WNetCancelConnection2W(remote, 0, true); }
+}
+'@
+}
+function Connect-WmShare {
+    param([Parameter(Mandatory = $true)][string]$Root, [Parameter(Mandatory = $true)][string]$User, [Parameter(Mandatory = $true)][string]$Password)
+    Initialize-WmShareNative
+    [WmShareNative]::Connect($Root, $User, $Password)
+}
+function Disconnect-WmShare { param([Parameter(Mandatory = $true)][string]$Root) Initialize-WmShareNative; [WmShareNative]::Disconnect($Root) }
+
+# What of a profile robocopy copies, read before it (FindFirstFileEx, long paths too): the files it copies (Files,
+# Bytes); those it leaves out and the job lists: encrypted by EFS (Encrypted: a raw copy to a share came out empty,
+# trial 30), OneDrive's kept only in the cloud (CloudFiles, CloudDirs: OFFLINE or RECALL_ON_DATA_ACCESS, a folder
+# RECALL_ON_OPEN; SYSTEM can't fetch them); folders it couldn't read (Unread). Junctions and symbolic links are
+# passed by, as robocopy's /XJ does (a profile's old junctions would loop; a link could lead out of the profile), and
+# the folders in $Skip. Each list holds 1000 at most, its count past that in *Count.
+function Initialize-WmProfileScanNative {
+    if ('WmProfileScan' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public sealed class WmProfileScan {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FindData {
+        public uint Attributes; public uint C1, C2, A1, A2, W1, W2; public uint SizeHigh, SizeLow, Tag, Reserved1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string Alternate;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr FindFirstFileExW(string name, int level, out FindData data, int op, IntPtr filter, int flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileW(IntPtr h, out FindData data);
+    [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+    const uint Directory = 0x10, Reparse = 0x400, Offline = 0x1000, Encrypt = 0x4000, RecallOnOpen = 0x40000, RecallOnAccess = 0x400000;
+    const uint MountPoint = 0xA0000003, SymLink = 0xA000000C;
+    const int Max = 1000;
+    public long Files, Bytes;
+    public List<string> Encrypted = new List<string>(), CloudFiles = new List<string>(), CloudDirs = new List<string>(), Unread = new List<string>();
+    public int EncryptedCount, CloudFilesCount, CloudDirsCount, UnreadCount;
+    static void Add(List<string> list, ref int count, string item) { count++; if (list.Count < Max) list.Add(item); }
+    public static WmProfileScan Of(string root, string[] skip) {
+        WmProfileScan s = new WmProfileScan();
+        HashSet<string> skipped = new HashSet<string>(skip, StringComparer.OrdinalIgnoreCase);
+        Stack<string> dirs = new Stack<string>();
+        dirs.Push(root.TrimEnd('\\'));
+        while (dirs.Count > 0) {
+            string dir = dirs.Pop();
+            FindData d;
+            IntPtr h = FindFirstFileExW(@"\\?\" + dir + @"\*", 1, out d, 0, IntPtr.Zero, 2);   // FindExInfoBasic, FIND_FIRST_EX_LARGE_FETCH
+            if (h == new IntPtr(-1)) {
+                int e = Marshal.GetLastWin32Error();
+                if (e != 2 && e != 18) Add(s.Unread, ref s.UnreadCount, dir + " (error " + e + ")");
+                continue;
+            }
+            try {
+                do {
+                    if (d.Name == "." || d.Name == "..") continue;
+                    string path = dir + "\\" + d.Name;
+                    if ((d.Attributes & Reparse) != 0 && (d.Tag == MountPoint || d.Tag == SymLink)) continue;
+                    if ((d.Attributes & Directory) != 0) {
+                        if (skipped.Contains(path)) continue;
+                        if ((d.Attributes & (RecallOnOpen | RecallOnAccess)) != 0) { Add(s.CloudDirs, ref s.CloudDirsCount, path); continue; }
+                        dirs.Push(path);
+                    } else if ((d.Attributes & Encrypt) != 0) {
+                        Add(s.Encrypted, ref s.EncryptedCount, path);
+                    } else if ((d.Attributes & (Offline | RecallOnAccess)) != 0) {
+                        Add(s.CloudFiles, ref s.CloudFilesCount, path);
+                    } else {
+                        s.Files++;
+                        s.Bytes += ((long)d.SizeHigh << 32) | d.SizeLow;
+                    }
+                } while (FindNextFileW(h, out d));
+            } finally { FindClose(h); }
+        }
+        return s;
+    }
+}
+'@
+}
+function Get-WmProfileScan {
+    param([Parameter(Mandatory = $true)][string]$Path, [string[]]$Skip = @())
+    Initialize-WmProfileScanNative
+    [WmProfileScan]::Of($Path, $Skip)
+}
+
+# A profile's folders robocopy leaves out: the apps' aliases (no copy can read them, error 1920), the temporary files,
+# OneDrive's program (installed for each user)
+function Get-WmProfileSkipped {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    @('AppData\Local\Microsoft\WindowsApps', 'AppData\Local\Temp', 'AppData\Local\Microsoft\OneDrive') | ForEach-Object { Join-Path $Path $_ }
+}
+
+# robocopy of a profile in backup mode (/B: past the files' permissions, as SYSTEM may), going on file by file where a
+# copy before stopped (a file there already, of the same size and time, is passed by). Its log in Unicode at $Log;
+# returns robocopy's exit code (below 8: all copied, 8 and up: files that couldn't be, 16: none).
+function Invoke-WmRobocopy {
+    param([Parameter(Mandatory = $true)][string]$Source, [Parameter(Mandatory = $true)][string]$Destination,
+          [Parameter(Mandatory = $true)][string]$Log, [string[]]$Skip = @())
+    $arguments = @($Source, $Destination, '/E', '/B', '/COPY:DAT', '/DCOPY:T', '/XJ', '/XA:EO', '/R:1', '/W:1', '/NP', '/NDL', '/NFL',
+        "/UNILOG:$Log")
+    if ($Skip.Count -gt 0) { $arguments += @('/XD') + $Skip }
+    $null = & robocopy.exe @arguments
+    $LASTEXITCODE
+}
+
+# The paths a robocopy log says it couldn't copy, with the error (a line "... ERROR 5 (0x00000005) Copying File
+# C:\Users\...": the words in Windows' language, the code and the path not), each once, under $Source only
+function Read-WmRobocopyFailures {
+    param([Parameter(Mandatory = $true)][string]$Log, [Parameter(Mandatory = $true)][string]$Source)
+    if (-not (Test-Path -LiteralPath $Log)) { return @() }
+    $root = $Source.TrimEnd('\') + '\'
+    $seen = [ordered]@{}
+    foreach ($line in (Get-Content -LiteralPath $Log -Encoding Unicode)) {
+        if ($line -notmatch '\s(\d+) \(0x[0-9A-Fa-f]{8}\) .*?\s([A-Za-z]:\\.*?)\\?\s*$') { continue }
+        $path = $Matches[2]
+        if (-not ($path + '\').StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or $seen.Contains($path)) { continue }
+        $seen[$path] = [int]$Matches[1]
+    }
+    @($seen.Keys | ForEach-Object { [pscustomobject]@{ Path = $_; Error = $seen[$_] } })
+}
+
+# Leaving (employee-leave): the employee's account disabled at once (no new sign-in), its sessions signed out,
+# automatic sign-in as it off; then, when the job names a share, its profile copied there by robocopy in backup mode,
+# into <share>\<account>-<leave date>\<computer> (decided 2026-12-14: one folder for each leaver, one inside for each
+# of their computers, whatever day the copy runs). The share's login comes from the job's secrets LeaversShareUser
+# and LeaversSharePassword (both or neither: without them, the computer's own, as SYSTEM connects). Left out, and
+# said: files encrypted by EFS (they stay in the profile on this computer), OneDrive's kept only in the cloud (they
+# stay in the company's Microsoft 365), the apps' aliases, the temporary files, OneDrive's program. A copy cut short is
+# gone on with by the next job, file by file; files robocopy couldn't copy are listed and the job fails, so the
+# panel doesn't take the copy as done. The account and its profile stay (employee-remove takes them). Only an account
+# with this employee's mark; never one Windows makes, the computer's administrator account, nor one not local.
+$script:WmShareRoot = '^\\\\[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\\[^\\/:*?"<>|.\s][^\\/:*?"<>|]{0,79}'
+$script:WmLeaversShare = $script:WmShareRoot + '(?:\\[^\\/:*?"<>|.\s][^\\/:*?"<>|]{0,79}){0,7}\z'
+$script:WmMaxListed = 50
+function Invoke-WmEmployeeLeave {
+    param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$Employee,
+          [AllowEmptyString()][string]$Share = '', [Parameter(Mandatory = $true)][string]$LeaveDate,
+          [AllowEmptyString()][string]$ShareUser = '', [AllowEmptyString()][string]$SharePassword = '')
+    if ($LeaveDate -cnotmatch '^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\z') { throw "The leave date '$LeaveDate' isn't a date (YYYY-MM-DD)." }
+    if ($Share -and ($Share -cnotmatch $script:WmLeaversShare -or $Share -match '[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]')) { throw "The share '$Share' isn't a share's path (\\server\share\folder)." }
+    if ([bool]$ShareUser -ne [bool]$SharePassword) { throw 'The share''s login needs both secrets, LeaversShareUser and LeaversSharePassword, or neither.' }
+    $user = Get-WmEmployeeAccountChecked -Account $Account -Employee $Employee
+    $sid = [string]$user.SID.Value
+    $name = $user.Name
+    if ($user.Enabled) {
+        Disable-LocalUser -SID $user.SID -ErrorAction Stop
+        Write-Output "The account $name is disabled."
+    } else {
+        Write-Output "The account $name was disabled already."
+    }
+    $signedOut = Stop-WmAccountSessions -Sid $sid
+    if ($signedOut -gt 0) { Write-Output "Its $signedOut session(s) signed out." }
+    Disable-WmEmployeeAutoLogon -Name $name
+    if (-not $Share) { Write-Output 'No share given: its profile stays on this computer, not copied.'; return }
+    $waited = Wait-WmProfileUnloaded -Sid $sid
+    $userProfile = $waited.Profile
+    if (-not $userProfile) { Write-Output 'It has no profile on this computer: nothing to copy.'; return }
+    if ($userProfile.Loaded) { throw "The profile $($userProfile.LocalPath) is still in use $($waited.Seconds) seconds after the sign-out: not copied; the job can run again." }
+    $source = [string]$userProfile.LocalPath
+    $destination = '{0}\{1}-{2}\{3}' -f $Share.TrimEnd('\'), $name, $LeaveDate, $env:COMPUTERNAME
+    $skip = @(Get-WmProfileSkipped -Path $source)
+    $scan = Get-WmProfileScan -Path $source -Skip $skip
+    $root = ([regex]::Match($Share, $script:WmShareRoot)).Value
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('wmanager-leave-' + [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $work -Force
+    $connected = $false
+    try {
+        if ($ShareUser) { Connect-WmShare -Root $root -User $ShareUser -Password $SharePassword; $connected = $true }
+        $log = Join-Path $work 'robocopy.log'
+        $code = Invoke-WmRobocopy -Source $source -Destination $destination -Log $log -Skip $skip
+        if ($code -ge 16) {
+            $tail = @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' '
+            throw "robocopy couldn't copy the profile to $destination (exit code $code): $tail"
+        }
+        $failed = @(Read-WmRobocopyFailures -Log $log -Source $source)
+        if ($code -ge 8 -and $failed.Count -eq 0) {
+            # Failures the log doesn't tie to a file of the profile (the share's folder, say)
+            $tail = @(Get-Content -LiteralPath $log -Encoding Unicode -ErrorAction SilentlyContinue | Where-Object { $_ -match '\(0x[0-9A-Fa-f]{8}\)' } | Select-Object -Last 3) -join ' '
+            throw "robocopy couldn't copy all of the profile to $destination (exit code $code): $tail The job can run again to go on."
+        }
+    } finally {
+        if ($connected) { Disconnect-WmShare -Root $root }
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $copied = [Math]::Max(0, $scan.Files - $failed.Count)
+    Write-Output ("Its profile {0} is copied to {1}: {2} files, {3} MB." -f $source, $destination, $copied,
+        ([Math]::Round($scan.Bytes / 1MB, 1)).ToString([Globalization.CultureInfo]::InvariantCulture))
+    Write-Output 'Left out: the apps'' aliases, the temporary files, OneDrive''s program.'
+    if ($scan.EncryptedCount -gt 0) {
+        Write-Output "$($scan.EncryptedCount) file(s) encrypted by EFS stay in the profile on this computer, not copied:"
+        $scan.Encrypted | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output "  $_" }
+        if ($scan.EncryptedCount -gt $script:WmMaxListed) { Write-Output "  ... and $($scan.EncryptedCount - $script:WmMaxListed) more." }
+    }
+    if ($scan.CloudFilesCount + $scan.CloudDirsCount -gt 0) {
+        Write-Output "$($scan.CloudFilesCount) file(s) and $($scan.CloudDirsCount) folder(s) of OneDrive kept only in the cloud left out: they stay in the company's Microsoft 365."
+    }
+    if ($scan.UnreadCount -gt 0) {
+        Write-Output "$($scan.UnreadCount) folder(s) couldn't be read before the copy:"
+        $scan.Unread | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output "  $_" }
+    }
+    if ($failed.Count -gt 0) {
+        Write-Output "$($failed.Count) file(s) or folder(s) couldn't be copied:"
+        $failed | Select-Object -First $script:WmMaxListed | ForEach-Object { Write-Output ("  {0} (error {1})" -f $_.Path, $_.Error) }
+        if ($failed.Count -gt $script:WmMaxListed) { Write-Output "  ... and $($failed.Count - $script:WmMaxListed) more." }
+        throw "$($failed.Count) file(s) or folder(s) couldn't be copied (listed above): the job can run again to go on."
+    }
+    Write-Output 'The copy is complete.'
 }
 
 # Whether a local account is an employee's (its description the mark, a local account)
