@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lechup/wmanager/verify"
 )
@@ -139,6 +140,39 @@ func TestJobRules(t *testing.T) {
 			if regexp.MustCompile(`\(\?[A-Za-z-]*i`).MatchString(v.Rule) {
 				t.Errorf("%s: rule %s folds case (RE2 takes the Kelvin sign for k): name the letters", it.Name, v.Name)
 			}
+		}
+	}
+}
+
+// employee-adopt takes an account's name as Windows takes local accounts' (spaces, letters of any language), as the
+// account had it before wmanager, and none Windows refuses or a value's check would.
+func TestEmployeeAdoptAccountRule(t *testing.T) {
+	it, ok := Find("employee-adopt")
+	if !ok {
+		t.Fatal("no employee-adopt")
+	}
+	r, err := verify.ParseJobRules(it.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var account *verify.JobRule
+	for i := range r.Values {
+		if r.Values[i].Name == "account" {
+			account = &r.Values[i]
+		}
+	}
+	if account == nil || r.Life != 24*time.Hour {
+		t.Fatalf("%+v", r)
+	}
+	for _, s := range []string{"Jan Kowalski", "Łukasz", "jan.kowalski", "a", "Zażółć gęślą", "x1234567890123456789", "o'brien"} {
+		if err := account.Check(s); err != nil {
+			t.Errorf("%q refused: %v", s, err)
+		}
+	}
+	for _, s := range []string{"", " jan", "jan ", "jan.", ".jan", `a\b`, "a/b", "a[b", "a]b", "a@b", "a,b", "a\"b", "a:b", "a*b",
+		"a<b", "a|b", "x12345678901234567890"} {
+		if err := account.Check(s); err == nil {
+			t.Errorf("%q taken", s)
 		}
 	}
 }

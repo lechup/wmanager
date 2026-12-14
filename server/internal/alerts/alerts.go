@@ -62,7 +62,8 @@ const WarrantyDays = 30
 
 // PasswordAfter is how long an employee's account may be without a password of their own before its alert (v1.3,
 // requirement 31, docs/v1.3.md: made for them at the handover, anyone at the console can take it until their first
-// sign-in): since the inventory first told it, which employee-join reads again at its end.
+// sign-in): since the inventory first told it, which the payload's hourly run reads again after an employee's account
+// changed.
 const PasswordAfter = 24 * time.Hour
 
 // Failed sign-ins alert when more than SignInsOver are within SignInsWithin on one computer, by the events' own times
