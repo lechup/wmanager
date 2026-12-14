@@ -214,6 +214,50 @@ The script (2 lines):
   wmanager-sign secret set Acme WifiOffice
   ```
 
+## Drafts made together
+
+v1.3, requirement 31b. One action of the panel may make several drafts at once:
+- giving an employee a computer makes the next state with the computer's groups and `employee-join`;
+- an employee leaving makes `employee-leave` on each of their computers.
+
+These drafts are a batch. `wmanager-sign sign Acme` lists the batch as one choice:
+
+```
+1) job, by anna@example.com, 2026-12-14 15:37
+2) 3 drafts made together: state, job, job, by anna@example.com, 2026-12-14 15:37
+Which one to show and sign (1-2)? 2
+Draft 1 of 3 (state):
+...
+```
+
+Choosing it signs its drafts one after the other, in the panel's order:
+- Each draft is shown in full and confirmed with `yes`, exactly as if it were alone; nothing is signed unseen.
+- The security key is opened once: its PIN is asked once, and each signature needs its own touch.
+- A state signed earlier in the batch is the base for the drafts after it.
+- When a draft is cancelled or refused, it and the drafts after it keep waiting, still together, and the next
+  `sign` lists them again. The drafts before it stay signed.
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant Panel
+    participant Server
+    participant Sign as wmanager-sign
+    participant Key as Security key
+    Admin->>Panel: one action (e.g. an employee leaves)
+    Panel->>Server: the drafts, kept together (all or none)
+    Admin->>Sign: sign Acme, chooses the batch
+    Sign->>Key: opened, the PIN typed once
+    loop each draft, in the panel's order
+        Sign->>Server: fetches the draft
+        Sign->>Admin: shows it whole, asks for yes
+        Admin-->>Sign: yes
+        Sign->>Key: signs (a touch)
+        Sign->>Server: the signed statement
+    end
+    Note over Sign,Server: one cancelled or refused: it and those after it wait
+```
+
 ## A lost computer
 
 v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer), [lost and found](statements.md#lost-and-found)).

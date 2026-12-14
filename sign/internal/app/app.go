@@ -48,6 +48,17 @@ type App struct {
 	ReleasesAPI    string
 	TrustedRelease string
 	Exe            string
+
+	// kept is the security key opened once for drafts signed together (nil otherwise); signatures counts what the
+	// key signed, which tells a draft signed from one cancelled
+	kept       *keptKey
+	signatures int
+}
+
+// keptKey is a security key opened once, and its PIN, for drafts signed together.
+type keptKey struct {
+	d   fido.Device
+	pin string
 }
 
 // ErrUsage is a command line that isn't one.

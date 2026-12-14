@@ -72,33 +72,79 @@ type Draft struct {
 	Body      []byte    `json:"body,omitzero"` // the exact JSON the panel made
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
+	// Batch is the drafts made together by one action of the panel (v1.3, 31b), which wmanager-sign signs together,
+	// in the order Drafts gives; "" for a draft made alone
+	Batch string `json:"batch,omitzero"`
+}
+
+// NewDraft is a draft to keep: its type and body.
+type NewDraft struct {
+	Type string
+	Body []byte
 }
 
 // SaveDraft keeps a draft made by one of the company's administrators.
 func SaveDraft(ctx context.Context, s *store.Store, accountID, companyID, typ string, body []byte) (string, error) {
-	if len(body) > MaxDraft {
-		return "", ErrTooLarge
+	ids, err := SaveDrafts(ctx, s, accountID, companyID, []NewDraft{{Type: typ, Body: body}})
+	if err != nil {
+		return "", err
 	}
-	if !slices.Contains([]string{verify.TypeState, verify.TypeJob, verify.TypeStop, verify.TypeLost, verify.TypeFound}, typ) || !jsontext.Value(body).IsValid() ||
-		jsontext.Value(body).Kind() != '{' {
-		return "", ErrBadDraft
+	return ids[0], nil
+}
+
+// SaveDrafts keeps drafts made together by one of the company's administrators, in their order: two or more are a
+// batch, which wmanager-sign signs together. All are kept or none.
+func SaveDrafts(ctx context.Context, s *store.Store, accountID, companyID string, ds []NewDraft) ([]string, error) {
+	if len(ds) == 0 {
+		return nil, ErrBadDraft
 	}
-	var id string
+	for _, d := range ds {
+		if len(d.Body) > MaxDraft {
+			return nil, ErrTooLarge
+		}
+		if !slices.Contains([]string{verify.TypeState, verify.TypeJob, verify.TypeStop, verify.TypeLost, verify.TypeFound}, d.Type) ||
+			!jsontext.Value(d.Body).IsValid() || jsontext.Value(d.Body).Kind() != '{' {
+			return nil, ErrBadDraft
+		}
+	}
+	var ids []string
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
-		if err := member(ctx, tx, accountID, companyID, true); err != nil {
-			return err
-		}
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM drafts WHERE company_id = $1`, companyID).Scan(&n); err != nil {
-			return err
-		}
-		if n >= MaxDrafts {
-			return ErrTooMany
-		}
-		return tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-			companyID, typ, body, accountID).Scan(&id)
+		ids = nil
+		return saveDrafts(ctx, tx, accountID, companyID, ds, &ids)
 	})
-	return id, err
+	return ids, err
+}
+
+// saveDrafts keeps drafts checked by SaveDrafts in a transaction of the administrator's.
+func saveDrafts(ctx context.Context, tx pgx.Tx, accountID, companyID string, ds []NewDraft, ids *[]string) error {
+	if err := member(ctx, tx, accountID, companyID, true); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM drafts WHERE company_id = $1`, companyID).Scan(&n); err != nil {
+		return err
+	}
+	if n+len(ds) > MaxDrafts {
+		return ErrTooMany
+	}
+	var batch *string
+	if len(ds) > 1 {
+		var b string
+		if err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&b); err != nil {
+			return err
+		}
+		batch = &b
+	}
+	for i, d := range ds {
+		var id string
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, batch, place)
+		                            VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+			companyID, d.Type, d.Body, accountID, batch, i).Scan(&id); err != nil {
+			return err
+		}
+		*ids = append(*ids, id)
+	}
+	return nil
 }
 
 // DraftBody is a waiting draft whole, for one of the company's administrators.
@@ -126,15 +172,15 @@ func Drafts(ctx context.Context, s *store.Store, accountID, companyID string) ([
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT d.id, d.type, coalesce(a.email, ''), d.created_at FROM drafts d
+		rows, err := tx.Query(ctx, `SELECT d.id, d.type, coalesce(a.email, ''), d.created_at, coalesce(d.batch::text, '') FROM drafts d
 		                            LEFT JOIN accounts a ON a.id = d.created_by
-		                            WHERE d.company_id = $1 ORDER BY d.created_at, d.id`, companyID)
+		                            WHERE d.company_id = $1 ORDER BY d.created_at, d.batch NULLS FIRST, d.place, d.id`, companyID)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Draft, error) {
 			var d Draft
-			return d, r.Scan(&d.ID, &d.Type, &d.CreatedBy, &d.CreatedAt)
+			return d, r.Scan(&d.ID, &d.Type, &d.CreatedBy, &d.CreatedAt, &d.Batch)
 		})
 		return err
 	})

@@ -135,6 +135,34 @@ func TestDrafts(t *testing.T) {
 	if _, err := Drafts(ctx, e.s, e.outside, e.company); !errors.Is(err, ErrNotMember) {
 		t.Fatalf("another company's drafts: %v", err)
 	}
+
+	// Drafts made together (v1.3, 31b): a batch, in their order, after the lone one; all kept or none
+	ids, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{"job", []byte(`{"n":1}`)}, {"state", []byte(`{"n":2}`)},
+		{"job", []byte(`{"n":3}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err = Drafts(ctx, e.s, e.admin, e.company)
+	if err != nil || len(ds) != 4 || ds[0].Batch != "" || ds[1].Batch == "" || ds[2].Batch != ds[1].Batch || ds[3].Batch != ds[1].Batch ||
+		ds[1].ID != ids[0] || ds[2].ID != ids[1] || ds[3].ID != ids[2] || ds[2].Type != "state" {
+		t.Fatalf("drafts made together: %+v %v", ds, err)
+	}
+	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{"job", []byte(`{}`)}, {"job", []byte(`[1]`)}}); !errors.Is(err, ErrBadDraft) {
+		t.Fatalf("one bad of two: %v", err)
+	}
+	many := make([]NewDraft, MaxDrafts-4+1)
+	for i := range many {
+		many[i] = NewDraft{"job", []byte(`{}`)}
+	}
+	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, many); !errors.Is(err, ErrTooMany) {
+		t.Fatalf("past the drafts' bound together: %v", err)
+	}
+	if _, err := SaveDrafts(ctx, e.s, e.person, e.company, []NewDraft{{"job", []byte(`{}`)}, {"job", []byte(`{}`)}}); !errors.Is(err, ErrNotAdmin) {
+		t.Fatalf("a person's drafts together: %v", err)
+	}
+	if ds, _ := Drafts(ctx, e.s, e.admin, e.company); len(ds) != 4 {
+		t.Fatalf("drafts refused together kept: %d", len(ds))
+	}
 }
 
 func TestStates(t *testing.T) {

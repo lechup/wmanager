@@ -289,5 +289,8 @@
  "audit.cutpasses": "as entradas até à %d foram cortadas do início, para lá da entrada %d vista aqui em %s, há menos do que o período assinado de %d dias",
  "audit.cutnewest": "foi cortado até à entrada %d, a mais recente, que um corte nunca leva",
  "status.auditcut": "  registo de auditoria: entrada %s, %d novas desde a última vez que viu, o histórico ligado a partir da entrada %d (o seu início foi cortado)",
- "audit.nowcut": "O registo do servidor foi cortado até à entrada %d; a sua entrada mais recente agora, com o histórico ligado a partir daí: %s"
+ "audit.nowcut": "O registo do servidor foi cortado até à entrada %d; a sua entrada mais recente agora, com o histórico ligado a partir daí: %s",
+ "sign.together": "%d) %d rascunhos feitos juntos: %s, por %s, %s",
+ "sign.part": "Rascunho %d de %d (%s):",
+ "sign.left": "%d dos %d rascunhos feitos juntos ainda esperam: assine-os de novo com sign."
 }

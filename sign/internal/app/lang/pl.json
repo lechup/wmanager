@@ -289,5 +289,8 @@
  "audit.cutpasses": "wpisy do %d odcięto z jego początku, poza wpisem %d widzianym tutaj %s, mniej niż podpisany okres %d dni temu",
  "audit.cutnewest": "odcięto go do wpisu %d, najnowszego, a przycięcie nigdy nie zabiera najnowszego",
  "status.auditcut": "  dziennik audytu: wpis %s, nowych od ostatniego sprawdzenia: %d, historia powiązana od wpisu %d (początek odcięto)",
- "audit.nowcut": "Dziennik na serwerze odcięto do wpisu %d; najnowszy wpis teraz, historia powiązana od tego miejsca: %s"
+ "audit.nowcut": "Dziennik na serwerze odcięto do wpisu %d; najnowszy wpis teraz, historia powiązana od tego miejsca: %s",
+ "sign.together": "%d) Szkice zrobione razem (%d): %s, autor: %s, %s",
+ "sign.part": "Szkic %d z %d (%s):",
+ "sign.left": "Nadal czekają szkice zrobione razem: %d z %d; podpisz je ponownie poleceniem sign."
 }
