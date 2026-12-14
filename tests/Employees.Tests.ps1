@@ -162,6 +162,133 @@ Describe 'Invoke-WmEmployeeJoin' {
     }
 }
 
+Describe 'Invoke-WmEmployeeAdopt' {
+    BeforeEach {
+        $script:order = New-Object System.Collections.Generic.List[string]
+        $script:flags = 0x201   # a password of its own, "password required"
+        $script:blank = $false  # its password empty
+        $script:denied = 0
+        $script:length = 0
+        $script:sid = 'S-1-5-21-1-2-3-1001'
+        $script:adminSid = 'S-1-5-21-1-2-3-1005'
+        $script:admins = @($script:adminSid)
+        $script:user = [pscustomobject]@{ Name = 'Jan Kowalski'; SID = [pscustomobject]@{ Value = $script:sid }; Description = 'Front desk'; PrincipalSource = 'Local'; Enabled = $true }
+        $script:adminUser = [pscustomobject]@{ Name = 'it-admin'; SID = [pscustomobject]@{ Value = $script:adminSid }; Description = 'wmanager: administrator account'; Enabled = $true }
+        Mock Test-WmBlankPasswordLimited { $true }
+        Mock Get-WmStateAdminAccount { 'it-admin' }
+        Mock Get-WmLocalUserOrNull { if ($Name -eq 'it-admin') { $script:adminUser } else { $script:user } }
+        Mock Set-LocalUser { $script:order.Add('mark') }
+        Mock Add-LocalGroupMember { $script:order.Add("group $SID") }
+        Mock Get-WmAdminSids { $script:admins }
+        Mock Add-Content { $script:order.Add("noted $Value") }
+        Mock Remove-WmAdminMember { $script:order.Add('not admin') }
+        Mock Get-WmUserFlags { $script:flags }
+        # As Windows does: "password required" refused to an empty password once the length is above 0
+        Mock Set-WmUserFlags {
+            if (-not ($Flags -band 0x20) -and $script:blank -and $script:length -gt 0) { throw $script:tooShort }
+            if (-not ($Flags -band 0x20) -and $script:denied-- -gt 0) { throw 'Access is denied.' }
+            $script:order.Add(('flags {0:x}' -f $Flags)); $script:flags = $Flags
+        }
+        Mock Set-WmPasswordExpired { $script:order.Add('expired'); $script:flags = $script:flags -bor 0x800000 }
+        Mock Get-WmMinPasswordLength { $script:length }
+        Mock Set-WmMinPasswordLength { $script:order.Add("length $Length"); $script:length = $Length }
+        Mock Disable-WmAutoLogon { $script:order.Add('no autologon'); $true }
+    }
+
+    It 'adopts an account with a password: its password told first, then the mark and a standard user noted for Restore-Backup' {
+        $script:admins = @($script:adminSid, $script:sid)
+        $out = @(Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp -MinLength 12)
+        Should -Invoke Get-WmStateAdminAccount -Times 1 -Exactly -ParameterFilter { $Strict }
+        Should -Invoke Set-LocalUser -Times 1 -Exactly -ParameterFilter { $Description -ceq $script:mark -and $Name -eq 'Jan Kowalski' }
+        Should -Invoke Add-Content -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:WmDemotedFile -and $Value -eq $script:sid }
+        ($script:order -join ', ') | Should -Be "length 12, flags 221, flags 201, mark, group S-1-5-32-545, noted $($script:sid), not admin"
+        $script:flags | Should -Be 0x201
+        ($out -join "`n") | Should -BeLike '*raised to 12*"Front desk" is the employee''s mark*was an administrator*its password as it was*'
+    }
+
+    It 'asks for a password at the next sign-in of one without: "never expires" and "can''t change" off, no automatic sign-in' {
+        $script:blank = $true
+        $script:flags = 0x10241   # its empty password "required" (as a length of 0 let it), never expires, can't change
+        $script:length = 12
+        $out = @(Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp -MinLength 12)
+        ($script:order -join ', ') | Should -Be 'flags 10261, flags 221, expired, no autologon, mark, group S-1-5-32-545'
+        $script:flags | Should -Be 0x800221
+        ($out -join "`n") | Should -BeLike '*Automatic sign-in as Jan Kowalski is off*had no password*at least 12 characters*'
+    }
+
+    It 'adopts the same employee''s account again, its mark as it is, without an administrator account when it isn''t one' {
+        Mock Get-WmStateAdminAccount { '' }
+        $script:user.Description = $script:mark
+        $script:length = 14
+        $out = @(Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp -MinLength 12)
+        ($script:order -join ', ') | Should -Be 'flags 221, flags 201, group S-1-5-32-545'
+        ($out -join "`n") | Should -Not -BeLike '*description*'
+        Should -Invoke Disable-WmAutoLogon -Times 0
+    }
+
+    It 'refuses an administrator, changing nothing, while the computer''s administrator account doesn''t work' {
+        $script:admins = @($script:adminSid, $script:sid)
+        $script:adminUser.Enabled = $false
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*is an administrator*set the administrator account up first*'
+        $script:adminUser.Enabled = $true
+        $script:admins = @($script:sid)
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*is an administrator*'
+        Mock Get-WmStateAdminAccount { '' }
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*is an administrator*'
+        $script:order.Count | Should -Be 0
+    }
+
+    It 'puts the flags back when Windows refuses "password required" for another reason, before the mark' {
+        $script:denied = 1
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw 'Access is denied.'
+        ($script:order -join ', ') | Should -Be 'length 12, flags 221, flags 201'
+        Should -Invoke Set-WmPasswordExpired -Times 0
+    }
+
+    It 'refuses another employee''s account, wmanager''s, one Windows makes, Microsoft''s or Entra ID''s, the administrator account, none' {
+        foreach ($d in @(('wmanager:e:' + ('b' * 32)), 'wmanager: administrator account')) {
+            $script:user.Description = $d
+            { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*another employee''s, or one wmanager made*'
+        }
+        $script:user.Description = ''
+        foreach ($source in @('MicrosoftAccount', 'AzureAD')) {
+            $script:user.PrincipalSource = $source
+            { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*not a local one*'
+        }
+        $script:user.PrincipalSource = 'Local'
+        $script:adminUser.SID.Value = $script:sid   # the administrator account, found by another name
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*is the computer''s administrator account*'
+        $script:user.SID.Value = 'S-1-5-21-1-2-3-500'
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*one Windows makes*'
+        foreach ($name in @('IT-Admin', 'Administrator')) {
+            { Invoke-WmEmployeeAdopt -Account $name -Employee $script:emp } | Should -Throw '*administrator account''s, or one Windows makes*'
+        }
+        Mock Get-WmLocalUserOrNull { $null }
+        { Invoke-WmEmployeeAdopt -Account 'nobody' -Employee $script:emp } | Should -Throw '*No local account named nobody*'
+        Mock Get-WmStateAdminAccount { throw 'unreadable' }
+        { Invoke-WmEmployeeAdopt -Account 'nobody' -Employee $script:emp } | Should -Throw 'unreadable'
+        $script:order.Count | Should -Be 0
+    }
+
+    It 'refuses names Windows refuses, a bad id or length, and while an empty password works over the network' {
+        foreach ($bad in @(' jan', 'jan.', 'a\b', 'a@b', 'a,b', ('x' * 21), "a`tb", "a$([char]0x200B)b", '')) {
+            { Invoke-WmEmployeeAdopt -Account $bad -Employee $script:emp } | Should -Throw
+        }
+        { Invoke-WmEmployeeAdopt -Account 'jan' -Employee ('A' * 32) } | Should -Throw
+        { Invoke-WmEmployeeAdopt -Account 'jan' -Employee $script:emp -MinLength 11 } | Should -Throw
+        Mock Test-WmBlankPasswordLimited { $false }
+        { Invoke-WmEmployeeAdopt -Account 'jan' -Employee $script:emp } | Should -Throw '*LimitBlankPasswordUse*'
+        Should -Invoke Get-WmLocalUserOrNull -Times 0
+    }
+
+    It 'fails when a policy keeps the minimum length lower, before anything of the account changes' {
+        Mock Set-WmMinPasswordLength { $script:length = 7 }
+        { Invoke-WmEmployeeAdopt -Account 'Jan Kowalski' -Employee $script:emp } | Should -Throw '*stayed at 7*'
+        Should -Invoke Set-WmUserFlags -Times 0
+        Should -Invoke Set-LocalUser -Times 0
+    }
+}
+
 Describe 'Sync-WmEmployeeAccounts' {
     BeforeEach {
         $script:WmEmployeeAccountsFile = Join-Path $TestDrive 'employee-accounts.json'
@@ -226,8 +353,12 @@ Describe 'Sync-WmEmployeeAccounts' {
 Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:WM_CI_INTEGRATION) {
     BeforeAll {
         Mock Write-WmLog { }
-        $script:names = @('wmci-emp1', 'wmci-emp2', 'wmci-emp3', 'wmci-hand')
+        $script:names = @('wmci-emp1', 'wmci-emp2', 'wmci-emp3', 'wmci-hand', 'wmci-old1', 'wmci-old2', 'wmci old3', 'wmci-adm')
         $script:WmEmployeeAccountsFile = Join-Path $TestDrive 'employee-accounts.json'
+        $script:WmDemotedFile = Join-Path $TestDrive 'accounts-demoted.txt'
+        # The state's administrator account (made in the adoption's test)
+        $script:WmAgentSettingsFile = Join-Path $TestDrive 'agent-settings.json'
+        [IO.File]::WriteAllText($script:WmAgentSettingsFile, '{"admin_account":"wmci-adm"}')
         . (Join-Path (Split-Path $PSScriptRoot -Parent) 'lib\Inventory.ps1')
         foreach ($n in $script:names) { Remove-LocalUser -Name $n -ErrorAction SilentlyContinue }
         $script:lengthBefore = Get-WmMinPasswordLength
@@ -327,5 +458,65 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         (Get-WmUserFlags -Name 'wmci-emp1') -band 0x800000 | Should -Not -Be 0
         @(Get-WmAdminSids) | Should -Not -Contain $u.SID.Value
         ($out -join "`n") | Should -BeLike '*enabled again*'
+    }
+
+    It 'adopts accounts from before wmanager: one with a password kept, those without asked for one, no sign-in tried' {
+        Set-WmMinPasswordLength -Length 0
+        $old1 = New-LocalUser -Name 'wmci-old1' -Password (ConvertTo-SecureString 'Old1-pass-2026!x' -AsPlainText -Force) -Description 'Front desk'
+        Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $old1.SID.Value
+        $null = New-LocalUser -Name 'wmci-old2' -NoPassword
+        # As an account set up without a password on a computer of length 0: "required", not expired, never expires,
+        # the user can't change it (if Windows takes it here)
+        $null = New-LocalUser -Name 'wmci old3' -NoPassword
+        try {
+            Set-WmUserFlags -Name 'wmci old3' -Flags ((Get-WmUserFlags -Name 'wmci old3') -band (-bnot 0x20))
+            $u = [ADSI]'WinNT://./wmci old3,user'
+            $u.PasswordExpired = 0
+            $null = $u.SetInfo()
+            Set-WmUserFlags -Name 'wmci old3' -Flags ((Get-WmUserFlags -Name 'wmci old3') -bor 0x10040)
+            $took = 'taken'
+        } catch { $took = "refused: $($_.Exception.Message)" }
+        Write-Host ("old3 before: {0}; flags 0x{1:x}" -f $took, (Get-WmUserFlags -Name 'wmci old3'))
+        # An administrator while the computer's administrator account isn't there: refused, nothing changed
+        { Invoke-WmEmployeeAdopt -Account 'wmci-old1' -Employee ('e' * 32) -MinLength 12 } | Should -Throw '*is an administrator*'
+        (Get-LocalUser -Name 'wmci-old1').Description | Should -BeExactly 'Front desk'
+        @(Get-WmAdminSids) | Should -Contain $old1.SID.Value
+        $adm = New-LocalUser -Name 'wmci-adm' -Password (ConvertTo-SecureString 'Adm-pass-2026!xyz' -AsPlainText -Force)
+        Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $adm.SID.Value
+        $bad = @{}
+        foreach ($n in @('wmci-old1', 'wmci-old2', 'wmci old3')) { $bad[$n] = [int]([ADSI]"WinNT://./$n,user").BadPasswordAttempts.Value }
+        $out = @{}
+        $out['wmci-old1'] = @(Invoke-WmEmployeeAdopt -Account 'wmci-old1' -Employee ('e' * 32) -MinLength 12)
+        $out['wmci-old2'] = @(Invoke-WmEmployeeAdopt -Account 'wmci-old2' -Employee ('f' * 32) -MinLength 12)
+        $out['wmci old3'] = @(Invoke-WmEmployeeAdopt -Account 'wmci old3' -Employee ('1' * 32) -MinLength 12)
+        foreach ($n in @('wmci-old1', 'wmci-old2', 'wmci old3')) {
+            Write-Host ("adopted {0}: flags 0x{1:x}; {2}" -f $n, (Get-WmUserFlags -Name $n), ($out[$n] -join ' | '))
+            # Told without a sign-in: no bad password counted
+            [int]([ADSI]"WinNT://./$n,user").BadPasswordAttempts.Value | Should -Be $bad[$n]
+        }
+        $u = Get-LocalUser -Name 'wmci-old1'
+        $u.Description | Should -BeExactly ('wmanager:e:' + ('e' * 32))
+        @(Get-WmAdminSids) | Should -Not -Contain $u.SID.Value
+        Get-Content -LiteralPath $script:WmDemotedFile | Should -Contain $u.SID.Value
+        $flags = Get-WmUserFlags -Name 'wmci-old1'
+        $flags -band 0x800000 | Should -Be 0
+        $flags -band 0x20 | Should -Be 0
+        ($out['wmci-old1'] -join "`n") | Should -BeLike '*"Front desk"*was an administrator*its password as it was*'
+        foreach ($n in @('wmci-old2', 'wmci old3')) {
+            $flags = Get-WmUserFlags -Name $n
+            $flags -band 0x800000 | Should -Not -Be 0
+            $flags -band 0x20 | Should -Not -Be 0
+            $flags -band 0x10040 | Should -Be 0
+            ($out[$n] -join "`n") | Should -BeLike '*had no password*'
+            (Get-LocalUser -Name $n).Description | Should -BeLike 'wmanager:e:*'
+        }
+        Get-WmMinPasswordLength | Should -Be 12
+        # The hourly step: "required" and "never expires" on the one with a password, nothing on those without
+        $null = Sync-WmEmployeeAccounts
+        (Get-WmUserFlags -Name 'wmci-old1') -band 0x10020 | Should -Be 0x10000
+        foreach ($n in @('wmci-old2', 'wmci old3')) { (Get-WmUserFlags -Name $n) -band 0x10020 | Should -Be 0x20 }
+        $a = Get-WmLocalAccounts
+        $a['wmci-old1'].employee | Should -Be ('e' * 32)
+        $a['wmci old3'].password_required | Should -BeFalse
     }
 }
