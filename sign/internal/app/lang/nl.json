@@ -291,6 +291,7 @@
  "status.auditcut": "  auditlogboek: item %s, %d nieuw sinds je keek, de geschiedenis gekoppeld vanaf item %d (het begin is afgeknipt)",
  "audit.nowcut": "Het logboek van de server is afgeknipt tot item %d; het nieuwste item nu, de geschiedenis vanaf daar gekoppeld: %s",
  "sign.together": "%d) %d samen gemaakte concepten: %s, door %s, %s",
- "sign.part": "Concept %d van %d (%s):",
- "sign.left": "%d van de %d samen gemaakte concepten wachten nog: onderteken ze opnieuw met sign."
+ "sign.part": "Concept %d van %d (%s, door %s):",
+ "sign.left": "%d van de %d samen gemaakte concepten wachten nog: onderteken ze opnieuw met sign.",
+ "sign.goon": "Doorgaan met het volgende samen gemaakte concept (nog %d)? Typ ja:"
 }

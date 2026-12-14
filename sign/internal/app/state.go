@@ -999,8 +999,9 @@ func (a *App) signDraft(ctx context.Context, which string) error {
 	if len(chosen) == 1 {
 		return a.signChosen(ctx, s, c, h, ch, b, chosen[0])
 	}
-	// Together: each shown and signed as alone, one after the other, the security key opened once (its PIN asked
-	// once, a touch for each); one cancelled or refused leaves it and those after it waiting
+	// Together: each shown and signed as alone, one after the other, the security key opened at the first signature
+	// and kept (its PIN asked once, a touch for each). One cancelled or refused waits, and the administrator says
+	// whether to go on with the next: a draft that can't be signed doesn't hold back the others
 	a.kept = &keptKey{}
 	defer func() {
 		if a.kept.d != nil {
@@ -1008,22 +1009,41 @@ func (a *App) signDraft(ctx context.Context, which string) error {
 		}
 		a.kept = nil
 	}()
+	waiting := 0
+	var last error
 	for i, d := range chosen {
-		a.say("sign.part", i+1, len(chosen), show.Visible(d.Type))
 		if i > 0 { // a state signed before it is the base now
 			if b, err = a.loadState(ctx, s, c, h, ch); err != nil {
+				a.say("sign.left", waiting+len(chosen)-i, len(chosen))
 				return err
 			}
 		}
+		a.say("sign.part", i+1, len(chosen), show.Visible(d.Type), show.Visible(d.CreatedBy))
 		before := a.signatures
 		err := a.signChosen(ctx, s, c, h, ch, b, d)
 		if err == nil && a.signatures > before {
 			continue
 		}
-		a.say("sign.left", len(chosen)-i, len(chosen))
-		return err
+		waiting++
+		if err != nil {
+			last = err
+			fmt.Fprintln(a.errOut(), err)
+		}
+		if i == len(chosen)-1 {
+			break
+		}
+		if ok, cerr := a.confirm("sign.goon", len(chosen)-i-1); cerr != nil || !ok {
+			a.say("sign.left", waiting+len(chosen)-i-1, len(chosen))
+			if cerr != nil {
+				return cerr
+			}
+			return last
+		}
 	}
-	return nil
+	if waiting > 0 {
+		a.say("sign.left", waiting, len(chosen))
+	}
+	return last
 }
 
 // signChosen signs a waiting draft, fetched whole.

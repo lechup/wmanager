@@ -291,6 +291,7 @@
  "status.auditcut": "  auditní záznam: záznam %s, nových od posledního pohledu: %d, historie navázaná od záznamu %d (jeho začátek byl odříznut)",
  "audit.nowcut": "Záznam na serveru byl odříznut do záznamu %d; jeho nejnovější záznam teď, historie navázaná odtud: %s",
  "sign.together": "%d) Koncepty vytvořené společně (%d): %s, autor: %s, %s",
- "sign.part": "Koncept %d z %d (%s):",
- "sign.left": "Společně vytvořené koncepty stále čekají: %d z %d; podepište je znovu příkazem sign."
+ "sign.part": "Koncept %d z %d (%s, autor: %s):",
+ "sign.left": "Společně vytvořené koncepty stále čekají: %d z %d; podepište je znovu příkazem sign.",
+ "sign.goon": "Pokračovat dalším společně vytvořeným konceptem (zbývá: %d)? Napište ano:"
 }

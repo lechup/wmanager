@@ -136,21 +136,29 @@ func TestDrafts(t *testing.T) {
 		t.Fatalf("another company's drafts: %v", err)
 	}
 
-	// Drafts made together (v1.3, 31b): a batch, in their order, after the lone one; all kept or none
-	ids, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{"job", []byte(`{"n":1}`)}, {"state", []byte(`{"n":2}`)},
-		{"job", []byte(`{"n":3}`)}})
+	// Drafts made together (v1.3, 31b): a batch, in their order (six: by their random ids, one time in 720), after
+	// the lone one; all kept or none
+	together := []NewDraft{{"job", []byte(`{"n":1}`)}, {"state", []byte(`{"n":2}`)}}
+	for range 4 {
+		together = append(together, NewDraft{"job", []byte(`{}`)})
+	}
+	ids, err := SaveDrafts(ctx, e.s, e.admin, e.company, together)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ds, err = Drafts(ctx, e.s, e.admin, e.company)
-	if err != nil || len(ds) != 4 || ds[0].Batch != "" || ds[1].Batch == "" || ds[2].Batch != ds[1].Batch || ds[3].Batch != ds[1].Batch ||
-		ds[1].ID != ids[0] || ds[2].ID != ids[1] || ds[3].ID != ids[2] || ds[2].Type != "state" {
+	if err != nil || len(ds) != 7 || ds[0].Batch != "" || ds[1].Batch == "" || ds[2].Type != "state" {
 		t.Fatalf("drafts made together: %+v %v", ds, err)
+	}
+	for i, id := range ids {
+		if ds[i+1].ID != id || ds[i+1].Batch != ds[1].Batch {
+			t.Fatalf("drafts made together, the %d.: %+v", i+1, ds)
+		}
 	}
 	if _, err := SaveDrafts(ctx, e.s, e.admin, e.company, []NewDraft{{"job", []byte(`{}`)}, {"job", []byte(`[1]`)}}); !errors.Is(err, ErrBadDraft) {
 		t.Fatalf("one bad of two: %v", err)
 	}
-	many := make([]NewDraft, MaxDrafts-4+1)
+	many := make([]NewDraft, MaxDrafts-7+1)
 	for i := range many {
 		many[i] = NewDraft{"job", []byte(`{}`)}
 	}
@@ -160,7 +168,7 @@ func TestDrafts(t *testing.T) {
 	if _, err := SaveDrafts(ctx, e.s, e.person, e.company, []NewDraft{{"job", []byte(`{}`)}, {"job", []byte(`{}`)}}); !errors.Is(err, ErrNotAdmin) {
 		t.Fatalf("a person's drafts together: %v", err)
 	}
-	if ds, _ := Drafts(ctx, e.s, e.admin, e.company); len(ds) != 4 {
+	if ds, _ := Drafts(ctx, e.s, e.admin, e.company); len(ds) != 7 {
 		t.Fatalf("drafts refused together kept: %d", len(ds))
 	}
 }

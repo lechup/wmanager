@@ -291,6 +291,7 @@
  "status.auditcut": "  jurnal de audit: intrarea %s, noi de când v-ați uitat: %d, istoricul legat de la intrarea %d (începutul a fost tăiat)",
  "audit.nowcut": "Jurnalul serverului a fost tăiat până la intrarea %d; cea mai nouă intrare acum, cu istoricul legat de acolo: %s",
  "sign.together": "%d) Ciorne făcute împreună (%d): %s, de %s, %s",
- "sign.part": "Ciorna %d din %d (%s):",
- "sign.left": "Ciorne făcute împreună care încă așteaptă: %d din %d; semnați-le din nou cu sign."
+ "sign.part": "Ciorna %d din %d (%s, de %s):",
+ "sign.left": "Ciorne făcute împreună care încă așteaptă: %d din %d; semnați-le din nou cu sign.",
+ "sign.goon": "Continuați cu următoarea ciornă făcută împreună (rămase: %d)? Tastați da:"
 }

@@ -22,8 +22,9 @@ type Device struct {
 
 	mu    sync.Mutex
 	creds []cred
-	// Touches counts the signatures and credentials it made: each a touch of a real key.
+	// Touches counts the signatures and credentials it made: each a touch of a real key. Closes counts its closes.
 	Touches int
+	Closes  int
 }
 
 type cred struct {
@@ -36,7 +37,12 @@ var _ fido.Device = (*Device)(nil)
 
 func (d *Device) Name() string   { return "software key (tests)" }
 func (d *Device) NeedsPIN() bool { return d.PIN != "" }
-func (d *Device) Close() error   { return nil }
+func (d *Device) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.Closes++
+	return nil
+}
 
 // MakeCredential makes an ES256 key, as a security key does.
 func (d *Device) MakeCredential(user fido.User, clientData []byte, pin string) (fido.Credential, error) {

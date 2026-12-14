@@ -291,6 +291,7 @@
  "status.auditcut": "  audit log: entry %s, %d new since you looked, the history linked from entry %d (its start was cut)",
  "audit.nowcut": "The server's log was cut up to entry %d; its newest entry now, the history linked from there: %s",
  "sign.together": "%d) %d drafts made together: %s, by %s, %s",
- "sign.part": "Draft %d of %d (%s):",
- "sign.left": "%d of the %d drafts made together still wait: sign them with sign again."
+ "sign.part": "Draft %d of %d (%s, by %s):",
+ "sign.left": "%d of the %d drafts made together still wait: sign them with sign again.",
+ "sign.goon": "Go on with the next draft made together (%d left)? Type yes:"
 }

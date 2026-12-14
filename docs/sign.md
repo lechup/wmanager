@@ -231,11 +231,15 @@ Draft 1 of 3 (state):
 ```
 
 Choosing it signs its drafts one after the other, in the panel's order:
-- Each draft is shown in full and confirmed with `yes`, exactly as if it were alone; nothing is signed unseen.
-- The security key is opened once: its PIN is asked once, and each signature needs its own touch.
+- Each draft is shown in full, with who made it, and confirmed with `yes`, exactly as if it were alone; nothing is
+  signed unseen.
+- The security key is opened at the first signature and kept for the rest: with libfido2 (Linux, macOS) its PIN is
+  asked once, and each signature needs its own touch. On Windows, Windows' own dialog asks at each signature.
 - A state signed earlier in the batch is the base for the drafts after it.
-- When a draft is cancelled or refused, it and the drafts after it keep waiting, still together, and the next
-  `sign` lists them again. The drafts before it stay signed.
+- A draft that is cancelled, or that can't be signed (a computer gone from the state), keeps waiting.
+  `wmanager-sign` then asks whether to go on with the next one, so one draft doesn't hold back the others. When the
+  answer is no, the rest keep waiting too, still together, and the next `sign` lists them again. The drafts signed
+  before stay signed. At the end it says how many still wait.
 
 ```mermaid
 sequenceDiagram
@@ -247,15 +251,14 @@ sequenceDiagram
     Admin->>Panel: one action (e.g. an employee leaves)
     Panel->>Server: the drafts, kept together (all or none)
     Admin->>Sign: sign Acme, chooses the batch
-    Sign->>Key: opened, the PIN typed once
     loop each draft, in the panel's order
-        Sign->>Server: fetches the draft
+        Sign->>Server: fetches the draft (and the state, after a state signed)
         Sign->>Admin: shows it whole, asks for yes
         Admin-->>Sign: yes
-        Sign->>Key: signs (a touch)
+        Sign->>Key: signs, a touch (opened at the first, the PIN typed once)
         Sign->>Server: the signed statement
     end
-    Note over Sign,Server: one cancelled or refused: it and those after it wait
+    Note over Sign,Admin: one cancelled or refused waits: go on with the next one, or leave the rest waiting
 ```
 
 ## A lost computer

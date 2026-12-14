@@ -291,6 +291,7 @@
  "status.auditcut": "  Prüfprotokoll: Eintrag %s, %d neu seit Ihrem letzten Aufruf, die Historie ab Eintrag %d verkettet (sein Anfang wurde abgeschnitten)",
  "audit.nowcut": "Das Protokoll des Servers wurde bis Eintrag %d abgeschnitten; sein jetzt neuester Eintrag, die Historie ab dort verkettet: %s",
  "sign.together": "%d) %d zusammen erstellte Entwürfe: %s, von %s, %s",
- "sign.part": "Entwurf %d von %d (%s):",
- "sign.left": "%d der %d zusammen erstellten Entwürfe warten noch: signieren Sie sie erneut mit sign."
+ "sign.part": "Entwurf %d von %d (%s, von %s):",
+ "sign.left": "%d der %d zusammen erstellten Entwürfe warten noch: signieren Sie sie erneut mit sign.",
+ "sign.goon": "Mit dem nächsten zusammen erstellten Entwurf weitermachen (noch %d)? Geben Sie ja ein:"
 }

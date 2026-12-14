@@ -291,6 +291,7 @@
  "status.auditcut": "  dziennik audytu: wpis %s, nowych od ostatniego sprawdzenia: %d, historia powiązana od wpisu %d (początek odcięto)",
  "audit.nowcut": "Dziennik na serwerze odcięto do wpisu %d; najnowszy wpis teraz, historia powiązana od tego miejsca: %s",
  "sign.together": "%d) Szkice zrobione razem (%d): %s, autor: %s, %s",
- "sign.part": "Szkic %d z %d (%s):",
- "sign.left": "Nadal czekają szkice zrobione razem: %d z %d; podpisz je ponownie poleceniem sign."
+ "sign.part": "Szkic %d z %d (%s, autor: %s):",
+ "sign.left": "Nadal czekają szkice zrobione razem: %d z %d; podpisz je ponownie poleceniem sign.",
+ "sign.goon": "Przejść do następnego szkicu zrobionego razem (zostało: %d)? Wpisz tak:"
 }
