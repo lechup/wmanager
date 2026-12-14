@@ -231,9 +231,10 @@ signed. `wmanager-sign` shows a copy as its changes from the library's revision,
 computer, a diagnostics bundle...), which the panel then starts without a signature each time
 ([Actions approved in advance](agent.md#actions-approved-in-advance)). `library/once/` holds single jobs' scripts,
 never a group's (the panel doesn't add one to a group): `bitlocker-new-key` (v1.2, 27b), which the panel prepares
-after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), and `employee-join` and
-`employee-adopt` (v1.3, 31), an employee's local account made, or one from before wmanager made theirs, jobs with values ([Single jobs](architecture.md#single-jobs),
-[v1.3](v1.3.md#31-an-employee-joining-and-leaving)).
+after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), and `employee-join`,
+`employee-adopt` and `employee-remove` (v1.3, 31), an employee's local account made, one from before wmanager made
+theirs, and one removed after they left: jobs with values ([Single jobs](architecture.md#single-jobs),
+[Employees' accounts](employees.md)).
 
 - **Alerts:** a check job that finds a problem ends with exit code 1, which wmanager logs as an error with
   `job="jobs"`, so one Grafana alert covers every check (`WmanagerJobErrors`,

@@ -1,0 +1,164 @@
+# Employees' accounts
+
+What wmanager does with the employees' local Windows accounts (v1.3, requirement 31): made for an employee, adopted
+from before wmanager, watched each hour, and removed once they have left. The decisions and their reasons are in
+[v1.3](v1.3.md#31-an-employee-joining-and-leaving); this document shows how the parts work together. The code:
+the library's single jobs `library/once/employee-*.ps1`, `lib/Employees.ps1` (the payload), the inventory's
+`local_accounts` ([The inventory](agent.md#the-inventory)) and the alert of an account without a password
+([Alerts](server.md#alerts)).
+
+An employee's account is a local standard account whose description is the employee's mark, `wmanager:e:` and the
+employee's id in 32 hex digits. Only these jobs write it; an account without it is never touched by them.
+
+## An account's life
+
+```mermaid
+stateDiagram-v2
+    state "No password of their own" as NoPassword
+    state "Their own password" as OwnPassword
+    state "Disabled" as Disabled
+    [*] --> NoPassword: employee-join makes it
+    [*] --> NoPassword: employee-adopt, an account without a password
+    [*] --> OwnPassword: employee-adopt, an account with one
+    NoPassword --> OwnPassword: the employee's first sign-in at the computer
+    NoPassword --> NoPassword: 24 hours on, the alert
+    OwnPassword --> OwnPassword: each hour, "password required" and "never expires"
+    OwnPassword --> Disabled: employee-leave
+    NoPassword --> Disabled: employee-leave
+    Disabled --> NoPassword: employee-join again, the same employee
+    Disabled --> [*]: employee-remove, the account and its profile
+```
+
+- **No password of their own:** an account `employee-join` made, or one `employee-adopt` found without a password.
+  It has "password not required" and "change the password at the next sign-in"; the computer's minimum password
+  length (12 to 14) keeps the new password from staying empty. Anyone at the console can take it until the
+  employee's first sign-in, so the job lives 2 hours at most, and the panel alerts 24 hours after the inventory
+  first told it so.
+- **Their own password:** the payload's hourly run sees it (no longer expired, one set) and sets "password required"
+  and "the password never expires" (decided 2026-12-13).
+- **Disabled:** `employee-leave` signs the employee out and disables the account, after copying the profile when the
+  company gave a share (coming in 31a). Only a disabled account can be removed (decided 2026-12-14).
+
+## A job, from the panel to the computer
+
+Each of these jobs is a single job of the library with values: the script's head names each value with its rule,
+and every side checks the values against the script it holds ([Single jobs](architecture.md#single-jobs)).
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant Panel
+    participant Sign as wmanager-sign
+    participant Server
+    participant Agent as wmanager-agent
+    participant Job as The job's script (SYSTEM)
+    Admin->>Panel: employee-join for a computer (employee, account, full name, length)
+    Panel->>Panel: values checked against the script's rules
+    Panel->>Server: the job's draft
+    Admin->>Sign: reads the job (item, values, life) and signs it with a passkey
+    Sign->>Sign: values checked against the script's rules
+    Sign->>Server: the signed job
+    Agent->>Server: poll
+    Server-->>Agent: the job
+    Agent->>Agent: signature, the script by its hash, the values, the life
+    Agent->>Job: run, each value as WMANAGER_PARAM_NAME
+    Job-->>Agent: output and exit code
+    Agent->>Server: the run's output
+    Server-->>Panel: the run, for the administrator
+```
+
+A value never becomes code: it reaches the script only as an environment variable, and the functions in
+`lib\Employees.ps1` check it again.
+
+## employee-join
+
+```mermaid
+flowchart TD
+    A[Values, LimitBlankPasswordUse on,<br>not the administrator account] --> B{An account<br>of that name?}
+    B -- no --> C[Made disabled, without a password,<br>with the employee's mark]
+    B -- "yes, the employee's mark" --> D[Its full name set again]
+    B -- "yes, without it" --> X[Refused: left as it is]
+    C --> E[In Users, not in Administrators]
+    D --> E
+    E --> F[Password required set,<br>stays off where Windows refuses it]
+    F --> G[Never expires off,<br>change at the next sign-in]
+    G --> H[Minimum length raised to 12-14,<br>read back]
+    H --> I[Enabled last]
+    I --> J[Done: the employee signs in<br>and sets their own password]
+    H -- "a policy keeps it lower" --> K[Failed: a new account stays disabled]
+```
+
+The account is made disabled and enabled last, so a job stopped on the way leaves none open. Windows refuses to
+enable an account whose empty password is "required" once the length is above 0, so a new account starts with
+"password not required", the length alone keeping its new password from staying empty, and the hourly run sets
+"required" once the employee has their own.
+
+## employee-adopt
+
+For the staff from before v1.3: the employee's mark on an account they already have, so that leaving works on it.
+
+```mermaid
+flowchart TD
+    A[Values, LimitBlankPasswordUse on] --> B{Not the administrator account by SID,<br>not one Windows makes, local,<br>no other wmanager description?}
+    B -- no --> X[Refused: nothing changed]
+    B -- yes --> C{An administrator?}
+    C -- "yes, and the state's administrator<br>account doesn't work" --> X
+    C -- "no, or it works" --> D[Minimum length raised to 12-14, read back]
+    D --> E[Password not required set,<br>then taken off]
+    E -- "Windows refuses:<br>the password is empty" --> F[Never expires and can't change off,<br>change at the next sign-in,<br>automatic sign-in off]
+    E -- "taken: it has a password" --> G[Its password as it was]
+    F --> H[The employee's mark, in Users]
+    G --> H
+    H --> I[Out of Administrators,<br>noted for Restore-Backup.ps1 first]
+```
+
+The password is told without a sign-in (which would log a failed one and count a bad password): with the length
+above 0, Windows refuses "password required" only to an empty password. The checks, the length and the password
+come first, the mark and the demotion last, so a job that fails on the way leaves no account marked whose empty
+password the hourly run would take for the employee's own.
+
+## The hourly run
+
+The payload's hourly run (`Invoke-Jobs.ps1`, as SYSTEM) looks after the employees' accounts and tells the server
+when one changed.
+
+```mermaid
+flowchart TD
+    A[Each local account with an employee's mark] --> B{Not expired,<br>a password set?}
+    B -- yes --> C[Password required,<br>never expires]
+    B -- no --> D[Left as it is]
+    C --> E{Any account changed since the state kept?<br>made, gone, enabled, disabled, its password}
+    D --> E
+    E -- yes --> F[The inventory read again now]
+    E -- no --> G[The inventory once a day]
+    F --> H[The state kept once<br>the inventory is written]
+    H --> I[wmanager-agent gives the report]
+    G --> I
+    I --> J{The server keeps it?<br>one an hour}
+    J -- yes --> K[The panel: the employee's accounts,<br>the alert after 24 hours]
+    J -- "no, too soon" --> L[Given again 61 minutes later]
+    L --> J
+```
+
+The alert is of an enabled employee's local account with "password not required": Windows keeps an enabled account
+with an empty password from "password required" once the length is above 0, and the hourly run sets it within the
+hour of the employee's own password. At most 20 a computer, then one alert saying how many more.
+
+## employee-remove
+
+```mermaid
+flowchart TD
+    A[The account with this employee's mark,<br>local, not the administrator account] --> B{Disabled?}
+    B -- "no: enabled" --> X[Refused: employee-leave first]
+    B -- yes --> C[Its sessions signed out]
+    C --> D{A profile?}
+    D -- yes --> E[Waited for it to be unloaded,<br>2 minutes at most]
+    E -- "still in use" --> Y[Failed: the account stays,<br>the job can run again]
+    E --> F[The profile removed as Windows does it]
+    D -- no --> G[The account removed]
+    F --> G
+    G --> H[Its SID off the list Restore-Backup.ps1 reads]
+```
+
+Removing can't be undone: the panel prepares it once the leave's copy is done, or when the administrator confirms
+the profile is to go (31b).

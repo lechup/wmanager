@@ -289,6 +289,90 @@ Describe 'Invoke-WmEmployeeAdopt' {
     }
 }
 
+Describe 'Invoke-WmEmployeeRemove' {
+    BeforeEach {
+        $script:order = New-Object System.Collections.Generic.List[string]
+        $script:sid = 'S-1-5-21-1-2-3-1001'
+        $script:user = [pscustomobject]@{ Name = 'jkowalski'; SID = (New-Object System.Security.Principal.SecurityIdentifier($script:sid)); Description = $script:mark; PrincipalSource = 'Local'; Enabled = $false }
+        $script:adminUser = [pscustomobject]@{ Name = 'it-admin'; SID = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-1005')); Enabled = $true }
+        $script:sessions = @()
+        $script:profile = 'C:\Users\jkowalski'
+        $script:profileCalls = 0
+        $script:loadedFor = 0   # how many reads find the profile loaded
+        $script:WmDemotedFile = Join-Path $TestDrive 'accounts-demoted.txt'
+        Remove-Item -LiteralPath $script:WmDemotedFile -ErrorAction SilentlyContinue
+        Mock Get-WmStateAdminAccount { 'it-admin' }
+        Mock Get-WmLocalUserOrNull { if ($Name -eq 'it-admin') { $script:adminUser } else { $script:user } }
+        Mock Get-WmUserSessions { $script:sessions }
+        Mock Close-WmUserSession { $script:order.Add("signed out $Id") }
+        Mock Get-WmUserProfile {
+            $script:profileCalls++
+            if (-not $script:profile) { return $null }
+            [pscustomobject]@{ LocalPath = $script:profile; Loaded = ($script:profileCalls -le $script:loadedFor) }
+        }
+        Mock Remove-WmUserProfile { $script:order.Add('profile removed') }
+        Mock Remove-LocalUser { $script:order.Add("account removed $($SID[0].Value)") }
+        Mock Start-Sleep { }
+    }
+
+    It 'removes a disabled employee''s account: its sessions signed out, its profile, then the account, its SID off the demoted list' {
+        $script:sessions = @(3, 5)
+        Set-Content -LiteralPath $script:WmDemotedFile -Value @('S-1-5-21-1-2-3-1100', $script:sid) -Encoding ASCII
+        $out = @(Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp)
+        ($script:order -join ', ') | Should -Be "signed out 3, signed out 5, profile removed, account removed $($script:sid)"
+        @(Get-Content -LiteralPath $script:WmDemotedFile) | Should -Be @('S-1-5-21-1-2-3-1100')
+        ($out -join "`n") | Should -BeLike '*2 session(s) signed out*profile C:\Users\jkowalski was removed*jkowalski was removed*'
+        Should -Invoke Get-WmStateAdminAccount -Times 1 -Exactly -ParameterFilter { $Strict }
+    }
+
+    It 'waits for the profile to be unloaded after the sign-out' {
+        $script:loadedFor = 3
+        $null = Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp
+        Should -Invoke Start-Sleep -Times 3 -Exactly
+        ($script:order -join ', ') | Should -Be "profile removed, account removed $($script:sid)"
+    }
+
+    It 'keeps the account when its profile stays in use, or can''t be removed' {
+        $script:loadedFor = 1000
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*still in use 120 seconds after*account stays*'
+        Should -Invoke Start-Sleep -Times 60 -Exactly
+        $script:loadedFor = 0
+        Mock Remove-WmUserProfile { throw 'The process cannot access the file' }
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*cannot access*'
+        Should -Invoke Remove-LocalUser -Times 0
+    }
+
+    It 'removes an account that has no profile, and the demoted list it was alone on' {
+        $script:profile = $null
+        Set-Content -LiteralPath $script:WmDemotedFile -Value $script:sid -Encoding ASCII
+        $out = @(Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp)
+        ($out -join "`n") | Should -BeLike '*had no profile*'
+        Should -Invoke Remove-LocalUser -Times 1 -Exactly
+        Test-Path -LiteralPath $script:WmDemotedFile | Should -BeFalse
+    }
+
+    It 'refuses an enabled account, one without this employee''s mark, the administrator account, one Windows makes, none' {
+        $script:user.Enabled = $true
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*is enabled*employee-leave*'
+        $script:user.Enabled = $false
+        foreach ($d in @('', 'Front desk', ('wmanager:e:' + ('b' * 32)), $script:mark.ToUpper())) {
+            $script:user.Description = $d
+            { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*isn''t this employee''s*'
+        }
+        $script:user.Description = $script:mark
+        $script:adminUser.SID = $script:user.SID
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*administrator account*'
+        $script:user.SID = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-21-1-2-3-500')
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*one Windows makes*'
+        Mock Get-WmLocalUserOrNull { $null }
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee $script:emp } | Should -Throw '*No local account*'
+        foreach ($bad in @(' jan', 'a,b', 'a/b')) { { Invoke-WmEmployeeRemove -Account $bad -Employee $script:emp } | Should -Throw }
+        { Invoke-WmEmployeeRemove -Account 'jkowalski' -Employee ('A' * 32) } | Should -Throw
+        $script:order.Count | Should -Be 0
+        Should -Invoke Get-WmUserSessions -Times 0
+    }
+}
+
 Describe 'Sync-WmEmployeeAccounts' {
     BeforeEach {
         $script:WmEmployeeAccountsFile = Join-Path $TestDrive 'employee-accounts.json'
@@ -353,7 +437,7 @@ Describe 'Sync-WmEmployeeAccounts' {
 Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:WM_CI_INTEGRATION) {
     BeforeAll {
         Mock Write-WmLog { }
-        $script:names = @('wmci-emp1', 'wmci-emp2', 'wmci-emp3', 'wmci-hand', 'wmci-old1', 'wmci-old2', 'wmci old3', 'wmci-adm')
+        $script:names = @('wmci-emp1', 'wmci-emp2', 'wmci-emp3', 'wmci-hand', 'wmci-old1', 'wmci-old2', 'wmci old3', 'wmci-adm', 'wmci-rm1', 'wmci-rm2')
         $script:WmEmployeeAccountsFile = Join-Path $TestDrive 'employee-accounts.json'
         $script:WmDemotedFile = Join-Path $TestDrive 'accounts-demoted.txt'
         # The state's administrator account (made in the adoption's test)
@@ -518,5 +602,32 @@ Describe 'Employees'' accounts on Windows' -Tag 'Integration' -Skip:(-not $env:W
         $a = Get-WmLocalAccounts
         $a['wmci-old1'].employee | Should -Be ('e' * 32)
         $a['wmci old3'].password_required | Should -BeFalse
+    }
+
+    It 'removes a disabled employee''s account with its profile, never an enabled one nor another''s' {
+        $rmMark = 'wmanager:e:' + ('9' * 32)
+        $u = New-LocalUser -Name 'wmci-rm1' -Password (ConvertTo-SecureString 'Rm1-pass-2026!xyz' -AsPlainText -Force) -Description $rmMark
+        $null = New-LocalUser -Name 'wmci-rm2' -NoPassword -Description ('wmanager:e:' + ('8' * 32))
+        # A profile as a first sign-in makes it (userenv's CreateProfile: no sign-in needed)
+        if (-not ('WmCiProfile' -as [type])) {
+            Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; using System.Text; public static class WmCiProfile { [DllImport("userenv.dll", CharSet = CharSet.Unicode)] public static extern int CreateProfile(string sid, string name, StringBuilder path, uint size); }'
+        }
+        $path = New-Object System.Text.StringBuilder 260
+        $hr = [WmCiProfile]::CreateProfile($u.SID.Value, 'wmci-rm1', $path, 260)
+        Write-Host ("CreateProfile: 0x{0:x8} {1}" -f $hr, $path)
+        $p = Get-WmUserProfile -Sid $u.SID.Value
+        $p | Should -Not -BeNullOrEmpty
+        Test-Path -LiteralPath $p.LocalPath | Should -BeTrue
+        Set-Content -LiteralPath $script:WmDemotedFile -Value $u.SID.Value -Encoding ASCII
+        { Invoke-WmEmployeeRemove -Account 'wmci-rm1' -Employee ('9' * 32) } | Should -Throw '*is enabled*'
+        { Invoke-WmEmployeeRemove -Account 'wmci-rm2' -Employee ('9' * 32) } | Should -Throw '*isn''t this employee''s*'
+        Disable-LocalUser -Name 'wmci-rm1'
+        $out = @(Invoke-WmEmployeeRemove -Account 'wmci-rm1' -Employee ('9' * 32))
+        Write-Host ("removed: {0}" -f ($out -join ' | '))
+        Get-WmLocalUserOrNull -Name 'wmci-rm1' | Should -BeNullOrEmpty
+        Get-WmUserProfile -Sid $u.SID.Value | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $p.LocalPath | Should -BeFalse
+        Test-Path -LiteralPath $script:WmDemotedFile | Should -BeFalse
+        Get-WmLocalUserOrNull -Name 'wmci-rm2' | Should -Not -BeNullOrEmpty
     }
 }

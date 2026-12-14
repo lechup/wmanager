@@ -342,6 +342,119 @@ function Invoke-WmEmployeeAdopt {
     }
 }
 
+# The sessions of a local account (Remote Desktop's and the console's, signed in or disconnected), through Windows'
+# terminal services API, and their signing out (waited for)
+function Initialize-WmSessionNative {
+    if ('WmSessionNative' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class WmSessionNative {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SessionInfo { public int SessionId; public string WinStationName; public int State; }
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSEnumerateSessionsW", SetLastError = true)] static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr info, out int count);
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", SetLastError = true)] static extern bool WTSQuerySessionInformation(IntPtr server, int id, int infoClass, out IntPtr buffer, out int bytes);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr memory);
+    [DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSLogoffSession(IntPtr server, int id, bool wait);
+    static string Query(int id, int infoClass) {
+        IntPtr b; int n;
+        if (!WTSQuerySessionInformation(IntPtr.Zero, id, infoClass, out b, out n)) return "";
+        try { return Marshal.PtrToStringUni(b) ?? ""; } finally { WTSFreeMemory(b); }
+    }
+    // The sessions of the account of that name on this computer (WTSUserName 5, WTSDomainName 7)
+    public static int[] Of(string user, string computer) {
+        IntPtr info; int count;
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out info, out count)) throw new Win32Exception();
+        List<int> ids = new List<int>();
+        try {
+            int size = Marshal.SizeOf(typeof(SessionInfo));
+            for (int i = 0; i < count; i++) {
+                SessionInfo s = (SessionInfo)Marshal.PtrToStructure(new IntPtr(info.ToInt64() + i * size), typeof(SessionInfo));
+                if (string.Equals(Query(s.SessionId, 5), user, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(Query(s.SessionId, 7), computer, StringComparison.OrdinalIgnoreCase)) ids.Add(s.SessionId);
+            }
+        } finally { WTSFreeMemory(info); }
+        return ids.ToArray();
+    }
+    public static void Logoff(int id) { if (!WTSLogoffSession(IntPtr.Zero, id, true)) throw new Win32Exception(); }
+}
+'@
+}
+function Get-WmUserSessions { param([Parameter(Mandatory = $true)][string]$Name) Initialize-WmSessionNative; @([WmSessionNative]::Of($Name, $env:COMPUTERNAME)) }
+function Close-WmUserSession { param([Parameter(Mandatory = $true)][int]$Id) Initialize-WmSessionNative; [WmSessionNative]::Logoff($Id) }
+# A local account's sessions signed out; how many there were
+function Stop-WmUserSessions {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $ids = @(Get-WmUserSessions -Name $Name)
+    foreach ($id in $ids) { Close-WmUserSession -Id $id }
+    $ids.Count
+}
+
+# An account's profile as Windows keeps it (Win32_UserProfile: its folder, whether it is loaded), $null for none; and
+# its removal as Windows does it (the folder and its registry)
+function Get-WmUserProfile {
+    param([Parameter(Mandatory = $true)][string]$Sid)
+    if ($Sid -cnotmatch '^S-1-5-21(-\d+){4}\z') { throw "Not a local account's SID: $Sid" }
+    Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$Sid'" -ErrorAction Stop | Select-Object -First 1
+}
+function Remove-WmUserProfile { param([Parameter(Mandatory = $true)]$UserProfile) Remove-CimInstance -InputObject $UserProfile -ErrorAction Stop }
+
+# Removing (employee-remove): the employee's account and its profile, once they have left. Decided 2026-12-14: only a
+# disabled account, as employee-leave leaves it, so a removal signed by mistake can't take the data of someone
+# working. Its sessions signed out first (a disabled account's may still be open), the profile removed as Windows does
+# it, then the account; a profile that can't be removed keeps the account, so the job can run again. Its SID goes
+# from state\accounts-demoted.txt (Restore-Backup.ps1 has nothing to make an administrator again). Only an account
+# with this employee's mark; never one Windows makes, the computer's administrator account, nor one not local.
+$script:WmProfileUnloadSeconds = 120
+function Invoke-WmEmployeeRemove {
+    param([Parameter(Mandatory = $true)][string]$Account, [Parameter(Mandatory = $true)][string]$Employee)
+    if ($Account -cnotmatch $script:WmWindowsAccountName -or $Account -match '[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]') { throw "The account's name '$Account' isn't a local account's name." }
+    Assert-WmEmployeeValues -Employee $Employee -NoLength
+    $mark = $script:WmEmployeeMarkPrefix + $Employee
+    $user = Get-WmLocalUserOrNull -Name $Account
+    if ($null -eq $user) { throw "No local account named $Account on this computer." }
+    if ([string]$user.Description -cne $mark) { throw "The account $Account isn't this employee's (its description isn't their mark): left as it is." }
+    $sid = [string]$user.SID.Value
+    $rid = [long]($sid -split '-')[-1]
+    if ($script:WmBuiltinRids -contains $rid -or ($user.PrincipalSource -and [string]$user.PrincipalSource -ne 'Local')) {
+        throw "The account $Account is one Windows makes, or not a local one: left as it is."
+    }
+    $admin = Get-WmStateAdminAccount -Strict
+    $adminUser = if ($admin) { Get-WmLocalUserOrNull -Name $admin } else { $null }
+    if ($adminUser -and [string]$adminUser.SID.Value -eq $sid) { throw "The account $Account is the computer's administrator account: left as it is." }
+    if ($user.Enabled) {
+        throw "The account $Account is enabled: an employee who left has theirs disabled first (employee-leave). Left as it is."
+    }
+    $name = $user.Name
+    $signedOut = Stop-WmUserSessions -Name $name
+    if ($signedOut -gt 0) { Write-Output "Its $signedOut session(s) signed out." }
+    $userProfile = Get-WmUserProfile -Sid $sid
+    if ($userProfile) {
+        $waited = 0
+        while ($userProfile.Loaded -and $waited -lt $script:WmProfileUnloadSeconds) {
+            Start-Sleep -Seconds 2
+            $waited += 2
+            $userProfile = Get-WmUserProfile -Sid $sid
+        }
+        if ($userProfile.Loaded) { throw "The profile $($userProfile.LocalPath) is still in use $waited seconds after the sign-out: the account stays; the job can run again." }
+        Remove-WmUserProfile -UserProfile $userProfile
+        Write-Output "Its profile $($userProfile.LocalPath) was removed."
+    } else {
+        Write-Output 'It had no profile on this computer.'
+    }
+    Remove-LocalUser -SID $user.SID -ErrorAction Stop
+    if (Test-Path -LiteralPath $script:WmDemotedFile) {
+        $lines = @(Get-Content -LiteralPath $script:WmDemotedFile)
+        $keep = @($lines | Where-Object { $_ -ne $sid })
+        if ($keep.Count -ne $lines.Count) {
+            if ($keep.Count -eq 0) { Remove-Item -LiteralPath $script:WmDemotedFile -Force }
+            else { Set-Content -LiteralPath $script:WmDemotedFile -Value $keep -Encoding ASCII }
+        }
+    }
+    Write-Output "The account $name was removed."
+}
+
 # Whether a local account is an employee's (its description the mark, a local account)
 function Test-WmEmployeeAccount {
     param($User)

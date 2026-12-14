@@ -176,3 +176,27 @@ func TestEmployeeAdoptAccountRule(t *testing.T) {
 		}
 	}
 }
+
+// employee-remove takes the same account names as employee-adopt: an adopted account can be removed.
+func TestEmployeeRemoveAccountRule(t *testing.T) {
+	rule := func(name string) string {
+		it, ok := Find(name)
+		if !ok {
+			t.Fatalf("no %s", name)
+		}
+		r, err := verify.ParseJobRules(it.Text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range r.Values {
+			if v.Name == "account" {
+				return v.Rule
+			}
+		}
+		t.Fatalf("%s: no account value", name)
+		return ""
+	}
+	if rule("employee-remove") != rule("employee-adopt") {
+		t.Fatal("employee-remove's account rule differs from employee-adopt's")
+	}
+}
