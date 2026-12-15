@@ -149,6 +149,9 @@ Describe 'Remove-WmPayloadProfiles with the payload''s own scripts' {
         $script:lib = Join-Path $TestDrive 'lib'
         New-Item -ItemType Directory -Force -Path $script:lib | Out-Null
         foreach ($f in @('Profiles.ps1', 'WireGuard.ps1', 'OpenVpn.ps1')) { Copy-Item -LiteralPath (Join-Path $root "lib\$f") -Destination $script:lib }
+        # Here too, so their commands are there to mock: a mock goes before the same functions the removal loads again
+        . (Join-Path $script:lib 'WireGuard.ps1')
+        . (Join-Path $script:lib 'OpenVpn.ps1')
     }
     It 'loads them from where they are and removes each kind through them' {
         $global:WmTestLog = New-Object 'System.Collections.Generic.List[string]'

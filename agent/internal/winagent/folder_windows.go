@@ -447,7 +447,9 @@ func holdFolder(path string) (h windows.Handle, notOurs, err error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	h, err = windows.CreateFile(name, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+	// Listing it too: a handle with no right to its data takes no part in Windows' check of sharing, and then
+	// keeps nobody from renaming the folder (as tried)
+	h, err = windows.CreateFile(name, windows.FILE_LIST_DIRECTORY|windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
