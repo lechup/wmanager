@@ -923,7 +923,9 @@ by SYSTEM and them only): one removed could be made again by somebody else, with
 still runs (decided 2026-12-15). An enrollment after it takes the folder as it is. A user who holds the folder, its
 scripts or a file in it open, sharing nothing, keeps that from being read or removed while they do (the users may
 read the payload's scripts): the uninstall then says so, and what stays is wmanager's, which nothing left runs and
-only the administrators may change.
+only the administrators may change. Held so, the payload's scripts aren't run, and then only WireGuard's tunnel
+services running a file of the folder go: the Wi-Fi networks, Windows' VPN connections, OpenVPN's configurations and
+their records in the registry stay (a later enrollment removes them).
 
 Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1; what is under
 wmanager's folder only once the folder is checked. Its end goes to Windows' Application log under the source

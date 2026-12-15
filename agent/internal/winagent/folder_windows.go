@@ -415,19 +415,25 @@ type Claimed struct {
 // where one that is wmanager's can't be renamed nor replaced by anybody else anyway.
 func ClaimRoot(path string) (*Claimed, error) {
 	c := &Claimed{Path: path}
+	failed := func(err error) (*Claimed, error) { // where one put aside went, said with any error after
+		if c.Aside != "" {
+			err = fmt.Errorf("%w (the folder there before put aside as %s)", err, c.Aside)
+		}
+		return nil, err
+	}
 	for try := 0; ; try++ {
 		if _, err := mkdirSecured(path, rootSDDL); err != nil {
-			return nil, err
+			return failed(err)
 		}
 		notOurs, err := rootIsOurs(path)
 		if err != nil { // not told: wmanager's own isn't put aside for it
-			return nil, err
+			return failed(err)
 		}
 		if notOurs == nil {
 			return c, nil
 		}
 		if try > 0 { // the folder made just now, not wmanager's: somebody is at work there
-			return nil, fmt.Errorf("%w (the one before put aside as %s)", notOurs, c.Aside)
+			return failed(notOurs)
 		}
 		var b [4]byte
 		rand.Read(b[:])
