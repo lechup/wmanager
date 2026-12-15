@@ -163,11 +163,11 @@ func schtasks() string {
 // the built-in remove.ps1, each with a time limit: one that hangs (a service that doesn't stop) doesn't hold the
 // rest of the uninstall past the task's.
 func RemoveTasks() error {
-	return runRemove(removeCommand("tasks", "", ""), 5*time.Minute, "removing wmanager's tasks")
+	return runRemove(removeCommand("tasks", "", ""), 10*time.Minute, "removing wmanager's tasks")
 }
 
 func RemoveProfiles(root, lib string) error {
-	return runRemove(removeCommand("profiles", root, lib), 10*time.Minute, "removing wmanager's network profiles")
+	return runRemove(removeCommand("profiles", root, lib), 15*time.Minute, "removing wmanager's network profiles")
 }
 
 func runRemove(command string, limit time.Duration, what string) error {

@@ -53,9 +53,6 @@ func RestartNeeded() bool {
 	return err == nil && v == 1
 }
 
-// mutexModifyState is the right to let a mutex go (MUTEX_MODIFY_STATE, which x/sys doesn't name).
-const mutexModifyState = 0x0001
-
 // PayloadRunning says whether a run of the payload holds its lock now (the scheduled update, say). The lock opened,
 // not made, with only the rights to wait for it and let it go: a run as SYSTEM makes it with SYSTEM's default
 // security, which gives the administrators no more (an administrator's uninstall asks too). One that can't be opened
@@ -67,7 +64,7 @@ func PayloadRunning() bool {
 	if err != nil {
 		return false
 	}
-	h, err := windows.OpenMutex(windows.SYNCHRONIZE|mutexModifyState, false, name)
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE|windows.MUTEX_MODIFY_STATE, false, name)
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		return false // no run made it
 	}

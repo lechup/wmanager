@@ -863,7 +863,7 @@ without a server:
   `uninstall -yes` run again on that computer (no tasks, no service) ended with exit code 0 after 29 seconds.
 - **Third, after the second review (2026-12-15):** decided then, every network profile the payload made goes (Wi-Fi
   networks and Windows' VPN connections too), and the uninstall's end is written in Windows' Application log. Now
-  the agent holds wmanager's folder first and runs the payload's scripts only when they are the administrators'
+  the agent checks wmanager's folder first and runs the payload's scripts only when they are the administrators'
   only; the task's name is new each run. The folder was made as the payload makes it (`Initialize-WmRoot`), with:
   - a Windows VPN connection for all users and its record;
   - a Wi-Fi network's record (no network on the machine);

@@ -12,9 +12,9 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The uninstall's end (v1.3, 26c): wmanager's folder held, so it can't be renamed nor put in place of another while
-// it is; its scripts trusted when they are the administrators' only; emptied and kept, its security wmanager's (the
-// administrators', protected); a junction in it removed, not what it points to.
+// The uninstall's end (v1.3, 26c): wmanager's folder taken as it is, also while somebody holds it open; its scripts
+// trusted when they are the administrators' only; emptied and kept, its security wmanager's (the administrators',
+// protected); a junction in it removed, not what it points to.
 func TestClaimRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "wmanager")
 	if err := ensureUnder(filepath.Dir(root), filepath.Join(root, "state", "agent")); err != nil {
@@ -33,16 +33,19 @@ func TestClaimRoot(t *testing.T) {
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(root, "elsewhere"), other).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v %s", err, out)
 	}
-	c, err := ClaimRoot(root)
+	// Held open by somebody else, sharing nothing: no hindrance to taking it
+	name, _ := windows.UTF16PtrFromString(root)
+	h, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	c, err := ClaimRoot(root)
+	windows.CloseHandle(h)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c.Aside != "" {
 		t.Fatalf("wmanager's folder put aside: %s", c.Aside)
-	}
-	if err := os.Rename(root, root+".x"); err == nil {
-		t.Fatal("the folder held was renamed")
 	}
 	// Its scripts: trusted while none others may change
 	if lib, err := c.Lib(); err != nil || lib != filepath.Join(root, "lib") {
@@ -76,7 +79,6 @@ func TestClaimRoot(t *testing.T) {
 	if err := othersCantChange(root); err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
 
 	// Not there: made so
 	none := filepath.Join(t.TempDir(), "wmanager")
@@ -84,7 +86,6 @@ func TestClaimRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2.Close()
 	if fi, err := os.Stat(none); err != nil || !fi.IsDir() || c2.Aside != "" {
 		t.Fatalf("not there before: %v %q", err, c2.Aside)
 	}
@@ -105,7 +106,6 @@ func TestClaimRootNotOurs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
 	if !strings.HasPrefix(c.Aside, weak+".untrusted-") {
 		t.Fatalf("aside: %q", c.Aside)
 	}
@@ -133,7 +133,6 @@ func TestClaimRootNotOurs(t *testing.T) {
 	if err := c.Empty(); err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
 	if c.Aside == "" || notLink(link) != nil {
 		t.Fatalf("a link for the folder: aside %q, %v", c.Aside, notLink(link))
 	}

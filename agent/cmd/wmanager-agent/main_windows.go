@@ -355,8 +355,8 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 		winagent.RecordUninstall(errors.New("the isolation wasn't lifted: nothing was removed"))
 		return code
 	}
-	// wmanager's folder held first, so the one checked is the one whose scripts run and which is emptied (one there
-	// that isn't wmanager's put aside). Then the payload's tasks (those running stopped), so none starts while the
+	// wmanager's folder checked first, so its scripts run and it is emptied only when it is wmanager's (one there
+	// that isn't put aside). Then the payload's tasks (those running stopped), so none starts while the
 	// rest goes; the network profiles it made; the agent; then what is in C:\ProgramData\wmanager (the scripts, the
 	// verified copy, the logs, the undo journal), once a run of the payload under way has ended. The folder itself
 	// stays, the administrators' (decided 2026-12-15), as do the administrator account and provisioning's changes.
@@ -373,7 +373,6 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 	claimed, err := winagent.ClaimRoot(root)
 	errs = append(errs, err)
 	if claimed != nil {
-		defer claimed.Close()
 		if claimed.Aside != "" {
 			notes = append(notes, "a folder there that wasn't wmanager's was put aside: "+claimed.Aside)
 		}
@@ -381,20 +380,23 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 		errs = append(errs, err)
 	}
 	errs = append(errs, winagent.RemoveTasks(), winagent.RemoveProfiles(root, lib))
-	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
-	if managed, err := winagent.ManagedFolder(); err != nil {
-		errs = append(errs, err)
-	} else { // the verified copy, one half made, those set aside
-		errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"))
-		aside, _ := filepath.Glob(managed + ".old-*")
-		for _, a := range aside {
-			errs = append(errs, winagent.RemoveFolder(a))
-		}
-	}
-	if !winagent.WaitPayload(2 * time.Minute) {
-		errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
-	}
+	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey())
+	// What is under wmanager's folder only once it is checked as wmanager's: none of it removed through a link
+	// somebody put in a folder that isn't
 	if claimed != nil {
+		errs = append(errs, winagent.RemoveFolder(dir))
+		if managed, err := winagent.ManagedFolder(); err != nil {
+			errs = append(errs, err)
+		} else { // the verified copy, one half made, those set aside
+			errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"))
+			aside, _ := filepath.Glob(managed + ".old-*")
+			for _, a := range aside {
+				errs = append(errs, winagent.RemoveFolder(a))
+			}
+		}
+		if !winagent.WaitPayload(2 * time.Minute) {
+			errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
+		}
 		errs = append(errs, claimed.Empty())
 	}
 	err = errors.Join(errs...)

@@ -897,11 +897,11 @@ line. Run by a double click, it waits for Enter at the end so that its last word
 
 `uninstall` asks first, as the word to type, and `-yes` leaves that out. The library's single job `uninstall` runs
 it so from a task, as a company leaves the server (v1.3, 26c), and the run doesn't wait for Enter. It lifts an
-isolation, then holds wmanager's folder `C:\ProgramData\wmanager` (open, so nobody can rename it or put another in
-its place while the uninstall runs). Any user may make a folder in `ProgramData`, so one there that isn't wmanager's
-(a link, not owned by SYSTEM or the administrators, or one others may change) is put aside as
-`wmanager.untrusted-<time>`, as the payload does, and a new one made. The payload's scripts in it (`lib`) are run
-only when they are the administrators' only. Then it removes, in this order:
+isolation, then checks wmanager's folder `C:\ProgramData\wmanager`. Any user may make a folder in `ProgramData`, so
+one there that isn't wmanager's (a link, not owned by SYSTEM or the administrators, or one others may change) is put
+aside as `wmanager.untrusted-<time>-<random>`, as the payload does, and a new one made. One that is wmanager's can't
+be renamed nor replaced by anybody else, who may delete neither it nor anything in `ProgramData`. The payload's
+scripts in it (`lib`) are run only when they are the administrators' only. Then it removes, in this order:
 - the payload's tasks (`\wmanager\` in the Task Scheduler, the folder with them), each stopped first while it runs,
   so none starts while the rest goes;
 - the network profiles the payload made (decided 2026-12-15: all of them), those its records name, each through the
@@ -915,15 +915,16 @@ only when they are the administrators' only. Then it removes, in this order:
 - once a run of the payload under way has ended (up to 2 minutes), what is in `C:\ProgramData\wmanager`: the
   scripts, their logs, the inventory, the undo journal and the computer's WireGuard keys.
 
-The tasks and the profiles each have a time limit (5 and 10 minutes), so one that hangs doesn't hold the rest. The
+The tasks and the profiles each have a time limit (10 and 15 minutes), so one that hangs doesn't hold the rest. The
 folder `C:\ProgramData\wmanager` itself stays, empty, its security as wmanager makes it (the administrators', written
 by SYSTEM and them only): one removed could be made again by somebody else, with files in it something left behind
 still runs (decided 2026-12-15). An enrollment after it takes the folder as it is.
 
-Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1. Its end goes to
-Windows' Application log under the source `wmanager` (decided 2026-12-15), as a run by a task has nobody else to
-tell: "wmanager was removed from this computer", or what wasn't. The source is removed after it, so the viewer shows
-the text as the entry's data. One that fails before anything is removed (the isolation not lifted) leaves the agent
+Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1; what is under
+wmanager's folder only once the folder is checked. Its end goes to Windows' Application log under the source
+`wmanager` (decided 2026-12-15), as a run by a task has nobody else to tell: "wmanager was removed from this
+computer", or what wasn't. The source is removed after it, so the viewer shows the text after Windows' note that the
+event's description can't be found, as the information included with the event. One that fails before anything is removed (the isolation not lifted) leaves the agent
 running: the computer still asks the server, which the panel shows.
 
 What stays is what `Restore-Backup.ps1` leaves too: the separate administrator account and provisioning's changes.

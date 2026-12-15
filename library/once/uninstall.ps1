@@ -1,5 +1,5 @@
 ﻿# wmanager library: uninstall, revision 1
-# Removes wmanager from this computer (v1.3, 26c): the agent's service and key, wmanager's tasks, the VPN tunnels it made, what is in C:\ProgramData\wmanager.
+# Removes wmanager from this computer (v1.3, 26c): the agent's service and key, wmanager's tasks, the Wi-Fi networks and VPN connections it made, its registry key, what is in C:\ProgramData\wmanager.
 # A single job, signed in wmanager-sign, as SYSTEM, before the company is removed from the server. It registers a task \wmanager-uninstall-<id>, which runs `wmanager-agent uninstall -yes` two minutes later (the job's own process would stop with the service) and then deletes itself; a computer off by then runs it once it starts. What stays: the separate administrator account, provisioning's changes (their undo journal goes with the rest), the empty folder C:\ProgramData\wmanager (the administrators', so nobody else makes it again). The uninstall's end is written in Windows' Application log (source wmanager). The run ends with "uninstall started"; the computer then never asks the server again. Needs an agent that takes -yes (v1.3).
 # wmanager-job-life: 24h
 $ErrorActionPreference = 'Stop'
@@ -38,7 +38,7 @@ try {
     $def.Settings.StartWhenAvailable = $true
     $def.Settings.DisallowStartIfOnBatteries = $false
     $def.Settings.StopIfGoingOnBatteries = $false
-    $def.Settings.ExecutionTimeLimit = 'PT30M'
+    $def.Settings.ExecutionTimeLimit = 'PT1H' # past the uninstall's own limits (up to about 30 minutes)
     $a = $def.Actions.Create(0) # a program
     $a.Path = Join-Path $env:SystemRoot 'System32\cmd.exe'
     $a.Arguments = Get-UninstallCommand -Exe $exe -Schtasks (Join-Path $env:SystemRoot 'System32\schtasks.exe') -Task $task
