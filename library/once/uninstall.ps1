@@ -1,6 +1,6 @@
 ﻿# wmanager library: uninstall, revision 1
-# Removes wmanager from this computer (v1.3, 26c): the agent's service and key, wmanager's tasks and C:\ProgramData\wmanager.
-# A single job, signed in wmanager-sign, as SYSTEM, before the company is removed from the server. It registers the task \wmanager-uninstall, which runs `wmanager-agent uninstall -yes` two minutes later (the job's own process would stop with the service) and then deletes itself; a computer off by then runs it once it starts. What stays: the separate administrator account and provisioning's changes (their undo journal goes with the folder). The run ends with "uninstall started"; the computer then never asks the server again. Needs an agent that takes -yes (v1.3).
+# Removes wmanager from this computer (v1.3, 26c): the agent's service and key, wmanager's tasks, the VPN tunnels it made, what is in C:\ProgramData\wmanager.
+# A single job, signed in wmanager-sign, as SYSTEM, before the company is removed from the server. It registers the task \wmanager-uninstall, which runs `wmanager-agent uninstall -yes` two minutes later (the job's own process would stop with the service) and then deletes itself; a computer off by then runs it once it starts. What stays: the separate administrator account, provisioning's changes (their undo journal goes with the rest), the empty folder C:\ProgramData\wmanager (the administrators', so nobody else makes it again). The run ends with "uninstall started"; the computer then never asks the server again. Needs an agent that takes -yes (v1.3).
 # wmanager-job-life: 24h
 $ErrorActionPreference = 'Stop'
 
@@ -11,7 +11,7 @@ function Get-UninstallCommand {
     foreach ($p in @($Exe, $Schtasks)) {
         if ($p -notmatch '^[A-Za-z]:\\' -or $p -match '["&|<>^%!\r\n]') { throw "not a path to put on a command line: $p" }
     }
-    if ($Task -notmatch '^[A-Za-z0-9-]+$') { throw "not a task's name to put on a command line: $Task" }
+    if ($Task -notmatch '^[A-Za-z0-9-]+\z') { throw "not a task's name to put on a command line: $Task" }
     '/d /s /c ""{0}" uninstall -yes -lang en & "{1}" /Delete /TN "\{2}" /F"' -f $Exe, $Schtasks, $Task
 }
 
@@ -43,7 +43,11 @@ try {
     $a.Arguments = Get-UninstallCommand -Exe $exe -Schtasks (Join-Path $env:SystemRoot 'System32\schtasks.exe') -Task $task
     $t = $def.Triggers.Create(1) # once, in two minutes (the computer's time; when it was off, as it starts)
     $t.StartBoundary = (Get-Date).AddMinutes(2).ToString('s') # culture's separators aside
-    $null = $svc.GetFolder('\').RegisterTaskDefinition($task, $def, 6, 'SYSTEM', $null, 5) # made or replaced
+    # One there already (an earlier run's, or one somebody else made under the name: any user may make a task at the
+    # root) deleted, and ours made new with its own security (SYSTEM and the administrators only)
+    $top = $svc.GetFolder('\')
+    if (@($top.GetTasks(1) | Where-Object { $_.Name -eq $task }).Count) { $top.DeleteTask($task, 0) }
+    $null = $top.RegisterTaskDefinition($task, $def, 2, 'SYSTEM', $null, 5, 'D:P(A;;FA;;;SY)(A;;FA;;;BA)')
 } catch {
     Write-Output "Not done: $($_.Exception.Message)"
     exit 1

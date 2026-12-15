@@ -868,7 +868,7 @@ computer's view of it as JSON (`agent.Copy`): the statement's hash and position,
 the state lists it, its groups in order, the files it has (by path under `managed\files`, with their SHA-256), the
 wmanager version it takes and the settings. The payload acts on that view only, not on `state.json` read again, and
 checks each file's hash as it reads it. It exits with 1, the reason on stderr, when anything doesn't check.
-`uninstall` removes the copy with the agent's folder, and the rest of `C:\ProgramData\wmanager` with it.
+`uninstall` removes the copy with the agent's folder, and the rest of what is in `C:\ProgramData\wmanager` with it.
 
 The secrets' values the agent fetched for the state applied are kept in its folder (`secrets.bin`), sealed with
 DPAPI for SYSTEM, written once the copy is in place: that stops plain reading of the file, not a local
@@ -887,7 +887,7 @@ the service:
 wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 wmanager-agent status        what the computer is enrolled as, and the service's state
 wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
-wmanager-agent uninstall     remove wmanager: the service, the computer's key, wmanager's tasks and C:\ProgramData\wmanager
+wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and VPN tunnels, what is in C:\ProgramData\wmanager
 ```
 
 Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives
@@ -897,12 +897,24 @@ line. Run by a double click, it waits for Enter at the end so that its last word
 
 `uninstall` asks first, as the word to type, and `-yes` leaves that out. The library's single job `uninstall` runs
 it so from a task, as a company leaves the server (v1.3, 26c), and the run doesn't wait for Enter. It lifts an
-isolation, then removes:
-- the service and the program (put aside until the next restart while it runs);
+isolation, then removes, in this order:
+- the payload's tasks (`\wmanager\` in the Task Scheduler, the folder with them), each stopped first while it runs,
+  so none starts while the rest goes;
+- the VPN tunnels the payload made (WireGuard's tunnel services and OpenVPN's configurations, those its network
+  profiles' records name, and any WireGuard tunnel service still running a file of wmanager's folder): their files and
+  the computer's WireGuard keys are in that folder;
+- the service and the program (put aside until the next restart while it runs, the program's folder after it);
 - the computer's key;
 - the agent's folder and the verified copy;
-- the payload's tasks (`\wmanager\` in the Task Scheduler, the folder with them);
-- `C:\ProgramData\wmanager` whole: the scripts, their logs, the inventory and the undo journal.
+- once a run of the payload under way has ended (up to 2 minutes), what is in `C:\ProgramData\wmanager`: the
+  scripts, their logs, the inventory and the undo journal.
+
+The folder `C:\ProgramData\wmanager` itself stays, empty, its security as wmanager makes it (the administrators',
+written by SYSTEM and them only): any user may make a folder in `ProgramData`, and one made again by somebody else
+could hold files something left behind still runs (decided 2026-12-15). An enrollment after it takes the folder as it
+is. Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1. One that
+fails before anything is removed (the isolation not lifted) leaves the agent running: the computer still asks the
+server, which the panel shows.
 
 What stays is what `Restore-Backup.ps1` leaves too: the separate administrator account and provisioning's changes.
 Run `Restore-Backup.ps1` first to undo those, as the question says. The computer then never asks the server again;

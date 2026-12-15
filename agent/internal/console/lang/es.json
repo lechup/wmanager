@@ -51,7 +51,7 @@
  "status.position": "%d, bajo la lista de administradores %d",
  "status.service": "El servicio %s: %s.",
  "uninstall.cancelled": "No se ha quitado nada.",
- "uninstall.confirm": "¿Quitar wmanager de este equipo: el servicio y la clave del agente, las tareas de wmanager y C:\\ProgramData\\wmanager (los scripts, sus registros y el diario para deshacer el aprovisionamiento; para deshacer los cambios del aprovisionamiento, ejecute antes Restore-Backup.ps1)? La cuenta de administrador se queda. El equipo tendrá que inscribirse de nuevo. Escriba %s para quitarlo:",
+ "uninstall.confirm": "¿Quitar wmanager de este equipo: el servicio y la clave del agente, las tareas de wmanager, los túneles VPN que creó y el contenido de C:\\ProgramData\\wmanager (los scripts, las claves VPN, sus registros y el diario para deshacer el aprovisionamiento; para deshacer los cambios del aprovisionamiento, ejecute antes Restore-Backup.ps1)? La cuenta de administrador se queda. El equipo tendrá que inscribirse de nuevo. Escriba %s para quitarlo:",
  "uninstall.done": "Quitado. Quite también el equipo en la página de la empresa.",
  "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server dirección] [-lang código] [-yes]",
  "word.y": "s",

@@ -3,6 +3,7 @@ package winagent
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -12,11 +13,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/lechup/wmanager/agent/internal/agent"
+	"github.com/lechup/wmanager/internal/show"
 )
 
 // The agent's own update on Windows (stage 6c, docs/agent.md "Updates"). The new program is put in place of the
@@ -153,28 +156,42 @@ func schtasks() string {
 	return filepath.Join(sys, "schtasks.exe")
 }
 
-// tasksScript removes the payload's tasks (\wmanager\, lib\Task.ps1) and their folder, through the Task Scheduler's
-// COM: schtasks can't remove a folder, and the ScheduledTasks module may take a minute or more to load as SYSTEM
-// (v1.3, 26c). A folder that isn't there: nothing to do.
-const tasksScript = `$ErrorActionPreference = 'Stop'
-$s = New-Object -ComObject Schedule.Service
-$s.Connect()
-try { $f = $s.GetFolder('\wmanager') } catch { if ($_.Exception.HResult -in -2147024894, -2147024893) { return }; throw }
-foreach ($t in @($f.GetTasks(1))) { $f.DeleteTask($t.Name, 0) }
-$s.GetFolder('\').DeleteFolder('wmanager', 0)`
+// RemoveTasks removes the payload's scheduled tasks (\wmanager\, lib\Task.ps1), each stopped first while it runs,
+// and their folder (none: nothing to do); RemoveTunnels the VPN tunnels the payload made (lib\Profiles.ps1), whose
+// files are in wmanager's folder root (v1.3, 26c: before it is emptied). Through the built-in remove.ps1.
+func RemoveTasks() error { return runRemove("tasks", "", "removing wmanager's tasks") }
 
-// RemoveTasks removes the payload's scheduled tasks and their folder \wmanager\ (none: nothing to do).
-func RemoveTasks() error {
+func RemoveTunnels(root string) error {
+	return runRemove("tunnels", root, "removing wmanager's VPN tunnels")
+}
+
+func runRemove(part, root, what string) error {
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
 		return fmt.Errorf("the system folder: %w", err)
 	}
+	u := utf16.Encode([]rune(removeCommand(part, root)))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
+	}
 	ps := filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe")
-	out, err := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", tasksScript).CombinedOutput()
+	out, err := exec.Command(ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-EncodedCommand", base64.StdEncoding.EncodeToString(b)).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("removing wmanager's tasks: %w: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("%s: %w: %s", what, err, show.Clip(strings.TrimSpace(string(out)), 600))
 	}
 	return nil
+}
+
+// WaitPayload waits for a run of the payload to end (its lock free), up to the time given; whether it ended.
+func WaitPayload(d time.Duration) bool {
+	for end := time.Now().Add(d); PayloadRunning(); time.Sleep(2 * time.Second) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
 }
 
 func removeRollback() {

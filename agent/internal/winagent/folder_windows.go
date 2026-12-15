@@ -26,7 +26,7 @@ const rootSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 const writeRights = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA |
 	windows.FILE_WRITE_ATTRIBUTES | windows.GENERIC_WRITE | windows.GENERIC_ALL | 0x40 | 0x10000 | 0x40000 | 0x80000
 
-// Root is wmanager's folder: C:\ProgramData\wmanager, the payload's and the agent's (v1.3, 26c: uninstall removes it).
+// Root is wmanager's folder: C:\ProgramData\wmanager, the payload's and the agent's (v1.3, 26c: uninstall empties it).
 func Root() (string, error) {
 	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	if err != nil {
@@ -232,8 +232,11 @@ func OwnFiles(dir string) error {
 
 // Secure gives a folder the agent's security (SYSTEM and the administrators only), and everything in it the
 // security it inherits from there.
-func Secure(dir string) error {
-	sd, err := windows.SecurityDescriptorFromString(folderSDDL)
+func Secure(dir string) error { return secureAs(dir, folderSDDL) }
+
+// secureAs gives a folder the security given (owner and access list, nothing inherited from above).
+func secureAs(dir, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}
@@ -389,6 +392,32 @@ func onlyAdminsMay(p string) error {
 		return fmt.Errorf("%w: %v", ErrFolder, err)
 	}
 	return nil
+}
+
+// EmptyRoot empties wmanager's folder (C:\ProgramData\wmanager) and keeps it, its security as wmanager makes it
+// (owned by the administrators, written by SYSTEM and them only, read by the users: rootSDDL), set first so nobody
+// puts anything in it on the way: any user may make a folder in ProgramData, and one made again by somebody else
+// could hold files something left behind still runs (decided 2026-12-15). Not there: made so, empty. A link is
+// refused; a link in it is removed, not what it points to.
+func EmptyRoot(root string) error {
+	if _, err := mkdirSecured(root, rootSDDL); err != nil {
+		return err
+	}
+	if err := notLink(root); err != nil {
+		return err
+	}
+	if err := secureAs(root, rootSDDL); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		errs = append(errs, os.RemoveAll(filepath.Join(root, e.Name())))
+	}
+	return errors.Join(errs...)
 }
 
 // RemoveFolder removes the agent's folder and what is in it, unless it is a link (which would remove what it points

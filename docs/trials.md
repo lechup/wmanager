@@ -846,6 +846,22 @@ without a server:
   - the program, put aside until the restart.
 
   After a restart `C:\Program Files\wmanager` was gone too. The administrator account stayed.
+- **Again, after the review (2026-12-15):** decided then, the folder `C:\ProgramData\wmanager` stays, emptied, so
+  nobody else makes it again; the payload's tasks go first, each stopped while it runs; the VPN tunnels the payload
+  made go too; the task of the uninstall is made new. The setup was as before, and also:
+  - a payload task running at the time (a 30-minute wait, as SYSTEM);
+  - a task `\wmanager-uninstall` already there;
+  - the folder with the security Windows gives it in `ProgramData`, which lets users make folders in it.
+
+  The job ended "uninstall started" after 26 seconds. The task already there was replaced, its security SYSTEM's
+  and the administrators' only. The uninstall took a minute. After it:
+  - the task that ran was stopped, and the tasks and their folder were gone;
+  - the service and the key were gone;
+  - `C:\ProgramData\wmanager` was there, empty, its security wmanager's (`O:BA`, protected: SYSTEM and the
+    administrators full, the users read).
+
+  `uninstall -yes` run again on that computer (no tasks, no service) ended with exit code 0 after 29 seconds. The
+  VPN tunnels weren't tried there (no WireGuard on the machine); the Pester tests cover them.
 
 ## What the trials decide
 

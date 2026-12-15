@@ -51,7 +51,7 @@
  "status.position": "%d, sotto l'elenco degli amministratori %d",
  "status.service": "Il servizio %s: %s.",
  "uninstall.cancelled": "Non è stato rimosso nulla.",
- "uninstall.confirm": "Rimuovere wmanager da questo computer: il servizio e la chiave dell'agente, le attività di wmanager e C:\\ProgramData\\wmanager (gli script, i loro log e il registro per annullare il provisioning; per annullare le modifiche del provisioning, esegui prima Restore-Backup.ps1)? L'account amministratore resta. Il computer dovrà essere registrato di nuovo. Digita %s per rimuoverlo:",
+ "uninstall.confirm": "Rimuovere wmanager da questo computer: il servizio e la chiave dell'agente, le attività di wmanager, i tunnel VPN da esso creati e il contenuto di C:\\ProgramData\\wmanager (gli script, le chiavi VPN, i loro log e il registro per annullare il provisioning; per annullare le modifiche del provisioning, esegui prima Restore-Backup.ps1)? L'account amministratore resta. Il computer dovrà essere registrato di nuovo. Digita %s per rimuoverlo:",
  "uninstall.done": "Rimosso. Rimuovi il computer anche nella pagina dell'azienda.",
  "usage": "Uso: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server indirizzo] [-lang codice] [-yes]",
  "word.y": "s",
