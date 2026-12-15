@@ -860,8 +860,27 @@ without a server:
   - `C:\ProgramData\wmanager` was there, empty, its security wmanager's (`O:BA`, protected: SYSTEM and the
     administrators full, the users read).
 
-  `uninstall -yes` run again on that computer (no tasks, no service) ended with exit code 0 after 29 seconds. The
-  VPN tunnels weren't tried there (no WireGuard on the machine); the Pester tests cover them.
+  `uninstall -yes` run again on that computer (no tasks, no service) ended with exit code 0 after 29 seconds.
+- **Third, after the second review (2026-12-15):** decided then, every network profile the payload made goes (Wi-Fi
+  networks and Windows' VPN connections too), and the uninstall's end is written in Windows' Application log. Now
+  the agent holds wmanager's folder first and runs the payload's scripts only when they are the administrators'
+  only; the task's name is new each run. The folder was made as the payload makes it (`Initialize-WmRoot`), with:
+  - a Windows VPN connection for all users and its record;
+  - a Wi-Fi network's record (no network on the machine);
+  - the restart's flag in the registry.
+
+  The job ended "uninstall started" after 24 seconds, its task `\wmanager-uninstall-<id>` SYSTEM's and the
+  administrators' only. The uninstall took 32 seconds. After it:
+  - the VPN connection, the records and `HKLM\SOFTWARE\wmanager` were gone;
+  - the running task was stopped, the tasks, the service and the key gone;
+  - the folder was empty and wmanager's, nothing put aside.
+
+  The Application log had "wmanager-agent uninstall: wmanager was removed from this computer" (information, id 1),
+  shown with Windows' note that the source's description is missing, as the source goes after it (`Get-WinEvent`
+  doesn't find it by the source's name then; by the log it does). Run again by an administrator: exit code 0 after
+  24 seconds, a second such entry, the source gone. WireGuard and OpenVPN weren't tried there (neither is on the
+  machine): the Pester tests run their removal through the payload's own scripts with the programs mocked, and the
+  Go tests on the Windows runner a folder not wmanager's put aside.
 
 ## What the trials decide
 

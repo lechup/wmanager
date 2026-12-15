@@ -18,6 +18,7 @@ import (
 
 	"github.com/lechup/wmanager/agent/internal/agent"
 	"github.com/lechup/wmanager/internal/certtag"
+	"github.com/lechup/wmanager/internal/show"
 )
 
 // ServiceName is the agent's service.
@@ -211,6 +212,32 @@ func Uninstall() error {
 	}
 	os.Remove(dir) // when empty
 	return nil
+}
+
+// RecordUninstall writes the uninstall's end in Windows' Application log, under the service's source (v1.3, 26c,
+// decided 2026-12-15): run by a task, it has nobody else to tell. The source, gone with the service, is made again
+// for it and removed after (the entry stays, its text shown as its data); kept while the service is there. Notes are
+// added to the text.
+func RecordUninstall(failed error, notes ...string) {
+	if err := eventlog.InstallAsEventCreate(ServiceName, eventlog.Error|eventlog.Info); err != nil &&
+		!strings.Contains(err.Error(), "exists") {
+		return
+	}
+	note := ""
+	for _, n := range notes {
+		note += "; " + n
+	}
+	if el, err := eventlog.Open(ServiceName); err == nil {
+		if failed != nil {
+			el.Error(2, "wmanager-agent uninstall: not all of wmanager was removed: "+show.Clip(failed.Error(), 8000)+note)
+		} else {
+			el.Info(1, "wmanager-agent uninstall: wmanager was removed from this computer"+note)
+		}
+		el.Close()
+	}
+	if ServiceState() == "not installed" {
+		eventlog.Remove(ServiceName)
+	}
 }
 
 // ServiceState is the service's state: "running", "stopped", ..., or "not installed".

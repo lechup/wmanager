@@ -887,7 +887,7 @@ the service:
 wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 wmanager-agent status        what the computer is enrolled as, and the service's state
 wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
-wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and VPN tunnels, what is in C:\ProgramData\wmanager
+wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and networks, what is in C:\ProgramData\wmanager
 ```
 
 Without a command it enrolls a computer that isn't enrolled, and shows the status of one that is. `-server` gives
@@ -897,28 +897,38 @@ line. Run by a double click, it waits for Enter at the end so that its last word
 
 `uninstall` asks first, as the word to type, and `-yes` leaves that out. The library's single job `uninstall` runs
 it so from a task, as a company leaves the server (v1.3, 26c), and the run doesn't wait for Enter. It lifts an
-isolation, then removes, in this order:
+isolation, then holds wmanager's folder `C:\ProgramData\wmanager` (open, so nobody can rename it or put another in
+its place while the uninstall runs). Any user may make a folder in `ProgramData`, so one there that isn't wmanager's
+(a link, not owned by SYSTEM or the administrators, or one others may change) is put aside as
+`wmanager.untrusted-<time>`, as the payload does, and a new one made. The payload's scripts in it (`lib`) are run
+only when they are the administrators' only. Then it removes, in this order:
 - the payload's tasks (`\wmanager\` in the Task Scheduler, the folder with them), each stopped first while it runs,
   so none starts while the rest goes;
-- the VPN tunnels the payload made (WireGuard's tunnel services and OpenVPN's configurations, those its network
-  profiles' records name, and any WireGuard tunnel service still running a file of wmanager's folder): their files and
-  the computer's WireGuard keys are in that folder;
+- the network profiles the payload made (decided 2026-12-15: all of them), those its records name, each through the
+  payload's own removal: the Wi-Fi networks, Windows' VPN connections, WireGuard's tunnel services and OpenVPN's
+  configurations. Then any WireGuard tunnel service still running a file of wmanager's folder, and the payload's
+  registry key `HKLM\SOFTWARE\wmanager` (a record of a profile that couldn't be removed is kept, and a later
+  enrollment removes it);
 - the service and the program (put aside until the next restart while it runs, the program's folder after it);
 - the computer's key;
 - the agent's folder and the verified copy;
 - once a run of the payload under way has ended (up to 2 minutes), what is in `C:\ProgramData\wmanager`: the
-  scripts, their logs, the inventory and the undo journal.
+  scripts, their logs, the inventory, the undo journal and the computer's WireGuard keys.
 
-The folder `C:\ProgramData\wmanager` itself stays, empty, its security as wmanager makes it (the administrators',
-written by SYSTEM and them only): any user may make a folder in `ProgramData`, and one made again by somebody else
-could hold files something left behind still runs (decided 2026-12-15). An enrollment after it takes the folder as it
-is. Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1. One that
-fails before anything is removed (the isolation not lifted) leaves the agent running: the computer still asks the
-server, which the panel shows.
+The tasks and the profiles each have a time limit (5 and 10 minutes), so one that hangs doesn't hold the rest. The
+folder `C:\ProgramData\wmanager` itself stays, empty, its security as wmanager makes it (the administrators', written
+by SYSTEM and them only): one removed could be made again by somebody else, with files in it something left behind
+still runs (decided 2026-12-15). An enrollment after it takes the folder as it is.
+
+Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1. Its end goes to
+Windows' Application log under the source `wmanager` (decided 2026-12-15), as a run by a task has nobody else to
+tell: "wmanager was removed from this computer", or what wasn't. The source is removed after it, so the viewer shows
+the text as the entry's data. One that fails before anything is removed (the isolation not lifted) leaves the agent
+running: the computer still asks the server, which the panel shows.
 
 What stays is what `Restore-Backup.ps1` leaves too: the separate administrator account and provisioning's changes.
-Run `Restore-Backup.ps1` first to undo those, as the question says. The computer then never asks the server again;
-enrolled again, it is a new one.
+Run `Restore-Backup.ps1` first to undo those, as the question says. A folder put aside (`wmanager.untrusted-*`) stays
+too: it may hold a backup. The computer then never asks the server again; enrolled again, it is a new one.
 
 - **The conversation** (`agent/internal/enroll`): the server's address, the token, then the company the server says
   it is for, the fingerprint (checked against the company's admin chain; asked again up to three times), the

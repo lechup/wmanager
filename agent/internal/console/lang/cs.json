@@ -51,7 +51,7 @@
  "status.position": "%d, pod seznamem správců %d",
  "status.service": "Služba %s: %s.",
  "uninstall.cancelled": "Nic nebylo odebráno.",
- "uninstall.confirm": "Odebrat wmanager z tohoto počítače: službu a klíč agenta, úlohy wmanager, jím vytvořené tunely VPN a obsah C:\\ProgramData\\wmanager (skripty, klíče VPN, jejich protokoly a deník pro vrácení zřizování; chcete-li vrátit změny zřizování, nejprve spusťte Restore-Backup.ps1)? Účet správce zůstane. Počítač bude nutné znovu zaregistrovat. Zadejte %s pro odebrání:",
+ "uninstall.confirm": "Odebrat wmanager z tohoto počítače: službu a klíč agenta, úlohy wmanager, jím vytvořené sítě Wi-Fi a připojení VPN a obsah C:\\ProgramData\\wmanager (skripty, klíče VPN, jejich protokoly a deník pro vrácení zřizování; chcete-li vrátit změny zřizování, nejprve spusťte Restore-Backup.ps1)? Účet správce zůstane. Počítač bude nutné znovu zaregistrovat. Zadejte %s pro odebrání:",
  "uninstall.done": "Odebráno. Odeberte počítač i na stránce firmy.",
  "usage": "Použití: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adresa] [-lang kód] [-yes]",
  "word.y": "a",

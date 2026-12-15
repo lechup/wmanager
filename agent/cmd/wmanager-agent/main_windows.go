@@ -6,7 +6,7 @@
 //	                             its Provision.ps1 in this console (enroll runs it at its end)
 //	wmanager-agent isolation off lift the computer's isolation (as an administrator): the firewall as it was
 //	wmanager-agent isolation status  whether the computer is isolated
-//	wmanager-agent uninstall     remove wmanager: the service, the key, the payload's tasks and VPN tunnels, what is in
+//	wmanager-agent uninstall     remove wmanager: the service, the key, the payload's tasks and networks, what is in
 //	                             C:\ProgramData\wmanager (the isolation lifted first; -yes: nothing asked)
 //
 // Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
@@ -352,30 +352,54 @@ func uninstall(c *console.Console, dir string, yes bool) int {
 	}
 	// An isolated computer is let out first (its record lost too): no agent would be left to lift it
 	if code := liftIsolation(c, true); code != 0 {
+		winagent.RecordUninstall(errors.New("the isolation wasn't lifted: nothing was removed"))
 		return code
 	}
-	// The payload's tasks first (those running stopped), so none starts while the rest goes; the VPN tunnels it made,
-	// whose files are in wmanager's folder; the agent; then what is in C:\ProgramData\wmanager (the scripts, the
+	// wmanager's folder held first, so the one checked is the one whose scripts run and which is emptied (one there
+	// that isn't wmanager's put aside). Then the payload's tasks (those running stopped), so none starts while the
+	// rest goes; the network profiles it made; the agent; then what is in C:\ProgramData\wmanager (the scripts, the
 	// verified copy, the logs, the undo journal), once a run of the payload under way has ended. The folder itself
-	// stays, the administrators' (decided 2026-12-15), as do the administrator account and provisioning's changes
-	// (v1.3, 26c)
+	// stays, the administrators' (decided 2026-12-15), as do the administrator account and provisioning's changes.
+	// Each step is tried; the end goes to Windows' Application log (v1.3, 26c)
 	root, err := winagent.Root()
 	if err != nil {
 		c.Say("err.generic", err.Error())
+		winagent.RecordUninstall(err)
 		return 1
 	}
-	errs := []error{winagent.RemoveTasks(), winagent.RemoveTunnels(root)}
+	var errs []error
+	var notes []string
+	lib := ""
+	claimed, err := winagent.ClaimRoot(root)
+	errs = append(errs, err)
+	if claimed != nil {
+		defer claimed.Close()
+		if claimed.Aside != "" {
+			notes = append(notes, "a folder there that wasn't wmanager's was put aside: "+claimed.Aside)
+		}
+		lib, err = claimed.Lib()
+		errs = append(errs, err)
+	}
+	errs = append(errs, winagent.RemoveTasks(), winagent.RemoveProfiles(root, lib))
 	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
 	if managed, err := winagent.ManagedFolder(); err != nil {
 		errs = append(errs, err)
-	} else { // the verified copy, and one half made or set aside
-		errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"), winagent.RemoveFolder(managed+".old"))
+	} else { // the verified copy, one half made, those set aside
+		errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"))
+		aside, _ := filepath.Glob(managed + ".old-*")
+		for _, a := range aside {
+			errs = append(errs, winagent.RemoveFolder(a))
+		}
 	}
 	if !winagent.WaitPayload(2 * time.Minute) {
 		errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
 	}
-	errs = append(errs, winagent.EmptyRoot(root))
-	if err := errors.Join(errs...); err != nil {
+	if claimed != nil {
+		errs = append(errs, claimed.Empty())
+	}
+	err = errors.Join(errs...)
+	winagent.RecordUninstall(err, notes...)
+	if err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
 	}

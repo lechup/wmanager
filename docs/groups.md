@@ -253,13 +253,13 @@ after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), an
 before wmanager made theirs, one disabled with its profile copied to the company's share when they leave, and one
 removed after, and `reset`, Windows' reset for a computer that goes to someone new: jobs with values ([Single jobs](architecture.md#single-jobs),
 [Employees' accounts](employees.md)). `uninstall` (v1.3, 26c) removes wmanager from a computer as its company leaves
-the server. It registers the task `\wmanager-uninstall`, which runs `wmanager-agent uninstall -yes` two minutes later
+the server. It registers a task `\wmanager-uninstall-<id>`, which runs `wmanager-agent uninstall -yes` two minutes later
 and then deletes itself; the job's own process would stop with the service. A computer that is off by then runs it
 once it starts, and the run ends with "uninstall started" ([The program on Windows](agent.md#the-program-on-windows),
 [trial 42](trials.md#trial-42-uninstall-from-a-single-job-v13-26c-1)). The task goes through the Task Scheduler's COM:
-the ScheduledTasks module can take minutes to load as SYSTEM. A task of that name already there (an earlier run's, or
-one a user made: any user may make a task at the root) is deleted, and the job's made new, SYSTEM's and the
-administrators' only.
+the ScheduledTasks module can take minutes to load as SYSTEM. The task's name is new each run, so one a user made
+first (any user may make a task at the root) can't stand in its way, and the task is SYSTEM's and the
+administrators' only. The uninstall's end is written in Windows' Application log.
 
 - **Alerts:** a check job that finds a problem ends with exit code 1, which wmanager logs as an error with
   `job="jobs"`, so one Grafana alert covers every check (`WmanagerJobErrors`,

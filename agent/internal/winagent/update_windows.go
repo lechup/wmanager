@@ -157,27 +157,39 @@ func schtasks() string {
 }
 
 // RemoveTasks removes the payload's scheduled tasks (\wmanager\, lib\Task.ps1), each stopped first while it runs,
-// and their folder (none: nothing to do); RemoveTunnels the VPN tunnels the payload made (lib\Profiles.ps1), whose
-// files are in wmanager's folder root (v1.3, 26c: before it is emptied). Through the built-in remove.ps1.
-func RemoveTasks() error { return runRemove("tasks", "", "removing wmanager's tasks") }
-
-func RemoveTunnels(root string) error {
-	return runRemove("tunnels", root, "removing wmanager's VPN tunnels")
+// and their folder (none: nothing to do); RemoveProfiles the network profiles the payload made (lib\Profiles.ps1's
+// records, by the payload's scripts lib when the agent trusts them: "" none run), WireGuard's tunnel services running
+// a file of wmanager's folder root, and the payload's registry key (v1.3, 26c: before the folder is emptied). Through
+// the built-in remove.ps1, each with a time limit: one that hangs (a service that doesn't stop) doesn't hold the
+// rest of the uninstall past the task's.
+func RemoveTasks() error {
+	return runRemove(removeCommand("tasks", "", ""), 5*time.Minute, "removing wmanager's tasks")
 }
 
-func runRemove(part, root, what string) error {
+func RemoveProfiles(root, lib string) error {
+	return runRemove(removeCommand("profiles", root, lib), 10*time.Minute, "removing wmanager's network profiles")
+}
+
+func runRemove(command string, limit time.Duration, what string) error {
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
 		return fmt.Errorf("the system folder: %w", err)
 	}
-	u := utf16.Encode([]rune(removeCommand(part, root)))
+	u := utf16.Encode([]rune(command))
 	b := make([]byte, 2*len(u))
 	for i, c := range u {
 		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
 	ps := filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe")
-	out, err := exec.Command(ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-		"-EncodedCommand", base64.StdEncoding.EncodeToString(b)).CombinedOutput()
+	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-EncodedCommand", base64.StdEncoding.EncodeToString(b))
+	cmd.WaitDelay = 10 * time.Second // its output's pipes too, held by a program it started
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s: not ended within %v: %s", what, limit, show.Clip(strings.TrimSpace(string(out)), 600))
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w: %s", what, err, show.Clip(strings.TrimSpace(string(out)), 600))
 	}

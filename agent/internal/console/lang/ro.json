@@ -51,7 +51,7 @@
  "status.position": "%d, sub lista de administratori %d",
  "status.service": "Serviciul %s: %s.",
  "uninstall.cancelled": "Nu s-a eliminat nimic.",
- "uninstall.confirm": "Eliminați wmanager de pe acest calculator: serviciul și cheia agentului, sarcinile wmanager, tunelurile VPN create de acesta și conținutul C:\\ProgramData\\wmanager (scripturile, cheile VPN, jurnalele lor și jurnalul de anulare a provizionării; pentru a anula modificările provizionării, rulați mai întâi Restore-Backup.ps1)? Contul de administrator rămâne. Calculatorul va trebui înscris din nou. Tastați %s pentru a-l elimina:",
+ "uninstall.confirm": "Eliminați wmanager de pe acest calculator: serviciul și cheia agentului, sarcinile wmanager, rețelele Wi-Fi și conexiunile VPN create de acesta și conținutul C:\\ProgramData\\wmanager (scripturile, cheile VPN, jurnalele lor și jurnalul de anulare a provizionării; pentru a anula modificările provizionării, rulați mai întâi Restore-Backup.ps1)? Contul de administrator rămâne. Calculatorul va trebui înscris din nou. Tastați %s pentru a-l elimina:",
  "uninstall.done": "Eliminat. Eliminați calculatorul și pe pagina firmei.",
  "usage": "Utilizare: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | uninstall] [-server adresă] [-lang cod] [-yes]",
  "word.y": "d",

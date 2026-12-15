@@ -1,6 +1,6 @@
 ﻿# Tests for the library's uninstall single job (library\once\uninstall.ps1, v1.3, 26c): the command line its task
 # runs (its function read from the script, the rest of it registers the task); and the agent's removal of the
-# payload's tasks and VPN tunnels (agent\internal\winagent\remove.ps1, built into the agent).
+# payload's tasks and network profiles (agent\internal\winagent\remove.ps1, built into the agent).
 # To run (Pester 5): Invoke-Pester .\tests\Uninstall.Tests.ps1
 
 BeforeAll {
@@ -59,10 +59,10 @@ Describe 'Get-UninstallCommand' {
 }
 
 Describe 'The script' {
-    It 'registers its task through COM (the module is slow as SYSTEM) as SYSTEM, at the root, new and only SYSTEM''s and the administrators'', two minutes on, run when the computer is next on, and says it started' {
+    It 'registers its task through COM (the module is slow as SYSTEM) as SYSTEM, at the root, under a name of its own, new and only SYSTEM''s and the administrators'', two minutes on, run when the computer is next on, and says it started' {
         $script:text | Should -Match "New-Object -ComObject Schedule.Service"
-        $script:text | Should -Match "if \(@\(\`$top\.GetTasks\(1\) \| Where-Object \{ \`$_\.Name -eq \`$task \}\)\.Count\) \{ \`$top\.DeleteTask\(\`$task, 0\) \}"
-        $script:text | Should -Match "\`$top\.RegisterTaskDefinition\(\`$task, \`$def, 2, 'SYSTEM', \`$null, 5, 'D:P\(A;;FA;;;SY\)\(A;;FA;;;BA\)'\)"
+        $script:text | Should -Match "\`$task = 'wmanager-uninstall-' \+ \[guid\]::NewGuid\(\)\.ToString\('N'\)\.Substring\(0, 12\)"
+        $script:text | Should -Match "GetFolder\('\\'\)\.RegisterTaskDefinition\(\`$task, \`$def, 2, 'SYSTEM', \`$null, 5, 'D:P\(A;;FA;;;SY\)\(A;;FA;;;BA\)'\)"
         $script:text | Should -Match 'Principal\.LogonType = 5'
         $script:text | Should -Match "StartBoundary = \(Get-Date\)\.AddMinutes\(2\)\.ToString\('s'\)"
         $script:text | Should -Match 'StartWhenAvailable = \$true'
@@ -88,14 +88,15 @@ Describe 'Remove-WmPayloadTasks' {
     }
 }
 
-Describe 'Remove-WmPayloadTunnels' {
+Describe 'Remove-WmPayloadProfiles' {
     BeforeEach {
         $script:wm = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path (Join-Path $script:wm 'lib') | Out-Null
+        $script:lib = Join-Path $script:wm 'lib'
+        New-Item -ItemType Directory -Force -Path $script:lib | Out-Null
         $global:WmTestLog = New-Object 'System.Collections.Generic.List[string]'
         $global:WmTestProfiles = @()
         # The profiles' records and their removal, as lib\Profiles.ps1 has them, each call noted
-        Set-Content -LiteralPath (Join-Path $script:wm 'lib\Profiles.ps1') -Value @'
+        Set-Content -LiteralPath (Join-Path $script:lib 'Profiles.ps1') -Value @'
 function Get-WmProfiles { $global:WmTestProfiles }
 function Remove-WmProfile { param($Kind, $Name) if ($Name -eq 'Broken') { throw 'in use' }; $global:WmTestLog.Add("remove $Kind $Name") }
 function Unregister-WmProfile { param($Kind, $Name, $Source) $global:WmTestLog.Add("unregister $Kind $Name $Source") }
@@ -103,32 +104,67 @@ function Unregister-WmProfile { param($Kind, $Name, $Source) $global:WmTestLog.A
         Mock Get-WmTunnelServices { @() }
         Mock Start-Process { $global:WmTestLog.Add("wireguard $($ArgumentList -join ' ')") }
         Mock Get-Service { $null }
+        Mock Clear-WmPayloadKey { $global:WmTestLog.Add('key') }
     }
     AfterEach { Remove-Variable -Name WmTestLog, WmTestProfiles, WmTestRoot -Scope Global -ErrorAction SilentlyContinue }
 
-    It 'removes the WireGuard and OpenVPN profiles recorded, not the rest, and then a tunnel service still running a file of wmanager''s folder' {
+    It 'removes every profile recorded (Wi-Fi, VPN, WireGuard, OpenVPN), then a tunnel service still running a file of wmanager''s folder, then clears the key' {
         $global:WmTestProfiles = @(
             [pscustomobject]@{ Kind = 'wireguard'; Name = 'Office'; Source = 'a.ps1' },
             [pscustomobject]@{ Kind = 'wifi'; Name = 'Net'; Source = 'b.ps1' },
+            [pscustomobject]@{ Kind = 'vpn'; Name = 'Branch'; Source = 'd.ps1' },
             [pscustomobject]@{ Kind = 'openvpn'; Name = 'Home'; Source = 'c.ps1' })
         $global:WmTestRoot = $script:wm
         Mock Get-WmTunnelServices {
             [pscustomobject]@{ Name = 'Left'; Image = "`"C:\Program Files\WireGuard\wireguard.exe`" /tunnelservice `"$global:WmTestRoot\state\wireguard\Left.conf`"" }
             [pscustomobject]@{ Name = 'Own'; Image = '"C:\Program Files\WireGuard\wireguard.exe" /tunnelservice "C:\Program Files\WireGuard\Data\Configurations\Own.conf.dpapi"' }
         }
-        { Remove-WmPayloadTunnels -Root $script:wm } | Should -Not -Throw
-        ($global:WmTestLog -join '|') | Should -BeExactly 'remove wireguard Office|unregister wireguard Office a.ps1|remove openvpn Home|unregister openvpn Home c.ps1|wireguard /uninstalltunnelservice Left'
+        { Remove-WmPayloadProfiles -Root $script:wm -Lib $script:lib } | Should -Not -Throw
+        ($global:WmTestLog -join '|') | Should -BeExactly ('remove wireguard Office|unregister wireguard Office a.ps1|remove wifi Net|unregister wifi Net b.ps1|' +
+            'remove vpn Branch|unregister vpn Branch d.ps1|remove openvpn Home|unregister openvpn Home c.ps1|wireguard /uninstalltunnelservice Left|key')
     }
-    It 'tries every one, and then says which stayed' {
+    It 'tries every one, and then says which stayed (its record kept)' {
         $global:WmTestProfiles = @(
             [pscustomobject]@{ Kind = 'wireguard'; Name = 'Broken'; Source = 'a.ps1' },
             [pscustomobject]@{ Kind = 'openvpn'; Name = 'Home'; Source = 'c.ps1' })
-        { Remove-WmPayloadTunnels -Root $script:wm } | Should -Throw '*wireguard Broken: in use*'
-        ($global:WmTestLog -join '|') | Should -BeExactly 'remove openvpn Home|unregister openvpn Home c.ps1'
+        { Remove-WmPayloadProfiles -Root $script:wm -Lib $script:lib } | Should -Throw '*wireguard Broken: in use*'
+        ($global:WmTestLog -join '|') | Should -BeExactly 'remove openvpn Home|unregister openvpn Home c.ps1|key'
     }
-    It 'does nothing without the payload''s scripts nor tunnels' {
-        Remove-Item -LiteralPath (Join-Path $script:wm 'lib\Profiles.ps1')
-        { Remove-WmPayloadTunnels -Root $script:wm } | Should -Not -Throw
-        $global:WmTestLog.Count | Should -Be 0
+    It 'runs none of the payload''s scripts when the agent didn''t trust them (no -Lib): only the tunnel services and the key' {
+        $global:WmTestProfiles = @([pscustomobject]@{ Kind = 'wifi'; Name = 'Net'; Source = 'b.ps1' })
+        { Remove-WmPayloadProfiles -Root $script:wm -Lib '' } | Should -Not -Throw
+        ($global:WmTestLog -join '|') | Should -BeExactly 'key'
+    }
+    It 'goes on to the tunnel services and the key when the records can''t be read' {
+        Set-Content -LiteralPath (Join-Path $script:lib 'Profiles.ps1') -Value 'function Get-WmProfiles { throw ''no registry'' }'
+        $global:WmTestRoot = $script:wm
+        Mock Get-WmTunnelServices { [pscustomobject]@{ Name = 'Left'; Image = "$global:WmTestRoot\state\wireguard\Left.conf" } }
+        { Remove-WmPayloadProfiles -Root $script:wm -Lib $script:lib } | Should -Throw '*the profiles'' records: no registry*'
+        ($global:WmTestLog -join '|') | Should -BeExactly 'wireguard /uninstalltunnelservice Left|key'
+    }
+}
+
+Describe 'Remove-WmPayloadProfiles with the payload''s own scripts' {
+    BeforeAll {
+        $script:lib = Join-Path $TestDrive 'lib'
+        New-Item -ItemType Directory -Force -Path $script:lib | Out-Null
+        foreach ($f in @('Profiles.ps1', 'WireGuard.ps1', 'OpenVpn.ps1')) { Copy-Item -LiteralPath (Join-Path $root "lib\$f") -Destination $script:lib }
+    }
+    It 'loads them from where they are and removes each kind through them' {
+        $global:WmTestLog = New-Object 'System.Collections.Generic.List[string]'
+        $global:WmTestName = 'wmtest-' + [guid]::NewGuid().ToString('N').Substring(0, 8) # no computer has one so named
+        Mock Get-WmProfiles {
+            [pscustomobject]@{ Kind = 'wireguard'; Name = $global:WmTestName; Source = 'a.ps1' }
+            [pscustomobject]@{ Kind = 'openvpn'; Name = $global:WmTestName; Source = 'c.ps1' }
+        }
+        Mock Unregister-WmProfile { $global:WmTestLog.Add("unregister $Kind $Source") }
+        Mock Get-WmWireGuardService { [pscustomobject]@{ There = $true; Ours = $true } }
+        Mock Start-Process { $global:WmTestLog.Add("wireguard $($ArgumentList[0])") }
+        Mock Get-Service { $null }
+        Mock Get-WmTunnelServices { @() }
+        Mock Clear-WmPayloadKey { }
+        { Remove-WmPayloadProfiles -Root (Join-Path $TestDrive 'wm') -Lib $script:lib } | Should -Not -Throw
+        ($global:WmTestLog -join '|') | Should -BeExactly 'wireguard /uninstalltunnelservice|unregister wireguard a.ps1|unregister openvpn c.ps1'
+        Remove-Variable -Name WmTestLog, WmTestName -Scope Global
     }
 }
