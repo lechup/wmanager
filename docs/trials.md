@@ -863,8 +863,8 @@ without a server:
   `uninstall -yes` run again on that computer (no tasks, no service) ended with exit code 0 after 29 seconds.
 - **Third, after the second review (2026-12-15):** decided then, every network profile the payload made goes (Wi-Fi
   networks and Windows' VPN connections too), and the uninstall's end is written in Windows' Application log. Now
-  the agent checks wmanager's folder first and runs the payload's scripts only when they are the administrators'
-  only; the task's name is new each run. The folder was made as the payload makes it (`Initialize-WmRoot`), with:
+  the agent checks wmanager's folder first (this run: held open; the hold was dropped after the next review) and
+  runs the payload's scripts only when they are the administrators' only; the task's name is new each run. The folder was made as the payload makes it (`Initialize-WmRoot`), with:
   - a Windows VPN connection for all users and its record;
   - a Wi-Fi network's record (no network on the machine);
   - the restart's flag in the registry.
@@ -881,6 +881,11 @@ without a server:
   24 seconds, a second such entry, the source gone. WireGuard and OpenVPN weren't tried there (neither is on the
   machine): the Pester tests run their removal through the payload's own scripts with the programs mocked, and the
   Go tests on the Windows runner a folder not wmanager's put aside.
+- **The last build (2026-12-15):** the folder checked on one handle of the thing at the path, not held. The same
+  setup: the job, the uninstall, everything gone as in the third run, the log's entry written. Then, by an
+  administrator, over a folder the users were let change, with a script planted in its `lib`: the folder was put
+  aside as `wmanager.untrusted-<time>-<random>`, the script not run, a new folder made; exit code 0, the entry
+  saying where the folder went.
 
 ## What the trials decide
 

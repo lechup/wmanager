@@ -12,9 +12,10 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The uninstall's end (v1.3, 26c): wmanager's folder taken as it is, also while somebody holds it open; its scripts
-// trusted when they are the administrators' only; emptied and kept, its security wmanager's (the administrators',
-// protected); a junction in it removed, not what it points to.
+// The uninstall's end (v1.3, 26c): wmanager's folder taken as it is, its check not kept out by somebody holding it
+// open (emptying it is, while they do: docs/agent.md); its scripts trusted when they are the administrators' only;
+// emptied and kept, its security wmanager's (the administrators', protected); a junction in it removed, not what it
+// points to.
 func TestClaimRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "wmanager")
 	if err := ensureUnder(filepath.Dir(root), filepath.Join(root, "state", "agent")); err != nil {
@@ -33,7 +34,7 @@ func TestClaimRoot(t *testing.T) {
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(root, "elsewhere"), other).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v %s", err, out)
 	}
-	// Held open by somebody else, sharing nothing: no hindrance to taking it
+	// Held open by somebody else, sharing nothing: no hindrance to checking it
 	name, _ := windows.UTF16PtrFromString(root)
 	h, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {

@@ -897,11 +897,13 @@ line. Run by a double click, it waits for Enter at the end so that its last word
 
 `uninstall` asks first, as the word to type, and `-yes` leaves that out. The library's single job `uninstall` runs
 it so from a task, as a company leaves the server (v1.3, 26c), and the run doesn't wait for Enter. It lifts an
-isolation, then checks wmanager's folder `C:\ProgramData\wmanager`. Any user may make a folder in `ProgramData`, so
-one there that isn't wmanager's (a link, not owned by SYSTEM or the administrators, or one others may change) is put
-aside as `wmanager.untrusted-<time>-<random>`, as the payload does, and a new one made. One that is wmanager's can't
-be renamed nor replaced by anybody else, who may delete neither it nor anything in `ProgramData`. The payload's
-scripts in it (`lib`) are run only when they are the administrators' only. Then it removes, in this order:
+isolation, then checks wmanager's folder `C:\ProgramData\wmanager`, all of it on the thing at the path itself (a
+link not followed). Any user may make a folder in `ProgramData`, so one there that isn't wmanager's (a link, not owned
+by SYSTEM or the administrators, or one others may change) is put aside as `wmanager.untrusted-<time>-<random>`, as
+the payload puts aside one it doesn't trust, and a new one made. One that is wmanager's can't be renamed nor replaced
+by anybody else after: under `ProgramData`'s own security they have no right to delete it, nor to delete in
+`ProgramData` what isn't theirs. The payload's scripts in it (`lib`) are run only when they are the administrators'
+only. Then it removes, in this order:
 - the payload's tasks (`\wmanager\` in the Task Scheduler, the folder with them), each stopped first while it runs,
   so none starts while the rest goes;
 - the network profiles the payload made (decided 2026-12-15: all of them), those its records name, each through the
@@ -918,7 +920,10 @@ scripts in it (`lib`) are run only when they are the administrators' only. Then 
 The tasks and the profiles each have a time limit (10 and 15 minutes), so one that hangs doesn't hold the rest. The
 folder `C:\ProgramData\wmanager` itself stays, empty, its security as wmanager makes it (the administrators', written
 by SYSTEM and them only): one removed could be made again by somebody else, with files in it something left behind
-still runs (decided 2026-12-15). An enrollment after it takes the folder as it is.
+still runs (decided 2026-12-15). An enrollment after it takes the folder as it is. A user who holds the folder, its
+scripts or a file in it open, sharing nothing, keeps that from being read or removed while they do (the users may
+read the payload's scripts): the uninstall then says so, and what stays is wmanager's, which nothing left runs and
+only the administrators may change.
 
 Each step is tried when one before it fails, and `uninstall` then says what failed, with exit code 1; what is under
 wmanager's folder only once the folder is checked. Its end goes to Windows' Application log under the source
