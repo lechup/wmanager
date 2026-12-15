@@ -2,6 +2,7 @@ package winagent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -52,7 +53,10 @@ func RestartNeeded() bool {
 	return err == nil && v == 1
 }
 
-// PayloadRunning says whether a run of the payload holds its lock now (the scheduled update, say).
+// PayloadRunning says whether a run of the payload holds its lock now (the scheduled update, say). The lock opened,
+// not made, with only the rights to wait for it and let it go: a run as SYSTEM makes it with SYSTEM's default
+// security, which gives the administrators no more (an administrator's uninstall asks too). One that can't be opened
+// for another reason counts as held.
 func PayloadRunning() bool {
 	runtime.LockOSThread() // a mutex is its thread's: taken and released on the same one
 	defer runtime.UnlockOSThread()
@@ -60,9 +64,12 @@ func PayloadRunning() bool {
 	if err != nil {
 		return false
 	}
-	h, err := windows.CreateMutex(nil, false, name)
-	if h == 0 {
-		return false
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE|windows.MUTEX_MODIFY_STATE, false, name)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		return false // no run made it
+	}
+	if err != nil {
+		return true
 	}
 	defer windows.CloseHandle(h)
 	switch ev, err := windows.WaitForSingleObject(h, 0); {

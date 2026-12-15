@@ -3,6 +3,7 @@ package winagent
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -12,11 +13,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/lechup/wmanager/agent/internal/agent"
+	"github.com/lechup/wmanager/internal/show"
 )
 
 // The agent's own update on Windows (stage 6c, docs/agent.md "Updates"). The new program is put in place of the
@@ -151,6 +154,56 @@ func schtasks() string {
 		sys = `C:\Windows\System32`
 	}
 	return filepath.Join(sys, "schtasks.exe")
+}
+
+// RemoveTasks removes the payload's scheduled tasks (\wmanager\, lib\Task.ps1), each stopped first while it runs,
+// and their folder (none: nothing to do); RemoveProfiles the network profiles the payload made (lib\Profiles.ps1's
+// records, by the payload's scripts lib when the agent trusts them: "" none run), WireGuard's tunnel services running
+// a file of wmanager's folder root, and the payload's registry key (v1.3, 26c: before the folder is emptied). Through
+// the built-in remove.ps1, each with a time limit: one that hangs (a service that doesn't stop) doesn't hold the
+// rest of the uninstall past the task's.
+func RemoveTasks() error {
+	return runRemove(removeCommand("tasks", "", ""), 10*time.Minute, "removing wmanager's tasks")
+}
+
+func RemoveProfiles(root, lib string) error {
+	return runRemove(removeCommand("profiles", root, lib), 15*time.Minute, "removing wmanager's network profiles")
+}
+
+func runRemove(command string, limit time.Duration, what string) error {
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return fmt.Errorf("the system folder: %w", err)
+	}
+	u := utf16.Encode([]rune(command))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		b[2*i], b[2*i+1] = byte(c), byte(c>>8)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	ps := filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe")
+	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-EncodedCommand", base64.StdEncoding.EncodeToString(b))
+	cmd.WaitDelay = 10 * time.Second // its output's pipes too, held by a program it started
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s: not ended within %v: %s", what, limit, show.Clip(strings.TrimSpace(string(out)), 600))
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w: %s", what, err, show.Clip(strings.TrimSpace(string(out)), 600))
+	}
+	return nil
+}
+
+// WaitPayload waits for a run of the payload to end (its lock free), up to the time given; whether it ended.
+func WaitPayload(d time.Duration) bool {
+	for end := time.Now().Add(d); PayloadRunning(); time.Sleep(2 * time.Second) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
 }
 
 func removeRollback() {

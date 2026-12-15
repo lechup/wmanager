@@ -6,7 +6,8 @@
 //	                             its Provision.ps1 in this console (enroll runs it at its end)
 //	wmanager-agent isolation off lift the computer's isolation (as an administrator): the firewall as it was
 //	wmanager-agent isolation status  whether the computer is isolated
-//	wmanager-agent uninstall     remove the service, the computer's key and the agent's folder (the isolation lifted)
+//	wmanager-agent uninstall     remove wmanager: the service, the key, the payload's tasks and networks, what is in
+//	                             C:\ProgramData\wmanager (the isolation lifted first; -yes: nothing asked)
 //
 // Without a command it enrolls a computer that isn't enrolled yet, and shows the status of one that is. Windows
 // starts it as the service "wmanager", as SYSTEM. Nothing secret is taken on its command line: the token is typed.
@@ -48,6 +49,7 @@ func main() {
 	fs := flag.NewFlagSet("wmanager-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "the server's address (else asked)")
 	withSecrets := fs.Bool("secrets", false, "verify: the secrets' values too (the payload's, as SYSTEM)")
+	yes := fs.Bool("yes", false, "uninstall: without asking (the library's uninstall runs it so, from a task)")
 	lang := fs.String("lang", "", "the language: en, de, fr, es, it, pl, nl, pt, ro, cs (else WMANAGER_LANG, else Windows')")
 	fs.SetOutput(os.Stderr)
 	args := os.Args[1:]
@@ -68,14 +70,14 @@ func main() {
 		os.Exit(2)
 	}
 	c.Lang = console.Language(*lang)
-	code := run(c, cmd, *server, *withSecrets)
-	if cmd != "update-check" { // a task runs it, with a console nobody sees
+	code := run(c, cmd, *server, *withSecrets, *yes)
+	if cmd != "update-check" && !*yes { // a task runs it, with a console nobody sees
 		pauseIfOwnConsole(c)
 	}
 	os.Exit(code)
 }
 
-func run(c *console.Console, cmd, server string, withSecrets bool) int {
+func run(c *console.Console, cmd, server string, withSecrets, yes bool) int {
 	dir, err := winagent.Folder()
 	if err != nil {
 		c.Say("err.generic", err.Error())
@@ -93,7 +95,7 @@ func run(c *console.Console, cmd, server string, withSecrets bool) int {
 	case "status":
 		return status(c, dir)
 	case "uninstall":
-		return uninstall(c, dir)
+		return uninstall(c, dir, yes)
 	case "verify":
 		return verifyCmd(dir, withSecrets)
 	case "update-check": // the task an update made runs it, from the old program (docs/agent.md "Updates")
@@ -323,7 +325,11 @@ func status(c *console.Console, dir string) int {
 	} else if windows.GetCurrentProcessToken().IsElevated() {
 		c.Say("err.generic", show.Clip(err.Error(), 300))
 	}
-	c.Say("status.enrolled", show.Visible(id.Name), id.Computer[:8], fingerprint, show.Visible(id.Server))
+	short := id.Computer // an identity file not as enrollment writes it (a short id) says so, no panic
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	c.Say("status.enrolled", show.Visible(id.Name), show.Visible(short), fingerprint, show.Visible(id.Server))
 	c.Say("status.held", lists, held)
 	c.Say("status.service", winagent.ServiceName, winagent.ServiceState())
 	if iso, err := winagent.Isolated(); err == nil && iso != nil {
@@ -332,28 +338,70 @@ func status(c *console.Console, dir string) int {
 	return 0
 }
 
-func uninstall(c *console.Console, dir string) int {
+func uninstall(c *console.Console, dir string, yes bool) int {
 	if !elevated(c) {
 		return 1
 	}
-	word := c.T("word.yes")
-	a, err := c.Ask("uninstall.confirm", word)
-	if err != nil || !strings.EqualFold(console.Plain(a), console.Plain(word)) {
-		c.Say("uninstall.cancelled")
-		return 1
+	if !yes { // -yes: the library's uninstall, from a task nobody watches (v1.3, 26c)
+		word := c.T("word.yes")
+		a, err := c.Ask("uninstall.confirm", word)
+		if err != nil || !strings.EqualFold(console.Plain(a), console.Plain(word)) {
+			c.Say("uninstall.cancelled")
+			return 1
+		}
 	}
 	// An isolated computer is let out first (its record lost too): no agent would be left to lift it
 	if code := liftIsolation(c, true); code != 0 {
+		winagent.RecordUninstall(errors.New("the isolation wasn't lifted: nothing was removed"))
 		return code
 	}
-	var errs []error
-	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey(), winagent.RemoveFolder(dir))
-	if managed, err := winagent.ManagedFolder(); err != nil {
-		errs = append(errs, err)
-	} else { // the verified copy, and one half made or set aside
-		errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"), winagent.RemoveFolder(managed+".old"))
+	// wmanager's folder checked first, so its scripts run and it is emptied only when it is wmanager's (one there
+	// that isn't put aside). Then the payload's tasks (those running stopped), so none starts while the
+	// rest goes; the network profiles it made; the agent; then what is in C:\ProgramData\wmanager (the scripts, the
+	// verified copy, the logs, the undo journal), once a run of the payload under way has ended. The folder itself
+	// stays, the administrators' (decided 2026-12-15), as do the administrator account and provisioning's changes.
+	// Each step is tried; the end goes to Windows' Application log (v1.3, 26c)
+	root, err := winagent.Root()
+	if err != nil {
+		c.Say("err.generic", err.Error())
+		winagent.RecordUninstall(err)
+		return 1
 	}
-	if err := errors.Join(errs...); err != nil {
+	var errs []error
+	var notes []string
+	lib := ""
+	claimed, err := winagent.ClaimRoot(root)
+	errs = append(errs, err)
+	if claimed != nil {
+		if claimed.Aside != "" {
+			notes = append(notes, "a folder there that wasn't wmanager's was put aside: "+claimed.Aside)
+		}
+		lib, err = claimed.Lib()
+		errs = append(errs, err)
+	}
+	errs = append(errs, winagent.RemoveTasks(), winagent.RemoveProfiles(root, lib))
+	errs = append(errs, winagent.Uninstall(), winagent.DeleteKey())
+	// What is under wmanager's folder only once it is checked as wmanager's: none of it removed through a link
+	// somebody put in a folder that isn't
+	if claimed != nil {
+		errs = append(errs, winagent.RemoveFolder(dir))
+		if managed, err := winagent.ManagedFolder(); err != nil {
+			errs = append(errs, err)
+		} else { // the verified copy, one half made, those set aside
+			errs = append(errs, winagent.RemoveFolder(managed), winagent.RemoveFolder(managed+".new"))
+			aside, _ := filepath.Glob(managed + ".old-*")
+			for _, a := range aside {
+				errs = append(errs, winagent.RemoveFolder(a))
+			}
+		}
+		if !winagent.WaitPayload(2 * time.Minute) {
+			errs = append(errs, errors.New("a run of wmanager's scripts didn't end within 2 minutes"))
+		}
+		errs = append(errs, claimed.Empty())
+	}
+	err = errors.Join(errs...)
+	winagent.RecordUninstall(err, notes...)
+	if err != nil {
 		c.Say("err.generic", err.Error())
 		return 1
 	}

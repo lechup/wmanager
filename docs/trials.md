@@ -816,6 +816,77 @@ serial and UUID, the disk's serial, the network card's address: `tests/vm/vm.sh`
 - **After it:** Windows' setup asked for the country and the keyboard; nothing more was done there (Home goes on to a
   Microsoft account, trial 33).
 
+## Trial 42: uninstall from a single job (v1.3, 26c-1)
+
+On the first test machine (Windows 11 Pro, Polish), 2026-12-14. The machine was set up as an enrolled computer is,
+without a server:
+- the service `wmanager` and the program under Program Files;
+- a machine key `wmanager-agent`;
+- the payload under `C:\ProgramData\wmanager`, with its sign-in and startup tasks under `\wmanager\`;
+- a separate administrator account.
+
+`library\once\uninstall.ps1` then ran as SYSTEM from a task, as the agent runs a job.
+
+- **The ScheduledTasks module is slow as SYSTEM:** its first cmdlet (`New-ScheduledTaskAction`) took 54 seconds
+  in one try and didn't end within 90 seconds in another, while the same took no time as an administrator over SSH.
+  A task given a time two minutes on before such a wait could be past its start by the time it is registered, so
+  the script and the agent use the Task Scheduler's COM (`Schedule.Service`) instead, which answers at once and
+  doesn't depend on Windows' language. Windows PowerShell also stops a script with `$ErrorActionPreference = 'Stop'`
+  at a native program's words on stderr when they are redirected, so the check of the agent's `-yes` runs with
+  `Continue`. It asks `isolation status`, which changes nothing. `status` panicked on the trial's empty identity
+  file, and now shows what id the file holds.
+- **The job:** it ended with "uninstall started" and exit code 0, after 60 seconds to 3 minutes, most of it
+  PowerShell starting as SYSTEM. The task `\wmanager-uninstall` was there, as SYSTEM, its start two minutes on, its
+  command line as written.
+- **The task:** it ran `wmanager-agent uninstall -yes`, which took 5 to 6 minutes on the machine, again mostly
+  PowerShell starting as SYSTEM to remove the tasks, within the task's 30 minutes. Then the task deleted itself.
+  Gone after it:
+  - the service, the key, `C:\ProgramData\wmanager` whole;
+  - the tasks under `\wmanager\` and the folder;
+  - the program, put aside until the restart.
+
+  After a restart `C:\Program Files\wmanager` was gone too. The administrator account stayed.
+- **Again, after the review (2026-12-15):** decided then, the folder `C:\ProgramData\wmanager` stays, emptied, so
+  nobody else makes it again; the payload's tasks go first, each stopped while it runs; the VPN tunnels the payload
+  made go too; the task of the uninstall is made new. The setup was as before, and also:
+  - a payload task running at the time (a 30-minute wait, as SYSTEM);
+  - a task `\wmanager-uninstall` already there;
+  - the folder with the security Windows gives it in `ProgramData`, which lets users make folders in it.
+
+  The job ended "uninstall started" after 26 seconds. The task already there was replaced, its security SYSTEM's
+  and the administrators' only. The uninstall took a minute. After it:
+  - the task that ran was stopped, and the tasks and their folder were gone;
+  - the service and the key were gone;
+  - `C:\ProgramData\wmanager` was there, empty, its security wmanager's (`O:BA`, protected: SYSTEM and the
+    administrators full, the users read).
+
+  `uninstall -yes` run again on that computer (no tasks, no service) ended with exit code 0 after 29 seconds.
+- **Third, after the second review (2026-12-15):** decided then, every network profile the payload made goes (Wi-Fi
+  networks and Windows' VPN connections too), and the uninstall's end is written in Windows' Application log. Now
+  the agent checks wmanager's folder first (this run: held open; the hold was dropped after the next review) and
+  runs the payload's scripts only when they are the administrators' only; the task's name is new each run. The folder was made as the payload makes it (`Initialize-WmRoot`), with:
+  - a Windows VPN connection for all users and its record;
+  - a Wi-Fi network's record (no network on the machine);
+  - the restart's flag in the registry.
+
+  The job ended "uninstall started" after 24 seconds, its task `\wmanager-uninstall-<id>` SYSTEM's and the
+  administrators' only. The uninstall took 32 seconds. After it:
+  - the VPN connection, the records and `HKLM\SOFTWARE\wmanager` were gone;
+  - the running task was stopped, the tasks, the service and the key gone;
+  - the folder was empty and wmanager's, nothing put aside.
+
+  The Application log had "wmanager-agent uninstall: wmanager was removed from this computer" (information, id 1),
+  shown with Windows' note that the source's description is missing, as the source goes after it (`Get-WinEvent`
+  doesn't find it by the source's name then; by the log it does). Run again by an administrator: exit code 0 after
+  24 seconds, a second such entry, the source gone. WireGuard and OpenVPN weren't tried there (neither is on the
+  machine): the Pester tests run their removal through the payload's own scripts with the programs mocked, and the
+  Go tests on the Windows runner a folder not wmanager's put aside.
+- **The last build (2026-12-15):** the folder checked on one handle of the thing at the path, not held. The same
+  setup: the job, the uninstall, everything gone as in the third run, the log's entry written. Then, by an
+  administrator, over a folder the users were let change, with a script planted in its `lib`: the folder was put
+  aside as `wmanager.untrusted-<time>-<random>`, the script not run, a new folder made; exit code 0, the entry
+  saying where the folder went.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

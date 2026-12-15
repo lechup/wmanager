@@ -3,10 +3,12 @@
 package winagent
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -25,6 +27,15 @@ const rootSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 // name: delete child, delete, write the access list, take the owner).
 const writeRights = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA |
 	windows.FILE_WRITE_ATTRIBUTES | windows.GENERIC_WRITE | windows.GENERIC_ALL | 0x40 | 0x10000 | 0x40000 | 0x80000
+
+// Root is wmanager's folder: C:\ProgramData\wmanager, the payload's and the agent's (v1.3, 26c: uninstall empties it).
+func Root() (string, error) {
+	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	if err != nil {
+		return "", fmt.Errorf("ProgramData: %w", err)
+	}
+	return filepath.Join(pd, "wmanager"), nil
+}
 
 // Folder is the agent's folder: C:\ProgramData\wmanager\state\agent.
 func Folder() (string, error) {
@@ -170,6 +181,11 @@ func othersCantChange(p string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", p, err)
 	}
+	return othersCantChangeIn(sd, p)
+}
+
+// othersCantChangeIn is othersCantChange for a security descriptor read (of the path p).
+func othersCantChangeIn(sd *windows.SECURITY_DESCRIPTOR, p string) error {
 	dacl, _, err := sd.DACL()
 	if err != nil || dacl == nil {
 		return fmt.Errorf("%w: %s lets everyone in", ErrFolder, p)
@@ -223,8 +239,11 @@ func OwnFiles(dir string) error {
 
 // Secure gives a folder the agent's security (SYSTEM and the administrators only), and everything in it the
 // security it inherits from there.
-func Secure(dir string) error {
-	sd, err := windows.SecurityDescriptorFromString(folderSDDL)
+func Secure(dir string) error { return secureAs(dir, folderSDDL) }
+
+// secureAs gives a folder the security given (owner and access list, nothing inherited from above).
+func secureAs(dir, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}
@@ -380,6 +399,134 @@ func onlyAdminsMay(p string) error {
 		return fmt.Errorf("%w: %v", ErrFolder, err)
 	}
 	return nil
+}
+
+// Claimed is wmanager's folder (C:\ProgramData\wmanager) taken for the uninstall (v1.3, 26c): checked as
+// wmanager's, so its scripts may run and it may be emptied.
+type Claimed struct {
+	Path  string
+	Aside string // where a folder there that wasn't wmanager's was put ("": none)
+}
+
+// ClaimRoot takes wmanager's folder for the uninstall. Not there: made as wmanager makes it. One there that isn't
+// wmanager's (rootIsOurs: any user may make a folder in ProgramData) is put aside, as the payload puts aside one it
+// doesn't trust (Initialize-WmRoot: <folder>.untrusted-<time>, here with a random part, so nobody can make that name
+// first), and a new one made. Not held open: a hold a user could keep out by holding the folder first (as found),
+// where one that is wmanager's can't be renamed nor replaced by anybody else anyway.
+func ClaimRoot(path string) (*Claimed, error) {
+	c := &Claimed{Path: path}
+	failed := func(err error) (*Claimed, error) { // where one put aside went, said with any error after
+		if c.Aside != "" {
+			err = fmt.Errorf("%w (the folder there before put aside as %s)", err, c.Aside)
+		}
+		return nil, err
+	}
+	for try := 0; ; try++ {
+		if _, err := mkdirSecured(path, rootSDDL); err != nil {
+			return failed(err)
+		}
+		notOurs, err := rootIsOurs(path)
+		if err != nil { // not told: wmanager's own isn't put aside for it
+			return failed(err)
+		}
+		if notOurs == nil {
+			return c, nil
+		}
+		if try > 0 { // the folder made just now, not wmanager's: somebody is at work there
+			return failed(notOurs)
+		}
+		var b [4]byte
+		rand.Read(b[:])
+		aside := fmt.Sprintf("%s.untrusted-%s-%x", path, time.Now().Format("20060102150405"), b)
+		if err := os.Rename(path, aside); err != nil {
+			return nil, fmt.Errorf("%v, and putting it aside: %w", notOurs, err)
+		}
+		c.Aside = aside
+	}
+}
+
+// rootIsOurs says why the folder at the path isn't wmanager's (notOurs; nil: it is): a link or not a folder, not
+// owned by SYSTEM or the administrators, or one others may change; err when it can't be told. All of it read from
+// one handle of the thing at the path itself, a link not followed: checks by the path one by one could each find
+// another thing there, a user's folder swapped for a link between them. The handle has no right to the folder's data
+// and is closed at once, so it keeps nobody out, and nobody holding the folder keeps it out. One that is wmanager's
+// can't be renamed nor replaced by anybody else after: they have no right to delete it, nor to delete in
+// ProgramData what isn't theirs (its default security).
+func rootIsOurs(path string) (notOurs, err error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return fmt.Errorf("%w: %s can't be read by the administrators", ErrFolder, path), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("%w: %s is a link or not a folder", ErrFolder, path), nil
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if owner, _, err := sd.Owner(); err != nil || !owner.Equals(systemSID) && !owner.Equals(adminsSID) {
+		return fmt.Errorf("%w: %s isn't owned by SYSTEM or the administrators", ErrFolder, path), nil
+	}
+	return othersCantChangeIn(sd, path), nil
+}
+
+// Lib is the payload's scripts in the folder (lib), when they are there and the administrators' only: none a link,
+// each owned by SYSTEM, the administrators or TrustedInstaller, none others may change. "" with nil: not there; ""
+// with the reason: there, not trusted (they aren't run).
+func (c *Claimed) Lib() (string, error) {
+	lib := filepath.Join(c.Path, "lib")
+	if _, err := os.Lstat(lib); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	err := filepath.WalkDir(lib, func(p string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := notLink(p); err != nil {
+			return err
+		}
+		if err := ownedByAdmins(p, true); err != nil {
+			return err
+		}
+		return othersCantChange(p)
+	})
+	if err != nil {
+		return "", fmt.Errorf("the payload's scripts aren't run: %w", err)
+	}
+	return lib, nil
+}
+
+// Empty empties the folder and keeps it, its security as wmanager makes it (owned by the administrators, written by
+// SYSTEM and them only, read by the users: rootSDDL), set first so nobody puts anything in it on the way: one
+// removed could be made again by anybody, with files in it something left behind still runs (decided 2026-12-15). A
+// link in it is removed, not what it points to.
+func (c *Claimed) Empty() error {
+	if err := secureAs(c.Path, rootSDDL); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(c.Path)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		errs = append(errs, os.RemoveAll(filepath.Join(c.Path, e.Name())))
+	}
+	return errors.Join(errs...)
 }
 
 // RemoveFolder removes the agent's folder and what is in it, unless it is a link (which would remove what it points
