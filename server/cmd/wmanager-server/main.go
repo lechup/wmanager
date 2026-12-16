@@ -260,7 +260,7 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	}
 	go noticer.Loop(ctx, time.Minute, time.Now)
 	// What the companies keep past their periods, deleted each day; their lines in the kit's Loki too (v1.3, 26a)
-	keeper := &retention.Keeper{Store: s, LokiURL: cfg.LokiURL, LokiKeep: cfg.LokiKeep, Log: log}
+	keeper := &retention.Keeper{Store: s, LokiURL: cfg.LokiURL, LokiKeep: cfg.LokiKeep, FilesDir: cfg.FilesDir, Log: log}
 	go keeper.Loop(ctx, time.Hour, time.Now)
 	// The companies' events numbered as they come (v1.3, 21a), and sent to their receivers (21b)
 	go feed.Loop(ctx, s, 5*time.Second, log)

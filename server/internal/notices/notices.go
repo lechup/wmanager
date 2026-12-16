@@ -43,6 +43,17 @@ func Add(ctx context.Context, tx pgx.Tx, companyID, kind string, detail map[stri
 	return err
 }
 
+// AddGone writes the notice of a company deleted (v1.3, requirement 26c), in the transaction of its deleting: no
+// company to read the name, the addresses and the language from after, so they are kept in it.
+func AddGone(ctx context.Context, tx pgx.Tx, name string, emails []string, lang, kind string, at time.Time) error {
+	if emails == nil {
+		emails = []string{}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO admin_notices (company_name, emails, lang, kind, at, next_try) VALUES ($1, $2, $3, $4, $5, $5)`,
+		name, emails, lang, kind, at)
+	return err
+}
+
 // Mailer sends an e-mail (mail.Server's Send).
 type Mailer interface {
 	Send(ctx context.Context, to []string, subject, body string, now time.Time) error
@@ -87,10 +98,13 @@ func (s *Sender) Send(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT n.id, n.company_id, c.name, n.kind, n.detail, n.at, coalesce(l.lang, 'en'),
-		                                   coalesce((SELECT array_agg(a.email ORDER BY a.email) FROM memberships m JOIN accounts a ON a.id = m.account_id
-		                                             WHERE m.company_id = n.company_id AND m.role = 'admin' AND NOT a.disabled), '{}')
-		                            FROM admin_notices n JOIN companies c ON c.id = n.company_id
+		// (a company's deleted: no company, its name, addresses and language kept in the notice)
+		rows, err = tx.Query(ctx, `SELECT n.id, coalesce(n.company_id::text, ''), coalesce(c.name, n.company_name), n.kind, n.detail, n.at,
+		                                   coalesce(n.lang, l.lang, 'en'),
+		                                   CASE WHEN n.company_id IS NULL THEN n.emails
+		                                   ELSE coalesce((SELECT array_agg(a.email ORDER BY a.email) FROM memberships m JOIN accounts a ON a.id = m.account_id
+		                                                  WHERE m.company_id = n.company_id AND m.role = 'admin' AND NOT a.disabled), '{}') END
+		                            FROM admin_notices n LEFT JOIN companies c ON c.id = n.company_id
 		                            LEFT JOIN alert_settings l ON l.company_id = n.company_id
 		                            WHERE n.id = ANY($1) ORDER BY n.id`, ids)
 		if err != nil {

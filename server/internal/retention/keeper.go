@@ -28,6 +28,7 @@ type Keeper struct {
 	Store    *store.Store
 	LokiURL  string // the kit's Loki ("": none), whose tenant of a company is its id
 	LokiKeep int    // its retention, in days (WMANAGER_LOKI_KEEP)
+	FilesDir string // the companies' files (WMANAGER_FILES_DIR; "": none), removed with a company
 	Client   *http.Client
 	Log      *slog.Logger
 }
@@ -39,6 +40,8 @@ type Deleted map[string]int64
 // keeps past its periods; it asks the kit's Loki to delete the company's lines older than its period, when that is
 // shorter than the kit's retention and the company has no Loki of its own.
 func (k *Keeper) Run(ctx context.Context, now time.Time) error {
+	// The companies closed 7 days ago, first: deleted, each hour (v1.3, requirement 26c)
+	removeErr := k.removeClosed(ctx, now)
 	var companies []string
 	auditDays := 0
 	err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -63,9 +66,9 @@ func (k *Keeper) Run(ctx context.Context, now time.Time) error {
 		return err
 	})
 	if err != nil {
-		return err
+		return errors.Join(removeErr, err)
 	}
-	var errs []error
+	errs := []error{removeErr}
 	// The server's own audit log past the owner's period (26b), once a day (each cut is an entry of its own), in a
 	// transaction of its own: a failure doesn't hold the companies back
 	if auditDays > 0 {
@@ -215,10 +218,7 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 	asked := loki.Delete(ctx, k.Client, loki.Target{URL: k.LokiURL, Tenant: companyID}, loki.Lines, start, lokiEnd)
 	why := ""
 	if asked != nil {
-		why = asked.Error()
-		if len(why) > 300 {
-			why = strings.ToValidUTF8(why[:300], "")
-		}
+		why = truncate(asked.Error(), 300)
 	}
 	if err := k.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE retention_runs SET loki_at = $2, loki_error = $3 WHERE company_id = $1`, companyID, now, why)
@@ -244,4 +244,12 @@ func (k *Keeper) Loop(ctx context.Context, every time.Duration, now func() time.
 		case <-time.After(every):
 		}
 	}
+}
+
+// truncate is s cut to n bytes, a broken rune left out.
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "")
 }

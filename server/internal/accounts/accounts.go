@@ -597,7 +597,15 @@ func CloseCompany(ctx context.Context, s *store.Store, by Actor, companyID, type
 			map[string]any{"deleted_after": deleted.Format(time.RFC3339)}); err != nil {
 			return err
 		}
-		if err := notices.Add(ctx, tx, companyID, "removal.closed",
+		// A company with a Loki of its own is told the server doesn't delete its lines there (decided 2026-12-16)
+		kind := "removal.closed"
+		var own bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_loki WHERE company_id = $1)`, companyID).Scan(&own); err != nil {
+			return err
+		} else if own {
+			kind = "removal.closedloki"
+		}
+		if err := notices.Add(ctx, tx, companyID, kind,
 			map[string]string{"deleted_after": deleted.Format("2006-01-02 15:04 UTC")}, now); err != nil {
 			return err
 		}

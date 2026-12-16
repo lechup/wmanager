@@ -357,9 +357,10 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
 - withhold or delay a lost computer's mark, ignore its cut-off, or delete its recovery keys (v1.2, see the same
   list);
 - delete what it keeps before its period, as it always could; with v1.3, also a company's lines in the kit's Loki,
-  which takes deletions but in the audit heads' tenant, and an audit log's entries older than 730 days, which
-  `wmanager-sign` calls broken when its signed period doesn't allow the cut (see
-  [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
+  which takes deletions but in the audit heads' tenant, an audit log's entries older than 730 days, which
+  `wmanager-sign` calls broken when its signed period doesn't allow the cut, and a whole company with its audit log,
+  168 hours after closing it (its members, computers and `wmanager-sign` see it closed meanwhile; the heads off the
+  host keep what was) (see [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
   describes. It can serve an installer of its own or a false chain, or hand it an older signed state (as today).
@@ -802,7 +803,8 @@ Each of these is decided in [v2](v2.md#43-remote-work).
   database.
 - **Data:** PostgreSQL, with the files kept by their SHA-256. `selfhosted.sh` gets backup and restore of the
   database. The migrations run as the role that owns the tables, and the server as another role that may only
-  read and add audit entries (and cut those older than 730 days through a function of the owner's, v1.3); a request
+  read and add audit entries (and cut those older than 730 days, or delete a company closed 168 hours ago with its
+  chain, through functions of the owner's, v1.3); a request
   with an API token reads as the token, which only the tables it may read let in (v1.3, [The API](api.md)). Row-level security is a second barrier against a query that forgets its company, not
   against SQL injection or a hacked server: any SQL can set the settings it goes by. So other readers, such as
   Grafana's role, get only views of their own (the computers' last contact), never the tables.

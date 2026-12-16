@@ -351,7 +351,8 @@ the owner's years (5 by default; a setting of the owner's page), the computers' 
 Hardware records, sites, the employees still there, the company's files and its statements aren't logs or output:
 they stay until removed (a record's "Who had it" loses the lines of a leaver deleted). A change of a company's periods is in its audit log (`retention.set`), of the owner's limits
 in the server's (`retention.limits`). The backups keep what was deleted until they are themselves replaced
-([Backup and restore](#backup-and-restore)).
+([Backup and restore](#backup-and-restore)). Each hour the same run first deletes the companies closed 168 hours ago,
+whole ([Removing a company](#removing-a-company)).
 
 **The audit logs** (v1.3, 26b) are kept whole, unless a period is set: a company's in its signed state (`audit_keep`,
 [The company's state](state.md#what-a-state-holds), set on its page "Retention" into the next state's draft, once
@@ -361,7 +362,9 @@ naming the last one cut (its number and hash), the chain's anchor, which the cha
 (the company's page shows it). The database holds the limits, for the server's role: each entry's time is set by a
 trigger to the database's own clock, and only a function of the tables' owner deletes for it, the oldest entries of
 one chain, none added less than 730 days ago nor the newest stored, keeping the anchor and the period it cut by in a
-table only the owner writes; the append-only trigger lets no other delete through. The functions find the built-in
+table only the owner writes; the append-only trigger lets no other delete through. A company's whole chain goes only
+with the company, through another such function, 168 hours after its closing ([Removing a
+company](#removing-a-company)). The functions find the built-in
 ones first, and the server refuses a role that may create objects in the tables' schema. Someone with the database's
 owner (who can set the function's mark, or drop the trigger) or a superuser deletes what they like: the heads off the
 server's host catch that ([The audit log off the server](#the-audit-log-off-the-server)).
@@ -380,8 +383,8 @@ settings say; its page says so.
 
 ## Removing a company
 
-v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)), in parts: the announcement, the
-export and the closing are here; the deleting 7 days later is to come.
+v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)): the announcement with the export, the
+closing, and the deleting 7 days later.
 
 ```mermaid
 stateDiagram-v2
@@ -391,7 +394,7 @@ stateDiagram-v2
     Announced --> Active: the owner withdraws it
     Announced --> Closed: the owner closes it, from the date on, its name typed
     Closed --> Active: the owner opens it again
-    Closed --> [*]: deleted 7 days later (to come)
+    Closed --> [*]: deleted 168 hours later, by the server
 ```
 
 - **Announced** by the owner of the server, on the owner's page, with the closing date planned: 7 to 365 days on (UTC),
@@ -444,7 +447,8 @@ stateDiagram-v2
   own: a trigger sets it to the transaction's `now()` whatever the server sends, and refuses a closing before the
   date. (The announcement's 7 days are counted on the server's clock: one off shortens the notice by as much.) Both
   chains get an entry `company.closed` (`deleted_after`, the time of closing and 168 hours), its administrators an
-  e-mail with that time, and its receivers, after the company chain's entry, a `company` event `closed`. From then
+  e-mail with that time (one with a Loki of its own is told the server doesn't delete its lines there:
+  `removal.closedloki`), and its receivers, after the company chain's entry, a `company` event `closed`. From then
   on:
   - **its members** see it on their list of companies as closed, with the time it is deleted, without a link; each of
     its pages (and a form's, a script's: `{"error":"closed"}`) answers 410 "closed" (`auth.Opens`, which every page
@@ -466,12 +470,58 @@ stateDiagram-v2
   A closed company changes only when it is opened again: the same trigger refuses any other change of its row (no SSO
   setting, no date), and the announcement, its withdrawal and the export refuse a closed company. The server's
   database role has lost `DELETE` on the companies, and `UPDATE` but on the columns it changes (`sso_required`,
-  `removal_announced_at`, `removal_close_on`, `closed_at`): no company is deleted, nor renamed, by the server's role.
+  `removal_announced_at`, `removal_close_on`, `closed_at`): no company is renamed by the server's role, and only
+  deleted through `wm_company_delete` (below).
 - **Opened again** by the owner before it is deleted (decided 2026-12-16): it works as before, its removal no longer
   announced (all three columns empty; the owner may announce it again); its administrators get an e-mail, its
   receivers a `company` event `reopened`, both chains `company.reopened`. The trigger keeps the time
   (`reopened_at`, the database's): a computer's "off" alert counts from then if its last contact is older, as its
   computers come back within minutes. A form sent twice changes nothing.
+- **Deleted** by the server itself, 168 hours after its closing by the database's clock (decided 2026-12-16: no
+  click; the owner may open it again until then). The retention's hourly run ([Retention](#retention)) takes each
+  company closed that long ago:
+  1. **the kit's Loki** (when the server has one, whether or not the company has a Loki of its own: it may have sent
+     lines to the kit's before) is asked to delete all the company's lines in its tenant (`{computer=~".+"}`, from a
+     day before the company was made); Loki carries it out after its cancel period. While Loki refuses or can't be
+     reached, the company is kept and asked for again each hour, for a day; then it is deleted all the same, Loki's
+     answer in the audit entry (its lines then go with the kit's retention). **A Loki of the company's own** isn't
+     touched (decided 2026-12-16): its lines are the company's, and the closing's e-mail says so;
+  2. **the database**, in one transaction: the company's row read and locked, and with it who is told; then
+     `wm_company_delete`, a function of the tables' owner (`SECURITY DEFINER`, its `search_path` fixed, executed by
+     the server's role only in its own work), checks again that it was closed 168 hours ago by the database's clock
+     (a company opened again in between is left: `companies_delete_after`), and deletes its audit chain with its
+     anchor and head (the append-only trigger lets that through only for the tables' owner with the cut's mark set
+     to that chain), the company (every table of it goes by its foreign keys; a computer's removal makes no event
+     when its company goes), and **the accounts it leaves in no company**: its members' and those of its SSO
+     connection, never the owner of the server's nor one still in another company (decided 2026-12-16), with their
+     sessions, passkeys and `wmanager-sign` codes and tokens. The server's chain gets `company.deleted` (`company`,
+     `name`, `closed_at`, `accounts_deleted`, `loki`: `requested`, `none` without a kit's Loki, or its answer), and an
+     e-mail "the company is deleted" goes to its administrators and the owner of the server (decided 2026-12-16: a
+     notice of no company, the name, the addresses and the language kept in it);
+  3. **its files** (`WMANAGER_FILES_DIR/<company>`): the folders of companies no longer there are removed after
+     (listed first, then the companies read, so a folder is never of a company made after).
+
+  The billing's counts stay, kept by month without the company ([Billing](#billing)); the server's backups keep the
+  company until they are themselves replaced ([Backup and restore](#backup-and-restore)); the audit heads the server
+  sent to its own Loki tenant (a chain's number and hash, no content) stay, kept for good. The company's own
+  receivers got its events up to `closed`; their copies are theirs.
+
+```mermaid
+sequenceDiagram
+    participant K as Retention (hourly)
+    participant L as The kit's Loki
+    participant D as Database
+    participant F as Files
+    participant M as Mail
+    K->>D: the companies closed 168 hours ago (the database's clock)
+    K->>L: delete the company's lines (its tenant)
+    L-->>K: 204 (or refused: tried again each hour, for a day)
+    K->>D: locked, its administrators' and the owner's addresses read
+    D->>D: wm_company_delete: checked again, its audit chain, the company, its lone accounts
+    K->>D: company.deleted on the server's chain, the notice of no company
+    K->>F: the folders of companies gone removed
+    D-->>M: "the company is deleted", to its administrators and the owner
+```
 
 ```mermaid
 sequenceDiagram
