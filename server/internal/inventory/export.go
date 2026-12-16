@@ -1,9 +1,10 @@
 package inventory
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,7 +25,8 @@ type ExportedKey struct {
 
 // ExportBitLockerKeys gives one of the company's administrators every recovery password the server holds of its
 // computers, once its removal is announced: each counts as shown (shown_at, and an entry bitlocker.key_shown with
-// export in the company's audit log), in the same transaction, before the passwords go out. By computer name.
+// export in the company's audit log), in the same transaction, before the passwords go out. By computer name. The keys
+// are locked in their primary key's order, as TakeBitLockerKeys locks them (one order: no deadlock).
 func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time) ([]ExportedKey, error) {
 	var out []ExportedKey
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -42,7 +44,7 @@ func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, company
 		rows, err := tx.Query(ctx, `
 			SELECT k.computer_id, c.name, k.drive, k.protector, k.given_at, p.password
 			FROM bitlocker_keys k JOIN bitlocker_passwords p USING (computer_id, protector) JOIN computers c ON c.id = k.computer_id
-			WHERE k.company_id = $1 ORDER BY c.name, k.computer_id, k.drive, k.protector FOR UPDATE OF k`, companyID)
+			WHERE k.company_id = $1 ORDER BY k.computer_id, k.protector FOR NO KEY UPDATE OF k`, companyID)
 		if err != nil {
 			return err
 		}
@@ -55,11 +57,20 @@ func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, company
 		if err != nil {
 			return err
 		}
+		computers, protectors := make([]string, len(out)), make([]string, len(out))
+		for i, k := range out {
+			computers[i], protectors[i] = k.Computer, k.Protector
+		}
+		if _, err := tx.Exec(ctx, `UPDATE bitlocker_keys SET shown_at = $3
+		                           WHERE (computer_id, protector) IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
+			computers, protectors, now); err != nil {
+			return err
+		}
+		slices.SortFunc(out, func(a, b ExportedKey) int {
+			return cmp.Or(cmp.Compare(a.ComputerName, b.ComputerName), cmp.Compare(a.Computer, b.Computer),
+				cmp.Compare(a.Drive, b.Drive), cmp.Compare(a.Protector, b.Protector))
+		})
 		for _, k := range out {
-			if _, err := tx.Exec(ctx, `UPDATE bitlocker_keys SET shown_at = $3 WHERE computer_id = $1 AND protector = $2`,
-				k.Computer, k.Protector, now); err != nil {
-				return err
-			}
 			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bitlocker.key_shown",
 				map[string]any{"computer": k.Computer, "drive": k.Drive, "protector": k.Protector, "export": true}); err != nil {
 				return err
@@ -70,23 +81,14 @@ func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, company
 	return out, err
 }
 
-// ExportedComputer is a computer as the company's export has it: when it enrolled and last called, its newest
-// inventory as it gave it (nil fields: none yet), and the changes the server keeps of it, oldest first.
+// ExportedComputer is a computer as the company's export has it: when it enrolled and last called, and its newest
+// inventory as it gave it (nil fields: none yet).
 type ExportedComputer struct {
 	Computer, Name         string
 	EnrolledAt             time.Time
 	LastContact            *time.Time
 	FirstAt, ReportedAt    *time.Time
 	Inventory, Now, Errors jsontext.Value
-	Changes                []ExportedChange
-}
-
-// ExportedChange is one of a computer's inventory changes.
-type ExportedChange struct {
-	At       time.Time
-	Path     []string
-	Kind     string
-	Old, New jsontext.Value
 }
 
 // ExportComputers is a page of the company's computers for one of its members, by id after the one given (""
@@ -105,30 +107,41 @@ func ExportComputers(ctx context.Context, s *store.Store, accountID, companyID, 
 			var c ExportedComputer
 			var inv, now, errs []byte
 			err := r.Scan(&c.Computer, &c.Name, &c.EnrolledAt, &c.LastContact, &c.FirstAt, &c.ReportedAt, &inv, &now, &errs)
-			c.Inventory, c.Now, c.Errors = bytes.Clone(inv), bytes.Clone(now), bytes.Clone(errs)
+			c.Inventory, c.Now, c.Errors = inv, now, errs
 			return c, err
 		})
-		if err != nil || len(out) == 0 {
-			return err
-		}
-		ids := make([]string, len(out))
-		at := map[string]int{}
-		for i, c := range out {
-			ids[i], at[c.Computer] = c.Computer, i
-		}
-		rows, err = tx.Query(ctx, `SELECT computer_id, at, path, kind, old, new FROM inventory_changes
-		                           WHERE company_id = $1 AND computer_id = ANY($2) ORDER BY computer_id, at, id`, companyID, ids)
+		return err
+	})
+	return out, err
+}
+
+// ExportedChange is one of a computer's inventory changes the server keeps.
+type ExportedChange struct {
+	ID       int64
+	Computer string
+	At       time.Time
+	Path     []string
+	Kind     string
+	Old, New jsontext.Value
+}
+
+// ExportChanges is a page of a computer's inventory changes for one of its company's members, in the order they were
+// kept, after the one given (0 first), at most n (by the computer: its index).
+func ExportChanges(ctx context.Context, s *store.Store, accountID, companyID, computer string, after int64, n int) ([]ExportedChange, error) {
+	var out []ExportedChange
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id, computer_id, at, path, kind, old, new FROM inventory_changes
+		                            WHERE company_id = $1 AND computer_id = $2 AND id > $3 ORDER BY id LIMIT $4`,
+			companyID, computer, after, n)
 		if err != nil {
 			return err
 		}
-		var id string
-		var ch ExportedChange
-		var old, nw []byte
-		_, err = pgx.ForEachRow(rows, []any{&id, &ch.At, &ch.Path, &ch.Kind, &old, &nw}, func() error {
-			ch.Old, ch.New = bytes.Clone(old), bytes.Clone(nw)
-			out[at[id]].Changes = append(out[at[id]].Changes, ch)
-			ch = ExportedChange{}
-			return nil
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ExportedChange, error) {
+			var c ExportedChange
+			var old, nw []byte
+			err := r.Scan(&c.ID, &c.Computer, &c.At, &c.Path, &c.Kind, &old, &nw)
+			c.Old, c.New = old, nw
+			return c, err
 		})
 		return err
 	})

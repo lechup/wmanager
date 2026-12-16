@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/aes"
+	"crypto/rand"
 	"encoding/hex"
 	"io"
 	"os"
@@ -101,7 +102,9 @@ func TestSevenZip(t *testing.T) {
 		}
 		t.Skip("no 7-Zip")
 	}
-	content := []byte(strings.Repeat("OFFICE-01,123456-123456-123456-123456-123456-123456-123456-123456\r\n", 200))
+	// Random bytes: they don't deflate, so the counter runs past 256 blocks and carries
+	content := make([]byte, 64<<10)
+	rand.Read(content)
 	dir := t.TempDir()
 	p := filepath.Join(dir, "keys.zip")
 	var b bytes.Buffer

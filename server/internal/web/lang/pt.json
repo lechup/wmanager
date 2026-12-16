@@ -1680,7 +1680,7 @@
  "export.title": "Exportação antes da remoção",
  "export.link": "Exportar os dados da empresa",
  "export.data": "Os dados da empresa",
- "export.datahelp": "Um ZIP: o registo de auditoria (audit.jsonl, verificável como a exportação própria do registo), os computadores com o seu inventário (inventory.json, completo; inventory.csv, uma linha por computador) e os registos de hardware (equipamentos, funcionários e locais como CSV que o painel volta a importar, e como JSON).",
+ "export.datahelp": "Um ZIP: o registo de auditoria (audit.jsonl, verificável como a exportação própria do registo), os computadores com o seu inventário (inventory.json, completo; inventory.csv, uma linha por computador, os programas, certificados e contas só no JSON; inventory-changes.jsonl, as alterações guardadas) e os registos de hardware (equipamentos, funcionários e locais como CSV que o painel volta a importar, e como JSON).",
  "export.download": "Transferir o ZIP",
  "export.dataaudit": "Cada transferência fica no registo de auditoria.",
  "export.keys.help": "O servidor guarda chaves de recuperação dos computadores da empresa: %[1]d. Vão num ZIP à parte, cifrado com AES-256 com uma palavra-passe criada agora e mostrada só uma vez. Cada chave conta como mostrada: o registo de auditoria anota-o e a página do computador indica que deve ser alterada.",

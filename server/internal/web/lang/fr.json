@@ -1680,7 +1680,7 @@
  "export.title": "Export avant la suppression",
  "export.link": "Exporter les données de l'entreprise",
  "export.data": "Les données de l'entreprise",
- "export.datahelp": "Un ZIP : le journal d'audit (audit.jsonl, vérifiable comme l'export propre du journal), les ordinateurs avec leur inventaire (inventory.json, en entier ; inventory.csv, une ligne par ordinateur) et les registres du matériel (matériel, employés et sites en CSV que le panneau réimporte, et en JSON).",
+ "export.datahelp": "Un ZIP : le journal d'audit (audit.jsonl, vérifiable comme l'export propre du journal), les ordinateurs avec leur inventaire (inventory.json, en entier ; inventory.csv, une ligne par ordinateur, les programmes, certificats et comptes seulement dans le JSON ; inventory-changes.jsonl, les changements conservés) et les registres du matériel (matériel, employés et sites en CSV que le panneau réimporte, et en JSON).",
  "export.download": "Télécharger le ZIP",
  "export.dataaudit": "Chaque téléchargement est inscrit au journal d'audit.",
  "export.keys.help": "Le serveur détient des clés de récupération des ordinateurs de l'entreprise : %[1]d. Elles sont dans un ZIP à part, chiffré en AES-256 avec un mot de passe créé maintenant et affiché une seule fois. Chaque clé compte comme affichée : le journal d'audit l'inscrit, et la page de l'ordinateur indique qu'elle est à changer.",

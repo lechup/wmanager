@@ -1680,7 +1680,7 @@
  "export.title": "Export vor der Entfernung",
  "export.link": "Die Daten der Firma exportieren",
  "export.data": "Die Daten der Firma",
- "export.datahelp": "Ein ZIP: das Audit-Protokoll (audit.jsonl, prüfbar wie der eigene Export des Protokolls), die Computer mit ihrem Inventar (inventory.json, vollständig; inventory.csv, eine Zeile je Computer) und die Hardware-Verzeichnisse (Geräte, Mitarbeiter und Standorte als CSV, das das Panel wieder importiert, und als JSON).",
+ "export.datahelp": "Ein ZIP: das Audit-Protokoll (audit.jsonl, prüfbar wie der eigene Export des Protokolls), die Computer mit ihrem Inventar (inventory.json, vollständig; inventory.csv, eine Zeile je Computer, Programme, Zertifikate und Konten nur im JSON; inventory-changes.jsonl, die aufbewahrten Änderungen) und die Hardware-Verzeichnisse (Geräte, Mitarbeiter und Standorte als CSV, das das Panel wieder importiert, und als JSON).",
  "export.download": "ZIP herunterladen",
  "export.dataaudit": "Jeder Download wird im Audit-Protokoll vermerkt.",
  "export.keys.help": "Der Server hält Wiederherstellungsschlüssel der Computer der Firma: %[1]d. Sie kommen in ein eigenes ZIP, mit AES-256 verschlüsselt unter einem jetzt erzeugten Passwort, das nur einmal angezeigt wird. Jeder Schlüssel gilt als angezeigt: Das Audit-Protokoll vermerkt es, und die Seite des Computers sagt, dass er zu ändern ist.",

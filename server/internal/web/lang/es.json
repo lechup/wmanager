@@ -1680,7 +1680,7 @@
  "export.title": "Exportación antes de la eliminación",
  "export.link": "Exportar los datos de la empresa",
  "export.data": "Los datos de la empresa",
- "export.datahelp": "Un ZIP: el registro de auditoría (audit.jsonl, comprobable como la exportación propia del registro), los equipos con su inventario (inventory.json, completo; inventory.csv, una línea por equipo) y los registros de hardware (equipos, empleados y sedes como CSV que el panel vuelve a importar, y como JSON).",
+ "export.datahelp": "Un ZIP: el registro de auditoría (audit.jsonl, comprobable como la exportación propia del registro), los equipos con su inventario (inventory.json, completo; inventory.csv, una línea por equipo, los programas, certificados y cuentas solo en el JSON; inventory-changes.jsonl, los cambios guardados) y los registros de hardware (equipos, empleados y sedes como CSV que el panel vuelve a importar, y como JSON).",
  "export.download": "Descargar el ZIP",
  "export.dataaudit": "Cada descarga queda en el registro de auditoría.",
  "export.keys.help": "El servidor guarda claves de recuperación de los equipos de la empresa: %[1]d. Van en un ZIP aparte, cifrado con AES-256 con una contraseña creada ahora y mostrada solo una vez. Cada clave cuenta como mostrada: el registro de auditoría lo anota y la página del equipo indica que hay que cambiarla.",

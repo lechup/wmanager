@@ -1680,7 +1680,7 @@
  "export.title": "Export před odstraněním",
  "export.link": "Exportovat data firmy",
  "export.data": "Data firmy",
- "export.datahelp": "Jeden ZIP: auditní protokol (audit.jsonl, ověřitelný jako vlastní export protokolu), počítače s jejich inventářem (inventory.json, celý; inventory.csv, řádek na počítač) a evidence hardwaru (zařízení, zaměstnanci a místa jako CSV, které panel zase importuje, a jako JSON).",
+ "export.datahelp": "Jeden ZIP: auditní protokol (audit.jsonl, ověřitelný jako vlastní export protokolu), počítače s jejich inventářem (inventory.json, celý; inventory.csv, řádek na počítač, programy, certifikáty a účty jen v JSON; inventory-changes.jsonl, uchované změny) a evidence hardwaru (zařízení, zaměstnanci a místa jako CSV, které panel zase importuje, a jako JSON).",
  "export.download": "Stáhnout ZIP",
  "export.dataaudit": "Každé stažení se zapíše do auditního protokolu.",
  "export.keys.help": "Server uchovává klíče pro obnovení počítačů firmy: %[1]d. Jdou do samostatného ZIPu, šifrovaného AES-256 heslem vytvořeným teď a zobrazeným jen jednou. Každý klíč se počítá jako zobrazený: auditní protokol to zapíše a stránka počítače řekne, že je třeba ho změnit.",

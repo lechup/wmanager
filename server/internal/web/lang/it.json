@@ -1680,7 +1680,7 @@
  "export.title": "Esportazione prima della rimozione",
  "export.link": "Esporta i dati dell'azienda",
  "export.data": "I dati dell'azienda",
- "export.datahelp": "Un ZIP: il registro di audit (audit.jsonl, verificabile come l'esportazione propria del registro), i computer con il loro inventario (inventory.json, completo; inventory.csv, una riga per computer) e gli archivi dell'hardware (apparecchi, dipendenti e sedi come CSV che il pannello reimporta, e come JSON).",
+ "export.datahelp": "Un ZIP: il registro di audit (audit.jsonl, verificabile come l'esportazione propria del registro), i computer con il loro inventario (inventory.json, completo; inventory.csv, una riga per computer, programmi, certificati e account solo nel JSON; inventory-changes.jsonl, le modifiche conservate) e gli archivi dell'hardware (apparecchi, dipendenti e sedi come CSV che il pannello reimporta, e come JSON).",
  "export.download": "Scarica lo ZIP",
  "export.dataaudit": "Ogni download viene scritto nel registro di audit.",
  "export.keys.help": "Il server conserva chiavi di ripristino dei computer dell'azienda: %[1]d. Vanno in uno ZIP a sé, cifrato con AES-256 con una password creata ora e mostrata una sola volta. Ogni chiave conta come mostrata: il registro di audit lo annota e la pagina del computer dice che va cambiata.",

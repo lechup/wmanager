@@ -977,6 +977,32 @@ func HoldersOf(ctx context.Context, s *store.Store, accountID, companyID, record
 	return out, err
 }
 
+// AllHolders are the holders of every record of the company, by record (newest first), for one of its
+// administrators (the company's export, v1.3, requirement 26c).
+func AllHolders(ctx context.Context, s *store.Store, accountID, companyID string) (map[string][]Holder, error) {
+	out := map[string][]Holder{}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if _, err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT h.record_id, h.employee_id, e.name, h.since, h.until FROM record_holders h
+		                            JOIN employees e ON e.id = h.employee_id
+		                            WHERE h.company_id = $1 ORDER BY h.record_id, h.since DESC`, companyID)
+		if err != nil {
+			return err
+		}
+		var record string
+		var h Holder
+		_, err = pgx.ForEachRow(rows, []any{&record, &h.EmployeeID, &h.Name, &h.Since, &h.Until}, func() error {
+			out[record] = append(out[record], h)
+			h = Holder{}
+			return nil
+		})
+		return err
+	})
+	return out, err
+}
+
 // HolderNames are the names of the employees the records given are assigned to, by id: for a person, who sees the
 // records of their units' computers (List) with their employees' names, not the list of employees.
 func HolderNames(ctx context.Context, s *store.Store, accountID, companyID string, recs []Record) (map[string]string, error) {

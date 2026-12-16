@@ -1680,7 +1680,7 @@
  "export.title": "Export before the removal",
  "export.link": "Export the company's data",
  "export.data": "The company's data",
- "export.datahelp": "One ZIP: the audit log (audit.jsonl, checkable as the audit log's own export), the computers with their inventories (inventory.json, all of it; inventory.csv, a line each) and the hardware records (records, employees and sites as CSV the panel imports back, and as JSON).",
+ "export.datahelp": "One ZIP: the audit log (audit.jsonl, checkable as the audit log's own export), the computers with their inventories (inventory.json, all of it; inventory.csv, a line each, the programs, certificates and accounts only in the JSON; inventory-changes.jsonl, the changes kept) and the hardware records (records, employees and sites as CSV the panel imports back, and as JSON).",
  "export.download": "Download the ZIP",
  "export.dataaudit": "Each download is written to the audit log.",
  "export.keys.help": "The server holds the recovery keys of the company's computers: %[1]d. They come in a ZIP of their own, encrypted with AES-256 under a password made now and shown only once. Each key counts as shown: the audit log has it, and the computer's page says it is to be changed.",

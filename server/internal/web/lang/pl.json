@@ -1680,7 +1680,7 @@
  "export.title": "Eksport przed usunięciem",
  "export.link": "Eksportuj dane firmy",
  "export.data": "Dane firmy",
- "export.datahelp": "Jeden ZIP: dziennik audytu (audit.jsonl, do sprawdzenia jak własny eksport dziennika), komputery z ich inwentarzem (inventory.json, w całości; inventory.csv, wiersz na komputer) i ewidencja sprzętu (sprzęt, pracownicy i lokalizacje jako CSV, który panel importuje z powrotem, oraz jako JSON).",
+ "export.datahelp": "Jeden ZIP: dziennik audytu (audit.jsonl, do sprawdzenia jak własny eksport dziennika), komputery z ich inwentarzem (inventory.json, w całości; inventory.csv, wiersz na komputer, programy, certyfikaty i konta tylko w JSON; inventory-changes.jsonl, przechowywane zmiany) i ewidencja sprzętu (sprzęt, pracownicy i lokalizacje jako CSV, który panel importuje z powrotem, oraz jako JSON).",
  "export.download": "Pobierz ZIP",
  "export.dataaudit": "Każde pobranie trafia do dziennika audytu.",
  "export.keys.help": "Serwer przechowuje klucze odzyskiwania komputerów firmy: %[1]d. Trafiają do osobnego ZIP-a, zaszyfrowanego AES-256 hasłem utworzonym teraz i pokazanym tylko raz. Każdy klucz liczy się jako pokazany: dziennik audytu to zapisuje, a strona komputera mówi, że trzeba go zmienić.",

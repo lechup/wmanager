@@ -1680,7 +1680,7 @@
  "export.title": "Export vóór de verwijdering",
  "export.link": "De gegevens van het bedrijf exporteren",
  "export.data": "De gegevens van het bedrijf",
- "export.datahelp": "Eén ZIP: het auditlogboek (audit.jsonl, controleerbaar zoals de eigen export van het logboek), de computers met hun inventaris (inventory.json, volledig; inventory.csv, een regel per computer) en de hardwareregistratie (apparatuur, medewerkers en locaties als CSV die het paneel weer importeert, en als JSON).",
+ "export.datahelp": "Eén ZIP: het auditlogboek (audit.jsonl, controleerbaar zoals de eigen export van het logboek), de computers met hun inventaris (inventory.json, volledig; inventory.csv, een regel per computer, programma's, certificaten en accounts alleen in de JSON; inventory-changes.jsonl, de bewaarde wijzigingen) en de hardwareregistratie (apparatuur, medewerkers en locaties als CSV die het paneel weer importeert, en als JSON).",
  "export.download": "De ZIP downloaden",
  "export.dataaudit": "Elke download komt in het auditlogboek.",
  "export.keys.help": "De server bewaart herstelsleutels van de computers van het bedrijf: %[1]d. Ze komen in een eigen ZIP, versleuteld met AES-256 onder een wachtwoord dat nu wordt gemaakt en maar één keer wordt getoond. Elke sleutel telt als getoond: het auditlogboek legt het vast, en de pagina van de computer zegt dat hij moet worden gewijzigd.",

@@ -46,28 +46,42 @@ func TestExportPanel(t *testing.T) {
 	person := e.person(owner, "person@example.com", acme, "person")
 	owner.get("/admin")
 	adminID := owner.idOf("admin@example.com")
-	pc := strings.Repeat("a", 64)
-	const key = "{52809F70-08C8-47BA-8FAC-8F2AA578A221}"
+	// Pages of 2 computers and of 1 change: three computers and two changes read in pages
+	exportPage, exportChanges = 2, 1
+	t.Cleanup(func() { exportPage, exportChanges = 100, 5000 })
+	owner.post("/admin/company", url.Values{"name": {"Globex"}})
+	globex := owner.idOf("Globex")
+	pc, pc2, pc3, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
+	const key, otherKey = "{52809F70-08C8-47BA-8FAC-8F2AA578A221}", "{EFE69284-D802-4BEB-8E6D-ECB8D08485BE}"
 	const pw = "000000-111111-222222-333333-444444-555555-666666-000011"
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc, acme); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $5, '\x00', 'OFFICE-01'),
+		                           ($2, $5, '\x00', 'OFFICE-02'), ($3, $5, '\x00', 'OFFICE-03'), ($4, $6, '\x00', 'GLOBEX-01')`,
+			pc, pc2, pc3, other, acme, globex); err != nil {
 			return err
 		}
+		// As the payload reports it: the programs, accounts and the like by name, lists of objects
 		if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
-		                           VALUES ($1, $2, now(), now(), $3, '{}', '{}')`, pc, acme,
-			`{"system": {"edition": "Professional", "build": 26100}, "admins": ["Admin", "IT"], "programs": [{"name": "7-Zip"}],
-			  "bitlocker": {"C:": {"protection": "on", "protectors": {"`+key+`": "recovery password"}}}}`); err != nil {
+		                           VALUES ($1, $2, now(), now(), $3, '{}', '{}'), ($4, $2, now(), now(), '{"system": {"edition": "Home"}}', '{}', '{}')`,
+			pc, acme, `{"system": {"edition": "Professional", "build": 26100}, "admins": ["Admin", "IT"],
+			  "programs": {"7-Zip 24.08 (x64)": {"version": "24.08", "publisher": "Igor Pavlov"}},
+			  "user_programs": {"C:\\Users\\anna": {"Zoom": {"version": "6.2"}}}, "local_accounts": {"anowak": {"enabled": true}},
+			  "defender": {"realtime": true, "antivirus": {"Windows Defender": {"on": true}}}, "physical_disks": [{"model": "NVMe"}],
+			  "bitlocker": {"C:": {"protection": "on", "protectors": {"`+key+`": "recovery password"}}}}`, pc3); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, old, new)
-		                        VALUES ($1, $2, now(), '{system,build}', 'changed', '22631', '26100')`, pc, acme)
+		                        VALUES ($1, $2, now(), '{system,build}', 'changed', '22631', '26100'),
+		                               ($1, $2, now(), '{programs,7-Zip 24.08 (x64)}', 'added', NULL, '{"version": "24.08"}')`, pc, acme)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := inventory.TakeBitLockerKeys(ctx, e.panel.Store, computers.Computer{ID: pc, Company: acme},
-		[]agentproto.BitLockerKey{{Drive: "C:", Protector: key, Password: pw}}, nil, e.clock.now(), e.clock.now()); err != nil {
-		t.Fatal(err)
+	for _, k := range []struct{ pc, company, protector string }{{pc, acme, key}, {other, globex, otherKey}} {
+		if _, err := inventory.TakeBitLockerKeys(ctx, e.panel.Store, computers.Computer{ID: k.pc, Company: k.company},
+			[]agentproto.BitLockerKey{{Drive: "C:", Protector: k.protector, Password: pw}}, nil, e.clock.now(), e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	site, err := records.SaveSite(ctx, e.panel.Store, adminID, acme, records.Site{Name: "HQ", Notes: "first floor"})
 	if err != nil {
@@ -85,22 +99,25 @@ func TestExportPanel(t *testing.T) {
 
 	// Not announced: no export
 	page := "/c/" + acme + "/export"
-	for _, path := range []string{page, page + ".zip"} {
-		if code, _ := admin.get(path); code != http.StatusConflict {
+	if code, _ := admin.get(page); code != http.StatusConflict {
+		t.Fatalf("the page before the announcement: %d", code)
+	}
+	for _, path := range []string{page + ".zip", page + "/keys"} {
+		admin.get("/c/" + acme)
+		if code, _ := admin.post(path, nil); code != http.StatusConflict {
 			t.Fatalf("%s before the announcement: %d", path, code)
 		}
-	}
-	admin.get("/c/" + acme)
-	if code, _ := admin.post(page+"/keys", nil); code != http.StatusConflict {
-		t.Fatalf("the keys before the announcement: %d", code)
 	}
 	owner.get("/admin")
 	owner.post("/admin/company/removal", url.Values{"company": {acme}, "close_on": {e.clock.now().UTC().AddDate(0, 0, 10).Format("2006-01-02")}})
 	if code, _ := person.get(page); code != http.StatusForbidden {
 		t.Fatalf("a person's export: %d", code)
 	}
-	if code, _ := person.get(page + ".zip"); code != http.StatusForbidden {
-		t.Fatalf("a person's export: %d", code)
+	for _, path := range []string{page + ".zip", page + "/keys"} {
+		person.get("/c/" + acme)
+		if code, _ := person.post(path, nil); code != http.StatusForbidden {
+			t.Fatalf("a person's %s: %d", path, code)
+		}
 	}
 
 	// The data
@@ -111,7 +128,7 @@ func TestExportPanel(t *testing.T) {
 	if code, _ := admin.get(page); code != http.StatusOK || !strings.Contains(admin.last, "The server holds the recovery keys of the company&#39;s computers: 1.") {
 		t.Fatalf("the export's page: %d %.4000s", code, admin.last)
 	}
-	code, body := admin.get(page + ".zip")
+	code, body := admin.post(page+".zip", nil)
 	if code != http.StatusOK {
 		t.Fatalf("the ZIP: %d %.2000s", code, body)
 	}
@@ -130,7 +147,7 @@ func TestExportPanel(t *testing.T) {
 		files[f.Name] = string(b)
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json inventory.json inventory.csv" {
+	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json inventory.json inventory.csv inventory-changes.jsonl" {
 		t.Fatalf("the files: %v", names)
 	}
 	// The audit log as its own export has it, the export's entry in it
@@ -138,22 +155,19 @@ func TestExportPanel(t *testing.T) {
 		!strings.Contains(files["audit.jsonl"], `"actor":"account:`+adminID+`","action":"company.exported"`) {
 		t.Fatalf("audit.jsonl: %.2000s", files["audit.jsonl"])
 	}
-	// The inventory: all of it in JSON, with its changes; a line in CSV by its paths (a list of objects left out)
+	// The inventory: all of it in JSON, its three computers (one without a report) over two pages, not Globex's; a
+	// line each in CSV by its paths (the sections by name and a list of objects left out); the changes over two pages
 	var inv []struct {
 		Computer  string         `json:"computer"`
 		Name      string         `json:"name"`
 		Inventory map[string]any `json:"inventory"`
-		Changes   []struct {
-			Path []string `json:"path"`
-			Kind string   `json:"kind"`
-		} `json:"changes"`
 	}
-	if err := json.Unmarshal([]byte(files["inventory.json"]), &inv); err != nil || len(inv) != 1 || inv[0].Name != "OFFICE-01" ||
-		inv[0].Inventory["programs"] == nil || len(inv[0].Changes) != 1 || inv[0].Changes[0].Kind != "changed" {
+	if err := json.Unmarshal([]byte(files["inventory.json"]), &inv); err != nil || len(inv) != 3 || inv[0].Name != "OFFICE-01" ||
+		inv[0].Inventory["programs"] == nil || inv[1].Inventory != nil || inv[2].Name != "OFFICE-03" {
 		t.Fatalf("inventory.json: %v %s", err, files["inventory.json"])
 	}
 	table, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(files["inventory.csv"], "\ufeff"))).ReadAll()
-	if err != nil || len(table) != 2 {
+	if err != nil || len(table) != 4 {
 		t.Fatalf("inventory.csv: %v %s", err, files["inventory.csv"])
 	}
 	row := map[string]string{}
@@ -161,11 +175,19 @@ func TestExportPanel(t *testing.T) {
 		row[h] = table[1][i]
 	}
 	if row["computer"] != pc || row["name"] != "OFFICE-01" || row["system.edition"] != "Professional" || row["system.build"] != "26100" ||
-		row["admins"] != "Admin; IT" || row["bitlocker.C:.protection"] != "on" {
+		row["admins"] != "Admin; IT" || row["bitlocker.C:.protection"] != "on" || row["defender.realtime"] != "true" {
 		t.Fatalf("inventory.csv: %v", row)
 	}
-	if _, ok := row["programs"]; ok {
-		t.Fatalf("a list of objects in the CSV: %v", row)
+	for _, h := range table[0] {
+		for _, left := range []string{"programs", "user_programs", "local_accounts", "defender.antivirus", "physical_disks"} {
+			if strings.HasPrefix(h, left) {
+				t.Fatalf("%s in the CSV: %v", h, table[0])
+			}
+		}
+	}
+	changes := strings.Split(strings.TrimSpace(files["inventory-changes.jsonl"]), "\n")
+	if len(changes) != 2 || !strings.Contains(changes[0], `"computer":"`+pc+`"`) || !strings.Contains(changes[1], `"kind":"added"`) {
+		t.Fatalf("inventory-changes.jsonl: %s", files["inventory-changes.jsonl"])
 	}
 	// The records: the CSV the panel imports (a formula quoted), the JSON with the holders
 	if !strings.Contains(files["records.csv"], "Asset tag") || !strings.Contains(files["records.csv"], "Anna Nowak") ||
@@ -209,7 +231,8 @@ func TestExportPanel(t *testing.T) {
 	}
 	sb, _ := io.ReadAll(sealed)
 	plain, err := zipaes.Open(sb, pm[1])
-	if err != nil || !strings.Contains(string(plain), "OFFICE-01,"+pc+",C:,"+key+","+pw) || !strings.Contains(string(plain), "Recovery password") {
+	if err != nil || !strings.Contains(string(plain), "OFFICE-01,"+pc+",C:,"+key+","+pw) || !strings.Contains(string(plain), "Recovery password") ||
+		strings.Contains(string(plain), "GLOBEX") || strings.Count(string(plain), "\n") != 2 {
 		t.Fatalf("the keys' CSV: %v %s", err, plain)
 	}
 	shown, err := inventory.BitLockerKeysOf(ctx, e.panel.Store, adminID, acme, "")
@@ -238,5 +261,22 @@ func TestExportPanel(t *testing.T) {
 	owner.post("/admin/company/removal/withdraw", url.Values{"company": {acme}})
 	if code, _ := admin.get(page); code != http.StatusConflict {
 		t.Fatalf("withdrawn: %d", code)
+	}
+}
+
+// inventory.csv's columns, when there are too many: those most computers have, in their names' order.
+func TestInventoryTable(t *testing.T) {
+	rows := []exportRow{
+		{head: []string{"1"}, values: map[string]string{"z.often": "a", "rare": "b", "a.often": "c"}},
+		{head: []string{"2"}, values: map[string]string{"z.often": "d", "a.often": "e", "middle": "f"}},
+		{head: []string{"3"}, values: map[string]string{"z.often": "g", "middle": "h"}},
+	}
+	// (z.often on three, a.often and middle on two: a.often first by name; rare on one)
+	got := inventoryTable(rows, 2)
+	if strings.Join(got[0], ",") != "computer,name,enrolled_at,last_contact,reported_at,a.often,z.often" {
+		t.Fatalf("the columns: %v", got[0])
+	}
+	if strings.Join(got[1], ",") != "1,c,a" || strings.Join(got[2], ",") != "2,e,d" || strings.Join(got[3], ",") != "3,,g" {
+		t.Fatalf("the rows: %v", got[1:])
 	}
 }

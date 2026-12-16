@@ -7,7 +7,10 @@
 
 <h2>{{t "export.data"}}</h2>
 <p>{{t "export.datahelp"}}</p>
-<p><a href="/c/{{.Company.ID}}/export.zip" download>{{t "export.download"}}</a></p>
+<form method="post" action="/c/{{.Company.ID}}/export.zip">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button type="submit">{{t "export.download"}}</button>
+</form>
 <p class="muted">{{t "export.dataaudit"}}</p>
 
 <h2>{{t "keys.title"}}</h2>
