@@ -262,6 +262,59 @@ func TestReceivers(t *testing.T) {
 	}
 }
 
+// A closed company's receivers get its events up to its event "closed", the last (v1.3, requirement 26c): none while
+// that isn't numbered yet, none after it; as before once the company is opened again.
+func TestReceiversClosed(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	h := &hook{}
+	srv := httptest.NewTLSServer(h)
+	defer srv.Close()
+	secret, _, err := receivers.AddWebhook(ctx, e.s, e.admin, e.acme, "SIEM", srv.URL+"/hook", []string{"alert", "company"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.secret = secret
+	sender := &receivers.Sender{Store: e.s, Client: srv.Client(), Now: time.Now}
+	kinds := func() []string {
+		var out []string
+		for _, b := range h.bodies {
+			for _, ev := range b.Events {
+				out = append(out, ev.Type+"."+ev.Kind)
+			}
+		}
+		return out
+	}
+	e.event("alert", "started")
+	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`, e.acme)
+	e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
+	e.exec(`SELECT wm_event($1, 'alert', 'ended', '{}')`, e.acme) // (after the closing)
+	if err := sender.Send(ctx); err != nil || len(h.bodies) != 0 {
+		t.Fatalf("the closed event not numbered yet: %v %v", kinds(), err)
+	}
+	if _, err := feed.Number(ctx, e.s, e.acme); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := sender.Send(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := kinds(); h.bad || !slices.Equal(got, []string{"alert.started", "company.announced", "company.closed"}) {
+		t.Fatalf("closed: bad %v, %v", h.bad, got)
+	}
+	e.exec(`UPDATE companies SET closed_at = NULL, removal_announced_at = NULL, removal_close_on = NULL WHERE id = $1`, e.acme)
+	if _, err := feed.Number(ctx, e.s, e.acme); err != nil {
+		t.Fatal(err)
+	}
+	if err := sender.Send(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(); !slices.Equal(got[3:], []string{"alert.ended", "company.reopened"}) {
+		t.Fatalf("opened again: %v", got)
+	}
+}
+
 // Two additions at once don't pass the limit of 10, the alerts' webhooks counted.
 func TestLimitSideBySide(t *testing.T) {
 	e := setup(t)

@@ -446,7 +446,7 @@ func TestTokenReads(t *testing.T) {
 	// It writes nothing
 	if err := s.Tx(ctx, store.Who{Token: token}, func(tx pgx.Tx) error {
 		for _, sql := range []string{`DELETE FROM computers`, `UPDATE records SET notes = 'x'`, `UPDATE api_tokens SET uses = 9`,
-			`DELETE FROM sites`, `DELETE FROM companies`, `UPDATE companies SET name = 'x'`, `DELETE FROM accounts`} {
+			`DELETE FROM sites`, `UPDATE companies SET sso_required = true`, `DELETE FROM accounts`} { // (no company deleted, nor its name changed, by the server's role at all)
 			if tag, err := tx.Exec(ctx, sql); err != nil || tag.RowsAffected() != 0 {
 				return fmt.Errorf("%s: %v %v", sql, tag, err)
 			}

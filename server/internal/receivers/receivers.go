@@ -261,6 +261,9 @@ type target struct {
 	types                               []string
 	seq                                 int64
 	errorAt                             *time.Time
+	// stop, for a closed company's receiver: the number of its event "closed", the last it gets (0 while that isn't
+	// numbered yet, or no longer kept: nothing more)
+	stop *int64
 }
 
 // Workers is how many receivers are sent to at a time: one slow or unreachable holds up no other (as the alerts'
@@ -281,7 +284,10 @@ func (s *Sender) Send(ctx context.Context) error {
 	var targets []target
 	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.error_at, r.types, r.seq,
-		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key, r.headers
+		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key, r.headers,
+		                                   CASE WHEN c.closed_at IS NOT NULL THEN coalesce(
+		                                       (SELECT max(e.seq) FROM company_events e WHERE e.company_id = c.id AND e.seq IS NOT NULL
+		                                          AND e.type = 'company' AND e.kind = 'closed'), 0) END
 		                            FROM receivers r JOIN companies c ON c.id = r.company_id ORDER BY r.company_id, r.added_at, r.id`)
 		if err != nil {
 			return err
@@ -289,7 +295,7 @@ func (s *Sender) Send(ctx context.Context) error {
 		targets, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
 			var t target
 			err := r.Scan(&t.id, &t.company, &t.name, &t.url, &t.secret, &t.err, &t.errorAt, &t.types, &t.seq, &t.kind, &t.format,
-				&t.ca, &t.cert, &t.key, &t.headers)
+				&t.ca, &t.cert, &t.key, &t.headers, &t.stop)
 			return t, err
 		})
 		return err
@@ -321,6 +327,9 @@ func (s *Sender) Send(ctx context.Context) error {
 		if t.err != "" && t.errorAt != nil && now.Sub(*t.errorAt) < Retry {
 			continue
 		}
+		if t.stop != nil && t.seq >= *t.stop { // a closed company's, its last event sent (v1.3, requirement 26c)
+			continue
+		}
 		work <- t
 	}
 	close(work)
@@ -329,11 +338,18 @@ func (s *Sender) Send(ctx context.Context) error {
 }
 
 // sendTo sends a receiver what follows its last event: its types only (the others passed over, up to the newest
-// number when fewer than MaxEvents of its types follow), after a gap when it is behind the events kept.
+// number when fewer than MaxEvents of its types follow), after a gap when it is behind the events kept; a closed
+// company's up to its event "closed" only.
 func (s *Sender) sendTo(ctx context.Context, t target) error {
 	evs, first, top, err := feed.AfterOf(ctx, s.Store, t.company, t.seq, t.types, MaxEvents)
 	if err != nil {
 		return err
+	}
+	if t.stop != nil {
+		if i := slices.IndexFunc(evs, func(e feed.Event) bool { return e.Seq > *t.stop }); i >= 0 {
+			evs = evs[:i]
+		}
+		top = min(top, *t.stop)
 	}
 	var out []Event
 	last := t.seq

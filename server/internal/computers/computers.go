@@ -232,6 +232,8 @@ type Computer struct {
 	// ResetAt is when a run of the library's reset started on it, while it is marked as being reset (nil: it isn't);
 	// ResetFailedAt, when the last reset was found not to have happened (v1.3, requirement 31; statements.StartReset)
 	ResetAt, ResetFailedAt *time.Time
+	// Closed: its company is closed (v1.3, requirement 26c); the server refuses its requests (Lookup's only)
+	Closed bool
 }
 
 // TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.MaintenanceLevel): the
@@ -272,15 +274,17 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 		var tokenID, company string
 		var uses int
 		var expires time.Time
-		err := tx.QueryRow(ctx, `SELECT id, company_id, uses_left, expires_at FROM enrollment_tokens WHERE token_hash = $1 FOR UPDATE`,
-			th[:]).Scan(&tokenID, &company, &uses, &expires)
+		var closed bool
+		err := tx.QueryRow(ctx, `SELECT t.id, t.company_id, t.uses_left, t.expires_at, c.closed_at IS NOT NULL
+		                         FROM enrollment_tokens t JOIN companies c ON c.id = t.company_id WHERE t.token_hash = $1 FOR UPDATE OF t`,
+			th[:]).Scan(&tokenID, &company, &uses, &expires, &closed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrToken
 		}
 		if err != nil {
 			return err
 		}
-		if !now.Before(expires) {
+		if !now.Before(expires) || closed { // (a closed company's: v1.3, requirement 26c)
 			return ErrToken
 		}
 		var have string
@@ -338,12 +342,13 @@ var errEnrolledMeanwhile = errors.New("computers: enrolled meanwhile")
 // installer shows, with the company's admin chain, before the person at the computer types the fingerprint and
 // enrolls it. The token must not have expired (nor been ended), and have uses left, or have enrolled the computer of
 // this public key (SPKI): Enroll still takes it from that computer, an installer run again after its answer was lost.
+// A closed company's tokens are not valid.
 func TokenCompany(ctx context.Context, s *store.Store, token string, spki []byte, now time.Time) (id, name string, err error) {
 	th := TokenHash(token)
 	computer := ID(spki)
 	err = s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT c.id, c.name FROM enrollment_tokens t JOIN companies c ON c.id = t.company_id
-		                         WHERE t.token_hash = $1 AND t.expires_at > $2
+		                         WHERE t.token_hash = $1 AND t.expires_at > $2 AND c.closed_at IS NULL
 		                           AND (t.uses_left > 0 OR EXISTS (SELECT 1 FROM computers m WHERE m.id = $3 AND m.token_id = t.id))`,
 			th[:], now, computer).Scan(&id, &name)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -385,10 +390,10 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	var spki []byte
 	var last *time.Time
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id, company_id, public_key, name, enrolled_at, last_contact, coalesce(lost, ''), takes_marks,
-		                                reset_at, reset_failed_at
-		                         FROM computers WHERE id = $1`, id).
-			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt)
+		err := tx.QueryRow(ctx, `SELECT m.id, m.company_id, m.public_key, m.name, m.enrolled_at, m.last_contact, coalesce(m.lost, ''),
+		                                m.takes_marks, m.reset_at, m.reset_failed_at, c.closed_at IS NOT NULL
+		                         FROM computers m JOIN companies c ON c.id = m.company_id WHERE m.id = $1`, id).
+			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt, &c.Closed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoComputer
 		}

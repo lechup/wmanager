@@ -22,29 +22,36 @@ type Opener struct {
 	AccountID, SSO, SecondFactor string
 }
 
+// ErrClosed is a company closed (v1.3, requirement 26c), for one of its members: it opens to no one.
+var ErrClosed = errors.New("auth: the company is closed")
+
 // opensSQL says whether a sign-in ($1 the account, $2 its connection or NULL, $3 its second factor) opens a company
 // ($4, its id as the panel writes it): freely (one that doesn't require SSO, the owner, a connection covering it; one
 // not a member of it is the pages' to refuse, a company that doesn't require SSO not told apart), or as one of its
-// accounts for a provider that is down.
+// accounts for a provider that is down; and whether it is closed, to one of its members.
 const opensSQL = `SELECT NOT c.sso_required OR a.is_owner
 	OR NOT EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = c.id)
 	OR ($2::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM sso_connections k WHERE k.id = $2::uuid
 	        AND (k.company_id = c.id OR (k.company_id IS NULL AND k.mapping @> jsonb_build_array(jsonb_build_object('company', c.id::text)))))),
-	$2::uuid IS NULL AND $3 = 'passkey' AND EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.company_id = c.id AND b.account_id = a.id)
+	$2::uuid IS NULL AND $3 = 'passkey' AND EXISTS (SELECT 1 FROM sso_breakglass b WHERE b.company_id = c.id AND b.account_id = a.id),
+	c.closed_at IS NOT NULL AND EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = c.id)
 	FROM companies c, accounts a WHERE c.id::text = $4 AND a.id = $1`
 
 // OpensTx says, in a transaction, whether a sign-in opens a company (true for one that doesn't require SSO, or no
 // company: its pages answer for an id that isn't one, as they match it exactly), and whether only as one of its
-// accounts for a provider that is down.
+// accounts for a provider that is down; ErrClosed for a company closed, to one of its members.
 func OpensTx(ctx context.Context, tx pgx.Tx, o Opener, companyID string) (ok, breakglass bool, err error) {
 	var conn any
 	if o.SSO != "" {
 		conn = o.SSO
 	}
-	var free bool
-	err = tx.QueryRow(ctx, opensSQL, o.AccountID, conn, o.SecondFactor, companyID).Scan(&free, &breakglass)
+	var free, closed bool
+	err = tx.QueryRow(ctx, opensSQL, o.AccountID, conn, o.SecondFactor, companyID).Scan(&free, &breakglass, &closed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return true, false, nil
+	}
+	if err == nil && closed {
+		return false, false, ErrClosed
 	}
 	if err != nil || free {
 		return free, false, err

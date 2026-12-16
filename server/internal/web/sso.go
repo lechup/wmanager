@@ -438,6 +438,14 @@ type SSORequiredPage struct {
 // opens lets a session into a company that requires SSO only as auth.Opens says; else the page that tells how (false).
 func (s *Server) opens(w http.ResponseWriter, r *http.Request, ses auth.Session, company string) bool {
 	ok, err := s.Auth.Opens(r.Context(), token(r), ses, company)
+	if errors.Is(err, auth.ErrClosed) { // (v1.3, requirement 26c)
+		if isJSON(r) {
+			jsonOut(w, http.StatusGone, []byte(`{"error":"closed"}`))
+			return false
+		}
+		s.fail(w, r, http.StatusGone, "error.companyclosed")
+		return false
+	}
 	if err != nil {
 		s.internal(w, r, err)
 		return false

@@ -55,7 +55,7 @@ func (m *Monthly) Run(ctx context.Context, now time.Time) error {
 			SELECT c.id, c.name, coalesce(a.lang, 'en'), coalesce(a.emails, '{}')
 			FROM compliance_settings cs JOIN companies c ON c.id = cs.company_id
 			LEFT JOIN alert_settings a ON a.company_id = cs.company_id
-			WHERE cs.monthly AND NOT EXISTS (SELECT 1 FROM compliance_reports r WHERE r.company_id = cs.company_id AND r.month = $1)
+			WHERE cs.monthly AND c.closed_at IS NULL AND NOT EXISTS (SELECT 1 FROM compliance_reports r WHERE r.company_id = cs.company_id AND r.month = $1)
 			ORDER BY c.id`, this)
 		if err != nil {
 			return err

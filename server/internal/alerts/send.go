@@ -248,8 +248,10 @@ const Companies = 4
 func (s *Sender) Send(ctx context.Context, now time.Time) error {
 	var companies []string
 	err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT company_id FROM alert_settings WHERE emails <> '{}' AND $1
-		                            UNION SELECT company_id FROM alert_webhooks ORDER BY 1`, s.Mail != nil)
+		// (not a closed company's, which its members can't open: v1.3, requirement 26c)
+		rows, err := tx.Query(ctx, `SELECT p.company_id FROM (SELECT company_id FROM alert_settings WHERE emails <> '{}' AND $1
+		                                                    UNION SELECT company_id FROM alert_webhooks) p
+		                            JOIN companies c ON c.id = p.company_id WHERE c.closed_at IS NULL ORDER BY 1`, s.Mail != nil)
 		if err != nil {
 			return err
 		}

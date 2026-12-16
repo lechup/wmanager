@@ -361,6 +361,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
 	mux.HandleFunc("POST /admin/company/removal", s.owner(s.announceRemoval))
 	mux.HandleFunc("POST /admin/company/removal/withdraw", s.owner(s.withdrawRemoval))
+	mux.HandleFunc("POST /admin/company/close", s.owner(s.closeCompany))
+	mux.HandleFunc("POST /admin/company/reopen", s.owner(s.reopenCompany))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))
 	mux.HandleFunc("POST /admin/member", s.owner(s.member))
@@ -1336,6 +1338,7 @@ type AdminPage struct {
 	Ended     bool   // an account's sessions just ended
 	CloseMin  string // the earliest closing date of a company's removal announced today, and the latest
 	CloseMax  string
+	Now       time.Time // the server's time: a company announced closes from its date on
 }
 
 func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Session, status int, p Page) {
@@ -1361,6 +1364,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	today := s.Auth.Now().UTC()
 	data.CloseMin = today.AddDate(0, 0, accounts.MinCloseDays).Format(time.DateOnly)
 	data.CloseMax = today.AddDate(0, 0, accounts.MaxCloseDays).Format(time.DateOnly)
+	data.Now = today
 	p.Data = data
 	s.render(w, r, status, "admin", &ses, p)
 }
@@ -1387,6 +1391,12 @@ func accountsError(err error) (int, string) {
 		return http.StatusBadRequest, "error.closedate"
 	case errors.Is(err, accounts.ErrNotAnnounced):
 		return http.StatusConflict, "error.notannounced"
+	case errors.Is(err, accounts.ErrClosed):
+		return http.StatusConflict, "error.closed"
+	case errors.Is(err, accounts.ErrCloseName):
+		return http.StatusBadRequest, "error.closename"
+	case errors.Is(err, accounts.ErrNotYet):
+		return http.StatusConflict, "error.closenotyet"
 	}
 	return http.StatusInternalServerError, ""
 }
@@ -1425,6 +1435,19 @@ func (s *Server) announceRemoval(w http.ResponseWriter, r *http.Request, ses aut
 // withdrawRemoval withdraws a company's removal announced.
 func (s *Server) withdrawRemoval(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	s.afterAdmin(w, r, ses, accounts.WithdrawRemoval(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID},
+		r.PostFormValue("company"), s.Auth.Now()))
+}
+
+// closeCompany closes a company whose removal is announced, from its closing date on, its name typed (v1.3,
+// requirement 26c).
+func (s *Server) closeCompany(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.afterAdmin(w, r, ses, accounts.CloseCompany(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID},
+		r.PostFormValue("company"), r.PostFormValue("name"), s.Auth.Now()))
+}
+
+// reopenCompany opens a closed company again, before it is deleted.
+func (s *Server) reopenCompany(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.afterAdmin(w, r, ses, accounts.ReopenCompany(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID},
 		r.PostFormValue("company"), s.Auth.Now()))
 }
 

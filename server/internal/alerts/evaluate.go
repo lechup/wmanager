@@ -247,7 +247,8 @@ func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 		pruned = fmt.Errorf("pruning the ids of the events' sends: %w", err)
 	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
+		// (not a closed company's: its computers are refused, so none would be seen; v1.3, requirement 26c)
+		rows, err := tx.Query(ctx, `SELECT id FROM companies WHERE closed_at IS NULL ORDER BY id`)
 		if err != nil {
 			return err
 		}

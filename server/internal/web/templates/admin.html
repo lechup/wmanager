@@ -6,8 +6,21 @@
 {{if .Link}}<div class="notice" role="status"><p>{{t "admin.link" .LinkFor}}</p><p><code class="link">{{.Link}}</code></p></div>{{end}}
 
 <h2>{{t "admin.companies"}}</h2>
-<ul>{{range .Companies}}<li>{{.Name}} <span class="muted">{{.ID}}</span>
+<ul>{{range $c := .Companies}}<li>{{.Name}} <span class="muted">{{.ID}}</span>
+  {{if .Closed}}{{with .Removal}}<p><strong>{{t "admin.closed" (time .ClosedAt) (time .DeleteAt)}}</strong></p>{{end}}
+  <form method="post" action="/admin/company/reopen" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="company" value="{{.ID}}">
+    <span class="muted">{{t "admin.reopen.help"}}</span> <button type="submit">{{t "admin.reopen.button"}}</button>
+  </form></li>{{continue}}{{end}}
   {{with .Removal}}<p><strong>{{t "admin.removal.announced" (time .AnnouncedAt) .CloseDate}}</strong></p>{{end}}
+  {{with .Removal}}<details><summary>{{t "admin.close.title"}}</summary>
+  <p class="muted">{{t "admin.close.help"}}</p>
+  {{if .Closes $.Data.Now}}<form method="post" action="/admin/company/close" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="company" value="{{$c.ID}}">
+    <label>{{t "admin.close.name"}} <input name="name" required autocomplete="off"></label>
+    <button type="submit">{{t "admin.close.button"}}</button>
+  </form>{{else}}<p>{{t "admin.close.from" .CloseDate}}</p>{{end}}
+  </details>{{end}}
   <details><summary>{{if .Removal}}{{t "admin.removal.change"}}{{else}}{{t "admin.removal.announce"}}{{end}}</summary>
   <p class="muted">{{t "admin.removal.help"}}</p>
   <form method="post" action="/admin/company/removal" class="row">

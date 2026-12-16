@@ -529,6 +529,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		case client.Status(err) == http.StatusUnauthorized:
 			a.Log.Error("the server doesn't take this computer's requests: removed, or its clock is off", "err", err)
 			wait = WaitUnknown
+		case client.Status(err) == http.StatusForbidden:
+			// Its company closed on the server (the owner may open it again): the last signed state kept
+			a.Log.Error("the server refuses this computer: its company is closed; keeping what was held", "err", err)
+			wait = WaitUnknown
 		case client.Status(err) == http.StatusTooManyRequests:
 			a.Log.Warn("the server asks to wait", "err", err)
 			wait = WaitTooMany

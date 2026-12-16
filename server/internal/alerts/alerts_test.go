@@ -379,6 +379,22 @@ func TestEvaluate(t *testing.T) {
 	if _, e, err := alerts.List(ctx, s, admin, acme, all, time.Time{}, 100); err != nil || len(e) != 0 {
 		t.Fatalf("kept %d: %v", len(e), err)
 	}
+	// A closed company's computers: no alert starts or ends, though none is seen (v1.3, requirement 26c); opened
+	// again, as before
+	far := later.Add(200 * retention.Day)
+	exec(`INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'OFFICE-03', $3)`,
+		strings.Repeat("c", 64), acme, far.Add(-time.Hour))
+	report(strings.Repeat("c", 64), far.Add(-time.Hour), 1, false) // (its disk nearly full)
+	was := events()
+	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`, acme)
+	exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, acme)
+	if err := alerts.Evaluate(ctx, s, far); err != nil || events() != was {
+		t.Fatalf("closed: %d events %v", events()-was, err)
+	}
+	exec(`UPDATE companies SET closed_at = NULL, removal_announced_at = NULL, removal_close_on = NULL WHERE id = $1`, acme)
+	if err := alerts.Evaluate(ctx, s, far); err != nil || events() == was {
+		t.Fatalf("opened again: %d events %v", events()-was, err)
+	}
 }
 
 // A certificate's alert stays the same one past the certificate's expiry; a computer removed ends its open alerts
