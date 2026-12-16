@@ -293,5 +293,9 @@
  "sign.together": "%d) %d samen gemaakte concepten: %s, door %s, %s",
  "sign.part": "Concept %d van %d (%s, door %s):",
  "sign.left": "%d van de %d samen gemaakte concepten wachten nog: onderteken ze opnieuw met sign.",
- "sign.goon": "Doorgaan met het volgende samen gemaakte concept (nog %d)? Typ ja:"
+ "sign.goon": "Doorgaan met het volgende samen gemaakte concept (nog %d)? Typ ja:",
+ "status.closed": "%[1]s (%[2]s): gesloten door de eigenaar van de server op %[3]s, verwijderd na %[4]s tenzij opnieuw geopend; er wordt niets voor ondertekend",
+ "status.gone": "%[1]s: hier bewaard, maar de server vermeldt het niet meer onder uw bedrijven (van de server verwijderd, of u eruit); wat hier bewaard is, blijft",
+ "err.closed": "%[1]s is gesloten door de eigenaar van de server: er wordt niets voor ondertekend. Het wordt verwijderd na %[2]s tenzij het opnieuw wordt geopend.",
+ "err.closednow": "De server meldt dat het bedrijf gesloten is: er wordt niets voor ondertekend."
 }

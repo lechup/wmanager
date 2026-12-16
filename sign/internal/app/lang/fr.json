@@ -293,5 +293,9 @@
  "sign.together": "%d) %d brouillons faits ensemble : %s, par %s, %s",
  "sign.part": "Brouillon %d sur %d (%s, par %s) :",
  "sign.left": "%d des %d brouillons faits ensemble attendent encore : signez-les à nouveau avec sign.",
- "sign.goon": "Passer au brouillon suivant fait ensemble (reste : %d) ? Saisissez oui :"
+ "sign.goon": "Passer au brouillon suivant fait ensemble (reste : %d) ? Saisissez oui :",
+ "status.closed": "%[1]s (%[2]s) : fermée par le propriétaire du serveur le %[3]s, supprimée après %[4]s sauf si elle est rouverte ; rien n'est signé pour elle",
+ "status.gone": "%[1]s : conservée ici, mais le serveur ne la liste plus parmi vos entreprises (supprimée du serveur, ou vous retiré d'elle) ; ce qui est conservé ici reste",
+ "err.closed": "%[1]s est fermée par le propriétaire du serveur : rien n'est signé pour elle. Elle est supprimée après %[2]s sauf si elle est rouverte.",
+ "err.closednow": "Le serveur indique que l'entreprise est fermée : rien n'est signé pour elle."
 }

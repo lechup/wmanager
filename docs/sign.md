@@ -427,6 +427,11 @@ update it first.
   ([WireGuard keys](#wireguard-keys)), and a lost computer's.
 - **A lost or found mark** of a computer the state verified here doesn't list, or with the start of its id typed
   wrong ([A lost computer](#a-lost-computer)).
+- **A company closed** by the server's owner (v1.3, requirement 26c; [Removing a
+  company](server.md#removing-a-company)): `wmanager-sign` (and `companies`) lists it as closed, with when and the
+  time after which it is deleted unless opened again, and signs nothing for it (the server refuses too, 410). A
+  company held here that the server no longer lists (removed from the server, or you taken out of it) is told as
+  such; what is held of it here is kept.
 
 ## What it keeps
 

@@ -280,6 +280,10 @@ type Company struct {
 	Name        string `json:"name"`
 	Role        string `json:"role"`
 	Fingerprint string `json:"fingerprint,omitzero"`
+	// Closed: closed by the owner of the server (v1.3, requirement 26c), deleted after DeletedAfter unless opened
+	// again; no fingerprint, nothing signed for it
+	Closed       time.Time `json:"closed,omitzero"`
+	DeletedAfter time.Time `json:"deleted_after,omitzero"`
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request, account string) {
@@ -291,8 +295,13 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, account string) {
 	list := []Company{}
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	for _, c := range cs {
+		if c.Closed() { // listed as closed: wmanager-sign tells it of a company it holds
+			list = append(list, Company{ID: c.ID, Name: c.Name, Role: c.Role, Closed: c.Removal.ClosedAt.UTC(),
+				DeletedAfter: c.Removal.DeleteAt().UTC()})
+			continue
+		}
 		if ok, err := a.Auth.SignOpens(r.Context(), tok, c.ID); errors.Is(err, auth.ErrClosed) {
-			continue // a company closed: it opens to no one
+			continue // closed since it was listed
 		} else if err != nil {
 			a.failErr(w, r, err)
 			return

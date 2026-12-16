@@ -854,6 +854,17 @@ func (s *Server) CloseCompany(company string) {
 	}
 }
 
+// TakeOut takes an account out of a company (its membership deleted).
+func (s *Server) TakeOut(account, company string) {
+	s.t.Helper()
+	if err := s.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `DELETE FROM memberships WHERE account_id = $1 AND company_id = $2`, account, company)
+		return err
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // ReopenCompany opens a closed company again, as the owner of the server does.
 func (s *Server) ReopenCompany(company string) {
 	s.t.Helper()

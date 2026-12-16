@@ -261,6 +261,9 @@ func (a *App) apiErr(s *session, err error) error {
 		s.srv.ForgetToken()
 		return a.fail("err.tokenended", s.client.Server)
 	}
+	if api.Status(err) == http.StatusGone { // a company closed since it was listed (v1.3, requirement 26c)
+		return a.fail("err.closednow")
+	}
 	return err
 }
 
@@ -313,6 +316,9 @@ func (a *App) company(ctx context.Context, s *session, which string) (api.Compan
 	case 0:
 		return api.Company{}, a.fail("err.nocompany", show.Visible(which))
 	case 1:
+		if c := found[0]; !c.Closed.IsZero() { // nothing signed for a closed company (v1.3, requirement 26c)
+			return api.Company{}, a.fail("err.closed", show.Visible(c.Name), a.when(c.DeletedAfter))
+		}
 		return found[0], nil
 	}
 	return api.Company{}, a.fail("err.twocompanies", show.Visible(which))

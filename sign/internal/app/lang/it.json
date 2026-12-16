@@ -293,5 +293,9 @@
  "sign.together": "%d) %d bozze fatte insieme: %s, di %s, %s",
  "sign.part": "Bozza %d di %d (%s, di %s):",
  "sign.left": "%d delle %d bozze fatte insieme attendono ancora: firmale di nuovo con sign.",
- "sign.goon": "Passare alla bozza successiva fatta insieme (ne restano %d)? Digita sì:"
+ "sign.goon": "Passare alla bozza successiva fatta insieme (ne restano %d)? Digita sì:",
+ "status.closed": "%[1]s (%[2]s): chiusa dal proprietario del server il %[3]s, eliminata dopo %[4]s salvo riapertura; per essa non si firma nulla",
+ "status.gone": "%[1]s: conservata qui, ma il server non la elenca più tra le tue aziende (rimossa dal server, o tu da essa); ciò che è conservato qui resta",
+ "err.closed": "%[1]s è chiusa dal proprietario del server: per essa non si firma nulla. Viene eliminata dopo %[2]s salvo riapertura.",
+ "err.closednow": "Il server indica che l'azienda è chiusa: per essa non si firma nulla."
 }

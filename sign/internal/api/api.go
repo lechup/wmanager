@@ -152,6 +152,10 @@ type Company struct {
 	Name        string `json:"name"`
 	Role        string `json:"role"`
 	Fingerprint string `json:"fingerprint"`
+	// Closed: closed by the owner of the server (v1.3, requirement 26c), deleted after DeletedAfter unless opened
+	// again; nothing is signed for it
+	Closed       time.Time `json:"closed,omitzero"`
+	DeletedAfter time.Time `json:"deleted_after,omitzero"`
 }
 
 // Me is the account and its companies.

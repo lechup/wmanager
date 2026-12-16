@@ -311,6 +311,29 @@ func setup(t *testing.T) *world {
 	return w
 }
 
+// A company held, closed by the server's owner (v1.3, requirement 26c): the list says so, with when it is deleted,
+// and nothing is signed for it; opened again, as before; one held that the server no longer lists is told gone.
+func TestCompanyClosed(t *testing.T) {
+	w := setup(t)
+	w.srv.CloseCompany(w.company)
+	if out := w.anna.must("", "companies"); !strings.Contains(out, "Acme (admin): closed by the server's owner ") ||
+		!strings.Contains(out, "unless opened again; nothing is signed for it") || strings.Contains(out, "no longer lists") {
+		t.Fatalf("closed: %s", out)
+	}
+	if out, err := w.bob.run("", "company", "trust", "Acme"); err == nil || !strings.Contains(err.Error(), "Acme is closed by the server's owner") {
+		t.Fatalf("signed for a closed company: %v %s", err, out)
+	}
+	w.srv.ReopenCompany(w.company)
+	if out := w.anna.must("", "companies"); strings.Contains(out, "closed") || !strings.Contains(out, "Acme (admin): "+w.fp) {
+		t.Fatalf("opened again: %s", out)
+	}
+	// Anna taken out of it: held here, no longer listed
+	w.srv.TakeOut(w.anna.account, w.company)
+	if out := w.anna.must("", "companies"); !strings.Contains(out, "Acme: held here, but the server no longer lists it among your companies") {
+		t.Fatalf("gone: %s", out)
+	}
+}
+
 func TestAdminChain(t *testing.T) {
 	w := setup(t)
 	if w.anna.dev.Touches != 3 { // the key, its proof, the first list

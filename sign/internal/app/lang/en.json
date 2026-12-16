@@ -293,5 +293,9 @@
  "sign.together": "%d) %d drafts made together: %s, by %s, %s",
  "sign.part": "Draft %d of %d (%s, by %s):",
  "sign.left": "%d of the %d drafts made together still wait: sign them with sign again.",
- "sign.goon": "Go on with the next draft made together (%d left)? Type yes:"
+ "sign.goon": "Go on with the next draft made together (%d left)? Type yes:",
+ "status.closed": "%[1]s (%[2]s): closed by the server's owner %[3]s, deleted after %[4]s unless opened again; nothing is signed for it",
+ "status.gone": "%[1]s: held here, but the server no longer lists it among your companies (removed from the server, or you from it); what is held here is kept",
+ "err.closed": "%[1]s is closed by the server's owner: nothing is signed for it. It is deleted after %[2]s unless opened again.",
+ "err.closednow": "The server says the company is closed: nothing is signed for it."
 }

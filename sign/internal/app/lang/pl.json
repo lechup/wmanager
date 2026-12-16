@@ -293,5 +293,9 @@
  "sign.together": "%d) Szkice zrobione razem (%d): %s, autor: %s, %s",
  "sign.part": "Szkic %d z %d (%s, autor: %s):",
  "sign.left": "Nadal czekają szkice zrobione razem: %d z %d; podpisz je ponownie poleceniem sign.",
- "sign.goon": "Przejść do następnego szkicu zrobionego razem (zostało: %d)? Wpisz tak:"
+ "sign.goon": "Przejść do następnego szkicu zrobionego razem (zostało: %d)? Wpisz tak:",
+ "status.closed": "%[1]s (%[2]s): zamknięta przez właściciela serwera %[3]s, zostanie usunięta po %[4]s, chyba że zostanie otwarta ponownie; nic się dla niej nie podpisuje",
+ "status.gone": "%[1]s: przechowywana tutaj, ale serwer nie wymienia jej już wśród Twoich firm (usunięta z serwera albo Ty z niej); to, co przechowywane tutaj, zostaje",
+ "err.closed": "Firma %[1]s jest zamknięta przez właściciela serwera: nic się dla niej nie podpisuje. Zostanie usunięta po %[2]s, chyba że zostanie otwarta ponownie.",
+ "err.closednow": "Serwer mówi, że firma jest zamknięta: nic się dla niej nie podpisuje."
 }

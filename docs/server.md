@@ -455,7 +455,8 @@ stateDiagram-v2
     company is opened again. Its enrollment tokens enroll nothing (401, as a token not valid);
   - **its API tokens** are refused (403), and **a sign-in through its SSO connection** (one started, or under way:
     its connection read again at the end) is refused; an owner's connection whose rules name it changes none of its
-    memberships; **wmanager-sign** can't sign for it (410), and doesn't list it;
+    memberships; **wmanager-sign** can't sign for it (410), and lists it as closed, with when it is deleted (it tells a
+    company it holds that the server no longer lists as gone: [What it refuses](sign.md#what-it-refuses));
   - **its receivers** get its events up to its event `closed`, the last, then nothing more (none while that isn't
     numbered yet; read with the events, in one snapshot); **its alerts** are no longer evaluated nor sent, and **its
     monthly compliance report** isn't made; its administrators' e-mails (the closing's) still go;

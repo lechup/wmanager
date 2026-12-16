@@ -293,5 +293,9 @@
  "sign.together": "%d) %d rascunhos feitos juntos: %s, por %s, %s",
  "sign.part": "Rascunho %d de %d (%s, por %s):",
  "sign.left": "%d dos %d rascunhos feitos juntos ainda esperam: assine-os de novo com sign.",
- "sign.goon": "Continuar com o próximo rascunho feito junto (restam %d)? Escreva sim:"
+ "sign.goon": "Continuar com o próximo rascunho feito junto (restam %d)? Escreva sim:",
+ "status.closed": "%[1]s (%[2]s): fechada pelo proprietário do servidor em %[3]s, eliminada após %[4]s salvo se for reaberta; nada é assinado para ela",
+ "status.gone": "%[1]s: guardada aqui, mas o servidor já não a lista entre as suas empresas (removida do servidor, ou você dela); o que está guardado aqui mantém-se",
+ "err.closed": "%[1]s está fechada pelo proprietário do servidor: nada é assinado para ela. É eliminada após %[2]s salvo se for reaberta.",
+ "err.closednow": "O servidor indica que a empresa está fechada: nada é assinado para ela."
 }

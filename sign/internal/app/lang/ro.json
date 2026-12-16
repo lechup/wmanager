@@ -293,5 +293,9 @@
  "sign.together": "%d) Ciorne făcute împreună (%d): %s, de %s, %s",
  "sign.part": "Ciorna %d din %d (%s, de %s):",
  "sign.left": "Ciorne făcute împreună care încă așteaptă: %d din %d; semnați-le din nou cu sign.",
- "sign.goon": "Continuați cu următoarea ciornă făcută împreună (rămase: %d)? Tastați da:"
+ "sign.goon": "Continuați cu următoarea ciornă făcută împreună (rămase: %d)? Tastați da:",
+ "status.closed": "%[1]s (%[2]s): închisă de proprietarul serverului la %[3]s, ștearsă după %[4]s dacă nu este redeschisă; nu se semnează nimic pentru ea",
+ "status.gone": "%[1]s: păstrată aici, dar serverul nu o mai listează printre companiile dvs. (eliminată de pe server, sau dvs. din ea); ce este păstrat aici rămâne",
+ "err.closed": "%[1]s este închisă de proprietarul serverului: nu se semnează nimic pentru ea. Este ștearsă după %[2]s dacă nu este redeschisă.",
+ "err.closednow": "Serverul spune că firma este închisă: nu se semnează nimic pentru ea."
 }
