@@ -1659,5 +1659,22 @@
  "account.ssolink": "Leagă de %[1]s",
  "account.ssostale": "Pentru siguranța dumneavoastră, autentificați-vă din nou înainte de a lega acest cont de SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s de %[3]s",
- "notice.change.body": "%[3]s a făcut o schimbare despre care administratorii sunt anunțați: %[2]s. Jurnalul de audit al firmei are detaliile. Dacă nu a fost convenit, încheiați sesiunile contului și verificați jurnalul de audit."
+ "notice.change.body": "%[3]s a făcut o schimbare despre care administratorii sunt anunțați: %[2]s. Jurnalul de audit al firmei are detaliile. Dacă nu a fost convenit, încheiați sesiunile contului și verificați jurnalul de audit.",
+ "admin.removal.announced": "Eliminare anunțată %[1]s; închidere la %[2]s.",
+ "admin.removal.announce": "Anunțați eliminarea ei",
+ "admin.removal.change": "Schimbați data închiderii sau retrageți",
+ "admin.removal.help": "Administratorii companiei primesc un e-mail, destinatarii ei un eveniment, iar paginile ei o arată. Data, peste 7 până la 365 de zile, este ceea ce li se comunică: compania o închideți dumneavoastră.",
+ "admin.removal.closeon": "Închidere la",
+ "admin.removal.announcebutton": "Anunțați",
+ "admin.removal.changebutton": "Schimbați data",
+ "admin.removal.withdraw": "Retrageți anunțul",
+ "error.closedate": "Data închiderii este peste 7 până la 365 de zile de azi.",
+ "error.notannounced": "Eliminarea companiei nu este anunțată.",
+ "company.removal": "Proprietarul serverului a anunțat eliminarea acestei companii: va fi închisă la %[1]s. De atunci membrii ei nu o pot deschide, iar calculatoarele ei sunt refuzate.",
+ "company.removaladmin": "Înainte de aceasta, scoateți wmanager de pe calculatoarele care continuă să funcționeze, cu elementul \"uninstall\" al bibliotecii.",
+ "home.removal": "închidere la %[1]s",
+ "notice.removal.announced.subject": "wmanager · %[1]s: compania va fi eliminată la %[2]s",
+ "notice.removal.announced.body": "Proprietarul serverului a anunțat eliminarea %[1]s: va fi închisă la %[2]s. De atunci membrii ei nu o pot deschide, iar calculatoarele ei sunt refuzate; 7 zile mai târziu datele ei sunt șterse. Înainte de aceasta, scoateți wmanager de pe calculatoarele care continuă să funcționeze, cu elementul \"uninstall\" al bibliotecii.",
+ "notice.removal.withdrawn.subject": "wmanager · %[1]s: eliminarea companiei a fost retrasă",
+ "notice.removal.withdrawn.body": "Proprietarul serverului a retras eliminarea anunțată a %[1]s: compania rămâne cum era."
 }

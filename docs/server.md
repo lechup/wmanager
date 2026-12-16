@@ -378,6 +378,32 @@ there). A period longer than Loki's needs `WMANAGER_LOKI_KEEP` raised in `.env`,
 Loki of its own ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)) has its lines kept as that Loki's
 settings say; its page says so.
 
+## Removing a company
+
+v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)), in parts: the announcement is here; the
+export, the closing and the deleting 7 days later are to come.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Active
+    Active --> Announced: the owner announces it, with a closing date
+    Announced --> Announced: the owner changes the date
+    Announced --> Active: the owner withdraws it
+    Announced --> Closed: the owner closes it (to come)
+    Closed --> [*]: deleted 7 days later (to come)
+```
+
+- **Announced** by the owner of the server, on the owner's page, with the closing date planned: 7 to 365 days on (UTC),
+  decided 2026-12-16. The company's administrators get an e-mail (in the language of its alerts, as its other notices
+  to them), its receivers a `company` event `announced` ([The company's events](#the-companys-events)), the server's
+  chain and the company's an entry `company.removal_announced` with the date. The company's page and the list of
+  companies say it to its members, and its page tells its administrators to take wmanager off the computers that keep
+  running, with the library's `uninstall` ([The program on Windows](agent.md#the-program-on-windows)). The date is what
+  they are told: the owner closes the company by hand. Another date is told again the same way; the same date again
+  changes nothing.
+- **Withdrawn** by the owner before it is closed (decided 2026-12-16): an e-mail, a `company` event `withdrawn`, entries
+  `company.removal_withdrawn`; the company stays as it was.
+
 ## Alerts
 
 v1.1, requirement 13 ([its design](v1.1.md#13-alerts), decided 2026-12-02: the server evaluates them). Every 5
@@ -476,7 +502,7 @@ v1.3, requirement 21a ([its design](v1.3.md#21-export-to-a-siem-the-event-receiv
 | `computer` | `enrolled`, `removed`, `lost_step` | `computer`, `name`; `enrolled_at`; a lost computer's `mark`, `step`, `detail`, `at` (as the audit log has its steps: not each report of the same step within an hour) |
 | `run` | `job`, `action` | a run that ended: `seq`, `job` or `id` and `action`, `computer`, `status`, `exit_code`, `took_ms`, `reason`, `started_at`, `ended_at` (never its output) |
 | `report` | `made` | a monthly compliance report's `month`, `made_at` |
-| `company` | (to come with a company's removal, [v1.3](v1.3.md#26-retention-of-logs-and-output)) | |
+| `company` | `announced`, `withdrawn` | `name`; when announced, `announced_at` and `close_on`, the closing date planned (`YYYY-MM-DD`): [Removing a company](#removing-a-company) |
 
 Triggers of the database write each event in the transaction that makes it (decided 2026-12-12: a part rolled back
 takes its events along, and no path of the code forgets one); the server gives the company's numbers after the commit,

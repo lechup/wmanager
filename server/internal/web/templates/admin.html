@@ -6,7 +6,20 @@
 {{if .Link}}<div class="notice" role="status"><p>{{t "admin.link" .LinkFor}}</p><p><code class="link">{{.Link}}</code></p></div>{{end}}
 
 <h2>{{t "admin.companies"}}</h2>
-<ul>{{range .Companies}}<li>{{.Name}} <span class="muted">{{.ID}}</span></li>{{else}}<li class="muted">—</li>{{end}}</ul>
+<ul>{{range .Companies}}<li>{{.Name}} <span class="muted">{{.ID}}</span>
+  {{with .Removal}}<p><strong>{{t "admin.removal.announced" (time .AnnouncedAt) .CloseDate}}</strong></p>{{end}}
+  <details><summary>{{if .Removal}}{{t "admin.removal.change"}}{{else}}{{t "admin.removal.announce"}}{{end}}</summary>
+  <p class="muted">{{t "admin.removal.help"}}</p>
+  <form method="post" action="/admin/company/removal" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="company" value="{{.ID}}">
+    <label>{{t "admin.removal.closeon"}} <input type="date" name="close_on" required min="{{$.Data.CloseMin}}" max="{{$.Data.CloseMax}}"{{with .Removal}} value="{{.CloseDate}}"{{end}}></label>
+    <button type="submit">{{if .Removal}}{{t "admin.removal.changebutton"}}{{else}}{{t "admin.removal.announcebutton"}}{{end}}</button>
+  </form>
+  {{if .Removal}}<form method="post" action="/admin/company/removal/withdraw" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="company" value="{{.ID}}">
+    <button type="submit">{{t "admin.removal.withdraw"}}</button>
+  </form>{{end}}
+  </details></li>{{else}}<li class="muted">—</li>{{end}}</ul>
 <form method="post" action="/admin/company" class="row">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <label>{{t "admin.newcompany"}} <input name="name" required maxlength="100"></label>

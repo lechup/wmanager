@@ -1659,5 +1659,22 @@
  "account.ssolink": "Lier à %[1]s",
  "account.ssostale": "Pour votre sécurité, reconnectez-vous avant de lier ce compte au SSO.",
  "notice.change.subject": "wmanager · %[1]s : %[2]s par %[3]s",
- "notice.change.body": "%[3]s a fait un changement dont les administrateurs sont avertis : %[2]s. Le journal d'audit de l'entreprise en a le détail. Si ce n'était pas convenu, mettez fin aux sessions de ce compte et vérifiez le journal d'audit."
+ "notice.change.body": "%[3]s a fait un changement dont les administrateurs sont avertis : %[2]s. Le journal d'audit de l'entreprise en a le détail. Si ce n'était pas convenu, mettez fin aux sessions de ce compte et vérifiez le journal d'audit.",
+ "admin.removal.announced": "Suppression annoncée %[1]s ; fermeture le %[2]s.",
+ "admin.removal.announce": "Annoncer sa suppression",
+ "admin.removal.change": "Changer la date de fermeture ou retirer",
+ "admin.removal.help": "Les administrateurs de l'entreprise reçoivent un e-mail, ses destinataires un événement, et ses pages l'indiquent. La date, de 7 à 365 jours, est ce qui leur est annoncé : vous fermez l'entreprise vous-même.",
+ "admin.removal.closeon": "Fermeture le",
+ "admin.removal.announcebutton": "Annoncer",
+ "admin.removal.changebutton": "Changer la date",
+ "admin.removal.withdraw": "Retirer l'annonce",
+ "error.closedate": "La date de fermeture est à 7 à 365 jours d'aujourd'hui.",
+ "error.notannounced": "La suppression de l'entreprise n'est pas annoncée.",
+ "company.removal": "Le propriétaire du serveur a annoncé la suppression de cette entreprise : elle doit fermer le %[1]s. Dès lors, ses membres ne peuvent plus l'ouvrir et ses ordinateurs sont refusés.",
+ "company.removaladmin": "Avant cela, retirez wmanager des ordinateurs qui continuent de fonctionner, avec l'élément \"uninstall\" de la bibliothèque.",
+ "home.removal": "fermeture le %[1]s",
+ "notice.removal.announced.subject": "wmanager · %[1]s : l'entreprise sera supprimée le %[2]s",
+ "notice.removal.announced.body": "Le propriétaire du serveur a annoncé la suppression de %[1]s : elle doit fermer le %[2]s. Dès lors, ses membres ne peuvent plus l'ouvrir et ses ordinateurs sont refusés ; 7 jours plus tard, ses données sont effacées. Avant cela, retirez wmanager des ordinateurs qui continuent de fonctionner, avec l'élément \"uninstall\" de la bibliothèque.",
+ "notice.removal.withdrawn.subject": "wmanager · %[1]s : la suppression de l'entreprise est retirée",
+ "notice.removal.withdrawn.body": "Le propriétaire du serveur a retiré la suppression annoncée de %[1]s : l'entreprise reste telle qu'elle était."
 }

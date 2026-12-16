@@ -1659,5 +1659,22 @@
  "account.ssolink": "Połącz z %[1]s",
  "account.ssostale": "Dla bezpieczeństwa zaloguj się ponownie, zanim połączysz to konto z SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s, %[3]s",
- "notice.change.body": "%[3]s wprowadził(a) zmianę, o której są powiadamiani administratorzy: %[2]s. Szczegóły są w dzienniku audytu firmy. Jeśli to nie było uzgodnione, zakończ sesje tego konta i sprawdź dziennik audytu."
+ "notice.change.body": "%[3]s wprowadził(a) zmianę, o której są powiadamiani administratorzy: %[2]s. Szczegóły są w dzienniku audytu firmy. Jeśli to nie było uzgodnione, zakończ sesje tego konta i sprawdź dziennik audytu.",
+ "admin.removal.announced": "Usunięcie ogłoszone %[1]s; zamknięcie %[2]s.",
+ "admin.removal.announce": "Ogłoś jej usunięcie",
+ "admin.removal.change": "Zmień datę zamknięcia lub wycofaj",
+ "admin.removal.help": "Administratorzy firmy dostają e-mail, jej odbiorcy zdarzenie, a jej strony to pokazują. Data, za 7 do 365 dni, to to, co im się mówi: firmę zamykasz sam.",
+ "admin.removal.closeon": "Zamknięcie",
+ "admin.removal.announcebutton": "Ogłoś",
+ "admin.removal.changebutton": "Zmień datę",
+ "admin.removal.withdraw": "Wycofaj ogłoszenie",
+ "error.closedate": "Data zamknięcia musi przypadać za 7 do 365 dni od dziś.",
+ "error.notannounced": "Usunięcie firmy nie jest ogłoszone.",
+ "company.removal": "Właściciel serwera ogłosił usunięcie tej firmy: ma zostać zamknięta %[1]s. Od tej chwili jej członkowie nie mogą jej otworzyć, a jej komputery są odrzucane.",
+ "company.removaladmin": "Wcześniej zdejmij wmanager z komputerów, które dalej działają, elementem biblioteki \"uninstall\".",
+ "home.removal": "zamknięcie %[1]s",
+ "notice.removal.announced.subject": "wmanager · %[1]s: firma zostanie usunięta %[2]s",
+ "notice.removal.announced.body": "Właściciel serwera ogłosił usunięcie firmy %[1]s: ma zostać zamknięta %[2]s. Od tej chwili jej członkowie nie mogą jej otworzyć, a jej komputery są odrzucane; 7 dni później jej dane są usuwane. Wcześniej zdejmij wmanager z komputerów, które dalej działają, elementem biblioteki \"uninstall\".",
+ "notice.removal.withdrawn.subject": "wmanager · %[1]s: usunięcie firmy wycofane",
+ "notice.removal.withdrawn.body": "Właściciel serwera wycofał ogłoszone wcześniej usunięcie firmy %[1]s: firma zostaje, jak była."
 }
