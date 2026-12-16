@@ -291,6 +291,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/jobs/draft", s.full(s.jobDraft))
 	mux.HandleFunc("POST /c/{company}/jobs/{job}/stop", s.full(s.jobStop))
 	mux.HandleFunc("GET /c/{company}/audit.json", s.full(s.auditExport))
+	// A company's export while its removal is announced (v1.3, requirement 26c): its data, and its recovery keys
+	// after a passkey checked
+	mux.HandleFunc("GET /c/{company}/export", s.full(s.exportPage))
+	mux.HandleFunc("POST /c/{company}/export.zip", s.full(s.exportZip))
+	mux.HandleFunc("POST /c/{company}/export/keys", s.full(s.stepUp(s.exportKeys)))
 	mux.HandleFunc("GET /c/{company}/audit.csv", s.full(s.auditExport))
 	mux.HandleFunc("POST /c/{company}/token", s.full(s.stepUp(s.newToken)))
 	mux.HandleFunc("POST /c/{company}/token-end", s.full(s.endToken))

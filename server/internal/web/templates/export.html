@@ -1,0 +1,34 @@
+{{define "title"}}{{t "export.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a></p>
+<h1>{{t "export.title"}}</h1>
+{{with .Company.Removal}}<p><strong>{{t "company.removal" .CloseDate}}</strong></p>{{end}}
+
+<h2>{{t "export.data"}}</h2>
+<p>{{t "export.datahelp"}}</p>
+<form method="post" action="/c/{{.Company.ID}}/export.zip">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button type="submit">{{t "export.download"}}</button>
+</form>
+<p class="muted">{{t "export.dataaudit"}}</p>
+
+<h2>{{t "keys.title"}}</h2>
+{{if .Password}}
+<div class="notice" role="status">
+  <p>{{t "export.keys.made" .Exported}}</p>
+  <p><a href="{{.Archive}}" download="{{.Name}}">{{t "export.keys.download" .Name}}</a></p>
+  <p>{{t "export.keys.passwordis"}}</p>
+  <p class="recovery-key"><code>{{.Password}}</code></p>
+  <p><strong>{{t "export.keys.once"}}</strong></p>
+  <p class="muted">{{t "export.keys.open"}}</p>
+</div>
+{{else if .Keys}}
+<p>{{t "export.keys.help" .Keys}}</p>
+<form method="post" action="/c/{{.Company.ID}}/export/keys">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button type="submit">{{t "export.keys.button"}}</button>
+</form>
+{{else}}<p class="muted">{{t "export.keys.none"}}</p>{{end}}
+{{end}}
+{{end}}

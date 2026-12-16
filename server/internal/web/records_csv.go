@@ -80,7 +80,12 @@ func (s *Server) recordsCSV(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.internal(w, r, err)
 		return
 	}
-	lang := s.language(w, r)
+	csvSend(w, "records.csv", csvWrite(recordRows(s.language(w, r), list, employees, windows, sites)))
+}
+
+// recordRows are the records as their CSV has them, the headers in the language given: employees, windows and sites
+// name them by their ids.
+func recordRows(lang string, list []records.Record, employees, windows, sites map[string]string) [][]string {
 	head := []string{}
 	for _, k := range records.RecordColumns {
 		head = append(head, translate(lang, recordHeaders[k]))
@@ -90,7 +95,7 @@ func (s *Server) recordsCSV(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		rows = append(rows, []string{rec.ComputerName, rec.Serial, rec.Model, employees[rec.EmployeeID], windows[rec.EmployeeID],
 			sites[rec.SiteID], rec.AssetTag, fmtDate(rec.Purchased), rec.Supplier, rec.Invoice, fmtDate(rec.WarrantyUntil), rec.Notes})
 	}
-	csvSend(w, "records.csv", csvWrite(rows))
+	return rows
 }
 
 func (s *Server) employeesCSV(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -108,7 +113,11 @@ func (s *Server) employeesCSV(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.internal(w, r, err)
 		return
 	}
-	lang := s.language(w, r)
+	csvSend(w, "employees.csv", csvWrite(employeeRows(s.language(w, r), list, sites)))
+}
+
+// employeeRows are the employees as their CSV has them, the headers in the language given.
+func employeeRows(lang string, list []records.Employee, sites map[string]string) [][]string {
 	head := []string{}
 	for _, k := range records.EmployeeColumns {
 		head = append(head, translate(lang, employeeHeaders[k]))
@@ -117,7 +126,7 @@ func (s *Server) employeesCSV(w http.ResponseWriter, r *http.Request, ses auth.S
 	for _, e := range list {
 		rows = append(rows, []string{e.Name, e.Email, e.Account, sites[e.SiteID], fmtDate(e.Joined), fmtDate(e.Left), e.Notes})
 	}
-	csvSend(w, "employees.csv", csvWrite(rows))
+	return rows
 }
 
 // columnOf is the key a column's name stands for: the key itself, or its message in any of the panel's languages.
