@@ -402,6 +402,7 @@ const (
 var (
 	ErrCloseDate    = fmt.Errorf("accounts: the closing date is %d to %d days on", MinCloseDays, MaxCloseDays)
 	ErrNotAnnounced = errors.New("accounts: the company's removal isn't announced")
+	ErrNotAdmin     = errors.New("accounts: only the company's administrators can do that")
 )
 
 // AnnounceRemoval announces a company's removal, with the closing date planned, or changes the date of one announced:
@@ -493,6 +494,47 @@ func WithdrawRemoval(ctx context.Context, s *store.Store, by Actor, companyID st
 			return err
 		}
 		return notices.Add(ctx, tx, companyID, "removal.withdrawn", nil, now)
+	})
+}
+
+// Announced checks in a transaction that the company's removal is announced (ErrNotAnnounced): what only its export
+// does. (Not held: a withdrawal at the same moment lets an export started before it end.)
+func Announced(ctx context.Context, tx pgx.Tx, companyID string) error {
+	var at *time.Time
+	err := tx.QueryRow(ctx, `SELECT removal_announced_at FROM companies WHERE id = $1`, companyID).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoCompany
+	}
+	if err != nil {
+		return err
+	}
+	if at == nil {
+		return ErrNotAnnounced
+	}
+	return nil
+}
+
+// Exported writes to the company's audit log, before its data goes out, that one of its administrators exported it
+// while its removal is announced (company.exported; v1.3, requirement 26c).
+func Exported(ctx context.Context, s *store.Store, accountID, companyID string) error {
+	if !isUUID(companyID) {
+		return ErrNoCompany
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var role string
+		err := tx.QueryRow(ctx, `SELECT m.role FROM memberships m JOIN accounts a ON a.id = m.account_id
+		                         WHERE m.account_id = $1 AND m.company_id = $2 AND NOT a.disabled`, accountID, companyID).Scan(&role)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && role != RoleAdmin {
+			return ErrNotAdmin
+		}
+		if err != nil {
+			return err
+		}
+		if err := Announced(ctx, tx, companyID); err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "company.exported", map[string]any{})
+		return err
 	})
 }
 

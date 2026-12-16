@@ -2,7 +2,7 @@
 {{define "content"}}
 {{with .Data}}
 <h1>{{.Company.Name}}</h1>
-{{with .Company.Removal}}<div class="notice" role="status"><p><strong>{{t "company.removal" .CloseDate}}</strong></p>{{if $.Data.IsAdmin}}<p>{{t "company.removaladmin"}}</p>{{end}}</div>{{end}}
+{{with .Company.Removal}}<div class="notice" role="status"><p><strong>{{t "company.removal" .CloseDate}}</strong></p>{{if $.Data.IsAdmin}}<p>{{t "company.removaladmin"}} <a href="/c/{{$.Data.Company.ID}}/export">{{t "export.link"}}</a></p>{{end}}</div>{{end}}
 {{with .NewRelease}}<p class="ok" role="status">{{t "company.newrelease" .}} <a href="/c/{{$.Data.Company.ID}}/state/version">{{t "company.newreleaselink"}}</a></p>{{end}}
 <h2>{{t "company.chain"}}</h2>
 {{if .ChainBroken}}<p class="error" role="alert">{{t "company.chainbroken" .ChainBroken}}</p>

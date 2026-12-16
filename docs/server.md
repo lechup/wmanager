@@ -380,8 +380,8 @@ settings say; its page says so.
 
 ## Removing a company
 
-v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)), in parts: the announcement is here; the
-export, the closing and the deleting 7 days later are to come.
+v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)), in parts: the announcement and the
+export are here; the closing and the deleting 7 days later are to come.
 
 ```mermaid
 stateDiagram-v2
@@ -403,7 +403,30 @@ stateDiagram-v2
   hand. Another date is told again the same way, the entries naming the one before (`was`); the same date again
   changes nothing. The row of the company is locked as the other changes of a company lock it (`FOR NO KEY UPDATE`).
 - **Withdrawn** by the owner before it is closed (decided 2026-12-16): an e-mail, a `company` event `withdrawn`, entries
-  `company.removal_withdrawn`; the company stays as it was. A withdrawal sent twice changes nothing.
+  `company.removal_withdrawn`; the company stays as it was, the export gone with it. A withdrawal sent twice changes
+  nothing.
+- **The export**, the company's page "Export before the removal" (`/c/<company>/export`), for its administrators only
+  and only while its removal is announced: so it is no standing way to take every key at once. The owner sees no
+  company's data, so the export is the administrators'.
+  - **The data**, one ZIP (`export.zip`), the export written to the audit log first (`company.exported`), so the file's
+    chain ends with it:
+    - `audit.jsonl`: the company's audit log as its own export has it (JSON Lines, each entry exactly as hashed, with
+      its hash and the anchor of a cut chain): checkable;
+    - `inventory.json`: each computer, enrolled and its last call, its newest inventory as it reported it, and the
+      changes the server keeps of it; `inventory.csv`: a line a computer, its inventory's values by their dotted paths
+      (`system.edition`, `bitlocker.C:.protection`), a list of values joined with `; `, a list of objects only in the
+      JSON (the programs, the updates), at most 1000 columns and a spreadsheet cell's length a value;
+    - `records.csv`, `employees.csv`: the hardware records and the employees as their own CSV, which the panel imports
+      back; `sites.csv`; and `records.json` (with each record's holders), `employees.json`, `sites.json` as the API
+      gives them.
+  - **The recovery keys**, a separate file after a passkey checked (a session from SSO; one with a password and its
+    second factor goes on, as for showing one key): a CSV (the computer, its id, the drive, the key's id, the recovery
+    password, since when the server holds it) in a ZIP encrypted with AES-256 (WinZip's AE-2, which 7-Zip, WinRAR and
+    Keka open; Windows' Explorer doesn't), its password made by the server (128 random bits as 26 letters and digits)
+    and shown once on the page with the archive, kept nowhere (decided 2026-12-16): the page carries the archive itself
+    (a `data:` address), not a link to a copy on the server. Each key exported counts as shown, in the transaction that
+    reads them, before they go out: `shown_at` (the computer's page says it is to be changed) and an entry
+    `bitlocker.key_shown` with `export` in the audit log.
 
 ## Alerts
 

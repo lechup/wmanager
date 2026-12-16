@@ -72,7 +72,7 @@ func sectionOf(path string) string {
 		return base
 	case len(parts) >= 4 && (parts[2] == "computer" || parts[2] == "member"):
 		return base + "/" + parts[2] + "/" + parts[3]
-	case len(parts) >= 3 && slices.Contains([]string{"receivers", "tokens", "sso", "alerts", "passkeys"}, parts[2]):
+	case len(parts) >= 3 && slices.Contains([]string{"receivers", "tokens", "sso", "alerts", "passkeys", "export"}, parts[2]):
 		return base + "/" + parts[2]
 	}
 	return base

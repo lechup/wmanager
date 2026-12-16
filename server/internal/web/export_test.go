@@ -1,0 +1,242 @@
+package web
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/csv"
+	"encoding/json/v2"
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/server/internal/zipaes"
+)
+
+var (
+	archiveRe  = regexp.MustCompile(`href="data:application/zip;base64,([A-Za-z0-9+/=&#;]+)" download="(wmanager-recovery-keys-[0-9-]+\.zip)"`)
+	passwordRe = regexp.MustCompile(`<p class="recovery-key"><code>([A-Z2-7]{26})</code></p>`)
+)
+
+// A company's export while its removal is announced (v1.3, requirement 26c): refused before and after, and to a
+// person; its data as one ZIP (the audit log, the inventories, the records), written to the audit log; its recovery
+// keys in an AES-256 ZIP whose password the page shows once, each key counted as shown.
+func TestExportPanel(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	owner := e.browser()
+	owner.enroll("owner@example.com")
+	owner.get("/admin")
+	owner.post("/admin/company", url.Values{"name": {"Acme"}})
+	acme := owner.idOf("Acme")
+	admin := e.person(owner, "admin@example.com", acme, "admin")
+	person := e.person(owner, "person@example.com", acme, "person")
+	owner.get("/admin")
+	adminID := owner.idOf("admin@example.com")
+	pc := strings.Repeat("a", 64)
+	const key = "{52809F70-08C8-47BA-8FAC-8F2AA578A221}"
+	const pw = "000000-111111-222222-333333-444444-555555-666666-000011"
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc, acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+		                           VALUES ($1, $2, now(), now(), $3, '{}', '{}')`, pc, acme,
+			`{"system": {"edition": "Professional", "build": 26100}, "admins": ["Admin", "IT"], "programs": [{"name": "7-Zip"}],
+			  "bitlocker": {"C:": {"protection": "on", "protectors": {"`+key+`": "recovery password"}}}}`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, old, new)
+		                        VALUES ($1, $2, now(), '{system,build}', 'changed', '22631', '26100')`, pc, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inventory.TakeBitLockerKeys(ctx, e.panel.Store, computers.Computer{ID: pc, Company: acme},
+		[]agentproto.BitLockerKey{{Drive: "C:", Protector: key, Password: pw}}, nil, e.clock.now(), e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	site, err := records.SaveSite(ctx, e.panel.Store, adminID, acme, records.Site{Name: "HQ", Notes: "first floor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna, err := records.SaveEmployee(ctx, e.panel.Store, adminID, acme, records.Employee{Name: "Anna Nowak", Email: "anna@example.com",
+		Account: "anowak", SiteID: site}, nil, e.clock.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := records.Save(ctx, e.panel.Store, adminID, acme, records.Record{ComputerID: pc, EmployeeID: anna, SiteID: site,
+		AssetTag: "=HYPERLINK(1)"}, e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Not announced: no export
+	page := "/c/" + acme + "/export"
+	for _, path := range []string{page, page + ".zip"} {
+		if code, _ := admin.get(path); code != http.StatusConflict {
+			t.Fatalf("%s before the announcement: %d", path, code)
+		}
+	}
+	admin.get("/c/" + acme)
+	if code, _ := admin.post(page+"/keys", nil); code != http.StatusConflict {
+		t.Fatalf("the keys before the announcement: %d", code)
+	}
+	owner.get("/admin")
+	owner.post("/admin/company/removal", url.Values{"company": {acme}, "close_on": {e.clock.now().UTC().AddDate(0, 0, 10).Format("2006-01-02")}})
+	if code, _ := person.get(page); code != http.StatusForbidden {
+		t.Fatalf("a person's export: %d", code)
+	}
+	if code, _ := person.get(page + ".zip"); code != http.StatusForbidden {
+		t.Fatalf("a person's export: %d", code)
+	}
+
+	// The data
+	admin.get("/c/" + acme)
+	if !strings.Contains(admin.last, `href="/c/`+acme+`/export"`) {
+		t.Fatalf("no export link: %.4000s", admin.last)
+	}
+	if code, _ := admin.get(page); code != http.StatusOK || !strings.Contains(admin.last, "The server holds the recovery keys of the company&#39;s computers: 1.") {
+		t.Fatalf("the export's page: %d %.4000s", code, admin.last)
+	}
+	code, body := admin.get(page + ".zip")
+	if code != http.StatusOK {
+		t.Fatalf("the ZIP: %d %.2000s", code, body)
+	}
+	z, err := zip.NewReader(strings.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	var names []string
+	for _, f := range z.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r)
+		files[f.Name] = string(b)
+		names = append(names, f.Name)
+	}
+	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json inventory.json inventory.csv" {
+		t.Fatalf("the files: %v", names)
+	}
+	// The audit log as its own export has it, the export's entry in it
+	if !strings.Contains(files["audit.jsonl"], `"action":"company.removal_announced"`) ||
+		!strings.Contains(files["audit.jsonl"], `"actor":"account:`+adminID+`","action":"company.exported"`) {
+		t.Fatalf("audit.jsonl: %.2000s", files["audit.jsonl"])
+	}
+	// The inventory: all of it in JSON, with its changes; a line in CSV by its paths (a list of objects left out)
+	var inv []struct {
+		Computer  string         `json:"computer"`
+		Name      string         `json:"name"`
+		Inventory map[string]any `json:"inventory"`
+		Changes   []struct {
+			Path []string `json:"path"`
+			Kind string   `json:"kind"`
+		} `json:"changes"`
+	}
+	if err := json.Unmarshal([]byte(files["inventory.json"]), &inv); err != nil || len(inv) != 1 || inv[0].Name != "OFFICE-01" ||
+		inv[0].Inventory["programs"] == nil || len(inv[0].Changes) != 1 || inv[0].Changes[0].Kind != "changed" {
+		t.Fatalf("inventory.json: %v %s", err, files["inventory.json"])
+	}
+	table, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(files["inventory.csv"], "\ufeff"))).ReadAll()
+	if err != nil || len(table) != 2 {
+		t.Fatalf("inventory.csv: %v %s", err, files["inventory.csv"])
+	}
+	row := map[string]string{}
+	for i, h := range table[0] {
+		row[h] = table[1][i]
+	}
+	if row["computer"] != pc || row["name"] != "OFFICE-01" || row["system.edition"] != "Professional" || row["system.build"] != "26100" ||
+		row["admins"] != "Admin; IT" || row["bitlocker.C:.protection"] != "on" {
+		t.Fatalf("inventory.csv: %v", row)
+	}
+	if _, ok := row["programs"]; ok {
+		t.Fatalf("a list of objects in the CSV: %v", row)
+	}
+	// The records: the CSV the panel imports (a formula quoted), the JSON with the holders
+	if !strings.Contains(files["records.csv"], "Asset tag") || !strings.Contains(files["records.csv"], "Anna Nowak") ||
+		!strings.Contains(files["records.csv"], "'=HYPERLINK(1)") {
+		t.Fatalf("records.csv: %s", files["records.csv"])
+	}
+	var recs []struct {
+		Computer string `json:"computer"`
+		Holders  []struct {
+			Name string `json:"name"`
+		} `json:"holders"`
+	}
+	if err := json.Unmarshal([]byte(files["records.json"]), &recs); err != nil || len(recs) != 1 || recs[0].Computer != pc ||
+		len(recs[0].Holders) != 1 || recs[0].Holders[0].Name != "Anna Nowak" {
+		t.Fatalf("records.json: %v %s", err, files["records.json"])
+	}
+	if !strings.Contains(files["employees.json"], `"account":"anowak"`) || !strings.Contains(files["sites.csv"], "first floor") {
+		t.Fatalf("employees, sites: %s %s", files["employees.json"], files["sites.csv"])
+	}
+
+	// The keys: the archive and its password on the page, the key in it, shown
+	admin.get(page)
+	if code, _ := admin.post(page+"/keys", nil); code != http.StatusOK {
+		t.Fatalf("the keys: %d %.4000s", code, admin.last)
+	}
+	m, pm := archiveRe.FindStringSubmatch(admin.last), passwordRe.FindStringSubmatch(admin.last)
+	if m == nil || pm == nil {
+		t.Fatalf("the keys' page: %.6000s", admin.last)
+	}
+	raw, err := base64.StdEncoding.DecodeString(html.UnescapeString(m[1])) // (an attribute's + as &#43;)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kz, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil || len(kz.File) != 1 || kz.File[0].Name != strings.TrimSuffix(m[2], ".zip")+".csv" {
+		t.Fatalf("the keys' archive: %v", err)
+	}
+	sealed, err := kz.File[0].OpenRaw()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, _ := io.ReadAll(sealed)
+	plain, err := zipaes.Open(sb, pm[1])
+	if err != nil || !strings.Contains(string(plain), "OFFICE-01,"+pc+",C:,"+key+","+pw) || !strings.Contains(string(plain), "Recovery password") {
+		t.Fatalf("the keys' CSV: %v %s", err, plain)
+	}
+	shown, err := inventory.BitLockerKeysOf(ctx, e.panel.Store, adminID, acme, "")
+	if err != nil || len(shown) != 1 || shown[0].ShownAt.IsZero() {
+		t.Fatalf("the key shown: %+v %v", shown, err)
+	}
+	entries, _, err := audit.Read(ctx, e.panel.Store, store.System, audit.CompanyChain(acme))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exported, keyShown bool
+	for _, r := range entries {
+		switch r.Entry.Action {
+		case "company.exported":
+			exported = r.Entry.Actor == "account:"+adminID
+		case "bitlocker.key_shown":
+			keyShown = r.Entry.Details["export"] == true && r.Entry.Details["protector"] == key
+		}
+	}
+	if !exported || !keyShown {
+		t.Fatalf("the audit log: exported %v, key shown %v", exported, keyShown)
+	}
+
+	// Withdrawn: no export again
+	owner.get("/admin")
+	owner.post("/admin/company/removal/withdraw", url.Values{"company": {acme}})
+	if code, _ := admin.get(page); code != http.StatusConflict {
+		t.Fatalf("withdrawn: %d", code)
+	}
+}
