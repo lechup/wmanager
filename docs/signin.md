@@ -555,6 +555,7 @@ sequenceDiagram
 | This session | "Sign out"; 8 hours unused; 7 days (12 hours from SSO); 10 minutes at the password step |
 | All the account's sessions, `wmanager-sign` codes and tokens | "End all my sessions"; an administrator of its company or the server's owner ends them (`account.sessions.end`, the administrator's passkey checked when signed in through SSO); the account linked to SSO |
 | A disabled account's sessions | at once: every lookup checks the account (`accounts.disabled`: nothing in the panel sets it yet) |
+| An account with everything of it (sessions, passkeys, `wmanager-sign` codes and tokens) | its last company deleted, 168 hours after its closing, when it is in no other company and isn't the owner's; an SSO connection's account too ([Removing a company](server.md#removing-a-company)) |
 | The sessions of an SSO connection's accounts | the connection removed, its issuer changed, or the e-mail's domain refused (with the accounts' `wmanager-sign` codes and tokens) |
 
 ## The audit log of signing in

@@ -214,4 +214,20 @@ func TestCompanyClosed(t *testing.T) {
 	if !slices.Equal(server, []string{"company.closed", "company.reopened"}) {
 		t.Fatalf("the server's chain: %q", server)
 	}
+	// A company with a Loki of its own: its administrators told the server doesn't delete its lines there (26c-4)
+	if err := exec(`INSERT INTO company_loki (company_id, url, login, token, set_at) VALUES ($1, 'https://logs.example.com', 'u', 't', now())`, acme); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(`UPDATE companies SET removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, acme); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.CloseCompany(ctx, s, by, acme, "Acme", now); err != nil {
+		t.Fatal(err)
+	}
+	var kind string
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT kind FROM admin_notices WHERE company_id = $1 ORDER BY id DESC LIMIT 1`, acme).Scan(&kind)
+	}); err != nil || kind != "removal.closedloki" {
+		t.Fatalf("closed, with a Loki of its own: %q %v", kind, err)
+	}
 }
