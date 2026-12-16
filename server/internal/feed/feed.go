@@ -26,7 +26,7 @@ const (
 	Audit    = "audit"    // an entry of the audit log, with its hash
 	Security = "security" // a security event
 	Computer = "computer" // a computer enrolled, removed, a lost one's step
-	Company  = "company"  // the company announced or closed for removal (26c)
+	Company  = "company"  // the company's removal announced or withdrawn, the company closed (26c)
 	Run      = "run"      // a job's or an action's run ended
 	Report   = "report"   // a monthly compliance report made
 )

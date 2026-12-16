@@ -91,6 +91,7 @@ has 1023 characters at most.
 | `computer` | `dhost`; `cs3` (computerId); a lost computer's `cs4` (step), `cs5` (mark), `msg` its detail |
 | `run` | `cs3` (computerId); `cs4` (job) or `cs4` (action) and `cs5` (runId); `outcome` its status; `cn1` (exitCode); `cn2` (tookMs); `msg` its reason |
 | `report` | `msg` the month |
+| `company` | `cs4` (closeOn) the closing date planned; `start` the announcement's time (milliseconds) |
 | `gap` | `cn1` (from); `cn2` (to); `msg` |
 
 Sentinel's columns for the rest: `dhost` `DestinationHostName`, `suser` `SourceUserName`, `outcome` `EventOutcome`,

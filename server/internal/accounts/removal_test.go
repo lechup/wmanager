@@ -3,6 +3,8 @@ package accounts_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,8 +54,8 @@ func TestRemovalAnnounced(t *testing.T) {
 	if err := accounts.AnnounceRemoval(ctx, s, by, "00000000-0000-0000-0000-000000000000", day(30), now); !errors.Is(err, accounts.ErrNoCompany) {
 		t.Fatalf("no such company: %v", err)
 	}
-	if err := accounts.WithdrawRemoval(ctx, s, by, acme, now); !errors.Is(err, accounts.ErrNotAnnounced) {
-		t.Fatalf("withdrawn when not announced: %v", err)
+	if err := accounts.WithdrawRemoval(ctx, s, by, acme, now); err != nil {
+		t.Fatalf("withdrawn when not announced (changes nothing): %v", err)
 	}
 
 	// Announced (a time of day in the date is dropped), the same date again changes nothing, another date is
@@ -84,6 +86,18 @@ func TestRemovalAnnounced(t *testing.T) {
 	if cs, _ := accounts.CompaniesOf(ctx, s, admin); len(cs) != 1 || cs[0].Removal != nil {
 		t.Fatalf("withdrawn: %+v", cs)
 	}
+	if err := accounts.WithdrawRemoval(ctx, s, by, acme, now.Add(4*time.Hour)); err != nil {
+		t.Fatalf("withdrawn twice (changes nothing): %v", err)
+	}
+	// Announced again, at 00:30 of December 24th an hour east of UTC: the days counted from the UTC date, the 23rd
+	east := time.Date(2026, 12, 24, 0, 30, 0, 0, time.FixedZone("CET", 3600))
+	if err := accounts.AnnounceRemoval(ctx, s, by, acme, day(14), east); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ := accounts.CompaniesOf(ctx, s, admin); len(cs) != 1 || cs[0].Removal == nil || !cs[0].Removal.AnnouncedAt.Equal(east) ||
+		cs[0].Removal.CloseDate() != "2026-12-30" {
+		t.Fatalf("announced again: %+v", cs)
+	}
 
 	type step struct{ Kind, Detail string }
 	var events, notices []step
@@ -105,12 +119,19 @@ func TestRemovalAnnounced(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []step{{"announced", "2026-12-23 Acme"}, {"announced", "2027-12-16 Acme"}, {"withdrawn", " Acme"}}
-	if len(events) != len(want) || events[0] != want[0] || events[1] != want[1] || events[2] != want[2] {
+	want := []step{{"announced", "2026-12-23 Acme"}, {"announced", "2027-12-16 Acme"}, {"withdrawn", " Acme"}, {"announced", "2026-12-30 Acme"}}
+	if !slices.Equal(events, want) {
 		t.Fatalf("the company's events: %+v", events)
 	}
-	wantNotices := []step{{"removal.announced", "2026-12-23"}, {"removal.announced", "2027-12-16"}, {"removal.withdrawn", ""}}
-	if len(notices) != len(wantNotices) || notices[0] != wantNotices[0] || notices[1] != wantNotices[1] || notices[2] != wantNotices[2] {
+	var announcedAt time.Time
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT (data->>'announced_at')::timestamptz FROM company_events
+		                         WHERE company_id = $1 AND type = 'company' ORDER BY id DESC LIMIT 1`, acme).Scan(&announcedAt)
+	}); err != nil || !announcedAt.Equal(east) {
+		t.Fatalf("the event's time of the announcement: %v %v", announcedAt, err)
+	}
+	wantNotices := []step{{"removal.announced", "2026-12-23"}, {"removal.announced", "2027-12-16"}, {"removal.withdrawn", ""}, {"removal.announced", "2026-12-30"}}
+	if !slices.Equal(notices, wantNotices) {
 		t.Fatalf("the administrators' e-mails: %+v", notices)
 	}
 	recs, _, err := audit.Read(ctx, s, store.System, audit.CompanyChain(acme))
@@ -121,11 +142,32 @@ func TestRemovalAnnounced(t *testing.T) {
 	for _, r := range recs {
 		actions = append(actions, r.Entry.Action)
 	}
-	if len(actions) != 5 || actions[2] != "company.removal_announced" || actions[3] != "company.removal_announced" ||
-		actions[4] != "company.removal_withdrawn" || recs[2].Entry.Details["close_on"] != "2026-12-23" {
+	if !slices.Equal(actions, []string{"company.create", "member.set", "company.removal_announced", "company.removal_announced",
+		"company.removal_withdrawn", "company.removal_announced"}) {
 		t.Fatalf("the company's chain: %v", actions)
 	}
-	if _, _, err := audit.Verify(ctx, s, store.System, audit.ServerChain, nil); err != nil {
+	// A date changed names the one before
+	if d := recs[2].Entry.Details; d["close_on"] != "2026-12-23" || d["was"] != nil {
+		t.Fatalf("announced: %v", d)
+	}
+	if d := recs[3].Entry.Details; d["close_on"] != "2027-12-16" || d["was"] != "2026-12-23" {
+		t.Fatalf("the date changed: %v", d)
+	}
+	if d := recs[5].Entry.Details; d["close_on"] != "2026-12-30" || d["was"] != nil {
+		t.Fatalf("announced again: %v", d)
+	}
+	srv, _, err := audit.Read(ctx, s, store.System, audit.ServerChain)
+	if err != nil {
 		t.Fatal(err)
+	}
+	var server []string
+	for _, r := range srv {
+		if d := r.Entry.Details; d["company"] == acme && r.Entry.Action != "company.create" {
+			server = append(server, r.Entry.Action+" "+fmt.Sprint(d["name"], " ", d["close_on"], " ", d["was"]))
+		}
+	}
+	if !slices.Equal(server, []string{"company.removal_announced Acme 2026-12-23 <nil>", "company.removal_announced Acme 2027-12-16 2026-12-23",
+		"company.removal_withdrawn Acme <nil> <nil>", "company.removal_announced Acme 2026-12-30 <nil>"}) {
+		t.Fatalf("the server's chain: %q", server)
 	}
 }

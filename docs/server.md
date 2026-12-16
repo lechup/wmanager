@@ -398,11 +398,12 @@ stateDiagram-v2
   to them), its receivers a `company` event `announced` ([The company's events](#the-companys-events)), the server's
   chain and the company's an entry `company.removal_announced` with the date. The company's page and the list of
   companies say it to its members, and its page tells its administrators to take wmanager off the computers that keep
-  running, with the library's `uninstall` ([The program on Windows](agent.md#the-program-on-windows)). The date is what
-  they are told: the owner closes the company by hand. Another date is told again the same way; the same date again
-  changes nothing.
+  running, with the library's `uninstall` ([the library](groups.md#library-of-ready-scripts-and-jobs); what it removes: [The program on
+  Windows](agent.md#the-program-on-windows)). The date is what they are told, a plan: the owner closes the company by
+  hand. Another date is told again the same way, the entries naming the one before (`was`); the same date again
+  changes nothing. The row of the company is locked as the other changes of a company lock it (`FOR NO KEY UPDATE`).
 - **Withdrawn** by the owner before it is closed (decided 2026-12-16): an e-mail, a `company` event `withdrawn`, entries
-  `company.removal_withdrawn`; the company stays as it was.
+  `company.removal_withdrawn`; the company stays as it was. A withdrawal sent twice changes nothing.
 
 ## Alerts
 
