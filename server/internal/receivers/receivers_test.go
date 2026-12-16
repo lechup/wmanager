@@ -286,7 +286,7 @@ func TestReceiversClosed(t *testing.T) {
 		return out
 	}
 	e.event("alert", "started")
-	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`, e.acme)
+	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
 	e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
 	e.exec(`SELECT wm_event($1, 'alert', 'ended', '{}')`, e.acme) // (after the closing)
 	if err := sender.Send(ctx); err != nil || len(h.bodies) != 0 {

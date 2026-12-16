@@ -386,7 +386,7 @@ func TestEvaluate(t *testing.T) {
 		strings.Repeat("c", 64), acme, far.Add(-time.Hour))
 	report(strings.Repeat("c", 64), far.Add(-time.Hour), 1, false) // (its disk nearly full)
 	was := events()
-	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`, acme)
+	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, acme)
 	exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, acme)
 	if err := alerts.Evaluate(ctx, s, far); err != nil || events() != was {
 		t.Fatalf("closed: %d events %v", events()-was, err)

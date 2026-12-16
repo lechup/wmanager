@@ -28,6 +28,10 @@ const (
 	WireGuardPrefix = "wmanager-agent wireguard key v1\x00"
 )
 
+// CompanyClosed is the server's error (403) for a request of a computer whose company is closed (v1.3, requirement
+// 26c): the agent keeps its last signed state and asks again later, the company maybe opened again.
+const CompanyClosed = "the computer's company is closed"
+
 // TimeFormat is how a request writes its time: RFC 3339 with nanoseconds, in UTC.
 const TimeFormat = "2006-01-02T15:04:05.000000000Z07:00"
 

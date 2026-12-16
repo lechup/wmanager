@@ -195,12 +195,14 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 		if (ssoCompany != nil && *ssoCompany != companyID) || (isSSO && ssoConn == nil) {
 			return ErrSSOAccount
 		}
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM companies WHERE id = $1)`, companyID).Scan(&exists); err != nil {
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT closed_at IS NOT NULL FROM companies WHERE id = $1`, companyID).Scan(&closed); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoCompany
+		} else if err != nil {
 			return err
 		}
-		if !exists {
-			return ErrNoCompany
+		if closed { // (v1.3, requirement 26c: opened again first)
+			return ErrClosed
 		}
 		// Set by hand: an SSO connection's mapping no longer changes it (v1.3, requirement 20)
 		if _, err := tx.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, $3)
@@ -580,21 +582,27 @@ func CloseCompany(ctx context.Context, s *store.Store, by Actor, companyID, type
 		case !due:
 			return ErrNotYet
 		}
+		// The entries first, the closing last: its event "closed" is the last of the company's its receivers get, after
+		// the company chain's entry (the time of closing is the transaction's, which the trigger sets too)
 		var at time.Time
-		if err := tx.QueryRow(ctx, `UPDATE companies SET closed_at = now() WHERE id = $1 RETURNING closed_at`, companyID).Scan(&at); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&at); err != nil {
 			return err
 		}
-		deleted := at.Add(DeleteAfter).UTC().Format(time.RFC3339)
+		deleted := at.Add(DeleteAfter).UTC()
 		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", by.String(), "company.closed",
-			map[string]any{"company": companyID, "name": name, "deleted_after": deleted}); err != nil {
+			map[string]any{"company": companyID, "name": name, "deleted_after": deleted.Format(time.RFC3339)}); err != nil {
 			return err
 		}
 		if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, by.String(), "company.closed",
-			map[string]any{"deleted_after": deleted}); err != nil {
+			map[string]any{"deleted_after": deleted.Format(time.RFC3339)}); err != nil {
 			return err
 		}
-		return notices.Add(ctx, tx, companyID, "removal.closed",
-			map[string]string{"date": at.Add(DeleteAfter).UTC().Format(time.DateOnly)}, now)
+		if err := notices.Add(ctx, tx, companyID, "removal.closed",
+			map[string]string{"deleted_after": deleted.Format("2006-01-02 15:04 UTC")}, now); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE companies SET closed_at = now() WHERE id = $1`, companyID)
+		return err
 	})
 }
 

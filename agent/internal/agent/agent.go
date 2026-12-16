@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -529,8 +530,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		case client.Status(err) == http.StatusUnauthorized:
 			a.Log.Error("the server doesn't take this computer's requests: removed, or its clock is off", "err", err)
 			wait = WaitUnknown
-		case client.Status(err) == http.StatusForbidden:
-			// Its company closed on the server (the owner may open it again): the last signed state kept
+		case client.Status(err) == http.StatusForbidden && strings.Contains(err.Error(), agentproto.CompanyClosed):
+			// Its company closed on the server (the owner may open it again): the last signed state kept; another 403
+			// (a proxy's) is one more failure
 			a.Log.Error("the server refuses this computer: its company is closed; keeping what was held", "err", err)
 			wait = WaitUnknown
 		case client.Status(err) == http.StatusTooManyRequests:

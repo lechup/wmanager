@@ -44,7 +44,7 @@ func TestClosePanel(t *testing.T) {
 
 	// The date come (the database's day)
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE companies SET removal_close_on = current_date WHERE id = $1`, acme)
+		_, err := tx.Exec(ctx, `UPDATE companies SET removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, acme)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -92,6 +92,16 @@ func TestClosePanel(t *testing.T) {
 	other := e.person(owner, "other@example.com", owner.idOf("Globex"), "admin")
 	if code, _ := other.get("/c/" + acme); code != http.StatusNotFound {
 		t.Fatalf("not a member: %d", code)
+	}
+
+	// The owner, not a member: no vouching for it, no member set (and the pages say so)
+	if code, _ := owner.get("/c/" + acme + "/passkeys"); code != http.StatusGone {
+		t.Fatalf("the owner's vouching: %d", code)
+	}
+	owner.get("/admin")
+	if code, _ := owner.post("/admin/member", url.Values{"company": {acme}, "account": {owner.idOf("person@example.com")}, "role": {"admin"}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "The company is closed: open it again first.") {
+		t.Fatalf("a member set: %d %.4000s", code, owner.last)
 	}
 
 	// The owner announces nothing more, but opens it again: as before, its announcement gone

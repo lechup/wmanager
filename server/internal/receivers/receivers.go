@@ -262,7 +262,7 @@ type target struct {
 	seq                                 int64
 	errorAt                             *time.Time
 	// stop, for a closed company's receiver: the number of its event "closed", the last it gets (0 while that isn't
-	// numbered yet, or no longer kept: nothing more)
+	// numbered yet, or no longer kept: nothing more); AfterOf reads it again with the events
 	stop *int64
 }
 
@@ -284,10 +284,7 @@ func (s *Sender) Send(ctx context.Context) error {
 	var targets []target
 	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT r.id, r.company_id, c.name, r.url, r.secret, r.error, r.error_at, r.types, r.seq,
-		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key, r.headers,
-		                                   CASE WHEN c.closed_at IS NOT NULL THEN coalesce(
-		                                       (SELECT max(e.seq) FROM company_events e WHERE e.company_id = c.id AND e.seq IS NOT NULL
-		                                          AND e.type = 'company' AND e.kind = 'closed'), 0) END
+		                                   r.kind, r.format, r.ca, r.client_cert, r.client_key, r.headers, `+feed.StopSQL+`
 		                            FROM receivers r JOIN companies c ON c.id = r.company_id ORDER BY r.company_id, r.added_at, r.id`)
 		if err != nil {
 			return err
@@ -341,15 +338,12 @@ func (s *Sender) Send(ctx context.Context) error {
 // number when fewer than MaxEvents of its types follow), after a gap when it is behind the events kept; a closed
 // company's up to its event "closed" only.
 func (s *Sender) sendTo(ctx context.Context, t target) error {
-	evs, first, top, err := feed.AfterOf(ctx, s.Store, t.company, t.seq, t.types, MaxEvents)
+	evs, first, top, stop, err := feed.AfterOf(ctx, s.Store, t.company, t.seq, t.types, MaxEvents)
 	if err != nil {
 		return err
 	}
-	if t.stop != nil {
-		if i := slices.IndexFunc(evs, func(e feed.Event) bool { return e.Seq > *t.stop }); i >= 0 {
-			evs = evs[:i]
-		}
-		top = min(top, *t.stop)
+	if stop != nil && t.seq >= *stop { // closed since the receivers were read: its last event sent (no gap told either)
+		return nil
 	}
 	var out []Event
 	last := t.seq

@@ -845,7 +845,7 @@ func (s *Server) CloseCompany(company string) {
 	}
 	var name string
 	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `UPDATE companies SET removal_close_on = current_date WHERE id = $1 RETURNING name`, company).Scan(&name)
+		return tx.QueryRow(ctx, `UPDATE companies SET removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1 RETURNING name`, company).Scan(&name)
 	}); err != nil {
 		s.t.Fatal(err)
 	}

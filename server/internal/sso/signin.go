@@ -737,6 +737,15 @@ func setRoles(ctx context.Context, tx pgx.Tx, accountID, connID string, give map
 	set := map[string]string{}
 	taken := []string{}
 	for _, company := range covered {
+		// A closed company's memberships stay as they are: the owner's connection's mapping changes none (v1.3,
+		// requirement 26c)
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM companies WHERE id::text = $1 AND closed_at IS NOT NULL)`, company).Scan(&closed); err != nil {
+			return nil, nil, err
+		}
+		if closed {
+			continue
+		}
 		var role string
 		var by *string
 		err := tx.QueryRow(ctx, `SELECT role, sso_connection::text FROM memberships WHERE account_id = $1 AND company_id = $2 FOR UPDATE`,

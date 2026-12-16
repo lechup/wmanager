@@ -75,6 +75,8 @@ func (s *Server) exportError(w http.ResponseWriter, r *http.Request, err error) 
 	switch {
 	case errors.Is(err, accounts.ErrNotAnnounced):
 		s.fail(w, r, http.StatusConflict, "error.notannounced")
+	case errors.Is(err, accounts.ErrClosed): // (closed since the page passed auth.Opens)
+		s.fail(w, r, http.StatusGone, "error.companyclosed")
 	case errors.Is(err, accounts.ErrNotAdmin), errors.Is(err, chains.ErrNotAdmin), errors.Is(err, chains.ErrNotMember):
 		s.fail(w, r, http.StatusForbidden, "error.forbidden")
 	default:

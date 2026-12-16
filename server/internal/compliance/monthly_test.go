@@ -152,7 +152,7 @@ func TestMonthly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`)
+	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`)
 	exec(`UPDATE companies SET closed_at = now() WHERE id = $1`)
 	if err := m.Run(ctx, now.AddDate(2, 2, 0)); err != nil || len(fm.sent) != sent {
 		t.Fatalf("closed: %d %v", len(fm.sent)-sent, err)

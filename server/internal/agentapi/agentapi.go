@@ -301,9 +301,6 @@ type signedHandler func(w http.ResponseWriter, r *http.Request, c computers.Comp
 // errSignature is a request whose signature doesn't check: one answer for every reason.
 const errSignature = "the request's signature is not a computer's, or not of now"
 
-// ErrClosed is the answer to a computer of a company closed.
-const ErrClosed = "the computer's company is closed"
-
 // signed checks a request's signature: an enrolled computer's key, over this request, within RequestAge, once.
 func (a *API) signed(h signedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +339,7 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 		// A closed company's computer is refused, told so (v1.3, requirement 26c): it keeps its last signed state, and
 		// asks again in a while, the owner able to open the company again
 		if c.Closed {
-			fail(w, http.StatusForbidden, ErrClosed)
+			fail(w, http.StatusForbidden, agentproto.CompanyClosed)
 			return
 		}
 		if now.Sub(c.LastContact) >= computers.ContactEvery || !billing.Month(now).Equal(billing.Month(c.LastContact)) { // a new month counts

@@ -101,7 +101,7 @@ func TestSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	cb, _ := url.Parse(p.Authorize(t, st.URL, anna))
-	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`, e.acme)
+	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
 	e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
 	if _, err := sso.Finish(ctx, e.s, p.Client(), st.State, cb.Query().Get("code"), redirect, now); !errors.Is(err, sso.ErrClosed) {
 		t.Fatalf("a sign-in under way, its company closed: %v", err)
@@ -387,8 +387,24 @@ func TestOwnerSignIn(t *testing.T) {
 			t.Fatalf("the audit log of %s: %v", c, es[len(es)-1])
 		}
 	}
-	// Acme dropped from the rules: the role there taken at the next sign-in; Other's audit log gets Other's part only
+	// Acme closed (v1.3, requirement 26c), its rules dropped: its membership stays as it was, nothing in its audit log;
+	// opened again, taken at the next sign-in
+	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
+	e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
 	f.ClientSecret, f.Mapping = "", f.Mapping[1:]
+	if err := sso.Set(ctx, e.s, p.Client(), e.owner, "", f, now); err != nil {
+		t.Fatal(err)
+	}
+	was := len(entries(t, e.s, audit.CompanyChain(e.acme)))
+	if _, err := signIn(t, e, p, "tom@msp.example", "", map[string]any{"sub": "t", "email": "tom@msp.example", "groups": []string{"team"},
+		"amr": []string{"mfa"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if role, _, _ := e.membership(res.AccountID, e.acme); role != sso.RoleAdmin || len(entries(t, e.s, audit.CompanyChain(e.acme))) != was {
+		t.Fatalf("in Acme closed: %q", role)
+	}
+	e.exec(`UPDATE companies SET closed_at = NULL, removal_announced_at = NULL, removal_close_on = NULL WHERE id = $1`, e.acme)
+	// Acme dropped from the rules: the role there taken at the next sign-in; Other's audit log gets Other's part only
 	if err := sso.Set(ctx, e.s, p.Client(), e.owner, "", f, now); err != nil {
 		t.Fatal(err)
 	}

@@ -841,7 +841,7 @@ answers at once with nothing isn't asked again and again. A request waits 80 sec
 and 60 seconds at most for each next part of it (a state of several MB on a slow line comes slowly, but comes). No
 redirect is followed: it would send the token or a signed request elsewhere. A server it can't reach it asks again after 5 seconds, twice as long each time up to 5 minutes. A 401
 (the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
-waits 5 minutes, as does a 403, its company closed by the server's owner ([Removing a
+waits 5 minutes, as does the 403 saying its company is closed by the server's owner ([Removing a
 company](server.md#removing-a-company)): it keeps its last signed state, and works as before once the company is
 opened again. Each wait is a half to one and a half of its time, so that a room of computers doesn't ask at
 once.

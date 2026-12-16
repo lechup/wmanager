@@ -317,7 +317,7 @@ func TestAuthentication(t *testing.T) {
 		t.Errorf("no such call: %d", code)
 	}
 	// Its company closed (v1.3, requirement 26c): refused; as before once opened again
-	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date WHERE id = $1`, e.acme)
+	e.exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`, e.acme)
 	e.exec(`UPDATE companies SET closed_at = now() WHERE id = $1`, e.acme)
 	if code := e.get(near, "token", nil); code != http.StatusForbidden {
 		t.Errorf("its company closed: %d", code)
