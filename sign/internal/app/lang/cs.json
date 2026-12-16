@@ -294,8 +294,10 @@
  "sign.part": "Koncept %d z %d (%s, autor: %s):",
  "sign.left": "Společně vytvořené koncepty stále čekají: %d z %d; podepište je znovu příkazem sign.",
  "sign.goon": "Pokračovat dalším společně vytvořeným konceptem (zbývá: %d)? Napište ano:",
- "status.closed": "%[1]s (%[2]s): uzavřena vlastníkem serveru %[3]s, smazána po %[4]s, pokud nebude znovu otevřena; nic se pro ni nepodepisuje",
- "status.gone": "%[1]s: uložena zde, ale server ji už neuvádí mezi vašimi firmami (odstraněna ze serveru, nebo vy z ní); co je uloženo zde, zůstává",
- "err.closed": "%[1]s je uzavřena vlastníkem serveru: nic se pro ni nepodepisuje. Bude smazána po %[2]s, pokud nebude znovu otevřena.",
- "err.closednow": "Server uvádí, že firma je uzavřená: nic se pro ni nepodepisuje."
+ "status.closed": "%[1]s (%[2]s): podle serveru ji jeho vlastník uzavřel %[3]s; bude smazána po %[4]s, pokud nebude znovu otevřena. Nic se pro ni nepodepisuje.",
+ "status.gone": "%[1]s: uložena zde, ale server ji neuvádí mezi vašimi firmami: byla odstraněna ze serveru, nebo z ní byl odebrán váš účet. Co je uloženo zde, zůstává.",
+ "err.closed": "Podle serveru je %[1]s uzavřena jeho vlastníkem: nic se pro ni nepodepisuje. Bude smazána po %[2]s, pokud nebude znovu otevřena.",
+ "err.closednow": "Podle serveru je firma uzavřená: nic se pro ni nepodepisuje.",
+ "status.ssorequired": "%[1]s (%[2]s): vyžaduje přihlášení přes své SSO a kód tohoto připojení pochází z relace, která jím nebyla přihlášena: vytvořte kód v takové relaci a připojte se znovu. Do té doby se pro ni nic nepodepisuje.",
+ "err.ssorequired": "%[1]s vyžaduje přihlášení přes své SSO: vytvořte kód na stránce Účet v panelu v relaci přihlášené přes něj a pak znovu spusťte wmanager-sign connect."
 }

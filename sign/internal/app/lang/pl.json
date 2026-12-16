@@ -294,8 +294,10 @@
  "sign.part": "Szkic %d z %d (%s, autor: %s):",
  "sign.left": "Nadal czekają szkice zrobione razem: %d z %d; podpisz je ponownie poleceniem sign.",
  "sign.goon": "Przejść do następnego szkicu zrobionego razem (zostało: %d)? Wpisz tak:",
- "status.closed": "%[1]s (%[2]s): zamknięta przez właściciela serwera %[3]s, zostanie usunięta po %[4]s, chyba że zostanie otwarta ponownie; nic się dla niej nie podpisuje",
- "status.gone": "%[1]s: przechowywana tutaj, ale serwer nie wymienia jej już wśród Twoich firm (usunięta z serwera albo Ty z niej); to, co przechowywane tutaj, zostaje",
- "err.closed": "Firma %[1]s jest zamknięta przez właściciela serwera: nic się dla niej nie podpisuje. Zostanie usunięta po %[2]s, chyba że zostanie otwarta ponownie.",
- "err.closednow": "Serwer mówi, że firma jest zamknięta: nic się dla niej nie podpisuje."
+ "status.closed": "%[1]s (%[2]s): według serwera jego właściciel zamknął ją %[3]s; zostanie usunięta po %[4]s, chyba że zostanie otwarta ponownie. Nic się dla niej nie podpisuje.",
+ "status.gone": "%[1]s: przechowywana tutaj, ale serwer nie wymienia jej wśród Twoich firm: została usunięta z serwera albo Twoje konto zostało z niej usunięte. To, co przechowywane tutaj, zostaje.",
+ "err.closed": "Według serwera firma %[1]s jest zamknięta przez jego właściciela: nic się dla niej nie podpisuje. Zostanie usunięta po %[2]s, chyba że zostanie otwarta ponownie.",
+ "err.closednow": "Serwer mówi, że firma jest zamknięta: nic się dla niej nie podpisuje.",
+ "status.ssorequired": "%[1]s (%[2]s): wymaga logowania przez swoje SSO, a kod tego połączenia pochodzi z sesji niezalogowanej przez nie: utwórz kod w takiej sesji i połącz się ponownie. Do tego czasu nic się dla niej nie podpisuje.",
+ "err.ssorequired": "Firma %[1]s wymaga logowania przez swoje SSO: utwórz kod na stronie Konto w panelu w sesji zalogowanej przez nie, a potem ponownie uruchom wmanager-sign connect."
 }

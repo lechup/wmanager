@@ -294,8 +294,10 @@
  "sign.part": "Draft %d of %d (%s, by %s):",
  "sign.left": "%d of the %d drafts made together still wait: sign them with sign again.",
  "sign.goon": "Go on with the next draft made together (%d left)? Type yes:",
- "status.closed": "%[1]s (%[2]s): closed by the server's owner %[3]s, deleted after %[4]s unless opened again; nothing is signed for it",
- "status.gone": "%[1]s: held here, but the server no longer lists it among your companies (removed from the server, or you from it); what is held here is kept",
- "err.closed": "%[1]s is closed by the server's owner: nothing is signed for it. It is deleted after %[2]s unless opened again.",
- "err.closednow": "The server says the company is closed: nothing is signed for it."
+ "status.closed": "%[1]s (%[2]s): the server says its owner closed it on %[3]s; it is deleted after %[4]s unless opened again. Nothing is signed for it.",
+ "status.gone": "%[1]s: held here, but the server doesn't list it among your companies: it was removed from the server, or your account was taken out of it. What is held here is kept.",
+ "err.closed": "The server says %[1]s is closed by its owner: nothing is signed for it. It is deleted after %[2]s unless opened again.",
+ "err.closednow": "The server says the company is closed: nothing is signed for it.",
+ "status.ssorequired": "%[1]s (%[2]s): it requires a sign-in through its SSO, and this connection's code came from a session not signed in through it: make a code in such a session, then connect again. Nothing is signed for it until then.",
+ "err.ssorequired": "%[1]s requires a sign-in through its SSO: make a code on the panel's page Account in a session signed in through it, then run wmanager-sign connect again."
 }

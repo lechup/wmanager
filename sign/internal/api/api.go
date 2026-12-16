@@ -152,10 +152,12 @@ type Company struct {
 	Name        string `json:"name"`
 	Role        string `json:"role"`
 	Fingerprint string `json:"fingerprint"`
-	// Closed: closed by the owner of the server (v1.3, requirement 26c), deleted after DeletedAfter unless opened
-	// again; nothing is signed for it
-	Closed       time.Time `json:"closed,omitzero"`
+	// ClosedAt: the server says its owner closed it (v1.3, requirement 26c), deleted after DeletedAfter unless opened
+	// again; SSORequired: it requires a sign-in through its SSO, the token's code not from such a session. Either:
+	// nothing is signed for it
+	ClosedAt     time.Time `json:"closed_at,omitzero"`
 	DeletedAfter time.Time `json:"deleted_after,omitzero"`
+	SSORequired  bool      `json:"sso_required,omitzero"`
 }
 
 // Me is the account and its companies.

@@ -787,12 +787,12 @@ func TestSSORequired(t *testing.T) {
 		!strings.Contains(body, "password and passkey (provider down)") || !strings.Contains(body, "<td>password</td>") {
 		t.Fatalf("Anna: %d %.4000s", code, body)
 	}
-	// wmanager-sign: Pat's token (from a TOTP session) opens Acme no more, nor lists it; Anna's does
+	// wmanager-sign: Pat's token (from a TOTP session) opens Acme no more, its list saying why; Anna's does
 	patTok, _ := pat.signIn()
 	if code, out := e.api("GET", "companies/"+acme+"/chain", patTok, nil); code != http.StatusForbidden || !strings.Contains(string(out), "requires SSO") {
 		t.Fatalf("Pat's token: %d %s", code, out)
 	}
-	if _, out := e.api("GET", "me", patTok, nil); strings.Contains(string(out), acme) {
+	if _, out := e.api("GET", "me", patTok, nil); !strings.Contains(string(out), `{"id":"`+acme+`","name":"Acme","role":"admin","sso_required":true}`) {
 		t.Fatalf("Pat's companies: %s", out)
 	}
 	annaTok, _ := anna.signIn()

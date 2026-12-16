@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -311,15 +312,27 @@ func (a *App) company(ctx context.Context, s *session, which string) (api.Compan
 				found = append(found, c)
 			}
 		}
+		// Of two of the name, the one that opens (a closed company keeps its name for its 7 days)
+		if open := slices.DeleteFunc(slices.Clone(found), func(c api.Company) bool { return !c.ClosedAt.IsZero() || c.SSORequired }); len(found) > 1 && len(open) == 1 {
+			found = open
+		}
 	}
 	switch len(found) {
 	case 0:
 		return api.Company{}, a.fail("err.nocompany", show.Visible(which))
 	case 1:
-		if c := found[0]; !c.Closed.IsZero() { // nothing signed for a closed company (v1.3, requirement 26c)
-			return api.Company{}, a.fail("err.closed", show.Visible(c.Name), a.when(c.DeletedAfter))
+		c := found[0]
+		if c.ClosedAt.IsZero() && !c.SSORequired {
+			return c, nil
 		}
-		return found[0], nil
+		name, err := a.heldName(s, c)
+		if err != nil {
+			return api.Company{}, err
+		}
+		if !c.ClosedAt.IsZero() { // nothing signed for a closed company (v1.3, requirement 26c)
+			return api.Company{}, a.fail("err.closed", name, a.deleteTime(c))
+		}
+		return api.Company{}, a.fail("err.ssorequired", name)
 	}
 	return api.Company{}, a.fail("err.twocompanies", show.Visible(which))
 }

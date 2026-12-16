@@ -427,11 +427,14 @@ update it first.
   ([WireGuard keys](#wireguard-keys)), and a lost computer's.
 - **A lost or found mark** of a computer the state verified here doesn't list, or with the start of its id typed
   wrong ([A lost computer](#a-lost-computer)).
-- **A company closed** by the server's owner (v1.3, requirement 26c; [Removing a
-  company](server.md#removing-a-company)): `wmanager-sign` (and `companies`) lists it as closed, with when and the
-  time after which it is deleted unless opened again, and signs nothing for it (the server refuses too, 410). A
-  company held here that the server no longer lists (removed from the server, or you taken out of it) is told as
-  such; what is held of it here is kept.
+- **A company the server says is closed** by its owner (v1.3, requirement 26c; [Removing a
+  company](server.md#removing-a-company)): `wmanager-sign` (and `companies`) lists it as closed, under the name it
+  is held as, with when and the time after which it is deleted unless opened again, and signs nothing for it (the
+  server refuses too, 410). That is the server's word: while it says so, the company's chain, state and audit log
+  aren't read here either, as with any company a server withholds. A company that **requires its SSO**, the
+  connection's code made in a session not signed in through it, is listed as such: nothing is signed for it until a
+  code from such a session. A company held here that the server doesn't list (removed from the server, or your
+  account taken out of it) is told as such; what is held of it here is kept.
 
 ## What it keeps
 

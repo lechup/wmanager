@@ -294,8 +294,10 @@
  "sign.part": "Concept %d van %d (%s, door %s):",
  "sign.left": "%d van de %d samen gemaakte concepten wachten nog: onderteken ze opnieuw met sign.",
  "sign.goon": "Doorgaan met het volgende samen gemaakte concept (nog %d)? Typ ja:",
- "status.closed": "%[1]s (%[2]s): gesloten door de eigenaar van de server op %[3]s, verwijderd na %[4]s tenzij opnieuw geopend; er wordt niets voor ondertekend",
- "status.gone": "%[1]s: hier bewaard, maar de server vermeldt het niet meer onder uw bedrijven (van de server verwijderd, of u eruit); wat hier bewaard is, blijft",
- "err.closed": "%[1]s is gesloten door de eigenaar van de server: er wordt niets voor ondertekend. Het wordt verwijderd na %[2]s tenzij het opnieuw wordt geopend.",
- "err.closednow": "De server meldt dat het bedrijf gesloten is: er wordt niets voor ondertekend."
+ "status.closed": "%[1]s (%[2]s): volgens de server op %[3]s door zijn eigenaar gesloten; het wordt verwijderd na %[4]s tenzij het opnieuw wordt geopend. Er wordt niets voor ondertekend.",
+ "status.gone": "%[1]s: hier bewaard, maar de server noemt het niet onder je bedrijven: het is van de server verwijderd, of je account is eruit gehaald. Wat hier bewaard is, blijft.",
+ "err.closed": "Volgens de server is %[1]s gesloten door zijn eigenaar: er wordt niets voor ondertekend. Het wordt verwijderd na %[2]s tenzij het opnieuw wordt geopend.",
+ "err.closednow": "Volgens de server is het bedrijf gesloten: er wordt niets voor ondertekend.",
+ "status.ssorequired": "%[1]s (%[2]s): het vereist aanmelden via zijn SSO, en de code van deze verbinding kwam uit een sessie die daar niet mee was aangemeld: maak een code in zo'n sessie en maak dan opnieuw verbinding. Tot dan wordt er niets voor ondertekend.",
+ "err.ssorequired": "%[1]s vereist aanmelden via zijn SSO: maak een code op de pagina Account van het paneel in een sessie die daarmee is aangemeld en gebruik dan opnieuw wmanager-sign connect."
 }

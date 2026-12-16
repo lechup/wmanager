@@ -294,8 +294,10 @@
  "sign.part": "Bozza %d di %d (%s, di %s):",
  "sign.left": "%d delle %d bozze fatte insieme attendono ancora: firmale di nuovo con sign.",
  "sign.goon": "Passare alla bozza successiva fatta insieme (ne restano %d)? Digita sì:",
- "status.closed": "%[1]s (%[2]s): chiusa dal proprietario del server il %[3]s, eliminata dopo %[4]s salvo riapertura; per essa non si firma nulla",
- "status.gone": "%[1]s: conservata qui, ma il server non la elenca più tra le tue aziende (rimossa dal server, o tu da essa); ciò che è conservato qui resta",
- "err.closed": "%[1]s è chiusa dal proprietario del server: per essa non si firma nulla. Viene eliminata dopo %[2]s salvo riapertura.",
- "err.closednow": "Il server indica che l'azienda è chiusa: per essa non si firma nulla."
+ "status.closed": "%[1]s (%[2]s): secondo il server, il suo proprietario l'ha chiusa il %[3]s; viene eliminata dopo %[4]s salvo riapertura. Per essa non si firma nulla.",
+ "status.gone": "%[1]s: conservata qui, ma il server non la elenca tra le tue aziende: è stata rimossa dal server, oppure il tuo account ne è stato tolto. Ciò che è conservato qui resta.",
+ "err.closed": "Secondo il server, %[1]s è chiusa dal suo proprietario: per essa non si firma nulla. Viene eliminata dopo %[2]s salvo riapertura.",
+ "err.closednow": "Secondo il server, l'azienda è chiusa: per essa non si firma nulla.",
+ "status.ssorequired": "%[1]s (%[2]s): richiede un accesso tramite il suo SSO, e il codice di questo collegamento viene da una sessione non entrata tramite esso: crea un codice in una tale sessione, poi collegati di nuovo. Fino ad allora per essa non si firma nulla.",
+ "err.ssorequired": "%[1]s richiede un accesso tramite il suo SSO: crea un codice nella pagina Account del pannello in una sessione entrata tramite esso, poi esegui di nuovo wmanager-sign connect."
 }

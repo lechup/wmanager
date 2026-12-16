@@ -96,8 +96,19 @@ func (a *App) status(ctx context.Context) error {
 	var alarm error
 	for _, c := range me.Companies {
 		name, role := show.Visible(c.Name), show.Visible(c.Role)
-		if !c.Closed.IsZero() { // (v1.3, requirement 26c)
-			a.say("status.closed", name, role, a.when(c.Closed), a.when(c.DeletedAfter))
+		if !c.ClosedAt.IsZero() || c.SSORequired { // nothing opens to the token: said, under the name it is held as
+			heldName, err := a.heldName(s, c)
+			if err != nil {
+				return errors.Join(alarm, err)
+			}
+			if !c.ClosedAt.IsZero() { // (v1.3, requirement 26c)
+				a.say("status.closed", heldName, role, a.when(c.ClosedAt), a.deleteTime(c))
+			} else {
+				a.say("status.ssorequired", heldName, role)
+			}
+			if heldName != name {
+				a.say("company.renamed", heldName, name)
+			}
 			continue
 		}
 		held, ch, err := a.load(ctx, s, c)
@@ -149,9 +160,26 @@ func (a *App) status(ctx context.Context) error {
 	}
 	// The companies held of this server that it no longer lists: removed, or the account no longer in them
 	if err := a.gone(s, me); err != nil {
-		return err
+		return errors.Join(alarm, err)
 	}
 	return alarm
+}
+
+// heldName is the name a company is held as here, for the session's server's id of it; the server's otherwise.
+func (a *App) heldName(s *session, c api.Company) (string, error) {
+	h, _, err := a.Home.ByServer(s.client.Server, c.ID)
+	if err != nil || h == nil {
+		return show.Visible(c.Name), err
+	}
+	return show.Visible(h.Name), nil
+}
+
+// deleteTime is when the server says a closed company is deleted: "?" for none, or one before its closing.
+func (a *App) deleteTime(c api.Company) string {
+	if c.DeletedAfter.IsZero() || c.DeletedAfter.Before(c.ClosedAt) {
+		return "?"
+	}
+	return a.when(c.DeletedAfter)
 }
 
 // gone tells the companies held of the session's server that it no longer lists (v1.3, requirement 26c: a company
