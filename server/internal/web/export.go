@@ -47,8 +47,8 @@ type ExportPage struct {
 // inventory's columns in its CSV and a value's length (a computer's report is its own words; a spreadsheet's cell
 // takes 32767 characters).
 var (
-	exportPage    = 100
-	exportChanges = 5000
+	exportComputers = 100
+	exportChanges   = 5000
 )
 
 const (
@@ -324,9 +324,11 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	}
 }
 
-// The inventory's sections keyed by names a computer gives (its programs, certificates, accounts...): in
+// The inventory's sections keyed by names a computer gives (its programs, certificates, accounts, BitLocker's
+// protectors by id, its disks by name; docs/agent.md "The inventory"), by their paths' parts, * any one: in
 // inventory.json, not in inventory.csv, where each name would be columns of its own.
-var exportByName = []string{"programs", "user_programs", "certificates", "packages", "local_accounts", "defender.antivirus"}
+var exportByName = [][]string{{"programs"}, {"user_programs"}, {"certificates"}, {"packages"}, {"local_accounts"},
+	{"defender", "antivirus"}, {"bitlocker", "*", "protectors"}, {"physical_disks"}}
 
 // exportInventory writes the company's computers with their inventories, a page of them at a time: inventory.json
 // (each as it reported), inventory.csv (a line each, its inventory's values by their paths, a list of values joined
@@ -345,7 +347,7 @@ func (s *Server) exportInventory(r *http.Request, ses auth.Session, c accounts.C
 	after, first := "", true
 	for {
 		more()
-		page, err := inventory.ExportComputers(r.Context(), s.Store, ses.AccountID, c.ID, after, exportPage)
+		page, err := inventory.ExportComputers(r.Context(), s.Store, ses.AccountID, c.ID, after, exportComputers)
 		if err != nil {
 			return err
 		}
@@ -371,12 +373,12 @@ func (s *Server) exportInventory(r *http.Request, ses auth.Session, c accounts.C
 				values: map[string]string{}}
 			var v any
 			if len(pc.Inventory) > 0 && json.Unmarshal(pc.Inventory, &v) == nil {
-				flatten("", v, row.values)
+				flatten(nil, v, row.values)
 			}
 			rows = append(rows, row)
 			ids = append(ids, pc.Computer)
 		}
-		if len(page) < exportPage {
+		if len(page) < exportComputers {
 			break
 		}
 		after = page[len(page)-1].Computer
@@ -461,18 +463,14 @@ func stamp(t *time.Time) string {
 
 // flatten puts a JSON value's scalars by their dotted paths: a list of scalars joined with "; ", one with an object
 // or a list left out, as are the sections by name (exportByName); each value cut to a spreadsheet's cell.
-func flatten(path string, v any, out map[string]string) {
-	if slices.Contains(exportByName, path) {
+func flatten(path []string, v any, out map[string]string) {
+	if byName(path) {
 		return
 	}
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			p := k
-			if path != "" {
-				p = path + "." + k
-			}
-			flatten(p, e, out)
+			flatten(append(slices.Clip(path), k), e, out)
 		}
 	case []any:
 		parts := make([]string, 0, len(x))
@@ -483,12 +481,32 @@ func flatten(path string, v any, out map[string]string) {
 			}
 			parts = append(parts, scalar(e))
 		}
-		out[path] = cell(strings.Join(parts, "; "))
+		out[strings.Join(path, ".")] = cell(strings.Join(parts, "; "))
 	default:
-		if path != "" {
-			out[path] = cell(scalar(x))
+		if len(path) > 0 {
+			out[strings.Join(path, ".")] = cell(scalar(x))
 		}
 	}
+}
+
+// byName says whether a path is one of the sections by name.
+func byName(path []string) bool {
+	for _, by := range exportByName {
+		if len(by) != len(path) {
+			continue
+		}
+		match := true
+		for i := range by {
+			if by[i] != "*" && by[i] != path[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // scalar is a JSON scalar as text.

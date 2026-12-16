@@ -26,7 +26,9 @@ type ExportedKey struct {
 // ExportBitLockerKeys gives one of the company's administrators every recovery password the server holds of its
 // computers, once its removal is announced: each counts as shown (shown_at, and an entry bitlocker.key_shown with
 // export in the company's audit log), in the same transaction, before the passwords go out. By computer name. The keys
-// are locked in their primary key's order, as TakeBitLockerKeys locks them (one order: no deadlock).
+// are locked in their primary key's order, as TakeBitLockerKeys upserts them; a key deleted at that very moment (a
+// rotation, a lost computer's, a reset) is locked in another order, and PostgreSQL ends one side of such a deadlock:
+// the export is asked again, the agent sends its keys again.
 func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time) ([]ExportedKey, error) {
 	var out []ExportedKey
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {

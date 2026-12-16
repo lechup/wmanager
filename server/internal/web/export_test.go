@@ -47,8 +47,8 @@ func TestExportPanel(t *testing.T) {
 	owner.get("/admin")
 	adminID := owner.idOf("admin@example.com")
 	// Pages of 2 computers and of 1 change: three computers and two changes read in pages
-	exportPage, exportChanges = 2, 1
-	t.Cleanup(func() { exportPage, exportChanges = 100, 5000 })
+	exportComputers, exportChanges = 2, 1
+	t.Cleanup(func() { exportComputers, exportChanges = 100, 5000 })
 	owner.post("/admin/company", url.Values{"name": {"Globex"}})
 	globex := owner.idOf("Globex")
 	pc, pc2, pc3, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
@@ -66,7 +66,8 @@ func TestExportPanel(t *testing.T) {
 			pc, acme, `{"system": {"edition": "Professional", "build": 26100}, "admins": ["Admin", "IT"],
 			  "programs": {"7-Zip 24.08 (x64)": {"version": "24.08", "publisher": "Igor Pavlov"}},
 			  "user_programs": {"C:\\Users\\anna": {"Zoom": {"version": "6.2"}}}, "local_accounts": {"anowak": {"enabled": true}},
-			  "defender": {"realtime": true, "antivirus": {"Windows Defender": {"on": true}}}, "physical_disks": [{"model": "NVMe"}],
+			  "defender": {"realtime": true, "antivirus": {"Windows Defender": {"on": true}}}, "physical_disks": {"Samsung SSD 980 PRO 1TB (0)": {"health": "Healthy"}},
+			  "updates": {"reboot_pending": false}, "hotfixes": [{"kb": "KB5046617"}],
 			  "bitlocker": {"C:": {"protection": "on", "protectors": {"`+key+`": "recovery password"}}}}`, pc3); err != nil {
 			return err
 		}
@@ -175,11 +176,13 @@ func TestExportPanel(t *testing.T) {
 		row[h] = table[1][i]
 	}
 	if row["computer"] != pc || row["name"] != "OFFICE-01" || row["system.edition"] != "Professional" || row["system.build"] != "26100" ||
-		row["admins"] != "Admin; IT" || row["bitlocker.C:.protection"] != "on" || row["defender.realtime"] != "true" {
+		row["admins"] != "Admin; IT" || row["bitlocker.C:.protection"] != "on" || row["defender.realtime"] != "true" ||
+		row["updates.reboot_pending"] != "false" {
 		t.Fatalf("inventory.csv: %v", row)
 	}
 	for _, h := range table[0] {
-		for _, left := range []string{"programs", "user_programs", "local_accounts", "defender.antivirus", "physical_disks"} {
+		for _, left := range []string{"programs", "user_programs", "local_accounts", "defender.antivirus", "physical_disks",
+			"bitlocker.C:.protectors", "hotfixes"} {
 			if strings.HasPrefix(h, left) {
 				t.Fatalf("%s in the CSV: %v", h, table[0])
 			}

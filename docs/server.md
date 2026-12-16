@@ -415,8 +415,8 @@ stateDiagram-v2
     - `inventory.json`: each computer, enrolled and its last call, and its newest inventory as it reported it;
       `inventory.csv`: a line a computer, its inventory's values by their dotted paths (`system.edition`,
       `bitlocker.C:.protection`), a list of values joined with `; `; the sections keyed by the names a computer gives
-      (`programs`, `user_programs`, `certificates`, `packages`, `local_accounts`, `defender.antivirus`) and lists of
-      objects only in the JSON; at most 1000 columns of values, those most computers have, and a spreadsheet cell's
+      (`programs`, `user_programs`, `certificates`, `packages`, `local_accounts`, `defender.antivirus`, a drive's
+      `bitlocker.<drive>.protectors` by id, `physical_disks`) and lists of objects only in the JSON; at most 1000 columns of values, those most computers have, and a spreadsheet cell's
       length a value; `inventory-changes.jsonl`: each change the server keeps, a line each, a computer after another;
     - `records.csv`, `employees.csv`: the hardware records and the employees as their own CSV, which the panel imports
       back; `sites.csv`; and `records.json` (with each record's holders), `employees.json`, `sites.json` as the API
@@ -434,7 +434,9 @@ stateDiagram-v2
     (a `data:` address), not a link to a copy on the server. Each key exported counts as shown, in the transaction that
     reads them, before they go out: `shown_at` (the computer's page says it is to be changed) and an entry
     `bitlocker.key_shown` with `export` in the audit log. The keys are locked in their primary key's order, as a
-    computer's keys taken are (no deadlock). A browser takes a `data:` address of about 2 MB: some 15,000 keys.
+    computer's keys taken are upserted; one deleted at that very moment (a rotation, a lost computer's, a reset) is
+    locked in another order, and PostgreSQL ends one side of such a deadlock (the export is asked again, the agent
+    sends its keys again). A browser takes a `data:` address of about 2 MB: some 15,000 keys.
 
 ```mermaid
 sequenceDiagram
