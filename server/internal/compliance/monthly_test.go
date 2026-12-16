@@ -144,4 +144,21 @@ func TestMonthly(t *testing.T) {
 	if got, _ := compliance.Reports(ctx, s, admin, acme); len(got) != 3 || got[2].Month.Format("2006-01") != "2027-02" {
 		t.Fatalf("after two years: %+v", got)
 	}
+	// A closed company's month: none (v1.3, requirement 26c); opened again, made
+	sent := len(fm.sent)
+	exec := func(sql string) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, acme); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE companies SET removal_announced_at = now(), removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1`)
+	exec(`UPDATE companies SET closed_at = now() WHERE id = $1`)
+	if err := m.Run(ctx, now.AddDate(2, 2, 0)); err != nil || len(fm.sent) != sent {
+		t.Fatalf("closed: %d %v", len(fm.sent)-sent, err)
+	}
+	exec(`UPDATE companies SET closed_at = NULL, removal_announced_at = NULL, removal_close_on = NULL WHERE id = $1`)
+	if err := m.Run(ctx, now.AddDate(2, 2, 0)); err != nil || len(fm.sent) != sent+1 {
+		t.Fatalf("opened again: %d %v", len(fm.sent)-sent, err)
+	}
 }

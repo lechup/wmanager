@@ -247,7 +247,8 @@ func Evaluate(ctx context.Context, s *store.Store, now time.Time) error {
 		pruned = fmt.Errorf("pruning the ids of the events' sends: %w", err)
 	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id FROM companies ORDER BY id`)
+		// (not a closed company's: its computers are refused, so none would be seen; v1.3, requirement 26c)
+		rows, err := tx.Query(ctx, `SELECT id FROM companies WHERE closed_at IS NULL ORDER BY id`)
 		if err != nil {
 			return err
 		}
@@ -294,12 +295,14 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			return err
 		}
 
-		// What is wrong now
+		// What is wrong now (a computer's last contact counted from the company's opening again after a closing, if
+		// later: refused while closed, it comes back within minutes; v1.3, requirement 26c)
 		want := map[key]Condition{}
 		facts := map[string]Facts{}
 		names := map[string]string{}
 		rows, err := tx.Query(ctx, `
-			SELECT c.id, c.name, coalesce(c.last_contact, c.enrolled_at), i.computer_id IS NOT NULL, i.now->>'last_boot',
+			SELECT c.id, c.name, greatest(coalesce(c.last_contact, c.enrolled_at), (SELECT co.reopened_at FROM companies co WHERE co.id = c.company_id)),
+			       i.computer_id IS NOT NULL, i.now->>'last_boot',
 			       i.inventory->'defender', i.now->'defender', i.now->'disks', i.inventory->'updates',
 			       i.inventory->'physical_disks', i.now->'physical_disks', i.now->'battery', i.inventory->'activation',
 			       i.inventory->'certificates',

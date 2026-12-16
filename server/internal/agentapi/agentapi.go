@@ -336,6 +336,12 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
 		}
+		// A closed company's computer is refused, told so (v1.3, requirement 26c): it keeps its last signed state, and
+		// asks again in a while, the owner able to open the company again
+		if c.Closed {
+			fail(w, http.StatusForbidden, agentproto.CompanyClosed)
+			return
+		}
 		if now.Sub(c.LastContact) >= computers.ContactEvery || !billing.Month(now).Equal(billing.Month(c.LastContact)) { // a new month counts
 			if err := computers.Contact(r.Context(), a.Store, c.ID, a.addr(r), now); err != nil {
 				a.Log.Error("agent api: last contact", "err", err)

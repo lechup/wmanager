@@ -311,6 +311,33 @@ func TestRemoved(t *testing.T) {
 }
 
 // A computer whose clock is off is told so.
+// A computer of a company the owner closed is refused, told so (403), as is enrolling with its token; Run waits after
+// it, and ends with its context; the company opened again, the computer polls as before.
+func TestCompanyClosed(t *testing.T) {
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	token := srv.EnrollmentToken(acme.admin, acme.id, 1)
+	srv.CloseCompany(acme.id)
+	if _, err := a.Step(context.Background()); client.Status(err) != http.StatusForbidden ||
+		!strings.Contains(err.Error(), "the computer's company is closed") {
+		t.Fatalf("a closed company's computer's poll: %v", err)
+	}
+	if _, err := Discover(context.Background(), newClient(t, srv, newKey(t)), token); client.Status(err) != http.StatusUnauthorized {
+		t.Fatalf("a closed company's token: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := a.Run(ctx); err != nil || time.Since(start) > 3*time.Second {
+		t.Fatalf("Run: %v after %v", err, time.Since(start))
+	}
+	srv.ReopenCompany(acme.id)
+	if _, err := a.Step(context.Background()); err != nil {
+		t.Fatalf("the company opened again: %v", err)
+	}
+}
+
 func TestClockOff(t *testing.T) {
 	srv := servertest.New(t)
 	acme := newCompany(t, srv, "Acme")

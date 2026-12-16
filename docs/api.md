@@ -55,8 +55,8 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
   isn't passed by unseen. A row listed may change after (a run's status and output, an alert's end): a page read again
   from an earlier cursor shows them as they are now.
 - **Errors** are `{"error": "..."}`: 400 a bad page, body or value, 401 no token or not a working one, 403 a right the
-  token hasn't (or not with all units), an action it doesn't name, a computer outside its units, or an address it may
-  not come from, 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
+  token hasn't (or not with all units), an action it doesn't name, a computer outside its units, an address it may
+  not come from, or a token of a company closed ([Removing a company](server.md#removing-a-company)), 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
   action on a computer marked lost (which runs isolation only), 429 too many requests (or an action's runs this hour
   on a computer).
 - **Bodies** are JSON objects with exactly the members a call takes; dates are `YYYY-MM-DD` (or "" for none); an

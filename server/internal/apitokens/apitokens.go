@@ -97,6 +97,7 @@ var (
 	ErrUnknown  = errors.New("apitokens: not a token of this server")
 	ErrEnded    = errors.New("apitokens: the token has ended")
 	ErrAddress  = errors.New("apitokens: the token may not come from this address")
+	ErrClosed   = errors.New("apitokens: the token's company is closed")
 )
 
 // BadError is a token refused for one of its fields: "name", "rights", "units", "actions", "addresses", "expires".
@@ -302,7 +303,7 @@ func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string
 
 // Authenticate is the token a request gives (the secret), coming from addr, and counts the request (its uses and the
 // last one's time): ErrUnknown for none of this server's, ErrEnded for one past its end, ErrAddress for one that may
-// not come from there.
+// not come from there, ErrClosed for one of a company closed.
 func Authenticate(ctx context.Context, s *store.Store, secret string, addr netip.Addr, now time.Time) (Token, error) {
 	if len(secret) != Length || !strings.HasPrefix(secret, Prefix) {
 		return Token{}, ErrUnknown
@@ -322,6 +323,13 @@ func Authenticate(ctx context.Context, s *store.Store, secret string, addr netip
 			return ErrEnded
 		case len(t.Addresses) > 0 && !slices.ContainsFunc(t.Addresses, func(p netip.Prefix) bool { return p.Contains(addr.Unmap()) }):
 			return ErrAddress
+		}
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT closed_at IS NOT NULL FROM companies WHERE id = $1`, t.CompanyID).Scan(&closed); err != nil {
+			return err
+		}
+		if closed {
+			return ErrClosed
 		}
 		// Reads are counted, not logged one by one
 		_, err = tx.Exec(ctx, `UPDATE api_tokens SET uses = uses + 1, last_used = greatest(last_used, $2) WHERE id = $1`, t.ID, now)

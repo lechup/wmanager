@@ -834,6 +834,34 @@ func (s *Server) WireGuardKeysOf(account, company string) ([]inventory.SignedWir
 	return inventory.SignedWireGuardKeys(context.Background(), s.Store, account, company)
 }
 
+// CloseCompany announces the company's removal and closes it, as the owner of the server does once its closing date
+// comes (the date moved to the database's day; v1.3, requirement 26c).
+func (s *Server) CloseCompany(company string) {
+	s.t.Helper()
+	ctx := context.Background()
+	by := accounts.Actor{AccountID: s.Owner}
+	if err := accounts.AnnounceRemoval(ctx, s.Store, by, company, s.Now().AddDate(0, 0, 7), s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+	var name string
+	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `UPDATE companies SET removal_close_on = (now() AT TIME ZONE 'UTC')::date WHERE id = $1 RETURNING name`, company).Scan(&name)
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := accounts.CloseCompany(ctx, s.Store, by, company, name, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// ReopenCompany opens a closed company again, as the owner of the server does.
+func (s *Server) ReopenCompany(company string) {
+	s.t.Helper()
+	if err := accounts.ReopenCompany(context.Background(), s.Store, accounts.Actor{AccountID: s.Owner}, company, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.
 func (s *Server) RemoveComputer(account, company, id string) {
 	s.t.Helper()

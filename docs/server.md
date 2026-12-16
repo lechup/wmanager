@@ -380,8 +380,8 @@ settings say; its page says so.
 
 ## Removing a company
 
-v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)), in parts: the announcement and the
-export are here; the closing and the deleting 7 days later are to come.
+v1.3, requirement 26c ([its design](v1.3.md#26-retention-of-logs-and-output)), in parts: the announcement, the
+export and the closing are here; the deleting 7 days later is to come.
 
 ```mermaid
 stateDiagram-v2
@@ -389,7 +389,8 @@ stateDiagram-v2
     Active --> Announced: the owner announces it, with a closing date
     Announced --> Announced: the owner changes the date
     Announced --> Active: the owner withdraws it
-    Announced --> Closed: the owner closes it (to come)
+    Announced --> Closed: the owner closes it, from the date on, its name typed
+    Closed --> Active: the owner opens it again
     Closed --> [*]: deleted 7 days later (to come)
 ```
 
@@ -437,6 +438,56 @@ stateDiagram-v2
     computer's keys taken are upserted; one deleted at that very moment (a rotation, a lost computer's, a reset) is
     locked in another order, and PostgreSQL ends one side of such a deadlock (the export is asked again, the agent
     sends its keys again). A browser takes a `data:` address of about 2 MB: some 15,000 keys.
+- **Closed** by the owner, on the owner's page, from the closing date planned on (the database's day, UTC; decided
+  2026-12-16), after the company's name is typed (spaces around it dropped, its case as it is). Before the date the
+  page says from when, and a form sent anyway is refused (409). The time of closing (`closed_at`) is the database's
+  own: a trigger sets it to the transaction's `now()` whatever the server sends, and refuses a closing before the
+  date. (The announcement's 7 days are counted on the server's clock: one off shortens the notice by as much.) Both
+  chains get an entry `company.closed` (`deleted_after`, the time of closing and 168 hours), its administrators an
+  e-mail with that time, and its receivers, after the company chain's entry, a `company` event `closed`. From then
+  on:
+  - **its members** see it on their list of companies as closed, with the time it is deleted, without a link; each of
+    its pages (and a form's, a script's: `{"error":"closed"}`) answers 410 "closed" (`auth.Opens`, which every page
+    of a company passes); one not a member gets 404, as before;
+  - **its computers** are refused, told so: a request signed by one of its computers answers 403 "the computer's
+    company is closed" (its signature checked first); the agent, on that answer (another 403, a proxy's, is a
+    failure like any), keeps its last signed state and asks again every 5 minutes, and works as before once the
+    company is opened again. Its enrollment tokens enroll nothing (401, as a token not valid);
+  - **its API tokens** are refused (403), and **a sign-in through its SSO connection** (one started, or under way:
+    its connection read again at the end) is refused; an owner's connection whose rules name it changes none of its
+    memberships; **wmanager-sign** can't sign for it (410), and doesn't list it;
+  - **its receivers** get its events up to its event `closed`, the last, then nothing more (none while that isn't
+    numbered yet; read with the events, in one snapshot); **its alerts** are no longer evaluated nor sent, and **its
+    monthly compliance report** isn't made; its administrators' e-mails (the closing's) still go;
+  - **the owner** sets no member of it, nor vouches for one's passkey (409, 410): open it again first.
+
+  A closed company changes only when it is opened again: the same trigger refuses any other change of its row (no SSO
+  setting, no date), and the announcement, its withdrawal and the export refuse a closed company. The server's
+  database role has lost `DELETE` on the companies, and `UPDATE` but on the columns it changes (`sso_required`,
+  `removal_announced_at`, `removal_close_on`, `closed_at`): no company is deleted, nor renamed, by the server's role.
+- **Opened again** by the owner before it is deleted (decided 2026-12-16): it works as before, its removal no longer
+  announced (all three columns empty; the owner may announce it again); its administrators get an e-mail, its
+  receivers a `company` event `reopened`, both chains `company.reopened`. The trigger keeps the time
+  (`reopened_at`, the database's): a computer's "off" alert counts from then if its last contact is older, as its
+  computers come back within minutes. A form sent twice changes nothing.
+
+```mermaid
+sequenceDiagram
+    participant O as Owner
+    participant P as Panel
+    participant D as Database
+    participant A as Agent
+    O->>P: POST /admin/company/close, the name typed
+    P->>D: the company locked: announced, the name, its date come (the database's day)
+    D->>D: an entry on both chains, the e-mail, then closed_at = now() (a trigger) and the event closed, the last
+    A->>P: a signed request
+    P-->>A: 403 the computer's company is closed
+    A->>A: the last signed state kept, asked again in 5 minutes
+    O->>P: POST /admin/company/reopen
+    P->>D: all three columns emptied, the event reopened
+    A->>P: a signed request
+    P-->>A: answered as before
+```
 
 ```mermaid
 sequenceDiagram
@@ -551,7 +602,7 @@ v1.3, requirement 21a ([its design](v1.3.md#21-export-to-a-siem-the-event-receiv
 | `computer` | `enrolled`, `removed`, `lost_step` | `computer`, `name`; `enrolled_at`; a lost computer's `mark`, `step`, `detail`, `at` (as the audit log has its steps: not each report of the same step within an hour) |
 | `run` | `job`, `action` | a run that ended: `seq`, `job` or `id` and `action`, `computer`, `status`, `exit_code`, `took_ms`, `reason`, `started_at`, `ended_at` (never its output) |
 | `report` | `made` | a monthly compliance report's `month`, `made_at` |
-| `company` | `announced`, `withdrawn` | `name`; when announced, `announced_at` and `close_on`, the closing date planned (`YYYY-MM-DD`): [Removing a company](#removing-a-company) |
+| `company` | `announced`, `withdrawn`, `closed`, `reopened` | `name`; when announced, `announced_at` and `close_on`, the closing date planned (`YYYY-MM-DD`); when closed, `closed_at` and `deleted_after`, the last event its receivers get: [Removing a company](#removing-a-company) |
 
 Triggers of the database write each event in the transaction that makes it (decided 2026-12-12: a part rolled back
 takes its events along, and no path of the code forgets one); the server gives the company's numbers after the commit,

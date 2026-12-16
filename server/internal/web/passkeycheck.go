@@ -155,6 +155,10 @@ func (s *Server) vouchTarget(w http.ResponseWriter, r *http.Request, ses auth.Se
 			return VouchPage{}, false
 		}
 		for _, c := range all {
+			if c.ID == id && c.Closed() { // (v1.3, requirement 26c: as to its members)
+				s.fail(w, r, http.StatusGone, "error.companyclosed")
+				return VouchPage{}, false
+			}
 			if c.ID == id {
 				return VouchPage{Company: c, Base: "/c/" + c.ID + "/passkeys"}, true
 			}

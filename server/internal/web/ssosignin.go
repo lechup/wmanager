@@ -63,6 +63,8 @@ func ssoSignInError(err error) (int, string) {
 		return http.StatusBadGateway, "signin.sso.provider"
 	case errors.Is(err, sso.ErrDisabled):
 		return http.StatusForbidden, "signin.sso.disabled"
+	case errors.Is(err, sso.ErrClosed):
+		return http.StatusForbidden, "signin.sso.closed"
 	case errors.Is(err, sso.ErrLinkAccount):
 		return http.StatusForbidden, "signin.sso.linkaccount"
 	case errors.Is(err, sso.ErrLinkEmail):

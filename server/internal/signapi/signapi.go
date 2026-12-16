@@ -257,6 +257,10 @@ func (a *API) company(h authedHandler) authedHandler {
 		// A company that requires SSO opens to the token as to the session its code came from (v1.3, 20a)
 		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		ok, err := a.Auth.SignOpens(r.Context(), tok, r.PathValue("company"))
+		if errors.Is(err, auth.ErrClosed) { // (v1.3, requirement 26c)
+			fail(w, http.StatusGone, "the company is closed")
+			return
+		}
 		if err != nil {
 			a.failErr(w, r, err)
 			return
@@ -287,7 +291,9 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, account string) {
 	list := []Company{}
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	for _, c := range cs {
-		if ok, err := a.Auth.SignOpens(r.Context(), tok, c.ID); err != nil {
+		if ok, err := a.Auth.SignOpens(r.Context(), tok, c.ID); errors.Is(err, auth.ErrClosed) {
+			continue // a company closed: it opens to no one
+		} else if err != nil {
 			a.failErr(w, r, err)
 			return
 		} else if !ok {

@@ -216,9 +216,11 @@ func cef(e Event, c Company, host string, data map[string]any, sev int) string {
 		add("msg", str("reason"))
 	case "report":
 		add("msg", str("month"))
-	case "company":
+	case "company": // announced (when, the date planned), closed (when, deleted after), withdrawn, reopened
 		addLabeled("cs4", "closeOn", str("close_on"))
 		add("start", ms("announced_at"))
+		add("start", ms("closed_at"))
+		add("end", ms("deleted_after"))
 	case "gap":
 		addLabeled("cn1", "from", strconv.FormatInt(e.From, 10))
 		addLabeled("cn2", "to", strconv.FormatInt(e.To, 10))

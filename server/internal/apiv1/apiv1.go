@@ -168,7 +168,7 @@ func (a *API) authed(right string, all bool, h handler) http.HandlerFunc {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="wmanager", error="invalid_token"`)
 			fail(w, http.StatusUnauthorized, err.Error())
 			return
-		case errors.Is(err, apitokens.ErrAddress):
+		case errors.Is(err, apitokens.ErrAddress), errors.Is(err, apitokens.ErrClosed):
 			fail(w, http.StatusForbidden, err.Error())
 			return
 		case err != nil:

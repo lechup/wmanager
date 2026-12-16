@@ -51,6 +51,7 @@ var (
 	ErrNotFresh       = errors.New("sso: the provider didn't sign in afresh")
 	ErrConnectionGone = errors.New("sso: the connection changed or went during the sign-in")
 	ErrDisabled       = errors.New("sso: the account is disabled")
+	ErrClosed         = errors.New("sso: the connection's company is closed")
 )
 
 // Started is a sign-in to send to the provider: its address, and the state to bind to the browser; SAML's when the
@@ -83,6 +84,7 @@ type conn struct {
 	emailAttribute                                                 string // SAML's ("" the NameID)
 	mfaAmr, mfaAcr                                                 []string
 	rules                                                          []Rule
+	closed                                                         bool // a company's, the company closed
 }
 
 func loadConn(ctx context.Context, tx pgx.Tx, where string, arg any) (*conn, error) {
@@ -90,9 +92,11 @@ func loadConn(ctx context.Context, tx pgx.Tx, where string, arg any) (*conn, err
 	var company *string
 	var mapping []byte
 	err := tx.QueryRow(ctx, `SELECT id, company_id::text, kind, name, issuer, coalesce(client_id, ''), coalesce(client_secret, ''), groups_claim,
-	                                coalesce(email_attribute, ''), mfa_amr, mfa_acr, mapping
+	                                coalesce(email_attribute, ''), mfa_amr, mfa_acr, mapping,
+	                                coalesce((SELECT c.closed_at IS NOT NULL FROM companies c WHERE c.id = sso_connections.company_id), false)
 	                         FROM sso_connections `+where, arg).
-		Scan(&c.id, &company, &c.kind, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.emailAttribute, &c.mfaAmr, &c.mfaAcr, &mapping)
+		Scan(&c.id, &company, &c.kind, &c.name, &c.issuer, &c.clientID, &c.secret, &c.groupsClaim, &c.emailAttribute, &c.mfaAmr, &c.mfaAcr, &mapping,
+			&c.closed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -175,6 +179,9 @@ func start(ctx context.Context, s *store.Store, client *http.Client, email, conn
 	}
 	if c == nil {
 		return Started{}, ErrNoDomain
+	}
+	if c.closed { // a company's connection, the company closed (v1.3, requirement 26c)
+		return Started{}, ErrClosed
 	}
 	if c.kind == KindSAML {
 		return startSAML(ctx, s, c, redirect, fresh, linkAccount, now)
@@ -470,6 +477,10 @@ func signIn(ctx context.Context, s *store.Store, f flow, a answer, now time.Time
 			refusal = ErrConnectionGone
 			return nil
 		}
+		if cur.closed { // its company closed during the sign-in
+			refusal = ErrClosed
+			return nil
+		}
 		c = cur
 		res.Proven = slices.ContainsFunc(a.amr, func(v string) bool { return slices.Contains(c.mfaAmr, v) }) ||
 			(a.acr != "" && slices.Contains(c.mfaAcr, a.acr))
@@ -726,6 +737,15 @@ func setRoles(ctx context.Context, tx pgx.Tx, accountID, connID string, give map
 	set := map[string]string{}
 	taken := []string{}
 	for _, company := range covered {
+		// A closed company's memberships stay as they are: the owner's connection's mapping changes none (v1.3,
+		// requirement 26c)
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM companies WHERE id::text = $1 AND closed_at IS NOT NULL)`, company).Scan(&closed); err != nil {
+			return nil, nil, err
+		}
+		if closed {
+			continue
+		}
 		var role string
 		var by *string
 		err := tx.QueryRow(ctx, `SELECT role, sso_connection::text FROM memberships WHERE account_id = $1 AND company_id = $2 FOR UPDATE`,
