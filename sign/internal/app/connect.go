@@ -90,12 +90,27 @@ func (a *App) status(ctx context.Context) error {
 	a.say("status.server", show.Visible(s.client.Server))
 	if len(me.Companies) == 0 {
 		a.say("status.nocompanies")
-		return nil
+		return a.gone(s, me)
 	}
 	// An alarm for one company doesn't hide the others; it ends the run with an error all the same.
 	var alarm error
 	for _, c := range me.Companies {
 		name, role := show.Visible(c.Name), show.Visible(c.Role)
+		if !c.ClosedAt.IsZero() || c.SSORequired { // nothing opens to the token: said, under the name it is held as
+			heldName, err := a.heldName(s, c)
+			if err != nil {
+				return errors.Join(alarm, err)
+			}
+			if !c.ClosedAt.IsZero() { // (v1.3, requirement 26c)
+				a.say("status.closed", heldName, role, a.when(c.ClosedAt), a.deleteTime(c))
+			} else {
+				a.say("status.ssorequired", heldName, role)
+			}
+			if heldName != name {
+				a.say("company.renamed", heldName, name)
+			}
+			continue
+		}
 		held, ch, err := a.load(ctx, s, c)
 		switch {
 		case errors.Is(err, verify.ErrForkedChain):
@@ -143,5 +158,45 @@ func (a *App) status(ctx context.Context) error {
 			a.say("status.untrusted", name, role)
 		}
 	}
+	// The companies held of this server that it no longer lists: removed, or the account no longer in them
+	if err := a.gone(s, me); err != nil {
+		return errors.Join(alarm, err)
+	}
 	return alarm
+}
+
+// heldName is the name a company is held as here, for the session's server's id of it; the server's otherwise.
+func (a *App) heldName(s *session, c api.Company) (string, error) {
+	h, _, err := a.Home.ByServer(s.client.Server, c.ID)
+	if err != nil || h == nil {
+		return show.Visible(c.Name), err
+	}
+	return show.Visible(h.Name), nil
+}
+
+// deleteTime is when the server says a closed company is deleted: "?" for none, or one before its closing.
+func (a *App) deleteTime(c api.Company) string {
+	if c.DeletedAfter.IsZero() || c.DeletedAfter.Before(c.ClosedAt) {
+		return "?"
+	}
+	return a.when(c.DeletedAfter)
+}
+
+// gone tells the companies held of the session's server that it no longer lists (v1.3, requirement 26c: a company
+// removed, or the account taken out of it); what is held of them is kept.
+func (a *App) gone(s *session, me api.Me) error {
+	held, _, err := a.Home.Companies()
+	if err != nil {
+		return err
+	}
+	listed := map[string]bool{}
+	for _, c := range me.Companies {
+		listed[c.ID] = true
+	}
+	for _, h := range held {
+		if id, ok := h.Servers[s.client.Server]; ok && !listed[id] {
+			a.say("status.gone", show.Visible(h.Name))
+		}
+	}
+	return nil
 }

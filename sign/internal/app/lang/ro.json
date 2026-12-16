@@ -293,5 +293,11 @@
  "sign.together": "%d) Ciorne făcute împreună (%d): %s, de %s, %s",
  "sign.part": "Ciorna %d din %d (%s, de %s):",
  "sign.left": "Ciorne făcute împreună care încă așteaptă: %d din %d; semnați-le din nou cu sign.",
- "sign.goon": "Continuați cu următoarea ciornă făcută împreună (rămase: %d)? Tastați da:"
+ "sign.goon": "Continuați cu următoarea ciornă făcută împreună (rămase: %d)? Tastați da:",
+ "status.closed": "%[1]s (%[2]s): potrivit serverului, proprietarul său a închis-o la %[3]s; este ștearsă după %[4]s dacă nu este redeschisă. Nu se semnează nimic pentru ea.",
+ "status.gone": "%[1]s: păstrată aici, dar serverul nu o listează printre firmele dumneavoastră: a fost eliminată de pe server sau contul dumneavoastră a fost scos din ea. Ce este păstrat aici rămâne.",
+ "err.closed": "Potrivit serverului, %[1]s este închisă de proprietarul său: nu se semnează nimic pentru ea. Este ștearsă după %[2]s dacă nu este redeschisă.",
+ "err.closednow": "Potrivit serverului, firma este închisă: nu se semnează nimic pentru ea.",
+ "status.ssorequired": "%[1]s (%[2]s): cere o autentificare prin SSO-ul său, iar codul acestei conexiuni provine dintr-o sesiune neautentificată prin el: creați un cod într-o astfel de sesiune, apoi conectați-vă din nou. Până atunci nu se semnează nimic pentru ea.",
+ "err.ssorequired": "%[1]s cere o autentificare prin SSO-ul său: creați un cod pe pagina Cont a panoului într-o sesiune autentificată prin el, apoi rulați din nou wmanager-sign connect."
 }

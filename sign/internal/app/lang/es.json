@@ -293,5 +293,11 @@
  "sign.together": "%d) %d borradores hechos juntos: %s, de %s, %s",
  "sign.part": "Borrador %d de %d (%s, de %s):",
  "sign.left": "%d de los %d borradores hechos juntos siguen esperando: fírmelos de nuevo con sign.",
- "sign.goon": "¿Seguir con el siguiente borrador hecho junto (quedan %d)? Escriba sí:"
+ "sign.goon": "¿Seguir con el siguiente borrador hecho junto (quedan %d)? Escriba sí:",
+ "status.closed": "%[1]s (%[2]s): según el servidor, su propietario la cerró el %[3]s; se elimina después de %[4]s salvo que se vuelva a abrir. No se firma nada para ella.",
+ "status.gone": "%[1]s: guardada aquí, pero el servidor no la incluye entre sus empresas: se eliminó del servidor o se retiró su cuenta de ella. Lo guardado aquí se conserva.",
+ "err.closed": "Según el servidor, %[1]s está cerrada por su propietario: no se firma nada para ella. Se elimina después de %[2]s salvo que se vuelva a abrir.",
+ "err.closednow": "Según el servidor, la empresa está cerrada: no se firma nada para ella.",
+ "status.ssorequired": "%[1]s (%[2]s): requiere un inicio de sesión mediante su SSO, y el código de esta conexión viene de una sesión no iniciada mediante él: cree un código en una sesión así y vuelva a conectarse. Hasta entonces no se firma nada para ella.",
+ "err.ssorequired": "%[1]s requiere un inicio de sesión mediante su SSO: cree un código en la página Cuenta del panel en una sesión iniciada mediante él y luego ejecute de nuevo wmanager-sign connect."
 }

@@ -293,5 +293,11 @@
  "sign.together": "%d) %d rascunhos feitos juntos: %s, por %s, %s",
  "sign.part": "Rascunho %d de %d (%s, por %s):",
  "sign.left": "%d dos %d rascunhos feitos juntos ainda esperam: assine-os de novo com sign.",
- "sign.goon": "Continuar com o próximo rascunho feito junto (restam %d)? Escreva sim:"
+ "sign.goon": "Continuar com o próximo rascunho feito junto (restam %d)? Escreva sim:",
+ "status.closed": "%[1]s (%[2]s): segundo o servidor, o seu proprietário fechou-a em %[3]s; é eliminada após %[4]s salvo se for reaberta. Nada é assinado para ela.",
+ "status.gone": "%[1]s: guardada aqui, mas o servidor não a lista entre as suas empresas: foi removida do servidor, ou a sua conta foi retirada dela. O que está guardado aqui mantém-se.",
+ "err.closed": "Segundo o servidor, %[1]s está fechada pelo seu proprietário: nada é assinado para ela. É eliminada após %[2]s salvo se for reaberta.",
+ "err.closednow": "Segundo o servidor, a empresa está fechada: nada é assinado para ela.",
+ "status.ssorequired": "%[1]s (%[2]s): exige um início de sessão através do seu SSO, e o código desta ligação veio de uma sessão não iniciada através dele: crie um código numa sessão assim e volte a ligar-se. Até lá, nada é assinado para ela.",
+ "err.ssorequired": "%[1]s exige um início de sessão através do seu SSO: crie um código na página Conta do painel numa sessão iniciada através dele e depois execute de novo wmanager-sign connect."
 }

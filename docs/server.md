@@ -455,7 +455,9 @@ stateDiagram-v2
     company is opened again. Its enrollment tokens enroll nothing (401, as a token not valid);
   - **its API tokens** are refused (403), and **a sign-in through its SSO connection** (one started, or under way:
     its connection read again at the end) is refused; an owner's connection whose rules name it changes none of its
-    memberships; **wmanager-sign** can't sign for it (410), and doesn't list it;
+    memberships; **wmanager-sign** can't sign for it (410), and lists it as closed, with when it is deleted (`me`:
+    `closed_at`, `deleted_after`; it tells a company it holds that the server no longer lists as gone: [What it
+    refuses](sign.md#what-it-refuses));
   - **its receivers** get its events up to its event `closed`, the last, then nothing more (none while that isn't
     numbered yet; read with the events, in one snapshot); **its alerts** are no longer evaluated nor sent, and **its
     monthly compliance report** isn't made; its administrators' e-mails (the closing's) still go;
@@ -787,7 +789,7 @@ freely. Each vouching and withdrawal is in the company's audit log, or the serve
 
 **SSO required.** A company's administrators may require SSO on its page "SSO" (their passkey checked, when signed
 in through SSO): its members then open it, in the panel and in `wmanager-sign` (a token opens it as the session its
-code came from), only after a sign-in through a connection that covers it, its own or the owner's whose rules name
+code came from; one that doesn't still lists it, `sso_required`, for `wmanager-sign` to say so), only after a sign-in through a connection that covers it, its own or the owner's whose rules name
 it, with a domain approved. The company's API tokens are the company's, not a member's, and keep working. Without a
 connection that covers it SSO can't be required; while it is required, no change of the company's leaves it without
 one (its connection removed, its issuer changed, its last domain removed: refused), and one of the owner's that does

@@ -293,5 +293,11 @@
  "sign.together": "%d) %d brouillons faits ensemble : %s, par %s, %s",
  "sign.part": "Brouillon %d sur %d (%s, par %s) :",
  "sign.left": "%d des %d brouillons faits ensemble attendent encore : signez-les à nouveau avec sign.",
- "sign.goon": "Passer au brouillon suivant fait ensemble (reste : %d) ? Saisissez oui :"
+ "sign.goon": "Passer au brouillon suivant fait ensemble (reste : %d) ? Saisissez oui :",
+ "status.closed": "%[1]s (%[2]s) : selon le serveur, son propriétaire l'a fermée le %[3]s ; elle est supprimée après %[4]s sauf si elle est rouverte. Rien n'est signé pour elle.",
+ "status.gone": "%[1]s : conservée ici, mais le serveur ne la liste pas parmi vos entreprises : elle a été supprimée du serveur, ou votre compte en a été retiré. Ce qui est conservé ici reste.",
+ "err.closed": "Selon le serveur, %[1]s est fermée par son propriétaire : rien n'est signé pour elle. Elle est supprimée après %[2]s sauf si elle est rouverte.",
+ "err.closednow": "Selon le serveur, l'entreprise est fermée : rien n'est signé pour elle.",
+ "status.ssorequired": "%[1]s (%[2]s) : elle exige une connexion par son SSO, et le code de cette liaison vient d'une session qui n'y était pas connectée : créez un code dans une telle session, puis reconnectez-vous. D'ici là, rien n'est signé pour elle.",
+ "err.ssorequired": "%[1]s exige une connexion par son SSO : créez un code sur la page Compte du panneau dans une session connectée par celui-ci, puis exécutez de nouveau wmanager-sign connect."
 }

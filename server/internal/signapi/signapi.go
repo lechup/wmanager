@@ -280,6 +280,12 @@ type Company struct {
 	Name        string `json:"name"`
 	Role        string `json:"role"`
 	Fingerprint string `json:"fingerprint,omitzero"`
+	// ClosedAt: closed by the owner of the server (v1.3, requirement 26c), deleted after DeletedAfter unless opened
+	// again; SSORequired: it requires a sign-in through its SSO, the token's code not from such a session (v1.3,
+	// requirement 20a). Either: no fingerprint, nothing opens to the token
+	ClosedAt     time.Time `json:"closed_at,omitzero"`
+	DeletedAfter time.Time `json:"deleted_after,omitzero"`
+	SSORequired  bool      `json:"sso_required,omitzero"`
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request, account string) {
@@ -291,13 +297,19 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, account string) {
 	list := []Company{}
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	for _, c := range cs {
+		if c.Closed() { // listed as closed: wmanager-sign tells it of a company it holds
+			list = append(list, Company{ID: c.ID, Name: c.Name, Role: c.Role, ClosedAt: c.Removal.ClosedAt.UTC(),
+				DeletedAfter: c.Removal.DeleteAt().UTC()})
+			continue
+		}
 		if ok, err := a.Auth.SignOpens(r.Context(), tok, c.ID); errors.Is(err, auth.ErrClosed) {
-			continue // a company closed: it opens to no one
+			continue // closed since it was listed
 		} else if err != nil {
 			a.failErr(w, r, err)
 			return
-		} else if !ok {
-			continue // a company that requires SSO, the token's session not of it
+		} else if !ok { // a company that requires SSO, the token's session not of it: said so (as the panel lists it)
+			list = append(list, Company{ID: c.ID, Name: c.Name, Role: c.Role, SSORequired: true})
+			continue
 		}
 		fp, err := chains.Fingerprint(r.Context(), a.Store, account, c.ID)
 		if err != nil {

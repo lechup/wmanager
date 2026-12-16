@@ -293,5 +293,11 @@
  "sign.together": "%d) %d zusammen erstellte Entwürfe: %s, von %s, %s",
  "sign.part": "Entwurf %d von %d (%s, von %s):",
  "sign.left": "%d der %d zusammen erstellten Entwürfe warten noch: signieren Sie sie erneut mit sign.",
- "sign.goon": "Mit dem nächsten zusammen erstellten Entwurf weitermachen (noch %d)? Geben Sie ja ein:"
+ "sign.goon": "Mit dem nächsten zusammen erstellten Entwurf weitermachen (noch %d)? Geben Sie ja ein:",
+ "status.closed": "%[1]s (%[2]s): laut Server am %[3]s von seinem Eigentümer geschlossen; sie wird nach %[4]s gelöscht, sofern sie nicht wieder geöffnet wird. Für sie wird nichts signiert.",
+ "status.gone": "%[1]s: hier gespeichert, aber der Server führt sie nicht unter Ihren Firmen: Sie wurde vom Server entfernt oder Ihr Konto aus ihr. Was hier gespeichert ist, bleibt.",
+ "err.closed": "Laut Server ist %[1]s von seinem Eigentümer geschlossen: Für sie wird nichts signiert. Sie wird nach %[2]s gelöscht, sofern sie nicht wieder geöffnet wird.",
+ "err.closednow": "Laut Server ist die Firma geschlossen: Für sie wird nichts signiert.",
+ "status.ssorequired": "%[1]s (%[2]s): sie erfordert eine Anmeldung über ihr SSO, und der Code dieser Verbindung stammt aus einer Sitzung, die nicht darüber angemeldet war: Erzeugen Sie einen Code in einer solchen Sitzung und verbinden Sie sich erneut. Bis dahin wird für sie nichts signiert.",
+ "err.ssorequired": "%[1]s erfordert eine Anmeldung über ihr SSO: Erzeugen Sie einen Code auf der Seite Konto des Panels in einer darüber angemeldeten Sitzung und starten Sie dann wmanager-sign connect erneut."
 }
