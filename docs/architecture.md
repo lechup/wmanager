@@ -359,8 +359,8 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
 - delete what it keeps before its period, as it always could; with v1.3, also a company's lines in the kit's Loki,
   which takes deletions but in the audit heads' tenant, an audit log's entries older than 730 days, which
   `wmanager-sign` calls broken when its signed period doesn't allow the cut, and a whole company with its audit log,
-  168 hours after closing it (its members, computers and `wmanager-sign` see it closed meanwhile; the heads off the
-  host keep what was) (see [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
+  once it is closed 168 hours by the database's clock (the heads off the host keep what was) (see
+  [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
   describes. It can serve an installer of its own or a false chain, or hand it an older signed state (as today).

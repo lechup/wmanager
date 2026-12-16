@@ -483,9 +483,11 @@ stateDiagram-v2
   1. **the kit's Loki** (when the server has one, whether or not the company has a Loki of its own: it may have sent
      lines to the kit's before) is asked to delete all the company's lines in its tenant (`{computer=~".+"}`, from a
      day before the company was made); Loki carries it out after its cancel period. While Loki refuses or can't be
-     reached, the company is kept and asked for again each hour, for a day; then it is deleted all the same, Loki's
-     answer in the audit entry (its lines then go with the kit's retention). **A Loki of the company's own** isn't
-     touched (decided 2026-12-16): its lines are the company's, and the closing's e-mail says so;
+     reached, the company is kept and asked for again each hour, until a day past its time (by the database's clock);
+     then it is deleted all the same, Loki's answer in the audit entry (its lines then go with the kit's retention).
+     The owner may still open it again in that day, its lines in the kit's Loki then possibly deleted. **A Loki of
+     the company's own** isn't touched (decided 2026-12-16): its lines are the company's, and the closing's e-mail
+     says so;
   2. **the database**, in one transaction: the company's row read and locked, and with it who is told; then
      `wm_company_delete`, a function of the tables' owner (`SECURITY DEFINER`, its `search_path` fixed, executed by
      the server's role only in its own work), checks again that it was closed 168 hours ago by the database's clock
@@ -494,17 +496,23 @@ stateDiagram-v2
      to that chain), the company (every table of it goes by its foreign keys; a computer's removal makes no event
      when its company goes), and **the accounts it leaves in no company**: its members' and those of its SSO
      connection, never the owner of the server's nor one still in another company (decided 2026-12-16), with their
-     sessions, passkeys and `wmanager-sign` codes and tokens. The server's chain gets `company.deleted` (`company`,
-     `name`, `closed_at`, `accounts_deleted`, `loki`: `requested`, `none` without a kit's Loki, or its answer), and an
-     e-mail "the company is deleted" goes to its administrators and the owner of the server (decided 2026-12-16: a
-     notice of no company, the name, the addresses and the language kept in it);
-  3. **its files** (`WMANAGER_FILES_DIR/<company>`): the folders of companies no longer there are removed after
-     (listed first, then the companies read, so a folder is never of a company made after).
+     sessions, passkeys and `wmanager-sign` codes and tokens. Those accounts are locked before they are judged, so a
+     membership of another company added meanwhile is either seen, the account kept, or refused once it is gone. The
+     server's chain gets `company.deleted` (`company`, `name`, `closed_at`, `accounts_deleted`, the deleted chain's
+     last head `seq` and `hash`, which the heads kept off the server's host match, and `loki`: `requested`, `none`
+     without a kit's Loki, or its answer), and an e-mail "the company is deleted" goes to its administrators and the
+     owner of the server (decided 2026-12-16: a notice of no company, the name, the addresses and the language kept
+     in it; it says the kit's Loki deletes the computers' logs only when Loki took the request);
+  3. **its files** (`WMANAGER_FILES_DIR/<company>`) are removed after the commit; a folder left by a stop in between
+     is removed at a later run, for the companies in a `company.deleted` entry of the last 30 days (only those: a
+     database restored from an older dump, or a new one, lacks the companies made after it, whose folders stay).
 
   The billing's counts stay, kept by month without the company ([Billing](#billing)); the server's backups keep the
   company until they are themselves replaced ([Backup and restore](#backup-and-restore)); the audit heads the server
   sent to its own Loki tenant (a chain's number and hash, no content) stay, kept for good. The company's own
-  receivers got its events up to `closed`; their copies are theirs.
+  receivers got its events up to `closed`; their copies are theirs. The kit's Grafana keeps the company's data source
+  and alert rules (`selfhosted.sh add-company`, its line in `companies`) until they are removed by hand: with no
+  lines, they show nothing and raise no alert.
 
 ```mermaid
 sequenceDiagram
@@ -519,8 +527,8 @@ sequenceDiagram
     K->>D: locked, its administrators' and the owner's addresses read
     D->>D: wm_company_delete: checked again, its audit chain, the company, its lone accounts
     K->>D: company.deleted on the server's chain, the notice of no company
-    K->>F: the folders of companies gone removed
-    D-->>M: "the company is deleted", to its administrators and the owner
+    K->>F: its folder of files removed
+    K-->>M: "the company is deleted" (the notices' loop), to its administrators and the owner
 ```
 
 ```mermaid

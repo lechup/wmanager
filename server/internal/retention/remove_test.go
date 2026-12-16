@@ -121,7 +121,38 @@ func TestRemoveClosed(t *testing.T) {
 	}
 	fake.refuses = ""
 	fake.asked = nil
-	if err := k.Run(ctx, time.Now()); err != nil || companies() != 0 {
+	// Person, Acme's only, made a member of Other while Acme is deleted: the deleting waits on the account, then sees
+	// the membership and keeps it (the review's race)
+	join, err := f.s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer join.Rollback(ctx)
+	if err := store.SetWho(ctx, join, store.System); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := join.Exec(ctx, `INSERT INTO memberships (account_id, company_id, role) VALUES ($1, $2, 'person')`, f.person, f.other); err != nil {
+		t.Fatal(err)
+	}
+	ran := make(chan error, 1)
+	go func() { ran <- k.Run(ctx, time.Now()) }()
+	for i := 0; ; i++ {
+		var waiting int
+		if err := su.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE NOT granted`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if i == 200 {
+			t.Fatal("the deleting doesn't wait on the account joining another company")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := join.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ran; err != nil || companies() != 0 {
 		t.Fatalf("deleted: %d %v", companies(), err)
 	}
 	if len(fake.asked) != 1 || fake.asked[0].Header.Get("X-Scope-OrgID") != f.acme || fake.asked[0].URL.Query().Get("query") != `{computer=~".+"}` {
@@ -157,8 +188,11 @@ func TestRemoveClosed(t *testing.T) {
 	if err := su.QueryRow(ctx, `SELECT array_agg(email ORDER BY email) FROM accounts`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"admin@example.com", "owner@example.com", "solo@example.com"}; !slices.Equal(left, want) {
-		t.Fatalf("accounts left: %v", left) // solo is in Other too
+	if want := []string{"admin@example.com", "owner@example.com", "person@example.com", "solo@example.com"}; !slices.Equal(left, want) {
+		t.Fatalf("accounts left: %v", left) // solo is in Other too, and person now
+	}
+	if n := f.count(`SELECT count(*) FROM memberships WHERE account_id = $1 AND company_id = $2`, f.person, f.other); n != 1 {
+		t.Fatalf("person's membership of Other: %d", n)
 	}
 	// The server's audit log
 	var entry []byte
@@ -169,8 +203,10 @@ func TestRemoveClosed(t *testing.T) {
 	if err := json.Unmarshal(entry, &e); err != nil {
 		t.Fatal(err)
 	}
-	if e.Action != "company.deleted" || e.Actor != "system" || e.Details["company"] != f.acme || e.Details["name"] != "Acme" ||
-		e.Details["accounts_deleted"] != float64(2) || e.Details["loki"] != "requested" {
+	// (with the deleted chain's last head: its one entry, the anchor set by hand before)
+	if h, _ := e.Details["hash"].(string); e.Action != "company.deleted" || e.Actor != "system" || e.Details["company"] != f.acme ||
+		e.Details["name"] != "Acme" || e.Details["accounts_deleted"] != float64(1) || e.Details["loki"] != "requested" ||
+		e.Details["seq"] != float64(1) || len(h) != 64 {
 		t.Fatalf("the entry: %s", entry)
 	}
 	// The e-mail, to its administrators and the owner of the server, after it is gone
@@ -179,14 +215,27 @@ func TestRemoveClosed(t *testing.T) {
 	if err := sender.Send(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(m.sent, []string{"admin@example.com,owner@example.com,solo@example.com|en:notice.removal.deleted.subjectAcme"}) {
-		t.Fatalf("e-mails: %q", m.sent)
+	closedAt := e.Details["closed_at"].(string)
+	if at, err := time.Parse(time.RFC3339, closedAt); err != nil ||
+		!slices.Equal(m.sent, []string{"admin@example.com,owner@example.com,solo@example.com|en:notice.removal.deleted.subjectAcme" + at.Format("2006-01-02 15:04 UTC")}) {
+		t.Fatalf("e-mails: %q %v", m.sent, err)
 	}
-	// Its files' folder, and one of a company gone before; not the others', nor the uploads'
-	for d, kept := range map[string]bool{f.acme: false, stale: false, f.other: true, f.own: true, ".uploads": true} {
+	// Its files' folder; not the others', nor one of no company the server deleted (a database restored from an
+	// older dump has no row of a company made after it), nor the uploads'
+	for d, kept := range map[string]bool{f.acme: false, stale: true, f.other: true, f.own: true, ".uploads": true} {
 		if _, err := os.Stat(filepath.Join(files, d)); (err == nil) != kept {
 			t.Errorf("%s kept %v: %v", d, kept, err)
 		}
+	}
+	// A folder of a company deleted left (the server stopped in between): removed at the next run
+	if err := os.MkdirAll(filepath.Join(files, f.acme), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Run(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(files, f.acme)); err == nil {
+		t.Fatal("a company deleted's folder left")
 	}
 
 	// Closed long ago, the kit's Loki refusing past its day: deleted all the same, its answer in the entry
@@ -198,7 +247,12 @@ func TestRemoveClosed(t *testing.T) {
 	if err := su.QueryRow(ctx, `SELECT entry FROM audit_log WHERE chain = 'server' ORDER BY seq DESC LIMIT 1`).Scan(&entry); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(entry), `"loki":"Loki answered 403 Forbidden: deletion is not available`) || !strings.Contains(string(entry), `"accounts_deleted":1`) {
+	if !strings.Contains(string(entry), `"loki":"Loki answered 403 Forbidden: deletion is not available`) || !strings.Contains(string(entry), `"accounts_deleted":2`) {
 		t.Fatalf("the entry: %s", entry)
+	}
+	// Its e-mail doesn't say the server's Loki deletes its computers' logs
+	m.sent = nil
+	if err := sender.Send(ctx, time.Now()); err != nil || len(m.sent) != 1 || !strings.Contains(m.sent[0], "|en:notice.removal.deletednoloki.subjectOther") {
+		t.Fatalf("e-mails: %q %v", m.sent, err)
 	}
 }

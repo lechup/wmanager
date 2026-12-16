@@ -45,12 +45,19 @@ func Add(ctx context.Context, tx pgx.Tx, companyID, kind string, detail map[stri
 
 // AddGone writes the notice of a company deleted (v1.3, requirement 26c), in the transaction of its deleting: no
 // company to read the name, the addresses and the language from after, so they are kept in it.
-func AddGone(ctx context.Context, tx pgx.Tx, name string, emails []string, lang, kind string, at time.Time) error {
+func AddGone(ctx context.Context, tx pgx.Tx, name string, emails []string, lang, kind string, detail map[string]string, at time.Time) error {
 	if emails == nil {
 		emails = []string{}
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO admin_notices (company_name, emails, lang, kind, at, next_try) VALUES ($1, $2, $3, $4, $5, $5)`,
-		name, emails, lang, kind, at)
+	if detail == nil {
+		detail = map[string]string{}
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO admin_notices (company_name, emails, lang, kind, detail, at, next_try) VALUES ($1, $2, $3, $4, $5, $6, $6)`,
+		name, emails, lang, kind, raw, at)
 	return err
 }
 

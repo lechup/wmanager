@@ -25,13 +25,14 @@ CREATE POLICY audit_heads_owner_delete ON audit_heads FOR DELETE TO CURRENT_USER
 -- +goose StatementBegin
 -- wm_company_delete deletes a company closed 168 hours ago or more (by the database's clock), in the server's own work,
 -- with its audit chain, and the accounts it leaves in no company (its members and its SSO connection's, not the
--- owner's); it returns how many accounts. The server adds the entry company.deleted to its own audit log, in the same
--- transaction.
-CREATE FUNCTION wm_company_delete(p_company uuid, OUT accounts_deleted integer)
+-- owner's); it returns how many accounts, and the chain's last head (none: the chain empty). The server adds the entry
+-- company.deleted, with that head, to its own audit log, in the same transaction.
+CREATE FUNCTION wm_company_delete(p_company uuid, OUT accounts_deleted integer, OUT head_seq bigint, OUT head_hash bytea)
 LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
     v_closed   timestamptz;
     v_chain    text := 'company:' || p_company::text;
+    v_seen     uuid[];
     v_accounts uuid[];
 BEGIN
     IF coalesce(current_setting('wmanager.system', true), '') <> 'on' THEN
@@ -45,10 +46,16 @@ BEGIN
         RAISE EXCEPTION 'company delete: % is deleted 168 hours after its closing', p_company
             USING ERRCODE = 'check_violation', CONSTRAINT = 'companies_delete_after';
     END IF;
-    SELECT coalesce(array_agg(a.id), '{}') INTO v_accounts FROM accounts a
+    SELECT h.seq, h.hash INTO head_seq, head_hash FROM audit_heads h WHERE h.chain = v_chain;
+    -- Its accounts, locked before they are judged: a membership of another company added meanwhile (its foreign key
+    -- waits on the lock) is either seen below, the account kept, or refused once the account is gone
+    SELECT coalesce(array_agg(a.id ORDER BY a.id), '{}') INTO v_seen FROM accounts a
      WHERE NOT a.is_owner
        AND (EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id = p_company)
-            OR a.sso_connection IN (SELECT s.id FROM sso_connections s WHERE s.company_id = p_company))
+            OR a.sso_connection IN (SELECT s.id FROM sso_connections s WHERE s.company_id = p_company));
+    PERFORM 1 FROM accounts a WHERE a.id = ANY (v_seen) ORDER BY a.id FOR UPDATE;
+    SELECT coalesce(array_agg(a.id), '{}') INTO v_accounts FROM accounts a
+     WHERE a.id = ANY (v_seen) AND NOT a.is_owner
        AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.account_id = a.id AND m.company_id <> p_company);
     PERFORM set_config('wmanager.audit_cut', v_chain, true);
     DELETE FROM audit_log l WHERE l.chain = v_chain;
@@ -80,7 +87,10 @@ ALTER TABLE admin_notices ADD CONSTRAINT admin_notices_gone
     CHECK (company_id IS NOT NULL OR (company_name IS NOT NULL AND emails IS NOT NULL));
 
 -- +goose Down
+-- (the notices of companies deleted: the owner has no policy of its own on the table)
+ALTER TABLE admin_notices NO FORCE ROW LEVEL SECURITY;
 DELETE FROM admin_notices WHERE company_id IS NULL;
+ALTER TABLE admin_notices FORCE ROW LEVEL SECURITY;
 ALTER TABLE admin_notices DROP CONSTRAINT admin_notices_gone;
 ALTER TABLE admin_notices DROP COLUMN lang;
 ALTER TABLE admin_notices DROP COLUMN emails;
