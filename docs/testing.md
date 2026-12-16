@@ -89,8 +89,8 @@ left, the copy neither. A second test runs a tagged installer, as the panel make
 Only the fingerprint and the computer's name are typed, and the copy installed under Program Files must be the
 signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
 
-**The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 6h -v
-./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
+**The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run
+TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
 
 - two releases of this repository (the second's agent changed by a line), built with `tools/build-release.sh` and
   signed with `tools/sign-release.sh` and a throwaway release certificate (`WMANAGER_RELEASE_TEST`);
@@ -121,11 +121,39 @@ signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a 
   takes one an hour: the test waits for that), BitLocker, the TPM, the firewall, Windows and the contact ok; the
   computer marked lost (lock): locked, its recovery key, as the server holds it, typed on the recovery screen
   (`tests/vm/vm.sh keys`), locked again as it started without a found, found and its key typed again: unlocked, the
-  TPM back, the typed key changed, a restart that needs none. The wipe isn't in it (tried on its own, 30b). The
-  machine is stopped at the end, the kit taken down.
+  TPM back, the typed key changed, a restart that needs none. The wipe isn't in it (tried on its own, 30b);
+- then v1.3's (added 2026-12-16, when asked), with two containers of the test's own, labelled as this project's
+  (`com.docker.compose.project.working_dir`, the repository's folder) and removed at its end: `wmanager-e2e-syslog`
+  (socat over TLS, on the kit's network as `siem.e2e.test`, a private address the kit's server is let reach,
+  `WMANAGER_PRIVATE_TARGETS=allow`) is the company's syslog receiver from its start, with a CA of the test's and the
+  client certificate the server makes; `wmanager-e2e-samba` (Samba) is published on `127.0.0.1:55445` and the
+  machine reaches it as `\\10.0.2.100` (QEMU's guestfwd, `WM_VM_GUESTFWD` of `vm.sh`: a netcat for each
+  connection). An employee's account is made by the library's `employee-join` and an older account adopted by
+  `employee-adopt` (signed jobs with values); the employee's first sign-in (their password set, then the machine's
+  automatic sign-in as them) maps the library's `network-drive` with `{user}` to their folder on the share, with
+  their own login; `employee-leave` disables them, signs them out and copies the profile to the share with the
+  share's own login (the job's secrets `LeaversShareUser` and `LeaversSharePassword`: NTLM to another computer), the
+  copy checked on the Samba side; `employee-remove` removes the profile and the account. The company is closed (the
+  agent refused with 403, its log saying so, the service running) and opened again (the agent asks again); the
+  library's `uninstall` leaves nothing of wmanager (the service, its tasks, its key, its registry key, its program
+  after a restart; its folder kept empty; its end in the Application log), and the machine is enrolled again as a
+  new computer, the old one removed. The receiver got the company's events (the enrollments, the removal, the lost
+  mark's steps, the jobs' runs, security events, audit entries, the company's closing and opening again), and the
+  kit's Loki holds the server's request to delete the company's lines past its Loki period of 7 days (carried out
+  after Loki's cancel period of 24 hours, which the test doesn't wait for). Last, with `WMANAGER_E2E_RESET=1`, the
+  library's `reset`: the server's mark at the run's start (the recovery keys deleted), SSH gone for good (OpenSSH
+  goes with the old Windows), the screen the same for 15 minutes (the first page of Windows' setup, shot as
+  `reset-done.png`, with one every 15 minutes before it), the mark still standing. The machine is stopped at the
+  end, the kit taken down.
 
-It needs docker with compose, git, go, openssl, osslsigncode and zip, and the memory of the kit and the machine
-together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs).
+It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the
+port 55445 free on 127.0.0.1 (Samba's), and the memory of the kit and the machine together (about 6 GB available
+before it starts: the machine needs 5 GB when the kit runs; the two containers take little). It takes up to about 10
+hours, 1 to 3 of them the reset's.
+
+`WM_VM_GUESTFWD` adds QEMU's guestfwd rules when a machine starts (`;` between them, none by default): a service of
+this computer at an address of the machine's network, as the full test's Samba share
+(`tcp:10.0.2.100:445-cmd:nc -N 127.0.0.1 55445`, a netcat for each connection).
 
 `start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
 that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and

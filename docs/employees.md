@@ -295,7 +295,8 @@ Not tried yet:
 
 - **The share's login on the network:** CI copies to the runner's own share, and NTLM takes a call to the computer's
   own share with the caller's token (a `NEW_CREDENTIALS` login isn't used on loopback, as `runas /netonly` isn't), so
-  there `robocopy` reaches the share as SYSTEM. The full VM test (stage 8) copies to another machine's share.
+  there `robocopy` reaches the share as SYSTEM. Covered by stage 8's test (added 2026-12-16): the copy goes to a
+  Samba share on another computer, with the share's own login (docs/testing.md, "The full test").
 - **OneDrive's folders and `/XJ`** (trial 30 had no Microsoft account): whether `/XJ` passes by OneDrive's folders
   themselves, whose reparse points aren't junctions. If it does, the files OneDrive keeps on the computer aren't
   copied either; they are in the company's Microsoft 365 as the others.

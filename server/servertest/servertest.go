@@ -42,7 +42,9 @@ import (
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/loki"
+	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/store/storetest"
@@ -871,6 +873,64 @@ func (s *Server) ReopenCompany(company string) {
 	if err := accounts.ReopenCompany(context.Background(), s.Store, accounts.Actor{AccountID: s.Owner}, company, s.Now()); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// ResetMark is when a run of the library's reset started on the computer while it is marked as being reset (nil: it
+// isn't), and when its last reset was found not to have happened (nil: none; v1.3, requirement 31).
+func (s *Server) ResetMark(id string) (at, failed *time.Time) {
+	s.t.Helper()
+	c, err := computers.Lookup(context.Background(), s.Store, id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return c.ResetAt, c.ResetFailedAt
+}
+
+// AddSyslogReceiver adds a syslog receiver of the company taking every type of its events, as one of its
+// administrators does on its page "Event receivers" (v1.3, requirement 21c): its address (host:port, over TLS), its
+// format ("json" or "cef"), its own CA (PEM, "" for the system's roots) and whether it gets a client certificate,
+// which it returns (PEM, "" for none) with the receiver's id.
+func (s *Server) AddSyslogReceiver(account, company, name, address, format, ca string, withCert bool) (id, cert string) {
+	s.t.Helper()
+	id, cert, err := receivers.AddSyslog(context.Background(), s.Store, account, company, name, address, format, receivers.Types, ca,
+		withCert, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return id, cert
+}
+
+// Receivers are the company's event receivers as one of its administrators sees them: each with the last event it
+// got, when, and its last error.
+func (s *Server) Receivers(account, company string) []receivers.Receiver {
+	s.t.Helper()
+	rs, err := receivers.List(context.Background(), s.Store, account, company)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return rs
+}
+
+// SetRetention sets one of the company's periods, in days (kind: one of retention.Kinds, "loki", "runs"...), as one of
+// its administrators does on its page "Retention" (v1.3, requirement 26a); lokiKeep is the kit's Loki's retention in
+// days (WMANAGER_LOKI_KEEP, 0 for no Loki of the kit's).
+func (s *Server) SetRetention(account, company, kind string, days, lokiKeep int) {
+	s.t.Helper()
+	if err := retention.SetPeriods(context.Background(), s.Store, account, company, map[retention.Kind]int{retention.Kind(kind): days},
+		lokiKeep, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// Retention is the company's retention as its page shows it to one of its administrators: its periods, the server's
+// last deleting, its last request to the kit's Loki and what Loki answered (lokiKeep as SetRetention's).
+func (s *Server) Retention(account, company string, lokiKeep int) retention.Settings {
+	s.t.Helper()
+	r, err := retention.Company(context.Background(), s.Store, account, company, lokiKeep)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r
 }
 
 // RemoveComputer removes an enrolled computer, as one of the company's administrators does on its page.

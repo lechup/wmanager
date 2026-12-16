@@ -1,11 +1,21 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/v2"
+	"encoding/pem"
 	"fmt"
 	"maps"
+	"math/big"
 	"net"
 	"net/url"
 	"os"
@@ -13,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,23 +48,34 @@ import (
 // of gigabytes would take the test's hours), then a restart the payload flagged, made by the agent in the window
 // after its notice to the person signed in at the screen (the machine's automatic sign-in). Then v1.2's
 // (docs/v1.2.md): BitLocker on through the state and its recovery key on the server, security events with their
-// alerts, the compliance report, and a lost computer locked, its key typed, locked again, found and unlocked.
+// alerts, the compliance report, and a lost computer locked, its key typed, locked again, found and unlocked. Then
+// v1.3's (docs/v1.3.md): an employee's account made by a signed job of the library, another account adopted, the
+// network drive with {user} mapped at the employee's sign-in from a Samba share of the test's, the employee's leave
+// (the profile copied to that share with a login of its own) and their account removed; the company closed (the
+// agent refused, waiting) and opened again (the agent back); the library's uninstall, nothing of wmanager left, and
+// the machine enrolled again; the company's events at a syslog receiver of the test's, and the kit's Loki asked to
+// delete the company's lines past its shorter period; last, with WMANAGER_E2E_RESET=1, the library's reset: Windows
+// back new (1 to 2 hours).
 //
-//	WMANAGER_VM_FULL=pro go test -run TestFullOnWindowsVM -timeout 6h -v ./agent/internal/e2e/
+//	WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/
 //
-// Needs docker (with compose), git, go, openssl, osslsigncode and zip; WMANAGER_E2E_RELEASES=<folder> keeps the two
-// releases built there for another run (built again only when missing), WMANAGER_E2E_KEEP=<folder> the screens
-// shot (the recovery screen, one a step didn't come on). It reverts the machine to "clean", starts it (4096 MB) and
-// stops it at the end.
+// Needs docker (with compose), git, go, openssl, osslsigncode, zip and nc (OpenBSD's, with -N: QEMU runs one for each
+// connection to the share); WMANAGER_E2E_RELEASES=<folder> keeps the two releases built there for another run (built
+// again only when missing), WMANAGER_E2E_KEEP=<folder> the screens shot (the recovery screen, one a step didn't come
+// on, the reset's). It reverts the machine to "clean", starts it (4096 MB) and stops it at the end. Its containers of
+// its own (sambaName, syslogName) are removed at its end, the kit taken down.
 func TestFullOnWindowsVM(t *testing.T) {
 	vm := os.Getenv("WMANAGER_VM_FULL")
 	if vm == "" {
 		t.Skip("WMANAGER_VM_FULL=pro (a test machine with a saved state \"clean\": tests/vm/vm.sh)")
 	}
-	for _, c := range []string{"docker", "git", "go", "openssl", "osslsigncode", "zip", "curl"} {
+	for _, c := range []string{"docker", "git", "go", "openssl", "osslsigncode", "zip", "curl", "nc"} {
 		if _, err := exec.LookPath(c); err != nil {
 			t.Fatalf("%s not found", c)
 		}
+	}
+	if usage, _ := exec.Command("nc", "-h").CombinedOutput(); !strings.Contains(string(usage), "-N") {
+		t.Fatal("nc takes no -N (shut the connection down at the end of its input): OpenBSD's netcat is needed (netcat-openbsd)")
 	}
 	_, file, _, _ := runtime.Caller(0)
 	root, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", ".."))
@@ -138,7 +160,8 @@ func TestFullOnWindowsVM(t *testing.T) {
 	https, dbPort := free(), free()
 	panelName := "wm.e2e.test"
 	project := fmt.Sprintf("wme2e%d", os.Getpid())
-	// The test's own: the database reachable from here (a network that isn't internal), the releases as a folder
+	// The test's own: the database reachable from here (a network that isn't internal), the releases as a folder, the
+	// company's syslog receiver on the kit's network (a private address, taken only so)
 	os.WriteFile(filepath.Join(kit, "e2e.yml"), []byte(`services:
   postgres:
     networks: [data, monitor, e2e]
@@ -146,6 +169,7 @@ func TestFullOnWindowsVM(t *testing.T) {
   wmanager:
     environment:
       WMANAGER_RELEASES: file:///releases
+      WMANAGER_PRIVATE_TARGETS: allow
     volumes:
       - `+rels+`:/releases:ro
 networks:
@@ -154,7 +178,8 @@ networks:
 	env := []string{"COMPOSE_PROJECT_NAME=" + project, "COMPOSE_FILE=docker-compose.yml:e2e.yml",
 		"WMANAGER_IMAGE=wmanager-server:e2e-" + project, "CADDY_HTTP_PORT=" + free(), "CADDY_HTTPS_PORT=" + https,
 		"CADDY_GLOBAL=local_certs", "PANEL_PORT_SUFFIX=:" + https, "GRAFANA_DOMAIN=grafana.e2e.test",
-		"PANEL_DOMAIN=" + panelName, "ACME_EMAIL=e2e@example.test", "WMANAGER_RELEASES=file://" + rels}
+		"PANEL_DOMAIN=" + panelName, "ACME_EMAIL=e2e@example.test", "WMANAGER_RELEASES=file://" + rels,
+		"WMANAGER_LOKI_KEEP=" + strconv.Itoa(lokiKeep) + "d"}
 	t.Cleanup(func() {
 		down := exec.Command("docker", "compose", "down", "-v")
 		down.Dir, down.Env = kit, append(os.Environ(), env...)
@@ -219,14 +244,89 @@ networks:
 			t.Fatalf("the server didn't keep %s: %v\n%s", tag, relFiles[tag], run(kit, env, "docker", "compose", "logs", "--tail", "30", "wmanager"))
 		}
 	}
+
+	// --- The test's own services (v1.3): the company's syslog receiver, a Samba share -------------------------------
+	// container starts a container of the test's (one of the name a run before left removed first), labelled as this
+	// project's (the shared computer's rule: its other projects' tools tell whose a container is by that label), and
+	// removes it at the test's end: before the kit goes, whose network one is on
+	container := func(name string, args ...string) {
+		t.Helper()
+		exec.Command("docker", "rm", "-f", "-v", name).Run()
+		t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", name).Run() })
+		run(root, nil, "docker", append([]string{"run", "-d", "--name", name, "--label",
+			"com.docker.compose.project.working_dir=" + root}, args...)...)
+	}
+	// The receiver (docs/siem.md): socat over TLS, with a certificate of a CA of the test's own, which the receiver is
+	// given, taking only the client certificate the server made for it; on the kit's network as siemName. Added before
+	// anything else of the company's, as its events are sent from then on: the computer's enrollment among them. Each
+	// event goes to a file of the container's
+	siem := filepath.Join(work, "siem")
+	os.MkdirAll(siem, 0o755)
+	caPEM, certPEM, keyPEM := testTLS(t, siemName)
+	_, clientCert := srv.AddSyslogReceiver(admin, company, "e2e", siemName+":6514", "json", string(caPEM), true)
+	for name, b := range map[string][]byte{"server.pem": certPEM, "server.key": keyPEM, "client.pem": []byte(clientCert)} {
+		if err := os.WriteFile(filepath.Join(siem, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The company's logs kept 7 days in the kit's Loki, which keeps them lokiKeep: the kit's server asks Loki to delete
+	// those older at its retention run (checked in v1.3's part)
+	srv.SetRetention(admin, company, "loki", 7, lokiKeep)
+	container(syslogName, "--network", project+"_front", "--network-alias", siemName, "-v", siem+":/certs:ro", syslogImage, "-u",
+		"OPENSSL-LISTEN:6514,reuseaddr,fork,cert=/certs/server.pem,key=/certs/server.key,cafile=/certs/client.pem,verify=1",
+		"OPEN:/tmp/syslog.log,creat,append")
+	for i := 0; ; i++ { // the audit log's entries of the two, sent (a first try before socat listened: again a minute on)
+		rs := srv.Receivers(admin, company)
+		if len(rs) == 1 && rs[0].SentAt != nil {
+			break
+		}
+		if i == 60 {
+			logs, _ := exec.Command("docker", "logs", "--tail", "30", syslogName).CombinedOutput()
+			t.Fatalf("the syslog receiver got no event in 5 minutes: %+v\n%s", rs, logs)
+		}
+		time.Sleep(5 * time.Second)
+	}
+	// The share employee-leave copies a profile to, with a login of its own (wmshare), and the employee's folder of the
+	// network drive, with their own login (wmemp1 and the password of the Windows account): published on this computer
+	// only, the machine reaches it as \\shareHost (QEMU's guestfwd, a netcat for each connection: vm.sh's
+	// WM_VM_GUESTFWD). Its folders made once its accounts are
+	sharePassword, employeePassword := testPassword(), testPassword()
+	sambaEnv := filepath.Join(work, "samba.env")
+	os.WriteFile(sambaEnv, []byte(strings.Join([]string{"ACCOUNT_wmshare=" + sharePassword, "ACCOUNT_wmemp1=" + employeePassword,
+		"SAMBA_CONF_MAP_TO_GUEST=Never", "NETBIOS_DISABLE=1", "AVAHI_DISABLE=1", "WSDD2_DISABLE=1",
+		"SAMBA_VOLUME_CONFIG_leavers=[leavers]; path=/shares/leavers; valid users = wmshare; guest ok = no; read only = no; browseable = yes",
+		"SAMBA_VOLUME_CONFIG_home=[home]; path=/shares/home; valid users = wmemp1; guest ok = no; read only = no; browseable = yes",
+	}, "\n")+"\n"), 0o600)
+	container(sambaName, "--env-file", sambaEnv, "-p", "127.0.0.1:"+sambaPort+":445", sambaImage)
+	samba := func(script string) (string, error) {
+		out, err := exec.Command("docker", "exec", sambaName, "sh", "-c", script).CombinedOutput()
+		return string(out), err
+	}
+	for i := 0; ; i++ { // its accounts made, then smbd listening (445: 01BD, state 0A)
+		if _, err := samba(`id wmshare >/dev/null && id wmemp1 >/dev/null &&
+			cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -qE ':01BD [0-9A-F]+:[0-9A-F]{4} 0A '`); err == nil {
+			break
+		}
+		if i == 60 {
+			logs, _ := exec.Command("docker", "logs", "--tail", "30", sambaName).CombinedOutput()
+			t.Fatalf("Samba didn't start in 3 minutes:\n%s", logs)
+		}
+		time.Sleep(3 * time.Second)
+	}
+	if out, err := samba(`mkdir -p /shares/leavers /shares/home/wmemp1 && chown wmshare /shares/leavers && chown wmemp1 /shares/home/wmemp1`); err != nil {
+		t.Fatalf("the share's folders: %v %s", err, out)
+	}
+
 	serial := int64(0)
-	var maint *verify.Maintenance // v1.1's maintenance, none before its part
+	var maint *verify.Maintenance       // v1.1's maintenance, none before its part
+	stateSecrets := map[string]string{} // the state's secrets by name, their hashes (v1.3's: the leavers' share's login)
+	var newSecrets []servertest.Secret  // their values, given with the next state, as wmanager-sign gives them
 	signState := func(tag string, computers []verify.Computer, files map[string]string) {
 		t.Helper()
 		serial++
 		raw, err := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
 			Company: companyHex, Admins: 1, Serial: serial, Server: srv.URL, Release: certHash[tag], Settings: verify.DefaultSettings(),
-			Computers: computers, Files: files, Version: verify.Version{Name: tag, Files: relFiles[tag]}, Secrets: map[string]string{},
+			Computers: computers, Files: files, Version: verify.Version{Name: tag, Files: relFiles[tag]}, Secrets: maps.Clone(stateSecrets),
 			Maintenance: maint})
 		if err != nil {
 			t.Fatal(err)
@@ -235,7 +335,12 @@ networks:
 		if err != nil {
 			t.Fatal(err)
 		}
-		srv.SubmitState(admin, company, st)
+		if newSecrets == nil {
+			srv.SubmitState(admin, company, st)
+			return
+		}
+		srv.SubmitStateSecrets(admin, company, st, newSecrets)
+		newSecrets = nil
 	}
 	signState(tags[0], []verify.Computer{}, map[string]string{})
 	installer := filepath.Join(work, "wmanager-agent-Acme.exe")
@@ -247,7 +352,9 @@ networks:
 		run(root, nil, vmsh, "stop", vm)
 	}
 	run(root, nil, vmsh, "revert", vm, "clean")
-	run(root, nil, vmsh, "start", vm, "4096")
+	// The Samba share on the machine's network, at shareHost: a netcat to it for each connection
+	guestfwd := "WM_VM_GUESTFWD=tcp:" + shareHost + ":445-cmd:nc -N 127.0.0.1 " + sambaPort
+	run(root, []string{guestfwd}, vmsh, "start", vm, "4096")
 	t.Cleanup(func() { exec.Command(vmsh, "stop", vm).Run() })
 	ssh := func(script string) string {
 		t.Helper()
@@ -844,7 +951,7 @@ foreach ($u in $r.Updates) {
 		for try := 0; try < 5; try++ {
 			if !running() {
 				start := exec.Command(vmsh, "start", vm, "4096")
-				start.Env = append(os.Environ(), "WM_VM_WAIT=0")
+				start.Env = append(os.Environ(), "WM_VM_WAIT=0", guestfwd)
 				if out, err := start.CombinedOutput(); err != nil {
 					t.Fatalf("starting the machine on its recovery screen: %v %s", err, out)
 				}
@@ -903,4 +1010,571 @@ foreach ($u in $r.Updates) {
 	}
 	run(root, nil, vmsh, "restart", vm)
 	t.Logf("lost: locked, its key typed, locked again, found and unlocked: %s", protected())
+
+	// --- v1.3 (decided 2026-12-16): employees (31a), their network drive, their leaving to a remote share ----------
+	randomHex := func(n int) string {
+		b := make([]byte, n)
+		rand.Read(b)
+		return hex.EncodeToString(b)
+	}
+	// libraryJob signs a single job of a library item for a computer, as wmanager-sign signs one the panel drafted:
+	// its script the item's text, its values, the state's secrets named, valid as long as the item allows; its id
+	libraryJob := func(name string, values map[string]string, secrets []string, limit int64, on string) string {
+		t.Helper()
+		it, ok := library.Find(name)
+		if !ok || it.Kind != "once" {
+			t.Fatalf("no single job %s in the library", name)
+		}
+		rules, err := verify.ParseJobRules(it.Text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		life := time.Hour
+		if rules.Life > 0 {
+			life = rules.Life
+		}
+		if secrets == nil {
+			secrets = []string{}
+		}
+		id, at := randomHex(16), srv.Now().Truncate(time.Second)
+		raw, err := verify.Marshal(verify.Job{Format: verify.Format, Type: verify.TypeJob, SignedAt: at, Company: companyHex, ID: id,
+			Computers: []string{on}, Script: srv.File(admin, company, it.Text), RunAs: "system", Secrets: secrets, StartAfter: at,
+			Expires: at.Add(life), Limit: limit, Item: name, Values: values})
+		if err != nil {
+			t.Fatal(err)
+		}
+		js, err := key.SignStatement(raw, softkey.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.SubmitJob(admin, company, js)
+		return id
+	}
+	// waitRun waits for the job's run on the computer to end (done, failed, refused, expired), limit at most
+	waitRun := func(id, on string, limit time.Duration) servertest.Run {
+		var r servertest.Run
+		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+			if r = srv.JobRun(company, id, on); slices.Contains([]string{"done", "failed", "refused", "expired"}, r.Status) {
+				break
+			}
+		}
+		return r
+	}
+	ranWith := func(what string, r servertest.Run, want ...string) {
+		t.Helper()
+		if r.Status != "done" || r.ExitCode == nil || *r.ExitCode != 0 {
+			t.Fatalf("%s: %s %v %s\n%s\n%s", what, r.Status, r.ExitCode, r.Reason, r.Output, agentLog())
+		}
+		for _, w := range want {
+			if !strings.Contains(r.Output, w) {
+				t.Fatalf("%s: no %q in its output:\n%s", what, w, r.Output)
+			}
+		}
+	}
+	// The leavers' share's login, two secrets of the state (their values given once); the library's network-drive in
+	// the group, a drive for each person's own folder on the share ({user}), with their own login
+	for _, s := range []struct{ name, value string }{{"LeaversShareUser", "wmshare"}, {"LeaversSharePassword", sharePassword}} {
+		salt := make([]byte, verify.SecretSaltSize)
+		rand.Read(salt)
+		stateSecrets[s.name] = verify.SecretHash(companyHex, s.name, salt, []byte(s.value))
+		newSecrets = append(newSecrets, servertest.Secret{Name: s.name, Salt: salt, Value: []byte(s.value)})
+	}
+	driveItem, ok := library.Find("network-drive")
+	example := []byte(`@{ Drive = 'Z:'; Share = '\\nas\documents' }`)
+	if !ok || !bytes.Contains(driveItem.Text, example) {
+		t.Fatalf("no network-drive in the library with its example's line %s", example)
+	}
+	withDrive := maps.Clone(withBL)
+	withDrive["groups/e2e/logon/50-network-drive.ps1"] = srv.File(admin, company, bytes.Replace(driveItem.Text, example,
+		[]byte(`@{ Drive = 'H:'; Share = '\\`+shareHost+`\home\{user}' }`), 1))
+	signState(tags[0], listed, withDrive)
+	waitApplied(serial)
+	// account is a local account as the test reads it: enabled, its description (an employee's mark), an
+	// administrator or not, its full name (base64 of its UTF-8: SSH's output is in the console's code page)
+	account := func(name string) string {
+		return strings.TrimSpace(ssh(`$u = Get-LocalUser -Name '` + name + `' -ErrorAction SilentlyContinue
+			if (-not $u) { 'none'; return }
+			$g = (Get-LocalGroup -SID S-1-5-32-544).Name
+			$admins = @(([ADSI]"WinNT://./$g,group").psbase.Invoke('Members') | ForEach-Object { $_.GetType().InvokeMember('Name', 'GetProperty', $null, $_, $null) })
+			'{0} {1} admin:{2} {3}' -f $u.Enabled, $u.Description, ($admins -contains $u.Name), [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$u.FullName))`))
+	}
+	// Joining: the account made by the library's employee-join with the values the panel gives (its full name in
+	// Polish), a standard user without a password until the first sign-in
+	employee, fullName := randomHex(16), "Józef Żółć E2E"
+	joinID := libraryJob("employee-join", map[string]string{"employee": employee, "account": "wmemp1", "full_name": fullName,
+		"min_length": "12"}, nil, 600, computer)
+	ranWith("employee-join", waitRun(joinID, computer, 15*time.Minute), "The account wmemp1 was made for the employee")
+	if got, want := account("wmemp1"), "True wmanager:e:"+employee+" admin:False "+base64.StdEncoding.EncodeToString([]byte(fullName)); got != want {
+		t.Fatalf("the employee's account: %q, not %q", got, want)
+	}
+	// An account from before (a standard user with a password) adopted by employee-adopt: its mark, its password kept
+	adopted := randomHex(16)
+	ssh(`$ErrorActionPreference = 'Stop'
+		New-LocalUser -Name wmold -Password (ConvertTo-SecureString '` + testPassword() + `' -AsPlainText -Force) -AccountNeverExpires | Out-Null
+		Add-LocalGroupMember -SID S-1-5-32-545 -Member wmold -ErrorAction SilentlyContinue`)
+	adoptID := libraryJob("employee-adopt", map[string]string{"employee": adopted, "account": "wmold", "min_length": "12"}, nil, 600, computer)
+	ranWith("employee-adopt", waitRun(adoptID, computer, 15*time.Minute), "The account wmold is the employee's now: a standard user, its password as it was.")
+	if got := account("wmold"); !strings.HasPrefix(got, "True wmanager:e:"+adopted+" admin:False") {
+		t.Fatalf("the adopted account: %q", got)
+	}
+	// The employee's first sign-in: their password set (as Windows asks them to at the screen), the machine signing
+	// them in by itself (Winlogon's automatic sign-in, the password in the LSA secret Windows keeps it in), where the
+	// network drive maps their folder with their own login
+	autologon := filepath.Join(work, "autologon.ps1")
+	os.WriteFile(autologon, []byte(`param([Parameter(Mandatory = $true)][string]$User, [Parameter(Mandatory = $true)][string]$Password)
+$ErrorActionPreference = 'Stop'
+$u = [ADSI]"WinNT://./$User,user"
+$u.SetPassword($Password)
+$u.Put('PasswordExpired', 0)
+$u.SetInfo()
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WmE2eLsa {
+    [StructLayout(LayoutKind.Sequential)]
+    struct ObjectAttributes {
+        public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes;
+        public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct LsaString { public ushort Length; public ushort MaximumLength; [MarshalAs(UnmanagedType.LPWStr)] public string Buffer; }
+    [DllImport("advapi32.dll")]
+    static extern uint LsaOpenPolicy(IntPtr system, ref ObjectAttributes attributes, uint access, out IntPtr policy);
+    [DllImport("advapi32.dll")]
+    static extern uint LsaStorePrivateData(IntPtr policy, ref LsaString key, ref LsaString data);
+    [DllImport("advapi32.dll")]
+    static extern uint LsaClose(IntPtr policy);
+    [DllImport("advapi32.dll")]
+    static extern int LsaNtStatusToWinError(uint status);
+    static LsaString Of(string s) {
+        LsaString l = new LsaString();
+        l.Buffer = s; l.Length = (ushort)(s.Length * 2); l.MaximumLength = (ushort)(s.Length * 2 + 2);
+        return l;
+    }
+    // 0 when the LSA secret is stored, else the Windows error
+    public static int Store(string name, string value) {
+        ObjectAttributes a = new ObjectAttributes();
+        a.Length = Marshal.SizeOf(typeof(ObjectAttributes));
+        IntPtr policy;
+        uint status = LsaOpenPolicy(IntPtr.Zero, ref a, 0x20, out policy);   // POLICY_CREATE_SECRET
+        if (status != 0) return LsaNtStatusToWinError(status);
+        try {
+            LsaString k = Of(name), d = Of(value);
+            return LsaNtStatusToWinError(LsaStorePrivateData(policy, ref k, ref d));
+        } finally { LsaClose(policy); }
+    }
+}
+'@
+$code = [WmE2eLsa]::Store('DefaultPassword', $Password)
+if ($code -ne 0) { throw "LSA secret DefaultPassword: error $code" }
+$w = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+Set-ItemProperty -LiteralPath $w -Name AutoAdminLogon -Value '1'
+Set-ItemProperty -LiteralPath $w -Name DefaultUserName -Value $User
+Set-ItemProperty -LiteralPath $w -Name DefaultDomainName -Value $env:COMPUTERNAME
+foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -LiteralPath $w -Name $v -ErrorAction SilentlyContinue }
+'automatic sign-in: ' + $User
+`), 0o644)
+	copyIn(autologon, `C:/wm-e2e/autologon.ps1`)
+	if out := ssh(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\wm-e2e\autologon.ps1 -User wmemp1 -Password '` +
+		employeePassword + `'; "exit $LASTEXITCODE"`); !strings.Contains(out, "automatic sign-in: wmemp1") || !strings.Contains(out, "exit 0") {
+		t.Fatalf("the employee's automatic sign-in:\n%s", out)
+	}
+	run(root, nil, vmsh, "restart", vm)
+	mapped := `H: mapped to \\` + shareHost + `\home\wmemp1`
+	logon := ""
+	for deadline := time.Now().Add(10 * time.Minute); time.Now().Before(deadline); time.Sleep(15 * time.Second) {
+		if logon = lastLog("logon"); strings.Contains(logon, mapped) {
+			break
+		}
+	}
+	if !strings.Contains(logon, mapped) {
+		shot("employee-signin.png")
+		t.Fatalf("the network drive at the employee's sign-in: no %q\n%s", mapped, logon)
+	}
+	// A file of theirs in the profile, to find in the copy
+	marker := "wm-e2e " + randomHex(8)
+	profile := strings.TrimSpace(ssh(`$ErrorActionPreference = 'Stop'
+		$sid = (Get-LocalUser -Name wmemp1).SID.Value
+		$p = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
+		New-Item -ItemType Directory -Force (Join-Path $p Documents) | Out-Null
+		Set-Content -LiteralPath (Join-Path $p 'Documents\wm-e2e.txt') -Value '` + marker + `'
+		$p`))
+	// Leaving (31a): disabled, signed out, its automatic sign-in off, the profile copied to the share with the
+	// share's own login (the job's secrets), robocopy's NTLM logon to another computer
+	leaveDate := time.Now().UTC().Format("2006-01-02")
+	leavers := `\\` + shareHost + `\leavers`
+	leaveID := libraryJob("employee-leave", map[string]string{"employee": employee, "account": "wmemp1", "share": leavers,
+		"leave_date": leaveDate}, []string{"LeaversShareUser", "LeaversSharePassword"}, 3600, computer)
+	leave := waitRun(leaveID, computer, 70*time.Minute)
+	ranWith("employee-leave", leave, "The account wmemp1 is disabled.", "session(s) signed out.", "Automatic sign-in as wmemp1 is off.",
+		"Its profile "+profile+" is copied to "+leavers+`\wmemp1-`+leaveDate+`\WM-E2E: `, "The copy is complete.")
+	if got := strings.Fields(ssh(`'enabled:' + (Get-LocalUser -Name wmemp1).Enabled
+		'processes:' + @(Get-Process -IncludeUserName | Where-Object { $_.UserName -like '*\wmemp1' }).Count
+		'autologon:' + (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').AutoAdminLogon`)); !slices.Equal(got,
+		[]string{"enabled:False", "processes:0", "autologon:0"}) {
+		t.Fatalf("the employee after the leave: %v", got)
+	}
+	copied := "/shares/leavers/wmemp1-" + leaveDate + "/WM-E2E"
+	onShare, err := samba(`cat '` + copied + `/Documents/wm-e2e.txt' && test -f '` + copied + `/NTUSER.DAT' && find '` + copied + `' -type f | wc -l`)
+	if err != nil || !strings.Contains(onShare, marker) {
+		ls, _ := samba(`ls -laR /shares/leavers | head -50`)
+		t.Fatalf("the profile's copy on the share: %v %s\n%s", err, onShare, ls)
+	}
+	count := strings.Fields(onShare) // the marker's words, then the number of files
+	t.Logf("employee-leave: the profile on the share, %s files", count[len(count)-1])
+	// Removed (31a): the profile, then the account
+	removeID := libraryJob("employee-remove", map[string]string{"employee": employee, "account": "wmemp1"}, nil, 900, computer)
+	ranWith("employee-remove", waitRun(removeID, computer, 20*time.Minute), "Its profile "+profile+" was removed.", "The account wmemp1 was removed.")
+	if got := strings.Fields(ssh(`'account:' + [bool](Get-LocalUser -Name wmemp1 -ErrorAction SilentlyContinue)
+		'profile:' + (Test-Path -LiteralPath '` + profile + `')`)); !slices.Equal(got, []string{"account:False", "profile:False"}) {
+		t.Fatalf("the employee after the removal: %v", got)
+	}
+	t.Log("employees: joined, adopted, their drive mapped, left with the profile on the share, removed")
+
+	// --- v1.3 (26c): the company closed, its agent refused and waiting; opened again, the agent back ---------------
+	srv.CloseCompany(company)
+	closed := ""
+	for deadline := time.Now().Add(10 * time.Minute); time.Now().Before(deadline); time.Sleep(15 * time.Second) {
+		closed = ssh(`'refused:' + [bool](Select-String -LiteralPath "$env:ProgramData\wmanager\state\agent\agent.log" -SimpleMatch 'its company is closed')
+			'service:' + (Get-Service wmanager).Status`)
+		if strings.Contains(closed, "refused:True") {
+			break
+		}
+	}
+	if got := strings.Fields(closed); !slices.Equal(got, []string{"refused:True", "service:Running"}) {
+		t.Fatalf("the agent of a closed company: %v\n%s", got, agentLog())
+	}
+	srv.ReopenCompany(company)
+	reopened := srv.Now()
+	for deadline := time.Now().Add(15 * time.Minute); !srv.LastContact(computer).After(reopened); time.Sleep(15 * time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent didn't ask the server again in 15 minutes after the company opened again:\n%s", agentLog())
+		}
+	}
+	t.Logf("closed: the agent refused and waiting; opened again: asked again %s after", srv.LastContact(computer).Sub(reopened).Round(time.Second))
+
+	// --- v1.3 (26c): the library's uninstall, nothing of wmanager left ---------------------------------------------
+	uninstallID := libraryJob("uninstall", nil, nil, 300, computer)
+	ranWith("uninstall", waitRun(uninstallID, computer, 10*time.Minute), "uninstall started")
+	// Its task runs the agent's uninstall two minutes on, writes its end in the Application log (the source removed
+	// after: the text in the event's data) and deletes itself
+	uninstalled := ""
+	for deadline := time.Now().Add(40 * time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Second) {
+		uninstalled = ssh(`$e = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1 } -MaxEvents 100 -ErrorAction SilentlyContinue |
+				Where-Object { $_.ProviderName -eq 'wmanager' -and ([string]$_.Message + ' ' + (($_.Properties | ForEach-Object { $_.Value }) -join ' ')) -like '*wmanager was removed from this computer*' }
+			'service:' + [bool](Get-Service wmanager -ErrorAction SilentlyContinue)
+			'logged:' + [bool]$e
+			'task:' + [bool](Get-ScheduledTask -TaskName 'wmanager-uninstall-*' -ErrorAction SilentlyContinue)`)
+		if slices.Equal(strings.Fields(uninstalled), []string{"service:False", "logged:True", "task:False"}) {
+			break
+		}
+	}
+	if got := strings.Fields(uninstalled); !slices.Equal(got, []string{"service:False", "logged:True", "task:False"}) {
+		t.Fatalf("the uninstall's end: %v\n%s", got, ssh(`Get-WinEvent -LogName Application -MaxEvents 10 | Format-List TimeCreated, ProviderName, Id, Message`))
+	}
+	lastSeen := srv.LastContact(computer)
+	left := strings.Fields(ssh(`$s = New-Object -ComObject Schedule.Service; $s.Connect()
+		$tasks = $true; try { $null = $s.GetFolder('\wmanager') } catch { $tasks = $false }
+		$key = $false
+		foreach ($p in 'Microsoft Platform Crypto Provider', 'Microsoft Software Key Storage Provider') {
+			try { $key = $key -or [Security.Cryptography.CngKey]::Exists('wmanager-agent', [Security.Cryptography.CngProvider]::new($p), [Security.Cryptography.CngKeyOpenOptions]::MachineKey) } catch {}
+		}
+		$d = "$env:ProgramData\wmanager"
+		'tasks:' + $tasks
+		'registry:' + (Test-Path HKLM:\SOFTWARE\wmanager)
+		'key:' + $key
+		'folder:' + (Test-Path -LiteralPath $d -PathType Container)
+		'in-it:' + @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue).Count`))
+	if !slices.Equal(left, []string{"tasks:False", "registry:False", "key:False", "folder:True", "in-it:0"}) {
+		t.Fatalf("after the uninstall: %v", left)
+	}
+	// The program, put aside while it ran, gone with the restart; the computer never asked the server again
+	run(root, nil, vmsh, "restart", vm)
+	if got := strings.TrimSpace(ssh(`'program:' + (Test-Path 'C:\Program Files\wmanager')`)); got != "program:False" {
+		t.Fatalf("after the uninstall and a restart: %s", got)
+	}
+	if lc := srv.LastContact(computer); !lc.Equal(lastSeen) {
+		t.Fatalf("the computer asked the server after its uninstall: at %s (before %s)", lc, lastSeen)
+	}
+	t.Log("uninstall: the service, its tasks, its key, its registry, its program gone, its folder empty; the end in the Application log")
+	// Enrolled again, a new computer (the old one removed from the server, as its administrators would): a new
+	// installer, the same answers; the reset below needs an agent
+	srv.RemoveComputer(admin, company, computer)
+	os.WriteFile(installer, srv.Installer(admin, company, agentOf[tags[0]], 1), 0o644)
+	copyIn(installer, `C:/wm-e2e/wmanager-agent-Acme.exe`)
+	copyIn(answers, `C:/wm-e2e/answers.txt`)
+	started = time.Now()
+	out = ssh(`Get-Content C:\wm-e2e\answers.txt | & C:\wm-e2e\wmanager-agent-Acme.exe -lang en; Remove-Item C:\wm-e2e\answers.txt; "exit $LASTEXITCODE"`)
+	t.Logf("the installer again, %s:\n%s", time.Since(started).Round(time.Second), out)
+	for _, want := range []string{"The fingerprint matches", "made in its TPM", "Enrolled as WM-E2E", "The service wmanager is installed and running",
+		"Provisioning with wmanager " + tags[0], "Provisioning finished.", "exit 0"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("the installer again: no %q\n%s", want, agentLog())
+		}
+	}
+	computer2 := srv.Computer(company, "WM-E2E")
+	if computer2 == "" || computer2 == computer {
+		t.Fatalf("the computer enrolled again: %q (before %q)", computer2, computer)
+	}
+	signState(tags[0], []verify.Computer{{ID: computer2, Name: "WM-E2E", Groups: []string{"e2e"}}}, files)
+	waitApplied(serial)
+
+	// --- v1.3 (21c, 26a): the company's events at its syslog receiver; Loki asked to delete its older lines ---------
+	// What the receiver got: RFC 5425's frames (the length, a space, the message) as socat wrote them, each message
+	// RFC 5424's header and the event's JSON
+	type event struct {
+		Company struct {
+			ID string `json:"id"`
+		} `json:"company"`
+		Type string         `json:"type"`
+		Kind string         `json:"kind"`
+		Data map[string]any `json:"data"`
+	}
+	received := func() []event {
+		t.Helper()
+		b, err := exec.Command("docker", "exec", syslogName, "cat", "/tmp/syslog.log").Output()
+		if err != nil {
+			t.Fatalf("the receiver's events: %v", err)
+		}
+		var evs []event
+		for s := string(b); s != ""; {
+			n, rest, ok := strings.Cut(s, " ")
+			size, err := strconv.Atoi(n)
+			if !ok || err != nil || size > len(rest) {
+				break // one still being written
+			}
+			msg := rest[:size]
+			s = rest[size:]
+			var e event
+			if i := strings.IndexByte(msg, '{'); i < 0 || json.Unmarshal([]byte(msg[i:]), &e) != nil {
+				t.Fatalf("not an event of wmanager's: %.300s", msg)
+			}
+			evs = append(evs, e)
+		}
+		return evs
+	}
+	of := func(typ, kind, key, value string) func(event) bool {
+		return func(e event) bool {
+			v, _ := e.Data[key].(string)
+			return e.Type == typ && e.Kind == kind && (key == "" || v == value)
+		}
+	}
+	ended := func(job string, code float64) func(event) bool {
+		return func(e event) bool {
+			return of("run", "job", "job", job)(e) && e.Data["status"] == "done" && e.Data["exit_code"] == code
+		}
+	}
+	wanted := []struct {
+		what string
+		is   func(event) bool
+	}{
+		{"the computer enrolled", of("computer", "enrolled", "computer", computer)},
+		{"a step of its lost mark", of("computer", "lost_step", "computer", computer)},
+		{"the computer removed", of("computer", "removed", "computer", computer)},
+		{"the computer enrolled again", of("computer", "enrolled", "computer", computer2)},
+		{"the signed job's run", ended(jobID, 3)},
+		{"employee-leave's run", ended(leaveID, 0)},
+		{"an administrator added (a security event)", of("security", "admins", "computer", computer)},
+		{"a failed sign-in (a security event)", of("security", "signin_failed", "computer", computer)},
+		{"the receiver added (the audit log)", of("audit", "receiver.add", "", "")},
+		{"the Loki period set (the audit log)", of("audit", "retention.set", "", "")},
+		{"the company's removal announced", of("company", "announced", "", "")},
+		{"the company closed", of("company", "closed", "", "")},
+		{"the company opened again", of("company", "reopened", "", "")},
+	}
+	var evs []event
+	var missing []string
+	for i := 0; i < 30; i++ { // a turn every 10 seconds
+		evs, missing = received(), nil
+		for _, w := range wanted {
+			if !slices.ContainsFunc(evs, w.is) {
+				missing = append(missing, w.what)
+			}
+		}
+		if len(missing) == 0 {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
+	counts := map[string]int{}
+	for _, e := range evs {
+		counts[e.Type+" "+e.Kind]++
+		if e.Company.ID != company {
+			t.Fatalf("an event of another company: %+v", e)
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("the syslog receiver didn't get: %s\n(it got %v; the receiver: %+v)", strings.Join(missing, "; "), counts, srv.Receivers(admin, company))
+	}
+	t.Logf("the syslog receiver: %d events: %v", len(evs), counts)
+	// The company's Loki period (7 days, set with it) is shorter than the kit's Loki's: its retention run, once a day
+	// for each company (the first an hour after the kit started, long done), asks Loki to delete the company's lines
+	// older than that. Loki takes the request and carries it out only after its cancel period of 24 hours, which the
+	// test can't wait for (nor has it lines a week old to delete): what is checked is that Loki took it, and holds it
+	ret := srv.Retention(admin, company, lokiKeep)
+	for i := 0; ret.LokiAt == nil; i++ {
+		if i == 70 {
+			t.Fatalf("the kit's server didn't ask Loki to delete the company's lines in 70 minutes: %+v", ret)
+		}
+		time.Sleep(time.Minute)
+		ret = srv.Retention(admin, company, lokiKeep)
+	}
+	if ret.LokiError != "" {
+		t.Fatalf("Loki didn't take the request to delete the company's lines: %s", ret.LokiError)
+	}
+	lokiGet := exec.Command("docker", "compose", "exec", "-T", "grafana", "wget", "-qO-", "--header", "X-Scope-OrgID: "+company,
+		"http://loki:3100/loki/api/v1/delete")
+	lokiGet.Dir, lokiGet.Env = kit, append(os.Environ(), env...)
+	held, err := lokiGet.Output()
+	var deletes []map[string]any
+	if err != nil || json.Unmarshal(held, &deletes) != nil {
+		t.Fatalf("Loki's delete requests: %v %s", err, held)
+	}
+	end := 0.0 // the newest end of the requests of the company's lines (Loki may hold one in parts)
+	for _, d := range deletes {
+		if q, _ := d["query"].(string); q == `{computer=~".+"}` {
+			if e, ok := d["end_time"].(float64); ok && e > end {
+				end = e
+			}
+		}
+	}
+	if age := time.Since(time.Unix(int64(end), 0)); age < 6*24*time.Hour || age > 8*24*time.Hour {
+		t.Fatalf("Loki's delete requests of the company's lines don't end 7 days ago: %s", held)
+	}
+	t.Logf("Loki: the company's lines older than %s to be deleted, asked at %s", time.Unix(int64(end), 0).UTC().Format(time.DateTime), ret.LokiAt)
+
+	// --- v1.3 (31): the library's reset, the very last: Windows comes back new -----------------------------------
+	if os.Getenv("WMANAGER_E2E_RESET") != "1" {
+		t.Log("the reset left out: WMANAGER_E2E_RESET=1 runs it (1 to 2 hours more)")
+		return
+	}
+	// The drive's recovery key, given by the agent again (BitLocker stays on through the uninstall): deleted from the
+	// server at the reset's start
+	keys := 0
+	for i := 0; i < 60 && keys == 0; i++ {
+		if keys = len(srv.BitLockerKeys(admin, company, computer2)); keys == 0 {
+			time.Sleep(10 * time.Second)
+		}
+	}
+	resetID := libraryJob("reset", nil, nil, 1800, computer2)
+	var resetAt *time.Time
+	for i := 0; i < 120 && resetAt == nil; i++ {
+		if resetAt, _ = srv.ResetMark(computer2); resetAt == nil {
+			time.Sleep(5 * time.Second)
+		}
+	}
+	if resetAt == nil {
+		t.Fatalf("no reset mark on the server in 10 minutes: %+v\n%s", srv.JobRun(company, resetID, computer2), agentLog())
+	}
+	if k := srv.BitLockerKeys(admin, company, computer2); len(k) > 0 {
+		t.Fatalf("the recovery keys still on the server after the reset's start (%d before): %+v", keys, k)
+	}
+	down(15 * time.Minute)
+	downAt := time.Now()
+	// SSH gone with the old Windows: the screen tells the end, the same for 15 minutes (the first page of Windows'
+	// setup waits for a person), at least half an hour on (trials 33 and 41: about 50 minutes on Pro, 94 on Home); a
+	// machine that answers SSH again is the old Windows back, not reset. A screen kept every 15 minutes
+	screen := filepath.Join(work, "reset-screen.png")
+	var seen [sha256.Size]byte
+	changed, kept := time.Now(), time.Time{}
+	for time.Since(changed) < 15*time.Minute || time.Since(downAt) < 30*time.Minute {
+		if time.Since(downAt) > 3*time.Hour {
+			shot("reset-timeout.png")
+			t.Fatalf("the reset's screen still changing 3 hours on")
+		}
+		time.Sleep(30 * time.Second)
+		if _, err := boot(); err == nil {
+			shot("reset-back.png")
+			t.Fatalf("the machine answers SSH again %s after the reset began: Windows came back as it was", time.Since(downAt).Round(time.Second))
+		}
+		if exec.Command(vmsh, "screenshot", vm, screen).Run() != nil {
+			continue
+		}
+		b, err := os.ReadFile(screen)
+		if err != nil {
+			continue
+		}
+		if h := sha256.Sum256(b); h != seen {
+			seen, changed = h, time.Now()
+		}
+		if time.Since(kept) >= 15*time.Minute {
+			kept = time.Now()
+			os.WriteFile(filepath.Join(keep, fmt.Sprintf("reset-%03dmin.png", int(time.Since(downAt).Minutes()))), b, 0o644)
+		}
+	}
+	exec.Command(vmsh, "keys", vm, "ctrl").Run() // the screen on again, if Windows turned it off meanwhile
+	time.Sleep(5 * time.Second)
+	shot("reset-done.png")
+	// On the server: the mark stands (no failed run, the computer never asked again), the run never ended in error
+	markAt, markFailed := srv.ResetMark(computer2)
+	if markAt == nil || markFailed != nil {
+		t.Fatalf("the reset's mark after it: at %v, failed %v", markAt, markFailed)
+	}
+	if lc := srv.LastContact(computer2); lc.After(downAt.Add(time.Minute)) {
+		t.Fatalf("the computer asked the server at %s, after its reset began (%s)", lc, downAt)
+	}
+	if r := srv.JobRun(company, resetID, computer2); r.Status != "running" && r.Status != "done" {
+		t.Fatalf("the reset's run: %+v", r)
+	}
+	t.Logf("reset: the screen still from %s on, %s after the restart; its mark on the server since %s",
+		changed.Format(time.TimeOnly), changed.Sub(downAt).Round(time.Minute), markAt.Format(time.DateTime))
+}
+
+// The test's own services in Docker (v1.3), their images easy to change: a Samba share published on this computer at
+// sambaPort (docs/testing.md: a port none of this computer's other projects takes), which the machine reaches at
+// shareHost, and a syslog receiver over TLS on the kit's network, as siemName.
+const (
+	sambaImage  = "ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0"
+	sambaName   = "wmanager-e2e-samba"
+	sambaPort   = "55445"
+	shareHost   = "10.0.2.100"
+	syslogImage = "alpine/socat:1.8.1.3"
+	syslogName  = "wmanager-e2e-syslog"
+	siemName    = "siem.e2e.test"
+	lokiKeep    = 90 // the kit's Loki's retention in days (WMANAGER_LOKI_KEEP)
+)
+
+// testPassword is a password made for one run: letters, digits and dashes only (Samba's start passes it through
+// echo -e, a docker env file takes it as it is, a PowerShell string in single quotes too).
+func testPassword() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return "Wm-" + hex.EncodeToString(b) + "-E2e"
+}
+
+// testTLS makes a CA of the test's own and a server certificate it signed for the name (P-256, two days): PEM.
+func testTLS(t *testing.T, name string) (ca, cert, key []byte) {
+	t.Helper()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	caTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "wmanager e2e CA"}, NotBefore: now.Add(-time.Hour),
+		NotAfter: now.Add(48 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafTmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(48 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, &leafKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: k})
 }
