@@ -77,6 +77,10 @@ func TestCEF(t *testing.T) {
 		{Event{Seq: 43, At: at, Type: "run", Kind: "action", Data: jsontext.Value(`{"id":"r1","action":"restart","computer":"c1","status":"failed","exit_code":1,"took_ms":30,"reason":"bad"}`)},
 			"CEF:0|wmanager|wmanager-server|1|run.action|run action|5|",
 			map[string]string{"cs4": "restart", "cs5": "r1", "outcome": "failed", "cn1": "1", "cn2": "30", "msg": "bad", "cs3": "c1"}, 4},
+		// (as PostgreSQL writes a timestamptz and a date in JSON)
+		{Event{Seq: 44, At: at, Type: "company", Kind: "announced", Data: jsontext.Value(`{"name":"Acme|Corp","announced_at":"2026-12-12T09:29:00+00:00","close_on":"2026-12-19"}`)},
+			"CEF:0|wmanager|wmanager-server|1|company.announced|company announced|1|",
+			map[string]string{"cs4": "2026-12-19", "cs4Label": "closeOn", "start": "1797067740000", "act": "announced", "cat": "company"}, 6},
 		{Event{At: at, Type: "gap", From: 5, To: 9},
 			"CEF:0|wmanager|wmanager-server|1|gap|gap|5|",
 			map[string]string{"cn1": "5", "cn2": "9", "msg": "events 5 to 9 are no longer kept"}, 4},

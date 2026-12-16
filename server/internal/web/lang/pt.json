@@ -1659,5 +1659,22 @@
  "account.ssolink": "Ligar a %[1]s",
  "account.ssostale": "Para sua segurança, inicie sessão novamente antes de ligar esta conta ao SSO.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s por %[3]s",
- "notice.change.body": "%[3]s fez uma alteração de que os administradores são avisados: %[2]s. O registo de auditoria da empresa tem os detalhes. Se não estava combinado, termine as sessões dessa conta e verifique o registo de auditoria."
+ "notice.change.body": "%[3]s fez uma alteração de que os administradores são avisados: %[2]s. O registo de auditoria da empresa tem os detalhes. Se não estava combinado, termine as sessões dessa conta e verifique o registo de auditoria.",
+ "admin.removal.announced": "Remoção anunciada %[1]s; encerramento previsto para %[2]s.",
+ "admin.removal.announce": "Anunciar a sua remoção",
+ "admin.removal.change": "Alterar a data de encerramento ou retirar",
+ "admin.removal.help": "Os administradores da empresa recebem um e-mail, os seus recetores um evento, e as suas páginas indicam-no. A data, de 7 a 365 dias, é o que lhes é comunicado: a empresa é encerrada por si.",
+ "admin.removal.closeon": "Encerramento em",
+ "admin.removal.announcebutton": "Anunciar",
+ "admin.removal.changebutton": "Alterar a data",
+ "admin.removal.withdraw": "Retirar o anúncio",
+ "error.closedate": "A data de encerramento fica entre 7 e 365 dias a partir de hoje.",
+ "error.notannounced": "A remoção da empresa não está anunciada.",
+ "company.removal": "O proprietário do servidor anunciou a remoção desta empresa, com o encerramento previsto para %[1]s. Depois de encerrada, os seus membros não a poderão abrir e os seus computadores serão recusados.",
+ "company.removaladmin": "Antes disso, retire o wmanager dos computadores que continuam a funcionar, com o item \"uninstall\" da biblioteca.",
+ "home.removal": "encerramento previsto para %[1]s",
+ "notice.removal.announced.subject": "wmanager · %[1]s: a empresa será encerrada em %[2]s",
+ "notice.removal.announced.body": "O proprietário do servidor anunciou a remoção de %[1]s, com o encerramento previsto para %[2]s. Depois de encerrada, os seus membros não a poderão abrir e os seus computadores serão recusados; 7 dias depois os seus dados serão apagados. Antes disso, retire o wmanager dos computadores que continuam a funcionar, com o item \"uninstall\" da biblioteca.",
+ "notice.removal.withdrawn.subject": "wmanager · %[1]s: a remoção da empresa foi retirada",
+ "notice.removal.withdrawn.body": "O proprietário do servidor retirou a remoção anunciada de %[1]s: a empresa fica como estava."
 }

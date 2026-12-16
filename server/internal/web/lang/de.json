@@ -1659,5 +1659,22 @@
  "account.ssolink": "Mit %[1]s verknüpfen",
  "account.ssostale": "Melden Sie sich zu Ihrer Sicherheit erneut an, bevor Sie dieses Konto mit SSO verknüpfen.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s von %[3]s",
- "notice.change.body": "%[3]s hat eine Änderung vorgenommen, über die die Administratoren informiert werden: %[2]s. Das Audit-Protokoll der Firma hat die Einzelheiten. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos und prüfen Sie das Audit-Protokoll."
+ "notice.change.body": "%[3]s hat eine Änderung vorgenommen, über die die Administratoren informiert werden: %[2]s. Das Audit-Protokoll der Firma hat die Einzelheiten. War das nicht abgesprochen, beenden Sie die Sitzungen des Kontos und prüfen Sie das Audit-Protokoll.",
+ "admin.removal.announced": "Entfernung angekündigt %[1]s; Schließung geplant für den %[2]s.",
+ "admin.removal.announce": "Ihre Entfernung ankündigen",
+ "admin.removal.change": "Schließungsdatum ändern oder zurückziehen",
+ "admin.removal.help": "Die Administratoren der Firma erhalten eine E-Mail, ihre Empfänger ein Ereignis, und ihre Seiten zeigen es. Das Datum, 7 bis 365 Tage voraus, wird ihnen mitgeteilt: Die Firma schließen Sie selbst.",
+ "admin.removal.closeon": "Schließung am",
+ "admin.removal.announcebutton": "Ankündigen",
+ "admin.removal.changebutton": "Datum ändern",
+ "admin.removal.withdraw": "Ankündigung zurückziehen",
+ "error.closedate": "Das Schließungsdatum liegt 7 bis 365 Tage ab heute.",
+ "error.notannounced": "Die Entfernung der Firma ist nicht angekündigt.",
+ "company.removal": "Der Eigentümer des Servers hat die Entfernung dieser Firma angekündigt, ihre Schließung ist für den %[1]s geplant. Sobald sie geschlossen ist, können ihre Mitglieder sie nicht mehr öffnen und ihre Computer werden abgewiesen.",
+ "company.removaladmin": "Entfernen Sie vorher wmanager von den Computern, die weiterlaufen, mit dem Bibliothekselement \"uninstall\".",
+ "home.removal": "Schließung geplant für den %[1]s",
+ "notice.removal.announced.subject": "wmanager · %[1]s: Die Firma soll am %[2]s geschlossen werden",
+ "notice.removal.announced.body": "Der Eigentümer des Servers hat die Entfernung von %[1]s angekündigt, ihre Schließung ist für den %[2]s geplant. Sobald sie geschlossen ist, können ihre Mitglieder sie nicht mehr öffnen und ihre Computer werden abgewiesen; 7 Tage später werden ihre Daten gelöscht. Entfernen Sie vorher wmanager von den Computern, die weiterlaufen, mit dem Bibliothekselement \"uninstall\".",
+ "notice.removal.withdrawn.subject": "wmanager · %[1]s: Die Entfernung der Firma ist zurückgezogen",
+ "notice.removal.withdrawn.body": "Der Eigentümer des Servers hat die angekündigte Entfernung von %[1]s zurückgezogen: Die Firma bleibt, wie sie war."
 }

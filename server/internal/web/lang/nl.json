@@ -1659,5 +1659,22 @@
  "account.ssolink": "Koppelen aan %[1]s",
  "account.ssostale": "Meld u voor uw veiligheid opnieuw aan voordat u dit account aan SSO koppelt.",
  "notice.change.subject": "wmanager · %[1]s: %[2]s door %[3]s",
- "notice.change.body": "%[3]s heeft een wijziging gemaakt waarover de beheerders worden ingelicht: %[2]s. Het auditlogboek van het bedrijf heeft de details. Was dat niet afgesproken, beëindig dan de sessies van het account en controleer het auditlogboek."
+ "notice.change.body": "%[3]s heeft een wijziging gemaakt waarover de beheerders worden ingelicht: %[2]s. Het auditlogboek van het bedrijf heeft de details. Was dat niet afgesproken, beëindig dan de sessies van het account en controleer het auditlogboek.",
+ "admin.removal.announced": "Verwijdering aangekondigd %[1]s; sluiting gepland op %[2]s.",
+ "admin.removal.announce": "Verwijdering aankondigen",
+ "admin.removal.change": "Sluitingsdatum wijzigen of intrekken",
+ "admin.removal.help": "De beheerders van het bedrijf krijgen een e-mail, de ontvangers een gebeurtenis, en de pagina's tonen het. De datum, 7 tot 365 dagen vooruit, is wat hun wordt meegedeeld: het bedrijf sluit u zelf.",
+ "admin.removal.closeon": "Sluiting op",
+ "admin.removal.announcebutton": "Aankondigen",
+ "admin.removal.changebutton": "Datum wijzigen",
+ "admin.removal.withdraw": "Aankondiging intrekken",
+ "error.closedate": "De sluitingsdatum ligt 7 tot 365 dagen na vandaag.",
+ "error.notannounced": "De verwijdering van het bedrijf is niet aangekondigd.",
+ "company.removal": "De eigenaar van de server heeft de verwijdering van dit bedrijf aangekondigd, met de sluiting gepland op %[1]s. Zodra het gesloten is, kunnen de leden het niet meer openen en worden de computers geweigerd.",
+ "company.removaladmin": "Haal vóór die tijd wmanager van de computers die blijven draaien, met het bibliotheekitem \"uninstall\".",
+ "home.removal": "sluiting gepland op %[1]s",
+ "notice.removal.announced.subject": "wmanager · %[1]s: het bedrijf sluit op %[2]s",
+ "notice.removal.announced.body": "De eigenaar van de server heeft de verwijdering van %[1]s aangekondigd, met de sluiting gepland op %[2]s. Zodra het gesloten is, kunnen de leden het niet meer openen en worden de computers geweigerd; 7 dagen later worden de gegevens gewist. Haal vóór die tijd wmanager van de computers die blijven draaien, met het bibliotheekitem \"uninstall\".",
+ "notice.removal.withdrawn.subject": "wmanager · %[1]s: de verwijdering van het bedrijf is ingetrokken",
+ "notice.removal.withdrawn.body": "De eigenaar van de server heeft de aangekondigde verwijdering van %[1]s ingetrokken: het bedrijf blijft zoals het was."
 }

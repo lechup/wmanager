@@ -354,6 +354,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/retention", s.owner(s.adminRetentionPage))
 	mux.HandleFunc("POST /admin/retention", s.owner(s.saveAdminRetention))
 	mux.HandleFunc("POST /admin/company", s.owner(s.newCompany))
+	mux.HandleFunc("POST /admin/company/removal", s.owner(s.announceRemoval))
+	mux.HandleFunc("POST /admin/company/removal/withdraw", s.owner(s.withdrawRemoval))
 	mux.HandleFunc("POST /admin/invite", s.owner(s.invite))
 	mux.HandleFunc("POST /admin/link", s.owner(s.newLink))
 	mux.HandleFunc("POST /admin/member", s.owner(s.member))
@@ -1326,7 +1328,9 @@ type AdminPage struct {
 	Link      string         // a setup link just made, shown once
 	LinkFor   string
 	Roles     []string
-	Ended     bool // an account's sessions just ended
+	Ended     bool   // an account's sessions just ended
+	CloseMin  string // the earliest closing date of a company's removal announced today, and the latest
+	CloseMax  string
 }
 
 func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Session, status int, p Page) {
@@ -1349,6 +1353,9 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		data.Entries = append(data.Entries, recs[i])
 	}
 	data.Roles = []string{accounts.RoleAdmin, accounts.RolePerson}
+	today := s.Auth.Now().UTC()
+	data.CloseMin = today.AddDate(0, 0, accounts.MinCloseDays).Format(time.DateOnly)
+	data.CloseMax = today.AddDate(0, 0, accounts.MaxCloseDays).Format(time.DateOnly)
 	p.Data = data
 	s.render(w, r, status, "admin", &ses, p)
 }
@@ -1371,6 +1378,10 @@ func accountsError(err error) (int, string) {
 		return http.StatusConflict, "error.notpending"
 	case errors.Is(err, accounts.ErrSSOAccount):
 		return http.StatusConflict, "error.ssoaccount"
+	case errors.Is(err, accounts.ErrCloseDate):
+		return http.StatusBadRequest, "error.closedate"
+	case errors.Is(err, accounts.ErrNotAnnounced):
+		return http.StatusConflict, "error.notannounced"
 	}
 	return http.StatusInternalServerError, ""
 }
@@ -1392,6 +1403,24 @@ func (s *Server) newCompany(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	_, err := accounts.CreateCompany(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID},
 		strings.TrimSpace(r.PostFormValue("name")))
 	s.afterAdmin(w, r, ses, err)
+}
+
+// announceRemoval announces a company's removal with the closing date typed, or changes the date (v1.3,
+// requirement 26c).
+func (s *Server) announceRemoval(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	on, err := time.Parse(time.DateOnly, r.PostFormValue("close_on"))
+	if err != nil {
+		s.adminPage(w, r, ses, http.StatusBadRequest, Page{Error: "error.closedate"})
+		return
+	}
+	s.afterAdmin(w, r, ses, accounts.AnnounceRemoval(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID},
+		r.PostFormValue("company"), on, s.Auth.Now()))
+}
+
+// withdrawRemoval withdraws a company's removal announced.
+func (s *Server) withdrawRemoval(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.afterAdmin(w, r, ses, accounts.WithdrawRemoval(r.Context(), s.Store, accounts.Actor{AccountID: ses.AccountID},
+		r.PostFormValue("company"), s.Auth.Now()))
 }
 
 func (s *Server) invite(w http.ResponseWriter, r *http.Request, ses auth.Session) {

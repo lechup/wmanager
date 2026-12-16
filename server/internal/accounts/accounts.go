@@ -14,6 +14,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
+	"github.com/lechup/wmanager/server/internal/notices"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -216,6 +217,24 @@ func AddMember(ctx context.Context, s *store.Store, by Actor, companyID, account
 // Company is a company an account belongs to.
 type Company struct {
 	ID, Name, Role string
+	Removal        *Removal // its removal announced by the owner of the server, nil when not
+}
+
+// Removal is a company's removal announced by the owner of the server (v1.3, requirement 26c).
+type Removal struct {
+	AnnouncedAt time.Time
+	CloseOn     time.Time // the closing date planned, which the company's administrators are told (UTC midnight)
+}
+
+// CloseDate is the closing date planned, as YYYY-MM-DD.
+func (r *Removal) CloseDate() string { return r.CloseOn.Format(time.DateOnly) }
+
+// removal reads a company's announcement from its two columns.
+func removal(at, on *time.Time) *Removal {
+	if at == nil || on == nil {
+		return nil
+	}
+	return &Removal{AnnouncedAt: *at, CloseOn: *on}
 }
 
 // CompaniesOf lists the companies of an account. (The tables of companies and memberships have no row-level
@@ -223,15 +242,13 @@ type Company struct {
 func CompaniesOf(ctx context.Context, s *store.Store, accountID string) ([]Company, error) {
 	var out []Company
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT c.id, c.name, m.role FROM memberships m JOIN companies c ON c.id = m.company_id
+		rows, err := tx.Query(ctx, `SELECT c.id, c.name, m.role, c.removal_announced_at, c.removal_close_on
+		                            FROM memberships m JOIN companies c ON c.id = m.company_id
 		                            WHERE m.account_id = $1 ORDER BY c.name`, accountID)
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Company, error) {
-			var c Company
-			return c, r.Scan(&c.ID, &c.Name, &c.Role)
-		})
+		out, err = pgx.CollectRows(rows, scanCompany)
 		return err
 	})
 	if err != nil {
@@ -355,17 +372,128 @@ func AllCompanies(ctx context.Context, s *store.Store, by Actor) ([]Company, err
 		if err := isOwner(ctx, tx, by); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, name, '' FROM companies ORDER BY name`)
+		rows, err := tx.Query(ctx, `SELECT id, name, '', removal_announced_at, removal_close_on FROM companies ORDER BY name`)
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Company, error) {
-			var c Company
-			return c, r.Scan(&c.ID, &c.Name, &c.Role)
-		})
+		out, err = pgx.CollectRows(rows, scanCompany)
 		return err
 	})
 	return out, err
+}
+
+// scanCompany reads a company: its id, name, role and announcement's two columns.
+func scanCompany(r pgx.CollectableRow) (Company, error) {
+	var c Company
+	var at, on *time.Time
+	err := r.Scan(&c.ID, &c.Name, &c.Role, &at, &on)
+	c.Removal = removal(at, on)
+	return c, err
+}
+
+// The days the closing date of a company's removal is from the day it is announced on (UTC): at least a week, for
+// the company's administrators to take wmanager off its computers and export what they keep.
+const (
+	MinCloseDays = 7
+	MaxCloseDays = 365
+)
+
+// ErrCloseDate is a closing date too soon or too far; ErrNotAnnounced what needs a removal announced (the export).
+var (
+	ErrCloseDate    = fmt.Errorf("accounts: the closing date is %d to %d days on", MinCloseDays, MaxCloseDays)
+	ErrNotAnnounced = errors.New("accounts: the company's removal isn't announced")
+)
+
+// AnnounceRemoval announces a company's removal, with the closing date planned, or changes the date of one announced:
+// its administrators get an e-mail, its receivers a company event (a trigger), both chains an entry. Only the owner
+// of the server does it. The same date again changes nothing.
+func AnnounceRemoval(ctx context.Context, s *store.Store, by Actor, companyID string, closeOn, now time.Time) error {
+	if !isUUID(companyID) {
+		return ErrNoCompany
+	}
+	y, m, d := closeOn.Date()
+	closeOn = time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	y, m, d = now.UTC().Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	bad := closeOn.Before(today.AddDate(0, 0, MinCloseDays)) || closeOn.After(today.AddDate(0, 0, MaxCloseDays))
+	date := closeOn.Format(time.DateOnly)
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := isOwner(ctx, tx, by); err != nil {
+			return err
+		}
+		var name string
+		var was *time.Time
+		err := tx.QueryRow(ctx, `SELECT name, removal_close_on FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID).Scan(&name, &was)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoCompany
+		}
+		if err != nil {
+			return err
+		}
+		if was != nil && was.Equal(closeOn) {
+			return nil // (a form sent twice, even once the date is less than a week on)
+		}
+		if bad {
+			return ErrCloseDate
+		}
+		if _, err := tx.Exec(ctx, `UPDATE companies SET removal_announced_at = coalesce(removal_announced_at, $2),
+		                                                removal_close_on = $3 WHERE id = $1`, companyID, now, closeOn); err != nil {
+			return err
+		}
+		// (a date changed: the one before too)
+		details := map[string]any{"close_on": date}
+		server := map[string]any{"company": companyID, "name": name, "close_on": date}
+		if was != nil {
+			details["was"] = was.Format(time.DateOnly)
+			server["was"] = details["was"]
+		}
+		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", by.String(), "company.removal_announced", server); err != nil {
+			return err
+		}
+		if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, by.String(), "company.removal_announced",
+			details); err != nil {
+			return err
+		}
+		return notices.Add(ctx, tx, companyID, "removal.announced", map[string]string{"date": date}, now)
+	})
+}
+
+// WithdrawRemoval withdraws a company's removal announced: its administrators get an e-mail, its receivers a company
+// event, both chains an entry. Only the owner of the server does it. One not announced changes nothing.
+func WithdrawRemoval(ctx context.Context, s *store.Store, by Actor, companyID string, now time.Time) error {
+	if !isUUID(companyID) {
+		return ErrNoCompany
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := isOwner(ctx, tx, by); err != nil {
+			return err
+		}
+		var name string
+		var at *time.Time
+		err := tx.QueryRow(ctx, `SELECT name, removal_announced_at FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID).Scan(&name, &at)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoCompany
+		}
+		if err != nil {
+			return err
+		}
+		if at == nil {
+			return nil // (a form sent twice)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE companies SET removal_announced_at = NULL, removal_close_on = NULL WHERE id = $1`,
+			companyID); err != nil {
+			return err
+		}
+		if _, err := audit.Append(ctx, tx, audit.ServerChain, "", by.String(), "company.removal_withdrawn",
+			map[string]any{"company": companyID, "name": name}); err != nil {
+			return err
+		}
+		if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, by.String(), "company.removal_withdrawn",
+			map[string]any{}); err != nil {
+			return err
+		}
+		return notices.Add(ctx, tx, companyID, "removal.withdrawn", nil, now)
+	})
 }
 
 // Member is an account in a company.
