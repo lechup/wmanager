@@ -54,6 +54,33 @@ func InNetworks(nets []verify.Network, adapters map[string]Adapter) []InNetwork 
 	return out
 }
 
+// LocalIn is the computer's address in a network of the state: an adapter's IPv4 address in its subnet, the adapter's
+// gateway answering with its MAC address (as InNetworks has it); a cable's first, then the lowest address.
+func LocalIn(n verify.Network, adapters map[string]Adapter) (netip.Addr, bool) {
+	subnet, err := netip.ParsePrefix(n.Subnet)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	var best netip.Addr
+	bestCable := false
+	for _, a := range adapters {
+		if a.GatewayMAC == "" || a.GatewayMAC != n.GatewayMAC {
+			continue
+		}
+		cable := a.Kind == AdapterCable
+		for _, s := range a.IPv4 {
+			p, err := netip.ParsePrefix(s)
+			if err != nil || !p.Addr().Is4() || !subnet.Contains(p.Addr()) {
+				continue
+			}
+			if !best.IsValid() || cable && !bestCable || cable == bestCable && p.Addr().Less(best) {
+				best, bestCable = p.Addr(), cable
+			}
+		}
+	}
+	return best, best.IsValid()
+}
+
 // NetworksParam is the poll's networks=: each network's id with ":cable" or ":wifi", separated by commas ("" in none).
 func NetworksParam(in []InNetwork) string {
 	parts := make([]string, len(in))

@@ -24,7 +24,9 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +44,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
 	"github.com/lechup/wmanager/server/internal/loki"
+	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/retention"
@@ -1108,4 +1111,47 @@ func (s *Server) Compliance(account, company string) compliance.Report {
 		s.t.Fatal(err)
 	}
 	return r
+}
+
+// Network makes a computer's network of the company (as its inventory would report it: an adapter in the subnet
+// behind the router's MAC address) with a site, as an administrator gives one (v1.4): its id.
+func (s *Server) Network(account, company, computer, subnet, gatewayMAC, address string) string {
+	s.t.Helper()
+	ctx := context.Background()
+	p := netip.MustParsePrefix(subnet)
+	if err := s.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return networks.Note(ctx, tx, company, computer, map[string]any{"adapters": map[string]any{"00:16:3e:00:00:99": map[string]any{
+			"kind": "cable", "ipv4": []any{address + "/" + strconv.Itoa(p.Bits())}, "gateway": p.Addr().Next().String(),
+			"gateway_mac": gatewayMAC, "ssid": ""}}}, nil, s.Now())
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+	var id, site string
+	if err := s.superuser().QueryRow(ctx, `SELECT id FROM networks WHERE company_id = $1 AND subnet = $2::cidr AND gateway_mac = $3::macaddr`,
+		company, subnet, gatewayMAC).Scan(&id); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.superuser().QueryRow(ctx, `INSERT INTO sites (company_id, name) VALUES ($1, 'Office '||$2) RETURNING id`, company, id[:8]).Scan(&site); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := networks.Set(ctx, s.Store, account, company, id, "", site, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+	return id
+}
+
+// Discoveries is a network's discoveries (v1.4): each one's status, the computer that did it, and how many devices
+// it found (-1 none), oldest first.
+func (s *Server) Discoveries(network string) []string {
+	s.t.Helper()
+	rows, err := s.superuser().Query(context.Background(), `SELECT status || ' ' || coalesce(done_by, '-') || ' ' || coalesce(devices, -1)
+	                                                       FROM network_work WHERE network_id = $1 ORDER BY asked_at`, network)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return out
 }

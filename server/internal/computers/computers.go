@@ -239,6 +239,9 @@ type Computer struct {
 	// only): the poll writes them only when they change
 	NetworksNow []agentproto.InNetwork
 	OnMains     *bool
+	// TakesWork: its agent does the networks' work (its poll says work=; v1.4, Lookup's only): only such a computer is
+	// picked for it
+	TakesWork bool
 }
 
 // TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.MaintenanceLevel): the
@@ -397,10 +400,11 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	var networksNow string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT m.id, m.company_id, m.public_key, m.name, m.enrolled_at, m.last_contact, coalesce(m.lost, ''),
-		                                m.takes_marks, m.reset_at, m.reset_failed_at, c.closed_at IS NOT NULL, m.networks_now::text, m.on_mains
+		                                m.takes_marks, m.reset_at, m.reset_failed_at, c.closed_at IS NOT NULL, m.networks_now::text, m.on_mains,
+		                                m.takes_work
 		                         FROM computers m JOIN companies c ON c.id = m.company_id WHERE m.id = $1`, id).
 			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt, &c.Closed,
-				&networksNow, &c.OnMains)
+				&networksNow, &c.OnMains, &c.TakesWork)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoComputer
 		}

@@ -55,8 +55,19 @@
 <td>{{if .Cable}}{{t "networks.cable"}}{{else}}{{t "networks.wifikind"}}{{end}}</td><td>{{if .Mains}}{{t "networks.mains"}}{{else}}{{t "networks.battery"}}{{end}}</td><td>{{time .LastContact}}</td></tr>{{end}}
 </tbody></table>{{else}}<p class="muted">{{t "networks.nonein"}}</p>{{end}}
 {{if $.Data.InHidden}}<p class="muted">{{t "networks.inhidden" $.Data.InHidden}}</p>{{end}}{{end}}
+{{if and .SiteID (or $.Data.Current $.Data.Last $.Data.Missed $.Data.MayAsk (and $.Data.Signed $.Data.Signed.Discovery))}}<h2 id="discovery">{{t "networks.discoveryh"}}</h2>
+<p class="muted">{{t "networks.discoveryhelp"}}</p>
+{{if $.Data.Asked}}<p class="ok" role="status">{{t "networks.asked"}}</p>{{end}}
+{{with $.Data.Current}}<p>{{template "discoveryasked" .}} {{if eq .Status "given"}}{{t "networks.dgiven" (or .Computer "—") (time .GivenAt)}}{{else if .PickedAt.IsZero}}{{t "networks.dwaiting"}}{{else}}{{t "networks.dpicked" (or .Computer "—")}}{{end}}</p>{{template "refusals" .}}{{end}}
+{{with $.Data.Missed}}<p>{{template "discoveryasked" .}} {{t "networks.dexpired"}}</p>{{template "refusals" .}}{{end}}
+{{with $.Data.Last}}<p>{{t "networks.ddone" (time .DoneAt) (or .Computer "—") .Devices .Random}}</p>
+{{else}}{{if not (or $.Data.Current $.Data.Missed)}}<p class="muted">{{t "networks.dnone"}}</p>{{end}}{{end}}
+{{if $.Data.MayAsk}}<form method="post" action="/c/{{$id}}/network/{{.ID}}/discover" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "networks.discover"}}</button></form>
+{{else if and $.Data.IsAdmin (not $.Data.Current) $.Data.Signed $.Data.Signed.Discovery}}<p class="muted">{{t "networks.askat" (time $.Data.AskAt)}}</p>{{end}}{{end}}
 {{end}}{{end}}
 {{end}}
+{{define "discoveryasked"}}{{if .ByDay}}{{t "networks.byday" (time .AskedAt)}}{{else}}{{t "networks.byadmin" (time .AskedAt) (or .AskedBy "—")}}{{end}}{{end}}
+{{define "refusals"}}{{if .Refusals}}<ul>{{range .Refusals}}<li>{{or .Computer "—"}}: {{t (print "networks.refused." .Refused)}}{{with .Error}} (<code>{{.}}</code>){{end}} · {{time .At}}</li>{{end}}</ul>{{end}}{{end}}
 {{define "networknamed"}}{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}} · {{.Site}} · {{template "networkwork" .}}{{end}}
 {{define "networkwork"}}{{if .Discovery}}{{t "networks.discovery"}} · {{end}}{{if .Monitoring}}{{t "networks.monitoring"}} · {{end}}{{if .Wake}}{{t "networks.wake"}} · {{end}}{{t "networks.snmp"}}: {{if .SNMP}}<code>{{join .SNMP}}</code>{{else}}—{{end}}{{end}}
 {{define "flash"}}{{with .}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1)}}{{else}}{{t .Key}}{{end}}</p>{{end}}{{end}}

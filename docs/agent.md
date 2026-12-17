@@ -108,6 +108,7 @@ GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin l
     &mark_after=<the signing time of the newest lost or found mark received that checked (RFC 3339), or 0>
     &level=<the level of the state's format it takes>
     &networks=<id>:cable|wifi,...&mains=1|0
+    &work=<the seq of the network's work handed last>
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
@@ -133,9 +134,11 @@ state), and says none when isolated (or when its isolation or adapters can't be 
 said. The server keeps the list and the power on the computer (`networks_now`, `on_mains`; written only when they
 change; an agent that doesn't say `networks`, one put back before v1.4, is in none; a list that doesn't read leaves
 them), and the network's page shows the computers polling now whose last poll said they were in it; the work of 16, 38
-and 17 is given to one of them. What it holds counts only **proven** (decided 2026-11-29): the server has that state
-(its hash), or the computer sent it. When the server doesn't have it (a backup restored after it was kept),
-the poll's answer says `"send_held": true`, and the agent sends it once:
+and 17 is given to one of them: an agent that can do it says `work`, and the answer then has `"work": [{"seq": <n>,
+"id": "<uuid>", "kind": "discovery", "network": "<id>"}]` when the server picked it for a network's work
+([A network's discovery](#a-networks-discovery)). What it holds counts only **proven** (decided 2026-11-29): the
+server has that state (its hash), or the computer sent it. When the server doesn't have it (a backup restored after
+it was kept), the poll's answer says `"send_held": true`, and the agent sends it once:
 
 ```
 POST /api/agent/v1/held          the signed state held, as JSON
@@ -845,6 +848,58 @@ names of each kind. The result (`agentproto.Discovery`: each device's MAC addres
 and model; the count of random addresses; whether the subnet was swept) is for `Discovery.Valid` to check, in the
 agent and on the server (part 16b): at most 4096 devices, each once, its addresses in the subnet, its ports among the
 fixed ones.
+
+**The work** (part 16b, [Which computer does the work](v1.4.md#the-common-base-the-companys-networks)). The server
+hands a discovery in the poll (`work`, [Waiting for news](#waiting-for-news)) to the computer it picked; the agent
+keeps the seq of the one handed last in memory (from 0 at each start: work handed once isn't handed again; the same
+handed again while it is being done, by two polls at once, is done once), and does it only when:
+
+- its verified state lists it and the network with `discovery` on (else `not_in_state`; a kind of work it doesn't know
+  too; a computer only enrolled does none);
+- it isn't isolated, its isolation read now (else `isolated`; isolation that can't be read counts as isolated);
+- it is in the network now, its adapters read again (not the poll's minute-old reading): a connected adapter with an
+  IPv4 address in the subnet whose gateway answers with the network's MAC address, a cable's first
+  (`agentproto.LocalIn`; else `not_in`); the discovery goes from that address, out of that adapter;
+- it is doing no other (else `busy`), and its last discovery, of any network, started 10 minutes ago at least (else
+  `too_soon`; kept in `work.json` in its folder, so a restart doesn't end it): a hacked server, changing computers,
+  can ask more often of a network, never of one computer.
+
+```mermaid
+sequenceDiagram
+    participant B as Another computer's poll
+    participant S as Server (work)
+    participant A as The computer picked
+    Note over S: the day's discovery, or an administrator's "Discover now"
+    B->>S: poll: networks=office:wifi, work=n
+    S->>S: lock the network, pick the best computer of the state in it now
+    S-->>B: nothing for it, the picked one's poll woken
+    A->>S: poll: networks=office:cable, work=n
+    S-->>A: work: discovery of office (given)
+    A->>A: state lists office with discovery? not isolated? in it now? not busy, not too soon?
+    alt all checks pass
+        A->>A: discover.Run from its address in office, at most 5 minutes
+        A->>S: POST work/id: the devices found
+        S->>S: Discovery.Valid for the subnet, kept (done)
+    else a check fails
+        A->>S: POST work/id: refused, and why
+        S->>S: the next one picked at the next poll (busy, too soon: it again after 10 minutes)
+    end
+    Note over S: nothing back in 15 minutes: tried, the next one picked. Nobody in a day: expired
+```
+
+A discovery may take 5 minutes at most. What came of it goes back once, or up to 4 times 15 seconds apart while the
+server answers 429 (taking too many at once; the server gives the work to another computer when nothing comes in
+time):
+
+```
+POST /api/agent/v1/work/<id>     {"discovery": <agentproto.Discovery>}
+                                 {"refused": "not_in_state|not_in|isolated|busy|too_soon"}
+                                 {"refused": "failed", "error": "<at most 500 bytes>"}
+```
+
+The server takes it only from the computer it handed the work to, and a discovery only when `Discovery.Valid` holds
+for the network's subnet (else 400); 16 MB at most, 4 at once on the whole server. An agent that can't discover
+(before v1.4's part 16b) doesn't say `work` and is handed none.
 
 ## Updates
 
