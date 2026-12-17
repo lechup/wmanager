@@ -269,8 +269,8 @@ kept all the same; it isn't sent again. One some addresses refused went to the o
 v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-sites)). The company's page links
 "Hardware records": the server's own lists, not signed, as nothing there reaches the computers.
 
-- **Sites** (an office, a warehouse): the company's own list, not wmanager's groups; a site an employee or a record
-  names isn't removed.
+- **Sites** (an office, a warehouse): the company's own list, not wmanager's groups; a site an employee, a record or a
+  network ([Networks](#networks), v1.4) names isn't removed.
 - **Employees**: not accounts of the panel. Each has a name, an e-mail, the local Windows account wmanager makes for
   them when they join (requirement 31: the rules of the state's `admin_account`, never a built-in account by its
   English name, nor the `admin_account` of the newest signed state or of the next one; one per employee who hasn't
@@ -306,6 +306,33 @@ sites. Each change is in the company's audit log (`site.set`, `site.remove` with
 `employee.remove`, `record.set`, `record.remove` naming the fields that changed and employees by their id, never the
 values; `company.leavers_share` with the share's path before and after, v1.3, 31b). An employee's leave is started
 from their page ([Leaving, from the panel](employees.md#leaving-from-the-panel)).
+
+## Networks
+
+v1.4 ([the company's networks](v1.4.md#the-common-base-the-companys-networks)). The company's page links "Networks":
+those its computers report with their daily inventory (the agent's `now.adapters`, [The
+inventory](agent.md#the-inventory)), each an IPv4 subnet behind its gateway's MAC address, with the computers seen in
+it, each with its link (a cable, or a Wi-Fi with the network's name), and when each was first and last seen. A computer
+is seen in a network when an adapter of its has a gateway and its MAC address, and an address in a /8 to a /30 that the
+gateway is in (not link-local); a cable over a Wi-Fi when it is in one network by both. A report whose adapters couldn't
+be read changes nothing; a company keeps 5000 networks at most, and a computer is kept in 100 at most (a network new
+past either isn't kept for it), so one reporting false adapters doesn't fill the company's alone.
+
+- **An administrator names a network and gives it a site** ([Hardware records](#hardware-records)), the only way it
+  becomes the company's: nothing is done in a network without a site (v1.4's later parts). A site a network has isn't
+  removed. The list shows the sites' networks first, then the others by how many computers were seen in them, one
+  seen by one computer only last, as most likely somebody's home; nothing is proposed.
+- **A router replaced**: a site's network page tells its administrators of a network of its subnet behind another
+  router, without a site, first seen after the site's network was last seen, where two of its computers (its only
+  one, if it had one) were seen: for the administrator to give that one the site. An employee's home on the same
+  subnet isn't told: one of the office's computers there isn't enough, and the office seen again ends it. Nothing is
+  given a site but by an administrator.
+- **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
+  whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
+  with the computers of theirs only (the others counted).
+- **Kept**: a computer's sighting in a network until it hasn't been seen there for 90 days, a network without a site
+  until it hasn't been seen for 90 days (retention, each day); a site's network stays. Each naming is in the company's
+  audit log (`network.set`, with the subnet, router, name, and the site's id and name).
 
 ## Billing
 
@@ -424,7 +451,8 @@ stateDiagram-v2
       length a value; `inventory-changes.jsonl`: each change the server keeps, a line each, a computer after another;
     - `records.csv`, `employees.csv`: the hardware records and the employees as their own CSV, which the panel imports
       back; `sites.csv`; and `records.json` (with each record's holders), `employees.json`, `sites.json` as the API
-      gives them.
+      gives them; `networks.json`: the company's networks ([Networks](#networks), v1.4), each with the computers
+      seen in it.
 
     What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
     the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the

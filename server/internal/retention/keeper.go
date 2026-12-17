@@ -15,6 +15,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/loki"
+	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -182,6 +183,17 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.Kind, err)
+			}
+		}
+		// The networks without a site, and the computers' sightings in networks, not seen for 90 days (v1.4): after
+		// the inventories' rows, as inventory.Take locks them
+		nets, sightings, err := networks.Prune(ctx, tx, companyID, now)
+		if err != nil {
+			return fmt.Errorf("networks: %w", err)
+		}
+		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings} {
+			if n > 0 {
+				deleted[what] = n
 			}
 		}
 		return nil

@@ -1,0 +1,33 @@
+{{define "title"}}{{t "networks.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{with .Network}}
+<p><a href="/c/{{$id}}">{{$.Data.Company.Name}}</a> · <a href="/c/{{$id}}/networks">{{t "networks.title"}}</a></p>
+<h1>{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}}</h1>
+{{if $.Data.Error}}<p class="error" role="alert">{{t $.Data.Error}}</p>{{end}}
+{{if $.Data.Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
+<table>
+<tr><th>{{t "networks.subnet"}}</th><td><code>{{.Subnet}}</code></td></tr>
+<tr><th>{{t "networks.router"}}</th><td><code>{{.GatewayMAC}}</code></td></tr>
+<tr><th>{{t "networks.site"}}</th><td>{{if .SiteName}}{{.SiteName}}{{else}}<span class="muted">{{t "networks.nositeyet"}}</span>{{end}}</td></tr>
+<tr><th>{{t "networks.wifi"}}</th><td>{{join .SSIDs}}</td></tr>
+<tr><th>{{t "networks.firstseen"}}</th><td>{{time .FirstSeen}}</td></tr>
+<tr><th>{{t "networks.lastseen"}}</th><td>{{time .LastSeen}}</td></tr>
+</table>
+{{if .Elsewhere}}<div class="notice" role="status"><p>{{t "networks.elsewhere"}}</p>
+<ul>{{range .Elsewhere}}<li><a href="/c/{{$id}}/network/{{.ID}}"><code>{{.Subnet}}</code> · <code>{{.GatewayMAC}}</code></a> · {{t "networks.lastseen"}} {{time .LastSeen}}</li>{{end}}</ul></div>{{end}}
+{{if $.Data.IsAdmin}}{{$site := $.Data.Site}}<h2>{{t "networks.set"}}</h2>
+<p class="muted">{{t "networks.sethelp"}}</p>
+<form method="post" action="/c/{{$id}}/network/{{.ID}}" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>{{t "networks.name"}} <input name="name" value="{{$.Data.Name}}" maxlength="100"></label>
+<label>{{t "networks.site"}} <select name="site"><option value="">{{t "networks.nosite"}}</option>{{range $.Data.Sites}}<option value="{{.ID}}"{{if eq .ID $site}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<button>{{t "records.save"}}</button></form>{{end}}
+<h2>{{t "networks.seen"}}</h2>
+{{if .Seen}}<table>
+<thead><tr><th>{{t "networks.computer"}}</th><th>{{t "networks.link"}}</th><th>{{t "networks.wifi"}}</th><th>{{t "networks.firstseen"}}</th><th>{{t "networks.lastseen"}}</th></tr></thead>
+<tbody>
+{{range .Seen}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{if .Name}}{{.Name}}{{else}}<code>{{slice .Computer 0 8}}</code>{{end}}</a></td>
+<td>{{if eq .Kind "cable"}}{{t "networks.cable"}}{{else}}{{t "networks.wifikind"}}{{end}}</td><td>{{.SSID}}</td><td>{{time .FirstSeen}}</td><td>{{time .LastSeen}}</td></tr>{{end}}
+</tbody></table>{{else}}<p class="muted">{{t "networks.noneseen"}}</p>{{end}}
+{{if $.Data.Hidden}}<p class="muted">{{t "networks.hidden" $.Data.Hidden}}</p>{{end}}
+{{end}}{{end}}
+{{end}}
