@@ -365,6 +365,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	a.ReadBitLocker = ReadBitLockerKeys // the recovery keys of its fixed drives, given the server (v1.2)
 	a.Lost = LostSteps{Dir: a.Dir}      // a lost computer's lock, wipe, found (v1.2): marks asked for, acted on
 	a.ReadEvents = ReadSecurityEvents   // the security events of its logs, given the server (v1.2)
+	a.ReadAdapters = ReadAdapters       // its network adapters, in the inventory (v1.4)
 	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
 	"maps"
@@ -61,6 +62,9 @@ func (a *Agent) shipReport(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	if withAdapters := a.withAdapters(b); len(withAdapters) <= maxReport {
+		b = withAdapters
+	}
 	switch kept, err := a.Client.SendInventory(ctx, b); {
 	case err == nil && !kept && !info.ModTime().Equal(a.notKept):
 		a.notKept, a.retryAt = info.ModTime(), a.now().Add(InventoryRetry)
@@ -70,6 +74,43 @@ func (a *Agent) shipReport(ctx context.Context) {
 		a.reported = info.ModTime()
 		a.Log.Warn("an inventory the server won't take; not given again", "why", err.Error())
 	}
+}
+
+// withAdapters is the report with the computer's network adapters read now in its now.adapters, by their MAC
+// address (v1.4: the payload doesn't read them), or, when they couldn't be read, their error in errors.adapters, so the
+// server keeps what it had of them; a report that isn't a JSON object of objects goes as the payload wrote it.
+func (a *Agent) withAdapters(report []byte) []byte {
+	if a.ReadAdapters == nil {
+		return report
+	}
+	var r map[string]jsontext.Value
+	if json.Unmarshal(report, &r) != nil || r == nil {
+		return report
+	}
+	section, value := "now", any(nil)
+	adapters, err := a.ReadAdapters()
+	if value = adapters; err != nil {
+		a.Log.Warn("the network adapters not read", "err", err)
+		section, value = "errors", err.Error()
+	}
+	var m map[string]jsontext.Value
+	if raw, ok := r[section]; ok && json.Unmarshal(raw, &m) != nil {
+		return report
+	}
+	if m == nil {
+		m = map[string]jsontext.Value{}
+	}
+	if m["adapters"], err = json.Marshal(value, json.Deterministic(true)); err != nil {
+		return report
+	}
+	if r[section], err = json.Marshal(m, json.Deterministic(true)); err != nil {
+		return report
+	}
+	out, err := json.Marshal(r, json.Deterministic(true))
+	if err != nil {
+		return report
+	}
+	return out
 }
 
 // wireGuardOf is the keys of the computer's WireGuard tunnels a report has, by tunnel (one that isn't a tunnel's

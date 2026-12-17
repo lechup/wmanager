@@ -166,8 +166,11 @@ type Agent struct {
 	// ReadEvents reads the security events after the bookmarks, at most max (winagent; v1.2, requirement 29); nil
 	// reads none, and none are given
 	ReadEvents func(ctx context.Context, bookmarks map[string]int64, max int) (EventsRead, error)
-	eventsAt   time.Time  // when the logs were last read
-	refusedMu  sync.Mutex // RefusedFile's
+	// ReadAdapters reads the computer's connected physical network adapters by their MAC address (winagent; v1.4),
+	// put into the inventory's now.adapters as a report is given; nil reads none, and the report goes as written
+	ReadAdapters func() (map[string]agentproto.Adapter, error)
+	eventsAt     time.Time  // when the logs were last read
+	refusedMu    sync.Mutex // RefusedFile's
 	// mark is the newest mark taken (nil: none), signed at markAt; markStands: it checks against the chain held now;
 	// markDue: it is to be acted on (it changed, or the agent started with a lost), markGen counting the changes;
 	// markWait: at the start, until when a poll is waited for before a lost is acted on again (polled: one answered);
