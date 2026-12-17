@@ -28,6 +28,7 @@ import (
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
+	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -307,7 +308,11 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 		if err != nil {
 			return err
 		}
-		return noteWaits(ctx, tx, c, g.Now, now)
+		if err := noteWaits(ctx, tx, c, g.Now, now); err != nil {
+			return err
+		}
+		// The networks its adapters are in (v1.4)
+		return networks.Note(ctx, tx, c.Company, c.ID, g.Now, g.Errors, now)
 	})
 	return taken, err
 }

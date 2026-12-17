@@ -42,7 +42,7 @@ var (
 	ErrNameTaken = errors.New("records: the company has a site of that name")
 	// ErrComputerTaken is a computer that has a record already.
 	ErrComputerTaken = errors.New("records: the computer has a record already")
-	// ErrInUse is a site an employee or a record still names.
+	// ErrInUse is a site an employee, a record or a network still names.
 	ErrInUse = errors.New("records: the site is in use")
 )
 
@@ -352,7 +352,7 @@ func SaveSiteBy(ctx context.Context, s *store.Store, by Actor, companyID string,
 	return site.ID, unique(err)
 }
 
-// RemoveSite removes a site no employee and no record names, as one of the company's administrators asks.
+// RemoveSite removes a site no employee, no record and no network names, as one of the company's administrators asks.
 func RemoveSite(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
 	return RemoveSiteBy(ctx, s, Actor{Account: accountID}, companyID, id)
 }
@@ -368,7 +368,8 @@ func RemoveSiteBy(ctx context.Context, s *store.Store, by Actor, companyID, id s
 		}
 		var used bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE company_id = $2 AND site_id = $1)
-		                            OR EXISTS (SELECT 1 FROM records WHERE company_id = $2 AND site_id = $1)`,
+		                            OR EXISTS (SELECT 1 FROM records WHERE company_id = $2 AND site_id = $1)
+		                            OR EXISTS (SELECT 1 FROM networks WHERE company_id = $2 AND site_id = $1)`,
 			id, companyID).Scan(&used); err != nil {
 			return err
 		}
@@ -376,8 +377,11 @@ func RemoveSiteBy(ctx context.Context, s *store.Store, by Actor, companyID, id s
 			return ErrInUse
 		}
 		var name string
+		var pe *pgconn.PgError
 		if err := tx.QueryRow(ctx, `DELETE FROM sites WHERE company_id = $1 AND id = $2 RETURNING name`, companyID, id).Scan(&name); errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
+		} else if errors.As(err, &pe) && pe.Code == "23503" { // named meanwhile (a network given it, say)
+			return ErrInUse
 		} else if err != nil {
 			return err
 		}

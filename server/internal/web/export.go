@@ -24,6 +24,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	nets "github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/zipaes"
@@ -169,6 +170,24 @@ type (
 		Name  string `json:"name"`
 		Notes string `json:"notes"`
 	}
+	exportNetwork struct {
+		ID         string              `json:"id"`
+		Subnet     string              `json:"subnet"`
+		GatewayMAC string              `json:"gateway_mac"`
+		Name       string              `json:"name"`
+		Site       string              `json:"site,omitzero"`
+		FirstSeen  time.Time           `json:"first_seen"`
+		LastSeen   time.Time           `json:"last_seen"`
+		Computers  []exportNetworkSeen `json:"computers"`
+	}
+	exportNetworkSeen struct {
+		Computer  string    `json:"computer"`
+		Name      string    `json:"name"`
+		Kind      string    `json:"kind"`
+		SSID      string    `json:"ssid,omitzero"`
+		FirstSeen time.Time `json:"first_seen"`
+		LastSeen  time.Time `json:"last_seen"`
+	}
 	exportComputer struct {
 		Computer    string         `json:"computer"`
 		Name        string         `json:"name"`
@@ -222,6 +241,7 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	var employees []records.Employee
 	var sites []records.Site
 	var holders map[string][]records.Holder
+	var netList []nets.Network
 	if err == nil {
 		err = audit.ExportJSON(&auditFile, anchor, recs)
 	}
@@ -236,6 +256,9 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	}
 	if err == nil {
 		holders, err = records.AllHolders(ctx, s.Store, ses.AccountID, c.ID)
+	}
+	if err == nil {
+		netList, err = nets.All(ctx, s.Store, ses.AccountID, c.ID)
 	}
 	if err != nil {
 		s.internal(w, r, err)
@@ -268,6 +291,16 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		outSites = append(outSites, exportSite{ID: st.ID, Name: st.Name, Notes: st.Notes})
 		siteRows = append(siteRows, []string{st.Name, st.Notes})
 	}
+	outNetworks := []exportNetwork{}
+	for _, n := range netList {
+		o := exportNetwork{ID: n.ID, Subnet: n.Subnet, GatewayMAC: n.GatewayMAC, Name: n.Name, Site: n.SiteID, FirstSeen: n.FirstSeen,
+			LastSeen: n.LastSeen, Computers: []exportNetworkSeen{}}
+		for _, x := range n.Seen {
+			o.Computers = append(o.Computers, exportNetworkSeen{Computer: x.Computer, Name: x.Name, Kind: x.Kind, SSID: x.SSID,
+				FirstSeen: x.FirstSeen, LastSeen: x.LastSeen})
+		}
+		outNetworks = append(outNetworks, o)
+	}
 	small := []struct {
 		name string
 		body []byte
@@ -280,7 +313,7 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	for _, f := range []struct {
 		name string
 		v    any
-	}{{"records.json", outRecords}, {"employees.json", outEmployees}, {"sites.json", outSites}} {
+	}{{"records.json", outRecords}, {"employees.json", outEmployees}, {"sites.json", outSites}, {"networks.json", outNetworks}} {
 		body, err := json.Marshal(f.v, json.Deterministic(true))
 		if err != nil {
 			s.internal(w, r, err)

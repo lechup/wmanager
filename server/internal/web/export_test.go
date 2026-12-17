@@ -21,6 +21,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	nets "github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/zipaes"
@@ -71,10 +72,20 @@ func TestExportPanel(t *testing.T) {
 			  "bitlocker": {"C:": {"protection": "on", "protectors": {"`+key+`": "recovery password"}}}}`, pc3); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, old, new)
+		if _, err := tx.Exec(ctx, `INSERT INTO inventory_changes (computer_id, company_id, at, path, kind, old, new)
 		                        VALUES ($1, $2, now(), '{system,build}', 'changed', '22631', '26100'),
-		                               ($1, $2, now(), '{programs,7-Zip 24.08 (x64)}', 'added', NULL, '{"version": "24.08"}')`, pc, acme)
-		return err
+		                               ($1, $2, now(), '{programs,7-Zip 24.08 (x64)}', 'added', NULL, '{"version": "24.08"}')`, pc, acme); err != nil {
+			return err
+		}
+		// A network both companies' computers were seen in (each its own)
+		for _, n := range []struct{ company, pc string }{{acme, pc}, {globex, other}} {
+			if err := nets.Note(ctx, tx, n.company, n.pc, map[string]any{"adapters": map[string]any{"00:16:3e:77:01:01": map[string]any{
+				"kind": "wifi", "ipv4": []any{"192.168.10.20/24"}, "gateway": "192.168.10.1", "gateway_mac": "00:16:3e:77:00:01", "ssid": "Biuro"}}},
+				nil, e.clock.now()); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +159,7 @@ func TestExportPanel(t *testing.T) {
 		files[f.Name] = string(b)
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json inventory.json inventory.csv inventory-changes.jsonl" {
+	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl" {
 		t.Fatalf("the files: %v", names)
 	}
 	// The audit log as its own export has it, the export's entry in it
@@ -209,6 +220,11 @@ func TestExportPanel(t *testing.T) {
 	}
 	if !strings.Contains(files["employees.json"], `"account":"anowak"`) || !strings.Contains(files["sites.csv"], "first floor") {
 		t.Fatalf("employees, sites: %s %s", files["employees.json"], files["sites.csv"])
+	}
+	var networks []exportNetwork
+	if err := json.Unmarshal([]byte(files["networks.json"]), &networks); err != nil || len(networks) != 1 || networks[0].Subnet != "192.168.10.0/24" ||
+		len(networks[0].Computers) != 1 || networks[0].Computers[0].Computer != pc || networks[0].Computers[0].SSID != "Biuro" {
+		t.Fatalf("networks.json: %v %s", err, files["networks.json"])
 	}
 
 	// The keys: the archive and its password on the page, the key in it, shown

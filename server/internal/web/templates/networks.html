@@ -1,0 +1,23 @@
+{{define "title"}}{{t "networks.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}
+<p><a href="/c/{{$id}}">{{.Company.Name}}</a>{{if .IsAdmin}} · <a href="/c/{{$id}}/sites">{{t "sites.title"}}</a>{{end}}</p>
+<h1>{{t "networks.title"}}</h1>
+<p class="muted">{{t "networks.intro"}}</p>
+{{if .Networks}}
+<table>
+<thead><tr><th>{{t "networks.network"}}</th><th>{{t "networks.site"}}</th><th>{{t "networks.router"}}</th><th>{{t "networks.computers"}}</th><th>{{t "networks.wifi"}}</th><th>{{t "networks.lastseen"}}</th></tr></thead>
+<tbody>
+{{range .Networks}}<tr>
+<td><a href="/c/{{$id}}/network/{{.ID}}">{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}}</a>{{if .Name}} <code>{{.Subnet}}</code>{{end}}</td>
+<td>{{if .SiteName}}{{.SiteName}}{{else}}<span class="muted">—</span>{{end}}</td>
+<td><code>{{.GatewayMAC}}</code></td>
+<td>{{.Computers}}{{if .Wired}} <span class="muted">({{t "networks.wired" .Wired}})</span>{{end}}{{if .Home}} <span class="muted">· {{t "networks.home"}}</span>{{end}}</td>
+<td>{{join .SSIDs}}</td>
+<td>{{time .LastSeen}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else}}<p class="muted">{{t "networks.none"}}</p>{{end}}
+{{end}}
+{{end}}
