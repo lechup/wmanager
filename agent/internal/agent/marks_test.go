@@ -51,7 +51,7 @@ func TestMarksThroughThePoll(t *testing.T) {
 	poll := func(after *time.Time) *verify.Signed {
 		t.Helper()
 		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, "",
-			verify.Position{}, -1, -1, -1, after)
+			verify.Position{}, -1, -1, -1, after, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +99,7 @@ func TestMarksThroughThePoll(t *testing.T) {
 	woken := make(chan *verify.Signed, 1)
 	go func() {
 		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, "",
-			verify.Position{}, -1, -1, -1, &foundAt)
+			verify.Position{}, -1, -1, -1, &foundAt, nil)
 		if err != nil {
 			woken <- nil
 			return
@@ -251,7 +251,7 @@ func TestLostCutOff(t *testing.T) {
 	}
 	poll := func() *client.News {
 		t.Helper()
-		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, 0, 0, 0, nil)
+		n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, 0, 0, 0, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -337,7 +337,7 @@ func TestLostCutOff(t *testing.T) {
 		t.Errorf("wiped: its keys taken: %v", err)
 	}
 	// Not asked for: the poll leaves the keys held out (none would be said otherwise, and the agent would send them)
-	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, -1, -1, -1, nil)
+	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{}, "", verify.Position{}, -1, -1, -1, nil, nil)
 	if err != nil || n.BitLockerHeld != nil {
 		t.Errorf("wiped: the keys held: %v %v", n.BitLockerHeld, err)
 	}

@@ -19,3 +19,12 @@ func TestReadAdapters(t *testing.T) {
 		t.Logf("%s: %+v", mac, a)
 	}
 }
+
+// The computer's power reads (a CI runner, a virtual machine: on mains).
+func TestOnMains(t *testing.T) {
+	mains, err := OnMains()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("on mains: %v", mains)
+}

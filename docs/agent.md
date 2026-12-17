@@ -106,6 +106,8 @@ GET /api/agent/v1/poll?lists=<admin lists held>&admins=<the held state's admin l
     &jobs=<the seq of the job handed last>&stops=<the seq of the stop handed last>
     &actions=<the seq of the action's run handed last>
     &mark_after=<the signing time of the newest lost or found mark received that checked (RFC 3339), or 0>
+    &level=<the level of the state's format it takes>
+    &networks=<id>:cable|wifi,...&mains=1|0
 ```
 
 The server answers at once when it has something newer for the computer's company (admin lists after the number
@@ -121,8 +123,18 @@ couldn't apply its newest state yet). An agent of v1.2 says `mark_after`: the an
 found>` when the computer's newest mark by signing time was signed after that time and still checks against the
 company's admin lists (an ended one isn't given, nor an older one in its place), and the poll answers at once
 ([A lost computer](v1.2.md#30-a-lost-computer), [lost and found](statements.md#lost-and-found)); an agent that
-doesn't say it gets none. What it holds counts only **proven** (decided 2026-11-29): the server has that
-state (its hash), or the computer sent it. When the server doesn't have it (a backup restored after it was kept),
+doesn't say it gets none. An agent of v1.4 says `networks`
+([The common base](v1.4.md#the-common-base-the-companys-networks)): the networks of its verified state it is in now,
+each by its id, `cable` when any of its adapters in it is a cable's (else `wifi`), and with them `mains=1` (else `0`)
+when the computer runs on mains power (its AC line online, or a computer without a battery). It is in a network when a
+connected physical adapter has an IPv4 address in its subnet and its gateway's MAC address (from the ARP table, or an
+ARP answer) is the network's (`agentproto.InNetworks`); the agent reads that at most once a minute (sooner for another
+state), and says none when isolated (or when its isolation or adapters can't be read). Nothing about other networks is
+said. The server keeps the list and the power on the computer (`networks_now`, `on_mains`; written only when they
+change; an agent that doesn't say `networks`, one put back before v1.4, is in none; a list that doesn't read leaves
+them), and the network's page shows the computers polling now whose last poll said they were in it; the work of 16, 38
+and 17 is given to one of them. What it holds counts only **proven** (decided 2026-11-29): the server has that state
+(its hash), or the computer sent it. When the server doesn't have it (a backup restored after it was kept),
 the poll's answer says `"send_held": true`, and the agent sends it once:
 
 ```

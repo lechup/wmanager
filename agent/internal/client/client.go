@@ -228,8 +228,10 @@ func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
 // heldHash is the hash of the held state's statement ("" for none), which proves the report once the server has it.
 // markAfter is the signing time of the newest lost or found mark the computer holds (zero: none; nil: marks not asked
 // for, by an agent that doesn't act on them, which would otherwise get the same one at every poll).
+// now is the signed networks the computer is in now, and its power (v1.4; nil: not told, which the server takes as
+// in none).
 func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter, actionsAfter int64,
-	markAfter *time.Time) (*News, error) {
+	markAfter *time.Time, now *agentproto.Now) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
@@ -245,6 +247,14 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	}
 	if heldHash != "" {
 		path += "&held_hash=" + heldHash
+	}
+	if now != nil { // the signed networks it is in now (v1.4): ids and kinds only, nothing to escape
+		path += "&networks=" + agentproto.NetworksParam(now.Networks)
+		if len(now.Networks) > 0 && now.Mains {
+			path += "&mains=1"
+		} else if len(now.Networks) > 0 {
+			path += "&mains=0"
+		}
 	}
 	if err := c.call(ctx, http.MethodGet, path, nil, true, &out); err != nil {
 		return nil, err

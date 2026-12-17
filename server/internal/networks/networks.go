@@ -61,6 +61,11 @@ type Network struct {
 	SSIDs     []string
 	// Seen are the computers seen in it that the person may see (Of and All only), by name
 	Seen []Seen
+	// In are the computers whose last poll told they were in it that the person may see (Of only, for a network with a
+	// site: only a signed network's are told, and one without a site is no signed network's), the newest first;
+	// inHidden the last contacts of those the person may not see. InNow gives those polling now.
+	In       []In
+	inHidden []time.Time
 	// Elsewhere are the networks of the same subnet behind another router, without a site, first seen after this one
 	// was last seen, where computers of this one were seen too (two, or its only one): a router replaced (Of only, for
 	// an administrator)
@@ -76,6 +81,39 @@ type Seen struct {
 	SSID      string
 	FirstSeen time.Time
 	LastSeen  time.Time
+}
+
+// In is a computer whose last poll told it was in the network (v1.4, part 2e: a signed network's, by an agent of
+// v1.4), through a cable or Wi-Fi only, on mains power or a battery, with its last contact (the poll's, give or take
+// computers.ContactEvery).
+type In struct {
+	Computer    string
+	Name        string
+	Cable       bool
+	Mains       bool
+	LastContact time.Time
+}
+
+// InWithin is how recent a computer's last contact is for it to be in a network now: a computer polling has one at
+// most a minute old (computers.ContactEvery) when its poll, waiting up to 50 seconds, starts; one older stopped polling
+// (asleep, off, gone).
+const InWithin = 3 * time.Minute
+
+// InNow is the computers polling now whose last poll told they were in the network (a last contact within InWithin
+// of now) that the person may see, and how many more there are that the person may not.
+func (n Network) InNow(now time.Time) (in []In, hidden int) {
+	recent := func(t time.Time) bool { return !t.Before(now.Add(-InWithin)) }
+	for _, x := range n.In {
+		if recent(x.LastContact) {
+			in = append(in, x)
+		}
+	}
+	for _, t := range n.inHidden {
+		if recent(t) {
+			hidden++
+		}
+	}
+	return in, hidden
 }
 
 // Home says whether a network is listed last: without a site, seen by one computer only (most likely somebody's
@@ -325,6 +363,30 @@ func Of(ctx context.Context, s *store.Store, accountID, companyID, id string, ma
 			return err
 		}
 		n.Seen = slices.DeleteFunc(seen, func(x Seen) bool { return may != nil && !may(x.Computer) })
+		rows, err = tx.Query(ctx, `
+			SELECT c.id, coalesce(c.name, ''), coalesce((x->>'cable')::boolean, false), coalesce(c.on_mains, false), c.last_contact
+			FROM computers c CROSS JOIN LATERAL jsonb_array_elements(c.networks_now) x
+			WHERE c.company_id = $1 AND x->>'id' = $2 AND c.last_contact IS NOT NULL
+			ORDER BY c.last_contact DESC, lower(coalesce(c.name, '')), c.id`, companyID, n.ID)
+		if err != nil {
+			return err
+		}
+		in, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (In, error) {
+			var x In
+			return x, r.Scan(&x.Computer, &x.Name, &x.Cable, &x.Mains, &x.LastContact)
+		})
+		if err != nil {
+			return err
+		}
+		for _, x := range in {
+			switch {
+			case n.SiteID == "": // no signed network's: a claim of an agent's own
+			case may != nil && !may(x.Computer):
+				n.inHidden = append(n.inHidden, x.LastContact)
+			default:
+				n.In = append(n.In, x)
+			}
+		}
 		if n.SiteID == "" || may != nil { // the administrators', who give a network its site
 			return nil
 		}

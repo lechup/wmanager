@@ -608,6 +608,13 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 			a.Log.Error("agent api: a computer's report", "err", err)
 		}
 	}
+	// The signed networks it is in now (v1.4): none from an agent that doesn't tell them (one put back before v1.4 is in
+	// none again); a list that doesn't read leaves what was kept
+	if in, err := agentproto.ParseNetworks(q.Get("networks")); err != nil { // at each poll: not a warning
+		a.Log.Debug("agent api: a computer's networks", "computer", c.ID, "err", err)
+	} else if err := computers.SetNetworksNow(r.Context(), a.Store, c, agentproto.Now{Networks: in, Mains: q.Get("mains") == "1"}); err != nil {
+		a.Log.Error("agent api: a computer's networks", "err", err)
+	}
 	bitlocker := q.Has("bitlocker")
 	answer := func(n news) {
 		if bitlocker {

@@ -136,6 +136,41 @@ func TestNetworksPanel(t *testing.T) {
 	if code, _ := person.get(c + "/network/" + home); code != http.StatusNotFound {
 		t.Errorf("a network of no computer of theirs: %d", code)
 	}
+	// The computers whose last poll said they were in it (part 2e): both for the administrator, through a cable on
+	// mains and Wi-Fi on a battery; the person's own only
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET networks_now = jsonb_build_array(jsonb_build_object('id', $3::text, 'cable', id = $1)),
+		                        on_mains = (id = $1), last_contact = $4 WHERE id IN ($1, $2)`, pc, pc2, office, e.clock.now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(c + "/network/" + office)
+	if i := strings.Index(owner.last, "Computers in it now"); i < 0 || !strings.Contains(owner.last[i:], "OFFICE-01</a></td>\n<td>cable</td><td>mains</td>") ||
+		!strings.Contains(owner.last[i:], "LAPTOP-02</a></td>\n<td>Wi-Fi</td><td>battery</td>") {
+		t.Fatalf("in it now: %.6000s", owner.last)
+	}
+	person.get(c + "/network/" + office)
+	if i := strings.Index(person.last, "Computers in it now"); i < 0 || !strings.Contains(person.last[i:], "OFFICE-01") ||
+		strings.Contains(person.last, "LAPTOP-02") || !strings.Contains(person.last, "Computers in it now outside your rights: 1.") {
+		t.Fatalf("in it now, the person's: %.6000s", person.last)
+	}
+	// LAPTOP-02 stopped polling (asleep): not in it now; it claims home's network, which has no site: not shown
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET last_contact = $2, networks_now = networks_now || jsonb_build_array(jsonb_build_object('id', $3::text, 'cable', false))
+		                        WHERE id = $1`, pc2, e.clock.now().Add(-nets.InWithin-time.Second), home)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(c + "/network/" + office)
+	if i := strings.Index(owner.last, "Computers in it now"); i < 0 || !strings.Contains(owner.last[i:], "OFFICE-01") || strings.Contains(owner.last[i:], "LAPTOP-02") {
+		t.Fatalf("one asleep: %.6000s", owner.last)
+	}
+	owner.get(c + "/network/" + home)
+	if strings.Contains(owner.last, "Computers in it now") {
+		t.Error("in it now for a network without a site")
+	}
 	person.get(c + "/network/" + office)
 	if code, _ := person.post(c+"/network/"+office, url.Values{"name": {"Mine"}}); code != http.StatusForbidden {
 		t.Errorf("a person names a network: %d", code)

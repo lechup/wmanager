@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -234,6 +235,10 @@ type Computer struct {
 	ResetAt, ResetFailedAt *time.Time
 	// Closed: its company is closed (v1.3, requirement 26c); the server refuses its requests (Lookup's only)
 	Closed bool
+	// NetworksNow and OnMains are what its last poll told of the signed networks it is in and its power (v1.4; Lookup's
+	// only): the poll writes them only when they change
+	NetworksNow []agentproto.InNetwork
+	OnMains     *bool
 }
 
 // TakeMaintenance says whether every computer of the list takes a state with maintenance (verify.MaintenanceLevel): the
@@ -389,11 +394,13 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	var c Computer
 	var spki []byte
 	var last *time.Time
+	var networksNow string
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT m.id, m.company_id, m.public_key, m.name, m.enrolled_at, m.last_contact, coalesce(m.lost, ''),
-		                                m.takes_marks, m.reset_at, m.reset_failed_at, c.closed_at IS NOT NULL
+		                                m.takes_marks, m.reset_at, m.reset_failed_at, c.closed_at IS NOT NULL, m.networks_now::text, m.on_mains
 		                         FROM computers m JOIN companies c ON c.id = m.company_id WHERE m.id = $1`, id).
-			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt, &c.Closed)
+			Scan(&c.ID, &c.Company, &spki, &c.Name, &c.EnrolledAt, &last, &c.Lost, &c.TakesMarks, &c.ResetAt, &c.ResetFailedAt, &c.Closed,
+				&networksNow, &c.OnMains)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoComputer
 		}
@@ -408,7 +415,38 @@ func Lookup(ctx context.Context, s *store.Store, id string) (Computer, error) {
 	if last != nil {
 		c.LastContact = *last
 	}
+	if json.Unmarshal([]byte(networksNow), &c.NetworksNow) != nil { // not as written: written again at the next poll
+		c.NetworksNow = nil
+	}
 	return c, nil
+}
+
+// SetNetworksNow writes the signed networks the computer's poll told it is in now and its power (v1.4; in none: the
+// power not kept), when they differ from what Lookup read (c.NetworksNow, c.OnMains): most polls write nothing.
+func SetNetworksNow(ctx context.Context, s *store.Store, c Computer, now agentproto.Now) error {
+	list := now.Networks
+	if list == nil {
+		list = []agentproto.InNetwork{}
+	}
+	var mains *bool
+	if len(list) > 0 {
+		mains = &now.Mains
+	}
+	if c.NetworksNow != nil && slices.Equal(c.NetworksNow, list) && (mains == nil) == (c.OnMains == nil) &&
+		(mains == nil || *mains == *c.OnMains) {
+		return nil
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	id := c.ID
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE computers SET networks_now = $2::jsonb, on_mains = $3
+		                        WHERE id = $1 AND (networks_now, on_mains) IS DISTINCT FROM ($2::jsonb, $3::boolean)`,
+			id, string(raw), mains)
+		return err
+	})
 }
 
 // SetTakesMarks writes whether the computer's agent asks for its marks (only called when that changed).

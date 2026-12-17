@@ -169,6 +169,16 @@ type Agent struct {
 	// ReadAdapters reads the computer's connected physical network adapters by their MAC address (winagent; v1.4),
 	// put into the inventory's now.adapters as a report is given; nil reads none, and the report goes as written
 	ReadAdapters func() (map[string]agentproto.Adapter, error)
+	// OnMains says whether the computer runs on mains power (winagent; v1.4), told with the signed networks it is in;
+	// nil: on mains
+	OnMains func() (bool, error)
+	// Isolated says whether the computer is isolated (winagent; v1.4: an isolated computer does no network work, so it
+	// tells it is in no network); nil: never
+	Isolated func() (bool, error)
+	// networksNow is what the last poll told of the networks, read at networksAt from the state networksOf
+	networksNow *agentproto.Now
+	networksAt  time.Time
+	networksOf  *verify.State
 	// merged is the report written at mergedAt with its adapters, until the server has it
 	merged    []byte
 	mergedAt  time.Time
@@ -347,7 +357,8 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		heldHash = statementHash(*a.Held.State)
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
-		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter(), a.markAfter())
+		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter(), a.markAfter(),
+		a.inNetworks())
 	if err != nil {
 		return false, err
 	}
@@ -368,6 +379,55 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 	a.takeStops(ctx, n.Stops)
 	a.takeActions(ctx, n.Actions)
 	return took, err
+}
+
+// NetworksEvery is how often the agent reads which of the state's networks it is in, at most (its adapters, each
+// gateway's MAC address asked for by ARP when the table hasn't it): read again sooner only for another state.
+const NetworksEvery = time.Minute
+
+// inNetworks is the held state's networks the computer is in now, and its power, for the poll (v1.4): none for a
+// state without networks, an isolated computer (one whose isolation can't be read counts as one) or adapters that
+// can't be read.
+func (a *Agent) inNetworks() *agentproto.Now {
+	var st *verify.State
+	if v := a.view.Load(); v != nil {
+		st = v.state
+	}
+	if st == nil || len(st.Networks) == 0 || a.ReadAdapters == nil {
+		return &agentproto.Now{Networks: []agentproto.InNetwork{}}
+	}
+	if d := a.now().Sub(a.networksAt); a.networksNow != nil && a.networksOf == st && d >= 0 && d < NetworksEvery {
+		return a.networksNow
+	}
+	now := &agentproto.Now{Networks: []agentproto.InNetwork{}}
+	if isolated, err := a.isolated(); err != nil || isolated {
+		if err != nil {
+			a.Log.Warn("couldn't read whether the computer is isolated: in no network", "err", err)
+		}
+	} else if adapters, err := a.ReadAdapters(); err != nil {
+		a.Log.Warn("couldn't read the network adapters: in no network", "err", err)
+	} else {
+		now.Networks = agentproto.InNetworks(st.Networks, adapters)
+	}
+	if len(now.Networks) > 0 { // the power only with networks
+		now.Mains = true // no way to read it: on mains
+		if a.OnMains != nil {
+			mains, err := a.OnMains()
+			if err != nil {
+				a.Log.Warn("couldn't read the computer's power: on a battery", "err", err)
+			}
+			now.Mains = mains && err == nil
+		}
+	}
+	a.networksNow, a.networksAt, a.networksOf = now, a.now(), st
+	return now
+}
+
+func (a *Agent) isolated() (bool, error) {
+	if a.Isolated == nil {
+		return false, nil
+	}
+	return a.Isolated()
 }
 
 // take takes the news that checks, and keeps it: the chain and what is held change only once it is written.
