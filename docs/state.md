@@ -183,6 +183,11 @@ from `wmanager-sign add-file`. The editors:
   says which, and of a newer release. And **the secrets' names** (their values are typed in `wmanager-sign`).
 - **People** (4a-5): who, their units and the rights the computers check (single jobs), their keys (registered from their own `wmanager-sign`, added by
   an administrator after typing the fingerprint, as for administrators), the secrets their jobs may use.
+- **Networks** (v1.4, part 2d; from a network's page, [Server: networks](server.md#networks)): a network with a site
+  put into the next state, as the server names it then, with its work (discovery, monitoring, waking computers) and
+  the secrets SNMP may take there; or taken out (also from the state's page, for one the server no longer has).
+  Offered once every computer takes [level 5](#what-a-state-holds); its site can't be taken away while the next
+  state has it.
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
 difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse

@@ -328,6 +328,19 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   one, if it had one) were seen: for the administrator to give that one the site. An employee's home on the same
   subnet isn't told: one of the office's computers there isn't enough, and the office seen again ends it. Nothing is
   given a site but by an administrator.
+- **In the signed state** (part 2d): an administrator puts a site's network into the next state from its page, with
+  the work turned on there (discovery, monitoring, waking computers) and the secrets SNMP's credentials may come
+  from there ([Level 5](state.md#what-a-state-holds)), named as the server names it then; or takes it out. Offered
+  once every computer of the company takes networks (`verify.NetworksLevel`): until then the page says how many
+  don't, and the state's page warns of a draft with networks while some don't. The page says whether the newest
+  signed state has it and with what, and when the next state names it otherwise than the server does now (renamed,
+  another site: saved again to follow). Its site can't be taken away while the next state has it (a network without
+  a site is pruned, and the next state would keep a network the panel no longer shows); the state's page lists the
+  next state's networks, each with a button taking it out. A name the state doesn't take (a site named before v1.4
+  with an invisible character) is refused with a message to rename it. The list marks the networks signed and those
+  in the next state. A secret removed from the next state is no longer SNMP's in any network; the secrets' page lists
+  the networks using each. The computers' MAC addresses and the wake action go into the state with Wake-on-LAN (17),
+  which uses them.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).

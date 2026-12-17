@@ -222,6 +222,8 @@ func flashOf(err error) *Flash {
 		return &Flash{Key: "actions.bounds", Status: http.StatusBadRequest}
 	case errors.Is(err, statements.ErrNoAction):
 		return &Flash{Key: "editor.noitem", Status: http.StatusBadRequest}
+	case errors.Is(err, statements.ErrNoNetwork):
+		return &Flash{Key: "networks.notinstate", Status: http.StatusBadRequest}
 	case errors.Is(err, statements.ErrGroupTaken):
 		return &Flash{Key: "editor.grouptaken"}
 	case errors.Is(err, statements.ErrNotEnrolled):

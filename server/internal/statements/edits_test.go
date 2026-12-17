@@ -403,3 +403,32 @@ func TestWindows(t *testing.T) {
 		t.Fatalf("removed: %v %+v", err, d.Maintenance.Windows)
 	}
 }
+
+// The networks of the next state (v1.4, part 2d): put in by subnet then router, changed by id, taken out (none left:
+// none written out, a state v1.3's agents take); a secret removed is no longer SNMP's there.
+func TestNetworkEdits(t *testing.T) {
+	d := verify.StateDraft{Settings: verify.DefaultSettings(), Secrets: []string{"SnmpPrinters"}}.Filled()
+	office := verify.Network{ID: "3fba6824-e7fc-4543-a054-3f16f66d0167", Name: "Office", Site: "Kraków", Subnet: "192.168.10.0/24",
+		GatewayMAC: "00:16:3e:77:00:01", Discovery: true, SNMP: []string{"SnmpPrinters"}}
+	wifi := verify.Network{ID: "0c3cd4f1-6a43-4a43-9d0f-5f1b8b2f1a01", Site: "Kraków", Subnet: "10.0.0.0/24", GatewayMAC: "00:16:3e:77:00:02",
+		SNMP: []string{}}
+	if SetNetwork(&d, office) != nil || SetNetwork(&d, wifi) != nil || len(d.Networks) != 2 || d.Networks[0].ID != wifi.ID {
+		t.Fatalf("%+v", d.Networks)
+	}
+	if err := d.Check(); err != nil {
+		t.Fatal(err)
+	}
+	office.Monitoring = true
+	if SetNetwork(&d, office) != nil || len(d.Networks) != 2 || !d.Networks[1].Monitoring {
+		t.Fatalf("changed: %+v", d.Networks)
+	}
+	if err := RemoveSecret(&d, "snmpprinters"); err != nil || len(d.Networks[1].SNMP) != 0 || d.Check() != nil {
+		t.Fatalf("a secret removed: %v %+v", err, d.Networks)
+	}
+	if RemoveNetwork(&d, wifi.ID) != nil || RemoveNetwork(&d, office.ID) != nil || d.Networks != nil {
+		t.Fatalf("taken out: %+v", d.Networks)
+	}
+	if err := RemoveNetwork(&d, office.ID); !errors.Is(err, ErrNoNetwork) {
+		t.Fatalf("one not there: %v", err)
+	}
+}

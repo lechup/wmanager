@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/hex"
 	"maps"
 	"net/http"
@@ -36,6 +37,8 @@ type SecretRow struct {
 	Name    string
 	Scripts []string // the scripts that declare it
 	Source  string   // the package source whose password it is, if one
+	// Networks are the networks SNMP may take it in (v1.4), by name or subnet; removing it takes it from them
+	Networks []string
 }
 
 func (s *Server) secretsPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -62,6 +65,11 @@ func (s *Server) showSecrets(w http.ResponseWriter, r *http.Request, ses auth.Se
 		for _, src := range n.Draft.Settings.ChocolateySources {
 			if src.PasswordSecret == name {
 				row.Source = src.Name
+			}
+		}
+		for _, nw := range n.Draft.Networks {
+			if slices.Contains(nw.SNMP, name) {
+				row.Networks = append(row.Networks, cmp.Or(nw.Name, nw.Subnet))
 			}
 		}
 		for k, scripts := range declared {

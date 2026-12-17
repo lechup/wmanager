@@ -4,9 +4,10 @@
 <p><a href="/c/{{$id}}">{{.Company.Name}}</a>{{if .IsAdmin}} · <a href="/c/{{$id}}/sites">{{t "sites.title"}}</a>{{end}}</p>
 <h1>{{t "networks.title"}}</h1>
 <p class="muted">{{t "networks.intro"}}</p>
+{{if .Unreadable}}<p class="error" role="alert">{{t "networks.unreadable"}} <a href="/c/{{$id}}/state">{{t "state.title"}}</a></p>{{end}}
 {{if .Networks}}
 <table>
-<thead><tr><th>{{t "networks.network"}}</th><th>{{t "networks.site"}}</th><th>{{t "networks.router"}}</th><th>{{t "networks.computers"}}</th><th>{{t "networks.wifi"}}</th><th>{{t "networks.lastseen"}}</th></tr></thead>
+<thead><tr><th>{{t "networks.network"}}</th><th>{{t "networks.site"}}</th><th>{{t "networks.router"}}</th><th>{{t "networks.computers"}}</th><th>{{t "networks.wifi"}}</th><th>{{t "networks.lastseen"}}</th>{{if .IsAdmin}}<th>{{t "networks.statecol"}}</th>{{end}}</tr></thead>
 <tbody>
 {{range .Networks}}<tr>
 <td><a href="/c/{{$id}}/network/{{.ID}}">{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}}</a>{{if .Name}} <code>{{.Subnet}}</code>{{end}}</td>
@@ -15,6 +16,7 @@
 <td>{{.Computers}}{{if .Wired}} <span class="muted">({{t "networks.wired" .Wired}})</span>{{end}}{{if .Home}} <span class="muted">· {{t "networks.home"}}</span>{{end}}</td>
 <td>{{join .SSIDs}}</td>
 <td>{{time .LastSeen}}</td>
+{{if $.Data.IsAdmin}}<td>{{if index $.Data.Signed .ID}}{{t "networks.signedmark"}}{{end}}{{if and (index $.Data.Next .ID) (not (index $.Data.Signed .ID))}}{{t "networks.nextmark"}}{{else if and (index $.Data.Signed .ID) (not (index $.Data.Next .ID))}} · {{t "networks.outmark"}}{{end}}</td>{{end}}
 </tr>{{end}}
 </tbody>
 </table>
