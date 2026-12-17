@@ -805,6 +805,47 @@ download it (the audit log names each download, `action.file_downloaded`); the s
 of diagnostics from when it began (14 days by default, [Retention](server.md#retention)), and removes a file never
 completed after a day. A run as the person signed in is given no place for one.
 
+## A network's discovery
+
+v1.4, requirement 16 ([16 Network discovery](v1.4.md#16-network-discovery)): the agent's own code
+(`agent/internal/discover`, Windows' calls in `winagent`), given the work in a poll (part 16b). In the network the
+computer is in, at its adapter's address, out of that adapter only:
+
+1. **The sweep**: every address of a subnet of /24 or smaller pinged (an ICMP echo through `IcmpSendEcho`, no raw
+   socket), at most 50 addresses a second; a larger subnet isn't swept. Windows computers don't answer a ping by
+   default, but they answer the ARP it takes.
+2. **The ARP table** (`GetIpNetTable`, the adapter's rows only): each address of the subnet with its MAC address is a
+   device, by its MAC address (the computer's own address and the subnet's network and broadcast addresses left
+   out). A random MAC address (locally administered: its second hex digit 2, 6, A or E, as phones give on a Wi-Fi) is
+   only counted: nothing more is asked of it.
+3. **Of each device**, at its first address, one device at each tick of the same pace (at most 50 devices a second,
+   all their queries at once):
+   - its NetBIOS name: a node status query to UDP 137, its unique workstation and server names, from that address's
+     answer only;
+   - its mDNS name: a PTR query of its reverse name sent to 224.0.0.251:5353 from the agent's own port (a "legacy
+     unicast" query: the answer comes back to that port, which Windows' firewall lets in), read for 2.5 seconds after
+     the last query; a name is taken only from the device's own answer (no host names another);
+   - the fixed ports (`agentproto.DiscoveryPorts`: 9100 and 631 a printer's, 445 a computer's or a NAS's, 80 and 443
+     a device's web page, 22, 3389), a TCP connect each with nothing sent, 0.7 seconds, closed with a reset.
+4. **SSDP**: before them, one M-SEARCH (`MX: 2`, a TTL of 1: no router carries it to another network) to
+   239.255.255.250:1900, answers read until 2.5 seconds after the last device's queries (Windows' firewall lets
+   answers to a multicast in for 3). A device that answers from its own address with an `http` `LOCATION` at that
+   address, on port 80 or 1024 and above but 9100 to 9102 (a GET to a raw printing port would be printed), then has
+   its UPnP description fetched from that address only, at the same pace, at most 8 at once (no redirect, no proxy,
+   no compression, 2 seconds, at most 64 KB): its friendly name, maker and model.
+
+Without the adapter (Windows not telling it) the multicast queries aren't sent. A subnet above /24 isn't swept, so
+only the devices the ARP table already has are found.
+
+Never SNMP: a new device is a stranger's until an administrator knows it. Everything a device answers is read as
+untrusted: a NetBIOS answer's bounds checked, DNS read with `golang.org/x/net/dns/dnsmessage`, the description's XML
+(UTF-8 or ISO-8859-1) with its control characters made spaces; names, makers and models kept as
+`agentproto.FoundText` keeps them (valid UTF-8, no control or formatting character, at most 255 bytes), at most 3
+names of each kind. The result (`agentproto.Discovery`: each device's MAC address, addresses, names, open ports, maker
+and model; the count of random addresses; whether the subnet was swept) is for `Discovery.Valid` to check, in the
+agent and on the server (part 16b): at most 4096 devices, each once, its addresses in the subnet, its ports among the
+fixed ones.
+
 ## Updates
 
 Stage 6c (docs/architecture.md "Updates"): a version reaches a computer only when a state an administrator signed
