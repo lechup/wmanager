@@ -3,11 +3,16 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	nets "github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/verify"
 )
 
 // The company's networks in the panel (v1.4, docs/v1.4.md "The common base: the company's networks"): those its
@@ -20,6 +25,10 @@ type NetworksPage struct {
 	Company  accounts.Company
 	Networks []nets.Network
 	IsAdmin  bool
+	// Signed and Next are, for an administrator, the networks of the newest signed state and of the next one, by id;
+	// Unreadable, that the server can't read the states now
+	Signed, Next map[string]bool
+	Unreadable   bool
 }
 
 // NetworkPage is one network.
@@ -29,9 +38,16 @@ type NetworkPage struct {
 	Sites   []records.Site // for an administrator's form
 	IsAdmin bool
 	Saved   bool
-	Error   string
+	Flash   *Flash
 	// Name and Site are the form's: the network's, or what an administrator gave that was refused
 	Name, Site string
+	// For an administrator (v1.4, part 2d): the network in the newest signed state and in the next one (nil: not
+	// there), the work the form offers (the next state's, or what was just refused), the next state (its secrets, its
+	// computers that don't take networks yet), whether its draft names it as the server does now, and whether the server
+	// can't read the states now
+	Signed, Drafted, Form *verify.Network
+	Next                  statements.Next
+	Stale, Unreadable     bool
 }
 
 func (s *Server) memberCompany(w http.ResponseWriter, r *http.Request, ses auth.Session) (accounts.Company, bool) {
@@ -62,14 +78,62 @@ func (s *Server) networksPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.networkRefusal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "networks", &ses, Page{Data: NetworksPage{Company: c, Networks: list, IsAdmin: c.Role == "admin"}})
+	p := NetworksPage{Company: c, Networks: list, IsAdmin: c.Role == "admin"}
+	if p.IsAdmin {
+		signed, next, unreadable, err := s.stateNetworks(r, ses, c)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		p.Signed, p.Next, p.Unreadable = map[string]bool{}, map[string]bool{}, unreadable
+		for _, n := range signed {
+			p.Signed[n.ID] = true
+		}
+		for _, n := range next.Draft.Networks {
+			p.Next[n.ID] = true
+		}
+	}
+	s.render(w, r, http.StatusOK, "networks", &ses, Page{Data: p})
+}
+
+// stateNetworks is the networks of the company's newest signed state (none: no state yet), and its next state, for
+// one of its administrators; unreadable: the server can't read them now (a newer format), the state's page says why.
+func (s *Server) stateNetworks(r *http.Request, ses auth.Session, c accounts.Company) (_ []verify.Network, _ statements.Next,
+	unreadable bool, _ error) {
+	n, err := statements.NextState(r.Context(), s.Store, ses.AccountID, c.ID, s.draftDefaults())
+	if errors.Is(err, statements.ErrUnreadable) {
+		return nil, statements.Next{}, true, nil
+	}
+	if err != nil {
+		return nil, n, false, err
+	}
+	signed, err := statements.NewestState(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil || signed == nil {
+		return nil, n, false, err
+	}
+	st, err := verify.ParseState(signed.Statement)
+	if err != nil {
+		return nil, statements.Next{}, true, nil
+	}
+	return st.Networks, n, false, nil
+}
+
+// networkWork is a network as the server names it now, with the work an administrator's form turns on.
+func networkWork(n nets.Network, form url.Values) verify.Network {
+	in := verify.Network{ID: n.ID, Name: n.Name, Site: n.SiteName, Subnet: n.Subnet, GatewayMAC: n.GatewayMAC,
+		Discovery: form.Get("discovery") == "1", Monitoring: form.Get("monitoring") == "1", Wake: form.Get("wake") == "1",
+		SNMP: slices.Compact(slices.Sorted(slices.Values(form["snmp"])))}
+	if in.SNMP == nil {
+		in.SNMP = []string{}
+	}
+	return in
 }
 
 func (s *Server) networkPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
-	s.showNetwork(w, r, ses, "", http.StatusOK)
+	s.showNetwork(w, r, ses, nil)
 }
 
-func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Session, fault string, status int) {
+func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Session, f *Flash) {
 	c, ok := s.memberCompany(w, r, ses)
 	if !ok {
 		return
@@ -84,9 +148,9 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.networkRefusal(w, r, err)
 		return
 	}
-	p := NetworkPage{Company: c, Network: n, IsAdmin: c.Role == "admin", Error: fault,
-		Saved: r.URL.Query().Get("saved") == "1" && fault == "", Name: n.Name, Site: n.SiteID}
-	if fault != "" {
+	p := NetworkPage{Company: c, Network: n, IsAdmin: c.Role == "admin", Flash: f,
+		Saved: r.URL.Query().Get("saved") == "1" && f == nil, Name: n.Name, Site: n.SiteID}
+	if f != nil && r.PostForm.Has("name") {
 		p.Name, p.Site = r.PostForm.Get("name"), r.PostForm.Get("site")
 	}
 	if p.IsAdmin {
@@ -94,8 +158,27 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 			s.internal(w, r, err)
 			return
 		}
+		signed, next, unreadable, err := s.stateNetworks(r, ses, c)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		p.Next, p.Unreadable = next, unreadable
+		if i := slices.IndexFunc(signed, func(x verify.Network) bool { return x.ID == n.ID }); i >= 0 {
+			p.Signed = &signed[i]
+		}
+		if i := slices.IndexFunc(next.Draft.Networks, func(x verify.Network) bool { return x.ID == n.ID }); i >= 0 {
+			p.Drafted = &next.Draft.Networks[i]
+			p.Stale = p.Drafted.Name != n.Name || p.Drafted.Site != n.SiteName || p.Drafted.Subnet != n.Subnet ||
+				p.Drafted.GatewayMAC != n.GatewayMAC
+		}
+		p.Form = p.Drafted
+		if f != nil && r.PostForm.Has("seen") && r.PostForm.Get("remove") != "1" { // the work refused, as it was chosen
+			in := networkWork(n, r.PostForm)
+			p.Form = &in
+		}
 	}
-	s.render(w, r, status, "network", &ses, Page{Data: p})
+	s.render(w, r, f.status(), "network", &ses, Page{Data: p})
 }
 
 func (s *Server) saveNetwork(w http.ResponseWriter, r *http.Request, ses auth.Session) {
@@ -107,18 +190,79 @@ func (s *Server) saveNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
 		return
 	}
-	id := r.PathValue("network")
+	id := strings.ToLower(r.PathValue("network"))
+	if strings.TrimSpace(r.PostForm.Get("site")) == "" { // the next state's network keeps a site: the poll finds it by it
+		next, err := statements.NextState(r.Context(), s.Store, ses.AccountID, c.ID, s.draftDefaults())
+		if err != nil && !errors.Is(err, statements.ErrUnreadable) {
+			s.internal(w, r, err)
+			return
+		}
+		if slices.ContainsFunc(next.Draft.Networks, func(x verify.Network) bool { return x.ID == id }) {
+			s.showNetwork(w, r, ses, &Flash{Key: "networks.siteinstate", Status: http.StatusConflict})
+			return
+		}
+	}
 	err := nets.Set(r.Context(), s.Store, ses.AccountID, c.ID, id, r.PostForm.Get("name"), r.PostForm.Get("site"), s.Auth.Now())
 	switch {
 	case errors.Is(err, nets.ErrBadName):
-		s.showNetwork(w, r, ses, "networks.badname", http.StatusBadRequest)
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.badname", Status: http.StatusBadRequest})
 	case errors.Is(err, nets.ErrNoSite):
-		s.showNetwork(w, r, ses, "networks.badsite", http.StatusBadRequest)
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.badsite", Status: http.StatusBadRequest})
 	case err != nil:
 		s.networkRefusal(w, r, err)
 	default:
 		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+"?saved=1", http.StatusSeeOther)
 	}
+}
+
+// stateNetwork puts the network into the next state, with the work turned on there and SNMP's secrets (v1.4, part
+// 2d), as the server names it now (its name, site, subnet and router), or takes it out (remove=1; from=state: from the
+// state's page, the network gone from the server or not). Only a network with a site and names the state takes, and
+// once every computer of the company takes networks (verify.NetworksLevel): an older agent refuses the state.
+func (s *Server) stateNetwork(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	id := strings.ToLower(r.PathValue("network"))
+	show := func(f *Flash) { s.showNetwork(w, r, ses, f) }
+	if r.PostForm.Get("remove") == "1" {
+		back := "/network/" + id + "?saved=1"
+		if r.PostForm.Get("from") == "state" {
+			back, show = "/state", func(f *Flash) { s.showState(w, r, ses, StatePage{Error: f.Key}) }
+		}
+		s.editNext(w, r, ses, back, show, func(d *verify.StateDraft) error { return statements.RemoveNetwork(d, id) })
+		return
+	}
+	n, err := nets.Of(r.Context(), s.Store, ses.AccountID, c.ID, id, nil)
+	if err != nil {
+		s.networkRefusal(w, r, err)
+		return
+	}
+	if n.SiteID == "" {
+		show(&Flash{Key: "networks.signsite", Status: http.StatusConflict})
+		return
+	}
+	if !nets.ValidName(n.Name) || verify.CheckName("site", n.SiteName) != nil { // named before v1.4
+		show(&Flash{Key: "networks.renamefirst", Status: http.StatusBadRequest})
+		return
+	}
+	in := networkWork(n, r.PostForm)
+	next, ok := s.nextOf(w, r, ses, c)
+	if !ok {
+		return
+	}
+	if next.OldNetworks > 0 {
+		show(&Flash{Key: "networks.old", Args: []any{next.OldNetworks, next.Computers}, Status: http.StatusConflict})
+		return
+	}
+	s.editNext(w, r, ses, "/network/"+n.ID+"?saved=1", show, func(d *verify.StateDraft) error {
+		return statements.SetNetwork(d, in)
+	})
 }
 
 func (s *Server) networkRefusal(w http.ResponseWriter, r *http.Request, err error) {

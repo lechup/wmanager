@@ -140,6 +140,92 @@ func TestNetworksPanel(t *testing.T) {
 	if code, _ := person.post(c+"/network/"+office, url.Values{"name": {"Mine"}}); code != http.StatusForbidden {
 		t.Errorf("a person names a network: %d", code)
 	}
+
+	// The next state (part 2d): offered once every computer takes networks; the office's network put in with its work
+	// and an SNMP secret, listed as in the next state; its site's name changed since, said; taken out; a network without
+	// a site never; a person never
+	owner.get(c + "/network/" + office)
+	if !strings.Contains(owner.last, "2 of 2 computers have an agent that") || strings.Contains(owner.last, `name="discovery"`) {
+		t.Fatalf("offered to old agents: %.4000s", owner.last)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE computers SET state_level = $1 WHERE company_id = $2`, verify.NetworksLevel, acme)
+	seen := func() string { return seenRe.FindStringSubmatch(owner.last)[1] }
+	owner.get(c + "/state/secrets")
+	owner.post(c+"/state/secrets/add", url.Values{"seen": {seen()}, "name": {"SnmpPrinters"}})
+	owner.get(c + "/network/" + office)
+	if !strings.Contains(owner.last, `name="discovery"`) || !strings.Contains(owner.last, "Not in the newest signed state.") ||
+		!strings.Contains(owner.last, `value="SnmpPrinters"`) {
+		t.Fatalf("the network's state section: %.5000s", owner.last)
+	}
+	if code, _ := owner.post(c+"/network/"+office+"/state", url.Values{"seen": {seen()}, "discovery": {"1"}, "wake": {"1"}, "snmp": {"SnmpPrinters"}}); code != http.StatusOK ||
+		!strings.Contains(owner.last, "In the next state: Kraków, office · Kraków office · Discovery · Waking computers · SNMP secrets: <code>SnmpPrinters</code>") ||
+		!strings.Contains(owner.last, "Saved.") {
+		t.Fatalf("put into the next state: %d %.5000s", code, owner.last)
+	}
+	n, err := statements.NextState(ctx, e.panel.Store, me, acme, e.panel.draftDefaults())
+	if err != nil || len(n.Draft.Networks) != 1 {
+		t.Fatalf("the draft: %v %+v", err, n.Draft.Networks)
+	}
+	if got := n.Draft.Networks[0]; got.ID != office || got.Name != "Kraków, office" || got.Site != "Kraków office" || got.Subnet != "192.168.10.0/24" ||
+		got.GatewayMAC != "00:16:3e:77:00:01" || !got.Discovery || got.Monitoring || !got.Wake || strings.Join(got.SNMP, ",") != "SnmpPrinters" {
+		t.Fatalf("the draft: %v %+v", err, n.Draft.Networks)
+	}
+	owner.get(c + "/networks")
+	if !strings.Contains(owner.last, "in the next state") {
+		t.Fatalf("the list: %.4000s", owner.last)
+	}
+	owner.get(c + "/state")
+	if !strings.Contains(owner.last, "<code>192.168.10.0/24</code> · <code>00:16:3e:77:00:01</code> · Discovery · Waking computers") {
+		t.Fatalf("the state's page: %.6000s", owner.last)
+	}
+	owner.get(c + "/state/secrets")
+	if !strings.Contains(owner.last, "SNMP in the network Kraków, office") {
+		t.Fatalf("the secrets' page: %.5000s", owner.last)
+	}
+	owner.get(c + "/network/" + office)
+	if code, _ := owner.post(c+"/network/"+office, url.Values{"name": {"Kraków, office"}, "site": {""}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "take it out of the next state before taking its site away") {
+		t.Fatalf("its site taken while in the next state: %d", code)
+	}
+	owner.post(c+"/network/"+office, url.Values{"name": {"Kraków, main office"}, "site": {site}})
+	if !strings.Contains(owner.last, "The next state names it as it was then") {
+		t.Fatalf("renamed since: %.5000s", owner.last)
+	}
+	stale := seen()
+	owner.post(c+"/state/secrets/add", url.Values{"seen": {stale}, "name": {"Other"}})
+	owner.get(c + "/network/" + office)
+	if code, _ := owner.post(c+"/network/"+office+"/state", url.Values{"seen": {stale}, "monitoring": {"1"}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, `name="monitoring" value="1" checked`) || strings.Contains(owner.last, `name="discovery" value="1" checked`) {
+		t.Fatalf("refused, the choices kept: %d %.6000s", code, owner.last)
+	}
+	owner.get(c + "/state")
+	if code, _ := owner.post(c+"/network/"+office+"/state", url.Values{"seen": {seen()}, "remove": {"1"}, "from": {"state"}}); code != http.StatusOK ||
+		strings.Contains(owner.last, "<code>192.168.10.0/24</code>") || !strings.Contains(owner.last, "<h1>The next state") {
+		t.Fatalf("taken out from the state's page: %d %.3000s", code, owner.last)
+	}
+	owner.get(c + "/network/" + office)
+	if code, _ := owner.post(c+"/network/"+office+"/state", url.Values{"seen": {seen()}, "remove": {"1"}}); code != http.StatusBadRequest ||
+		!strings.Contains(owner.last, "The next state doesn&#39;t have this network.") {
+		t.Fatalf("taken out twice: %d", code)
+	}
+	owner.get(c + "/network/" + home)
+	if code, _ := owner.post(c+"/network/"+home+"/state", url.Values{"discovery": {"1"}}); code != http.StatusConflict ||
+		!strings.Contains(owner.last, "Give the network a site first") {
+		t.Fatalf("a home network into the state: %d", code)
+	}
+	person.get(c + "/network/" + office)
+	if strings.Contains(person.last, "In the signed state") {
+		t.Error("a person sees the state's section")
+	}
+	if code, _ := person.post(c+"/network/"+office+"/state", url.Values{"discovery": {"1"}}); code != http.StatusForbidden {
+		t.Errorf("a person puts a network into the state: %d", code)
+	}
 }
 
 func errorsJoin(errs ...error) error {

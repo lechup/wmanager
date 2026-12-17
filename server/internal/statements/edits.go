@@ -1,6 +1,7 @@
 package statements
 
 import (
+	"cmp"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -660,6 +661,48 @@ func RemoveSecret(d *verify.StateDraft, name string) error {
 	d.Secrets = slices.Delete(slices.Clone(d.Secrets), i, i+1)
 	for j := range d.People { // their jobs no longer get it (wmanager-sign shows them)
 		d.People[j].Secrets = slices.DeleteFunc(slices.Clone(d.People[j].Secrets), func(s string) bool { return s == name })
+	}
+	d.Networks = slices.Clone(d.Networks)
+	for j := range d.Networks { // nor SNMP there (v1.4)
+		d.Networks[j].SNMP = slices.DeleteFunc(slices.Clone(d.Networks[j].SNMP), func(s string) bool { return s == name })
+	}
+	if len(d.Networks) == 0 {
+		d.Networks = nil
+	}
+	return nil
+}
+
+// --- networks (v1.4, part 2d): the company's networks an administrator gave a site, with the work done in each
+
+// ErrNoNetwork is a network the draft doesn't have.
+var ErrNoNetwork = errors.New("statements: no such network in the state")
+
+// SetNetwork puts a network in the draft, or changes the one of its id (its name and site as the server has them
+// now, the work and SNMP's secrets as the administrator chose); the networks by subnet, then router. The rest is
+// checked with the draft (verify: its secrets the draft's, no subnet overlapping another behind its router).
+func SetNetwork(d *verify.StateDraft, n verify.Network) error {
+	nets := slices.Clone(d.Networks)
+	if i := slices.IndexFunc(nets, func(x verify.Network) bool { return x.ID == n.ID }); i >= 0 {
+		nets[i] = n
+	} else {
+		nets = append(nets, n)
+	}
+	slices.SortFunc(nets, func(a, b verify.Network) int {
+		return cmp.Or(strings.Compare(a.Subnet, b.Subnet), strings.Compare(a.GatewayMAC, b.GatewayMAC), strings.Compare(a.ID, b.ID))
+	})
+	d.Networks = nets
+	return nil
+}
+
+// RemoveNetwork takes a network out of the draft: no network work there once a state without it is signed.
+func RemoveNetwork(d *verify.StateDraft, id string) error {
+	i := slices.IndexFunc(d.Networks, func(x verify.Network) bool { return x.ID == id })
+	if i < 0 {
+		return ErrNoNetwork
+	}
+	d.Networks = slices.Delete(slices.Clone(d.Networks), i, i+1)
+	if len(d.Networks) == 0 {
+		d.Networks = nil
 	}
 	return nil
 }

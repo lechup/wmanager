@@ -55,8 +55,9 @@ type Next struct {
 	UpdatedAt time.Time       // when
 	// Computers is how many computers the company has; Old how many of them have an agent that refuses a state with
 	// maintenance (v1.0's: verify.MaintenanceLevel); OldAudit how many refuse one with the audit log's period (v1.2's
-	// and before: verify.AuditKeepLevel)
-	Computers, Old, OldAudit int
+	// and before: verify.AuditKeepLevel); OldNetworks how many refuse one with networks (v1.3's and before:
+	// verify.NetworksLevel)
+	Computers, Old, OldAudit, OldNetworks int
 }
 
 // Behind says whether a newer state than the one it was made from is kept since: what that one changed isn't in it.
@@ -125,9 +126,10 @@ func nextStateOf(ctx context.Context, tx pgx.Tx, companyID string, def Defaults,
 	// window on (decided 2026-12-02), for an administrator to change before signing; none before: a computer of
 	// v1.0 would refuse the state
 	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE state_level < $2),
-	                                   count(*) FILTER (WHERE state_level < $3)
+	                                   count(*) FILTER (WHERE state_level < $3), count(*) FILTER (WHERE state_level < $4)
 	                            FROM computers WHERE company_id = $1`,
-		companyID, verify.MaintenanceLevel, verify.AuditKeepLevel).Scan(&n.Computers, &n.Old, &n.OldAudit); err != nil {
+		companyID, verify.MaintenanceLevel, verify.AuditKeepLevel, verify.NetworksLevel).Scan(&n.Computers, &n.Old, &n.OldAudit,
+		&n.OldNetworks); err != nil {
 		return n, err
 	}
 	if n.Draft.Maintenance == nil {

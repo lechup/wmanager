@@ -3,7 +3,7 @@
 {{with .Data}}{{$id := .Company.ID}}{{with .Network}}
 <p><a href="/c/{{$id}}">{{$.Data.Company.Name}}</a> · <a href="/c/{{$id}}/networks">{{t "networks.title"}}</a></p>
 <h1>{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}}</h1>
-{{if $.Data.Error}}<p class="error" role="alert">{{t $.Data.Error}}</p>{{end}}
+{{template "flash" $.Data.Flash}}
 {{if $.Data.Saved}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
 <table>
 <tr><th>{{t "networks.subnet"}}</th><td><code>{{.Subnet}}</code></td></tr>
@@ -20,7 +20,24 @@
 <form method="post" action="/c/{{$id}}/network/{{.ID}}" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>{{t "networks.name"}} <input name="name" value="{{$.Data.Name}}" maxlength="100"></label>
 <label>{{t "networks.site"}} <select name="site"><option value="">{{t "networks.nosite"}}</option>{{range $.Data.Sites}}<option value="{{.ID}}"{{if eq .ID $site}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-<button>{{t "records.save"}}</button></form>{{end}}
+<button>{{t "records.save"}}</button></form>
+<h2>{{t "networks.instate"}}</h2>
+<p class="muted">{{t "networks.instatehelp"}}</p>
+{{if $.Data.Unreadable}}<p class="error" role="alert">{{t "networks.unreadable"}} <a href="/c/{{$id}}/state">{{t "state.title"}}</a></p>{{else}}
+<p>{{with $.Data.Signed}}{{t "networks.signed"}} {{template "networknamed" .}}{{else}}{{t "networks.notsigned"}}{{end}}</p>
+{{with $.Data.Drafted}}<p>{{t "networks.drafted"}} {{template "networknamed" .}}</p>{{end}}
+{{if and $.Data.Stale .SiteID}}<p class="notice" role="status">{{t "networks.stale"}}</p>{{end}}
+{{if $.Data.Next.OldNetworks}}{{if not $.Data.Flash}}<p class="muted">{{t "networks.old" $.Data.Next.OldNetworks $.Data.Next.Computers}}</p>{{end}}
+{{else if .SiteID}}{{$d := $.Data.Form}}<form method="post" action="/c/{{$id}}/network/{{.ID}}/state" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$.Data.Next.Seen}}">
+<label class="check"><input type="checkbox" name="discovery" value="1"{{if and $d $d.Discovery}} checked{{end}}> {{t "networks.discovery"}}</label>
+<label class="check"><input type="checkbox" name="monitoring" value="1"{{if and $d $d.Monitoring}} checked{{end}}> {{t "networks.monitoring"}}</label>
+<label class="check"><input type="checkbox" name="wake" value="1"{{if and $d $d.Wake}} checked{{end}}> {{t "networks.wake"}}</label>
+<fieldset><legend>{{t "networks.snmp"}}</legend><p class="muted">{{t "networks.snmphelp"}}</p>
+{{range $.Data.Next.Draft.Secrets}}<label class="check"><input type="checkbox" name="snmp" value="{{.}}"{{if and $d (has $d.SNMP .)}} checked{{end}}> <code>{{.}}</code></label>
+{{else}}<p class="muted">{{t "networks.nosecrets"}}</p>{{end}}</fieldset>
+<button>{{t "networks.tostate"}}</button></form>
+{{else if not $.Data.Flash}}<p class="muted">{{t "networks.signsite"}}</p>{{end}}
+{{if $.Data.Drafted}}<form method="post" action="/c/{{$id}}/network/{{.ID}}/state" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$.Data.Next.Seen}}"><input type="hidden" name="remove" value="1"><button>{{t "networks.outofstate"}}</button></form>{{end}}{{end}}{{end}}
 <h2>{{t "networks.seen"}}</h2>
 {{if .Seen}}<table>
 <thead><tr><th>{{t "networks.computer"}}</th><th>{{t "networks.link"}}</th><th>{{t "networks.wifi"}}</th><th>{{t "networks.firstseen"}}</th><th>{{t "networks.lastseen"}}</th></tr></thead>
@@ -31,3 +48,6 @@
 {{if $.Data.Hidden}}<p class="muted">{{t "networks.hidden" $.Data.Hidden}}</p>{{end}}
 {{end}}{{end}}
 {{end}}
+{{define "networknamed"}}{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}} · {{.Site}} · {{template "networkwork" .}}{{end}}
+{{define "networkwork"}}{{if .Discovery}}{{t "networks.discovery"}} · {{end}}{{if .Monitoring}}{{t "networks.monitoring"}} · {{end}}{{if .Wake}}{{t "networks.wake"}} · {{end}}{{t "networks.snmp"}}: {{if .SNMP}}<code>{{join .SNMP}}</code>{{else}}—{{end}}{{end}}
+{{define "flash"}}{{with .}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1)}}{{else}}{{t .Key}}{{end}}</p>{{end}}{{end}}
