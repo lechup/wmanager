@@ -160,6 +160,11 @@ or give the boots longer (`WM_VM_BOOT_MINUTES=40`).
 this computer at an address of the machine's network, as the full test's Samba share
 (`tcp:10.0.2.100:445-cmd:nc -N 127.0.0.1 55445`, a netcat for each connection).
 
+`WM_VM_LAN='<local address>:<port>=<peer address>:<port>'` gives the machine a second network card, cabled to a
+network of its own: QEMU's socket network, each Ethernet frame one UDP datagram between the two ends (v1.4's trial
+43, its router a container: `tests/trials/v14-lan`). `WM_VM_SMBIOS` gives QEMU `-smbios` values (`;` between them),
+so the machine tells Windows it is another maker's model (trial 43: the host's ThinkPad).
+
 `start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
 that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and
 returns once the new one answers (it first waits for the old one to stop answering, which it still does right after
