@@ -265,7 +265,11 @@ networks:
 	caPEM, certPEM, keyPEM := testTLS(t, siemName)
 	_, clientCert := srv.AddSyslogReceiver(admin, company, "e2e", siemName+":6514", "json", string(caPEM), true)
 	for name, b := range map[string][]byte{"server.pem": certPEM, "server.key": keyPEM, "client.pem": []byte(clientCert)} {
-		if err := os.WriteFile(filepath.Join(siem, name), b, 0o644); err != nil {
+		mode := os.FileMode(0o644)
+		if name == "server.key" {
+			mode = 0o600 // socat reads it as root in its container
+		}
+		if err := os.WriteFile(filepath.Join(siem, name), b, mode); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -369,6 +373,18 @@ networks:
 		if out, err := exec.Command(vmsh, "copy", vm, local, remote).CombinedOutput(); err != nil {
 			t.Fatalf("copy %s: %v %s", local, err, out)
 		}
+	}
+	// secretIn puts a password in a file of the machine's (C:/wm-e2e/<name>.txt), for a script to read and delete:
+	// never on a command line (this computer's ps, the machine's), nor in the message of an ssh that failed
+	secretIn := func(name, value string) string {
+		t.Helper()
+		local := filepath.Join(work, name+".txt")
+		if err := os.WriteFile(local, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		copyIn(local, "C:/wm-e2e/"+name+".txt")
+		os.Remove(local)
+		return `C:\wm-e2e\` + name + `.txt`
 	}
 	agentLog := func() string {
 		// A booting Windows may take the connection and never start the session: not waited for long
@@ -1109,8 +1125,10 @@ foreach ($u in $r.Updates) {
 	}
 	// An account from before (a standard user with a password) adopted by employee-adopt: its mark, its password kept
 	adopted := randomHex(16)
+	oldFile := secretIn("wmold", testPassword())
 	ssh(`$ErrorActionPreference = 'Stop'
-		New-LocalUser -Name wmold -Password (ConvertTo-SecureString '` + testPassword() + `' -AsPlainText -Force) -AccountNeverExpires | Out-Null
+		$p = (Get-Content -LiteralPath '` + oldFile + `' -Raw).Trim(); Remove-Item -LiteralPath '` + oldFile + `' -Force
+		New-LocalUser -Name wmold -Password (ConvertTo-SecureString $p -AsPlainText -Force) -AccountNeverExpires | Out-Null
 		Add-LocalGroupMember -SID S-1-5-32-545 -Member wmold -ErrorAction SilentlyContinue`)
 	adoptID := libraryJob("employee-adopt", map[string]string{"employee": adopted, "account": "wmold", "min_length": "12"}, nil, 600, computer)
 	ranWith("employee-adopt", waitRun(adoptID, computer, 15*time.Minute), "The account wmold is the employee's now: a standard user, its password as it was.")
@@ -1121,8 +1139,10 @@ foreach ($u in $r.Updates) {
 	// them in by itself (Winlogon's automatic sign-in, the password in the LSA secret Windows keeps it in), where the
 	// network drive maps their folder with their own login
 	autologon := filepath.Join(work, "autologon.ps1")
-	os.WriteFile(autologon, []byte(`param([Parameter(Mandatory = $true)][string]$User, [Parameter(Mandatory = $true)][string]$Password)
+	os.WriteFile(autologon, []byte(`param([Parameter(Mandatory = $true)][string]$User, [Parameter(Mandatory = $true)][string]$PasswordFile)
 $ErrorActionPreference = 'Stop'
+$Password = (Get-Content -LiteralPath $PasswordFile -Raw).Trim()
+Remove-Item -LiteralPath $PasswordFile -Force
 $u = [ADSI]"WinNT://./$User,user"
 $u.SetPassword($Password)
 $u.Put('PasswordExpired', 0)
@@ -1175,8 +1195,9 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 'automatic sign-in: ' + $User
 `), 0o644)
 	copyIn(autologon, `C:/wm-e2e/autologon.ps1`)
-	if out := ssh(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\wm-e2e\autologon.ps1 -User wmemp1 -Password '` +
-		employeePassword + `'; "exit $LASTEXITCODE"`); !strings.Contains(out, "automatic sign-in: wmemp1") || !strings.Contains(out, "exit 0") {
+	empFile := secretIn("wmemp1", employeePassword)
+	if out := ssh(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\wm-e2e\autologon.ps1 -User wmemp1 -PasswordFile '` +
+		empFile + `'; "exit $LASTEXITCODE"`); !strings.Contains(out, "automatic sign-in: wmemp1") || !strings.Contains(out, "exit 0") {
 		t.Fatalf("the employee's automatic sign-in:\n%s", out)
 	}
 	run(root, nil, vmsh, "restart", vm)
@@ -1456,6 +1477,9 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 			time.Sleep(10 * time.Second)
 		}
 	}
+	if keys == 0 {
+		t.Fatalf("no recovery key of the computer enrolled again on the server in 10 minutes (its agent gives them at its start):\n%s", agentLog())
+	}
 	resetID := libraryJob("reset", nil, nil, 1800, computer2)
 	var resetAt *time.Time
 	for i := 0; i < 120 && resetAt == nil; i++ {
@@ -1476,7 +1500,7 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 	// machine that answers SSH again is the old Windows back, not reset. A screen kept every 15 minutes
 	screen := filepath.Join(work, "reset-screen.png")
 	var seen [sha256.Size]byte
-	changed, kept := time.Now(), time.Time{}
+	changed, kept, shotAt := time.Now(), time.Time{}, downAt
 	for time.Since(changed) < 15*time.Minute || time.Since(downAt) < 30*time.Minute {
 		if time.Since(downAt) > 3*time.Hour {
 			shot("reset-timeout.png")
@@ -1487,13 +1511,17 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 			shot("reset-back.png")
 			t.Fatalf("the machine answers SSH again %s after the reset began: Windows came back as it was", time.Since(downAt).Round(time.Second))
 		}
-		if exec.Command(vmsh, "screenshot", vm, screen).Run() != nil {
+		out, err := exec.Command(vmsh, "screenshot", vm, screen).CombinedOutput()
+		b, rerr := os.ReadFile(screen)
+		if err != nil || rerr != nil {
+			// A screen the same is the reset's end only if there is one: a machine that turned off, or QEMU gone, has none
+			if time.Since(shotAt) > 5*time.Minute {
+				t.Fatalf("no screen of the machine for 5 minutes, %s after the reset began (off?): %v %v %s",
+					time.Since(downAt).Round(time.Second), err, rerr, out)
+			}
 			continue
 		}
-		b, err := os.ReadFile(screen)
-		if err != nil {
-			continue
-		}
+		shotAt = time.Now()
 		if h := sha256.Sum256(b); h != seen {
 			seen, changed = h, time.Now()
 		}
@@ -1516,8 +1544,8 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 	if r := srv.JobRun(company, resetID, computer2); r.Status != "running" && r.Status != "done" {
 		t.Fatalf("the reset's run: %+v", r)
 	}
-	t.Logf("reset: the screen still from %s on, %s after the restart; its mark on the server since %s",
-		changed.Format(time.TimeOnly), changed.Sub(downAt).Round(time.Minute), markAt.Format(time.DateTime))
+	t.Logf("reset: the screen still from %s on, %s after the restart; its mark on the server since %s; the %d recovery keys deleted at its start",
+		changed.Format(time.TimeOnly), changed.Sub(downAt).Round(time.Minute), markAt.Format(time.DateTime), keys)
 }
 
 // The test's own services in Docker (v1.3), their images easy to change: a Samba share published on this computer at

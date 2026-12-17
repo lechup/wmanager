@@ -138,18 +138,23 @@ TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a co
   library's `uninstall` leaves nothing of wmanager (the service, its tasks, its key, its registry key, its program
   after a restart; its folder kept empty; its end in the Application log), and the machine is enrolled again as a
   new computer, the old one removed. The receiver got the company's events (the enrollments, the removal, the lost
-  mark's steps, the jobs' runs, security events, audit entries, the company's closing and opening again), and the
-  kit's Loki holds the server's request to delete the company's lines past its Loki period of 7 days (carried out
-  after Loki's cancel period of 24 hours, which the test doesn't wait for). Last, with `WMANAGER_E2E_RESET=1`, the
-  library's `reset`: the server's mark at the run's start (the recovery keys deleted), SSH gone for good (OpenSSH
-  goes with the old Windows), the screen the same for 15 minutes (the first page of Windows' setup, shot as
-  `reset-done.png`, with one every 15 minutes before it), the mark still standing. The machine is stopped at the
-  end, the kit taken down.
+  mark's steps, the jobs' runs, security events, audit entries, the company's removal announced, its closing and
+  opening again), and the kit's Loki holds the server's request to delete the company's lines past its Loki period
+  of 7 days (carried out after Loki's cancel period of 24 hours, which the test doesn't wait for). Last, with
+  `WMANAGER_E2E_RESET=1`, the library's `reset`: the server's mark at the run's start, the recovery keys the agent
+  gave again after the new enrollment deleted then; SSH gone for good (OpenSSH goes with the old Windows); the
+  screen the same for 15 minutes and at least half an hour on (a screen shot every 30 seconds, none for 5 minutes a
+  failure: a machine turned off has none), shot as `reset-done.png` for a person to see it is the first page of
+  Windows' setup (the test compares screens, it doesn't read them), with one every 15 minutes before it; the mark
+  still standing. The machine is stopped at the end, the kit taken down.
 
 It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the
 port 55445 free on 127.0.0.1 (Samba's), and the memory of the kit and the machine together (about 6 GB available
 before it starts: the machine needs 5 GB when the kit runs; the two containers take little). It takes up to about 10
-hours, 1 to 3 of them the reset's.
+hours, 1 to 2 of them the reset's (passed on 2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes). QEMU
+runs at the test's priority: under `nice -n 19` on a host other work keeps busy (a load of about 20 on 4 cores), a
+first boot didn't answer within 20 minutes, where it took 2 at the normal priority. Start it when the load is low,
+or give the boots longer (`WM_VM_BOOT_MINUTES=40`).
 
 `WM_VM_GUESTFWD` adds QEMU's guestfwd rules when a machine starts (`;` between them, none by default): a service of
 this computer at an address of the machine's network, as the full test's Samba share
