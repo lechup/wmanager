@@ -20,6 +20,7 @@ import (
 	"unsafe"
 
 	"github.com/gosnmp/gosnmp"
+	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/sys/windows"
 )
@@ -64,15 +65,22 @@ func ping(dst string, timeout time.Duration) bool {
 
 // arpTable is the IPv4 neighbours Windows holds (GetIpNetTable: address, MAC, type)
 func arpTable() map[string]string {
-	var size uint32
-	procGetIpNetTab.Call(0, uintptr(unsafe.Pointer(&size)), 1)
-	buf := make([]byte, size)
-	if r, _, _ := procGetIpNetTab.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 1); r != 0 {
-		return nil
+	size := uint32(4096)
+	var buf []byte
+	for tries := 0; ; tries++ {
+		buf = make([]byte, size)
+		r, _, _ := procGetIpNetTab.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 1)
+		if r == 0 {
+			break
+		}
+		if r != uintptr(windows.ERROR_INSUFFICIENT_BUFFER) || tries == 5 { // the table grew between two calls: again
+			say("arp table: %v", windows.Errno(r))
+			return nil
+		}
 	}
 	n := binary.LittleEndian.Uint32(buf[0:4])
 	out := map[string]string{}
-	for i := uint32(0); i < n; i++ {
+	for i := uint32(0); i < n && 4+(i+1)*24 <= uint32(len(buf)); i++ {
 		row := buf[4+i*24 : 4+(i+1)*24] // MIB_IPNETROW: index, physlen, phys[8], addr, type
 		l := binary.LittleEndian.Uint32(row[4:8])
 		addr := net.IP(row[16:20]).String()
@@ -190,57 +198,63 @@ func dnsQuery(name string, typ uint16) []byte {
 	return append(q, 0, byte(typ>>8), byte(typ), 0, 1)
 }
 
-// dnsNames reads the answers' names and data roughly: enough to see what came back
+// dnsNames reads the answers' names and data (a device's answer is parsed as untrusted: dnsmessage checks bounds)
 func dnsNames(b []byte) []string {
-	readName := func(o int) (string, int) {
-		var parts []string
-		end := -1
-		for guard := 0; o < len(b) && guard < 50; guard++ {
-			l := int(b[o])
-			if l == 0 {
-				if end < 0 {
-					end = o + 1
-				}
-				break
-			}
-			if l&0xC0 == 0xC0 {
-				if end < 0 {
-					end = o + 2
-				}
-				o = int(binary.BigEndian.Uint16(b[o:o+2]) & 0x3FFF)
-				continue
-			}
-			parts = append(parts, string(b[o+1:o+1+l]))
-			o += l + 1
-		}
-		return strings.Join(parts, "."), end
+	var p dnsmessage.Parser
+	if _, err := p.Start(b); err != nil {
+		return []string{"bad answer: " + err.Error()}
 	}
-	if len(b) < 12 {
-		return nil
-	}
-	qd, an := int(binary.BigEndian.Uint16(b[4:6])), int(binary.BigEndian.Uint16(b[6:8]))+int(binary.BigEndian.Uint16(b[10:12]))
-	o := 12
-	for i := 0; i < qd; i++ {
-		_, o = readName(o)
-		o += 4
+	if err := p.SkipAllQuestions(); err != nil {
+		return []string{"bad answer: " + err.Error()}
 	}
 	var out []string
-	for i := 0; i < an && o+10 <= len(b); i++ {
-		n, e := readName(o)
-		typ := binary.BigEndian.Uint16(b[e : e+2])
-		l := int(binary.BigEndian.Uint16(b[e+8 : e+10]))
-		d := e + 10
-		v := fmt.Sprintf("type %d", typ)
-		switch typ {
-		case 12:
-			v, _ = readName(d)
-		case 1:
-			v = net.IP(b[d : d+4]).String()
+	for {
+		h, err := p.AnswerHeader()
+		if err == dnsmessage.ErrSectionDone {
+			// mDNS puts the address records in the additional section
+			if err = p.SkipAllAuthorities(); err == nil {
+				for {
+					if h, err = p.AdditionalHeader(); err != nil {
+						break
+					}
+					out = append(out, record(&p, h, true))
+				}
+			}
+			return out
 		}
-		out = append(out, n+" -> "+v)
-		o = d + l
+		if err != nil {
+			return append(out, "bad answer: "+err.Error())
+		}
+		out = append(out, record(&p, h, false))
 	}
-	return out
+}
+
+func record(p *dnsmessage.Parser, h dnsmessage.ResourceHeader, additional bool) string {
+	var v string
+	var err error
+	switch h.Type {
+	case dnsmessage.TypePTR:
+		var r dnsmessage.PTRResource
+		if r, err = p.PTRResource(); err == nil {
+			v = r.PTR.String()
+		}
+	case dnsmessage.TypeA:
+		var r dnsmessage.AResource
+		if r, err = p.AResource(); err == nil {
+			v = net.IP(r.A[:]).String()
+		}
+	default:
+		if additional {
+			err = p.SkipAdditional()
+		} else {
+			err = p.SkipAnswer()
+		}
+		v = h.Type.String()
+	}
+	if err != nil {
+		v = "bad record: " + err.Error()
+	}
+	return strings.TrimSuffix(h.Name.String(), ".") + " -> " + strings.TrimSuffix(v, ".")
 }
 
 func main() {
@@ -368,7 +382,9 @@ func main() {
 	// SNMP: v2c, then v3 (SHA-256, AES-128): the description and a printer's supply
 	oids := []string{"1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.43.11.1.1.6.1.1", "1.3.6.1.2.1.43.11.1.1.8.1.1", "1.3.6.1.2.1.43.11.1.1.9.1.1"}
 	v2 := &gosnmp.GoSNMP{Target: gw, Port: 161, Community: community, Version: gosnmp.Version2c, Timeout: 2 * time.Second, Retries: 1}
-	if err := v2.Connect(); err == nil {
+	if err := v2.Connect(); err != nil {
+		say("snmp v2c: %v", err)
+	} else {
 		r, err := v2.Get(oids)
 		say("snmp v2c: %v", snmpValues(r, err))
 		v2.Conn.Close()
@@ -377,13 +393,17 @@ func main() {
 		SecurityModel: gosnmp.UserSecurityModel, MsgFlags: gosnmp.AuthPriv,
 		SecurityParameters: &gosnmp.UsmSecurityParameters{UserName: user, AuthenticationProtocol: gosnmp.SHA256,
 			AuthenticationPassphrase: auth, PrivacyProtocol: gosnmp.AES, PrivacyPassphrase: priv}}
-	if err := v3.Connect(); err == nil {
+	if err := v3.Connect(); err != nil {
+		say("snmp v3: %v", err)
+	} else {
 		r, err := v3.Get(oids)
 		say("snmp v3: %v", snmpValues(r, err))
 		v3.Conn.Close()
 	}
 	wrong := &gosnmp.GoSNMP{Target: gw, Port: 161, Community: "not-the-community", Version: gosnmp.Version2c, Timeout: 2 * time.Second, Retries: 0}
-	if err := wrong.Connect(); err == nil {
+	if err := wrong.Connect(); err != nil {
+		say("snmp v2c, a wrong community: %v", err)
+	} else {
 		r, err := wrong.Get(oids[:1])
 		say("snmp v2c, a wrong community: %v", snmpValues(r, err))
 		wrong.Conn.Close()

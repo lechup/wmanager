@@ -892,7 +892,7 @@ without a server:
 ## Trial 43: discovery, SNMP, Wake-on-LAN and the makers' catalogs (v1.4)
 
 On the first test machine (Windows 11 Pro, Polish), 2026-12-17, given a second network card cabled to a network of
-its own and the hardware identity of this repository's host, a ThinkPad T440p (`WM_VM_LAN` and `WM_VM_SMBIOS` of
+its own and the hardware identity of a real ThinkPad T440p (`WM_VM_LAN` and `WM_VM_SMBIOS` of
 `tests/vm/vm.sh`: maker LENOVO, model 20AN00C1MS, BIOS GLET99WW 2.53). The network's router is a container
 (`tests/trials/v14-lan`): DHCP and DNS (dnsmasq), NAT to the internet, and the devices a discovery should find:
 - an SNMP agent with a printer's toner (net-snmp: v2c, and v3 with SHA-256 and AES-128);
@@ -931,7 +931,8 @@ agent's calls to Windows' functions took milliseconds there.
 **The makers' tools and catalogs**, searched only (decided 2026-12-17: no BIOS flashed):
 
 - **Lenovo's Thin Installer** (1.04.02.0024, from Lenovo's site, Lenovo's valid signature) needs a repository made
-  with Update Retriever. Run as SYSTEM with `-search A -action LIST` and none, it did nothing for 20 minutes (1.7
+  with Update Retriever (its readme: it "searches for the update packages from a repository that you create"). Run
+  as SYSTEM with `-search A -action LIST` and no repository given, it did nothing for 20 minutes (1.7
   seconds of processor time, no log) and was stopped.
 - **The makers' catalogs**, what their tools read, are public, over HTTPS:
   - **Lenovo**: `download.lenovo.com/catalog/<machine type>_Win10.xml` (and `_Win11`) lists each package's
@@ -941,26 +942,27 @@ agent's calls to Windows' functions took milliseconds there.
     - the Windows versions it is for;
     - its command (`winuptp.exe -r`, once extracted).
 
-    For the 20AN: the BIOS 2.56 (GLETA2) of 2021, newer than the host's 2.53, for Windows 7 to 10 only. Its Windows
+    For the 20AN: the BIOS 2.56 (GLETA2) of 2021, newer than the machine's 2.53, for Windows 7 to 10 only. Its Windows
     11 list has no BIOS.
   - **HP**: `hpia.hpcloud.hp.com/ref/<platform>/<platform>_64_<Windows version>.cab`, signed by HP Inc., is one
     model's reference for one Windows version. Each update has its address, MD5 and SHA-256, size and silent
     command. For the platform 8549 (EliteBook 840 G6) on Windows 11 24H2: the BIOS R70 01.37.01 of 2026-12-11,
     `HpFirmwareUpdRec.exe -r -b -s`.
-  - **Dell**: `downloads.dell.com/catalog/CatalogPC.cab`, signed by Dell Technologies, is one catalog of every
-    model: 3 MB packed, 58 MB of UTF-16 XML. Each update has its path, MD5 (no SHA-256) and size, and the systems
-    it is for by their system id (the SMBIOS's SKU: 0816 is the Latitude 5490). For the Latitude 5490: the BIOS
-    1.41.0 of 2025.
-- **The three BIOS files**, downloaded from those addresses, match their catalogs' hashes. They are signed by their
-  makers (Lenovo, HP Inc., Dell Technologies), timestamped. HP's signature checks with Linux's roots (osslsigncode).
-  Lenovo's and Dell's chains need certificates Linux's list doesn't have, so Windows' own check, as the agent will
-  use, is for their part.
+  - **Dell**: `downloads.dell.com/catalog/CatalogPC.cab`, signed by Dell Technologies, is one catalog of every model: 3
+    MB packed, 58 MB of UTF-16 XML. Each update has its path, MD5 (no SHA-256 anywhere in it) and size, and the systems
+    it is for by their system id (the SMBIOS's SKU: 0816 is the Latitude 5490). For the Latitude 5490: the BIOS 1.41.0
+    of 2025.
+- **The three BIOS files**, downloaded from those addresses, match their catalogs' hashes. Windows'
+  `Get-AuthenticodeSignature` on the test machine finds them and HP's and Dell's CABs `Valid`, each signed by its
+  maker (Lenovo, HP Inc., Dell Technologies) and timestamped. On Linux, osslsigncode checks HP's file and both CABs,
+  but not Lenovo's and Dell's files: their chains need certificates Linux's list doesn't have.
 
 **Not tried:**
 - the SSID as SYSTEM (the machine has no Wi-Fi);
 - SNMP v3 with AES-256;
 - a real printer or NAS;
 - a magic packet waking a real computer, and the makers' BIOS settings for it;
+- the firmware Windows Update offers a real Dell, Lenovo or HP (the machine's has none);
 - a BIOS's flash (search only).
 
 These wait for the parts that build them, on real hardware, asked then.
@@ -999,8 +1001,9 @@ installed on the computers ([v1.4](v1.4.md#33-drivers-and-bios)).
   assertion's offset, so OIDC is recommended for it; Google Workspace is taken by its documentation, its `ForceAuthn`
   and `AuthnInstant` known only once a real Workspace tries them. The reset (trial 41) works on Home as on Pro,
   asking nothing, and leaves the system drive a new volume: the old recovery password opens nothing.
-- **v1.4 (trial 43):** the design stands for discovery, SNMP and Wake-on-LAN, done in the agent's Go through
-  Windows' own functions (PowerShell's network cmdlets, as SYSTEM on a busy computer, are too slow). Changed after it
+- **v1.4 (trial 43):** the design stands for discovery, SNMP and the magic packet's sending, done in the agent's Go
+  through Windows' own functions (PowerShell's network cmdlets, as SYSTEM, were too slow in that run on a busy
+  machine). Changed after it
   (decided 2026-12-17, [v1.4](v1.4.md#33-drivers-and-bios)): a BIOS is found and installed from its maker's catalog
-  by the agent itself, with no maker's tool (Lenovo's Thin Installer needs a repository of its own).
+  by the agent itself, with no maker's tool (Lenovo's Thin Installer searches only a repository made for it).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.

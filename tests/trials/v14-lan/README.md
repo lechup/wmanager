@@ -23,14 +23,26 @@ smbios='type=0,vendor=LENOVO,version=GLET99WW (2.53 ),date=05/21/2019'
 smbios+=';type=1,manufacturer=LENOVO,product=20AN00C1MS,version=ThinkPad T440p,family=ThinkPad T440p'
 smbios+=',sku=LENOVO_MT_20AN_BU_Think_FM_ThinkPad T440p;type=2,manufacturer=LENOVO,product=20AN00C1MS'
 WM_VM_LAN="172.17.0.1:55446=$lan:5555" WM_VM_SMBIOS="$smbios" tests/vm/vm.sh start pro
-(cd tests/trials/v14-lan/trialnet && GOOS=windows go build -o "$TMPDIR/trialnet.exe" .)
-tests/vm/vm.sh copy pro "$TMPDIR/trialnet.exe" C:/wm-e2e/trialnet.exe
+out=${TMPDIR:-/tmp}
+(cd tests/trials/v14-lan/trialnet && GOOS=windows go build -o "$out/trialnet.exe" .)
+tests/vm/vm.sh ssh pro 'New-Item -ItemType Directory -Force C:\wm-e2e | Out-Null'
+tests/vm/vm.sh copy pro "$out/trialnet.exe" C:/wm-e2e/trialnet.exe
 ```
 
 Then, on the machine, `trialnet.exe <its address on 192.168.77.0/24> wm-e2e-v2c wme2ev3 wm-e2e-auth-pass
 wm-e2e-priv-pass <a MAC address to wake>` from a scheduled task as SYSTEM, its output sent to a file; `docker logs
 wmanager-e2e-lan` shows what reached the router (the magic packets among it). Afterwards: `tests/vm/vm.sh stop pro`
 and `docker rm -f wmanager-e2e-lan`.
+
+Dell's catalog, for `dellcat.ps1` (on the machine, which reaches the internet through its first card):
+
+```powershell
+Invoke-WebRequest -UseBasicParsing https://downloads.dell.com/catalog/CatalogPC.cab -OutFile C:\wm-e2e\dell.cab
+New-Item -ItemType Directory -Force C:\wm-e2e\dellx | Out-Null
+expand.exe C:\wm-e2e\dell.cab -F:* C:\wm-e2e\dellx   # expand.exe names the file it unpacks after the CAB
+Move-Item -Force C:\wm-e2e\dellx\dell.cab C:\wm-e2e\CatalogPC.xml
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\wm-e2e\dellcat.ps1 -Model 5490
+```
 
 The port 55446 is QEMU's end of the cable, on Docker's bridge (172.17.0.1). A datagram from the container reached
 QEMU only after QEMU had sent one (seen in a test; likely the host's firewall), which Windows does as soon as the
