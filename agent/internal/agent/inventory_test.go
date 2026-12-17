@@ -130,8 +130,8 @@ func TestInventoryThroughServer(t *testing.T) {
 	}
 }
 
-// The network adapters (v1.4) go in the report's now as the agent reads them as it gives it, and when they can't be
-// read, their error goes in its errors, so the server keeps what it had; a report that isn't an object goes as written.
+// The network adapters (v1.4) go in the report's now as the agent reads them as it gives it, once for each report
+// written, and when they can't be read, their error goes in its errors; a report that isn't an object goes as written.
 func TestInventoryAdapters(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)

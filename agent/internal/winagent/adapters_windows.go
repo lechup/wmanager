@@ -53,6 +53,9 @@ func ReadAdapters() (map[string]agentproto.Adapter, error) {
 		if err == nil {
 			break
 		}
+		if err == windows.ERROR_NO_DATA { // no adapter with IPv4
+			return map[string]agentproto.Adapter{}, nil
+		}
 		if err != windows.ERROR_BUFFER_OVERFLOW || tries == 3 { // a list grown between two calls is read again
 			return nil, fmt.Errorf("GetAdaptersAddresses: %w", err)
 		}

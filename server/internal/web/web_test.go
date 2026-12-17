@@ -531,6 +531,11 @@ func TestCatalogs(t *testing.T) {
 			}
 		}
 	}
+	for _, s := range invSections { // the computer page's headings of the sections it knows
+		if _, ok := en["inv.s."+s]; !ok {
+			t.Errorf("the inventory's section %s has no heading (inv.s.%s)", s, s)
+		}
+	}
 	for _, k := range []string{"role.admin", "role.person", "error.signin", "error.code", "error.locked", "error.toomany",
 		"error.setup", "error.weak", "error.session", "error.notfound", "error.forbidden", "error.internal",
 		"error.exists", "error.badinput", "error.lockedsetup", "error.notpending", "password.mismatch"} {

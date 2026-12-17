@@ -12,6 +12,9 @@ import (
 // now.adapters by its MAC address when the agent gives the report. The server tells the company's networks by them:
 // an IPv4 subnet and its gateway's MAC address together.
 
+// MaxInventory is the largest inventory report the server takes, in bytes: the agent gives none larger.
+const MaxInventory = 1 << 20
+
 // MaxAdapters is how many adapters a report gives at most.
 const MaxAdapters = 16
 

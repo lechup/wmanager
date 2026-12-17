@@ -32,7 +32,7 @@ import (
 const InventoryRetry = 61 * time.Minute
 
 // maxReport is the largest report given: the server takes no larger.
-const maxReport = 2 << 20
+const maxReport = agentproto.MaxInventory
 
 // maxKeysRead is the largest report read for its WireGuard keys: far above any the payload writes.
 const maxKeysRead = 16 << 20
@@ -62,8 +62,11 @@ func (a *Agent) shipReport(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	if withAdapters := a.withAdapters(b); len(withAdapters) <= maxReport {
-		b = withAdapters
+	if !info.ModTime().Equal(a.mergedAt) { // the adapters read once for each report written, not each round it waits
+		a.merged, a.mergedAt = a.withAdapters(b), info.ModTime()
+	}
+	if len(a.merged) <= maxReport {
+		b = a.merged
 	}
 	switch kept, err := a.Client.SendInventory(ctx, b); {
 	case err == nil && !kept && !info.ModTime().Equal(a.notKept):
@@ -74,11 +77,15 @@ func (a *Agent) shipReport(ctx context.Context) {
 		a.reported = info.ModTime()
 		a.Log.Warn("an inventory the server won't take; not given again", "why", err.Error())
 	}
+	if a.reported.Equal(info.ModTime()) {
+		a.merged, a.mergedAt = nil, time.Time{}
+	}
 }
 
 // withAdapters is the report with the computer's network adapters read now in its now.adapters, by their MAC
-// address (v1.4: the payload doesn't read them), or, when they couldn't be read, their error in errors.adapters, so the
-// server keeps what it had of them; a report that isn't a JSON object of objects goes as the payload wrote it.
+// address (v1.4: the payload doesn't read them), or, when they couldn't be read, their error in errors.adapters, which
+// the panel shows (now is kept only as last given: none then); a report that isn't a JSON object of objects goes as
+// the payload wrote it.
 func (a *Agent) withAdapters(report []byte) []byte {
 	if a.ReadAdapters == nil {
 		return report

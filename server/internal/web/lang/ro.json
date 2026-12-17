@@ -543,6 +543,7 @@
  "inv.yes": "da",
  "inv.no": "nu",
  "inv.s.system": "Sistem",
+ "inv.s.bios": "BIOS",
  "inv.s.last_user": "Ultimul utilizator conectat",
  "inv.s.local_admins": "Administratori locali",
  "inv.s.local_accounts": "Conturi locale",
