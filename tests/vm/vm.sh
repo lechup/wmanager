@@ -30,6 +30,12 @@
 # with less; provisioning works there too, slower). A start is refused when the host has less memory available than
 # that plus 1 GB for itself (two machines at once rarely fit); WM_VM_MEMORY_CHECK=0 skips that check.
 #
+# The network is QEMU's user network: this computer is 10.0.2.2 there, SSH is forwarded from 127.0.0.1. WM_VM_GUESTFWD
+# adds QEMU's guestfwd rules at start, ';' between them, none by default: a service of this computer at an address of
+# the machine's network, e.g. 'tcp:10.0.2.100:445-cmd:nc -N 127.0.0.1 55445' (the full test's Samba as \\10.0.2.100).
+# The cmd: form starts a netcat for each connection; the chardev form (tcp:...-tcp:...) connects once, as QEMU starts,
+# and would carry every connection of the guest on that one.
+#
 # Machines live in $WM_VM_DIR (default ~/vm/wmanager), outside the repository. VNC for a look at the screen:
 # 127.0.0.1:5901 (pro), 127.0.0.1:5902 (home). Needs: qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools xorriso,
 # and membership in the kvm group (sudo usermod -aG kvm $USER).
@@ -196,6 +202,15 @@ cmd_start() {
     fi
     local memory
     memory=$(vm_memory "${2:-}")
+    # The user network: SSH from this computer, and the rules of WM_VM_GUESTFWD (see the header); a rule's comma
+    # would start another option, so none is taken
+    local net="user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22" rule rules=()
+    IFS=';' read -ra rules <<< "${WM_VM_GUESTFWD:-}"
+    for rule in "${rules[@]}"; do
+        if [[ -z $rule ]]; then continue; fi
+        if [[ $rule == *,* ]]; then die "WM_VM_GUESTFWD: a rule with a comma ('$rule')"; fi
+        net+=",guestfwd=$rule"
+    done
     rm -f "$dir/swtpm.sock" "$dir/qmp.sock"
     swtpm socket --tpm2 --tpmstate dir="$dir/tpm" --ctrl type=unixio,path="$dir/swtpm.sock" \
         --daemon --pid file="$dir/swtpm.pid" --log file="$dir/swtpm.log"
@@ -221,7 +236,7 @@ cmd_start() {
         -device ahci,id=ahci \
         -drive "file=$d/disk.qcow2,if=none,id=disk0,format=qcow2,discard=unmap" -device ide-hd,drive=disk0,bus=ahci.0,bootindex=1,serial="$id_serial" \
         "${cds[@]}" \
-        -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22" -device e1000e,netdev=net0,mac="$id_mac" \
+        -netdev "$net" -device e1000e,netdev=net0,mac="$id_mac" \
         -device qemu-xhci -device usb-tablet -vga std \
         -display none -vnc "127.0.0.1:$vnc" \
         -qmp "unix:$d/qmp.sock,server=on,wait=off" \
