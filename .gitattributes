@@ -4,3 +4,4 @@
 *.txt  text eol=crlf
 *.md   text eol=lf
 *.sh   text eol=lf
+server/internal/oui/oui.txt text eol=lf

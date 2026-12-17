@@ -881,7 +881,10 @@ Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modu
 The compliance report's PDF (v1.2, requirement 14) is made with `signintech/gopdf` (MIT; with `phpdave11/gofpdi`,
 MIT, and `pkg/errors`, BSD) and the font DejaVu Sans 2.37 shipped as data in the server
 (`server/internal/fonts/dejavu`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;
-they let the font be shipped with a program, not sold on its own), checked 2026-12-07.
+they let the font be shipped with a program, not sold on its own), checked 2026-12-07. The makers of MAC address
+prefixes (v1.4, `server/internal/oui/oui.txt`) are the IEEE Registration Authority's public lists cut to each
+prefix and its organization's name (no addresses): facts the IEEE publishes for anyone to look up, which Linux
+distributions (`ieee-data`) and Wireshark ship the same way.
 
 ## Not in v1
 

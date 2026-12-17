@@ -35,6 +35,17 @@ Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a releas
 
 ## Releasing
 
+0. Before tagging, the data shipped with the release brought up to date, through a pull request as any change: the
+   makers of MAC address prefixes (`server/internal/oui/oui.txt`, v1.4), written from the IEEE's public lists by
+
+   ```bash
+   go run ./tools/oui
+   ```
+
+   (it refuses a list that looks cut or isn't one, keeping the file), and the Windows support table
+   (`server/internal/compliance/windows.json`, v1.2), checked by hand against Microsoft's release information with
+   its `checked` date.
+
 1. After the changes are merged, tag `main` and push the tag:
 
    ```bash
