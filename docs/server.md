@@ -270,7 +270,8 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
 "Hardware records": the server's own lists, not signed, as nothing there reaches the computers.
 
 - **Sites** (an office, a warehouse): the company's own list, not wmanager's groups; a site an employee, a record or a
-  network ([Networks](#networks), v1.4) names isn't removed.
+  network ([Networks](#networks), v1.4) names isn't removed. A site's name, and a network's, is one a signed state
+  takes (no control, formatting or invisible character): a network's is signed with its site's (v1.4).
 - **Employees**: not accounts of the panel. Each has a name, an e-mail, the local Windows account wmanager makes for
   them when they join (requirement 31: the rules of the state's `admin_account`, never a built-in account by its
   English name, nor the `admin_account` of the newest signed state or of the next one; one per employee who hasn't

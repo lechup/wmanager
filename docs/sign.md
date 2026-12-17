@@ -127,6 +127,9 @@ Files:
          2 + Write-Output 'bye'
 ```
 
+- v1.4's members (level 5, [The company's state](state.md#what-a-state-holds)) are shown as each changes: a
+  computer's MAC address with its groups; each network (`+`, `~`, `-`) with its name, site, subnet, router, the work
+  turned on there and its SNMP secrets; the wake action with the groups that send it and those it may wake.
 - A new file is shown whole, a changed one as its changed lines with two around each. Each is fetched by its hash
   and checked; a file that can't be shown isn't signed. That includes a file that isn't text, unless it was added
   here with `add-file` (see below).

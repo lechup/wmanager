@@ -104,6 +104,9 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 	if err := act.CheckParams(d.Params); err != nil {
 		return nil, nil, err.Error()
 	}
+	if act.Script == "" { // the agent's own (verify.WakeAction), done by v1.4's part 17
+		return nil, nil, "this agent doesn't do the action " + act.Name
+	}
 	// Its script, as the verified copy has it: the state's hash
 	if a.Managed == "" {
 		return nil, nil, "no verified copy"

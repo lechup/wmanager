@@ -84,6 +84,39 @@ refuses one with it, so, as for `maintenance`, the panel offers it once every co
 (`verify.StateLevel` is 4 since v1.3), and the state's page warns of a computer that doesn't. It is set on the
 company's page "Retention", into the next state's draft.
 
+**Level 5** (v1.4, [its design](v1.4.md#the-common-base-the-companys-networks); `verify.NetworksLevel`, and
+`verify.StateLevel` is 5 since v1.4) adds three things, each left out of a state without it, so a state of level 4 is
+written as before:
+
+```json
+"networks": [{"id": "3fba6824-e7fc-4543-a054-3f16f66d0167", "name": "Kraków, office", "site": "Kraków",
+              "subnet": "192.168.10.0/24", "gateway_mac": "00:16:3e:77:00:01",
+              "discovery": true, "monitoring": false, "wake": true, "snmp": ["SnmpPrinters"]}],
+"computers": [{"id": "…", "name": "OFFICE-03", "groups": ["office"], "mac": "00:16:3e:77:01:02"}],
+"actions": [{"name": "wake", "script": "", "groups": ["office"], "run_as": "system",
+             "params": [{"name": "computer", "kind": "computer"}], "per_hour": 10, "limit": 60,
+             "targets": ["office"]}]
+```
+
+- `networks`: the company's networks an administrator gave a site ([Networks](server.md#networks)), the only ones
+  a computer does network work in. Each has the server's id of it (a UUID in lower case); a name ("" none) and its
+  site's name (required), each as statements take names (at most 100 characters, no control, formatting or
+  invisible character, no space around); its subnet (IPv4, a /8 to a /30, as its network's address); its router's
+  MAC address (lower case with colons); the work turned on there; and the secrets SNMP's credentials may come from,
+  each among the state's. Subnets behind one router don't overlap (a computer is in one network there); 200 networks
+  at most; none is left out, not written as an empty list.
+- `computers[].mac`: a computer's cable adapter's MAC address, which the wake action sends to.
+- The action `wake`: the agent's own code, so no script; run as SYSTEM; its `groups` the computers that may send
+  the magic packet, its `targets` the groups whose computers may be woken, its one parameter of the kind `computer`
+  a computer's id, which the agent checks is the state's and in a target group (`State.MayTarget`). No other action
+  has targets or a computer's parameter.
+
+An agent of v1.3 and before parses a state strictly and refuses one with any of them, and a `wmanager-sign` of v1.3
+a draft with them. As for `maintenance` and `audit_keep`, the panel offers them once every computer of the company
+tells level 5. `wmanager-sign` shows each
+network, a computer's MAC address and the wake action's groups and targets before signing, and their changes. Until
+v1.4's later parts, an agent of level 5 takes such a state and does no network work yet, refusing a run of `wake`.
+
 ## Editing in the panel
 
 Each change is made in a **draft**: the panel keeps one draft of the next state per company, which an administrator

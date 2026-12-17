@@ -17,20 +17,25 @@ import (
 // Action is an action approved in advance, as the state lists it.
 type Action struct {
 	Name    string        `json:"name"`     // e.g. "restart": the library item it comes from
-	Script  string        `json:"script"`   // its script's path among the state's files (actions/<name>.ps1)
+	Script  string        `json:"script"`   // its script's path among the state's files (actions/<name>.ps1); "" the agent's own (WakeAction)
 	Groups  []string      `json:"groups"`   // the groups whose computers may run it
 	RunAs   string        `json:"run_as"`   // "system" or "user"
 	Params  []ActionParam `json:"params"`   // its parameters, each given whenever it runs
 	PerHour int           `json:"per_hour"` // the runs of it a computer takes in an hour
 	Limit   int64         `json:"limit"`    // the seconds it may run
+	// Targets are the groups whose computers its computer's parameter may name (WakeAction's only; v1.4,
+	// NetworksLevel)
+	Targets []string `json:"targets,omitzero"`
 }
 
-// ActionParam is a parameter of an action: a whole number within Min and Max, or one of Choices.
+// ActionParam is a parameter of an action: a whole number within Min and Max, or one of Choices, or (Kind
+// ParamComputer, v1.4) a computer of the state in the action's targets.
 type ActionParam struct {
 	Name    string   `json:"name"`
 	Min     *int64   `json:"min,omitempty"`
 	Max     *int64   `json:"max,omitempty"`
 	Choices []string `json:"choices,omitempty"`
+	Kind    string   `json:"kind,omitzero"`
 }
 
 // The bounds of the actions a state may list.
@@ -50,8 +55,9 @@ var (
 // CheckActions checks a state's actions, as ParseState does (for the panel and the library's tests).
 func CheckActions(s *State) error { return checkActions(s) }
 
-// checkActions checks the state's actions: each named once, its script among the state's files, its groups' names,
-// who it runs as, its parameters' bounds, its runs an hour (1 to 60) and its time limit (a second to a day).
+// checkActions checks the state's actions: each named once, its script among the state's files (none for the
+// agent's own, WakeAction, which runs as SYSTEM, has targets and names one computer), its groups' names, who it runs
+// as, its parameters' bounds, its runs an hour (1 to 60) and its time limit (a second to a day).
 func checkActions(s *State) error {
 	if len(s.Actions) > MaxActions {
 		return bad("state: more than %d actions", MaxActions)
@@ -62,11 +68,29 @@ func checkActions(s *State) error {
 			return bad("state: an action's name %q bad or twice", a.Name)
 		}
 		seen[a.Name] = true
-		if a.Script != "actions/"+a.Name+".ps1" { // its own file: not another group's, which would reach its computers
-			return bad("state: action %s: its script is actions/%s.ps1, not %q", a.Name, a.Name, a.Script)
-		}
-		if _, ok := s.Files[a.Script]; !ok {
-			return bad("state: action %s: its script %q isn't among the files", a.Name, a.Script)
+		if a.Name == WakeAction {
+			if a.Script != "" || a.RunAs != "system" {
+				return bad("state: action %s is the agent's own: no script, run as system", a.Name)
+			}
+			if len(a.Targets) == 0 {
+				return bad("state: action %s: no target group", a.Name)
+			}
+			if err := checkNames("state: action "+a.Name+": targets", a.Targets, 100); err != nil {
+				return err
+			}
+			if len(a.Params) != 1 || a.Params[0].Name != ParamComputer || a.Params[0].Kind != ParamComputer {
+				return bad("state: action %s: one parameter, the computer", a.Name)
+			}
+		} else {
+			if a.Script != "actions/"+a.Name+".ps1" { // its own file: not another group's, which would reach its computers
+				return bad("state: action %s: its script is actions/%s.ps1, not %q", a.Name, a.Name, a.Script)
+			}
+			if _, ok := s.Files[a.Script]; !ok {
+				return bad("state: action %s: its script %q isn't among the files", a.Name, a.Script)
+			}
+			if a.Targets != nil {
+				return bad("state: action %s: only %s has targets", a.Name, WakeAction)
+			}
 		}
 		if len(a.Groups) == 0 {
 			return bad("state: action %s: no group", a.Name)
@@ -93,6 +117,15 @@ func checkActions(s *State) error {
 			}
 			names[p.Name] = true
 			number := p.Min != nil || p.Max != nil
+			if p.Kind == ParamComputer {
+				if a.Name != WakeAction || number || p.Choices != nil {
+					return bad("state: action %s: parameter %s: a computer only %s's, without bounds", a.Name, p.Name, WakeAction)
+				}
+				continue
+			}
+			if p.Kind != "" {
+				return bad("state: action %s: parameter %s: no kind %q", a.Name, p.Name, clip(p.Kind))
+			}
 			switch {
 			case number && len(p.Choices) > 0, !number && len(p.Choices) == 0:
 				return bad("state: action %s: parameter %s is a number within bounds or one of a list", a.Name, p.Name)
@@ -133,7 +166,8 @@ func (a *Action) MayRun(groups []string) bool {
 }
 
 // CheckParams checks the parameters a run of the action is asked with: each of its parameters given once, nothing
-// else, a number within its bounds (written plainly) or one of its choices.
+// else, a number within its bounds (written plainly) or one of its choices, a computer's id (whether the state has it
+// in the action's targets is State.MayTarget's).
 func (a *Action) CheckParams(given map[string]string) error {
 	if len(given) != len(a.Params) {
 		return fmt.Errorf("action %s takes %d parameters, not %d", a.Name, len(a.Params), len(given))
@@ -142,6 +176,12 @@ func (a *Action) CheckParams(given map[string]string) error {
 		v, ok := given[p.Name]
 		if !ok {
 			return fmt.Errorf("action %s: parameter %s not given", a.Name, p.Name)
+		}
+		if p.Kind == ParamComputer {
+			if len(v) != 64 || strings.Trim(v, "0123456789abcdef") != "" {
+				return fmt.Errorf("action %s: parameter %s is a computer's id", a.Name, p.Name)
+			}
+			continue
 		}
 		if p.Min != nil {
 			n, err := strconv.ParseInt(v, 10, 64)

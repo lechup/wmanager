@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Keep is how long a network without a site, and a computer's sighting in any network, is kept once not seen
@@ -390,10 +390,10 @@ func All(ctx context.Context, s *store.Store, accountID, companyID string) ([]Ne
 	return out, err
 }
 
-// ValidName says whether a text is a network's name: at most 100 characters, none a control character.
+// ValidName says whether a text is a network's name: "" (none), or a name as a signed state takes it
+// (verify.CheckName: at most 100 characters, no control, formatting or invisible character, no space around).
 func ValidName(name string) bool {
-	return utf8.ValidString(name) && utf8.RuneCountInString(name) <= 100 &&
-		!strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f })
+	return name == "" || verify.CheckName("name", name) == nil
 }
 
 // Set names a network and gives it a site ("" none), as one of the company's administrators asks; in the company's

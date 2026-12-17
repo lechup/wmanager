@@ -1,9 +1,10 @@
 package agentproto
 
 import (
-	"net"
 	"net/netip"
 	"unicode/utf8"
+
+	"github.com/lechup/wmanager/verify"
 )
 
 // The computer's network adapters (v1.4, docs/v1.4.md "The common base"): each connected physical adapter, a cable's
@@ -44,13 +45,7 @@ type Adapter struct {
 
 // NormalMAC is a MAC address as the agent gives it (lower case, with colons), and whether it is one: 6 bytes, neither
 // all zero nor a group's (multicast, broadcast).
-func NormalMAC(s string) (string, bool) {
-	hw, err := net.ParseMAC(s)
-	if err != nil || len(hw) != 6 || hw[0]&1 == 1 || string(hw) == "\x00\x00\x00\x00\x00\x00" {
-		return "", false
-	}
-	return hw.String(), true
-}
+func NormalMAC(s string) (string, bool) { return verify.NormalMAC(s) }
 
 // Valid says whether an adapter is one the agent gives: a known kind, at most MaxAddresses IPv4 addresses with their
 // prefix lengths, an IPv4 gateway, the gateway's MAC address as NormalMAC gives it, and names of at most 255 bytes of

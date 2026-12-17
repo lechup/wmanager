@@ -394,14 +394,19 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 	now := map[string]bool{}
 	for _, co := range next.Computers {
 		now[co.ID] = true
-		groups := show.Visible(strings.Join(co.Groups, ", "))
+		groups := a.t("state.groups", show.Visible(strings.Join(co.Groups, ", ")))
 		p, ok := was[co.ID]
+		switch { // the cable adapter's, which a magic packet goes to (v1.4)
+		case co.MAC != "":
+			groups += ", " + a.t("state.mac", show.Visible(co.MAC))
+		case ok && p.MAC != "":
+			groups += ", " + a.t("state.mac", a.t("state.none"))
+		}
 		switch {
 		case !ok:
-			comp = append(comp, fmt.Sprintf("+ %s (%s), %s", show.Visible(co.Name), co.ID[:8], a.t("state.groups", groups)))
-		case p.Name != co.Name || !slices.Equal(p.Groups, co.Groups):
-			comp = append(comp, fmt.Sprintf("~ %s -> %s (%s), %s", show.Visible(p.Name), show.Visible(co.Name), co.ID[:8],
-				a.t("state.groups", groups)))
+			comp = append(comp, fmt.Sprintf("+ %s (%s), %s", show.Visible(co.Name), co.ID[:8], groups))
+		case p.Name != co.Name || !slices.Equal(p.Groups, co.Groups) || p.MAC != co.MAC:
+			comp = append(comp, fmt.Sprintf("~ %s -> %s (%s), %s", show.Visible(p.Name), show.Visible(co.Name), co.ID[:8], groups))
 		}
 	}
 	for _, co := range old.Computers {
@@ -444,6 +449,36 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 		add("%s", a.t("state.auditkeep", fmt.Sprintf("%d -> %d", old.AuditKeep, next.AuditKeep)))
 	case whole && next.AuditKeep != 0:
 		add("%s", a.t("state.auditkeep", strconv.Itoa(next.AuditKeep)))
+	}
+
+	// Networks, by id (v1.4): where the computers do network work, and which
+	var netLines []string
+	hadNet := map[string]verify.Network{}
+	for _, n := range old.Networks {
+		hadNet[n.ID] = n
+	}
+	for _, n := range next.Networks {
+		b, ok := hadNet[n.ID]
+		was, _ := verify.Marshal(b)
+		now, _ := verify.Marshal(n)
+		switch {
+		case !ok:
+			netLines = append(netLines, "+ "+a.network(n))
+		case !bytes.Equal(was, now):
+			netLines = append(netLines, "~ "+a.network(n), "    "+a.t("state.network.was", a.network(b)))
+		}
+		delete(hadNet, n.ID)
+	}
+	for _, n := range old.Networks {
+		if _, gone := hadNet[n.ID]; gone {
+			netLines = append(netLines, "- "+a.network(n))
+		}
+	}
+	if len(netLines) > 0 {
+		add("%s", a.t("state.networks"))
+		for _, l := range netLines {
+			add("  %s", l)
+		}
 	}
 
 	// Files, by path.
@@ -562,9 +597,38 @@ func (a *App) describeState(ctx context.Context, s *session, c api.Company, h *h
 	return out, shown
 }
 
+// network is a network of the state as one line: its name ("" none) and site, quoted, its subnet and router, the work
+// done there and the secrets SNMP may take there.
+func (a *App) network(n verify.Network) string {
+	var work []string
+	for _, w := range []struct {
+		on  bool
+		key string
+	}{{n.Discovery, "state.network.discovery"}, {n.Monitoring, "state.network.monitoring"}, {n.Wake, "state.network.wake"}} {
+		if w.on {
+			work = append(work, a.t(w.key))
+		}
+	}
+	does, snmp := strings.Join(work, ", "), show.Visible(strings.Join(n.SNMP, ", "))
+	if does == "" {
+		does = a.t("state.none")
+	}
+	if snmp == "" {
+		snmp = a.t("state.none")
+	}
+	// The name and site quoted: a name can't read as the line's own words
+	return a.t("state.network", strconv.Quote(show.Visible(n.Name)), strconv.Quote(show.Visible(n.Site)), show.Visible(n.Subnet),
+		show.Visible(n.GatewayMAC), does, snmp)
+}
+
 // action is an action approved in advance as one line: its name, who it runs as, its groups, its parameters' bounds,
-// its runs an hour and its time limit, and its script (shown among the files).
+// its runs an hour and its time limit, and its script (shown among the files); the wake action (v1.4) by the groups
+// that send it and those it may wake, the agent's own code.
 func (a *App) action(x verify.Action) string {
+	if x.Name == verify.WakeAction {
+		return a.t("state.action.wake", show.Visible(x.Name), show.Visible(strings.Join(x.Groups, ", ")),
+			show.Visible(strings.Join(x.Targets, ", ")), x.PerHour, (time.Duration(x.Limit) * time.Second).String())
+	}
 	var params []string
 	for _, p := range x.Params {
 		if p.Min != nil && p.Max != nil {
@@ -1093,7 +1157,7 @@ func (a *App) signState(ctx context.Context, s *session, c api.Company, h *home.
 		Admins: ch.Current().Sequence, Serial: serial, Server: s.client.Server, Release: dr.Release, Computers: dr.Computers,
 		Default: dr.Default, DefaultNew: dr.DefaultNew, Files: dr.Files, Version: dr.Version, Settings: dr.Settings,
 		Secrets: map[string]string{}, People: []verify.Person{}, Actions: dr.Filled().Actions,
-		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep}
+		Maintenance: dr.Filled().Maintenance, AuditKeep: dr.AuditKeep, Networks: dr.Filled().Networks}
 	for _, p := range dr.People {
 		for _, xs := range []*[]string{&p.Groups, &p.Computers, &p.Rights, &p.Secrets} {
 			if *xs == nil {
