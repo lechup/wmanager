@@ -543,6 +543,7 @@
  "inv.yes": "ano",
  "inv.no": "ne",
  "inv.s.system": "Systém",
+ "inv.s.bios": "BIOS",
  "inv.s.last_user": "Naposledy přihlášený uživatel",
  "inv.s.local_admins": "Místní správci",
  "inv.s.local_accounts": "Místní účty",

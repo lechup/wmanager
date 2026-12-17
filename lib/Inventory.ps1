@@ -223,6 +223,22 @@ function Get-WmAdminSidList {
 # A local account's flags (ADSI's UserFlags)
 function Read-WmAccountFlags { param([Parameter(Mandatory = $true)][string]$Name) [int](([ADSI]"WinNT://./$Name,user").UserFlags.Value) }
 
+# The computer's kind by its SMBIOS chassis types (the first one known): laptop (portable, laptop, notebook, sub
+# notebook, convertible, detachable), tablet (hand held, tablet), desktop (desktop, low profile, pizza box, the
+# towers, all in one, space-saving, lunch box, mini PC, stick PC), server (main server, rack mount, blade) or other
+function Get-WmChassis {
+    param([object[]]$Types)
+    foreach ($t in @($Types)) {
+        switch ([int]$t) {
+            { $_ -in 8, 9, 10, 14, 31, 32 } { return 'laptop' }
+            { $_ -in 11, 30 } { return 'tablet' }
+            { $_ -in 3, 4, 5, 6, 7, 13, 15, 16, 35, 36 } { return 'desktop' }
+            { $_ -in 17, 23, 28 } { return 'server' }
+        }
+    }
+    'other'
+}
+
 # The report, read from this computer
 function Get-WmInventory {
     # An error a command only writes (a WMI hiccup) stops its section, as one it throws: the section is in errors and
@@ -257,6 +273,20 @@ function Get-WmInventory {
         $now.ram_free_gb = Get-WmGb ($os.FreePhysicalMemory * 1KB)   # FreePhysicalMemory is in KB
         $now.last_boot   = $os.LastBootUpTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
         $now.uptime_days = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
+    }
+
+    # The BIOS (v1.4, requirement 33): its maker, version and date, and the computer's kind by its chassis; in the
+    # history, so a BIOS updated shows as a change
+    & $section 'bios' {
+        $bios = Get-CimInstance Win32_BIOS
+        $enclosure = Get-CimInstance Win32_SystemEnclosure | Select-Object -First 1
+        $inv.bios = [ordered]@{
+            maker   = "$($bios.Manufacturer)".Trim()
+            version = "$($bios.SMBIOSBIOSVersion)".Trim()
+            # CIM's date is UTC, given as local time
+            date    = $(if ($bios.ReleaseDate -is [datetime]) { $bios.ReleaseDate.ToUniversalTime().ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } else { $null })
+            chassis = Get-WmChassis $enclosure.ChassisTypes
+        }
     }
 
     & $section 'disks' {

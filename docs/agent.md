@@ -196,6 +196,8 @@ first state, whatever the company's state says. It is the daily system report of
 ```json
 { "version": 1, "at": "2026-11-30T12:00:00Z",
   "inventory": { "system": { "os": "...", "edition": "Professional", "version": "24H2", "build": "26100.2314", ... },
+                 "bios": { "maker": "LENOVO", "version": "GLET99WW (2.53 )", "date": "2019-05-21",
+                           "chassis": "laptop" },
                  "last_user": "AzureAD\\JanKowalski", "local_admins": ["PC\\Administrator"],
                  "security": { "tpm_present": true, "secure_boot": "on", "firewall": { "Domain": true }, ... },
                  "bitlocker": { "C:": { "type": "system", "protection": "on", "status": "encrypted",
@@ -214,12 +216,27 @@ first state, whatever the company's state says. It is the daily system report of
                                                     "employee": "<the employee's id, 32 hex digits>",
                                                     "password_change": true, "password_required": false } } },
   "now": { "uptime_days": 1.5, "disks": { "C:": { "free_gb": 80.2, "free_pct": 34 } },
+           "adapters": { "00:16:3e:77:01:22": { "kind": "cable", "ipv4": ["192.168.10.20/24"],
+                                                "gateway": "192.168.10.1", "gateway_mac": "00:16:3e:77:00:01",
+                                                "dns_suffix": "office.example" } },
            "updates": { "failed_30d": 0, "last_search": "2026-12-01T07:00:00Z",
                         "waiting": { "<update id>": { "kb": "KB5046617", "title": "...", "kind": "security", "size_mb": 812.4,
                                                       "optional": false, "wanted": true } } }, ... },
   "errors": { "programs": "Access denied", "user_programs/C:\\Users\\jan": "not signed in: its programs as last read" } }
 ```
 
+- **`bios`** (v1.4, [requirement 33](v1.4.md#33-drivers-and-bios)) is the BIOS's maker, version and date (as
+  Windows' `Win32_BIOS` gives them; the date UTC's) and the computer's kind by its chassis (`laptop`, `tablet`,
+  `desktop`, `server` or `other`): in the history, so a BIOS updated is a change.
+- **`now.adapters`** (v1.4, [the company's networks](v1.4.md#the-common-base-the-companys-networks)) are the
+  computer's connected physical network adapters, a cable's or Wi-Fi's (one with a connector, as `Get-NetAdapter
+  -Physical` takes it: not a VPN's, a tunnel's or a Hyper-V switch's), by their MAC address: the kind, the IPv4
+  addresses with their prefix lengths, the IPv4 default gateway and its MAC address from the ARP table (asked for
+  when it isn't there), the DNS suffix, and a Wi-Fi network's name (which Windows 11 may not tell without the
+  location's consent). The agent reads them through Windows' own functions as it gives the report, not the payload
+  (trial 43 found PowerShell's network cmdlets too slow as SYSTEM on a busy computer): one that can't be read is
+  `errors.adapters`. Only IPv4. A computer whose only cable is a Hyper-V switch's (an external switch on its own
+  Hyper-V) has none.
 - **`local_accounts`** (v1.3, requirement 31) are the computer's local accounts by name: enabled, where it signs in
   from (`PrincipalSource`), an administrator itself, one Windows makes, the employee's id of an account whose
   description holds an employee's mark ([v1.3](v1.3.md#31-an-employee-joining-and-leaving)), and from its flags (never

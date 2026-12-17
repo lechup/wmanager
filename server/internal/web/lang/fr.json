@@ -543,6 +543,7 @@
  "inv.yes": "oui",
  "inv.no": "non",
  "inv.s.system": "Système",
+ "inv.s.bios": "BIOS",
  "inv.s.last_user": "Dernier utilisateur connecté",
  "inv.s.local_admins": "Administrateurs locaux",
  "inv.s.local_accounts": "Comptes locaux",

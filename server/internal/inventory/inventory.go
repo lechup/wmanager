@@ -25,6 +25,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/retention"
@@ -35,7 +36,7 @@ import (
 // Past them a report is refused; a value past its own (a long text, a long name) is cut or left out instead, so one
 // odd value doesn't keep a computer's inventory from the server for good.
 const (
-	MaxSize    = 1 << 20 // bytes
+	MaxSize    = agentproto.MaxInventory // bytes
 	maxTokens  = 50_000
 	maxDepth   = 6
 	maxKey     = 300

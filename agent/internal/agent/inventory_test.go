@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/servertest"
 )
 
@@ -126,5 +127,55 @@ func TestInventoryThroughServer(t *testing.T) {
 	a.shipInventory(ctx)
 	if !a.reported.Equal(day.Add(48 * time.Hour)) {
 		t.Fatal("a report the server won't take is given again")
+	}
+}
+
+// The network adapters (v1.4) go in the report's now as the agent reads them as it gives it, once for each report
+// written, and when they can't be read, their error goes in its errors; a report that isn't an object goes as written.
+func TestInventoryAdapters(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	acme := newCompany(t, srv, "Acme")
+	a := enrolled(t, acme)
+	a.Inventory = filepath.Join(t.TempDir(), "inventory.json")
+	srv.SetInventoryEvery(time.Nanosecond)
+	write := func(body string, at time.Time) {
+		if err := os.WriteFile(a.Inventory, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		os.Chtimes(a.Inventory, at, at)
+	}
+	office := agentproto.Adapter{Kind: agentproto.AdapterCable, IPv4: []string{"192.168.10.20/24"}, Gateway: "192.168.10.1",
+		GatewayMAC: "00:16:3e:77:00:01", DNSSuffix: "office.example"}
+	var readErr error
+	a.ReadAdapters = func() (map[string]agentproto.Adapter, error) {
+		return map[string]agentproto.Adapter{"00:16:3e:77:01:22": office}, readErr
+	}
+	day := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	write(`{"version":1,"at":"2026-12-18T12:00:00Z","inventory":{"system":{"build":"26100.1"}},"now":{"uptime_days":2},"errors":{}}`, day)
+	a.shipInventory(ctx)
+	r, _ := srv.Inventory(acme.admin, acme.id, a.Identity.Computer)
+	ad, _ := r.Now["adapters"].(map[string]any)
+	cable, _ := ad["00:16:3e:77:01:22"].(map[string]any)
+	if r.Now["uptime_days"] != 2.0 || cable["gateway_mac"] != "00:16:3e:77:00:01" || cable["kind"] != "cable" ||
+		cable["dns_suffix"] != "office.example" || cable["ssid"] != nil {
+		t.Fatalf("the adapters in now: %+v", r.Now)
+	}
+
+	// Not read: the error in errors, now without them
+	srv.Advance(time.Minute)
+	readErr = fmt.Errorf("GetAdaptersAddresses: no memory")
+	write(`{"version":1,"at":"2026-12-19T12:00:00Z","inventory":{"system":{"build":"26100.1"}},"now":{"uptime_days":3}}`, day.Add(24*time.Hour))
+	a.shipInventory(ctx)
+	r, _ = srv.Inventory(acme.admin, acme.id, a.Identity.Computer)
+	if r.Errors["adapters"] != "GetAdaptersAddresses: no memory" || r.Now["adapters"] != nil || r.Now["uptime_days"] != 3.0 {
+		t.Fatalf("the adapters not read: %+v %+v", r.Now, r.Errors)
+	}
+
+	readErr = nil
+	for _, report := range []string{`[1,2]`, `{"now":[1]}`, `not json`, `null`} {
+		if got := string(a.withAdapters([]byte(report))); got != report {
+			t.Errorf("%s: given as %s", report, got)
+		}
 	}
 }

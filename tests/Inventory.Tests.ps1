@@ -153,6 +153,35 @@ Describe 'Get-WmInventory' {
         } finally { $ErrorActionPreference = $saved }
     }
 
+    It 'reports the BIOS: its maker, version and date, and the computer''s kind' {
+        if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
+            function global:Get-CimInstance { param($ClassName, $Filter, $Namespace) }
+        }
+        Mock Get-CimInstance { }
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_BIOS' } {
+            [pscustomobject]@{ Manufacturer = 'LENOVO '; SMBIOSBIOSVersion = 'GLET99WW (2.53 ) '; SerialNumber = 'X'
+                               ReleaseDate = [datetime]::new(2019, 5, 21, 0, 0, 0, [DateTimeKind]::Utc).ToLocalTime() }
+        }
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_SystemEnclosure' } {
+            [pscustomobject]@{ ChassisTypes = [uint16[]]@(10) }
+        }
+        $r = Get-WmInventory
+        $r.inventory.bios.maker | Should -Be 'LENOVO'
+        $r.inventory.bios.version | Should -Be 'GLET99WW (2.53 )'
+        $r.inventory.bios.date | Should -Be '2019-05-21'
+        $r.inventory.bios.chassis | Should -Be 'laptop'
+        $r.errors.Contains('bios') | Should -BeFalse
+    }
+
+    It 'tells the computer''s kind by the first chassis type it knows' {
+        Get-WmChassis @(1, 3) | Should -Be 'desktop'
+        Get-WmChassis @(31) | Should -Be 'laptop'
+        Get-WmChassis @(30) | Should -Be 'tablet'
+        Get-WmChassis @(23) | Should -Be 'server'
+        Get-WmChassis @(1) | Should -Be 'other'
+        Get-WmChassis $null | Should -Be 'other'
+    }
+
     It 'reports BitLocker by fixed drive with its protectors, never a key; a drive it can''t read as its own error' {
         # Not on Linux: stand-ins with the parameters the mocks filter on
         if (-not (Get-Command Get-CimInstance -CommandType Cmdlet -ErrorAction SilentlyContinue)) {
