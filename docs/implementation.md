@@ -14,11 +14,12 @@ designed when its turn comes, so its details are decided with what the releases 
 | v1.1 | 13, 15, 32, 34, 37, 39, 40, 41 | everyday administration: alerts, Windows Update, staged rollouts, maintenance windows, hardware health, Wi-Fi and VPN profiles, the ready list of packages ([its design](v1.1.md)) |
 | v1.2 | 14, 27, 29, 30 | security: the compliance report, BitLocker with key escrow, security events, a lost laptop ([its design](v1.2.md)) |
 | v1.3 | 20, 21, 22, 26, 31, 35, 36 | larger companies: SSO, the SIEM export, the API and webhooks, retention, joining and leaving, hardware records, reports for billing ([its design](v1.3.md)) |
-| v1.4 | 16, 17, 33, 38 | the network: discovery, Wake-on-LAN, drivers and BIOS, network devices |
+| v1.4 | 16, 17, 33, 38 | the network: discovery, Wake-on-LAN, drivers and BIOS, network devices ([its design](v1.4.md)) |
+| v1.5 | 44, 45 | people's work: statistics of the computers' active use, and a second factor at Windows' sign-in that works without the internet (added 2026-12-16, placed after v1.4 2026-12-17) |
 | v2 | 23, 42, 43 | remote support (our fork of RustDesk), remote work of employees on the same parts, and computers with Linux ([its design](v2.md)) |
 
 The first release signed with the release key is v2.0 (decided 2026-12-09; before, it was to be v1.2, decided
-2026-12-06): v1.1 to v1.4 aren't released on their own, their features going out with v2.0 ([The first release signed
+2026-12-06): v1.1 to v1.5 aren't released on their own, their features going out with v2.0 ([The first release signed
 for good](releases.md#the-first-release-signed-for-good)).
 
 Remote support waits for v2 because it is the largest part: a fork in Rust and Flutter, kept up with RustDesk's
