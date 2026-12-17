@@ -400,9 +400,10 @@ type Window struct {
 
 // StateLevel is the level of the state's format this code takes, which an agent tells in its poll: an agent of v1.0
 // tells none (level 1); 2 took the maintenance without Windows' updates; 3 took them (MaintenanceLevel); 4 takes the
-// audit log's period (AuditKeepLevel), and jobs of a library item with values (JobValuesLevel). An agent parses a state strictly, so a state is given only what every
-// computer of the company takes.
-const StateLevel = 4
+// audit log's period (AuditKeepLevel), and jobs of a library item with values (JobValuesLevel); 5 the networks, the
+// computers' MAC addresses and the wake action (NetworksLevel). An agent parses a state strictly, so a state is given
+// only what every computer of the company takes.
+const StateLevel = NetworksLevel
 
 // MaintenanceLevel is the level a computer must take for a state with Maintenance (v1.1).
 const MaintenanceLevel = 3
@@ -602,6 +603,8 @@ type StateDraft struct {
 	Maintenance *Maintenance `json:"maintenance,omitzero"`
 	// AuditKeep is v1.3's: the audit log's period in days (0: whole, a state v1.2's agents take)
 	AuditKeep int `json:"audit_keep,omitzero"`
+	// Networks are v1.4's (none: a state v1.3's agents take)
+	Networks []Network `json:"networks,omitzero"`
 }
 
 // DraftOf is the draft of a state as it is: where the next one starts.
@@ -612,7 +615,7 @@ func DraftOf(s *State) StateDraft {
 	}
 	return StateDraft{Computers: s.Computers, Default: s.Default, DefaultNew: s.DefaultNew, Files: s.Files,
 		Version: s.Version, Release: s.Release, Settings: s.Settings, Secrets: secrets, People: s.People, Actions: s.Actions,
-		Maintenance: s.Maintenance, AuditKeep: s.AuditKeep}
+		Maintenance: s.Maintenance, AuditKeep: s.AuditKeep, Networks: s.Networks}
 }
 
 // Filled is the draft with every list and map it lacks made empty, as a state writes them.
@@ -658,6 +661,17 @@ func (d StateDraft) Filled() StateDraft {
 		if d.Actions[i].Params == nil {
 			d.Actions[i].Params = []ActionParam{}
 		}
+		if len(d.Actions[i].Targets) == 0 { // none written out: a state v1.3's agents take
+			d.Actions[i].Targets = nil
+		}
+	}
+	if len(d.Networks) == 0 {
+		d.Networks = nil
+	}
+	for i := range d.Networks {
+		if d.Networks[i].SNMP == nil {
+			d.Networks[i].SNMP = []string{}
+		}
 	}
 	if d.Maintenance != nil {
 		m := *d.Maintenance
@@ -679,7 +693,7 @@ func (d StateDraft) Check() error {
 	st := State{Format: Format, Type: TypeState, SignedAt: time.Unix(1, 0).UTC(), Company: zero, Admins: 1, Serial: 1,
 		Server: "https://wmanager.invalid", Release: d.Release, Computers: d.Computers, Default: d.Default,
 		DefaultNew: d.DefaultNew, Files: d.Files, Version: d.Version, Settings: d.Settings, Secrets: map[string]string{},
-		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance, AuditKeep: d.AuditKeep}
+		People: d.People, Actions: d.Actions, Maintenance: d.Maintenance, AuditKeep: d.AuditKeep, Networks: d.Networks}
 	if st.Release == "" {
 		st.Release = zero
 	}

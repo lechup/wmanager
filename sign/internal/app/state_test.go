@@ -776,6 +776,57 @@ func TestStateAuditKeep(t *testing.T) {
 	}
 }
 
+// The state's level 5 (v1.4) signed as the draft has it, and shown before: a network with its site, subnet, router
+// and work, a computer's MAC address, the wake action with the groups it may wake; a network's work changed, then the
+// network taken out.
+func TestStateNetworks(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	office3 := verify.Computer{ID: computerID("OFFICE-03"), Name: "OFFICE-03", Groups: []string{"office"}, MAC: "00:16:3e:77:01:02"}
+	d := draft([]verify.Computer{office3}, map[string]string{})
+	network := verify.Network{ID: "3fba6824-e7fc-4543-a054-3f16f66d0167", Name: "Kraków, office", Site: "Kraków",
+		Subnet: "192.168.10.0/24", GatewayMAC: "00:16:3e:77:00:01", Discovery: true, Wake: true}
+	d["networks"] = []verify.Network{network}
+	d["actions"] = []verify.Action{{Name: verify.WakeAction, Groups: []string{"office"}, RunAs: "system", Targets: []string{"office"},
+		Params: []verify.ActionParam{{Name: verify.ParamComputer, Kind: verify.ParamComputer}}, PerHour: 10, Limit: 60}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	out := w.anna.must("1\n"+office3.ID[:8]+"\nyes\n", "sign", "Acme")
+	for _, want := range []string{"+ OFFICE-03 (" + office3.ID[:8] + "), groups: office, MAC 00:16:3e:77:01:02",
+		"Networks (where the computers do network work, and which):",
+		"+ \"Krak<U+00F3>w, office\" at \"Krak<U+00F3>w\": 192.168.10.0/24 behind the router 00:16:3e:77:00:01; work: discovery, waking computers; SNMP secrets: \u2014",
+		"+ wake, as SYSTEM, sent by the computers of the groups office, wakes a computer of the groups office, 10 runs an hour at most, a limit of 1m0s; the agent's own code"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("not shown %q:\n%s", want, out)
+		}
+	}
+	st := srv.NewestState(acme)
+	if st == nil || len(st.Networks) != 1 || st.Networks[0].ID != network.ID || st.Networks[0].Subnet != network.Subnet ||
+		!st.Networks[0].Wake || st.Networks[0].Monitoring || st.Computers[0].MAC != office3.MAC || st.Action(verify.WakeAction) == nil {
+		t.Fatalf("the state signed: %+v", st)
+	}
+
+	// The network's work changed, then the network taken out
+	network.Monitoring = true
+	d["networks"] = []verify.Network{network}
+	srv.Draft(w.anna.account, acme, "state", d)
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "~ \"Krak<U+00F3>w, office\" at \"Krak<U+00F3>w\": 192.168.10.0/24 behind the router 00:16:3e:77:00:01; work: discovery, monitoring, waking computers") ||
+		!strings.Contains(out, "before: \"Krak<U+00F3>w, office\" at \"Krak<U+00F3>w\": 192.168.10.0/24 behind the router 00:16:3e:77:00:01; work: discovery, waking computers") {
+		t.Fatalf("the work changed not shown:\n%s", out)
+	}
+	delete(d, "networks")
+	d["computers"] = []verify.Computer{{ID: office3.ID, Name: office3.Name, Groups: office3.Groups}}
+	srv.Draft(w.anna.account, acme, "state", d)
+	out = w.anna.must("1\nyes\n", "sign", "Acme")
+	if !strings.Contains(out, "- \"Krak<U+00F3>w, office\" at \"Krak<U+00F3>w\"") ||
+		!strings.Contains(out, "~ OFFICE-03 -> OFFICE-03 ("+office3.ID[:8]+"), groups: office, MAC \u2014") {
+		t.Fatalf("the network taken out, the MAC address removed, not shown:\n%s", out)
+	}
+	if st := srv.NewestState(acme); st == nil || st.Networks != nil {
+		t.Fatalf("the state signed: %+v", st)
+	}
+}
+
 // A state's version checked before it is signed (stage 6d, decided 2026-12-01): its files against its release's
 // SHA256SUMS fetched from the releases (GitHub's; here a test's), signed with the release certificate the state
 // names; a file the release doesn't name so, another certificate's release, or one that can't be fetched: not signed.

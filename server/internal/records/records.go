@@ -21,6 +21,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // Errors.
@@ -157,7 +158,8 @@ func line(v string, least, most int) (string, bool) {
 // Check checks and cleans a site.
 func (s *Site) Check() error {
 	var ok bool
-	if s.Name, ok = line(s.Name, 1, 100); !ok {
+	// as a signed state takes a name: a network's site is signed with it (v1.4)
+	if s.Name, ok = line(s.Name, 1, 100); !ok || verify.CheckName("name", s.Name) != nil {
 		return bad("name")
 	}
 	if s.Notes, ok = text(s.Notes, 2000); !ok {

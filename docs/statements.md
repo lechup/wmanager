@@ -81,10 +81,11 @@ and no space around them. Paths have letters, digits, `-`, `_`, `.` and `/`, are
 
 The members are those of [The company's state](state.md#what-a-state-holds). **Every member is written out**,
 nested ones too, and none is null (`verify` compares the state with what it writes for it, as canonical JSON): what
-a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. The one
-exception is `maintenance` (v1.1), left out of a state the agents of v1.0 take; when it is there, all of it is
-written out too. A new company's
-draft starts with the default settings (`verify.DefaultSettings`), the serverless version's example ones.
+a computer acts on is what `wmanager-sign` showed, never a default filled in for a member left out. The exceptions
+are the members of the format's later levels, each left out of a state the older agents take: `maintenance` (v1.1),
+`audit_keep` (v1.3), and `networks`, a computer's `mac` and an action's `targets` and a parameter's `kind` (v1.4,
+[level 5](state.md#what-a-state-holds)); when one is there, all of it is written out too. A new company's draft starts
+with the default settings (`verify.DefaultSettings`), the serverless version's example ones.
 
 - `admins` is the sequence of the admin list it is signed under, and it is signed by a key of that list. A computer
   takes a state only under the newest list it holds, and only after the one it has: states are ordered by `admins`
@@ -120,7 +121,12 @@ draft starts with the default settings (`verify.DefaultSettings`), the serverles
   state's (one at least); `run_as` `system` or `user`; `per_hour` 1 to 60, the runs a computer takes in an hour;
   `limit` 1 second to a day. Its `params` (at most 10, each named once, `[a-z][a-z0-9_]`): a whole number within
   `min` and `max` (both, within a billion), or one of `choices` (1 to 20, letters, digits and `_.-`): never free
-  text. A run is asked with each of its parameters, nothing else (`verify.Action.CheckParams`).
+  text. A run is asked with each of its parameters, nothing else (`verify.Action.CheckParams`). The one exception
+  (v1.4, [level 5](state.md#what-a-state-holds)) is `wake`, the agent's own code: `script` `""`, run as `system`, its
+  `targets` the groups whose computers it may wake, and one parameter `{"name": "computer", "kind": "computer"}`, a
+  computer's id the agent checks is the state's and in a target group; no other action has `targets` or a `kind`.
+- `computers[].mac` (v1.4, level 5): a computer's cable adapter's MAC address, lower case with colons, which `wake`
+  sends to; `networks` (v1.4, level 5): the networks an administrator gave a site, with the work done there.
 
 - A secret's hash is the SHA-256 of `wmanager secret v1`, a zero byte, then the company's id (hex), the name, the
   salt (128 random bits, made in `wmanager-sign` for each value) and the value, each with its length first as 4
@@ -140,7 +146,9 @@ What the panel prepares (stage 4a) and `wmanager-sign sign` reads, strictly (an 
  "secrets": ["WifiOffice"], "people": [], "actions": []}
 ```
 
-With `"maintenance": {...}` too once the company's computers take it (as in the state). `wmanager-sign` sets the rest: the format, type, time and company; the newest admin list's sequence; the serial, one
+With `"maintenance": {...}` too once the company's computers take it (as in the state), and `"networks": [...]`
+(v1.4) once they take level 5; an older `wmanager-sign` refuses a draft with them. `wmanager-sign` sets the rest:
+the format, type, time and company; the newest admin list's sequence; the serial, one
 more than the highest it knows under that list
 (the newest state it verified and the newest it signed; it signs nothing when the computers report a newer one); the
 server, the one it is connected to; and each secret's hash, kept from the state it holds or made from a value

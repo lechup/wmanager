@@ -129,7 +129,7 @@ var members = map[string]struct{ required, optional []string }{
 	TypeAdmins: {[]string{"format", "type", "signed_at", "sequence", "administrators"}, []string{"company", "nonce", "previous"}},
 	TypeState: {[]string{"format", "type", "signed_at", "company", "admins", "serial", "server", "release", "computers",
 		"default", "default_new", "files", "version", "settings", "secrets", "people", "actions"},
-		[]string{"maintenance", "audit_keep"}},
+		[]string{"maintenance", "audit_keep", "networks"}},
 	TypeJob: {[]string{"format", "type", "signed_at", "company", "id", "computers", "script", "run_as", "secrets", "start_after", "expires", "limit"},
 		[]string{"item", "values"}},
 	TypeStop:    {[]string{"format", "type", "signed_at", "company", "job", "computers"}, nil},
@@ -390,6 +390,9 @@ type Computer struct {
 	ID     string   `json:"id"`
 	Name   string   `json:"name"`
 	Groups []string `json:"groups"`
+	// MAC is its cable adapter's MAC address, as NormalMAC gives it, which the wake action sends to (v1.4,
+	// NetworksLevel; "" none)
+	MAC string `json:"mac,omitzero"`
 }
 
 // Version is the wmanager version the state names, with the SHA-256 of each of its files, and the groups'
@@ -442,6 +445,9 @@ type State struct {
 	// chain's start; 0 (left out) keeps it whole, as in a state an agent of v1.2 takes (AuditKeepLevel). The agents
 	// don't use it: it is signed so that wmanager-sign knows what the server may cut.
 	AuditKeep int `json:"audit_keep,omitzero"`
+	// Networks are the company's networks an administrator gave a site, with the work done in each (v1.4,
+	// NetworksLevel; none in a state an agent of v1.3 takes).
+	Networks []Network `json:"networks,omitzero"`
 }
 
 // Position is where a state stands among a company's states: the admin list it is signed under, then its serial.
@@ -503,6 +509,11 @@ func ParseState(raw []byte) (*State, error) {
 		if err := checkNames("state: groups of "+c.Name, c.Groups, 100); err != nil {
 			return nil, err
 		}
+		if c.MAC != "" {
+			if err := checkMAC("computer "+c.Name, c.MAC); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := checkNames("state: default", s.Default, 100); err != nil {
 		return nil, err
@@ -554,6 +565,9 @@ func ParseState(raw []byte) (*State, error) {
 		return nil, err
 	}
 	if err := checkAuditKeep(s.AuditKeep); err != nil {
+		return nil, err
+	}
+	if err := checkNetworks(&s); err != nil {
 		return nil, err
 	}
 	return &s, nil
