@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,6 +176,11 @@ type Agent struct {
 	// Isolated says whether the computer is isolated (winagent; v1.4: an isolated computer does no network work, so it
 	// tells it is in no network); nil: never
 	Isolated func() (bool, error)
+	// Discover does a discovery of a signed network's devices from the computer's address there (winagent:
+	// discover.Run; v1.4, part 16b); nil does none, and is handed none
+	Discover func(ctx context.Context, local netip.Addr, subnet netip.Prefix) (agentproto.Discovery, error)
+	// work is the networks' work handed and being done
+	work workState
 	// networksNow is what the last poll told of the networks, read at networksAt from the state networksOf
 	networksNow *agentproto.Now
 	networksAt  time.Time
@@ -358,7 +364,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 	}
 	n, err := a.Client.Poll(ctx, len(a.Held.Lists), verify.Position{Admins: a.Held.Admins, Serial: a.Held.Serial}, heldHash,
 		verify.Position{Admins: ap.Admins, Serial: ap.Serial}, a.jobsAfter(), a.stopsAfter(), a.actionsAfter(), a.markAfter(),
-		a.inNetworks())
+		a.inNetworks(), a.workAfter())
 	if err != nil {
 		return false, err
 	}
@@ -378,6 +384,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 	a.takeJobs(ctx, n.Jobs)
 	a.takeStops(ctx, n.Stops)
 	a.takeActions(ctx, n.Actions)
+	a.takeWork(ctx, n.Work)
 	return took, err
 }
 
@@ -533,6 +540,7 @@ var ErrUpdated = errors.New("the agent's program was replaced: start it again")
 func (a *Agent) Run(ctx context.Context) error {
 	// Stopping, the jobs running are ended and tell it (a while for that)
 	defer a.waitJobs(StopJobsWait)
+	defer a.waitWork(StopJobsWait)
 	if a.markNote != "" {
 		a.Log.Warn(a.markNote)
 	}

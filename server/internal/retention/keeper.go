@@ -185,13 +185,17 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 				return fmt.Errorf("%s: %w", p.Kind, err)
 			}
 		}
-		// The networks without a site, and the computers' sightings in networks, not seen for 90 days (v1.4): after
-		// the inventories' rows, as inventory.Take locks them
+		// The networks without a site, and the computers' sightings in networks, not seen for 90 days, and the
+		// networks' work asked 90 days ago (v1.4): after the inventories' rows, as inventory.Take locks them
 		nets, sightings, err := networks.Prune(ctx, tx, companyID, now)
 		if err != nil {
 			return fmt.Errorf("networks: %w", err)
 		}
-		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings} {
+		work, err := networks.PruneWork(ctx, tx, companyID, now)
+		if err != nil {
+			return fmt.Errorf("network work: %w", err)
+		}
+		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "network_work": work} {
 			if n > 0 {
 				deleted[what] = n
 			}

@@ -142,3 +142,55 @@ func (d Discovery) Valid(subnet netip.Prefix) bool {
 	}
 	return true
 }
+
+// A network's work (v1.4, docs/v1.4.md "Which computer does the work"): the server picks one computer of the state
+// in a signed network now and hands it the work in its poll (Work); the computer does it only when its verified state
+// lists the network with that work on and it is in the network then, and gives back the result, or why not
+// (WorkResult).
+
+// The kinds of a network's work.
+const (
+	WorkDiscovery = "discovery" // the network's devices (Discovery)
+)
+
+// Why a computer doesn't do a network's work.
+const (
+	RefusedNotInState = "not_in_state" // its verified state doesn't list the network with that work on
+	RefusedNotIn      = "not_in"       // it isn't in the network now
+	RefusedIsolated   = "isolated"     // it is isolated
+	RefusedTooSoon    = "too_soon"     // it did that work in that network less than its limit ago
+	RefusedBusy       = "busy"         // it is doing another network's work
+	RefusedFailed     = "failed"       // the work failed (Error says how)
+)
+
+// Work is a network's work handed to a computer: its place in the order (seq), its id, its kind and the network.
+type Work struct {
+	Seq     int64  `json:"seq"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Network string `json:"network"`
+}
+
+// WorkResult is what a computer gives back of a network's work: why it didn't do it (Refused, with an Error for
+// RefusedFailed), or what it found.
+type WorkResult struct {
+	Refused   string     `json:"refused,omitzero"`
+	Error     string     `json:"error,omitzero"`
+	Discovery *Discovery `json:"discovery,omitzero"`
+}
+
+// MaxWorkError is how long a failed work's error may be, in bytes.
+const MaxWorkError = 500
+
+// Valid says whether a work's result is one the server takes for that kind in a network of that subnet.
+func (r WorkResult) Valid(kind string, subnet netip.Prefix) bool {
+	switch r.Refused {
+	case "":
+		return r.Error == "" && kind == WorkDiscovery && r.Discovery != nil && r.Discovery.Valid(subnet)
+	case RefusedNotInState, RefusedNotIn, RefusedIsolated, RefusedTooSoon, RefusedBusy:
+		return r.Error == "" && r.Discovery == nil
+	case RefusedFailed:
+		return r.Error != "" && len(r.Error) <= MaxWorkError && utf8.ValidString(r.Error) && r.Discovery == nil
+	}
+	return false
+}

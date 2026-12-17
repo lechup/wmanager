@@ -30,6 +30,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/server/internal/work"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -87,6 +88,7 @@ type API struct {
 	logsOf     map[string]bool // computers whose batch is being taken
 	reports    int             // inventory reports being taken, on the whole server
 	secretsNow int             // answers of the secrets being worked out, on the whole server
+	workSends  int             // networks' work given back being taken, on the whole server
 	failed     map[string]*window
 	failSwp    time.Time
 }
@@ -122,6 +124,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"events", a.slot(&a.eventSends, MaxEventSends,
 		"the server is taking many computers' security events: ask again later", a.signed(a.securityEvents)))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
+	mux.HandleFunc("POST "+Prefix+"work/{id}", a.slot(&a.workSends, MaxWorkSends,
+		"the server is taking many computers' work: ask again later", a.signed(a.workDone)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, pattern := mux.Handler(r)
@@ -147,6 +151,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"events" { // a send of security events
 			limit = MaxEventsBody
+		}
+		if pattern == "POST "+Prefix+"work/{id}" { // what a network's discovery found
+			limit = MaxWorkBody
 		}
 		if pattern == "POST "+Prefix+"actions/{id}/file" { // a part of the file a run left
 			limit = statements.MaxActionFilePart
@@ -463,13 +470,30 @@ type news struct {
 	// Mark is the computer's newest lost or found mark, signed after the one it received last (the poll's
 	// "mark_after"; v1.2, requirement 30), unless it ended: only for an agent that says it, which acts on it
 	Mark *verify.Signed `json:"mark,omitzero"`
-	Time time.Time      `json:"time"`
+	// Work is the networks' work picked for the computer, after the one handed last (the poll's "work"; v1.4): only
+	// for an agent that says it, which does it
+	Work []agentproto.Work `json:"work,omitzero"`
+	Time time.Time         `json:"time"`
 }
 
-func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter, actionsAfter int64,
-	markAfter *time.Time) (news, bool, error) {
+func (a *API) news(ctx context.Context, c computers.Computer, lists int, held verify.Position, jobsAfter, stopsAfter, actionsAfter,
+	workAfter int64, markAfter *time.Time) (news, bool, error) {
 	company := c.Company
 	n := news{Lists: []verify.Signed{}}
+	if workAfter >= 0 {
+		// The networks' work: what fails here (a state that doesn't read, a lock given up) is logged, and the poll
+		// goes on without it
+		w, picked, err := work.Handed(ctx, a.Store, company, c.ID, workAfter, a.Auth.Now())
+		if err != nil && ctx.Err() == nil {
+			a.Log.Error("agent api: a computer's networks' work", "computer", c.ID, "err", err)
+		}
+		if err == nil {
+			n.Work = w
+		}
+		if picked { // another computer's: its poll at once
+			a.Hub.Notify(company)
+		}
+	}
 	if markAfter != nil {
 		var err error
 		if n.Mark, err = statements.NewestMark(ctx, a.Store, company, c.ID, *markAfter); err != nil {
@@ -504,7 +528,8 @@ func (a *API) news(ctx context.Context, c computers.Computer, lists int, held ve
 	if n.State, err = statements.NewerThan(ctx, a.Store, company, held); err != nil {
 		return n, false, err
 	}
-	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0 || len(n.Actions) > 0 || n.Mark != nil, nil
+	return n, len(n.Lists) > 0 || n.State != nil || len(n.Jobs) > 0 || len(n.Stops) > 0 || len(n.Actions) > 0 || n.Mark != nil ||
+		len(n.Work) > 0, nil
 }
 
 // parseMarkAfter reads the poll's mark_after: the signing time of the newest mark the agent received that checked
@@ -554,6 +579,18 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		if stopsAfter, err1 = strconv.ParseInt(q.Get("stops"), 10, 64); err1 != nil || stopsAfter < 0 {
 			fail(w, http.StatusBadRequest, "stops is a number")
 			return
+		}
+	}
+	workAfter := int64(-1) // an agent before v1.4 does no network's work: it is handed none
+	if q.Has("work") {
+		if workAfter, err1 = strconv.ParseInt(q.Get("work"), 10, 64); err1 != nil || workAfter < 0 {
+			fail(w, http.StatusBadRequest, "work is a number")
+			return
+		}
+	}
+	if (workAfter >= 0) != c.TakesWork { // an agent that does the networks' work (v1.4), picked for it
+		if err := work.SetTakesWork(r.Context(), a.Store, c.ID, workAfter >= 0); err != nil {
+			a.Log.Error("agent api: whether a computer takes networks' work", "err", err)
 		}
 	}
 	markAfter, ok := parseMarkAfter(q)
@@ -636,7 +673,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter, actionsAfter, markAfter)
+		n, any, err := a.news(r.Context(), c, lists, held, jobsAfter, stopsAfter, actionsAfter, workAfter, markAfter)
 		if err != nil {
 			a.failErr(w, r, err)
 			return

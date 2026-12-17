@@ -516,6 +516,13 @@ func Prune(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (net
 	return nets, tag.RowsAffected(), err
 }
 
+// PruneWork drops a company's networks' work asked longer than Keep ago (retention.Keeper, each day: v1.4,
+// work.Handed's), how many: work waits a day at most, so none is waiting by then.
+func PruneWork(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (int64, error) {
+	tag, err := tx.Exec(ctx, `DELETE FROM network_work WHERE company_id = $1 AND asked_at < $2`, companyID, now.Add(-Keep))
+	return tag.RowsAffected(), err
+}
+
 func isUUID(s string) bool {
 	if len(s) != 36 {
 		return false

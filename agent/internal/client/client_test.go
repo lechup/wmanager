@@ -102,7 +102,7 @@ func TestPollNetworks(t *testing.T) {
 	office := "3fba6824-e7fc-4543-a054-3f16f66d0167"
 	for _, now := range []*agentproto.Now{nil, {Networks: []agentproto.InNetwork{}, Mains: true},
 		{Networks: []agentproto.InNetwork{{ID: office, Cable: true}}, Mains: true}, {Networks: []agentproto.InNetwork{{ID: office}}}} {
-		if _, err := c.Poll(ctx, 1, verify.Position{}, "", verify.Position{}, -1, -1, -1, nil, now); err != nil {
+		if _, err := c.Poll(ctx, 1, verify.Position{}, "", verify.Position{}, -1, -1, -1, nil, now, -1); err != nil {
 			t.Fatal(err)
 		}
 	}

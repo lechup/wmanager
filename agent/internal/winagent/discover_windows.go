@@ -1,7 +1,9 @@
 package winagent
 
 import (
+	"context"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"net/netip"
 	"time"
@@ -38,6 +40,16 @@ func DiscoveryEnv(local netip.Addr) (discover.Env, bool) {
 		}
 	}
 	return discover.Env{}, false
+}
+
+// Discover does a discovery of a network's devices from the computer's address there (v1.4, part 16b): through the
+// adapter that has it, none without one.
+func Discover(ctx context.Context, local netip.Addr, subnet netip.Prefix) (agentproto.Discovery, error) {
+	env, ok := DiscoveryEnv(local)
+	if !ok {
+		return agentproto.Discovery{}, fmt.Errorf("no adapter has the address %s", local)
+	}
+	return discover.Run(ctx, env, subnet)
 }
 
 // Ping sends one ICMP echo to the address, saying whether it was answered within the time given.

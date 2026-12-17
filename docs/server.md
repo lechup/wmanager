@@ -345,13 +345,32 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   minutes, `networks.InWithin`) whose last poll said they were in the network, as the signed state names it
   ([Waiting for news](agent.md#waiting-for-news)), through a cable or Wi-Fi only, on mains power or a battery; the
   same people see them as see the computers seen in it, with a count of those outside a person's rights. The work of
-  16, 38 and 17 goes to one of them; as a computer's poll is its own claim, the server checks it against the state
-  and the computer's inventory before giving it work and a device's SNMP secret (part 16).
+  16, 38 and 17 goes to one of them that the newest signed state lists: a poll is the computer's own claim, as its
+  inventory is, so the server doesn't ask the inventory too; the computer checks the network against its own verified
+  state and its adapters before doing anything (part 16b).
+- **Discovery** (part 16b; a network the newest signed state has with discovery on): once a day, and when an
+  administrator asks on the page ("Discover now": one at a time, and not within 10 minutes of the last one asked; in
+  the audit log as `network.discover`), one computer of the state in the network now finds its devices
+  ([A network's discovery](agent.md#a-networks-discovery)). The server (`work`) does it at the polls of the
+  network's computers, without a loop of its own: a poll first reads, unlocked, whether anything is due in the
+  networks it says it is in; only then it takes the network's lock (an advisory one, network by network in the order
+  of their ids). The day's discovery is asked at a poll when none was asked in the last 24 hours; the best computer
+  is picked: of the state, in the network now (a last contact within 3 minutes), not marked lost, its agent taking
+  work (its poll says `work=`), with no other work, not handed a discovery in the last 10 minutes (the agent's own
+  limit), not tried yet; on a cable, on mains power, seen there longest (the first sighting of its inventory). Its
+  poll is woken and hands it. A computer that refuses (saying why), or doesn't take it within 2 minutes, or gives
+  nothing back within 15, is tried, and the next one picked; one busy or too soon is only not picked for those 10
+  minutes; work nobody did in a day expires. A failure there (a state that doesn't read) is logged and the poll goes
+  on without work. The page shows the discovery being done (asked by the day or by whom, waiting, given to which
+  computer, the refusals with their reasons), the last one done (when, by which computer, how many devices, how many
+  random addresses) and one nobody did since, the computers' names only to those who may see them; the devices
+  themselves are 16c's.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
 - **Kept**: a computer's sighting in a network until it hasn't been seen there for 90 days, a network without a site
-  until it hasn't been seen for 90 days (retention, each day); a site's network stays. Each naming is in the company's
+  until it hasn't been seen for 90 days, a network's work 90 days after it was asked, its result only until a newer
+  one of the network (retention, each day); a site's network stays. Each naming is in the company's
   audit log (`network.set`, with the subnet, router, name, and the site's id and name).
 
 ## Billing

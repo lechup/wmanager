@@ -97,3 +97,33 @@ func TestDiscoveryValid(t *testing.T) {
 		t.Error("too many devices")
 	}
 }
+
+// What a computer gives back of a network's work: a discovery valid for the subnet, or a refusal of a known kind (a
+// failure with its error, at most MaxWorkError bytes); never both.
+func TestWorkResultValid(t *testing.T) {
+	subnet := netip.MustParsePrefix("192.168.10.0/24")
+	found := &Discovery{Devices: []Found{}}
+	for name, c := range map[string]struct {
+		r    WorkResult
+		kind string
+		ok   bool
+	}{
+		"found":              {WorkResult{Discovery: found}, WorkDiscovery, true},
+		"another kind":       {WorkResult{Discovery: found}, "snmp", false},
+		"nothing":            {WorkResult{}, WorkDiscovery, false},
+		"not valid":          {WorkResult{Discovery: &Discovery{}}, WorkDiscovery, false},
+		"found, with error":  {WorkResult{Discovery: found, Error: "x"}, WorkDiscovery, false},
+		"refused":            {WorkResult{Refused: RefusedTooSoon}, WorkDiscovery, true},
+		"refused, with one":  {WorkResult{Refused: RefusedBusy, Discovery: found}, WorkDiscovery, false},
+		"refused, why not":   {WorkResult{Refused: "bored"}, WorkDiscovery, false},
+		"refused, an error":  {WorkResult{Refused: RefusedIsolated, Error: "x"}, WorkDiscovery, false},
+		"failed":             {WorkResult{Refused: RefusedFailed, Error: "GetIpNetTable"}, WorkDiscovery, true},
+		"failed, no error":   {WorkResult{Refused: RefusedFailed}, WorkDiscovery, false},
+		"failed, long error": {WorkResult{Refused: RefusedFailed, Error: strings.Repeat("x", MaxWorkError+1)}, WorkDiscovery, false},
+		"failed, not UTF-8":  {WorkResult{Refused: RefusedFailed, Error: "\xff"}, WorkDiscovery, false},
+	} {
+		if c.r.Valid(c.kind, subnet) != c.ok {
+			t.Errorf("%s: not %v", name, c.ok)
+		}
+	}
+}

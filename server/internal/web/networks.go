@@ -6,12 +6,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	nets "github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/work"
 	"github.com/lechup/wmanager/verify"
 )
 
@@ -52,6 +54,12 @@ type NetworkPage struct {
 	// InHidden how many more there are
 	In       []nets.In
 	InHidden int
+	// The network's discovery being done, its last one done, and one nobody did since (nil: none; v1.4, part 16b); for
+	// an administrator, whether they may ask for one now (the newest signed state has the network with discovery on,
+	// none waiting, none asked within work.AskEvery: else from AskAt), and whether one was just asked
+	Current, Last, Missed *work.Discovery
+	MayAsk, Asked         bool
+	AskAt                 time.Time
 }
 
 func (s *Server) memberCompany(w http.ResponseWriter, r *http.Request, ses auth.Session) (accounts.Company, bool) {
@@ -155,6 +163,13 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 	p := NetworkPage{Company: c, Network: n, IsAdmin: c.Role == "admin", Flash: f,
 		Saved: r.URL.Query().Get("saved") == "1" && f == nil, Name: n.Name, Site: n.SiteID}
 	p.In, p.InHidden = n.InNow(s.Auth.Now())
+	if n.SiteID != "" {
+		if p.Current, p.Last, p.Missed, p.AskAt, err = work.Discoveries(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, may, s.Auth.Now()); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		p.Asked = r.URL.Query().Get("asked") == "1" && f == nil
+	}
 	if f != nil && r.PostForm.Has("name") {
 		p.Name, p.Site = r.PostForm.Get("name"), r.PostForm.Get("site")
 	}
@@ -178,6 +193,7 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 				p.Drafted.GatewayMAC != n.GatewayMAC
 		}
 		p.Form = p.Drafted
+		p.MayAsk = p.Signed != nil && p.Signed.Discovery && n.SiteID != "" && p.Current == nil && !s.Auth.Now().Before(p.AskAt)
 		if f != nil && r.PostForm.Has("seen") && r.PostForm.Get("remove") != "1" { // the work refused, as it was chosen
 			in := networkWork(n, r.PostForm)
 			p.Form = &in
@@ -268,6 +284,28 @@ func (s *Server) stateNetwork(w http.ResponseWriter, r *http.Request, ses auth.S
 	s.editNext(w, r, ses, "/network/"+n.ID+"?saved=1", show, func(d *verify.StateDraft) error {
 		return statements.SetNetwork(d, in)
 	})
+}
+
+// discoverNetwork asks for a discovery of a signed network now, for an administrator (v1.4, part 16b): the computers'
+// polls woken, one of the network's picked.
+func (s *Server) discoverNetwork(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(r.PathValue("network"))
+	_, err := work.Ask(r.Context(), s.Store, ses.AccountID, c.ID, id, s.Auth.Now())
+	switch {
+	case errors.Is(err, work.ErrNotSigned):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.discovernotsigned", Status: http.StatusConflict})
+	case errors.Is(err, work.ErrAsked):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.discoverasked", Status: http.StatusConflict})
+	case err != nil:
+		s.networkRefusal(w, r, err)
+	default:
+		s.Hub.Notify(c.ID) // the computers' polls: at once
+		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+"?asked=1", http.StatusSeeOther)
+	}
 }
 
 func (s *Server) networkRefusal(w http.ResponseWriter, r *http.Request, err error) {

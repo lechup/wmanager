@@ -195,7 +195,9 @@ type News struct {
 	BitLockerHeld []string `json:"bitlocker_held"`
 	// Mark is the computer's newest lost or found mark, signed after the one held (v1.2, requirement 30), unchecked
 	Mark *verify.Signed `json:"mark"`
-	Time time.Time      `json:"time"` // the server's, for logs only
+	// Work is the networks' work picked for the computer, after the one handed last (v1.4)
+	Work []agentproto.Work `json:"work"`
+	Time time.Time         `json:"time"` // the server's, for logs only
 }
 
 // ActionDelivery is a run of an action approved in advance handed to the computer: its place in the order, its id,
@@ -229,9 +231,9 @@ func (c *Client) SendHeld(ctx context.Context, s verify.Signed) error {
 // markAfter is the signing time of the newest lost or found mark the computer holds (zero: none; nil: marks not asked
 // for, by an agent that doesn't act on them, which would otherwise get the same one at every poll).
 // now is the signed networks the computer is in now, and its power (v1.4; nil: not told, which the server takes as
-// in none).
+// in none); workAfter the networks' work handed last (v1.4; -1: an agent that does none, handed none).
 func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, heldHash string, applied verify.Position, jobsAfter, stopsAfter, actionsAfter int64,
-	markAfter *time.Time, now *agentproto.Now) (*News, error) {
+	markAfter *time.Time, now *agentproto.Now, workAfter int64) (*News, error) {
 	var out News
 	path := "poll?lists=" + strconv.Itoa(lists) + "&admins=" + strconv.FormatInt(held.Admins, 10) + "&serial=" +
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
@@ -247,6 +249,9 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 	}
 	if heldHash != "" {
 		path += "&held_hash=" + heldHash
+	}
+	if workAfter >= 0 { // the networks' work after the one handed last (v1.4)
+		path += "&work=" + strconv.FormatInt(workAfter, 10)
 	}
 	if now != nil { // the signed networks it is in now (v1.4): ids and kinds only, nothing to escape
 		path += "&networks=" + agentproto.NetworksParam(now.Networks)
@@ -293,6 +298,13 @@ func (c *Client) SendMarkStep(ctx context.Context, mark, step, detail string) er
 		return err
 	}
 	return c.post(ctx, "mark-step", b)
+}
+
+// GiveWork gives the server what came of a network's work handed to the computer (v1.4): what it found, or why it
+// didn't do it.
+func (c *Client) GiveWork(ctx context.Context, id string, res agentproto.WorkResult) error {
+	var out struct{}
+	return c.call(ctx, http.MethodPost, "work/"+id, res, true, &out)
 }
 
 // markAfterOf is a mark's signing time as the poll says it ("0" for none).
