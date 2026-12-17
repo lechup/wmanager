@@ -50,6 +50,9 @@ const ParamComputer = "computer"
 
 var networkID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// ValidNetworkID says whether an id is a network's as a state writes it: the server's UUID, in lower case.
+func ValidNetworkID(id string) bool { return networkID.MatchString(id) }
+
 // NormalMAC is a MAC address as wmanager writes it (lower case, with colons), and whether it is one: 6 bytes,
 // neither all zero nor a group's (multicast, broadcast).
 func NormalMAC(s string) (string, bool) {

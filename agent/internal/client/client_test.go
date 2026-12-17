@@ -11,8 +11,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/verify"
 )
 
 type softSigner struct{ k *ecdsa.PrivateKey }
@@ -75,5 +79,35 @@ func TestFile(t *testing.T) {
 	}
 	if len(asked) != 4 {
 		t.Fatalf("a bad hash was asked for: %v", asked)
+	}
+}
+
+// A poll tells the signed networks the computer is in now, with its power only with networks (v1.4); nothing when
+// not told.
+func TestPollNetworks(t *testing.T) {
+	var asked []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		asked = append(asked, q.Get("networks")+" "+q.Get("mains")+" "+strconv.FormatBool(q.Has("networks")))
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	c, err := New(srv.URL, softSigner{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTP = srv.Client()
+	ctx := context.Background()
+	office := "3fba6824-e7fc-4543-a054-3f16f66d0167"
+	for _, now := range []*agentproto.Now{nil, {Networks: []agentproto.InNetwork{}, Mains: true},
+		{Networks: []agentproto.InNetwork{{ID: office, Cable: true}}, Mains: true}, {Networks: []agentproto.InNetwork{{ID: office}}}} {
+		if _, err := c.Poll(ctx, 1, verify.Position{}, "", verify.Position{}, -1, -1, -1, nil, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"  false", "  true", office + ":cable 1 true", office + ":wifi 0 true"}
+	if strings.Join(asked, "|") != strings.Join(want, "|") {
+		t.Fatalf("%q", asked)
 	}
 }

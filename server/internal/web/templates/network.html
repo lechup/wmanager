@@ -46,6 +46,15 @@
 <td>{{if eq .Kind "cable"}}{{t "networks.cable"}}{{else}}{{t "networks.wifikind"}}{{end}}</td><td>{{.SSID}}</td><td>{{time .FirstSeen}}</td><td>{{time .LastSeen}}</td></tr>{{end}}
 </tbody></table>{{else}}<p class="muted">{{t "networks.noneseen"}}</p>{{end}}
 {{if $.Data.Hidden}}<p class="muted">{{t "networks.hidden" $.Data.Hidden}}</p>{{end}}
+{{if .SiteID}}<h2>{{t "networks.in"}}</h2>
+<p class="muted">{{t "networks.inhelp"}}</p>
+{{if $.Data.In}}<table>
+<thead><tr><th>{{t "networks.computer"}}</th><th>{{t "networks.link"}}</th><th>{{t "networks.power"}}</th><th>{{t "company.lastcontact"}}</th></tr></thead>
+<tbody>
+{{range $.Data.In}}<tr><td><a href="/c/{{$id}}/computer/{{.Computer}}">{{if .Name}}{{.Name}}{{else}}<code>{{slice .Computer 0 8}}</code>{{end}}</a></td>
+<td>{{if .Cable}}{{t "networks.cable"}}{{else}}{{t "networks.wifikind"}}{{end}}</td><td>{{if .Mains}}{{t "networks.mains"}}{{else}}{{t "networks.battery"}}{{end}}</td><td>{{time .LastContact}}</td></tr>{{end}}
+</tbody></table>{{else}}<p class="muted">{{t "networks.nonein"}}</p>{{end}}
+{{if $.Data.InHidden}}<p class="muted">{{t "networks.inhidden" $.Data.InHidden}}</p>{{end}}{{end}}
 {{end}}{{end}}
 {{end}}
 {{define "networknamed"}}{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}} · {{.Site}} · {{template "networkwork" .}}{{end}}

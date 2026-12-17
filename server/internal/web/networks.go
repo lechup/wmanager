@@ -48,6 +48,10 @@ type NetworkPage struct {
 	Signed, Drafted, Form *verify.Network
 	Next                  statements.Next
 	Stale, Unreadable     bool
+	// In are the computers polling now whose last poll told they were in it that the person may see (v1.4, part 2e),
+	// InHidden how many more there are
+	In       []nets.In
+	InHidden int
 }
 
 func (s *Server) memberCompany(w http.ResponseWriter, r *http.Request, ses auth.Session) (accounts.Company, bool) {
@@ -150,6 +154,7 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 	}
 	p := NetworkPage{Company: c, Network: n, IsAdmin: c.Role == "admin", Flash: f,
 		Saved: r.URL.Query().Get("saved") == "1" && f == nil, Name: n.Name, Site: n.SiteID}
+	p.In, p.InHidden = n.InNow(s.Auth.Now())
 	if f != nil && r.PostForm.Has("name") {
 		p.Name, p.Site = r.PostForm.Get("name"), r.PostForm.Get("site")
 	}

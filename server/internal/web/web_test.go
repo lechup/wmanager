@@ -1462,6 +1462,54 @@ func TestAgentAPI(t *testing.T) {
 	if pc.poll(1, 0); level() != 1 { // put back to v1.0 (a disk image, say): it says none again
 		t.Fatalf("back to v1.0: %d", level())
 	}
+	// The signed networks it is in now (v1.4, part 2e): kept as told, with its power; a list that doesn't read leaves
+	// them; none told: in none, the power not kept
+	networksNow := func() string {
+		t.Helper()
+		var list string
+		var mains *bool
+		if err := e.panel.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), `SELECT networks_now::text, on_mains FROM computers WHERE id = $1`, pc.id).Scan(&list, &mains)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if mains == nil {
+			return list + " -"
+		}
+		return list + " " + strconv.FormatBool(*mains)
+	}
+	netPoll := func(q string) {
+		t.Helper()
+		p := "/api/agent/v1/poll?lists=1&admins=0&serial=0&level=5" + q
+		if code, _ := e.agentCall(http.MethodGet, strings.TrimPrefix(p, "/api/agent/v1/"), pc.authorization(http.MethodGet, p, e.clock.now(), nil), nil); code != http.StatusOK {
+			t.Fatalf("a poll with %s: %d", q, code)
+		}
+	}
+	if got := networksNow(); got != "[] -" {
+		t.Fatalf("before: %s", got)
+	}
+	office := "3fba6824-e7fc-4543-a054-3f16f66d0167"
+	netPoll("&networks=" + office + ":cable,0c3cd4f1-6a43-4a43-9d0f-5f1b8b2f1a01:wifi&mains=1")
+	if got := networksNow(); got != `[{"id": "3fba6824-e7fc-4543-a054-3f16f66d0167", "cable": true}, {"id": "0c3cd4f1-6a43-4a43-9d0f-5f1b8b2f1a01", "cable": false}] true` {
+		t.Fatalf("told: %s", got)
+	}
+	netPoll("&networks=" + strings.ToUpper(office) + ":cable&mains=0")
+	if got := networksNow(); !strings.HasSuffix(got, "true") || !strings.Contains(got, "0c3cd4f1") {
+		t.Fatalf("a list that doesn't read: %s", got)
+	}
+	netPoll("&networks=" + office + ":wifi&mains=0")
+	if got := networksNow(); got != `[{"id": "3fba6824-e7fc-4543-a054-3f16f66d0167", "cable": false}] false` {
+		t.Fatalf("moved: %s", got)
+	}
+	netPoll("&networks=")
+	if got := networksNow(); got != "[] -" {
+		t.Fatalf("in none: %s", got)
+	}
+	netPoll("&networks=" + office + ":cable&mains=1")
+	netPoll("") // put back before v1.4: tells none
+	if got := networksNow(); got != "[] -" {
+		t.Fatalf("an agent that doesn't tell them: %s", got)
+	}
 
 	// Refusals of a signed request: a replay, a time too far, another computer's key, an unknown computer.
 	path := "/api/agent/v1/poll?lists=1&admins=0&serial=0"

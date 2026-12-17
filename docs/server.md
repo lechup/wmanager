@@ -341,6 +341,12 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   in the next state. A secret removed from the next state is no longer SNMP's in any network; the secrets' page lists
   the networks using each. The computers' MAC addresses and the wake action go into the state with Wake-on-LAN (17),
   which uses them.
+- **Computers in it now** (part 2e; a network with a site): the computers polling now (a last contact within 3
+  minutes, `networks.InWithin`) whose last poll said they were in the network, as the signed state names it
+  ([Waiting for news](agent.md#waiting-for-news)), through a cable or Wi-Fi only, on mains power or a battery; the
+  same people see them as see the computers seen in it, with a count of those outside a person's rights. The work of
+  16, 38 and 17 goes to one of them; as a computer's poll is its own claim, the server checks it against the state
+  and the computer's inventory before giving it work and a device's SNMP secret (part 16).
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
