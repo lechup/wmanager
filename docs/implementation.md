@@ -14,7 +14,7 @@ designed when its turn comes, so its details are decided with what the releases 
 | v1.1 | 13, 15, 32, 34, 37, 39, 40, 41 | everyday administration: alerts, Windows Update, staged rollouts, maintenance windows, hardware health, Wi-Fi and VPN profiles, the ready list of packages ([its design](v1.1.md)) |
 | v1.2 | 14, 27, 29, 30 | security: the compliance report, BitLocker with key escrow, security events, a lost laptop ([its design](v1.2.md)) |
 | v1.3 | 20, 21, 22, 26, 31, 35, 36 | larger companies: SSO, the SIEM export, the API and webhooks, retention, joining and leaving, hardware records, reports for billing ([its design](v1.3.md)) |
-| v1.4 | 16, 17, 33, 38 | the network: discovery, Wake-on-LAN, drivers and BIOS, network devices ([its design](v1.4.md), a draft) |
+| v1.4 | 16, 17, 33, 38 | the network: discovery, Wake-on-LAN, drivers and BIOS, network devices ([its design](v1.4.md)) |
 | v1.5 | 44, 45 | people's work: statistics of the computers' active use, and a second factor at Windows' sign-in that works without the internet (added 2026-12-16, placed after v1.4 2026-12-17) |
 | v2 | 23, 42, 43 | remote support (our fork of RustDesk), remote work of employees on the same parts, and computers with Linux ([its design](v2.md)) |
 

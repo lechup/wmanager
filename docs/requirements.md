@@ -24,8 +24,8 @@
 | 13 | **Alerts**: a computer that is off, low disk space, a pending restart, old Defender signatures, a failed job; by e-mail and webhook. | 2026-11-26 | v1.1 | to design |
 | 14 | **A compliance report per company** (CSV and PDF): BitLocker, firewall, updates and more, e.g. for a client's audit or NIS2. | 2026-11-26 | v1.2 | to design |
 | 15 | **Windows Update under control**: the state of each computer, installing now or at a set time, and a restart the user can postpone. | 2026-11-26 | v1.1 | to design |
-| 16 | **Network discovery**: the agent finds devices without an agent in its local network (printers, NAS, unknown computers). | 2026-11-26 | v1.4 | [Network discovery](v1.4.md#16-network-discovery), a draft |
-| 17 | **Wake-on-LAN**: an agent wakes a computer that is off in the same network. | 2026-11-26 | v1.4 | [Wake-on-LAN](v1.4.md#17-wake-on-lan), a draft |
+| 16 | **Network discovery**: the agent finds devices without an agent in its local network (printers, NAS, unknown computers). | 2026-11-26 | v1.4 | [Network discovery](v1.4.md#16-network-discovery) |
+| 17 | **Wake-on-LAN**: an agent wakes a computer that is off in the same network. | 2026-11-26 | v1.4 | [Wake-on-LAN](v1.4.md#17-wake-on-lan) |
 | 18 | **One-click actions in the panel, approved in advance**: an administrator signs once a list of actions without free parameters (restart, Defender scan, inventory refresh, update now, a diagnostics bundle; Wake-on-LAN with requirement 17), and the panel starts them without a key. Anything else (any script, installing or removing a program, a message to users) is signed every time. | 2026-11-26 | v1.0 | [Actions approved in advance](architecture.md#actions-approved-in-advance) |
 | 19 | **Logs on our side**: job output, runs and the audit log in the panel (PostgreSQL); the computers' full logs in Loki next to the server (the self-hosting kit), with Grafana; Grafana Cloud only as an option. | 2026-11-26 | v1.0 | [Logs and monitoring](architecture.md#logs-and-monitoring) |
 | 20 | **SSO for the panel**: OIDC and SAML (Entra ID, Google Workspace, Keycloak, Authentik), roles from the provider's groups, MFA required at the provider. SSO opens only the panel: signing still needs a key in `wmanager-sign`. | 2026-11-26 | v1.3 | to design |
@@ -41,12 +41,12 @@
 | 30 | **A lost laptop**: locked the next time it reaches the server, and wiped on request; always signed in `wmanager-sign`. | 2026-11-26 | v1.2 | to design |
 | 31 | **An employee joining and leaving**: a ready flow for the account, groups and drives; on leaving, the account disabled, the data kept safe and the computer provisioned again. Passwords as in requirement 11. | 2026-11-26 | v1.3 | to design |
 | 32 | **Staged rollouts**: a pilot group first also for packages and for big Windows updates (e.g. 24H2 to 25H2), not only for the wmanager version. | 2026-11-26 | v1.1 | to design |
-| 33 | **Drivers and BIOS**: updates with the makers' tools (Dell Command Update, Lenovo System Update, HP). | 2026-11-26 | v1.4 | [Drivers and BIOS](v1.4.md#33-drivers-and-bios), a draft |
+| 33 | **Drivers and BIOS**: updates with the makers' tools (Dell Command Update, Lenovo System Update, HP). | 2026-11-26 | v1.4 | [Drivers and BIOS](v1.4.md#33-drivers-and-bios) |
 | 34 | **Maintenance windows**: when a group may restart and install, with a notice to the user before a restart. | 2026-11-26 | v1.1 | to design |
 | 35 | **Hardware records**: a computer assigned to a person and a site, its purchase date, warranty and notes. | 2026-11-26 | v1.3 | to design |
 | 36 | **Reports for billing**: the number of computers per company per month, and the job history, e.g. for invoices. | 2026-11-26 | v1.3 | to design |
 | 37 | **Hardware health**: SMART of the disks, battery wear, Windows activation, certificates about to expire. | 2026-11-26 | v1.1 | to design |
-| 38 | **Network devices**: the agent pings routers, printers and NAS and queries them over SNMP; the internet link of each site is watched. | 2026-11-26 | v1.4 | [Network devices](v1.4.md#38-network-devices-and-the-internet-link), a draft |
+| 38 | **Network devices**: the agent pings routers, printers and NAS and queries them over SNMP; the internet link of each site is watched. | 2026-11-26 | v1.4 | [Network devices](v1.4.md#38-network-devices-and-the-internet-link) |
 | 39 | **Wi-Fi profiles per group**: WPA2 and WPA3 Personal, the network's password a secret; WPA2 and WPA3 Enterprise (802.1X, PEAP or EAP-TLS) with the account or certificate it needs. | 2026-11-26 | v1.1 | to design |
 | 40 | **VPN profiles per group**: the VPN built into Windows (IKEv2, SSTP, L2TP), WireGuard and OpenVPN; the programs from Chocolatey, the keys and passwords secrets. | 2026-11-26 | v1.1 | to design |
 | 41 | **A ready list of packages to choose from**, not installed by default: wmanager suggests Chocolatey packages (Chrome, LibreOffice, Adobe Acrobat Reader, 7-Zip, VLC, RustDesk, Notepad++), and an administrator picks the ones a group gets. Nothing is installed on every computer unless a package list says so. | 2026-11-26 | v1.1 | to design |
