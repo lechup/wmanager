@@ -35,6 +35,10 @@
 # the machine's network, e.g. 'tcp:10.0.2.100:445-cmd:nc -N 127.0.0.1 55445' (the full test's Samba as \\10.0.2.100).
 # The cmd: form starts a netcat for each connection; the chardev form (tcp:...-tcp:...) connects once, as QEMU starts,
 # and would carry every connection of the guest on that one.
+# WM_VM_LAN='<local address>:<port>=<peer address>:<port>' adds a second adapter, a cable to a network of its own:
+# QEMU's socket network, each Ethernet frame one UDP datagram between the two (v1.4's trials: a router in a container,
+# tests/trials/v14-lan). WM_VM_SMBIOS adds -smbios values, ';' between them (e.g. 'type=1,manufacturer=LENOVO'): the
+# machine told as another maker's model.
 #
 # Machines live in $WM_VM_DIR (default ~/vm/wmanager), outside the repository. VNC for a look at the screen:
 # 127.0.0.1:5901 (pro), 127.0.0.1:5902 (home). Needs: qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools xorriso,
@@ -211,6 +215,15 @@ cmd_start() {
         if [[ $rule == *,* ]]; then die "WM_VM_GUESTFWD: a rule with a comma ('$rule')"; fi
         net+=",guestfwd=$rule"
     done
+    local lan=() smbios=() item items=()
+    if [[ -n ${WM_VM_LAN:-} ]]; then
+        [[ $WM_VM_LAN =~ ^([0-9.]+:[0-9]+)=([0-9.]+:[0-9]+)$ ]] || die "WM_VM_LAN: '<address>:<port>=<address>:<port>'"
+        lan=(-netdev "socket,id=lan,localaddr=${BASH_REMATCH[1]},udp=${BASH_REMATCH[2]}" -device "e1000e,netdev=lan,mac=00:16:3e:77:01:${ssh_port: -2}")
+    fi
+    IFS=';' read -ra items <<< "${WM_VM_SMBIOS:-}"
+    for item in "${items[@]}"; do
+        if [[ -n $item ]]; then smbios+=(-smbios "$item"); fi
+    done
     rm -f "$dir/swtpm.sock" "$dir/qmp.sock"
     swtpm socket --tpm2 --tpmstate dir="$dir/tpm" --ctrl type=unixio,path="$dir/swtpm.sock" \
         --daemon --pid file="$dir/swtpm.pid" --log file="$dir/swtpm.log"
@@ -236,7 +249,7 @@ cmd_start() {
         -device ahci,id=ahci \
         -drive "file=$d/disk.qcow2,if=none,id=disk0,format=qcow2,discard=unmap" -device ide-hd,drive=disk0,bus=ahci.0,bootindex=1,serial="$id_serial" \
         "${cds[@]}" \
-        -netdev "$net" -device e1000e,netdev=net0,mac="$id_mac" \
+        -netdev "$net" -device e1000e,netdev=net0,mac="$id_mac" "${lan[@]}" "${smbios[@]}" \
         -device qemu-xhci -device usb-tablet -vga std \
         -display none -vnc "127.0.0.1:$vnc" \
         -qmp "unix:$d/qmp.sock,server=on,wait=off" \

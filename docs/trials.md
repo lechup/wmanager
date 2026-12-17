@@ -3,8 +3,9 @@
 > The short trials of what could overturn a design before it is built: those of v1 (stage 0,
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)) and of v1.3 (trials 29 to 39,
-> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
+> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
+> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)) and of v1.4 (trial 43,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -15,6 +16,7 @@ The code is on the branch of this document:
 | `internal/certtag/` | the installer's tag (from Omaha's `certificate_tag`) | stage 3b (server) and 3a (agent) |
 | `internal/tpmkey/` | the computer's key in the TPM, through NCrypt | stage 3a |
 | `trials/` | `wmtrial` and the virtual machine script | removed once the stages take the code over |
+| `tests/trials/v14-lan/` | trial 43's network: its router, devices and Go discovery | v1.4's parts and their tests |
 
 ## Trial 1: FIDO2 signatures from Go
 
@@ -887,6 +889,87 @@ without a server:
   aside as `wmanager.untrusted-<time>-<random>`, the script not run, a new folder made; exit code 0, the entry
   saying where the folder went.
 
+## Trial 43: discovery, SNMP, Wake-on-LAN and the makers' catalogs (v1.4)
+
+On the first test machine (Windows 11 Pro, Polish), 2026-12-17, given a second network card cabled to a network of
+its own and the hardware identity of a real ThinkPad T440p (`WM_VM_LAN` and `WM_VM_SMBIOS` of
+`tests/vm/vm.sh`: maker LENOVO, model 20AN00C1MS, BIOS GLET99WW 2.53). The network's router is a container
+(`tests/trials/v14-lan`): DHCP and DNS (dnsmasq), NAT to the internet, and the devices a discovery should find:
+- an SNMP agent with a printer's toner (net-snmp: v2c, and v3 with SHA-256 and AES-128);
+- mDNS names and services (Avahi: `printer-e2e`, IPP, port 9100);
+- a NetBIOS name (Samba's nmbd: `NAS-E2E`);
+- an SSDP device with its description;
+- the ports 9100 and 631 open.
+
+`tcpdump` there shows what reaches it.
+
+**Discovery as SYSTEM, in Go** (`tests/trials/v14-lan/trialnet`, run from a scheduled task, as the agent runs):
+
+- **The adapters** (`GetAdaptersAddresses`): both cards with their MAC address, kind (Ethernet), address and prefix,
+  gateway and DNS suffix (`lan.e2e.test`, from DHCP).
+- **The gateway's MAC address** (`SendARP`), what a network is known by: 42 ms.
+- **A ping of the /24** (`IcmpSendEcho`, no raw socket, 50 at once, 800 ms each): 3.7 seconds. **An ARP of every
+  address** (`SendARP`, 50 at once): 20 seconds, as Windows waits about 3 seconds on each silent one. The ARP table
+  (`GetIpNetTable`) then has the devices that answered.
+- **NetBIOS's node status** (UDP 137) gives the device's names (`NAS-E2E` and its workgroup).
+- **mDNS's legacy unicast** (a query to 224.0.0.251:5353 from a port of its own, the multicast's interface set to the
+  network's card) gets the services (`_ipp._tcp` and `_pdl-datastream._tcp` among them) and, by a reverse lookup,
+  the name `printer-e2e.local`. The answers come through Windows' firewall as answers to the query, no rule added.
+- **SSDP's M-SEARCH** (MX 2) gets the device's answer. Its description, fetched from the device's own address with no
+  redirect followed and at most 64 KB read, names it ("NAS E2E").
+- **The ports**: 9100, 631 and 8080 found open, the others closed (700 ms each).
+- **SNMP** (`gosnmp`): v2c with its community and v3 (SHA-256, AES-128) with its user both read the description and
+  the printer's toner (Printer-MIB: "Black Toner Cartridge", 7 of 100). A wrong community gets no answer, only a
+  timeout, as SNMP does.
+- **Wake-on-LAN**: the magic packet (102 bytes), sent three times to the network's broadcast address on UDP 9,
+  reached the router.
+
+The same discovery in PowerShell, tried first (`Get-NetAdapter`, `Get-NetNeighbor` and the like, as SYSTEM), waited
+over 100 seconds on its first cmdlet on the busy machine (Defender and Windows Update at 95% of its processor). The
+agent's calls to Windows' functions took milliseconds there.
+
+**The makers' tools and catalogs**, searched only (decided 2026-12-17: no BIOS flashed):
+
+- **Lenovo's Thin Installer** (1.04.02.0024, from Lenovo's site, Lenovo's valid signature) needs a repository made
+  with Update Retriever (its readme: it "searches for the update packages from a repository that you create"). Run
+  as SYSTEM with `-search A -action LIST` and no repository given, it did nothing for 20 minutes (1.7
+  seconds of processor time, no log) and was stopped.
+- **The makers' catalogs**, what their tools read, are public, over HTTPS:
+  - **Lenovo**: `download.lenovo.com/catalog/<machine type>_Win10.xml` (and `_Win11`) lists each package's
+    descriptor with its SHA-256. The descriptor gives:
+    - the file's SHA-256 and size;
+    - the rule that says it applies (the BIOS's level, the embedded controller's version);
+    - the Windows versions it is for;
+    - its command (`winuptp.exe -r`, once extracted).
+
+    For the 20AN: the BIOS 2.56 (GLETA2) of 2021, newer than the machine's 2.53, for Windows 7 to 10 only. Its Windows
+    11 list has no BIOS.
+  - **HP**: `hpia.hpcloud.hp.com/ref/<platform>/<platform>_64_<Windows version>.cab`, signed by HP Inc., is one
+    model's reference for one Windows version. Each update has its address, MD5 and SHA-256, size and silent
+    command. For the platform 8549 (EliteBook 840 G6) on Windows 11 24H2: the BIOS R70 01.37.01 of 2026-12-11,
+    `HpFirmwareUpdRec.exe -r -b -s`.
+  - **Dell**: `downloads.dell.com/catalog/CatalogPC.cab`, signed by Dell Technologies, is one catalog of every model: 3
+    MB packed, 58 MB of UTF-16 XML. Each update has its path, MD5 (no SHA-256 anywhere in it) and size, and the systems
+    it is for by their system id (the SMBIOS's SKU: 0816 is the Latitude 5490). For the Latitude 5490: the BIOS 1.41.0
+    of 2025.
+- **The three BIOS files**, downloaded from those addresses, match their catalogs' hashes. Windows'
+  `Get-AuthenticodeSignature` on the test machine finds them and HP's and Dell's CABs `Valid`, each signed by its
+  maker (Lenovo, HP Inc., Dell Technologies) and timestamped. On Linux, osslsigncode checks HP's file and both CABs,
+  but not Lenovo's and Dell's files: their chains need certificates Linux's list doesn't have.
+
+**Not tried:**
+- the SSID as SYSTEM (the machine has no Wi-Fi);
+- SNMP v3 with AES-256;
+- a real printer or NAS;
+- a magic packet waking a real computer, and the makers' BIOS settings for it;
+- the firmware Windows Update offers a real Dell, Lenovo or HP (the machine's has none);
+- a BIOS's flash (search only).
+
+These wait for the parts that build them, on real hardware, asked then.
+
+**Decided after it** (2026-12-17, asked): wmanager reads the makers' catalogs itself, and no maker's tool is
+installed on the computers ([v1.4](v1.4.md#33-drivers-and-bios)).
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
@@ -918,4 +1001,9 @@ without a server:
   assertion's offset, so OIDC is recommended for it; Google Workspace is taken by its documentation, its `ForceAuthn`
   and `AuthnInstant` known only once a real Workspace tries them. The reset (trial 41) works on Home as on Pro,
   asking nothing, and leaves the system drive a new volume: the old recovery password opens nothing.
+- **v1.4 (trial 43):** the design stands for discovery, SNMP and the magic packet's sending, done in the agent's Go
+  through Windows' own functions (PowerShell's network cmdlets, as SYSTEM, were too slow in that run on a busy
+  machine). Changed after it
+  (decided 2026-12-17, [v1.4](v1.4.md#33-drivers-and-bios)): a BIOS is found and installed from its maker's catalog
+  by the agent itself, with no maker's tool (Lenovo's Thin Installer searches only a repository made for it).
 - **Still open:** the FIDO2 trial with a real key (trial 1), once there is one.
