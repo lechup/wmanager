@@ -115,7 +115,8 @@ An agent of v1.3 and before parses a state strictly and refuses one with any of 
 a draft with them. As for `maintenance` and `audit_keep`, the panel offers them once every computer of the company
 tells level 5. `wmanager-sign` shows each
 network, a computer's MAC address and the wake action's groups and targets before signing, and their changes. Until
-v1.4's later parts, an agent of level 5 takes such a state and does no network work yet, refusing a run of `wake`.
+v1.4's later parts, an agent of level 5 takes such a state and does only the network work built so far; it sends
+`wake` (part 17a, [agent](agent.md#actions-approved-in-advance)).
 
 ## Editing in the panel
 

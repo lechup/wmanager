@@ -186,6 +186,9 @@ type Agent struct {
 	// MeasureLink measures a signed network's internet link from the computer's address there, the request given
 	// timed (v1.4, part 38c; winagent: Link; nil: none measured, a monitoring without devices refused)
 	MeasureLink func(ctx context.Context, local netip.Addr, subnet netip.Prefix, host string, request func(context.Context) error) (agentproto.Link, error)
+	// SendWake sends a wake's magic packet from the computer's address in a signed network to its broadcast address,
+	// WakeTimes times, saying how many went (v1.4, part 17; nil: SendWake, which works on any system)
+	SendWake func(ctx context.Context, local netip.Addr, to netip.AddrPort, packet []byte) (int, error)
 	// ReadSNMP reads a watched device over SNMP (v1.4, part 38b; nil: snmp.Read, which works on any system)
 	ReadSNMP func(ctx context.Context, t snmp.Target, s agentproto.SNMPSecret) agentproto.SNMPRead
 	// work is the networks' work handed and being done

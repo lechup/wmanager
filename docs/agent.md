@@ -527,6 +527,18 @@ in told in Windows' language), `defender-scan` (quick or full), `inventory-refre
 takes one an hour), `update-now` (the scheduled update), `install-windows-updates` (below), `isolate` and `release`,
 and `diagnostics` (below).
 
+The wake action (`wake`, v1.4, part 17, [v1.4](v1.4.md#17-wake-on-lan)) is the agent's own code, not a script: its
+groups are the computers that may send it, its targets the groups whose computers it may wake, its one parameter the
+computer to wake (a computer's id). Besides the checks above (but the script's), the agent sends it only when the
+state lists the computer itself (as for a network's work: not one only enrolled), for a computer of the state in one
+of its targets, not itself, that the state gives a MAC address (its cable adapter's, signed with it: never one the
+server tells), while not isolated, and only in the state's networks with waking on that the computer is in now. A
+request taken before, or past the hour's runs, is seen first, before the computer's adapters are read. It goes at
+once, not waiting in the jobs' slots, so what was checked of the computer stays so: in each such network the agent
+sends the magic packet (6 bytes `ff`, then the MAC address 16 times) from its address there to the broadcast address
+of that address's prefix (the adapter's, the segment it is on now), UDP port 9, 3 times, from a socket bound to that
+address. The run's output says where it went; it is done when any packet went, failed only when none did.
+
 ## The restart in the maintenance window
 
 v1.1, requirement 34 ([its design](v1.1.md#34-maintenance-windows); decided 2026-12-02). With a held state whose
