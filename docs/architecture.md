@@ -65,7 +65,7 @@ flowchart LR
   tpm -- "holds the computer's key" --> agent
   agent -- "HTTPS long poll,<br/>opened by the computer" --> caddy
   agent -- "runs what passed the checks" --> payload
-  agent -- "discovery: ping, ARP,<br/>names, a few ports" --> devices
+  agent -- "discovery: ping, ARP,<br/>names, a few ports;<br/>watched: ping, ARP, SNMP" --> devices
   release -- "exe files and payload,<br/>fetched and checked" --> server
   release -- "wmanager-sign and<br/>the signed SHA256SUMS" --> sign
 ```
@@ -182,7 +182,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | Where | What |
 | --- | --- |
 | `verify/` | the statements (`admins`, `state`, `job`, `stop`, `session`, `lost`, `found`), their FIDO2 signatures, the admin chain, the rights, the job values, the networks of a state; `verify/softkey` a software key for tests |
-| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, security events, the networks' work, a discovery's result and a monitoring's checks |
+| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, security events, the networks' work, a discovery's result, a monitoring's checks and their SNMP reads, SNMP's credentials in a secret |
 | `internal/certtag` | the tag of the installer exe (the server's address, the token, the admin chain), outside its signature |
 | `internal/show` | text shown so that what is shown is what is signed (`<U+202E>` and the like visible) |
 | `internal/serveraddr`, `pkglist`, `scriptlines`, `tpmkey` | a server's address in one form; a package list and a group script's comment lines read as the payload reads them, for the panel to show; the computer's key in the TPM |
@@ -200,6 +200,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `agent/cmd/wmanager-agent` | the program: the installer (`enroll`), the service, and the local commands (`status`, `verify` for the payload, `provision`, `bitlocker-keys`, `isolation status`, `isolation off`, `update-check`, `uninstall`) |
 | `agent/internal/agent`, `client`, `enroll`, `console` | what the agent does with its server (statements, jobs, actions, updates, work); its side of the API; enrollment at the computer and its console |
 | `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery and its watched devices' checks |
+| `agent/internal/snmp` | reading a watched device over SNMP (v2c, v3; `gosnmp`): only its fixed objects, never a write; tested against net-snmp in a container (`tests/snmp`) |
 | `agent/internal/e2e` | the full test on a Windows test machine ([Testing](testing.md)) |
 | `sign/cmd/wmanager-sign`, `sign/internal/*` | the program; its commands, its side of the API, its keys (libfido2, Windows WebAuthn), what it keeps, the differences it shows |
 | the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
@@ -444,9 +445,10 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - choose which computer of the state in a signed network does its work, and, changing computers, ask for discoveries
   and checks more often than one computer's limits (a discovery once in 10 minutes, a network's watched devices once
-  a minute), and have devices at any host's address of a signed network pinged; read what the discoveries find (a
-  company network's devices, their names and ports) and the networks without a site (employees' homes among them);
-  read the watched devices' checks; show false devices and checks (v1.4,
+  a minute), and have devices at any host's address of a signed network pinged; have one of a network's SNMP secrets
+  sent to any device of it, by the device's MAC address (a v2c community is then read by that device); read what the
+  discoveries find (a company network's devices, their names and ports) and the networks without a site (employees'
+  homes among them); read the watched devices' checks and what SNMP gives; show false devices and checks (v1.4,
   [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
@@ -684,9 +686,12 @@ company's, and only one the signed state lists has work done in it.
   5 minutes the server hands them to a computer there (work `monitor`), which pings each and asks its MAC address by
   ARP (a computer starts one of a network once a minute at most, whatever the server asks); the server keeps each
   check, up or not, and another device at a device's address ([Networks](server.md#networks),
-  [A network's monitoring](agent.md#a-networks-monitoring)).
-- **To come in v1.4:** SNMP only to devices an administrator knows, the internet link, the network alerts,
-  Wake-on-LAN, and firmware from the makers' catalogs.
+  [A network's monitoring](agent.md#a-networks-monitoring)). A device the work names one of the network's SNMP
+  secrets for is also read over SNMP (part 38b-1, the agent): only at its own MAC address, with the value the state's
+  hash checks, once in 5 minutes at most, only its fixed objects (uptime, interfaces, a printer's supplies, disks)
+  ([Its SNMP](agent.md#its-snmp)).
+- **To come in v1.4:** the server's side of SNMP (part 38b-2: the secret's pick, the reads kept and shown), the
+  internet link, the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram
@@ -922,9 +927,9 @@ driver. MS-PL doesn't fit GPL v3 or AGPL-3.0 within one program, but the driver 
 only through its device interface, shipped beside it with its license and notices (an aggregate, section 5 of each). The
 parts of the fork's controller of it (`IddController.c`) taken from Microsoft's MS-PL samples, compiled into one library
 with AGPL code, are rewritten in 42a (decided 2026-12-06, [v2](v2.md#trials-first)). The remote printer, whose driver
-RustDesk ships only as binaries without a license, is cut. The libraries named here fit: libfido2 (BSD), and
-Omaha's `certificate_tag` (Apache 2.0). CI lists the licenses of the Go modules (`go-licenses`) and fails on one that
-doesn't fit.
+RustDesk ships only as binaries without a license, is cut. The libraries named here fit: libfido2 (BSD),
+Omaha's `certificate_tag` (Apache 2.0), and `gosnmp` (BSD; v1.4, the agent's SNMP). CI lists the licenses of the Go
+modules (`go-licenses`) and fails on one that doesn't fit.
 The compliance report's PDF (v1.2, requirement 14) is made with `signintech/gopdf` (MIT; with `phpdave11/gofpdi`,
 MIT, and `pkg/errors`, BSD) and the font DejaVu Sans 2.37 shipped as data in the server
 (`server/internal/fonts/dejavu`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;

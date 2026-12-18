@@ -454,6 +454,18 @@ func (c *Client) JobSecrets(ctx context.Context, job string) ([]Secret, error) {
 	return out.Secrets, nil
 }
 
+// WorkSecrets are the values of the secrets a network's work handed to the computer names (a monitoring's SNMP
+// credentials, v1.4 part 38b), unchecked.
+func (c *Client) WorkSecrets(ctx context.Context, work string) ([]Secret, error) {
+	var out struct {
+		Secrets []Secret `json:"secrets"`
+	}
+	if err := c.call(ctx, http.MethodGet, "secrets?work="+url.QueryEscape(work), nil, true, &out); err != nil {
+		return nil, err
+	}
+	return out.Secrets, nil
+}
+
 // RunEnd is how a run of a job ended, as the computer tells the server.
 type RunEnd struct {
 	Status   string `json:"status"` // done, failed or refused

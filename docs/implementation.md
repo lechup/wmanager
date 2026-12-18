@@ -65,6 +65,7 @@ The libraries, all with licenses that fit GPL v3 (requirement 9):
 | PostgreSQL | pgx | MIT |
 | migrations of the database, built into the program | goose | MIT |
 | passkeys to sign in to the panel | go-webauthn | BSD-3-Clause |
+| reading a network's watched devices over SNMP (v1.4) | gosnmp | BSD-2-Clause and BSD-3-Clause (its two notices) |
 | TOTP codes | our own, about 40 lines checked against the test values of RFC 6238 | GPL-3.0 |
 | reading a password at the terminal | `golang.org/x/term` | BSD-3-Clause |
 | passwords (argon2id), the Windows service, Windows' APIs | `golang.org/x/crypto`, `golang.org/x/sys` | BSD-3-Clause |

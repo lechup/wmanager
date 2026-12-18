@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/agent/internal/snmp"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/servertest"
 	"github.com/lechup/wmanager/verify"
@@ -311,6 +313,204 @@ func TestTakeMonitor(t *testing.T) {
 	a.waitWork(5 * time.Second)
 	if got := results(id(10)); len(got) != 0 {
 		t.Fatalf("stopping: %+v", got)
+	}
+}
+
+// A monitoring's SNMP (v1.4, part 38b): the secrets' values the server gives with the work, each checked against the
+// state's hash, each one the state lists for the network and SNMP's credentials; a device read only at its own MAC
+// address, from the computer's address there, once in SNMPEvery; each other told why not, none read without the
+// values.
+func TestMonitorSNMP(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	company := strings.Repeat("ab", 32)
+	values := map[string]string{
+		"SnmpPrinters": `{"version": "2c", "community": "office-ro"}`,
+		"SnmpNas":      `{"version": "3", "user": "wm", "auth": "sha256", "auth_pass": "12345678", "priv": "aes128", "priv_pass": "abcdefgh"}`,
+		"SnmpBad":      `not SNMP's`,
+		"SnmpOutside":  `{"version": "2c", "community": "elsewhere"}`,
+	}
+	secrets := map[string]string{}
+	var given []client.Secret
+	for name, v := range values {
+		salt := []byte("salt-of-" + name)
+		secrets[name] = verify.SecretHash(company, name, salt, []byte(v))
+		given = append(given, client.Secret{Name: name, Salt: salt, Value: []byte(v)})
+	}
+	given = append(given, client.Secret{Name: "SnmpNas", Salt: []byte("x"), Value: []byte(`{"version": "2c", "community": "a-hacked-one"}`)})
+	var mu sync.Mutex
+	results := map[string][]agentproto.WorkResult{}
+	var asked []string
+	withhold := false
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agent/v1/secrets" {
+			mu.Lock()
+			asked = append(asked, r.URL.Query().Get("work"))
+			no := withhold
+			mu.Unlock()
+			if no {
+				http.Error(w, `{"error": "no such work"}`, http.StatusNotFound)
+				return
+			}
+			raw, _ := json.Marshal(map[string]any{"secrets": given})
+			w.Write(raw)
+			return
+		}
+		id, _ := strings.CutPrefix(r.URL.Path, "/api/agent/v1/work/")
+		var res agentproto.WorkResult
+		if json.UnmarshalRead(r.Body, &res) != nil {
+			http.Error(w, "no", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		results[id] = append(results[id], res)
+		mu.Unlock()
+		io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	c := &client.Client{Server: srv.URL, Key: newKey(t), HTTP: srv.Client(), Now: func() time.Time { return now }}
+	a := &Agent{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: func() time.Time { return now }, Client: c, Dir: t.TempDir(),
+		Identity: Identity{Computer: "c-office-03"},
+		ReadAdapters: func() (map[string]agentproto.Adapter, error) {
+			return map[string]agentproto.Adapter{"00:16:3e:00:00:02": {Kind: agentproto.AdapterCable, IPv4: []string{"192.168.10.23/24"},
+				GatewayMAC: "00:16:3e:77:00:01"}}, nil
+		},
+		Discover: func(context.Context, netip.Addr, netip.Prefix) (agentproto.Discovery, error) {
+			return agentproto.Discovery{}, nil
+		}}
+	office := verify.Network{ID: "3fba6824-e7fc-4543-a054-3f16f66d0167", Subnet: "192.168.10.0/24", GatewayMAC: "00:16:3e:77:00:01",
+		Monitoring: true, SNMP: []string{"SnmpPrinters", "SnmpNas", "SnmpBad"}}
+	a.view.Store(&heldView{state: &verify.State{Company: company, Secrets: secrets, Networks: []verify.Network{office},
+		Computers: []verify.Computer{{ID: "c-office-03"}}}})
+	dev := func(n int, mac, secret string) agentproto.Watched {
+		return agentproto.Watched{ID: fmt.Sprintf("3fba6824-e7fc-4543-a054-%012d", n), Address: fmt.Sprintf("192.168.10.%d", n), MAC: mac,
+			SNMP: secret}
+	}
+	devices := []agentproto.Watched{
+		dev(7, "00:80:77:12:34:56", "SnmpPrinters"),  // read
+		dev(8, "00:11:32:aa:bb:cc", "SnmpNas"),       // read: its value the state's, the hacked one given after it left out
+		dev(9, "00:80:77:00:00:09", "SnmpBad"),       // not SNMP's credentials
+		dev(10, "00:80:77:00:00:10", "SnmpOutside"),  // not the network's
+		dev(11, "00:80:77:00:00:11", "SnmpPrinters"), // another device at its address
+		dev(12, "00:80:77:00:00:12", ""),             // not asked
+	}
+	a.Check = func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error) {
+		out := []agentproto.Check{}
+		for _, w := range ws {
+			mac := w.MAC
+			if w.ID == devices[4].ID {
+				mac = "00:16:3e:99:00:01"
+			}
+			out = append(out, agentproto.Check{ID: w.ID, Answered: true, MAC: mac})
+		}
+		return out, nil
+	}
+	var reads []string
+	a.ReadSNMP = func(ctx context.Context, tg snmp.Target, s agentproto.SNMPSecret) agentproto.SNMPRead {
+		mu.Lock()
+		reads = append(reads, tg.Local.String()+">"+tg.Address.String()+" "+s.Version+s.Community+s.User)
+		mu.Unlock()
+		return agentproto.SNMPRead{Uptime: 3600, Supplies: []agentproto.Supply{{Name: "Black Toner", Level: 7, Max: 100}}}
+	}
+	work := func(n int) agentproto.Work {
+		return agentproto.Work{Seq: int64(n), ID: fmt.Sprintf("11111111-2222-4333-8444-%012d", n), Kind: agentproto.WorkMonitor,
+			Network: office.ID, Devices: devices}
+	}
+	monitor := func(n int) []agentproto.Check {
+		t.Helper()
+		a.takeWork(context.Background(), []agentproto.Work{work(n)})
+		a.waitWork(5 * time.Second)
+		mu.Lock()
+		defer mu.Unlock()
+		got := results[work(n).ID]
+		if len(got) != 1 || got[0].Refused != "" || len(got[0].Checks) != len(devices) ||
+			!got[0].Valid(agentproto.WorkMonitor, netip.MustParsePrefix(office.Subnet), devices) {
+			t.Fatalf("monitoring %d: %+v", n, got)
+		}
+		return got[0].Checks
+	}
+	why := func(cs []agentproto.Check) string {
+		var out []string
+		for _, c := range cs {
+			switch {
+			case c.SNMP == nil:
+				out = append(out, "-")
+			case c.SNMP.Error == "":
+				out = append(out, fmt.Sprint("read ", c.SNMP.Uptime))
+			default:
+				out = append(out, c.SNMP.Error)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	cs := monitor(1)
+	if got := why(cs); got != "read 3600,read 3600,secret,not_allowed,other_device,-" {
+		t.Fatalf("the first: %s", got)
+	}
+	slices.Sort(reads)
+	if strings.Join(reads, ";") != "192.168.10.23>192.168.10.7 2coffice-ro;192.168.10.23>192.168.10.8 3wm" {
+		t.Fatalf("read: %v", reads)
+	}
+	if strings.Join(asked, ",") != work(1).ID {
+		t.Fatalf("secrets asked: %v", asked)
+	}
+	// A minute on: the devices read too soon (the secrets asked for the one not read yet); also under other ids the
+	// server gives them, the secrets not asked when none is to be read; five minutes on, read again
+	now = now.Add(CheckEvery)
+	if got := why(monitor(2)); got != "too_soon,too_soon,secret,not_allowed,other_device,-" || len(asked) != 2 {
+		t.Fatalf("a minute on: %s, asked %v", got, asked)
+	}
+	now = now.Add(CheckEvery)
+	renamed := work(7)
+	renamed.Devices = slices.Clone(devices[:2])
+	for i := range renamed.Devices {
+		renamed.Devices[i].ID = fmt.Sprintf("4fba6824-e7fc-4543-a054-%012d", i)
+	}
+	a.takeWork(context.Background(), []agentproto.Work{renamed})
+	a.waitWork(5 * time.Second)
+	mu.Lock()
+	if got := results[renamed.ID]; len(got) != 1 || why(got[0].Checks) != "too_soon,too_soon" || len(asked) != 2 {
+		t.Fatalf("other ids: %+v, asked %v", got, asked)
+	}
+	mu.Unlock()
+	now = now.Add(SNMPEvery)
+	if got := why(monitor(3)); got != "read 3600,read 3600,secret,not_allowed,other_device,-" {
+		t.Fatalf("five minutes on: %s", got)
+	}
+	// The values withheld: none read (another device at its address said first: nothing would be sent to it anyway)
+	now = now.Add(SNMPEvery)
+	mu.Lock()
+	withhold = true
+	mu.Unlock()
+	if got := why(monitor(4)); got != "secret,secret,secret,not_allowed,other_device,-" {
+		t.Fatalf("withheld: %s", got)
+	}
+	if len(reads) != 4 {
+		t.Fatalf("read: %v", reads)
+	}
+	// Checks that aren't of the devices handed (one missing): failed, none read
+	now = now.Add(SNMPEvery)
+	check := a.Check
+	a.Check = func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error) {
+		cs, err := check(ctx, local, ws)
+		return cs[1:], err
+	}
+	a.takeWork(context.Background(), []agentproto.Work{work(6)})
+	a.waitWork(5 * time.Second)
+	mu.Lock()
+	if got := results[work(6).ID]; len(got) != 1 || got[0].Refused != agentproto.RefusedFailed || len(reads) != 4 {
+		t.Fatalf("checks not valid: %+v %v", got, reads)
+	}
+	mu.Unlock()
+	a.Check = check
+	// A monitoring naming no secret asks for none
+	now = now.Add(CheckEvery)
+	plain := []agentproto.Watched{dev(12, "00:80:77:00:00:12", "")}
+	a.takeWork(context.Background(), []agentproto.Work{{Seq: 5, ID: work(5).ID, Kind: agentproto.WorkMonitor, Network: office.ID, Devices: plain}})
+	a.waitWork(5 * time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 4 || len(results[work(5).ID]) != 1 || results[work(5).ID][0].Checks[0].SNMP != nil {
+		t.Fatalf("no secret: %v %+v", asked, results[work(5).ID])
 	}
 }
 

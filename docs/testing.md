@@ -23,10 +23,11 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
    kit end to end, wmanager-server in it (built from the repository, behind Caddy, its owner, a sign-in, the audit
    heads in Loki, a backup and a restore).
 3. Linux, Go: the Go code ([Implementation plan](implementation.md)): `gofmt`, `go vet` (also for Windows),
-   `go test -race`, `wmanager-sign` with libfido2, the Windows build, `govulncheck`, `go-licenses` (fails on a
-   dependency whose license doesn't fit GPL v3), the installer's tag keeping osslsigncode's signature valid, and the
-   release: built twice the same, signed, checked ([Releases](releases.md)). Windows, Go: the tests that need
-   Windows (the service, the TPM's absence, the folder's security).
+   `go test -race` (the agent's SNMP against net-snmp in a container, `tests/snmp`), `wmanager-sign` with
+   libfido2, the Windows build, `govulncheck`, `go-licenses` (fails on a dependency whose license doesn't fit GPL v3),
+   the installer's tag keeping osslsigncode's signature valid, and the release: built twice the same, signed, checked
+   ([Releases](releases.md)). Windows, Go: the tests that need Windows (the service, the TPM's absence, the folder's
+   security).
 4. Linux, PowerShell 7: the languages, the groups' content, and the cases shared with Go (below).
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both
