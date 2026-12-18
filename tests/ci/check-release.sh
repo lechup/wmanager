@@ -5,7 +5,7 @@
 # refuses once a byte changes; then the self-hosting kit fetching that agent (selfhosted.sh agent, from the release
 # here through file://), and refusing one that doesn't match its SHA256SUMS. Also signed with a key on a token
 # (check-release-token.sh, a SoftHSM one).
-# Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, curl)
+# Usage: tests/ci/check-release.sh   (needs git, docker, go, osslsigncode, openssl, zip, unzip, curl)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -29,9 +29,15 @@ grep -q "checkrelease: SHA256SUMS signed by the release certificate" "$work/sign
     ok "SHA256SUMS signed, checked as the agent will" || fail "checkrelease: $(cat "$work/sign.txt")"
 
 (cd "$rel" && sha256sum -c --quiet SHA256SUMS) && ok "SHA256SUMS of the release" || fail "SHA256SUMS"
-for f in "wmanager-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 release-certificate.cer; do
+for f in "wmanager-$tag.zip" "wmanager-server-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64 \
+    release-certificate.cer; do
     grep -q "  $f\$" "$rel/SHA256SUMS" || fail "$f not in SHA256SUMS"
 done
+# The payload without the server's files, the kit's ZIP with them (decided 2026-12-18)
+unzip -Z1 "$rel/wmanager-$tag.zip" | grep -q '^wmanager/server/' && fail "server/ in the payload" ||
+    ok "the payload has no server/"
+unzip -Z1 "$rel/wmanager-server-$tag.zip" | grep -qx 'wmanager/server/Dockerfile' && ok "the kit's ZIP has server/" ||
+    fail "no server/Dockerfile in the kit's ZIP"
 cp -r "$rel" "$work/changed"
 printf ' ' >> "$work/changed/SHA256SUMS"
 (cd "$root" && go run ./tools/checkrelease "$work/changed") > /dev/null 2>&1 && fail "a changed SHA256SUMS checked" ||

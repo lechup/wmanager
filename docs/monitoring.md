@@ -77,7 +77,8 @@ Grafana reads it there. Loki keeps each company apart (a tenant each) and the lo
 `loki.yaml`, from `WMANAGER_LOKI_KEEP` in `.env`; a company may keep its own shorter, [Retention](server.md#retention)); Grafana gets a data source and the alert rules of each company and the dashboards, ready. A small
 server (2 GB of memory) is enough for dozens of computers; the logs are a few MB a day per computer.
 
-On the server, with Docker, the `examples` folder of the release and two names pointing to it:
+On the server, with Docker, the `examples` folder of the release's `wmanager-server-<tag>.zip` and two names pointing
+to it:
 
 ```bash
 cd examples/selfhosted

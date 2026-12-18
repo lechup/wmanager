@@ -142,7 +142,7 @@ func TestFullOnWindowsVM(t *testing.T) {
 		t.Fatal("the two releases have the same agent: the update would change nothing")
 	}
 
-	// --- The self-hosting kit, as a release's folder holds it, with the server's sources for its image -----------
+	// --- The self-hosting kit, as the release's wmanager-server-<tag>.zip holds it, with the server's sources -----
 	top := filepath.Join(work, "kit")
 	kit := filepath.Join(top, "examples", "selfhosted")
 	os.MkdirAll(filepath.Join(top, "examples"), 0o755)
