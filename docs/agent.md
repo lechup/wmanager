@@ -906,18 +906,20 @@ for the network's subnet (else 400); 16 MB at most, 4 at once on the whole serve
 v1.4, requirement 38 ([38 Network devices and the internet link](v1.4.md#38-network-devices-and-the-internet-link)),
 part 38a: a network's watched devices, checked every few minutes by one computer of the state in the network. The
 server hands the work in the poll as it hands a discovery (kind `monitor`), with the devices to check: each by the
-server's id, its address in the network and its MAC address as known (none yet for a device added by hand):
+server's id, its address in the network and its MAC address as known (none yet for a device added by hand), and the
+secret its SNMP credentials come from, when it is to be read ([Its SNMP](#its-snmp), part 38b):
 
 ```json
 {"seq": 42, "id": "<work id>", "kind": "monitor", "network": "<network id>",
- "devices": [{"id": "<device id>", "address": "192.168.10.7", "mac": "00:80:77:12:34:56"},
+ "devices": [{"id": "<device id>", "address": "192.168.10.7", "mac": "00:80:77:12:34:56", "snmp": "SnmpPrinters"},
              {"id": "<device id>", "address": "192.168.10.8"}]}
 ```
 
 The agent checks them under the same conditions as a discovery, with `monitoring` on instead of `discovery`, and:
 
 - the devices valid for the network (`agentproto.ValidWatched`): one at least, 100 at most, each id and address once,
-  each address a host's of the subnet (not its network's or broadcast address); else `failed`, with its error;
+  each address a host's of the subnet (not its network's or broadcast address), a secret named only for a device
+  with a MAC address; else `failed`, with its error;
 - its last monitoring of that network started a minute ago at least (`agent.CheckEvery`, kept in memory: a restart
   forgets it; else `too_soon`): this computer starts a monitoring of a network once a minute at most, whatever the
   server asks. A hacked server, changing computers, can ask more often of a network, never of one computer. A
@@ -933,7 +935,7 @@ Each device (`discover.Check`, Windows' calls in `winagent`), 8 at a time, all w
    entry would still name a device gone or one whose address another took). A Windows computer or a device that
    doesn't answer pings is still there by ARP.
 
-Nothing else is sent to a device (SNMP comes with part 38b, only to the MAC address the server knows). The server
+Nothing else is sent to a device but SNMP ([Its SNMP](#its-snmp)). The server
 ([Networks](server.md#networks)) tells from the checks whether each device is up, whether another device took its
 address (a MAC address other than the one known), and, for a device added by hand, its MAC address. Stopped before
 all are checked (the agent stopping, its 2 minutes up), or with its address gone from its adapters meanwhile (a cable
@@ -972,6 +974,86 @@ POST /api/agent/v1/work/<id>     {"checks": [{"id": "<device id>", "answered": t
 The checks are of the devices handed, in their order, a round trip (at most 10000 ms) only for one answered, each MAC
 address as `agentproto.NormalMAC` gives it (`WorkResult.Valid`, in the agent, and on the server against the devices it
 handed, from part 38a-2).
+
+### Its SNMP
+
+Part 38b ([SNMP only to devices an administrator knows](v1.4.md#38-network-devices-and-the-internet-link)): a device
+the work names a secret for is also read over SNMP. Once all are checked, each such device, 8 at a time and within
+the same 2 minutes, is read only when:
+
+- the verified state lists that secret for the network (its `snmp`; else `not_allowed`);
+- its check found the device's own MAC address at its address (else `other_device`: DHCP may have given the address
+  to another device, which would read a v2c community sent to it);
+- it wasn't read in the last 5 minutes (`agent.SNMPEvery`, by its network and MAC address, whatever ids the server
+  gives it; kept in memory; else `too_soon`): the server asks every 15;
+- the server gave the secret's value with the work and it checks: `GET secrets?work=<id>`, asked once a monitoring has
+  a device to read, each value against the state's hash, then as SNMP's credentials (else `secret`). It isn't kept
+  after the work, nor are v3's keys made from its passwords (gosnmp's cache of them is off).
+
+```
+GET /api/agent/v1/secrets?work=<id>     the values of the secrets the work names (as secrets?job=<id> gives a job's)
+```
+
+The credentials are the secret's value, typed as JSON in `wmanager-sign` (`agentproto.ParseSNMPSecret`):
+
+```json
+{"version": "2c", "community": "office-ro"}
+{"version": "3", "user": "wmanager", "auth": "sha256", "auth_pass": "...", "priv": "aes128", "priv_pass": "..."}
+```
+
+v2c's community is 1 to 255 printable characters. v3's user is 1 to 32 characters; its authentication `sha1`, `sha256`
+or `sha512`; its privacy `aes128`, `aes256` (Blumenthal's key extension, which net-snmp and most devices use),
+`aes256c` (Reeder's, which Cisco's use), or none (authNoPriv, without `priv` and `priv_pass`); each password 8 to 255
+characters. SNMP v1, MD5 and DES aren't taken, nor any other member.
+
+`agent/internal/snmp` (`gosnmp`, which works the same on any system) reads from the computer's address in the network
+to port 161, each request waiting 2 seconds and sent once more, a device 20 seconds at most. It sends only GET and
+GETBULK of fixed objects: never a write, nor anything the server names. A GET asks for 16 objects at most, half as
+many when the device answers that its answer would be too big (a printer's messages may be 484 bytes).
+
+| Objects | MIB | Read as |
+| --- | --- | --- |
+| `sysUpTime` | SNMPv2-MIB | the time since the device's SNMP agent started, in seconds |
+| `ifDescr`, `ifOperStatus` | IF-MIB | each interface's name and whether it is up (one whose state isn't given left out, not told down); 64 at most |
+| `prtMarkerSuppliesDescription`, `MaxCapacity`, `Level` | Printer-MIB | each supply's name, its most and its level (-1 other, -2 unknown, -3 some left, as the MIB has them); 32 at most |
+| `hrStorageType`, `Descr`, `AllocationUnits`, `Size`, `Used` | HOST-RESOURCES-MIB | each fixed or network disk's name, size and use in bytes; 32 at most |
+
+A table the device doesn't have stays empty. A name is read as untrusted text, as a discovery's names
+(`agentproto.CleanSNMPName`: bytes that aren't UTF-8, control and formatting characters, bidirectional and zero-width
+ones among them, as spaces, collapsed, at most 128 bytes). A read that failed says why: `no_answer` (no answer in
+time: a wrong v2c community is never answered, nor, on Windows, a device without SNMP), `refused` (an error answered:
+a wrong v3 user or password, an error status) or `no_time` (the monitoring's 2 minutes up first). Each check carries
+its read (`agentproto.SNMPRead`), one for each device that names a secret and none for another (`WorkResult.Valid`):
+`other_device` only with another MAC address, `not_allowed` with any, anything else, read or not, only with the
+device's own:
+
+```
+POST /api/agent/v1/work/<id>     {"checks": [{"id": "<device id>", "answered": true, "mac": "00:80:77:12:34:56",
+                                              "snmp": {"uptime_s": 86400, "interfaces": [{"name": "eth0", "up": true}],
+                                                       "supplies": [{"name": "Black Toner", "level": 7, "max": 100}]}},
+                                             {"id": "<device id>", "answered": true, "mac": "00:16:3e:99:00:01",
+                                              "snmp": {"error": "other_device"}}]}
+```
+
+```mermaid
+sequenceDiagram
+    participant S as Server (work)
+    participant A as The computer picked
+    participant D as A watched device
+    A->>A: checks done, D at its own MAC address
+    A->>A: the state lists D's secret for the network? not read in the last 5 minutes?
+    A->>S: GET secrets?work=id
+    S-->>A: the secret's value
+    A->>A: checks against the state's hash, SNMP's credentials?
+    A->>D: SNMP GET and GETBULK of the fixed objects, from its address in the network
+    D-->>A: uptime, interfaces, supplies, disks
+    A->>S: POST work/id: the checks, D's with its read
+```
+
+The server's side (an administrator's pick of a device's secret, `GET secrets?work=`, the reads kept and shown) is
+part 38b-2. `tests/snmp` is the device the tests read, net-snmp in a container, also on CI: v2c, v3 with SHA-1 and no
+privacy, SHA-256 with AES-128, SHA-512 with AES-256; a wrong community, password or user. Reeder's AES-256 isn't in
+net-snmp: a real device tests it.
 
 ## Updates
 

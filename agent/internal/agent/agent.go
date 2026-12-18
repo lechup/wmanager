@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/agent/internal/snmp"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/verify"
 )
@@ -182,6 +183,8 @@ type Agent struct {
 	// Check checks a signed network's watched devices from the computer's address there (winagent: discover.Check;
 	// v1.4, part 38a); nil checks none, and a monitoring handed is refused
 	Check func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error)
+	// ReadSNMP reads a watched device over SNMP (v1.4, part 38b; nil: snmp.Read, which works on any system)
+	ReadSNMP func(ctx context.Context, t snmp.Target, s agentproto.SNMPSecret) agentproto.SNMPRead
 	// work is the networks' work handed and being done
 	work workState
 	// networksNow is what the last poll told of the networks, read at networksAt from the state networksOf

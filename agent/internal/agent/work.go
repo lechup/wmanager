@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/agent/internal/snmp"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/verify"
 )
@@ -20,7 +22,9 @@ import (
 // computer it picked does it only when its verified state lists the network with that work on, it is in the network
 // at that moment (its adapters read again), it isn't isolated, it is doing no other, and its last discovery was
 // DiscoveryEvery ago at least (its last monitoring of that network, CheckEvery: part 38a); else it says why not. A
-// hacked server, changing computers, can ask more often than that of the network; of one computer, never.
+// hacked server, changing computers, can ask more often than that of the network; of one computer, never. A
+// monitoring reads over SNMP the devices it names a secret for (part 38b), each only with credentials the state lists
+// for the network, at its own MAC address, once in SNMPEvery at most.
 
 // WorkFile keeps when the computer's last discovery started (in the agent's folder): its limit holds across restarts.
 const WorkFile = "work.json"
@@ -35,13 +39,19 @@ const (
 	// CheckEvery is how often at most the computer checks a network's watched devices (a device: once a minute)
 	CheckEvery = time.Minute
 	// CheckFor is how long a monitoring's checks may take at most (agentproto.MaxWatched devices, 8 at a time, each
-	// a ping of 2 seconds and an ARP request of 3 at most: some 65 to 80 seconds)
+	// a ping of 2 seconds and an ARP request of 3 at most: some 65 to 80 seconds), its SNMP reads within it (one cut
+	// short by it: agentproto.SNMPNoTime)
 	CheckFor = 2 * time.Minute
+	// SNMPEvery is how often at most the computer reads a device over SNMP (the server asks every 15 minutes)
+	SNMPEvery = 5 * time.Minute
+	// SNMPAtOnce is how many devices are read over SNMP at once at most
+	SNMPAtOnce = 8
 )
 
 // workState is the networks' work: the seq of the one handed last (the poll's "work"; from 0 at each start: work
 // handed once isn't handed again), the one being done ("" none), when the last discovery started (WorkFile's, read
-// once), and when each network's last monitoring started (since the agent started).
+// once), when each network's last monitoring started, and when each device was last read over SNMP (by its network
+// and MAC address; both since the agent started).
 type workState struct {
 	mu       sync.Mutex
 	seq      int64
@@ -49,6 +59,7 @@ type workState struct {
 	lastDone time.Time
 	loaded   bool
 	checked  map[string]time.Time
+	snmp     map[string]time.Time
 	wg       sync.WaitGroup
 }
 
@@ -235,6 +246,9 @@ func (a *Agent) doMonitor(ctx context.Context, w agentproto.Work, local netip.Ad
 	cctx, cancel := context.WithTimeout(ctx, CheckFor)
 	checks, err := a.Check(cctx, local, w.Devices)
 	late := errors.Is(cctx.Err(), context.DeadlineExceeded)
+	if err == nil && !late && len(checks) == len(w.Devices) { // (else not valid, below)
+		a.readSNMP(cctx, w, local, checks)
+	}
 	cancel()
 	res := agentproto.WorkResult{Checks: checks}
 	switch {
@@ -259,6 +273,144 @@ func (a *Agent) doMonitor(ctx context.Context, w agentproto.Work, local netip.Ad
 		a.Log.Debug("a network's devices checked", "network", w.Network, "devices", len(checks), "present", present)
 	}
 	a.giveWork(ctx, w, res)
+}
+
+// readSNMP reads over SNMP the devices a monitoring names a secret for, SNMPAtOnce at a time, each into its check:
+// only with a secret the verified state lists for the network, whose value the server gave with the work and the
+// state's hash checks, that is SNMP's credentials; only when the check found the device's own MAC address at its
+// address (else nothing is sent: DHCP may have given the address to another device); once in SNMPEvery at most, by
+// its network and MAC address. The values are asked only when a device is to be read. Each read not started or cut
+// short when ctx ends is told so.
+func (a *Agent) readSNMP(ctx context.Context, w agentproto.Work, local netip.Addr, checks []agentproto.Check) {
+	if !slices.ContainsFunc(w.Devices, func(d agentproto.Watched) bool { return d.SNMP != "" }) {
+		return
+	}
+	var st *verify.State
+	if v := a.view.Load(); v != nil {
+		st = v.state
+	}
+	var n *verify.Network
+	if st != nil {
+		n = st.Network(w.Network)
+	}
+	if n == nil { // (checked when taken: a state replaced meanwhile)
+		for i, d := range w.Devices {
+			if d.SNMP != "" {
+				checks[i].SNMP = &agentproto.SNMPRead{Error: agentproto.SNMPNotAllowed}
+			}
+		}
+		return
+	}
+	now := a.now()
+	// The limit is the device's by its network and MAC address (checked at its address), not by the ids the server
+	// gives: new ids for the same device are still too soon
+	key := func(d agentproto.Watched) string { return w.Network + " " + d.MAC }
+	soon := func(d agentproto.Watched) bool {
+		a.work.mu.Lock()
+		defer a.work.mu.Unlock()
+		maps.DeleteFunc(a.work.snmp, func(_ string, at time.Time) bool { return now.Sub(at).Abs() >= SNMPEvery }) // (a clock put back too)
+		_, ok := a.work.snmp[key(d)]
+		return ok
+	}
+	creds := map[string]agentproto.SNMPSecret{}
+	for i, d := range w.Devices {
+		if d.SNMP != "" && checks[i].ID == d.ID && checks[i].MAC == d.MAC && slices.Contains(n.SNMP, d.SNMP) && !soon(d) {
+			creds = a.workCredentials(ctx, w, st, n)
+			break
+		}
+	}
+	read := a.ReadSNMP
+	if read == nil {
+		read = snmp.Read
+	}
+	slots := make(chan struct{}, SNMPAtOnce)
+	var wg sync.WaitGroup
+	for i, d := range w.Devices {
+		if d.SNMP == "" || checks[i].ID != d.ID { // (another's check: not valid, in doMonitor)
+			continue
+		}
+		r := &agentproto.SNMPRead{}
+		checks[i].SNMP = r
+		cred, ok := creds[d.SNMP]
+		switch {
+		case !slices.Contains(n.SNMP, d.SNMP):
+			r.Error = agentproto.SNMPNotAllowed
+			continue
+		case checks[i].MAC != d.MAC:
+			r.Error = agentproto.SNMPOtherDevice
+			continue
+		case soon(d):
+			r.Error = agentproto.SNMPTooSoon
+			continue
+		case !ok:
+			r.Error = agentproto.SNMPBadSecret
+			continue
+		}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			r.Error = agentproto.SNMPNoTime
+			continue
+		}
+		a.work.mu.Lock()
+		_, taken := a.work.snmp[key(d)] // (the same device twice in the work)
+		if !taken {
+			if a.work.snmp == nil {
+				a.work.snmp = map[string]time.Time{}
+			}
+			a.work.snmp[key(d)] = now
+		}
+		a.work.mu.Unlock()
+		if taken {
+			<-slots
+			r.Error = agentproto.SNMPTooSoon
+			continue
+		}
+		address, _ := netip.ParseAddr(d.Address) // (valid: agentproto.ValidWatched)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			*r = read(ctx, snmp.Target{Local: local, Address: address}, cred)
+			if ctx.Err() != nil && r.Error == "" && r.Uptime == 0 && r.Interfaces == nil && r.Supplies == nil && r.Volumes == nil {
+				*r = agentproto.SNMPRead{Error: agentproto.SNMPNoTime}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// workCredentials are the SNMP credentials a monitoring's secrets give, by name: the values the server gives with the
+// work, each checked against the state's hash, each a secret the state lists for the network, each SNMP's
+// credentials; the others left out and said once (their devices read with none: agentproto.SNMPBadSecret). Asked
+// only when a device is to be read.
+func (a *Agent) workCredentials(ctx context.Context, w agentproto.Work, st *verify.State, n *verify.Network) map[string]agentproto.SNMPSecret {
+	out := map[string]agentproto.SNMPSecret{}
+	given, err := a.Client.WorkSecrets(ctx, w.ID)
+	if err != nil {
+		a.Log.Warn("couldn't get a monitoring's SNMP secrets", "network", w.Network, "err", err)
+		return out
+	}
+	kept, report := keepSecrets(st, "", nil, given)
+	var notSNMP []string
+	for name, k := range kept {
+		if !slices.Contains(n.SNMP, name) {
+			continue
+		}
+		s, err := agentproto.ParseSNMPSecret(k.Value)
+		if err != nil {
+			notSNMP = append(notSNMP, name)
+			continue
+		}
+		out[name] = s
+	}
+	if report.unknown > 0 || len(report.refused) > 0 || len(report.notText) > 0 || len(notSNMP) > 0 {
+		slices.Sort(notSNMP)
+		a.Log.Warn("a monitoring's SNMP secrets left out", "network", w.Network, "unknown", report.unknown,
+			"not_the_states", strings.Join(report.refused, ","), "not_text", strings.Join(report.notText, ","),
+			"not_snmp", strings.Join(notSNMP, ","))
+	}
+	return out
 }
 
 // GiveWorkWait is how long the agent waits to give back a network's work again when the server is taking many (429).
