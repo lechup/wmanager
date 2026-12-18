@@ -39,7 +39,7 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 programs=(wmanager-agent.exe wmanager-sign.exe)
-files=("wmanager-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64)
+files=("wmanager-$tag.zip" "wmanager-server-$tag.zip" wmanager-agent.exe wmanager-sign.exe wmanager-sign-linux-amd64)
 
 if [[ $# -eq 1 ]]; then
     command -v gh >/dev/null || die "gh not found"

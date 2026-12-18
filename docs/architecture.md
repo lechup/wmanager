@@ -729,8 +729,9 @@ Each of these is decided in [v2](v2.md#43-remote-work).
 
 ## Updates
 
-- **One release tag** builds the payload ZIP, `wmanager-agent.exe`, `wmanager-sign` (Windows and Linux), the server
-  image (`ghcr.io/lechup/wmanager-server`) and `SHA256SUMS`; from v2 also the two parts of remote support.
+- **One release tag** builds the payload ZIP (without `server/`), the self-hosting kit's ZIP (with it: the kit
+  builds the server's image), `wmanager-agent.exe`, `wmanager-sign` (Windows and Linux) and `SHA256SUMS`; from v2
+  also the two parts of remote support.
   - The release key signs `SHA256SUMS`, which covers every file, including the payload and the Linux `wmanager-sign`
     that Authenticode can't sign: `SHA256SUMS.sig`, a raw signature with the release certificate's key (decided
     2026-11-30, [Releases](releases.md)).

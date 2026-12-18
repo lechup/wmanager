@@ -9,7 +9,8 @@
 The self-hosting kit in `examples/selfhosted/` runs it with Docker, next to Loki and Grafana
 ([Hosting Grafana and Loki yourself](monitoring.md#hosting-grafana-and-loki-yourself)), behind Caddy, which gets
 the certificates. Docker builds the server's image from the repository (`server/Dockerfile`), so keep the kit in its
-place: in the release's ZIP (unpacked) or a checkout.
+place: in the release's `wmanager-server-<tag>.zip` (unpacked; the computers' payload ZIP has no `server/`) or a
+checkout.
 
 On a server with Docker, two names pointing to it (Grafana, the panel) and ports 80 and 443 open:
 

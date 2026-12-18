@@ -231,8 +231,9 @@ editors in the panel, and a new JSON copy on the computer, which the payload rea
 ### Stage 6: updates
 
 - the release: a reproducible build (`-trimpath`, a fixed date), the signed `SHA256SUMS` and exe files, and the
-  server's image; the exe files signed with whichever the one who builds it has: a signing service (e.g. Azure
-  Trusted Signing), a bought OV or EV certificate on its token, or a self-signed certificate;
+  self-hosting kit's ZIP with the server's sources (no published image; decided 2026-12-18); the exe files signed
+  with whichever the one who builds it has: a signing service (e.g. Azure Trusted Signing), a bought OV or EV
+  certificate on its token, or a self-signed certificate;
 - the agent updating itself and the payload, the check on the computer, and going back;
 - `wmanager-sign` updating itself, and a new release key, named by a release signed with the old one;
 - `wmanager-sign` checking a state's release certificate and wmanager's version against the signed releases (until
