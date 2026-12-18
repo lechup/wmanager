@@ -16,6 +16,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/networks"
+	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -217,9 +218,14 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		if err != nil {
 			return fmt.Errorf("%s: %w", Checks, err)
 		}
+		// the minutes its networks reached the server and the outages its computers told (part 38c-2b)
+		reached, outages, err := reach.Prune(ctx, tx, companyID, checksCut)
+		if err != nil {
+			return fmt.Errorf("%s: %w", Checks, err)
+		}
 		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "computer_macs": macs, "network_work": work,
 			"network_devices": devices, "network_random": days, "device_checks": checks, "link_checks": links,
-			"network_addresses": addresses} {
+			"network_addresses": addresses, "network_reached": reached, "network_outages": outages} {
 			if n > 0 {
 				deleted[what] = n
 			}

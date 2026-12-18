@@ -180,6 +180,7 @@ The server reads them from the environment (the kit's `docker-compose.yml` sets 
 | `WMANAGER_LOKI_URL`, `WMANAGER_LOKI_TENANT`, `WMANAGER_LOKI_HEAD_EVERY` | where the audit heads go (default tenant `wmanager-server`, every 5 minutes), and the computers' logs, each company's in its tenant, the company's id ([The agent's protocol](agent.md#the-payloads-logs)), unless the company has its own Loki ([Grafana Cloud instead](monitoring.md#grafana-cloud-instead)); without either, the computers keep their logs |
 | `WMANAGER_ALERTS_EVERY` | how often the companies' alerts are evaluated and sent ([Alerts](#alerts)), 5 minutes by default, a minute or more |
 | `WMANAGER_SMTP_HOST`, `_USER`, `_PASSWORD` (or `_FILE`), `_FROM`, `_TLS`, `_ENABLED` | the e-mail of the alerts: `host:port` (587 without a port), the login, the sender's address, and TLS: `starttls` (the default; a server without it is refused), `tls` (the default on port 465), or `none` for a relay on the server's own network (then without a login). Without the host or the sender (the log says so), or with `_ENABLED=false`, no e-mail. The server greets with the name of `WMANAGER_PUBLIC_URL`. The kit passes the SMTP lines of its `.env` (`SMTP_ENABLED=true` for e-mail, as for Grafana) |
+| `WMANAGER_SELF_CHECK` | where the server connects each minute (TCP, nothing sent) to tell it has internet of its own, `host:port`, `1.1.1.1:443` by default; `off`: none, a network's outage then judged its link's only by other networks' polls from public addresses ([Networks](#networks), v1.4) |
 | `WMANAGER_PRIVATE_TARGETS` | `allow` lets the addresses a company's administrators give (its alerts' webhooks, its own Loki) be private ones, on the server's own network; without it the server connects only to public addresses for them, each checked as it connects, and follows no redirect, so that a company's administrator can't make it reach into its network |
 | `WMANAGER_FILES_DIR` | where the files added with `wmanager-sign add-file` are kept, by their hash (the kit's volume `files-data`); without it, add-file is refused |
 | `WMANAGER_RELEASES` | where the server lists wmanager's releases to keep ([Releases](#releases)): GitHub's API by default (`https://api.github.com/repos/lechup/wmanager/releases`), another `https://` list like it, a folder of releases (`file:///path`: a folder each, named by its tag, with its files as `tools/sign-release.sh` writes them, for a server that can't reach GitHub; the stage 8 test gives its releases this way), or `off` |
@@ -438,8 +439,34 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   The network's page shows (to an administrator when monitoring is on, to all when anything was kept) the addresses
   (the newest 5, the current one first with its last time), the last 24 hours' pings lost and average round trip,
   those hours as bars (answered, and above it in red lost), and the last 20 measurements; seen by all who see the
-  network, the computer that measured only by those whose rights reach it. The outages the agents tell and the link's
-  downtime told from them are part 38c-2b.
+  network, the computer that measured only by those whose rights reach it.
+- **Its outages** (part 38c-2b): a computer tells the stretches it couldn't reach the server at all in signed networks
+  once it reaches it again (`POST /api/agent/v1/outages`, 256 kB at most, 4 sends at once on the server,
+  `agentproto.ValidOutages`, else 400; [Its internet link](agent.md#its-internet-link)): a row each of the company's
+  networks an outage names (`network_outages`; another company's left out), put on the server's clock (the offset of
+  the time its request was signed with taken off), each once (one overlapping another the computer told there left
+  out), 100 rows of a computer told in a day at most; none that ends past the server's clock, began more than 31 days
+  before it, or has failures more than 10 minutes apart (not one outage). Its end is estimated by the computer's next
+  contact, 2 minutes after its last failure at most (in signed networks the agent asks again within a minute and a
+  half), or by another computer of the network reaching the server sooner (decided 2026-12-18). What else reached the
+  server is noted by the minute (`network_reached`, written once a minute and as the server stops, a span going on
+  while its polls come within 3 minutes): the network a poll told alone (its computers reaching the server), and each
+  network of a poll from a public address (the server reached over the internet); and the server itself, when its
+  connection to a public address goes through (`server_reached`; `WMANAGER_SELF_CHECK`, `1.1.1.1:443` by default,
+  nothing sent, a change logged; decided 2026-12-18). 15 minutes after its estimated end (`reach.JudgeWait`: the other
+  networks' computers cut off too have told theirs) the server judges an outage, each in a few queries: `short` under
+  10 minutes; `reached` when another computer of the network reached the server meanwhile (the computer's own
+  trouble); `down`, the network's link, when in each 5 minutes of it the server had internet of its own (when it
+  checks it: a server in a site is reached over its LAN, over IPv6 or a router's hairpin NAT from public addresses,
+  even with its link down), and another network's computers (any company's, the site's other networks too) reached it
+  over the internet, or none of them tried (none reached it so, nor told an outage then: the site's other networks,
+  which share its link, and the computers that told one in this network too, aside); else `server` (other networks
+  were cut off too, or the server wasn't running, or had no internet: not shown the link). Decided 2026-12-18: a
+  site's networks one link, only a public address's polls showing the server reached over the internet, its own
+  internet needed. With one network trying, a server unreached only on its way in (its proxy stopped, its name lapsed,
+  an inbound firewall) while it has internet looks the same, and is judged `down`. The network's page lists the last
+  20 with their verdicts, to all who see the network (the computer only to those whose rights reach it); the alerts
+  come with part 38d.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
@@ -480,6 +507,26 @@ sequenceDiagram
   S->>S: the measurement kept, a public address the result came from noted with the network
 ```
 
+A network's outage, from its computers cut off to its verdict:
+
+```mermaid
+sequenceDiagram
+  participant A as wmanager-agent in the network
+  participant O as Other networks' agents
+  participant S as wmanager-server
+  participant P as A public address
+  O->>S: polls from public addresses, their networks noted by the minute
+  S->>P: each minute, TCP connect (WMANAGER_SELF_CHECK)
+  A-xS: polls with no answer, noted in outages.json
+  A->>S: a poll answered, then POST outages
+  S->>S: kept a row a network, on the server's clock, its end at the next contact
+  S->>S: 15 minutes after its end, judged
+  Note over S: short under 10 minutes, reached when the network's own polls came
+  Note over S: down when in each 5 minutes the server had internet and others reached it, or none tried
+  Note over S: a site's networks share one link, so they don't count as others cut off
+  Note over S: else server, not shown the link
+```
+
 ## Billing
 
 v1.3, requirement 36 ([v1.3](v1.3.md#36-reports-for-billing)). Counted as it happens, not worked out from the runs,
@@ -518,7 +565,7 @@ default follows the default. In days:
 | diagnostics bundles, from when they began | 14 | 1, 30 |
 | employees who left, after leaving, once no account of theirs is made on a computer (with their lines in a record's "Who had it") | 365 | 30, 3650 |
 | a network's devices, after they were last seen, and its days' counts of random addresses (v1.4) | 90 | 30, 730 |
-| the checks of a network's watched devices, its link's measurements and the addresses it was seen from (v1.4) | 30 | 7, 365 |
+| the checks of a network's watched devices, its link's measurements, the addresses it was seen from, the minutes its computers reached the server (31 days at most) and the outages they told (v1.4) | 30 | 7, 365 |
 
 Once a day for each company (the server looks every hour; a company is done by one server at a time), the server
 deletes what is older; the company's page says when it last did, and what Loki answered. The billing's counts go after
@@ -604,7 +651,8 @@ stateDiagram-v2
       of random addresses, its watched devices with their SNMP secret, newest try and newest read, and the
       addresses it was seen from (`seen_from`); `device-checks.jsonl`: their checks kept, a line each (written a
       page at a time, as the inventory's changes are); `link-checks.jsonl`: the networks' link measurements kept,
-      a line each, a network after another (the same way).
+      a line each, a network after another (the same way); `link-outages.jsonl`: the outages their computers told,
+      with their verdicts (the same way).
 
     What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
     the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the

@@ -41,6 +41,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/events"
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/notify"
+	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/safehttp"
@@ -81,6 +82,8 @@ type Server struct {
 	Alerts *alerts.Sender
 	// Receivers sends the companies' events (v1.3, 21b); nil: the panel's tests of a receiver are refused
 	Receivers *receivers.Sender
+	// Reach notes the networks the agents' polls come from (v1.4, part 38c-2b); nil: none noted
+	Reach *reach.Recorder
 
 	stop           chan struct{} // closed when the server shuts down: the agents' polls answer at once
 	stopOnce       sync.Once
@@ -394,7 +397,7 @@ func (s *Server) Handler() http.Handler {
 		PublicURL: func() string { return s.PublicURL }, PollFor: func() time.Duration { return s.PollFor },
 		FilesDir: func() string { return s.FilesDir }, LokiURL: func() string { return s.LokiURL },
 		LokiClient: func() *http.Client { return s.LokiClient }, OwnLokiClient: s.targetClient,
-		InventoryEvery: func() time.Duration { return s.InventoryEvery }}
+		InventoryEvery: func() time.Duration { return s.InventoryEvery }, Reach: s.Reach}
 	top.Handle(agentapi.Prefix, agents.Handler())
 	return s.logged(headers(top))
 }

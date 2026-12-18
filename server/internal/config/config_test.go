@@ -104,6 +104,18 @@ func TestPublicURL(t *testing.T) {
 			t.Errorf("the alerts every %s taken", bad)
 		}
 	}
+	// The server's own connection (v1.4, part 38c-2b): 1.1.1.1:443 by default, another host:port, or off
+	for v, want := range map[string]string{"": "1.1.1.1:443", "off": "", "probe.example.com:443": "probe.example.com:443",
+		"[2606:4700:4700::1111]:443": "[2606:4700:4700::1111]:443"} {
+		if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_SELF_CHECK": v})); err != nil || c.SelfCheck != want {
+			t.Fatalf("the self check %q: %q %v", v, c.SelfCheck, err)
+		}
+	}
+	for _, bad := range []string{"1.1.1.1", ":443", "1.1.1.1:", "no", "1.1.1.1:https", "1.1.1.1:0", "1.1.1.1:65536"} {
+		if _, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x", "WMANAGER_SELF_CHECK": bad})); err == nil {
+			t.Errorf("the self check %q taken", bad)
+		}
+	}
 	// The releases: GitHub's by default, another https list, or none
 	if c, err := Load(env(map[string]string{"WMANAGER_DATABASE_URL": "postgres://x"})); err != nil || c.Releases != "https://api.github.com/repos/lechup/wmanager/releases" || c.ReleasesEvery != 6*time.Hour {
 		t.Fatalf("the releases: %q %v", c.Releases, err)

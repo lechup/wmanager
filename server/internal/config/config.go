@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +73,10 @@ type Config struct {
 	// PrivateTargets lets the addresses a company's administrators give (a webhook of its alerts, its own Loki) be
 	// private ones, on the server's own network (WMANAGER_PRIVATE_TARGETS=allow). Without it, public ones only.
 	PrivateTargets bool
+	// SelfCheck is where the server connects each minute (TCP, nothing sent) to tell it has internet of its own, for
+	// judging a network's outages when no other network reached it meanwhile (WMANAGER_SELF_CHECK, host:port, default
+	// 1.1.1.1:443; off: none, those outages not judged the link's; v1.4, part 38c-2b).
+	SelfCheck string
 }
 
 // Load reads the settings. getenv is os.Getenv outside tests.
@@ -206,6 +211,17 @@ func Load(getenv func(string) string) (Config, error) {
 	case "":
 	default:
 		return Config{}, errors.New("config: WMANAGER_PRIVATE_TARGETS must be allow, or not set")
+	}
+	switch v := getenv("WMANAGER_SELF_CHECK"); v {
+	case "":
+		c.SelfCheck = "1.1.1.1:443"
+	case "off":
+	default:
+		host, port, err := net.SplitHostPort(v)
+		if n, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || n < 1 || n > 65535 {
+			return Config{}, errors.New("config: WMANAGER_SELF_CHECK must be host:port, or off")
+		}
+		c.SelfCheck = v
 	}
 	c.AlertsEvery = 5 * time.Minute
 	if v := getenv("WMANAGER_ALERTS_EVERY"); v != "" {

@@ -120,6 +120,11 @@ const (
 	MaxOutages = 20
 	// MaxOutage is the longest an outage may be told to last
 	MaxOutage = 30 * 24 * time.Hour
+	// OutageGap is the longest an outage's failures are apart: a longer gap (the computer asleep) ends it, the next
+	// failure beginning another (in signed networks the agent asks again within a minute and a half of a poll with
+	// no answer, a connection failing within 30 seconds with the link down; its other sends between two polls, each 2
+	// minutes and 20 seconds at most, may make the gap longer: the outage split, never one made of two)
+	OutageGap = 10 * time.Minute
 )
 
 // ValidOutages says whether a computer's outages are ones it gives: MaxOutages at most, each OutageLeast long at

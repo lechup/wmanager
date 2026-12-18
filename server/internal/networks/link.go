@@ -68,14 +68,33 @@ type SeenFrom struct {
 }
 
 // LinkDetail is a network's link as its page shows it: its last measurements (ShownLinkChecks), its hours of the last
-// day, the pings sent and answered in the last 24 hours, and the addresses it was seen from (ShownAddresses, the
-// newest first).
+// day, the pings sent and answered in the last 24 hours, the addresses it was seen from (ShownAddresses, the newest
+// first), and the outages its computers told (ShownOutages, the newest first; part 38c-2b).
 type LinkDetail struct {
 	Checks    []LinkCheck
 	Hours     []LinkHour
 	Day       LinkHour
 	Addresses []SeenFrom
+	Outages   []Outage
 }
+
+// ShownOutages is how many of the outages a network's computers told its page lists.
+const ShownOutages = 20
+
+// Outage is an outage a computer of a network told (part 38c-2b): its id, when it began and ended (its first request
+// that got no answer, its last), how many failed, by which computer ("" gone, or one the person may not see), and
+// its verdict ("" not judged yet: reach.Down, reach.Reached, reach.Server, reach.Short).
+type Outage struct {
+	ID                     int64
+	Began, Ended           time.Time // its first failure and its last
+	Back                   time.Time // its estimated end: the computer's next contact, or another of the network's sooner
+	Fails                  int
+	Computer, ComputerName string
+	Verdict                string
+}
+
+// Minutes is how long the outage lasted, in whole minutes: to its estimated end.
+func (o Outage) Minutes() int { return int(o.Back.Sub(o.Began) / time.Minute) }
 
 // Linked keeps a monitoring's measurement of the network's link, in the transaction that takes the work's result (one
 // at that time kept once).
@@ -107,20 +126,16 @@ func Linked(ctx context.Context, tx pgx.Tx, companyID, networkID, computerID str
 // last poll told other networks too (its result may have gone out through another; one with another route to the
 // internet that isn't a signed network, a phone's, still may: the server picks a cable's computer first).
 func SeenAt(ctx context.Context, tx pgx.Tx, companyID, networkID, computerID, addr string, now time.Time) error {
-	a, err := netip.ParseAddr(addr)
-	if err != nil {
-		return nil // not an address: nothing to note
-	}
-	a = a.Unmap().WithZone("")
-	if !Public(a) {
-		return nil
+	a, ok := publicAddr(addr)
+	if !ok {
+		return nil // not a public address: nothing to note
 	}
 	p := netip.PrefixFrom(a, 32)
 	if a.Is6() {
 		p = netip.PrefixFrom(a, 64).Masked()
 	}
 	var alone bool
-	err = tx.QueryRow(ctx, `SELECT jsonb_array_length(networks_now) = 1 AND networks_now->0->>'id' = $2 FROM computers WHERE id = $1`,
+	err := tx.QueryRow(ctx, `SELECT jsonb_array_length(networks_now) = 1 AND networks_now->0->>'id' = $2 FROM computers WHERE id = $1`,
 		computerID, networkID).Scan(&alone)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !alone {
 		return nil
@@ -148,6 +163,21 @@ func Public(a netip.Addr) bool {
 		return false
 	}
 	return !a.Is4() || a.As4()[0] != 0 && a.As4()[0] < 240
+}
+
+// PublicAddress says whether a client's address (as the server saw it: an IPv4-mapped one, one with a zone) is public.
+func PublicAddress(addr string) bool {
+	_, ok := publicAddr(addr)
+	return ok
+}
+
+func publicAddr(addr string) (netip.Addr, bool) {
+	a, err := netip.ParseAddr(addr)
+	if err != nil {
+		return a, false
+	}
+	a = a.Unmap().WithZone("")
+	return a, Public(a)
 }
 
 // shared is the address space ISPs share behind their own NAT (RFC 6598).
@@ -223,13 +253,53 @@ func LinkOf(ctx context.Context, s *store.Store, accountID, companyID, networkID
 		if err != nil {
 			return err
 		}
-		d.Addresses, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (SeenFrom, error) {
+		if d.Addresses, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (SeenFrom, error) {
 			var a SeenFrom
 			return a, r.Scan(&a.Address, &a.FirstSeen, &a.LastSeen)
+		}); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `
+			SELECT o.id, o.began, o.ended, o.back, o.fails, coalesce(o.computer_id, ''), coalesce(p.name, ''), coalesce(o.verdict, '')
+			FROM network_outages o LEFT JOIN computers p ON p.id = o.computer_id
+			WHERE o.company_id = $1 AND o.network_id = $2 ORDER BY o.began DESC, o.id DESC LIMIT $3`, companyID, networkID, ShownOutages)
+		if err != nil {
+			return err
+		}
+		d.Outages, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Outage, error) {
+			var o Outage
+			err := r.Scan(&o.ID, &o.Began, &o.Ended, &o.Back, &o.Fails, &o.Computer, &o.ComputerName, &o.Verdict)
+			if o.Computer != "" && may != nil && !may(o.Computer) {
+				o.Computer, o.ComputerName = "", ""
+			}
+			return o, err
 		})
 		return err
 	})
 	return d, err
+}
+
+// ExportOutages is a network's outages told after an id, n at most, in their order, for a company's administrator's
+// export (the computers by their ids).
+func ExportOutages(ctx context.Context, s *store.Store, accountID, companyID, networkID string, after int64, n int) ([]Outage, error) {
+	var out []Outage
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT id, began, ended, back, fails, coalesce(computer_id, ''), coalesce(verdict, '') FROM network_outages
+			WHERE company_id = $1 AND network_id = $2 AND id > $3 ORDER BY id LIMIT $4`, companyID, networkID, after, n)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Outage, error) {
+			var o Outage
+			return o, r.Scan(&o.ID, &o.Began, &o.Ended, &o.Back, &o.Fails, &o.Computer, &o.Verdict)
+		})
+		return err
+	})
+	return out, err
 }
 
 // ExportLinkChecks is a network's link measurements after a time, n at most, oldest first, for a company's

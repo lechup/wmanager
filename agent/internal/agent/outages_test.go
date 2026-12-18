@@ -155,4 +155,29 @@ func TestOutages(t *testing.T) {
 	if b := newAgent(); func() bool { b.loadOutages(); return b.outages.kept.ToGive != nil }() {
 		t.Fatal("dropped, still in the file")
 	}
+	// A gap past OutageGap between failures (the computer asleep): the one going on ends, another begins
+	fail(time.Hour)
+	fail(time.Minute)
+	fail(agentproto.OutageGap + time.Second)
+	fail(time.Minute)
+	if len(a.outages.kept.ToGive) != 1 || a.outages.kept.ToGive[0].Fails != 2 || a.outages.kept.ToGive[0].To.Sub(a.outages.kept.ToGive[0].From) != time.Minute ||
+		a.outages.kept.Now == nil || a.outages.kept.Now.Fails != 2 {
+		t.Fatalf("after a gap: %+v", a.outages.kept)
+	}
+}
+
+// The wait after failures: twice as long each time, WaitMost at most, WaitInNetworks in signed networks.
+func TestAfterFailure(t *testing.T) {
+	if afterFailure(0, false) != WaitFirst || afterFailure(10, false) != WaitMost || afterFailure(0, true) != WaitFirst ||
+		afterFailure(10, true) != WaitInNetworks {
+		t.Fatal(afterFailure(10, false), afterFailure(10, true))
+	}
+	a := &Agent{}
+	if a.inSignedNetworks() {
+		t.Fatal("in networks with none told")
+	}
+	a.networksNow = &agentproto.Now{Networks: []agentproto.InNetwork{{ID: "3fba6824-e7fc-4543-a054-3f16f66d0167"}}}
+	if !a.inSignedNetworks() {
+		t.Fatal("not in its network")
+	}
 }

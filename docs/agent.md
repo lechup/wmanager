@@ -1129,12 +1129,13 @@ POST /api/agent/v1/outages     {"outages": [{"from": "2026-12-18T10:02:11Z", "to
 ```
 
 Each from its first failure to its last, with how many failed and the networks the polls told (in other networks
-meanwhile, a laptop carried off: one ends, another begins; in none, it ends). Told only when a minute long at least,
-with two failures or more, 30 days at most, in order; 20 kept at most (the oldest dropped). A restart ends the one
-going on where it was (a computer shut down during an outage). Given, or refused for good (404: a server that
-doesn't take them; 400, 413), they are dropped. The times are the wall clock's: a clock set back during one makes it
-not one to tell. The server tells from all its computers' outages, and its own restarts, whether a network's link
-was down (part 38c-2b).
+meanwhile, a laptop carried off, or more than 10 minutes after its last failure, the computer asleep: one ends,
+another begins; in none, it ends). In signed networks the agent asks again within a minute and a half of a failure.
+Told only when a minute long at least, with two failures or more, 30 days at most, in order; 20 kept at most (the
+oldest dropped). A restart ends the one going on where it was (a computer shut down during an outage). Given, or
+refused for good (404: a server that doesn't take them; 400, 413), they are dropped. The times are the wall clock's:
+a clock set back during one makes it not one to tell. The server judges from them, from what else reached it
+meanwhile and from its own internet whether a network's link was down (part 38c-2b, [Networks](server.md#networks)).
 
 ## Updates
 
@@ -1201,8 +1202,9 @@ same at once. A poll that brings nothing before 10 seconds is followed by a wait
 answers at once with nothing isn't asked again and again. A request waits 80 seconds at most for its answer to begin,
 and 60 seconds at most for each next part of it (a state of several MB on a slow line comes slowly, but comes). No
 redirect is followed: it would send the token or a signed request elsewhere. A server it can't reach it asks again
-after 5 seconds, twice as long each time up to 5 minutes (in signed networks, those polls are noted: [Its internet
-link](#its-internet-link)). A 401
+after 5 seconds, twice as long each time up to 5 minutes; in signed networks up to a minute, those polls noted
+([Its internet link](#its-internet-link); decided 2026-12-18: an outage's end known to a minute or so, a router's
+restart not taken for the link down). A 401
 (the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
 waits 5 minutes, as does the 403 saying its company is closed by the server's owner ([Removing a
 company](server.md#removing-a-company)): it keeps its last signed state, and works as before once the company is

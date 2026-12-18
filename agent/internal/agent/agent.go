@@ -522,12 +522,30 @@ var (
 	WaitRefused = time.Minute
 	WaitFirst   = 5 * time.Second
 	WaitMost    = 5 * time.Minute
-	WaitUnknown = 5 * time.Minute // the server doesn't know the computer (removed?), or the clock is off
-	WaitTooMany = time.Minute
+	// WaitInNetworks is the most the agent waits after a failure while in signed networks: the end of an outage
+	// (v1.4, part 38c-2b) known to a minute or so, a router's restart not taken for the link down (decided
+	// 2026-12-18; as many requests as its long polls make)
+	WaitInNetworks = time.Minute
+	WaitUnknown    = 5 * time.Minute // the server doesn't know the computer (removed?), or the clock is off
+	WaitTooMany    = time.Minute
 )
 
-// afterFailure is the wait after fails failures in a row of reaching the server: twice as long each time.
-func afterFailure(fails int) time.Duration { return min(WaitFirst<<min(fails, 10), WaitMost) }
+// afterFailure is the wait after fails failures in a row of reaching the server: twice as long each time,
+// WaitInNetworks at most while in signed networks.
+func afterFailure(fails int, inNetworks bool) time.Duration {
+	d := min(WaitFirst<<min(fails, 10), WaitMost)
+	if inNetworks {
+		d = min(d, WaitInNetworks)
+	}
+	return d
+}
+
+// inSignedNetworks says whether the last poll told signed networks the computer is in.
+func (a *Agent) inSignedNetworks() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.networksNow != nil && len(a.networksNow.Networks) > 0
+}
 
 // jitter is d give or take a half, so that a room of computers doesn't ask all at once.
 func jitter(d time.Duration) time.Duration { return d/2 + rand.N(d+1) }
@@ -569,7 +587,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		if a.Due() && !time.Now().Before(applyAt) {
 			if _, err := a.Apply(ctx); err != nil && ctx.Err() == nil {
-				wait := afterFailure(applyFails)
+				wait := afterFailure(applyFails, false)
 				applyFails++
 				applyAt, failedFor = time.Now().Add(wait), statementHash(*a.Held.State)
 				if errors.Is(err, ErrKeep) {
@@ -611,7 +629,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.Log.Error("refused what the server sent; keeping what was held", "err", err)
 			wait = WaitRefused
 		case errors.Is(err, ErrKeep):
-			wait = afterFailure(fails)
+			wait = afterFailure(fails, false)
 			fails++
 			a.Log.Error("couldn't write the agent's folder; trying again", "err", err, "in", wait.Round(time.Second))
 		case client.Status(err) == http.StatusUnauthorized:
@@ -626,7 +644,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.Log.Warn("the server asks to wait", "err", err)
 			wait = WaitTooMany
 		default:
-			wait = afterFailure(fails)
+			wait = afterFailure(fails, a.inSignedNetworks() && unreached(err)) // (a server's 5xx: waited as it was)
 			fails++
 			a.Log.Warn("the server can't be reached; trying again", "err", err, "in", wait.Round(time.Second))
 		}

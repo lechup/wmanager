@@ -60,6 +60,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/compliance"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/safehttp"
@@ -133,6 +134,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	panel.Reach = &reach.Recorder{} // the networks the polls come from, flushed by a test (v1.4, part 38c-2b)
 	srv := httptest.NewTLSServer(panel.Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, clock: c, owner: owner, panel: panel, logs: logs}

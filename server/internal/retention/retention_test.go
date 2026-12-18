@@ -257,6 +257,10 @@ func TestKeeper(t *testing.T) {
 			        VALUES ($1, $2, $3, 'server', 10, 0, 'none', 'failed')`, network, c.company, at)
 			f.exec(`INSERT INTO network_addresses (network_id, company_id, address, first_seen, last_seen) VALUES ($1, $2, '203.0.113.9', $3, $3)`,
 				network, c.company, at)
+			// the minutes its computers reached the server and the outages they told (part 38c-2b)
+			f.exec(`INSERT INTO network_reached (network_id, company_id, kind, began, ended) VALUES ($1, $2, 'alone', $3, $3)`, network, c.company, at)
+			f.exec(`INSERT INTO network_outages (network_id, company_id, began, ended, back, fails, received_at) VALUES ($1, $2, $3, $4, $4, 2, $4)`,
+				network, c.company, at.Add(-time.Hour), at)
 		}
 		for j, at := range []time.Time{ago(31), ago(1)} { // past Acme's 30 days, and new
 			id := strings.Repeat(string(rune('0'+i)), 31) + string(rune('0'+j))
@@ -305,7 +309,7 @@ func TestKeeper(t *testing.T) {
 	}
 	for _, table := range []string{"job_runs", "action_runs", "billing_computers", "security_events", "security_event_drops",
 		"security_event_gaps", "inventory_changes", "alerts", "computer_addresses", "compliance_reports", "network_devices",
-		"network_random", "device_checks", "link_checks", "network_addresses"} {
+		"network_random", "device_checks", "link_checks", "network_addresses", "network_reached", "network_outages"} {
 		if a, o := of(table, f.acme), of(table, f.other); a != 1 || o != 2 {
 			t.Errorf("%s: Acme %d (1), Other %d (2)", table, a, o)
 		}

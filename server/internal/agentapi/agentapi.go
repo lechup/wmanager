@@ -27,7 +27,9 @@ import (
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/inventory"
+	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/notify"
+	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/work"
@@ -73,24 +75,27 @@ type API struct {
 	// OwnLokiClient the one for a company's own Loki, an address its administrators gave (LokiClient's when nil)
 	LokiClient    func() *http.Client
 	OwnLokiClient func() *http.Client
+	// Reach notes the networks the polls come from, by the minute (v1.4, part 38c-2b: none noted when nil)
+	Reach *reach.Recorder
 
-	mu         sync.Mutex
-	seen       map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
-	swept      time.Time
-	polls      map[string]int  // polls waiting, by computer
-	helds      int             // states held being taken (POST held), on the whole server
-	sends      map[string]int  // files being sent, by computer
-	sending    int             // files being sent, on the whole server
-	logSends   int             // batches of logs being taken, on the whole server
-	eventSends int             // sends of security events being taken, on the whole server
-	eventsOf   map[string]bool // the computers whose send of security events is being taken
-	fileSends  int             // parts of actions' files being taken, on the whole server
-	logsOf     map[string]bool // computers whose batch is being taken
-	reports    int             // inventory reports being taken, on the whole server
-	secretsNow int             // answers of the secrets being worked out, on the whole server
-	workSends  int             // networks' work given back being taken, on the whole server
-	failed     map[string]*window
-	failSwp    time.Time
+	mu          sync.Mutex
+	seen        map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
+	swept       time.Time
+	polls       map[string]int  // polls waiting, by computer
+	helds       int             // states held being taken (POST held), on the whole server
+	sends       map[string]int  // files being sent, by computer
+	sending     int             // files being sent, on the whole server
+	logSends    int             // batches of logs being taken, on the whole server
+	eventSends  int             // sends of security events being taken, on the whole server
+	eventsOf    map[string]bool // the computers whose send of security events is being taken
+	fileSends   int             // parts of actions' files being taken, on the whole server
+	logsOf      map[string]bool // computers whose batch is being taken
+	reports     int             // inventory reports being taken, on the whole server
+	secretsNow  int             // answers of the secrets being worked out, on the whole server
+	workSends   int             // networks' work given back being taken, on the whole server
+	outageSends int             // sends of outages being taken, on the whole server
+	failed      map[string]*window
+	failSwp     time.Time
 }
 
 type window struct {
@@ -124,6 +129,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"events", a.slot(&a.eventSends, MaxEventSends,
 		"the server is taking many computers' security events: ask again later", a.signed(a.securityEvents)))
 	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
+	mux.HandleFunc("POST "+Prefix+"outages", a.slot(&a.outageSends, MaxOutageSends,
+		"the server is taking many computers' outages: ask again later", a.signed(a.outages)))
 	mux.HandleFunc("POST "+Prefix+"work/{id}", a.slot(&a.workSends, MaxWorkSends,
 		"the server is taking many computers' work: ask again later", a.signed(a.workDone)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +158,9 @@ func (a *API) Handler() http.Handler {
 		}
 		if pattern == "POST "+Prefix+"events" { // a send of security events
 			limit = MaxEventsBody
+		}
+		if pattern == "POST "+Prefix+"outages" { // the outages a computer kept
+			limit = MaxOutagesBody
 		}
 		if pattern == "POST "+Prefix+"work/{id}" { // what a network's discovery found
 			limit = MaxWorkBody
@@ -649,8 +659,12 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	// none again); a list that doesn't read leaves what was kept
 	if in, err := agentproto.ParseNetworks(q.Get("networks")); err != nil { // at each poll: not a warning
 		a.Log.Debug("agent api: a computer's networks", "computer", c.ID, "err", err)
-	} else if err := computers.SetNetworksNow(r.Context(), a.Store, c, agentproto.Now{Networks: in, Mains: q.Get("mains") == "1"}); err != nil {
-		a.Log.Error("agent api: a computer's networks", "err", err)
+	} else {
+		if err := computers.SetNetworksNow(r.Context(), a.Store, c, agentproto.Now{Networks: in, Mains: q.Get("mains") == "1"}); err != nil {
+			a.Log.Error("agent api: a computer's networks", "err", err)
+		}
+		// The networks that reached the server this minute (part 38c-2b): over the internet when from a public address
+		a.Reach.Note(c.Company, in, networks.PublicAddress(a.addr(r)), a.Auth.Now())
 	}
 	bitlocker := q.Has("bitlocker")
 	answer := func(n news) {
