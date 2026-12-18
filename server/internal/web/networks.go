@@ -395,7 +395,7 @@ func (s *Server) stateNetwork(w http.ResponseWriter, r *http.Request, ses auth.S
 	if r.PostForm.Get("remove") == "1" {
 		back := "/network/" + id + "?saved=1"
 		if r.PostForm.Get("from") == "state" {
-			back, show = "/state", func(f *Flash) { s.showState(w, r, ses, StatePage{Error: f.Key}) }
+			back, show = "/state", func(f *Flash) { s.showState(w, r, ses, StatePage{Error: f.Key, ErrorText: f.Text}) }
 		}
 		s.editNext(w, r, ses, back, show, func(d *verify.StateDraft) error { return statements.RemoveNetwork(d, id) })
 		return

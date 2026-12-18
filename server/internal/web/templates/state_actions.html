@@ -4,7 +4,7 @@
 <p><a href="/c/{{.Company.ID}}">{{.Company.Name}}</a> · <a href="/c/{{.Company.ID}}/state">{{t "state.title"}}</a></p>
 <h1>{{t "actions.title"}}</h1>
 <p class="muted">{{t "actions.intro"}}</p>
-{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else}}{{t .Key}}{{end}}</p>{{end}}
+{{with .Flash}}<p class="error" role="alert">{{if .Text}}{{t .Key .Text}}{{else if .Args}}{{t .Key (index .Args 0) (index .Args 1)}}{{else}}{{t .Key}}{{end}}</p>{{end}}
 {{$id := .Company.ID}}{{$seen := .Next.Seen}}{{$groups := .Groups}}
 {{range .Library}}{{$it := .}}
 <h2>{{.Item.Name}}{{if .There}} <span class="ok">{{t "actions.there"}}</span>{{end}}</h2>
@@ -22,6 +22,21 @@
 </form>
 {{if .There}}<form method="post" action="/c/{{$id}}/state/action/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
   <input type="hidden" name="name" value="{{.Item.Name}}"><button>{{t "actions.remove"}}</button></form>{{end}}
+{{end}}
+{{with .WakeOffer}}{{$wake := .}}
+<h2>{{t "actions.wake"}}{{if $.Data.Wake}} <span class="ok">{{t "actions.there"}}</span>{{end}}</h2>
+<p class="muted">{{t "actions.wake.intro"}}</p>
+{{if $.Data.Next.OldNetworks}}<p class="muted">{{t "actions.wake.old" $.Data.Next.OldNetworks $.Data.Next.Computers}}</p>{{end}}
+{{if $.Data.Wake}}<p>{{t "actions.wake.count" $.Data.WakeTargets (len $.Data.WakeWithout)}}{{range $.Data.WakeWithout}} <code>{{.}}</code>{{end}}</p>{{end}}
+<form method="post" action="/c/{{$id}}/state/wake">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <p>{{t "actions.wake.senders"}} {{range $groups}}<label><input type="checkbox" name="groups" value="{{.}}"{{if hasFold $wake.Groups .}} checked{{end}}> {{.}}</label> {{end}}</p>
+  <p>{{t "actions.wake.targets"}} {{range $groups}}<label><input type="checkbox" name="targets" value="{{.}}"{{if hasFold $wake.Targets .}} checked{{end}}> {{.}}</label> {{end}}</p>
+  <p><label>{{t "actions.perhour"}} <input type="number" name="per_hour" min="1" max="60" value="{{.PerHour}}" required></label></p>
+  <button>{{if $.Data.Wake}}{{t "actions.update"}}{{else}}{{t "actions.add"}}{{end}}</button>
+</form>
+{{if $.Data.Wake}}<form method="post" action="/c/{{$id}}/state/action/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$seen}}">
+  <input type="hidden" name="name" value="{{.Name}}"><button>{{t "actions.remove"}}</button></form>{{end}}
 {{end}}
 {{range .Other}}
 <h2>{{.Name}} <span class="error">{{t "actions.notlibrary"}}</span></h2>

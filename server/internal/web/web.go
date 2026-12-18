@@ -340,6 +340,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{company}/state/actions", s.full(s.actionsPage))
 	mux.HandleFunc("POST /c/{company}/state/action", s.full(s.saveAction))
 	mux.HandleFunc("POST /c/{company}/state/action/remove", s.full(s.removeAction))
+	mux.HandleFunc("POST /c/{company}/state/wake", s.full(s.saveWake))
+	mux.HandleFunc("POST /c/{company}/state/macs", s.full(s.takeMACs))
 	mux.HandleFunc("GET /c/{company}/state/people", s.full(s.peoplePage))
 	mux.HandleFunc("GET /c/{company}/state/person", s.full(s.personPage))
 	mux.HandleFunc("POST /c/{company}/state/person", s.full(s.savePerson))

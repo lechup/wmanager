@@ -5,7 +5,7 @@
 <h1>{{t "state.title"}}</h1>
 <p class="muted">{{t "state.intro"}}</p>
 {{if .Sent}}<p class="ok" role="status">{{t "state.sent" .Company.Name}}</p>{{end}}
-{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{if .ErrorText}}{{t .Error .ErrorText}}{{else}}{{t .Error}}{{end}}</p>{{end}}
 {{if .Broken}}<p class="error" role="alert">{{t "state.unreadable" .Broken}}</p>{{else}}
 <p>{{if .Next.Revision}}{{t "state.revision" .Next.Revision .Next.UpdatedBy (time .Next.UpdatedAt)}}{{else if .Next.Base.Serial}}{{t "state.fromstate" .Next.Base.Serial}}{{else}}{{t "state.fromdefaults"}}{{end}}</p>
 {{if .Next.Behind}}<p class="error" role="alert">{{if .Next.Base.Serial}}{{t "state.behind" .Next.Base.Serial .Next.Base.Admins .Next.Newest.Serial .Next.Newest.Admins}}{{else}}{{t "state.behindfirst" .Next.Newest.Serial .Next.Newest.Admins}}{{end}}</p>{{end}}
@@ -13,7 +13,7 @@
 <p><a href="/c/{{.Company.ID}}/state/groups">{{t "groups.title"}}</a> · <a href="/c/{{.Company.ID}}/state/lists">{{t "lists.title"}}</a> · <a href="/c/{{.Company.ID}}/state/rollouts">{{t "rollouts.title"}}</a> · <a href="/c/{{.Company.ID}}/state/settings">{{t "settings.title"}}</a> · <a href="/c/{{.Company.ID}}/state/maintenance">{{t "maintenance.title"}}</a> · <a href="/c/{{.Company.ID}}/state/people">{{t "people.title"}}</a> · <a href="/c/{{.Company.ID}}/state/actions">{{t "actions.title"}}</a></p>
 {{if and .Next.Draft.Maintenance .Next.Old}}<p class="error" role="alert">{{t "maintenance.old" .Next.Old .Next.Computers}}</p>{{end}}
 {{if and .Next.Draft.AuditKeep .Next.OldAudit}}<p class="error" role="alert">{{t "state.auditold" .Next.OldAudit .Next.Computers}}</p>{{end}}
-{{if and .Next.Draft.Networks .Next.OldNetworks}}<p class="error" role="alert">{{t "state.networksold" .Next.OldNetworks .Next.Computers}}</p>{{end}}
+{{if and .Networks .Next.OldNetworks}}<p class="error" role="alert">{{t "state.networksold" .Next.OldNetworks .Next.Computers}}</p>{{end}}
 <p>{{t "state.waiting" .Waiting}}</p>
 <form method="post" action="/c/{{.Company.ID}}/state/send"><input type="hidden" name="csrf" value="{{$.CSRF}}">
   <input type="hidden" name="seen" value="{{.Next.Seen}}">
@@ -28,9 +28,11 @@
 <p>{{t "state.defaultnew"}} {{range .DefaultNew}}<code>{{.}}</code> {{else}}<span class="muted">{{t "state.none"}}</span>{{end}}</p>
 {{if .DefaultNew}}<p class="error">{{t "state.defaultnewwarn"}}</p>{{end}}
 <h2>{{t "company.computers"}}</h2>
+{{if $.Data.MACsBehind}}<p>{{t "state.macs" $.Data.MACsBehind}}</p>
+<form method="post" action="/c/{{$.Data.Company.ID}}/state/macs"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seen" value="{{$.Data.Next.Seen}}"><button>{{t "state.macs.take"}}</button></form>{{end}}
 {{if .Computers}}<table>
-  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "state.groups"}}</th></tr></thead>
-  <tbody>{{range .Computers}}<tr><td>{{.Name}}</td><td><code>{{slice .ID 0 8}}</code></td><td>{{range .Groups}}<code>{{.}}</code> {{end}}</td></tr>{{end}}</tbody>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "company.computerid"}}</th><th>{{t "state.groups"}}</th><th>{{t "state.mac"}}</th></tr></thead>
+  <tbody>{{range .Computers}}<tr><td>{{.Name}}</td><td><code>{{slice .ID 0 8}}</code></td><td>{{range .Groups}}<code>{{.}}</code> {{end}}</td><td>{{if .MAC}}<code>{{.MAC}}</code>{{end}}</td></tr>{{end}}</tbody>
 </table>{{else}}<p class="muted">{{t "state.nocomputers"}}</p>{{end}}
 {{if .Networks}}<h2>{{t "networks.title"}}</h2>
 <ul>{{range .Networks}}<li><a href="/c/{{$.Data.Company.ID}}/network/{{.ID}}">{{if .Name}}{{.Name}}{{else}}<code>{{.Subnet}}</code>{{end}}</a> · {{.Site}} · <code>{{.Subnet}}</code> · <code>{{.GatewayMAC}}</code> · {{template "networkwork" .}}

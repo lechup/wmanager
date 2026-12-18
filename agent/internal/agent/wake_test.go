@@ -139,12 +139,17 @@ func TestWake(t *testing.T) {
 		t.Fatalf("not listed: %s", why)
 	}
 	submit(3, true, office, hall)
+	// (itself, one not of its targets: the server refuses them too, a hacked one hands them)
+	if why := direct(map[string]string{verify.ParamComputer: a.Identity.Computer}); !strings.Contains(why, "doesn't wake itself") {
+		t.Fatalf("itself: %s", why)
+	}
+	if why := direct(map[string]string{verify.ParamComputer: strings.Repeat("e", 64)}); !strings.Contains(why, "isn't one the action may wake") {
+		t.Fatalf("not of its targets: %s", why)
+	}
 	for _, c := range []struct {
 		target, why string
 		before      func()
 	}{
-		{a.Identity.Computer, "doesn't wake itself", nil},
-		{strings.Repeat("e", 64), "isn't one the action may wake", nil},
 		{bare, "no MAC address", nil},
 		{desk, "isolated", func() { isolated = true }},
 		{desk, "isolated", func() { isolated, isoErr = false, errors.New("no firewall") }},

@@ -80,6 +80,9 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 			return
 		} else if st != nil {
 			for _, a := range st.Actions {
+				if a.Name == verify.WakeAction { // (a computer's page wakes it: its sender the server's to pick)
+					continue
+				}
 				as := ActionStart{Action: a}
 				for _, pc := range st.Computers {
 					if a.MayRun(st.ViewOf(pc.ID).Groups) && sc.May(statements.RightActions, pc.ID) {

@@ -33,6 +33,9 @@ var (
 	ErrLostComputer = fmt.Errorf("%w: a computer marked lost runs isolation only", ErrNotForThem)
 	ErrActionParam  = errors.New("statements: the action's parameters")
 	ErrTooOften     = errors.New("statements: the action ran as often as it may this hour")
+	// ErrNotWakeTarget is a computer to wake the wake action may not wake, or not the starter's (v1.4): one the action
+	// isn't for, too
+	ErrNotWakeTarget = fmt.Errorf("%w: a computer to wake the wake action may not wake, or not the starter's", ErrNotForThem)
 )
 
 // ActionDelivery is an action's run handed to a computer: its place in the order (seq), its id, the action, its
@@ -130,6 +133,14 @@ func StartActionBy(ctx context.Context, s *store.Store, by Starter, companyID, a
 		computers = slices.Compact(slices.Sorted(slices.Values(computers))) // each once
 		if len(computers) == 0 {
 			return ErrNotForThem
+		}
+		// The wake action's computer to wake (v1.4, part 17): one the action may wake (the computers check it too)
+		// and the starter's as much as its senders (requirement 24: a person's units, a token's), not a sender
+		if a.Name == verify.WakeAction {
+			target := params[verify.ParamComputer]
+			if !st.MayTarget(a, target) || !may(target) || slices.Contains(computers, target) {
+				return ErrNotWakeTarget
+			}
 		}
 		for _, c := range computers {
 			if !slices.ContainsFunc(st.Computers, func(x verify.Computer) bool { return x.ID == c }) || !a.MayRun(st.ViewOf(c).Groups) ||

@@ -201,6 +201,13 @@ func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		if err := edit(&n.Draft); err != nil {
 			return err
 		}
+		if needsMACs(n.Draft) { // the wake action's targets' MAC addresses, as their newest inventories give them
+			macs, err := cableMACs(ctx, tx, companyID)
+			if err != nil {
+				return err
+			}
+			fillMACs(&n.Draft, macs)
+		}
 		n.Draft = n.Draft.Filled()
 		if err := n.Draft.Check(); err != nil {
 			return err
@@ -383,6 +390,7 @@ func NextDraft(ctx context.Context, tx pgx.Tx, accountID, companyID string, def 
 	if err := edit(&d); err != nil {
 		return nil, err
 	}
+	fillMACs(&d, nil) // (a computer no longer one the wake action may wake keeps none; none taken from inventories)
 	d = d.Filled()
 	body, err := verify.Marshal(d)
 	if err != nil {
