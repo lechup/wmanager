@@ -47,22 +47,24 @@ const (
 	USB        = "usb"
 	Program    = "program"
 	Warranty   = "warranty"
-	Password   = "password" // an employee's account still without a password of their own (v1.3, requirement 31)
-	Device     = "device"   // a watched device not answering (v1.4, part 38d)
-	Supply     = "supply"   // a printer's supply running out (v1.4, part 38d)
+	Password   = "password"   // an employee's account still without a password of their own (v1.3, requirement 31)
+	Device     = "device"     // a watched device not answering (v1.4, part 38d)
+	Supply     = "supply"     // a printer's supply running out (v1.4, part 38d)
+	Link       = "link"       // a network's internet link down, or losing pings (v1.4, part 38d)
+	NewDevice  = "new_device" // an unknown device found in a network (v1.4, part 38d)
 )
 
 // Kinds are the kinds of alerts in their order.
 var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Password, Job, Action, Admins, SignIns, LogCleared, Threat, Refused,
-	Service, USB, Program, Device, Supply}
+	Service, USB, Program, Device, Supply, Link, NewDevice}
 
 // NetworkKinds are the kinds about a network or a device of it, not a computer (v1.4, part 38d).
-var NetworkKinds = []string{Device, Supply}
+var NetworkKinds = []string{Device, Supply, Link, NewDevice}
 
 // OffByDefault are the kinds a company's alerts don't have until it turns them on (docs/v1.2.md "29 Security
 // events": frequent, and often no one's concern; the warranty's, decided 2026-12-09, docs/v1.3.md; the networks', decided
 // 2026-12-17, docs/v1.4.md).
-var OffByDefault = []string{Service, USB, Program, Warranty, Device, Supply}
+var OffByDefault = []string{Service, USB, Program, Warranty, Device, Supply, Link, NewDevice}
 
 // A network's alerts' thresholds (docs/v1.4.md "38 Network devices and the internet link"): a watched device whose
 // checks found it down for DeviceDown (from the first after it was last up to the newest), a printer's supply whose
@@ -73,6 +75,26 @@ const (
 	DeviceDown  = 15 * time.Minute
 	SupplyBelow = 10
 	SupplyFresh = 30 * time.Minute
+)
+
+// A network's link (docs/v1.4.md, part 38): down, an outage judged so (reach.Judge: 10 minutes or more), an alert
+// when the link is back, the outages of its computers that overlap one, MaxLinkDowns of a network a day at most (a
+// hacked computer tells outages of any network of its company); losing pings, its newest LossChecks checks within
+// LossWindow losing over LossOver % of their pings past the router together, LossLost at least, while that hop
+// answered any within LossHop (one that never answers pings isn't a link losing them); ended when they lose LossUnder
+// % or less together (decided 2026-12-18: judged together, with a gap between opening and ending, as a hop's pings
+// lose a few anyway), or the network's checks answered none within LossHop (none at all too). An unknown device found
+// (not at the network's first discovery, all of whose devices are new; not one marked known, nor a computer of the
+// company): an alert each, the first MaxNewDevices of a network at a time, then one saying how many more.
+const (
+	MaxLinkDowns  = 10
+	LossWindow    = 20 * time.Minute
+	LossChecks    = 3
+	LossOver      = 5
+	LossLost      = 3
+	LossUnder     = 2
+	LossHop       = 24 * time.Hour
+	MaxNewDevices = 20
 )
 
 // WarrantyDays is how long before the warranty's end its alert starts; it ends the day after.

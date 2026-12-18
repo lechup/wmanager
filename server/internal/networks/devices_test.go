@@ -71,6 +71,15 @@ func TestDevicesKept(t *testing.T) {
 	if n := count(`SELECT count(*) FROM network_devices WHERE network_id = $1 AND known_name IS NOT NULL`, network); n != 2 {
 		t.Fatalf("known kept %d", n)
 	}
+	// The network's first discovery's time kept, once (a device found then isn't a new one, part 38d-2)
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return networks.Found(ctx, tx, f.acme, network, agentproto.Discovery{Devices: []agentproto.Found{}}, now.Add(time.Hour))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(`SELECT count(*) FROM networks WHERE id = $1 AND discovered_at = $2`, network, now); n != 1 {
+		t.Fatalf("the first discovery's time: %d", n)
+	}
 	if n := count(`SELECT count(*) FROM network_devices WHERE network_id = $1 AND last_seen < $2 AND known_name IS NULL`, network,
 		now.Add(-24*time.Hour-time.Duration(networks.MaxKept-3)*time.Hour)); n != 0 {
 		t.Fatalf("the oldest unknown kept: %d", n)

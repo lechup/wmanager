@@ -466,18 +466,19 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 			}
 		}
 
+		// The runs that failed or were refused since the alerts are evaluated, within RunsWithin, each once (and the
+		// networks' alerts that end as they start, alike)
+		from := now.Add(-RunsWithin)
+		if since.After(from) {
+			from = since
+		}
+
 		// The networks' (v1.4, part 38d), in a savepoint of their own: refused, the computers' are kept
-		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return networkAlerts(ctx, tx, set, companyID, now) }); err != nil {
+		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return networkAlerts(ctx, tx, set, companyID, from, now) }); err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
 			failed = append(failed, fmt.Errorf("the networks' alerts left out: %w", err))
-		}
-
-		// The runs that failed or were refused since the alerts are evaluated, within RunsWithin, each once
-		from := now.Add(-RunsWithin)
-		if since.After(from) {
-			from = since
 		}
 		// (a run failed with a reason and an exit code: a reset's done, found not to have reset its computer; v1.3, 31)
 		const why = `CASE WHEN r.status = 'failed' AND r.reason <> '' THEN left(r.reason, 200) WHEN r.exit_code IS NOT NULL THEN 'exit ' || r.exit_code

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -248,11 +249,11 @@ func TestNetworkAlertsDown(t *testing.T) {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_id, computer_name, kind, started_at) VALUES ($1, $2, 'PC', 'off', now()),
-		                           ($1, NULL, '', 'supply', now())`, acme, pc); err != nil {
+		                           ($1, NULL, '', 'supply', now()), ($1, NULL, '', 'new_device', now())`, acme, pc); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at)
-		                        VALUES ($1, '{disk,device,supply}', 3, 10, 15, 7, 3, now())`, acme)
+		                        VALUES ($1, '{disk,device,supply,link,new_device}', 3, 10, 15, 7, 3, now())`, acme)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -274,5 +275,52 @@ func TestNetworkAlertsDown(t *testing.T) {
 	}
 	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// A network's first discovery (71, v1.4 part 38d-2): a network discovered before has it from its devices kept (the
+// first found), one never discovered none.
+func TestDiscoveredBackfill(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	if err := store.MigrateTo(ctx, d.OwnerURL, 70); err != nil {
+		t.Fatalf("down to 70: %v", err)
+	}
+	first := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	var office, lab string
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var acme string
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		for _, n := range []struct {
+			subnet string
+			to     *string
+		}{{"192.168.10.0/24", &office}, {"192.168.20.0/24", &lab}} {
+			if err := tx.QueryRow(ctx, `INSERT INTO networks (company_id, subnet, gateway_mac, first_seen, last_seen)
+			                            VALUES ($1, $2, '00:16:3e:77:00:01', $3, $3) RETURNING id`, acme, n.subnet, first).Scan(n.to); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO network_devices (network_id, company_id, mac, ipv4, names, ports, first_seen, last_seen)
+		                        VALUES ($1, $2, '00:11:22:00:00:01', '{}', '[]', '{}', $3, $3), ($1, $2, '00:11:22:00:00:02', '{}', '[]', '{}', $4, $4)`,
+			office, acme, first, first.Add(time.Hour))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	var got []*time.Time
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT discovered_at FROM networks WHERE id = ANY($1) ORDER BY subnet`, []string{office, lab})
+		if err != nil {
+			return err
+		}
+		got, err = pgx.CollectRows(rows, pgx.RowTo[*time.Time])
+		return err
+	}); err != nil || len(got) != 2 || got[0] == nil || !got[0].Equal(first) || got[1] != nil {
+		t.Fatalf("%v %v", got, err)
 	}
 }
