@@ -199,7 +199,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `server/internal/config`, `safehttp`, `fonts`, `zipaes` | settings from the environment and files; an HTTP client for addresses an administrator gives; the PDFs' font; the recovery keys' encrypted ZIP |
 | `agent/cmd/wmanager-agent` | the program: the installer (`enroll`), the service, and the local commands (`status`, `verify` for the payload, `provision`, `bitlocker-keys`, `isolation status`, `isolation off`, `update-check`, `uninstall`) |
 | `agent/internal/agent`, `client`, `enroll`, `console` | what the agent does with its server (statements, jobs, actions, updates, work); its side of the API; enrollment at the computer and its console |
-| `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery and its watched devices' checks |
+| `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery, its watched devices' checks and its link's measurement |
 | `agent/internal/snmp` | reading a watched device over SNMP (v2c, v3; `gosnmp`): only its fixed objects, never a write; tested against net-snmp in a container (`tests/snmp`) |
 | `agent/internal/e2e` | the full test on a Windows test machine ([Testing](testing.md)) |
 | `sign/cmd/wmanager-sign`, `sign/internal/*` | the program; its commands, its side of the API, its keys (libfido2, Windows WebAuthn), what it keeps, the differences it shows |
@@ -445,7 +445,8 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - choose which computer of the state in a signed network does its work, and, changing computers, ask for discoveries
   and checks more often than one computer's limits (a discovery once in 10 minutes, a network's watched devices once
-  a minute), and have devices at any host's address of a signed network pinged; have one of a network's SNMP secrets
+  a minute), and have devices at any host's address of a signed network pinged, its link measured (toward its own
+  address or `1.1.1.1` only); have one of a network's SNMP secrets
   sent to any device of it, by the device's MAC address (a v2c community is then read by that device); read what the
   discoveries find (a company network's devices, their names and ports) and the networks without a site (employees'
   homes among them); read the watched devices' checks and what SNMP gives; show false devices and checks (v1.4,
@@ -693,7 +694,13 @@ company's, and only one the signed state lists has work done in it.
   at its own MAC address, with the value the state's hash checks, once in 5 minutes at most, only its fixed objects
   (uptime, interfaces, a printer's supplies, disks); the server keeps the device's newest try and read
   ([Its SNMP](agent.md#its-snmp), [Networks](server.md#networks)).
-- **To come in v1.4:** the internet link, the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
+- **The internet link** (part 38c-1, the agent): a monitoring's computer measures it too, devices or none: the hop
+  past the router found by a probe with a TTL of 2 toward the server's address (toward `1.1.1.1` with the server in
+  the site; decided 2026-12-18) and pinged ten times, the server's name looked up past the DNS cache, a request to
+  `/healthz` timed; and each agent notes its polls that got no answer, in signed networks, given once one is answered
+  (`POST outages`) ([Its internet link](agent.md#its-internet-link)).
+- **To come in v1.4:** the server's side of the link (part 38c-2: the measurements and outages kept and shown, the
+  public address), the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram

@@ -183,10 +183,15 @@ type Agent struct {
 	// Check checks a signed network's watched devices from the computer's address there (winagent: discover.Check;
 	// v1.4, part 38a); nil checks none, and a monitoring handed is refused
 	Check func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error)
+	// MeasureLink measures a signed network's internet link from the computer's address there, the request given
+	// timed (v1.4, part 38c; winagent: Link; nil: none measured, a monitoring without devices refused)
+	MeasureLink func(ctx context.Context, local netip.Addr, subnet netip.Prefix, host string, request func(context.Context) error) (agentproto.Link, error)
 	// ReadSNMP reads a watched device over SNMP (v1.4, part 38b; nil: snmp.Read, which works on any system)
 	ReadSNMP func(ctx context.Context, t snmp.Target, s agentproto.SNMPSecret) agentproto.SNMPRead
 	// work is the networks' work handed and being done
 	work workState
+	// outages: Run's polls that got no answer, in signed networks (v1.4, part 38c)
+	outages outages
 	// networksNow is what the last poll told of the networks, read at networksAt from the state networksOf
 	networksNow *agentproto.Now
 	networksAt  time.Time
@@ -582,6 +587,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipInventory(ctx)
 		a.shipBitLocker(ctx)
 		a.shipEvents(ctx)
+		a.shipOutages(ctx)
 		a.prepareRelease(ctx)
 		if a.prepareSelfUpdate(ctx) {
 			return ErrUpdated // the platform starts the new program
@@ -590,6 +596,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		took, err := a.Step(ctx)
 		// The mark, after the poll: at the start, a newer one the server holds comes first
 		a.actOnMark(ctx)
+		a.notePoll(ctx, err)
 		var wait time.Duration
 		switch {
 		case err == nil && (took || time.Since(start) >= WaitEmpty):

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -176,7 +177,7 @@ func (a *Agent) checkWork(w agentproto.Work) (netip.Addr, netip.Prefix, string) 
 			return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState
 		}
 	case agentproto.WorkMonitor:
-		if !n.Monitoring || a.Check == nil {
+		if !n.Monitoring || a.Check == nil || len(w.Devices) == 0 && a.MeasureLink == nil {
 			return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState
 		}
 	default: // a kind this agent doesn't know: nothing on
@@ -235,7 +236,8 @@ func (a *Agent) doWork(ctx context.Context, w agentproto.Work, local netip.Addr,
 	a.giveWork(ctx, w, res)
 }
 
-// doMonitor checks a monitoring's watched devices and gives back their checks, or that it failed.
+// doMonitor checks a monitoring's watched devices, measures the network's link meanwhile (part 38c), and gives back
+// their checks and the link, or that it failed.
 func (a *Agent) doMonitor(ctx context.Context, w agentproto.Work, local netip.Addr, subnet netip.Prefix) {
 	defer a.work.wg.Done()
 	defer func() {
@@ -244,13 +246,30 @@ func (a *Agent) doMonitor(ctx context.Context, w agentproto.Work, local netip.Ad
 		a.work.mu.Unlock()
 	}()
 	cctx, cancel := context.WithTimeout(ctx, CheckFor)
+	var link *agentproto.Link
+	var measured sync.WaitGroup
+	if a.MeasureLink != nil {
+		host := ""
+		if u, err := url.Parse(a.Client.Server); err == nil {
+			host = u.Hostname()
+		}
+		request := func(ctx context.Context) error { return a.Client.Health(ctx, local) }
+		measured.Go(func() {
+			if l, err := a.MeasureLink(cctx, local, subnet, host, request); err == nil {
+				link = &l
+			} else {
+				a.Log.Debug("a network's link not measured", "network", w.Network, "err", err)
+			}
+		})
+	}
 	checks, err := a.Check(cctx, local, w.Devices)
-	late := errors.Is(cctx.Err(), context.DeadlineExceeded)
+	late := errors.Is(cctx.Err(), context.DeadlineExceeded)   // (the SNMP reads cut short by it are told so)
 	if err == nil && !late && len(checks) == len(w.Devices) { // (else not valid, below)
 		a.readSNMP(cctx, w, local, checks)
 	}
+	measured.Wait()
 	cancel()
-	res := agentproto.WorkResult{Checks: checks}
+	res := agentproto.WorkResult{Checks: checks, Link: link}
 	switch {
 	case ctx.Err() != nil: // the agent stopping: the server asks again in a while
 		return
@@ -271,6 +290,10 @@ func (a *Agent) doMonitor(ctx context.Context, w agentproto.Work, local netip.Ad
 			}
 		}
 		a.Log.Debug("a network's devices checked", "network", w.Network, "devices", len(checks), "present", present)
+		if link != nil {
+			a.Log.Debug("a network's link measured", "network", w.Network, "target", link.Target, "answered", link.Answered,
+				"rtt_ms", link.RTT, "dns", link.DNS, "request", link.Request)
+		}
 	}
 	a.giveWork(ctx, w, res)
 }

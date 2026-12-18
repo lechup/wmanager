@@ -11,8 +11,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lechup/wmanager/internal/agentproto"
@@ -109,5 +111,46 @@ func TestPollNetworks(t *testing.T) {
 	want := []string{"  false", "  true", office + ":cable 1 true", office + ":wifi 0 true"}
 	if strings.Join(asked, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", asked)
+	}
+}
+
+// The link's request (v1.4, part 38c): the server's /healthz, unsigned, from the address given on a connection of its
+// own, or as any request; a refusal told as one.
+func TestHealth(t *testing.T) {
+	var mu sync.Mutex
+	var from []string
+	healthy := true
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		from = append(from, r.URL.Path+" "+r.Header.Get("Authorization")+" "+strings.Split(r.RemoteAddr, ":")[0])
+		if !healthy {
+			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok\n"))
+	}))
+	defer srv.Close()
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	c, err := New(srv.URL, softSigner{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTP = srv.Client()
+	if err := c.Health(t.Context(), netip.MustParseAddr("127.0.0.1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Health(t.Context(), netip.Addr{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Health(t.Context(), netip.MustParseAddr("192.0.2.1")); err == nil || !strings.Contains(err.Error(), "192.0.2.1") {
+		t.Fatalf("from an address the computer hasn't: %v", err)
+	}
+	healthy = false
+	if err := c.Health(t.Context(), netip.Addr{}); Status(err) != http.StatusServiceUnavailable {
+		t.Fatalf("unwell: %v", err)
+	}
+	if len(from) != 3 || from[0] != "/healthz  127.0.0.1" {
+		t.Fatalf("asked: %q", from)
 	}
 }

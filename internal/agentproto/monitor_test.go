@@ -7,19 +7,18 @@ import (
 	"testing"
 )
 
-// A monitoring's devices: one at least, MaxWatched at most, each by the server's id at a host's address of the subnet,
-// with its MAC address as NormalMAC gives it or none; each id and address once.
+// A monitoring's devices: none (its link only, part 38c), MaxWatched at most, each by the server's id at a host's
+// address of the subnet, with its MAC address as NormalMAC gives it or none; each id and address once.
 func TestValidWatched(t *testing.T) {
 	subnet := netip.MustParsePrefix("192.168.10.0/24")
 	id := func(i int) string { return fmt.Sprintf("3fba6824-e7fc-4543-a054-%012x", i) }
 	good := func() []Watched {
 		return []Watched{{ID: id(1), Address: "192.168.10.20", MAC: "00:16:3e:00:00:20"}, {ID: id(2), Address: "192.168.10.21"}}
 	}
-	if !ValidWatched(good(), subnet) {
+	if !ValidWatched(good(), subnet) || !ValidWatched(nil, subnet) {
 		t.Fatal("good devices refused")
 	}
 	for name, change := range map[string]func(ws []Watched) []Watched{
-		"none":                  func([]Watched) []Watched { return nil },
 		"an id not a UUID":      func(ws []Watched) []Watched { ws[0].ID = "printer"; return ws },
 		"an id in upper case":   func(ws []Watched) []Watched { ws[0].ID = "3FBA6824-E7FC-4543-A054-000000000001"; return ws },
 		"an id twice":           func(ws []Watched) []Watched { ws[1].ID = ws[0].ID; return ws },
@@ -98,9 +97,19 @@ func TestMonitorResultValid(t *testing.T) {
 	if (WorkResult{Checks: good()}).Valid(WorkDiscovery, subnet, asked) {
 		t.Error("checks taken for a discovery")
 	}
-	// Only against the devices asked, valid for the subnet: none asked takes none
+	// Only against the devices asked, valid for the subnet: none asked takes none, with the link's measurement only
 	if (WorkResult{Checks: []Check{}}).Valid(WorkMonitor, subnet, nil) {
-		t.Error("no checks taken against no devices")
+		t.Error("no checks taken against no devices, without the link")
+	}
+	link := &Link{Target: LinkTargetServer, Sent: LinkProbes, DNS: LinkNone, Request: LinkOK}
+	if !(WorkResult{Link: link}).Valid(WorkMonitor, subnet, nil) || !(WorkResult{Checks: good(), Link: link}).Valid(WorkMonitor, subnet, asked) {
+		t.Error("the link refused")
+	}
+	if (WorkResult{Checks: good(), Link: &Link{}}).Valid(WorkMonitor, subnet, asked) ||
+		(WorkResult{Link: link}).Valid(WorkMonitor, subnet, asked) ||
+		(WorkResult{Discovery: &Discovery{Devices: []Found{}}, Link: link}).Valid(WorkDiscovery, subnet, nil) ||
+		(WorkResult{Refused: RefusedBusy, Link: link}).Valid(WorkMonitor, subnet, nil) {
+		t.Error("a link not valid, without the checks asked, with a discovery or a refusal taken")
 	}
 	if (WorkResult{Checks: good()}).Valid(WorkMonitor, netip.MustParsePrefix("10.0.0.0/24"), asked) {
 		t.Error("checks taken against devices outside the subnet")
