@@ -9,7 +9,7 @@ would take. And a company's computers take a version only when one of its admini
 
 | File | What it is |
 | --- | --- |
-| `wmanager-<tag>.zip` | the repository at the tag, without `tests/` and `.github/`, plus a `VERSION` file: the payload |
+| `wmanager-<tag>.zip` | the payload: the repository at the tag but `tests/`, `.github/`, `server/`; plus `VERSION` |
 | `wmanager-agent.exe` | v1's agent, signed with Authenticode |
 | `wmanager-sign.exe` | `wmanager-sign` for Windows (Windows' WebAuthn), signed with Authenticode |
 | `wmanager-sign-linux-amd64` | `wmanager-sign` for Linux (libfido2) |

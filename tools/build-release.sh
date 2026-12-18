@@ -6,8 +6,8 @@
 # Usage: tools/build-release.sh <tag> <output-folder>          e.g. tools/build-release.sh v0.1.0 dist
 #
 # Creates in output-folder, the same bytes on every machine for the same tag:
-#   wmanager-<tag>.zip         the files of the tag, without tests/ and .github/, plus VERSION; the folder inside is
-#                              wmanager/
+#   wmanager-<tag>.zip         the files of the tag, without tests/, .github/ and server/ (no computer uses the server's
+#                              files), plus VERSION; the folder inside is wmanager/
 #   wmanager-agent.exe         v1's agent, unsigned: tools/sign-release.sh signs it (Authenticode)
 #   wmanager-sign.exe          wmanager-sign for Windows (Windows' WebAuthn), unsigned
 #   wmanager-sign-linux-amd64  wmanager-sign for Linux (libfido2)
@@ -43,7 +43,9 @@ chmod -R u=rwX,go=rX "$work/wmanager"
 find "$work/wmanager" -exec touch -h -d "@$stamp" {} +
 rm -f "$out/wmanager-$tag.zip"
 # zip stores local time: TZ=UTC makes the ZIP the same on every machine
-(cd "$work" && find wmanager -print | LC_ALL=C sort | TZ=UTC zip -qX -@ "$out/wmanager-$tag.zip")
+# server/ stays for the build below (nothing built here uses it) but not in the payload: computers don't use the
+# server's code and data (decided 2026-12-18; most of the ZIP's bytes)
+(cd "$work" && find wmanager -path wmanager/server -prune -o -print | LC_ALL=C sort | TZ=UTC zip -qX -@ "$out/wmanager-$tag.zip")
 
 # The programs, from the tag's own files, in the pinned image: no paths, no build id, no VCS stamp, the baseline amd64;
 # GOENV=off: no settings of the builder's own take part. The image's apt gives libfido2 (its version is printed).
