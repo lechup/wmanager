@@ -665,9 +665,9 @@ They are started from the panel with one click, without a key:
   computer is in one of its groups, the parameters fit their limits and the limit of runs isn't used up.
 - **Anything else is signed each time:** any other script, installing or removing a program, and a message to users
   (free text from a hacked server would be a ready phishing message).
-- **Wake-on-LAN (v1.4, being built: the agent's part done):** the panel asks an agent in the same network to wake a
-  computer. The target is a computer from the signed state, and the agent takes its MAC address from there
-  ([agent](agent.md#actions-approved-in-advance)).
+- **Wake-on-LAN (v1.4, being built: the agent's and the state's parts done):** the panel asks an agent in the same
+  network to wake a computer. The target is a computer from the signed state, and the agent takes its MAC address from
+  there ([agent](agent.md#actions-approved-in-advance)).
 
 ## Networks
 
@@ -712,8 +712,8 @@ company's, and only one the signed state lists has work done in it.
   for 15 minutes, a printer's supply below 10 %, the link down (an outage judged so) or losing pings, an unknown
   device found; evaluated with the computers' (`server/internal/alerts`), off until turned on, seen by those who see
   the network, sent as the others with the network and device ([Alerts](server.md#alerts)).
-- **To come in v1.4:** Wake-on-LAN (the agent's sending done: the server's and the panel's part to come), and
-  firmware from the makers' catalogs.
+- **To come in v1.4:** Wake-on-LAN (the agent's sending and the state's action and MAC addresses done: the panel's
+  button and the sender to come), and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram

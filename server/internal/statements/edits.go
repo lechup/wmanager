@@ -82,7 +82,7 @@ func Groups(d verify.StateDraft) []Group {
 		}
 	}
 	for _, a := range d.Actions {
-		for _, g := range a.Groups {
+		for _, g := range slices.Concat(a.Groups, a.Targets) { // (the wake action's targets too)
 			get(g)
 		}
 	}
@@ -140,7 +140,7 @@ func AddGroup(d *verify.StateDraft, name, listHash string) error {
 }
 
 // RenameGroup renames a group everywhere the draft names it: its files' paths, the computers' and people's groups,
-// the default groups and its own version. The new name may be the old one in another case.
+// the default groups, the actions' groups (the wake action's targets too) and its own version. The new name may be the old one in another case.
 func RenameGroup(d *verify.StateDraft, from, to string) error {
 	if err := verify.CheckGroupName(to); err != nil {
 		return err
@@ -170,6 +170,9 @@ func RenameGroup(d *verify.StateDraft, from, to string) error {
 	}
 	for i := range d.Actions {
 		d.Actions[i].Groups = rename(d.Actions[i].Groups)
+		if d.Actions[i].Targets != nil { // (the wake action's only)
+			d.Actions[i].Targets = rename(d.Actions[i].Targets)
+		}
 	}
 	files := map[string]string{}
 	for p, h := range d.Files {
@@ -215,11 +218,15 @@ func RemoveGroup(d *verify.StateDraft, name string) error {
 	for i := range d.People {
 		d.People[i].Groups = drop(d.People[i].Groups)
 	}
-	// An action approved in advance keeps its other groups; one left without any goes, with its script
+	// An action approved in advance keeps its other groups (the wake action its other targets too); one left without
+	// any goes, with its script
 	for _, a := range slices.Clone(d.Actions) {
-		if left := drop(a.Groups); len(left) > 0 {
+		if left, targets := drop(a.Groups), drop(a.Targets); len(left) > 0 && (a.Targets == nil || len(targets) > 0) {
 			i := slices.IndexFunc(d.Actions, func(x verify.Action) bool { return x.Name == a.Name })
 			d.Actions[i].Groups = left
+			if a.Targets != nil {
+				d.Actions[i].Targets = targets
+			}
 		} else if err := RemoveAction(d, a.Name); err != nil {
 			return err
 		}

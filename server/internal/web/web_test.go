@@ -4386,7 +4386,7 @@ func TestEventAlertText(t *testing.T) {
 		{alerts.Alert{Kind: alerts.Supply, Subject: "x:0:Black toner", Detail: "Black toner\t5", DeviceName: "Printer"}, "pl",
 			"Printer: Black toner – zostało 5 %"},
 		{alerts.Alert{Kind: alerts.Link, Subject: "down:2026-12-18T09:00:00Z", Detail: "25"}, "en", "The internet link was down for 25 minutes"},
-		{alerts.Alert{Kind: alerts.Link, Subject: "loss", Detail: "10"}, "pl", "Łącze za routerem gubi 10 % pingów (15 minut)"},
+		{alerts.Alert{Kind: alerts.Link, Subject: "loss", Detail: "10"}, "pl", "Łącze za routerem gubi 10 % pingów (3 najnowsze pomiary)"},
 		{alerts.Alert{Kind: alerts.NewDevice, Subject: "00:11:22:00:00:10", Detail: "00:11:22:00:00:10\t192.168.10.12\tAcme Corp", DeviceName: "NAS-01"},
 			"en", "A new device: NAS-01 (MAC 00:11:22:00:00:10, 192.168.10.12)"},
 		{alerts.Alert{Kind: alerts.NewDevice, Subject: "more:2026-12-18T09:00:00Z", Detail: "5"}, "de", "Weitere neue Geräte: 5"},

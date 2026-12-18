@@ -29,6 +29,14 @@ type StatePage struct {
 	Broken   string // why the newest state can't be read, when nothing else can be shown
 	Sent     bool   // it was just sent
 	Error    string // a message key of what just failed
+	// ErrorText is the words Error's message takes ("" none)
+	ErrorText string
+	// MACsBehind is how many of the draft's computers have another MAC address than their newest inventories give
+	// them (v1.4, part 17b: the wake action's targets; an edit, or the button, takes them)
+	MACsBehind int
+	// Networks says whether the draft has anything of level 5 (networks, a MAC address, the wake action), which an
+	// agent before v1.4 refuses
+	Networks bool
 }
 
 // Setting is one setting as the state writes it.
@@ -70,6 +78,11 @@ func (s *Server) showState(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	}
 	d := p.Next.Draft
 	p.Files, p.Secrets = slices.Sorted(maps.Keys(d.Files)), d.Secrets
+	p.Networks = (&verify.State{Networks: d.Networks, Computers: d.Computers, Actions: d.Actions}).NeedsNetworksLevel()
+	if p.MACsBehind, err = statements.MACsBehind(r.Context(), s.Store, ses.AccountID, c.ID, d); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	raw, _ := verify.Marshal(d.Settings)
 	dec := jsontext.NewDecoder(bytes.NewReader(raw))
 	if _, err := dec.ReadToken(); err == nil {

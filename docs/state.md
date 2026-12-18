@@ -189,6 +189,19 @@ from `wmanager-sign add-file`. The editors:
   the secrets SNMP may take there; or taken out (also from the state's page, for one the server no longer has).
   Offered once every computer takes [level 5](#what-a-state-holds); its site can't be taken away while the next
   state has it.
+- **The wake action and the MAC addresses** (v1.4, part 17b; on the "Actions approved in advance" page): the groups
+  whose computers may send it (the default groups at first) and those whose computers it may wake, both needed, and its
+  runs an hour on a sender (its time limit 60 seconds); offered once every computer takes level 5. Each edit of the next
+  state gives the computers it may wake their cable adapter's MAC address from their newest inventories (one with a
+  default gateway first, a dock's in use, then the lowest), a computer whose newest has no cable adapter (on Wi-Fi)
+  keeping the one it had; the others none, all none without the action (decided 2026-12-18). The state's page shows each
+  computer's address, says how many differ from their inventories and has a button that takes them; the action page says
+  how many it may wake and which have none (they can't be woken). A group renamed is so in its targets; removed, out of
+  them (the action goes with its last). The changes made for employees' computers (31b: given, adopted, a leaver's) take
+  no address from an inventory; they only take away that of a computer the action may no longer wake. The actions' page
+  doesn't start it: a computer's page does (part 17c); started otherwise (the API), the computer to wake is one the
+  action may wake, not a sender, and the starter's as much as the senders are (a person's units, a token's: requirement
+  24).
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
 difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse

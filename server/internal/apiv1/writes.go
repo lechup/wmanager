@@ -58,6 +58,8 @@ func (a *API) startAction(w http.ResponseWriter, r *http.Request, q request) {
 		fail(w, http.StatusNotFound, "the newest state has no such action")
 	case errors.Is(err, statements.ErrLostComputer):
 		fail(w, http.StatusConflict, "a computer marked lost runs isolation only")
+	case errors.Is(err, statements.ErrNotWakeTarget):
+		fail(w, http.StatusForbidden, "the computer to wake isn't one the wake action may wake, or is outside the token's units")
 	case errors.Is(err, statements.ErrNotForThem):
 		fail(w, http.StatusForbidden, "no computers, or one outside the token's units or the action's groups")
 	case errors.Is(err, statements.ErrActionParam):

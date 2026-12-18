@@ -28,7 +28,14 @@ type ActionsPage struct {
 	Other   []verify.Action // in the next state, not of this release's library (removable only)
 	Library []ActionChoice  // the library's, each with its bounds and, when in the state, its settings
 	Groups  []string        // the next state's
-	Flash   *Flash
+	// Wake is the wake action in the next state (nil: none), or the one offered (WakeOffer: its groups the default
+	// ones, 10 runs an hour); WakeTargets how many computers it may wake, WakeWithout those of them without a MAC
+	// address, by name (v1.4, part 17b)
+	Wake        *verify.Action
+	WakeOffer   verify.Action
+	WakeTargets int
+	WakeWithout []string
+	Flash       *Flash
 }
 
 // ActionChoice is a library action, with the bounds it allows and what the next state gives it (its own when it
@@ -90,8 +97,13 @@ func (s *Server) showActions(w http.ResponseWriter, r *http.Request, ses auth.Se
 		}
 		p.Library = append(p.Library, ch)
 	}
+	p.WakeOffer = verify.Action{Name: verify.WakeAction, Groups: slices.Clone(n.Draft.Default), Targets: []string{}, PerHour: 10}
 	for _, a := range n.Draft.Actions {
-		if !slices.ContainsFunc(p.Library, func(ch ActionChoice) bool { return ch.Widest.Name == a.Name }) {
+		switch {
+		case a.Name == verify.WakeAction:
+			p.Wake, p.WakeOffer = &a, a
+			p.WakeTargets, p.WakeWithout = statements.WakeTargets(n.Draft)
+		case !slices.ContainsFunc(p.Library, func(ch ActionChoice) bool { return ch.Widest.Name == a.Name }):
 			p.Other = append(p.Other, a)
 		}
 	}
@@ -161,6 +173,49 @@ func (s *Server) saveAction(w http.ResponseWriter, r *http.Request, ses auth.Ses
 	s.editNext(w, r, ses, "/state/actions", show, func(d *verify.StateDraft) error {
 		return statements.SetAction(d, a, hex.EncodeToString(h[:]))
 	}, it.Text)
+}
+
+// saveWake puts the wake action in the next state (v1.4, part 17b): the groups whose computers may send it, those
+// whose computers it may wake, its runs an hour on a sender; once every computer of the company takes networks (an
+// older agent refuses the state).
+func (s *Server) saveWake(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	show := func(f *Flash) { s.showActions(w, r, ses, f) }
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	groups, targets := r.PostForm["groups"], r.PostForm["targets"]
+	perHour, err := strconv.Atoi(r.PostFormValue("per_hour"))
+	if err != nil || perHour < 1 || perHour > 60 {
+		show(&Flash{Key: "actions.bounds", Status: http.StatusBadRequest})
+		return
+	}
+	if len(groups) == 0 || len(targets) == 0 {
+		show(&Flash{Key: "actions.wake.nogroups", Status: http.StatusBadRequest})
+		return
+	}
+	next, ok := s.nextOf(w, r, ses, c)
+	if !ok {
+		return
+	}
+	if next.OldNetworks > 0 {
+		show(&Flash{Key: "actions.wake.old", Args: []any{next.OldNetworks, next.Computers}, Status: http.StatusConflict})
+		return
+	}
+	s.editNext(w, r, ses, "/state/actions", show, func(d *verify.StateDraft) error {
+		return statements.SetWake(d, groups, targets, perHour)
+	})
+}
+
+// takeMACs takes the computers' MAC addresses from their newest inventories into the next state (v1.4, part 17b): an
+// edit that changes nothing else, as any edit takes them.
+func (s *Server) takeMACs(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.editNext(w, r, ses, "/state", func(f *Flash) { s.showState(w, r, ses, StatePage{Error: f.Key, ErrorText: f.Text}) },
+		func(*verify.StateDraft) error { return nil })
 }
 
 func (s *Server) removeAction(w http.ResponseWriter, r *http.Request, ses auth.Session) {
