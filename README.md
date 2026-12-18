@@ -35,7 +35,34 @@ It speaks English, German, French, Spanish, Italian, Polish, Dutch, Portuguese, 
 - **The payload**: the PowerShell code of this repository (`Provision.ps1`, `lib\`, `lang\`, `Invoke-*.ps1`), which
   provisions the computer and runs the state's groups, as the agent's verified copy names them.
 
-How they trust one another: [Architecture](docs/architecture.md).
+```mermaid
+flowchart LR
+  subgraph admin["Administrator's computer"]
+    browser["Browser: the panel"]
+    sign["wmanager-sign<br/>with a security key"]
+  end
+  subgraph host["Server: the self-hosting kit"]
+    server["wmanager-server<br/>with PostgreSQL"]
+    loki[("Loki and Grafana")]
+  end
+  subgraph pc["Company computer: Windows"]
+    agent["wmanager-agent<br/>checks every signature"]
+    payload["The payload: PowerShell"]
+  end
+  release["GitHub release, signed"]
+  browser -- "prepares drafts" --> server
+  sign -- "signed statements" --> server
+  agent -- "long poll, opened<br/>by the computer" --> server
+  agent -- "runs what passed<br/>the checks" --> payload
+  server -- "logs" --> loki
+  release -- "checked by" --> server
+  release -- "checked by" --> sign
+```
+
+The server keeps everything and hands it out, but a computer acts only on what its company's administrators, or
+people they gave the right, signed (and on actions within the limits they signed), so the server alone can't make it
+run anything. How the parts fit together and trust one another, with a map of the code:
+[Architecture](docs/architecture.md).
 
 ## Quick start
 
@@ -76,8 +103,10 @@ and takes each new state, job and action as soon as the server has it; its logs 
 - [Releases](docs/releases.md): building, signing and publishing a version
 - [Languages](docs/languages.md): the languages, how one is chosen, adding a message or a language
 - [Tests](docs/testing.md): Go and Pester tests, CI, test virtual machines
-- [Architecture](docs/architecture.md), its [requirements](docs/requirements.md) and the
-  [implementation plan](docs/implementation.md)
+- [Architecture](docs/architecture.md): the parts, the flows, the trust between them and a map of the code, kept
+  current by each pull request; the [requirements](docs/requirements.md), the
+  [implementation plan](docs/implementation.md), and the [design of v1](docs/design-v1.md) as written before it was
+  built
 
 ## Files
 
