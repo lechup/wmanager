@@ -19,6 +19,7 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	nets "github.com/lechup/wmanager/server/internal/networks"
+	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/work"
@@ -240,6 +241,63 @@ func TestNetworkLink(t *testing.T) {
 		t.Fatalf("the zeros: %.12000s", owner.last)
 	}
 
+	// The outages A tells (part 38c-2b): none, or not outages, refused; one of another company's network (an unknown
+	// one) left out; its own kept, not judged yet (it lasted to A's contact now, BackMost after its last failure at
+	// most); then judged (nobody else trying, the server with internet of its own all along, the office's polls before
+	// it only): the link was down
+	tell := func(v any) int {
+		t.Helper()
+		body, _ := jsonv2.Marshal(v)
+		op := "/api/agent/v1/outages"
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+op, bytes.NewReader(body))
+		req.Header.Set("Authorization", pcs["A"].authorization(http.MethodPost, op, e.clock.now(), body))
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	began := e.clock.now().Add(-40 * time.Minute).UTC().Truncate(time.Second)
+	outage := agentproto.Outage{From: began, To: began.Add(20 * time.Minute), Fails: 9, Networks: []string{office}}
+	for _, v := range []any{map[string]any{"outages": []any{}}, map[string]any{"outages": []agentproto.Outage{{From: began, To: began,
+		Fails: 1, Networks: []string{office}}}}, "not JSON"} {
+		if code := tell(v); code != http.StatusBadRequest {
+			t.Fatalf("%v: %d", v, code)
+		}
+	}
+	other := outage
+	other.From, other.To, other.Networks = began.Add(-2*time.Hour), began.Add(-time.Hour), []string{"3fba6824-e7fc-4543-a054-000000000099"}
+	if code := tell(map[string]any{"outages": []agentproto.Outage{other, outage}}); code != http.StatusOK {
+		t.Fatalf("the outages: %d", code)
+	}
+	owner.get(page)
+	if !strings.Contains(owner.last, "22 min (9 requests failed)") || !strings.Contains(owner.last, "Judged 15 minutes after it ends") ||
+		strings.Count(owner.last, "requests failed)") != 1 {
+		t.Fatalf("the outage told: %.12000s", owner.last)
+	}
+	if err := e.panel.Reach.Flush(ctx, e.panel.Store); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO server_reached (began, ended) VALUES ($1, $2)`, began.Add(-time.Hour), e.clock.now())
+	if n, err := reach.Judge(ctx, e.panel.Store, e.clock.now().Add(-4*time.Minute), 100, true); err != nil || n != 0 { // not 15 minutes after its end yet
+		t.Fatalf("judged early: %d %v", n, err)
+	}
+	if n, err := reach.Judge(ctx, e.panel.Store, e.clock.now(), 100, true); err != nil || n != 1 {
+		t.Fatalf("judged: %d %v", n, err)
+	}
+	var polled int
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM network_reached WHERE network_id = $1`, office).Scan(&polled)
+	}); err != nil || polled == 0 {
+		t.Fatalf("the office's polls: %d %v", polled, err)
+	}
+	owner.get(page)
+	if !strings.Contains(owner.last, "<strong>The link was down</strong>") {
+		t.Fatalf("the outage judged: %.12000s", owner.last)
+	}
+
 	// A person who doesn't see the network: not its link; one whose rights reach B: the link, not the computer that
 	// measured it
 	owner.get("/admin")
@@ -251,7 +309,7 @@ func TestNetworkLink(t *testing.T) {
 		pid, acme, []string{pcs["B"].id})
 	exec(`INSERT INTO records (company_id, computer_id, site_id, set_at) VALUES ($1, $2, $3, now())`, acme, pcs["B"].id, site)
 	if code, body := person.get(page); code != http.StatusOK || !strings.Contains(body, `id="link"`) ||
-		!strings.Contains(body, "9 of 10 (10% lost)") || strings.Contains(body, "PC-A") {
+		!strings.Contains(body, "9 of 10 (10% lost)") || strings.Contains(body, "PC-A") || !strings.Contains(body, "The link was down") {
 		t.Fatalf("a person's: %d %.12000s", code, body)
 	}
 
@@ -278,6 +336,9 @@ func TestNetworkLink(t *testing.T) {
 			c, a, err := nets.PruneLink(ctx, tx, acme, cut)
 			if err == nil && (c != checks || a != addresses) {
 				t.Errorf("pruned: %d measurements, %d addresses", c, a)
+			}
+			if err == nil {
+				_, _, err = reach.Prune(ctx, tx, acme, cut)
 			}
 			return err
 		}); err != nil {

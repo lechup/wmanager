@@ -132,7 +132,14 @@ func TestExportPanel(t *testing.T) {
 		                           WHERE id = $1`, pc, network); err != nil {
 			return err
 		}
-		return nets.SeenAt(ctx, tx, acme, network, pc, "203.0.113.9", e.clock.now())
+		if err := nets.SeenAt(ctx, tx, acme, network, pc, "203.0.113.9", e.clock.now()); err != nil {
+			return err
+		}
+		// An outage its computer told, judged (part 38c-2b)
+		_, err := tx.Exec(ctx, `INSERT INTO network_outages (network_id, company_id, computer_id, began, ended, back, fails, received_at, verdict,
+		                        judged_at) VALUES ($1, $2, $3, $4, $5, $5, 7, $5, 'down', $5)`, network, acme, pc, e.clock.now().Add(-time.Hour),
+			e.clock.now().Add(-40*time.Minute))
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +213,7 @@ func TestExportPanel(t *testing.T) {
 		files[f.Name] = string(b)
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl device-checks.jsonl link-checks.jsonl" {
+	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl device-checks.jsonl link-checks.jsonl link-outages.jsonl" {
 		t.Fatalf("the files: %v", names)
 	}
 	// The audit log as its own export has it, the export's entry in it
@@ -293,6 +300,10 @@ func TestExportPanel(t *testing.T) {
 		!strings.Contains(links[0], `"request_ms":70`) || !strings.Contains(links[1], `"answered":0`) || strings.Contains(links[1], "hop") ||
 		strings.Contains(links[1], "_ms") || !strings.Contains(links[1], `"request":"failed"`) || !strings.Contains(links[1], `"target":"public"`) {
 		t.Fatalf("link-checks.jsonl: %s", files["link-checks.jsonl"])
+	}
+	if o := strings.TrimSpace(files["link-outages.jsonl"]); strings.Count(o, "\n") != 0 || !strings.Contains(o, `"verdict":"down"`) ||
+		!strings.Contains(o, `"fails":7`) || !strings.Contains(o, `"back":"`) || !strings.Contains(o, `"computer":"`+pc+`"`) || !strings.Contains(o, `"network":"`+networks[0].ID+`"`) {
+		t.Fatalf("link-outages.jsonl: %s", files["link-outages.jsonl"])
 	}
 
 	// The keys: the archive and its password on the page, the key in it, shown

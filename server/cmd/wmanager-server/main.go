@@ -46,6 +46,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/feed"
 	"github.com/lechup/wmanager/server/internal/lokihead"
 	"github.com/lechup/wmanager/server/internal/notices"
+	"github.com/lechup/wmanager/server/internal/reach"
 	"github.com/lechup/wmanager/server/internal/receivers"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/retention"
@@ -267,6 +268,12 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	panel.Receivers = &receivers.Sender{Store: s, Client: safehttp.Guard(nil, cfg.PrivateTargets),
 		Dial: safehttp.Dialer(cfg.PrivateTargets).DialContext, Host: hostOf(cfg.PublicURL), Log: log}
 	go panel.Receivers.Loop(ctx, 10*time.Second)
+	// What reached the server each minute (the networks' computers, the server's own connection), and the outages
+	// the computers tell judged by it (v1.4, part 38c-2b)
+	panel.Reach = &reach.Recorder{}
+	reacher := &reach.Loop{Store: s, Recorder: panel.Reach, Address: cfg.SelfCheck, Log: log}
+	reacherDone := make(chan struct{})
+	go func() { reacher.Run(ctx, time.Minute, time.Now); close(reacherDone) }()
 	if cfg.LokiURL != "" {
 		p := &lokihead.Pusher{Store: s, URL: cfg.LokiURL, Tenant: cfg.LokiTenant, Every: cfg.LokiHeadEvery, Log: log}
 		go p.Run(ctx)
@@ -293,7 +300,19 @@ func serve(ctx context.Context, cfg config.Config, s *store.Store, stderr io.Wri
 	case <-ctx.Done():
 		shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shut)
+		err := srv.Shutdown(shut)
+		// The networks' minutes the last polls noted (v1.4, part 38c-2b), before the store closes: once the loop's
+		// turn is over (a flush of its that fails notes its minutes again)
+		select {
+		case <-reacherDone:
+		case <-time.After(5 * time.Second):
+		}
+		last, cancelLast := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelLast()
+		if ferr := panel.Reach.Flush(last, s); ferr != nil {
+			log.Warn("reach: the networks' last minutes", "err", ferr)
+		}
+		return err
 	}
 }
 

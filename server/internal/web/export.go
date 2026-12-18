@@ -232,6 +232,16 @@ type (
 		Random   bool      `json:"random_mac,omitzero"`
 		Up       bool      `json:"up"`
 	}
+	// a line of link-outages.jsonl (v1.4, part 38c-2b)
+	exportOutage struct {
+		Network  string    `json:"network"`
+		Began    time.Time `json:"began"`
+		Ended    time.Time `json:"ended"`
+		Back     time.Time `json:"back"`
+		Fails    int       `json:"fails"`
+		Computer string    `json:"computer,omitzero"`
+		Verdict  string    `json:"verdict,omitzero"`
+	}
 	exportDevice struct {
 		MAC       string                 `json:"mac"`
 		IPv4      []string               `json:"ipv4"`
@@ -293,10 +303,10 @@ func orNull(v jsontext.Value) jsontext.Value {
 // the changes kept), the hardware records (records, employees and sites, as CSV the panel imports back, and as JSON,
 // the records with their holders), and the networks (networks.json, with their devices and watched devices and their
 // newest SNMP reads, and the addresses they were seen from; device-checks.jsonl, the watched devices' checks kept;
-// link-checks.jsonl, their links' measurements). A form's (POST: the export is written to the audit log, first, so the
-// file's chain ends with it). What fits in memory is read before the answer begins, so its failure is still a page; one
-// after it breaks the connection off, so the browser doesn't keep a ZIP cut short as whole. The time to write is
-// extended as it goes (the server's own limit is for its pages).
+// link-checks.jsonl, their links' measurements; link-outages.jsonl, the outages their computers told). A form's (POST:
+// the export is written to the audit log, first, so the file's chain ends with it). What fits in memory is read before
+// the answer begins, so its failure is still a page; one after it breaks the connection off, so the browser doesn't
+// keep a ZIP cut short as whole. The time to write is extended as it goes (the server's own limit is for its pages).
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
@@ -597,7 +607,7 @@ func (s *Server) exportChecks(r *http.Request, ses auth.Session, c accounts.Comp
 }
 
 // exportLinks writes the measurements of the networks' links, a page at a time: link-checks.jsonl, a network after
-// another (v1.4, part 38c-2).
+// another (v1.4, part 38c-2); then the outages their computers told, link-outages.jsonl (part 38c-2b).
 func (s *Server) exportLinks(r *http.Request, ses auth.Session, c accounts.Company, networks []exportNetwork,
 	file func(string) (io.Writer, error), more func()) error {
 	f, err := file("link-checks.jsonl")
@@ -634,6 +644,35 @@ func (s *Server) exportLinks(r *http.Request, ses auth.Session, c accounts.Compa
 				break
 			}
 			after = page[len(page)-1].At
+		}
+	}
+	// The outages their computers told (part 38c-2b)
+	f, err = file("link-outages.jsonl")
+	if err != nil {
+		return err
+	}
+	for _, n := range networks {
+		var after int64
+		for {
+			more()
+			page, err := nets.ExportOutages(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, after, exportChanges)
+			if err != nil {
+				return err
+			}
+			for _, o := range page {
+				body, err := json.Marshal(exportOutage{Network: n.ID, Began: o.Began, Ended: o.Ended, Back: o.Back, Fails: o.Fails, Computer: o.Computer,
+					Verdict: o.Verdict}, json.Deterministic(true))
+				if err != nil {
+					return err
+				}
+				if _, err := f.Write(append(body, '\n')); err != nil {
+					return err
+				}
+			}
+			if len(page) < exportChanges {
+				break
+			}
+			after = page[len(page)-1].ID
 		}
 	}
 	return nil

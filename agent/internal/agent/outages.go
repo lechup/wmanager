@@ -91,7 +91,8 @@ func unreached(err error) bool {
 }
 
 // noteUnreached notes a poll that got no answer at that time, in the networks the poll told: an outage begins, or
-// goes on; in other networks, the one going on ends and another begins; in none, it ends.
+// goes on; in other networks, or past agentproto.OutageGap after its last failure (the computer asleep), the one going
+// on ends and another begins; in none, it ends.
 func (a *Agent) noteUnreached(at time.Time) {
 	a.loadOutages()
 	a.outages.reached = false
@@ -105,7 +106,7 @@ func (a *Agent) noteUnreached(at time.Time) {
 	a.mu.Unlock()
 	now := a.outages.kept.Now
 	switch {
-	case now != nil && slices.Equal(now.Networks, networks) && at.After(now.To):
+	case now != nil && slices.Equal(now.Networks, networks) && at.After(now.To) && at.Sub(now.To) <= agentproto.OutageGap:
 		now.To, now.Fails = at, now.Fails+1
 	default:
 		if now != nil {
