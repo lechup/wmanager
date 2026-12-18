@@ -74,6 +74,14 @@ type NetworkPage struct {
 	Bars                         []RandomBar
 	Marked                       bool
 	MarkMAC, MarkName, MarkNotes string
+	// The network's watched devices (v1.4, part 38a-2), the found ones' ids by MAC address, the company's period of
+	// checks in days; an administrator's watch just saved, or refused (what they gave: a device's MAC address, or an
+	// address, and its name)
+	Watched                        []nets.Watched
+	WatchedMACs                    map[string]string
+	CheckDays                      int
+	Watching                       bool
+	WatchMAC, WatchAddr, WatchName string
 }
 
 // DeviceFilter is a link of the devices' filters: its value ("" all), its text's key, and how many devices it shows.
@@ -243,6 +251,28 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 			{nets.FilterKnown, "networks.fknown", p.Devices.Known}, {nets.FilterUnknown, "networks.funknown", p.Devices.Unknown}}
 		p.Bars = randomBars(p.Devices.Random, p.Devices.MaxRandom)
 		p.Marked = r.URL.Query().Get("marked") == "1" && f == nil
+		// The watched devices (part 38a-2)
+		if p.Watched, err = nets.ListWatched(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, may); err != nil {
+			s.networkRefusal(w, r, err)
+			return
+		}
+		p.WatchedMACs = map[string]string{}
+		for _, x := range p.Watched {
+			if x.MAC != "" {
+				p.WatchedMACs[x.MAC] = x.ID
+			}
+		}
+		if err := s.Store.Tx(r.Context(), store.Who{Account: ses.AccountID}, func(tx pgx.Tx) (err error) {
+			p.CheckDays, err = retention.Days(r.Context(), tx, c.ID, retention.Checks)
+			return err
+		}); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		p.Watching = r.URL.Query().Get("watching") == "1" && f == nil
+		if f != nil && r.PostForm.Has("watch_name") {
+			p.WatchMAC, p.WatchAddr, p.WatchName = r.PostForm.Get("watch_mac"), r.PostForm.Get("watch_address"), r.PostForm.Get("watch_name")
+		}
 	}
 	if f != nil && r.PostForm.Has("name") {
 		p.Name, p.Site = r.PostForm.Get("name"), r.PostForm.Get("site")
@@ -414,6 +444,137 @@ func (s *Server) markDevice(w http.ResponseWriter, r *http.Request, ses auth.Ses
 			q += "&devices=" + f
 		}
 		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+q+"#devices", http.StatusSeeOther)
+	}
+}
+
+// watchDevice watches a device of the network, for an administrator (v1.4, part 38a-2): a found one by its MAC address
+// (watch_mac), or one by its address (watch_address), with the name given.
+func (s *Server) watchDevice(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.badinput")
+		return
+	}
+	id := strings.ToLower(r.PathValue("network"))
+	mac, address := r.PostForm.Get("watch_mac"), r.PostForm.Get("watch_address")
+	if mac == "" && strings.TrimSpace(address) == "" {
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.watchaddress", Status: http.StatusBadRequest})
+		return
+	}
+	_, err := nets.Watch(r.Context(), s.Store, ses.AccountID, c.ID, id, mac, address, r.PostForm.Get("watch_name"), s.Auth.Now())
+	switch {
+	case errors.Is(err, nets.ErrDeviceName):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.devicename", Status: http.StatusBadRequest})
+	case errors.Is(err, nets.ErrWatchAddress):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.watchaddress", Status: http.StatusBadRequest})
+	case errors.Is(err, nets.ErrWatchTaken):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.watchtaken", Status: http.StatusConflict})
+	case errors.Is(err, nets.ErrWatchFull):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.watchfull", Text: strconv.Itoa(nets.MaxWatched), Status: http.StatusConflict})
+	case errors.Is(err, nets.ErrNoDevice):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.networkRefusal(w, r, err)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+"?watching=1#watched", http.StatusSeeOther)
+	}
+}
+
+// WatchedPage is a watched device's page.
+type WatchedPage struct {
+	Company accounts.Company
+	Network nets.Network
+	Device  nets.WatchedDetail
+	IsAdmin bool
+	// Bars are its checks by the hour, ChartWidth the chart's width
+	Bars []CheckBar
+}
+
+// CheckBar is an hour's bar of a watched device's checks: the share up drawn from the bottom, the share not up above
+// it, and its tooltip.
+type CheckBar struct {
+	X, UpY, UpH, DownH int
+	Title              string
+}
+
+// ChartWidth is the checks' chart's width, its hours' bars side by side.
+func (p WatchedPage) ChartWidth() int { return len(p.Bars) * CheckBarStep }
+
+// The checks' chart.
+const (
+	CheckChartHeight = 60
+	CheckBarStep     = 3
+)
+
+// checkBars draws the hours' checks as bars of CheckChartHeight, CheckBarStep apart (an hour without checks: none).
+func checkBars(hours []nets.Hour) []CheckBar {
+	var out []CheckBar
+	for i, h := range hours {
+		b := CheckBar{X: i * CheckBarStep, Title: h.At.Format("2006-01-02 15:04") + " UTC: " + strconv.Itoa(h.Up) + "/" + strconv.Itoa(h.Checks)}
+		if h.Checks > 0 {
+			b.UpH = h.Up * CheckChartHeight / h.Checks
+			b.UpY = CheckChartHeight - b.UpH
+			b.DownH = CheckChartHeight - b.UpH
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func (s *Server) watchedPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.memberCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	may, err := s.recordsMay(r, ses, c) // nil for an administrator
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	n, err := nets.Of(r.Context(), s.Store, ses.AccountID, c.ID, r.PathValue("network"), may)
+	if err != nil {
+		s.networkRefusal(w, r, err)
+		return
+	}
+	var days int
+	if err := s.Store.Tx(r.Context(), store.Who{Account: ses.AccountID}, func(tx pgx.Tx) (err error) {
+		days, err = retention.Days(r.Context(), tx, c.ID, retention.Checks)
+		return err
+	}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	d, err := nets.WatchedOf(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, r.PathValue("device"), may, days, s.Auth.Now())
+	switch {
+	case errors.Is(err, nets.ErrNoWatched):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+		return
+	case err != nil:
+		s.networkRefusal(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "watched", &ses, Page{Data: WatchedPage{Company: c, Network: n, Device: d, IsAdmin: c.Role == "admin",
+		Bars: checkBars(d.Hours)}})
+}
+
+// unwatchDevice stops watching a device, for an administrator: its checks deleted with it.
+func (s *Server) unwatchDevice(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(r.PathValue("network"))
+	err := nets.Unwatch(r.Context(), s.Store, ses.AccountID, c.ID, id, r.PathValue("device"))
+	switch {
+	case errors.Is(err, nets.ErrNoWatched):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.networkRefusal(w, r, err)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+"?watching=1#watched", http.StatusSeeOther)
 	}
 }
 

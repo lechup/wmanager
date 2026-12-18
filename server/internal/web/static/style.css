@@ -45,3 +45,4 @@ div.row { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; margin:
 form.sso:has(input[name=kind][value=saml]:checked) fieldset.oidc, form.sso:has(input[name=kind][value=oidc]:checked) fieldset.saml { display: none; }
 .notes { white-space: pre-wrap; }
 svg.bars { display: block; max-width: 100%; height: auto; border-bottom: 1px solid; }
+svg.bars rect.down { fill: var(--err); }

@@ -28,6 +28,9 @@ import (
 // (decided 2026-12-17).
 const Keep = 90 * 24 * time.Hour
 
+// MonitorKeep is how long a monitoring's work is kept (its checks are kept with the devices, retention's checks).
+const MonitorKeep = 24 * time.Hour
+
 // MaxNetworks is how many networks a company keeps at most: past it, a network new to the server isn't kept (what a
 // computer reporting false adapters may cost the server).
 const MaxNetworks = 5000
@@ -72,9 +75,12 @@ type Network struct {
 	Elsewhere []Network
 	// Devices are its devices, by MAC address, and Random its days' counts of random addresses, oldest first (All only,
 	// for the company's export; v1.4, part 16c-2: as kept, without the maker by prefix or the computers)
-	Devices   []Device
-	Random    []Day
-	computers []string
+	Devices []Device
+	Random  []Day
+	// WatchedAll are its watched devices, by their addresses, with their last checks (All only; v1.4, part 38a-2: their
+	// checks a page at a time, ExportChecks)
+	WatchedAll []Watched
+	computers  []string
 }
 
 // Seen is a computer seen in a network.
@@ -490,6 +496,9 @@ func All(ctx context.Context, s *store.Store, accountID, companyID string) ([]Ne
 		}
 		for i := range out {
 			out[i].Devices, out[i].Random = devices[out[i].ID], random[out[i].ID]
+			if out[i].WatchedAll, err = watchedRows(ctx, tx, companyID, out[i].ID, "", func(string) bool { return false }); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -568,10 +577,21 @@ func Prune(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (net
 	return nets, sightings, tag.RowsAffected(), err
 }
 
-// PruneWork drops a company's networks' work asked longer than Keep ago (retention.Keeper, each day: v1.4,
-// work.Handed's), how many: work waits a day at most, so none is waiting by then.
+// Lock takes a network's lock for the transaction: its work is picked, handed and taken back one at a time
+// (server/internal/work), and its watched devices change one at a time with what a discovery or a monitoring gives
+// back. An advisory lock, not the network's row (which an inventory taken updates, and its sightings' rows reference).
+func Lock(ctx context.Context, tx pgx.Tx, id string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('network_work:' || $1::text, 0))`, id)
+	return err
+}
+
+// PruneWork drops a company's networks' work asked longer than Keep ago, a monitoring's MonitorKeep ago
+// (retention.Keeper, once a day a company: a monitoring's kept a day or two), how many: work waits a day at most, so
+// none is waiting by then.
 func PruneWork(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (int64, error) {
-	tag, err := tx.Exec(ctx, `DELETE FROM network_work WHERE company_id = $1 AND asked_at < $2`, companyID, now.Add(-Keep))
+	// A monitoring's after a day: one every few minutes, its checks kept with the devices
+	tag, err := tx.Exec(ctx, `DELETE FROM network_work WHERE company_id = $1 AND (asked_at < $2 OR kind = 'monitor' AND asked_at < $3)`,
+		companyID, now.Add(-Keep), now.Add(-MonitorKeep))
 	return tag.RowsAffected(), err
 }
 

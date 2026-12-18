@@ -934,10 +934,10 @@ Each device (`discover.Check`, Windows' calls in `winagent`), 8 at a time, all w
    doesn't answer pings is still there by ARP.
 
 Nothing else is sent to a device (SNMP comes with part 38b, only to the MAC address the server knows). The server
-(part 38a-2) tells from the checks whether each device is up, whether another device took its address (a MAC address
-other than the one known), and, for a device added by hand, its MAC address. Stopped before all are checked (the
-agent stopping, its 2 minutes up), or with its address gone from its adapters meanwhile (a cable pulled), it gives
-back no checks: a device not checked isn't told down.
+([Networks](server.md#networks)) tells from the checks whether each device is up, whether another device took its
+address (a MAC address other than the one known), and, for a device added by hand, its MAC address. Stopped before
+all are checked (the agent stopping, its 2 minutes up), or with its address gone from its adapters meanwhile (a cable
+pulled), it gives back no checks: a device not checked isn't told down.
 
 ```mermaid
 sequenceDiagram

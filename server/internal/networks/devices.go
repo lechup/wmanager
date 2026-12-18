@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -84,6 +85,20 @@ type Device struct {
 	KnownAt              time.Time
 }
 
+// Label is the name a device is shown by, to watch it: the one an administrator gave it, else the first name it gave,
+// else its maker's and model, else its MAC address.
+func (d Device) Label() string {
+	switch {
+	case d.KnownName != "":
+		return d.KnownName
+	case len(d.Names) > 0:
+		return d.Names[0].Name
+	case d.Maker != "" || d.Model != "":
+		return strings.TrimSpace(d.Maker + " " + d.Model)
+	}
+	return d.MAC
+}
+
 // Day is how many different random addresses a day's discoveries saw.
 type Day struct {
 	Day    time.Time
@@ -127,7 +142,79 @@ func Found(ctx context.Context, tx pgx.Tx, companyID, networkID string, d agentp
 	b.Queue(`DELETE FROM network_devices WHERE network_id = $1 AND mac IN (
 	           SELECT mac FROM network_devices WHERE network_id = $1
 	           ORDER BY known_name IS NOT NULL DESC, last_seen DESC, mac OFFSET $2)`, networkID, MaxKept)
-	return tx.SendBatch(ctx, b).Close()
+	if err := tx.SendBatch(ctx, b).Close(); err != nil {
+		return err
+	}
+	return follow(ctx, tx, networkID, d.Devices)
+}
+
+// follow moves the network's watched devices a discovery found only at other addresses (DHCP gave them others; part
+// 38a-2), each to the first of them a device may have (agentproto.ValidWatched) that no other watched device keeps,
+// all in one statement: two whose addresses DHCP swapped too (the addresses' uniqueness is checked at its end). One
+// with no such address stays where it is, and so does one another would take its address from, until none conflicts.
+func follow(ctx context.Context, tx pgx.Tx, networkID string, found []agentproto.Found) error {
+	var subnet string
+	if err := tx.QueryRow(ctx, `SELECT subnet::text FROM networks WHERE id = $1`, networkID).Scan(&subnet); err != nil {
+		return err
+	}
+	p, err := netip.ParsePrefix(subnet)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT id::text, coalesce(mac::text, ''), host(address) FROM watched_devices WHERE network_id = $1`, networkID)
+	if err != nil {
+		return err
+	}
+	byMAC, at := map[string]string{}, map[string]string{}
+	var id, mac, addr string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &mac, &addr}, func() error {
+		at[id] = addr
+		if mac != "" {
+			byMAC[mac] = id
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	elsewhere := map[string][]string{} // a device found, not at its address: where it was found
+	for _, f := range found {
+		if id, ok := byMAC[f.MAC]; ok && len(f.IPv4) > 0 && !slices.Contains(f.IPv4, at[id]) {
+			elsewhere[id] = f.IPv4
+		}
+	}
+	moving := slices.Sorted(maps.Keys(elsewhere))
+	var to map[string]string
+	for {
+		used := map[string]bool{}
+		for id, a := range at {
+			if !slices.Contains(moving, id) {
+				used[a] = true
+			}
+		}
+		to = map[string]string{}
+		for _, id := range moving {
+			for _, a := range elsewhere[id] {
+				if !used[a] && agentproto.ValidWatched([]agentproto.Watched{{ID: id, Address: a}}, p) {
+					to[id], used[a] = a, true
+					break
+				}
+			}
+		}
+		if len(to) == len(moving) {
+			break
+		}
+		moving = slices.DeleteFunc(moving, func(id string) bool { _, ok := to[id]; return !ok })
+	}
+	if len(moving) == 0 {
+		return nil
+	}
+	addrs := make([]string, len(moving))
+	for i, id := range moving {
+		addrs[i] = to[id]
+	}
+	_, err = tx.Exec(ctx, `UPDATE watched_devices w SET address = v.address FROM unnest($1::uuid[], $2::inet[]) v(id, address)
+	                       WHERE w.id = v.id`, moving, addrs)
+	return err
 }
 
 // ListDevices is a network's devices a person may see (may as for visible), by a filter ("" all, FilterComputers,

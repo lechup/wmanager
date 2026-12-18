@@ -182,6 +182,26 @@ type (
 		Computers  []exportNetworkSeen `json:"computers"`
 		Devices    []exportDevice      `json:"devices"`
 		Random     []exportRandomDay   `json:"random_addresses"`
+		Watched    []exportWatched     `json:"watched_devices"`
+	}
+	exportWatched struct {
+		ID      string    `json:"id"`
+		Name    string    `json:"name"`
+		Address string    `json:"address"`
+		MAC     string    `json:"mac,omitzero"`
+		AddedAt time.Time `json:"added_at"`
+	}
+	// a line of device-checks.jsonl
+	exportCheck struct {
+		Network  string    `json:"network"`
+		Device   string    `json:"device"`
+		At       time.Time `json:"at"`
+		Computer string    `json:"computer,omitzero"`
+		Answered bool      `json:"answered"`
+		RTT      *int      `json:"rtt_ms,omitzero"`
+		MAC      string    `json:"mac,omitzero"`
+		Random   bool      `json:"random_mac,omitzero"`
+		Up       bool      `json:"up"`
 	}
 	exportDevice struct {
 		MAC       string                 `json:"mac"`
@@ -241,8 +261,9 @@ func orNull(v jsontext.Value) jsontext.Value {
 
 // exportZip gives the company's data as one ZIP: its audit log (audit.jsonl, checkable as the audit log's own
 // export), its computers with their inventories (inventory.json, all; inventory.csv, a line each; and
-// inventory-changes.jsonl, the changes kept), and the hardware records (records, employees and sites, as CSV the panel
-// imports back, and as JSON, the records with their holders). A form's (POST: the export is written to the audit log,
+// inventory-changes.jsonl, the changes kept), the hardware records (records, employees and sites, as CSV the panel
+// imports back, and as JSON, the records with their holders), and the networks (networks.json, with their devices and
+// watched devices; device-checks.jsonl, the watched devices' checks kept). A form's (POST: the export is written to the audit log,
 // first, so the file's chain ends with it). What fits in memory is read before the answer begins, so its failure is
 // still a page; one after it breaks the connection off, so the browser doesn't keep a ZIP cut short as whole. The time
 // to write is extended as it goes (the server's own limit is for its pages).
@@ -316,7 +337,8 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	outNetworks := []exportNetwork{}
 	for _, n := range netList {
 		o := exportNetwork{ID: n.ID, Subnet: n.Subnet, GatewayMAC: n.GatewayMAC, Name: n.Name, Site: n.SiteID, FirstSeen: n.FirstSeen,
-			LastSeen: n.LastSeen, Computers: []exportNetworkSeen{}, Devices: []exportDevice{}, Random: []exportRandomDay{}}
+			LastSeen: n.LastSeen, Computers: []exportNetworkSeen{}, Devices: []exportDevice{}, Random: []exportRandomDay{},
+			Watched: []exportWatched{}}
 		for _, x := range n.Seen {
 			o.Computers = append(o.Computers, exportNetworkSeen{Computer: x.Computer, Name: x.Name, Kind: x.Kind, SSID: x.SSID,
 				FirstSeen: x.FirstSeen, LastSeen: x.LastSeen})
@@ -331,6 +353,9 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		}
 		for _, d := range n.Random {
 			o.Random = append(o.Random, exportRandomDay{d.Day.Format(time.DateOnly), d.Random})
+		}
+		for _, w := range n.WatchedAll {
+			o.Watched = append(o.Watched, exportWatched{ID: w.ID, Name: w.Name, Address: w.Address, MAC: w.MAC, AddedAt: w.AddedAt})
 		}
 		outNetworks = append(outNetworks, o)
 	}
@@ -381,7 +406,10 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 				return err
 			}
 		}
-		return s.exportInventory(r, ses, c, file, more)
+		if err := s.exportInventory(r, ses, c, file, more); err != nil {
+			return err
+		}
+		return s.exportChecks(r, ses, c, outNetworks, file, more)
 	}()
 	if err == nil {
 		err = z.Close()
@@ -485,6 +513,47 @@ func (s *Server) exportInventory(r *http.Request, ses auth.Session, c accounts.C
 				break
 			}
 			after = page[len(page)-1].ID
+		}
+	}
+	return nil
+}
+
+// exportChecks writes the checks of the networks' watched devices, a page at a time: device-checks.jsonl, a device
+// after another (v1.4, part 38a-2: a network's hundred devices checked every 5 minutes make tens of thousands a day).
+func (s *Server) exportChecks(r *http.Request, ses auth.Session, c accounts.Company, networks []exportNetwork,
+	file func(string) (io.Writer, error), more func()) error {
+	f, err := file("device-checks.jsonl")
+	if err != nil {
+		return err
+	}
+	for _, n := range networks {
+		for _, d := range n.Watched {
+			var after time.Time
+			for {
+				more()
+				page, err := nets.ExportChecks(r.Context(), s.Store, ses.AccountID, c.ID, d.ID, after, exportChanges)
+				if err != nil {
+					return err
+				}
+				for _, ch := range page {
+					line := exportCheck{Network: n.ID, Device: d.ID, At: ch.At, Computer: ch.Computer, Answered: ch.Answered,
+						MAC: ch.MAC, Random: ch.Random, Up: ch.Up}
+					if ch.Answered {
+						line.RTT = &ch.RTT
+					}
+					body, err := json.Marshal(line, json.Deterministic(true))
+					if err != nil {
+						return err
+					}
+					if _, err := f.Write(append(body, '\n')); err != nil {
+						return err
+					}
+				}
+				if len(page) < exportChanges {
+					break
+				}
+				after = page[len(page)-1].At
+			}
 		}
 	}
 	return nil

@@ -92,7 +92,7 @@ func TestPeriods(t *testing.T) {
 	}
 	want := map[retention.Kind]int{retention.Runs: 365, retention.Loki: 90, retention.Events: 365, retention.Inventory: 730,
 		retention.Alerts: 90, retention.Addresses: 90, retention.Reports: 730, retention.Diagnostics: 14, retention.Leavers: 365,
-		retention.Devices: 90}
+		retention.Devices: 90, retention.Checks: 30}
 	if len(set.Periods) != len(want) || set.Periods[1].Kind != retention.Loki || set.BillingYears != 5 || set.OwnLoki || set.RanAt != nil {
 		t.Fatalf("the defaults: %+v", set)
 	}
@@ -230,7 +230,7 @@ func TestKeeper(t *testing.T) {
 	// Acme keeps each kind its least (but the inventory's, 100 days), the others the defaults
 	if err := retention.SetPeriods(ctx, f.s, f.admin, f.acme, map[retention.Kind]int{retention.Runs: 30, retention.Loki: 7,
 		retention.Events: 90, retention.Inventory: 100, retention.Alerts: 30, retention.Addresses: 30, retention.Reports: 365,
-		retention.Diagnostics: 1, retention.Leavers: 30, retention.Devices: 30}, 90, now); err != nil {
+		retention.Diagnostics: 1, retention.Leavers: 30, retention.Devices: 30, retention.Checks: 7}, 90, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := retention.SetPeriods(ctx, f.s, f.admin, f.own, map[retention.Kind]int{retention.Loki: 7}, 90, now); err != nil {
@@ -239,11 +239,19 @@ func TestKeeper(t *testing.T) {
 	type pc struct{ company, id string }
 	for i, c := range []pc{{f.acme, f.pcAcme}, {f.other, f.pcOther}} {
 		var network string
+		var watched string
 		if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `INSERT INTO networks (company_id, subnet, gateway_mac, first_seen, last_seen)
-			                         VALUES ($1, '192.168.10.0/24', '00:16:3e:77:00:01', $2, $3) RETURNING id`, c.company, ago(400), ago(1)).Scan(&network)
+			if err := tx.QueryRow(ctx, `INSERT INTO networks (company_id, subnet, gateway_mac, first_seen, last_seen)
+			                         VALUES ($1, '192.168.10.0/24', '00:16:3e:77:00:01', $2, $3) RETURNING id`, c.company, ago(400), ago(1)).Scan(&network); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `INSERT INTO watched_devices (network_id, company_id, name, address, added_at)
+			                         VALUES ($1, $2, 'Printer', '192.168.10.7', $3) RETURNING id`, network, c.company, ago(400)).Scan(&watched)
 		}); err != nil {
 			t.Fatal(err)
+		}
+		for _, at := range []time.Time{ago(8), ago(1)} { // past Acme's 7 days of checks, and new
+			f.exec(`INSERT INTO device_checks (device_id, company_id, at, answered, up) VALUES ($1, $2, $3, true, true)`, watched, c.company, at)
 		}
 		for j, at := range []time.Time{ago(31), ago(1)} { // past Acme's 30 days, and new
 			id := strings.Repeat(string(rune('0'+i)), 31) + string(rune('0'+j))
@@ -292,7 +300,7 @@ func TestKeeper(t *testing.T) {
 	}
 	for _, table := range []string{"job_runs", "action_runs", "billing_computers", "security_events", "security_event_drops",
 		"security_event_gaps", "inventory_changes", "alerts", "computer_addresses", "compliance_reports", "network_devices",
-		"network_random"} {
+		"network_random", "device_checks"} {
 		if a, o := of(table, f.acme), of(table, f.other); a != 1 || o != 2 {
 			t.Errorf("%s: Acme %d (1), Other %d (2)", table, a, o)
 		}
