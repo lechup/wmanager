@@ -23,7 +23,8 @@ import (
 // to run one without a key, so the agent checks everything itself, against its verified state: the action is in it,
 // for one of the computer's groups; the parameters fit their signed bounds; its runs on this computer in the last
 // hour (kept in jobs.json) are fewer than its signed limit; each request runs once. Its script is the verified
-// copy's (its hash the state's); it runs as a job does, its parameters as WMANAGER_PARAM_<NAME>.
+// copy's (its hash the state's); it runs as a job does, its parameters as WMANAGER_PARAM_<NAME>. The wake action is
+// the agent's own code (wake.go).
 
 // actionRecord is what jobs.json keeps of the actions: the times each ran in the last hour, and the requests taken
 // (forgotten after a day: the server expires a request in an hour).
@@ -62,7 +63,7 @@ func (a *Agent) takeActions(ctx context.Context, ds []client.ActionDelivery) {
 			a.Log.Warn("an action's run with an id that isn't one: refused", "action", d.Action)
 			continue
 		}
-		act, script, why := a.checkAction(d)
+		act, script, w, why := a.checkAction(d)
 		if act == nil {
 			if why != "" {
 				a.Log.Warn("an action refused", "action", d.Action, "why", why)
@@ -75,53 +76,68 @@ func (a *Agent) takeActions(ctx context.Context, ds []client.ActionDelivery) {
 		j.mu.Unlock()
 		go func() {
 			defer j.wg.Done()
-			select {
-			case j.slots <- struct{}{}:
-				defer func() { <-j.slots }()
-			case <-ctx.Done():
-				return
+			if w == nil { // (a wake goes at once, not in the slots: what it checked of the computer stays so)
+				select {
+				case j.slots <- struct{}{}:
+					defer func() { <-j.slots }()
+				case <-ctx.Done():
+					return
+				}
 			}
-			a.runAction(ctx, d, act, script)
+			a.runAction(ctx, d, act, script, w)
 		}()
 	}
 }
 
-// checkAction checks a run of an action against the verified state and the record: the action and its script, or
-// why it is refused ("" with none: taken before).
-func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, string) {
+// checkAction checks a run of an action against the verified state and the record: the action and its script (or,
+// the wake action's, where it sends), or why it is refused ("" with none: taken before).
+func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, *wakeTo, string) {
 	v := a.view.Load()
 	if v == nil || v.state == nil {
-		return nil, nil, "no state held"
+		return nil, nil, nil, "no state held"
 	}
 	st := v.state
 	act := st.Action(d.Action)
 	if act == nil {
-		return nil, nil, "the state held has no action " + d.Action
+		return nil, nil, nil, "the state held has no action " + d.Action
 	}
 	if !act.MayRun(st.ViewOf(a.Identity.Computer).Groups) {
-		return nil, nil, "the action isn't for this computer's groups"
+		return nil, nil, nil, "the action isn't for this computer's groups"
 	}
 	if err := act.CheckParams(d.Params); err != nil {
-		return nil, nil, err.Error()
+		return nil, nil, nil, err.Error()
 	}
-	if act.Script == "" { // the agent's own (verify.WakeAction), done by v1.4's part 17
-		return nil, nil, "this agent doesn't do the action " + act.Name
-	}
-	// Its script, as the verified copy has it: the state's hash
-	if a.Managed == "" {
-		return nil, nil, "no verified copy"
-	}
-	script, err := os.ReadFile(filepath.Join(a.Managed, FilesFolder, filepath.FromSlash(act.Script)))
-	h := sha256.Sum256(script)
-	if err != nil || hex.EncodeToString(h[:]) != st.Files[act.Script] {
-		return nil, nil, "the verified copy doesn't have its script as the state held names it (not applied yet?)"
+	var script []byte
+	var w *wakeTo
+	switch {
+	case act.Script == "" && act.Name == verify.WakeAction: // the agent's own (v1.4, part 17)
+		// (a request taken before, or past the hour's runs, first: its checks of the computer read it now)
+		if why, stop := a.actionTaken(d, act); stop {
+			return nil, nil, nil, why
+		}
+		var why string
+		if w, why = a.checkWake(st, act, d.Params); w == nil {
+			return nil, nil, nil, why
+		}
+	case act.Script == "":
+		return nil, nil, nil, "this agent doesn't do the action " + act.Name
+	default: // its script, as the verified copy has it: the state's hash
+		if a.Managed == "" {
+			return nil, nil, nil, "no verified copy"
+		}
+		var err error
+		script, err = os.ReadFile(filepath.Join(a.Managed, FilesFolder, filepath.FromSlash(act.Script)))
+		h := sha256.Sum256(script)
+		if err != nil || hex.EncodeToString(h[:]) != st.Files[act.Script] {
+			return nil, nil, nil, "the verified copy doesn't have its script as the state held names it (not applied yet?)"
+		}
 	}
 	j := a.jobsState()
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	a.loadJobs(j)
 	if j.broken != nil {
-		return nil, nil, "the agent can't read its record (" + JobsFile + "): " + j.broken.Error()
+		return nil, nil, nil, "the agent can't read its record (" + JobsFile + "): " + j.broken.Error()
 	}
 	rec := &j.kept.Actions
 	if rec.Runs == nil {
@@ -132,7 +148,7 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 	}
 	now := a.now()
 	if _, ok := rec.Taken[d.ID]; ok {
-		return nil, nil, ""
+		return nil, nil, nil, ""
 	}
 	for id, at := range rec.Taken {
 		if now.Sub(at) > 24*time.Hour {
@@ -150,7 +166,7 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 	}
 	if len(recent) >= act.PerHour {
 		rec.Runs[act.Name] = recent
-		return nil, nil, fmt.Sprintf("it ran %d times in the last hour: its limit", len(recent))
+		return nil, nil, nil, fmt.Sprintf("it ran %d times in the last hour: its limit", len(recent))
 	}
 	rec.Runs[act.Name] = append(recent, now)
 	rec.Taken[d.ID] = now
@@ -159,13 +175,39 @@ func (a *Agent) checkAction(d client.ActionDelivery) (*verify.Action, []byte, st
 	}
 	j.kept.Running["action:"+d.ID] = now.UTC() // told cut short if the agent stops before its end
 	if err := write(a.Dir, JobsFile, &j.kept); err != nil {
-		return nil, nil, "the agent couldn't keep its record: " + err.Error()
+		return nil, nil, nil, "the agent couldn't keep its record: " + err.Error()
 	}
-	return act, script, ""
+	return act, script, w, ""
 }
 
-// runAction runs an action checked: the server told, its output given as it comes, its end told.
-func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *verify.Action, script []byte) {
+// actionTaken says, before an action's checks of the computer now, whether its request was taken before ("" and stop:
+// not told again) or its runs this hour are its limit (why, and stop); the record is kept by checkAction after.
+func (a *Agent) actionTaken(d client.ActionDelivery, act *verify.Action) (string, bool) {
+	j := a.jobsState()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	a.loadJobs(j)
+	if j.broken != nil { // (refused after the checks)
+		return "", false
+	}
+	if _, ok := j.kept.Actions.Taken[d.ID]; ok {
+		return "", true
+	}
+	now, n := a.now(), 0
+	for _, t := range j.kept.Actions.Runs[act.Name] {
+		if now.Sub(t) < time.Hour {
+			n++
+		}
+	}
+	if n >= act.PerHour {
+		return fmt.Sprintf("it ran %d times in the last hour: its limit", n), true
+	}
+	return "", false
+}
+
+// runAction runs an action checked (or sends a wake's packets): the server told, its output given as it comes, its
+// end told.
+func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *verify.Action, script []byte, w *wakeTo) {
 	start := time.Now()
 	tell := context.WithoutCancel(ctx)
 	j := a.jobsState()
@@ -192,6 +234,12 @@ func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *ver
 	}
 	a.Log.Info("an action runs", "action", act.Name, "params", d.Params)
 	out := newRunOutputOf(a, tell, client.Actions, d.ID, nil)
+	if w != nil {
+		code, err := a.wake(ctx, w, out.add)
+		out.close()
+		a.endAction(tell, d.ID, code, err, time.Since(start).Milliseconds())
+		return
+	}
 	file := ""
 	if act.RunAs == "system" && a.Dir != "" { // where it may leave a file: the agent's folder, its own
 		file = filepath.Join(a.Dir, "action-files", "action-"+d.ID+".zip")
@@ -211,14 +259,18 @@ func (a *Agent) runAction(ctx context.Context, d client.ActionDelivery, act *ver
 		os.Remove(file)
 	}
 	out.close()
-	took := time.Since(start).Milliseconds()
+	a.endAction(tell, d.ID, code, err, time.Since(start).Milliseconds())
+}
+
+// endAction tells the server how an action's run ended: done with its exit code, or failed.
+func (a *Agent) endAction(ctx context.Context, id string, code *int, err error, took int64) {
 	switch {
 	case code != nil:
-		a.endRunOf(tell, client.Actions, d.ID, client.RunEnd{Status: "done", ExitCode: code, TookMs: took})
+		a.endRunOf(ctx, client.Actions, id, client.RunEnd{Status: "done", ExitCode: code, TookMs: took})
 	case err != nil:
-		a.endRunOf(tell, client.Actions, d.ID, client.RunEnd{Status: "failed", Reason: err.Error(), TookMs: took})
+		a.endRunOf(ctx, client.Actions, id, client.RunEnd{Status: "failed", Reason: err.Error(), TookMs: took})
 	default:
-		a.endRunOf(tell, client.Actions, d.ID, client.RunEnd{Status: "failed", Reason: "it didn't end", TookMs: took})
+		a.endRunOf(ctx, client.Actions, id, client.RunEnd{Status: "failed", Reason: "it didn't end", TookMs: took})
 	}
 }
 
