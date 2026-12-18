@@ -192,7 +192,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `server/internal/agentapi`, `signapi`, `apiv1` | the three APIs: of the agents (`/api/agent/v1/`), of `wmanager-sign` (`/api/sign/v1/`), of the companies' tokens (`/api/v1/`) |
 | `server/internal/accounts`, `auth`, `sso`, `apitokens` | accounts, companies and memberships; the sign-in (password and second factor, sessions, limits); SSO with OIDC and SAML; API tokens |
 | `server/internal/chains`, `statements`, `computers` | the admin chains and signing keys; the drafts, signed states, jobs, stops, marks, files and secrets' values; enrollment tokens and the computers' keys |
-| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in, their devices and watched devices (their SNMP secrets and reads); the networks' work; the makers of MAC address prefixes |
+| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in, their devices and watched devices (their SNMP secrets and reads), their links' measurements and public addresses; the networks' work; the makers of MAC address prefixes |
 | `server/internal/alerts`, `mail`, `notices`, `notify` | the alerts and their e-mail; notices to administrators; waking the agents' polls |
 | `server/internal/audit`, `lokihead`, `feed`, `receivers`, `loki` | the audit log and its heads off the database; the company's events and their receivers; the computers' logs passed to Loki |
 | `server/internal/retention`, `billing`, `compliance`, `records`, `releases` | retention and the removal of companies; billing; the compliance report; hardware records, employees and sites; the releases kept for the computers |
@@ -698,9 +698,11 @@ company's, and only one the signed state lists has work done in it.
   past the router found by a probe with a TTL of 2 toward the server's address (toward `1.1.1.1` with the server in
   the site; decided 2026-12-18) and pinged ten times, the server's name looked up past the DNS cache, a request to
   `/healthz` timed; and each agent notes its polls that got no answer, in signed networks, given once one is answered
-  (`POST outages`) ([Its internet link](agent.md#its-internet-link)).
-- **To come in v1.4:** the server's side of the link (part 38c-2: the measurements and outages kept and shown, the
-  public address), the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
+  (`POST outages`) ([Its internet link](agent.md#its-internet-link)). The server (part 38c-2a) asks a monitoring
+  with no devices watched too, keeps each measurement and the address it saw the network's computers from (its
+  public address), and shows them on the network's page ([Networks](server.md#networks)).
+- **To come in v1.4:** the outages kept and the link's downtime told from them (part 38c-2b), the network alerts,
+  Wake-on-LAN, and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram

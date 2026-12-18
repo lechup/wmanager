@@ -183,6 +183,29 @@ type (
 		Devices    []exportDevice      `json:"devices"`
 		Random     []exportRandomDay   `json:"random_addresses"`
 		Watched    []exportWatched     `json:"watched_devices"`
+		// the addresses the server saw its computers from (v1.4, part 38c-2)
+		Addresses []exportSeenFrom `json:"seen_from"`
+	}
+	exportSeenFrom struct {
+		Address   string    `json:"address"`
+		FirstSeen time.Time `json:"first_seen"`
+		LastSeen  time.Time `json:"last_seen"`
+	}
+	// a line of link-checks.jsonl (v1.4, part 38c-2)
+	exportLinkCheck struct {
+		Network   string    `json:"network"`
+		At        time.Time `json:"at"`
+		Computer  string    `json:"computer,omitzero"`
+		Target    string    `json:"target"`
+		Hop       string    `json:"hop,omitzero"`
+		Sent      int       `json:"sent"`
+		Answered  int       `json:"answered"`
+		RTT       *int      `json:"rtt_ms,omitzero"`
+		RTTMax    *int      `json:"rtt_max_ms,omitzero"`
+		DNS       string    `json:"dns"`
+		DNSTime   *int      `json:"dns_ms,omitzero"`
+		Request   string    `json:"request"`
+		RequestMs *int      `json:"request_ms,omitzero"`
 	}
 	exportWatched struct {
 		ID      string    `json:"id"`
@@ -269,10 +292,11 @@ func orNull(v jsontext.Value) jsontext.Value {
 // its computers with their inventories (inventory.json, all; inventory.csv, a line each; and inventory-changes.jsonl,
 // the changes kept), the hardware records (records, employees and sites, as CSV the panel imports back, and as JSON,
 // the records with their holders), and the networks (networks.json, with their devices and watched devices and their
-// newest SNMP reads; device-checks.jsonl, the watched devices' checks kept). A form's (POST: the export is written to
-// the audit log, first, so the file's chain ends with it). What fits in memory is read before the answer begins, so its
-// failure is still a page; one after it breaks the connection off, so the browser doesn't keep a ZIP cut short as
-// whole. The time to write is extended as it goes (the server's own limit is for its pages).
+// newest SNMP reads, and the addresses they were seen from; device-checks.jsonl, the watched devices' checks kept;
+// link-checks.jsonl, their links' measurements). A form's (POST: the export is written to the audit log, first, so the
+// file's chain ends with it). What fits in memory is read before the answer begins, so its failure is still a page; one
+// after it breaks the connection off, so the browser doesn't keep a ZIP cut short as whole. The time to write is
+// extended as it goes (the server's own limit is for its pages).
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
@@ -344,7 +368,7 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	for _, n := range netList {
 		o := exportNetwork{ID: n.ID, Subnet: n.Subnet, GatewayMAC: n.GatewayMAC, Name: n.Name, Site: n.SiteID, FirstSeen: n.FirstSeen,
 			LastSeen: n.LastSeen, Computers: []exportNetworkSeen{}, Devices: []exportDevice{}, Random: []exportRandomDay{},
-			Watched: []exportWatched{}}
+			Watched: []exportWatched{}, Addresses: []exportSeenFrom{}}
 		for _, x := range n.Seen {
 			o.Computers = append(o.Computers, exportNetworkSeen{Computer: x.Computer, Name: x.Name, Kind: x.Kind, SSID: x.SSID,
 				FirstSeen: x.FirstSeen, LastSeen: x.LastSeen})
@@ -363,6 +387,9 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		for _, w := range n.WatchedAll {
 			o.Watched = append(o.Watched, exportWatched{ID: w.ID, Name: w.Name, Address: w.Address, MAC: w.MAC, AddedAt: w.AddedAt,
 				SNMP: w.SNMP, SNMPAt: w.SNMPAt, SNMPError: w.SNMPError, SNMPRead: w.SNMPRead, SNMPReadAt: w.SNMPReadAt})
+		}
+		for _, a := range n.AddressesAll {
+			o.Addresses = append(o.Addresses, exportSeenFrom{a.Address, a.FirstSeen, a.LastSeen})
 		}
 		outNetworks = append(outNetworks, o)
 	}
@@ -416,7 +443,10 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		if err := s.exportInventory(r, ses, c, file, more); err != nil {
 			return err
 		}
-		return s.exportChecks(r, ses, c, outNetworks, file, more)
+		if err := s.exportChecks(r, ses, c, outNetworks, file, more); err != nil {
+			return err
+		}
+		return s.exportLinks(r, ses, c, outNetworks, file, more)
 	}()
 	if err == nil {
 		err = z.Close()
@@ -561,6 +591,49 @@ func (s *Server) exportChecks(r *http.Request, ses auth.Session, c accounts.Comp
 				}
 				after = page[len(page)-1].At
 			}
+		}
+	}
+	return nil
+}
+
+// exportLinks writes the measurements of the networks' links, a page at a time: link-checks.jsonl, a network after
+// another (v1.4, part 38c-2).
+func (s *Server) exportLinks(r *http.Request, ses auth.Session, c accounts.Company, networks []exportNetwork,
+	file func(string) (io.Writer, error), more func()) error {
+	f, err := file("link-checks.jsonl")
+	if err != nil {
+		return err
+	}
+	some := func(v int) *int {
+		if v < 0 {
+			return nil
+		}
+		return &v
+	}
+	for _, n := range networks {
+		var after time.Time
+		for {
+			more()
+			page, err := nets.ExportLinkChecks(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, after, exportChanges)
+			if err != nil {
+				return err
+			}
+			for _, l := range page {
+				line := exportLinkCheck{Network: n.ID, At: l.At, Computer: l.Computer, Target: l.Target, Hop: l.Hop, Sent: l.Sent,
+					Answered: l.Answered, RTT: some(l.RTT), RTTMax: some(l.RTTMax), DNS: l.DNS, DNSTime: some(l.DNSTime),
+					Request: l.Request, RequestMs: some(l.RequestTime)}
+				body, err := json.Marshal(line, json.Deterministic(true))
+				if err != nil {
+					return err
+				}
+				if _, err := f.Write(append(body, '\n')); err != nil {
+					return err
+				}
+			}
+			if len(page) < exportChanges {
+				break
+			}
+			after = page[len(page)-1].At
 		}
 	}
 	return nil

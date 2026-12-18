@@ -1,7 +1,7 @@
 // Package work is a signed network's work (v1.4, docs/v1.4.md "Which computer does the work"): a discovery of its
-// devices, asked by the day or by an administrator, and a monitoring of its watched devices every few minutes (part
-// 38a-2); the server picks one computer of the state in the network now, hands it the work in its poll, and takes back
-// what it found or why it didn't (the next computer then picked).
+// devices, asked by the day or by an administrator, and a monitoring of its watched devices and its internet link every
+// few minutes (parts 38a-2, 38c-2a); the server picks one computer of the state in the network now, hands it the work
+// in its poll, and takes back what it found or why it didn't (the next computer then picked).
 //
 // The picking is done at the polls of the network's computers, each in its own transaction holding the network's
 // lock: no loop of the server's own, and a computer that comes into the network finds the day's work waiting. The
@@ -46,8 +46,8 @@ const (
 	GivenEvery = 10 * time.Minute
 	// MaxHanded is how much work one poll hands a computer at most
 	MaxHanded = 10
-	// MonitorEvery is how often a network with monitoring on and watched devices has them checked; a monitoring
-	// nobody did in that time expires (the next one asked)
+	// MonitorEvery is how often a network with monitoring on has its watched devices (or none) checked and its link
+	// measured; a monitoring nobody did in that time expires (the next one asked)
 	MonitorEvery = 5 * time.Minute
 	// MonitorDoWait is how long a computer that took a monitoring has to give back its checks (its own limit is 2
 	// minutes, and a few tries when the server is taking many)
@@ -215,7 +215,7 @@ func SetTakesWork(ctx context.Context, s *store.Store, computerID string, takes 
 // Handed is the work handed to a computer at its poll, after the one it was handed last (its seq). Before it, in each
 // signed network with discovery or monitoring the computer is in now (its last poll's), if the state lists it and
 // anything is due: the day's discovery asked when none was in the last DayEvery, a monitoring of its watched devices
-// when none was in the last MonitorEvery, work past its expiry expired, and work whose computer didn't take it or give
+// (or none: its link) when none was in the last MonitorEvery, work past its expiry expired, and work whose computer didn't take it or give
 // it back in time, or that has none, given the best computer there (picked says whether one was picked: their polls
 // are to be woken).
 func Handed(ctx context.Context, s *store.Store, companyID, computerID string, after int64, now time.Time) (
@@ -296,8 +296,7 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 	rows, err := tx.Query(ctx, `
 		SELECT n.id FROM networks n WHERE n.company_id = $1 AND n.id = ANY($2::uuid[]) AND (
 		  n.id = ANY($3::uuid[]) AND NOT EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.kind = $4 AND w.asked_at > $5)
-		  OR n.id = ANY($6::uuid[]) AND EXISTS (SELECT 1 FROM watched_devices d WHERE d.network_id = n.id)
-		     AND NOT EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.kind = $7 AND w.asked_at > $8)
+		  OR n.id = ANY($6::uuid[]) AND NOT EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.kind = $7 AND w.asked_at > $8)
 		  OR EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.status IN ('waiting', 'given')
 		             AND (w.expires <= $9 OR w.computer_id IS NULL OR w.status = 'waiting' AND w.picked_at <= $10
 		                  OR w.status = 'given' AND w.given_at <= CASE w.kind WHEN $7 THEN $11::timestamptz ELSE $12::timestamptz END)))
@@ -397,9 +396,9 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 	return picked, nil
 }
 
-// askMonitor asks a monitoring of a network's watched devices, when it has any and none was asked in the last
-// MonitorEvery (the network's lock held): the devices it hands kept with it, in their order, for its result, each
-// due one's SNMP secret named when the newest signed state lists it there (snmp; networks.Asked).
+// askMonitor asks a monitoring of a network's watched devices and its link (part 38c: devices or none), when none was
+// asked in the last MonitorEvery (the network's lock held): the devices it hands kept with it, in their order, for its
+// result, each due one's SNMP secret named when the newest signed state lists it there (snmp; networks.Asked).
 func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, snmp []string, now time.Time) error {
 	var asked bool
 	var subnet string
@@ -413,8 +412,11 @@ func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, snm
 		return err
 	}
 	devices, err := networks.Asked(ctx, tx, networkID, p, snmp, now)
-	if err != nil || len(devices) == 0 {
+	if err != nil {
 		return err
+	}
+	if devices == nil {
+		devices = []agentproto.Watched{}
 	}
 	raw, err := json.Marshal(devices)
 	if err != nil {
@@ -426,12 +428,13 @@ func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, snm
 	return err
 }
 
-// Took takes back what a computer gave back of work handed to it: a refusal (the next computer to be picked: again
-// says so, their polls to be woken; the computer tried, unless it was busy or did one too recently with a discovery,
-// when it is only not picked within GivenEvery) or what it found (a discovery's kept until a newer result of the
-// network, a monitoring's checks with the devices).
-func Took(ctx context.Context, s *store.Store, companyID, computerID, id string, res agentproto.WorkResult, now time.Time) (
-	again bool, err error) {
+// Took takes back what a computer gave back of work handed to it, from the address the server saw it from: a refusal
+// (the next computer to be picked: again says so, their polls to be woken; the computer tried, unless it was busy or
+// did one too recently with a discovery, when it is only not picked within GivenEvery) or what it found (a discovery's
+// kept until a newer result of the network, a monitoring's checks with the devices, its link's measurement and that
+// address with the network: part 38c-2).
+func Took(ctx context.Context, s *store.Store, companyID, computerID, id string, res agentproto.WorkResult, addr string,
+	now time.Time) (again bool, err error) {
 	id = strings.ToLower(id)
 	if !isUUID(id) {
 		return false, ErrNotGiven
@@ -495,7 +498,19 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 			                           WHERE id = $1`, id, now, len(res.Checks)); err != nil {
 				return err
 			}
-			return networks.Checked(ctx, tx, companyID, networkID, computerID, asked, res.Checks, now)
+			if err := networks.Checked(ctx, tx, companyID, networkID, computerID, asked, res.Checks, now); err != nil {
+				return err
+			}
+			if res.Link == nil {
+				return nil
+			}
+			if err := networks.Linked(ctx, tx, companyID, networkID, computerID, *res.Link, now); err != nil {
+				return err
+			}
+			if res.Link.Request != agentproto.LinkOK {
+				return nil // the request didn't get through from the network: the result came another way
+			}
+			return networks.SeenAt(ctx, tx, companyID, networkID, computerID, addr, now)
 		}
 		raw, err = json.Marshal(res.Discovery)
 		if err != nil {

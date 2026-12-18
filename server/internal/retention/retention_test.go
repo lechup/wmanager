@@ -252,6 +252,11 @@ func TestKeeper(t *testing.T) {
 		}
 		for _, at := range []time.Time{ago(8), ago(1)} { // past Acme's 7 days of checks, and new
 			f.exec(`INSERT INTO device_checks (device_id, company_id, at, answered, up) VALUES ($1, $2, $3, true, true)`, watched, c.company, at)
+			// the link's measurements and the addresses the network was seen from (part 38c-2), by the same period
+			f.exec(`INSERT INTO link_checks (network_id, company_id, at, target, sent, answered, dns, request)
+			        VALUES ($1, $2, $3, 'server', 10, 0, 'none', 'failed')`, network, c.company, at)
+			f.exec(`INSERT INTO network_addresses (network_id, company_id, address, first_seen, last_seen) VALUES ($1, $2, '203.0.113.9', $3, $3)`,
+				network, c.company, at)
 		}
 		for j, at := range []time.Time{ago(31), ago(1)} { // past Acme's 30 days, and new
 			id := strings.Repeat(string(rune('0'+i)), 31) + string(rune('0'+j))
@@ -300,7 +305,7 @@ func TestKeeper(t *testing.T) {
 	}
 	for _, table := range []string{"job_runs", "action_runs", "billing_computers", "security_events", "security_event_drops",
 		"security_event_gaps", "inventory_changes", "alerts", "computer_addresses", "compliance_reports", "network_devices",
-		"network_random", "device_checks"} {
+		"network_random", "device_checks", "link_checks", "network_addresses"} {
 		if a, o := of(table, f.acme), of(table, f.other); a != 1 || o != 2 {
 			t.Errorf("%s: Acme %d (1), Other %d (2)", table, a, o)
 		}

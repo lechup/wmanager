@@ -207,13 +207,19 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		if err != nil {
 			return fmt.Errorf("%s: %w", Devices, err)
 		}
-		// The watched devices' checks before the cut (v1.4, part 38a-2)
+		// The watched devices' checks before the cut (v1.4, part 38a-2), the links' measurements and the addresses
+		// networks were seen from (part 38c-2)
 		checks, err := networks.PruneChecks(ctx, tx, companyID, checksCut)
 		if err != nil {
 			return fmt.Errorf("%s: %w", Checks, err)
 		}
+		links, addresses, err := networks.PruneLink(ctx, tx, companyID, checksCut)
+		if err != nil {
+			return fmt.Errorf("%s: %w", Checks, err)
+		}
 		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "computer_macs": macs, "network_work": work,
-			"network_devices": devices, "network_random": days, "device_checks": checks} {
+			"network_devices": devices, "network_random": days, "device_checks": checks, "link_checks": links,
+			"network_addresses": addresses} {
 			if n > 0 {
 				deleted[what] = n
 			}

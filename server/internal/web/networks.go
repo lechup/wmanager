@@ -83,6 +83,36 @@ type NetworkPage struct {
 	CheckDays                      int
 	Watching                       bool
 	WatchMAC, WatchAddr, WatchName string
+	// The network's internet link (v1.4, part 38c-2): its last measurements, its last day's hours as bars, the
+	// addresses it was seen from
+	Link     nets.LinkDetail
+	LinkBars []CheckBar
+}
+
+// LinkChartWidth is the link's chart's width, its hours' bars side by side.
+func (p NetworkPage) LinkChartWidth() int { return len(p.LinkBars) * LinkBarStep }
+
+// LinkBarStep is how far apart the link's hours' bars are drawn (8 wide).
+const LinkBarStep = 10
+
+// linkBars draws the link's hours as bars of CheckChartHeight, LinkBarStep apart: the pings answered from the bottom,
+// those lost above (an hour without measurements: none).
+func linkBars(hours []nets.LinkHour) []CheckBar {
+	var out []CheckBar
+	for i, h := range hours {
+		b := CheckBar{X: i * LinkBarStep, Title: h.At.Format("2006-01-02 15:04") + " UTC: " + strconv.Itoa(h.Answered) + "/" +
+			strconv.Itoa(h.Sent)}
+		if h.RTT >= 0 {
+			b.Title += ", " + strconv.Itoa(h.RTT) + " ms"
+		}
+		if h.Sent > 0 {
+			b.UpH = h.Answered * CheckChartHeight / h.Sent
+			b.UpY = CheckChartHeight - b.UpH
+			b.DownH = CheckChartHeight - b.UpH
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 // DeviceFilter is a link of the devices' filters: its value ("" all), its text's key, and how many devices it shows.
@@ -271,6 +301,12 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 			return
 		}
 		p.Watching = r.URL.Query().Get("watching") == "1" && f == nil
+		// Its internet link (part 38c-2)
+		if p.Link, err = nets.LinkOf(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, may, s.Auth.Now()); err != nil {
+			s.networkRefusal(w, r, err)
+			return
+		}
+		p.LinkBars = linkBars(p.Link.Hours)
 		if f != nil && r.PostForm.Has("watch_name") {
 			p.WatchMAC, p.WatchAddr, p.WatchName = r.PostForm.Get("watch_mac"), r.PostForm.Get("watch_address"), r.PostForm.Get("watch_name")
 		}

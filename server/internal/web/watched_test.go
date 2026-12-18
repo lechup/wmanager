@@ -133,8 +133,17 @@ func TestWatchedDevices(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	// The day's discovery: a printer, a NAS that answers nothing, and B
+	// With nothing watched, a monitoring of the link alone first (part 38c-2), its measurement given back
 	ws := poll()
+	if len(ws) != 1 || ws[0].Kind != agentproto.WorkMonitor || len(ws[0].Devices) != 0 {
+		t.Fatalf("work with nothing watched: %+v", ws)
+	}
+	if code := give(ws[0].ID, agentproto.WorkResult{Link: &agentproto.Link{Target: agentproto.LinkTargetServer, Sent: 10,
+		DNS: agentproto.LinkOK, Request: agentproto.LinkOK}}); code != http.StatusOK {
+		t.Fatalf("the link's measurement: %d", code)
+	}
+	// The day's discovery: a printer, a NAS that answers nothing, and B
+	ws = poll()
 	if len(ws) != 1 || ws[0].Kind != agentproto.WorkDiscovery {
 		t.Fatalf("the discovery: %+v", ws)
 	}
@@ -145,8 +154,9 @@ func TestWatchedDevices(t *testing.T) {
 		t.Fatalf("the discovery's result: %d", code)
 	}
 	if ws := poll(); len(ws) != 0 {
-		t.Fatalf("work with nothing watched: %+v", ws)
+		t.Fatalf("work within 5 minutes: %+v", ws)
 	}
+	e.clock.add(work.MonitorEvery)
 
 	// Watched: the printer by its MAC address (the form's name its UPnP maker and model), a NAS by its address; refused:
 	// an address outside the subnet or not a host's, one watched already, a MAC address watched already, a company's
@@ -317,7 +327,7 @@ func TestWatchedDevices(t *testing.T) {
 	}
 
 	// Stopped watching the NAS: gone with its checks; the printer's checks before a cut pruned (two of its three), the
-	// monitoring's work a day on (its three; the discoveries kept)
+	// monitoring's work a day on (its four, the link's alone first; the discoveries kept)
 	owner.get(page + "/watched/" + nas)
 	if code, _ := owner.post(page+"/watched/"+nas+"/remove", url.Values{}); code != http.StatusOK || strings.Contains(owner.last, ">NAS</a>") {
 		t.Fatalf("unwatched: %d %.6000s", code, owner.last)
@@ -330,7 +340,7 @@ func TestWatchedDevices(t *testing.T) {
 		if n, err := nets.PruneChecks(ctx, tx, acme, e.clock.now().Add(-work.MonitorEvery+time.Second)); err != nil || n != 2 {
 			t.Errorf("pruned checks: %d %v", n, err)
 		}
-		if n, err := nets.PruneWork(ctx, tx, acme, e.clock.now().Add(nets.MonitorKeep+time.Second)); err != nil || n != 3 {
+		if n, err := nets.PruneWork(ctx, tx, acme, e.clock.now().Add(nets.MonitorKeep+time.Second)); err != nil || n != 4 {
 			t.Errorf("pruned work: %d %v", n, err)
 		}
 		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM device_checks), (SELECT count(*) FROM network_work WHERE kind = 'monitor')`).

@@ -1134,7 +1134,7 @@ with two failures or more, 30 days at most, in order; 20 kept at most (the oldes
 going on where it was (a computer shut down during an outage). Given, or refused for good (404: a server that
 doesn't take them; 400, 413), they are dropped. The times are the wall clock's: a clock set back during one makes it
 not one to tell. The server tells from all its computers' outages, and its own restarts, whether a network's link
-was down (part 38c-2).
+was down (part 38c-2b).
 
 ## Updates
 

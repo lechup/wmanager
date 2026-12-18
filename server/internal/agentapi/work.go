@@ -26,7 +26,7 @@ func (a *API) workDone(w http.ResponseWriter, r *http.Request, c computers.Compu
 		fail(w, http.StatusBadRequest, "not the JSON this call takes")
 		return
 	}
-	again, err := work.Took(r.Context(), a.Store, c.Company, c.ID, r.PathValue("id"), in, a.Auth.Now())
+	again, err := work.Took(r.Context(), a.Store, c.Company, c.ID, r.PathValue("id"), in, a.addr(r), a.Auth.Now())
 	switch {
 	case errors.Is(err, work.ErrNotGiven):
 		fail(w, http.StatusNotFound, "no such work handed to this computer")

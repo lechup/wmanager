@@ -80,7 +80,9 @@ type Network struct {
 	// WatchedAll are its watched devices, by their addresses, with their last checks (All only; v1.4, part 38a-2: their
 	// checks a page at a time, ExportChecks)
 	WatchedAll []Watched
-	computers  []string
+	// AddressesAll are the addresses it was seen from, oldest first (All only; v1.4, part 38c-2)
+	AddressesAll []SeenFrom
+	computers    []string
 }
 
 // Seen is a computer seen in a network.
@@ -497,6 +499,9 @@ func All(ctx context.Context, s *store.Store, accountID, companyID string) ([]Ne
 		for i := range out {
 			out[i].Devices, out[i].Random = devices[out[i].ID], random[out[i].ID]
 			if out[i].WatchedAll, err = watchedRows(ctx, tx, companyID, out[i].ID, "", func(string) bool { return false }); err != nil {
+				return err
+			}
+			if out[i].AddressesAll, err = AddressesOf(ctx, tx, companyID, out[i].ID); err != nil {
 				return err
 			}
 		}
