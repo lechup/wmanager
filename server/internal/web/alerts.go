@@ -11,6 +11,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth"
+	nets "github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/statements"
 )
 
@@ -74,8 +75,34 @@ func AlertText(lang string, a alerts.Alert) string {
 	case a.Kind == alerts.LogCleared || a.Kind == alerts.Service || a.Kind == alerts.USB: // two fields, tab-separated
 		one, two, _ := strings.Cut(a.Detail, "\t")
 		return translate(lang, "alerts."+a.Kind, one, two)
+	case a.Kind == alerts.Device:
+		return translate(lang, "alerts.device", a.DeviceName)
+	case a.Kind == alerts.Supply: // its detail the supply and its %, tab-separated
+		supply, pct, _ := strings.Cut(a.Detail, "\t")
+		return translate(lang, "alerts.supply", a.DeviceName, supply, pct)
 	}
 	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
+}
+
+// noNetwork chooses none of the networks' alerts (a computer's page).
+func noNetwork(string) bool { return false }
+
+// seesNetwork chooses the networks a member sees, by id, as the networks' page lists them (v1.4, part 38d: their
+// alerts).
+func (s *Server) seesNetwork(r *http.Request, ses auth.Session, c accounts.Company) (func(string) bool, error) {
+	may, err := s.recordsMay(r, ses, c) // nil for an administrator, who sees them all
+	if err != nil || may == nil {
+		return func(string) bool { return true }, err
+	}
+	list, err := nets.List(r.Context(), s.Store, ses.AccountID, c.ID, may)
+	if err != nil {
+		return nil, err
+	}
+	sees := map[string]bool{}
+	for _, n := range list {
+		sees[n.ID] = true
+	}
+	return func(id string) bool { return sees[id] }, nil
 }
 
 // keptMessage is a message kept as its key and what it names (alerts.ErrorKey), in a language.
@@ -120,7 +147,13 @@ func (s *Server) showAlerts(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.internal(w, r, err)
 		return
 	}
-	if p.Open, p.Ended, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, may, s.Auth.Now().Add(-AlertsShown), AlertsShownMax); err != nil {
+	sees, err := s.seesNetwork(r, ses, c)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.Open, p.Ended, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, may, sees, s.Auth.Now().Add(-AlertsShown),
+		AlertsShownMax); err != nil {
 		s.internal(w, r, err)
 		return
 	}

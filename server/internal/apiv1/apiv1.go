@@ -624,6 +624,9 @@ type alertOut struct {
 	ID           int64      `json:"id"`
 	Computer     string     `json:"computer"`
 	ComputerName string     `json:"computer_name"`
+	Network      string     `json:"network,omitzero"` // a network's alert (v1.4): a token of all the units' only
+	NetworkName  string     `json:"network_name,omitzero"`
+	DeviceName   string     `json:"device_name,omitzero"`
 	Kind         string     `json:"kind"`
 	Subject      string     `json:"subject"`
 	Detail       string     `json:"detail"`
@@ -632,11 +635,13 @@ type alertOut struct {
 }
 
 func (a *API) alerts(w http.ResponseWriter, r *http.Request, q request) {
-	numbered(a, w, r, q, `SELECT id, coalesce(computer_id, ''), computer_name, kind, subject, detail, started_at, ended_at FROM alerts`+
+	numbered(a, w, r, q, `SELECT id, coalesce(computer_id, ''), computer_name, coalesce(network_id::text, ''), network_name, device_name,
+	                             kind, subject, detail, started_at, ended_at FROM alerts`+
 		unitsWhere("id", "started_at"),
 		func(rows pgx.Rows) (alertOut, int64, error) {
 			var v alertOut
-			err := rows.Scan(&v.ID, &v.Computer, &v.ComputerName, &v.Kind, &v.Subject, &v.Detail, &v.StartedAt, &v.EndedAt)
+			err := rows.Scan(&v.ID, &v.Computer, &v.ComputerName, &v.Network, &v.NetworkName, &v.DeviceName, &v.Kind, &v.Subject, &v.Detail,
+				&v.StartedAt, &v.EndedAt)
 			return v, v.ID, err
 		})
 }

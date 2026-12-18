@@ -75,7 +75,7 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
 | `GET /api/v1/computers/{id}/changes` | `data` | a page of its inventory's changes: `id`, `at`, `path`, `kind` (`added`, `changed`, `removed`, `many`), `old`, `new` |
 | `GET /api/v1/job-runs` | `data` | a page of single jobs' runs: `seq`, `job`, `computer`, `status`, `expires`, `started_at`, `ended_at`, `exit_code`, `took_ms`, `reason`, `output`, `output_cut` |
 | `GET /api/v1/action-runs` | `data` | a page of actions' runs: as the jobs', with `id`, `action`, `params`, `requested_at` |
-| `GET /api/v1/alerts` | `data` | a page of alerts: `id`, `computer`, `computer_name`, `kind`, `subject`, `detail`, `started_at`, `ended_at` (none while open) |
+| `GET /api/v1/alerts` | `data` | a page of alerts: `id`, `computer`, `computer_name`, `kind`, `subject`, `detail`, `started_at`, `ended_at` (none while open); a network's (v1.4, with all units only, as a removed computer's) has `network`, `network_name`, `device_name` and its computer's fields empty |
 | `GET /api/v1/events` | `data` | a page of security events: `seq`, `computer`, `computer_name`, `kind`, `at`, `log`, `event_id`, `record`, `fields`, `received_at` |
 | `GET /api/v1/audit` | `data`, all units | a page of the company's audit log: each `entry` exactly as hashed, with its `hash`; the `head` the server keeps, and the `anchor` of a log cut at its start |
 | `GET /api/v1/billing/{YYYY-MM}` | `data`, all units | a month's counts by kind, and the computers seen |

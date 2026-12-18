@@ -28,7 +28,8 @@ import (
 // sign-ins over SignInsOver within SignInsWithin on one computer, a log cleared, a new service, a USB drive plugged
 // in, a new program (the inventory's programs added); and the hardware's warranty ending within WarrantyDays (v1.3,
 // requirement 35: the computer's record's); an employee's account without a password of their own PasswordAfter after
-// the inventory first told it (v1.3, requirement 31).
+// the inventory first told it (v1.3, requirement 31); and of a site's networks (v1.4, part 38d), about a network or a
+// device of it, not a computer: a watched device not answering for DeviceDown, a printer's supply below SupplyBelow %.
 const (
 	Off        = "off"
 	Disk       = "disk"
@@ -47,15 +48,32 @@ const (
 	Program    = "program"
 	Warranty   = "warranty"
 	Password   = "password" // an employee's account still without a password of their own (v1.3, requirement 31)
+	Device     = "device"   // a watched device not answering (v1.4, part 38d)
+	Supply     = "supply"   // a printer's supply running out (v1.4, part 38d)
 )
 
 // Kinds are the kinds of alerts in their order.
 var Kinds = []string{Off, Disk, Restart, Defender, Health, Warranty, Password, Job, Action, Admins, SignIns, LogCleared, Threat, Refused,
-	Service, USB, Program}
+	Service, USB, Program, Device, Supply}
+
+// NetworkKinds are the kinds about a network or a device of it, not a computer (v1.4, part 38d).
+var NetworkKinds = []string{Device, Supply}
 
 // OffByDefault are the kinds a company's alerts don't have until it turns them on (docs/v1.2.md "29 Security
-// events": frequent, and often no one's concern; the warranty's, decided 2026-12-09, docs/v1.3.md).
-var OffByDefault = []string{Service, USB, Program, Warranty}
+// events": frequent, and often no one's concern; the warranty's, decided 2026-12-09, docs/v1.3.md; the networks', decided
+// 2026-12-17, docs/v1.4.md).
+var OffByDefault = []string{Service, USB, Program, Warranty, Device, Supply}
+
+// A network's alerts' thresholds (docs/v1.4.md "38 Network devices and the internet link"): a watched device whose
+// checks found it down for DeviceDown (from the first after it was last up to the newest), a printer's supply whose
+// level is below SupplyBelow % of its most.
+// A supply's alert opens only from a read at most SupplyFresh old (a device is read every 15 minutes: an SNMP read
+// failing keeps its newest, maybe weeks old, which keeps one open but opens none).
+const (
+	DeviceDown  = 15 * time.Minute
+	SupplyBelow = 10
+	SupplyFresh = 30 * time.Minute
+)
 
 // WarrantyDays is how long before the warranty's end its alert starts; it ends the day after.
 const WarrantyDays = 30
@@ -224,16 +242,28 @@ func SetSettings(ctx context.Context, s *store.Store, accountID, companyID strin
 
 // Alert is one alert: of which computer ("" once it was removed) and its name, its kind, what of the computer it is about (a drive, a health issue's kind
 // and what of, a job, an action's run; "" for the computer), its value when it started, and when it started and
-// ended (nil while open).
+// ended (nil while open). One of a network (NetworkKinds) has its network instead ("" once it was removed), its name
+// and its device's name when it started, its subject the device's (a watched device's id, and a supply's place).
 type Alert struct {
 	ID           int64
 	Computer     string
 	ComputerName string
+	Network      string
+	NetworkName  string
+	DeviceName   string
 	Kind         string
 	Subject      string
 	Detail       string
 	StartedAt    time.Time
 	EndedAt      *time.Time
+}
+
+// Of is what the alert is of, by name: its computer, or its network.
+func (a Alert) Of() string {
+	if a.Network != "" || a.NetworkName != "" {
+		return a.NetworkName
+	}
+	return a.ComputerName
 }
 
 // HealthKind and HealthOf are a health alert's issue (inventory.Issue's Kind and Of), from its subject.
@@ -243,10 +273,11 @@ func (a Alert) HealthKind() string { k, _, _ := strings.Cut(a.Subject, ":"); ret
 func (a Alert) HealthOf() string { _, of, _ := strings.Cut(a.Subject, ":"); return of }
 
 // List is the company's open alerts, and those that ended since the time (at most max of them, the newest), of the
-// computers may chooses (those a person may see the data of; "" a computer removed since), for one of its members;
-// by computer and kind, the ended ones newest first.
-func List(ctx context.Context, s *store.Store, accountID, companyID string, may func(computer string) bool, endedSince time.Time,
-	max int) (open, ended []Alert, err error) {
+// computers may chooses (those a person may see the data of; "" a computer removed since) and the networks network
+// chooses (those a person sees; a removed one's as a removed computer's), for one of its members; by computer or
+// network and kind, the ended ones newest first.
+func List(ctx context.Context, s *store.Store, accountID, companyID string, may func(computer string) bool, network func(string) bool,
+	endedSince time.Time, max int) (open, ended []Alert, err error) {
 	err = s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
 		if err := role(ctx, tx, accountID, companyID, false); err != nil {
 			return err
@@ -260,22 +291,24 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, may 
 			var out []Alert
 			for rows.Next() {
 				var a Alert
-				if err := rows.Scan(&a.ID, &a.Computer, &a.ComputerName, &a.Kind, &a.Subject, &a.Detail, &a.StartedAt, &a.EndedAt); err != nil {
+				if err := rows.Scan(&a.ID, &a.Computer, &a.ComputerName, &a.Network, &a.NetworkName, &a.DeviceName, &a.Kind, &a.Subject,
+					&a.Detail, &a.StartedAt, &a.EndedAt); err != nil {
 					return nil, err
 				}
-				if may(a.Computer) {
+				if a.Network != "" && network(a.Network) || a.Network == "" && may(a.Computer) {
 					out = append(out, a)
 				}
 			}
 			return out, rows.Err()
 		}
-		const cols = `a.id, coalesce(a.computer_id, ''), a.computer_name, a.kind, a.subject, a.detail, a.started_at, a.ended_at
+		const cols = `a.id, coalesce(a.computer_id, ''), a.computer_name, coalesce(a.network_id::text, ''), a.network_name, a.device_name,
+		              a.kind, a.subject, a.detail, a.started_at, a.ended_at
 		              FROM alerts a`
 		if open, err = scan(`SELECT `+cols+` WHERE a.company_id = $1 AND a.ended_at IS NULL`, companyID); err != nil {
 			return err
 		}
 		slices.SortStableFunc(open, func(x, y Alert) int {
-			if c := strings.Compare(strings.ToLower(x.ComputerName), strings.ToLower(y.ComputerName)); c != 0 {
+			if c := strings.Compare(strings.ToLower(x.Of()), strings.ToLower(y.Of())); c != 0 {
 				return c
 			}
 			if c := slices.Index(Kinds, x.Kind) - slices.Index(Kinds, y.Kind); c != 0 {

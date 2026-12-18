@@ -85,7 +85,7 @@ has 1023 characters at most.
 
 | Type | Keys (the label of a `cs`/`cn` key in brackets) |
 | --- | --- |
-| `alert` | `dhost` the computer's name; `cs3` (computerId); `cs4` (alertKind); `msg` the subject and detail; `start`, `end` (milliseconds) |
+| `alert` | `dhost` the computer's name; `cs3` (computerId); `cs4` (alertKind); `msg` the subject and detail; `start`, `end` (milliseconds). A network's (v1.4): `dhost` its device's name (or the network's), `cs5` (networkId), `msg` the network's name, a colon, the subject and detail |
 | `audit` | `suser` the actor (`account:...`, `token:...`); `cn1` (auditSeq); `cs5` (entryHash); `msg` the entry's details (JSON) |
 | `security` | `dhost`; `cs3` (computerId); `cs4` (log); `cn1` (eventId); `cn2` (record); `msg` the event's fields (JSON) |
 | `computer` | `dhost`; `cs3` (computerId); a lost computer's `cs4` (step), `cs5` (mark), `msg` its detail |

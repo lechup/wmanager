@@ -175,7 +175,7 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 	}
 	p := ComputerPage{Company: c, Computer: list[i], IsAdmin: c.Role == "admin"}
 	if p.Alerts, _, err = alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return pc == p.Computer.ID },
-		s.Auth.Now(), 0); err != nil {
+		noNetwork, s.Auth.Now(), 0); err != nil {
 		s.internal(w, r, err)
 		return
 	}

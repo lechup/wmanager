@@ -215,7 +215,7 @@ func TestEvaluate(t *testing.T) {
 	all := func(string) bool { return true }
 	open := func() []string {
 		t.Helper()
-		o, _, err := alerts.List(ctx, s, admin, acme, all, now.Add(-time.Hour), 100)
+		o, _, err := alerts.List(ctx, s, admin, acme, all, all, now.Add(-time.Hour), 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -293,7 +293,7 @@ func TestEvaluate(t *testing.T) {
 	if got := open(); !slices.Equal(got, []string{"OFFICE-02 off  2026-11-27"}) {
 		t.Fatalf("open after: %q", got)
 	}
-	_, ended, err := alerts.List(ctx, s, admin, acme, all, now, 100)
+	_, ended, err := alerts.List(ctx, s, admin, acme, all, all, now, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestEvaluate(t *testing.T) {
 	}
 
 	// A member sees the alerts of the computers chosen; another account none
-	if _, ended, err := alerts.List(ctx, s, person, acme, func(c string) bool { return c == pcB }, now, 100); err != nil || len(ended) != 3 {
+	if _, ended, err := alerts.List(ctx, s, person, acme, func(c string) bool { return c == pcB }, all, now, 100); err != nil || len(ended) != 3 {
 		t.Fatalf("OFFICE-02's: %d %v", len(ended), err)
 	}
 	var stranger string
@@ -363,12 +363,12 @@ func TestEvaluate(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := alerts.List(ctx, s, stranger, acme, all, now, 100); !errors.Is(err, alerts.ErrNotMember) {
+	if _, _, err := alerts.List(ctx, s, stranger, acme, all, all, now, 100); !errors.Is(err, alerts.ErrNotMember) {
 		t.Fatalf("a stranger: %v", err)
 	}
-	if _, _, err := alerts.List(ctx, s, admin, acme, all, now, 2); err != nil {
+	if _, _, err := alerts.List(ctx, s, admin, acme, all, all, now, 2); err != nil {
 		t.Fatal(err)
-	} else if _, e, _ := alerts.List(ctx, s, admin, acme, all, now, 2); len(e) != 2 {
+	} else if _, e, _ := alerts.List(ctx, s, admin, acme, all, all, now, 2); len(e) != 2 {
 		t.Fatalf("at most 2: %d", len(e))
 	}
 
@@ -376,7 +376,7 @@ func TestEvaluate(t *testing.T) {
 	if err := (&retention.Keeper{Store: s}).Run(ctx, later.Add(90*retention.Day+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, e, err := alerts.List(ctx, s, admin, acme, all, time.Time{}, 100); err != nil || len(e) != 0 {
+	if _, e, err := alerts.List(ctx, s, admin, acme, all, all, time.Time{}, 100); err != nil || len(e) != 0 {
 		t.Fatalf("kept %d: %v", len(e), err)
 	}
 	// A closed company's computers: no alert starts or ends, though none is seen (v1.3, requirement 26c); opened
@@ -434,7 +434,7 @@ func TestCertificateAndRemoved(t *testing.T) {
 		if err := alerts.Evaluate(ctx, s, at); err != nil {
 			t.Fatal(err)
 		}
-		open, ended, err := alerts.List(ctx, s, admin, acme, all, now.Add(-time.Hour), 100)
+		open, ended, err := alerts.List(ctx, s, admin, acme, all, all, now.Add(-time.Hour), 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -490,7 +490,7 @@ func TestCertificateAndRemoved(t *testing.T) {
 	}); err != nil || n != 2 {
 		t.Fatalf("its end: %d %v", n, err)
 	}
-	if _, ended, err := alerts.List(ctx, s, admin, acme, func(c string) bool { return c != "" }, now.Add(-time.Hour), 100); err != nil || len(ended) != 0 {
+	if _, ended, err := alerts.List(ctx, s, admin, acme, func(c string) bool { return c != "" }, all, now.Add(-time.Hour), 100); err != nil || len(ended) != 0 {
 		t.Fatalf("a person's: %d %v", len(ended), err)
 	}
 }
@@ -553,7 +553,7 @@ func TestEvaluateReportsBounded(t *testing.T) {
 	all := func(string) bool { return true }
 	open := func() map[string][]alerts.Alert {
 		t.Helper()
-		o, _, err := alerts.List(ctx, s, admin, acme, all, now.Add(-time.Hour), 100)
+		o, _, err := alerts.List(ctx, s, admin, acme, all, all, now.Add(-time.Hour), 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -653,7 +653,7 @@ func TestEventAlerts(t *testing.T) {
 	}
 	list := func() []string {
 		t.Helper()
-		_, ended, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, now.Add(-30*24*time.Hour), 100)
+		_, ended, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, func(string) bool { return true }, now.Add(-30*24*time.Hour), 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -835,7 +835,7 @@ func TestEvaluateWarranty(t *testing.T) {
 	}
 	kinds := func() []string {
 		t.Helper()
-		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, now, 0)
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, func(string) bool { return true }, now, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -896,7 +896,7 @@ func TestWarrantyEndsWithoutInventory(t *testing.T) {
 	}
 	open := func() int {
 		t.Helper()
-		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, now, 0)
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, func(string) bool { return true }, now, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -991,7 +991,7 @@ func TestEvaluatePassword(t *testing.T) {
 		if err := alerts.EvaluateCompany(ctx, s, acme, at); err != nil {
 			t.Fatal(err)
 		}
-		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, at, 0)
+		list, _, err := alerts.List(ctx, s, admin, acme, func(string) bool { return true }, func(string) bool { return true }, at, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

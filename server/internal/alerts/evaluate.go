@@ -272,7 +272,7 @@ type key struct{ computer, kind, subject string }
 // EvaluateCompany evaluates the company's alerts now, by its settings: an alert opens for each condition without one
 // open, an open alert ends when its condition is gone (not when the newest report doesn't tell, Known), its kind is
 // turned off or its computer removed, and each run that failed since the company's alerts are evaluated gets its
-// alert, ended at once; each start and end an event. Ended alerts older than the company's period go
+// alert, ended at once; each start and end an event; the networks' alike (networkAlerts). Ended alerts older than the company's period go
 // (retention.Keeper). One server evaluates a company at a time. A computer whose alerts the database refuses (its
 // report's doing) is left out, the others' kept: its error is returned, naming it.
 func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now time.Time) error {
@@ -372,7 +372,8 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 		open := map[key]bool{}
 		gone := map[string][]int64{} // by computer ("" those of computers removed)
 		rows, err = tx.Query(ctx, `SELECT id, coalesce(computer_id, ''), kind, subject FROM alerts
-		                           WHERE company_id = $1 AND ended_at IS NULL AND kind <> ALL($2)`, companyID, pointKinds)
+		                           WHERE company_id = $1 AND ended_at IS NULL AND kind <> ALL($2) AND kind <> ALL($3)`,
+			companyID, pointKinds, NetworkKinds)
 		if err != nil {
 			return err
 		}
@@ -463,6 +464,14 @@ func EvaluateCompany(ctx context.Context, s *store.Store, companyID string, now 
 					failed = append(failed, fmt.Errorf("the computer %s left out: %w", cmp.Or(computer, "(removed)"), err))
 				}
 			}
+		}
+
+		// The networks' (v1.4, part 38d), in a savepoint of their own: refused, the computers' are kept
+		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return networkAlerts(ctx, tx, set, companyID, now) }); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			failed = append(failed, fmt.Errorf("the networks' alerts left out: %w", err))
 		}
 
 		// The runs that failed or were refused since the alerts are evaluated, within RunsWithin, each once

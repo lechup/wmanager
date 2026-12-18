@@ -706,7 +706,12 @@ company's, and only one the signed state lists has work done in it.
   or more 15 minutes after its end: the network's link down when none of its computers reached the server, the
   server had internet, and other networks' computers reached it over the internet or none tried (a site's networks
   share one link) (`server/internal/reach`).
-- **To come in v1.4:** the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
+- **Its alerts** (part 38d-1): about a network or a device of it, not a computer: a watched device not answering
+  for 15 minutes, a printer's supply below 10 %; evaluated with the computers' (`server/internal/alerts`), off until
+  turned on, seen by those who see the network, sent as the others with the network and device
+  ([Alerts](server.md#alerts)).
+- **To come in v1.4:** the link's and a new device's alerts (part 38d-2), Wake-on-LAN, and firmware from the makers'
+  catalogs.
 
 ```mermaid
 sequenceDiagram

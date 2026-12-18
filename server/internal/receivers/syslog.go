@@ -1,6 +1,7 @@
 package receivers
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -175,9 +176,18 @@ func cef(e Event, c Company, host string, data map[string]any, sev int) string {
 	}
 	switch e.Type {
 	case "alert":
-		computer()
+		msg := strings.TrimSpace(str("subject") + " " + str("detail"))
+		if str("network") != "" || str("network_name") != "" {
+			// A network's (v1.4): its device (or the network) the host, the network's id its own key (cs3 is a
+			// computer's id to a receiver), its name before the message
+			add("dhost", cmp.Or(str("device_name"), str("network_name")))
+			addLabeled("cs5", "networkId", str("network"))
+			msg = str("network_name") + ": " + msg
+		} else {
+			computer()
+		}
 		addLabeled("cs4", "alertKind", str("kind"))
-		add("msg", strings.TrimSpace(str("subject")+" "+str("detail")))
+		add("msg", msg)
 		add("start", ms("started_at"))
 		add("end", ms("ended_at"))
 	case "audit":

@@ -42,6 +42,17 @@
     <field name="kind">^ended$</field>
     <description>wmanager: alert $(data.kind) ended on $(data.computer_name) ($(company.name))</description>
   </rule>
+  <!-- A network's alert (v1.4): its device, or the network, not a computer -->
+  <rule id="100911" level="8">
+    <if_sid>100905</if_sid>
+    <field name="data.network_name">\.</field>
+    <description>wmanager: alert $(data.kind) on $(data.device_name) of the network $(data.network_name) ($(company.name))</description>
+  </rule>
+  <rule id="100912" level="3">
+    <if_sid>100906</if_sid>
+    <field name="data.network_name">\.</field>
+    <description>wmanager: alert $(data.kind) ended on $(data.device_name) of the network $(data.network_name) ($(company.name))</description>
+  </rule>
   <rule id="100907" level="8">
     <if_sid>100900</if_sid>
     <field name="type">^security$</field>

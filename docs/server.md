@@ -465,8 +465,8 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   site's networks one link, only a public address's polls showing the server reached over the internet, its own
   internet needed. With one network trying, a server unreached only on its way in (its proxy stopped, its name lapsed,
   an inbound firewall) while it has internet looks the same, and is judged `down`. The network's page lists the last
-  20 with their verdicts, to all who see the network (the computer only to those whose rights reach it); the alerts
-  come with part 38d.
+  20 with their verdicts, to all who see the network (the computer only to those whose rights reach it); the link's
+  alerts come with part 38d-2.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
@@ -815,6 +815,8 @@ settings:
 | a Defender detection | each threat Defender found (its 1116 and 1117 of one detection one alert, by their detection's id; an event without one an alert of its own; v1.3, decided 2026-12-09) | on |
 | a new service, a USB drive plugged in | each one the computer gave | off |
 | a new program | each program the inventory found added, the computer's or a user's (with the user's profile; a user's first sign-in since the agent came lists theirs; a report with more changes than kept each lists none) | off |
+| a watched device not answering | a [watched device](#networks) whose checks since it was last up span 15 minutes up to the newest (itself at most 15 minutes old), each within 15 minutes of the one before: an office's computers off for the night don't make the night a time down (v1.4, part 38d; decided 2026-12-17: the networks' alerts off unless turned on) | off |
+| a printer's supply | a supply of a watched device's newest SNMP read below 10 % of its most (one whose level or most the printer doesn't tell: not known; opened only from a read at most 30 minutes old: an SNMP read failing keeps the newest); ended when 10 % or more, gone from a read, or the device's SNMP secret taken away (v1.4) | off |
 
 An alert opens once, with its value then (the free space, the date, the days, the exit code or the reason), and ends
 when what it is about is right again, its kind is turned off, or its computer is removed (kept under its name) or
@@ -822,6 +824,14 @@ marked as being reset (none while the mark stands: reset, it comes back as a new
 that failed is an alert that starts and ends at once. A report that doesn't tell (a part the computer couldn't read)
 leaves an alert open, and a certificate's alert stays the one alert past the certificate's expiry (it ends when the
 certificate is renewed or removed, or 30 days after its expiry, as a leftover). Each start and end is an event, for the sending.
+
+The networks' alerts (v1.4, part 38d) are about a network or a device of it, not a computer: kept with the
+network (and its name and the device's then), seen in the panel by those who see the network ([Networks](#networks)),
+ended when the device is no longer watched or the network removed (kept under its name, as a removed computer's);
+not known (no new check, no read) leaves one open: a network whose monitoring is turned off in the signed state, or
+whose site is taken away, keeps its devices' open until they are unwatched. They go wherever the others go, with the
+network and device added and the computer's fields empty, so a receiver of before reads them; an API token sees them
+with all the units only. With both kinds off (the default) the server reads none of the checks.
 
 The security events' alerts (v1.2) start and end at once, as a run's: each when its event was (at most when the
 server took it), ended when the server took it, each event once, of the computers still there; those of the last 24
@@ -858,7 +868,8 @@ the server sends each company's new events, together, to:
 - **its webhooks** (at most 5, `https://` addresses): a POST of JSON, `{"type":"wmanager.alerts","company":{"id",
   "name"},"panel":...,"events":[{"seq","event":"started"|"ended","at","alert":{"id","computer":{"id","name"},"kind",
   "subject","detail","text","started_at","ended_at"}}]}` (a run that failed starts with its `ended_at` set; `seq`
-  grows: a receiver may drop one it had). It is signed: `X-Wmanager-Timestamp` is the time in seconds,
+  grows: a receiver may drop one it had). A network's alert (v1.4) has `"network":{"id","name","device"}` too, its
+  computer's `id` and `name` empty. It is signed: `X-Wmanager-Timestamp` is the time in seconds,
   `X-Wmanager-Signature` is `sha256=` and the hex HMAC-SHA256, with the webhook's secret, of the timestamp, a dot and
   the body. A receiver computes the same and compares (in constant time), and refuses a timestamp more than a few
   minutes old. The secret is the server's (`whsec_` and 64 hex digits), shown once when the webhook is added.
@@ -884,7 +895,7 @@ v1.3, requirement 21a ([its design](v1.3.md#21-export-to-a-siem-the-event-receiv
 
 | Type | Kinds | Data |
 | --- | --- | --- |
-| `alert` | `started`, `ended` | the alert: `alert`, `computer`, `computer_name`, `kind`, `subject`, `detail`, `started_at`, `ended_at` |
+| `alert` | `started`, `ended` | the alert: `alert`, `computer`, `computer_name`, `network`, `network_name`, `device_name` (a network's, v1.4: its computer's fields empty), `kind`, `subject`, `detail`, `started_at`, `ended_at` |
 | `audit` | the entry's action (e.g. `token.make`) | `seq`, `entry` (exactly as hashed), `hash`: a receiver off the server's host holds the chain's heads, and the entries |
 | `security` | the event's kind (e.g. `usb`) | `computer`, `computer_name`, `at`, `log`, `event_id`, `record`, `fields`, `received_at` |
 | `computer` | `enrolled`, `removed`, `lost_step` | `computer`, `name`; `enrolled_at`; a lost computer's `mark`, `step`, `detail`, `at` (as the audit log has its steps: not each report of the same step within an hour) |

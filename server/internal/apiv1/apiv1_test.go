@@ -86,6 +86,11 @@ func setup(t *testing.T) *env {
 	// An alert of a computer removed since (none), and one too new to list yet
 	e.exec(`INSERT INTO alerts (company_id, computer_id, computer_name, kind, started_at, ended_at) VALUES ($1, NULL, 'GONE-01', 'offline', $2, $2),
 	        ($1, $3, 'OFFICE-01', 'disk', now(), NULL)`, e.acme, now, e.pc1)
+	// A network's (v1.4): a token of all the units' only
+	e.exec(`WITH n AS (INSERT INTO networks (company_id, subnet, gateway_mac, name, first_seen, last_seen)
+	                   VALUES ($1, '192.168.10.0/24', '00:16:3e:77:00:01', 'Office', $2, $2) RETURNING id)
+	        INSERT INTO alerts (company_id, computer_name, network_id, network_name, device_name, kind, subject, started_at)
+	        SELECT $1, '', id, 'Office', 'Printer', 'device', 'x', $2 FROM n`, e.acme, now)
 	e.exec(`INSERT INTO sites (company_id, name) VALUES ($1, 'HQ'), ($2, 'Elsewhere')`, e.acme, e.other)
 	e.exec(`INSERT INTO employees (company_id, name, email, created_at) VALUES ($1, 'Ewa', 'ewa@example.com', now()), ($2, 'Jan', '', now())`, e.acme, e.other)
 	e.exec(`INSERT INTO billing_counts (company_id, company_name, month, kind, n) VALUES ($1, 'Acme', '2026-12-01', 'computers', 2)`, e.acme)
@@ -229,10 +234,14 @@ func TestReads(t *testing.T) {
 		}
 		want := 2
 		if path == "alerts" {
-			want = 3 // the removed computer's too, with none
+			want = 4 // the removed computer's too, with none, and the network's
 		}
 		if code := e.get(all, path, &l); code != http.StatusOK || len(l.Items) != want {
 			t.Errorf("all %s: %d %+v", path, code, l)
+		}
+		if path == "alerts" && (l.Items[3]["network_name"] != "Office" || l.Items[3]["device_name"] != "Printer" || l.Items[3]["computer"] != "" ||
+			l.Items[0]["network"] != nil) {
+			t.Errorf("a network's alert: %+v", l.Items)
 		}
 	}
 	var runs items[runOut]

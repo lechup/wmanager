@@ -7,15 +7,15 @@
 <h2>{{t "alerts.open"}}</h2>
 {{if .Open}}
 <table>
-  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th></tr></thead>
-  <tbody>{{range .Open}}<tr><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a>{{else}}{{.ComputerName}}{{end}}</td><td class="error">{{template "alert" .}}</td><td>{{time .StartedAt}}</td></tr>{{end}}</tbody>
+  <thead><tr><th>{{t "alerts.of"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th></tr></thead>
+  <tbody>{{range .Open}}<tr><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a>{{else if .Network}}<a href="/c/{{$id}}/network/{{.Network}}">{{.NetworkName}}</a>{{else}}{{.Of}}{{end}}</td><td class="error">{{template "alert" .}}</td><td>{{time .StartedAt}}</td></tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "alerts.noopen"}}</p>{{end}}
 <h2>{{t "alerts.ended"}}</h2>
 {{if .Ended}}
 <table>
-  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th><th>{{t "alerts.until"}}</th></tr></thead>
-  <tbody>{{range .Ended}}<tr><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a>{{else}}{{.ComputerName}} <span class="muted">({{t "alerts.removed"}})</span>{{end}}</td><td>{{template "alert" .}}{{if eq .Kind "job"}} <a href="/c/{{$id}}/jobs/{{.Subject}}">›</a>{{end}}</td><td>{{time .StartedAt}}</td><td>{{if .EndedAt}}{{time .EndedAt}}{{end}}</td></tr>{{end}}</tbody>
+  <thead><tr><th>{{t "alerts.of"}}</th><th>{{t "alerts.what"}}</th><th>{{t "alerts.since"}}</th><th>{{t "alerts.until"}}</th></tr></thead>
+  <tbody>{{range .Ended}}<tr><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{.ComputerName}}</a>{{else if .Network}}<a href="/c/{{$id}}/network/{{.Network}}">{{.NetworkName}}</a>{{else}}{{.Of}} <span class="muted">({{t "alerts.removed"}})</span>{{end}}</td><td>{{template "alert" .}}{{if eq .Kind "job"}} <a href="/c/{{$id}}/jobs/{{.Subject}}">›</a>{{end}}</td><td>{{time .StartedAt}}</td><td>{{if .EndedAt}}{{time .EndedAt}}{{end}}</td></tr>{{end}}</tbody>
 </table>
 {{else}}<p class="muted">{{t "alerts.noended"}}</p>{{end}}
 {{if .IsAdmin}}
@@ -44,6 +44,9 @@
   <p><label><input type="checkbox" name="kinds" value="action"{{if has .Kinds "action"}} checked{{end}}> {{t "alerts.k.action"}}</label></p>
   <h3>{{t "alerts.k.events"}}</h3>
   {{range list "admins" "signins" "log_cleared" "threat" "refused" "service" "usb" "program"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
+  {{end}}  <h3>{{t "alerts.k.networks"}}</h3>
+  <p class="muted">{{t "alerts.k.networkshelp"}}</p>
+  {{range list "device" "supply"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
   {{end}}  <h3>{{t "alerts.email"}}</h3>
   {{if not $.Data.HasMail}}<p class="muted">{{t "alerts.nomail"}}</p>{{end}}
   <p><label>{{t "alerts.emails"}}<br><textarea name="emails" rows="3" cols="50">{{range .Emails}}{{.}}
