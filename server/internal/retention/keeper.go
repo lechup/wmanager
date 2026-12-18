@@ -134,7 +134,7 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		} else if n > 0 {
 			deleted["company_events"] = n
 		}
-		var devicesCut time.Time // (none deleted without the kind)
+		var devicesCut, checksCut time.Time // (none deleted without the kind)
 		for _, p := range ps {
 			cut := Cut(now, p.Days)
 			var err error
@@ -183,6 +183,8 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 					time.Date(cut.UTC().Year(), cut.UTC().Month(), cut.UTC().Day(), 0, 0, 0, 0, time.UTC))
 			case Devices:
 				devicesCut = cut // after the networks' work, below
+			case Checks:
+				checksCut = cut // after the networks' work, below
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.Kind, err)
@@ -205,8 +207,13 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		if err != nil {
 			return fmt.Errorf("%s: %w", Devices, err)
 		}
+		// The watched devices' checks before the cut (v1.4, part 38a-2)
+		checks, err := networks.PruneChecks(ctx, tx, companyID, checksCut)
+		if err != nil {
+			return fmt.Errorf("%s: %w", Checks, err)
+		}
 		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "computer_macs": macs, "network_work": work,
-			"network_devices": devices, "network_random": days} {
+			"network_devices": devices, "network_random": days, "device_checks": checks} {
 			if n > 0 {
 				deleted[what] = n
 			}

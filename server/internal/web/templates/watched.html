@@ -1,0 +1,33 @@
+{{define "title"}}{{.Data.Device.Name}} · {{t "networks.title"}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "content"}}
+{{with .Data}}{{$id := .Company.ID}}{{$nid := .Network.ID}}{{with .Device}}
+<p><a href="/c/{{$id}}">{{$.Data.Company.Name}}</a> · <a href="/c/{{$id}}/networks">{{t "networks.title"}}</a> · <a href="/c/{{$id}}/network/{{$nid}}#watched">{{with $.Data.Network}}{{if .Name}}{{.Name}}{{else}}{{.Subnet}}{{end}}{{end}}</a></p>
+<h1>{{.Name}}</h1>
+<table>
+<tr><th>{{t "networks.daddr"}}</th><td><code>{{.Address}}</code></td></tr>
+<tr><th>{{t "networks.dmac"}}</th><td>{{if .MAC}}<code>{{.MAC}}</code>{{with .Maker}} · {{.}}{{end}}{{else}}<span class="muted">{{t "networks.wnomac"}}</span>{{end}}</td></tr>
+<tr><th>{{t "networks.wlast"}}</th><td>{{template "watchedlast" .Watched}}</td></tr>
+<tr><th>{{t "watched.since"}}</th><td>{{time .AddedAt}} · {{or .AddedBy "—"}}</td></tr>
+<tr><th>{{t "watched.day"}}</th><td>{{template "share" .Day}}</td></tr>
+<tr><th>{{t "watched.week"}}</th><td>{{template "share" .Week}}</td></tr>
+<tr><th>{{t "watched.kept" .KeptDays}}</th><td>{{template "share" .Kept}}</td></tr>
+</table>
+<h2>{{t "watched.charth"}}</h2>
+{{$hours := len $.Data.Bars}}<figure><svg class="bars" width="{{$.Data.ChartWidth}}" height="60" viewBox="0 0 {{$.Data.ChartWidth}} 60" role="img" aria-label="{{t "watched.chartlabel" $hours}}">{{range $.Data.Bars}}{{if .UpH}}<rect x="{{.X}}" y="{{.UpY}}" width="2" height="{{.UpH}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{if .DownH}}<rect class="down" x="{{.X}}" y="0" width="2" height="{{.DownH}}"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
+<figcaption class="muted">{{t "watched.chartlabel" $hours}}</figcaption></figure>
+<h2>{{t "watched.checksh"}}</h2>
+{{with .Checks}}<table>
+<tr><th>{{t "watched.at"}}</th><th>{{t "watched.result"}}</th><th>{{t "watched.ping"}}</th><th>{{t "networks.dmac"}}</th><th>{{t "watched.by"}}</th></tr>
+{{range .}}<tr><td>{{time .At}}</td><td>{{if .Up}}{{t "networks.wup"}}{{else}}<strong>{{t "networks.wdown"}}</strong>{{end}}</td>
+<td>{{if .Answered}}{{t "networks.wrtt" .RTT}}{{else}}—{{end}}</td><td>{{if .MAC}}<code>{{.MAC}}</code>{{else if .Random}}{{t "watched.macrandom"}}{{else if .Hidden}}{{t "watched.machidden"}}{{else}}—{{end}}</td>
+<td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{or .ComputerName (slice .Computer 0 8)}}</a>{{else}}—{{end}}</td></tr>
+{{end}}</table>
+{{else}}<p class="muted">{{t "networks.wnever"}}</p>{{end}}
+{{if $.Data.IsAdmin}}<h2>{{t "watched.remove"}}</h2>
+<form method="post" action="/c/{{$id}}/network/{{$nid}}/watched/{{.ID}}/remove" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p class="muted">{{t "watched.removehelp"}}</p>
+<button>{{t "watched.remove"}}</button></form>{{end}}
+{{end}}{{end}}
+{{end}}
+{{define "watchedlast"}}{{if .LastAt.IsZero}}<span class="muted">{{t "networks.wnever"}}</span>{{else}}{{if .Up}}{{t "networks.wup"}}{{if ge .RTT 0}} · {{t "networks.wrtt" .RTT}}{{end}}{{else if .Other}}<strong>{{t "networks.wother" .Other}}</strong>{{else if .OtherRandom}}<strong>{{t "networks.wotherrandom"}}</strong>{{else if .OtherHidden}}<strong>{{t "networks.wotherany"}}</strong>{{else}}<strong>{{t "networks.wdown"}}</strong>{{end}}<br><span class="muted">{{time .LastAt}}</span>{{end}}{{end}}
+{{define "share"}}{{if ge .Percent 0}}{{t "watched.share" .Percent .Checks}}{{else}}<span class="muted">{{t "watched.noshare"}}</span>{{end}}{{end}}

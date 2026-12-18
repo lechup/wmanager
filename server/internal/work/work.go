@@ -1,6 +1,7 @@
 // Package work is a signed network's work (v1.4, docs/v1.4.md "Which computer does the work"): a discovery of its
-// devices, asked by the day or by an administrator; the server picks one computer of the state in the network now,
-// hands it the work in its poll, and takes back what it found or why it didn't (the next computer then picked).
+// devices, asked by the day or by an administrator, and a monitoring of its watched devices every few minutes (part
+// 38a-2); the server picks one computer of the state in the network now, hands it the work in its poll, and takes back
+// what it found or why it didn't (the next computer then picked).
 //
 // The picking is done at the polls of the network's computers, each in its own transaction holding the network's
 // lock: no loop of the server's own, and a computer that comes into the network finds the day's work waiting. The
@@ -45,6 +46,12 @@ const (
 	GivenEvery = 10 * time.Minute
 	// MaxHanded is how much work one poll hands a computer at most
 	MaxHanded = 10
+	// MonitorEvery is how often a network with monitoring on and watched devices has them checked; a monitoring
+	// nobody did in that time expires (the next one asked)
+	MonitorEvery = 5 * time.Minute
+	// MonitorDoWait is how long a computer that took a monitoring has to give back its checks (its own limit is 2
+	// minutes, and a few tries when the server is taking many)
+	MonitorDoWait = 3 * time.Minute
 )
 
 // NoAnswer is a computer's refusal the server notes for it: it didn't take the work, or didn't give back the result,
@@ -63,10 +70,11 @@ var (
 )
 
 // stateInfo is what the work needs of a company's newest signed state: its computers, and its networks with discovery
-// on.
+// on, and with monitoring on.
 type stateInfo struct {
-	computers []string
-	discovery map[string]bool
+	computers  []string
+	discovery  map[string]bool
+	monitoring map[string]bool
 }
 
 // The newest states' infos, by company and the state's hash: read whole and parsed only when another is the newest.
@@ -102,13 +110,16 @@ func newestInfo(ctx context.Context, tx pgx.Tx, companyID string) (*stateInfo, e
 	if err != nil || st == nil {
 		return nil, err
 	}
-	info := stateInfo{discovery: map[string]bool{}}
+	info := stateInfo{discovery: map[string]bool{}, monitoring: map[string]bool{}}
 	for _, pc := range st.Computers {
 		info.computers = append(info.computers, pc.ID)
 	}
 	for _, n := range st.Networks {
 		if n.Discovery {
 			info.discovery[n.ID] = true
+		}
+		if n.Monitoring {
+			info.monitoring[n.ID] = true
 		}
 	}
 	infos.Lock()
@@ -120,13 +131,9 @@ func newestInfo(ctx context.Context, tx pgx.Tx, companyID string) (*stateInfo, e
 	return &info, nil
 }
 
-// lockNetwork takes a network's lock for the transaction: its work is picked, handed and taken back one at a time. An
-// advisory lock, not the network's row (which an inventory taken updates, and its sightings' rows reference); a
-// transaction taking more than one takes them in the order of their ids.
-func lockNetwork(ctx context.Context, tx pgx.Tx, id string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('network_work:' || $1::text, 0))`, id)
-	return err
-}
+// lockNetwork takes a network's lock for the transaction (networks.Lock): its work is picked, handed and taken back
+// one at a time; a transaction taking more than one takes them in the order of their ids.
+func lockNetwork(ctx context.Context, tx pgx.Tx, id string) error { return networks.Lock(ctx, tx, id) }
 
 // expire marks a network's work past its expiry expired.
 func expire(ctx context.Context, tx pgx.Tx, networkID string, now time.Time) error {
@@ -204,10 +211,11 @@ func SetTakesWork(ctx context.Context, s *store.Store, computerID string, takes 
 }
 
 // Handed is the work handed to a computer at its poll, after the one it was handed last (its seq). Before it, in each
-// signed network with discovery the computer is in now (its last poll's), if the state lists it and anything is due:
-// the day's discovery asked when none was in the last DayEvery, work past its expiry expired, and work whose computer
-// didn't take it or give it back in time, or that has none, given the best computer there (picked says whether one
-// was picked: their polls are to be woken).
+// signed network with discovery or monitoring the computer is in now (its last poll's), if the state lists it and
+// anything is due: the day's discovery asked when none was in the last DayEvery, a monitoring of its watched devices
+// when none was in the last MonitorEvery, work past its expiry expired, and work whose computer didn't take it or give
+// it back in time, or that has none, given the best computer there (picked says whether one was picked: their polls
+// are to be woken).
 func Handed(ctx context.Context, s *store.Store, companyID, computerID string, after int64, now time.Time) (
 	out []agentproto.Work, picked bool, err error) {
 	out = []agentproto.Work{}
@@ -235,18 +243,23 @@ func Handed(ctx context.Context, s *store.Store, companyID, computerID string, a
 			WHERE id IN (SELECT id FROM network_work WHERE company_id = $1 AND computer_id = $2 AND status = 'waiting' AND seq > $3
 			             ORDER BY seq LIMIT $4 FOR UPDATE SKIP LOCKED)
 			  AND computer_id = $2 AND status = 'waiting'
-			RETURNING seq, id, kind, network_id`, companyID, computerID, after, MaxHanded, now)
+			RETURNING seq, id, kind, network_id, asked`, companyID, computerID, after, MaxHanded, now)
 		if err != nil {
 			return err
 		}
 		if out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (agentproto.Work, error) {
 			var w agentproto.Work
-			return w, r.Scan(&w.Seq, &w.ID, &w.Kind, &w.Network)
+			var asked []byte
+			if err := r.Scan(&w.Seq, &w.ID, &w.Kind, &w.Network, &asked); err != nil || asked == nil {
+				return w, err
+			}
+			return w, json.Unmarshal(asked, &w.Devices)
 		}); err != nil {
 			return err
 		}
 		slices.SortFunc(out, func(a, b agentproto.Work) int { return int(a.Seq - b.Seq) })
-		if len(out) > 0 {
+		// A discovery handed: no other picked for this computer within GivenEvery (a monitoring has the agent's own limit)
+		if slices.ContainsFunc(out, func(w agentproto.Work) bool { return w.Kind == agentproto.WorkDiscovery }) {
 			_, err = tx.Exec(ctx, `UPDATE computers SET work_given_at = $2 WHERE id = $1`, computerID, now)
 		}
 		return err
@@ -254,16 +267,22 @@ func Handed(ctx context.Context, s *store.Store, companyID, computerID string, a
 	return out, picked, err
 }
 
-// pickIn does the picking in the signed networks with discovery a computer of the state is in now, where anything is
-// due.
+// pickIn does the picking in the signed networks with discovery or monitoring a computer of the state is in now,
+// where anything is due.
 func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []agentproto.InNetwork, now time.Time) (bool, error) {
 	info, err := newestInfo(ctx, tx, companyID)
 	if err != nil || info == nil || !slices.Contains(info.computers, computerID) {
 		return false, err
 	}
-	ids := []string{}
+	ids, discovery, monitoring := []string{}, []string{}, []string{}
 	for _, n := range in {
 		if info.discovery[n.ID] {
+			discovery = append(discovery, n.ID)
+		}
+		if info.monitoring[n.ID] {
+			monitoring = append(monitoring, n.ID)
+		}
+		if info.discovery[n.ID] || info.monitoring[n.ID] {
 			ids = append(ids, n.ID)
 		}
 	}
@@ -274,11 +293,14 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 	due := []string{}
 	rows, err := tx.Query(ctx, `
 		SELECT n.id FROM networks n WHERE n.company_id = $1 AND n.id = ANY($2::uuid[]) AND (
-		  NOT EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.kind = $3 AND w.asked_at > $4)
+		  n.id = ANY($3::uuid[]) AND NOT EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.kind = $4 AND w.asked_at > $5)
+		  OR n.id = ANY($6::uuid[]) AND EXISTS (SELECT 1 FROM watched_devices d WHERE d.network_id = n.id)
+		     AND NOT EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.kind = $7 AND w.asked_at > $8)
 		  OR EXISTS (SELECT 1 FROM network_work w WHERE w.network_id = n.id AND w.status IN ('waiting', 'given')
-		             AND (w.expires <= $5 OR w.computer_id IS NULL OR w.status = 'waiting' AND w.picked_at <= $6
-		                  OR w.status = 'given' AND w.given_at <= $7)))
-		ORDER BY n.id`, companyID, ids, agentproto.WorkDiscovery, now.Add(-DayEvery), now, now.Add(-TakeWait), now.Add(-DoWait))
+		             AND (w.expires <= $9 OR w.computer_id IS NULL OR w.status = 'waiting' AND w.picked_at <= $10
+		                  OR w.status = 'given' AND w.given_at <= CASE w.kind WHEN $7 THEN $11::timestamptz ELSE $12::timestamptz END)))
+		ORDER BY n.id`, companyID, ids, discovery, agentproto.WorkDiscovery, now.Add(-DayEvery), monitoring, agentproto.WorkMonitor,
+		now.Add(-MonitorEvery), now, now.Add(-TakeWait), now.Add(-MonitorDoWait), now.Add(-DoWait))
 	if err != nil {
 		return false, err
 	}
@@ -293,11 +315,18 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 		if err := expire(ctx, tx, id, now); err != nil {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO network_work (company_id, network_id, kind, by_day, asked_at, expires)
-		                           SELECT $1, $2, $3, true, $4, $5
-		                           WHERE NOT EXISTS (SELECT 1 FROM network_work WHERE network_id = $2 AND kind = $3 AND asked_at > $6)`,
-			companyID, id, agentproto.WorkDiscovery, now, now.Add(Wait), now.Add(-DayEvery)); err != nil {
-			return false, err
+		if info.discovery[id] {
+			if _, err := tx.Exec(ctx, `INSERT INTO network_work (company_id, network_id, kind, by_day, asked_at, expires)
+			                           SELECT $1, $2, $3, true, $4, $5
+			                           WHERE NOT EXISTS (SELECT 1 FROM network_work WHERE network_id = $2 AND kind = $3 AND asked_at > $6)`,
+				companyID, id, agentproto.WorkDiscovery, now, now.Add(Wait), now.Add(-DayEvery)); err != nil {
+				return false, err
+			}
+		}
+		if info.monitoring[id] {
+			if err := askMonitor(ctx, tx, companyID, id, now); err != nil {
+				return false, err
+			}
 		}
 		// A computer that didn't take it or give it back in time is tried; work given to a computer since removed waits
 		if _, err := tx.Exec(ctx, `UPDATE network_work SET status = 'waiting', tried = tried || computer_id,
@@ -305,44 +334,51 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 		                               'refused', $3::text, 'at', $2::timestamptz)),
 		                             computer_id = NULL, picked_at = NULL, given_at = NULL, seq = NULL
 		                           WHERE network_id = $1 AND computer_id IS NOT NULL
-		                             AND (status = 'waiting' AND picked_at <= $4 OR status = 'given' AND given_at <= $5)`,
-			id, now, NoAnswer, now.Add(-TakeWait), now.Add(-DoWait)); err != nil {
+		                             AND (status = 'waiting' AND picked_at <= $4
+		                                  OR status = 'given' AND given_at <= CASE kind WHEN $6 THEN $7::timestamptz ELSE $5::timestamptz END)`,
+			id, now, NoAnswer, now.Add(-TakeWait), now.Add(-DoWait), agentproto.WorkMonitor, now.Add(-MonitorDoWait)); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE network_work SET status = 'waiting', picked_at = NULL, given_at = NULL, seq = NULL
 		                           WHERE network_id = $1 AND status = 'given' AND computer_id IS NULL`, id); err != nil {
 			return false, err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, tried FROM network_work WHERE network_id = $1 AND status = 'waiting' AND computer_id IS NULL
+		rows, err := tx.Query(ctx, `SELECT id, kind, tried FROM network_work WHERE network_id = $1 AND status = 'waiting' AND computer_id IS NULL
 		                            ORDER BY asked_at`, id)
 		if err != nil {
 			return false, err
 		}
 		type waiting struct {
-			id    string
-			tried []string
+			id, kind string
+			tried    []string
 		}
 		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (waiting, error) {
 			var w waiting
-			return w, r.Scan(&w.id, &w.tried)
+			return w, r.Scan(&w.id, &w.kind, &w.tried)
 		})
 		if err != nil {
 			return false, err
 		}
 		for _, w := range list {
-			// The best computer of the state in the network now, whose agent takes work, that has none picked or given,
-			// and wasn't handed a discovery within its limit: on a cable, on mains power, seen there longest
+			// The best computer of the state in the network now, whose agent takes work, that has none picked or given
+			// (live: not past its expiry, nor past the time to take or do it, which a poll in its network would see
+			// unanswered; a computer gone elsewhere isn't kept out of the work there), and, for a discovery, wasn't
+			// handed one within its limit: on a cable, on mains power, seen there longest
 			var best string
 			err := tx.QueryRow(ctx, `
 				SELECT c.id FROM computers c CROSS JOIN LATERAL jsonb_array_elements(c.networks_now) x
 				LEFT JOIN network_computers nc ON nc.network_id = $2 AND nc.computer_id = c.id
 				WHERE c.company_id = $1 AND x->>'id' = $2::text AND c.last_contact >= $3 AND c.lost IS NULL AND c.takes_work
-				  AND (c.work_given_at IS NULL OR c.work_given_at <= $6)
+				  AND (NOT $7 OR c.work_given_at IS NULL OR c.work_given_at <= $6)
 				  AND c.id = ANY($4::text[]) AND NOT c.id = ANY($5::text[])
-				  AND NOT EXISTS (SELECT 1 FROM network_work o WHERE o.computer_id = c.id AND o.status IN ('waiting', 'given'))
+				  AND NOT EXISTS (SELECT 1 FROM network_work o WHERE o.computer_id = c.id AND o.status IN ('waiting', 'given')
+				                  AND o.expires > $8 AND CASE o.status WHEN 'waiting' THEN o.picked_at > $9
+				                      ELSE o.given_at > CASE o.kind WHEN $10 THEN $11::timestamptz ELSE $12::timestamptz END END)
 				ORDER BY coalesce((x->>'cable')::boolean, false) DESC, coalesce(c.on_mains, false) DESC,
 				         nc.first_seen ASC NULLS LAST, c.id
-				LIMIT 1`, companyID, id, now.Add(-networks.InWithin), info.computers, w.tried, now.Add(-GivenEvery)).Scan(&best)
+				LIMIT 1`, companyID, id, now.Add(-networks.InWithin), info.computers, w.tried, now.Add(-GivenEvery),
+				w.kind == agentproto.WorkDiscovery, now, now.Add(-TakeWait), agentproto.WorkMonitor, now.Add(-MonitorDoWait),
+				now.Add(-DoWait)).Scan(&best)
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue // nobody now: it waits
 			}
@@ -359,9 +395,38 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 	return picked, nil
 }
 
+// askMonitor asks a monitoring of a network's watched devices, when it has any and none was asked in the last
+// MonitorEvery (the network's lock held): the devices it hands kept with it, in their order, for its result.
+func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, now time.Time) error {
+	var asked bool
+	var subnet string
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM network_work WHERE network_id = $1 AND kind = $2 AND asked_at > $3),
+	                              (SELECT subnet::text FROM networks WHERE id = $1)`,
+		networkID, agentproto.WorkMonitor, now.Add(-MonitorEvery)).Scan(&asked, &subnet); err != nil || asked {
+		return err
+	}
+	p, err := netip.ParsePrefix(subnet)
+	if err != nil {
+		return err
+	}
+	devices, err := networks.Asked(ctx, tx, networkID, p)
+	if err != nil || len(devices) == 0 {
+		return err
+	}
+	raw, err := json.Marshal(devices)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO network_work (company_id, network_id, kind, by_day, asked_at, expires, asked)
+	                       VALUES ($1, $2, $3, true, $4, $5, $6::jsonb)`,
+		companyID, networkID, agentproto.WorkMonitor, now, now.Add(MonitorEvery), string(raw))
+	return err
+}
+
 // Took takes back what a computer gave back of work handed to it: a refusal (the next computer to be picked: again
-// says so, their polls to be woken; the computer tried, unless it was busy or did one too recently, when it is only
-// not picked within GivenEvery) or what it found (kept until a newer result of the network).
+// says so, their polls to be woken; the computer tried, unless it was busy or did one too recently with a discovery,
+// when it is only not picked within GivenEvery) or what it found (a discovery's kept until a newer result of the
+// network, a monitoring's checks with the devices).
 func Took(ctx context.Context, s *store.Store, companyID, computerID, id string, res agentproto.WorkResult, now time.Time) (
 	again bool, err error) {
 	id = strings.ToLower(id)
@@ -381,16 +446,24 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 			return err
 		}
 		var kind, subnet string
-		err = tx.QueryRow(ctx, `SELECT w.kind, n.subnet::text FROM network_work w JOIN networks n ON n.id = w.network_id
-		                        WHERE w.id = $1 AND w.computer_id = $2 AND w.status = 'given' FOR UPDATE OF w`, id, computerID).Scan(&kind, &subnet)
+		var raw []byte
+		err = tx.QueryRow(ctx, `SELECT w.kind, n.subnet::text, w.asked FROM network_work w JOIN networks n ON n.id = w.network_id
+		                        WHERE w.id = $1 AND w.computer_id = $2 AND w.status = 'given' FOR UPDATE OF w`, id, computerID).
+			Scan(&kind, &subnet, &raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotGiven
 		}
 		if err != nil {
 			return err
 		}
+		var asked []agentproto.Watched
+		if raw != nil {
+			if err := json.Unmarshal(raw, &asked); err != nil {
+				return err
+			}
+		}
 		p, err := netip.ParsePrefix(subnet)
-		if err != nil || !res.Valid(kind, p, nil) {
+		if err != nil || !res.Valid(kind, p, asked) {
 			return ErrResult
 		}
 		if res.Refused != "" {
@@ -403,9 +476,10 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 				return err
 			}
 			again = true
-			// Busy or too soon: for a while, so not tried (its work_given_at keeps it from being picked again at once)
+			// A discovery's busy or too soon: for a while, so not tried (its work_given_at keeps it from being picked
+			// again at once); a monitoring's tried (it lives 5 minutes, and nothing else keeps it from the computer)
 			tried := `tried || computer_id`
-			if res.Refused == agentproto.RefusedBusy || res.Refused == agentproto.RefusedTooSoon {
+			if kind == agentproto.WorkDiscovery && (res.Refused == agentproto.RefusedBusy || res.Refused == agentproto.RefusedTooSoon) {
 				tried = `tried`
 			}
 			_, err = tx.Exec(ctx, `UPDATE network_work SET status = 'waiting', tried = `+tried+`, refusals = refusals || $2::jsonb,
@@ -413,7 +487,14 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 			                       WHERE id = $1`, id, string(raw))
 			return err
 		}
-		raw, err := json.Marshal(res.Discovery)
+		if kind == agentproto.WorkMonitor { // the checks kept with the devices, not with the work
+			if _, err := tx.Exec(ctx, `UPDATE network_work SET status = 'done', done_at = $2, done_by = computer_id, devices = $3
+			                           WHERE id = $1`, id, now, len(res.Checks)); err != nil {
+				return err
+			}
+			return networks.Checked(ctx, tx, companyID, networkID, computerID, asked, res.Checks, now)
+		}
+		raw, err = json.Marshal(res.Discovery)
 		if err != nil {
 			return err
 		}
@@ -422,8 +503,8 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 		                           WHERE id = $1`, id, now, string(raw), len(res.Discovery.Devices), res.Discovery.Random); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE network_work SET result = NULL WHERE network_id = $1 AND id <> $2 AND result IS NOT NULL`,
-			networkID, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE network_work SET result = NULL WHERE network_id = $1 AND id <> $2 AND kind = $3 AND result IS NOT NULL`,
+			networkID, id, agentproto.WorkDiscovery); err != nil {
 			return err
 		}
 		// The network's devices, and the day's random addresses (part 16c-2)

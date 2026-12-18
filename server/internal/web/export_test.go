@@ -100,7 +100,18 @@ func TestExportPanel(t *testing.T) {
 		                           WHERE mac = '00:80:77:12:34:56'`); err != nil {
 			return err
 		}
-		return nil
+		// Its watched printer (part 38a-2), checked twice: up, then another device with a random MAC address there
+		var printer string
+		if err := tx.QueryRow(ctx, `INSERT INTO watched_devices (network_id, company_id, name, address, mac, added_at)
+		                            VALUES ($1, $2, 'Printer', '192.168.10.7', '00:80:77:12:34:56', $3) RETURNING id`,
+			network, acme, e.clock.now()).Scan(&printer); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO device_checks (device_id, company_id, at, computer_id, answered, rtt, mac, random, up)
+		                        VALUES ($1, $2, $3, $4, true, 2, '00:80:77:12:34:56', false, true),
+		                               ($1, $2, $3::timestamptz + interval '5 minutes', NULL, false, NULL, NULL, true, false)`,
+			printer, acme, e.clock.now(), pc)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +185,7 @@ func TestExportPanel(t *testing.T) {
 		files[f.Name] = string(b)
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl" {
+	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl device-checks.jsonl" {
 		t.Fatalf("the files: %v", names)
 	}
 	// The audit log as its own export has it, the export's entry in it
@@ -241,8 +252,15 @@ func TestExportPanel(t *testing.T) {
 		len(networks[0].Computers) != 1 || networks[0].Computers[0].Computer != pc || networks[0].Computers[0].SSID != "Biuro" ||
 		len(networks[0].Devices) != 2 || networks[0].Devices[1].Known == nil || networks[0].Devices[1].Known.Name != "Reception printer" ||
 		networks[0].Devices[0].Known != nil || networks[0].Devices[1].Names[0].Name != "PRN" || networks[0].Devices[1].Maker != "Brother" ||
-		len(networks[0].Random) != 1 || networks[0].Random[0].Random != 2 {
+		len(networks[0].Random) != 1 || networks[0].Random[0].Random != 2 || len(networks[0].Watched) != 1 ||
+		networks[0].Watched[0].Name != "Printer" || networks[0].Watched[0].MAC != "00:80:77:12:34:56" {
 		t.Fatalf("networks.json: %v %s", err, files["networks.json"])
+	}
+	checks := strings.Split(strings.TrimSpace(files["device-checks.jsonl"]), "\n")
+	if len(checks) != 2 || !strings.Contains(checks[0], `"rtt_ms":2`) || !strings.Contains(checks[0], `"computer":"`+pc+`"`) ||
+		!strings.Contains(checks[0], `"device":"`+networks[0].Watched[0].ID+`"`) || !strings.Contains(checks[0], `"up":true`) ||
+		strings.Contains(checks[1], "rtt_ms") || strings.Contains(checks[1], `"mac"`) || !strings.Contains(checks[1], `"random_mac":true`) {
+		t.Fatalf("device-checks.jsonl: %s", files["device-checks.jsonl"])
 	}
 
 	// The keys: the archive and its password on the page, the key in it, shown

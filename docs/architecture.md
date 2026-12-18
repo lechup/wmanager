@@ -192,7 +192,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `server/internal/agentapi`, `signapi`, `apiv1` | the three APIs: of the agents (`/api/agent/v1/`), of `wmanager-sign` (`/api/sign/v1/`), of the companies' tokens (`/api/v1/`) |
 | `server/internal/accounts`, `auth`, `sso`, `apitokens` | accounts, companies and memberships; the sign-in (password and second factor, sessions, limits); SSO with OIDC and SAML; API tokens |
 | `server/internal/chains`, `statements`, `computers` | the admin chains and signing keys; the drafts, signed states, jobs, stops, marks, files and secrets' values; enrollment tokens and the computers' keys |
-| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in and their devices; the networks' work; the makers of MAC address prefixes |
+| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in, their devices and watched devices; the networks' work; the makers of MAC address prefixes |
 | `server/internal/alerts`, `mail`, `notices`, `notify` | the alerts and their e-mail; notices to administrators; waking the agents' polls |
 | `server/internal/audit`, `lokihead`, `feed`, `receivers`, `loki` | the audit log and its heads off the database; the company's events and their receivers; the computers' logs passed to Loki |
 | `server/internal/retention`, `billing`, `compliance`, `records`, `releases` | retention and the removal of companies; billing; the compliance report; hardware records, employees and sites; the releases kept for the computers |
@@ -446,7 +446,8 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   and checks more often than one computer's limits (a discovery once in 10 minutes, a network's watched devices once
   a minute), and have devices at any host's address of a signed network pinged; read what the discoveries find (a
   company network's devices, their names and ports) and the networks without a site (employees' homes among them);
-  show false devices (v1.4, [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
+  read the watched devices' checks; show false devices and checks (v1.4,
+  [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
   describes. It can serve an installer of its own or a false chain, or hand it an older signed state.
@@ -679,11 +680,13 @@ company's, and only one the signed state lists has work done in it.
   UPnP) and tries a few ports. The server keeps each device by its MAC address in its network: a company's computer
   (by the MAC addresses its inventory gave), a device an administrator knows (a name and notes), or an unknown one;
   a device with a random MAC address (a phone's) is only counted, per day ([Networks](server.md#networks)).
-- **A monitoring** (being built, part 38a): the network's watched devices handed to a computer there every few
-  minutes (work `monitor`), each pinged and its MAC address asked by ARP; a computer starts one of a network once a
-  minute at most, whatever the server asks ([A network's monitoring](agent.md#a-networks-monitoring)).
-- **To come in v1.4:** the watched devices on the server and in the panel, SNMP only to devices an administrator
-  knows, the internet link, the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
+- **A monitoring** (part 38a): an administrator watches devices of a site's network (one found, or an address); every
+  5 minutes the server hands them to a computer there (work `monitor`), which pings each and asks its MAC address by
+  ARP (a computer starts one of a network once a minute at most, whatever the server asks); the server keeps each
+  check, up or not, and another device at a device's address ([Networks](server.md#networks),
+  [A network's monitoring](agent.md#a-networks-monitoring)).
+- **To come in v1.4:** SNMP only to devices an administrator knows, the internet link, the network alerts,
+  Wake-on-LAN, and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram
@@ -723,7 +726,7 @@ panel. What a computer acts on from it, an action's run, stays within the limits
 | hardware records, sites and employees, with the employees' accounts on the computers | v1.3 | [Hardware records](server.md#hardware-records), [Employees' accounts](employees.md) |
 | each kind's retention, and a company's removal | v1.3 | [Retention](server.md#retention), [Removing a company](server.md#removing-a-company) |
 | the counts for billing | v1.3 | [Billing](server.md#billing) |
-| the networks, their work and devices | v1.4 | [Networks](server.md#networks) |
+| the networks, their work and devices, the watched devices' checks | v1.4 | [Networks](server.md#networks) |
 
 ## Remote support
 
