@@ -42,7 +42,8 @@ Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a releas
    go run ./tools/oui
    ```
 
-   (it refuses a list that looks cut or isn't one, keeping the file), and the Windows support table
+   (it refuses a list that looks cut or isn't one, or that lost more than 1 % of a length's prefixes against the
+   file, keeping the file; `-force` writes the last), and the Windows support table
    (`server/internal/compliance/windows.json`, v1.2), checked by hand against Microsoft's release information with
    its `checked` date.
 

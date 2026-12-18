@@ -883,8 +883,9 @@ MIT, and `pkg/errors`, BSD) and the font DejaVu Sans 2.37 shipped as data in the
 (`server/internal/fonts/dejavu`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;
 they let the font be shipped with a program, not sold on its own), checked 2026-12-07. The makers of MAC address
 prefixes (v1.4, `server/internal/oui/oui.txt`) are the IEEE Registration Authority's public lists cut to each
-prefix and its organization's name (no addresses): facts the IEEE publishes for anyone to look up, which Linux
-distributions (`ieee-data`) and Wireshark ship the same way.
+prefix and its organization's name (no addresses): "IEEE does not assert any copyright in the OUI Public Listing or
+attempt to restrict distribution of the listing in any way" (as Debian's `ieee-data` records it), checked
+2026-12-17.
 
 ## Not in v1
 
