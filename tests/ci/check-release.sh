@@ -33,11 +33,13 @@ for f in "wmanager-$tag.zip" "wmanager-server-$tag.zip" wmanager-agent.exe wmana
     release-certificate.cer; do
     grep -q "  $f\$" "$rel/SHA256SUMS" || fail "$f not in SHA256SUMS"
 done
-# The payload without the server's files, the kit's ZIP with them (decided 2026-12-18)
-unzip -Z1 "$rel/wmanager-$tag.zip" | grep -q '^wmanager/server/' && fail "server/ in the payload" ||
-    ok "the payload has no server/"
-unzip -Z1 "$rel/wmanager-server-$tag.zip" | grep -qx 'wmanager/server/Dockerfile' && ok "the kit's ZIP has server/" ||
-    fail "no server/Dockerfile in the kit's ZIP"
+# The payload without the server's files, the kit's ZIP with them (decided 2026-12-18); each list read whole first
+# (grep -q stops early, and pipefail would take unzip's broken pipe for a failure)
+unzip -Z1 "$rel/wmanager-$tag.zip" > "$work/payload.txt" || fail "the payload's list"
+unzip -Z1 "$rel/wmanager-server-$tag.zip" > "$work/kit.txt" || fail "the kit's ZIP's list"
+if grep -q '^wmanager/server/' "$work/payload.txt"; then fail "server/ in the payload"; else ok "the payload has no server/"; fi
+if grep -qx 'wmanager/server/Dockerfile' "$work/kit.txt"; then ok "the kit's ZIP has server/"; else
+    fail "no server/Dockerfile in the kit's ZIP"; fi
 cp -r "$rel" "$work/changed"
 printf ' ' >> "$work/changed/SHA256SUMS"
 (cd "$root" && go run ./tools/checkrelease "$work/changed") > /dev/null 2>&1 && fail "a changed SHA256SUMS checked" ||
