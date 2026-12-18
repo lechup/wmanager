@@ -123,8 +123,13 @@ func TestMarksThroughThePoll(t *testing.T) {
 	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeFound, "", pc, t0.Add(time.Hour))); !errors.Is(err, servertest.ErrMarkAhead) {
 		t.Fatalf("signed in an hour: %v", err)
 	}
-	// A computer the company hasn't; a person of the company
-	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeLost, verify.MarkWipe, "cd"+pc[2:], t0.Add(2*time.Minute))); !errors.Is(err, servertest.ErrNoComputer) {
+	// A computer the company hasn't (its id another's: never this one's, whatever it starts with); a person of the
+	// company
+	other := "cd" + pc[2:]
+	if other == pc {
+		other = "dc" + pc[2:]
+	}
+	if err := srv.SubmitMark(acme.admin, acme.id, acme.mark(t, verify.TypeLost, verify.MarkWipe, other, t0.Add(2*time.Minute))); !errors.Is(err, servertest.ErrNoComputer) {
 		t.Fatalf("another computer: %v", err)
 	}
 	person := srv.Person("person@acme.example", acme.id, "person")
