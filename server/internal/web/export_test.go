@@ -100,10 +100,14 @@ func TestExportPanel(t *testing.T) {
 		                           WHERE mac = '00:80:77:12:34:56'`); err != nil {
 			return err
 		}
-		// Its watched printer (part 38a-2), checked twice: up, then another device with a random MAC address there
+		// Its watched printer (part 38a-2), checked twice: up, then another device with a random MAC address there; read
+		// over SNMP (part 38b-2), its newest try failed
 		var printer string
-		if err := tx.QueryRow(ctx, `INSERT INTO watched_devices (network_id, company_id, name, address, mac, added_at)
-		                            VALUES ($1, $2, 'Printer', '192.168.10.7', '00:80:77:12:34:56', $3) RETURNING id`,
+		if err := tx.QueryRow(ctx, `INSERT INTO watched_devices (network_id, company_id, name, address, mac, added_at, snmp, snmp_at,
+		                                                         snmp_error, snmp_read, snmp_read_at)
+		                            VALUES ($1, $2, 'Printer', '192.168.10.7', '00:80:77:12:34:56', $3, 'SnmpPrinters', $3, 'no_answer',
+		                                    '{"uptime_s": 60, "supplies": [{"name": "Black Toner", "level": 7, "max": 100}]}', $3)
+		                            RETURNING id`,
 			network, acme, e.clock.now()).Scan(&printer); err != nil {
 			return err
 		}
@@ -253,7 +257,10 @@ func TestExportPanel(t *testing.T) {
 		len(networks[0].Devices) != 2 || networks[0].Devices[1].Known == nil || networks[0].Devices[1].Known.Name != "Reception printer" ||
 		networks[0].Devices[0].Known != nil || networks[0].Devices[1].Names[0].Name != "PRN" || networks[0].Devices[1].Maker != "Brother" ||
 		len(networks[0].Random) != 1 || networks[0].Random[0].Random != 2 || len(networks[0].Watched) != 1 ||
-		networks[0].Watched[0].Name != "Printer" || networks[0].Watched[0].MAC != "00:80:77:12:34:56" {
+		networks[0].Watched[0].Name != "Printer" || networks[0].Watched[0].MAC != "00:80:77:12:34:56" ||
+		networks[0].Watched[0].SNMP != "SnmpPrinters" || networks[0].Watched[0].SNMPError != "no_answer" || networks[0].Watched[0].SNMPRead == nil ||
+		networks[0].Watched[0].SNMPRead.Uptime != 60 || len(networks[0].Watched[0].SNMPRead.Supplies) != 1 || networks[0].Watched[0].SNMPReadAt.IsZero() ||
+		!strings.Contains(files["networks.json"], `"snmp_read":{"uptime_s":60,"supplies":[{"name":"Black Toner","level":7,"max":100}]}`) {
 		t.Fatalf("networks.json: %v %s", err, files["networks.json"])
 	}
 	checks := strings.Split(strings.TrimSpace(files["device-checks.jsonl"]), "\n")

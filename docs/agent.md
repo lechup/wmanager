@@ -637,7 +637,8 @@ v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer)). While a co
 (an ended one too: only a `found` ends it) the server answers it as for a computer cut off:
 
 - `GET files/<hash>`: 404, but for the `isolate` action's script while the state lets its groups run it;
-- `GET secrets`: an empty list, as when the values are withheld; `GET secrets?job=<id>`: 404;
+- `GET secrets`: an empty list, as when the values are withheld; `GET secrets?job=<id>` and `secrets?work=<id>`
+  (v1.4): 404 (no network's work is picked for it either);
 - the poll: no job; of the actions, `isolate` only (the others wait, and expire); stops, lists, states and marks as
   ever;
 - `POST jobs/<id>/start`: 409; `POST actions/<id>/start`: 409 but for `isolate`;
@@ -1050,10 +1051,12 @@ sequenceDiagram
     A->>S: POST work/id: the checks, D's with its read
 ```
 
-The server's side (an administrator's pick of a device's secret, `GET secrets?work=`, the reads kept and shown) is
-part 38b-2. `tests/snmp` is the device the tests read, net-snmp in a container, also on CI: v2c, v3 with SHA-1 and no
-privacy, SHA-256 with AES-128, SHA-512 with AES-256; a wrong community, password or user. Reeder's AES-256 isn't in
-net-snmp: a real device tests it.
+The server's side ([Networks](server.md#networks), part 38b-2): an administrator picks a watched device's secret; a
+monitoring names it every 15 minutes while the newest signed state lists it there and the device's MAC address is
+known; `GET secrets?work=` gives its value only to the computer given that monitoring (404 to another, and to a lost
+computer); the device's newest try and read are kept and shown on its page. `tests/snmp` is the device the tests
+read, net-snmp in a container, also on CI: v2c, v3 with SHA-1 and no privacy, SHA-256 with AES-128, SHA-512 with
+AES-256; a wrong community, password or user. Reeder's AES-256 isn't in net-snmp: a real device tests it.
 
 ## Updates
 

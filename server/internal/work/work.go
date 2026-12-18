@@ -75,6 +75,7 @@ type stateInfo struct {
 	computers  []string
 	discovery  map[string]bool
 	monitoring map[string]bool
+	snmp       map[string][]string // the secrets SNMP may take in each network
 }
 
 // The newest states' infos, by company and the state's hash: read whole and parsed only when another is the newest.
@@ -110,7 +111,7 @@ func newestInfo(ctx context.Context, tx pgx.Tx, companyID string) (*stateInfo, e
 	if err != nil || st == nil {
 		return nil, err
 	}
-	info := stateInfo{discovery: map[string]bool{}, monitoring: map[string]bool{}}
+	info := stateInfo{discovery: map[string]bool{}, monitoring: map[string]bool{}, snmp: map[string][]string{}}
 	for _, pc := range st.Computers {
 		info.computers = append(info.computers, pc.ID)
 	}
@@ -121,6 +122,7 @@ func newestInfo(ctx context.Context, tx pgx.Tx, companyID string) (*stateInfo, e
 		if n.Monitoring {
 			info.monitoring[n.ID] = true
 		}
+		info.snmp[n.ID] = n.SNMP
 	}
 	infos.Lock()
 	infos.m[companyID] = struct {
@@ -324,7 +326,7 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 			}
 		}
 		if info.monitoring[id] {
-			if err := askMonitor(ctx, tx, companyID, id, now); err != nil {
+			if err := askMonitor(ctx, tx, companyID, id, info.snmp[id], now); err != nil {
 				return false, err
 			}
 		}
@@ -396,8 +398,9 @@ func pickIn(ctx context.Context, tx pgx.Tx, companyID, computerID string, in []a
 }
 
 // askMonitor asks a monitoring of a network's watched devices, when it has any and none was asked in the last
-// MonitorEvery (the network's lock held): the devices it hands kept with it, in their order, for its result.
-func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, now time.Time) error {
+// MonitorEvery (the network's lock held): the devices it hands kept with it, in their order, for its result, each
+// due one's SNMP secret named when the newest signed state lists it there (snmp; networks.Asked).
+func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, snmp []string, now time.Time) error {
 	var asked bool
 	var subnet string
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM network_work WHERE network_id = $1 AND kind = $2 AND asked_at > $3),
@@ -409,7 +412,7 @@ func askMonitor(ctx context.Context, tx pgx.Tx, companyID, networkID string, now
 	if err != nil {
 		return err
 	}
-	devices, err := networks.Asked(ctx, tx, networkID, p)
+	devices, err := networks.Asked(ctx, tx, networkID, p, snmp, now)
 	if err != nil || len(devices) == 0 {
 		return err
 	}

@@ -2,6 +2,7 @@ package networks
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/netip"
 	"slices"
@@ -15,13 +16,15 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/oui"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
 )
 
 // A network's watched devices (v1.4, part 38a-2; docs/v1.4.md "38 Network devices and the internet link"): devices an
 // administrator watches in a network with a site, a found one by its MAC address, or one added by hand by its address
 // (its MAC address learned at its first check). A computer of the state in the network checks them every few minutes
 // when the signed state turns monitoring on there (work.Monitor), each check kept the company's period of checks.
-// Seen by all who see the network: a watched device isn't a computer.
+// Seen by all who see the network: a watched device isn't a computer. A device an administrator picked one of the
+// network's SNMP secrets for is also read over SNMP every SNMPEvery (part 38b-2), its newest read kept with it.
 
 // The watched devices' limits.
 const (
@@ -31,6 +34,9 @@ const (
 	ShownChecks = 50
 	// ChartDays is how many days its page draws by the hour, at most
 	ChartDays = 7
+	// SNMPEvery is how often a device with an SNMP secret is read: a monitoring names its secret when it wasn't named
+	// in this time, or the last that named it got no read back (expired, refused)
+	SNMPEvery = 15 * time.Minute
 )
 
 // Errors of the watched devices.
@@ -39,6 +45,7 @@ var (
 	ErrWatchTaken   = errors.New("networks: a device of the network is watched at that address, or with that MAC address, already")
 	ErrWatchFull    = errors.New("networks: the network has as many watched devices as it may")
 	ErrNoWatched    = errors.New("networks: no such watched device")
+	ErrSNMPSecret   = errors.New("networks: not a secret's name")
 )
 
 // Watched is a watched device as the panel shows it, with its last check (LastAt zero: none yet).
@@ -57,6 +64,14 @@ type Watched struct {
 	// another device at its address, its MAC address not shown: a random one (not kept), or a company computer's
 	// outside the person's rights
 	OtherRandom, OtherHidden bool
+	// SNMP is the secret its SNMP credentials are in ("" not read over SNMP); SNMPAt when a computer last tried to
+	// read it (zero: never), SNMPError why nothing was read then ("" it was); SNMPRead what it last gave, at SNMPReadAt
+	// (nil: nothing yet)
+	SNMP       string
+	SNMPAt     time.Time
+	SNMPError  string
+	SNMPRead   *agentproto.SNMPRead
+	SNMPReadAt time.Time
 }
 
 // DeviceCheck is one of a watched device's checks.
@@ -225,6 +240,47 @@ func Unwatch(ctx context.Context, s *store.Store, accountID, companyID, networkI
 	})
 }
 
+// SetSNMP picks the secret a watched device's SNMP credentials are in, for one of the company's administrators ("":
+// none, the device no longer read); its last try and read forgotten (another secret's, or none's), and a monitoring
+// naming the one before keeps nothing (Checked); in the company's audit log as network.watch.snmp. The
+// secret is read only while the company's newest signed state lists it for the network (the panel offers those the
+// signed state or the next one lists there), and only once the device's MAC address is known.
+func SetSNMP(ctx context.Context, s *store.Store, accountID, companyID, networkID, id, secret string) error {
+	networkID, id = strings.ToLower(networkID), strings.ToLower(id)
+	if !isUUID(networkID) || !isUUID(id) {
+		return ErrNoWatched
+	}
+	if secret != "" && verify.CheckSecretName(secret) != nil {
+		return ErrSNMPSecret
+	}
+	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := role(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		if err := Lock(ctx, tx, networkID); err != nil { // (a monitoring given back writes its reads)
+			return err
+		}
+		var name, was string
+		err := tx.QueryRow(ctx, `SELECT name, coalesce(snmp, '') FROM watched_devices WHERE company_id = $1 AND network_id = $2 AND id = $3
+		                         FOR UPDATE`, companyID, networkID, id).Scan(&name, &was)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoWatched
+		}
+		if err != nil || was == secret {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE watched_devices SET snmp = nullif($2, ''), snmp_asked_at = NULL, snmp_at = NULL, snmp_error = NULL,
+			       snmp_read = NULL, snmp_read_at = NULL
+			WHERE id = $1`, id, secret); err != nil {
+			return err
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "network.watch.snmp",
+			map[string]any{"network": networkID, "device": id, "name": name, "secret": secret})
+		return err
+	})
+}
+
 // hider says which MAC addresses a person isn't shown in the checks: a company computer's outside their rights (may
 // as for visible; nil, an administrator: none), as the devices' list doesn't list one.
 func hider(ctx context.Context, tx pgx.Tx, companyID string, may func(string) bool) (func(string) bool, error) {
@@ -246,7 +302,8 @@ func hider(ctx context.Context, tx pgx.Tx, companyID string, may func(string) bo
 func watchedRows(ctx context.Context, tx pgx.Tx, companyID, networkID, id string, hide func(string) bool) ([]Watched, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT w.id, w.name, host(w.address), coalesce(w.mac::text, ''), coalesce(a.name, ''), w.added_at,
-		       c.at, coalesce(c.up, false), coalesce(c.rtt, -1), coalesce(c.mac::text, ''), coalesce(c.random, false)
+		       c.at, coalesce(c.up, false), coalesce(c.rtt, -1), coalesce(c.mac::text, ''), coalesce(c.random, false),
+		       coalesce(w.snmp, ''), w.snmp_at, coalesce(w.snmp_error, ''), w.snmp_read, w.snmp_read_at
 		FROM watched_devices w LEFT JOIN accounts a ON a.id = w.added_by
 		LEFT JOIN LATERAL (SELECT at, up, rtt, mac, random FROM device_checks WHERE device_id = w.id ORDER BY at DESC LIMIT 1) c ON true
 		WHERE w.company_id = $1 AND w.network_id = $2 AND ($3 = '' OR w.id::text = $3)
@@ -256,11 +313,18 @@ func watchedRows(ctx context.Context, tx pgx.Tx, companyID, networkID, id string
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Watched, error) {
 		var w Watched
-		var at *time.Time
+		var at, snmpAt, readAt *time.Time
 		var checkMAC string
 		var random bool
-		if err := r.Scan(&w.ID, &w.Name, &w.Address, &w.MAC, &w.AddedBy, &w.AddedAt, &at, &w.Up, &w.RTT, &checkMAC, &random); err != nil {
+		if err := r.Scan(&w.ID, &w.Name, &w.Address, &w.MAC, &w.AddedBy, &w.AddedAt, &at, &w.Up, &w.RTT, &checkMAC, &random,
+			&w.SNMP, &snmpAt, &w.SNMPError, &w.SNMPRead, &readAt); err != nil {
 			return w, err
+		}
+		if snmpAt != nil {
+			w.SNMPAt = *snmpAt
+		}
+		if readAt != nil {
+			w.SNMPReadAt = *readAt
 		}
 		if at != nil {
 			w.LastAt = *at
@@ -407,28 +471,47 @@ func WatchedOf(ctx context.Context, s *store.Store, accountID, companyID, networ
 }
 
 // Asked is a network's watched devices as a monitoring hands them (at most MaxWatched, by their addresses), each one
-// a computer takes in a network of that subnet (agentproto.ValidWatched).
-func Asked(ctx context.Context, tx pgx.Tx, networkID string, subnet netip.Prefix) ([]agentproto.Watched, error) {
-	rows, err := tx.Query(ctx, `SELECT id::text, host(address), coalesce(mac::text, '') FROM watched_devices
-	                            WHERE network_id = $1 ORDER BY address, id LIMIT $2`, networkID, MaxWatched)
+// a computer takes in a network of that subnet (agentproto.ValidWatched), the network's lock held. A device's SNMP
+// secret is named when the newest signed state lists it for the network (snmp), its MAC address is known, and it is
+// due: not named in the last SNMPEvery, or the last that named it got no read back; those named are noted so.
+func Asked(ctx context.Context, tx pgx.Tx, networkID string, subnet netip.Prefix, snmp []string, now time.Time) ([]agentproto.Watched, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, host(address), coalesce(mac::text, ''),
+		       CASE WHEN mac IS NOT NULL AND snmp = ANY($3::text[])
+		                 AND (snmp_asked_at IS NULL OR snmp_asked_at <= $4 OR snmp_at IS NULL OR snmp_at < snmp_asked_at)
+		            THEN snmp ELSE '' END
+		FROM watched_devices WHERE network_id = $1 ORDER BY address, id LIMIT $2`, networkID, MaxWatched, snmp, now.Add(-SNMPEvery))
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (agentproto.Watched, error) {
 		var w agentproto.Watched
-		return w, r.Scan(&w.ID, &w.Address, &w.MAC)
+		return w, r.Scan(&w.ID, &w.Address, &w.MAC, &w.SNMP)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(list, func(w agentproto.Watched) bool { return !agentproto.ValidWatched([]agentproto.Watched{w}, subnet) }), nil
+	list = slices.DeleteFunc(list, func(w agentproto.Watched) bool { return !agentproto.ValidWatched([]agentproto.Watched{w}, subnet) })
+	var named []string
+	for _, w := range list {
+		if w.SNMP != "" {
+			named = append(named, w.ID)
+		}
+	}
+	if len(named) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE watched_devices SET snmp_asked_at = $2 WHERE id = ANY($1::uuid[])`, named, now); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 // Checked keeps a monitoring's checks of the devices it handed (asked), in the transaction that takes the work's
 // result (the network's lock held): each device still watched up when the MAC address at its address is its own,
 // or, not known yet, when anything answered there (its MAC address then learned, unless another watched device of
 // the network has it, or it is a company computer's, or a random one); another device's MAC address there is kept
-// with the check, a random one only said (decision 5: not kept one by one).
+// with the check, a random one only said (decision 5: not kept one by one). A device's SNMP read (part 38b-2) is kept
+// as its newest try, and, read, as its newest read, while the device's secret is still the one the work named.
 func Checked(ctx context.Context, tx pgx.Tx, companyID, networkID, computerID string, asked []agentproto.Watched,
 	checks []agentproto.Check, now time.Time) error {
 	rows, err := tx.Query(ctx, `SELECT id::text, coalesce(mac::text, '') FROM watched_devices WHERE network_id = $1 ORDER BY id FOR UPDATE`,
@@ -488,6 +571,19 @@ func Checked(ctx context.Context, tx pgx.Tx, companyID, networkID, computerID st
 		b.Queue(`INSERT INTO device_checks (device_id, company_id, at, computer_id, answered, rtt, mac, random, up)
 		         VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')::macaddr, $8, $9) ON CONFLICT DO NOTHING`,
 			c.ID, companyID, now, computerID, c.Answered, rtt, mac, random, up)
+		if c.SNMP != nil {
+			var read *string
+			if c.SNMP.Error == "" {
+				raw, err := json.Marshal(c.SNMP)
+				if err != nil {
+					return err
+				}
+				read = new(string(raw))
+			}
+			b.Queue(`UPDATE watched_devices SET snmp_at = $2, snmp_error = nullif($3, ''),
+			                snmp_read = coalesce($4::jsonb, snmp_read), snmp_read_at = CASE WHEN $4::jsonb IS NULL THEN snmp_read_at ELSE $2 END
+			         WHERE id = $1 AND snmp = $5`, c.ID, now, c.SNMP.Error, read, asked[i].SNMP)
+		}
 	}
 	return tx.SendBatch(ctx, b).Close()
 }

@@ -288,6 +288,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/network/{network}/watch", s.full(s.watchDevice))
 	mux.HandleFunc("GET /c/{company}/network/{network}/watched/{device}", s.full(s.watchedPage))
 	mux.HandleFunc("POST /c/{company}/network/{network}/watched/{device}/remove", s.full(s.unwatchDevice))
+	mux.HandleFunc("POST /c/{company}/network/{network}/watched/{device}/snmp", s.full(s.setSNMP))
 	mux.HandleFunc("POST /c/{company}/sites", s.full(s.saveSite))
 	mux.HandleFunc("GET /c/{company}/alerts", s.full(s.alertsPage))
 	mux.HandleFunc("POST /c/{company}/alerts/settings", s.full(s.saveAlerts))
