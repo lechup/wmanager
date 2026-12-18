@@ -5,14 +5,19 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	nets "github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
+	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/work"
 	"github.com/lechup/wmanager/verify"
 )
@@ -60,7 +65,51 @@ type NetworkPage struct {
 	Current, Last, Missed *work.Discovery
 	MayAsk, Asked         bool
 	AskAt                 time.Time
+	// The network's devices the person may see (v1.4, part 16c-2), by the filter picked ("" all), the filters' links,
+	// the random addresses' days as bars; an administrator's mark of a device just saved, or refused (the device's MAC
+	// address and what they gave, shown in its form again)
+	Devices                      nets.Devices
+	Filter                       string
+	Filters                      []DeviceFilter
+	Bars                         []RandomBar
+	Marked                       bool
+	MarkMAC, MarkName, MarkNotes string
 }
+
+// DeviceFilter is a link of the devices' filters: its value ("" all), its text's key, and how many devices it shows.
+type DeviceFilter struct {
+	Key, Label string
+	N          int
+}
+
+// ChartWidth is the random addresses' chart's width, its days' bars side by side.
+func (p NetworkPage) ChartWidth() int { return len(p.Bars) * RandomBarStep }
+
+// RandomBar is a day's bar of the random addresses' counts: where it is drawn, and its tooltip.
+type RandomBar struct {
+	X, Y, H int
+	Title   string
+}
+
+// randomBars draws the days' counts as bars of RandomChartHeight at most, RandomBarStep apart.
+func randomBars(days []nets.Day, most int) []RandomBar {
+	var out []RandomBar
+	for i, d := range days {
+		h := 0
+		if most > 0 && d.Random > 0 {
+			h = max(1, d.Random*RandomChartHeight/most)
+		}
+		out = append(out, RandomBar{X: i * RandomBarStep, Y: RandomChartHeight - h, H: h,
+			Title: d.Day.Format(time.DateOnly) + ": " + strconv.Itoa(d.Random)})
+	}
+	return out
+}
+
+// The random addresses' chart.
+const (
+	RandomChartHeight = 60
+	RandomBarStep     = 5
+)
 
 func (s *Server) memberCompany(w http.ResponseWriter, r *http.Request, ses auth.Session) (accounts.Company, bool) {
 	c, ok, err := s.companyOf(r, ses)
@@ -169,6 +218,31 @@ func (s *Server) showNetwork(w http.ResponseWriter, r *http.Request, ses auth.Se
 			return
 		}
 		p.Asked = r.URL.Query().Get("asked") == "1" && f == nil
+		p.Filter = r.URL.Query().Get("devices")
+		if f != nil && r.PostForm.Has("mac") {
+			p.Filter = r.PostForm.Get("devices")
+			p.MarkMAC, p.MarkName, p.MarkNotes = r.PostForm.Get("mac"), r.PostForm.Get("device_name"), r.PostForm.Get("device_notes")
+		}
+		if !slices.Contains([]string{"", nets.FilterComputers, nets.FilterKnown, nets.FilterUnknown}, p.Filter) {
+			p.Filter = ""
+		}
+		// The random addresses' days the company's period of devices keeps, RandomDays at most
+		var days int
+		if err := s.Store.Tx(r.Context(), store.Who{Account: ses.AccountID}, func(tx pgx.Tx) (err error) {
+			days, err = retention.Days(r.Context(), tx, c.ID, retention.Devices)
+			return err
+		}); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if p.Devices, err = nets.ListDevices(r.Context(), s.Store, ses.AccountID, c.ID, n.ID, p.Filter, may, days, s.Auth.Now()); err != nil {
+			s.networkRefusal(w, r, err)
+			return
+		}
+		p.Filters = []DeviceFilter{{"", "networks.fall", p.Devices.All}, {nets.FilterComputers, "networks.fcomputers", p.Devices.Computers},
+			{nets.FilterKnown, "networks.fknown", p.Devices.Known}, {nets.FilterUnknown, "networks.funknown", p.Devices.Unknown}}
+		p.Bars = randomBars(p.Devices.Random, p.Devices.MaxRandom)
+		p.Marked = r.URL.Query().Get("marked") == "1" && f == nil
 	}
 	if f != nil && r.PostForm.Has("name") {
 		p.Name, p.Site = r.PostForm.Get("name"), r.PostForm.Get("site")
@@ -305,6 +379,41 @@ func (s *Server) discoverNetwork(w http.ResponseWriter, r *http.Request, ses aut
 	default:
 		s.Hub.Notify(c.ID) // the computers' polls: at once
 		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+"?asked=1", http.StatusSeeOther)
+	}
+}
+
+// markDevice marks a network's device known, with the name and notes an administrator gives it, or takes the mark off
+// (forget), v1.4 part 16c-2.
+func (s *Server) markDevice(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(r.PathValue("network"))
+	name := strings.TrimSpace(r.PostFormValue("device_name"))
+	if r.PostFormValue("forget") == "1" {
+		name = ""
+	} else if name == "" {
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.devicename", Status: http.StatusBadRequest})
+		return
+	}
+	err := nets.MarkDevice(r.Context(), s.Store, ses.AccountID, c.ID, id, r.PostFormValue("mac"), name, r.PostFormValue("device_notes"),
+		s.Auth.Now())
+	switch {
+	case errors.Is(err, nets.ErrDeviceName):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.devicename", Status: http.StatusBadRequest})
+	case errors.Is(err, nets.ErrNotes):
+		s.showNetwork(w, r, ses, &Flash{Key: "networks.devicenotes", Status: http.StatusBadRequest})
+	case errors.Is(err, nets.ErrNoDevice):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case err != nil:
+		s.networkRefusal(w, r, err)
+	default:
+		q := "?marked=1"
+		if f := r.PostFormValue("devices"); slices.Contains([]string{nets.FilterComputers, nets.FilterKnown, nets.FilterUnknown}, f) {
+			q += "&devices=" + f
+		}
+		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+q+"#devices", http.StatusSeeOther)
 	}
 }
 

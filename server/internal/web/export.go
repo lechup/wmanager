@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -179,6 +180,27 @@ type (
 		FirstSeen  time.Time           `json:"first_seen"`
 		LastSeen   time.Time           `json:"last_seen"`
 		Computers  []exportNetworkSeen `json:"computers"`
+		Devices    []exportDevice      `json:"devices"`
+		Random     []exportRandomDay   `json:"random_addresses"`
+	}
+	exportDevice struct {
+		MAC       string                 `json:"mac"`
+		IPv4      []string               `json:"ipv4"`
+		Names     []agentproto.FoundName `json:"names"`
+		Ports     []int                  `json:"ports"`
+		Maker     string                 `json:"upnp_maker,omitzero"`
+		Model     string                 `json:"upnp_model,omitzero"`
+		FirstSeen time.Time              `json:"first_seen"`
+		LastSeen  time.Time              `json:"last_seen"`
+		Known     *exportKnown           `json:"known,omitzero"`
+	}
+	exportKnown struct {
+		Name  string `json:"name"`
+		Notes string `json:"notes"`
+	}
+	exportRandomDay struct {
+		Day    string `json:"day"`
+		Random int    `json:"random"`
 	}
 	exportNetworkSeen struct {
 		Computer  string    `json:"computer"`
@@ -294,10 +316,21 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 	outNetworks := []exportNetwork{}
 	for _, n := range netList {
 		o := exportNetwork{ID: n.ID, Subnet: n.Subnet, GatewayMAC: n.GatewayMAC, Name: n.Name, Site: n.SiteID, FirstSeen: n.FirstSeen,
-			LastSeen: n.LastSeen, Computers: []exportNetworkSeen{}}
+			LastSeen: n.LastSeen, Computers: []exportNetworkSeen{}, Devices: []exportDevice{}, Random: []exportRandomDay{}}
 		for _, x := range n.Seen {
 			o.Computers = append(o.Computers, exportNetworkSeen{Computer: x.Computer, Name: x.Name, Kind: x.Kind, SSID: x.SSID,
 				FirstSeen: x.FirstSeen, LastSeen: x.LastSeen})
+		}
+		for _, d := range n.Devices {
+			x := exportDevice{MAC: d.MAC, IPv4: d.IPv4, Names: d.Names, Ports: d.Ports, Maker: d.Maker, Model: d.Model,
+				FirstSeen: d.FirstSeen, LastSeen: d.LastSeen}
+			if d.Known {
+				x.Known = &exportKnown{d.KnownName, d.KnownNote}
+			}
+			o.Devices = append(o.Devices, x)
+		}
+		for _, d := range n.Random {
+			o.Random = append(o.Random, exportRandomDay{d.Day.Format(time.DateOnly), d.Random})
 		}
 		outNetworks = append(outNetworks, o)
 	}

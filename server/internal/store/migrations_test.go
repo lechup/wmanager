@@ -175,3 +175,52 @@ func TestThreatEventsDown(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// 65's way down takes the devices' retention period and limits away, through the forced row security, before the
+// kinds' checks come back without them.
+func TestDevicesDown(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	count := func() (n int) {
+		t.Helper()
+		if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM retention_periods WHERE kind = 'devices') +
+			                                (SELECT count(*) FROM retention_limits WHERE kind = 'devices')`).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var acme string
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO retention_periods (company_id, kind, days, set_at) VALUES ($1, 'devices', 30, now()),
+		                           ($1, 'runs', 30, now())`, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO retention_limits (kind, least_days, most_days, set_at) VALUES ('devices', 7, 365, now())`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("made %d", n)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 64); err != nil {
+		t.Fatalf("down to 64: %v", err)
+	}
+	var runs int
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM retention_periods WHERE kind = 'runs'`).Scan(&runs)
+	}); err != nil || runs != 1 {
+		t.Fatalf("the other kinds: %d %v", runs, err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("kept %d", n)
+	}
+}

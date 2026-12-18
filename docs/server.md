@@ -364,15 +364,35 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   minutes; work nobody did in a day expires. A failure there (a state that doesn't read) is logged and the poll goes
   on without work. The page shows the discovery being done (asked by the day or by whom, waiting, given to which
   computer, the refusals with their reasons), the last one done (when, by which computer, how many devices, how many
-  random addresses) and one nobody did since, the computers' names only to those who may see them; the devices
-  themselves are 16c's.
+  random addresses) and one nobody did since, the computers' names only to those who may see them.
+- **Devices** (part 16c-2; a network with a site): what each discovery done gives back is kept in the same
+  transaction, a device by its MAC address in its network (`network_devices`): its addresses and ports as the last
+  discovery saw them, its names, UPnP maker and model as the last that gave any, when it was first and last seen. The
+  page lists them by their first address with filters and their counts: all, computers (a MAC address a company's
+  computer's inventory gives an adapter now, or gave one in the last 90 days, `computer_macs`: a dock's, a dongle's
+  not up now; one two computers gave is the one's that gave it last; its name links to its page), known and unknown.
+  Each shows the maker of its MAC address's prefix (the IEEE's lists, read at the page, `server/internal/oui`) beside
+  UPnP's, and a kind from its ports (9100 or 631 a printer, 3389 a computer, 445 a computer or a NAS, 80 or 443 a web
+  page, 22 SSH). An administrator marks a device that isn't a computer known with a name (as a network's) and notes
+  (at most 1000 characters, lines kept, no control or invisible character), or takes the mark off; each in the audit
+  log (`network.device`, with the network, the MAC address, the name and notes). A person sees the devices of a
+  network they see, a company's computer outside their rights counted, not listed; a known device's name and notes,
+  and who marked it, too (decided 2026-12-18: the form says so). A network keeps 10000 devices at most (past them
+  those seen longest ago go, the known ones last); the page lists 1000 at most, the rest counted, for a filter to
+  narrow.
+- **Random addresses** (part 16c-2): a device with a random MAC address isn't kept: the day's count (UTC) is the
+  most one discovery of it saw (`network_random`; the addresses aren't kept, so two discoveries' can't be added). The
+  page draws the last 90 days as bars (fewer with a shorter period of devices), each with its date and count.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
 - **Kept**: a computer's sighting in a network until it hasn't been seen there for 90 days, a network without a site
   until it hasn't been seen for 90 days, a network's work 90 days after it was asked, its result only until a newer
-  one of the network (retention, each day); a site's network stays. Each naming is in the company's
-  audit log (`network.set`, with the subnet, router, name, and the site's id and name).
+  one of the network (retention, each day); a site's network stays. A computer's adapters' MAC addresses until its
+  inventory hasn't given them for 90 days. A network's devices, known ones too, until they haven't been seen for the
+  company's period of devices, and the random addresses' days as long ([Retention](#retention)); a network deleted
+  takes its devices and counts with it. Each naming is in the company's audit log (`network.set`, with the subnet,
+  router, name, and the site's id and name).
 
 ## Billing
 
@@ -411,6 +431,7 @@ default follows the default. In days:
 | monthly compliance reports | 730 | 365, 3650 |
 | diagnostics bundles, from when they began | 14 | 1, 30 |
 | employees who left, after leaving, once no account of theirs is made on a computer (with their lines in a record's "Who had it") | 365 | 30, 3650 |
+| a network's devices, after they were last seen, and its days' counts of random addresses (v1.4) | 90 | 30, 730 |
 
 Once a day for each company (the server looks every hour; a company is done by one server at a time), the server
 deletes what is older; the company's page says when it last did, and what Loki answered. The billing's counts go after
@@ -492,7 +513,8 @@ stateDiagram-v2
     - `records.csv`, `employees.csv`: the hardware records and the employees as their own CSV, which the panel imports
       back; `sites.csv`; and `records.json` (with each record's holders), `employees.json`, `sites.json` as the API
       gives them; `networks.json`: the company's networks ([Networks](#networks), v1.4), each with the computers
-      seen in it.
+      seen in it, its devices as kept (with an administrator's name and notes of a known one) and its days' counts
+      of random addresses.
 
     What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
     the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the

@@ -134,6 +134,7 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		} else if n > 0 {
 			deleted["company_events"] = n
 		}
+		var devicesCut time.Time // (none deleted without the kind)
 		for _, p := range ps {
 			cut := Cut(now, p.Days)
 			var err error
@@ -180,14 +181,17 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 				// their lines in the records' holders (record_holders goes with the employee)
 				err = del("employees", `DELETE FROM employees WHERE company_id = $1 AND left_on < $2 AND NOT account_made`,
 					time.Date(cut.UTC().Year(), cut.UTC().Month(), cut.UTC().Day(), 0, 0, 0, 0, time.UTC))
+			case Devices:
+				devicesCut = cut // after the networks' work, below
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.Kind, err)
 			}
 		}
-		// The networks without a site, and the computers' sightings in networks, not seen for 90 days, and the
-		// networks' work asked 90 days ago (v1.4): after the inventories' rows, as inventory.Take locks them
-		nets, sightings, err := networks.Prune(ctx, tx, companyID, now)
+		// The networks without a site, and the computers' sightings in networks and their adapters' MAC addresses, not
+		// seen for 90 days, and the networks' work asked 90 days ago (v1.4): after the inventories' rows, as
+		// inventory.Take locks them
+		nets, sightings, macs, err := networks.Prune(ctx, tx, companyID, now)
 		if err != nil {
 			return fmt.Errorf("networks: %w", err)
 		}
@@ -195,7 +199,14 @@ func (k *Keeper) company(ctx context.Context, companyID string, now time.Time) e
 		if err != nil {
 			return fmt.Errorf("network work: %w", err)
 		}
-		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "network_work": work} {
+		// A network's devices not seen since the cut, the days' random addresses' counts before it (v1.4): after the
+		// work, as work.Took locks its rows before the devices'
+		devices, days, err := networks.PruneDevices(ctx, tx, companyID, devicesCut)
+		if err != nil {
+			return fmt.Errorf("%s: %w", Devices, err)
+		}
+		for what, n := range map[string]int64{"networks": nets, "network_computers": sightings, "computer_macs": macs, "network_work": work,
+			"network_devices": devices, "network_random": days} {
 			if n > 0 {
 				deleted[what] = n
 			}

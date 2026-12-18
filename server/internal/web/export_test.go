@@ -85,6 +85,21 @@ func TestExportPanel(t *testing.T) {
 				return err
 			}
 		}
+		// Acme's network's devices (v1.4, part 16c-2): one a discovery found, the other known
+		var network string
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM networks WHERE company_id = $1`, acme).Scan(&network); err != nil {
+			return err
+		}
+		if err := nets.Found(ctx, tx, acme, network, agentproto.Discovery{Random: 2, Devices: []agentproto.Found{
+			{MAC: "00:80:77:12:34:56", IPv4: []string{"192.168.10.7"}, Ports: []int{9100}, Maker: "Brother",
+				Names: []agentproto.FoundName{{Source: agentproto.NameNetBIOS, Name: "PRN"}}},
+			{MAC: "00:50:c2:f7:10:00", IPv4: []string{"192.168.10.9"}, Ports: []int{}, Names: []agentproto.FoundName{}}}}, e.clock.now()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE network_devices SET known_name = 'Reception printer', known_notes = 'Toner: cupboard'
+		                           WHERE mac = '00:80:77:12:34:56'`); err != nil {
+			return err
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -223,7 +238,10 @@ func TestExportPanel(t *testing.T) {
 	}
 	var networks []exportNetwork
 	if err := json.Unmarshal([]byte(files["networks.json"]), &networks); err != nil || len(networks) != 1 || networks[0].Subnet != "192.168.10.0/24" ||
-		len(networks[0].Computers) != 1 || networks[0].Computers[0].Computer != pc || networks[0].Computers[0].SSID != "Biuro" {
+		len(networks[0].Computers) != 1 || networks[0].Computers[0].Computer != pc || networks[0].Computers[0].SSID != "Biuro" ||
+		len(networks[0].Devices) != 2 || networks[0].Devices[1].Known == nil || networks[0].Devices[1].Known.Name != "Reception printer" ||
+		networks[0].Devices[0].Known != nil || networks[0].Devices[1].Names[0].Name != "PRN" || networks[0].Devices[1].Maker != "Brother" ||
+		len(networks[0].Random) != 1 || networks[0].Random[0].Random != 2 {
 		t.Fatalf("networks.json: %v %s", err, files["networks.json"])
 	}
 

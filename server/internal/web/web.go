@@ -284,6 +284,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/network/{network}", s.full(s.saveNetwork))
 	mux.HandleFunc("POST /c/{company}/network/{network}/state", s.full(s.stateNetwork))
 	mux.HandleFunc("POST /c/{company}/network/{network}/discover", s.full(s.discoverNetwork))
+	mux.HandleFunc("POST /c/{company}/network/{network}/device", s.full(s.markDevice))
 	mux.HandleFunc("POST /c/{company}/sites", s.full(s.saveSite))
 	mux.HandleFunc("GET /c/{company}/alerts", s.full(s.alertsPage))
 	mux.HandleFunc("POST /c/{company}/alerts/settings", s.full(s.saveAlerts))
