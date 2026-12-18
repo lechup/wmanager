@@ -40,6 +40,9 @@ var inserts = []string{
 	`INSERT INTO billing_computers (company_id, month, computer_id, computer_name, first_at) SELECT $1, '2026-12-01', encode($2, 'hex'), 'PC', now()`,
 	`INSERT INTO networks (company_id, subnet, gateway_mac, first_seen, last_seen) SELECT $1, ('192.168.' || get_byte($2, 0) || '.0/24')::cidr, '00:16:3e:77:00:01', now(), now()`,
 	`INSERT INTO network_computers (network_id, company_id, computer_id, kind, first_seen, last_seen) SELECT (SELECT id FROM networks WHERE company_id = $1 LIMIT 1), $1, repeat('a', 64), 'cable', now(), now() WHERE $2::bytea IS NOT NULL`,
+	`INSERT INTO network_devices (network_id, company_id, mac, ipv4, names, ports, first_seen, last_seen) SELECT (SELECT id FROM networks WHERE company_id = $1 LIMIT 1), $1, ('00:80:77:12:34:' || lpad(to_hex(get_byte($2, 0)), 2, '0'))::macaddr, '{}', '[]', '{}', now(), now()`,
+	`INSERT INTO network_random (network_id, company_id, day, random) SELECT (SELECT id FROM networks WHERE company_id = $1 LIMIT 1), $1, current_date - get_byte($2, 0), 1`,
+	`INSERT INTO computer_macs (computer_id, company_id, mac, last_seen) SELECT repeat('a', 64), $1, ('00:80:77:12:34:' || lpad(to_hex(get_byte($2, 0)), 2, '0'))::macaddr, now()`,
 	`INSERT INTO billing_counts (company_id, company_name, month, kind, n) SELECT $1, 'Acme', '2026-12-01', 'action:' || encode($2, 'hex'), 1`,
 	`INSERT INTO retention_periods (company_id, kind, days, set_at) SELECT $1, (ARRAY['runs', 'events'])[get_byte($2, 0) + 1], 100, now()`,
 	`INSERT INTO retention_runs (company_id, ran_at) SELECT $1, now() WHERE $2::bytea IS NOT NULL`,
@@ -77,7 +80,7 @@ func TestServerOnlyWrites(t *testing.T) {
 			"enrollment_tokens", "wireguard_keys", "bitlocker_keys", "computer_marks", "computer_addresses", "security_events",
 			"security_event_drops", "security_event_gaps", "update_waits", "compliance_settings", "compliance_reports",
 			"sites", "employees", "records", "record_holders", "billing_computers", "billing_counts", "retention_periods", "retention_runs",
-			"company_leavers", "networks", "network_computers"} {
+			"company_leavers", "networks", "network_computers", "network_devices", "network_random", "computer_macs"} {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil || n != 1 {
 				t.Errorf("%s read: %d %v", table, n, err)

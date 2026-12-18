@@ -184,7 +184,7 @@ func TestNetworks(t *testing.T) {
 
 	// 90 days on: the homes go, the site's network stays; the sightings not seen since go
 	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
-		nets, sightings, err := networks.Prune(ctx, tx, f.acme, day.Add(30*24*time.Hour+networks.Keep-time.Minute))
+		nets, sightings, _, err := networks.Prune(ctx, tx, f.acme, day.Add(30*24*time.Hour+networks.Keep-time.Minute))
 		if nets != 2 || sightings != 2 {
 			t.Errorf("pruned: %d networks, %d sightings", nets, sightings)
 		}

@@ -64,6 +64,32 @@
 {{else}}{{if not (or $.Data.Current $.Data.Missed)}}<p class="muted">{{t "networks.dnone"}}</p>{{end}}{{end}}
 {{if $.Data.MayAsk}}<form method="post" action="/c/{{$id}}/network/{{.ID}}/discover" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "networks.discover"}}</button></form>
 {{else if and $.Data.IsAdmin (not $.Data.Current) $.Data.Signed $.Data.Signed.Discovery}}<p class="muted">{{t "networks.askat" (time $.Data.AskAt)}}</p>{{end}}{{end}}
+{{if and .SiteID (or $.Data.Devices.All $.Data.Devices.Hidden $.Data.Devices.MaxRandom $.Data.Last)}}{{$nid := .ID}}{{$f := $.Data.Filter}}<h2 id="devices">{{t "networks.devicesh"}}</h2>
+<p class="muted">{{t "networks.deviceshelp"}}</p>
+{{if $.Data.Marked}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}
+<p>{{range $i, $x := $.Data.Filters}}{{if $i}} · {{end}}{{if eq $x.Key $f}}<strong>{{t $x.Label $x.N}}</strong>{{else}}<a href="/c/{{$id}}/network/{{$nid}}{{with $x.Key}}?devices={{.}}{{end}}#devices">{{t $x.Label $x.N}}</a>{{end}}{{end}}</p>
+{{with $.Data.Devices.List}}<table>
+<tr><th>{{t "networks.ddevice"}}</th><th>{{t "networks.daddr"}}</th><th>{{t "networks.dmac"}}</th><th>{{t "networks.dmaker"}}</th><th>{{t "networks.dports"}}</th><th>{{t "networks.dseen"}}</th></tr>
+{{range .}}{{$mine := eq .MAC $.Data.MarkMAC}}<tr><td>{{if .Computer}}<div><a href="/c/{{$id}}/computer/{{.Computer}}">{{or .ComputerName (slice .Computer 0 8)}}</a></div>{{else if .Known}}<div><strong>{{.KnownName}}</strong></div>{{with .KnownNote}}<div class="notes muted">{{.}}</div>{{end}}{{end}}{{with .Kind}}<div class="muted">{{t (print "networks.kind." .)}}</div>{{end}}{{range .Names}}<div><code>{{.Name}}</code> <span class="muted">{{.Source}}</span></div>{{end}}</td>
+<td>{{range $i, $a := .IPv4}}{{if $i}}<br>{{end}}<code>{{$a}}</code>{{end}}</td><td><code>{{.MAC}}</code></td>
+<td>{{or .Maker .ByPrefix "—"}}{{with .Model}}<br><span class="muted">{{.}}</span>{{end}}{{if and .Maker .ByPrefix (ne .Maker .ByPrefix)}}<br><span class="muted">{{.ByPrefix}}</span>{{end}}</td>
+<td>{{range $i, $p := .Ports}}{{if $i}}, {{end}}{{$p}}{{else}}—{{end}}</td>
+<td>{{time .FirstSeen}}<br>{{time .LastSeen}}</td></tr>
+{{if and $.Data.IsAdmin (not .Computer)}}<tr><td colspan="6"><details{{if $mine}} open{{end}}><summary>{{if .Known}}{{t "networks.dknownby" (or .KnownBy "—") (time .KnownAt)}}{{else}}{{t "networks.dmark"}}{{end}}</summary>
+<form method="post" action="/c/{{$id}}/network/{{$nid}}/device" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="mac" value="{{.MAC}}"><input type="hidden" name="devices" value="{{$f}}">
+<label>{{t "networks.dname"}} <input name="device_name" value="{{if $mine}}{{$.Data.MarkName}}{{else}}{{.KnownName}}{{end}}" maxlength="100" required></label>
+<label>{{t "networks.dnotes"}} <textarea name="device_notes" maxlength="1000" rows="3">{{if $mine}}{{$.Data.MarkNotes}}{{else}}{{.KnownNote}}{{end}}</textarea></label>
+<p class="muted">{{t "networks.dmarkhelp"}}</p>
+<button>{{t "records.save"}}</button></form>
+{{if .Known}}<form method="post" action="/c/{{$id}}/network/{{$nid}}/device" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="mac" value="{{.MAC}}"><input type="hidden" name="devices" value="{{$f}}"><input type="hidden" name="forget" value="1"><button>{{t "networks.dforget"}}</button></form>{{end}}</details></td></tr>{{end}}
+{{end}}</table>
+{{else}}<p class="muted">{{t "networks.dnodevices"}}</p>{{end}}
+{{with $.Data.Devices.More}}<p class="muted">{{t "networks.dmore" .}}</p>{{end}}
+{{with $.Data.Devices.Hidden}}<p class="muted">{{t "networks.dhidden" .}}</p>{{end}}
+<h3>{{t "networks.randomh"}}</h3>
+{{$days := len $.Data.Bars}}<p class="muted">{{t "networks.randomhelp" $days}}</p>
+{{if $.Data.Devices.MaxRandom}}<figure><svg class="bars" width="{{$.Data.ChartWidth}}" height="60" viewBox="0 0 {{$.Data.ChartWidth}} 60" role="img" aria-label="{{t "networks.randomlabel" $days $.Data.Devices.MaxRandom}}">{{range $.Data.Bars}}{{if .H}}<rect x="{{.X}}" y="{{.Y}}" width="4" height="{{.H}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
+<figcaption class="muted">{{t "networks.randomlabel" $days $.Data.Devices.MaxRandom}}</figcaption></figure>{{else}}<p class="muted">{{t "networks.randomnone" $days}}</p>{{end}}{{end}}
 {{end}}{{end}}
 {{end}}
 {{define "discoveryasked"}}{{if .ByDay}}{{t "networks.byday" (time .AskedAt)}}{{else}}{{t "networks.byadmin" (time .AskedAt) (or .AskedBy "—")}}{{end}}{{end}}

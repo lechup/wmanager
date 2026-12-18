@@ -422,8 +422,12 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 		                           WHERE id = $1`, id, now, string(raw), len(res.Discovery.Devices), res.Discovery.Random); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE network_work SET result = NULL WHERE network_id = $1 AND id <> $2 AND result IS NOT NULL`, networkID, id)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE network_work SET result = NULL WHERE network_id = $1 AND id <> $2 AND result IS NOT NULL`,
+			networkID, id); err != nil {
+			return err
+		}
+		// The network's devices, and the day's random addresses (part 16c-2)
+		return networks.Found(ctx, tx, companyID, networkID, *res.Discovery, now)
 	})
 	return again, err
 }

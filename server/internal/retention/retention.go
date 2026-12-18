@@ -37,6 +37,7 @@ const (
 	Reports     Kind = "reports"     // the monthly compliance reports
 	Diagnostics Kind = "diagnostics" // the diagnostics bundles (the files of the actions' runs)
 	Leavers     Kind = "leavers"     // the employees who left, after leaving, once no account of theirs is made
+	Devices     Kind = "devices"     // a network's devices after last seen, and its random addresses' daily counts (v1.4)
 )
 
 // Rule is a kind's default period and the owner's least and most by default, in days (Loki's default and most: the
@@ -57,6 +58,7 @@ var Kinds = []Rule{
 	{Reports, 730, 365, 3650},
 	{Diagnostics, 14, 1, 30},
 	{Leavers, 365, 30, 3650},
+	{Devices, 90, 30, 730},
 }
 
 // The bounds.

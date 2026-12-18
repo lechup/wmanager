@@ -70,6 +70,10 @@ type Network struct {
 	// was last seen, where computers of this one were seen too (two, or its only one): a router replaced (Of only, for
 	// an administrator)
 	Elsewhere []Network
+	// Devices are its devices, by MAC address, and Random its days' counts of random addresses, oldest first (All only,
+	// for the company's export; v1.4, part 16c-2: as kept, without the maker by prefix or the computers)
+	Devices   []Device
+	Random    []Day
 	computers []string
 }
 
@@ -161,8 +165,9 @@ func sightings(now map[string]any) []sighting {
 
 // Note keeps the networks a computer's newest report says it is in (its now.adapters), in the inventory's own
 // transaction: each network's last sighting, and the computer's in it. A report whose adapters couldn't be read
-// (errors.adapters) changes nothing; a computer seen in MaxPerComputer networks isn't kept in another one. Each
-// network's row is locked before its sightings', as Prune does.
+// (errors.adapters) changes nothing; a computer seen in MaxPerComputer networks isn't kept in another one. Then its
+// adapters' MAC addresses (computer_macs). Each network's row is locked before its sightings', those before the MAC
+// addresses', as Prune does.
 func Note(ctx context.Context, tx pgx.Tx, companyID, computerID string, now map[string]any, errs map[string]string, at time.Time) error {
 	if _, failed := errs["adapters"]; failed {
 		return nil
@@ -216,7 +221,8 @@ func Note(ctx context.Context, tx pgx.Tx, companyID, computerID string, now map[
 			in++
 		}
 	}
-	return nil
+	// The adapters' MAC addresses: a device a discovery finds with one is the computer (v1.4, part 16c-2)
+	return noteMACs(ctx, tx, companyID, computerID, now, at)
 }
 
 func role(ctx context.Context, tx pgx.Tx, accountID, companyID string, admin bool) error {
@@ -444,6 +450,47 @@ func All(ctx context.Context, s *store.Store, accountID, companyID string) ([]Ne
 		for i := range out {
 			out[i].Seen = seen[out[i].ID]
 		}
+		// The devices and the random addresses' counts (v1.4, part 16c-2)
+		rows, err = tx.Query(ctx, `
+			SELECT network_id::text, mac::text, ipv4::text[], names, ports, upnp_maker, upnp_model, first_seen, last_seen,
+			       known_name IS NOT NULL, coalesce(known_name, ''), known_notes
+			FROM network_devices WHERE company_id = $1 ORDER BY mac`, companyID)
+		if err != nil {
+			return err
+		}
+		devices := map[string][]Device{}
+		var d Device
+		var names []byte
+		if _, err := pgx.ForEachRow(rows, []any{&id, &d.MAC, &d.IPv4, &names, &d.Ports, &d.Maker, &d.Model, &d.FirstSeen, &d.LastSeen,
+			&d.Known, &d.KnownName, &d.KnownNote}, func() error {
+			for i, a := range d.IPv4 {
+				d.IPv4[i] = strings.TrimSuffix(a, "/32")
+			}
+			d.Names = nil
+			if err := json.Unmarshal(names, &d.Names); err != nil {
+				return err
+			}
+			devices[id] = append(devices[id], d)
+			d = Device{}
+			return nil
+		}); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT network_id::text, day, random FROM network_random WHERE company_id = $1 ORDER BY day`, companyID)
+		if err != nil {
+			return err
+		}
+		random := map[string][]Day{}
+		var day Day
+		if _, err := pgx.ForEachRow(rows, []any{&id, &day.Day, &day.Random}, func() error {
+			random[id] = append(random[id], day)
+			return nil
+		}); err != nil {
+			return err
+		}
+		for i := range out {
+			out[i].Devices, out[i].Random = devices[out[i].ID], random[out[i].ID]
+		}
 		return nil
 	})
 	slices.SortFunc(out, func(a, b Network) int {
@@ -503,17 +550,22 @@ func Set(ctx context.Context, s *store.Store, accountID, companyID, id, name, si
 }
 
 // Prune drops a company's networks without a site not seen for Keep, with their sightings, then its sightings of
-// computers not seen in a network for Keep (retention.Keeper, each day): how many of each. A network's row first, then
-// its sightings, as Note locks them.
-func Prune(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (nets, sightings int64, err error) {
+// computers not seen in a network for Keep, and its computers' MAC addresses not given for Keep (retention.Keeper,
+// each day): how many of each. A network's row first, then its sightings, then the MAC addresses, as Note locks them.
+func Prune(ctx context.Context, tx pgx.Tx, companyID string, now time.Time) (nets, sightings, macs int64, err error) {
 	cut := now.Add(-Keep)
 	tag, err := tx.Exec(ctx, `DELETE FROM networks WHERE company_id = $1 AND site_id IS NULL AND last_seen < $2`, companyID, cut)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	nets = tag.RowsAffected()
 	tag, err = tx.Exec(ctx, `DELETE FROM network_computers WHERE company_id = $1 AND last_seen < $2`, companyID, cut)
-	return nets, tag.RowsAffected(), err
+	if err != nil {
+		return nets, 0, 0, err
+	}
+	sightings = tag.RowsAffected()
+	tag, err = tx.Exec(ctx, `DELETE FROM computer_macs WHERE company_id = $1 AND last_seen < $2`, companyID, cut)
+	return nets, sightings, tag.RowsAffected(), err
 }
 
 // PruneWork drops a company's networks' work asked longer than Keep ago (retention.Keeper, each day: v1.4,
