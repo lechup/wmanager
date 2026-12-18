@@ -81,6 +81,21 @@
 <label>{{t "networks.daddr"}} <input name="watch_address" value="{{$.Data.WatchAddr}}" maxlength="15" required></label>
 <p class="muted">{{t "networks.waddhelp" .Subnet}}</p>
 <button>{{t "networks.wadd"}}</button></form></details>{{end}}{{end}}
+{{if and .SiteID (or $.Data.Link.Checks $.Data.Link.Addresses (and $.Data.Signed $.Data.Signed.Monitoring))}}{{with $.Data.Link}}<h2 id="link">{{t "networks.linkh"}}</h2>
+<p class="muted">{{t "networks.linkhelp" $.Data.CheckDays}}</p>
+{{range $i, $a := .Addresses}}{{if not $i}}<p>{{t "networks.seenfrom" $a.Address (time $a.FirstSeen) (time $a.LastSeen)}}</p>{{else}}<p class="muted">{{t "networks.seenbefore" $a.Address (time $a.FirstSeen) (time $a.LastSeen)}}</p>{{end}}{{end}}
+{{if .Day.Sent}}<p>{{if .Day.Answered}}{{t "networks.linkday" .Day.Lost .Day.RTT}}{{else}}<strong>{{t "networks.linkdaynone" .Day.Sent}}</strong>{{end}}</p>
+<figure><svg class="bars" width="{{$.Data.LinkChartWidth}}" height="60" viewBox="0 0 {{$.Data.LinkChartWidth}} 60" role="img" aria-label="{{t "networks.linkchart"}}">{{range $.Data.LinkBars}}{{if .UpH}}<rect x="{{.X}}" y="{{.UpY}}" width="8" height="{{.UpH}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{if .DownH}}<rect class="down" x="{{.X}}" y="0" width="8" height="{{.DownH}}"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
+<figcaption class="muted">{{t "networks.linkchart"}}</figcaption></figure>{{end}}
+{{with .Checks}}<table>
+<tr><th>{{t "networks.lat"}}</th><th>{{t "networks.computer"}}</th><th>{{t "networks.lhop"}}</th><th>{{t "networks.lpings"}}</th><th>{{t "networks.lrtt"}}</th><th>{{t "networks.ldns"}}</th><th>{{t "networks.lrequest"}}</th></tr>
+{{range .}}<tr><td>{{time .At}}</td><td>{{if .Computer}}<a href="/c/{{$id}}/computer/{{.Computer}}">{{or .ComputerName (slice .Computer 0 8)}}</a>{{else}}—{{end}}</td>
+<td>{{if .Hop}}<code>{{.Hop}}</code>{{else}}<span class="muted">{{t "networks.lnohop"}}</span>{{end}}<br><span class="muted">{{t "networks.ltarget"}} {{t (print "networks.ltarget." .Target)}}</span></td>
+<td>{{if eq .Answered .Sent}}{{t "networks.lpingsv" .Answered .Sent .Lost}}{{else}}<strong>{{t "networks.lpingsv" .Answered .Sent .Lost}}</strong>{{end}}</td>
+<td>{{if ge .RTT 0}}{{t "networks.lrttv" .RTT .RTTMax}}{{else}}—{{end}}</td>
+<td>{{if eq .DNS "ok"}}{{t "networks.lms" .DNSTime}}{{else if eq .DNS "none"}}<span class="muted">{{t "networks.ldnsnone"}}</span>{{else}}<strong>{{t "networks.lfailed"}}</strong>{{end}}</td>
+<td>{{if eq .Request "ok"}}{{t "networks.lms" .RequestTime}}{{else}}<strong>{{t "networks.lfailed"}}</strong>{{end}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">{{t "networks.lnone"}}</p>{{end}}{{end}}{{end}}
 {{if and .SiteID (or $.Data.Devices.All $.Data.Devices.Hidden $.Data.Devices.MaxRandom $.Data.Last)}}{{$nid := .ID}}{{$f := $.Data.Filter}}<h2 id="devices">{{t "networks.devicesh"}}</h2>
 <p class="muted">{{t "networks.deviceshelp"}}</p>
 {{if $.Data.Marked}}<p class="ok" role="status">{{t "records.saved"}}</p>{{end}}

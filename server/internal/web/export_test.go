@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -111,11 +112,27 @@ func TestExportPanel(t *testing.T) {
 			network, acme, e.clock.now()).Scan(&printer); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO device_checks (device_id, company_id, at, computer_id, answered, rtt, mac, random, up)
-		                        VALUES ($1, $2, $3, $4, true, 2, '00:80:77:12:34:56', false, true),
-		                               ($1, $2, $3::timestamptz + interval '5 minutes', NULL, false, NULL, NULL, true, false)`,
-			printer, acme, e.clock.now(), pc)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO device_checks (device_id, company_id, at, computer_id, answered, rtt, mac, random, up)
+		                           VALUES ($1, $2, $3, $4, true, 2, '00:80:77:12:34:56', false, true),
+		                                  ($1, $2, $3::timestamptz + interval '5 minutes', NULL, false, NULL, NULL, true, false)`,
+			printer, acme, e.clock.now(), pc); err != nil {
+			return err
+		}
+		// Its link measured twice (part 38c-2): the hop answering, then nothing but the request; seen from an address
+		if err := nets.Linked(ctx, tx, acme, network, pc, agentproto.Link{Target: agentproto.LinkTargetServer, Hop: "62.179.1.1",
+			Sent: 10, Answered: 10, RTT: 9, RTTMax: 14, DNS: agentproto.LinkOK, DNSTime: 3, Request: agentproto.LinkOK, RequestMs: 70},
+			e.clock.now()); err != nil {
+			return err
+		}
+		if err := nets.Linked(ctx, tx, acme, network, pc, agentproto.Link{Target: agentproto.LinkTargetPublic, Sent: 10,
+			DNS: agentproto.LinkNone, Request: agentproto.LinkFailed}, e.clock.now().Add(5*time.Minute)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE computers SET networks_now = jsonb_build_array(jsonb_build_object('id', $2::text, 'cable', true))
+		                           WHERE id = $1`, pc, network); err != nil {
+			return err
+		}
+		return nets.SeenAt(ctx, tx, acme, network, pc, "203.0.113.9", e.clock.now())
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +206,7 @@ func TestExportPanel(t *testing.T) {
 		files[f.Name] = string(b)
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl device-checks.jsonl" {
+	if strings.Join(names, " ") != "audit.jsonl records.csv employees.csv sites.csv records.json employees.json sites.json networks.json inventory.json inventory.csv inventory-changes.jsonl device-checks.jsonl link-checks.jsonl" {
 		t.Fatalf("the files: %v", names)
 	}
 	// The audit log as its own export has it, the export's entry in it
@@ -260,7 +277,8 @@ func TestExportPanel(t *testing.T) {
 		networks[0].Watched[0].Name != "Printer" || networks[0].Watched[0].MAC != "00:80:77:12:34:56" ||
 		networks[0].Watched[0].SNMP != "SnmpPrinters" || networks[0].Watched[0].SNMPError != "no_answer" || networks[0].Watched[0].SNMPRead == nil ||
 		networks[0].Watched[0].SNMPRead.Uptime != 60 || len(networks[0].Watched[0].SNMPRead.Supplies) != 1 || networks[0].Watched[0].SNMPReadAt.IsZero() ||
-		!strings.Contains(files["networks.json"], `"snmp_read":{"uptime_s":60,"supplies":[{"name":"Black Toner","level":7,"max":100}]}`) {
+		!strings.Contains(files["networks.json"], `"snmp_read":{"uptime_s":60,"supplies":[{"name":"Black Toner","level":7,"max":100}]}`) ||
+		len(networks[0].Addresses) != 1 || networks[0].Addresses[0].Address != "203.0.113.9" || networks[0].Addresses[0].LastSeen.IsZero() {
 		t.Fatalf("networks.json: %v %s", err, files["networks.json"])
 	}
 	checks := strings.Split(strings.TrimSpace(files["device-checks.jsonl"]), "\n")
@@ -268,6 +286,13 @@ func TestExportPanel(t *testing.T) {
 		!strings.Contains(checks[0], `"device":"`+networks[0].Watched[0].ID+`"`) || !strings.Contains(checks[0], `"up":true`) ||
 		strings.Contains(checks[1], "rtt_ms") || strings.Contains(checks[1], `"mac"`) || !strings.Contains(checks[1], `"random_mac":true`) {
 		t.Fatalf("device-checks.jsonl: %s", files["device-checks.jsonl"])
+	}
+	links := strings.Split(strings.TrimSpace(files["link-checks.jsonl"]), "\n")
+	if len(links) != 2 || !strings.Contains(links[0], `"hop":"62.179.1.1"`) || !strings.Contains(links[0], `"rtt_ms":9,"rtt_max_ms":14`) ||
+		!strings.Contains(links[0], `"computer":"`+pc+`"`) || !strings.Contains(links[0], `"network":"`+networks[0].ID+`"`) ||
+		!strings.Contains(links[0], `"request_ms":70`) || !strings.Contains(links[1], `"answered":0`) || strings.Contains(links[1], "hop") ||
+		strings.Contains(links[1], "_ms") || !strings.Contains(links[1], `"request":"failed"`) || !strings.Contains(links[1], `"target":"public"`) {
+		t.Fatalf("link-checks.jsonl: %s", files["link-checks.jsonl"])
 	}
 
 	// The keys: the archive and its password on the page, the key in it, shown

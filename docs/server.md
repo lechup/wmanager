@@ -391,14 +391,15 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   the network, the device's id, name, address and MAC address; `network.unwatch`, with its name and address, when an
   administrator stops watching it from its page, its checks deleted with it).
 - **Their monitoring** (part 38a-2): when the newest signed state turns monitoring on in the network (the page says
-  when it doesn't), the server asks one every 5 minutes (`work.MonitorEvery`) at the polls of the network's
-  computers, as a discovery is asked: the devices in their addresses' order kept with the work (`asked`), the computer
-  picked as for a discovery, without a discovery's 10 minutes (the agent's own limit is a minute a network: [A
-  network's monitoring](agent.md#a-networks-monitoring)). One that refuses it (busy or too soon too), doesn't take it
-  within 2 minutes, or doesn't give its checks back within 3, is tried, and the next one picked; a monitoring not done
-  within 5 minutes expires, and the next one is asked. A computer counts as busy with work only while that work is
-  live (not expired, nor past the time to take or do it): one that left a network holding work there isn't kept out
-  of the work of the network it is in now. Checks that aren't of the devices handed, in their order, are refused.
+  when it doesn't), the server asks one every 5 minutes (`work.MonitorEvery`) at the polls of the network's computers,
+  as a discovery is asked, with watched devices or none (the link alone, part 38c-2a): the devices in their addresses'
+  order kept with the work (`asked`), the computer picked as for a discovery, without a discovery's 10 minutes (the
+  agent's own limit is a minute a network: [A network's monitoring](agent.md#a-networks-monitoring)). One that refuses
+  it (busy or too soon too), doesn't take it within 2 minutes, or doesn't give its checks back within 3, is tried, and
+  the next one picked; a monitoring not done within 5 minutes expires, and the next one is asked. A computer counts as
+  busy with work only while that work is live (not expired, nor past the time to take or do it): one that left a
+  network holding work there isn't kept out of the work of the network it is in now. Checks that aren't of the devices
+  handed, in their order, are refused.
 - **Each check is kept** (`device_checks`): the computer, the ping answered and its round trip, the MAC address at the
   device's address, and whether it was up: the MAC address there its own, or none told but the ping answered; for one
   whose MAC address isn't known yet, anything answering. That MAC address is then learned, unless another watched
@@ -423,6 +424,22 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   checks that found it up in the last 24 hours, 7 days and the period kept, its last 7 days hour by hour as bars (up,
   and above it in red not up), its last 50 checks, and its SNMP: the secret, the last try and read, a supply below
   10 % in bold. Seen by all who see the network; the computer that checked, only by those whose rights reach it.
+- **Its internet link** (part 38c-2a): each monitoring's measurement is kept (`link_checks`): the computer, the target
+  (the server, or the public address with the server in the site), the hop past the router that answered, the pings
+  sent and answered with their median and longest round trip, the DNS lookup and the request to the server with their
+  outcome and time ([Its internet link](agent.md#its-internet-link)). A monitoring's result with no devices needs its
+  measurement, and one not valid (`agentproto.Link.Valid`) is refused. The address the result came from (the client's,
+  through a trusted proxy as for the polls) is noted with the network (`network_addresses`) when it is public
+  (`networks.Public`: not private, not the ISPs' shared space, an IPv6 address by its /64, which the site's computers
+  share), the measurement's request to the server went through, and the computer's last poll told this network alone:
+  the newest row's last time when it is the same, a new row when it changed. So none is noted with the server in the
+  site, reached over a VPN, or behind a proxy not set as trusted. A computer with another route to the internet that
+  isn't a signed network (a phone's) may still give its result through it: the server picks a cable's computer first.
+  The network's page shows (to an administrator when monitoring is on, to all when anything was kept) the addresses
+  (the newest 5, the current one first with its last time), the last 24 hours' pings lost and average round trip,
+  those hours as bars (answered, and above it in red lost), and the last 20 measurements; seen by all who see the
+  network, the computer that measured only by those whose rights reach it. The outages the agents tell and the link's
+  downtime told from them are part 38c-2b.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
@@ -432,11 +449,12 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   inventory hasn't given them for 90 days. A network's devices, known ones too, until they haven't been seen for the
   company's period of devices, and the random addresses' days as long ([Retention](#retention)); a network deleted
   takes its devices and counts with it. A monitoring's work a day after it was asked (`networks.MonitorKeep`; the
-  retention runs once a day, so a day or two), the watched devices' checks for the company's period of checks; the
-  watched devices until an administrator stops watching them, or the network is deleted. Each naming is in the
-  company's audit log (`network.set`, with the subnet, router, name, and the site's id and name).
+  retention runs once a day, so a day or two), the watched devices' checks, the links' measurements and the addresses
+  a network was last seen from before the cut for the company's period of checks; the watched devices until an
+  administrator stops watching them, or the network is deleted. Each naming is in the company's audit log
+  (`network.set`, with the subnet, router, name, and the site's id and name).
 
-A watched device's monitoring, from an administrator watching it to its checks kept:
+A watched device's monitoring, from an administrator watching it to its checks and the link's measurement kept:
 
 ```mermaid
 sequenceDiagram
@@ -444,18 +462,22 @@ sequenceDiagram
   participant S as wmanager-server
   participant A as wmanager-agent in the network
   participant D as A watched device
+  participant R as The hop past the router
   P->>S: watch a device found, or an address
   S->>S: network.watch in the audit log
   P->>S: pick its SNMP secret, network.watch.snmp
   A->>S: poll: in the network now, takes work
   S->>S: monitoring on in the newest state, none asked in 5 minutes
-  S-->>A: work monitor, the devices in their order, a due one's SNMP secret named
+  S-->>A: work monitor, the devices in their order (or none), a due one's SNMP secret named
   A->>D: ping, then ARP
   A->>S: GET secrets?work=id, only the computer given it
   S-->>A: the values the newest state lists for the network
   A->>D: SNMP, only at its own MAC address
-  A->>S: the checks, one a device, in that order, with their reads
+  A->>R: the link: found by TTL 2, pinged ten times
+  A->>S: GET /healthz, timed
+  A->>S: the checks, one a device, in that order, with their reads, and the link's measurement
   S->>S: each kept: up, another device at its address, a MAC address learned, the newest read
+  S->>S: the measurement kept, a public address the result came from noted with the network
 ```
 
 ## Billing
@@ -496,7 +518,7 @@ default follows the default. In days:
 | diagnostics bundles, from when they began | 14 | 1, 30 |
 | employees who left, after leaving, once no account of theirs is made on a computer (with their lines in a record's "Who had it") | 365 | 30, 3650 |
 | a network's devices, after they were last seen, and its days' counts of random addresses (v1.4) | 90 | 30, 730 |
-| the checks of a network's watched devices (v1.4) | 30 | 7, 365 |
+| the checks of a network's watched devices, its link's measurements and the addresses it was seen from (v1.4) | 30 | 7, 365 |
 
 Once a day for each company (the server looks every hour; a company is done by one server at a time), the server
 deletes what is older; the company's page says when it last did, and what Loki answered. The billing's counts go after
@@ -579,9 +601,10 @@ stateDiagram-v2
       back; `sites.csv`; and `records.json` (with each record's holders), `employees.json`, `sites.json` as the API
       gives them; `networks.json`: the company's networks ([Networks](#networks), v1.4), each with the computers
       seen in it, its devices as kept (with an administrator's name and notes of a known one), its days' counts
-      of random addresses, and its watched devices with their SNMP secret, newest try and newest read;
-      `device-checks.jsonl`: their checks kept, a line each (written a page at a time, as the inventory's changes
-      are).
+      of random addresses, its watched devices with their SNMP secret, newest try and newest read, and the
+      addresses it was seen from (`seen_from`); `device-checks.jsonl`: their checks kept, a line each (written a
+      page at a time, as the inventory's changes are); `link-checks.jsonl`: the networks' link measurements kept,
+      a line each, a network after another (the same way).
 
     What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
     the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the
