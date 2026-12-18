@@ -1,103 +1,95 @@
-# Architecture of wmanager v1: server and agent
+# Architecture of wmanager
 
-> **Status: the design of v1, built in stages 1 to 7.** It was written before the work: "today" in it means the
-> serverless version it replaced, which stage 7 removed (2026-12-01). How each part was built is in its own document
-> ([wmanager-server](server.md), [the agent](agent.md), [wmanager-sign](sign.md), [the company's state](state.md)).
-> This document is also the plan for the releases after v1; the stages and what each release brings are in the
-> [Implementation plan](implementation.md). The requirements it must meet are in [Requirements of v1](requirements.md);
-> those marked "to design" there are not covered here yet.
+> **Status: the architecture as built, kept current.** v1.0 to v1.3 are done, v1.4 (the networks) is being built,
+> and v2's remote support and remote work are planned (marked so below). Each pull request checks whether this
+> document needs a change ([Keeping this document current](#keeping-this-document-current)). The design of v1 as
+> written before the work, with what it kept from the serverless version, its open questions and the projects looked
+> at, is in [Design of v1](design-v1.md). The requirements are in [Requirements of v1](requirements.md); the releases
+> and what each brings are in the [Implementation plan](implementation.md).
 
-wmanager today needs no server. A person provisions a computer from a USB drive or with the one-liner. After that the
-computer pulls a signed management source (a Git repository, a web server or a share). It runs only what that
-source's key has signed.
+wmanager manages a company's Windows computers. It provisions them (debloat, privacy, accounts, packages, backup),
+keeps them as the company's signed state says (groups, package lists, scripts, jobs and triggers, settings, Wi-Fi and
+VPN, BitLocker), makes and removes the employees' accounts with signed jobs, runs single jobs and actions on them,
+and reports what they have and what goes wrong. One server holds many companies.
 
-In v1 a server is required, and four things come with it:
-
-- a sign-in to the panel with a mandatory second factor;
-- the agent installer, made by the server for each company;
-- updates of the agent and of wmanager itself, without visiting the computers;
-- single jobs on one computer or a group, with the output in the panel.
-
-One property must survive the move: **the server alone cannot make a computer run anything.** Every script, package
-list, setting, secret value, wmanager version and single job that a computer acts on is signed by an administrator
-of that company, or by a person the company's signed state gives that right. The signer, `wmanager-sign`, is a
-program on that person's own computer, not the panel. A hacked server can
-read and withhold, but it can't make an enrolled computer run code. A new computer is safe only when its installer
-is checked (see [What a hacked server can and can't do](#what-a-hacked-server-can-and-cant-do)).
-
-## What stays the same
-
-- **What runs on the computer:** the provisioning steps (debloat, privacy, accounts, Chocolatey, backup and
-  `Restore-Backup.ps1`), groups, packages, scripts, jobs, the startup, fixed-time, event and sign-in triggers, run-as
-  user, secrets masked in the output, and the library. This is the PowerShell code of today, run by the agent in
-  Windows PowerShell 5.1.
-- **The scheduled tasks** (`wmanager-Update`, `-Jobs`, `-Logon`, `-Startup`, `-Event-*`, `-Notify`) stay in v1. The
-  agent replaces how a computer *gets* its content, and adds what needs a live connection.
-- **A person at the computer for provisioning.** The installer runs in a console and asks for the computer name and the
-  passwords typed at the computer, as `run.cmd` does today.
-- **The ten languages**, on the computer, in the panel and in `wmanager-sign`.
-- **Loki and Grafana**, and the self-hosting kit in `examples/selfhosted/`.
+One property holds throughout: **the server alone cannot make a computer run anything.** Every script, package list,
+setting, secret value, wmanager version and single job that a computer acts on is signed by an administrator of that
+company, or by a person the company's signed state gives that right. The signer, `wmanager-sign`, is a program on that
+person's own computer, not the panel. A hacked server can read and withhold, but it can't make an enrolled computer
+run code. A new computer is safe only when its installer is checked (see
+[What a hacked server can and can't do](#what-a-hacked-server-can-and-cant-do)).
 
 ## Parts
 
 ```mermaid
 flowchart LR
   subgraph admin["Administrator's or technician's computer"]
-    browser["Browser: the panel<br/>password + second factor"]
+    browser["Browser: the panel<br/>password and second factor, or SSO"]
     sign["wmanager-sign<br/>shows what is signed"]
     key(["Security key<br/>or Windows Hello"])
-    viewer["Remote support viewer"]
   end
-  subgraph host["Server: Linux, Docker"]
+  subgraph host["Server host: Linux, Docker, the self-hosting kit"]
     caddy["Caddy<br/>HTTPS"]
-    server["wmanager-server<br/>panel, API, statements, jobs,<br/>installers, audit log"]
-    relay["Relay of remote support,<br/>part of wmanager-server"]
+    server["wmanager-server<br/>panel, APIs, statements,<br/>work, alerts, audit log"]
     db[("PostgreSQL")]
     loki[("Loki and Grafana")]
   end
-  subgraph pc["Company computer: Windows"]
-    agent["wmanager-agent<br/>service as SYSTEM,<br/>checks every signature"]
-    tpm(["TPM: the computer's key"])
-    payload["Payload: today's PowerShell"]
-    remote["Remote support part"]
+  subgraph lan["Company network"]
+    subgraph pc["Company computer: Windows"]
+      agent["wmanager-agent<br/>service as SYSTEM,<br/>checks every signature"]
+      tpm(["TPM: the computer's key"])
+      payload["Payload: PowerShell<br/>and scheduled tasks"]
+    end
+    devices["Printers, NAS, phones"]
+  end
+  subgraph outside["Outside services, each optional"]
+    idp["SSO provider<br/>OIDC or SAML"]
+    smtp["SMTP"]
+    receivers["Event receivers<br/>webhook, syslog, OTLP"]
+    ownloki[("The company's own Loki")]
+    apiclient["Programs with<br/>an API token"]
   end
   release["GitHub release<br/>signed with the release key"]
 
   browser -- "HTTPS" --> caddy
+  browser -. "sign-in" .-> idp
   key -- "signs" --> sign
   sign -- "signed statements" --> caddy
+  apiclient -- "the API" --> caddy
   caddy --> server
   server --> db
-  server -- "logs" --> loki
+  server -- "logs, audit heads" --> loki
+  server -- "logs" --> ownloki
+  server -- "alerts, notices" --> smtp
+  server -- "the company's events" --> receivers
   tpm -- "holds the computer's key" --> agent
   agent -- "HTTPS long poll,<br/>opened by the computer" --> caddy
   agent -- "runs what passed the checks" --> payload
-  release -- "exe files and payload,<br/>kept for the computers" --> server
+  agent -- "discovery: ping, ARP,<br/>names, a few ports" --> devices
+  release -- "exe files and payload,<br/>fetched and checked" --> server
   release -- "wmanager-sign and<br/>the signed SHA256SUMS" --> sign
-  viewer -. "asks it to sign<br/>each session" .-> sign
-  viewer -. "session" .-> relay
-  remote -. "opened by the computer" .-> relay
-  agent -. "lets in only a<br/>session it verified" .-> remote
 ```
 
 The administrator works in the panel, and signs in `wmanager-sign` with a security key or Windows Hello. The server
 keeps everything and hands it out, but the agent acts only on what passes its checks against the company's admin
 list and the rights in its signed state, so a hacked server can't make an enrolled computer run anything. The
-computer opens every connection itself: nothing listens on it, remote support included. The dashed lines are remote
-support and remote work, which come in v2 (requirements 42 and 43).
+computer opens every connection to the server itself: nothing listens on it. In a network the signed state names, a
+computer of the state may be handed work (v1.4: a discovery of the network's devices), which it does only as its
+verified state allows ([Networks](#networks)). The outside services are each a company's or the owner's choice; none
+is needed to run wmanager.
 
 | Part | What it is |
 | --- | --- |
-| `wmanager-server` | One Go program in a Docker image, with PostgreSQL. It serves the panel (HTML rendered on the server, with a small JavaScript file for passkeys and no build step) and the API for agents and for `wmanager-sign`. |
-| `wmanager-agent` | One Go program for Windows. Started by hand it is the installer; after that it runs as the `wmanager` service as SYSTEM. It lives in `C:\Program Files\wmanager`, and its data stays in `C:\ProgramData\wmanager` with today's protection (SYSTEM and Administrators only). |
-| the payload | Today's PowerShell code (`Provision.ps1`, `lib\`, `lang\`, `Invoke-*.ps1`), released as the ZIP it is today. |
-| `wmanager-sign` | One Go program for the computer of an administrator or of a person with rights, on Linux and Windows first. It shows what is to be signed and signs it with that person's security key or Windows Hello. |
-| remote support | Our fork of RustDesk (Rust): a part on the computer, set up by the agent, and the technician's viewer, which asks `wmanager-sign` to sign each session (see [Remote support](#remote-support)). Employees use the same viewer for [remote work](#remote-work). |
+| `wmanager-server` | One Go program in a Docker image, with PostgreSQL, behind Caddy. It serves the panel (HTML rendered on the server, two small JavaScript files of its own and no build step), the agents' API, `wmanager-sign`'s API and the API of the companies' tokens, and does its own work in the background ([The server inside](#the-server-inside)). |
+| `wmanager-agent` | One Go program for Windows. Started by hand it is the installer; after that it runs as the `wmanager` service as SYSTEM. It lives in `C:\Program Files\wmanager`, and its data stays in `C:\ProgramData\wmanager` (SYSTEM and Administrators only). |
+| the payload | The PowerShell code (`Provision.ps1`, `lib\`, `lang\`, `Invoke-*.ps1`), run in Windows PowerShell 5.1 by the agent and by the scheduled tasks it registers (`wmanager-Update`, `-Retry`, `-Jobs`, `-Logon`, `-Startup`, `-Event-*`, `-Notify`), released as a ZIP of its own. It acts only on the agent's verified copy: without the agent it does nothing. |
+| `wmanager-sign` | One Go program for the computer of an administrator or of a person with rights, on Linux and Windows. It shows what is to be signed and signs it with that person's security key or Windows Hello. |
+| the self-hosting kit | `examples/selfhosted/`: Caddy, the server's image built from the release's second ZIP, PostgreSQL, Loki and Grafana with the dashboard and alerts, and backups ([wmanager-server](server.md#running-it)). |
+| remote support (v2, planned) | Our fork of RustDesk (Rust): a part on the computer, set up by the agent, and the technician's viewer, which asks `wmanager-sign` to sign each session ([Remote support](#remote-support)). Employees use the same viewer for [remote work](#remote-work). |
 
-All of them come from the same release. All but the fork of RustDesk come from this repository (`server/`, `agent/`,
-`sign/`, with the PowerShell code where it is now); the fork lives in a repository of its own,
-[lechup/wmanager-remote](https://github.com/lechup/wmanager-remote), its commit pinned in the release build
-([v2](v2.md)).
+All of them come from the same release. All but the fork of RustDesk come from this repository; the fork lives in a
+repository of its own, [lechup/wmanager-remote](https://github.com/lechup/wmanager-remote), its commit to be pinned
+in the release build ([v2](v2.md)).
 
 ### A change, from the panel to the computer
 
@@ -127,17 +119,108 @@ The panel only prepares a draft. What is signed is what `wmanager-sign` shows, a
 it has checked itself. The server stands between them, so it can delay or withhold a statement, but it can't change
 one without breaking its signature.
 
+### A computer's poll
+
+Everything reaches a computer through one long poll it opens itself (`GET /api/agent/v1/poll`, each request signed
+with the computer's key), and everything it gives goes back by its own requests:
+
+```mermaid
+sequenceDiagram
+  participant G as wmanager-agent
+  participant S as wmanager-server
+  participant P as The payload
+  G->>S: poll: the serial it holds, the level it takes, the networks it is in, work it takes
+  S-->>G: news at once or within 50 seconds
+  Note over S,G: admin lists, a newer state, jobs and stops,<br/>a lost or found mark, actions, the networks' work
+  Note over S,G: BitLocker's keys the server holds,<br/>whether it lacks the state the computer holds
+  G->>G: checks each against its chain and its verified state
+  G->>S: the state it holds, when the server lacks it
+  G->>S: fetches the state's files, its scripts' secrets, a release's files
+  G->>P: writes the verified state, runs jobs and actions
+  P-->>G: output, logs
+  G->>S: the runs' output, logs, inventory, security events
+  G->>S: WireGuard keys and BitLocker's recovery keys, a mark's steps, the work's result
+```
+
+What the server answers is unchecked until the agent checks it ([Signed statements](#signed-statements)); what the
+computer gives needs no signature of a person: the computer only tells, and the server keeps it as the computer's
+word ([Inventory](#inventory)). The protocol is in [The agent](agent.md).
+
+## The code
+
+The repository holds every part but the fork of RustDesk: three Go programs, the code they share, and the payload.
+
+```mermaid
+flowchart TB
+  server["server/: wmanager-server"]
+  agent["agent/: wmanager-agent"]
+  sign["sign/: wmanager-sign"]
+  proto["internal/agentproto<br/>what the agent and the server agree on"]
+  verify["verify/<br/>statements and their signatures"]
+  shared["internal/: certtag, serveraddr,<br/>show, pkglist, scriptlines, tpmkey"]
+  library["library/<br/>the scripts of actions and jobs"]
+  payload["The payload: *.ps1, lib/, lang/"]
+  server --> library
+  sign --> library
+  library --> verify
+  server --> proto
+  agent --> proto
+  sign --> proto
+  proto --> verify
+  server --> verify
+  agent --> verify
+  sign --> verify
+  server --> shared
+  agent --> shared
+  sign --> shared
+  agent -- "runs" --> payload
+```
+
+`verify` imports nothing of the repository's, so the server, the agent and `wmanager-sign` read a statement the same
+way; `internal/agentproto` imports only `verify` and `serveraddr`.
+
+| Where | What |
+| --- | --- |
+| `verify/` | the statements (`admins`, `state`, `job`, `stop`, `session`, `lost`, `found`), their FIDO2 signatures, the admin chain, the rights, the job values, the networks of a state; `verify/softkey` a software key for tests |
+| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, security events, the networks' work and a discovery's result |
+| `internal/certtag` | the tag of the installer exe (the server's address, the token, the admin chain), outside its signature |
+| `internal/show` | text shown so that what is shown is what is signed (`<U+202E>` and the like visible) |
+| `internal/serveraddr`, `pkglist`, `scriptlines`, `tpmkey` | a server's address in one form; a package list and a group script's comment lines read as the payload reads them, for the panel to show; the computer's key in the TPM |
+| `server/cmd/wmanager-server` | the program: settings, the database's migrations, the HTTP server and the work in the background |
+| `server/internal/store` | PostgreSQL: the pool, the migrations built in (`migrations/`), transactions that tell row-level security who asks |
+| `server/internal/web` | the panel: Go templates, ten languages (`lang/`), static files, every page's handler |
+| `server/internal/agentapi`, `signapi`, `apiv1` | the three APIs: of the agents (`/api/agent/v1/`), of `wmanager-sign` (`/api/sign/v1/`), of the companies' tokens (`/api/v1/`) |
+| `server/internal/accounts`, `auth`, `sso`, `apitokens` | accounts, companies and memberships; the sign-in (password and second factor, sessions, limits); SSO with OIDC and SAML; API tokens |
+| `server/internal/chains`, `statements`, `computers` | the admin chains and signing keys; the drafts, signed states, jobs, stops, marks, files and secrets' values; enrollment tokens and the computers' keys |
+| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in and their devices; the networks' work; the makers of MAC address prefixes |
+| `server/internal/alerts`, `mail`, `notices`, `notify` | the alerts and their e-mail; notices to administrators; waking the agents' polls |
+| `server/internal/audit`, `lokihead`, `feed`, `receivers`, `loki` | the audit log and its heads off the database; the company's events and their receivers; the computers' logs passed to Loki |
+| `server/internal/retention`, `billing`, `compliance`, `records`, `releases` | retention and the removal of companies; billing; the compliance report; hardware records, employees and sites; the releases kept for the computers |
+| `server/internal/config`, `safehttp`, `fonts`, `zipaes` | settings from the environment and files; an HTTP client for addresses an administrator gives; the PDFs' font; the recovery keys' encrypted ZIP |
+| `agent/cmd/wmanager-agent` | the program: the installer (`enroll`), the service, and the local commands (`status`, `verify` for the payload, `provision`, `bitlocker-keys`, `isolation status`, `isolation off`, `update-check`, `uninstall`) |
+| `agent/internal/agent`, `client`, `enroll`, `console` | what the agent does with its server (statements, jobs, actions, updates, work); its side of the API; enrollment at the computer and its console |
+| `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery |
+| `agent/internal/e2e` | the full test on a Windows test machine ([Testing](testing.md)) |
+| `sign/cmd/wmanager-sign`, `sign/internal/*` | the program; its commands, its side of the API, its keys (libfido2, Windows WebAuthn), what it keeps, the differences it shows |
+| the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
+| `library/` | the library's scripts for the computers (`actions/`, `once/`), as a Go package the server and `wmanager-sign` read (the job values' rules through `verify`) |
+| `server/servertest`, `trials/` | a test server for the agent's and `wmanager-sign`'s tests; the trials' program (`trials/cmd/wmtrial`) |
+| `tools/` | the release: `build-release.sh`, `sign-release.sh`, `checkrelease`, `release-image`, `oui` (the IEEE's lists) |
+| `tests/` | Pester tests of the payload, CI's checks (`tests/ci`), the test VMs (`tests/vm`), trials |
+| `examples/` | the self-hosting kit (`selfhosted/`), Grafana's dashboard and alerts, a sample package list |
+
 ## Several companies on one server
 
 One server holds many companies, and each is kept apart:
 
 - **What is the company's own:** its administrators and admin list (so its fingerprint), computers, groups, files,
-  settings, secrets, single jobs, installers and audit log. Every row in the database belongs to one company, and
-  every query of the panel and the API is limited to the companies of the signed-in account.
+  settings, secrets, single jobs, installers and audit log. Every row of a company's data names that company, and
+  every query of the panel and the API is limited to the companies of the signed-in account; the accounts, the
+  releases, the owner's SSO and the server's own audit chain are the server's.
 - **The computers stay apart too.** A computer enrolled for a company accepts only statements signed by that
   company's admin list. A statement names its company by the company's id (from its first admin list), so one signed for another company
   is refused, even when the same person, with the same key, administers both.
-- **Logs:** each company's lines go to its own Loki tenant, as in today's self-hosting kit.
+- **Logs:** each company's lines go to its own Loki tenant, or to the company's own Loki.
 - **People:** one account may belong to several companies, with a role in each. The panel shows the companies it
   belongs to and switches between them. In `wmanager-sign`, one key may be on the admin lists of several companies.
 - **The server's owner** makes companies and accounts. Like anyone's, the owner's changes reach a company's
@@ -149,16 +232,13 @@ One server holds many companies, and each is kept apart:
 
 | Key | Where it is | What it signs | Who checks it |
 | --- | --- | --- | --- |
-| A company administrator's signing key | a FIDO2 security key (e.g. YubiKey) or Windows Hello, tied to that device (no passkey synced between devices), used only by `wmanager-sign` | the company's admin lists, its states, its single jobs and its remote sessions | the agent, before acting |
-| The signing key of a person who is not an administrator | the same kind of key, used the same way | the single jobs and remote sessions of the computers in that person's units, and the `stop` of that person's own jobs | the agent, against the person's rights in the signed state |
-| A person's remote work key | a FIDO2 security key or Windows Hello on the device the person works from (a touch and a PIN or biometrics, never a synced passkey), used by the viewer of remote support under the relying party id `wmanager-remote.invalid`. A key is a signing key or a remote work key, never both | the opening of each remote work session on the computers given to that person | the agent, against the key the signed state gives the person |
-| A viewer's key | made by the viewer on the device a person works from, in its TPM where there is one | with a TOTP code, the opening of each remote work session, so a code counts only from that viewer | the agent, against the viewer the signed state gives the person |
+| A company administrator's signing key | a FIDO2 security key (e.g. YubiKey) or Windows Hello, tied to that device (no passkey synced between devices), used only by `wmanager-sign` | the company's admin lists, its states, its single jobs and (v2) its remote sessions | the agent, before acting |
+| The signing key of a person who is not an administrator | the same kind of key, used the same way | the single jobs and (v2) remote sessions of the computers in that person's units, and the `stop` of that person's own jobs | the agent, against the person's rights in the signed state |
+| A person's remote work key (v2, planned) | a FIDO2 security key or Windows Hello on the device the person works from (a touch and a PIN or biometrics, never a synced passkey), used by the viewer of remote support under the relying party id `wmanager-remote.invalid`. A key is a signing key or a remote work key, never both | the opening of each remote work session on the computers given to that person | the agent, against the key the signed state gives the person |
+| A viewer's key (v2, planned) | made by the viewer on the device a person works from, in its TPM where there is one | with a TOTP code, the opening of each remote work session, so a code counts only from that viewer | the agent, against the viewer the signed state gives the person |
 | The release key | with the maintainer, off the server | each release's `SHA256SUMS` (every file, including the Linux `wmanager-sign`), and the Windows exe files (Authenticode) | Windows, the agent (the payload and its own updates), `wmanager-sign` (its own updates, and a version before it signs it) |
-| A computer's key | made on the computer at enrollment, in the TPM when there is one; the computer's id is the SHA-256 of its public key | the computer's sign-in to the server, and the key it makes for a remote session; each with a fixed prefix of its own, so a signature made for one use can't pass for the other | the server; for a remote session, the viewer, against the computer's id in its verified state |
+| A computer's key | made on the computer at enrollment, in the TPM when there is one; the computer's id is the SHA-256 of its public key | the computer's sign-in to the server, its WireGuard tunnels' public keys (v1.1), and (v2) the key it makes for a remote session; each with a fixed prefix of its own, so a signature made for one use can't pass for the other | the server; for a remote session, the viewer, against the computer's id in its verified state |
 | The server's TLS certificate | Caddy (Let's Encrypt) | the connection | the agent and the browser |
-
-The companies' own signing keys of today (`~/wmanager-companies/<company>/keys`, `osslsigncode`, `publish.sh`,
-`rotate-key`, `next-certificate.cer`) are not needed any more.
 
 The release certificate that the agent accepts is named in the company's signed state. So if the release key has to
 change (lost or leaked), the administrators move their computers to the new one with a signed state. The installer
@@ -179,7 +259,7 @@ number.
   never just claimed. The installer brings the whole chain (see [Enrolling a computer](#enrolling-a-computer)).
 - **Every administrator should have two signing keys** (two security keys, or one and Windows Hello), or the company
   should have two administrators. If every key is lost, no computer accepts anything new any more. The way back is the
-  same as for a leaked key today: a person runs a new installer at each computer.
+  same as for a leaked key: a person runs a new installer at each computer.
 - **A leaked key:** sign an admin list without it at once. If the server may be hacked too, the computers may never
   get that list (the server can withhold it), so enroll them again.
 
@@ -195,10 +275,10 @@ holds a random 128-bit value instead, which makes each company's id unique.
 | Statement | Contents (in short) |
 | --- | --- |
 | `admins` | sequence number, hash of the previous version, administrators with their keys' public keys and algorithms |
-| `state` | serial number, the server's address, the release certificate, the admin list it is signed under, the computers (id, name, groups), the default groups (`default`, `default_new`), the settings, the people who are not administrators (their keys, units and rights), every file with its SHA-256 (package lists, the groups' scripts, jobs and triggers), the wmanager version (and per group) with the hashes of its files, a salted SHA-256 of each secret's value: today's `manifest.psd1`, `groups.psd1` and the company's part of `provision.config.psd1`, as JSON ([The company's state](state.md)) |
+| `state` | serial number, the server's address, the release certificate, the admin list it is signed under, the computers (id, name, groups), the default groups (`default`, `default_new`), the settings, the people who are not administrators (their keys, units and rights), every file with its SHA-256 (package lists, the groups' scripts, jobs and triggers), the wmanager version (and per group) with the hashes of its files, a salted SHA-256 of each secret's value, as JSON ([The company's state](state.md)) |
 | `job` | a random 128-bit id, the ids of the computers it targets, the script's SHA-256, run as SYSTEM or the user, the secrets it may use, a time to start after, an expiry (at most 7 days after signing), a time limit |
 | `stop` | the id of a job, and the computers to stop it on: it stops the job when it runs, and refuses it when it arrives later |
-| `session` | a random 128-bit id, the computer, the person, the public key the viewer made for this session, what the session may do (screen, keyboard, files, privacy mode), a time by which it must open (a few minutes after signing), and the longest it may last |
+| `session` (v2, planned: defined in `verify`, signed and checked by no program yet) | a random 128-bit id, the computer, the person, the public key the viewer made for this session, what the session may do (screen, keyboard, files, privacy mode), a time by which it must open (a few minutes after signing), and the longest it may last |
 | `lost`, `found` | v1.2, requirement 30: one computer, the admin list it is signed under, and for `lost` lock or wipe and a message for BitLocker's recovery screen; no expiry; an administrator's only, the newest by its signing time standing ([v1.2](v1.2.md#30-a-lost-computer)) |
 
 Their JSON form is in [Statements](statements.md).
@@ -250,8 +330,8 @@ or built into the computer. Windows' dialog may offer a phone or another passkey
 they are refused.
 
 The *backup eligible* flag is what the key itself reports. A passkey manager or a software authenticator that lies
-about it would pass, unless registration also checks the key's attestation against a list of allowed models (see
-[Open questions](#open-questions)). An administrator who registers such a key weakens only their own companies.
+about it would pass, unless registration also checks the key's attestation against a list of allowed models (see [Open
+questions](design-v1.md#open-questions)). An administrator who registers such a key weakens only their own companies.
 
 A new key reaches the administrator through the server, so a hacked server could put a key of its own in its place.
 So the new key's owner's `wmanager-sign` shows the key's fingerprint when the key is registered, and the
@@ -273,11 +353,12 @@ Show and sign (1-2), quit (q)?
 ```
 
 - **It is a program from the signed release**, downloaded from GitHub (not from the server).
-  - The release key's fingerprint is published outside the releases too (in the README and `docs/releases.md` in the
-    repository), so the first download can be checked by hand with a command given there.
+  - The release certificate's SHA-256 is compiled into it, and is to be published outside the releases too (in the
+    README and `docs/releases.md`, with the first release signed for good), so the first download can be checked by
+    hand with a command given there.
   - After that it checks its own updates against the release's signed `SHA256SUMS`.
-  - A new release key reaches it the way a new certificate reaches the computers today: a release signed with the
-    old key names the next one. The details come in stage 6.
+  - A new release key reaches it in a release signed with the old key, which names the next one
+    ([A new release key](releases.md#a-new-release-key)).
 - **It shows everything before it signs:** there is no signing without showing. A state is shown as the differences
   from the last state it has verified itself. A job is shown with the script in full, the computers, the user it runs
   as, the secrets and the expiry. Names of computers and the members of groups come from the last verified state, not
@@ -305,8 +386,8 @@ Show and sign (1-2), quit (q)?
   (tried with Windows Hello, [Trial 1](trials.md#trial-1-fido2-signatures-from-go)). macOS comes later.
 - **Rights are shown as they change.** For a state, it shows how each person's rights change, also through a computer
   moved into or out of a group, so a change of groups can't widen someone's rights unseen.
-- **Remote sessions:** the viewer of [remote support](#remote-support) asks `wmanager-sign` to sign each session. It
-  shows the computer, the person, what the session may do and how long, and signs it like any statement.
+- **Remote sessions** (v2, planned): the viewer of [remote support](#remote-support) asks `wmanager-sign` to sign each
+  session. It shows the computer, the person, what the session may do and how long, and signs it like any statement.
 - **The audit log:** it remembers the newest head of the company's audit log it has seen, and warns when the history
   the server shows no longer leads to it (see [The server inside](#the-server-inside)). With v1.3 it also remembers
   the heads it saw within the log's signed period, each with its own time, and calls a cut of the log's start broken
@@ -322,8 +403,8 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
 | --- | --- | --- |
 | seeing the data | the inventory, reports, logs and the output of jobs, in the panel | the server |
 | actions approved in advance | starting them from the panel | the server; the computer still checks the action's own limits |
-| remote session | view, control, files or privacy mode, as given; each session signed in `wmanager-sign` with the person's own key. Control lets the person do what the signed-in user can and answer a UAC prompt, so it can be full control of the computer | the computer |
-| remote work | working on the computers given, in the person's own Windows account without administrator rights, behind a black screen; a second factor the computer checks before every connection (see [Remote work](#remote-work)) | the computer |
+| remote session (v2, planned) | view, control, files or privacy mode, as given; each session signed in `wmanager-sign` with the person's own key. Control lets the person do what the signed-in user can and answer a UAC prompt, so it can be full control of the computer | the computer |
+| remote work (v2, planned) | working on the computers given, in the person's own Windows account without administrator rights, behind a black screen; a second factor the computer checks before every connection (see [Remote work](#remote-work)) | the computer |
 | single jobs | scripts, signed with the person's own key, with only the secrets the state grants that person; that is as much as full control of those computers, including the secrets kept on them | the computer |
 
 - **Only an administrator gives rights**, and a person can't pass them on. Rights that the computer checks are part
@@ -361,9 +442,13 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   `wmanager-sign` calls broken when its signed period doesn't allow the cut, and a whole company with its audit log,
   once it is closed 168 hours by the database's clock (the heads off the host keep what was) (see
   [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
+- choose which computer of the state in a signed network does its work, and, changing computers, ask for discoveries
+  more often than one computer's limit of one in 10 minutes; read what the discoveries find (a company network's
+  devices, their names and ports) and the networks without a site (employees' homes among them); show false devices
+  (v1.4, [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
-  describes. It can serve an installer of its own or a false chain, or hand it an older signed state (as today).
+  describes. It can serve an installer of its own or a false chain, or hand it an older signed state.
 
 It **can't**, on an enrolled computer:
 
@@ -372,9 +457,11 @@ It **can't**, on an enrolled computer:
 - add an administrator or a key to a company, or give a person rights or widen them;
 - run a single job twice, after its expiry, or on a computer it doesn't target;
 - stop a job that is running, or make a computer go back to an older agent or state;
-- open a [remote session](#remote-support) or a [remote work](#remote-work) session, or see or take part in one,
+- (v2) open a [remote session](#remote-support) or a [remote work](#remote-work) session, or see or take part in one,
   while the viewer, and for remote work the device it runs on, are sound (see below);
 - move the computers to another server (the address is part of the signed state);
+- make a computer look into a network the state doesn't list (an employee's home among them), or scan more than the
+  fixed ports or faster than the fixed rate (v1.4);
 - put a WireGuard key of its own on the company's VPN server in a computer's place (decided 2026-12-03): each
   computer signs its tunnels' public keys with its own key and the time, again at least once in 20 hours, the server
   only passes them on, and `wmanager-sign wireguard` prints for the VPN server only those whose signature checks with
@@ -404,6 +491,9 @@ What remains:
 - **An administrator's password known to someone in remote work** (v2). Elevation and "Run as" are off and any other
   sign-in ends the session, but such a person may still find another way to use the password, e.g. over the
   network. Keep administrators' passwords to administrators.
+- **A computer of the state with malware running as SYSTEM** (v1.4) can say it is in a signed network and report
+  false devices there. A subnet and a router's MAC address can be copied elsewhere (a home router set to the
+  office's), so a network's match tells where a computer is, not proves it.
 - **A computer restored from a snapshot** forgets the jobs it ran after the snapshot. It may run one again that hasn't
   expired.
 - **A computer's WireGuard key of before, given again.** A key's signature says only that the computer had that key
@@ -428,9 +518,9 @@ What remains:
      treat it is checked in trial 2 of the [Implementation plan](implementation.md#stage-0-trials).
 2. **Check that the installer is genuine.** A hacked server could serve an installer of its own, and a false program
    shows whatever fingerprint it likes. So the exe must come with one of these:
-   - Windows shows the name on a publicly trusted release certificate (see [Open questions](#open-questions)). It is
-     the maintainer's or their company's legal name, given in `docs/releases.md`. Compare it carefully: a company
-     with a similar name could get a certificate of its own.
+   - Windows shows the name on a publicly trusted release certificate (see [Open
+     questions](design-v1.md#open-questions)). It is the maintainer's or their company's legal name, given in
+     `docs/releases.md`. Compare it carefully: a company with a similar name could get a certificate of its own.
    - It was checked with `wmanager-sign check-installer` on the administrator's computer before it went on the USB
      drive.
    - It is the untagged exe, downloaded from GitHub.
@@ -441,27 +531,27 @@ What remains:
    and checks the chain against it. Then it asks for the computer name.
 4. **It enrolls the computer.** The computer makes its own key (in the TPM when there is one), and its id is the
    SHA-256 of the public key. It sends the public key with the token. From then on it signs in with that key, and
-   the token is no longer needed. The installer holds a token, so treat it like the USB drive with configurations
-   today. The computer is in no group of its own until an administrator adds it, by its id and name, in a signed state.
+   the token is no longer needed. The installer holds a token, so treat it as a secret until it expires. The
+   computer is in no group of its own until an administrator adds it, by its id and name, in a signed state.
    The installer shows the first 8 characters of the id at the end, for that.
 5. **It provisions the computer.** It fetches the signed state, checks it, installs the service and the payload, and
-   runs provisioning in the same console (with the passwords typed at the computer). Then it registers the tasks as
-   today.
+   runs provisioning in the same console (with the passwords typed at the computer). Then it registers the scheduled
+   tasks.
 
 The untagged release exe asks for the server address and a code made in the panel, and also for the fingerprint.
 
 ## The company's state
 
 - **In the panel:** groups and their computers, package lists, scripts, jobs and triggers (by hand or from the
-  library), the settings that live in `provision.config.psd1` today (update time, removed apps, Chocolatey sources,
+  library), the settings (update time, removed apps, Chocolatey sources,
   administrator account and more), and the wmanager version. Secrets and files that aren't text go in through
   `wmanager-sign`.
 - **A change waits as a new state** until it is signed in `wmanager-sign`, then the server offers it to the
   computers.
 - **The agent checks the state** (see [Signed statements](#signed-statements)), and that every file matches its hash.
   Then it writes the verified copy, with the statement and its signature, to `state\managed`, where the scheduled
-  tasks already read it. Today every task checks the source's signature again each time it reads that copy. In v1 the
-  payload asks the agent to do it (`wmanager-agent verify`), with the same code the agent uses.
+  tasks read it. Each task asks the agent to check that copy again each time it reads it (`wmanager-agent verify`),
+  with the same code the agent uses.
 - **Secrets:**
   - The agent fetches the values of the secrets that its computer's scripts declare (`# wmanager-secrets:`), each
     with its salt. It checks each against the hash in the signed state, and refuses one that doesn't match. A hacked
@@ -470,15 +560,15 @@ The untagged release exe asks for the server address and a code made in the pane
     password.
   - The computer keeps the values it needs in a file that SYSTEM owns, protected with DPAPI, so startup and event
     scripts, and laptops without a network, have them too. That stops plain reading of the file, not a local
-    administrator, who can become SYSTEM. It is the same as today, where `provision.config.psd1` holds them.
-  - A script gets only those it declares, as today, masked in its output.
-- **When the server can't be reached** the computer goes on with its last verified copy, as today.
+    administrator, who can become SYSTEM.
+  - A script gets only those it declares, masked in its output.
+- **When the server can't be reached** the computer goes on with its last verified copy.
 
 ## Inventory
 
 Requirement 12. Once a day, and when the action approved in advance "inventory refresh" runs, the agent reports the
 hardware, the programs and their versions, the Windows version and build, BitLocker, the TPM, Secure Boot, Defender,
-the local administrators and the last signed-in user. It is today's daily system report, sent through the server.
+the local administrators and the last signed-in user, sent through the server.
 
 - The server keeps the newest report of each computer, and when each value changed, in PostgreSQL.
 - The panel searches the company's computers by these values, e.g. a program older than a given version, BitLocker
@@ -505,7 +595,7 @@ the local administrators and the last signed-in user. It is today's daily system
   - the computer hasn't run this id before, and no `stop` for it has arrived. The agent writes the id down before it
     starts the job. It forgets an id only when that floor is 60 days past the job's expiry, so a clock thrown forward
     and then set back doesn't make it forget too early.
-- **It runs the job with today's runner** (secrets masked, time limit, the user's session for run-as user).
+- **It runs the job with the payload's runner** (secrets masked, time limit, the user's session for run-as user).
 - **The output** reaches the panel as it is written, with the exit code and the time taken, and goes to Loki like a
   group job's.
 - **A computer that is off** gets the job when it comes back, unless it has expired. The panel shows *waiting*,
@@ -558,8 +648,8 @@ the local administrators and the last signed-in user. It is today's daily system
 Some actions are needed often and do no harm beyond their timing: restart, a Defender scan, an inventory refresh, the
 update now, a diagnostics bundle, and isolating a computer (the firewall lets through only the wmanager server, DNS,
 DHCP and the company's RustDesk server named in the signed settings: [Isolating a
-computer](agent.md#isolating-a-computer)) and lifting that. Wake-on-LAN joins them in v1.4 (requirement 17). They are
-started from the panel with one click, without a key:
+computer](agent.md#isolating-a-computer)) and lifting that. Wake-on-LAN joins them in v1.4 (requirement 17, to come).
+They are started from the panel with one click, without a key:
 
 - **The state lists them.** Each action has its script (from the library), the groups that may run it, run as SYSTEM
   or the user, and the limits of its parameters. A parameter is only a number within bounds or a choice from a fixed
@@ -569,163 +659,106 @@ started from the panel with one click, without a key:
   computer is in one of its groups, the parameters fit their limits and the limit of runs isn't used up.
 - **Anything else is signed each time:** any other script, installing or removing a program, and a message to users
   (free text from a hacked server would be a ready phishing message).
-- **Wake-on-LAN (v1.4):** the panel asks an agent in the same network to wake a computer. The target is a computer
-  from the signed state, and the agent takes its MAC address from there.
+- **Wake-on-LAN (v1.4, to come):** the panel asks an agent in the same network to wake a computer. The target is a
+  computer from the signed state, and the agent takes its MAC address from there.
+
+## Networks
+
+v1.4 ([v1.4](v1.4.md), being built). The computers' inventories tell the networks they are in: an IPv4 subnet behind
+a gateway's MAC address. An administrator names a network and gives it a site; only a site's network becomes the
+company's, and only one the signed state lists has work done in it.
+
+- **In the signed state** (state level 5, `verify.Network`): the network's subnet, its router's MAC address, its
+  site, and the work turned on there (discovery, monitoring, waking computers) with the secrets SNMP may use.
+- **The work goes to one computer** of the state in the network now. The agent's poll says which of the state's
+  networks it is in; the server picks the best computer there (on a cable, on mains power, seen there longest) and
+  hands it the work in its poll (`work`). The agent does it only when its verified state lists the network with that
+  work on and it is in the network then.
+- **A discovery** pings the subnet (up to a /24), reads the ARP table, asks each device its names (NetBIOS, mDNS,
+  UPnP) and tries a few ports. The server keeps each device by its MAC address in its network: a company's computer
+  (by the MAC addresses its inventory gave), a device an administrator knows (a name and notes), or an unknown one;
+  a device with a random MAC address (a phone's) is only counted, per day ([Networks](server.md#networks)).
+- **To come in v1.4:** watched devices (ping, and SNMP only to devices an administrator knows), Wake-on-LAN, and
+  firmware from the makers' catalogs.
+
+```mermaid
+sequenceDiagram
+  participant G as wmanager-agent in the network
+  participant S as wmanager-server
+  participant D as The network's devices
+  G->>S: poll: in the network now, takes work
+  S->>S: the day's discovery due, this computer picked
+  S-->>G: the work, in the poll's answer
+  G->>G: its verified state lists the network with discovery on
+  G->>D: ping, ARP, names, a few ports
+  G->>S: the result
+  S->>S: the devices kept by MAC address, random ones counted
+```
+
+## What the server keeps for a company
+
+Besides the statements, the server keeps what the computers report and what the company's people set in the panel.
+None of it is signed by a person, so a hacked server can show it false, or withhold it, as it can anything in the
+panel. What a computer acts on from it, an action's run, stays within the limits its signed state sets
+([Actions approved in advance](#actions-approved-in-advance)).
+
+| What | Since | Where it is described |
+| --- | --- | --- |
+| the inventory, its history, and the company's list of computers with filters | v1.0 | [The inventory](agent.md#the-inventory) |
+| the runs of jobs and actions, with their output and files | v1.0 | [Single jobs](agent.md#single-jobs), [Actions approved in advance](agent.md#actions-approved-in-advance) |
+| alerts, evaluated by the server, sent to the company's e-mail addresses and webhooks | v1.1 | [Alerts](server.md#alerts) |
+| the audit log, and the notices e-mailed to the administrators | v1.0, v1.3 | [The audit log off the server](server.md#the-audit-log-off-the-server) |
+| BitLocker's recovery keys, for the administrators only | v1.2 | [27 BitLocker with key escrow](v1.2.md#27-bitlocker-with-key-escrow) |
+| the steps a lost computer took (its mark itself is a signed statement) | v1.2 | [30 A lost computer](v1.2.md#30-a-lost-computer) |
+| the public keys of the computers' WireGuard tunnels, signed by the computers | v1.1 | [WireGuard keys](agent.md#wireguard-keys) |
+| security events from Windows' event logs | v1.2 | [Security events](agent.md#security-events) |
+| the monthly compliance report (PDF and CSV) | v1.2 | [Compliance report](server.md#compliance-report) |
+| SSO connections, and accounts signing in through them | v1.3 | [SSO](signin.md#sso) |
+| API tokens | v1.3 | [The API](api.md) |
+| the company's events, and the receivers they go to | v1.3 | [The company's events](server.md#the-companys-events), [Event receivers](server.md#event-receivers) |
+| hardware records, sites and employees, with the employees' accounts on the computers | v1.3 | [Hardware records](server.md#hardware-records), [Employees' accounts](employees.md) |
+| each kind's retention, and a company's removal | v1.3 | [Retention](server.md#retention), [Removing a company](server.md#removing-a-company) |
+| the counts for billing | v1.3 | [Billing](server.md#billing) |
+| the networks, their work and devices | v1.4 | [Networks](server.md#networks) |
 
 ## Remote support
 
-Requirement 42, planned for v2. It is here because it has to fit the same design. Who allows a session and where the
-viewer runs are decided; the rest is to design. Decided 2026-12-02 too, when asked about one-time passwords: the
-computer's agent makes a session's password itself, after a session signed by a person with the right to the unit
-(the statement `session`, [Statements](statements.md)), sets it in the remote support's client and gives it the
-person encrypted to their viewer's key, so the server passes it on without reading it (one the server made would
-open every computer to a hacked server); the session starts without anyone accepting it at the computer, but shows
-there, and each one is in the company's audit log (none hidden: that would be watching the person unseen); the
-technician connects with the desktop client, not a browser's (the self-hosted web client is RustDesk Server Pro's
-only, and one the server serves could be swapped by a hacked server); all of it in v2 as planned, no stopgap on
-RustDesk as it is.
+Requirement 42, planned for v2 ([v2](v2.md#42-remote-support)); the design as first written, in full, is in
+[Design of v1](design-v1.md#remote-support). What is decided:
 
-- **Our own fork of RustDesk** (AGPL-3.0), under a name of its own: RustDesk's name and logo aren't ours to use. It
-  lives in [lechup/wmanager-remote](https://github.com/lechup/wmanager-remote). The roles of its ID server and relay
-  move into `wmanager-server`. On the computer it runs next to the agent, which installs it, updates it and sets it
-  up, never with a secret on a command line.
-- **The viewer is a program from the release**, downloaded from GitHub and checked like `wmanager-sign`, with its
-  updates checked against the release's signed `SHA256SUMS`. In the panel the technician picks a computer and clicks
-  "Connect", and the panel opens the viewer by a link that carries only the computer's id. The viewer signs in with
-  the panel's accounts and rights (SSO, roles limited to groups). It signs no statement: for remote support
-  `wmanager-sign` signs each session, and for [remote work](#remote-work) the viewer signs only the opening of a
-  session, with the person's remote work key or its own, under a relying party id of its own.
-- **`wmanager-sign` signs each session.** The viewer asks it, and it shows the session: the computer (its name and the
-  first characters of its id, from the verified state), the person, what the session may do and how long. Then the
-  key signs a `session` statement. The touch with a PIN is the second factor before every connection. One program
-  shows and signs everything, so a fault in the viewer, which a link from a hacked panel opens, can't get a signature
-  for anything else.
-- **The agent checks the statement** like any other, and only then lets the session in.
-- **What the fork must hold to**, so that a hacked server can't open a session:
-  - no connection without a `session` the agent has verified;
-  - no password the server knows. If a password stays (requirement 42 asks that the agent pass it in a variable), it
-    is typed or made at the computer;
-  - the computer opens every connection itself, to the relay: discovery in the local network, direct access and
-    connections between the two ends are off, so nothing listens on the computer;
-  - the computer's part is in the release's signed `SHA256SUMS` and in the version that the state names, like the
-    agent; the viewer is in the same `SHA256SUMS`.
-- **No one in the middle.** The session is encrypted end to end between the viewer and the computer. The computer
-  signs the key it made for the session with its own key (in the TPM), and the viewer checks that key against the
-  computer's id in its verified state (the id is the hash of the computer's public key). The `session` statement
-  names the key the viewer made. So a hacked server, as the relay, can block a session but can't see it or take part
-  in it, as long as the viewer itself is sound (see
-  [What a hacked server can and can't do](#what-a-hacked-server-can-and-cant-do)).
-- **Who may connect:** the company's administrators, and the people with the right to remote sessions in their units
-  (see [People and their rights](#people-and-their-rights)). Control lets the technician do what the signed-in user
-  can and answer a UAC prompt, so it can be as much as a single job.
-- **Privacy mode:** the technician works in the user's own Windows session while the computer's screen is black and
-  its keyboard and mouse are blocked on the desktop (RustDesk has both; at the sign-in screen the person's keys still
-  reach Windows). Since the person at the computer can't see what is done, it is a right of its own in the `session`
-  statement. The black screen shows who is working (the name the admin list or the state gives the key that signed
-  the session) and since when. The person at the computer ends it with Ctrl+P, which RustDesk lets through and the
-  black screen names (decided 2026-12-05, [v2](v2.md#trials-first); at the lock and sign-in screens to check in a
-  trial). On Windows it is RustDesk's virtual display through its own open driver, RustDeskIddDriver.
-- **Logged:** each session (who, when, which computer, the files moved, privacy mode turned on) goes to the audit log
-  and the SIEM export.
-
-To design:
-
-- the protocol, and how much of RustDesk stays;
-- following RustDesk's releases;
-- whether a session needs a password at all once a signature allows it;
-- how long a session may wait to open and how long it may last;
-- what the person at the computer sees during a session without privacy mode;
-- whether `wmanager-server` takes code from `rustdesk-server` (see [License](#license)).
-
-Each of these is decided in [v2](v2.md#42-remote-support).
+- **Our own fork of RustDesk** (AGPL-3.0), under a name of its own, in
+  [lechup/wmanager-remote](https://github.com/lechup/wmanager-remote). The roles of its ID server and relay move into
+  `wmanager-server`; on the computer it runs next to the agent, which installs, updates and sets it up.
+- **`wmanager-sign` signs each session** (the statement `session`): the computer, the person, what the session may do
+  and how long. The touch with a PIN is the second factor before every connection. The viewer, a program of the
+  release like `wmanager-sign`, signs no statement itself.
+- **The agent lets in only a session it verified.** The computer's agent makes the session's password itself and gives
+  it to the person encrypted to their viewer's key, so the server passes it on without reading it; the session shows
+  at the computer, and each one is in the company's audit log.
+- **No one in the middle.** The session is encrypted end to end; the computer signs the key it made for the session
+  with its own key, which the viewer checks against the computer's id in its verified state. A hacked server, as the
+  relay, can block a session but can't see it or take part in it, while the viewer is sound.
+- **Privacy mode** (the computer's screen black while the technician works) is a right of its own in the `session`
+  statement; the person at the computer ends it with Ctrl+P.
 
 ## Remote work
 
-Requirement 43, planned for v2 with [remote support](#remote-support), whose parts it uses. An employee who is not
-an administrator works from elsewhere on a computer given to them, as if sitting at it.
+Requirement 43, planned for v2 with [remote support](#remote-support), whose parts it uses
+([v2](v2.md#43-remote-work); the first design in full in [Design of v1](design-v1.md#remote-work)). An employee who
+is not an administrator works from elsewhere on a computer given to them, as if sitting at it:
 
-- **The right** to remote work is given by an administrator in `wmanager-sign`, in the signed state, like the other
-  rights the computer checks (see [People and their rights](#people-and-their-rights)). It names the person, the
-  computers, and on each: the person's own Windows account, the one second factor the person uses there (with no
-  falling back to the other), and whether the clipboard and files may pass. The computer goes by its state, so a
-  server can't add a computer, change the account or swap the factor.
-- **Started in the panel, connected through the viewer.** The person signs in to the panel, picks the computer and
-  clicks "Work remotely". The panel opens the viewer of remote support by a link that carries only the computer's
-  id. Not the browser: the panel's pages and scripts come from the server, so a hacked server could watch a session
-  in a browser, type into it as the person and take the Windows password typed there.
-- **The viewer is set up once** on the device the person works from:
-  - for a TOTP code, it makes a key of its own there (in the device's TPM where there is one), and an administrator
-    adds the key to the state with the right, after typing its fingerprint, as with signing keys. With a remote work
-    key the person's key is enough;
-  - the person types the company's fingerprint into it, all 32 characters, read off the computer's screen when
-    remote work is set up there, or given by an administrator in person or by phone; never from a link, the panel or
-    the server. The viewer then keeps the chain and the newest state it verified, like `wmanager-sign`.
-- **A second factor the computer checks itself, before every connection**, the one the state names:
-  - **a key:** a FIDO2 security key or Windows Hello, with a touch and a PIN or biometrics, never a synced passkey,
-    under the relying party id `wmanager-remote.invalid`, not the one of `wmanager-sign`. Its public key goes into
-    the state with the right, after an administrator typed its fingerprint; a key is a signing key or a remote work
-    key, never both. The viewer shows "Connect to OFFICE-03 as anna?", and the key signs the computer's challenge
-    for this connection together with the key the viewer made for the session;
-  - **a TOTP code set up at that computer, together with the viewer's key:** the viewer's key signs the computer's
-    challenge for this connection together with the key the viewer made for the session, and the viewer sends the
-    code end to end encrypted to that key, so a relay can't put a key of its own in between. So a code counts only from the viewer the
-    state names: a hacked server that gets a code from a fake page still can't connect with it. The person sets the
-    code up at the computer itself, signed in to their own account at the console, with no remote support, remote
-    work or Remote Desktop session open, and only while the state allows a setup: an administrator allows one setup,
-    or one reset, until a time the state names. They open "Set up remote work" and scan the QR code shown there with an authenticator app.
-    The secret is then in that app and on that computer, sealed by its TPM and readable by the agent only; the server
-    never has it. The computer takes each code once, and after 5 wrong codes it blocks that person's remote work,
-    for longer each time.
+- **The right is in the signed state:** the person, the computers, and on each the person's own Windows account, the
+  one second factor they use there, and whether the clipboard and files may pass.
+- **Through the viewer, never a browser**, set up once on the device the person works from, with the company's
+  fingerprint typed in.
+- **A second factor the computer checks itself before every connection:** the person's remote work key (a FIDO2 key or
+  Windows Hello, under the relying party id `wmanager-remote.invalid`), or a TOTP code set up at the computer, together
+  with the viewer's own key, so a code counts only from that viewer.
+- **Only the person's own account, without administrator rights**, behind a black screen at the computer; another
+  account's sign-in, an elevation or a change of the rules ends the session.
 
-  The panel's own second factor keeps out someone who has only the person's password. Against a hacked server it
-  counts for nothing, since only the server checks it.
-- **No one in the middle**, as for remote support. The session is encrypted end to end, and the viewer checks the
-  computer's key against the computer's id in its verified state. So a code, a password or a touch reaches only that
-  computer.
-- **Only the person's own account, without administrator rights:**
-  - the computer joins only a session of the account the state names, and refuses while any other account is
-    signed in at the computer (the named account's own session, signed in or locked, is to design). Before the sign-in, the session shows only Windows' own sign-in screen, where the person types
-    that account's password; it is kept nowhere and the server never sees it;
-  - it checks the token of that session and of every new sign-in in it: the account must not be in the local
-    Administrators group, directly or through another group. Adding it to the group during the session ends the
-    session;
-  - a sign-in of any other account inside the session ends it, signs that account out and locks Windows: "Other
-    user" or "Switch user", or a program started with another account's credentials. These events (4624, 4648) come
-    after the sign-in, so the rules below keep such programs from starting at all; the agent turns on the audit
-    policy that records them, and counts only those of the session, not e.g. a network drive the person maps with
-    other credentials;
-  - during remote work the Secondary Logon service ("Run as different user") is disabled, not only stopped, since
-    "Run as" would start it again, and set back afterwards. While it is, a job of that computer that uses other
-    credentials fails;
-  - elevation requests of standard users are refused without a prompt (UAC's `ConsentPromptBehaviorUser` 0, with
-    `PromptOnSecureDesktop` on). `EnableLUA` takes effect only after a restart, so remote work is refused while it is
-    off. The agent sets the other two before a connection, also after a restart, watches all three, and ends the
-    session if one changes (e.g. at a refresh of Group Policy): otherwise a prompt could appear on the computer's own
-    screen. A UAC prompt is never sent.
-- **A black screen at the computer** for the whole session, with "Remote work: Anna, since 9:00", and its keyboard
-  and mouse blocked. Ctrl+P at the computer, which the black screen names, is the way out: it ends the remote work
-  and locks the Windows session, so nobody at the computer types blind into it or sees the person's desktop (decided
-  2026-12-05, [v2](v2.md#trials-first): Ctrl+Alt+Del before, which in RustDesk's privacy mode opens Windows' security
-  screen on the remote side only).
-- **Logged:** each connection and its end, wrong second factors, the TOTP set up or reset, and every session ended
-  by the rules above, in the audit log and the SIEM export.
-
-A hacked server can block remote work and see who works when. It can't open a session, since it has neither the
-person's key nor the viewer's, and doesn't know the TOTP secret. It can't see a session or take part in one, while
-the viewer and the device it runs on are sound (see
-[What a hacked server can and can't do](#what-a-hacked-server-can-and-cant-do)).
-
-To design:
-
-- the computer's challenge and what each key signs;
-- the named account's own session, already signed in or locked at the computer, and the Windows Hello PIN on the
-  sign-in screen;
-- the black screen while Windows' sign-in screen is showing, which RustDesk's privacy mode may not cover;
-- replacing a lost key, viewer or TOTP;
-- a computer that sleeps (Wake-on-LAN is requirement 17);
-- sound and several screens.
-
-Each of these is decided in [v2](v2.md#43-remote-work).
+A hacked server can block remote work and see who works when. It can't open a session, see one or take part in one,
+while the viewer and the device it runs on are sound.
 
 ## Updates
 
@@ -736,28 +769,30 @@ Each of these is decided in [v2](v2.md#43-remote-work).
     that Authenticode can't sign: `SHA256SUMS.sig`, a raw signature with the release certificate's key (decided
     2026-11-30, [Releases](releases.md)).
   - The release key also signs the Windows exe files with Authenticode.
-  - The build stays reproducible, as it is today.
-- **The company's state names the version** with the SHA-256 of its files, the same as `version.psd1` today. A group
-  may have its own version (a pilot group first), and going back is naming the older version. `wmanager-sign` checks
-  the hashes against the release's signed `SHA256SUMS` before signing.
-- **The server keeps a copy of the releases its companies use**, so computers don't need to reach GitHub.
+  - The build is reproducible: the maintainer signs a release only after building it again and getting the same
+    files.
+- **The company's state names the version** with the SHA-256 of its files. A group may have its own version (a pilot
+  group first), and going back is naming the older version. `wmanager-sign` checks the hashes against the release's
+  signed `SHA256SUMS` before signing.
+- **The server keeps a copy of the newest releases**, fetched from GitHub (or a folder, `WMANAGER_RELEASES`) and
+  checked as the agent checks them, so computers don't need to reach GitHub ([Releases](server.md#releases)).
 - **The agent:**
   - It checks the files against the hashes in the state, the signed `SHA256SUMS` and the release certificate named in
     the state.
-  - It installs the payload the way the self-update does today, then replaces itself and restarts the service.
+  - It installs the payload, then replaces itself and restarts the service.
   - The new agent must pass a check on the computer itself within 10 minutes: start, verify the current state, and
-    run the payload's self-test. Reaching the server is not part of it, so a server can't cause a rollback.
+    have the payload read it. Reaching the server is not part of it, so a server can't cause a rollback.
   - If the check fails, the old agent comes back and the version is marked failed. It is not tried again until the
     state names another version.
-- **The server** is updated with a new image. It updates its database when it starts, and accepts agents of its own
-  and the previous minor version.
+- **The server** is updated with a new image. It updates its database when it starts, and serves every agent from
+  v1.0 on by the state level the agent says it takes (an older agent gets no state of a level above it).
 
 ## Moving or rebuilding the server
 
-- **Moving to another server:**
-  - Restore a backup of the database there, then sign a state with the new address. The computers switch to it.
-  - The old server must keep working until all of them have switched.
-  - The computers sign in to the new server with the keys it has from the backup.
+- **Moving to another host:** restore a backup of the database there under the same address (move the DNS name to
+  it); the computers sign in to it with the keys it has from the backup. A computer talks only to the server it was
+  enrolled with, and refuses a state that names another address: moving the computers to a new address with a signed
+  state, as the design of v1 planned, isn't built, so a new address means enrolling them again.
 - **The old server is lost** (no backup, or the domain is gone): the computers can't learn a new address. Enroll them
   again, with a person at each computer.
 - **After a hack:**
@@ -771,96 +806,99 @@ Each of these is decided in [v2](v2.md#43-remote-work).
 
 ## Logs and monitoring
 
-- **Logs stay on our side.** The payload writes the same lines as today, and the agent sends them to the server
-  (the proposal of an [open question](#open-questions)). Computers hold no Loki token.
-  - The panel shows job output, the runs and the audit log from PostgreSQL.
-  - The server passes the full logs to the company's tenant in Loki next to the server (the self-hosting kit), with
-    today's Grafana dashboard and alerts. The run records that the dashboard reads stay.
-  - Grafana Cloud remains an option, not the default.
-- **Healthchecks.io goes.** Each connection of an agent is its sign of life, and the server stores the time it was
-  last seen. Grafana reads it from PostgreSQL (a read-only user), for a panel of computers that are off and an alert,
-  next to the Loki dashboard of today.
+- **Logs go through the server** (decided 2026-11-30). The payload writes its lines and the agent sends them to the
+  server; computers hold no Loki token ([The payload's logs](agent.md#the-payloads-logs)).
+  - The panel shows the job output, the runs and the audit log from PostgreSQL.
+  - The server passes the logs to the company's tenant in the kit's Loki next to it (`loki`), with the Grafana
+    dashboard and alerts of `examples/grafana`, or to the company's own Loki (Grafana Cloud, set in the panel, v1.3)
+    ([Monitoring](monitoring.md)).
+- **A computer's sign of life** is its connection: the server keeps each computer's last contact. Grafana reads it
+  from PostgreSQL through a role that sees only a view of its own, for a panel of computers that are off and an
+  alert; the server's own alerts go to the company's e-mail addresses and webhooks ([Alerts](server.md#alerts)).
+- **The company's events** (v1.3) go to the receivers its administrators set: a webhook, syslog or OTLP, for a SIEM
+  ([Event receivers](server.md#event-receivers)).
 
 ## The server inside
 
-- **Sign-in:** a password (argon2id) and a mandatory second factor: a passkey or a TOTP code, with recovery codes.
-  It applies to every account, with rate limits and a lockout.
+- **Sign-in:** a password (argon2id) and a mandatory second factor: a passkey or a TOTP code, with recovery codes, or
+  SSO through the company's provider (v1.3). It applies to every account, with rate limits and a lockout
+  ([Signing in to the panel](signin.md)).
 - **Roles:** the *owner* of the server makes companies and accounts. A company *admin* edits it and prepares
   statements (signing still needs a key in the company's admin list). Anyone else has the rights an administrator
-  gave them in their units (see [People and their rights](#people-and-their-rights)).
-- **Audit log** (requirement 25): who did what and when, including sign-ins, signatures and remote sessions, in the
-  panel and in Loki. Each entry holds the SHA-256 of the one before. The server alone could compute the whole chain
-  again, so its newest head is written down elsewhere: to Loki every few minutes, to the SIEM export (requirement 21,
-  v1.3), and in `wmanager-sign`, which remembers the head it saw last and warns when the history the server shows no
-  longer leads to it. Only the copies off the server's host count against a hack of that host: `wmanager-sign`, the
-  SIEM, or a Loki elsewhere (the self-hosting kit puts Loki next to the server). What they protect is the history up
-  to the head they saw. The log can be exported, with its hashes, as CSV and JSON. With v1.3 (26b) a chain may be cut
-  at its start past a period of 730 days or more (a company's signed in its state, the server's the owner's): it is
-  checked from then on from its anchor, the last entry cut, and the database lets the server's role cut nothing
-  younger than 730 days nor the newest entry ([Retention](server.md#retention)).
-- **The panel is minimal:** few screens (companies, computers, groups and their files, jobs, installers, accounts,
-  audit log), HTML from Go templates, no frontend framework and no build step. JavaScript only for passkeys, in one
-  small static file. A strict Content Security Policy (no inline scripts), CSRF tokens, and sessions kept in the
-  database.
-- **Data:** PostgreSQL, with the files kept by their SHA-256. `selfhosted.sh` gets backup and restore of the
-  database. The migrations run as the role that owns the tables, and the server as another role that may only
+  gave them in their units (see [People and their rights](#people-and-their-rights)); the server checks those it
+  shows and starts itself ([People's rights in the panel](server.md#peoples-rights-in-the-panel)).
+- **Audit log** (requirement 25): who did what and when, including sign-ins and signatures (and remote sessions, v2),
+  in the panel, each entry to the company's event receivers, its heads to Loki. Each entry holds the SHA-256 of the
+  one before. The server alone could compute the whole chain again, so its newest head is written down elsewhere: to
+  Loki every few minutes (`lokihead`), each entry with its hash to the company's event receivers (a SIEM, v1.3), and
+  in `wmanager-sign`, which remembers the head it saw last and warns when the history the server shows no longer leads
+  to it. Only the copies off the server's host count against a hack of that host: `wmanager-sign`, a SIEM, or a Loki
+  elsewhere (the self-hosting kit puts Loki next to the server). What they protect is the history up to the head they
+  saw. The log can be exported, with its hashes, as CSV and JSON. With v1.3 (26b) a chain may be cut at its start past
+  a period of 730 days or more (a company's signed in its state, the server's the owner's): it is checked from then on
+  from its anchor, the last entry cut, and the database lets the server's role cut nothing younger than 730 days nor
+  the newest entry ([Retention](server.md#retention)).
+- **The panel** is HTML from Go templates in ten languages, no frontend framework and no build step. JavaScript only
+  in two small static files of its own (passkeys, and following SSO's link). A strict Content Security Policy (no
+  inline scripts or styles), CSRF tokens, and sessions kept in the database.
+- **Data:** PostgreSQL, with the files kept by their SHA-256. The migrations are built into the program and run at its
+  start as the role that owns the tables; the server runs as another role, which every table's row-level security
+  limits to the companies of the account asking (a member reads, the server's own work writes), and which may only
   read and add audit entries (and cut those older than 730 days, or delete a company closed 168 hours ago with its
-  chain, through functions of the owner's, v1.3); a request
-  with an API token reads as the token, which only the tables it may read let in (v1.3, [The API](api.md)). Row-level security is a second barrier against a query that forgets its company, not
-  against SQL injection or a hacked server: any SQL can set the settings it goes by. So other readers, such as
-  Grafana's role, get only views of their own (the computers' last contact), never the tables.
+  chain, through functions of the owner's, v1.3). A request with an API token reads as the token, which only the
+  tables it may read let in ([The API](api.md)). Row-level security is a second barrier against a query that forgets
+  its company, not against SQL injection or a hacked server: any SQL can set the settings it goes by. So other
+  readers, such as Grafana's role, get only views of their own, never the tables. `selfhosted.sh` backs the database
+  up and restores it ([Backup and restore](server.md#backup-and-restore)).
+- **Work in the background,** each a loop of the one process (`server/cmd/wmanager-server`):
+
+  | Loop | Every | What it does |
+  | --- | --- | --- |
+  | `releases` | 6 hours | fetches new releases from GitHub (`WMANAGER_RELEASES`) and checks them |
+  | `alerts` | 5 minutes (`WMANAGER_ALERTS_EVERY`) | evaluates the alerts, and sends each one's start and end ([Alerts](server.md#alerts)) |
+  | `compliance` | hour | makes each company's monthly report when its month ends |
+  | `notices` | minute | e-mails the administrators' notices |
+  | `retention` | hour | deletes what each company keeps past its periods, once a day each, and the companies closed 168 hours ago |
+  | `feed` | 5 seconds | numbers the company's new events |
+  | `receivers` | 10 seconds | sends the events to the receivers |
+  | `lokihead` | 5 minutes (`WMANAGER_LOKI_HEAD_EVERY`) | writes the audit chains' heads to Loki |
+
+  A network's work has no loop of its own: the agents' polls ask for it and hand it ([Networks](#networks)).
 
 ## The agent inside
 
-- **Connection:** HTTPS long polling. The agent asks "anything for me?" and the server answers at once or after up to
-  50 seconds. A job starts within seconds, and it works through proxies (the agent reads Windows' proxy settings).
+- **Connection:** HTTPS long polling ([A computer's poll](#a-computers-poll)). The agent asks "anything for me?" and
+  the server answers at once or after up to 50 seconds; it wakes the polls of a company when something new for it is
+  kept (`notify`). A job starts within seconds. A proxy is used only when the service's environment names one
+  (`HTTPS_PROXY`): Windows' proxy settings).
 - **Its own data** is in `C:\ProgramData\wmanager\state\agent`: the computer's identity, the admin chain, the last
-  serial, the time of the newest statement it verified, the ids of the jobs it ran with who signed each (60 days), the
-  ids of the sessions it opened, the versions that failed, and the secrets of its scripts (SYSTEM only, DPAPI).
-- **Tests:** the signature checks and the protocol run on Linux (`go test`, a test server); the service, the TPM key
-  and the payload on the Windows runner, as today.
+  serial, the time of the newest statement it verified, the ids of the jobs it ran (60 days past their expiry), the
+  stops it holds with who signed each, the versions that failed, when it last started a discovery, and the secrets of
+  its scripts (SYSTEM only, DPAPI)
+  ([What the agent keeps](agent.md#what-the-agent-keeps)).
+- **The verified copy** of the state is in `state\managed`, which the scheduled tasks read; each asks the agent to
+  check it again (`wmanager-agent verify`) ([The verified copy](agent.md#the-verified-copy)).
+- **Tests:** the signature checks and the protocol run on Linux (`go test`, a test server, PostgreSQL); the service,
+  the TPM key and the payload on CI's Windows runner and on the test VMs, where the full test enrolls a computer and
+  takes it through two releases ([Testing](testing.md)).
 
-## From today to v1
+## Where each part is documented
 
-| Today | In v1 |
+| Document | What it covers |
 | --- | --- |
-| `run.cmd`, `install.ps1`, `configs\<company>\` on the USB drive | the installer exe per company (still a person at the computer) |
-| `provision.config.psd1` on the drive and on the computer | settings in the signed state; the computer keeps its key and its scripts' secrets (SYSTEM only) |
-| `Secrets` in `provision.config.psd1` | typed in `wmanager-sign`, the salted hash in the signed state, the value on the server and on the computers that need it |
-| `groups.psd1` (computer name to groups) | the computers in the signed state, by id (the hash of the computer's key) and name |
-| `init.ps1` (wizard) | the panel |
-| the management source: `manifest.psd1` with Authenticode, `publish.sh`, a Git repository, a web server or a share | the company's state on the server, signed in `wmanager-sign` |
-| the companies' signing keys, `rotate-key`, `next-certificate.cer` | the admin list and its chain |
-| `tools/groups.ps1`, `tools/wm.ps1` | the panel and `wmanager-sign`; the library stays |
-| `version.psd1` and the self-update | the version in the signed state; the agent updates itself and the payload |
-| Healthchecks.io | the server's last seen time, in Grafana from PostgreSQL |
-| Loki straight from the computers, with a token | Loki through the server (the proposal of an open question) |
-| the scheduled tasks and everything they run | the same |
-
-There are no computers in production on today's version, so v1 doesn't migrate them. Without a server, wmanager does
-nothing in v1.
-
-## Stages
-
-The stages of v1.0, each one pull request or more, and the releases after it are in the
-[Implementation plan](implementation.md).
-
-## Open questions
-
-Each will be asked before the stage it belongs to. The first option is the proposal.
-
-| Question | Options |
-| --- | --- |
-| The release certificate (stage 3) | decided (2026-11-28): all three are supported, the one who builds a release chooses: a signing service (e.g. Azure Trusted Signing), a bought OV or EV certificate, or a self-signed one. A publicly trusted one makes Windows show the publisher's name, so a false installer stands out; with a self-signed one Windows warns about an unknown publisher at every install, so a new computer is safe only with an exe checked in `wmanager-sign check-installer` or taken from GitHub |
-| Where releases are signed (stage 6) | decided (2026-11-30): by the maintainer, after checking that the CI build is reproducible; the key never goes to GitHub ([Releases](releases.md)) |
-| Automatic updates (stage 6) | decided (2026-11-30): an administrator signs each version, with a reminder when one comes out; no rule lets the release key reach the computers alone |
-| New computers (stage 3) | decided (2026-11-28), changed (2026-11-29): two lists, `default` for every computer the state lists (first, as today's `Default`) and `default_new` for a computer it doesn't list yet, empty by default, so a computer enrolled with a leaked token gets nothing until a signed state lists it ([A computer's groups](state.md#what-a-state-holds)) |
-| Logs (stage 4) | decided (2026-11-30): through the server, each company in its own tenant in Loki, the company's id on the server ([The payload's logs](agent.md#the-payloads-logs)) |
-| Signing keys (stage 2) | done in stage 2 as the proposal: trust what the key reports (*backup eligible*). Checking its attestation against a list of allowed models, which keeps out passkey managers that lie about it but needs that list kept up to date, can come later |
+| [README](../README.md) | what wmanager is, the parts, getting started |
+| [Requirements of v1](requirements.md), [Implementation plan](implementation.md) | what must be met, and the releases and stages |
+| [v1.1](v1.1.md), [v1.2](v1.2.md), [v1.3](v1.3.md), [v1.4](v1.4.md), [v2](v2.md) | each release's design and decisions |
+| [wmanager-server](server.md), [Monitoring](monitoring.md), [The API](api.md), [Signing in to the panel](signin.md) | running the server and what its panel does |
+| [The agent](agent.md), [Provisioning](provisioning.md), [Groups](groups.md), [Employees' accounts](employees.md) | the computer's side |
+| [wmanager-sign](sign.md), [The company's state](state.md), [Signed statements](statements.md) | signing, and the JSON of each statement |
+| [Releases](releases.md), [Testing](testing.md), [Trials](trials.md), [Languages](languages.md) | building and signing a release, the tests, the trials before each design, the languages |
+| [SIEM](siem.md) | the company's events in a SIEM |
+| [Design of v1](design-v1.md) | the design as written before v1 was built: its history |
 
 ## License
 
-Every part (the server, the agent, `wmanager-sign`, the payload) stays under GPL v3, like wmanager today. Each
+Every part (the server, the agent, `wmanager-sign`, the payload) is under GPL v3. Each
 dependency must have an open-source license that fits GPL v3 (MIT, BSD, Apache 2.0, MPL 2.0, LGPL). Running
 wmanager needs no closed component.
 
@@ -877,8 +915,9 @@ driver. MS-PL doesn't fit GPL v3 or AGPL-3.0 within one program, but the driver 
 only through its device interface, shipped beside it with its license and notices (an aggregate, section 5 of each). The
 parts of the fork's controller of it (`IddController.c`) taken from Microsoft's MS-PL samples, compiled into one library
 with AGPL code, are rewritten in 42a (decided 2026-12-06, [v2](v2.md#trials-first)). The remote printer, whose driver
-RustDesk ships only as binaries without a license, is cut. The libraries named in this design fit: libfido2 (BSD), and
-Omaha's `certificate_tag` (Apache 2.0). CI will list the licenses of the Go modules and fail on one that doesn't fit.
+RustDesk ships only as binaries without a license, is cut. The libraries named here fit: libfido2 (BSD), and
+Omaha's `certificate_tag` (Apache 2.0). CI lists the licenses of the Go modules (`go-licenses`) and fails on one that
+doesn't fit.
 The compliance report's PDF (v1.2, requirement 14) is made with `signintech/gopdf` (MIT; with `phpdave11/gofpdi`,
 MIT, and `pkg/errors`, BSD) and the font DejaVu Sans 2.37 shipped as data in the server
 (`server/internal/fonts/dejavu`, its license beside it: Bitstream Vera's and Arev's terms, DejaVu's changes public domain;
@@ -888,26 +927,23 @@ prefix and its organization's name (no addresses): "IEEE does not assert any cop
 attempt to restrict distribution of the listing in any way" (as Debian's `ieee-data` records it), checked
 2026-12-17.
 
-## Not in v1
+## What wmanager doesn't do
 
-- a remote terminal. Remote desktop comes in v2 (see [Remote support](#remote-support));
+- a remote terminal; remote desktop comes in v2 (see [Remote support](#remote-support));
 - computers with macOS, and `wmanager-sign` on macOS;
 - computers with Linux: they come after Windows (requirement 23);
 - more than one server instance;
 - secrets the server can't read;
 - signing from a phone;
-- checking the attestation of signing keys, unless the open question above decides otherwise;
+- checking the attestation of signing keys (the key's own *backup eligible* is trusted, decided in stage 2);
 - more than one signature per statement. It would have to cover every statement: a script signed once, run as
   SYSTEM, can change anything on the computer, the admin list too;
 - noticing on the computer that a server withholds newer statements.
 
-## Projects we looked at
+## Keeping this document current
 
-Checked in November 2026. All of them can run anything on every computer once someone controls the server.
-
-| Project | Close to v1 in | Why not |
-| --- | --- | --- |
-| [Tactical RMM](https://github.com/amidaware/tacticalrmm) | all four needs: TOTP, installers per client, agent self-update, scripts on one or many | not an open-source license (Tactical RMM License 1.0); a code-signed agent from $55 a month; its documentation advises antivirus exclusions |
-| [MeshCentral](https://github.com/Ylianst/MeshCentral) | second factor, installers per device group, agent self-update, commands on one or many; Apache 2.0 | remote access first: no scheduled jobs, no groups with packages, no software installs |
-| [NetLock RMM](https://github.com/0x101-Cyber-Security/NetLock-RMM) | second factor, installers, agent self-update, jobs, software from Chocolatey or Winget | open core: public commits paused, free for up to 25 devices |
-| [Fleet](https://github.com/fleetdm/fleet) | scripts on one computer | built around osquery; software installs and automatic fixes in the paid tier |
+This document describes wmanager as it is, not as it was planned. Each pull request checks it before its review
+(decided 2026-12-18): a new part, package, table, API, flow or property of trust is added here in the same pull
+request, with its diagram, and what it no longer holds is taken out. The pull request's description says it was
+checked ([the template](../.github/pull_request_template.md)). A release's design stays in its own document
+([v1.4](v1.4.md) and the others); what it changed in the architecture comes here when it is built.

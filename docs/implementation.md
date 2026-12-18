@@ -1,7 +1,8 @@
 # Implementation plan of v1
 
-> How v1 is built: the releases, the stages of v1.0 with their pull requests, the tools and the tests. The design is
-> [Architecture of v1](architecture.md), and the requirements are [Requirements of v1](requirements.md).
+> How v1 is built: the releases, the stages of v1.0 with their pull requests, the tools and the tests. The design was
+> [Design of v1](design-v1.md), the architecture as built is [Architecture](architecture.md), and the requirements
+> are [Requirements of v1](requirements.md).
 
 ## Releases
 
@@ -262,7 +263,7 @@ and given to the server as a folder ([Tests](testing.md#test-virtual-machines)).
 
 ## Decisions during the work
 
-Each is asked before its stage, with the [open questions](architecture.md#open-questions) of the design. The first
+Each is asked before its stage, with the [open questions](design-v1.md#open-questions) of the design. The first
 option is the proposal.
 
 | Decision | Before | Options |
