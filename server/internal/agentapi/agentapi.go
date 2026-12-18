@@ -823,20 +823,36 @@ func (a *API) secrets(w http.ResponseWriter, r *http.Request, c computers.Comput
 	}()
 	var list []statements.Secret
 	var err error
-	switch job := r.URL.Query().Get("job"); {
+	job, workID := r.URL.Query().Get("job"), r.URL.Query().Get("work")
+	switch {
+	case job != "" && workID != "":
+		fail(w, http.StatusBadRequest, "a job's or a work's secrets, not both")
+		return
 	case c.Lost != "" && job != "": // a computer marked lost runs no job (v1.2, requirement 30)
 		fail(w, http.StatusNotFound, "no such job of this computer's waiting or running")
+		return
+	case c.Lost != "" && workID != "": // nor reads devices over SNMP (v1.4): no work is picked for a lost computer, and
+		// work picked before it was marked gets no secret
+		fail(w, http.StatusNotFound, "no such work given to this computer")
 		return
 	case c.Lost != "": // nor gets the secrets' values: none, as when they are withheld
 		out(w, http.StatusOK, Secrets{Secrets: []statements.Secret{}})
 		return
 	}
-	if job := r.URL.Query().Get("job"); job != "" { // the secrets a job of the computer's names
+	switch {
+	case job != "": // the secrets a job of the computer's names
 		list, err = statements.JobSecrets(r.Context(), a.Store, c.Company, c.ID, job)
-	} else {
+	case workID != "": // the SNMP secrets a monitoring given to it names (v1.4, part 38b-2)
+		now := a.Auth.Now()
+		list, err = statements.WorkSecrets(r.Context(), a.Store, c.Company, c.ID, workID, now, now.Add(-work.MonitorDoWait))
+	default:
 		list, err = statements.ComputerSecrets(r.Context(), a.Store, c.Company, c.ID)
 	}
-	if errors.Is(err, statements.ErrNoRun) {
+	switch {
+	case errors.Is(err, statements.ErrNoRun) && workID != "":
+		fail(w, http.StatusNotFound, "no such work given to this computer")
+		return
+	case errors.Is(err, statements.ErrNoRun):
 		fail(w, http.StatusNotFound, "no such job of this computer's waiting or running")
 		return
 	}

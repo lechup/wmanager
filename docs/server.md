@@ -408,10 +408,21 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   company computer outside their rights (as the devices' list counts one, not lists it). A discovery that finds a
   watched device's MAC address only at other addresses moves it to the first of them that a device may have and no
   other watched device keeps, all its moves at once (two devices whose addresses DHCP swapped too).
+- **Their SNMP** (part 38b-2; only a watched device is read, decided 2026-12-18): on a device's page an administrator
+  picks one of the network's SNMP secrets for it, of those the signed state or the next one lists there, or none
+  (`network.watch.snmp` in the audit log, with the secret's name; none forgets its reads). A monitoring names the
+  secret with the device (`snmp`) only while the newest signed state lists it for the network and the device's MAC
+  address is known, every 15 minutes (`networks.SNMPEvery`), or at the next monitoring when the last that named it
+  got no read back (expired, refused). The computer given that monitoring, and no other, gets the values of the
+  secrets it names that the state under the newest admin list has for the network (`GET secrets?work=<id>`: 404 for
+  work not given to it now, and for a lost computer; [Its SNMP](agent.md#its-snmp)). Each device keeps its newest
+  try (when, and why nothing was read: `watched.snmpe.*` on its page) and its newest read (its uptime, interfaces,
+  supplies and disks): what its page and its alerts need now, not their history. A read is taken only from the
+  device's own MAC address (`WorkResult.Valid`).
 - **Their pages**: the network's page lists them with their last checks; a device's page shows the share of its
   checks that found it up in the last 24 hours, 7 days and the period kept, its last 7 days hour by hour as bars (up,
-  and above it in red not up), and its last 50 checks. Seen by all who see the network; the computer that checked,
-  only by those whose rights reach it.
+  and above it in red not up), its last 50 checks, and its SNMP: the secret, the last try and read, a supply below
+  10 % in bold. Seen by all who see the network; the computer that checked, only by those whose rights reach it.
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
@@ -435,12 +446,16 @@ sequenceDiagram
   participant D as A watched device
   P->>S: watch a device found, or an address
   S->>S: network.watch in the audit log
+  P->>S: pick its SNMP secret, network.watch.snmp
   A->>S: poll: in the network now, takes work
   S->>S: monitoring on in the newest state, none asked in 5 minutes
-  S-->>A: work monitor, the devices in their order
+  S-->>A: work monitor, the devices in their order, a due one's SNMP secret named
   A->>D: ping, then ARP
-  A->>S: the checks, one a device, in that order
-  S->>S: each kept: up, another device at its address, a MAC address learned
+  A->>S: GET secrets?work=id, only the computer given it
+  S-->>A: the values the newest state lists for the network
+  A->>D: SNMP, only at its own MAC address
+  A->>S: the checks, one a device, in that order, with their reads
+  S->>S: each kept: up, another device at its address, a MAC address learned, the newest read
 ```
 
 ## Billing
@@ -564,8 +579,9 @@ stateDiagram-v2
       back; `sites.csv`; and `records.json` (with each record's holders), `employees.json`, `sites.json` as the API
       gives them; `networks.json`: the company's networks ([Networks](#networks), v1.4), each with the computers
       seen in it, its devices as kept (with an administrator's name and notes of a known one), its days' counts
-      of random addresses, and its watched devices; `device-checks.jsonl`: their checks kept, a line each (written
-      a page at a time, as the inventory's changes are).
+      of random addresses, and its watched devices with their SNMP secret, newest try and newest read;
+      `device-checks.jsonl`: their checks kept, a line each (written a page at a time, as the inventory's changes
+      are).
 
     What fits in memory (the audit log, the records) is read before the answer begins, so its failure is still a page;
     the computers and their changes are read and sent a page at a time, the time to write extended as it goes (the

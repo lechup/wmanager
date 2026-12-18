@@ -6,12 +6,15 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
@@ -328,37 +331,100 @@ func JobSecrets(ctx context.Context, s *store.Store, companyID, computerID, job 
 		if err != nil {
 			return err
 		}
-		// The values by the hashes the newest state has for these names (the computer checks them against its own)
-		var stRaw []byte
-		err = tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
-		                          AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
-		                        ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&stRaw)
+		st, err := listState(ctx, tx, companyID)
+		if err != nil || st == nil {
+			return err
+		}
+		out, err = secretValues(ctx, tx, companyID, st, j.Secrets)
+		return err
+	})
+	return out, err
+}
+
+// listState is the company's newest state under its newest admin list, parsed (nil: none signed under it yet: after
+// a new admin list, no secret is given until a state is signed again).
+func listState(ctx context.Context, tx pgx.Tx, companyID string) (*verify.State, error) {
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT signed FROM statements WHERE company_id = $1 AND type = 'state'
+	                           AND admins = (SELECT max(sequence) FROM admin_lists WHERE company_id = $1)
+	                         ORDER BY admins DESC, serial DESC LIMIT 1`, companyID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return parsedState(raw)
+}
+
+// secretValues are the values of the secrets named, by the hashes the state has for them (the computer checks them
+// against its own), each once; one the state or the server doesn't have left out.
+func secretValues(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, names []string) ([]Secret, error) {
+	out := []Secret{}
+	for _, name := range names {
+		if slices.ContainsFunc(out, func(s Secret) bool { return s.Name == name }) {
+			continue
+		}
+		h, err := hex.DecodeString(st.Secrets[name])
+		if err != nil || len(h) == 0 {
+			continue
+		}
+		sec := Secret{Name: name}
+		err = tx.QueryRow(ctx, `SELECT salt, value FROM secrets WHERE company_id = $1 AND hash = $2`, companyID, h).Scan(&sec.Salt, &sec.Value)
 		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sec)
+	}
+	return out, nil
+}
+
+// WorkSecrets are the values of the SNMP secrets a monitoring given to the computer names for its devices (v1.4, part
+// 38b-2): ErrNoRun when no monitoring of that id is given to the computer now (not expired at now, given after
+// givenAfter: the time it has to give its checks back). Only to a computer the state under the newest admin list lists,
+// with monitoring on in the work's network, and only those the state lists there; the computer checks each against
+// the hash its verified state has, and that its state lists it there too.
+func WorkSecrets(ctx context.Context, s *store.Store, companyID, computerID, work string, now, givenAfter time.Time) ([]Secret, error) {
+	out := []Secret{}
+	if len(work) != 36 || uuid.Validate(work) != nil {
+		return nil, ErrNoRun
+	}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var networkID string
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT network_id::text, asked FROM network_work
+		                         WHERE company_id = $1 AND id = $2 AND computer_id = $3 AND status = 'given' AND kind = $4
+		                           AND expires > $5 AND given_at > $6`,
+			companyID, strings.ToLower(work), computerID, agentproto.WorkMonitor, now, givenAfter).Scan(&networkID, &raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoRun
+		}
+		if err != nil {
+			return err
+		}
+		var asked []agentproto.Watched
+		if err := json.Unmarshal(raw, &asked); err != nil {
+			return err
+		}
+		st, err := listState(ctx, tx, companyID)
+		if err != nil || st == nil {
+			return err
+		}
+		n := st.Network(networkID)
+		if n == nil || !n.Monitoring || !st.ViewOf(computerID).Listed {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		st, err := parsedState(stRaw)
-		if err != nil {
-			return err
-		}
-		for _, name := range j.Secrets {
-			h, err := hex.DecodeString(st.Secrets[name])
-			if err != nil || len(h) == 0 {
-				continue
+		var names []string
+		for _, d := range asked {
+			if d.SNMP != "" && slices.Contains(n.SNMP, d.SNMP) {
+				names = append(names, d.SNMP)
 			}
-			sec := Secret{Name: name}
-			err = tx.QueryRow(ctx, `SELECT salt, value FROM secrets WHERE company_id = $1 AND hash = $2`, companyID, h).Scan(&sec.Salt, &sec.Value)
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			out = append(out, sec)
 		}
-		return nil
+		out, err = secretValues(ctx, tx, companyID, st, names)
+		return err
 	})
 	return out, err
 }

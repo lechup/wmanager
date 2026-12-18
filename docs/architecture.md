@@ -192,7 +192,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `server/internal/agentapi`, `signapi`, `apiv1` | the three APIs: of the agents (`/api/agent/v1/`), of `wmanager-sign` (`/api/sign/v1/`), of the companies' tokens (`/api/v1/`) |
 | `server/internal/accounts`, `auth`, `sso`, `apitokens` | accounts, companies and memberships; the sign-in (password and second factor, sessions, limits); SSO with OIDC and SAML; API tokens |
 | `server/internal/chains`, `statements`, `computers` | the admin chains and signing keys; the drafts, signed states, jobs, stops, marks, files and secrets' values; enrollment tokens and the computers' keys |
-| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in, their devices and watched devices; the networks' work; the makers of MAC address prefixes |
+| `server/internal/inventory`, `events`, `networks`, `work`, `oui` | the computers' reports (inventory, security events); the networks they are in, their devices and watched devices (their SNMP secrets and reads); the networks' work; the makers of MAC address prefixes |
 | `server/internal/alerts`, `mail`, `notices`, `notify` | the alerts and their e-mail; notices to administrators; waking the agents' polls |
 | `server/internal/audit`, `lokihead`, `feed`, `receivers`, `loki` | the audit log and its heads off the database; the company's events and their receivers; the computers' logs passed to Loki |
 | `server/internal/retention`, `billing`, `compliance`, `records`, `releases` | retention and the removal of companies; billing; the compliance report; hardware records, employees and sites; the releases kept for the computers |
@@ -686,12 +686,14 @@ company's, and only one the signed state lists has work done in it.
   5 minutes the server hands them to a computer there (work `monitor`), which pings each and asks its MAC address by
   ARP (a computer starts one of a network once a minute at most, whatever the server asks); the server keeps each
   check, up or not, and another device at a device's address ([Networks](server.md#networks),
-  [A network's monitoring](agent.md#a-networks-monitoring)). A device the work names one of the network's SNMP
-  secrets for is also read over SNMP (part 38b-1, the agent): only at its own MAC address, with the value the state's
-  hash checks, once in 5 minutes at most, only its fixed objects (uptime, interfaces, a printer's supplies, disks)
-  ([Its SNMP](agent.md#its-snmp)).
-- **To come in v1.4:** the server's side of SNMP (part 38b-2: the secret's pick, the reads kept and shown), the
-  internet link, the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
+  [A network's monitoring](agent.md#a-networks-monitoring)).
+- **SNMP** (part 38b; only a watched device, decided 2026-12-18): an administrator picks one of the network's SNMP
+  secrets for a watched device; every 15 minutes a monitoring names it while the newest signed state lists it there,
+  and the computer given that monitoring alone gets its value (`GET secrets?work=`). The agent reads the device only
+  at its own MAC address, with the value the state's hash checks, once in 5 minutes at most, only its fixed objects
+  (uptime, interfaces, a printer's supplies, disks); the server keeps the device's newest try and read
+  ([Its SNMP](agent.md#its-snmp), [Networks](server.md#networks)).
+- **To come in v1.4:** the internet link, the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram
@@ -731,7 +733,7 @@ panel. What a computer acts on from it, an action's run, stays within the limits
 | hardware records, sites and employees, with the employees' accounts on the computers | v1.3 | [Hardware records](server.md#hardware-records), [Employees' accounts](employees.md) |
 | each kind's retention, and a company's removal | v1.3 | [Retention](server.md#retention), [Removing a company](server.md#removing-a-company) |
 | the counts for billing | v1.3 | [Billing](server.md#billing) |
-| the networks, their work and devices, the watched devices' checks | v1.4 | [Networks](server.md#networks) |
+| the networks, their work and devices, the watched devices' checks and newest SNMP reads | v1.4 | [Networks](server.md#networks) |
 
 ## Remote support
 

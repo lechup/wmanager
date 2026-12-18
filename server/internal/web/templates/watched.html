@@ -12,6 +12,29 @@
 <tr><th>{{t "watched.week"}}</th><td>{{template "share" .Week}}</td></tr>
 <tr><th>{{t "watched.kept" .KeptDays}}</th><td>{{template "share" .Kept}}</td></tr>
 </table>
+<h2 id="snmp">{{t "watched.snmph"}}</h2>
+{{with $.Data.Flash}}<p class="error" role="alert">{{t .Key}}</p>{{end}}
+{{if .SNMP}}<table>
+{{if $.Data.IsAdmin}}<tr><th>{{t "watched.snmpsecret"}}</th><td><code>{{.SNMP}}</code>{{if not (has $.Data.SNMPSigned .SNMP)}}<br><span class="muted">{{t "watched.snmpunsigned"}}</span>{{end}}{{if not .MAC}}<br><span class="muted">{{t "watched.snmpnomac"}}</span>{{end}}</td></tr>{{end}}
+<tr><th>{{t "watched.snmptry"}}</th><td>{{if .SNMPAt.IsZero}}<span class="muted">{{t "watched.snmpnever"}}</span>{{else}}{{time .SNMPAt}}{{with .SNMPError}} · <strong>{{t (print "watched.snmpe." .)}}</strong>{{end}}{{end}}</td></tr>
+{{if not .SNMPReadAt.IsZero}}<tr><th>{{t "watched.snmplast"}}</th><td>{{time .SNMPReadAt}}</td></tr>{{end}}
+{{with $.Data.SNMP}}{{if .HasUptime}}<tr><th>{{t "watched.uptime"}}</th><td>{{t "watched.uptimev" (index .Uptime 0) (index .Uptime 1) (index .Uptime 2)}}</td></tr>{{end}}{{end}}
+</table>
+{{with $.Data.SNMP}}{{with .Interfaces}}<h3>{{t "watched.interfaces"}}</h3>
+<table>{{range .}}<tr><td>{{or .Name "—"}}</td><td>{{if .Up}}{{t "watched.ifup"}}{{else}}<strong>{{t "watched.ifdown"}}</strong>{{end}}</td></tr>
+{{end}}</table>{{end}}
+{{with .Supplies}}<h3>{{t "watched.supplies"}}</h3>
+<table>{{range .}}<tr><td>{{or .Name "—"}}</td><td>{{if ge .Percent 0}}{{if .Low}}<strong>{{t "watched.percent" .Percent}}</strong>{{else}}{{t "watched.percent" .Percent}}{{end}}{{else if ge .Level 0}}{{.Level}}{{else if .Some}}{{t "watched.supplysome"}}{{else}}<span class="muted">{{t "watched.supplyunknown"}}</span>{{end}}</td></tr>
+{{end}}</table>{{end}}
+{{with .Volumes}}<h3>{{t "watched.volumes"}}</h3>
+<table>{{range .}}<tr><td>{{or .Name "—"}}</td><td>{{t "watched.volumeuse" .Used .Size .Percent}}</td></tr>
+{{end}}</table>{{end}}{{end}}
+{{else}}<p class="muted">{{t "watched.snmpnone"}}</p>{{end}}
+{{if $.Data.IsAdmin}}{{if $.Data.SNMPOptions}}<form method="post" action="/c/{{$id}}/network/{{$nid}}/watched/{{.ID}}/snmp" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p class="muted">{{t "watched.snmphelp"}}</p>
+<label>{{t "watched.snmppick"}} <select name="snmp"><option value=""{{if not .SNMP}} selected{{end}}>{{t "watched.snmpnoneopt"}}</option>{{$cur := .SNMP}}{{range $.Data.SNMPOptions}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button>{{t "watched.snmpsave"}}</button></form>
+{{else}}<p class="muted">{{t "watched.snmpnooptions"}}</p>{{end}}{{end}}
 <h2>{{t "watched.charth"}}</h2>
 {{$hours := len $.Data.Bars}}<figure><svg class="bars" width="{{$.Data.ChartWidth}}" height="60" viewBox="0 0 {{$.Data.ChartWidth}} 60" role="img" aria-label="{{t "watched.chartlabel" $hours}}">{{range $.Data.Bars}}{{if .UpH}}<rect x="{{.X}}" y="{{.UpY}}" width="2" height="{{.UpH}}" fill="currentColor"><title>{{.Title}}</title></rect>{{end}}{{if .DownH}}<rect class="down" x="{{.X}}" y="0" width="2" height="{{.DownH}}"><title>{{.Title}}</title></rect>{{end}}{{end}}</svg>
 <figcaption class="muted">{{t "watched.chartlabel" $hours}}</figcaption></figure>

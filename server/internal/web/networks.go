@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/auth"
 	nets "github.com/lechup/wmanager/server/internal/networks"
@@ -489,8 +490,84 @@ type WatchedPage struct {
 	Network nets.Network
 	Device  nets.WatchedDetail
 	IsAdmin bool
+	Flash   *Flash
 	// Bars are its checks by the hour, ChartWidth the chart's width
 	Bars []CheckBar
+	// SNMP is its last read as shown (nil: none); for an administrator, SNMPOptions the network's SNMP secrets the
+	// signed state or the next one lists, SNMPSigned those the signed one does (v1.4, part 38b-2)
+	SNMP        *SNMPView
+	SNMPOptions []string
+	SNMPSigned  []string
+}
+
+// SNMPView is a watched device's last SNMP read as its page shows it.
+type SNMPView struct {
+	// Uptime is the time its SNMP agent has run: days, hours, minutes (HasUptime false: not given)
+	Uptime     [3]int64
+	HasUptime  bool
+	Interfaces []agentproto.Interface
+	Supplies   []SupplyView
+	Volumes    []VolumeView
+}
+
+// SupplyView is a printer's supply: its level as a share of its most (Percent, -1: not one), or its level alone
+// (Level, when its most isn't told), or SupplySome or SupplyUnknown; Low below the supply alert's 10 %.
+type SupplyView struct {
+	Name           string
+	Percent, Level int
+	Some, Unknown  bool
+	Low            bool
+}
+
+// VolumeView is a disk: its use and size as text, and its share used.
+type VolumeView struct {
+	Name, Used, Size string
+	Percent          int
+}
+
+// snmpView is a read as its page shows it.
+func snmpView(r *agentproto.SNMPRead) *SNMPView {
+	if r == nil {
+		return nil
+	}
+	v := &SNMPView{Interfaces: r.Interfaces, HasUptime: r.Uptime > 0}
+	v.Uptime = [3]int64{r.Uptime / 86400, r.Uptime % 86400 / 3600, r.Uptime % 3600 / 60}
+	for _, s := range r.Supplies {
+		x := SupplyView{Name: s.Name, Percent: -1, Level: -1}
+		switch {
+		case s.Level >= 0 && s.Max > 0:
+			x.Percent = min(s.Level*100/s.Max, 100)
+			x.Low = x.Percent < 10
+		case s.Level >= 0:
+			x.Level = s.Level
+		case s.Level == -3:
+			x.Some = true
+		default:
+			x.Unknown = true
+		}
+		v.Supplies = append(v.Supplies, x)
+	}
+	for _, d := range r.Volumes {
+		x := VolumeView{Name: d.Name, Used: byteText(d.Used), Size: byteText(d.Size)}
+		if d.Size > 0 {
+			x.Percent = int(min(max(float64(d.Used)*100/float64(d.Size), 0), 100))
+		}
+		v.Volumes = append(v.Volumes, x)
+	}
+	return v
+}
+
+// byteText is a size in bytes as text: in TB, GB, MB or kB by 1000s, one decimal.
+func byteText(n int64) string {
+	for _, u := range []struct {
+		size float64
+		name string
+	}{{1e12, "TB"}, {1e9, "GB"}, {1e6, "MB"}, {1e3, "kB"}} {
+		if float64(n) >= u.size {
+			return strconv.FormatFloat(float64(n)/u.size, 'f', 1, 64) + " " + u.name
+		}
+	}
+	return strconv.FormatInt(n, 10) + " B"
 }
 
 // CheckBar is an hour's bar of a watched device's checks: the share up drawn from the bottom, the share not up above
@@ -525,6 +602,28 @@ func checkBars(hours []nets.Hour) []CheckBar {
 }
 
 func (s *Server) watchedPage(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	s.showWatched(w, r, ses, nil)
+}
+
+// snmpOptions are the network's SNMP secrets for an administrator to pick from: those the signed state or the next
+// one lists for it, and those the signed one does.
+func (s *Server) snmpOptions(r *http.Request, ses auth.Session, c accounts.Company, networkID string) (options, signed []string,
+	_ error) {
+	list, next, _, err := s.stateNetworks(r, ses, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	if i := slices.IndexFunc(list, func(x verify.Network) bool { return x.ID == networkID }); i >= 0 {
+		signed = list[i].SNMP
+	}
+	options = slices.Clone(signed)
+	if i := slices.IndexFunc(next.Draft.Networks, func(x verify.Network) bool { return x.ID == networkID }); i >= 0 {
+		options = append(options, next.Draft.Networks[i].SNMP...)
+	}
+	return slices.Compact(slices.Sorted(slices.Values(options))), signed, nil
+}
+
+func (s *Server) showWatched(w http.ResponseWriter, r *http.Request, ses auth.Session, f *Flash) {
 	c, ok := s.memberCompany(w, r, ses)
 	if !ok {
 		return
@@ -556,8 +655,61 @@ func (s *Server) watchedPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		s.networkRefusal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "watched", &ses, Page{Data: WatchedPage{Company: c, Network: n, Device: d, IsAdmin: c.Role == "admin",
-		Bars: checkBars(d.Hours)}})
+	p := WatchedPage{Company: c, Network: n, Device: d, IsAdmin: c.Role == "admin", Flash: f, Bars: checkBars(d.Hours),
+		SNMP: snmpView(d.SNMPRead)}
+	if p.IsAdmin {
+		if p.SNMPOptions, p.SNMPSigned, err = s.snmpOptions(r, ses, c, n.ID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if d.SNMP != "" && !slices.Contains(p.SNMPOptions, d.SNMP) { // listed no more: still shown, to keep or take away
+			p.SNMPOptions = slices.Sorted(slices.Values(append(p.SNMPOptions, d.SNMP)))
+		}
+	}
+	s.render(w, r, f.status(), "watched", &ses, Page{Data: p})
+}
+
+// setSNMP picks a watched device's SNMP secret, for an administrator: one of those the network's signed state or next
+// one lists, the one it has, or none.
+func (s *Server) setSNMP(w http.ResponseWriter, r *http.Request, ses auth.Session) {
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	id, device := strings.ToLower(r.PathValue("network")), strings.ToLower(r.PathValue("device"))
+	secret := r.PostForm.Get("snmp")
+	if secret != "" {
+		options, _, err := s.snmpOptions(r, ses, c, id)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if !slices.Contains(options, secret) {
+			list, err := nets.ListWatched(r.Context(), s.Store, ses.AccountID, c.ID, id, nil)
+			if err != nil && !errors.Is(err, nets.ErrNotFound) {
+				s.networkRefusal(w, r, err)
+				return
+			}
+			if slices.ContainsFunc(list, func(x nets.Watched) bool { return x.ID == device && x.SNMP == secret }) {
+				options = append(options, secret)
+			}
+		}
+		if !slices.Contains(options, secret) {
+			s.showWatched(w, r, ses, &Flash{Key: "watched.snmpbad", Status: http.StatusBadRequest})
+			return
+		}
+	}
+	err := nets.SetSNMP(r.Context(), s.Store, ses.AccountID, c.ID, id, device, secret)
+	switch {
+	case errors.Is(err, nets.ErrNoWatched):
+		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	case errors.Is(err, nets.ErrSNMPSecret):
+		s.showWatched(w, r, ses, &Flash{Key: "watched.snmpbad", Status: http.StatusBadRequest})
+	case err != nil:
+		s.networkRefusal(w, r, err)
+	default:
+		http.Redirect(w, r, "/c/"+c.ID+"/network/"+id+"/watched/"+device+"#snmp", http.StatusSeeOther)
+	}
 }
 
 // unwatchDevice stops watching a device, for an administrator: its checks deleted with it.

@@ -190,6 +190,12 @@ type (
 		Address string    `json:"address"`
 		MAC     string    `json:"mac,omitzero"`
 		AddedAt time.Time `json:"added_at"`
+		// its SNMP secret's name, its newest try and newest read (v1.4, part 38b-2)
+		SNMP       string               `json:"snmp,omitzero"`
+		SNMPAt     time.Time            `json:"snmp_at,omitzero"`
+		SNMPError  string               `json:"snmp_error,omitzero"`
+		SNMPRead   *agentproto.SNMPRead `json:"snmp_read,omitzero"`
+		SNMPReadAt time.Time            `json:"snmp_read_at,omitzero"`
 	}
 	// a line of device-checks.jsonl
 	exportCheck struct {
@@ -259,14 +265,14 @@ func orNull(v jsontext.Value) jsontext.Value {
 	return v
 }
 
-// exportZip gives the company's data as one ZIP: its audit log (audit.jsonl, checkable as the audit log's own
-// export), its computers with their inventories (inventory.json, all; inventory.csv, a line each; and
-// inventory-changes.jsonl, the changes kept), the hardware records (records, employees and sites, as CSV the panel
-// imports back, and as JSON, the records with their holders), and the networks (networks.json, with their devices and
-// watched devices; device-checks.jsonl, the watched devices' checks kept). A form's (POST: the export is written to the audit log,
-// first, so the file's chain ends with it). What fits in memory is read before the answer begins, so its failure is
-// still a page; one after it breaks the connection off, so the browser doesn't keep a ZIP cut short as whole. The time
-// to write is extended as it goes (the server's own limit is for its pages).
+// exportZip gives the company's data as one ZIP: its audit log (audit.jsonl, checkable as the audit log's own export),
+// its computers with their inventories (inventory.json, all; inventory.csv, a line each; and inventory-changes.jsonl,
+// the changes kept), the hardware records (records, employees and sites, as CSV the panel imports back, and as JSON,
+// the records with their holders), and the networks (networks.json, with their devices and watched devices and their
+// newest SNMP reads; device-checks.jsonl, the watched devices' checks kept). A form's (POST: the export is written to
+// the audit log, first, so the file's chain ends with it). What fits in memory is read before the answer begins, so its
+// failure is still a page; one after it breaks the connection off, so the browser doesn't keep a ZIP cut short as
+// whole. The time to write is extended as it goes (the server's own limit is for its pages).
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
@@ -355,7 +361,8 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 			o.Random = append(o.Random, exportRandomDay{d.Day.Format(time.DateOnly), d.Random})
 		}
 		for _, w := range n.WatchedAll {
-			o.Watched = append(o.Watched, exportWatched{ID: w.ID, Name: w.Name, Address: w.Address, MAC: w.MAC, AddedAt: w.AddedAt})
+			o.Watched = append(o.Watched, exportWatched{ID: w.ID, Name: w.Name, Address: w.Address, MAC: w.MAC, AddedAt: w.AddedAt,
+				SNMP: w.SNMP, SNMPAt: w.SNMPAt, SNMPError: w.SNMPError, SNMPRead: w.SNMPRead, SNMPReadAt: w.SNMPReadAt})
 		}
 		outNetworks = append(outNetworks, o)
 	}
