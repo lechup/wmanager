@@ -390,7 +390,7 @@ func Took(ctx context.Context, s *store.Store, companyID, computerID, id string,
 			return err
 		}
 		p, err := netip.ParsePrefix(subnet)
-		if err != nil || !res.Valid(kind, p) {
+		if err != nil || !res.Valid(kind, p, nil) {
 			return ErrResult
 		}
 		if res.Refused != "" {

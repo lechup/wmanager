@@ -182,7 +182,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | Where | What |
 | --- | --- |
 | `verify/` | the statements (`admins`, `state`, `job`, `stop`, `session`, `lost`, `found`), their FIDO2 signatures, the admin chain, the rights, the job values, the networks of a state; `verify/softkey` a software key for tests |
-| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, security events, the networks' work and a discovery's result |
+| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, security events, the networks' work, a discovery's result and a monitoring's checks |
 | `internal/certtag` | the tag of the installer exe (the server's address, the token, the admin chain), outside its signature |
 | `internal/show` | text shown so that what is shown is what is signed (`<U+202E>` and the like visible) |
 | `internal/serveraddr`, `pkglist`, `scriptlines`, `tpmkey` | a server's address in one form; a package list and a group script's comment lines read as the payload reads them, for the panel to show; the computer's key in the TPM |
@@ -199,7 +199,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `server/internal/config`, `safehttp`, `fonts`, `zipaes` | settings from the environment and files; an HTTP client for addresses an administrator gives; the PDFs' font; the recovery keys' encrypted ZIP |
 | `agent/cmd/wmanager-agent` | the program: the installer (`enroll`), the service, and the local commands (`status`, `verify` for the payload, `provision`, `bitlocker-keys`, `isolation status`, `isolation off`, `update-check`, `uninstall`) |
 | `agent/internal/agent`, `client`, `enroll`, `console` | what the agent does with its server (statements, jobs, actions, updates, work); its side of the API; enrollment at the computer and its console |
-| `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery |
+| `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery and its watched devices' checks |
 | `agent/internal/e2e` | the full test on a Windows test machine ([Testing](testing.md)) |
 | `sign/cmd/wmanager-sign`, `sign/internal/*` | the program; its commands, its side of the API, its keys (libfido2, Windows WebAuthn), what it keeps, the differences it shows |
 | the payload: `Provision.ps1`, `Update-Packages.ps1`, `Invoke-*.ps1`, `Notify-User.ps1`, `Show-RestartNotice.ps1`, `Restore-Backup.ps1`, `lib/`, `lang/` | provisioning, the scheduled tasks' scripts, the notices to the user, restoring a backup, the library of functions, the computer's ten languages |
@@ -443,9 +443,10 @@ Someone in control of the server (or of Caddy, or of the database) **can**:
   once it is closed 168 hours by the database's clock (the heads off the host keep what was) (see
   [v1.3](v1.3.md#what-a-hacked-server-can-do-with-v13));
 - choose which computer of the state in a signed network does its work, and, changing computers, ask for discoveries
-  more often than one computer's limit of one in 10 minutes; read what the discoveries find (a company network's
-  devices, their names and ports) and the networks without a site (employees' homes among them); show false devices
-  (v1.4, [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
+  and checks more often than one computer's limits (a discovery once in 10 minutes, a network's watched devices once
+  a minute), and have devices at any host's address of a signed network pinged; read what the discoveries find (a
+  company network's devices, their names and ports) and the networks without a site (employees' homes among them);
+  show false devices (v1.4, [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
 - enroll a computer of its own with a valid token (it gets what a new computer gets);
 - fool a **new** computer, unless its enrollment is checked as [Enrolling a computer](#enrolling-a-computer)
   describes. It can serve an installer of its own or a false chain, or hand it an older signed state.
@@ -678,8 +679,11 @@ company's, and only one the signed state lists has work done in it.
   UPnP) and tries a few ports. The server keeps each device by its MAC address in its network: a company's computer
   (by the MAC addresses its inventory gave), a device an administrator knows (a name and notes), or an unknown one;
   a device with a random MAC address (a phone's) is only counted, per day ([Networks](server.md#networks)).
-- **To come in v1.4:** watched devices (ping, and SNMP only to devices an administrator knows), Wake-on-LAN, and
-  firmware from the makers' catalogs.
+- **A monitoring** (being built, part 38a): the network's watched devices handed to a computer there every few
+  minutes (work `monitor`), each pinged and its MAC address asked by ARP; a computer starts one of a network once a
+  minute at most, whatever the server asks ([A network's monitoring](agent.md#a-networks-monitoring)).
+- **To come in v1.4:** the watched devices on the server and in the panel, SNMP only to devices an administrator
+  knows, the internet link, the network alerts, Wake-on-LAN, and firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -18,8 +19,8 @@ import (
 // A signed network's work (v1.4, docs/v1.4.md "Which computer does the work"): the server hands it in the poll, the
 // computer it picked does it only when its verified state lists the network with that work on, it is in the network
 // at that moment (its adapters read again), it isn't isolated, it is doing no other, and its last discovery was
-// DiscoveryEvery ago at least; else it says why not. A hacked server, changing computers, can ask more often than that
-// of the network; of one computer, never.
+// DiscoveryEvery ago at least (its last monitoring of that network, CheckEvery: part 38a); else it says why not. A
+// hacked server, changing computers, can ask more often than that of the network; of one computer, never.
 
 // WorkFile keeps when the computer's last discovery started (in the agent's folder): its limit holds across restarts.
 const WorkFile = "work.json"
@@ -31,17 +32,23 @@ const (
 	// DiscoveryFor is how long a discovery may take at most (one of a /24 takes some 15 seconds; an ARP table of 4096
 	// devices some 90)
 	DiscoveryFor = 5 * time.Minute
+	// CheckEvery is how often at most the computer checks a network's watched devices (a device: once a minute)
+	CheckEvery = time.Minute
+	// CheckFor is how long a monitoring's checks may take at most (agentproto.MaxWatched devices, 8 at a time, each
+	// a ping of 2 seconds and an ARP request of 3 at most: some 65 to 80 seconds)
+	CheckFor = 2 * time.Minute
 )
 
 // workState is the networks' work: the seq of the one handed last (the poll's "work"; from 0 at each start: work
-// handed once isn't handed again), the one being done ("" none), and when the last discovery started (WorkFile's,
-// read once).
+// handed once isn't handed again), the one being done ("" none), when the last discovery started (WorkFile's, read
+// once), and when each network's last monitoring started (since the agent started).
 type workState struct {
 	mu       sync.Mutex
 	seq      int64
 	running  string
 	lastDone time.Time
 	loaded   bool
+	checked  map[string]time.Time
 	wg       sync.WaitGroup
 }
 
@@ -84,7 +91,11 @@ func (a *Agent) takeWork(ctx context.Context, ws []agentproto.Work) {
 		local, subnet, why := a.checkWork(w)
 		if why != "" {
 			a.Log.Info("a network's work refused", "kind", w.Kind, "network", w.Network, "why", why)
-			a.giveWork(ctx, w, agentproto.WorkResult{Refused: why})
+			res := agentproto.WorkResult{Refused: why}
+			if why == agentproto.RefusedFailed {
+				res.Error = "the devices to check aren't valid"
+			}
+			a.giveWork(ctx, w, res)
 			continue
 		}
 		a.work.mu.Lock()
@@ -95,11 +106,22 @@ func (a *Agent) takeWork(ctx context.Context, ws []agentproto.Work) {
 			}
 			a.work.loaded = true
 		}
+		last := a.work.lastDone
+		every := DiscoveryEvery
+		if w.Kind == agentproto.WorkMonitor {
+			last, every = a.work.checked[w.Network], CheckEvery
+		}
 		switch {
 		case a.work.running != "":
 			why = agentproto.RefusedBusy
-		case !a.work.lastDone.IsZero() && a.now().Sub(a.work.lastDone).Abs() < DiscoveryEvery: // a clock put back too
+		case !last.IsZero() && a.now().Sub(last).Abs() < every: // a clock put back too
 			why = agentproto.RefusedTooSoon
+		case w.Kind == agentproto.WorkMonitor:
+			if a.work.checked == nil {
+				a.work.checked = map[string]time.Time{}
+			}
+			a.work.running, a.work.checked[w.Network] = w.ID, a.now()
+			a.work.wg.Add(1)
 		default:
 			a.work.running, a.work.lastDone = w.ID, a.now()
 			a.work.wg.Add(1)
@@ -115,30 +137,46 @@ func (a *Agent) takeWork(ctx context.Context, ws []agentproto.Work) {
 			a.giveWork(ctx, w, agentproto.WorkResult{Refused: why})
 			continue
 		}
-		go a.doWork(ctx, w, local, subnet)
+		if w.Kind == agentproto.WorkMonitor {
+			go a.doMonitor(ctx, w, local, subnet)
+		} else {
+			go a.doWork(ctx, w, local, subnet)
+		}
 	}
 }
 
 // checkWork checks a network's work against the verified state and the computer now: the network's address of the
-// computer and the subnet, or why not.
+// computer and the subnet, or why not (RefusedFailed only for a monitoring's devices not valid for the network).
 func (a *Agent) checkWork(w agentproto.Work) (netip.Addr, netip.Prefix, string) {
 	var st *verify.State
 	if v := a.view.Load(); v != nil {
 		st = v.state
 	}
-	if w.Kind != agentproto.WorkDiscovery {
-		return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState // a kind this agent doesn't know: nothing on
-	}
 	var n *verify.Network
 	if st != nil {
 		n = st.Network(w.Network)
 	}
-	if n == nil || !n.Discovery || !slices.ContainsFunc(st.Computers, func(c verify.Computer) bool { return c.ID == a.Identity.Computer }) {
+	if n == nil || !slices.ContainsFunc(st.Computers, func(c verify.Computer) bool { return c.ID == a.Identity.Computer }) {
 		return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState // (a computer only enrolled does no network's work)
+	}
+	switch w.Kind {
+	case agentproto.WorkDiscovery:
+		if !n.Discovery {
+			return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState
+		}
+	case agentproto.WorkMonitor:
+		if !n.Monitoring || a.Check == nil {
+			return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState
+		}
+	default: // a kind this agent doesn't know: nothing on
+		return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState
 	}
 	subnet, err := netip.ParsePrefix(n.Subnet)
 	if err != nil {
 		return netip.Addr{}, netip.Prefix{}, agentproto.RefusedNotInState
+	}
+	if w.Kind == agentproto.WorkMonitor && !agentproto.ValidWatched(w.Devices, subnet) {
+		return netip.Addr{}, netip.Prefix{}, agentproto.RefusedFailed
 	}
 	if isolated, err := a.isolated(); err != nil || isolated { // isolation that can't be read: as isolated
 		return netip.Addr{}, netip.Prefix{}, agentproto.RefusedIsolated
@@ -182,6 +220,43 @@ func (a *Agent) doWork(ctx context.Context, w agentproto.Work, local netip.Addr,
 		a.Log.Info("a network's discovery done", "network", w.Network, "devices", len(found.Devices), "random", found.Random)
 	} else {
 		a.Log.Warn("a network's discovery failed", "network", w.Network, "err", res.Error)
+	}
+	a.giveWork(ctx, w, res)
+}
+
+// doMonitor checks a monitoring's watched devices and gives back their checks, or that it failed.
+func (a *Agent) doMonitor(ctx context.Context, w agentproto.Work, local netip.Addr, subnet netip.Prefix) {
+	defer a.work.wg.Done()
+	defer func() {
+		a.work.mu.Lock()
+		a.work.running = ""
+		a.work.mu.Unlock()
+	}()
+	cctx, cancel := context.WithTimeout(ctx, CheckFor)
+	checks, err := a.Check(cctx, local, w.Devices)
+	late := errors.Is(cctx.Err(), context.DeadlineExceeded)
+	cancel()
+	res := agentproto.WorkResult{Checks: checks}
+	switch {
+	case ctx.Err() != nil: // the agent stopping: the server asks again in a while
+		return
+	case late:
+		res = agentproto.WorkResult{Refused: agentproto.RefusedFailed, Error: "the checks took more than " + CheckFor.String()}
+	case err != nil:
+		res = agentproto.WorkResult{Refused: agentproto.RefusedFailed, Error: workError(err.Error())}
+	case !res.Valid(agentproto.WorkMonitor, subnet, w.Devices):
+		res = agentproto.WorkResult{Refused: agentproto.RefusedFailed, Error: "the checks' result isn't valid"}
+	}
+	if res.Refused != "" {
+		a.Log.Warn("a network's monitoring failed", "network", w.Network, "err", res.Error)
+	} else { // every few minutes: not in the logs Loki gets
+		present := 0
+		for _, c := range checks {
+			if c.Answered || c.MAC != "" {
+				present++
+			}
+		}
+		a.Log.Debug("a network's devices checked", "network", w.Network, "devices", len(checks), "present", present)
 	}
 	a.giveWork(ctx, w, res)
 }

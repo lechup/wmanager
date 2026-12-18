@@ -179,6 +179,9 @@ type Agent struct {
 	// Discover does a discovery of a signed network's devices from the computer's address there (winagent:
 	// discover.Run; v1.4, part 16b); nil does none, and is handed none
 	Discover func(ctx context.Context, local netip.Addr, subnet netip.Prefix) (agentproto.Discovery, error)
+	// Check checks a signed network's watched devices from the computer's address there (winagent: discover.Check;
+	// v1.4, part 38a); nil checks none, and a monitoring handed is refused
+	Check func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error)
 	// work is the networks' work handed and being done
 	work workState
 	// networksNow is what the last poll told of the networks, read at networksAt from the state networksOf
