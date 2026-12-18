@@ -15,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"time"
@@ -305,6 +307,52 @@ func (c *Client) SendMarkStep(ctx context.Context, mark, step, detail string) er
 func (c *Client) GiveWork(ctx context.Context, id string, res agentproto.WorkResult) error {
 	var out struct{}
 	return c.call(ctx, http.MethodPost, "work/"+id, res, true, &out)
+}
+
+// Health makes a request to the server's /healthz, unsigned (v1.4, part 38c: a network's link's measurement times
+// it), from the computer's address given, on a connection of its own (Windows sends it through the adapter with that
+// address); no address: as any request. Nil when the server answers that it is well.
+func (c *Client) Health(ctx context.Context, local netip.Addr) error {
+	if c.HTTP == nil {
+		return errors.New("client: made without New")
+	}
+	hc := c.HTTP
+	if t, ok := c.HTTP.Transport.(*http.Transport); ok && local.IsValid() {
+		t = t.Clone()
+		d := &net.Dialer{Timeout: 30 * time.Second, LocalAddr: &net.TCPAddr{IP: local.AsSlice()}}
+		t.DialContext, t.DisableKeepAlives = d.DialContext, true
+		defer t.CloseIdleConnections()
+		hc = &http.Client{Transport: t, CheckRedirect: c.HTTP.CheckRedirect}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Server+"/healthz", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return c.refusal(resp, raw)
+	}
+	return nil
+}
+
+// SendOutages gives the server the stretches of time the computer couldn't reach it, in signed networks (v1.4, part
+// 38c).
+func (c *Client) SendOutages(ctx context.Context, outages []agentproto.Outage) error {
+	b, err := json.Marshal(struct {
+		Outages []agentproto.Outage `json:"outages"`
+	}{outages})
+	if err != nil {
+		return err
+	}
+	return c.post(ctx, "outages", b)
 }
 
 // markAfterOf is a mark's signing time as the poll says it ("0" for none).

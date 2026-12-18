@@ -905,10 +905,11 @@ for the network's subnet (else 400); 16 MB at most, 4 at once on the whole serve
 ## A network's monitoring
 
 v1.4, requirement 38 ([38 Network devices and the internet link](v1.4.md#38-network-devices-and-the-internet-link)),
-part 38a: a network's watched devices, checked every few minutes by one computer of the state in the network. The
-server hands the work in the poll as it hands a discovery (kind `monitor`), with the devices to check: each by the
-server's id, its address in the network and its MAC address as known (none yet for a device added by hand), and the
-secret its SNMP credentials come from, when it is to be read ([Its SNMP](#its-snmp), part 38b):
+part 38a: a network's watched devices, checked every few minutes by one computer of the state in the network, which
+measures the network's internet link meanwhile ([Its internet link](#its-internet-link), part 38c). The server hands
+the work in the poll as it hands a discovery (kind `monitor`), with the devices to check (none: the link only): each
+by the server's id, its address in the network and its MAC address as known (none yet for a device added by hand),
+and the secret its SNMP credentials come from, when it is to be read ([Its SNMP](#its-snmp), part 38b):
 
 ```json
 {"seq": 42, "id": "<work id>", "kind": "monitor", "network": "<network id>",
@@ -918,7 +919,8 @@ secret its SNMP credentials come from, when it is to be read ([Its SNMP](#its-sn
 
 The agent checks them under the same conditions as a discovery, with `monitoring` on instead of `discovery`, and:
 
-- the devices valid for the network (`agentproto.ValidWatched`): one at least, 100 at most, each id and address once,
+- the devices valid for the network (`agentproto.ValidWatched`): none (an agent that can't measure the link refuses
+  that, as `not_in_state`) to 100, each id and address once,
   each address a host's of the subnet (not its network's or broadcast address), a secret named only for a device
   with a MAC address; else `failed`, with its error;
 - its last monitoring of that network started a minute ago at least (`agent.CheckEvery`, kept in memory: a restart
@@ -1058,6 +1060,82 @@ computer); the device's newest try and read are kept and shown on its page. `tes
 read, net-snmp in a container, also on CI: v2c, v3 with SHA-1 and no privacy, SHA-256 with AES-128, SHA-512 with
 AES-256; a wrong community, password or user. Reeder's AES-256 isn't in net-snmp: a real device tests it.
 
+### Its internet link
+
+v1.4, part 38c ([The internet link of each site](v1.4.md#38-network-devices-and-the-internet-link)): the computer a
+monitoring is given to measures the network's link with its checks, at the same time (`discover.MeasureLink`,
+Windows' calls in `winagent`), within the monitoring's 2 minutes (some 110 seconds at most, a few in most cases; the
+computer is busy with the monitoring meanwhile):
+
+1. **The server's name looked up by DNS**, past the DNS client's cache (`DnsQuery` with `DNS_QUERY_BYPASS_CACHE`,
+   the hosts file still read; by the DNS servers Windows asks, a VPN's maybe), 10 seconds at most: `ok` with its
+   time, `failed`, or `none` for a server named by its address.
+2. **The first hop past the network's router**, found by a probe with a TTL of 2 from the computer's address in the
+   network, through `IcmpSendEcho2Ex`, 3 tries 300 ms apart, 2 seconds each at most: it ends at that hop, which
+   answers that its time ran out (`IP_TTL_EXPIRED_TRANSIT`) with its address. Toward the server's address (decided
+   2026-12-18), or toward `1.1.1.1` when the server is in the site: its address a private one (or the ISP's shared
+   `100.64.0.0/10`, or in the network's subnet), reached within 2 hops (a router's own address, forwarded to it), its
+   probes unanswered (a server's firewall drops them), or not known (the lookup failed). `1.1.1.1` never gets them:
+   they die at the hop, as those toward the server do. A hop answering from an address no hop has (link-local,
+   loopback, `0.0.0.0/8`, `240.0.0.0/4`) isn't one.
+3. **Ten pings of that hop**, 300 ms apart, 2 seconds each at most: how many it answered, the median and longest round
+   trip. A hop that answers no ping gets ten probes with a TTL of 2 in their place, a second apart (Linux's routers
+   answer those once a second, after a few at once: closer, some would look lost).
+4. **A request to the server**: `GET /healthz`, unsigned, from the computer's address in the network on a connection
+   of its own, 30 seconds at most, timed (its answer waits on the server's database too).
+
+Its result goes with the checks (none when the computer's address went meanwhile). A hop never found (some
+providers' don't answer) leaves the DNS lookup and the request to tell how the link is. A computer on Wi-Fi measures
+the Wi-Fi too: the server picks a cable's computer first.
+
+```mermaid
+sequenceDiagram
+    participant A as The computer picked
+    participant R as The network's router
+    participant H as The first hop past it
+    participant N as DNS
+    participant S as Server
+    A->>N: the server's name, past the cache
+    N-->>A: its address, in how long
+    A->>R: ICMP echo toward the server, TTL 2
+    R->>H: TTL 1
+    H-->>A: time exceeded, from its address
+    loop 10 pings, 300 ms apart
+        A->>H: ICMP echo
+        H-->>A: echo reply, the round trip
+    end
+    A->>S: GET /healthz, timed
+    A->>S: POST work/id: the checks and the link
+```
+
+```
+POST /api/agent/v1/work/<id>     {"checks": [], "link": {"target": "server", "hop": "83.1.2.3", "sent": 10,
+                                  "answered": 9, "rtt_ms": 4, "rtt_max_ms": 12, "dns": "ok", "dns_ms": 18,
+                                  "request": "ok", "request_ms": 41}}
+```
+
+`agentproto.Link.Valid` checks it, in the agent and on the server: 10 sent, a hop (`agentproto.LinkHop`) and round
+trips (10000 ms at most) only when some answered, the median not above the longest, each time only when done.
+
+**Its outages.** The link can't be measured while it is down, and a computer can't tell the server then: the agent
+notes it instead (`outages.json`). A poll that gets no answer at all (the server's name not found, no connection, one
+cut or timed out; not a refusal: a 502 of a proxy is an answer, as is a TLS handshake a firewall looking into HTTPS
+refuses), while the computer is in signed networks, begins an outage or goes on with it; a poll answered ends it.
+Once a poll is answered, the outages ended are given to the server (again 5 minutes later when it didn't take them):
+
+```
+POST /api/agent/v1/outages     {"outages": [{"from": "2026-12-18T10:02:11Z", "to": "2026-12-18T10:31:40Z",
+                                             "fails": 9, "networks": ["<network id>"]}]}
+```
+
+Each from its first failure to its last, with how many failed and the networks the polls told (in other networks
+meanwhile, a laptop carried off: one ends, another begins; in none, it ends). Told only when a minute long at least,
+with two failures or more, 30 days at most, in order; 20 kept at most (the oldest dropped). A restart ends the one
+going on where it was (a computer shut down during an outage). Given, or refused for good (404: a server that
+doesn't take them; 400, 413), they are dropped. The times are the wall clock's: a clock set back during one makes it
+not one to tell. The server tells from all its computers' outages, and its own restarts, whether a network's link
+was down (part 38c-2).
+
 ## Updates
 
 Stage 6c (docs/architecture.md "Updates"): a version reaches a computer only when a state an administrator signed
@@ -1100,7 +1178,8 @@ computer's id and name, the company's id in its chain and on the server) and `he
 newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied ([The verified
 copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single jobs](#single-jobs), and
 the actions' runs in the last hour), and `mark.json` (the computer's newest lost or found mark: [A computer marked
-lost](#a-computer-marked-lost)). The key isn't there: it is in the TPM. Everything in the folder is checked again
+lost](#a-computer-marked-lost)), and `outages.json` (the polls that got no answer: [Its internet
+link](#its-internet-link)). The key isn't there: it is in the TPM. Everything in the folder is checked again
 when the agent starts: the chain from its first list, which is the company's id, the state against the chain, and the
 key against the computer's id.
 
@@ -1121,7 +1200,9 @@ The rest it refuses and logs, and keeps what it held; it asks again a minute lat
 same at once. A poll that brings nothing before 10 seconds is followed by a wait of 10 seconds, so a server that
 answers at once with nothing isn't asked again and again. A request waits 80 seconds at most for its answer to begin,
 and 60 seconds at most for each next part of it (a state of several MB on a slow line comes slowly, but comes). No
-redirect is followed: it would send the token or a signed request elsewhere. A server it can't reach it asks again after 5 seconds, twice as long each time up to 5 minutes. A 401
+redirect is followed: it would send the token or a signed request elsewhere. A server it can't reach it asks again
+after 5 seconds, twice as long each time up to 5 minutes (in signed networks, those polls are noted: [Its internet
+link](#its-internet-link)). A 401
 (the computer removed, or its clock more than 5 minutes off: the log says how far off, from the answer's `Date`)
 waits 5 minutes, as does the 403 saying its company is closed by the server's owner ([Removing a
 company](server.md#removing-a-company)): it keeps its last signed state, and works as before once the company is

@@ -175,29 +175,31 @@ type Work struct {
 }
 
 // WorkResult is what a computer gives back of a network's work: why it didn't do it (Refused, with an Error for
-// RefusedFailed), or what it found (a discovery's devices, a monitoring's checks).
+// RefusedFailed), or what it found (a discovery's devices, a monitoring's checks and its link's measurement: part 38c;
+// none, an agent that can't measure it).
 type WorkResult struct {
 	Refused   string     `json:"refused,omitzero"`
 	Error     string     `json:"error,omitzero"`
 	Discovery *Discovery `json:"discovery,omitzero"`
 	Checks    []Check    `json:"checks,omitzero"`
+	Link      *Link      `json:"link,omitzero"`
 }
 
 // MaxWorkError is how long a failed work's error may be, in bytes.
 const MaxWorkError = 500
 
 // Valid says whether a work's result is one the server takes for that kind in a network of that subnet (a
-// monitoring's: of the devices it asked).
+// monitoring's: of the devices it asked, none the link only, with a valid link's measurement or none).
 func (r WorkResult) Valid(kind string, subnet netip.Prefix, asked []Watched) bool {
-	none := r.Discovery == nil && r.Checks == nil
+	none := r.Discovery == nil && r.Checks == nil && r.Link == nil
 	switch r.Refused {
 	case "":
 		switch kind {
 		case WorkDiscovery:
-			return r.Error == "" && r.Checks == nil && r.Discovery != nil && r.Discovery.Valid(subnet)
+			return r.Error == "" && r.Checks == nil && r.Link == nil && r.Discovery != nil && r.Discovery.Valid(subnet)
 		case WorkMonitor:
-			return r.Error == "" && r.Discovery == nil && r.Checks != nil && ValidWatched(asked, subnet) &&
-				validChecks(r.Checks, asked)
+			return r.Error == "" && r.Discovery == nil && (r.Checks != nil || len(asked) == 0) && ValidWatched(asked, subnet) &&
+				validChecks(r.Checks, asked) && (r.Link == nil || r.Link.Valid()) && (len(asked) > 0 || r.Link != nil)
 		}
 	case RefusedNotInState, RefusedNotIn, RefusedIsolated, RefusedTooSoon, RefusedBusy:
 		return r.Error == "" && none

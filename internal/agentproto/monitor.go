@@ -12,7 +12,8 @@ import (
 // computer pings each at the address the server gives and asks by ARP which MAC address has it there, and gives back
 // for each whether it answered, in how long, and that MAC address. The server tells from it whether the device is up,
 // whether another device took its address, and, for one added by hand, its MAC address. With part 38b, it names for a
-// device the secret its SNMP credentials are in, and the computer reads the device over SNMP too (snmp.go).
+// device the secret its SNMP credentials are in, and the computer reads the device over SNMP too (snmp.go). With part
+// 38c, it measures the network's internet link too, with devices to check or none (link.go).
 
 // MaxWatched is how many watched devices a network may have: each is checked in each of its monitoring's work.
 const MaxWatched = 100
@@ -43,12 +44,12 @@ type Check struct {
 
 var watchedID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// ValidWatched says whether a monitoring's devices are ones a computer checks in a network of that subnet: one at
-// least, MaxWatched at most, each with the server's id (a UUID in lower case) and an address of a host of the subnet
-// (not its network's address or, but in a /31 or /32, its broadcast address), each id and address once, a MAC address
-// as NormalMAC gives it or none, and a secret's name for SNMP only with a MAC address.
+// ValidWatched says whether a monitoring's devices are ones a computer checks in a network of that subnet: none (the
+// link measured only: part 38c), MaxWatched at most, each with the server's id (a UUID in lower case) and an address of
+// a host of the subnet (not its network's address or, but in a /31 or /32, its broadcast address), each id and address
+// once, a MAC address as NormalMAC gives it or none, and a secret's name for SNMP only with a MAC address.
 func ValidWatched(ws []Watched, subnet netip.Prefix) bool {
-	if len(ws) == 0 || len(ws) > MaxWatched || !subnet.Addr().Is4() || subnet != subnet.Masked() {
+	if len(ws) > MaxWatched || !subnet.Addr().Is4() || subnet != subnet.Masked() {
 		return false
 	}
 	ids, addrs := map[string]bool{}, map[netip.Addr]bool{}

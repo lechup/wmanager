@@ -27,7 +27,9 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
    libfido2, the Windows build, `govulncheck`, `go-licenses` (fails on a dependency whose license doesn't fit GPL v3),
    the installer's tag keeping osslsigncode's signature valid, and the release: built twice the same, signed, checked
    ([Releases](releases.md)). Windows, Go: the tests that need Windows (the service, the TPM's absence, the folder's
-   security).
+   security). A network's link (v1.4, part 38c) needs a router to the internet, which CI's runners don't give (no
+   ICMP out): on a Windows computer behind one, `WMANAGER_TEST_LINK=1 go test -run TestLinkCalls
+   ./agent/internal/winagent` checks that the hop past it answers.
 4. Linux, PowerShell 7: the languages, the groups' content, and the cases shared with Go (below).
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both

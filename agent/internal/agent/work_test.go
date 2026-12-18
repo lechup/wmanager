@@ -578,3 +578,111 @@ func TestDiscoveryThroughServer(t *testing.T) {
 		t.Fatalf("the discovery: %v, asked %q", got, asked)
 	}
 }
+
+// A monitoring's link (v1.4, part 38c): measured with the checks, from the computer's address there, toward the
+// server's host, the request it times the server's /healthz from that address; with no devices, the link only (refused by an agent that
+// can't measure it); one not measured (no adapter now) left out.
+func TestMonitorLink(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	given := map[string][]agentproto.WorkResult{}
+	health := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			mu.Lock()
+			health++
+			mu.Unlock()
+			io.WriteString(w, "ok\n")
+			return
+		}
+		id, _ := strings.CutPrefix(r.URL.Path, "/api/agent/v1/work/")
+		var res agentproto.WorkResult
+		if json.UnmarshalRead(r.Body, &res) != nil {
+			http.Error(w, "no", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		given[id] = append(given[id], res)
+		mu.Unlock()
+		io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	results := func(id string) []agentproto.WorkResult {
+		mu.Lock()
+		defer mu.Unlock()
+		return given[id]
+	}
+	c := &client.Client{Server: srv.URL, Key: newKey(t), HTTP: srv.Client(), Now: func() time.Time { return now }}
+	a := &Agent{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: func() time.Time { return now }, Client: c, Dir: t.TempDir(),
+		Identity: Identity{Computer: "c-office-03"},
+		ReadAdapters: func() (map[string]agentproto.Adapter, error) {
+			return map[string]agentproto.Adapter{"00:16:3e:00:00:02": {Kind: agentproto.AdapterCable, IPv4: []string{"192.168.10.23/24"},
+				GatewayMAC: "00:16:3e:77:00:01"}}, nil
+		},
+		Discover: func(context.Context, netip.Addr, netip.Prefix) (agentproto.Discovery, error) {
+			return agentproto.Discovery{}, nil
+		},
+		Check: func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error) {
+			out := []agentproto.Check{}
+			for _, w := range ws {
+				out = append(out, agentproto.Check{ID: w.ID, Answered: true, RTT: 1})
+			}
+			return out, nil
+		}}
+	office := verify.Network{ID: "3fba6824-e7fc-4543-a054-3f16f66d0167", Subnet: "192.168.10.0/24", GatewayMAC: "00:16:3e:77:00:01",
+		Monitoring: true}
+	a.view.Store(&heldView{state: &verify.State{Networks: []verify.Network{office}, Computers: []verify.Computer{{ID: "c-office-03"}}}})
+	id := func(n int) string { return fmt.Sprintf("11111111-2222-4333-8444-%012d", n) }
+	monitor := func(n int, ws []agentproto.Watched) agentproto.Work {
+		return agentproto.Work{Seq: int64(n), ID: id(n), Kind: agentproto.WorkMonitor, Network: office.ID, Devices: ws}
+	}
+	ctx := t.Context()
+
+	// An agent that can't measure: a monitoring without devices refused
+	a.takeWork(ctx, []agentproto.Work{monitor(1, nil)})
+	if got := results(id(1)); len(got) != 1 || got[0].Refused != agentproto.RefusedNotInState {
+		t.Fatalf("no link: %+v", got)
+	}
+	var measured []string
+	var linkErr error
+	a.MeasureLink = func(ctx context.Context, local netip.Addr, subnet netip.Prefix, host string, request func(context.Context) error) (agentproto.Link, error) {
+		err := request(ctx)
+		mu.Lock()
+		measured = append(measured, fmt.Sprint(local, " ", subnet, " ", host, " ", err))
+		mu.Unlock()
+		return agentproto.Link{Target: agentproto.LinkTargetServer, Hop: "83.1.2.3", Sent: agentproto.LinkProbes, Answered: 10, RTT: 4,
+			RTTMax: 9, DNS: agentproto.LinkNone, Request: agentproto.LinkOK, RequestMs: 3}, linkErr
+	}
+	// The link only
+	a.takeWork(ctx, []agentproto.Work{monitor(2, nil)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(2)); len(got) != 1 || got[0].Refused != "" || len(got[0].Checks) != 0 || got[0].Link == nil || got[0].Link.Hop != "83.1.2.3" {
+		t.Fatalf("the link: %+v", got)
+	}
+	// (the request from the computer's address there: this one has none, it can't be made)
+	if len(measured) != 1 || !strings.HasPrefix(measured[0], "192.168.10.23 192.168.10.0/24 127.0.0.1 ") ||
+		!strings.Contains(measured[0], "192.168.10.23") || strings.HasSuffix(measured[0], "<nil>") || health != 0 {
+		t.Fatalf("measured: %v %d", measured, health)
+	}
+	// With devices: both
+	now = now.Add(CheckEvery)
+	devices := []agentproto.Watched{{ID: "3fba6824-e7fc-4543-a054-000000000001", Address: "192.168.10.7"}}
+	a.takeWork(ctx, []agentproto.Work{monitor(3, devices)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(3)); len(got) != 1 || got[0].Refused != "" || len(got[0].Checks) != 1 || got[0].Link == nil {
+		t.Fatalf("both: %+v", got)
+	}
+	// Not measured (the address gone): the checks without it; with no devices, a failure (not valid)
+	now, linkErr = now.Add(CheckEvery), errors.New("no adapter has the address 192.168.10.23")
+	a.takeWork(ctx, []agentproto.Work{monitor(4, devices)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(4)); len(got) != 1 || got[0].Refused != "" || len(got[0].Checks) != 1 || got[0].Link != nil {
+		t.Fatalf("not measured: %+v", got)
+	}
+	now = now.Add(CheckEvery)
+	a.takeWork(ctx, []agentproto.Work{monitor(5, nil)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(5)); len(got) != 1 || got[0].Refused != agentproto.RefusedFailed {
+		t.Fatalf("nothing: %+v", got)
+	}
+}
