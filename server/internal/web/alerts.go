@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"slices"
@@ -80,6 +81,16 @@ func AlertText(lang string, a alerts.Alert) string {
 	case a.Kind == alerts.Supply: // its detail the supply and its %, tab-separated
 		supply, pct, _ := strings.Cut(a.Detail, "\t")
 		return translate(lang, "alerts.supply", a.DeviceName, supply, pct)
+	case a.Kind == alerts.Link && strings.HasPrefix(a.Subject, "down:"): // its detail its minutes
+		return translate(lang, "alerts.link.down", a.Detail)
+	case a.Kind == alerts.Link: // its detail the % lost
+		return translate(lang, "alerts.link.loss", a.Detail)
+	case a.Kind == alerts.NewDevice && strings.HasPrefix(a.Subject, "more:"): // its detail how many
+		return translate(lang, "alerts.new_device.more", a.Detail)
+	case a.Kind == alerts.NewDevice: // its detail its MAC address, address and prefix's maker, tab-separated
+		mac, rest, _ := strings.Cut(a.Detail, "\t")
+		address, _, _ := strings.Cut(rest, "\t")
+		return translate(lang, "alerts.new_device", a.DeviceName, mac, cmp.Or(address, "-"))
 	}
 	return translate(lang, "alerts."+a.Kind, a.Subject, a.Detail)
 }

@@ -46,7 +46,7 @@
   {{range list "admins" "signins" "log_cleared" "threat" "refused" "service" "usb" "program"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
   {{end}}  <h3>{{t "alerts.k.networks"}}</h3>
   <p class="muted">{{t "alerts.k.networkshelp"}}</p>
-  {{range list "device" "supply"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
+  {{range list "device" "supply" "link" "new_device"}}<p><label><input type="checkbox" name="kinds" value="{{.}}"{{if has $.Data.Settings.Kinds .}} checked{{end}}> {{t (print "alerts.k." .)}}</label></p>
   {{end}}  <h3>{{t "alerts.email"}}</h3>
   {{if not $.Data.HasMail}}<p class="muted">{{t "alerts.nomail"}}</p>{{end}}
   <p><label>{{t "alerts.emails"}}<br><textarea name="emails" rows="3" cols="50">{{range .Emails}}{{.}}

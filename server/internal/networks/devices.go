@@ -120,9 +120,11 @@ type Devices struct {
 // Found keeps what a discovery found in a network, in the transaction that takes the work's result (the network's
 // lock held): each device by its MAC address (its addresses, ports and the time seen; its names, maker and model when
 // it gave any), and the day's count of random addresses (the most one discovery of the day saw). Past MaxKept, those
-// seen longest ago go. The devices are written in their MAC addresses' order, as PruneDevices deletes them.
+// seen longest ago go. The devices are written in their MAC addresses' order, as PruneDevices deletes them. The
+// network's first discovery's time is kept (a device found then isn't a new one; v1.4, part 38d-2).
 func Found(ctx context.Context, tx pgx.Tx, companyID, networkID string, d agentproto.Discovery, now time.Time) error {
 	b := &pgx.Batch{}
+	b.Queue(`UPDATE networks SET discovered_at = $3 WHERE company_id = $1 AND id = $2 AND discovered_at IS NULL`, companyID, networkID, now)
 	for _, f := range slices.SortedFunc(slices.Values(d.Devices), func(a, b agentproto.Found) int { return strings.Compare(a.MAC, b.MAC) }) {
 		names, err := json.Marshal(f.Names)
 		if err != nil {

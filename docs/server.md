@@ -465,8 +465,8 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   site's networks one link, only a public address's polls showing the server reached over the internet, its own
   internet needed. With one network trying, a server unreached only on its way in (its proxy stopped, its name lapsed,
   an inbound firewall) while it has internet looks the same, and is judged `down`. The network's page lists the last
-  20 with their verdicts, to all who see the network (the computer only to those whose rights reach it); the link's
-  alerts come with part 38d-2.
+  20 with their verdicts, to all who see the network (the computer only to those whose rights reach it); a `down`
+  is a `link` alert ([Alerts](#alerts)).
 - **Who sees them** (decided 2026-12-17): the company's administrators all; a person with "data" over a computer
   whose record is at a network's site sees that network, and one without a site where a computer of theirs was seen,
   with the computers of theirs only (the others counted).
@@ -816,6 +816,8 @@ settings:
 | a new service, a USB drive plugged in | each one the computer gave | off |
 | a new program | each program the inventory found added, the computer's or a user's (with the user's profile; a user's first sign-in since the agent came lists theirs; a report with more changes than kept each lists none) | off |
 | a watched device not answering | a [watched device](#networks) whose checks since it was last up span 15 minutes up to the newest (itself at most 15 minutes old), each within 15 minutes of the one before: an office's computers off for the night don't make the night a time down (v1.4, part 38d; decided 2026-12-17: the networks' alerts off unless turned on) | off |
+| a network's internet link | down: the outages its computers told that were judged `down` ([Networks](#networks)), those that overlap one alert from the first's start to the last's end (the computers back), when judged (15 minutes after), as a run's alert (one judged later over it none), 10 of a network a day at most (a hacked computer can tell outages of any network of its company); losing pings: its newest 3 link checks within 20 minutes losing over 5 % of their pings past the router together, 3 pings at least, while that hop answered any within the last day (one that never answers pings isn't a link losing them); ended when they lose 2 % or less (decided 2026-12-18: judged together, with a gap between opening and ending, as a hop's pings lose a few anyway), or with no answer, or no check, for a day (v1.4, part 38d) | off |
+| a new device | each unknown device a discovery found, not at its network's first discovery (its time kept: its devices all gone since, one found is new all the same), not one marked known, nor a company's computer (by its adapters' MAC addresses); a random address is never kept, so never one. Its name the one it gave, else its maker's; its detail its MAC address and address. At most 20 of a network at a time, then one alert of how many more (those never alerted after) (v1.4) | off |
 | a printer's supply | a supply of a watched device's newest SNMP read below 10 % of its most (one whose level or most the printer doesn't tell: not known; opened only from a read at most 30 minutes old: an SNMP read failing keeps the newest); ended when 10 % or more, gone from a read, or the device's SNMP secret taken away (v1.4) | off |
 
 An alert opens once, with its value then (the free space, the date, the days, the exit code or the reason), and ends
@@ -829,9 +831,10 @@ The networks' alerts (v1.4, part 38d) are about a network or a device of it, not
 network (and its name and the device's then), seen in the panel by those who see the network ([Networks](#networks)),
 ended when the device is no longer watched or the network removed (kept under its name, as a removed computer's);
 not known (no new check, no read) leaves one open: a network whose monitoring is turned off in the signed state, or
-whose site is taken away, keeps its devices' open until they are unwatched. They go wherever the others go, with the
-network and device added and the computer's fields empty, so a receiver of before reads them; an API token sees them
-with all the units only. With both kinds off (the default) the server reads none of the checks.
+whose site is taken away, keeps its devices' open until they are unwatched. The link down and a new device start
+and end at once, as a run's: those of the last 24 hours come when their kind is turned on. They go wherever the
+others go, with the network and device added and the computer's fields empty, so a receiver of before reads them; an
+API token sees them with all the units only. With a kind off (each is, by default) the server reads nothing for it.
 
 The security events' alerts (v1.2) start and end at once, as a run's: each when its event was (at most when the
 server took it), ended when the server took it, each event once, of the computers still there; those of the last 24
