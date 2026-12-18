@@ -151,6 +151,7 @@ func (d Discovery) Valid(subnet netip.Prefix) bool {
 // The kinds of a network's work.
 const (
 	WorkDiscovery = "discovery" // the network's devices (Discovery)
+	WorkMonitor   = "monitor"   // the network's watched devices checked (Checks; v1.4, part 38)
 )
 
 // Why a computer doesn't do a network's work.
@@ -163,34 +164,45 @@ const (
 	RefusedFailed     = "failed"       // the work failed (Error says how)
 )
 
-// Work is a network's work handed to a computer: its place in the order (seq), its id, its kind and the network.
+// Work is a network's work handed to a computer: its place in the order (seq), its id, its kind and the network; a
+// monitoring's, the devices to check.
 type Work struct {
-	Seq     int64  `json:"seq"`
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Network string `json:"network"`
+	Seq     int64     `json:"seq"`
+	ID      string    `json:"id"`
+	Kind    string    `json:"kind"`
+	Network string    `json:"network"`
+	Devices []Watched `json:"devices,omitzero"`
 }
 
 // WorkResult is what a computer gives back of a network's work: why it didn't do it (Refused, with an Error for
-// RefusedFailed), or what it found.
+// RefusedFailed), or what it found (a discovery's devices, a monitoring's checks).
 type WorkResult struct {
 	Refused   string     `json:"refused,omitzero"`
 	Error     string     `json:"error,omitzero"`
 	Discovery *Discovery `json:"discovery,omitzero"`
+	Checks    []Check    `json:"checks,omitzero"`
 }
 
 // MaxWorkError is how long a failed work's error may be, in bytes.
 const MaxWorkError = 500
 
-// Valid says whether a work's result is one the server takes for that kind in a network of that subnet.
-func (r WorkResult) Valid(kind string, subnet netip.Prefix) bool {
+// Valid says whether a work's result is one the server takes for that kind in a network of that subnet (a
+// monitoring's: of the devices it asked).
+func (r WorkResult) Valid(kind string, subnet netip.Prefix, asked []Watched) bool {
+	none := r.Discovery == nil && r.Checks == nil
 	switch r.Refused {
 	case "":
-		return r.Error == "" && kind == WorkDiscovery && r.Discovery != nil && r.Discovery.Valid(subnet)
+		switch kind {
+		case WorkDiscovery:
+			return r.Error == "" && r.Checks == nil && r.Discovery != nil && r.Discovery.Valid(subnet)
+		case WorkMonitor:
+			return r.Error == "" && r.Discovery == nil && r.Checks != nil && ValidWatched(asked, subnet) &&
+				validChecks(r.Checks, asked)
+		}
 	case RefusedNotInState, RefusedNotIn, RefusedIsolated, RefusedTooSoon, RefusedBusy:
-		return r.Error == "" && r.Discovery == nil
+		return r.Error == "" && none
 	case RefusedFailed:
-		return r.Error != "" && len(r.Error) <= MaxWorkError && utf8.ValidString(r.Error) && r.Discovery == nil
+		return r.Error != "" && len(r.Error) <= MaxWorkError && utf8.ValidString(r.Error) && none
 	}
 	return false
 }

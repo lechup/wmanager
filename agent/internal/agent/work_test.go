@@ -171,6 +171,149 @@ func TestTakeWork(t *testing.T) {
 	}
 }
 
+// A monitoring of a signed network's watched devices (v1.4, part 38a): done only when the verified state lists the
+// network with monitoring on, the agent can check, the devices are valid for the network, the computer is in it, no
+// other work is being done, and its last monitoring of that network was CheckEvery ago at least (a discovery's limit
+// apart); the checks given back, a failure with its error, checks that aren't valid as a failure.
+func TestTakeMonitor(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	given := map[string][]agentproto.WorkResult{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strings.CutPrefix(r.URL.Path, "/api/agent/v1/work/")
+		var res agentproto.WorkResult
+		if json.UnmarshalRead(r.Body, &res) != nil {
+			http.Error(w, "no", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		given[id] = append(given[id], res)
+		mu.Unlock()
+		io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	results := func(id string) []agentproto.WorkResult {
+		mu.Lock()
+		defer mu.Unlock()
+		return given[id]
+	}
+	c := &client.Client{Server: srv.URL, Key: newKey(t), HTTP: srv.Client(), Now: func() time.Time { return now }}
+	a := &Agent{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: func() time.Time { return now }, Client: c, Dir: t.TempDir(),
+		Identity: Identity{Computer: "c-office-03"},
+		ReadAdapters: func() (map[string]agentproto.Adapter, error) {
+			return map[string]agentproto.Adapter{"00:16:3e:00:00:02": {Kind: agentproto.AdapterCable, IPv4: []string{"192.168.10.23/24"},
+				GatewayMAC: "00:16:3e:77:00:01"}, "00:16:3e:00:00:03": {Kind: agentproto.AdapterCable, IPv4: []string{"192.168.20.23/24"},
+				GatewayMAC: "00:16:3e:77:00:02"}}, nil
+		}}
+	release := make(chan struct{}, 10)
+	a.Discover = func(context.Context, netip.Addr, netip.Prefix) (agentproto.Discovery, error) {
+		<-release
+		return agentproto.Discovery{Devices: []agentproto.Found{}}, nil
+	}
+	office := verify.Network{ID: "3fba6824-e7fc-4543-a054-3f16f66d0167", Subnet: "192.168.10.0/24", GatewayMAC: "00:16:3e:77:00:01",
+		Discovery: true, Monitoring: true}
+	off := verify.Network{ID: "0c3cd4f1-6a43-4a43-9d0f-5f1b8b2f1a01", Subnet: "192.168.10.0/24", GatewayMAC: "00:16:3e:77:00:01",
+		Discovery: true}
+	lab := verify.Network{ID: "5d4c3b2a-1f0e-4a43-9d0f-5f1b8b2f1a03", Subnet: "192.168.20.0/24", GatewayMAC: "00:16:3e:77:00:02",
+		Monitoring: true}
+	a.view.Store(&heldView{state: &verify.State{Networks: []verify.Network{office, off, lab}, Computers: []verify.Computer{{ID: "c-office-03"}}}})
+	devices := []agentproto.Watched{{ID: "3fba6824-e7fc-4543-a054-000000000001", Address: "192.168.10.7", MAC: "00:80:77:12:34:56"},
+		{ID: "3fba6824-e7fc-4543-a054-000000000002", Address: "192.168.10.8"}}
+	id := func(n int) string { return fmt.Sprintf("11111111-2222-4333-8444-%012d", n) }
+	monitor := func(n int, network string, ws []agentproto.Watched) agentproto.Work {
+		return agentproto.Work{Seq: int64(n), ID: id(n), Kind: agentproto.WorkMonitor, Network: network, Devices: ws}
+	}
+	refused := func(n int, why string) {
+		t.Helper()
+		got := results(id(n))
+		if len(got) != 1 || got[0].Refused != why || got[0].Checks != nil {
+			t.Fatalf("work %d: %+v, not refused %s", n, got, why)
+		}
+	}
+	ctx := context.Background()
+
+	// An agent that can't check: refused as not on
+	a.takeWork(ctx, []agentproto.Work{monitor(1, office.ID, devices)})
+	refused(1, agentproto.RefusedNotInState)
+	var asked []string
+	checks := []agentproto.Check{{ID: devices[0].ID, Answered: true, RTT: 2, MAC: devices[0].MAC}, {ID: devices[1].ID}}
+	var checkErr error
+	a.Check = func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error) {
+		mu.Lock()
+		asked = append(asked, fmt.Sprint(local, len(ws)))
+		mu.Unlock()
+		return checks, checkErr
+	}
+	// Monitoring off there; devices not valid for the network (one outside its subnet): refused, the latter as failed
+	a.takeWork(ctx, []agentproto.Work{monitor(2, off.ID, devices),
+		monitor(3, office.ID, []agentproto.Watched{{ID: devices[0].ID, Address: "10.0.0.7"}})})
+	refused(2, agentproto.RefusedNotInState)
+	if got := results(id(3)); len(got) != 1 || got[0].Refused != agentproto.RefusedFailed || got[0].Error == "" {
+		t.Fatalf("devices not valid: %+v", got)
+	}
+	// Checked from the cable's address, the checks given back
+	a.takeWork(ctx, []agentproto.Work{monitor(4, office.ID, devices)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(4)); len(got) != 1 || got[0].Refused != "" || len(got[0].Checks) != 2 || got[0].Checks[0] != checks[0] {
+		t.Fatalf("checked: %+v", got)
+	}
+	if strings.Join(asked, ",") != "192.168.10.23 2" {
+		t.Fatalf("asked: %v", asked)
+	}
+	// Within CheckEvery: too soon; another network's monitoring isn't (each network's own limit), nor a discovery
+	now = now.Add(CheckEvery - time.Second)
+	a.takeWork(ctx, []agentproto.Work{monitor(5, office.ID, devices)})
+	refused(5, agentproto.RefusedTooSoon)
+	labDevices := []agentproto.Watched{{ID: devices[0].ID, Address: "192.168.20.7"}, {ID: devices[1].ID, Address: "192.168.20.8"}}
+	a.takeWork(ctx, []agentproto.Work{monitor(15, lab.ID, labDevices)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(15)); len(got) != 1 || got[0].Refused != "" || len(got[0].Checks) != 2 {
+		t.Fatalf("the lab's: %+v", got)
+	}
+	if asked[len(asked)-1] != "192.168.20.23 2" {
+		t.Fatalf("asked: %v", asked)
+	}
+	a.takeWork(ctx, []agentproto.Work{{Seq: 6, ID: id(6), Kind: agentproto.WorkDiscovery, Network: office.ID}})
+	// While the discovery runs: busy
+	now = now.Add(time.Second)
+	a.takeWork(ctx, []agentproto.Work{monitor(7, office.ID, devices)})
+	refused(7, agentproto.RefusedBusy)
+	release <- struct{}{}
+	a.waitWork(5 * time.Second)
+	if got := results(id(6)); len(got) != 1 || got[0].Refused != "" || got[0].Discovery == nil {
+		t.Fatalf("the discovery: %+v", got)
+	}
+	// A failure given back with its error; checks that aren't valid (one missing) as a failure
+	checkErr = errors.New("no adapter has the address 192.168.10.23")
+	a.takeWork(ctx, []agentproto.Work{monitor(8, office.ID, devices)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(8)); len(got) != 1 || got[0].Refused != agentproto.RefusedFailed || got[0].Error != checkErr.Error() {
+		t.Fatalf("failed: %+v", got)
+	}
+	now, checkErr, checks = now.Add(CheckEvery), nil, checks[:1]
+	a.takeWork(ctx, []agentproto.Work{monitor(9, office.ID, devices)})
+	a.waitWork(5 * time.Second)
+	if got := results(id(9)); len(got) != 1 || got[0].Refused != agentproto.RefusedFailed || got[0].Checks != nil {
+		t.Fatalf("not valid: %+v", got)
+	}
+	// The agent stopping during the checks: nothing given back (the server asks again)
+	now = now.Add(CheckEvery)
+	stop, cancel := context.WithCancel(ctx)
+	started := make(chan struct{})
+	a.Check = func(ctx context.Context, local netip.Addr, ws []agentproto.Watched) ([]agentproto.Check, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	a.takeWork(stop, []agentproto.Work{monitor(10, office.ID, devices)})
+	<-started
+	cancel()
+	a.waitWork(5 * time.Second)
+	if got := results(id(10)); len(got) != 0 {
+		t.Fatalf("stopping: %+v", got)
+	}
+}
+
 func TestLocalIn(t *testing.T) {
 	office := verify.Network{Subnet: "192.168.10.0/24", GatewayMAC: "00:16:3e:77:00:01"}
 	for want, adapters := range map[string]map[string]agentproto.Adapter{

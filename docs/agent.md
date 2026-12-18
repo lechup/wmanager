@@ -901,6 +901,78 @@ The server takes it only from the computer it handed the work to, and a discover
 for the network's subnet (else 400); 16 MB at most, 4 at once on the whole server. An agent that can't discover
 (before v1.4's part 16b) doesn't say `work` and is handed none.
 
+## A network's monitoring
+
+v1.4, requirement 38 ([38 Network devices and the internet link](v1.4.md#38-network-devices-and-the-internet-link)),
+part 38a: a network's watched devices, checked every few minutes by one computer of the state in the network. The
+server hands the work in the poll as it hands a discovery (kind `monitor`), with the devices to check: each by the
+server's id, its address in the network and its MAC address as known (none yet for a device added by hand):
+
+```json
+{"seq": 42, "id": "<work id>", "kind": "monitor", "network": "<network id>",
+ "devices": [{"id": "<device id>", "address": "192.168.10.7", "mac": "00:80:77:12:34:56"},
+             {"id": "<device id>", "address": "192.168.10.8"}]}
+```
+
+The agent checks them under the same conditions as a discovery, with `monitoring` on instead of `discovery`, and:
+
+- the devices valid for the network (`agentproto.ValidWatched`): one at least, 100 at most, each id and address once,
+  each address a host's of the subnet (not its network's or broadcast address); else `failed`, with its error;
+- its last monitoring of that network started a minute ago at least (`agent.CheckEvery`, kept in memory: a restart
+  forgets it; else `too_soon`): this computer starts a monitoring of a network once a minute at most, whatever the
+  server asks. A hacked server, changing computers, can ask more often of a network, never of one computer. A
+  discovery's limit is its own: a monitoring doesn't delay a discovery, nor the other way round, but one runs at a
+  time (`busy`).
+
+Each device (`discover.Check`, Windows' calls in `winagent`), 8 at a time, all within 2 minutes:
+
+1. **A ping** at its address from the computer's address in the network, through `IcmpSendEcho2Ex`, 2 seconds at
+   most: answered or not, and the round trip in milliseconds that Windows tells (0, left out, under a millisecond).
+2. **Its MAC address there**: answered, the ARP table's (the echo went to that MAC address); not answered, asked anew
+   by ARP from the computer's address (`SendARP`, the table's entry dropped first with `DeleteIpNetEntry`, as an old
+   entry would still name a device gone or one whose address another took). A Windows computer or a device that
+   doesn't answer pings is still there by ARP.
+
+Nothing else is sent to a device (SNMP comes with part 38b, only to the MAC address the server knows). The server
+(part 38a-2) tells from the checks whether each device is up, whether another device took its address (a MAC address
+other than the one known), and, for a device added by hand, its MAC address. Stopped before all are checked (the
+agent stopping, its 2 minutes up), or with its address gone from its adapters meanwhile (a cable pulled), it gives
+back no checks: a device not checked isn't told down.
+
+```mermaid
+sequenceDiagram
+    participant S as Server (work)
+    participant A as The computer picked
+    participant D as A watched device
+    A->>S: poll: networks=office:cable, work=n
+    S-->>A: work: monitor of office, its watched devices
+    A->>A: state lists office with monitoring? devices valid? not isolated? in it now? not busy?
+    A->>A: its last monitoring of office a minute ago at least?
+    alt all checks pass
+        loop each device, 8 at a time, 2 minutes at most
+            A->>D: ICMP echo from its address in office
+            alt answered
+                A->>A: the MAC address from the ARP table
+            else not answered
+                A->>D: ARP request, its old entry dropped first
+            end
+        end
+        A->>S: POST work/id: the checks
+    else a check fails
+        A->>S: POST work/id: refused, and why
+    end
+```
+
+```
+POST /api/agent/v1/work/<id>     {"checks": [{"id": "<device id>", "answered": true, "rtt_ms": 3,
+                                              "mac": "00:80:77:12:34:56"},
+                                             {"id": "<device id>", "answered": false}]}
+```
+
+The checks are of the devices handed, in their order, a round trip (at most 10000 ms) only for one answered, each MAC
+address as `agentproto.NormalMAC` gives it (`WorkResult.Valid`, in the agent, and on the server against the devices it
+handed, from part 38a-2).
+
 ## Updates
 
 Stage 6c (docs/architecture.md "Updates"): a version reaches a computer only when a state an administrator signed

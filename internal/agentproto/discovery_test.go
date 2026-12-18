@@ -121,8 +121,10 @@ func TestWorkResultValid(t *testing.T) {
 		"failed, no error":   {WorkResult{Refused: RefusedFailed}, WorkDiscovery, false},
 		"failed, long error": {WorkResult{Refused: RefusedFailed, Error: strings.Repeat("x", MaxWorkError+1)}, WorkDiscovery, false},
 		"failed, not UTF-8":  {WorkResult{Refused: RefusedFailed, Error: "\xff"}, WorkDiscovery, false},
+		"found, with checks": {WorkResult{Discovery: found, Checks: []Check{}}, WorkDiscovery, false},
+		"refused, checks":    {WorkResult{Refused: RefusedBusy, Checks: []Check{}}, WorkMonitor, false},
 	} {
-		if c.r.Valid(c.kind, subnet) != c.ok {
+		if c.r.Valid(c.kind, subnet, nil) != c.ok {
 			t.Errorf("%s: not %v", name, c.ok)
 		}
 	}

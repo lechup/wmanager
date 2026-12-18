@@ -372,6 +372,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		return i != nil, err
 	}
 	a.Discover = Discover // a signed network's discovery, as the poll hands it (v1.4)
+	a.Check = Check       // a signed network's watched devices checked, as the poll hands them (v1.4)
 	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
