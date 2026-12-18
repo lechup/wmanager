@@ -1092,7 +1092,8 @@ func (s *Server) EvaluateAlerts(account, company string) []string {
 	if err := alerts.Evaluate(ctx, s.Store, s.Now()); err != nil {
 		s.t.Fatal(err)
 	}
-	open, ended, err := alerts.List(ctx, s.Store, account, company, func(string) bool { return true }, s.Now().Add(-24*time.Hour), 1000)
+	open, ended, err := alerts.List(ctx, s.Store, account, company, func(string) bool { return true }, func(string) bool { return true },
+		s.Now().Add(-24*time.Hour), 1000)
 	if err != nil {
 		s.t.Fatal(err)
 	}

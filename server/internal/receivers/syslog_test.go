@@ -71,6 +71,12 @@ func TestCEF(t *testing.T) {
 			"CEF:0|wmanager|wmanager-server|1|alert.started|alert started|6|",
 			map[string]string{"dhost": "OFFICE-01", "cs3": strings.Repeat("a", 64), "cs4": "disk", "msg": "C: 5% free", "externalId": "41",
 				"rt": "1797067800123", "start": "1797067740000", "cs2": "Acme|Corp", "act": "started", "cat": "alert", "dvchost": "wm.example.com"}, 4},
+		{Event{Seq: 41, At: at, Type: "alert", Kind: "ended", Data: jsontext.Value(`{"alert":8,"computer":null,"computer_name":"",` +
+			`"network":"5e0c1c39-3f7e-4f8a-9c55-2d1c8a6f0e11","network_name":"Office","device_name":"Printer","kind":"supply",` +
+			`"subject":"x:0:Black","detail":"Black\t5","started_at":"2026-12-12T09:29:00Z","ended_at":"2026-12-12T09:30:00Z"}`)},
+			"CEF:0|wmanager|wmanager-server|1|alert.ended|alert ended|3|",
+			map[string]string{"dhost": "Printer", "cs5": "5e0c1c39-3f7e-4f8a-9c55-2d1c8a6f0e11", "cs5Label": "networkId", "cs4": "supply",
+				"msg": "Office: x:0:Black Black\t5", "start": "1797067740000", "end": "1797067800000"}, 5},
 		{Event{Seq: 42, At: at, Type: "audit", Kind: "token.make", Data: jsontext.Value(`{"seq":9,"hash":"ab","entry":"{\"seq\":9,\"actor\":\"account:x\",\"action\":\"token.make\",\"details\":{\"name\":\"a=b\\nc\"}}"}`)},
 			"CEF:0|wmanager|wmanager-server|1|audit.token.make|audit token.make|3|",
 			map[string]string{"suser": "account:x", "cn1": "9", "cs5": "ab", "msg": `{"name":"a\=b\\nc"}`}, 6},

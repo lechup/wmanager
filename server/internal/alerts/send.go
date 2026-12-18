@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -394,8 +395,8 @@ func (s *Sender) eventsFor(ctx context.Context, companyID string, after int64, n
 			after = *old
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT e.seq, e.ended, e.at, a.id, coalesce(a.computer_id, ''), a.computer_name, a.kind, a.subject, a.detail,
-			       a.started_at, a.ended_at
+			SELECT e.seq, e.ended, e.at, a.id, coalesce(a.computer_id, ''), a.computer_name, coalesce(a.network_id::text, ''),
+			       a.network_name, a.device_name, a.kind, a.subject, a.detail, a.started_at, a.ended_at
 			FROM alert_events e JOIN alerts a ON a.id = e.alert_id
 			WHERE e.company_id = $1 AND e.seq > $2 ORDER BY e.seq LIMIT $3`, companyID, after, MaxEvents)
 		if err != nil {
@@ -405,8 +406,8 @@ func (s *Sender) eventsFor(ctx context.Context, companyID string, after int64, n
 		for rows.Next() {
 			var e Event
 			a := &e.Alert
-			if err := rows.Scan(&e.Seq, &e.Ended, &e.At, &a.ID, &a.Computer, &a.ComputerName, &a.Kind, &a.Subject, &a.Detail,
-				&a.StartedAt, &a.EndedAt); err != nil {
+			if err := rows.Scan(&e.Seq, &e.Ended, &e.At, &a.ID, &a.Computer, &a.ComputerName, &a.Network, &a.NetworkName, &a.DeviceName,
+				&a.Kind, &a.Subject, &a.Detail, &a.StartedAt, &a.EndedAt); err != nil {
 				return err
 			}
 			events = append(events, e)
@@ -520,7 +521,7 @@ func (s *Sender) mail(companyID, name, lang string, evs []Event, test bool) (sub
 		if e.Ended && e.Alert.EndedAt != nil {
 			at = *e.Alert.EndedAt
 		}
-		line := "  " + oneLine(e.Alert.ComputerName) + " — " + oneLine(s.Text(lang, e.Alert)) + " (" + at.UTC().Format("2006-01-02 15:04 UTC") + ")"
+		line := "  " + oneLine(e.Alert.Of()) + " — " + oneLine(s.Text(lang, e.Alert)) + " (" + at.UTC().Format("2006-01-02 15:04 UTC") + ")"
 		if e.Ended {
 			ended = append(ended, line)
 		} else {
@@ -570,16 +571,25 @@ type WebhookEvent struct {
 	Alert WebhookAlert `json:"alert"`
 }
 
-// WebhookAlert is the alert of an event, its text in the company's language.
+// WebhookAlert is the alert of an event, its text in the company's language. One of a network (v1.4) has its network
+// and device, its computer's fields empty (so a receiver of before reads it).
 type WebhookAlert struct {
 	ID        int64           `json:"id"`
 	Computer  WebhookComputer `json:"computer"`
+	Network   *WebhookNetwork `json:"network,omitempty"`
 	Kind      string          `json:"kind"`
 	Subject   string          `json:"subject"`
 	Detail    string          `json:"detail"`
 	Text      string          `json:"text"`
 	StartedAt time.Time       `json:"started_at"`
 	EndedAt   *time.Time      `json:"ended_at"`
+}
+
+// WebhookNetwork is the network of an alert, and its device (by name, "" for the network).
+type WebhookNetwork struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Device string `json:"device,omitempty"`
 }
 
 // WebhookComputer is the computer of an alert.
@@ -606,8 +616,12 @@ func (s *Sender) post(ctx context.Context, companyID, name, lang string, d desti
 			ev = "ended"
 		}
 		a := e.Alert
+		var network *WebhookNetwork
+		if slices.Contains(NetworkKinds, a.Kind) {
+			network = &WebhookNetwork{ID: a.Network, Name: a.NetworkName, Device: a.DeviceName}
+		}
 		b.Events = append(b.Events, WebhookEvent{Seq: e.Seq, Event: ev, At: e.At.UTC(), Alert: WebhookAlert{ID: a.ID,
-			Computer: WebhookComputer{a.Computer, a.ComputerName}, Kind: a.Kind, Subject: a.Subject, Detail: a.Detail,
+			Computer: WebhookComputer{a.Computer, a.ComputerName}, Network: network, Kind: a.Kind, Subject: a.Subject, Detail: a.Detail,
 			Text: s.Text(lang, a), StartedAt: a.StartedAt.UTC(), EndedAt: a.EndedAt}})
 	}
 	body, err := json.Marshal(b)

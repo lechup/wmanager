@@ -4311,6 +4311,51 @@ func TestAlertsPage(t *testing.T) {
 		AlertText("pl", alerts.Alert{Kind: alerts.Disk, Detail: "14"}) != "Kolejne dyski z małą ilością wolnego miejsca: 14" {
 		t.Fatalf("the drives past the most: %.4000s", owner.last)
 	}
+
+	// A network's (v1.4, part 38d): its kinds off by default, in a part of their own; its row the network's, linked;
+	// seen by those who see the network (a person who sees none: none)
+	if !strings.Contains(owner.last, `value="device"> A watched device not answering for 15 minutes`) ||
+		!strings.Contains(owner.last, `value="supply"> A printer&#39;s supply below 10 %`) {
+		t.Fatalf("the networks' kinds: %.8000s", owner.last)
+	}
+	var office string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO networks (company_id, subnet, gateway_mac, name, first_seen, last_seen)
+		                            VALUES ($1, '192.168.10.0/24', '00:16:3e:77:00:01', 'Office', $2, $2) RETURNING id`, acme, seen).Scan(&office); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_name, network_id, network_name, device_name, kind, subject, started_at)
+		                        VALUES ($1, '', $2, 'Office', 'Printer', 'device', 'x', $3)`, acme, office, seen)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/alerts")
+	if !strings.Contains(owner.last, `<a href="/c/`+acme+`/network/`+office+`">Office</a></td><td class="error">Printer isn&#39;t answering (15 minutes or more)`) {
+		t.Fatalf("a network's alert: %.8000s", owner.last)
+	}
+	person.get("/c/" + acme + "/alerts")
+	if strings.Contains(person.last, "Printer") {
+		t.Fatalf("a person who doesn't see the network: %.3000s", person.last)
+	}
+	owner.get("/c/" + acme)
+	if !strings.Contains(owner.last, "Alerts: 2 open") {
+		t.Fatalf("counted on the company's page: %.3000s", owner.last)
+	}
+	// Its network removed: kept, its name said removed
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM networks WHERE id = $1`, office)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := alerts.Evaluate(ctx, e.panel.Store, e.panel.Auth.Now()); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/alerts")
+	if !strings.Contains(owner.last, `<td>Office <span class="muted">(removed)</span></td><td>Printer isn&#39;t answering`) {
+		t.Fatalf("its network removed: %.8000s", owner.last)
+	}
 }
 
 // The security events' alerts in words (v1.2, requirement 29): their fields from the detail, tab-separated; an
@@ -4336,6 +4381,10 @@ func TestEventAlertText(t *testing.T) {
 			"Event log clearings not kept: 2 (over the computer's limit of events an hour, or unreadable)"},
 		{alerts.Alert{Kind: alerts.Admins, Subject: "dropped:2026-12-02T10", Detail: "3"}, "pl",
 			"Niezachowane zmiany lokalnych Administratorów: 3 (ponad limit zdarzeń komputera na godzinę albo nieczytelne)"},
+		// A network's (v1.4): its device's name kept with it
+		{alerts.Alert{Kind: alerts.Device, Subject: "x", DeviceName: "Printer"}, "en", "Printer isn't answering (15 minutes or more)"},
+		{alerts.Alert{Kind: alerts.Supply, Subject: "x:0:Black toner", Detail: "Black toner\t5", DeviceName: "Printer"}, "pl",
+			"Printer: Black toner – zostało 5 %"},
 	} {
 		if got := AlertText(c.lang, c.a); got != c.want {
 			t.Errorf("%s: %q, want %q", c.a.Kind, got, c.want)

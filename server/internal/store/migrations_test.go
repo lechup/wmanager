@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -222,5 +223,56 @@ func TestDevicesDown(t *testing.T) {
 	}
 	if n := count(); n != 0 {
 		t.Fatalf("kept %d", n)
+	}
+}
+
+// The networks' alerts (70, v1.4 part 38d) down: theirs deleted (the computers' kept), their kinds out of the
+// settings; up again, the settings without them (off until turned on).
+func TestNetworkAlertsDown(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	var acme string
+	pc := strings.Repeat("a", 64)
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name, last_contact) VALUES ($1, $2, '\x00', 'PC', now())`,
+			pc, acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `WITH n AS (INSERT INTO networks (company_id, subnet, gateway_mac, first_seen, last_seen)
+		                                      VALUES ($1, '192.168.10.0/24', '00:16:3e:77:00:01', now(), now()) RETURNING id)
+		                           INSERT INTO alerts (company_id, computer_name, network_id, network_name, device_name, kind, subject, started_at)
+		                           SELECT $1, '', id, 'Office', 'Printer', 'device', 'x', now() FROM n`, acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO alerts (company_id, computer_id, computer_name, kind, started_at) VALUES ($1, $2, 'PC', 'off', now()),
+		                           ($1, NULL, '', 'supply', now())`, acme, pc); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO alert_settings (company_id, kinds, off_days, disk_pct, disk_gb, restart_days, defender_days, set_at)
+		                        VALUES ($1, '{disk,device,supply}', 3, 10, 15, 7, 3, now())`, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 69); err != nil {
+		t.Fatalf("down to 69: %v", err)
+	}
+	var kinds []string
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT array_agg(kind ORDER BY kind) FROM alerts`).Scan(&kinds); err != nil {
+			return err
+		}
+		if strings.Join(kinds, ",") != "off" {
+			return fmt.Errorf("the alerts kept: %v", kinds)
+		}
+		return tx.QueryRow(ctx, `SELECT kinds FROM alert_settings`).Scan(&kinds)
+	}); err != nil || strings.Join(kinds, ",") != "disk" {
+		t.Fatalf("down to 69: %v %v", kinds, err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up again: %v", err)
 	}
 }

@@ -1093,8 +1093,13 @@ func (s *Server) companyPage(w http.ResponseWriter, r *http.Request, ses auth.Se
 		return
 	}
 	p.Computers = slices.DeleteFunc(p.Computers, func(pc computers.Computer) bool { return !sc.May(statements.RightData, pc.ID) })
+	sees, err := s.seesNetwork(r, ses, c)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	open, _, err := alerts.List(r.Context(), s.Store, ses.AccountID, c.ID, func(pc string) bool { return sc.May(statements.RightData, pc) },
-		s.Auth.Now(), 0)
+		sees, s.Auth.Now(), 0)
 	if err != nil {
 		s.internal(w, r, err)
 		return
