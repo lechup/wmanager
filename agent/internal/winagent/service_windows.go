@@ -363,6 +363,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	}
 	a.Runner = &JobRunner{Dir: a.Dir}   // the signed jobs
 	a.ReadBitLocker = ReadBitLockerKeys // the recovery keys of its fixed drives, given the server (v1.2)
+	a.LockBIOS = BIOSLock               // the kept BIOS password, which the command changes too (v1.4)
 	a.Lost = LostSteps{Dir: a.Dir}      // a lost computer's lock, wipe, found (v1.2): marks asked for, acted on
 	a.ReadEvents = ReadSecurityEvents   // the security events of its logs, given the server (v1.2)
 	a.ReadAdapters = ReadAdapters       // its network adapters, in the inventory and the poll's networks (v1.4)

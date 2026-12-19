@@ -57,6 +57,14 @@ func main() {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
+	arg := ""
+	// bios-password [new | taken <id>]
+	if cmd == "bios-password" && len(args) > 0 && (args[0] == "new" || args[0] == "taken") {
+		cmd, args = cmd+" "+args[0], args[1:]
+		if cmd == "bios-password taken" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			arg, args = args[0], args[1:]
+		}
+	}
 	if cmd == "isolation" { // isolation off | status
 		sub := ""
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -70,14 +78,14 @@ func main() {
 		os.Exit(2)
 	}
 	c.Lang = console.Language(*lang)
-	code := run(c, cmd, *server, *withSecrets, *yes)
-	if cmd != "update-check" && !*yes { // a task runs it, with a console nobody sees
+	code := run(c, cmd, arg, *server, *withSecrets, *yes)
+	if cmd != "update-check" && !strings.HasPrefix(cmd, "bios-password") && !*yes { // a task or an item runs it
 		pauseIfOwnConsole(c)
 	}
 	os.Exit(code)
 }
 
-func run(c *console.Console, cmd, server string, withSecrets, yes bool) int {
+func run(c *console.Console, cmd, arg, server string, withSecrets, yes bool) int {
 	dir, err := winagent.Folder()
 	if err != nil {
 		c.Say("err.generic", err.Error())
@@ -112,6 +120,8 @@ func run(c *console.Console, cmd, server string, withSecrets, yes bool) int {
 		return provisionCmd(c, dir, name)
 	case "bitlocker-keys":
 		return bitlockerKeys(c, dir)
+	case "bios-password", "bios-password new", "bios-password taken":
+		return biosPasswordCmd(dir, strings.TrimPrefix(strings.TrimPrefix(cmd, "bios-password"), " "), arg)
 	case "isolation off":
 		return isolationOff(c)
 	case "isolation status", "isolation ":
@@ -466,6 +476,60 @@ func bitlockerKeys(c *console.Console, dir string) int {
 	if missing || len(unread) > 0 { // a key not on the server, or a drive whose keys weren't read: not done
 		return 1
 	}
+	return 0
+}
+
+// biosPasswordCmd is the library's items' (run as SYSTEM, which alone unseals it): the computer's own BIOS password
+// (v1.4, part 33c-2), as JSON on stdout, {"current": {"id", "password", "taken"}, "pending": {"id", "password"},
+// "earlier": [{"id", "password"}]}, which the item keeps in a variable, trying them in turn; "new" makes a new
+// pending one when none is (the job bios-password-new, a new one after a BIOS update), "taken <id>" says the BIOS
+// took the pending one (0 too when the server isn't told yet: the service tells it). Exit code 75 while the server
+// doesn't hold a new one, or the service holds the kept ones (the item exits 75, its next run takes the same one), 1
+// on an error, 2 on a wrong call; the errors for the payload's log, in English, on stderr, never a password.
+func biosPasswordCmd(dir, sub, id string) int {
+	fail := func(code int, err error) int {
+		fmt.Fprintln(os.Stderr, "wmanager-agent bios-password:", err)
+		return code
+	}
+	if system, err := winagent.RunningAsSystem(); err != nil || !system {
+		return fail(1, errors.New("runs as SYSTEM only (the library's items)"))
+	}
+	if sub == "taken" && id == "" {
+		return fail(2, errors.New("taken: which one (its id)"))
+	}
+	a, err := winagent.LoadAgent(dir)
+	if err != nil {
+		return fail(1, err)
+	}
+	a.Protect, a.Unprotect, a.LockBIOS = winagent.Protect, winagent.Unprotect, winagent.BIOSLock
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if sub == "taken" {
+		switch err := a.BIOSPasswordTaken(ctx, id); {
+		case errors.Is(err, agent.ErrBIOSPasswordUntold): // kept: the service tells the server
+			fail(0, err)
+		case errors.Is(err, winagent.ErrBIOSBusy): // not kept: the item's next run finds which one the BIOS has
+			return fail(75, err)
+		case err != nil:
+			return fail(1, err)
+		}
+		return 0
+	}
+	p, err := a.BIOSPassword(ctx, sub == "new")
+	if errors.Is(err, agent.ErrBIOSPasswordPending) {
+		return fail(75, err)
+	} else if err != nil {
+		return fail(1, err)
+	}
+	out, err := json.Marshal(struct {
+		Current *agentproto.BIOSPassword  `json:"current,omitzero"`
+		Pending *agentproto.BIOSPassword  `json:"pending,omitzero"`
+		Earlier []agentproto.BIOSPassword `json:"earlier,omitzero"`
+	}{p.Current, p.Pending, p.Earlier}, json.Deterministic(true))
+	if err != nil {
+		return fail(1, err)
+	}
+	os.Stdout.Write(append(out, '\n'))
 	return 0
 }
 

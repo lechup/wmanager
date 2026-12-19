@@ -463,6 +463,50 @@ newer staying ([Records](server.md#hardware-records)). A record without a comput
 removed only in the panel, the administrator ticking that the password goes with it (the audit entry says so); the API
 refuses (409). Neither the request's body nor a password is ever logged.
 
+The agent (`agent/internal/agent/biospassword.go`, part 33c-2b) keeps them in its folder as `bios-password.dat`, sealed
+with DPAPI for SYSTEM as the secrets' values: the current one (with `taken`), the pending one, whether the server holds
+it, whether the server was told of the current one, and earlier ones the BIOS may have still (below). The service and
+the command change it one at a time (the mutex `Global\wmanager-bios-password`, not the payload's, which the item
+holds). `wmanager-agent bios-password`, which runs as SYSTEM only (the library's items), prints the current and the
+pending one, and the earlier ones, as JSON on its standard output (`{"current": {...}, "pending": {...}, "earlier":
+[...]}`), which the item keeps in a variable, trying them in turn: holding none, it first asks the server (a computer
+marked lost, whose record holds one, exits 75; holding none either, it makes one, kept, which the server doesn't take:
+75 as well); with no current one, or earlier ones, and none pending it makes one; `new` makes one beside the current one
+when none is pending (the job `bios-password-new`, a new one after a BIOS update). A new one is kept before it is sent,
+and printed only once the server holds it; none is sent while the server wasn't told of the current one (it would take
+the place of the server's pending one, maybe that one): told first, or 75. `wmanager-agent bios-password taken <id>`,
+the item's when the BIOS took the pending one, makes it the current one, kept at once and told to the server: as newer
+than the server's when the server says its own is (the computer's clock behind), as the BIOS has it just then; when the
+server can't be reached, the service tells it at its next round, also on a computer marked lost (the server takes its
+own pending one). Told by the service, or by the command later, which one the BIOS has isn't known when the server says
+its own is newer (the agent's disk may have been restored from a copy made before it was told): the server's becomes the
+current one; the server holding a pending one (maybe the BIOS's: set, its taking not told), that one stays the pending
+one and the agent's becomes an earlier one, the agent's only, tried last until the BIOS takes a pending one; else the
+agent's is the pending one again, given to the server. The item's next run tries them all. Exit codes: 0, also for a
+`taken` the server isn't told of yet; 75 while the server doesn't hold a new one, or the service holds the lock for more
+than a minute (the item exits 75, its next run takes the same one, and tries which one the BIOS has); 1 on an error (the
+file unreadable or not written, a `taken` id not the pending one's); 2 on a wrong call. Its errors go to standard error,
+in English, for the payload's log, never a password. The service's poll says `bios`; at most every 5 minutes
+(`agent.BIOSPasswordEvery`) it reads the file, and when the id the server says differs from its current one's it gives
+its current one, or asks when it holds none, and keeps what the server gives in place of its own, but for one the server
+wasn't told of, which it tells as above.
+
+```mermaid
+flowchart TD
+    T["the item: the BIOS took the pending one<br/>(bios-password taken id)"] --> K["the current one, kept untold"]
+    K --> C{"the command tells the server"}
+    C -->|"taken (its own pending one, or newer)"| D["told"]
+    C -->|"the server's own newer:<br/>the computer's clock behind"| R["told again as newer: the BIOS has it"]
+    R --> D
+    C -->|"no answer"| L["the service tells it at its next round<br/>(also on a computer marked lost)"]
+    L --> N{"the server's own newer?"}
+    N -->|"no"| D
+    N -->|"yes, a pending one held<br/>(maybe the BIOS's)"| E["the server's current and pending one kept;<br/>the agent's an earlier one, tried last"]
+    N -->|"yes, none pending"| P["the server's current one kept;<br/>the agent's pending again, given to the server"]
+    E --> I["the item's next run tries them all,<br/>sets the pending one, says taken"]
+    P --> I
+```
+
 ## Fetching the secrets' values
 
 ```
@@ -1254,15 +1298,16 @@ version's agent isn't tried again until the state names another. `wmanager-agent
 ## What the agent keeps
 
 The agent's folder (`C:\ProgramData\wmanager\state\agent`, SYSTEM's only) holds `identity.json` (the server, the
-computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the
-newest state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied ([The verified
-copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single jobs](#single-jobs), and
-the actions' runs in the last hour), and `mark.json` (the computer's newest lost or found mark: [A computer marked
+computer's id and name, the company's id in its chain and on the server) and `held.json` (the admin chain and the newest
+state), with `applied.json` and the secrets' values (`secrets.bin`, sealed) of the state applied ([The verified
+copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single jobs](#single-jobs), and the
+actions' runs in the last hour), and `mark.json` (the computer's newest lost or found mark: [A computer marked
 lost](#a-computer-marked-lost)), and `outages.json` (the polls that got no answer: [Its internet
 link](#its-internet-link)), and `firmware.json` (what its maker's catalog listed, with the catalog kept in `firmware\`:
-[The inventory](#the-inventory)). The key isn't there: it is in the TPM. Everything in the folder is checked again
-when the agent starts: the chain from its first list, which is the company's id, the state against the chain, and the
-key against the computer's id.
+[The inventory](#the-inventory)), and `bios-password.dat` (the computer's own BIOS password, sealed: [Each computer's
+own BIOS password](#each-computers-own-bios-password)). The key isn't there: it is in the TPM. Everything in the folder
+is checked again when the agent starts: the chain from its first list, which is the company's id, the state against the
+chain, and the key against the computer's id.
 
 From a poll it takes:
 
@@ -1334,6 +1379,7 @@ the service:
 wmanager-agent [enroll]      enroll the computer (as an administrator), then install and start the service
 wmanager-agent status        what the computer is enrolled as, and the service's state
 wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
+wmanager-agent bios-password [new | taken <id>]  the computer's own BIOS password, for the library's items (v1.4)
 wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and networks, what is in C:\ProgramData\wmanager
 ```
 

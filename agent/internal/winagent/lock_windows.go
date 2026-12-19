@@ -23,8 +23,25 @@ var ErrRunning = errors.New("a run of wmanager's scripts holds the lock")
 // RunLock takes the payload's lock, waiting SwapWait for it, and returns its release. A Windows mutex is its
 // thread's: the goroutine keeps its thread until it is released.
 func RunLock() (func(), error) {
+	return namedLock(RunMutex, SwapWait, "the payload's lock", ErrRunning)
+}
+
+// BIOSMutex is the lock of the agent's copy of the computer's own BIOS password (v1.4, part 33c-2), which the
+// service and the command wmanager-agent bios-password both change: not the payload's, which an item holds while it
+// runs the command.
+const BIOSMutex = `Global\wmanager-bios-password`
+
+// ErrBIOSBusy is the BIOS password's lock held for longer than the wait.
+var ErrBIOSBusy = errors.New("the BIOS password is being changed by another of the agent's processes")
+
+// BIOSLock takes the BIOS password's lock, waiting at most wait, and returns its release (agent.Agent.LockBIOS).
+func BIOSLock(wait time.Duration) (func(), error) {
+	return namedLock(BIOSMutex, wait, "the BIOS password's lock", ErrBIOSBusy)
+}
+
+func namedLock(mutex string, wait time.Duration, what string, busy error) (func(), error) {
 	runtime.LockOSThread()
-	name, err := windows.UTF16PtrFromString(RunMutex)
+	name, err := windows.UTF16PtrFromString(mutex)
 	if err != nil {
 		runtime.UnlockOSThread()
 		return nil, err
@@ -32,18 +49,18 @@ func RunLock() (func(), error) {
 	h, err := windows.CreateMutex(nil, false, name)
 	if h == 0 {
 		runtime.UnlockOSThread()
-		return nil, fmt.Errorf("the payload's lock: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	switch ev, err := windows.WaitForSingleObject(h, uint32(SwapWait.Milliseconds())); {
+	switch ev, err := windows.WaitForSingleObject(h, uint32(wait.Milliseconds())); {
 	case err != nil:
 		windows.CloseHandle(h)
 		runtime.UnlockOSThread()
-		return nil, fmt.Errorf("the payload's lock: %w", err)
-	case ev == windows.WAIT_OBJECT_0, ev == windows.WAIT_ABANDONED: // abandoned: the run before ended without it
+		return nil, fmt.Errorf("%s: %w", what, err)
+	case ev == windows.WAIT_OBJECT_0, ev == windows.WAIT_ABANDONED: // abandoned: the one before ended without it
 	default:
 		windows.CloseHandle(h)
 		runtime.UnlockOSThread()
-		return nil, ErrRunning
+		return nil, busy
 	}
 	return func() {
 		windows.ReleaseMutex(h)

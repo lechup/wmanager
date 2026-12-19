@@ -589,6 +589,15 @@ func (s *Server) SetLevel(computer string, level int) {
 	}
 }
 
+// SetLost marks a computer lost ("lock", "wipe") or not (""), as its newest mark would, without a signed mark: for
+// what the server does for a computer marked lost, as its BIOS password's (v1.4).
+func (s *Server) SetLost(computer, action string) {
+	s.t.Helper()
+	if _, err := s.superuser().Exec(context.Background(), `UPDATE computers SET lost = nullif($2, '') WHERE id = $1`, computer, action); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // SetInventoryEvery is how often at most a computer's inventory is taken (0: the server's own, inventory.Every).
 func (s *Server) SetInventoryEvery(d time.Duration) { s.ownPanel().InventoryEvery = d }
 

@@ -160,6 +160,10 @@ type Agent struct {
 	// ReadBitLocker reads the recovery passwords of the computer's fixed drives and the drives whose keys couldn't be
 	// read (winagent; v1.2, requirement 27); nil reads none, and none are given.
 	ReadBitLocker func(context.Context) ([]agentproto.BitLockerKey, []string, error)
+	// LockBIOS takes the lock of the kept BIOS password, which the service and the command wmanager-agent
+	// bios-password both change, waiting at most the time given, and returns its release (a named mutex on Windows;
+	// nil: none)
+	LockBIOS func(time.Duration) (func(), error)
 	// ActOnMark acts on the computer's standing lost or found mark (nil: none stands) when it changes and at the
 	// start (winagent; v1.2, requirement 30); nil: the agent asks for no marks, as one that can't act on them
 	// (mark: its statement's hash, hex, read with it; "" none)
@@ -234,6 +238,10 @@ type Agent struct {
 	bitlockerHeld    []string
 	bitlockerAt      time.Time
 	bitlockerLacking bool
+	// biosHeld is the id of the BIOS password the server said it holds at the last poll (nil: not said); biosAt when
+	// the service last read its own (v1.4, part 33c-2)
+	biosHeld *string
+	biosAt   time.Time
 	// resetAt is when a run of the library's reset started (Unix nanoseconds, zero: none since the agent started):
 	// the keys aren't given for ResetKeysFor after it (v1.3, requirement 31)
 	resetAt atomic.Int64
@@ -404,6 +412,7 @@ func (a *Agent) Step(ctx context.Context) (bool, error) {
 		}
 	}
 	a.noteBitLockerHeld(n.BitLockerHeld)
+	a.noteBIOSPassword(n.BIOSPassword)
 	took, err := a.take(n)
 	// The jobs after what came with them (a new admin list, a state with the person's rights) is taken
 	a.takeJobs(ctx, n.Jobs)
@@ -632,6 +641,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipLogs(ctx)
 		a.shipInventory(ctx)
 		a.shipBitLocker(ctx)
+		a.shipBIOSPassword(ctx)
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.prepareRelease(ctx)

@@ -39,3 +39,13 @@ func dpapi(b []byte, seal bool) ([]byte, error) {
 	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
 	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
 }
+
+// RunningAsSystem says whether the process runs as SYSTEM: what Protect seals, only SYSTEM unseals, and a file
+// sealed for another account the service couldn't read (the BIOS password's command, v1.4).
+func RunningAsSystem() (bool, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return false, err
+	}
+	return user.User.Sid.Equals(systemSID), nil
+}
