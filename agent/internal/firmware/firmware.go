@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -130,6 +132,63 @@ func CatalogURL(c Computer) (string, error) {
 		return fmt.Sprintf("https://%s/ref/%s/%s_64_%d.0.%s.cab", hpRefHost, b, b, c.Major, v), nil
 	}
 	return "", fmt.Errorf("%w: the maker %q", ErrComputer, c.Maker)
+}
+
+// hpWindows10 is the versions of Windows 10 HP's references are named by, newest first: 20H2's is 2009, and the ones
+// before it their numbers (checked on HP's host, 2026-12-19).
+var hpWindows10 = []string{"22h2", "21h2", "21h1", "2009", "2004", "1909", "1903"}
+
+// CatalogURLs is the addresses the computer's catalog is looked for at, in turn: CatalogURL's, and for an HP the
+// references of the earlier versions of its Windows, newest first, down to the first of each (Windows 11's 21H2, all
+// H2; Windows 10's as hpWindows10): a platform's reference for a newer version comes later, or never (an EliteBook 840
+// G6 has none past 24H2), and its BIOS is the same. ErrComputer when it has none.
+func CatalogURLs(c Computer) ([]string, error) {
+	u, err := CatalogURL(c)
+	if err != nil {
+		return nil, err
+	}
+	urls := []string{u}
+	if c.Maker != HP {
+		return urls, nil
+	}
+	b, v := strings.ToUpper(strings.TrimSpace(c.Board)), strings.ToLower(strings.TrimSpace(c.Version))
+	ref := func(v string) string {
+		return fmt.Sprintf("https://%s/ref/%s/%s_64_%d.0.%s.cab", hpRefHost, b, b, c.Major, v)
+	}
+	if c.Major == 10 {
+		if v == "20h2" {
+			v = "2009"
+			urls[0] = ref(v)
+		}
+		// after the computer's own; all of them after one they don't name (-1)
+		for _, w := range hpWindows10[slices.Index(hpWindows10, v)+1:] {
+			urls = append(urls, ref(w))
+		}
+		return urls, nil
+	}
+	year, _ := strconv.Atoi(v[:2]) // as CatalogURL took it: "24h2"
+	for year--; year >= 21; year-- {
+		urls = append(urls, ref(fmt.Sprintf("%02dh2", year)))
+	}
+	return urls, nil
+}
+
+// MaxCabinet is the largest cabinet the agent downloads: Dell's catalog's is 3 MB (2026), HP's references are tens of
+// kB.
+const MaxCabinet = 64 << 20
+
+// Signers is the names a maker's cabinet (Dell's catalog, HP's references) may be signed by, as Windows gives its
+// signer's certificate's subject name: the agent unpacks one only with Windows' check of its Authenticode signature
+// passed and by one of them. None for Lenovo, whose list isn't a cabinet: its descriptors are checked against its
+// hashes.
+func Signers(maker string) []string {
+	switch maker {
+	case Dell:
+		return []string{"Dell Technologies Inc.", "Dell Inc."}
+	case HP:
+		return []string{"HP Inc."}
+	}
+	return nil
 }
 
 // onHost is an address on its maker's host over HTTPS, its path without "..", a query, a fragment or an escape (a

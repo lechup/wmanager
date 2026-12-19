@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -50,6 +51,43 @@ func TestCatalogURL(t *testing.T) {
 		if got, err := CatalogURL(c); !errors.Is(err, ErrComputer) {
 			t.Errorf("CatalogURL(%+v) = %q, %v; want ErrComputer", c, got, err)
 		}
+	}
+}
+
+func TestCatalogURLs(t *testing.T) {
+	ref := func(v string) string { return "https://hpia.hpcloud.hp.com/ref/8549/8549_64_11.0." + v + ".cab" }
+	hp := Computer{Maker: HP, Board: "8549", Windows: Windows{Major: 11, Version: "26H2"}}
+	if got, err := CatalogURLs(hp); err != nil ||
+		!slices.Equal(got, []string{ref("26h2"), ref("25h2"), ref("24h2"), ref("23h2"), ref("22h2"), ref("21h2")}) {
+		t.Errorf("HP: %q, %v", got, err)
+	}
+	hp.Version = "21H2"
+	if got, err := CatalogURLs(hp); err != nil || !slices.Equal(got, []string{ref("21h2")}) {
+		t.Errorf("HP, the first: %q, %v", got, err)
+	}
+	ten := func(v string) string { return "https://hpia.hpcloud.hp.com/ref/8549/8549_64_10.0." + v + ".cab" }
+	hp.Major, hp.Version = 10, "22H2"
+	if got, err := CatalogURLs(hp); err != nil || !slices.Equal(got, []string{ten("22h2"), ten("21h2"), ten("21h1"), ten("2009"),
+		ten("2004"), ten("1909"), ten("1903")}) {
+		t.Errorf("HP, Windows 10: %q, %v", got, err)
+	}
+	hp.Version = "20H2"
+	if got, err := CatalogURLs(hp); err != nil || !slices.Equal(got, []string{ten("2009"), ten("2004"), ten("1909"), ten("1903")}) {
+		t.Errorf("HP, Windows 10 20H2: %q, %v", got, err)
+	}
+	hp.Version = "23H2" // none HP names
+	if got, err := CatalogURLs(hp); err != nil || len(got) != 8 || got[0] != ten("23h2") || got[1] != ten("22h2") {
+		t.Errorf("HP, Windows 10 after them: %q, %v", got, err)
+	}
+	dell := Computer{Maker: Dell}
+	if got, err := CatalogURLs(dell); err != nil || len(got) != 1 {
+		t.Errorf("Dell: %q, %v", got, err)
+	}
+	if got, err := CatalogURLs(Computer{Maker: Lenovo, Model: "x"}); !errors.Is(err, ErrComputer) || got != nil {
+		t.Errorf("a model unread: %q, %v", got, err)
+	}
+	if Signers(Lenovo) != nil || !slices.Contains(Signers(Dell), "Dell Technologies Inc.") || !slices.Equal(Signers(HP), []string{"HP Inc."}) {
+		t.Error("signers")
 	}
 }
 

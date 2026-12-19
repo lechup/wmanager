@@ -234,6 +234,10 @@ first state, whatever the company's state says. It is the daily system report of
            "adapters": { "00:16:3e:77:01:22": { "kind": "cable", "ipv4": ["192.168.10.20/24"],
                                                 "gateway": "192.168.10.1", "gateway_mac": "00:16:3e:77:00:01",
                                                 "dns_suffix": "office.example" } },
+           "firmware": { "checked": "2026-12-19T12:17:04Z", "maker": "hp", "bios": "R70 Ver. 01.30.00",
+                         "latest": { "name": "HP BIOS and System Firmware (R70)", "version": "01.37.01",
+                                     "released": "2026-12-11", "importance": "critical", "size": 21768288 },
+                         "newer": true },
            "updates": { "failed_30d": 0, "last_search": "2026-12-01T07:00:00Z",
                         "waiting": { "<update id>": { "kb": "KB5046617", "title": "...", "kind": "security", "size_mb": 812.4,
                                                       "optional": false, "wanted": true } } }, ... },
@@ -252,6 +256,20 @@ first state, whatever the company's state says. It is the daily system report of
   (trial 43 found PowerShell's network cmdlets too slow as SYSTEM on a busy computer): one that can't be read is
   `errors.adapters`. Only IPv4. A computer whose only cable is a Hyper-V switch's (an external switch on its own
   Hyper-V) has none.
+- **`now.firmware`** (v1.4, [part 33a](v1.4.md#33-drivers-and-bios)) is the BIOS its maker's catalog lists for the
+  computer, on a Dell, a Lenovo or an HP: when the agent read the catalog, whose, the computer's BIOS as it was
+  compared, the newest BIOS listed (its name, version, date, importance from the catalog's own: `critical`,
+  `recommended` or `optional`, and size; none: a model it doesn't list, or one its catalog can't be looked for by, as an
+  HP whose Windows doesn't tell its version or a Lenovo whose model isn't a machine type) and whether it is newer than
+  the computer's. The agent reads the catalog once a day, not the payload: Windows read
+  (`agent/internal/winagent/firmware.ps1`), the catalog downloaded from its maker's address built into the agent over
+  HTTPS (a redirect only on the same host), asked for only when it changed (with its `ETag` and `Last-Modified`: Dell's
+  host answers only the second), Dell's and HP's cabinet unpacked by `expand.exe` once Windows' check of its
+  Authenticode signature passed and its signer's certificate names the maker as its subject's name and organization,
+  Lenovo's descriptors checked against its list's SHA-256. What it found goes with the next report (the server takes a
+  report once); the last reading's error is `errors.firmware`, `now.firmware` then the one found before, with its time
+  and the BIOS it was compared with. A reading that failed is tried again 15 minutes later, twice as long each time up
+  to 12 hours; an isolated computer reads none.
 - **`local_accounts`** (v1.3, requirement 31) are the computer's local accounts by name: enabled, where it signs in
   from (`PrincipalSource`), an administrator itself, one Windows makes, the employee's id of an account whose
   description holds an employee's mark ([v1.3](v1.3.md#31-an-employee-joining-and-leaving)), and from its flags (never
@@ -1192,7 +1210,8 @@ newest state), with `applied.json` and the secrets' values (`secrets.bin`, seale
 copy](#the-verified-copy)), and `jobs.json` (the jobs' time floor and the ids run: [Single jobs](#single-jobs), and
 the actions' runs in the last hour), and `mark.json` (the computer's newest lost or found mark: [A computer marked
 lost](#a-computer-marked-lost)), and `outages.json` (the polls that got no answer: [Its internet
-link](#its-internet-link)). The key isn't there: it is in the TPM. Everything in the folder is checked again
+link](#its-internet-link)), and `firmware.json` (what its maker's catalog listed, with the catalog kept in `firmware\`:
+[The inventory](#the-inventory)). The key isn't there: it is in the TPM. Everything in the folder is checked again
 when the agent starts: the chain from its first list, which is the company's id, the state against the chain, and the
 key against the computer's id.
 

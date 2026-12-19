@@ -47,7 +47,10 @@ func (a *Agent) shipReport(ctx context.Context) {
 		return
 	}
 	info, err := os.Lstat(a.Inventory) // a file of its own: not a link the agent would read through
-	if err != nil || !info.Mode().IsRegular() || info.ModTime().Equal(a.reported) {
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	if info.ModTime().Equal(a.reported) {
 		return
 	}
 	if info.ModTime().Equal(a.notKept) && a.now().Before(a.retryAt) {
@@ -63,7 +66,7 @@ func (a *Agent) shipReport(ctx context.Context) {
 		return
 	}
 	if !info.ModTime().Equal(a.mergedAt) { // the adapters read once for each report written, not each round it waits
-		a.merged, a.mergedAt = a.withAdapters(b), info.ModTime()
+		a.merged, a.mergedAt = a.withNow(b), info.ModTime()
 	}
 	if len(a.merged) <= maxReport {
 		b = a.merged
@@ -82,36 +85,60 @@ func (a *Agent) shipReport(ctx context.Context) {
 	}
 }
 
-// withAdapters is the report with the computer's network adapters read now in its now.adapters, by their MAC
-// address (v1.4: the payload doesn't read them), or, when they couldn't be read, their error in errors.adapters, which
-// the panel shows (now is kept only as last given: none then); a report that isn't a JSON object of objects goes as
-// the payload wrote it.
-func (a *Agent) withAdapters(report []byte) []byte {
-	if a.ReadAdapters == nil {
+// withNow is the report with what the agent reads itself (the payload doesn't): the computer's network adapters read
+// now in its now.adapters, by their MAC address (v1.4), or, when they couldn't be read, their error in
+// errors.adapters, which the panel shows (now is kept only as last given: none then); what its maker's catalog
+// listed in now.firmware, the last reading's error in errors.firmware (v1.4, part 33a). A report that isn't a JSON
+// object of objects goes as the payload wrote it.
+func (a *Agent) withNow(report []byte) []byte {
+	firmware := a.firmwareNow()
+	if a.ReadAdapters == nil && firmware == nil {
 		return report
 	}
 	var r map[string]jsontext.Value
 	if json.Unmarshal(report, &r) != nil || r == nil {
 		return report
 	}
-	section, value := "now", any(nil)
-	adapters, err := a.ReadAdapters()
-	if value = adapters; err != nil {
-		a.Log.Warn("the network adapters not read", "err", err)
-		section, value = "errors", err.Error()
+	sections := map[string]map[string]any{"now": {}, "errors": {}}
+	if a.ReadAdapters != nil {
+		if adapters, err := a.ReadAdapters(); err != nil {
+			a.Log.Warn("the network adapters not read", "err", err)
+			sections["errors"]["adapters"] = err.Error()
+		} else {
+			sections["now"]["adapters"] = adapters
+		}
 	}
-	var m map[string]jsontext.Value
-	if raw, ok := r[section]; ok && json.Unmarshal(raw, &m) != nil {
-		return report
+	if firmware != nil {
+		if firmware.Found != nil {
+			sections["now"]["firmware"] = firmware.Found
+		}
+		if firmware.Failed != "" {
+			sections["errors"]["firmware"] = firmware.Failed
+		}
 	}
-	if m == nil {
-		m = map[string]jsontext.Value{}
-	}
-	if m["adapters"], err = json.Marshal(value, json.Deterministic(true)); err != nil {
-		return report
-	}
-	if r[section], err = json.Marshal(m, json.Deterministic(true)); err != nil {
-		return report
+	for _, section := range []string{"now", "errors"} {
+		if len(sections[section]) == 0 {
+			continue
+		}
+		var m map[string]jsontext.Value
+		if raw, ok := r[section]; ok && json.Unmarshal(raw, &m) != nil {
+			return report
+		}
+		if m == nil {
+			m = map[string]jsontext.Value{}
+		}
+		for key, value := range sections[section] {
+			b, err := json.Marshal(value, json.Deterministic(true))
+			if err != nil {
+				return report
+			}
+			m[key] = b
+		}
+		b, err := json.Marshal(m, json.Deterministic(true))
+		if err != nil {
+			return report
+		}
+		r[section] = b
 	}
 	out, err := json.Marshal(r, json.Deterministic(true))
 	if err != nil {
