@@ -324,3 +324,64 @@ func TestDiscoveredBackfill(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+// 00072 gives each enrolled computer without a record its record (v1.4, part 33c-1): the serial number and model its
+// inventory gives, a maker's placeholder none; a computer with a record keeps it alone.
+func TestRecordsEveryComputer(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	if err := store.MigrateTo(ctx, d.OwnerURL, 71); err != nil {
+		t.Fatalf("down to 71: %v", err)
+	}
+	pcs := []string{strings.Repeat("a1", 32), strings.Repeat("b2", 32), strings.Repeat("c3", 32), strings.Repeat("d4", 32)}
+	var acme, kept string
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		for i, pc := range pcs {
+			if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', $3)`,
+				pc, acme, fmt.Sprintf("PC-%d", i)); err != nil {
+				return err
+			}
+		}
+		for pc, system := range map[string]string{pcs[0]: `{"serial": "  PF3 ABC12 ", "model": "ThinkPad  T14"}`,
+			pcs[1]: `{"serial": "To be filled by O.E.M.", "model": "System Product Name"}`, pcs[3]: `{"serial": "000-00"}`} {
+			if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+			                           VALUES ($1, $2, now(), now(), jsonb_build_object('system', $3::jsonb), '{}', '{}')`, pc, acme, system); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRow(ctx, `INSERT INTO records (company_id, computer_id, serial, notes, set_at) VALUES ($1, $2, 'OWN-1', 'kept', now())
+		                         RETURNING id`, acme, pcs[2]).Scan(&kept)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	got := map[string]string{}
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT computer_id, id::text = $2, serial, model, notes FROM records WHERE company_id = $1`, acme, kept)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var pc, serial, model, notes string
+			var same bool
+			if err := rows.Scan(&pc, &same, &serial, &model, &notes); err != nil {
+				return err
+			}
+			got[pc] = fmt.Sprintf("%v|%s|%s|%s", same, serial, model, notes)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{pcs[0]: "false|PF3 ABC12|ThinkPad T14|", pcs[1]: "false||System Product Name|",
+		pcs[2]: "true|OWN-1||kept", pcs[3]: "false|||"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("records: %v", got)
+	}
+}

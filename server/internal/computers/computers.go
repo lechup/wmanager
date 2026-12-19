@@ -28,6 +28,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/billing"
 	"github.com/lechup/wmanager/server/internal/chains"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/verify"
 )
@@ -323,9 +324,16 @@ func Enroll(ctx context.Context, s *store.Store, server, token string, spki []by
 		if _, err := tx.Exec(ctx, `UPDATE enrollment_tokens SET uses_left = uses_left - 1 WHERE id = $1`, tokenID); err != nil {
 			return err
 		}
+		// Its equipment's record (v1.4, part 33c-1, decided 2026-12-19): every enrolled computer has one, its serial
+		// number and model the inventory's (records.NoteInventory)
+		var record string
+		if err := tx.QueryRow(ctx, `INSERT INTO records (company_id, computer_id, set_at) VALUES ($1, $2, $3) RETURNING id`,
+			company, id, now).Scan(&record); err != nil {
+			return err
+		}
 		c = Computer{ID: id, Company: company, Key: pub, Name: name, EnrolledAt: now}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(company), company, "computer:"+id, "computer.enrolled",
-			map[string]any{"computer": id, "name": name, "token": tokenID})
+			map[string]any{"computer": id, "name": name, "token": tokenID, "record": record})
 		return err
 	})
 	if errors.Is(err, errEnrolledMeanwhile) {
@@ -372,6 +380,11 @@ func TokenCompany(ctx context.Context, s *store.Store, token string, spki []byte
 func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
 	return s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if err := member(ctx, tx, accountID, companyID, true); err != nil {
+			return err
+		}
+		// Its record goes with it when it holds nothing more than its enrollment gave it (v1.4, part 33c-1); another
+		// stays, for the computer enrolled again
+		if err := records.DropEmpty(ctx, tx, companyID, id); err != nil {
 			return err
 		}
 		var name string

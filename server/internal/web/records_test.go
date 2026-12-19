@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -238,17 +239,24 @@ func TestRecordsCSV(t *testing.T) {
 		t.Errorf("every row's error: %.3000s", owner.last)
 	}
 
-	// OFFICE-01 removed and enrolled again: it takes its record back
-	pc2 := strings.Repeat("b2", 32)
+	// OFFICE-01 removed and enrolled again, with the empty record its enrollment makes (v1.4): it takes its record
+	// back, its empty one gone; a third, its record not empty, is offered none
+	pc2, pc3 := strings.Repeat("b2", 32), strings.Repeat("c3", 32)
 	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM computers WHERE id = $1`, pc); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, pc2, acme); err != nil {
-			return err
+		for _, id := range []string{pc2, pc3} {
+			if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-01')`, id, acme); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+			                           VALUES ($1, $2, now(), now(), '{"system": {"serial": "PF3ABC12"}}', '{}', '{}')`, id, acme); err != nil {
+				return err
+			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
-		                        VALUES ($1, $2, now(), now(), '{"system": {"serial": "PF3ABC12"}}', '{}', '{}')`, pc2, acme)
+		_, err := tx.Exec(ctx, `INSERT INTO records (company_id, computer_id, serial, notes, set_at)
+		                        VALUES ($1, $2, 'PF3ABC12', '', now()), ($1, $3, 'PF3ABC12', 'a note', now())`, acme, pc2, pc3)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -258,8 +266,102 @@ func TestRecordsCSV(t *testing.T) {
 	if m == nil || !strings.Contains(owner.last, "Take the record of serial number PF3ABC12") {
 		t.Fatalf("no offer: %.4000s", owner.last)
 	}
+	if strings.Contains(owner.last, `name="computer" value="`+pc3+`"`) {
+		t.Fatalf("a computer whose record isn't empty is offered one: %.4000s", owner.last)
+	}
+	// The file downloaded now, three records of one serial (two of computers named OFFICE-01), is taken back as it is
+	code, body = owner.get(c + "/records.csv")
+	owner.get(c + "/records")
+	if code, _ := owner.postFile(c+"/records/import", url.Values{}, "file", "records.csv", []byte(body)); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Imported: 0 added, 0 changed, 4 the same") {
+		t.Fatalf("the file taken back with a computer enrolled again: %d %.3000s", code, owner.last)
+	}
+	// The record without a computer edited in a file: the one without a computer, not the enrolled one's
+	owner.get(c + "/records")
+	if code, _ := owner.postFile(c+"/records/import", url.Values{}, "file", "r.csv", []byte("Serial number,Asset tag\nPF3ABC12,IT-1B\n")); code != http.StatusOK ||
+		!strings.Contains(owner.last, "Imported: 0 added, 1 changed") {
+		t.Fatalf("the orphan's row: %d %.3000s", code, owner.last)
+	}
+	// A fourth computer giving the same serial, its record empty: the record is offered to none (one may give
+	// another's); removed, its empty record goes with it, and the offer is back
+	pc4 := strings.Repeat("d4", 32)
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-04')`, pc4, acme); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO inventories (computer_id, company_id, first_at, reported_at, inventory, now, errors)
+		                           VALUES ($1, $2, now(), now(), '{"system": {"serial": "PF3ABC12"}}', '{}', '{}')`, pc4, acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO records (company_id, computer_id, serial, set_at) VALUES ($1, $2, 'PF3ABC12', now())`, acme, pc4)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(c + "/records")
+	if strings.Contains(owner.last, "Take the record of serial number") {
+		t.Fatalf("a record two computers give the serial of is offered: %.4000s", owner.last)
+	}
+	owner.get(c)
+	if code, _ := owner.post(c+"/computer-remove", url.Values{"computer": {pc4}}); code != http.StatusOK {
+		t.Fatalf("the fourth removed: %d", code)
+	}
+	var serials int
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM records WHERE company_id = $1 AND serial = 'PF3ABC12'`, acme).Scan(&serials)
+	}); err != nil || serials != 3 {
+		t.Fatalf("the removed computer's empty record stays: %d %v", serials, err)
+	}
+	owner.get(c + "/records")
+	if !strings.Contains(owner.last, `name="computer" value="`+pc2+`"`) {
+		t.Fatalf("the offer back: %.4000s", owner.last)
+	}
+	owner.post(c+"/record/take", url.Values{"record": {m[1]}, "computer": {pc3}}) // refused: pc2 takes it below
+	owner.get(c + "/records")
 	if code, _ := owner.post(c+"/record/take", url.Values{"record": {m[1]}, "computer": {pc2}}); code != http.StatusOK || !strings.Contains(owner.last, "IT-1") {
 		t.Fatalf("taken: %d %.3000s", code, owner.last)
+	}
+	var mine []string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id::text FROM records WHERE computer_id = $1`, pc2)
+		if err != nil {
+			return err
+		}
+		mine, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _, err := audit.Read(ctx, e.panel.Store, store.System, audit.CompanyChain(acme))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaced, _ := entries[len(entries)-1].Entry.Details["replaced"].(string)
+	var notes string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT notes FROM records WHERE computer_id = $1`, pc3).Scan(&notes)
+	}); err != nil || notes != "a note" {
+		t.Fatalf("the third's own record: %q %v", notes, err)
+	}
+	if len(mine) != 1 || mine[0] != m[1] || replaced == "" || replaced == m[1] {
+		t.Fatalf("the computer's records %v, the empty one %q", mine, replaced)
+	}
+	// An enrolled computer's record removed: an empty one in its place
+	var third string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id::text FROM records WHERE computer_id = $1`, pc3).Scan(&third)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner.get(c + "/record?id=" + third)
+	if code, _ := owner.post(c+"/record/remove", url.Values{"id": {third}}); code != http.StatusOK {
+		t.Fatalf("the third's record removed: %d", code)
+	}
+	var fresh, freshNotes string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id::text, notes FROM records WHERE computer_id = $1`, pc3).Scan(&fresh, &freshNotes)
+	}); err != nil || fresh == third || freshNotes != "" {
+		t.Fatalf("the third's new record: %q %q %v", fresh, freshNotes, err)
 	}
 }
 

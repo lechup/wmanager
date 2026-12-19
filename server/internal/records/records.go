@@ -955,7 +955,16 @@ func RemoveBy(ctx context.Context, s *store.Store, by Actor, companyID, id strin
 		} else if err != nil {
 			return err
 		}
-		return by.entry(ctx, tx, companyID, "record.remove", map[string]any{"record": id, "computer": computer})
+		details := map[string]any{"record": id, "computer": computer}
+		if computer != "" { // an enrolled computer has a record (v1.4, part 33c-1): an empty one in its place
+			var fresh string
+			if err := tx.QueryRow(ctx, `INSERT INTO records (company_id, computer_id, set_at) VALUES ($1, $2, now()) RETURNING id`,
+				companyID, computer).Scan(&fresh); err != nil {
+				return err
+			}
+			details["new"] = fresh
+		}
+		return by.entry(ctx, tx, companyID, "record.remove", details)
 	})
 }
 
@@ -1071,6 +1080,33 @@ func sameCompany(ctx context.Context, tx pgx.Tx, companyID, id, table string) er
 		return bad(strings.TrimSuffix(table, "s")) // an employee or a site of another company, or none
 	}
 	return nil
+}
+
+// DropEmpty removes an enrolled computer's record when it is empty (emptyRecord: as its enrollment made it), as the
+// computer is removed, in that transaction: a computer that leaves no more than that leaves no record (v1.4, part
+// 33c-1), as before every computer had one.
+func DropEmpty(ctx context.Context, tx pgx.Tx, companyID, computerID string) error {
+	_, err := tx.Exec(ctx, `DELETE FROM records x WHERE x.company_id = $1 AND x.computer_id = $2 AND `+emptyRecord, companyID, computerID)
+	return err
+}
+
+// NoteInventory keeps an enrolled computer's record's serial number and model those of its newest inventory (v1.4,
+// part 33c-1: its record made at its enrollment, before its first report), in the transaction that takes the report:
+// a record keeps its own while the inventory gives none, as a record saved does. Not audited: the inventory's own
+// changes are its history.
+func NoteInventory(ctx context.Context, tx pgx.Tx, companyID, computerID string, inventory map[string]any) error {
+	system, _ := inventory["system"].(map[string]any)
+	serial, _ := system["serial"].(string)
+	model, _ := system["model"].(string)
+	serial, model = clip(Serial(serial), 100), clip(model, 200)
+	if serial == "" && model == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE records SET serial = CASE WHEN $3 <> '' THEN $3 ELSE serial END,
+	                               model = CASE WHEN $4 <> '' THEN $4 ELSE model END
+	                        WHERE company_id = $1 AND computer_id = $2
+	                          AND (serial <> $3 AND $3 <> '' OR model <> $4 AND $4 <> '')`, companyID, computerID, serial, model)
+	return err
 }
 
 // clip is a value of a computer's own report as a column takes it: one line, at most most characters.

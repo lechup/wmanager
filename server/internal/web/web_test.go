@@ -54,6 +54,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/agentapi"
 	"github.com/lechup/wmanager/server/internal/alerts"
+	"github.com/lechup/wmanager/server/internal/audit"
 	"github.com/lechup/wmanager/server/internal/auth"
 	"github.com/lechup/wmanager/server/internal/auth/authtest"
 	"github.com/lechup/wmanager/server/internal/chains"
@@ -2076,6 +2077,20 @@ func TestInstaller(t *testing.T) {
 	}
 	if b := list("firmware=waiting"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") {
 		t.Fatal("a BIOS as new as listed has none to update")
+	}
+	// Each enrolled computer has its record from its enrollment (v1.4, part 33c-1), its model the inventory's; the
+	// enrollment's audit entry names it
+	if entries, _, err := audit.Read(context.Background(), e.panel.Store, store.System, audit.CompanyChain(acme)); err != nil {
+		t.Fatal(err)
+	} else if n := len(slices.DeleteFunc(entries, func(r audit.Record) bool {
+		id, _ := r.Entry.Details["record"].(string)
+		return r.Entry.Action != "computer.enrolled" || len(id) != 36
+	})); n != 2 {
+		t.Fatalf("the enrollments' entries naming their records: %d", n)
+	}
+	if code, b := owner.get("/c/" + acme + "/records"); code != http.StatusOK || !strings.Contains(b, "<td>Latitude 5490</td>") ||
+		!strings.Contains(b, ">OFFICE-04</a>") || strings.Contains(b, "Computers without a record") {
+		t.Fatalf("the records of the computers enrolled: %d %.6000s", code, b)
 	}
 	if code, b := owner.get("/c/" + acme + "/computer/" + pc.id); code != http.StatusOK || !strings.Contains(b, "Windows updates waiting") ||
 		!strings.Contains(b, "<td>KB5046617</td><td>2026-12 Cumulative Update</td>") || !strings.Contains(b, "<td>812.4</td>") ||

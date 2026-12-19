@@ -12,7 +12,7 @@
 <thead><tr><th>{{t "records.equipment"}}</th><th>{{t "records.model"}}</th><th>{{t "records.employee"}}</th><th>{{t "records.site"}}</th><th>{{t "records.asset_tag"}}</th><th>{{t "records.warranty"}}</th></tr></thead>
 <tbody>
 {{range .Records}}<tr>
-<td><a href="/c/{{$id}}/record?id={{.ID}}">{{if .ComputerName}}{{.ComputerName}}{{else}}{{t "records.notenrolled"}}{{end}}</a>{{if .Serial}} <code>{{.Serial}}</code>{{end}}</td>
+<td><a href="/c/{{$id}}/record?id={{.ID}}">{{if .ComputerName}}{{.ComputerName}}{{else}}{{t "records.notenrolled"}}{{end}}</a>{{if .Serial}} <code>{{.Serial}}</code>{{end}}{{$pc := .ComputerID}}{{$o := index $.Data.Offers .ComputerID}}{{if and $pc $o.ID}}{{with $o}} <form method="post" action="/c/{{$id}}/record/take" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="record" value="{{.ID}}"><input type="hidden" name="computer" value="{{$pc}}"><button>{{t "records.take" .Serial}}</button></form>{{end}}{{end}}</td>
 <td>{{.Model}}</td>
 <td>{{if .Employee}}{{.Employee}}{{else}}<span class="muted">—</span>{{end}}{{if .Differs}} <span class="muted" title="{{t "records.differs" .LastUser}}">({{t "records.lastuser"}} {{.LastUser}})</span>{{end}}</td>
 <td>{{.Site}}</td>

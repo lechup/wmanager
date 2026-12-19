@@ -30,7 +30,8 @@ type RecordsPage struct {
 	IsAdmin    bool
 	Records    []RecordRow
 	Unrecorded []computers.Computer // enrolled computers without a record (an administrator's page)
-	// Offers are the records the computers without one may take, by computer (one enrolled again: its serial)
+	// Offers are the records the computers without one, or with an empty one (as its enrollment made it, v1.4), may
+	// take, by computer (one enrolled again: its serial); shown with the computer's empty record or in Unrecorded
 	Offers map[string]records.Record
 	Saved  string // what was just done ("saved", "removed")
 	Import *ImportResult
