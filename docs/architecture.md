@@ -653,9 +653,8 @@ the local administrators and the last signed-in user, sent through the server.
 Some actions are needed often and do no harm beyond their timing: restart, a Defender scan, an inventory refresh, the
 update now, a diagnostics bundle, and isolating a computer (the firewall lets through only the wmanager server, DNS,
 DHCP and the company's RustDesk server named in the signed settings: [Isolating a
-computer](agent.md#isolating-a-computer)) and lifting that. Wake-on-LAN joins them in v1.4 (requirement 17, being
-built).
-They are started from the panel with one click, without a key:
+computer](agent.md#isolating-a-computer)) and lifting that. Wake-on-LAN joins them in v1.4 (requirement 17). They are
+started from the panel with one click, without a key:
 
 - **The state lists them.** Each action has its script (from the library), the groups that may run it, run as SYSTEM
   or the user, and the limits of its parameters. A parameter is only a number within bounds or a choice from a fixed
@@ -665,10 +664,12 @@ They are started from the panel with one click, without a key:
   computer is in one of its groups, the parameters fit their limits and the limit of runs isn't used up.
 - **Anything else is signed each time:** any other script, installing or removing a program, and a message to users
   (free text from a hacked server would be a ready phishing message).
-- **Wake-on-LAN (v1.4, being built: the agent's, the state's and the panel's parts done):** a computer's page asks for
-  it to be woken; the server picks a computer polling now in each signed network with waking on that the target was last
-  in, and hands it the action. The target is a computer from the signed state, and the agent takes its MAC address from
-  there ([agent](agent.md#actions-approved-in-advance), [Waking a computer](server.md#networks)).
+- **Wake-on-LAN (v1.4):** a computer's page asks for it to be woken; the server picks a computer polling now in each
+  signed network with waking on that the target was last in, and hands it the action. The target is a computer from the
+  signed state, and the agent takes its MAC address from there ([agent](agent.md#actions-approved-in-advance), [Waking a
+  computer](server.md#networks)). The library's `wake-on-lan` sets the computers up for it: their cable adapters, Fast
+  Startup off, and the BIOS of a Dell, Lenovo or HP through its maker's WMI
+  ([Library](groups.md#library-of-ready-scripts-and-jobs)).
 
 ## Networks
 
@@ -713,7 +714,7 @@ company's, and only one the signed state lists has work done in it.
   for 15 minutes, a printer's supply below 10 %, the link down (an outage judged so) or losing pings, an unknown
   device found; evaluated with the computers' (`server/internal/alerts`), off until turned on, seen by those who see
   the network, sent as the others with the network and device ([Alerts](server.md#alerts)).
-- **To come in v1.4:** Wake-on-LAN's library item setting computers up for it, and firmware from the makers' catalogs.
+- **To come in v1.4:** firmware from the makers' catalogs.
 
 ```mermaid
 sequenceDiagram

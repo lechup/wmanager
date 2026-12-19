@@ -14,11 +14,14 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
 
 1. Windows Server 2025, Windows PowerShell 5.1: every `.ps1`/`.psd1` parsed (and checked for a BOM), the Pester tests,
    the integration tests of the accounts and of Chocolatey, then the payload with wmanager-agent
-   (`tests\Agent.Integration.Tests.ps1`): CI builds a fake agent (`tests/ci/fakeagent`, whose `verify` prints a view
-   the test writes, as the real one prints the computer's view of the state), and the payload's real code runs on
-   it: group scripts once per content and a failing one again, the secrets given and hidden in the log, jobs when
-   due with their JSON lines in the Loki batch, the scheduled tasks, `Invoke-Jobs.ps1`, `Invoke-Logon.ps1` and
-   `Invoke-Startup.ps1` from start to end, a script as the user, an event script from its task, a new state.
+   (`tests\Agent.Integration.Tests.ps1`): CI builds a fake agent (`tests/ci/fakeagent`, whose `verify` prints a view the
+   test writes, as the real one prints the computer's view of the state), and the payload's real code runs on it: group
+   scripts once per content and a failing one again, the secrets given and hidden in the log, jobs when due with their
+   JSON lines in the Loki batch, the scheduled tasks, `Invoke-Jobs.ps1`, `Invoke-Logon.ps1` and `Invoke-Startup.ps1`
+   from start to end, a script as the user, an event script from its task, a new state. The makers' BIOS interfaces that
+   the item `wake-on-lan` sets (v1.4, part 17d) are mocked in its unit tests (`tests/WakeOnLan.Tests.ps1`: no Dell,
+   Lenovo or HP at hand); a real one of each, woken by a real magic packet, is tried before the release (decided
+   2026-12-19).
 2. Linux, Docker: the Grafana dashboard and the alert rules against a real Loki and Grafana, and the self-hosting
    kit end to end, wmanager-server in it (built from the repository, behind Caddy, its owner, a sign-in, the audit
    heads in Loki, a backup and a restore).
