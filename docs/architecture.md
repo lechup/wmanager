@@ -182,7 +182,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | Where | What |
 | --- | --- |
 | `verify/` | the statements (`admins`, `state`, `job`, `stop`, `session`, `lost`, `found`), their FIDO2 signatures, the admin chain, the rights, the job values, the networks of a state; `verify/softkey` a software key for tests |
-| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, security events, the networks' work, a discovery's result, a monitoring's checks and their SNMP reads, SNMP's credentials in a secret |
+| `internal/agentproto` | the agents' protocol: the computer's id, the token's hash, what its key signs (requests, WireGuard keys), the installer's tag, the poll's parameters, the adapters and the inventory's limit, BitLocker's keys, each computer's own BIOS password, security events, the networks' work, a discovery's result, a monitoring's checks and their SNMP reads, SNMP's credentials in a secret |
 | `internal/certtag` | the tag of the installer exe (the server's address, the token, the admin chain), outside its signature |
 | `internal/show` | text shown so that what is shown is what is signed (`<U+202E>` and the like visible) |
 | `internal/serveraddr`, `pkglist`, `scriptlines`, `tpmkey` | a server's address in one form; a package list and a group script's comment lines read as the payload reads them, for the panel to show; the computer's key in the TPM |
@@ -428,9 +428,10 @@ Requirement 24. A company's administrators can do everything in it. Anyone else 
 
 Someone in control of the server (or of Caddy, or of the database) **can**:
 
-- read everything the server holds: computers, groups, scripts, output, logs, **the secrets' values** and BitLocker's
+- read everything the server holds: computers, groups, scripts, output, logs, **the secrets' values**, BitLocker's
   recovery keys (v1.2: with the computer in hand, a key opens its disk; see
-  [v1.2](v1.2.md#what-a-hacked-server-can-do-with-v12));
+  [v1.2](v1.2.md#what-a-hacked-server-can-do-with-v12)) and each computer's own BIOS password (v1.4, kept with its
+  record once its agent sends it; see [v1.4](v1.4.md#what-a-hacked-server-can-do-with-v14));
 - stop sending admin lists, states, jobs or updates, or delay them. That includes an admin list that removes a leaked
   key;
 - show a false picture in the panel (wrong names, statuses or output);

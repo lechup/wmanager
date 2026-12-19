@@ -45,6 +45,9 @@ var (
 	ErrComputerTaken = errors.New("records: the computer has a record already")
 	// ErrInUse is a site an employee, a record or a network still names.
 	ErrInUse = errors.New("records: the site is in use")
+	// ErrBIOSPasswordHeld is a record without a computer that holds a BIOS password, the only copy, removed without
+	// saying it goes with it (v1.4, part 33c-2; decided 2026-12-19: the panel asks, the API refuses).
+	ErrBIOSPasswordHeld = errors.New("records: the record holds a computer's BIOS password, the only copy")
 )
 
 // BadError is a field that isn't right: its name (a key of the panel's texts: records.field.<Field>).
@@ -933,13 +936,19 @@ func recordChanges(old, r Record) []string {
 	return out
 }
 
-// Remove removes a record, with its holders' history, as one of the company's administrators asks.
-func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string) error {
-	return RemoveBy(ctx, s, Actor{Account: accountID}, companyID, id)
+// Remove removes a record, with its holders' history, as one of the company's administrators asks; one without a
+// computer that holds a BIOS password only when the administrator said it goes with it (else ErrBIOSPasswordHeld).
+func Remove(ctx context.Context, s *store.Store, accountID, companyID, id string, dropBIOSPassword bool) error {
+	return remove(ctx, s, Actor{Account: accountID}, companyID, id, dropBIOSPassword)
 }
 
-// RemoveBy is Remove by an actor: an API token's records only of its units' computers.
+// RemoveBy is Remove by an actor: an API token's records only of its units' computers, and none holding the only copy
+// of a BIOS password (ErrBIOSPasswordHeld).
 func RemoveBy(ctx context.Context, s *store.Store, by Actor, companyID, id string) error {
+	return remove(ctx, s, by, companyID, id, false)
+}
+
+func remove(ctx context.Context, s *store.Store, by Actor, companyID, id string, dropBIOSPassword bool) error {
 	if !isUUID(id) {
 		return ErrNotFound
 	}
@@ -947,22 +956,41 @@ func RemoveBy(ctx context.Context, s *store.Store, by Actor, companyID, id strin
 		if err := by.check(ctx, tx, companyID, false); err != nil {
 			return err
 		}
-		// (A record of a computer outside a token's units is "not found": the transaction is rolled back)
+		// (A record of a computer outside a token's units is "not found")
 		var computer string
-		if err := tx.QueryRow(ctx, `DELETE FROM records WHERE company_id = $1 AND id = $2 RETURNING coalesce(computer_id, '')`,
-			companyID, id).Scan(&computer); errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(computer) {
+		var password bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce(r.computer_id, ''), EXISTS (SELECT 1 FROM bios_passwords b WHERE b.record_id = r.id
+		                                   AND (b.current_id <> '' OR b.pending_id <> ''))
+		                            FROM records r WHERE r.company_id = $1 AND r.id = $2 FOR UPDATE OF r`,
+			companyID, id).Scan(&computer, &password); errors.Is(err, pgx.ErrNoRows) || err == nil && !by.mayComputer(computer) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
 		}
 		details := map[string]any{"record": id, "computer": computer}
-		if computer != "" { // an enrolled computer has a record (v1.4, part 33c-1): an empty one in its place
+		if computer != "" {
+			// An enrolled computer has a record (v1.4, part 33c-1): an empty one in its place, with its BIOS password,
+			// which its BIOS keeps (part 33c-2)
 			var fresh string
+			if _, err := tx.Exec(ctx, `UPDATE records SET computer_id = NULL WHERE id = $1`, id); err != nil {
+				return err
+			}
 			if err := tx.QueryRow(ctx, `INSERT INTO records (company_id, computer_id, set_at) VALUES ($1, $2, now()) RETURNING id`,
 				companyID, computer).Scan(&fresh); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET record_id = $2 WHERE record_id = $1`, id, fresh); err != nil {
+				return err
+			}
 			details["new"] = fresh
+		} else if password {
+			if !dropBIOSPassword {
+				return ErrBIOSPasswordHeld
+			}
+			details["bios_password"] = "removed" // gone with it, as the administrator said
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM records WHERE company_id = $1 AND id = $2`, companyID, id); err != nil {
+			return err
 		}
 		return by.entry(ctx, tx, companyID, "record.remove", details)
 	})
@@ -1086,6 +1114,10 @@ func sameCompany(ctx context.Context, tx pgx.Tx, companyID, id, table string) er
 // computer is removed, in that transaction: a computer that leaves no more than that leaves no record (v1.4, part
 // 33c-1), as before every computer had one.
 func DropEmpty(ctx context.Context, tx pgx.Tx, companyID, computerID string) error {
+	// Locked first: a BIOS password its agent sends meanwhile waits, then counts (part 33c-2)
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM records WHERE company_id = $1 AND computer_id = $2 FOR UPDATE`, companyID, computerID); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `DELETE FROM records x WHERE x.company_id = $1 AND x.computer_id = $2 AND `+emptyRecord, companyID, computerID)
 	return err
 }

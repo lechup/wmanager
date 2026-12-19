@@ -423,6 +423,46 @@ be given is given at the next read. `wmanager-agent bitlocker-keys`, as an admin
 prints each key's drive and id and whether the server holds it (exit code 1 when one isn't), never a password: the
 key change (27b) runs it. The reading tried on the test machine's Windows 11 (2026-12-07): no key, then one added.
 
+### Each computer's own BIOS password
+
+```
+POST /api/agent/v1/bios-password   {"pending": {"id": "<32 hex>", "password": "<12 letters>"}}
+                                   {"current": {"id": "<32 hex>", "password": "<12 letters>",
+                                                "taken": "2026-12-19T10:00:00Z"}}
+                                   {"ask": true}
+                                   → {"current": "<id>", "pending": "<id>",
+                                      "given": {"id": ..., "password": ..., "taken": ...},
+                                      "given_pending": {"id": ..., "password": ...}}
+GET  /api/agent/v1/poll?...&bios   → {..., "bios_password": "<id>"}
+```
+
+v1.4, [part 33c](v1.4.md#33-drivers-and-bios) (decided 2026-12-19). The agent makes the computer's own BIOS password (12
+of the letters `bcdefghjknprstuvx`, typed alike on QWERTY, QWERTZ and AZERTY, from Go's `crypto/rand`, each letter as
+likely; its id 16 random bytes in hex, not from the password) and sends it as `pending` before the library's item
+`bios-password` sets it; once the BIOS took it, it sends it as `current`, with when the BIOS took it (`taken`, by the
+computer's clock), which ends it being pending. The server keeps the current one and the pending one (a new pending one
+in place of the one before; the current one sent again as new changes nothing) with the computer's equipment record,
+which every enrolled computer has (part 33c-1), and answers the ids it holds; one not in form, a current one without
+`taken`, one sent as both, or one of an id it holds with another password is refused (400). An agent of v1.4 says `bios`
+in its poll, whose answer then names the current one's id the server holds ("" none; left out when not known): when it
+differs from the agent's, the agent gives its current one again. The newer one stays (decided 2026-12-19): a current one
+the server holds no pending one of replaces the server's only when the BIOS took it later (a server restored from a
+backup; a `taken` ahead of the server's clock counts as its now), the server's then deleted; an older one (a disk
+restored from a backup, which a BIOS isn't in) isn't kept. To it, and to an agent that holds no current one and says
+`ask` (a computer enrolled again, which an administrator gave its record), the server gives its current one as `given`
+and its pending one as `given_pending`, which the agent keeps in place of its own (a pending one's outcome isn't known:
+the item tries both in turn), and takes no pending one of the agent's in that request. A computer marked lost changes
+nothing but that its BIOS took the pending one, and is given none ([A computer marked lost](#a-computer-marked-lost)).
+Each new pending one, each change of the current one and each given is in the company's audit log (`bios_password.sent`,
+`bios_password.set` with the one it `replaced`, `bios_password.given` with `why`: `asked` or `older`), with the
+computer, the record and the ids, never a password. The passwords are in a table of the server's own work only, as
+BitLocker's; the company's members see the ids and when they came. The record keeps them when the computer is reset,
+wiped or removed (a record holding one isn't empty, so it stays without the computer); a record of an enrolled computer
+removed gives them to the empty one in its place, and a computer enrolled again given its old record brings its own, the
+newer staying ([Records](server.md#hardware-records)). A record without a computer that holds one, the only copy, is
+removed only in the panel, the administrator ticking that the password goes with it (the audit entry says so); the API
+refuses (409). Neither the request's body nor a password is ever logged.
+
 ## Fetching the secrets' values
 
 ```
@@ -679,7 +719,9 @@ v1.2, requirement 30 ([A lost computer](v1.2.md#30-a-lost-computer)). While a co
 - the poll: no job; of the actions, `isolate` only (the others wait, and expire); stops, lists, states and marks as
   ever;
 - `POST jobs/<id>/start`: 409; `POST actions/<id>/start`: 409 but for `isolate`;
-- with a wipe: `bitlocker_held` left out, `POST bitlocker-keys` 409.
+- with a wipe: `bitlocker_held` left out, `POST bitlocker-keys` 409;
+- its own BIOS password (v1.4): `bios_password` left out; `POST bios-password` takes only that the BIOS took the pending
+  one, gives none, and changes nothing else.
 
 Releases, logs, the inventory and the WireGuard keys go on. The address of each request is kept for the company's
 administrators ([The server](server.md)).

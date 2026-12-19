@@ -182,7 +182,7 @@ func TestEdits(t *testing.T) {
 	if list, err := records.List(ctx, f.s, f.admin, f.acme, nil); err != nil || len(list) != 2 || list[0].ID != rec || list[1].ID != spare {
 		t.Errorf("an administrator's records: %+v %v", list, err)
 	}
-	if err := records.Remove(ctx, f.s, f.person, f.acme, spare); !errors.Is(err, records.ErrNotAdmin) {
+	if err := records.Remove(ctx, f.s, f.person, f.acme, spare, false); !errors.Is(err, records.ErrNotAdmin) {
 		t.Errorf("a person's removal: %v", err)
 	}
 	if _, err := records.Employees(ctx, f.s, f.person, f.acme); !errors.Is(err, records.ErrNotAdmin) {

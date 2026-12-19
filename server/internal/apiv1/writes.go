@@ -128,7 +128,8 @@ func (a *API) recordsErr(w http.ResponseWriter, r *http.Request, err error) bool
 	case errors.Is(err, records.ErrNotYours):
 		fail(w, http.StatusForbidden, "a computer outside the token's units, or equipment not enrolled without all units")
 	case errors.Is(err, records.ErrNameTaken), errors.Is(err, records.ErrInUse), errors.Is(err, records.ErrAccountMade),
-		errors.Is(err, records.ErrAccountTaken), errors.Is(err, records.ErrComputerTaken), errors.Is(err, records.ErrLeaveDated):
+		errors.Is(err, records.ErrAccountTaken), errors.Is(err, records.ErrComputerTaken), errors.Is(err, records.ErrLeaveDated),
+		errors.Is(err, records.ErrBIOSPasswordHeld):
 		fail(w, http.StatusConflict, err.Error())
 	default:
 		a.internal(w, r, err)

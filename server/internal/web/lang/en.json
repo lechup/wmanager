@@ -1169,6 +1169,8 @@
  "records.notes": "Notes",
  "records.save": "Save",
  "records.remove": "Remove the record",
+ "records.biospassworddrop": "This record holds the computer's BIOS password, the only copy: removed with it, nobody can read it again, and the computer's BIOS keeps it. I understand: remove it with the record.",
+ "records.biospasswordheld": "This record holds the computer's BIOS password, the only copy: tick that it goes with the record to remove it.",
  "records.holders": "Who had it",
  "records.now": "now",
  "records.assigned": "Assigned to",

@@ -1169,6 +1169,8 @@
  "records.notes": "Uwagi",
  "records.save": "Zapisz",
  "records.remove": "Usuń wpis",
+ "records.biospassworddrop": "Ten wpis przechowuje hasło BIOS komputera, jedyną kopię: usunięte razem z nim przepadnie, a BIOS komputera dalej będzie go wymagał. Rozumiem: usuń je razem z wpisem.",
+ "records.biospasswordheld": "Ten wpis przechowuje hasło BIOS komputera, jedyną kopię: aby go usunąć, zaznacz, że hasło przepadnie razem z nim.",
  "records.holders": "Kto go miał",
  "records.now": "teraz",
  "records.assigned": "Przypisany do",

@@ -1169,6 +1169,8 @@
  "records.notes": "Notities",
  "records.save": "Opslaan",
  "records.remove": "Item verwijderen",
+ "records.biospassworddrop": "Dit item bevat het BIOS-wachtwoord van de computer, de enige kopie: samen ermee verwijderd kan niemand het nog lezen, en het BIOS van de computer houdt het. Ik begrijp het: verwijder het met het item.",
+ "records.biospasswordheld": "Dit item bevat het BIOS-wachtwoord van de computer, de enige kopie: vink aan dat het met het item verdwijnt om het te verwijderen.",
  "records.holders": "Wie het had",
  "records.now": "nu",
  "records.assigned": "Toegewezen aan",

@@ -535,4 +535,11 @@ func TestWrites(t *testing.T) {
 	if code := e.send(all, "DELETE", "sites/"+site.ID, nil, nil); code != http.StatusNotFound {
 		t.Errorf("a site removed twice: %d", code)
 	}
+	// Equipment not enrolled holding a BIOS password, the only copy: never removed through the API (v1.4, part
+	// 33c-2; decided 2026-12-19)
+	e.exec(`INSERT INTO bios_passwords (record_id, company_id, pending_id, pending_at) VALUES ($1, $2, $3, now())`,
+		ids["SN-SPARE"], e.acme, strings.Repeat("ab", 16))
+	if code := e.send(all, "DELETE", "records/"+ids["SN-SPARE"], nil, nil); code != http.StatusConflict {
+		t.Errorf("a record holding a BIOS password removed: %d", code)
+	}
 }
