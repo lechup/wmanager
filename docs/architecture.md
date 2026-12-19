@@ -717,8 +717,9 @@ company's, and only one the signed state lists has work done in it.
   the network, sent as the others with the network and device ([Alerts](server.md#alerts)).
 - **The BIOS from the makers' catalogs** (part 33a): once a day the agent reads its maker's catalog (Dell's, Lenovo's,
   HP's) from the address built into it, a cabinet's signature checked by Windows, and reports the newest BIOS listed for
-  the computer in its inventory's `now.firmware` ([The inventory](agent.md#the-inventory)). To come in v1.4: the panel's
-  view of it, each computer's own BIOS password and the signed job `bios-update`.
+  the computer in its inventory's `now.firmware` ([The inventory](agent.md#the-inventory)), which the panel shows on the
+  computer's page and in the inventory's list, filtered by firmware to update and by model (part 33b). To come in v1.4:
+  each computer's own BIOS password and the signed job `bios-update`.
 
 ```mermaid
 sequenceDiagram

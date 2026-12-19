@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -32,6 +33,10 @@ type Row struct {
 	Health         []Issue         // what its newest report says is wrong (requirement 37)
 	Updates        []WaitingUpdate // the Windows updates waiting (requirement 15), those wmanager installs first
 	UpdatesKnown   bool            // the report tells them (a payload of v1.0's, or a search that failed, doesn't)
+	// BIOS is its BIOS (v1.4, requirement 33: maker, version, date, chassis); Firmware the BIOS its maker's catalog
+	// lists for it (FirmwareOf: nil none)
+	BIOS     map[string]any
+	Firmware *agentproto.Firmware
 }
 
 // Program is a program a row has, with its version ("" for none).
@@ -51,6 +56,12 @@ type Filter struct {
 	Unhealthy bool
 	// Updates: a computer with Windows updates waiting that wmanager installs
 	Updates bool
+	// Firmware: a computer with firmware to update, a newer BIOS its maker's catalog lists or firmware Windows Update
+	// offers (FirmwareWaiting; v1.4, part 33b)
+	Firmware bool
+	// Model: a computer whose maker and model (ModelOf) contain this (case aside), so that a BIOS update can be signed
+	// for every computer of one model at once
+	Model string
 	// Admins: the local administrators allowed; a computer with another is shown. A name with \ is the account
 	// itself, one without any account of that name (e.g. Administrator, whatever the computer's name).
 	Admins []string
@@ -58,7 +69,8 @@ type Filter struct {
 
 // Set says whether the filter narrows the list.
 func (f Filter) Set() bool {
-	return f.Program != "" || f.BitLockerOff || f.KeyMissing || f.Unhealthy || f.Updates || len(f.Admins) > 0
+	return f.Program != "" || f.BitLockerOff || f.KeyMissing || f.Unhealthy || f.Updates || f.Firmware || f.Model != "" ||
+		len(f.Admins) > 0
 }
 
 // List is the company's computers with their newest reports, those the filter chooses, for a member; and how many
@@ -78,7 +90,7 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			SELECT c.id, c.name, i.reported_at, i.inventory->'system', i.inventory->'bitlocker', i.inventory->'security',
 			       i.inventory->'defender', i.inventory->'local_admins', i.inventory->'last_user',
 			       i.inventory->'physical_disks', i.now->'physical_disks', i.now->'battery', i.inventory->'activation',
-			       i.inventory->'certificates', i.now->'updates',
+			       i.inventory->'certificates', i.now->'updates', i.inventory->'bios', i.now->'firmware',
 			       CASE WHEN $2 <> '' AND i.inventory IS NOT NULL THEN
 			         (SELECT jsonb_object_agg(x.name, x.version) FROM (
 			            SELECT p.key AS name, p.value->'version' AS version
@@ -100,14 +112,15 @@ func List(ctx context.Context, s *store.Store, accountID, companyID string, f Fi
 			total++
 			var r Row
 			var at *time.Time
-			var sys, bl, sec, def, admins, last, progs, pd, pdNow, bat, act, certs, upd []byte
+			var sys, bl, sec, def, admins, last, progs, pd, pdNow, bat, act, certs, upd, bios, fw []byte
 			if err := rows.Scan(&r.Computer, &r.Name, &at, &sys, &bl, &sec, &def, &admins, &last, &pd, &pdNow, &bat, &act, &certs,
-				&upd, &progs, &r.KeysHeld); err != nil {
+				&upd, &bios, &fw, &progs, &r.KeysHeld); err != nil {
 				return err
 			}
 			r.Health = HealthOf(map[string]any{"physical_disks": object(pd), "activation": object(act), "certificates": object(certs)},
 				map[string]any{"physical_disks": object(pdNow), "battery": object(bat)}, now)
 			r.Updates, _, r.UpdatesKnown = UpdatesOf(map[string]any{"updates": object(upd)})
+			r.BIOS, r.Firmware = object(bios), FirmwareOf(map[string]any{"firmware": object(fw)})
 			if at != nil {
 				r.ReportedAt = *at
 			}
@@ -194,6 +207,12 @@ func (f Filter) choose(r *Row) bool {
 		return false
 	}
 	if f.Updates && Wanted(r.Updates) == 0 {
+		return false
+	}
+	if f.Firmware && !FirmwareWaiting(r.Firmware, r.Updates) {
+		return false
+	}
+	if f.Model != "" && !strings.Contains(strings.ToLower(ModelOf(r.System)), strings.ToLower(f.Model)) {
 		return false
 	}
 	return true
