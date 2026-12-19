@@ -30,6 +30,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/notify"
 	"github.com/lechup/wmanager/server/internal/reach"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
 	"github.com/lechup/wmanager/server/internal/work"
@@ -125,6 +126,7 @@ func (a *API) Handler() http.Handler {
 		a.signed(a.inventory)))
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
 	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
+	mux.HandleFunc("POST "+Prefix+"bios-password", a.signed(a.biosPassword))
 	mux.HandleFunc("POST "+Prefix+"mark-step", a.signed(a.markStep))
 	mux.HandleFunc("POST "+Prefix+"events", a.slot(&a.eventSends, MaxEventSends,
 		"the server is taking many computers' security events: ask again later", a.signed(a.securityEvents)))
@@ -477,6 +479,10 @@ type news struct {
 	// requirement 27): the agent gives its keys again when one it has is missing (after a backup was restored). Not
 	// there when not asked for or not known.
 	BitLockerHeld []string `json:"bitlocker_held,omitzero"`
+	// BIOSPassword is the id of the computer's current BIOS password the server holds ("" none; the poll's "bios";
+	// v1.4, part 33c-2): the agent gives its current one again when it differs (a backup restored). Not there when not
+	// asked for or not known.
+	BIOSPassword *string `json:"bios_password,omitzero"`
 	// Mark is the computer's newest lost or found mark, signed after the one it received last (the poll's
 	// "mark_after"; v1.2, requirement 30), unless it ended: only for an agent that says it, which acts on it
 	Mark *verify.Signed `json:"mark,omitzero"`
@@ -666,8 +672,15 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 		// The networks that reached the server this minute (part 38c-2b): over the internet when from a public address
 		a.Reach.Note(c.Company, in, networks.PublicAddress(a.addr(r)), a.Auth.Now())
 	}
-	bitlocker := q.Has("bitlocker")
+	bitlocker, bios := q.Has("bitlocker"), q.Has("bios")
 	answer := func(n news) {
+		if bios {
+			if id, said, err := records.HeldBIOSPassword(r.Context(), a.Store, c.ID); err != nil {
+				a.Log.Error("agent api: a computer's BIOS password", "err", err) // not known: not said
+			} else if said { // not of a computer marked lost
+				n.BIOSPassword = &id
+			}
+		}
 		if bitlocker {
 			if held, err := inventory.HeldBitLockerKeys(r.Context(), a.Store, c.ID); err != nil {
 				a.Log.Error("agent api: a computer's recovery keys", "err", err) // not known: not said

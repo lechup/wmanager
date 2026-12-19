@@ -428,11 +428,16 @@ func ImportEmployees(ctx context.Context, s *store.Store, accountID, companyID s
 	})
 }
 
-// emptyRecord is SQL saying that the record x holds nothing an administrator gave it, nor had a holder: as its
-// computer's enrollment made it (v1.4, part 33c-1), its serial number and model the inventory's.
-const emptyRecord = `x.employee_id IS NULL AND x.site_id IS NULL AND x.asset_tag = '' AND x.purchased_on IS NULL
+// unsetRecord is SQL saying that the record x holds nothing an administrator gave it, nor had a holder: as its
+// computer's enrollment made it (v1.4, part 33c-1), its serial number and model the inventory's. An enrolled
+// computer's such record is given up for the one it is offered, its BIOS passwords moving to it (part 33c-2).
+const unsetRecord = `x.employee_id IS NULL AND x.site_id IS NULL AND x.asset_tag = '' AND x.purchased_on IS NULL
 	AND x.supplier = '' AND x.invoice = '' AND x.warranty_until IS NULL AND x.notes = ''
 	AND NOT EXISTS (SELECT 1 FROM record_holders h WHERE h.record_id = x.id)`
+
+// emptyRecord is unsetRecord holding no BIOS password either (part 33c-2): removed with its computer.
+const emptyRecord = unsetRecord + `
+	AND NOT EXISTS (SELECT 1 FROM bios_passwords b WHERE b.record_id = x.id AND (b.current_id <> '' OR b.pending_id <> ''))`
 
 // Offers are the records a computer enrolled again may take (v1.3: a computer reset and installed again gets a new
 // id): of each enrolled computer without a record, or whose record is empty (as its enrollment made it since v1.4),
@@ -451,7 +456,7 @@ func Offers(ctx context.Context, s *store.Store, accountID, companyID string) (m
 			JOIN inventories pi ON pi.computer_id = pc.id
 			WHERE r.company_id = $1 AND r.computer_id IS NULL AND r.serial <> ''
 			  AND `+sqlSerial("pi.inventory->'system'->>'serial'")+` = `+sqlSerial("r.serial")+`
-			  AND NOT EXISTS (SELECT 1 FROM records x WHERE x.computer_id = pc.id AND NOT (`+emptyRecord+`))
+			  AND NOT EXISTS (SELECT 1 FROM records x WHERE x.computer_id = pc.id AND NOT (`+unsetRecord+`))
 			ORDER BY pc.id, r.id`, companyID)
 		if err != nil {
 			return err
@@ -487,8 +492,9 @@ func Offers(ctx context.Context, s *store.Store, accountID, companyID string) (m
 }
 
 // Take gives an enrolled computer the record it is offered (Offers), as one of the company's administrators asks:
-// checked again in the transaction that takes it, with the record as it is then. The computer's own record, empty,
-// goes (one that isn't: ErrComputerTaken).
+// checked again in the transaction that takes it, with the record as it is then. The computer's own record, as its
+// enrollment made it, goes, its BIOS passwords moving to the record taken, the newer staying (one that isn't:
+// ErrComputerTaken).
 func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, computerID string, now time.Time) error {
 	if !isUUID(recordID) {
 		return ErrNotFound
@@ -512,11 +518,27 @@ func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, c
 		} else if err != nil {
 			return err
 		}
+		// The computer's own, locked first: a BIOS password its agent sends meanwhile is moved, not lost
 		var gone string
-		err = tx.QueryRow(ctx, `DELETE FROM records x WHERE x.company_id = $1 AND x.computer_id = $2 AND `+emptyRecord+`
-		                        RETURNING x.id`, companyID, computerID).Scan(&gone)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT id FROM records WHERE company_id = $1 AND computer_id = $2 FOR UPDATE`,
+			companyID, computerID).Scan(&gone); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		var moved map[string]any
+		if gone != "" {
+			var unset bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM records x WHERE x.id = $1 AND `+unsetRecord+`)`, gone).Scan(&unset); err != nil {
+				return err
+			}
+			if !unset {
+				return ErrComputerTaken
+			}
+			if moved, err = moveBIOSPasswords(ctx, tx, companyID, gone, recordID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM records WHERE id = $1`, gone); err != nil {
+				return err
+			}
 		}
 		rec.ComputerID = computerID
 		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
@@ -525,7 +547,10 @@ func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, c
 		}
 		details := map[string]any{"record": saved.ID, "computer": saved.ComputerID, "changed": changed}
 		if gone != "" {
-			details["replaced"] = gone // its empty one
+			details["replaced"] = gone // its own, as its enrollment made it
+		}
+		if moved != nil {
+			details["bios_password"] = moved
 		}
 		return entry(ctx, tx, accountID, companyID, "record.set", details)
 	})

@@ -1169,6 +1169,8 @@
  "records.notes": "Notas",
  "records.save": "Guardar",
  "records.remove": "Remover o registo",
+ "records.biospassworddrop": "Este registo guarda a palavra-passe do BIOS do computador, a única cópia: removida com ele, ninguém a poderá voltar a ler, e o BIOS do computador mantém-na. Compreendo: removê-la com o registo.",
+ "records.biospasswordheld": "Este registo guarda a palavra-passe do BIOS do computador, a única cópia: para o remover, marque que ela é removida com ele.",
  "records.holders": "Quem o teve",
  "records.now": "agora",
  "records.assigned": "Atribuído a",

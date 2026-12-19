@@ -22,7 +22,7 @@
 <label>{{t "records.notes"}} <textarea name="notes" rows="3" maxlength="2000">{{$r.Notes}}</textarea></label>
 <p><button>{{t "records.save"}}</button></p>
 </form>
-{{if $r.ID}}<form method="post" action="/c/{{$id}}/record/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$r.ID}}"><button>{{t "records.remove"}}</button></form>{{end}}
+{{if $r.ID}}<form method="post" action="/c/{{$id}}/record/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$r.ID}}">{{if .BIOSPassword}}<label><input type="checkbox" name="bios_password" value="remove" required> {{t "records.biospassworddrop"}}</label> {{end}}<button>{{t "records.remove"}}</button></form>{{end}}
 {{if .Holders}}<h2>{{t "records.holders"}}</h2>
 <ul>{{range .Holders}}<li><a href="/c/{{$id}}/employee/{{.EmployeeID}}">{{.Name}}</a>: {{time .Since}} – {{if .Until}}{{timep .Until}}{{else}}{{t "records.now"}}{{end}}</li>{{end}}</ul>{{end}}
 {{else}}

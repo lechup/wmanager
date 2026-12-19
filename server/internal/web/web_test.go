@@ -1537,6 +1537,46 @@ func TestAgentAPI(t *testing.T) {
 	if code, _ := e.agentCall(http.MethodGet, "poll?lists=1&admins=0&serial=0", forged, nil); code != http.StatusUnauthorized {
 		t.Fatal("another key under the computer's id")
 	}
+	// Its own BIOS password (v1.4, part 33c-2): a new one, then the one the BIOS took; the poll names its id when
+	// asked; one not as an agent makes it, or a member this call doesn't take, refused
+	bios := func(body string) (int, []byte) {
+		e.clock.add(time.Second)
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/agent/v1/bios-password", strings.NewReader(body))
+		req.Header.Set("Authorization", pc.authorization(http.MethodPost, "/api/agent/v1/bios-password", e.clock.now(), []byte(body)))
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+	pw, err := agentproto.NewBIOSPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := `{"id":"` + pw.ID + `","password":"` + pw.Password + `"}`
+	if code, out := bios(`{"pending":` + one + `}`); code != http.StatusOK || strings.TrimSpace(string(out)) != `{"current":"","pending":"`+pw.ID+`"}` {
+		t.Fatalf("a new one: %d %s", code, out)
+	}
+	taken := `{"id":"` + pw.ID + `","password":"` + pw.Password + `","taken":"2026-12-19T10:00:00Z"}`
+	if code, out := bios(`{"current":` + taken + `}`); code != http.StatusOK || !strings.Contains(string(out), `"current":"`+pw.ID+`","pending":""`) {
+		t.Fatalf("the BIOS took it: %d %s", code, out)
+	}
+	for _, body := range []string{`{"pending":{"id":"` + pw.ID + `","password":"secret"}}`, `{"current":` + one + `}`,
+		`{"current":` + taken + `,"later":1}`, `[]`} {
+		if code, out := bios(body); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", body, code, out)
+		}
+	}
+	for query, want := range map[string]string{"": "", "&bios": `"bios_password":"` + pw.ID + `"`} {
+		e.clock.add(time.Second)
+		path := "/api/agent/v1/poll?lists=1&admins=0&serial=0" + query
+		code, out := e.agentCall(http.MethodGet, strings.TrimPrefix(path, "/api/agent/v1/"), pc.authorization(http.MethodGet, path, e.clock.now(), nil), nil)
+		if code != http.StatusOK || want == "" && strings.Contains(string(out), "bios_password") || want != "" && !strings.Contains(string(out), want) {
+			t.Errorf("a poll %q: %d %s", query, code, out)
+		}
+	}
 	// The last contact is kept.
 	cs, err := computers.List(ctx, e.panel.Store, account, acme)
 	if err != nil || len(cs) != 2 {

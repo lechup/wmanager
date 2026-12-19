@@ -1169,6 +1169,8 @@
  "records.notes": "Note",
  "records.save": "Salvează",
  "records.remove": "Șterge înregistrarea",
+ "records.biospassworddrop": "Această înregistrare păstrează parola BIOS a calculatorului, singura copie: ștearsă odată cu ea, nimeni nu o mai poate citi, iar BIOS-ul calculatorului o păstrează. Înțeleg: șterge-o odată cu înregistrarea.",
+ "records.biospasswordheld": "Această înregistrare păstrează parola BIOS a calculatorului, singura copie: pentru a o șterge, bifați că parola se șterge odată cu ea.",
  "records.holders": "Cine l-a avut",
  "records.now": "acum",
  "records.assigned": "Atribuit lui",

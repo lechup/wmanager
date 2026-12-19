@@ -1169,6 +1169,8 @@
  "records.notes": "Notas",
  "records.save": "Guardar",
  "records.remove": "Eliminar el registro",
+ "records.biospassworddrop": "Este registro guarda la contraseña de BIOS del equipo, la única copia: si se elimina con él, nadie podrá volver a leerla y la BIOS del equipo la conserva. Lo entiendo: eliminarla con el registro.",
+ "records.biospasswordheld": "Este registro guarda la contraseña de BIOS del equipo, la única copia: para eliminarlo, marque que se elimina con él.",
  "records.holders": "Quién lo tuvo",
  "records.now": "ahora",
  "records.assigned": "Asignado a",

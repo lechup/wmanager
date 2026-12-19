@@ -48,6 +48,9 @@ type RecordPage struct {
 	Error     string
 	Field     string
 	Saved     bool
+	// BIOSPassword: the record, without a computer, holds a BIOS password, the only copy, which its removal must name
+	// (v1.4, part 33c-2)
+	BIOSPassword bool
 }
 
 // EmployeesPage is the company's employees, with the form for a new one.
@@ -287,6 +290,12 @@ func (s *Server) showRecord(w http.ResponseWriter, r *http.Request, ses auth.Ses
 				s.internal(w, r, err)
 				return
 			}
+			if p.Record.ComputerID == "" {
+				if p.BIOSPassword, err = records.HoldsBIOSPassword(r.Context(), s.Store, ses.AccountID, c.ID, p.Record.ID); err != nil {
+					s.internal(w, r, err)
+					return
+				}
+			}
 		}
 	} else if p.Record.EmployeeID != "" {
 		names, err := records.HolderNames(r.Context(), s.Store, ses.AccountID, c.ID, []records.Record{p.Record})
@@ -389,7 +398,12 @@ func (s *Server) removeRecord(w http.ResponseWriter, r *http.Request, ses auth.S
 		s.fail(w, r, http.StatusBadRequest, "error.badinput")
 		return
 	}
-	if err := records.Remove(r.Context(), s.Store, ses.AccountID, c.ID, r.PostForm.Get("id")); s.refusal(w, r, err) {
+	err := records.Remove(r.Context(), s.Store, ses.AccountID, c.ID, r.PostForm.Get("id"), r.PostForm.Get("bios_password") == "remove")
+	if errors.Is(err, records.ErrBIOSPasswordHeld) { // one sent since the page was shown
+		s.fail(w, r, http.StatusConflict, "records.biospasswordheld")
+		return
+	}
+	if s.refusal(w, r, err) {
 		return
 	}
 	http.Redirect(w, r, "/c/"+c.ID+"/records?done=removed", http.StatusSeeOther)

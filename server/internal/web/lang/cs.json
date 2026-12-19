@@ -1169,6 +1169,8 @@
  "records.notes": "Poznámky",
  "records.save": "Uložit",
  "records.remove": "Odstranit záznam",
+ "records.biospassworddrop": "Tento záznam uchovává heslo BIOSu počítače, jedinou kopii: odstraněné s ním už ho nikdo nepřečte a BIOS počítače si ho ponechá. Rozumím: odstranit ho se záznamem.",
+ "records.biospasswordheld": "Tento záznam uchovává heslo BIOSu počítače, jedinou kopii: pro odstranění záznamu zaškrtněte, že se heslo odstraní s ním.",
  "records.holders": "Kdo ho měl",
  "records.now": "dosud",
  "records.assigned": "Přiděleno",

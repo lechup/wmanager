@@ -1169,6 +1169,8 @@
  "records.notes": "Notes",
  "records.save": "Enregistrer",
  "records.remove": "Supprimer la fiche",
+ "records.biospassworddrop": "Cette fiche contient le mot de passe BIOS de l'ordinateur, la seule copie : supprimé avec elle, personne ne pourra plus le lire, et le BIOS de l'ordinateur le garde. Je comprends : le supprimer avec la fiche.",
+ "records.biospasswordheld": "Cette fiche contient le mot de passe BIOS de l'ordinateur, la seule copie : pour la supprimer, cochez qu'il est supprimé avec elle.",
  "records.holders": "Qui l'a eu",
  "records.now": "maintenant",
  "records.assigned": "Attribué à",

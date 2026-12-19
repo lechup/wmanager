@@ -1169,6 +1169,8 @@
  "records.notes": "Note",
  "records.save": "Salva",
  "records.remove": "Rimuovi la scheda",
+ "records.biospassworddrop": "Questa scheda contiene la password del BIOS del computer, l'unica copia: rimossa con essa, nessuno potrà più leggerla e il BIOS del computer la conserva. Ho capito: rimuovila con la scheda.",
+ "records.biospasswordheld": "Questa scheda contiene la password del BIOS del computer, l'unica copia: per rimuoverla, spunta che viene rimossa con essa.",
  "records.holders": "Chi lo ha avuto",
  "records.now": "ora",
  "records.assigned": "Assegnato a",

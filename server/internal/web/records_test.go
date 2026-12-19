@@ -363,6 +363,37 @@ func TestRecordsCSV(t *testing.T) {
 	}); err != nil || fresh == third || freshNotes != "" {
 		t.Fatalf("the third's new record: %q %q %v", fresh, freshNotes, err)
 	}
+	// Equipment not enrolled holding a BIOS password, the only copy: removed only when the administrator ticks that
+	// it goes with it (v1.4, part 33c-2; decided 2026-12-19)
+	var spare string
+	if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO records (company_id, serial, set_at) VALUES ($1, 'SN-BIOS', now()) RETURNING id::text`,
+			acme).Scan(&spare); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO bios_passwords (record_id, company_id, pending_id, pending_at) VALUES ($1, $2, $3, now())`,
+			spare, acme, strings.Repeat("ab", 16))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := owner.get(c + "/record?id=" + spare); !strings.Contains(b, `name="bios_password" value="remove" required`) {
+		t.Fatalf("no warning: %s", b)
+	}
+	if _, b := owner.get(c + "/record?id=" + fresh); strings.Contains(b, `name="bios_password"`) {
+		t.Fatal("a warning for an enrolled computer's record")
+	}
+	if code, _ := owner.post(c+"/record/remove", url.Values{"id": {spare}}); code != http.StatusConflict {
+		t.Fatalf("removed unticked: %d", code)
+	}
+	owner.get(c + "/record?id=" + spare)
+	if code, _ := owner.post(c+"/record/remove", url.Values{"id": {spare}, "bios_password": {"remove"}}); code != http.StatusOK {
+		t.Fatalf("removed ticked: %d", code)
+	}
+	if entries, _, err := audit.Read(ctx, e.panel.Store, store.System, audit.CompanyChain(acme)); err != nil ||
+		entries[len(entries)-1].Entry.Details["bios_password"] != "removed" {
+		t.Fatalf("the removal's entry: %v", err)
+	}
 }
 
 // Each language names the columns of a file differently from each other, so a file in it is read back.

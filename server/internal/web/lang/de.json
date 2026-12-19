@@ -1169,6 +1169,8 @@
  "records.notes": "Notizen",
  "records.save": "Speichern",
  "records.remove": "Eintrag entfernen",
+ "records.biospassworddrop": "Dieser Eintrag enthält das BIOS-Passwort des Computers, die einzige Kopie: Mit ihm gelöscht, kann es niemand mehr lesen, und das BIOS des Computers behält es. Ich verstehe: mit dem Eintrag löschen.",
+ "records.biospasswordheld": "Dieser Eintrag enthält das BIOS-Passwort des Computers, die einzige Kopie: Um ihn zu löschen, bestätigen Sie, dass es mit ihm gelöscht wird.",
  "records.holders": "Wer es hatte",
  "records.now": "jetzt",
  "records.assigned": "Zugewiesen an",
