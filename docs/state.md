@@ -63,7 +63,8 @@ leave out: without it the computers do as v1.0's did (none restarts by itself). 
 `restart`: a computer that needs a restart restarts in its window, after a notice of `notice_minutes` (1 to 60) to
 the signed-in user, who may postpone it for `deadline_days` (0 to 14). `install_updates`: the scheduled update
 installs Windows' updates in the window (requirement 15: security, critical, rollups, definitions and plain
-updates), `update_drivers` drivers too, with them only; each is left out when false (so a state of level 2, before
+updates), `update_drivers` drivers too (never firmware), with them only; each is left out when false (so a state of
+level 2, before
 them, still reads), and a state naming them is level 3's (an agent of level 2 refuses it). `windows`: each group's, its days in the
 week's order, from `start` to `end` (HH:mm, the computer's time; an end not after the start is the next day's). A
 computer's window is that of the first of its groups that has one (its own before the default ones, as for the

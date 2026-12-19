@@ -383,8 +383,9 @@ type Maintenance struct {
 	NoticeMinutes int  `json:"notice_minutes"` // the notice before it (1 to 60)
 	DeadlineDays  int  `json:"deadline_days"`  // how long the user may postpone it (0 to 14 days)
 	// InstallUpdates: Windows' updates installed in the window (requirement 15, decided 2026-12-02: security,
-	// critical, rollups, definitions and plain updates); UpdateDrivers: drivers too, with them only. Left out when
-	// false (a state of level 2, before them, has neither), each true one makes the state level 3's (MaintenanceLevel)
+	// critical, rollups, definitions and plain updates); UpdateDrivers: drivers too (never firmware), with them only.
+	// Left out when false (a state of level 2, before them, has neither), each true one makes the state level 3's
+	// (MaintenanceLevel)
 	InstallUpdates bool              `json:"install_updates,omitzero"`
 	UpdateDrivers  bool              `json:"update_drivers,omitzero"`
 	Windows        map[string]Window `json:"windows"` // by group; a computer without one has the company's

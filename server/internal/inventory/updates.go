@@ -6,12 +6,15 @@ import (
 	"strings"
 )
 
-// UpdateKinds are the kinds the payload gives an update (another is "other").
-var UpdateKinds = []string{"security", "critical", "rollup", "definition", "update", "driver", "feature", "upgrade", "other"}
+// UpdateKinds are the kinds the payload gives an update (another is "other"): firmware is a driver that is one (its
+// class Firmware, or naming firmware), which wmanager never installs (v1.4, part 33a).
+var UpdateKinds = []string{
+	"security", "critical", "rollup", "definition", "update", "driver", "firmware", "feature", "upgrade", "other",
+}
 
 // WaitingUpdate is a Windows update a computer's newest report says is waiting (v1.1, requirement 15; the payload's
 // lib\WindowsUpdate.ps1): its KB ("" for none), title, kind (security, critical, rollup, definition, update, driver,
-// feature, upgrade, other), size in MB (nil when unknown), whether Windows offers it as optional, and whether
+// firmware, feature, upgrade, other), size in MB (nil when unknown), whether Windows offers it as optional, and whether
 // wmanager installs it.
 type WaitingUpdate struct {
 	KB, Title, Kind  string

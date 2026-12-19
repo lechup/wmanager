@@ -304,19 +304,20 @@ first state, whatever the company's state says. It is the daily system report of
   value has a path; a list (the local administrators) is one value. A program installed twice under one name keeps
   its lowest version and says `count`. **now** is what changes all the time (free space, uptime, the age of
   Defender's signatures, wear), kept only as last seen. **errors** names the sections it couldn't read.
-- **The Windows updates waiting** (v1.1, requirement 15; `lib\WindowsUpdate.ps1`) are those Windows Update's last
-  search found and didn't install, read from its own API at once (no search of the inventory's: no network), by
-  their id: each with its KB, title, kind (from its classification, the same in every language: security,
-  critical, rollup, definition, update, driver, feature, upgrade, other), size (unknown past 4 GB, which Windows
-  gives a cumulative update as every way of getting it), whether Windows offers it as optional, and whether
-  wmanager installs it (decided 2026-12-02: security, critical, rollups, definitions and plain updates; not optional
-  ones, nor new versions of Windows; the inventory counts drivers out, which a state may let wmanager install too),
-  at most 100, those it installs first. `last_search` is the Windows Update Agent's own date of its last search,
-  which Windows 11's Update Orchestrator doesn't always set (none on the test machine, with updates found): shown
-  only when known. A search that fails leaves the rest of the section, with `waiting_error`
-  and no `waiting`: the panel then says it doesn't know, as for a payload of v1.0, rather than "none". The panel
-  shows them on the computer's page and, as how many to install, in the list, which can choose the computers with
-  some.
+- **The Windows updates waiting** (v1.1, requirement 15; `lib\WindowsUpdate.ps1`) are those Windows Update's last search
+  found and didn't install, read from its own API at once (no search of the inventory's: no network), by their id: each
+  with its KB, title, kind (from its classification, the same in every language: security, critical, rollup, definition,
+  update, driver, firmware, feature, upgrade, other; `firmware` a driver of the device class Firmware, a BIOS's, or
+  naming firmware in its title or model, a dock's or a disk's: v1.4, part 33a), size (unknown past 4 GB, which Windows
+  gives a cumulative update as every way of getting it), whether Windows offers it as optional, and whether wmanager
+  installs it (decided 2026-12-02: security, critical, rollups, definitions and plain updates; not optional ones, nor
+  new versions of Windows; the inventory counts drivers out, which a state may let wmanager install too, and never
+  firmware, which wmanager installs only by the signed job `bios-update`, part 33d), at most 100, those it installs
+  first. `last_search` is the Windows Update Agent's own date of its last search, which Windows 11's Update Orchestrator
+  doesn't always set (none on the test machine, with updates found): shown only when known. A search that fails leaves
+  the rest of the section, with `waiting_error` and no `waiting`: the panel then says it doesn't know, as for a payload
+  of v1.0, rather than "none". The panel shows them on the computer's page and, as how many to install, in the list,
+  which can choose the computers with some.
 - **Health** (v1.1, requirement 37): the panel reads from the newest report what is wrong (`inventory.HealthOf`): a
   physical disk Windows doesn't call healthy or worn 90 % or more, a battery holding less than half its design
   capacity, Windows not activated (its own licence, not an add-on's), a certificate of the computer's
@@ -607,8 +608,9 @@ the update's time).
 **Windows' updates in the window** (v1.1, requirement 15; decided 2026-12-02: on by default). With `install_updates`
 on, the scheduled update's step "Windows' updates" (`lib\WindowsUpdate.ps1`, `Invoke-WmWindowsUpdates`) searches
 Windows Update online, accepts the licences and downloads and installs what wmanager installs (security, critical,
-rollups, definitions and plain updates; drivers with `update_drivers`), started in the computer's window only: the
-scheduled update also runs at a start after a window missed or from the panel's update-now, and then it leaves them
+rollups, definitions and plain updates; drivers with `update_drivers`; firmware never), started in the computer's
+window only: the scheduled update also runs at a start after a window missed or from the panel's update-now, and then
+it leaves them
 for the window (the retry at a sign-in never installs them). The window is looked at again once they downloaded: one
 gone by meanwhile leaves them, downloaded, for the next; an install begun goes on to its end (Windows' own isn't cut
 short). The scheduled update's time limit is 6 hours for them (2 before v1.1; an older task's raised at its next
