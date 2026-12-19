@@ -33,6 +33,9 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
    security). A network's link (v1.4, part 38c) needs a router to the internet, which CI's runners don't give (no
    ICMP out): on a Windows computer behind one, `WMANAGER_TEST_LINK=1 go test -run TestLinkCalls
    ./agent/internal/winagent` checks that the hop past it answers.
+   The makers' BIOS catalogs (v1.4, part 33a) are read from cases made in their forms; their real ones, downloaded and
+   unpacked into a directory, by `WMANAGER_TEST_CATALOGS=<dir> go test -run TestRealCatalogs ./agent/internal/firmware`
+   (its comment names the files), so a change of their forms is seen.
 4. Linux, PowerShell 7: the languages, the groups' content, and the cases shared with Go (below).
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both
