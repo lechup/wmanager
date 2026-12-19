@@ -13,17 +13,21 @@
   <label><input type="checkbox" name="keys" value="missing"{{if .Filter.KeyMissing}} checked{{end}}> {{t "invlist.keys"}}</label>
   <label><input type="checkbox" name="health" value="issues"{{if .Filter.Unhealthy}} checked{{end}}> {{t "invlist.health"}}</label>
   <label><input type="checkbox" name="updates" value="waiting"{{if .Filter.Updates}} checked{{end}}> {{t "invlist.updates"}}</label>
+  <label><input type="checkbox" name="firmware" value="waiting"{{if .Filter.Firmware}} checked{{end}}> {{t "invlist.firmware"}}</label>
+  <label>{{t "invlist.model"}} <input name="model" value="{{.Filter.Model}}" maxlength="200"></label>
   <label>{{t "invlist.admins"}} <input name="admins" value="{{.Admins}}" maxlength="2000"></label>
   <button>{{t "invlist.search"}}</button>
 </form>
 <p>{{t "invlist.count" (len .Rows) .Total}}</p>
 {{if .Rows}}
 <table>
-  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "health.title"}}</th><th>{{t "invlist.windows"}}</th><th>BitLocker</th><th>TPM</th><th>Secure Boot</th>
+  <thead><tr><th>{{t "company.computer"}}</th><th>{{t "health.title"}}</th><th>{{t "invlist.windows"}}</th><th>{{t "invlist.bios"}}</th><th>BitLocker</th><th>TPM</th><th>Secure Boot</th>
   <th>{{t "invlist.defender"}}</th><th>Windows Update</th><th>{{t "inv.s.local_admins"}}</th><th>{{t "inv.s.last_user"}}</th>{{if .Filter.Program}}<th>{{t "inv.s.programs"}}</th>{{end}}<th>{{t "invlist.reported"}}</th></tr></thead>
   <tbody>{{range .Rows}}<tr><td><a href="/c/{{$.Data.Company.ID}}/computer/{{.Computer}}">{{.Name}}</a></td>
-  {{if .ReportedAt.IsZero}}<td colspan="{{if $.Data.Filter.Program}}11{{else}}10{{end}}" class="muted">{{t "invlist.noinv"}}</td>
-  {{else}}<td>{{template "issues" .Health}}</td><td>{{template "invvalue" .Windows}}</td><td>{{template "invvalue" .BitLocker}}</td><td>{{template "invvalue" .TPM}}{{if .TPMNotReady}} <span class="error">{{t "invlist.notready"}}</span>{{end}}</td>
+  {{if .ReportedAt.IsZero}}<td colspan="{{if $.Data.Filter.Program}}12{{else}}11{{end}}" class="muted">{{t "invlist.noinv"}}</td>
+  {{else}}<td>{{template "issues" .Health}}</td><td>{{template "invvalue" .Windows}}</td>
+  <td>{{template "invvalue" .Model}}<br>{{template "invvalue" .BIOSVersion}}{{with .NewerBIOS}} <span class="error">{{t "fw.listnewer" .}}</span>{{end}}{{with .FirmwareWU}} <span class="error">{{t "fw.wu" .}}</span>{{end}}</td>
+  <td>{{template "invvalue" .BitLocker}}</td><td>{{template "invvalue" .TPM}}{{if .TPMNotReady}} <span class="error">{{t "invlist.notready"}}</span>{{end}}</td>
   <td>{{template "invvalue" .SecureBoot}}</td><td>{{template "invvalue" .Defender}}</td>
   <td>{{if not .UpdatesKnown}}<span class="muted">{{t "updates.unknown"}}</span>{{else}}{{with .UpdatesWanted}}<span class="error">{{t "updates.count" .}}</span>{{else}}<span class="muted">{{t "updates.ok"}}</span>{{end}}{{end}}</td>
   <td>{{$row := .}}{{range $i, $a := .Admins}}{{if $i}}, {{end}}{{if hasFold $row.Strangers $a}}<strong class="error">{{$a}}</strong>{{else}}{{$a}}{{end}}{{end}}</td>

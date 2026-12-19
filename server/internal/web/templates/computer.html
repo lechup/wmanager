@@ -89,6 +89,17 @@
   <tbody>{{range .Updates}}<tr><td>{{.KB}}</td><td>{{.Title}}{{if .Optional}} <span class="muted">({{t "updates.optional"}})</span>{{end}}</td>
   <td>{{t (print "updates.k." .Kind)}}</td><td>{{.Size}}</td><td>{{if .Wanted}}{{t "updates.wanted"}}{{else}}<span class="muted">{{t "updates.notwanted"}}</span>{{end}}</td></tr>{{end}}</tbody>
 </table>{{else if .UpdatesKnown}}<p class="muted">{{t "updates.none"}}</p>{{else}}<p class="muted">{{t "updates.unknown"}}</p>{{end}}
+<h3 id="bios">{{t "fw.title"}}</h3>
+{{with .BIOS}}{{$b := .}}<p>{{if .Own.Text}}{{t "fw.own" .Own.Text}}{{else}}<span class="muted">{{t "fw.ownnone"}}</span>{{end}}</p>
+{{with .Catalog}}<p class="muted">{{if .BIOS}}{{t "fw.checked" $b.Maker (time $b.Checked) .BIOS}}{{else}}{{t "fw.checkedonly" $b.Maker (time $b.Checked)}}{{end}}</p>
+{{with .Latest}}<table>
+  <thead><tr><th>{{t "updates.name"}}</th><th>{{t "fw.version"}}</th><th>{{t "fw.released"}}</th><th>{{t "fw.importance"}}</th><th>MB</th><th></th></tr></thead>
+  <tbody><tr><td>{{.Name}}</td><td>{{.Version}}</td><td>{{.Released}}</td><td>{{with .Importance}}{{t (print "fw.i." .)}}{{end}}</td><td>{{$b.Size}}</td>
+  <td>{{if $b.Catalog.Newer}}<span class="error">{{t "fw.newer"}}</span>{{else}}<span class="muted">{{t "fw.current"}}</span>{{end}}</td></tr></tbody>
+</table>{{else}}<p class="muted">{{t "fw.notlisted"}}</p>{{end}}
+{{else}}{{if $b.Unusual}}<p class="error">{{t "fw.unusual"}}</p>{{else}}<p class="muted">{{t "fw.unread"}}</p>{{end}}{{end}}
+{{with .Error}}<p class="error">{{t "fw.error" .}}</p>{{end}}
+{{with .FromWU}}<p>{{t "fw.wunote" .}}</p>{{end}}{{end}}
 {{if .Errors}}<h3>{{t "inv.errors"}}</h3>
 <table>
   <tbody>{{range .Errors}}<tr><td>{{.Path}}</td><td class="error">{{.Value.Text}}</td></tr>{{end}}</tbody>

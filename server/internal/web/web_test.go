@@ -1968,7 +1968,8 @@ func TestInstaller(t *testing.T) {
 			t.Fatalf("a report: %d", resp.StatusCode)
 		}
 	}
-	send(pc, `{"version":1,"inventory":{"system":{"os":"Windows 11 Pro","build":"26100.2314"},"local_admins":["OFFICE-03\\Administrator","AzureAD\\JanKowalski"],`+
+	send(pc, `{"version":1,"inventory":{"system":{"os":"Windows 11 Pro","build":"26100.2314","manufacturer":"Dell Inc.","model":"Latitude 5490"},`+
+		`"bios":{"maker":"Dell Inc.","version":"1.20.0","date":"2024-03-02","chassis":"laptop"},"local_admins":["OFFICE-03\\Administrator","AzureAD\\JanKowalski"],`+
 		`"bitlocker":{"C:":{"protection":"off"}},"security":{"tpm_present":true,"tpm_ready":false,"tpm_version":"2.0","secure_boot":"on"},`+
 		`"programs":{"Mozilla Firefox":{"version":"128.5.1"},"7-Zip":{"version":"24.08"}},"user_programs":{"C:\\Users\\anna":{"Zoom":{"version":"5.17"}}},`+
 		// Its health (requirement 37): a disk Windows warns of, not activated, a certificate expiring in 10 days, a worn battery
@@ -1977,7 +1978,13 @@ func TestInstaller(t *testing.T) {
 		`"now":{"battery":{"health_pct":41},"updates":{"failed_30d":0,"last_search":"2026-12-01T07:00:00Z","waiting":{`+
 		// The Windows updates waiting (requirement 15), by their id: one wmanager installs, a driver it doesn't
 		`"5d0b8d2e-0f39-4c2e-9a49-8a0ea4f8c1a1":{"kb":"KB5046617","title":"2026-12 Cumulative Update","kind":"security","size_mb":812.4,"optional":false,"wanted":true},`+
-		`"0e6ad5d1-5c4f-4b13-a4a5-6f3d3f7c2b9e":{"kb":"","title":"Realtek - Audio","kind":"driver","size_mb":null,"optional":true,"wanted":false}}}}}`)
+		`"0e6ad5d1-5c4f-4b13-a4a5-6f3d3f7c2b9e":{"kb":"","title":"Realtek - Audio","kind":"driver","size_mb":null,"optional":true,"wanted":false},`+
+		// firmware Windows Update offers, which wmanager never installs (v1.4, part 33a), and the BIOS Dell's catalog
+		// lists, newer, its last reading failed
+		`"6f1c2b3a-1111-4c2e-9a49-8a0ea4f8c1a2":{"kb":"","title":"Dell - Firmware - 1.2.3","kind":"firmware","size_mb":4.2,"optional":false,"wanted":false}}},`+
+		`"firmware":{"checked":"2026-12-19T12:17:04Z","maker":"dell","bios":"1.20.0","latest":{"name":"Dell Latitude 5490 System BIOS",`+
+		`"version":"1.41.0","released":"2026-11-02","importance":"critical","size":33554432},"newer":true}},`+
+		`"errors":{"firmware":"the catalog: 503 Service Unavailable"}}`)
 	send(pc2, `{"version":1,"inventory":{"system":"not an object","programs":"nor this","user_programs":{"C:\\Users\\x":"nor this","C:\\Users\\y":{"Zoom":"a string","Zoom 2":{"version":5}}},"local_admins":["OFFICE-04\\Administrator"],`+
 		`"bitlocker":{"C:":{"protection":"on"}}}}`)
 	list := func(query string) string {
@@ -2010,6 +2017,65 @@ func TestInstaller(t *testing.T) {
 	}
 	if b := list(""); !strings.Contains(b, "unknown (an older payload") {
 		t.Fatalf("a computer whose report doesn't tell: %.4000s", b)
+	}
+	// The BIOS (v1.4, part 33b): its model and version in the list, a newer one its catalog lists, Windows Update's
+	// firmware; the filters
+	if b := list(""); !strings.Contains(b, "Dell Inc. Latitude 5490<br>1.20.0 <span class=\"error\">newer: 1.41.0</span>") ||
+		!strings.Contains(b, "firmware from Windows Update: 1") || !strings.Contains(b, "<th>Model, BIOS</th>") {
+		t.Fatalf("the list's BIOS: %.6000s", b)
+	}
+	if b := list("firmware=waiting"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") ||
+		!strings.Contains(b, `name="firmware" value="waiting" checked`) {
+		t.Fatalf("those with firmware to update: %.3000s", b)
+	}
+	if b := list("model=LATITUDE+54"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") ||
+		!strings.Contains(b, `name="model" value="LATITUDE 54"`) {
+		t.Fatalf("one model: %.3000s", b)
+	}
+	if b := list("model=Latitude+5590"); !strings.Contains(b, "0 of 2 computers") {
+		t.Fatal("another model")
+	}
+	if code, b := owner.get("/c/" + acme + "/computer/" + pc.id); code != http.StatusOK ||
+		!strings.Contains(b, `<h3 id="bios">BIOS updates</h3>`) || !strings.Contains(b, "Its BIOS: Dell Inc. 1.20.0 2024-03-02.") ||
+		!strings.Contains(b, "Dell&#39;s catalog, read 2026-12-19 12:17:04 UTC, compared with its BIOS 1.20.0:") ||
+		!strings.Contains(b, "<td>Dell Latitude 5490 System BIOS</td><td>1.41.0</td><td>2026-11-02</td><td>critical</td><td>32</td>") ||
+		!strings.Contains(b, "newer than its own") || !strings.Contains(b, "Windows Update offers it firmware (1, among the updates above)") ||
+		!strings.Contains(b, "The last reading failed (what was found before stays): the catalog: 503 Service Unavailable") ||
+		!strings.Contains(b, "<td>Dell - Firmware - 1.2.3</td>\n  <td>firmware</td>") || strings.Contains(b, "firmware ›") {
+		t.Fatalf("the computer's BIOS: %.9000s", b)
+	}
+	if code, b := owner.get("/c/" + acme + "/computer/" + pc2.id); code != http.StatusOK || !strings.Contains(b, "Its report doesn&#39;t tell its BIOS") ||
+		!strings.Contains(b, "Its maker&#39;s catalog isn&#39;t read") || strings.Contains(b, "Windows Update offers it firmware") {
+		t.Fatalf("a computer whose report doesn't tell its BIOS: %.9000s", b)
+	}
+	if _, b := owner.get("/c/" + acme + "/computer/" + pc.id); strings.Contains(b, "<td>firmware</td><td class=\"error\">") ||
+		strings.Count(b, "the catalog: 503") != 1 {
+		t.Fatal("the reading's error shown twice")
+	}
+	pc2Firmware := func(fw string) string {
+		send(pc2, `{"version":1,"inventory":{"system":"not an object","local_admins":["OFFICE-04\\Administrator"],"bitlocker":{"C:":{"protection":"on"}}},`+
+			`"now":{"firmware":`+fw+`}}`)
+		code, b := owner.get("/c/" + acme + "/computer/" + pc2.id)
+		if code != http.StatusOK {
+			t.Fatalf("the second's page: %d", code)
+		}
+		return b
+	}
+	if b := pc2Firmware(`{"checked":"2026-12-19T12:17:04Z","maker":"lenovo","bios":""}`); !strings.Contains(b, "Lenovo&#39;s catalog, read 2026-12-19 12:17:04 UTC:") ||
+		!strings.Contains(b, "The catalog lists no BIOS for it") || strings.Contains(b, "firmware ›") {
+		t.Fatalf("a model its catalog doesn't list: %.9000s", b)
+	}
+	if b := pc2Firmware(`{"checked":"2026-12-19T12:17:04Z","maker":"acer","bios":"1"}`); !strings.Contains(b, "isn&#39;t as an agent gives it") ||
+		!strings.Contains(b, "firmware › maker") || strings.Contains(b, "catalog isn&#39;t read") {
+		t.Fatalf("a reading not as an agent gives it: %.9000s", b)
+	}
+	if b := pc2Firmware(`{"checked":"2026-12-19T12:17:04Z","maker":"hp","bios":"<b>01.37.01</b>","latest":{"name":"<b>HP BIOS</b>","version":"01.37.01"}}`); !strings.Contains(b, "its own is as new") ||
+		!strings.Contains(b, "<td>&lt;b&gt;HP BIOS&lt;/b&gt;</td><td>01.37.01</td><td></td><td></td><td></td>") || strings.Contains(b, "<b>HP") ||
+		!strings.Contains(b, "compared with its BIOS &lt;b&gt;01.37.01&lt;/b&gt;:") {
+		t.Fatalf("a BIOS as new as listed: %.9000s", b)
+	}
+	if b := list("firmware=waiting"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") {
+		t.Fatal("a BIOS as new as listed has none to update")
 	}
 	if code, b := owner.get("/c/" + acme + "/computer/" + pc.id); code != http.StatusOK || !strings.Contains(b, "Windows updates waiting") ||
 		!strings.Contains(b, "<td>KB5046617</td><td>2026-12 Cumulative Update</td>") || !strings.Contains(b, "<td>812.4</td>") ||

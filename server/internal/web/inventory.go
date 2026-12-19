@@ -1,12 +1,14 @@
 package web
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/auth"
@@ -36,6 +38,7 @@ type ComputerPage struct {
 	Updates         []inventory.WaitingUpdate
 	UpdatesSearched string
 	UpdatesKnown    bool           // the report tells them
+	BIOS            BIOSPart       // its BIOS by its maker's catalog (v1.4, part 33b)
 	Alerts          []alerts.Alert // its open alerts (requirement 13)
 	// Keys are BitLocker's recovery keys the server holds of it, and those its inventory names that it doesn't
 	// (v1.2, requirement 27)
@@ -58,6 +61,38 @@ type ComputerPage struct {
 	Now      []InvSection
 	Errors   []InvRow
 	Changes  []InvChange
+}
+
+// BIOSPart is a computer's BIOS on its page (v1.4, part 33b): its own (the inventory's bios), the newest its maker's
+// catalog lists as its agent last read it (Catalog nil: not read), and the firmware Windows Update offers it, which
+// wmanager never installs.
+type BIOSPart struct {
+	Own     InvValue // its maker, version and date
+	Catalog *agentproto.Firmware
+	Maker   string    // the catalog's maker as shown
+	Checked time.Time // when the agent read it
+	Size    string    // the newest's size in MB ("" unknown)
+	FromWU  int       // how many firmware updates Windows Update offers
+	Error   string    // the last reading's error (errors.firmware)
+	Unusual bool      // the report has one not as an agent gives it (shown as it is among the values now)
+}
+
+// biosPart is a report's BIOS part.
+func biosPart(report *inventory.Report, updates []inventory.WaitingUpdate) BIOSPart {
+	bios, _ := report.Inventory["bios"].(map[string]any)
+	p := BIOSPart{Own: invText(bios["maker"], bios["version"], bios["date"]), Catalog: inventory.FirmwareOf(report.Now),
+		FromWU: inventory.FirmwareUpdates(updates), Error: report.Errors["firmware"]}
+	if _, there := report.Now["firmware"]; there && p.Catalog == nil {
+		p.Unusual = true
+	}
+	if f := p.Catalog; f != nil {
+		p.Maker = map[string]string{"dell": "Dell", "lenovo": "Lenovo", "hp": "HP"}[f.Maker]
+		p.Checked, _ = time.Parse(time.RFC3339, f.Checked)
+		if f.Latest != nil && f.Latest.Size > 0 {
+			p.Size = strconv.FormatFloat(math.Round(float64(f.Latest.Size)/(1<<20)*10)/10, 'f', -1, 64)
+		}
+	}
+	return p
 }
 
 // InvSection is a section of the report: its rows.
@@ -206,8 +241,12 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 			return inventory.Since(since, report, path)
 		})
 		p.Updates, p.UpdatesSearched, p.UpdatesKnown = inventory.UpdatesOf(report.Now)
+		p.BIOS = biosPart(report, p.Updates)
 		p.Now = invSectionsOf(slices.DeleteFunc(inventory.Leaves(report.Now), func(l inventory.Leaf) bool {
-			return len(l.Path) >= 2 && l.Path[0] == "updates" && l.Path[1] == "waiting" // shown as their own table
+			// shown as their own tables: the updates waiting, the BIOS its maker's catalog lists (when read as an
+			// agent gives it)
+			return len(l.Path) >= 2 && l.Path[0] == "updates" && l.Path[1] == "waiting" ||
+				len(l.Path) >= 1 && l.Path[0] == "firmware" && p.BIOS.Catalog != nil
 		}), nil)
 		for _, k := range slices.Sorted(func(yield func(string) bool) {
 			for k := range report.Errors {
@@ -216,6 +255,9 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 				}
 			}
 		}) {
+			if k == "firmware" { // shown with its BIOS updates
+				continue
+			}
 			p.Errors = append(p.Errors, InvRow{Path: k, Value: InvValue{Text: report.Errors[k]}})
 		}
 		for _, ch := range changes {
@@ -253,6 +295,11 @@ type InvListRow struct {
 	Windows, TPM, SecureBoot, BitLocker, Defender InvValue
 	TPMNotReady                                   bool     // a TPM there, not ready
 	Strangers                                     []string // its administrators the filter doesn't allow
+	// Model is its maker and model, BIOSVersion its BIOS's (v1.4, part 33b); NewerBIOS the newer one its maker's
+	// catalog lists ("" none), FirmwareWU how many firmware updates Windows Update offers
+	Model, BIOSVersion InvValue
+	NewerBIOS          string
+	FirmwareWU         int
 }
 
 // UpdatesWanted is how many Windows updates waiting wmanager installs (requirement 15).
@@ -283,7 +330,8 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	q := r.URL.Query()
 	p := InventoryPage{Company: c, Admins: strings.TrimSpace(q.Get("admins"))}
 	p.Filter = inventory.Filter{Program: strings.TrimSpace(q.Get("program")), Older: strings.TrimSpace(q.Get("older")),
-		BitLockerOff: q.Get("bitlocker") == "off", KeyMissing: q.Get("keys") == "missing", Unhealthy: q.Get("health") == "issues", Updates: q.Get("updates") == "waiting"}
+		BitLockerOff: q.Get("bitlocker") == "off", KeyMissing: q.Get("keys") == "missing", Unhealthy: q.Get("health") == "issues", Updates: q.Get("updates") == "waiting",
+		Firmware: q.Get("firmware") == "waiting", Model: strings.TrimSpace(q.Get("model"))}
 	for _, a := range strings.FieldsFunc(p.Admins, func(r rune) bool { return r == ',' || r == '\n' || r == ';' }) {
 		if a = strings.TrimSpace(a); a != "" {
 			p.Filter.Admins = append(p.Filter.Admins, a)
@@ -310,6 +358,11 @@ func (s *Server) inventoryPage(w http.ResponseWriter, r *http.Request, ses auth.
 	for _, row := range rows {
 		lr := InvListRow{Row: row}
 		lr.Windows = invText(row.System["os"], row.System["version"], row.System["build"])
+		lr.Model, lr.BIOSVersion = InvValue{Text: inventory.ModelOf(row.System)}, invText(row.BIOS["version"])
+		if f := row.Firmware; f != nil && f.Newer && f.Latest != nil {
+			lr.NewerBIOS = f.Latest.Version
+		}
+		lr.FirmwareWU = inventory.FirmwareUpdates(row.Updates)
 		lr.SecureBoot = invValue(row.Security["secure_boot"])
 		if present, ok := row.Security["tpm_present"].(bool); ok {
 			// none: "no"; there: its version (or "yes"), and whether it isn't ready

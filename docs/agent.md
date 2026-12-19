@@ -269,7 +269,8 @@ first state, whatever the company's state says. It is the daily system report of
   Lenovo's descriptors checked against its list's SHA-256. What it found goes with the next report (the server takes a
   report once); the last reading's error is `errors.firmware`, `now.firmware` then the one found before, with its time
   and the BIOS it was compared with. A reading that failed is tried again 15 minutes later, twice as long each time up
-  to 12 hours; an isolated computer reads none.
+  to 12 hours; an isolated computer reads none. The computer's page in the panel shows it as its BIOS updates (v1.4,
+  part 33b), with its own BIOS, the last reading's error and how many firmware updates Windows Update offers.
 - **`local_accounts`** (v1.3, requirement 31) are the computer's local accounts by name: enabled, where it signs in
   from (`PrincipalSource`), an administrator itself, one Windows makes, the employee's id of an account whose
   description holds an employee's mark ([v1.3](v1.3.md#31-an-employee-joining-and-leaving)), and from its flags (never
@@ -337,12 +338,16 @@ first state, whatever the company's state says. It is the daily system report of
   the report has. The computer's page in the panel shows
   the report, when each value last changed (or the first report), and the newest changes.
 - **The company's list** (the panel's "The computers' inventory", for its members): each computer's Windows and build,
-  BitLocker by drive, the TPM, Secure Boot, Defender in real time, the local administrators, the last user and when it
-  reported, with a filter: a program (the computer's, or a user's) whose name contains a text, older than a version
-  (compared by its numbers, part by part: 1.10 is above 1.9); a drive without BitLocker on; a recovery key the inventory
-  names that the server doesn't hold, or a protected drive that names none (v1.2); the administrators allowed (a name
-  with `\` is that account, one without any account of that name, e.g. `Administrator` whatever the computer's name),
-  the others shown in red. A computer without a report is shown only without a filter.
+  its maker and model and its BIOS's version (a newer one its maker's catalog lists, and how many firmware updates
+  Windows Update offers, in red: v1.4, part 33b), BitLocker by drive, the TPM, Secure Boot, Defender in real time, the
+  local administrators, the last user and when it reported, with a filter: a program (the computer's, or a user's) whose
+  name contains a text, older than a version (compared by its numbers, part by part: 1.10 is above 1.9); a drive without
+  BitLocker on; a recovery key the inventory names that the server doesn't hold, or a protected drive that names none
+  (v1.2); the administrators allowed (a name with `\` is that account, one without any account of that name, e.g.
+  `Administrator` whatever the computer's name), the others shown in red; firmware to update (a newer BIOS its maker's
+  catalog lists, or firmware Windows Update offers); a maker and model containing a text (a Lenovo's model is its
+  machine type, as Windows gives it), so that a BIOS update can be signed for every computer of one model at once
+  (v1.4). A computer without a report is shown only without a filter.
 - **Reporting needs no signature:** the computer only tells. A hacked computer can show false values of its own, a
   hacked server false values of any, like anything else in the panel; nothing runs from them. The WireGuard keys
   are the exception, below.
