@@ -32,11 +32,14 @@ var ErrBIOSPassword = errors.New("records: not a BIOS password as an agent makes
 // pending one (in place of the one before). When the agent asks, holding none, or gives an older current one, it
 // gives the agent the record's current and pending one, taking no pending one of the agent's then. A computer marked
 // lost changes nothing but that its pending one was taken, and is given none. Each change is audited, the ids only.
+// The item's problem (part 33c-4), when said, is kept, since when it was first said (none: cleared; a password the
+// BIOS took clears it too).
 func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID string, in agentproto.BIOSPasswordSend,
 	now time.Time) (agentproto.BIOSPasswordAnswer, error) {
 	var out agentproto.BIOSPasswordAnswer
 	if in.Current != nil && (!in.Current.Valid() || in.Current.Taken.IsZero()) || in.Pending != nil && !in.Pending.Valid() ||
-		in.Current != nil && in.Pending != nil && in.Current.ID == in.Pending.ID {
+		in.Current != nil && in.Pending != nil && in.Current.ID == in.Pending.ID ||
+		in.Problem != nil && !agentproto.ValidBIOSPasswordProblem(*in.Problem) {
 		return out, ErrBIOSPassword
 	}
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
@@ -101,7 +104,8 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 				}
 				out.Current = c.ID
 				if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET current_id = $2, current_at = $3, current_taken = $4, pending_id = $5,
-				                                  pending_at = CASE WHEN $5 = '' THEN NULL ELSE pending_at END
+				                                  pending_at = CASE WHEN $5 = '' THEN NULL ELSE pending_at END,
+				                                  problem = '', problem_at = NULL
 				                           WHERE record_id = $1`, record, out.Current, now, taken, out.Pending); err != nil {
 					return err
 				}
@@ -128,6 +132,13 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 				if err := note("bios_password.sent", map[string]any{"id": p.ID}); err != nil {
 					return err
 				}
+			}
+		}
+		if in.Problem != nil && lost == "" {
+			if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET problem = $2,
+			                                  problem_at = CASE WHEN $2 = '' THEN NULL WHEN problem = $2 THEN problem_at ELSE $3 END
+			                           WHERE record_id = $1`, record, *in.Problem, now); err != nil {
+				return err
 			}
 		}
 		// Only the current and the pending one are kept
@@ -268,7 +279,8 @@ func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to strin
 
 // BIOSPasswordState is what a record holds of its BIOS password, as the panel shows it (ids and times, never a
 // password; v1.4, part 33c-3): the current one (when the server learnt it, when the BIOS took it by the computer's
-// clock) and the pending one, each with when it was last shown (zero: never; one shown is to be changed, 33c-4).
+// clock) and the pending one, each with when it was last shown (zero: never; one shown is to be changed, 33c-4); why
+// the library's item can't set one (agentproto.BIOSPasswordProblems, "" none), since when (part 33c-4).
 type BIOSPasswordState struct {
 	RecordID     string
 	CurrentID    string
@@ -278,6 +290,8 @@ type BIOSPasswordState struct {
 	PendingID    string
 	PendingAt    time.Time
 	PendingShown time.Time
+	Problem      string
+	ProblemAt    time.Time
 }
 
 // Held says whether the record holds one.
@@ -288,7 +302,8 @@ var ErrNoBIOSPassword = errors.New("records: no BIOS password held")
 
 // biosStateQuery reads a record's state, by its id ($2) or its computer's ($3).
 const biosStateQuery = `
-	SELECT b.record_id, r.computer_id, b.current_id, b.current_at, b.current_taken, cs.shown_at, b.pending_id, b.pending_at, ps.shown_at
+	SELECT b.record_id, r.computer_id, b.current_id, b.current_at, b.current_taken, cs.shown_at, b.pending_id, b.pending_at, ps.shown_at,
+	       b.problem, b.problem_at
 	FROM bios_passwords b JOIN records r ON r.id = b.record_id
 	LEFT JOIN bios_password_shown cs ON cs.record_id = b.record_id AND cs.id = b.current_id
 	LEFT JOIN bios_password_shown ps ON ps.record_id = b.record_id AND ps.id = b.pending_id
@@ -298,12 +313,14 @@ const biosStateQuery = `
 func scanBIOSState(row pgx.Row) (BIOSPasswordState, *string, error) {
 	var b BIOSPasswordState
 	var computer *string
-	var at, taken, shown, pendingAt, pendingShown *time.Time
-	err := row.Scan(&b.RecordID, &computer, &b.CurrentID, &at, &taken, &shown, &b.PendingID, &pendingAt, &pendingShown)
+	var at, taken, shown, pendingAt, pendingShown, problemAt *time.Time
+	err := row.Scan(&b.RecordID, &computer, &b.CurrentID, &at, &taken, &shown, &b.PendingID, &pendingAt, &pendingShown, &b.Problem,
+		&problemAt)
 	for _, t := range []struct {
 		to   *time.Time
 		from *time.Time
-	}{{&b.CurrentAt, at}, {&b.CurrentTaken, taken}, {&b.CurrentShown, shown}, {&b.PendingAt, pendingAt}, {&b.PendingShown, pendingShown}} {
+	}{{&b.CurrentAt, at}, {&b.CurrentTaken, taken}, {&b.CurrentShown, shown}, {&b.PendingAt, pendingAt}, {&b.PendingShown, pendingShown},
+		{&b.ProblemAt, problemAt}} {
 		if t.from != nil {
 			*t.to = *t.from
 		}

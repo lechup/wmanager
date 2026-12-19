@@ -462,3 +462,69 @@ func TestBIOSPasswordShown(t *testing.T) {
 		t.Fatalf("moved with the record: %+v %v", b, err)
 	}
 }
+
+// Why the item can't set one (part 33c-4): kept since it was first said, another one in its place, cleared by the
+// agent or by a password the BIOS took; not one of the item's refused; a computer marked lost changes none.
+func TestBIOSPasswordProblem(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	say := func(at time.Time, problem string) error {
+		_, err := records.TakeBIOSPassword(ctx, f.s, f.acme, f.pc1, agentproto.BIOSPasswordSend{Problem: &problem}, at)
+		return err
+	}
+	state := func() records.BIOSPasswordState {
+		t.Helper()
+		b, err := records.BIOSPasswordOf(ctx, f.s, f.person, f.acme, "", f.pc1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if err := say(biosNow, "lenovo-first"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "lenovo-first" || !b.ProblemAt.Equal(biosNow) || b.Held() {
+		t.Fatalf("said: %+v", b)
+	}
+	if err := say(biosNow.Add(time.Hour), "lenovo-first"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); !b.ProblemAt.Equal(biosNow) {
+		t.Fatalf("said again: %+v", b)
+	}
+	if err := say(biosNow.Add(2*time.Hour), "refused"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "refused" || !b.ProblemAt.Equal(biosNow.Add(2*time.Hour)) {
+		t.Fatalf("another: %+v", b)
+	}
+	if err := say(biosNow, "other"); !errors.Is(err, records.ErrBIOSPassword) {
+		t.Fatalf("not the item's: %v", err)
+	}
+	if err := say(biosNow, ""); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "" || !b.ProblemAt.IsZero() {
+		t.Fatalf("cleared: %+v", b)
+	}
+	// A password the BIOS took clears it
+	if err := say(biosNow, "unknown"); err != nil {
+		t.Fatal(err)
+	}
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Pending: pw('1', 0)})
+	if b := state(); b.Problem != "unknown" || b.PendingID == "" {
+		t.Fatalf("a pending one sent: %+v", b)
+	}
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: pw('1', 0)})
+	if b := state(); b.Problem != "" || b.CurrentID != pw('1', 0).ID {
+		t.Fatalf("taken: %+v", b)
+	}
+	// Marked lost: none said
+	sqlDo(t, f, `UPDATE computers SET lost = 'lock' WHERE id = $1`, f.pc1)
+	if err := say(biosNow, "maker"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "" {
+		t.Fatalf("lost: %+v", b)
+	}
+}

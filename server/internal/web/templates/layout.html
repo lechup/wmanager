@@ -10,7 +10,8 @@
   <thead><tr><th></th><th>{{t "biospw.id"}}</th><th>{{t "biospw.since"}}</th></tr></thead>
   <tbody>{{if .CurrentID}}<tr><td>{{t "biospw.current"}}</td><td><code>{{.CurrentID}}</code></td><td>{{time .CurrentTaken}}{{if not .CurrentShown.IsZero}}<br><span class="error">{{t "biospw.shown" (time .CurrentShown)}}</span>{{end}}</td></tr>{{end}}
   {{if .PendingID}}<tr><td>{{t "biospw.pending"}}</td><td><code>{{.PendingID}}</code></td><td>{{time .PendingAt}}{{if not .PendingShown.IsZero}}<br><span class="error">{{t "biospw.shown" (time .PendingShown)}}</span>{{end}}</td></tr>{{end}}</tbody>
-</table>{{else}}<p class="muted">{{t "biospw.none"}}</p>{{end}}{{end}}<!doctype html>
+</table>{{else}}<p class="muted">{{t "biospw.none"}}</p>{{end}}{{with .Problem}}
+<p class="error">{{if eq . "lenovo-first"}}{{t "biospw.problem.lenovo-first"}}{{else if eq . "unknown"}}{{t "biospw.problem.unknown"}}{{else if eq . "refused"}}{{t "biospw.problem.refused"}}{{else}}{{t "biospw.problem.maker"}}{{end}} {{t "biospw.problem.since" (time $.ProblemAt)}}</p>{{end}}{{end}}<!doctype html>
 <html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
