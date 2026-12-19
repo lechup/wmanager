@@ -368,6 +368,8 @@ function Set-WmBiosWake { param([string]$Password) "bios with a password of $($P
             $saved = @{}
             foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
             try {
+                # (Windows PowerShell 5.1 would turn the item's line on stderr into an exception under 'Stop': its exit code decides)
+                $ErrorActionPreference = 'Continue'
                 $out = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $path 2>&1 | ForEach-Object { [string]$_ })
                 [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
             } finally {
