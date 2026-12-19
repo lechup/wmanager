@@ -166,3 +166,62 @@ func TestWaits(t *testing.T) {
 		t.Fatal("a stranger read them")
 	}
 }
+
+// A report keeps its computer's record's serial number and model the inventory's (v1.4, part 33c-1: the record made at
+// its enrollment, before its first report): a maker's placeholder or none leaves the record's own; another
+// computer's record is left.
+func TestRecordFromInventory(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme string
+	pc := computers.Computer{ID: strings.Repeat("a", 64), Name: "OFFICE-03"}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		for _, id := range []string{pc.ID, strings.Repeat("b", 64)} {
+			if _, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'PC')`, id, acme); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO records (company_id, computer_id, set_at) VALUES ($1, $2, now())`, acme, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pc.Company = acme
+	record := func(id string) (serial, model string) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT serial, model FROM records WHERE computer_id = $1`, id).Scan(&serial, &model)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	at := time.Now()
+	for _, c := range []struct{ system, serial, model string }{
+		{`{"serial":" PF3ABC12 ","model":"Latitude  5490"}`, "PF3ABC12", "Latitude 5490"},
+		{`{"serial":"To be filled by O.E.M.","model":"Latitude 5490"}`, "PF3ABC12", "Latitude 5490"}, // its own kept
+		{`{"os":"Windows 11 Pro"}`, "PF3ABC12", "Latitude 5490"},
+		{`{"serial":"PF3XYZ99","model":"Latitude 5590"}`, "PF3XYZ99", "Latitude 5590"},
+		{`"not an object"`, "PF3XYZ99", "Latitude 5590"},
+	} {
+		at = at.Add(time.Hour)
+		g, err := inventory.Parse([]byte(`{"version":1,"inventory":{"system":` + c.system + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if taken, err := inventory.Take(ctx, s, pc, g, at, time.Nanosecond); err != nil || !taken {
+			t.Fatal(c.system, taken, err)
+		}
+		if serial, model := record(pc.ID); serial != c.serial || model != c.model {
+			t.Errorf("%s: %q %q", c.system, serial, model)
+		}
+	}
+	if serial, model := record(strings.Repeat("b", 64)); serial != "" || model != "" {
+		t.Errorf("another computer's record: %q %q", serial, model)
+	}
+}

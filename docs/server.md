@@ -281,27 +281,34 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   work (v2), a linked account of the panel. One who leaves gives back what they hold. The state's settings refuse an
   `admin_account` that an employee has (one who hasn't left, or whose account wmanager made), which provisioning
   would take over.
-- **Records**: one per piece of equipment, an enrolled computer's or one by its serial number alone (not enrolled,
-  or removed: removing a computer keeps its record). Its serial number and model are the inventory's for an enrolled
-  computer (a maker's placeholder, such as "To be filled by O.E.M.", counts as none), typed for the others; then the
-  employee it is assigned to, the site, an asset tag, the purchase date, the supplier, the invoice's number, the
-  warranty's end, notes. Each record keeps who had it, from when to when; the employee's page lists what they had.
-  The list and the computer's page say to an administrator when the inventory's last signed-in user isn't the
-  employee's Windows account.
+- **Records**: one per piece of equipment, an enrolled computer's or one by its serial number alone (not enrolled, or
+  removed: removing a computer keeps its record). Every enrolled computer has one: its enrollment makes it (v1.4,
+  decided 2026-12-19; a computer enrolled before got its own with the server's update to v1.4), so that its BIOS
+  password is kept with it. Its record removed, it gets an empty one in its place; the computer removed, its record goes
+  with it when it is empty (nothing an administrator gave it, no holder), else it stays, without the computer. Its
+  serial number and model are the inventory's for an enrolled computer, kept so at each report (a maker's placeholder,
+  such as "To be filled by O.E.M.", counts as none: the record keeps its own), typed for the others; then the employee
+  it is assigned to, the site, an asset tag, the purchase date, the supplier, the invoice's number, the warranty's end,
+  notes. Each record keeps who had it, from when to when; the employee's page lists what they had. The list and the
+  computer's page say to an administrator when the inventory's last signed-in user isn't the employee's Windows account.
 
-- **CSV** (35b): the records and the employees are downloaded as CSV in the panel's language, and taken in from a
-  file whose first row names its columns as the download does, in any of the panel's languages (or by their keys:
-  `serial`, `account`, `warranty`...), separated by commas or semicolons, 2 MB and 5000 rows at most. Records match
-  by serial number (with the computer's name when two records have it; by the name alone for a computer whose
-  inventory gives none): the record known by it, else a new one, of the enrolled computer whose inventory gives that
-  serial when it has no record. Employees match by e-mail address, else Windows account, else name (of an entry with
-  neither), among those who left on the row's date, or those who haven't left. A match that isn't one entry, or an
-  entry two rows match, is the row's error. The columns a file has are set (an empty cell empties the field), the
-  others left; a record's employee by their Windows account, else their name; a site the company hasn't is added. A
-  whole file is taken, or nothing when a row can't be, each such row said; a file downloaded is taken back as it is.
-  One audit entry per file (`records.import`, `employees.import`: the counts and the file's SHA-256).
-- **A computer enrolled again** (a reset, a new installation: a new id) is offered, among the computers without a
-  record, the record without a computer known by the serial number its inventory gives.
+- **CSV** (35b): the records and the employees are downloaded as CSV in the panel's language, and taken in from a file
+  whose first row names its columns as the download does, in any of the panel's languages (or by their keys: `serial`,
+  `account`, `warranty`...), separated by commas or semicolons, 2 MB and 5000 rows at most. Records match by serial
+  number (with the computer's name when two records have it, the one without a computer for a row without a name; by the
+  name alone for a computer whose inventory gives none; still two: a row that changes neither is the same): the record
+  known by it, else a new one, of the enrolled computer whose inventory gives that serial when it has no record.
+  Employees match by e-mail address, else Windows account, else name (of an entry with neither), among those who left on
+  the row's date, or those who haven't left. A match that isn't one entry, or an entry two rows match, is the row's
+  error. The columns a file has are set (an empty cell empties the field), the others left; a record's employee by their
+  Windows account, else their name; a site the company hasn't is added. A whole file is taken, or nothing when a row
+  can't be, each such row said; a file downloaded is taken back as it is. One audit entry per file (`records.import`,
+  `employees.import`: the counts and the file's SHA-256).
+- **A computer enrolled again** (a reset, a new installation: a new id) is offered, among the computers without a record
+  or whose record is empty (as its enrollment made it, with nothing an administrator gave it nor a holder), the record
+  without a computer known by the serial number its inventory gives (a record two such computers give the serial of is
+  offered to none, as one may give another's); taking it removes the empty one (the audit entry names it). It is never
+  given by itself: a computer giving another's serial number gets nothing without an administrator.
 
 Only the company's administrators edit them, and read the employees and who had what; a person with "data" sees the
 records of their units' computers, with the employee's name, never equipment not enrolled, the employees or the

@@ -178,10 +178,19 @@ func ImportRecords(ctx context.Context, s *store.Store, accountID, companyID str
 				companyID, serial); err != nil {
 				return err
 			}
-			if len(found) == 2 && computer != "" { // two records of one serial: the one of the computer named
+			switch {
+			case len(found) == 2 && computer != "": // two records of one serial: the one of the computer named
 				if found, err = ids(ctx, tx, `SELECT r.id::text FROM records r JOIN computers c ON c.id = r.computer_id
 				                              WHERE r.company_id = $1 AND `+sqlSerial("r.serial")+` = `+sqlSerial("$2")+` AND c.name = $3`,
 					companyID, serial, computer); err != nil {
+					return err
+				}
+				if len(found) == 0 {
+					return bad("match")
+				}
+			case len(found) == 2: // the one without a computer (a computer enrolled again has its own, empty, since v1.4)
+				if found, err = ids(ctx, tx, `SELECT r.id::text FROM records r WHERE r.company_id = $1 AND r.computer_id IS NULL
+				                              AND `+sqlSerial("r.serial")+` = `+sqlSerial("$2"), companyID, serial); err != nil {
 					return err
 				}
 				if len(found) == 0 {
@@ -228,51 +237,33 @@ func ImportRecords(ctx context.Context, s *store.Store, accountID, companyID str
 				return err
 			}
 		default:
-			return bad("match") // two records of one serial, and nothing telling which
-		}
-		if v, ok := r.value("model"); ok && rec.ComputerID == "" {
-			rec.Model = v
-		}
-		for key, to := range map[string]*string{"asset_tag": &rec.AssetTag, "supplier": &rec.Supplier, "invoice": &rec.Invoice, "notes": &rec.Notes} {
-			if v, ok := r.value(key); ok {
-				*to = v
-			}
-		}
-		for key, to := range map[string]**time.Time{"purchased": &rec.Purchased, "warranty": &rec.WarrantyUntil} {
-			if v, ok := r.value(key); ok {
-				d, err := Date(v)
+			// Two records of one serial, and nothing telling which (an old computer not removed yet, enrolled again
+			// with the same name): a row that changes neither is the same, as a file downloaded is taken back
+			for _, id := range found {
+				rs, err := tx.Query(ctx, `SELECT `+recordColumns+recordsFrom+` WHERE r.company_id = $1 AND r.id = $2 FOR UPDATE OF r`, companyID, id)
 				if err != nil {
-					return bad(key)
+					return err
 				}
-				*to = d
+				old, err := pgx.CollectExactlyOneRow(rs, scanRecord)
+				if err != nil {
+					return err
+				}
+				rec := old
+				if err := applyRecordRow(ctx, tx, companyID, r, &rec, done); err != nil {
+					return err
+				}
+				if len(recordChanges(old, rec)) == 0 {
+					if err := once(seen, old.ID, r.Line); err != nil {
+						return err
+					}
+					done.Same++
+					return nil
+				}
 			}
+			return bad("match")
 		}
-		if v, ok := r.value("site"); ok {
-			if rec.SiteID, err = siteByName(ctx, tx, companyID, v, &done.Sites); err != nil {
-				return err
-			}
-		}
-		account, hasAccount := r.value("account")
-		name, hasName := r.value("employee")
-		if hasAccount || hasName { // by the Windows account; by the name when the row gives no account
-			rec.EmployeeID = ""
-			var who []string
-			switch {
-			case account != "":
-				who, err = ids(ctx, tx, `SELECT id::text FROM employees WHERE company_id = $1 AND lower(account) = lower($2) AND left_on IS NULL`,
-					companyID, account)
-			case name != "":
-				who, err = ids(ctx, tx, `SELECT id::text FROM employees WHERE company_id = $1 AND lower(name) = lower($2) AND left_on IS NULL`,
-					companyID, name)
-			}
-			switch {
-			case err != nil:
-				return err
-			case len(who) == 1:
-				rec.EmployeeID = who[0]
-			case account != "" || name != "":
-				return bad("employee")
-			}
+		if err := applyRecordRow(ctx, tx, companyID, r, &rec, done); err != nil {
+			return err
 		}
 		_, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
 		switch {
@@ -287,6 +278,56 @@ func ImportRecords(ctx context.Context, s *store.Store, accountID, companyID str
 		}
 		return nil
 	})
+}
+
+// applyRecordRow gives a record the values a row of a file has (a column it hasn't leaves the record's).
+func applyRecordRow(ctx context.Context, tx pgx.Tx, companyID string, r Row, rec *Record, done *Imported) error {
+	var err error
+	if v, ok := r.value("model"); ok && rec.ComputerID == "" {
+		rec.Model = v
+	}
+	for key, to := range map[string]*string{"asset_tag": &rec.AssetTag, "supplier": &rec.Supplier, "invoice": &rec.Invoice, "notes": &rec.Notes} {
+		if v, ok := r.value(key); ok {
+			*to = v
+		}
+	}
+	for key, to := range map[string]**time.Time{"purchased": &rec.Purchased, "warranty": &rec.WarrantyUntil} {
+		if v, ok := r.value(key); ok {
+			d, err := Date(v)
+			if err != nil {
+				return bad(key)
+			}
+			*to = d
+		}
+	}
+	if v, ok := r.value("site"); ok {
+		if rec.SiteID, err = siteByName(ctx, tx, companyID, v, &done.Sites); err != nil {
+			return err
+		}
+	}
+	account, hasAccount := r.value("account")
+	name, hasName := r.value("employee")
+	if hasAccount || hasName { // by the Windows account; by the name when the row gives no account
+		rec.EmployeeID = ""
+		var who []string
+		switch {
+		case account != "":
+			who, err = ids(ctx, tx, `SELECT id::text FROM employees WHERE company_id = $1 AND lower(account) = lower($2) AND left_on IS NULL`,
+				companyID, account)
+		case name != "":
+			who, err = ids(ctx, tx, `SELECT id::text FROM employees WHERE company_id = $1 AND lower(name) = lower($2) AND left_on IS NULL`,
+				companyID, name)
+		}
+		switch {
+		case err != nil:
+			return err
+		case len(who) == 1:
+			rec.EmployeeID = who[0]
+		case account != "" || name != "":
+			return bad("employee")
+		}
+	}
+	return nil
 }
 
 // ImportEmployees takes a file of employees (EmployeeColumns), as one of the company's administrators asks;
@@ -387,9 +428,17 @@ func ImportEmployees(ctx context.Context, s *store.Store, accountID, companyID s
 	})
 }
 
+// emptyRecord is SQL saying that the record x holds nothing an administrator gave it, nor had a holder: as its
+// computer's enrollment made it (v1.4, part 33c-1), its serial number and model the inventory's.
+const emptyRecord = `x.employee_id IS NULL AND x.site_id IS NULL AND x.asset_tag = '' AND x.purchased_on IS NULL
+	AND x.supplier = '' AND x.invoice = '' AND x.warranty_until IS NULL AND x.notes = ''
+	AND NOT EXISTS (SELECT 1 FROM record_holders h WHERE h.record_id = x.id)`
+
 // Offers are the records a computer enrolled again may take (v1.3: a computer reset and installed again gets a new
-// id): of each enrolled computer without a record, the one record without a computer known by the serial number its
-// inventory gives (two such records: none, an administrator chooses). The company's administrators'.
+// id): of each enrolled computer without a record, or whose record is empty (as its enrollment made it since v1.4),
+// the one record without a computer known by the serial number its inventory gives (two such records: none, an
+// administrator chooses; a record two such computers give the serial of: to none, as one may give another's). The
+// company's administrators'.
 func Offers(ctx context.Context, s *store.Store, accountID, companyID string) (map[string]Record, error) {
 	out := map[string]Record{}
 	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
@@ -402,13 +451,14 @@ func Offers(ctx context.Context, s *store.Store, accountID, companyID string) (m
 			JOIN inventories pi ON pi.computer_id = pc.id
 			WHERE r.company_id = $1 AND r.computer_id IS NULL AND r.serial <> ''
 			  AND `+sqlSerial("pi.inventory->'system'->>'serial'")+` = `+sqlSerial("r.serial")+`
-			  AND NOT EXISTS (SELECT 1 FROM records x WHERE x.computer_id = pc.id)
+			  AND NOT EXISTS (SELECT 1 FROM records x WHERE x.computer_id = pc.id AND NOT (`+emptyRecord+`))
 			ORDER BY pc.id, r.id`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		two := map[string]bool{}
+		by := map[string][]string{} // a record's computers
 		for rows.Next() {
 			var pc string
 			var rec Record
@@ -419,6 +469,14 @@ func Offers(ctx context.Context, s *store.Store, accountID, companyID string) (m
 				two[pc] = true
 			}
 			out[pc] = rec
+			by[rec.ID] = append(by[rec.ID], pc)
+		}
+		for _, pcs := range by {
+			if len(pcs) > 1 {
+				for _, pc := range pcs {
+					two[pc] = true
+				}
+			}
 		}
 		for pc := range two {
 			delete(out, pc)
@@ -429,7 +487,8 @@ func Offers(ctx context.Context, s *store.Store, accountID, companyID string) (m
 }
 
 // Take gives an enrolled computer the record it is offered (Offers), as one of the company's administrators asks:
-// checked again in the transaction that takes it, with the record as it is then.
+// checked again in the transaction that takes it, with the record as it is then. The computer's own record, empty,
+// goes (one that isn't: ErrComputerTaken).
 func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, computerID string, now time.Time) error {
 	if !isUUID(recordID) {
 		return ErrNotFound
@@ -453,11 +512,21 @@ func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, c
 		} else if err != nil {
 			return err
 		}
+		var gone string
+		err = tx.QueryRow(ctx, `DELETE FROM records x WHERE x.company_id = $1 AND x.computer_id = $2 AND `+emptyRecord+`
+		                        RETURNING x.id`, companyID, computerID).Scan(&gone)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		rec.ComputerID = computerID
 		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)
 		if err != nil {
 			return err
 		}
-		return entry(ctx, tx, accountID, companyID, "record.set", map[string]any{"record": saved.ID, "computer": saved.ComputerID, "changed": changed})
+		details := map[string]any{"record": saved.ID, "computer": saved.ComputerID, "changed": changed}
+		if gone != "" {
+			details["replaced"] = gone // its empty one
+		}
+		return entry(ctx, tx, accountID, companyID, "record.set", details)
 	})
 }

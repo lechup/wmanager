@@ -29,6 +29,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/networks"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -309,6 +310,9 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, g *Given, n
 			return err
 		}
 		if err := noteWaits(ctx, tx, c, g.Now, now); err != nil {
+			return err
+		}
+		if err := records.NoteInventory(ctx, tx, c.Company, c.ID, g.Inventory); err != nil {
 			return err
 		}
 		// The networks its adapters are in (v1.4)
