@@ -3,12 +3,18 @@ BeforeAll {
     . (Join-Path $PSScriptRoot '..\lib\WindowsUpdate.ps1')
     function New-Update {
         param([string[]]$Categories, [bool]$BrowseOnly = $false, [string[]]$KB = @('5034441'), [double]$Size = 52428800,
-              [bool]$AsksInput = $false, [string]$Title = 'An update')
-        [pscustomobject]@{
+              [bool]$AsksInput = $false, [string]$Title = 'An update', [string]$DriverClass, [string]$DriverModel)
+        $u = [pscustomobject]@{
             Title = $Title; BrowseOnly = $BrowseOnly; KBArticleIDs = $KB; MaxDownloadSize = $Size
             Categories = @($Categories | ForEach-Object { [pscustomobject]@{ CategoryID = $_ } })
             InstallationBehavior = [pscustomobject]@{ CanRequestUserInput = $AsksInput }
         }
+        # only a driver's update has a class (IWindowsDriverUpdate)
+        if ($DriverClass) {
+            $u | Add-Member -NotePropertyName DriverClass -NotePropertyValue $DriverClass
+            $u | Add-Member -NotePropertyName DriverModel -NotePropertyValue $DriverModel
+        }
+        $u
     }
     $security = '0FA1201D-4330-4FA8-8AE9-B877473B6441'
     $driver = 'ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0'
@@ -23,6 +29,21 @@ Describe 'Get-WmUpdateKind' {
         Get-WmUpdateKind (New-Update @($product)) | Should -Be 'other'
         Get-WmUpdateKind (New-Update @($security, $upgrade)) | Should -Be 'upgrade'
     }
+
+    It 'takes a driver of the Firmware class as firmware' {
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'Firmware') | Should -Be 'firmware'
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'firmware ') | Should -Be 'firmware'
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'Display') | Should -Be 'driver'
+        Get-WmUpdateKind (New-Update @($security) -DriverClass 'Firmware') | Should -Be 'security'
+    }
+
+    It 'takes a driver naming firmware in its title or model as firmware: a dock''s, a disk''s' {
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'USB' -Title 'Dell - USB - 1.0.31') | Should -Be 'driver'
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'USB' -Title 'Lenovo - USB - Dock Firmware 1.2') | Should -Be 'firmware'
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'DiskDrive' -DriverModel 'Samsung NVMe Firmware') | Should -Be 'firmware'
+        Get-WmUpdateKind (New-Update @($driver) -DriverClass 'Net' -Title 'Intel - Net - FirmwareTool') | Should -Be 'driver'
+        Get-WmUpdateKind (New-Update @($security) -Title 'Security update for firmware') | Should -Be 'security'
+    }
 }
 
 Describe 'Test-WmUpdateWanted' {
@@ -35,6 +56,15 @@ Describe 'Test-WmUpdateWanted' {
         Test-WmUpdateWanted (New-Update @($driver)) | Should -BeFalse
         Test-WmUpdateWanted (New-Update @($driver)) -Drivers | Should -BeTrue
         Test-WmUpdateWanted (New-Update @($upgrade)) -Drivers | Should -BeFalse
+    }
+
+    It 'never installs firmware, drivers or not' {
+        Test-WmUpdateWanted (New-Update @($driver) -DriverClass 'Firmware') | Should -BeFalse
+        Test-WmUpdateWanted (New-Update @($driver) -DriverClass 'Firmware') -Drivers | Should -BeFalse
+        Test-WmUpdateWanted (New-Update @($driver) -DriverClass 'Display') -Drivers | Should -BeTrue
+        $info = ConvertTo-WmUpdateInfo (New-Update @($driver) -DriverClass 'Firmware') -Drivers
+        $info.kind | Should -Be 'firmware'
+        $info.wanted | Should -BeFalse
     }
 }
 

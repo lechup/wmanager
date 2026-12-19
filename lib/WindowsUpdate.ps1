@@ -2,6 +2,8 @@
 # requirement 15, docs/v1.1.md). The updates wmanager installs (decided 2026-12-02): security, critical, update
 # rollups, definitions and the plain updates, not those Windows offers as optional (browse only), not drivers (unless
 # the state includes them) and not new versions of Windows (feature upgrades: the staged rollouts', requirement 32).
+# Never firmware (a BIOS's, a dock's, a disk's), which Windows Update gives as a driver (decided 2026-12-17, v1.4
+# part 33): only by the signed job bios-update.
 
 # The kinds by Windows Update's classification ids (the same in every language), in the order a kind is taken when
 # an update has more than one.
@@ -19,12 +21,20 @@ $script:WmUpdateKinds = [ordered]@{
 # The kinds wmanager installs; a driver only when the state includes them.
 $script:WmUpdateWanted = @('security', 'critical', 'rollup', 'definition', 'update')
 
-# An update's kind, from its categories (one of $WmUpdateKinds' values, or 'other').
+# An update's kind, from its categories (one of $WmUpdateKinds' values, or 'other'); a driver of the device class
+# Firmware (its DriverClass, which only a driver's update has: a BIOS's capsule) or naming firmware in its title or
+# model (a dock's, a disk's, given as a driver of the device's own class) is 'firmware', which wmanager never installs
+# (one taken so wrongly is only not installed).
 function Get-WmUpdateKind {
     param([Parameter(Mandatory = $true)]$Update)
     $ids = @(foreach ($c in @($Update.Categories)) { if ($c) { ([string]$c.CategoryID).ToLowerInvariant() } })
     foreach ($id in $script:WmUpdateKinds.Keys) {
-        if ($ids -contains $id) { return $script:WmUpdateKinds[$id] }
+        if ($ids -contains $id) {
+            $kind = $script:WmUpdateKinds[$id]
+            if ($kind -eq 'driver' -and ("$($Update.DriverClass)".Trim() -eq 'Firmware' -or
+                    "$($Update.Title) $($Update.DriverModel)" -match '\bfirmware\b')) { return 'firmware' }
+            return $kind
+        }
     }
     return 'other'
 }

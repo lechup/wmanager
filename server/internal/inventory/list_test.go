@@ -81,6 +81,14 @@ func TestUpdatesOf(t *testing.T) {
 		Wanted(us) != 1 {
 		t.Fatalf("%+v %q", us, last)
 	}
+	// A BIOS's firmware from Windows Update (v1.4, part 33a): its own kind; a kind the server doesn't know: other
+	firmware := map[string]any{"updates": map[string]any{"waiting": map[string]any{
+		"e5": map[string]any{"title": "Lenovo - Firmware - 1.21", "kind": "firmware"},
+		"f6": map[string]any{"title": "x", "kind": "bios"},
+	}}}
+	if us, _, _ := UpdatesOf(firmware); len(us) != 2 || us[0].Kind != "firmware" || us[1].Kind != "other" {
+		t.Fatalf("firmware: %+v", us)
+	}
 	if us, last, known := UpdatesOf(map[string]any{"updates": "x"}); us != nil || last != "" || known {
 		t.Fatal("of another kind")
 	}
