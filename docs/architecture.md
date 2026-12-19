@@ -714,7 +714,7 @@ company's, and only one the signed state lists has work done in it.
   for 15 minutes, a printer's supply below 10 %, the link down (an outage judged so) or losing pings, an unknown
   device found; evaluated with the computers' (`server/internal/alerts`), off until turned on, seen by those who see
   the network, sent as the others with the network and device ([Alerts](server.md#alerts)).
-- **To come in v1.4:** firmware from the makers' catalogs.
+- **To come in v1.4:** firmware from the makers' catalogs and each computer's own BIOS password.
 
 ```mermaid
 sequenceDiagram
