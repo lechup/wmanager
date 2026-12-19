@@ -199,9 +199,9 @@ from `wmanager-sign add-file`. The editors:
   how many it may wake and which have none (they can't be woken). A group renamed is so in its targets; removed, out of
   them (the action goes with its last). The changes made for employees' computers (31b: given, adopted, a leaver's) take
   no address from an inventory; they only take away that of a computer the action may no longer wake. The actions' page
-  doesn't start it: a computer's page does (part 17c); started otherwise (the API), the computer to wake is one the
-  action may wake, not a sender, and the starter's as much as the senders are (a person's units, a token's: requirement
-  24).
+  doesn't start it: a computer's page does (part 17c, [Waking a computer](server.md#networks): the server picks the
+  senders); started otherwise (the API), the computer to wake is one the action may wake, not a sender, and the
+  starter's as much as the senders are (a person's units, a token's: requirement 24).
 
 The panel checks everything it can as it is typed; `wmanager-sign` checks it all again before it signs, and shows the
 difference from the state it holds, each file whole or as its changed lines (as it does now). Go and PowerShell parse

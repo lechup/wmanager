@@ -241,19 +241,46 @@ func ActionRunsOf(ctx context.Context, s *store.Store, accountID, companyID, id 
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ActionRun, error) {
-			var ar ActionRun
-			var raw []byte
-			err := r.Scan(&ar.ID, &ar.Action, &raw, &ar.RequestedAt, &ar.Computer, &ar.Status, &ar.Expires, &ar.StartedAt,
-				&ar.EndedAt, &ar.ExitCode, &ar.TookMs, &ar.Reason, &ar.Output, &ar.OutputCut)
-			if err == nil {
-				err = json.Unmarshal(raw, &ar.Params)
-			}
-			if ar.Status == "waiting" && !now.Before(ar.Expires) {
-				ar.Status = "expired"
-			}
-			return ar, err
-		})
+		out, err = pgx.CollectRows(rows, actionRunOf(now))
+		return err
+	})
+	return out, err
+}
+
+// actionRunOf reads an action's run as ActionRunsOf selects it: one waiting past its time expired.
+func actionRunOf(now time.Time) pgx.RowToFunc[ActionRun] {
+	return func(r pgx.CollectableRow) (ActionRun, error) {
+		var ar ActionRun
+		var raw []byte
+		err := r.Scan(&ar.ID, &ar.Action, &raw, &ar.RequestedAt, &ar.Computer, &ar.Status, &ar.Expires, &ar.StartedAt,
+			&ar.EndedAt, &ar.ExitCode, &ar.TookMs, &ar.Reason, &ar.Output, &ar.OutputCut)
+		if err == nil {
+			err = json.Unmarshal(raw, &ar.Params)
+		}
+		if ar.Status == "waiting" && !now.Before(ar.Expires) {
+			ar.Status = "expired"
+		}
+		return ar, err
+	}
+}
+
+// WakeRunsOf are the wake action's runs asked to wake the computer within ActionWait, newest first, for one of the
+// company's members (v1.4, part 17c: its page shows them, and waits for its first poll after).
+func WakeRunsOf(ctx context.Context, s *store.Store, accountID, companyID, target string, now time.Time) ([]ActionRun, error) {
+	var out []ActionRun
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		if err := member(ctx, tx, accountID, companyID, false); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id, action, params, requested_at, computer_id, status, expires, started_at, ended_at,
+		                                   exit_code, took_ms, reason, output, output_cut
+		                            FROM action_runs WHERE company_id = $1 AND action = $2 AND params ->> $3 = $4 AND requested_at > $5
+		                            ORDER BY requested_at DESC, id, computer_id LIMIT 50`,
+			companyID, verify.WakeAction, verify.ParamComputer, target, now.Add(-ActionWait))
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, actionRunOf(now))
 		return err
 	})
 	return out, err

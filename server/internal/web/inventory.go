@@ -42,6 +42,8 @@ type ComputerPage struct {
 	Keys []ComputerKey
 	// Lost is its lost computer section (v1.2, requirement 30)
 	Lost LostPart
+	// Wake is its Wake-on-LAN section (v1.4, part 17c; nil: none)
+	Wake *WakePart
 	// Record is its hardware record (v1.3, requirement 35; nil for none), with its employee's and site's names, and
 	// whether the employee's Windows account isn't the last signed-in user
 	Record         *records.Record
@@ -226,6 +228,10 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	if err := s.computerRecord(r, ses, c, &p); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.Wake, err = s.wakePart(r, ses, c, p.Computer, sc, list); err != nil {
 		s.internal(w, r, err)
 		return
 	}

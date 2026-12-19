@@ -1,5 +1,6 @@
 {{define "issues"}}{{range $i, $x := .}}{{if $i}}<br>{{end}}<span class="error">{{if eq $x.Kind "activation"}}{{t "health.activation"}}{{else}}{{t (print "health." $x.Kind) $x.Of $x.Value}}{{end}}</span>{{else}}<span class="muted">{{t "health.ok"}}</span>{{end}}{{end}}
 {{define "title"}}{{.Data.Computer.Name}} · {{.Data.Company.Name}} · wmanager{{end}}
+{{define "scripts"}}{{with .Data.Wake}}{{if .Refresh}}<meta http-equiv="refresh" content="10;url=/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}?r={{.Next}}#wake">{{end}}{{end}}{{end}}
 {{define "invvalue"}}{{if .IsBool}}{{if .Bool}}{{t "inv.yes"}}{{else}}{{t "inv.no"}}{{end}}{{else if .Text}}{{.Text}}{{else}}<span class="muted">—</span>{{end}}{{end}}
 {{define "content"}}
 {{with .Data}}
@@ -13,6 +14,17 @@
 {{if .Alerts}}<h2>{{t "alerts.title"}}</h2>
 <ul>{{range .Alerts}}<li><span class="error">{{template "alert" .}}</span> <span class="muted">({{t "alerts.since"}} {{time .StartedAt}})</span></li>{{end}}</ul>
 <p><a href="/c/{{.Company.ID}}/alerts">{{t "alerts.all"}}</a></p>{{end}}
+{{with .Wake}}<h2 id="wake">{{t "wake.title"}}</h2>
+{{if .Error}}<p class="error" role="alert">{{t .Error}}</p>{{end}}
+{{if not .Off}}{{if .NoMAC}}<p class="muted">{{t "wake.nomac"}}</p>{{else if .Awake}}<p class="muted">{{t "wake.awake"}}</p>{{else if .Busy}}<p class="muted">{{t "wake.busy"}}</p>{{else}}<p class="muted">{{t "wake.intro"}}</p>
+<form method="post" action="/c/{{$.Data.Company.ID}}/computer/{{$.Data.Computer.ID}}/wake"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "wake.button"}}</button></form>{{end}}
+{{if .Waiting}}<p role="status">{{t "wake.waiting" (time .Asked)}}</p>{{if .Stopped}}<p class="muted">{{t "jobs.reloadstopped"}}</p>{{end}}{{else if .Unsent}}<p class="error">{{t "wake.unsent"}}</p>{{else if not .Polled.IsZero}}<p class="ok" role="status">{{t "wake.polled" (time .Polled)}}</p>{{end}}
+{{if .Runs}}<table>
+  <thead><tr><th>{{t "audit.when"}}</th><th>{{t "wake.sender"}}</th><th>{{t "jobs.runs"}}</th></tr></thead>
+  <tbody>{{range .Runs}}<tr><td>{{time .RequestedAt}}</td><td>{{if .Hidden}}<span class="muted">{{t "wake.hidden"}}</span>{{else if .Name}}{{.Name}}{{else}}<code>{{slice .Computer 0 8}}</code>{{end}}</td>
+  <td>{{t (print "jobs.status." .Status)}}{{if .Reason}}<br><span class="error">{{.Reason}}</span>{{end}}{{if .Output}}<pre>{{.Output}}</pre>{{end}}</td></tr>{{end}}</tbody>
+</table>{{end}}{{end}}
+{{end}}
 <h2 id="lost">{{t "lost.title"}}</h2>
 {{with .Lost}}
 {{if .Saved}}<p class="ok" role="status">{{t "lost.saved" $.Data.Company.Name .Saved}}</p>{{end}}

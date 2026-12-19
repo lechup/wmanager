@@ -342,7 +342,7 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   with an invisible character) is refused with a message to rename it. The list marks the networks signed and those
   in the next state. A secret removed from the next state is no longer SNMP's in any network; the secrets' page lists
   the networks using each. The computers' MAC addresses and the wake action go into the state with Wake-on-LAN (17),
-  which uses them.
+  which uses them ("Waking a computer", below).
 - **Computers in it now** (part 2e; a network with a site): the computers polling now (a last contact within 3
   minutes, `networks.InWithin`) whose last poll said they were in the network, as the signed state names it
   ([Waiting for news](agent.md#waiting-for-news)), through a cable or Wi-Fi only, on mains power or a battery; the
@@ -480,6 +480,25 @@ past either isn't kept for it), so one reporting false adapters doesn't fill the
   a network was last seen from before the cut for the company's period of checks; the watched devices until an
   administrator stops watching them, or the network is deleted. Each naming is in the company's audit log
   (`network.set`, with the subnet, router, name, and the site's id and name).
+- **Waking a computer** (part 17c; the computer's page, a network with waking on): for a person who sees the computer's
+  page and has "actions" over it, when the newest signed state's wake action may wake it, the page has a "Wake-on-LAN"
+  section: a button while the computer doesn't poll (no contact within 3 minutes), or why it can't be woken (no MAC
+  address in the state). The server (`statements.StartWake`) takes the signed networks with waking on that the
+  computer's last poll said it was in, and in each picks one sender: a computer of the state polling there now, of the
+  action's groups, not marked lost, taking level 5 and under the action's runs an hour on it (its runs not refused or
+  expired count), not the computer itself; one that refused or failed it in the last hour last (an isolated computer
+  refuses it), then one on a cable, on mains power, heard from last. A computer in two of them sends it once. The
+  computer's row and then the candidates' rows (by their ids) are locked, and the runs are counted after: two people
+  asking at once wait for each other. The senders need not be the person's: the server picks them, and a magic packet
+  only wakes. One run (one id) goes to them all, at once (their polls are woken; the agent sends it outside the jobs'
+  slots), in the audit log as `action.started` with how many senders. Refused with a message: no wake action, a computer
+  it may not wake, no MAC address, a computer polling now, one a run of the action still waits or runs for (asked once,
+  not again until they end; no button meanwhile), one last in no signed network with waking on, and nobody who may send
+  it there now. The page then shows the senders' runs of the last hour (status, output or why it refused; a sender the
+  person doesn't see without its name and output, as "a computer of its network": requirement 24). While the computer
+  hasn't polled since the last ask and a run of it may have sent the packet, it waits for its first poll (reloading
+  every 10 seconds, for 20 minutes at most); when none did, it says so, with the button again; then it says when the
+  computer polled. The actions' page names the computer woken in the run's parameters.
 
 A watched device's monitoring, from an administrator watching it to its checks and the link's measurement kept:
 
@@ -525,6 +544,27 @@ sequenceDiagram
   Note over S: down when in each 5 minutes the server had internet and others reached it, or none tried
   Note over S: a site's networks share one link, so they don't count as others cut off
   Note over S: else server, not shown the link
+```
+
+A computer woken from its page, from the button to its first poll:
+
+```mermaid
+sequenceDiagram
+  participant P as A person with "actions" over it (panel)
+  participant S as wmanager-server
+  participant A as wmanager-agent in its network
+  participant T as The computer asleep
+  P->>S: Wake it (its page, while it doesn't poll)
+  S->>S: the newest state's wake action may wake it, and gives its MAC address
+  S->>S: its last poll's signed networks with waking on, one sender polling now in each
+  S->>S: one run to each sender, action.started in the audit log
+  S-->>A: the poll woken: the action wake, the computer to wake
+  A->>A: checks it against its verified state: a target, a MAC address, a network with waking on
+  A->>T: the magic packet to its adapter's broadcast address, UDP 9, three times
+  A->>S: the run done (how many sent), or failed (why)
+  P->>S: the page reloads, shows the senders' runs
+  T->>S: its first poll after
+  S-->>P: the page says when it polled
 ```
 
 ## Billing
