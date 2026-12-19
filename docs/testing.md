@@ -36,6 +36,10 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
    The makers' BIOS catalogs (v1.4, part 33a) are read from cases made in their forms; their real ones, downloaded and
    unpacked into a directory, by `WMANAGER_TEST_CATALOGS=<dir> go test -run TestRealCatalogs ./agent/internal/firmware`
    (its comment names the files), so a change of their forms is seen.
+   The agent's reading of them on Windows (Windows read, the catalog downloaded, a cabinet's signature checked and
+   unpacked) by `WMANAGER_TEST_FIRMWARE_LIVE=1 go test -run TestFirmwareLive ./agent/internal/agent` as administrator,
+   on a real Dell, Lenovo or HP, or the VM test's machine told as one (`WM_VM_SMBIOS`, as `type=1,manufacturer=Dell
+   Inc.,sku=0816`): run on 2026-12-19 as a Latitude 5490, an EliteBook 840 G6 and a ThinkPad T14 Gen 5.
 4. Linux, PowerShell 7: the languages, the groups' content, and the cases shared with Go (below).
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both

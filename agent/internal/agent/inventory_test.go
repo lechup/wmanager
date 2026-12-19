@@ -174,7 +174,7 @@ func TestInventoryAdapters(t *testing.T) {
 
 	readErr = nil
 	for _, report := range []string{`[1,2]`, `{"now":[1]}`, `not json`, `null`} {
-		if got := string(a.withAdapters([]byte(report))); got != report {
+		if got := string(a.withNow([]byte(report))); got != report {
 			t.Errorf("%s: given as %s", report, got)
 		}
 	}

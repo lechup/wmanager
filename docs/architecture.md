@@ -715,7 +715,10 @@ company's, and only one the signed state lists has work done in it.
   for 15 minutes, a printer's supply below 10 %, the link down (an outage judged so) or losing pings, an unknown
   device found; evaluated with the computers' (`server/internal/alerts`), off until turned on, seen by those who see
   the network, sent as the others with the network and device ([Alerts](server.md#alerts)).
-- **To come in v1.4:** firmware from the makers' catalogs and each computer's own BIOS password.
+- **The BIOS from the makers' catalogs** (part 33a): once a day the agent reads its maker's catalog (Dell's, Lenovo's,
+  HP's) from the address built into it, a cabinet's signature checked by Windows, and reports the newest BIOS listed for
+  the computer in its inventory's `now.firmware` ([The inventory](agent.md#the-inventory)). To come in v1.4: the panel's
+  view of it, each computer's own BIOS password and the signed job `bios-update`.
 
 ```mermaid
 sequenceDiagram

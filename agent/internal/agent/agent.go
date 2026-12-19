@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/client"
+	"github.com/lechup/wmanager/agent/internal/firmware"
 	"github.com/lechup/wmanager/agent/internal/snmp"
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/verify"
@@ -191,6 +192,16 @@ type Agent struct {
 	SendWake func(ctx context.Context, local netip.Addr, to netip.AddrPort, packet []byte) (int, error)
 	// ReadSNMP reads a watched device over SNMP (v1.4, part 38b; nil: snmp.Read, which works on any system)
 	ReadSNMP func(ctx context.Context, t snmp.Target, s agentproto.SNMPSecret) agentproto.SNMPRead
+	// ReadComputer reads from Windows what the makers' catalogs are matched with (winagent; v1.4, part 33a); nil reads
+	// no catalog, and the inventory has no now.firmware
+	ReadComputer func(context.Context) (firmware.Computer, error)
+	// Unpack checks a maker's cabinet's Authenticode signature, by one of the signers named, and unpacks it into dir
+	// (winagent: Windows' own; nil: Dell's and HP's catalogs not read)
+	Unpack func(ctx context.Context, cabinet, dir string, signers []string) error
+	// FirmwareTransport is the makers' catalogs' transport (nil: one of its own, as the server's; tests set it)
+	FirmwareTransport http.RoundTripper
+	// firmware is what the makers' catalogs listed, for the inventory
+	firmware firmwareShared
 	// work is the networks' work handed and being done
 	work workState
 	// outages: Run's polls that got no answer, in signed networks (v1.4, part 38c)
@@ -581,6 +592,20 @@ func (a *Agent) Run(ctx context.Context) error {
 		sleep(ctx, MarkStartWait)
 		a.actOnMark(ctx)
 	}()
+	// The maker's catalog, once a day (v1.4, part 33a), ended with Run
+	if a.ReadComputer != nil {
+		a.loadFirmware() // what it found before, in the first report
+		fctx, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); a.watchFirmware(fctx) }()
+		defer func() {
+			stop()
+			select {
+			case <-done:
+			case <-time.After(StopJobsWait):
+			}
+		}()
+	}
 	fails, applyFails := 0, 0
 	var applyAt time.Time
 	failedFor := "" // the state the waiting is for: a newer one is tried at once
