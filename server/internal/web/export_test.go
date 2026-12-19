@@ -162,6 +162,15 @@ func TestExportPanel(t *testing.T) {
 		AssetTag: "=HYPERLINK(1)"}, e.clock.now()); err != nil {
 		t.Fatal(err)
 	}
+	// Its own BIOS password: the current one and a pending one (v1.4, part 33c-3)
+	bios1, _ := agentproto.NewBIOSPassword()
+	bios2, _ := agentproto.NewBIOSPassword()
+	bios1.Taken = e.clock.now().UTC().Truncate(time.Second)
+	for _, in := range []agentproto.BIOSPasswordSend{{Pending: &bios1}, {Current: &bios1}, {Pending: &bios2}} {
+		if _, err := records.TakeBIOSPassword(ctx, e.panel.Store, acme, pc, in, e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Not announced: no export
 	page := "/c/" + acme + "/export"
@@ -191,7 +200,8 @@ func TestExportPanel(t *testing.T) {
 	if !strings.Contains(admin.last, `href="/c/`+acme+`/export"`) {
 		t.Fatalf("no export link: %.4000s", admin.last)
 	}
-	if code, _ := admin.get(page); code != http.StatusOK || !strings.Contains(admin.last, "The server holds the recovery keys of the company&#39;s computers: 1.") {
+	if code, _ := admin.get(page); code != http.StatusOK || !strings.Contains(admin.last, "The server holds the recovery keys of the company&#39;s computers: 1.") ||
+		!strings.Contains(admin.last, "the BIOS passwords of the company&#39;s equipment (records: 1)") {
 		t.Fatalf("the export's page: %d %.4000s", code, admin.last)
 	}
 	code, body := admin.post(page+".zip", nil)
@@ -320,8 +330,22 @@ func TestExportPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	kz, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil || len(kz.File) != 1 || kz.File[0].Name != strings.TrimSuffix(m[2], ".zip")+".csv" {
+	if err != nil || len(kz.File) != 2 || kz.File[0].Name != strings.TrimSuffix(m[2], ".zip")+".csv" ||
+		kz.File[1].Name != "wmanager-bios-passwords-"+e.clock.now().UTC().Format(time.DateOnly)+".csv" {
 		t.Fatalf("the keys' archive: %v", err)
+	}
+	if !strings.Contains(admin.last, "BIOS passwords in the archive: 2") {
+		t.Fatalf("the BIOS passwords' count: %.6000s", admin.last)
+	}
+	sealedBIOS, err := kz.File[1].OpenRaw()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bb, _ := io.ReadAll(sealedBIOS)
+	if plain, err := zipaes.Open(bb, pm[1]); err != nil || !strings.Contains(string(plain), ",OFFICE-01,"+pc+",Current,"+bios1.ID+","+bios1.Password+",") ||
+		!strings.Contains(string(plain), ",OFFICE-01,"+pc+",Pending,"+bios2.ID+","+bios2.Password+",") ||
+		!strings.Contains(string(plain), "Serial number") || strings.Count(string(plain), "\n") != 3 {
+		t.Fatalf("the BIOS passwords' CSV: %v %s", err, plain)
 	}
 	sealed, err := kz.File[0].OpenRaw()
 	if err != nil {
@@ -341,17 +365,22 @@ func TestExportPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var exported, keyShown bool
+	var exported, keyShown, biosShown bool
 	for _, r := range entries {
 		switch r.Entry.Action {
 		case "company.exported":
 			exported = r.Entry.Actor == "account:"+adminID
 		case "bitlocker.key_shown":
 			keyShown = r.Entry.Details["export"] == true && r.Entry.Details["protector"] == key
+		case "bios_password.shown":
+			biosShown = r.Entry.Details["export"] == true && r.Entry.Actor == "account:"+adminID
 		}
 	}
-	if !exported || !keyShown {
-		t.Fatalf("the audit log: exported %v, key shown %v", exported, keyShown)
+	if !exported || !keyShown || !biosShown {
+		t.Fatalf("the audit log: exported %v, key shown %v, BIOS password shown %v", exported, keyShown, biosShown)
+	}
+	if b, err := records.BIOSPasswordOf(ctx, e.panel.Store, adminID, acme, "", pc); err != nil || b.CurrentShown.IsZero() || b.PendingShown.IsZero() {
+		t.Fatalf("the BIOS passwords shown: %+v %v", b, err)
 	}
 
 	// Withdrawn: no export again

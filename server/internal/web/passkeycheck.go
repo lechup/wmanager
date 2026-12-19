@@ -74,6 +74,8 @@ func sectionOf(path string) string {
 		return base + "/" + parts[2] + "/" + parts[3]
 	case len(parts) >= 3 && slices.Contains([]string{"receivers", "tokens", "sso", "alerts", "passkeys", "export"}, parts[2]):
 		return base + "/" + parts[2]
+	case len(parts) >= 3 && parts[2] == "record": // a record's form (its BIOS password): the records' list
+		return base + "/records"
 	}
 	return base
 }

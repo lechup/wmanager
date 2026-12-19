@@ -6,7 +6,11 @@
   <thead><tr><th>{{t "events.when"}}</th><th>{{t "company.computer"}}</th><th>{{t "events.kind"}}</th><th>{{t "alerts.what"}}</th></tr></thead>
   <tbody>{{range .Events}}<tr><td>{{time .At}}</td><td>{{.ComputerName}}</td><td>{{t (print "events.kind." .Kind)}}</td>
   <td>{{eventtext .}}<details><summary>{{t "events.fields"}}</summary><code>{{range eventfields .}}{{.}}<br>{{end}}{{.Log}} {{.ID}}</code></details></td></tr>{{end}}</tbody>
-</table>{{else}}<p class="muted">{{t "events.none"}}</p>{{end}}{{end}}{{define "alert"}}{{alerttext .}}{{end}}<!doctype html>
+</table>{{else}}<p class="muted">{{t "events.none"}}</p>{{end}}{{end}}{{define "alert"}}{{alerttext .}}{{end}}{{define "biospwstate"}}{{if .Held}}<table>
+  <thead><tr><th></th><th>{{t "biospw.id"}}</th><th>{{t "biospw.since"}}</th></tr></thead>
+  <tbody>{{if .CurrentID}}<tr><td>{{t "biospw.current"}}</td><td><code>{{.CurrentID}}</code></td><td>{{time .CurrentTaken}}{{if not .CurrentShown.IsZero}}<br><span class="error">{{t "biospw.shown" (time .CurrentShown)}}</span>{{end}}</td></tr>{{end}}
+  {{if .PendingID}}<tr><td>{{t "biospw.pending"}}</td><td><code>{{.PendingID}}</code></td><td>{{time .PendingAt}}{{if not .PendingShown.IsZero}}<br><span class="error">{{t "biospw.shown" (time .PendingShown)}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table>{{else}}<p class="muted">{{t "biospw.none"}}</p>{{end}}{{end}}<!doctype html>
 <html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">

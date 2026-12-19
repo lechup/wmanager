@@ -1,4 +1,4 @@
-// Package zipaes writes a ZIP archive of one file encrypted with WinZip's AES-256 (AE-2), which 7-Zip, WinRAR and
+// Package zipaes writes a ZIP archive of files encrypted with WinZip's AES-256 (AE-2), which 7-Zip, WinRAR and
 // most archivers open with the password (v1.3, requirement 26c: a company's recovery keys exported, decided
 // 2026-12-16). Windows' own Explorer doesn't.
 //
@@ -40,45 +40,104 @@ const (
 // MaxSize is the largest file it writes (no ZIP64).
 const MaxSize = 1 << 30
 
+// File is a file of an archive: its name (UTF-8, at most 255 bytes, one of its kind in the archive) and content.
+type File struct {
+	Name string
+	Data []byte
+}
+
 // Write writes a ZIP archive of one file, name (UTF-8, at most 255 bytes), its content data, encrypted under the
 // password, with the time it was modified.
 func Write(w io.Writer, name string, data []byte, password string, modified time.Time) error {
-	salt := make([]byte, SaltSize)
-	if _, err := rand.Read(salt); err != nil {
-		return err
-	}
-	return write(w, name, data, password, modified, salt)
+	return WriteFiles(w, []File{{name, data}}, password, modified)
 }
 
-func write(w io.Writer, name string, data []byte, password string, modified time.Time, salt []byte) error {
+// WriteFiles writes a ZIP archive of the files, in their order, each encrypted under the password with a salt of its
+// own (v1.4: the recovery keys and the BIOS passwords in one archive), with the time they were modified.
+func WriteFiles(w io.Writer, files []File, password string, modified time.Time) error {
+	salts := make([][]byte, len(files))
+	for i := range salts {
+		salts[i] = make([]byte, SaltSize)
+		if _, err := rand.Read(salts[i]); err != nil {
+			return err
+		}
+	}
+	return write(w, files, password, modified, salts)
+}
+
+func write(w io.Writer, files []File, password string, modified time.Time, salts [][]byte) error {
+	seen := map[string]bool{}
+	total := 0
+	for i, f := range files {
+		total += len(f.Data)
+		switch {
+		case f.Name == "" || len(f.Name) > 255 || !utf8.ValidString(f.Name):
+			return errors.New("zipaes: a file's name of 1 to 255 bytes of UTF-8")
+		case seen[f.Name]:
+			return errors.New("zipaes: a file's name twice")
+		case len(salts[i]) != SaltSize:
+			return errors.New("zipaes: the salt's size")
+		}
+		seen[f.Name] = true
+	}
 	switch {
-	case name == "" || len(name) > 255 || !utf8.ValidString(name):
-		return errors.New("zipaes: a file's name of 1 to 255 bytes of UTF-8")
+	case len(files) == 0 || len(files) > 0xffff:
+		return errors.New("zipaes: 1 to 65535 files")
 	case password == "":
 		return errors.New("zipaes: no password")
-	case len(data) > MaxSize:
-		return errors.New("zipaes: the file is too large")
-	case len(salt) != SaltSize:
-		return errors.New("zipaes: the salt's size")
+	case total > MaxSize:
+		return errors.New("zipaes: the files are too large")
 	}
+	var locals, centrals [][]byte
+	offset := 0
+	for i, f := range files {
+		local, central, err := entry(f, password, modified, salts[i], offset)
+		if err != nil {
+			return err
+		}
+		locals, centrals = append(locals, local), append(centrals, central)
+		offset += len(local)
+	}
+	size := 0
+	for _, c := range centrals {
+		size += len(c)
+	}
+	end := binary.LittleEndian.AppendUint32(nil, 0x06054b50)
+	end = binary.LittleEndian.AppendUint16(end, 0)                  // this disk
+	end = binary.LittleEndian.AppendUint16(end, 0)                  // the directory's disk
+	end = binary.LittleEndian.AppendUint16(end, uint16(len(files))) // entries on this disk
+	end = binary.LittleEndian.AppendUint16(end, uint16(len(files))) // entries
+	end = binary.LittleEndian.AppendUint32(end, uint32(size))
+	end = binary.LittleEndian.AppendUint32(end, uint32(offset))
+	end = binary.LittleEndian.AppendUint16(end, 0) // no comment
+	for _, part := range append(append(locals, centrals...), end) {
+		if _, err := w.Write(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// entry is a file's local header with its data, and its central directory's header, its local header at offset.
+func entry(f File, password string, modified time.Time, salt []byte, offset int) (local, central []byte, err error) {
 	var packed bytes.Buffer
 	fw, err := flate.NewWriter(&packed, flate.BestCompression)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	if _, err := fw.Write(data); err != nil {
-		return err
+	if _, err := fw.Write(f.Data); err != nil {
+		return nil, nil, err
 	}
 	if err := fw.Close(); err != nil {
-		return err
+		return nil, nil, err
 	}
 	key, mac, check, err := Keys(password, salt)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	sealed, err := crypt(key, packed.Bytes())
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	m := hmac.New(sha1.New, mac)
 	m.Write(sealed)
@@ -105,41 +164,27 @@ func write(w io.Writer, name string, data []byte, password string, modified time
 		b = binary.LittleEndian.AppendUint16(b, dosDate)
 		b = binary.LittleEndian.AppendUint32(b, 0) // no CRC in AE-2
 		b = binary.LittleEndian.AppendUint32(b, uint32(len(body)))
-		b = binary.LittleEndian.AppendUint32(b, uint32(len(data)))
-		b = binary.LittleEndian.AppendUint16(b, uint16(len(name)))
+		b = binary.LittleEndian.AppendUint32(b, uint32(len(f.Data)))
+		b = binary.LittleEndian.AppendUint16(b, uint16(len(f.Name)))
 		return binary.LittleEndian.AppendUint16(b, uint16(len(extra)))
 	}
-	local := binary.LittleEndian.AppendUint32(nil, 0x04034b50)
+	local = binary.LittleEndian.AppendUint32(nil, 0x04034b50)
 	local = header(local)
-	local = append(local, name...)
+	local = append(local, f.Name...)
 	local = append(local, extra...)
+	local = append(local, body...)
 
-	central := binary.LittleEndian.AppendUint32(nil, 0x02014b50)
+	central = binary.LittleEndian.AppendUint32(nil, 0x02014b50)
 	central = binary.LittleEndian.AppendUint16(central, versionAES) // made by: MS-DOS's attributes, 5.1
 	central = header(central)
-	central = binary.LittleEndian.AppendUint16(central, 0) // no comment
-	central = binary.LittleEndian.AppendUint16(central, 0) // its disk
-	central = binary.LittleEndian.AppendUint16(central, 0) // internal attributes
-	central = binary.LittleEndian.AppendUint32(central, 0) // external attributes
-	central = binary.LittleEndian.AppendUint32(central, 0) // the local header's offset
-	central = append(central, name...)
+	central = binary.LittleEndian.AppendUint16(central, 0)              // no comment
+	central = binary.LittleEndian.AppendUint16(central, 0)              // its disk
+	central = binary.LittleEndian.AppendUint16(central, 0)              // internal attributes
+	central = binary.LittleEndian.AppendUint32(central, 0)              // external attributes
+	central = binary.LittleEndian.AppendUint32(central, uint32(offset)) // the local header's offset
+	central = append(central, f.Name...)
 	central = append(central, extra...)
-
-	end := binary.LittleEndian.AppendUint32(nil, 0x06054b50)
-	end = binary.LittleEndian.AppendUint16(end, 0) // this disk
-	end = binary.LittleEndian.AppendUint16(end, 0) // the directory's disk
-	end = binary.LittleEndian.AppendUint16(end, 1) // entries on this disk
-	end = binary.LittleEndian.AppendUint16(end, 1) // entries
-	end = binary.LittleEndian.AppendUint32(end, uint32(len(central)))
-	end = binary.LittleEndian.AppendUint32(end, uint32(len(local)+len(body)))
-	end = binary.LittleEndian.AppendUint16(end, 0) // no comment
-
-	for _, part := range [][]byte{local, body, central, end} {
-		if _, err := w.Write(part); err != nil {
-			return err
-		}
-	}
-	return nil
+	return local, central, nil
 }
 
 // Keys derives the AES key, the HMAC key and the password's check from the password and the salt.

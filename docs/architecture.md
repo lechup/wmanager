@@ -196,7 +196,7 @@ way; `internal/agentproto` imports only `verify` and `serveraddr`.
 | `server/internal/alerts`, `mail`, `notices`, `notify` | the alerts and their e-mail; notices to administrators; waking the agents' polls |
 | `server/internal/audit`, `lokihead`, `feed`, `receivers`, `loki` | the audit log and its heads off the database; the company's events and their receivers; the computers' logs passed to Loki |
 | `server/internal/retention`, `billing`, `compliance`, `records`, `releases` | retention and the removal of companies; billing; the compliance report; hardware records, employees and sites; the releases kept for the computers |
-| `server/internal/config`, `safehttp`, `fonts`, `zipaes` | settings from the environment and files; an HTTP client for addresses an administrator gives; the PDFs' font; the recovery keys' encrypted ZIP |
+| `server/internal/config`, `safehttp`, `fonts`, `zipaes` | settings from the environment and files; an HTTP client for addresses an administrator gives; the PDFs' font; the recovery keys' and BIOS passwords' encrypted ZIP |
 | `agent/cmd/wmanager-agent` | the program: the installer (`enroll`), the service, and the local commands (`status`, `verify` for the payload, `provision`, `bitlocker-keys`, `bios-password`, `isolation status`, `isolation off`, `update-check`, `uninstall`) |
 | `agent/internal/agent`, `client`, `enroll`, `console` | what the agent does with its server (statements, jobs, actions, updates, work); its side of the API; enrollment at the computer and its console |
 | `agent/internal/winagent`, `discover` | the Windows side (its folder, the TPM key, the service, DPAPI, jobs in a user's session, BitLocker, events, isolation, a lost computer, updates); a network's discovery, its watched devices' checks and its link's measurement |
@@ -761,6 +761,7 @@ panel. What a computer acts on from it, an action's run, stays within the limits
 | each kind's retention, and a company's removal | v1.3 | [Retention](server.md#retention), [Removing a company](server.md#removing-a-company) |
 | the counts for billing | v1.3 | [Billing](server.md#billing) |
 | the networks, their work and devices, the watched devices' checks and newest SNMP reads | v1.4 | [Networks](server.md#networks) |
+| each computer's own BIOS password, kept with its record, shown to the administrators only | v1.4 | [Each computer's own BIOS password](agent.md#each-computers-own-bios-password), [Hardware records](server.md#hardware-records) |
 
 ## Remote support
 
