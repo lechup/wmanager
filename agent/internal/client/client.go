@@ -195,6 +195,9 @@ type News struct {
 	// BitLockerHeld are the ids of the recovery keys the server holds of the computer (v1.2, requirement 27): nil
 	// when the server didn't say (a server before v1.2, or not known), empty when it holds none.
 	BitLockerHeld []string `json:"bitlocker_held"`
+	// BIOSPassword is the id of the computer's own BIOS password the server holds ("" none; v1.4, part 33c-2): nil
+	// when the server didn't say (a server before v1.4, not known, or a computer marked lost).
+	BIOSPassword *string `json:"bios_password"`
 	// Mark is the computer's newest lost or found mark, signed after the one held (v1.2, requirement 30), unchecked
 	Mark *verify.Signed `json:"mark"`
 	// Work is the networks' work picked for the computer, after the one handed last (v1.4)
@@ -241,7 +244,8 @@ func (c *Client) Poll(ctx context.Context, lists int, held verify.Position, held
 		strconv.FormatInt(held.Serial, 10) + "&applied_admins=" + strconv.FormatInt(applied.Admins, 10) +
 		"&applied_serial=" + strconv.FormatInt(applied.Serial, 10) +
 		"&level=" + strconv.Itoa(verify.StateLevel) + // the state's format it takes: with the networks (v1.4)
-		"&bitlocker" // the recovery keys the server holds, which it gives again when one is missing (v1.2)
+		"&bitlocker" + // the recovery keys the server holds, which it gives again when one is missing (v1.2)
+		"&bios" // the BIOS password the server holds, which it gives again when it differs (v1.4)
 	if markAfter != nil { // the newest lost or found mark after the one held (v1.2)
 		path += "&mark_after=" + markAfterOf(*markAfter)
 	}
@@ -445,6 +449,15 @@ func (c *Client) SendBitLockerKeys(ctx context.Context, keys []agentproto.BitLoc
 		out.Held = []string{}
 	}
 	return out.Held, nil
+}
+
+// SendBIOSPassword gives the server the computer's own BIOS password (v1.4, part 33c-2): a new one before it is set,
+// the one the BIOS took, or asks for the server's; the answer says the ids the server holds, and gives the server's
+// when it asked or the agent's current one is older. Neither the body nor the answer is ever logged.
+func (c *Client) SendBIOSPassword(ctx context.Context, in agentproto.BIOSPasswordSend) (agentproto.BIOSPasswordAnswer, error) {
+	var out agentproto.BIOSPasswordAnswer
+	err := c.call(ctx, http.MethodPost, "bios-password", in, true, &out)
+	return out, err
 }
 
 // SendLogs gives the server a batch of the payload's lines, in Loki's push format as the payload writes it: the
