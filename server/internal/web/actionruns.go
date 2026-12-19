@@ -128,7 +128,11 @@ func (s *Server) showActionRuns(w http.ResponseWriter, r *http.Request, ses auth
 				}
 			}
 		}) {
-			ps = append(ps, k+"="+ru.Params[k])
+			v := ru.Params[k]
+			if n := names[v]; k == verify.ParamComputer && ru.Action == verify.WakeAction && n != "" { // (the computer to wake)
+				v = n
+			}
+			ps = append(ps, k+"="+v)
 		}
 		row.Params = strings.Join(ps, " ")
 		if ru.TookMs != nil && ru.EndedAt != nil {

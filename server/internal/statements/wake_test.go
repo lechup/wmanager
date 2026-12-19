@@ -294,3 +294,187 @@ func TestCableMACs(t *testing.T) {
 		t.Fatalf("taken: %v", got)
 	}
 }
+
+// Waking a computer from its page (v1.4, part 17c): for a person with "actions" over it; refused without the action,
+// for a computer it may not wake, one without a MAC address, one polling now, one a run waits for, one last in no
+// signed network with waking on, and when nobody may send it there now; one sender in each such network it was last
+// in, polling now, of the action's groups, listed, not lost, of level 5 and under its runs an hour (refused ones not
+// counted): one that refused in the hour last, then a cable's, on mains, heard from last; one run, in the audit log;
+// one computer in two networks sends once.
+func TestStartWake(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	id := func(n string) string { return strings.Repeat(n, 64)[:64] }
+	desk, bare, front, cable, wifi, lab, lost, old, other := id("1"), id("2"), id("3"), id("4"), id("5"), id("6"), id("7"), id("8"), id("9")
+	battery, recent, unlisted, cable2 := id("a"), id("b"), id("c"), id("0")
+	office, labNet, hall := "3fba6824-e7fc-4543-a054-3f16f66d0167", "0c3cd4f1-6a43-4a43-9d0f-5f1b8b2f1a01", "5d1e4f00-1111-4222-8333-944455556666"
+	db := storetest.Superuser(t, e.s)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := map[string]string{desk: "DESK-07", bare: "DESK-08", front: "FRONT-01", cable: "OFFICE-01", wifi: "OFFICE-02",
+		lab: "LAB-01", lost: "OFFICE-03", old: "OFFICE-04", other: "OTHER-01", battery: "OFFICE-05", recent: "OFFICE-06",
+		unlisted: "OFFICE-07", cable2: "OFFICE-08"}
+	for c, name := range names {
+		exec(`INSERT INTO computers (id, company_id, public_key, name, state_level) VALUES ($1, $2, $3, $4, $5)`,
+			c, e.company, []byte(name), name, verify.NetworksLevel)
+	}
+	in := func(c string, last time.Time, mains bool, nets ...string) {
+		t.Helper()
+		var parts []string
+		for _, n := range nets {
+			id, kind, _ := strings.Cut(n, ":")
+			parts = append(parts, `{"id": "`+id+`", "cable": `+map[string]string{"cable": "true", "wifi": "false"}[kind]+`}`)
+		}
+		exec(`UPDATE computers SET last_contact = $2, on_mains = $3, networks_now = $4::jsonb WHERE id = $1`, c, last, mains,
+			"["+strings.Join(parts, ",")+"]")
+	}
+	start := func(who, target string) ([]WakeSender, error) {
+		_, senders, err := StartWake(ctx, e.s, who, e.company, target, now)
+		return senders, err
+	}
+	ended := func() { // the runs done: a computer that was asked may be again
+		t.Helper()
+		exec(`UPDATE action_runs SET status = 'done' WHERE company_id = $1 AND status = 'waiting'`, e.company)
+	}
+	audited := func() int {
+		t.Helper()
+		var n int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE company_id = $1 AND convert_from(entry, 'UTF8') LIKE '%"action.started"%'
+		                            AND convert_from(entry, 'UTF8') LIKE '%"wake"%'`, e.company).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := start(e.admin, desk); !errors.Is(err, ErrNoStateAction) {
+		t.Fatalf("no state: %v", err)
+	}
+	wake := verify.Action{Name: verify.WakeAction, Groups: []string{"office", "lab"}, Targets: []string{"desks"}, RunAs: "system",
+		Params: []verify.ActionParam{{Name: verify.ParamComputer, Kind: verify.ParamComputer}}, PerHour: 1, Limit: WakeLimit}
+	net := func(id, subnet string, wake bool) verify.Network {
+		return verify.Network{ID: id, Name: "", Site: "HQ", Subnet: subnet, GatewayMAC: "00:16:3e:77:00:01", Wake: wake, SNMP: []string{}}
+	}
+	listed := []verify.Computer{{ID: desk, Name: "DESK-07", Groups: []string{"desks"}, MAC: "00:16:3e:00:00:42"},
+		{ID: bare, Name: "DESK-08", Groups: []string{"desks"}}, {ID: front, Name: "FRONT-01", Groups: []string{"front"}},
+		{ID: lab, Name: "LAB-01", Groups: []string{"lab"}}, {ID: other, Name: "OTHER-01", Groups: []string{"front"}}}
+	for _, c := range []string{cable, wifi, lost, old, battery, recent, cable2} {
+		listed = append(listed, verify.Computer{ID: c, Name: names[c], Groups: []string{"office"}})
+	}
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: now.Add(-time.Minute),
+		Company: e.chain.CompanyID(), Admins: 1, Serial: 1, Server: server, Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: listed, DefaultNew: []string{"office"}, // (one not listed: of the senders' group)
+		Networks: []verify.Network{net(office, "192.168.10.0/24", true), net(labNet, "192.168.20.0/24", true), net(hall, "192.168.30.0/24", false)},
+		Files:    map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{},
+		Actions: []verify.Action{wake}})
+	st, err := e.key.SignStatement(raw, softkey.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SubmitState(ctx, e.s, server, e.admin, e.company, st, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	// Polling in the office now: a cable's on mains, one heard from before it, another heard from since that refused
+	// the action in the hour, a cable's on a battery heard from last, a Wi-Fi's on mains; one lost, one of level 4, one
+	// not of the action's groups, one the state doesn't list (each a cable's on mains, heard from last); in the lab, one
+	in(cable, now.Add(-2*time.Minute), true, office+":cable")
+	in(cable2, now.Add(-150*time.Second), true, office+":cable")
+	in(recent, now.Add(-90*time.Second), true, office+":cable")
+	exec(`INSERT INTO action_runs (company_id, id, computer_id, action, params, requested_by, requested_at, expires, status)
+	      VALUES ($1, 'f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0', $2, 'wake', '{"computer": "x"}', $3, $4, $5, 'refused')`, e.company, recent, e.admin, now.Add(-10*time.Minute), now.Add(time.Hour))
+	in(battery, now, false, office+":cable")
+	in(wifi, now.Add(-time.Minute), true, office+":wifi")
+	for _, c := range []string{lost, old, other, unlisted} {
+		in(c, now, true, office+":cable")
+	}
+	exec(`UPDATE computers SET lost = 'lock' WHERE id = $1`, lost)
+	exec(`UPDATE computers SET state_level = 4 WHERE id = $1`, old)
+	in(lab, now, false, labNet+":wifi")
+
+	// Refused: a person without "actions" over it; not of its targets; without a MAC address; polling now; last in
+	// no signed network with waking on; one the server no longer has
+	if _, err := start(e.person, desk); !errors.Is(err, ErrNotAdmin) {
+		t.Fatalf("a person: %v", err)
+	}
+	if _, err := start(e.admin, front); !errors.Is(err, ErrNotWakeTarget) {
+		t.Fatalf("not of its targets: %v", err)
+	}
+	if _, err := start(e.admin, bare); !errors.Is(err, ErrNoWakeMAC) {
+		t.Fatalf("without a MAC address: %v", err)
+	}
+	in(desk, now.Add(-time.Minute), true, office+":cable")
+	if _, err := start(e.admin, desk); !errors.Is(err, ErrAwake) {
+		t.Fatalf("polling: %v", err)
+	}
+	in(desk, now.Add(-time.Hour), true, hall+":cable")
+	if _, err := start(e.admin, desk); !errors.Is(err, ErrNoWakeNetwork) {
+		t.Fatalf("in the hall: %v", err)
+	}
+	// Last in the office and the lab (asleep): the office's cable on mains (not the one that refused), and the lab's
+	in(desk, now.Add(-time.Hour), true, office+":cable", labNet+":wifi", hall+":wifi")
+	senders, err := start(e.admin, desk)
+	if err != nil || len(senders) != 2 || senders[0] != (WakeSender{cable, "OFFICE-01", office}) || senders[1] != (WakeSender{lab, "LAB-01", labNet}) {
+		t.Fatalf("the senders: %+v %v", senders, err)
+	}
+	var runs int
+	var params string
+	if err := db.QueryRow(ctx, `SELECT count(*), min(params::text) FROM action_runs WHERE company_id = $1 AND action = 'wake' AND id <> 'f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0'`, e.company).
+		Scan(&runs, &params); err != nil || runs != 2 || !strings.Contains(params, desk) {
+		t.Fatalf("the runs: %d %s %v", runs, params, err)
+	}
+	if n := audited(); n != 1 {
+		t.Fatalf("audited: %d", n)
+	}
+	// Its runs: another computer's and one older than an hour not
+	exec(`INSERT INTO action_runs (company_id, id, computer_id, action, params, requested_by, requested_at, expires, status)
+	      VALUES ($1, 'f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1', $2, 'wake', jsonb_build_object('computer', $3::text), $4, $5, $6, 'done'),
+	             ($1, 'f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2', $2, 'wake', jsonb_build_object('computer', $7::text), $4, $8, $8, 'done')`,
+		e.company, wifi, bare, e.admin, now.Add(-time.Minute), now.Add(time.Hour), desk, now.Add(-61*time.Minute))
+	if rs, err := WakeRunsOf(ctx, e.s, e.admin, e.company, desk, now); err != nil || len(rs) != 2 || rs[0].Params[verify.ParamComputer] != desk {
+		t.Fatalf("its runs: %+v %v", rs, err)
+	}
+	exec(`DELETE FROM action_runs WHERE id IN ('f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1', 'f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2')`)
+	// Asked again while its runs wait: refused
+	if _, err := start(e.admin, desk); !errors.Is(err, ErrWaking) {
+		t.Fatalf("while waiting: %v", err)
+	}
+	// Again (1 run an hour): the office's other cable on mains; the lab's done its: the office's only; then the cable
+	// on a battery, the Wi-Fi, the one that refused (a refusal doesn't count); then nobody
+	for _, want := range []string{cable2, battery, wifi, recent} {
+		ended()
+		if senders, err := start(e.admin, desk); err != nil || len(senders) != 1 || senders[0].Computer != want {
+			t.Fatalf("again, %s: %+v %v", names[want], senders, err)
+		}
+	}
+	ended()
+	if _, err := start(e.admin, desk); !errors.Is(err, ErrNoSender) {
+		t.Fatalf("at last: %v", err)
+	}
+	// A person with "actions" over the desk only (the senders the server's): woken an hour later
+	if err := SetMemberRights(ctx, e.s, e.admin, e.company, e.person, MemberRights{Rights: []string{RightData, RightActions},
+		Computers: []string{desk}}); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(time.Hour)
+	in(cable, later, true, office+":cable")
+	if _, senders, err := StartWake(ctx, e.s, e.person, e.company, desk, later); err != nil || len(senders) != 1 || senders[0].Computer != cable {
+		t.Fatalf("the person's: %+v %v", senders, err)
+	}
+	// Two hours later, the lab's computer the only one polling, in both networks: one run
+	ended()
+	later = now.Add(2 * time.Hour)
+	in(lab, later, false, office+":wifi", labNet+":wifi")
+	if _, senders, err := StartWake(ctx, e.s, e.admin, e.company, desk, later); err != nil || len(senders) != 1 ||
+		senders[0] != (WakeSender{lab, "LAB-01", office}) {
+		t.Fatalf("in both: %+v %v", senders, err)
+	}
+	// The computer removed since the state was signed
+	exec(`DELETE FROM action_runs WHERE computer_id = $1 OR params ->> 'computer' = $1`, desk)
+	exec(`DELETE FROM computers WHERE id = $1`, desk)
+	if _, err := start(e.admin, desk); !errors.Is(err, ErrNotWakeTarget) {
+		t.Fatalf("removed: %v", err)
+	}
+}

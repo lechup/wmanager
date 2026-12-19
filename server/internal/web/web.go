@@ -223,6 +223,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{company}/computer/{computer}/bitlocker-change", s.full(s.stepUp(s.keyChange)))
 	mux.HandleFunc("POST /c/{company}/computer/{computer}/lost", s.full(s.markLost))
 	mux.HandleFunc("POST /c/{company}/computer/{computer}/found", s.full(s.markFound))
+	mux.HandleFunc("POST /c/{company}/computer/{computer}/wake", s.full(s.wakeComputer))
 	mux.HandleFunc("GET /c/{company}/inventory", s.full(s.inventoryPage))
 	mux.HandleFunc("GET /c/{company}/jobs", s.full(s.jobsPage))
 	mux.HandleFunc("GET /c/{company}/actions", s.full(s.actionRunsPage))
