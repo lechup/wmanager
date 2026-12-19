@@ -1,14 +1,18 @@
 package records
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -182,20 +186,6 @@ func HeldBIOSPassword(ctx context.Context, s *store.Store, computerID string) (s
 	return id, err == nil && lost == "", err
 }
 
-// HoldsBIOSPassword says whether a record holds a BIOS password (a current or a pending one), as one of the company's
-// members sees it.
-func HoldsBIOSPassword(ctx context.Context, s *store.Store, accountID, companyID, recordID string) (bool, error) {
-	var holds bool
-	if !isUUID(recordID) {
-		return false, nil
-	}
-	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bios_passwords WHERE company_id = $1 AND record_id = $2
-		                                        AND (current_id <> '' OR pending_id <> ''))`, companyID, recordID).Scan(&holds)
-	})
-	return holds, err
-}
-
 // recordOf is the id of an enrolled computer's record, locked; one made when it has none (every enrolled computer
 // has one: part 33c-1; one made meanwhile, as its record's removal puts an empty one in its place, taken).
 func recordOf(ctx context.Context, tx pgx.Tx, companyID, computerID string, now time.Time) (string, error) {
@@ -229,6 +219,10 @@ func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to strin
 			return st, nil
 		}
 		return st, err
+	}
+	// Both rows locked in their records' order, as the closing's export locks them
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM bios_passwords WHERE record_id IN ($1, $2) ORDER BY record_id FOR UPDATE`, from, to); err != nil {
+		return nil, err
 	}
 	f, err := read(from)
 	if err != nil || f.cur == "" && f.pend == "" {
@@ -270,4 +264,256 @@ func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to strin
 	_, err = tx.Exec(ctx, `UPDATE bios_passwords SET current_id = $2, current_at = $3, current_taken = $4, pending_id = $5, pending_at = $6
 	                       WHERE record_id = $1`, to, n.cur, n.curAt, n.taken, n.pend, n.pendAt)
 	return moved, err
+}
+
+// BIOSPasswordState is what a record holds of its BIOS password, as the panel shows it (ids and times, never a
+// password; v1.4, part 33c-3): the current one (when the server learnt it, when the BIOS took it by the computer's
+// clock) and the pending one, each with when it was last shown (zero: never; one shown is to be changed, 33c-4).
+type BIOSPasswordState struct {
+	RecordID     string
+	CurrentID    string
+	CurrentAt    time.Time
+	CurrentTaken time.Time
+	CurrentShown time.Time
+	PendingID    string
+	PendingAt    time.Time
+	PendingShown time.Time
+}
+
+// Held says whether the record holds one.
+func (b BIOSPasswordState) Held() bool { return b.CurrentID != "" || b.PendingID != "" }
+
+// ErrNoBIOSPassword is a record that holds no BIOS password.
+var ErrNoBIOSPassword = errors.New("records: no BIOS password held")
+
+// biosStateQuery reads a record's state, by its id ($2) or its computer's ($3).
+const biosStateQuery = `
+	SELECT b.record_id, r.computer_id, b.current_id, b.current_at, b.current_taken, cs.shown_at, b.pending_id, b.pending_at, ps.shown_at
+	FROM bios_passwords b JOIN records r ON r.id = b.record_id
+	LEFT JOIN bios_password_shown cs ON cs.record_id = b.record_id AND cs.id = b.current_id
+	LEFT JOIN bios_password_shown ps ON ps.record_id = b.record_id AND ps.id = b.pending_id
+	WHERE b.company_id = $1 AND ($2 <> '' AND b.record_id::text = $2 OR $3 <> '' AND r.computer_id = $3)`
+
+// scanBIOSState scans a row of biosStateQuery.
+func scanBIOSState(row pgx.Row) (BIOSPasswordState, *string, error) {
+	var b BIOSPasswordState
+	var computer *string
+	var at, taken, shown, pendingAt, pendingShown *time.Time
+	err := row.Scan(&b.RecordID, &computer, &b.CurrentID, &at, &taken, &shown, &b.PendingID, &pendingAt, &pendingShown)
+	for _, t := range []struct {
+		to   *time.Time
+		from *time.Time
+	}{{&b.CurrentAt, at}, {&b.CurrentTaken, taken}, {&b.CurrentShown, shown}, {&b.PendingAt, pendingAt}, {&b.PendingShown, pendingShown}} {
+		if t.from != nil {
+			*t.to = *t.from
+		}
+	}
+	return b, computer, err
+}
+
+// BIOSPasswordOf is the state of a record's BIOS password, by the record's id or its computer's, as one of the
+// company's members sees it (the page's own rights checked before: the computer's, the record's); none held, zero.
+func BIOSPasswordOf(ctx context.Context, s *store.Store, accountID, companyID, recordID, computerID string) (BIOSPasswordState, error) {
+	var b BIOSPasswordState
+	if recordID != "" && !isUUID(recordID) || recordID == "" && computerID == "" {
+		return b, nil
+	}
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		var err error
+		b, _, err = scanBIOSState(tx.QueryRow(ctx, biosStateQuery, companyID, recordID, computerID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			b, err = BIOSPasswordState{}, nil
+		}
+		return err
+	})
+	return b, err
+}
+
+// ShowBIOSPassword gives one of the company's administrators a record's BIOS passwords, by the record's id or its
+// computer's: the current one and the pending one (its outcome not known: maybe the BIOS's), the showing written to
+// the company's audit log in the same transaction, before they go out, and marked on each (shown: to be changed).
+func ShowBIOSPassword(ctx context.Context, s *store.Store, accountID, companyID, recordID, computerID string, now time.Time) (
+	BIOSPasswordState, map[string]string, error) {
+	var b BIOSPasswordState
+	values := map[string]string{}
+	if recordID != "" && !isUUID(recordID) || recordID == "" && computerID == "" {
+		return b, nil, ErrNoBIOSPassword
+	}
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		switch role, err := chains.Role(ctx, tx, accountID, companyID); {
+		case err != nil:
+			return err
+		case role == "":
+			return chains.ErrNotMember
+		case role != "admin":
+			return chains.ErrNotAdmin
+		}
+		// Its passwords' row locked: what is shown is what is marked (an agent's sending, its record locked first,
+		// waits for it)
+		var record string
+		err := tx.QueryRow(ctx, `SELECT b.record_id FROM bios_passwords b JOIN records r ON r.id = b.record_id
+		                         WHERE b.company_id = $1 AND ($2 <> '' AND b.record_id::text = $2 OR $3 <> '' AND r.computer_id = $3)
+		                         FOR UPDATE OF b`, companyID, recordID, computerID).Scan(&record)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoBIOSPassword
+		} else if err != nil {
+			return err
+		}
+		var computer *string
+		b, computer, err = scanBIOSState(tx.QueryRow(ctx, biosStateQuery, companyID, record, ""))
+		if err != nil {
+			return err
+		}
+		if !b.Held() {
+			return ErrNoBIOSPassword
+		}
+		rows, err := tx.Query(ctx, `SELECT id, password FROM bios_password_values WHERE record_id = $1 AND id IN ($2, $3)`,
+			record, b.CurrentID, b.PendingID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id, password string
+			if err := rows.Scan(&id, &password); err != nil {
+				return err
+			}
+			values[id] = password
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		details := map[string]any{"record": record, "current": b.CurrentID, "pending": b.PendingID}
+		if computer != nil {
+			details["computer"] = *computer
+		}
+		if err := markBIOSShown(ctx, tx, companyID, record, []string{b.CurrentID, b.PendingID}, now); err != nil {
+			return err
+		}
+		if b.CurrentID != "" {
+			b.CurrentShown = now
+		}
+		if b.PendingID != "" {
+			b.PendingShown = now
+		}
+		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bios_password.shown", details)
+		return err
+	})
+	if err != nil {
+		return BIOSPasswordState{}, nil, err
+	}
+	return b, values, nil
+}
+
+// markBIOSShown marks the record's passwords of the ids shown at now ("" none).
+func markBIOSShown(ctx context.Context, tx pgx.Tx, companyID, record string, ids []string, now time.Time) error {
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO bios_password_shown (record_id, id, company_id, shown_at) VALUES ($1, $2, $3, $4)
+		                           ON CONFLICT (record_id, id) DO UPDATE SET shown_at = excluded.shown_at`, record, id, companyID, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExportedBIOSPassword is a BIOS password in a company's export: its equipment's record (serial number, model, its
+// computer when enrolled), which one (current or pending: its outcome not known, maybe the BIOS's), and since when
+// (the current one: when the BIOS took it, by the computer's clock; the pending one: when the server got it).
+type ExportedBIOSPassword struct {
+	RecordID, Serial, Model, ComputerID, ComputerName string
+	Which, ID, Password                               string
+	Since                                             time.Time
+}
+
+// ExportBIOSPasswords gives one of the company's administrators every BIOS password the server holds of its
+// equipment, once its removal is announced (as ExportBitLockerKeys): each counts as shown (marked, and an entry
+// bios_password.shown with export in the company's audit log), in the same transaction, before they go out. By serial
+// number.
+func ExportBIOSPasswords(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time) ([]ExportedBIOSPassword, error) {
+	var out []ExportedBIOSPassword
+	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var err error
+		out, err = ExportBIOSPasswordsTx(ctx, tx, accountID, companyID, now)
+		return err
+	})
+	return out, err
+}
+
+// ExportBIOSPasswordsTx is ExportBIOSPasswords in a transaction of the server's own work (the closing's export, with
+// the recovery keys). The passwords' rows are locked in their records' order, as moveBIOSPasswords locks them; one an
+// agent's sending changes at that very moment (its record locked first) waits, or PostgreSQL ends one side of a
+// deadlock: the export is asked again.
+func ExportBIOSPasswordsTx(ctx context.Context, tx pgx.Tx, accountID, companyID string, now time.Time) ([]ExportedBIOSPassword, error) {
+	var out []ExportedBIOSPassword
+	err := func() error {
+		switch role, err := chains.Role(ctx, tx, accountID, companyID); {
+		case err != nil:
+			return err
+		case role == "":
+			return chains.ErrNotMember
+		case role != "admin":
+			return chains.ErrNotAdmin
+		}
+		if err := accounts.Announced(ctx, tx, companyID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM bios_passwords WHERE company_id = $1 ORDER BY record_id FOR NO KEY UPDATE`,
+			companyID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT b.record_id, r.serial, r.model, coalesce(r.computer_id, ''), coalesce(c.name, ''),
+			       CASE WHEN v.id = b.current_id THEN 'current' ELSE 'pending' END, v.id, v.password,
+			       CASE WHEN v.id = b.current_id THEN b.current_taken ELSE b.pending_at END
+			FROM bios_passwords b JOIN records r ON r.id = b.record_id LEFT JOIN computers c ON c.id = r.computer_id
+			JOIN bios_password_values v ON v.record_id = b.record_id AND v.id IN (b.current_id, b.pending_id)
+			WHERE b.company_id = $1`, companyID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ExportedBIOSPassword, error) {
+			var e ExportedBIOSPassword
+			err := r.Scan(&e.RecordID, &e.Serial, &e.Model, &e.ComputerID, &e.ComputerName, &e.Which, &e.ID, &e.Password, &e.Since)
+			return e, err
+		})
+		if err != nil {
+			return err
+		}
+		slices.SortFunc(out, func(a, b ExportedBIOSPassword) int {
+			return cmp.Or(cmp.Compare(a.Serial, b.Serial), cmp.Compare(a.RecordID, b.RecordID), cmp.Compare(a.Which, b.Which))
+		})
+		shown := map[string][]string{} // by record
+		var order []string
+		for _, e := range out {
+			if shown[e.RecordID] == nil {
+				order = append(order, e.RecordID)
+			}
+			shown[e.RecordID] = append(shown[e.RecordID], e.ID)
+		}
+		for _, record := range order {
+			if err := markBIOSShown(ctx, tx, companyID, record, shown[record], now); err != nil {
+				return err
+			}
+			details := map[string]any{"record": record, "ids": shown[record], "export": true}
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bios_password.shown",
+				details); err != nil {
+				return err
+			}
+		}
+		return nil
+	}()
+	return out, err
+}
+
+// BIOSPasswordsHeld is how many of the company's records hold a BIOS password, as one of its members sees it (the
+// export's page).
+func BIOSPasswordsHeld(ctx context.Context, s *store.Store, accountID, companyID string) (int, error) {
+	var n int
+	err := s.Tx(ctx, store.Who{Account: accountID}, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM bios_passwords WHERE company_id = $1 AND (current_id <> '' OR pending_id <> '')`,
+			companyID).Scan(&n)
+	})
+	return n, err
 }

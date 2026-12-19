@@ -28,8 +28,10 @@ type ExportedKey struct {
 // export in the company's audit log), in the same transaction, before the passwords go out. By computer name. The keys
 // are locked in their primary key's order, as TakeBitLockerKeys upserts them; a key deleted at that very moment (a
 // rotation, a lost computer's, a reset) is locked in another order, and PostgreSQL ends one side of such a deadlock:
-// the export is asked again, the agent sends its keys again.
-func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time) ([]ExportedKey, error) {
+// the export is asked again, the agent sends its keys again. Also, run in the same transaction after the keys, exports
+// what goes out with them (the BIOS passwords, records.ExportBIOSPasswordsTx: v1.4, part 33c-3), all or nothing.
+func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, companyID string, now time.Time,
+	also ...func(pgx.Tx) error) ([]ExportedKey, error) {
 	var out []ExportedKey
 	err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
 		switch role, err := chains.Role(ctx, tx, accountID, companyID); {
@@ -75,6 +77,11 @@ func ExportBitLockerKeys(ctx context.Context, s *store.Store, accountID, company
 		for _, k := range out {
 			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "bitlocker.key_shown",
 				map[string]any{"computer": k.Computer, "drive": k.Drive, "protector": k.Protector, "export": true}); err != nil {
+				return err
+			}
+		}
+		for _, f := range also {
+			if err := f(tx); err != nil {
 				return err
 			}
 		}

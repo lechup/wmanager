@@ -16,15 +16,17 @@
 <h2>{{t "keys.title"}}</h2>
 {{if .Password}}
 <div class="notice" role="status">
-  <p>{{t "export.keys.made" .Exported}}</p>
+  <p>{{t "export.keys.made" .Exported}}</p>{{if .ExportedBIOS}}
+  <p>{{t "export.bios.made" .ExportedBIOS}}</p>{{end}}
   <p><a href="{{.Archive}}" download="{{.Name}}">{{t "export.keys.download" .Name}}</a></p>
   <p>{{t "export.keys.passwordis"}}</p>
   <p class="recovery-key"><code>{{.Password}}</code></p>
   <p><strong>{{t "export.keys.once"}}</strong></p>
   <p class="muted">{{t "export.keys.open"}}</p>
 </div>
-{{else if .Keys}}
-<p>{{t "export.keys.help" .Keys}}</p>
+{{else if or .Keys .BIOS}}
+<p>{{t "export.keys.help" .Keys}}</p>{{if .BIOS}}
+<p>{{t "export.bios.help" .BIOS}}</p>{{end}}
 <form method="post" action="/c/{{.Company.ID}}/export/keys">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <button type="submit">{{t "export.keys.button"}}</button>

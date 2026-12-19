@@ -288,12 +288,18 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   removed, it gets an empty one in its place, with its BIOS password; the computer removed, its record goes with it when
   it is empty (nothing an administrator gave it, no holder, no BIOS password), else it stays, without the computer. A
   record without a computer that holds a BIOS password, the only copy, is removed only when the administrator ticks that
-  the password goes with it, never through the API (409; decided 2026-12-19). Its serial number and model are the
-  inventory's for an enrolled computer, kept so at each report (a maker's placeholder, such as "To be filled by O.E.M.",
-  counts as none: the record keeps its own), typed for the others; then the employee it is assigned to, the site, an
-  asset tag, the purchase date, the supplier, the invoice's number, the warranty's end, notes. Each record keeps who had
-  it, from when to when; the employee's page lists what they had. The list and the computer's page say to an
-  administrator when the inventory's last signed-in user isn't the employee's Windows account.
+  the password goes with it, never through the API (409; decided 2026-12-19). The computer's page and the record's say
+  which ones the server holds (their ids, since when, whether shown), never a password; a company's administrator shows
+  them, the current one and the pending one (its outcome not known: maybe the BIOS's), with a form, as a recovery key (a
+  passkey checked in a session from SSO), each showing in the audit log (`bios_password.shown`, the ids only) and marked
+  on each password (`bios_password_shown`, by its id, so the mark goes with it: kept when the pending one shown becomes
+  the current one): one shown is to be changed (v1.4, part 33c-3; the job that changes it, prepared after a showing,
+  comes with the library's items in 33c-4, decided 2026-12-19). Never through the API. Its serial number and model are
+  the inventory's for an enrolled computer, kept so at each report (a maker's placeholder, such as "To be filled by
+  O.E.M.", counts as none: the record keeps its own), typed for the others; then the employee it is assigned to, the
+  site, an asset tag, the purchase date, the supplier, the invoice's number, the warranty's end, notes. Each record
+  keeps who had it, from when to when; the employee's page lists what they had. The list and the computer's page say to
+  an administrator when the inventory's last signed-in user isn't the employee's Windows account.
 
 - **CSV** (35b): the records and the employees are downloaded as CSV in the panel's language, and taken in from a file
   whose first row names its columns as the download does, in any of the panel's languages (or by their keys: `serial`,
@@ -720,8 +726,14 @@ stateDiagram-v2
     reads them, before they go out: `shown_at` (the computer's page says it is to be changed) and an entry
     `bitlocker.key_shown` with `export` in the audit log. The keys are locked in their primary key's order, as a
     computer's keys taken are upserted; one deleted at that very moment (a rotation, a lost computer's, a reset) is
-    locked in another order, and PostgreSQL ends one side of such a deadlock (the export is asked again, the agent
-    sends its keys again). A browser takes a `data:` address of about 2 MB: some 15,000 keys.
+    locked in another order, and PostgreSQL ends one side of such a deadlock (the export is asked again, the agent sends
+    its keys again). The equipment's BIOS passwords (v1.4, part 33c-3; decided 2026-12-19) come in the same archive, a
+    CSV of their own (the serial number, the model, the computer and its id when enrolled, which one: current or
+    pending, the password's id, the password, since when: the BIOS took the current one by the computer's clock, the
+    server got the pending one), each counting as shown in the same way (marked, and `bios_password.shown` with
+    `export`). Both are read in one transaction, the keys first, all or nothing; the passwords' rows are locked in their
+    records' order, as a record taken by a computer enrolled again locks them, and an agent's sending waits for them. A
+    browser takes a `data:` address of about 2 MB: some 15,000 keys.
 - **Closed** by the owner, on the owner's page, from the closing date planned on (the database's day, UTC; decided
   2026-12-16), after the company's name is typed (spaces around it dropped, its case as it is). Before the date the
   page says from when, and a form sent anyway is refused (409). The time of closing (`closed_at`) is the database's
@@ -1116,12 +1128,12 @@ Each change is in the company's audit log, or the server's for the owner's conne
 fields without the secret; `sso.connection.remove`; `sso.domain.ask`, `sso.domain.remove`). The tables are closed to
 the API's tokens; a company's administrators read their connection, the server writes.
 
-**A passkey checked in the session.** A provider taken over signs anyone in; what would outlast it (once it is
-fixed) or show a secret wants, in a session from SSO, a passkey of the panel checked in that very session within the
-last 5 minutes, one the company vouched for: enrollment tokens and installers, the company's Loki, receivers, API
-tokens, alert webhooks, the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or
-changing a BitLocker recovery key, and a diagnostics bundle's download. Without one the panel shows a page that
-checks it (the user's verification required) and goes back to the page of the form, or the download's address; a
+**A passkey checked in the session.** A provider taken over signs anyone in; what would outlast it (once it is fixed) or
+show a secret wants, in a session from SSO, a passkey of the panel checked in that very session within the last 5
+minutes, one the company vouched for: enrollment tokens and installers, the company's Loki, receivers, API tokens, alert
+webhooks, the SSO connection, its domains, a person's rights, vouching for another's passkey, showing or changing a
+BitLocker recovery key, showing a BIOS password, and a diagnostics bundle's download. Without one the panel shows a page
+that checks it (the user's verification required) and goes back to the page of the form, or the download's address; a
 session with a password and the panel's second factor needs none.
 
 **Vouching for a passkey.** A passkey of an account from SSO counts in a company only once that company vouched for
@@ -1251,9 +1263,10 @@ They are kept by their hash, so a restore puts those of the backup back next to 
 that works does it stop the server, swap the two databases, and start it again; the one before stays as
 `wmanager_old` until the next restore. A dump that doesn't restore leaves everything as it was.
 
-The dump holds the values of the secrets the server keeps, and BitLocker's recovery keys (v1.2): store a copy off the
-server, safely. An older dump ends before the newest audit heads in Loki, so a check against those heads then says the
-chain doesn't lead to them: that is the restore, not a tampering, and the heads from before the dump's time still match.
+The dump holds the values of the secrets the server keeps, BitLocker's recovery keys (v1.2) and the computers' BIOS
+passwords (v1.4): store a copy off the server, safely. An older dump ends before the newest audit heads in Loki, so a
+check against those heads then says the chain doesn't lead to them: that is the restore, not a tampering, and the heads
+from before the dump's time still match.
 
 ## Other commands
 

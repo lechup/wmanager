@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/server/internal/accounts"
+	"github.com/lechup/wmanager/server/internal/chains"
 	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/store"
 )
@@ -242,8 +244,8 @@ func TestBIOSPasswords(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if holds, err := records.HoldsBIOSPassword(ctx, f.s, f.admin, f.acme, record); err != nil || !holds {
-		t.Fatalf("holds: %v %v", holds, err)
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || !b.Held() {
+		t.Fatalf("holds: %+v %v", b, err)
 	}
 	if err := records.Remove(ctx, f.s, f.admin, f.acme, record, false); !errors.Is(err, records.ErrBIOSPasswordHeld) {
 		t.Fatalf("removed unsaid: %v", err)
@@ -301,6 +303,12 @@ func TestBIOSPasswordsTake(t *testing.T) {
 			sqlDo(t, f, `DELETE FROM computers WHERE id = $1`, f.pc2)
 			set(f.pc1, c.own)
 			own := recordOfPC(t, f, f.pc1)
+			// Both shown (part 33c-3): each mark goes with its password
+			for _, by := range [][2]string{{record, ""}, {"", f.pc1}} {
+				if _, _, err := records.ShowBIOSPassword(ctx, f.s, f.admin, f.acme, by[0], by[1], biosNow); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if offers, err := records.Offers(ctx, f.s, f.admin, f.acme); err != nil || offers[f.pc1].ID != record {
 				t.Fatalf("offers: %v %v", offers, err)
 			}
@@ -316,6 +324,10 @@ func TestBIOSPasswordsTake(t *testing.T) {
 			}
 			if ids, _ := biosValues(t, f, own); ids != "" {
 				t.Fatalf("its own record's left: %s", ids)
+			}
+			if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || !b.CurrentShown.Equal(biosNow) ||
+				b.PendingID != "" && !b.PendingShown.Equal(biosNow) {
+				t.Fatalf("the marks after the take: %+v %v", b, err)
 			}
 			moved := strings.NewReplacer(`"1"`, `"`+pw('1', 0).ID+`"`, `"3"`, `"`+pw('3', 0).ID+`"`, `"4"`, `"`+pw('4', 0).ID+`"`,
 				`"5"`, `"`+pw('5', 0).ID+`"`).Replace(c.moved)
@@ -346,5 +358,107 @@ func TestBIOSPasswordsTake(t *testing.T) {
 	}
 	if err := records.Take(ctx, f.s, f.admin, f.acme, spare, f.pc1, biosNow); !errors.Is(err, records.ErrComputerTaken) {
 		t.Fatalf("taken over a record with notes: %v", err)
+	}
+}
+
+// Showing a record's BIOS passwords (v1.4, part 33c-3): to the company's administrators only, by the computer or the
+// record, audited without a password, each marked shown, the mark going with its password (the pending one taken
+// keeps it, a new one has none, one gone takes it); read by the company's members only; the closing's export once the
+// removal is announced, each counted as shown.
+func TestBIOSPasswordShown(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	p1, p2, p3 := pw('1', 2), pw('2', 1), pw('3', 0)
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, "", f.pc1); err != nil || b.Held() {
+		t.Fatalf("none: %+v %v", b, err)
+	}
+	if _, _, err := records.ShowBIOSPassword(ctx, f.s, f.admin, f.acme, "", f.pc1, biosNow); !errors.Is(err, records.ErrNoBIOSPassword) {
+		t.Fatalf("none shown: %v", err)
+	}
+	for _, in := range []agentproto.BIOSPasswordSend{{Pending: p1}, {Current: p1}, {Pending: p2}} {
+		takeBIOS(t, f, f.pc1, in)
+	}
+	record := recordOfPC(t, f, f.pc1)
+	b, err := records.BIOSPasswordOf(ctx, f.s, f.person, f.acme, record, "")
+	if err != nil || b.RecordID != record || b.CurrentID != p1.ID || b.PendingID != p2.ID || !b.CurrentTaken.Equal(p1.Taken) ||
+		!b.CurrentAt.Equal(biosNow) || !b.PendingAt.Equal(biosNow) || !b.CurrentShown.IsZero() || !b.PendingShown.IsZero() {
+		t.Fatalf("held: %+v %v", b, err)
+	}
+	// Not the company's administrators: refused, nothing marked
+	for who, want := range map[string]error{f.person: chains.ErrNotAdmin, f.other_: chains.ErrNotMember} {
+		if _, _, err := records.ShowBIOSPassword(ctx, f.s, who, f.acme, "", f.pc1, biosNow); !errors.Is(err, want) {
+			t.Fatalf("shown to %s: %v", who, err)
+		}
+	}
+	if b, _ := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, "", f.pc1); !b.CurrentShown.IsZero() {
+		t.Fatal("marked when refused")
+	}
+	// The other company's members see nothing of it
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.other_, f.acme, record, ""); err != nil || b.Held() {
+		t.Fatalf("seen by another company: %+v %v", b, err)
+	}
+	b, values, err := records.ShowBIOSPassword(ctx, f.s, f.admin, f.acme, "", f.pc1, biosNow)
+	if err != nil || values[p1.ID] != p1.Password || values[p2.ID] != p2.Password || len(values) != 2 ||
+		!b.CurrentShown.Equal(biosNow) || !b.PendingShown.Equal(biosNow) {
+		t.Fatalf("shown: %+v %v %v", b, values, err)
+	}
+	shown := entries(t, f, "bios_password.shown")
+	if len(shown) != 1 || !strings.Contains(shown[0], p1.ID) || !strings.Contains(shown[0], p2.ID) || !strings.Contains(shown[0], record) ||
+		strings.Contains(shown[0], p1.Password) || strings.Contains(shown[0], p2.Password) {
+		t.Fatalf("audit: %v", shown)
+	}
+	// The BIOS took the pending one: shown still; a new one: not shown; the one gone: its mark gone
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: p2})
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Pending: p3})
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || b.CurrentID != p2.ID ||
+		!b.CurrentShown.Equal(biosNow) || b.PendingID != p3.ID || !b.PendingShown.IsZero() {
+		t.Fatalf("after: %+v %v", b, err)
+	}
+	var marks int
+	if err := f.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM bios_password_shown WHERE record_id = $1`, record).Scan(&marks)
+	}); err != nil || marks != 1 {
+		t.Fatalf("marks: %d %v", marks, err)
+	}
+	// The export: once the removal is announced, the administrators only
+	if _, err := records.ExportBIOSPasswords(ctx, f.s, f.admin, f.acme, biosNow); !errors.Is(err, accounts.ErrNotAnnounced) {
+		t.Fatalf("not announced: %v", err)
+	}
+	sqlDo(t, f, `UPDATE companies SET removal_announced_at = now(), removal_close_on = current_date + 30 WHERE id = $1`, f.acme)
+	if _, err := records.ExportBIOSPasswords(ctx, f.s, f.person, f.acme, biosNow); !errors.Is(err, chains.ErrNotAdmin) {
+		t.Fatalf("exported to a person: %v", err)
+	}
+	if n, err := records.BIOSPasswordsHeld(ctx, f.s, f.person, f.acme); err != nil || n != 1 {
+		t.Fatalf("held: %d %v", n, err)
+	}
+	later := biosNow.Add(time.Hour)
+	out, err := records.ExportBIOSPasswords(ctx, f.s, f.admin, f.acme, later)
+	if err != nil || len(out) != 2 {
+		t.Fatalf("exported: %+v %v", out, err)
+	}
+	for i, want := range []struct {
+		which string
+		p     *agentproto.BIOSPassword
+		since time.Time
+	}{{"current", p2, p2.Taken}, {"pending", p3, biosNow}} {
+		if e := out[i]; e.RecordID != record || e.ComputerID != f.pc1 || e.ComputerName != "OFFICE-01" || e.Which != want.which ||
+			e.ID != want.p.ID || e.Password != want.p.Password || !e.Since.Equal(want.since) {
+			t.Fatalf("exported %d: %+v", i, e)
+		}
+	}
+	if b, _ := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); !b.CurrentShown.Equal(later) || !b.PendingShown.Equal(later) {
+		t.Fatalf("exported, not marked: %+v", b)
+	}
+	if shown := entries(t, f, "bios_password.shown"); len(shown) != 2 || !strings.Contains(shown[1], `"export":true`) ||
+		strings.Contains(shown[1], p3.Password) {
+		t.Fatalf("export's audit: %v", shown)
+	}
+	// Its record removed: the computer's empty one in its place takes them, with their marks
+	if err := records.Remove(ctx, f.s, f.admin, f.acme, record, false); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, "", f.pc1); err != nil || b.RecordID == record || b.CurrentID != p2.ID ||
+		!b.CurrentShown.Equal(later) || !b.PendingShown.Equal(later) {
+		t.Fatalf("moved with the record: %+v %v", b, err)
 	}
 }

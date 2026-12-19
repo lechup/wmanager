@@ -48,9 +48,9 @@ type RecordPage struct {
 	Error     string
 	Field     string
 	Saved     bool
-	// BIOSPassword: the record, without a computer, holds a BIOS password, the only copy, which its removal must name
-	// (v1.4, part 33c-2)
-	BIOSPassword bool
+	// BIOSState is what the record holds of its BIOS password (v1.4, part 33c-3): one held by a record without a
+	// computer, the only copy, its removal must name (part 33c-2)
+	BIOSState records.BIOSPasswordState
 }
 
 // EmployeesPage is the company's employees, with the form for a new one.
@@ -290,12 +290,6 @@ func (s *Server) showRecord(w http.ResponseWriter, r *http.Request, ses auth.Ses
 				s.internal(w, r, err)
 				return
 			}
-			if p.Record.ComputerID == "" {
-				if p.BIOSPassword, err = records.HoldsBIOSPassword(r.Context(), s.Store, ses.AccountID, c.ID, p.Record.ID); err != nil {
-					s.internal(w, r, err)
-					return
-				}
-			}
 		}
 	} else if p.Record.EmployeeID != "" {
 		names, err := records.HolderNames(r.Context(), s.Store, ses.AccountID, c.ID, []records.Record{p.Record})
@@ -304,6 +298,12 @@ func (s *Server) showRecord(w http.ResponseWriter, r *http.Request, ses auth.Ses
 			return
 		}
 		p.Employees = []records.Employee{{ID: p.Record.EmployeeID, Name: names[p.Record.EmployeeID]}}
+	}
+	if p.Record.ID != "" {
+		if p.BIOSState, err = records.BIOSPasswordOf(r.Context(), s.Store, ses.AccountID, c.ID, p.Record.ID, ""); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 	}
 	status := http.StatusOK
 	if fault != nil {

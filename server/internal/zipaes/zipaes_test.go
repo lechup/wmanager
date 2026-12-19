@@ -66,6 +66,43 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// Several files: each entry at its offset, opening with the password, each with a salt of its own; a name twice, or
+// none, refused.
+func TestWriteFiles(t *testing.T) {
+	files := []File{{"recovery-keys.csv", []byte("computer,key\r\n")}, {"bios-passwords.csv", []byte("serial,password\r\nSN-1,bcdefghjknpr\r\n")}}
+	var b bytes.Buffer
+	if err := WriteFiles(&b, files, "a password", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.File) != len(files) {
+		t.Fatalf("%d entries", len(r.File))
+	}
+	salts := map[string]bool{}
+	for i, f := range r.File {
+		raw, err := f.OpenRaw()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(raw)
+		if got, err := Open(body, "a password"); f.Name != files[i].Name || err != nil || !bytes.Equal(got, files[i].Data) {
+			t.Fatalf("%d: %s %q %v", i, f.Name, got, err)
+		}
+		salts[string(body[:SaltSize])] = true
+	}
+	if len(salts) != len(files) {
+		t.Fatal("a salt twice")
+	}
+	for _, bad := range [][]File{nil, {{"a.csv", nil}, {"a.csv", nil}}} {
+		if err := WriteFiles(io.Discard, bad, "p", time.Now()); err == nil {
+			t.Fatalf("written: %v", bad)
+		}
+	}
+}
+
 // WinZip's counter mode: the counter a 128-bit little-endian number from 1, carried over its bytes (AES's
 // keystream checked against the cipher run block by block).
 func TestCounter(t *testing.T) {
@@ -87,7 +124,7 @@ func TestCounter(t *testing.T) {
 	}
 }
 
-// 7-Zip opens it with the password: another archiver's word. Skipped without 7-Zip, but on CI, which installs it.
+// 7-Zip opens it, both files, with the password: another archiver's word. Skipped without 7-Zip, but on CI, which installs it.
 func TestSevenZip(t *testing.T) {
 	var bin string
 	for _, name := range []string{"7z", "7zz", "7za"} {
@@ -108,7 +145,7 @@ func TestSevenZip(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "keys.zip")
 	var b bytes.Buffer
-	if err := Write(&b, "recovery-keys.csv", content, "Correct-Horse-7", time.Now()); err != nil {
+	if err := WriteFiles(&b, []File{{"recovery-keys.csv", content}, {"bios-passwords.csv", content[:1000]}}, "Correct-Horse-7", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(p, b.Bytes(), 0o600); err != nil {
@@ -121,6 +158,9 @@ func TestSevenZip(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(dir, "recovery-keys.csv"))
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("7z's file: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "bios-passwords.csv")); err != nil || !bytes.Equal(got, content[:1000]) {
+		t.Fatalf("7z's second file: %v", err)
 	}
 	if out, err := exec.Command(bin, "t", "-pwrong", p).CombinedOutput(); err == nil {
 		t.Fatalf("7z took a wrong password: %s", out)

@@ -43,6 +43,8 @@ type ComputerPage struct {
 	// Keys are BitLocker's recovery keys the server holds of it, and those its inventory names that it doesn't
 	// (v1.2, requirement 27)
 	Keys []ComputerKey
+	// BIOSPassword is what its record holds of its own BIOS password (v1.4, part 33c-3)
+	BIOSPassword records.BIOSPasswordState
 	// Lost is its lost computer section (v1.2, requirement 30)
 	Lost LostPart
 	// Wake is its Wake-on-LAN section (v1.4, part 17c; nil: none)
@@ -235,6 +237,10 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 		return
 	}
 	p.Keys = computerKeys(held, report)
+	if p.BIOSPassword, err = records.BIOSPasswordOf(r.Context(), s.Store, ses.AccountID, c.ID, "", p.Computer.ID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	if p.Report = report; report != nil {
 		p.Health = inventory.HealthOf(report.Inventory, report.Now, s.Auth.Now())
 		p.Sections = invSectionsOf(inventory.Leaves(report.Inventory), func(path []string) time.Time {

@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/server/internal/accounts"
 	"github.com/lechup/wmanager/server/internal/audit"
@@ -39,10 +41,13 @@ import (
 type ExportPage struct {
 	Company  accounts.Company
 	Keys     int          // the recovery keys the server holds
+	BIOS     int          // the equipment's records holding a BIOS password (v1.4, part 33c-3)
 	Password string       // the keys' archive's password, shown once
 	Archive  template.URL // and the archive, as a data: address
 	Name     string       // its file's name
 	Exported int          // the keys in it
+	// ExportedBIOS is the BIOS passwords in it, in a file of their own
+	ExportedBIOS int
 }
 
 // The export's limits: the computers and a computer's changes read at a time, the time to write each part, the
@@ -96,18 +101,29 @@ func (s *Server) exportPage(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.internal(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "export", &ses, Page{Data: ExportPage{Company: c, Keys: len(keys)}})
+	bios, err := records.BIOSPasswordsHeld(r.Context(), s.Store, ses.AccountID, c.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "export", &ses, Page{Data: ExportPage{Company: c, Keys: len(keys), BIOS: bios}})
 }
 
 // exportKeys gives the company's recovery keys as a CSV in a ZIP encrypted with a password made now, shown on the
-// page once with the archive (a data: address: neither is kept on the server). Each key counts as shown.
+// page once with the archive (a data: address: neither is kept on the server), with its equipment's BIOS passwords in
+// a CSV of their own (v1.4, part 33c-3; decided 2026-12-19). Each key and password counts as shown.
 func (s *Server) exportKeys(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
 		return
 	}
 	now := s.Auth.Now().UTC()
-	keys, err := inventory.ExportBitLockerKeys(r.Context(), s.Store, ses.AccountID, c.ID, now)
+	var bios []records.ExportedBIOSPassword
+	keys, err := inventory.ExportBitLockerKeys(r.Context(), s.Store, ses.AccountID, c.ID, now, func(tx pgx.Tx) error {
+		var err error
+		bios, err = records.ExportBIOSPasswordsTx(r.Context(), tx, ses.AccountID, c.ID, now)
+		return err
+	})
 	if err != nil {
 		s.exportError(w, r, err)
 		return
@@ -119,16 +135,27 @@ func (s *Server) exportKeys(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		rows = append(rows, []string{k.ComputerName, k.Computer, k.Drive, k.Protector, k.Password, k.GivenAt.UTC().Format(time.RFC3339)})
 	}
 	name := "wmanager-recovery-keys-" + now.Format(time.DateOnly)
+	files := []zipaes.File{{Name: name + ".csv", Data: csvWrite(rows)}}
+	if len(bios) > 0 {
+		rows := [][]string{{translate(lang, "records.serial"), translate(lang, "records.model"), translate(lang, "company.computer"), "ID",
+			translate(lang, "export.bios.which"), translate(lang, "biospw.id"), translate(lang, "export.bios.password"),
+			translate(lang, "biospw.since")}}
+		for _, e := range bios {
+			rows = append(rows, []string{e.Serial, e.Model, e.ComputerName, e.ComputerID, translate(lang, "biospw."+e.Which), e.ID,
+				e.Password, e.Since.UTC().Format(time.RFC3339)})
+		}
+		files = append(files, zipaes.File{Name: "wmanager-bios-passwords-" + now.Format(time.DateOnly) + ".csv", Data: csvWrite(rows)})
+	}
 	password := rand.Text()
 	var b bytes.Buffer
-	if err := zipaes.Write(&b, name+".csv", csvWrite(rows), password, now); err != nil {
+	if err := zipaes.WriteFiles(&b, files, password, now); err != nil {
 		s.internal(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, r, http.StatusOK, "export", &ses, Page{Data: ExportPage{Company: c, Keys: len(keys), Password: password,
 		Archive: template.URL("data:application/zip;base64," + base64.StdEncoding.EncodeToString(b.Bytes())),
-		Name:    name + ".zip", Exported: len(keys)}})
+		Name:    name + ".zip", Exported: len(keys), ExportedBIOS: len(bios)}})
 }
 
 // The export's JSON: as the API gives them (docs/api.md), a record with its holders.
