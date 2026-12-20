@@ -115,6 +115,13 @@ Describe 'Read-WmBiosState, Write-WmBiosState and Reset-WmBiosTries' {
         $t.rest | Should -Be ''
         [IO.File]::WriteAllText($path, 'not json')
         (Read-WmBiosState -Path $path).trying | Should -Be ''
+        # Not read (another process holds it): an error, never the tries forgotten
+        $fs = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None')
+        try {
+            { Read-WmBiosState -Path $path } | Should -Throw
+        } finally {
+            $fs.Dispose()
+        }
     }
     It 'keeps the company''s password by its hash''s start only' {
         $k = Get-WmBiosSecretKey 'Company1'
@@ -196,6 +203,7 @@ Describe 'Invoke-WmBiosPasswordItem' {
         $script:bios.Password | Should -Be (Get-TestPw 'n')
         $script:agent.Current.id | Should -Be ('n' * 32)
         (Read-WmBiosState).pending | Should -Be ''
+        (Read-WmBiosState).wrong | Should -Be 0   # (a change made isn't a wrong try)
         $r.Out | Should -Not -Match 'pw-'
     }
     It 'sets nothing while the server doesn''t hold the new one (75)' {
@@ -359,6 +367,60 @@ Describe 'Invoke-WmBiosPasswordItem' {
         (Invoke-TestItem -With $w).Code | Should -Be 1
         $script:sets | Should -Not -Contain 'Comp,any'
         $script:sets.Count | Should -Be 2
+    }
+    It 'keeps a lost answer''s try under way when the next try is refused for another reason' {
+        $script:agent.Pending = New-TestPassword 'n'
+        $script:bios.Password = 'Company1'
+        $script:bios.Lose = $true
+        $with = @{ SecretName = 'BiosPw'; Secret = 'Company1' }
+        { Invoke-TestItem -With $with } | Should -Throw '*no answer*'
+        $script:bios.Password | Should -Be (Get-TestPw 'n')
+        $script:bios.Other = $true
+        (Invoke-TestItem -With $with).Code | Should -Be 1
+        (Read-WmBiosState).trying | Should -Be (Get-WmBiosSecretKey 'Company1')
+        $script:bios.Other = $false
+        Mock Get-WmBiosBoot { 'b2' }
+        (Invoke-TestItem -With $with).Code | Should -Be 0
+        ($script:sets -join '|') | Should -Be ('Company1|' + (Get-TestPw 'n') + '|' + (Get-TestPw 'n'))
+        $script:agent.Current.id | Should -Be ('n' * 32)
+    }
+    It 'keeps the start when Windows no longer has its event: two wrong tries still wait for a restart' {
+        $script:agent.Current = New-TestPassword 'c'
+        $script:agent.Earlier = @(New-TestPassword 'e')
+        $script:bios.Password = 'Company1'
+        $with = @{ SecretName = 'BiosPw'; Secret = 'Company1' }
+        (Invoke-TestItem -With $with).Code | Should -Be 75
+        (Invoke-TestItem -With $with).Code | Should -Be 75
+        Mock Get-WmBiosBoot { '' }
+        $r = Invoke-TestItem -With $with
+        $r.Code | Should -Be 75
+        $r.Out | Should -Match 'wait for a restart'
+        $script:sets.Count | Should -Be 2
+        Mock Get-WmBiosBoot { 'b2' }
+        (Invoke-TestItem -With $with).Code | Should -Be 0
+        $script:sets[-1] | Should -Be 'Company1'
+    }
+    It 'fails when the agent can''t take what the BIOS took (not 75), telling it at the next run' {
+        $script:agent.TakenCode = 1
+        { Invoke-TestItem } | Should -Throw '*the agent wasn''t told*taken: 1*'
+        (Read-WmBiosState).set | Should -BeTrue
+        $script:agent.TakenCode = 0
+        (Invoke-TestItem).Code | Should -Be 0
+        $script:sets.Count | Should -Be 1
+        $script:agent.Current.id | Should -Be ('n' * 32)
+    }
+    It 'says when a Lenovo''s company password has characters its interface can''t carry' {
+        $w = @{ Maker = 'lenovo'; SecretName = 'BiosPw'; Secret = 'Comp,any' }
+        $r = Invoke-TestItem -With $w
+        $r.Code | Should -Be 1
+        $r.Out | Should -Match 'characters Lenovo''s interface can''t carry'
+        $script:agent.Problem | Should -Be 'lenovo-first'
+        $script:bios.Password = 'Comp,any'
+        $r = Invoke-TestItem -With $w
+        $r.Code | Should -Be 1
+        $r.Out | Should -Match 'characters Lenovo''s interface can''t carry'
+        $script:agent.Problem | Should -Be 'unknown'
+        $script:sets.Count | Should -Be 0
     }
     It 'says each outcome once when quiet (the hourly job), an error too; tells the server a problem when it changes' {
         $script:agent.Current = New-TestPassword 'c'

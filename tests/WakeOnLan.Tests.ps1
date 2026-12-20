@@ -428,6 +428,9 @@ function Exit-WmBiosLock { param($Lock) }
             $r = Invoke-WmItem -Env @{ STUB_OWN = 'pw-ccccccccc'; STUB_BUSY = '1' }
             $r.Code | Should -Be 75
             $r.Out | Should -Match 'its password is being changed'
+            $r = Invoke-WmItem -Env @{ STUB_BUSY = '1'; STUB_HAS = '' }   # (not looked at: maybe being set now)
+            $r.Code | Should -Be 75
+            $r.Out | Should -Not -Match 'bios with'
             # The agent failing: the adapters set, the run failing after them
             $r = Invoke-WmItem -Env @{ STUB_OWN_FAIL = 'the agent is broken' }
             $r.Code | Should -Not -Be 0

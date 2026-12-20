@@ -60,18 +60,23 @@ $changing = $false
 $biosFailed = ''
 if ($Bios) {
     $lock = $null
+    $busy = $false
     try {
         if (Test-Path -LiteralPath (Join-Path $lib 'BiosPassword.ps1') -PathType Leaf) {
             . (Join-Path $lib 'BiosPassword.ps1')
             $lock = Enter-WmBiosLock
-            $own = $null
-            if ($lock) { $own = Get-WmBiosOwnPassword }
-            if (-not $own -or $own.Changing) { $changing = $true } elseif ($own.Password) { $password = $own.Password }
+            if (-not $lock) {
+                $busy = $true   # (another item changes the BIOS now: not looked at)
+            } else {
+                $own = Get-WmBiosOwnPassword
+                if ($own.Changing) { $changing = $true } elseif ($own.Password) { $password = $own.Password }
+            }
         }
         if ($changing) {
             $maker = Get-WmBiosMaker
             if (-not $maker -or -not (Test-WmBiosPassword -Maker $maker)) { $changing = $false; $password = '' }
         }
+        if ($busy) { $changing = $true }
         if ($changing) {
             Write-Output 'BIOS: its password is being changed (the job bios-password): its wake on LAN is set at the next run.'
         } else {
