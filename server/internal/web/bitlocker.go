@@ -143,6 +143,12 @@ var errNotInState = errors.New("web: the computer isn't in the signed state")
 // prepareKeyChange saves a draft of the key change for the computer, for one of the company's administrators to sign
 // in wmanager-sign, unless one waits already; it says whether a draft waits now.
 func (s *Server) prepareKeyChange(r *http.Request, ses auth.Session, companyID, computerID string) error {
+	return s.prepareChange(r, ses, companyID, computerID, "bitlocker-new-key", KeyChangeLimit)
+}
+
+// prepareChange saves a draft of a change after a showing, the library's single job item for one computer as SYSTEM,
+// valid KeyChangeValid, at most limit long (the key change; the BIOS password's, part 33c-4), unless one waits already.
+func (s *Server) prepareChange(r *http.Request, ses auth.Session, companyID, computerID, item string, limit time.Duration) error {
 	st, err := s.newestState(r, ses, companyID)
 	if err != nil {
 		return err
@@ -150,9 +156,9 @@ func (s *Server) prepareKeyChange(r *http.Request, ses auth.Session, companyID, 
 	if st == nil || !slices.ContainsFunc(st.Computers, func(pc verify.Computer) bool { return pc.ID == computerID }) {
 		return errNotInState
 	}
-	it, ok := library.Find("bitlocker-new-key")
-	if !ok {
-		return errors.New("web: the library has no bitlocker-new-key")
+	it, ok := library.Find(item)
+	if !ok || it.Kind != "once" {
+		return errors.New("web: the library has no single job " + item)
 	}
 	hash, err := statements.PutFile(r.Context(), s.Store, ses.AccountID, companyID, it.Text)
 	if err != nil {
@@ -180,7 +186,7 @@ func (s *Server) prepareKeyChange(r *http.Request, ses auth.Session, companyID, 
 		}
 	}
 	body, err := json.Marshal(map[string]any{"computers": []string{computerID}, "groups": []string{}, "script": script,
-		"run_as": "system", "secrets": []string{}, "valid_for": int(KeyChangeValid / time.Second), "limit": int(KeyChangeLimit / time.Second)})
+		"run_as": "system", "secrets": []string{}, "valid_for": int(KeyChangeValid / time.Second), "limit": int(limit / time.Second)})
 	if err != nil {
 		return err
 	}
