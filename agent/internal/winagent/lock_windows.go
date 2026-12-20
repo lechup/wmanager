@@ -39,6 +39,18 @@ func BIOSLock(wait time.Duration) (func(), error) {
 	return namedLock(BIOSMutex, wait, "the BIOS password's lock", ErrBIOSBusy)
 }
 
+// BIOSUpdateMutex is the lock of the BIOS update's folder (v1.4, part 33d-1), which the commands wmanager-agent
+// bios-update fetch and clear change.
+const BIOSUpdateMutex = `Global\wmanager-bios-update`
+
+// ErrBIOSUpdateBusy is the BIOS update's lock held for longer than the wait.
+var ErrBIOSUpdateBusy = errors.New("the BIOS update is being fetched by another of the agent's processes")
+
+// BIOSUpdateLock takes the BIOS update's lock, waiting at most wait, and returns its release (agent.Agent.LockBIOSUpdate).
+func BIOSUpdateLock(wait time.Duration) (func(), error) {
+	return namedLock(BIOSUpdateMutex, wait, "the BIOS update's lock", ErrBIOSUpdateBusy)
+}
+
 func namedLock(mutex string, wait time.Duration, what string, busy error) (func(), error) {
 	runtime.LockOSThread()
 	name, err := windows.UTF16PtrFromString(mutex)

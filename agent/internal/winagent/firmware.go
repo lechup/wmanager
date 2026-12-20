@@ -43,6 +43,20 @@ func expandCommand(cabinet, dir string, signers []string) (string, error) {
 		"} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\r\n", nil
 }
 
+// signedCommand checks a maker's BIOS file's signature, by one of the signers (v1.4, part 33d-1): the path and names
+// put in as data.
+func signedCommand(file string, signers []string) (string, error) {
+	b, err := json.Marshal(map[string]any{"file": file, "signers": signers})
+	if err != nil {
+		return "", err
+	}
+	return firmwarePrelude + strings.TrimPrefix(firmwareScript, "\ufeff") + "\r\ntry {\r\n" +
+		"    $in = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString(b) +
+		"')) | ConvertFrom-Json\r\n" +
+		"    Assert-WmSigned -File $in.file -Signers @($in.signers) -What (Split-Path -Leaf $in.file)\r\n" +
+		"} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\r\n", nil
+}
+
 // maxComputerText is the longest text of the computer taken, in bytes: the SMBIOS's strings are far shorter.
 const maxComputerText = 255
 

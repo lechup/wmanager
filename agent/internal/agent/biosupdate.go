@@ -1,0 +1,217 @@
+package agent
+
+import (
+	"context"
+	"crypto/md5"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/lechup/wmanager/agent/internal/firmware"
+)
+
+// The BIOS update's file (v1.4, part 33d-1; docs/v1.4.md "Drivers and BIOS"): the command wmanager-agent bios-update
+// fetch, which the library's job bios-update runs as SYSTEM in the maintenance window (part 33d-2), reads the computer
+// and its maker's catalog again (not the daily reading's copy, which the service may be changing), and when it lists a
+// newer BIOS downloads its file from the maker's host, checks it against the catalog's hash (SHA-256; Dell's catalog
+// has only an MD5) and its size, has Windows check its Authenticode signature, by its maker, and unpacks a Lenovo's
+// package and an HP's SoftPaq (their silent install runs a file inside them). All of it goes into a folder of its own
+// in the agent's (SYSTEM's and the administrators' only), made anew each time and removed when anything fails: nothing
+// is staged before the job runs it, and the job clears it after (bios-update clear). No BIOS password is involved.
+
+// BIOSUpdateDir is the BIOS update's folder in the agent's.
+const BIOSUpdateDir = "bios-update"
+
+// biosUpdateWait is how long the command waits for another one's lock of the folder.
+const biosUpdateWait = time.Minute
+
+// BIOSUpdate is what bios-update fetch found: the computer's maker and BIOS, and, when its catalog lists a newer one,
+// what was fetched of it.
+type BIOSUpdate struct {
+	Maker   string `json:"maker"`   // "dell", "lenovo", "hp", or "" (no maker's catalog)
+	Current string `json:"current"` // the computer's BIOS, as Windows gives it
+	Newer   bool   `json:"newer"`   // its catalog lists a newer one, fetched and checked
+	// The newer one
+	Name       string `json:"name,omitzero"`
+	Version    string `json:"version,omitzero"`
+	Released   string `json:"released,omitzero"`
+	Importance string `json:"importance,omitzero"`
+	File       string `json:"file,omitzero"`    // the file downloaded and checked
+	Dir        string `json:"dir,omitzero"`     // where its install runs: the file's folder, or the one it was unpacked into
+	Install    string `json:"install,omitzero"` // the catalog's silent install ("": Dell's, whose file runs as it is)
+}
+
+// lockBIOSUpdate takes the folder's lock (none in the tests' agents).
+func (a *Agent) lockBIOSUpdate() (func(), error) {
+	if a.LockBIOSUpdate == nil {
+		return func() {}, nil
+	}
+	return a.LockBIOSUpdate(biosUpdateWait)
+}
+
+// FetchBIOSUpdate fetches and checks the newer BIOS the computer's catalog lists (Newer false: none, the folder
+// removed).
+func (a *Agent) FetchBIOSUpdate(ctx context.Context) (BIOSUpdate, error) {
+	if a.ReadComputer == nil || a.CheckSigned == nil {
+		return BIOSUpdate{}, errors.New("no BIOS update fetched on this system")
+	}
+	unlock, err := a.lockBIOSUpdate()
+	if err != nil {
+		return BIOSUpdate{}, err
+	}
+	defer unlock()
+	dir := filepath.Join(a.Dir, BIOSUpdateDir)
+	if err := os.RemoveAll(dir); err != nil {
+		return BIOSUpdate{}, err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return BIOSUpdate{}, err
+	}
+	out, err := a.fetchBIOSUpdate(ctx, dir)
+	if err != nil || !out.Newer {
+		if rerr := os.RemoveAll(dir); err == nil {
+			err = rerr
+		}
+	}
+	return out, err
+}
+
+func (a *Agent) fetchBIOSUpdate(ctx context.Context, dir string) (BIOSUpdate, error) {
+	c, err := a.ReadComputer(ctx)
+	if err != nil {
+		return BIOSUpdate{}, fmt.Errorf("the computer not read: %w", err)
+	}
+	out := BIOSUpdate{Maker: c.Maker, Current: c.BIOS}
+	if c.Maker == "" {
+		return out, nil
+	}
+	urls, err := firmware.CatalogURLs(c)
+	if err != nil && !errors.Is(err, firmware.ErrComputer) {
+		return out, err
+	}
+	hc := a.firmwareClient()
+	defer hc.CloseIdleConnections()
+	kept := filepath.Join(dir, "catalog.cab")
+	limit := int64(firmware.MaxCabinet)
+	if c.Maker == firmware.Lenovo {
+		kept, limit = filepath.Join(dir, "catalog.xml"), firmware.MaxLenovoList
+	}
+	var r firmware.Result
+	for _, url := range urls {
+		_, err := a.download(ctx, hc, url, "", "", kept, limit)
+		if errors.Is(err, errNotListed) {
+			continue
+		} else if err != nil {
+			return out, err
+		}
+		if r, err = a.matchCatalog(ctx, hc, c, kept, dir); err != nil {
+			return out, err
+		}
+		break
+	}
+	if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return out, err
+	}
+	if r.Latest == nil || !r.Newer {
+		return out, nil
+	}
+	u := *r.Latest
+	name, err := firmware.FileName(u)
+	if err != nil {
+		return out, err
+	}
+	file := filepath.Join(dir, name)
+	if err := a.fetchFile(ctx, hc, u, file); err != nil {
+		return out, err
+	}
+	if err := a.CheckSigned(ctx, file, firmware.FileSigners(c.Maker)); err != nil {
+		return out, fmt.Errorf("%s: %w", name, err)
+	}
+	run := dir
+	unpacked := filepath.Join(dir, "unpacked")
+	args, unpack, err := firmware.UnpackArgs(c.Maker, u, name, unpacked)
+	if err != nil {
+		return out, err
+	}
+	if unpack {
+		if a.RunUnpack == nil {
+			return out, errors.New("no maker's file unpacked on this system")
+		}
+		if err := a.RunUnpack(ctx, dir, file, args); err != nil {
+			return out, fmt.Errorf("%s not unpacked: %w", name, err)
+		}
+		if fi, err := os.Stat(unpacked); err != nil || !fi.IsDir() {
+			return out, fmt.Errorf("%s unpacked nothing into its folder", name)
+		}
+		run = unpacked
+	}
+	out.Newer, out.Name, out.Version, out.Released, out.Importance = true, u.Name, u.Version, u.Released, u.Importance
+	out.File, out.Dir, out.Install = file, run, u.Install
+	return out, nil
+}
+
+// fetchFile downloads an update's file from its maker's host into file: at most firmware.MaxFile bytes, its size and
+// hash the catalog's.
+func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Update, file string) error {
+	var h hash.Hash
+	var want string
+	switch {
+	case u.SHA256 != "":
+		h, want = sha256.New(), u.SHA256
+	case u.MD5 != "":
+		h, want = md5.New(), u.MD5
+	default:
+		return fmt.Errorf("%s: no hash in its catalog", u.URL)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.URL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode != http.StatusOK:
+		return fmt.Errorf("%s: %s", u.URL, resp.Status)
+	case resp.ContentLength > firmware.MaxFile, u.Size > 0 && resp.ContentLength >= 0 && resp.ContentLength != u.Size:
+		return fmt.Errorf("%s: %d bytes, not its catalog's %d", u.URL, resp.ContentLength, u.Size)
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, firmware.MaxFile+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	switch {
+	case err != nil:
+		return err
+	case n > firmware.MaxFile:
+		return fmt.Errorf("%s: more than %d bytes, more than a BIOS file is", u.URL, int64(firmware.MaxFile))
+	case u.Size > 0 && n != u.Size:
+		return fmt.Errorf("%s: %d bytes, not its catalog's %d", u.URL, n, u.Size)
+	case hex.EncodeToString(h.Sum(nil)) != want:
+		return fmt.Errorf("%s: its hash isn't its catalog's", u.URL)
+	}
+	return nil
+}
+
+// ClearBIOSUpdate removes the BIOS update's folder (the job, after the install ran or when it didn't).
+func (a *Agent) ClearBIOSUpdate() error {
+	unlock, err := a.lockBIOSUpdate()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir))
+}

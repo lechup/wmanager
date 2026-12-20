@@ -204,6 +204,15 @@ type Agent struct {
 	Unpack func(ctx context.Context, cabinet, dir string, signers []string) error
 	// FirmwareTransport is the makers' catalogs' transport (nil: one of its own, as the server's; tests set it)
 	FirmwareTransport http.RoundTripper
+	// CheckSigned checks a maker's BIOS file's Authenticode signature with Windows, by one of the signers named (winagent;
+	// v1.4, part 33d-1; nil: none fetched)
+	CheckSigned func(ctx context.Context, file string, signers []string) error
+	// RunUnpack runs a checked file of a maker with the command line given after its name, in dir, to unpack it (a
+	// Lenovo's package, an HP's SoftPaq; winagent; nil: none unpacked)
+	RunUnpack func(ctx context.Context, dir, file, args string) error
+	// LockBIOSUpdate takes the lock of the BIOS update's folder, waiting at most the time given, and returns its release
+	// (winagent; nil: none, the tests' agents)
+	LockBIOSUpdate func(time.Duration) (func(), error)
 	// firmware is what the makers' catalogs listed, for the inventory
 	firmware firmwareShared
 	// work is the networks' work handed and being done

@@ -53,4 +53,21 @@ func TestFirmwareCommands(t *testing.T) {
 		in.Signers[0] != "HP Inc." || !strings.HasSuffix(in.Cabinet, `catalog.cab`) {
 		t.Errorf("the data: %+v, %v", in, err)
 	}
+
+	// A BIOS update's file (part 33d-1): its path and signers as data, its name saying what
+	s, err = signedCommand(`C:\ProgramData\wmanager\state\agent\bios-update\x'; calc.exe`, []string{"Lenovo"})
+	if err != nil || !strings.Contains(s, "Assert-WmSigned -File $in.file -Signers @($in.signers) -What (Split-Path -Leaf $in.file)") ||
+		strings.Contains(s, "calc.exe") || strings.Contains(s, "\ufeff") || !strings.HasPrefix(s, "$ErrorActionPreference = 'Stop'") {
+		t.Fatalf("%v: %.300s", err, s)
+	}
+	m = regexp.MustCompile(`FromBase64String\('([A-Za-z0-9+/=]+)'\)`).FindStringSubmatch(s)
+	b, _ = base64.StdEncoding.DecodeString(m[1])
+	var f struct {
+		File    string
+		Signers []string
+	}
+	if err := json.Unmarshal(b, &f, json.MatchCaseInsensitiveNames(true)); err != nil || !strings.HasSuffix(f.File, `x'; calc.exe`) ||
+		len(f.Signers) != 1 || f.Signers[0] != "Lenovo" {
+		t.Errorf("the data: %+v, %v", f, err)
+	}
 }

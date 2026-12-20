@@ -39,6 +39,38 @@ func UnpackCabinet(ctx context.Context, cabinet, dir string, signers []string) e
 	return err
 }
 
+// CheckSigned checks a maker's BIOS file's Authenticode signature with Windows, its signer one of those named (v1.4,
+// part 33d-1).
+func CheckSigned(ctx context.Context, file string, signers []string) error {
+	script, err := signedCommand(file, signers)
+	if err != nil {
+		return err
+	}
+	_, err = runFirmware(ctx, script)
+	return err
+}
+
+// unpackWait is the longest a maker's file takes to unpack its package.
+const unpackWait = 10 * time.Minute
+
+// RunUnpack runs a maker's file, checked, with the command line given after its name, in dir, to unpack it (a
+// Lenovo's package, an HP's SoftPaq; v1.4, part 33d-1): exit code 0, or an error with what it wrote.
+func RunUnpack(ctx context.Context, dir, file, args string) error {
+	ctx, cancel := context.WithTimeout(ctx, unpackWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, file)
+	// The command line as the maker's catalog writes it (its quotes its own), the program's path quoted first
+	cmd.SysProcAttr = &windows.SysProcAttr{CmdLine: `"` + file + `" ` + args, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.Dir = dir
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%v: %.300s", err, strings.TrimSpace(out.String()))
+	}
+	return nil
+}
+
 // runFirmware runs a script of firmware.ps1's by Windows PowerShell: its output, or its error's message.
 func runFirmware(ctx context.Context, script string) ([]byte, error) {
 	sys, err := windows.GetSystemDirectory()

@@ -65,6 +65,10 @@ func main() {
 			arg, args = args[0], args[1:]
 		}
 	}
+	// bios-update fetch | clear
+	if cmd == "bios-update" && len(args) > 0 && slices.Contains([]string{"fetch", "clear"}, args[0]) {
+		cmd, args = cmd+" "+args[0], args[1:]
+	}
 	if cmd == "isolation" { // isolation off | status
 		sub := ""
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -79,7 +83,7 @@ func main() {
 	}
 	c.Lang = console.Language(*lang)
 	code := run(c, cmd, arg, *server, *withSecrets, *yes)
-	if cmd != "update-check" && !strings.HasPrefix(cmd, "bios-password") && !*yes { // a task or an item runs it
+	if cmd != "update-check" && !strings.HasPrefix(cmd, "bios-") && !*yes { // a task or an item runs it
 		pauseIfOwnConsole(c)
 	}
 	os.Exit(code)
@@ -122,6 +126,8 @@ func run(c *console.Console, cmd, arg, server string, withSecrets, yes bool) int
 		return bitlockerKeys(c, dir)
 	case "bios-password", "bios-password new", "bios-password taken", "bios-password held", "bios-password problem":
 		return biosPasswordCmd(dir, strings.TrimPrefix(strings.TrimPrefix(cmd, "bios-password"), " "), arg)
+	case "bios-update fetch", "bios-update clear":
+		return biosUpdateCmd(dir, strings.TrimPrefix(cmd, "bios-update "))
 	case "isolation off":
 		return isolationOff(c)
 	case "isolation status", "isolation ":
@@ -551,6 +557,44 @@ func biosPasswordCmd(dir, sub, id string) int {
 		Pending *agentproto.BIOSPassword  `json:"pending,omitzero"`
 		Earlier []agentproto.BIOSPassword `json:"earlier,omitzero"`
 	}{p.Current, p.Pending, p.Earlier}, fail)
+}
+
+// biosUpdateWait is the longest bios-update fetch takes: its maker's catalog, a file of tens of MB, its unpacking.
+const biosUpdateWait = 30 * time.Minute
+
+// biosUpdateCmd is the library's job bios-update's (run as SYSTEM; v1.4, part 33d-1): "fetch" reads the computer's
+// maker's catalog and, when it lists a newer BIOS, downloads its file from the maker's host, checks it against the
+// catalog's hash and its Authenticode signature (Windows' check, its maker's), unpacks a Lenovo's package or an HP's
+// SoftPaq, and prints what it found as JSON on stdout ({"maker", "current", "newer", and the newer one's "name",
+// "version", "released", "importance", "file", "dir", "install"}); "clear" removes what it fetched. Exit code 0, 1 on
+// an error (nothing kept), 2 on a wrong call; the errors for the payload's log, in English, on stderr.
+func biosUpdateCmd(dir, sub string) int {
+	fail := func(code int, err error) int {
+		fmt.Fprintln(os.Stderr, "wmanager-agent bios-update:", err)
+		return code
+	}
+	if system, err := winagent.RunningAsSystem(); err != nil || !system {
+		return fail(1, errors.New("runs as SYSTEM only (the library's job bios-update)"))
+	}
+	a, err := winagent.LoadAgent(dir)
+	if err != nil {
+		return fail(1, err)
+	}
+	a.ReadComputer, a.Unpack = winagent.ReadComputer, winagent.UnpackCabinet
+	a.CheckSigned, a.RunUnpack, a.LockBIOSUpdate = winagent.CheckSigned, winagent.RunUnpack, winagent.BIOSUpdateLock
+	if sub == "clear" {
+		if err := a.ClearBIOSUpdate(); err != nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), biosUpdateWait)
+	defer cancel()
+	u, err := a.FetchBIOSUpdate(ctx)
+	if err != nil {
+		return fail(1, err)
+	}
+	return printJSON(u, fail)
 }
 
 // printJSON prints the command's JSON on stdout.
