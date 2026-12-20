@@ -74,6 +74,7 @@
 <h2 id="bios-password">{{t "biospw.title"}}</h2>
 {{template "biospwstate" .BIOSPassword}}
 {{if and .IsAdmin .BIOSPassword.Held}}<form method="post" action="/c/{{.Company.ID}}/computer/{{.Computer.ID}}/bios-password" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{t "biospw.show"}}</button></form>{{end}}
+{{if and .IsAdmin .BIOSPassword.Held (not .Computer.Lost) (or (not .BIOSPassword.CurrentShown.IsZero) (not .BIOSPassword.PendingShown.IsZero))}}<form method="post" action="/c/{{.Company.ID}}/computer/{{.Computer.ID}}/bios-password-change" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{t "biospw.change"}}</button></form>{{end}}
 <p class="muted">{{t "biospw.who"}}</p>
 <h2 id="events">{{t "events.title"}}</h2>
 {{template "eventlosses" .Losses}}

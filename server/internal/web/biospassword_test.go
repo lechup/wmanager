@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,17 +14,23 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lechup/wmanager/internal/agentproto"
+	"github.com/lechup/wmanager/library"
 	"github.com/lechup/wmanager/server/internal/records"
+	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
+	"github.com/lechup/wmanager/verify"
+	"github.com/lechup/wmanager/verify/softkey"
 )
 
 // Each computer's own BIOS password in the panel (v1.4, part 33c-3): the computer's page and its record's say which
 // ones the server holds, never a password; an administrator shows them (a form), the showing in the
-// audit log and marked "to be changed"; a person who isn't an administrator is refused; equipment not enrolled shows
-// its own from its record's page.
+// audit log and marked "to be changed", its change (bios-password-new) prepared then for the computer of a signed state
+// not marked lost (part 33c-4); a person who isn't an administrator is refused; equipment not enrolled shows its own
+// from its record's page.
 func TestBIOSPasswordPanel(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)
+	e.panel.PublicURL = "https://wm.example.com" // a state names its server
 	owner := e.browser()
 	owner.enroll("owner@example.com")
 	owner.get("/admin")
@@ -75,8 +84,12 @@ func TestBIOSPasswordPanel(t *testing.T) {
 			t.Fatalf("the computer's page lacks %q: %.6000s", want, owner.last)
 		}
 	}
-	if strings.Contains(owner.last, cur.Password) || strings.Contains(owner.last, pend.Password) || strings.Contains(owner.last, "to be changed") {
-		t.Fatal("a password on the page, or shown before")
+	if strings.Contains(owner.last, cur.Password) || strings.Contains(owner.last, pend.Password) || strings.Contains(owner.last, "to be changed") ||
+		strings.Contains(owner.last, "/bios-password-change") {
+		t.Fatal("a password on the page, or shown before, or its change offered")
+	}
+	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusNotFound {
+		t.Fatalf("a change before a showing: %d", code)
 	}
 	// None held: said, no form
 	owner.get("/c/" + acme + "/computer/" + pc3)
@@ -101,6 +114,9 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	if code, _ := person.post(page+"/bios-password", nil); code != http.StatusForbidden {
 		t.Fatalf("shown to a person: %d", code)
 	}
+	if code, _ := person.post(page+"/bios-password-change", nil); code != http.StatusForbidden {
+		t.Fatalf("a change by a person: %d", code)
+	}
 	owner.get(page)
 	code, body := owner.post(page+"/bios-password", nil)
 	if code != http.StatusOK || !strings.Contains(body, cur.Password) || !strings.Contains(body, pend.Password) ||
@@ -115,6 +131,94 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	if !strings.Contains(owner.last, ": to be changed") {
 		t.Fatalf("shown, not to be changed: %.6000s", owner.last)
 	}
+	// Its change (part 33c-4): no signed state names the computer yet, so none prepared, said; nor from the page
+	if !strings.Contains(body, "no signed state names this computer yet") || !strings.Contains(owner.last, "/bios-password-change") {
+		t.Fatalf("no state: %.3000s", body)
+	}
+	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusConflict {
+		t.Fatalf("a change without a state: %d", code)
+	}
+	// With a signed state naming it: a showing prepares bios-password-new, once; from the page too
+	tok, account := owner.signIn()
+	anna, _ := softkey.New(verify.ES256)
+	e.registerKey(tok, account, anna)
+	first := firstList(t, anna, e.clock.now())
+	e.api("POST", "companies/"+acme+"/chain", tok, first)
+	company := hex.EncodeToString(func() []byte { x := first.Hash(); return x[:] }())
+	raw, _ := verify.Marshal(verify.State{Format: 1, Type: "state", SignedAt: e.clock.now().UTC().Truncate(time.Second),
+		Company: company, Admins: 1, Serial: 1, Server: "https://wm.example.com", Release: strings.Repeat("ab", 32),
+		Settings: verify.DefaultSettings(), Computers: []verify.Computer{{ID: pc, Name: "OFFICE-01", Groups: []string{"office"}}},
+		Files: map[string]string{}, Version: verify.Version{Name: "v1.0.0", Files: map[string]string{}}, Secrets: map[string]string{}})
+	st, _ := anna.SignStatement(raw, softkey.Options{})
+	if code, out := e.api("POST", "companies/"+acme+"/states", tok, map[string]any{"signed": st}); code != http.StatusOK {
+		t.Fatalf("the state: %d %s", code, out)
+	}
+	for range 2 {
+		owner.get(page)
+		if code, body := owner.post(page+"/bios-password", nil); code != http.StatusOK || !strings.Contains(body, "Its change is prepared") {
+			t.Fatalf("shown with a state: %d %.2000s", code, body)
+		}
+	}
+	owner.get(page)
+	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusOK || !strings.Contains(owner.last, "/jobs") {
+		t.Fatalf("the change from the page: %d", code)
+	}
+	// From the enrolled computer's record too (one waiting: not made again)
+	rec1, _, err := records.Of(ctx, e.panel.Store, me, acme, "", pc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/record?id=" + rec1.ID)
+	if code, body := owner.post("/c/"+acme+"/record/bios-password", url.Values{"id": {rec1.ID}}); code != http.StatusOK ||
+		!strings.Contains(body, "Its change is prepared") {
+		t.Fatalf("shown from its record: %d %.2000s", code, body)
+	}
+	d, err := statements.Drafts(ctx, e.panel.Store, me, acme)
+	if err != nil || len(d) != 1 || d[0].Type != verify.TypeJob {
+		t.Fatalf("drafts: %+v %v", d, err)
+	}
+	full, _ := statements.DraftBody(ctx, e.panel.Store, me, acme, d[0].ID)
+	it, _ := library.Find("bios-password-new")
+	h := sha256.Sum256(it.Text)
+	var job struct {
+		Script    string   `json:"script"`
+		Computers []string `json:"computers"`
+		RunAs     string   `json:"run_as"`
+		Limit     int      `json:"limit"`
+	}
+	if err := json.Unmarshal(full.Body, &job); err != nil || job.Script != hex.EncodeToString(h[:]) || len(job.Computers) != 1 ||
+		job.Computers[0] != pc || job.RunAs != "system" || job.Limit != int(BIOSChangeLimit/time.Second) {
+		t.Fatalf("the draft: %s %v", full.Body, err)
+	}
+	// Marked lost: shown, no change prepared; none from the page either
+	lost := func(mark string) {
+		t.Helper()
+		if err := e.panel.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE computers SET lost = nullif($2, '') WHERE id = $1`, pc, mark)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lost("lock")
+	owner.get(page)
+	if strings.Contains(owner.last, "/bios-password-change") {
+		t.Fatal("a change offered for a computer marked lost")
+	}
+	if code, body := owner.post(page+"/bios-password", nil); code != http.StatusOK || !strings.Contains(body, "marked lost") ||
+		strings.Contains(body, "Its change is prepared") {
+		t.Fatalf("shown, lost: %d %.2000s", code, body)
+	}
+	owner.get("/c/" + acme)
+	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusConflict {
+		t.Fatalf("a change for a computer marked lost: %d", code)
+	}
+	owner.get("/c/" + acme + "/record?id=" + rec1.ID)
+	if code, body := owner.post("/c/"+acme+"/record/bios-password", url.Values{"id": {rec1.ID}}); code != http.StatusOK ||
+		!strings.Contains(body, "marked lost") || strings.Contains(body, "Its change is prepared") {
+		t.Fatalf("shown from its record, lost: %d %.2000s", code, body)
+	}
+	lost("")
 
 	// Equipment not enrolled: from its record's page, by its id
 	rp := "/c/" + acme + "/record?id=" + rec2.ID
@@ -124,7 +228,8 @@ func TestBIOSPasswordPanel(t *testing.T) {
 		t.Fatalf("the record's page: %.6000s", owner.last)
 	}
 	if code, body := owner.post("/c/"+acme+"/record/bios-password", url.Values{"id": {rec2.ID}}); code != http.StatusOK ||
-		!strings.Contains(body, other.Password) || strings.Contains(body, "Try the current one first") {
+		!strings.Contains(body, other.Password) || strings.Contains(body, "Try the current one first") ||
+		!strings.Contains(body, "isn&#39;t enrolled") {
 		t.Fatalf("the record's shown: %d %.3000s", code, body)
 	}
 	for _, id := range []string{"", "nope", "00000000-0000-0000-0000-000000000000"} {
