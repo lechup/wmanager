@@ -527,19 +527,7 @@ func biosPasswordCmd(dir, sub, id string) int {
 		} else if err != nil {
 			return fail(1, err)
 		}
-		ids := func(ps ...agentproto.BIOSPassword) []agentproto.BIOSPassword {
-			var out []agentproto.BIOSPassword
-			for _, q := range ps {
-				out = append(out, agentproto.BIOSPassword{ID: q.ID})
-			}
-			return out
-		}
-		var pending *agentproto.BIOSPassword
-		if p.Pending != nil {
-			pending = &ids(*p.Pending)[0]
-		}
-		p = agent.BIOSPasswords{Current: p.Current, Pending: pending, Earlier: ids(p.Earlier...)}
-		return printBIOSPasswords(p, fail)
+		return printJSON(p, fail)
 	}
 	if sub == "taken" {
 		switch err := a.BIOSPasswordTaken(ctx, id); {
@@ -558,16 +546,16 @@ func biosPasswordCmd(dir, sub, id string) int {
 	} else if err != nil {
 		return fail(1, err)
 	}
-	return printBIOSPasswords(p, fail)
-}
-
-// printBIOSPasswords prints the command's JSON on stdout.
-func printBIOSPasswords(p agent.BIOSPasswords, fail func(int, error) int) int {
-	out, err := json.Marshal(struct {
+	return printJSON(struct {
 		Current *agentproto.BIOSPassword  `json:"current,omitzero"`
 		Pending *agentproto.BIOSPassword  `json:"pending,omitzero"`
 		Earlier []agentproto.BIOSPassword `json:"earlier,omitzero"`
-	}{p.Current, p.Pending, p.Earlier}, json.Deterministic(true))
+	}{p.Current, p.Pending, p.Earlier}, fail)
+}
+
+// printJSON prints the command's JSON on stdout.
+func printJSON(v any, fail func(int, error) int) int {
+	out, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		return fail(1, err)
 	}

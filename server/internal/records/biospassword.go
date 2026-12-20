@@ -235,6 +235,16 @@ func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to strin
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM bios_passwords WHERE record_id IN ($1, $2) ORDER BY record_id FOR UPDATE`, from, to); err != nil {
 		return nil, err
 	}
+	// Why the item can't set one, as the computer's agent said last, goes with it; none said, none kept (part 33c-4)
+	if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET problem = '', problem_at = NULL WHERE record_id = $1`, to); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO bios_passwords (record_id, company_id, problem, problem_at)
+	                           SELECT $2, company_id, problem, problem_at FROM bios_passwords WHERE record_id = $1 AND problem <> ''
+	                           ON CONFLICT (record_id) DO UPDATE SET problem = EXCLUDED.problem, problem_at = EXCLUDED.problem_at`,
+		from, to); err != nil {
+		return nil, err
+	}
 	f, err := read(from)
 	if err != nil || f.cur == "" && f.pend == "" {
 		return nil, err
@@ -324,6 +334,9 @@ func scanBIOSState(row pgx.Row) (BIOSPasswordState, *string, error) {
 		if t.from != nil {
 			*t.to = *t.from
 		}
+	}
+	if computer == nil { // the item's, of a computer no longer there
+		b.Problem, b.ProblemAt = "", time.Time{}
 	}
 	return b, computer, err
 }

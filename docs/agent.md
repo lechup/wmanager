@@ -481,28 +481,31 @@ pending one, and the earlier ones, as JSON on its standard output (`{"current": 
 marked lost, whose record holds one, exits 75; holding none either, it makes one, kept, which the server doesn't take:
 75 as well); with no current one, or earlier ones, and none pending it makes one; `new` makes one beside the current one
 when none is pending (the job `bios-password-new`, a new one after a BIOS update); the record's current one given when
-it held none (a computer enrolled again, which an administrator gave its record) is changed the same way, one made
-beside it (part 33c-4). A new one is kept before it is sent, and printed only once the server holds it; none is sent
-while the server wasn't told of the current one (it would take the place of the server's pending one, maybe that one):
-told first, or 75. `held` (part 33c-4: the items that set the BIOS, `wake-on-lan`) prints what it holds, nothing made,
-asked or sent: the current one whole, the pending and the earlier ones by their ids only (75 while the service holds the
-lock). `problem <problem>` tells the server why the item can't set one (`none`: cleared), 75 when the server isn't
-reached (the item says it again at its next run). `wmanager-agent bios-password taken <id>`, the item's when the BIOS
-took the pending one, makes it the current one, kept at once and told to the server: as newer than the server's when the
-server says its own is (the computer's clock behind), as the BIOS has it just then; when the server can't be reached,
-the service tells it at its next round, also on a computer marked lost (the server takes its own pending one). Told by
-the service, or by the command later, which one the BIOS has isn't known when the server says its own is newer (the
-agent's disk may have been restored from a copy made before it was told): the server's becomes the current one; the
-server holding a pending one (maybe the BIOS's: set, its taking not told), that one stays the pending one and the
-agent's becomes an earlier one, the agent's only, tried last until the BIOS takes a pending one; else the agent's is the
-pending one again, given to the server. The item's next run tries them all. Exit codes: 0, also for a `taken` the server
-isn't told of yet; 75 while the server doesn't hold a new one, or the service holds the lock for more than a minute (the
-item exits 75, its next run takes the same one, and tries which one the BIOS has); 1 on an error (the file unreadable or
-not written, a `taken` id not the pending one's); 2 on a wrong call. Its errors go to standard error, in English, for
-the payload's log, never a password. The service's poll says `bios`; at most every 5 minutes (`agent.BIOSPasswordEvery`)
-it reads the file, and when the id the server says differs from its current one's it gives its current one, or asks when
-it holds none, and keeps what the server gives in place of its own, but for one the server wasn't told of, which it
-tells as above.
+it held none at all (a computer enrolled again, which an administrator gave its record) is changed the same way, one
+made beside it, and so is the record's pending one given with it, once the BIOS took it (part 33c-4); one given to an
+agent that held one (its disk restored) changes nothing. A new one is kept before it is sent, and printed only once the
+server holds it; none is sent while the server wasn't told of the current one (it would take the place of the server's
+pending one, maybe that one): told first, or 75. `held` (part 33c-4: the items that set the BIOS, `wake-on-lan`) prints
+what it holds, nothing made, asked or sent: the current one whole, the pending and the earlier ones by their ids only
+(75 while the service holds the lock). `problem <problem>` tells the server why the item can't set one (`none`:
+cleared), 75 when the server isn't told (not reached, or refusing it: the item says it again at its next run).
+`wmanager-agent bios-password taken <id>`, the item's when the BIOS took the pending one, makes it the current one, kept
+at once and told to the server: as newer than the server's when the server says its own is (the computer's clock
+behind), as the BIOS has it just then; when the server can't be reached, the service tells it at its next round, also on
+a computer marked lost (the server takes its own pending one). Told by the service, or by the command later, which one
+the BIOS has isn't known when the server says its own is newer (the agent's disk may have been restored from a copy made
+before it was told): the server's becomes the current one; the server holding a pending one (maybe the BIOS's: set, its
+taking not told), that one stays the pending one and the agent's becomes an earlier one, the agent's only, tried last
+until the BIOS takes a pending one; else the agent's is the pending one again, given to the server. The item's next run
+tries them all. Exit codes: 0, also for a `taken` the server isn't told of yet; 75 while the server doesn't hold a new
+one, or the service holds the lock for more than a minute (the item exits 75, its next run takes the same one, and tries
+which one the BIOS has); 1 on an error (the file unreadable or not written, a `taken` id not the pending one's); 2 on a
+wrong call. Its errors go to standard error, in English, for the payload's log, never a password. The service's poll
+says `bios`; at most every 5 minutes (`agent.BIOSPasswordEvery`) it reads the file, and when the id the server says
+differs from its current one's it gives its current one, or asks when it holds none, and keeps what the server gives in
+place of its own, but for one the server wasn't told of, which it tells as above; holding no current one, a pending one
+the server doesn't hold beside its newer current one (the agent's disk restored: the BIOS took it, and the server's
+after it) is dropped, never set again (part 33c-4).
 
 ```mermaid
 flowchart TD
@@ -518,6 +521,18 @@ flowchart TD
     N -->|"yes, none pending"| P["the server's current one kept;<br/>the agent's pending again, given to the server"]
     E --> I["the item's next run tries them all,<br/>sets the pending one, says taken"]
     P --> I
+```
+
+A computer enrolled again, a disk restored, and why the item can't set one (part 33c-4):
+
+```mermaid
+flowchart TD
+    E["a computer enrolled again, its record given:<br/>the agent holds none"] -->|"asks (the command or the service)"| G["the record's current one given,<br/>and its pending one"]
+    G --> N["the command: a new one made beside it, sent first"]
+    N --> I["the item sets it: bios-password taken id"]
+    R["the agent's disk restored:<br/>it holds an older one, or a pending one only"] -->|"the service's round"| K["the server's newer one kept;<br/>nothing changed, nothing set again"]
+    P["the item can't set one<br/>(a Lenovo by hand, unknown, refused, maker)"] -->|"bios-password problem"| S["the server keeps it with the record,<br/>since it was first said"]
+    S --> V["the panel shows why, until the item clears it<br/>or the BIOS takes one"]
 ```
 
 ## Fetching the secrets' values

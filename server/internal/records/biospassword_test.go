@@ -298,10 +298,20 @@ func TestBIOSPasswordsTake(t *testing.T) {
 			}
 			// pc2 was the laptop; removed, enrolled again as pc1 (its inventory's serial PF3ABC12)
 			set(f.pc2, c.old)
+			say := func(pc, problem string) {
+				t.Helper()
+				if _, err := records.TakeBIOSPassword(ctx, f.s, f.acme, pc, agentproto.BIOSPasswordSend{Problem: &problem}, biosNow); err != nil {
+					t.Fatal(err)
+				}
+			}
+			say(f.pc2, "refused") // the laptop's before, stale
 			record := recordOfPC(t, f, f.pc2)
 			sqlDo(t, f, `UPDATE records SET serial = 'PF3ABC12', notes = 'the laptop' WHERE id = $1`, record)
 			sqlDo(t, f, `DELETE FROM computers WHERE id = $1`, f.pc2)
 			set(f.pc1, c.own)
+			if name == "its older current one" {
+				say(f.pc1, "lenovo-first") // the computer's, said last: goes with it
+			}
 			own := recordOfPC(t, f, f.pc1)
 			// Both shown (part 33c-3): each mark goes with its password
 			for _, by := range [][2]string{{record, ""}, {"", f.pc1}} {
@@ -324,6 +334,13 @@ func TestBIOSPasswordsTake(t *testing.T) {
 			}
 			if ids, _ := biosValues(t, f, own); ids != "" {
 				t.Fatalf("its own record's left: %s", ids)
+			}
+			wantProblem := ""
+			if name == "its older current one" {
+				wantProblem = "lenovo-first"
+			}
+			if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || b.Problem != wantProblem {
+				t.Fatalf("the problem after the take: %+v %v", b, err)
 			}
 			if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || !b.CurrentShown.Equal(biosNow) ||
 				b.PendingID != "" && !b.PendingShown.Equal(biosNow) {
@@ -519,12 +536,22 @@ func TestBIOSPasswordProblem(t *testing.T) {
 	if b := state(); b.Problem != "" || b.CurrentID != pw('1', 0).ID {
 		t.Fatalf("taken: %+v", b)
 	}
-	// Marked lost: none said
-	sqlDo(t, f, `UPDATE computers SET lost = 'lock' WHERE id = $1`, f.pc1)
-	if err := say(biosNow, "maker"); err != nil {
+	// Marked lost: none said, the one before kept
+	if err := say(biosNow, "refused"); err != nil {
 		t.Fatal(err)
 	}
-	if b := state(); b.Problem != "" {
+	sqlDo(t, f, `UPDATE computers SET lost = 'lock' WHERE id = $1`, f.pc1)
+	if err := say(biosNow.Add(time.Hour), "maker"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "refused" {
 		t.Fatalf("lost: %+v", b)
+	}
+	// The computer gone: its record keeps its password, the item's problem not shown
+	record := recordOfPC(t, f, f.pc1)
+	sqlDo(t, f, `DELETE FROM computers WHERE id = $1`, f.pc1)
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.person, f.acme, record, ""); err != nil || b.CurrentID == "" || b.Problem != "" ||
+		!b.ProblemAt.IsZero() {
+		t.Fatalf("gone: %+v %v", b, err)
 	}
 }

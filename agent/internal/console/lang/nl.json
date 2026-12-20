@@ -53,7 +53,7 @@
  "uninstall.cancelled": "Er is niets verwijderd.",
  "uninstall.confirm": "wmanager van deze computer verwijderen: de service en sleutel van de agent, de taken van wmanager, de wifi-netwerken en VPN-verbindingen die het maakte en de inhoud van C:\\ProgramData\\wmanager (de scripts, de VPN-sleutels, hun logboeken en het herstellogboek van de inrichting; voer eerst Restore-Backup.ps1 uit om de wijzigingen van de inrichting ongedaan te maken)? Het beheerdersaccount blijft. De computer moet opnieuw worden ingeschreven. Typ %s om te verwijderen:",
  "uninstall.done": "Verwijderd. Verwijder de computer ook op de pagina van het bedrijf.",
- "usage": "Gebruik: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | bios-password [new|taken id|held|problem name] | uninstall] [-server adres] [-lang code] [-yes]",
+ "usage": "Gebruik: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | bios-password [new|taken id|held|problem soort] | uninstall] [-server adres] [-lang code] [-yes]",
  "word.y": "j",
  "word.yes": "ja"
 }
