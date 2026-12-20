@@ -563,18 +563,22 @@ When the catalog lists a BIOS newer than the computer's, it downloads its file f
 checked as the catalog was read, a redirect only on the same host, at most 512 MB, the size the catalog's), checks its
 hash against the catalog's (SHA-256; Dell's MD5, its catalog having no other), and has Windows check its Authenticode
 signature, its signer's certificate naming the maker as its subject's name and organization (`Dell Technologies Inc.` or
-`Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's package is unpacked by the extract command its descriptor gives,
-run only when its first word is the file's name and the rest Inno Setup's switches with `%PACKAGEPATH%` once (the folder
-`unpacked\`); an HP's SoftPaq by its own switches (`/s /e /f <folder>`, ending with 1168 whenever it only extracts:
-taken as unpacked); a Dell's update runs as it is. The program the catalog's silent install runs must then be in the
-package (a path inside it, an `.exe`, Lenovo's after `%PACKAGEPATH%\`), its arguments without anything a shell or
-another variable would read. It prints as JSON what it found: the maker, the computer's BIOS, `newer`, and the newer
-one's name, version, date, importance, file, the folder its install runs in, the catalog's silent install (none for
-Dell's), and what it runs: `program` (a Dell's: its file) and `arguments` (Lenovo's `%PACKAGEPATH%` the folder; the job
-adds Dell's switches). Anything failing removes the folder (exit 1, the error on standard error); none newer, or another
-maker, removes it too (exit 0, `newer` false). `bios-update clear` removes it: the job's, after the install ran or when
-it didn't. The two take a lock of their own (`Global\wmanager-bios-update`). Nothing is fetched before the job runs it
-(a file staged would be flashed at a restart of any kind), and no BIOS password is involved.
+`Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's package is unpacked by the extract command its descriptor gives
+(`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken only when its first word is the file's name and the rest those
+switches, each once, with only Inno Setup's quieting ones besides (`/SILENT`, `/SUPPRESSMSGBOXES`, `/NORESTART`):
+Lenovo's list and descriptors are protected by HTTPS only, not a signature, so no other folder, log or settings file is
+taken, and the agent puts the folder (`unpacked\`) for `%PACKAGEPATH%`. An HP's SoftPaq is unpacked by its own switches
+(`/s /e /f <folder>`, ending with 1168 whenever it only extracts: taken as unpacked); a Dell's update runs as it is. The
+unpacking runs with a temporary folder of its own (`bios-update\temp`, not Windows' shared one) in a job object that
+ends whatever it started when it ends or its 10 minutes are up. The program the catalog's silent install runs must then
+be in the package (a path inside it, an `.exe`, Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and
+values (a path only as `%PACKAGEPATH%\<file>`). It prints as JSON what it found: the maker, the computer's BIOS,
+`newer`, and the newer one's name, version, date, importance, file, the folder its install runs in, the catalog's silent
+install (none for Dell's), and what it runs: `program` (a Dell's: its file) and `arguments` (Lenovo's `%PACKAGEPATH%`
+the folder; the job adds Dell's switches). Anything failing removes the folder (exit 1, the error on standard error);
+none newer, or another maker, removes it too (exit 0, `newer` false). `bios-update clear` removes it: the job's, after
+the install ran or when it didn't. The two take a lock of their own (`Global\wmanager-bios-update`). Nothing is fetched
+before the job runs it (a file staged would be flashed at a restart of any kind), and no BIOS password is involved.
 
 ```mermaid
 flowchart TD

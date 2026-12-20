@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -49,14 +50,18 @@ var ErrUnpack = errors.New("firmware: the package's extract command isn't as its
 // packagePath is where Lenovo's extract command names the folder it unpacks into.
 const packagePath = "%PACKAGEPATH%"
 
-// extractArgs is what may follow the file's name in a Lenovo's extract command: Inno Setup's switches (letters, digits,
-// "/", "=", quotes, dots, dashes, spaces) and the folder's place, nothing a shell or another variable would read.
-var extractArgs = regexp.MustCompile(`^[A-Za-z0-9/=". _-]*$`)
+// extractSwitches is what may follow the file's name in a Lenovo's extract command, each once, as its packages write it
+// (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), with Inno Setup's switches that only quiet it: compared without
+// quotes and case. Its list and descriptors are protected by HTTPS only, not a signature as Dell's and HP's cabinets:
+// no other switch (another folder, a log, settings read from a file) and no other folder is taken.
+var extractSwitches = []string{"/VERYSILENT", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/EXTRACT=YES",
+	"/DIR=" + packagePath}
 
 // UnpackArgs is the command line, after the file's own name, that unpacks a maker's file into dir (a path without
 // spaces, quotes or "%": the agent's folder's); ok false for a Dell's, which runs as it is downloaded. A Lenovo's is
-// its package's extract command, its first word the file's name and %PACKAGEPATH% the folder (Lenovo's own tools'
-// way); an HP's SoftPaq's is its own switches (silent, extract only, the folder).
+// its package's extract command, its first word the file's name and the rest extractSwitches with /DIR and /EXTRACT,
+// /DIR made dir (Lenovo's own tools put the folder for %PACKAGEPATH%); an HP's SoftPaq's is its own switches (silent,
+// extract only, the folder).
 func UnpackArgs(maker string, u Update, file, dir string) (args string, ok bool, err error) {
 	if dir == "" || strings.ContainsAny(dir, "\"% \t\r\n") {
 		return "", false, fmt.Errorf("firmware: the folder %q can't be named on a command line as it is", dir)
@@ -67,17 +72,25 @@ func UnpackArgs(maker string, u Update, file, dir string) (args string, ok bool,
 	case HP:
 		return "/s /e /f " + dir, true, nil
 	case Lenovo:
-		cmd := strings.TrimSpace(u.Extract)
-		first, rest, _ := strings.Cut(cmd, " ")
-		first = strings.Trim(first, `"`)
-		if !strings.EqualFold(first, file) || strings.Count(strings.ToUpper(rest), packagePath) != 1 {
+		words := strings.Fields(u.Extract)
+		if len(words) == 0 || !strings.EqualFold(strings.Trim(words[0], `"`), file) {
 			return "", false, ErrUnpack
 		}
-		i := strings.Index(strings.ToUpper(rest), packagePath)
-		if !extractArgs.MatchString(rest[:i]) || !extractArgs.MatchString(rest[i+len(packagePath):]) {
+		seen := map[string]bool{}
+		for i, w := range words[1:] {
+			s := strings.ToUpper(strings.ReplaceAll(w, `"`, ""))
+			if !slices.Contains(extractSwitches, s) || seen[s] {
+				return "", false, ErrUnpack
+			}
+			seen[s] = true
+			if s == "/DIR="+packagePath {
+				words[i+1] = "/DIR=" + dir
+			}
+		}
+		if !seen["/DIR="+packagePath] || !seen["/EXTRACT=YES"] {
 			return "", false, ErrUnpack
 		}
-		return strings.TrimSpace(rest[:i] + dir + rest[i+len(packagePath):]), true, nil
+		return strings.Join(words[1:], " "), true, nil
 	}
 	return "", false, fmt.Errorf("firmware: no BIOS file of the maker %q", maker)
 }
@@ -89,10 +102,13 @@ func Unpacked(maker string, code int) bool {
 	return code == 0 || maker == HP && code == 1168
 }
 
+// installArgs is what an install's arguments may hold, its folder's places left out.
+var installArgs = regexp.MustCompile(`^[A-Za-z0-9 /=".,_\-\x{2013}]*$`)
+
 // Install is the program an update's silent install runs, a file inside its unpacked package (its first word, quoted
 // or not, Lenovo's after %PACKAGEPATH%\: a relative path without "..", ending in .exe), and its arguments, Lenovo's
-// %PACKAGEPATH% the package's folder dir; none that a shell or another variable would read ("%", "&", "|", "<", ">",
-// "^", "$", "`", a line's end).
+// %PACKAGEPATH% the package's folder dir: switches and values of letters, digits and " /=.,_-–", a path only after
+// %PACKAGEPATH%\ (no "..", drive or other folder), nothing a shell or another variable would read.
 func Install(install, dir string) (program, args string, err error) {
 	install = strings.TrimSpace(install)
 	if rest, ok := strings.CutPrefix(install, `"`); ok {
@@ -110,12 +126,18 @@ func Install(install, dir string) (program, args string, err error) {
 		strings.HasPrefix(program, `\`) || strings.ContainsAny(program, ":*?<>|%\"") {
 		return "", "", fmt.Errorf("firmware: the install %q runs no program of its package", install)
 	}
+	if strings.ContainsAny(dir, "\"% \t\r\n") {
+		return "", "", fmt.Errorf("firmware: the folder %q can't be named on a command line as it is", dir)
+	}
+	// The folder's places marked, what is left must be plain switches and values
+	marked := strings.ToUpper(strings.TrimSpace(args))
+	marked = strings.ReplaceAll(strings.ReplaceAll(marked, packagePath+`\`, "\x00"), packagePath, "\x00")
+	if !installArgs.MatchString(strings.ReplaceAll(marked, "\x00", "")) || strings.Contains(marked, "..") {
+		return "", "", fmt.Errorf("firmware: the install %q gives its program more than switches", install)
+	}
 	args = strings.TrimSpace(args)
 	for i := strings.Index(strings.ToUpper(args), packagePath); i >= 0; i = strings.Index(strings.ToUpper(args), packagePath) {
 		args = args[:i] + dir + args[i+len(packagePath):]
-	}
-	if strings.ContainsAny(args, "%&|<>^$`\r\n") || strings.ContainsAny(dir, "%\r\n") {
-		return "", "", fmt.Errorf("firmware: the install %q gives its program what a shell would read", install)
 	}
 	return program, args, nil
 }

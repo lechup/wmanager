@@ -199,7 +199,9 @@ func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Updat
 	switch {
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("%s: %s", u.URL, resp.Status)
-	case resp.ContentLength > firmware.MaxFile, u.Size > 0 && resp.ContentLength >= 0 && resp.ContentLength != u.Size:
+	case resp.ContentLength > firmware.MaxFile:
+		return fmt.Errorf("%s: %d bytes, more than a BIOS file is", u.URL, resp.ContentLength)
+	case u.Size > 0 && resp.ContentLength >= 0 && resp.ContentLength != u.Size:
 		return fmt.Errorf("%s: %d bytes, not its catalog's %d", u.URL, resp.ContentLength, u.Size)
 	}
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

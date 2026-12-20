@@ -49,16 +49,22 @@ func TestUnpackArgs(t *testing.T) {
 	}
 	// Lenovo's: its extract command, the folder put in
 	for extract, want := range map[string]string{
-		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`:     `/VERYSILENT /DIR=` + dir + ` /EXTRACT="YES"`,
-		`GLUJ44US.EXE /verysilent /dir=%packagepath% /extract="YES"`:     `/verysilent /dir=` + dir + ` /extract="YES"`,
-		`"gluj44us.exe" /VERYSILENT /DIR="%PACKAGEPATH%" /EXTRACT="YES"`: `/VERYSILENT /DIR="` + dir + `" /EXTRACT="YES"`,
-		`  gluj44us.exe /DIR=%PACKAGEPATH%  `:                            `/DIR=` + dir,
-		`other.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`:        "",
-		`gluj44us.exe /VERYSILENT /EXTRACT="YES"`:                        "",
-		`gluj44us.exe /DIR=%PACKAGEPATH% /LOG=%PACKAGEPATH%\x.log`:       "",
-		`gluj44us.exe /DIR=%PACKAGEPATH% & calc.exe`:                     "",
-		`gluj44us.exe /DIR=%PACKAGEPATH% /X=%TEMP%`:                      "",
-		`gluj44us.exe /DIR=C:\Windows %PACKAGEPATH%`:                     "",
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`:                        `/VERYSILENT /DIR=` + dir + ` /EXTRACT="YES"`,
+		`GLUJ44US.EXE /verysilent /dir=%packagepath% /extract="YES"`:                        `/verysilent /DIR=` + dir + ` /extract="YES"`,
+		`"gluj44us.exe" /VERYSILENT /DIR="%PACKAGEPATH%" /EXTRACT=YES`:                      `/VERYSILENT /DIR=` + dir + ` /EXTRACT=YES`,
+		`  gluj44us.exe  /EXTRACT="YES"   /DIR=%PACKAGEPATH% /SUPPRESSMSGBOXES /NORESTART `: `/EXTRACT="YES" /DIR=` + dir + ` /SUPPRESSMSGBOXES /NORESTART`,
+		`other.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`:                           "",
+		`gluj44us.exe /VERYSILENT /EXTRACT="YES"`:                                           "",
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH%`:                                       "",
+		`gluj44us.exe /DIR=%PACKAGEPATH% /EXTRACT="YES" /LOG=%PACKAGEPATH%\x.log`:           "",
+		`gluj44us.exe /DIR=%PACKAGEPATH% /EXTRACT="YES" & calc.exe`:                         "",
+		`gluj44us.exe /DIR=%PACKAGEPATH% /EXTRACT="YES" /X=%TEMP%`:                          "",
+		`gluj44us.exe /DIR=C:\Windows /EXTRACT="YES"`:                                       "",
+		// The review's: a folder above, a second folder, settings read from elsewhere
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH%/../../.. /EXTRACT="YES"`:                         "",
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /DIR="../../../Windows/System32" /EXTRACT="YES"`: "",
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /DIR=%PACKAGEPATH% /EXTRACT="YES"`:               "",
+		`gluj44us.exe /LOADINF="/Users/Public/x.inf" /DIR=%PACKAGEPATH% /EXTRACT="YES"`:               "",
 		``: "",
 	} {
 		args, ok, err := UnpackArgs(Lenovo, Update{Extract: extract}, "gluj44us.exe", dir)
@@ -117,6 +123,12 @@ func TestInstall(t *testing.T) {
 		`winuptp.exe -s & calc.exe`:                      {},
 		`winuptp.exe -s %TEMP%`:                          {},
 		`winuptp.exe $(calc)`:                            {},
+		`winuptp.exe -s -f=%PACKAGEPATH%\x.bin`:          {"winuptp.exe", "-s -f=" + dir + `\x.bin`},
+		`winuptp.exe -f=%PACKAGEPATH%\..\x.bin`:          {},
+		`winuptp.exe -f=../x.bin`:                        {},
+		`winuptp.exe -f=C:\x.bin`:                        {},
+		`winuptp.exe -f=\\host\x.bin`:                    {},
+		`winuptp.exe -f=x\y.bin`:                         {},
 		``:                                               {},
 	} {
 		program, args, err := Install(install, dir)

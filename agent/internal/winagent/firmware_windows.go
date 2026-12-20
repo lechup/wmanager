@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -56,18 +58,59 @@ const unpackWait = 10 * time.Minute
 
 // RunUnpack runs a maker's file, checked, with the command line given after its name, in dir, to unpack it (a
 // Lenovo's package, an HP's SoftPaq; v1.4, part 33d-1), and gives its exit code; an error when it didn't run or end,
-// with what it wrote.
+// with what it wrote. Its temporary folder is one of its own in dir (SYSTEM's and the administrators' as dir, not
+// Windows' shared one, where the extractors put their helper), and it runs in a job object that ends its processes
+// (Inno Setup's setup.tmp) with it, or when its time is up.
 func RunUnpack(ctx context.Context, dir, file, args string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, unpackWait)
 	defer cancel()
+	temp := filepath.Join(dir, "temp")
+	if err := os.MkdirAll(temp, 0o700); err != nil {
+		return -1, err
+	}
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return -1, fmt.Errorf("its job object: %w", err)
+	}
+	defer windows.CloseHandle(job) // the processes left end with it
+	limit := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+		LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&limit)), uint32(unsafe.Sizeof(limit))); err != nil {
+		return -1, fmt.Errorf("its job object: %w", err)
+	}
 	cmd := exec.CommandContext(ctx, file)
-	// The command line as the maker's catalog writes it (its quotes its own), the program's path quoted first
+	// The command line built of the maker's switches (firmware.UnpackArgs), the program's path quoted first
 	cmd.SysProcAttr = &windows.SysProcAttr{CmdLine: `"` + file + `" ` + args, CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Dir = dir
+	for _, e := range os.Environ() {
+		if k, _, _ := strings.Cut(e, "="); !strings.EqualFold(k, "TMP") && !strings.EqualFold(k, "TEMP") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "TMP="+temp, "TEMP="+temp)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Run()
+	cmd.Cancel = func() error {
+		windows.TerminateJobObject(job, 1)
+		return cmd.Process.Kill()
+	}
+	if err := cmd.Start(); err != nil {
+		return -1, err
+	}
+	// In the job at once, before it starts its own (Windows' child processes join their parent's job)
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
+	if err == nil {
+		err = windows.AssignProcessToJobObject(job, h)
+		windows.CloseHandle(h)
+	}
+	if err != nil {
+		cmd.Process.Kill()
+		cmd.Wait()
+		return -1, fmt.Errorf("its job object: %w", err)
+	}
+	err = cmd.Wait()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && ctx.Err() == nil {
 		return exit.ExitCode(), nil

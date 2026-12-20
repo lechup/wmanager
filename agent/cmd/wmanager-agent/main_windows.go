@@ -566,7 +566,8 @@ const biosUpdateWait = 30 * time.Minute
 // maker's catalog and, when it lists a newer BIOS, downloads its file from the maker's host, checks it against the
 // catalog's hash and its Authenticode signature (Windows' check, its maker's), unpacks a Lenovo's package or an HP's
 // SoftPaq, and prints what it found as JSON on stdout ({"maker", "current", "newer", and the newer one's "name",
-// "version", "released", "importance", "file", "dir", "install"}); "clear" removes what it fetched. Exit code 0, 1 on
+// "version", "released", "importance", "file", "dir", "install", "program", "arguments"}); "clear" removes what it
+// fetched. Exit code 0, 1 on
 // an error (nothing kept), 2 on a wrong call; the errors for the payload's log, in English, on stderr.
 func biosUpdateCmd(dir, sub string) int {
 	fail := func(code int, err error) int {
