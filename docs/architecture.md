@@ -723,8 +723,9 @@ company's, and only one the signed state lists has work done in it.
   own BIOS password (part 33c): the agent makes it and sends it to the server before the library's hourly job
   `bios-password` sets it through the maker's WMI (one wrong try a run, two a start of the computer), finishing any
   change it holds; the server keeps it with the equipment's record, the panel shows only the company's administrators a
-  password (a passkey, the audit log) and why the item can't set one, and `wake-on-lan` uses it ([Each computer's own
-  BIOS password](agent.md#each-computers-own-bios-password), [Library](groups.md#library-of-ready-scripts-and-jobs)). To
+  password (a passkey, the audit log), preparing its change (`bios-password-new`, signed in `wmanager-sign`) after a
+  showing, and why the item can't set one, and `wake-on-lan` uses it ([Each computer's own BIOS
+  password](agent.md#each-computers-own-bios-password), [Library](groups.md#library-of-ready-scripts-and-jobs)). To
   come in v1.4: the signed job `bios-update`.
 
 ```mermaid
