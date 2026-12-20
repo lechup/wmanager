@@ -1,4 +1,4 @@
-﻿# Tests for Wake-on-LAN on a computer (lib\WakeOnLan.ps1 and the library's wake-on-lan item; v1.4, part 17d). The
+﻿# Tests for Wake-on-LAN on a computer (lib\WakeOnLan.ps1 and the library's wake-on-lan item; v1.4, parts 17d, 33c-4). The
 # makers' WMI is mocked: no Dell, Lenovo or HP is at hand (decided 2026-12-19: their real BIOSes are tried before the
 # release). To run (Pester 5):
 #   Invoke-Pester .\tests\WakeOnLan.Tests.ps1
@@ -394,6 +394,26 @@ function Set-WmBiosWake { param([string]$Password) "bios with a password of $($P
         $r = Invoke-WmItem -Replace @{ '$Bios               = $true' = '$Bios               = $false' }
         $r.Code | Should -Be 0
         $r.Out | Should -Not -Match 'bios'
+    }
+    It 'takes the computer''s own password before the company''s (revision 2); leaves the BIOS while it changes (75)' {
+        $own = Join-Path $script:data 'wmanager\lib\BiosPassword.ps1'
+        $stub = 'function Get-WmBiosOwnPassword { [pscustomobject]@{ Password = [string]$env:STUB_OWN; Changing = ($env:STUB_CHANGING -eq ''1'') } }'
+        [IO.File]::WriteAllText($own, $stub, [Text.UTF8Encoding]::new($true))
+        try {
+            $named = @{ "`$BiosPasswordSecret = ''" = "`$BiosPasswordSecret = 'BiosPw'" }
+            $r = Invoke-WmItem -Replace $named -Env @{ WMANAGER_SECRET_BIOSPW = 'Sésame-1'; STUB_OWN = 'pw-ccccccccc' }
+            $r.Code | Should -Be 0
+            $r.Out | Should -Match 'bios with a password of 12 characters'
+            $r = Invoke-WmItem -Replace $named -Env @{ WMANAGER_SECRET_BIOSPW = 'Sésame-1'; STUB_OWN = '' }
+            $r.Out | Should -Match 'bios with a password of 8 characters'
+            $r = Invoke-WmItem -Env @{ STUB_OWN = 'pw-ccccccccc'; STUB_CHANGING = '1' }
+            $r.Code | Should -Be 75
+            $r.Out | Should -Match 'adapter Ethernet'
+            $r.Out | Should -Match 'its password is being changed'
+            $r.Out | Should -Not -Match 'bios with'
+        } finally {
+            Remove-Item -LiteralPath $own -Force
+        }
     }
     It 'leaves a computer without a cable adapter (75); runs as a group script only; an adapter failing fails the run after the rest' {
         $r = Invoke-WmItem -Env @{ STUB_ADAPTERS = '0' }
