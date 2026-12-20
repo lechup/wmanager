@@ -84,8 +84,12 @@ func TestBIOSPasswordPanel(t *testing.T) {
 			t.Fatalf("the computer's page lacks %q: %.6000s", want, owner.last)
 		}
 	}
-	if strings.Contains(owner.last, cur.Password) || strings.Contains(owner.last, pend.Password) || strings.Contains(owner.last, "to be changed") {
-		t.Fatal("a password on the page, or shown before")
+	if strings.Contains(owner.last, cur.Password) || strings.Contains(owner.last, pend.Password) || strings.Contains(owner.last, "to be changed") ||
+		strings.Contains(owner.last, "/bios-password-change") {
+		t.Fatal("a password on the page, or shown before, or its change offered")
+	}
+	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusNotFound {
+		t.Fatalf("a change before a showing: %d", code)
 	}
 	// None held: said, no form
 	owner.get("/c/" + acme + "/computer/" + pc3)
@@ -109,6 +113,9 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	person.get("/c/" + acme)
 	if code, _ := person.post(page+"/bios-password", nil); code != http.StatusForbidden {
 		t.Fatalf("shown to a person: %d", code)
+	}
+	if code, _ := person.post(page+"/bios-password-change", nil); code != http.StatusForbidden {
+		t.Fatalf("a change by a person: %d", code)
 	}
 	owner.get(page)
 	code, body := owner.post(page+"/bios-password", nil)
@@ -156,6 +163,16 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusOK || !strings.Contains(owner.last, "/jobs") {
 		t.Fatalf("the change from the page: %d", code)
 	}
+	// From the enrolled computer's record too (one waiting: not made again)
+	rec1, _, err := records.Of(ctx, e.panel.Store, me, acme, "", pc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/record?id=" + rec1.ID)
+	if code, body := owner.post("/c/"+acme+"/record/bios-password", url.Values{"id": {rec1.ID}}); code != http.StatusOK ||
+		!strings.Contains(body, "Its change is prepared") {
+		t.Fatalf("shown from its record: %d %.2000s", code, body)
+	}
 	d, err := statements.Drafts(ctx, e.panel.Store, me, acme)
 	if err != nil || len(d) != 1 || d[0].Type != verify.TypeJob {
 		t.Fatalf("drafts: %+v %v", d, err)
@@ -195,6 +212,11 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	owner.get("/c/" + acme)
 	if code, _ := owner.post(page+"/bios-password-change", nil); code != http.StatusConflict {
 		t.Fatalf("a change for a computer marked lost: %d", code)
+	}
+	owner.get("/c/" + acme + "/record?id=" + rec1.ID)
+	if code, body := owner.post("/c/"+acme+"/record/bios-password", url.Values{"id": {rec1.ID}}); code != http.StatusOK ||
+		!strings.Contains(body, "marked lost") || strings.Contains(body, "Its change is prepared") {
+		t.Fatalf("shown from its record, lost: %d %.2000s", code, body)
 	}
 	lost("")
 

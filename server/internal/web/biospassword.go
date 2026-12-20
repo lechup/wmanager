@@ -15,8 +15,15 @@ import (
 	"github.com/lechup/wmanager/server/internal/statements"
 )
 
+// Each computer's own BIOS password in the panel (v1.4, part 33c-3; decided 2026-12-19, docs/v1.4.md "Drivers and
+// BIOS"): on the computer's page and its equipment's record, which ones the server holds and since when; a company's
+// administrator can show them, as BitLocker's recovery keys, through an SSO session's passkey, each showing in the
+// audit log, never through the API. One shown is to be changed: right after a showing the panel prepares the
+// library's single job bios-password-new for the computer (part 33c-4, as BitLocker's key change), which an
+// administrator signs in wmanager-sign; none for equipment not enrolled, nor a computer marked lost.
+
 // biosChange prepares a BIOS password's change for a computer from its page (an administrator, again: one not signed
-// in time, or a showing before this part), never for one marked lost.
+// in time, or a showing before this part), for a password shown only, never for a computer marked lost.
 func (s *Server) biosChange(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.biosPasswordAdmin(w, r, ses)
 	if !ok {
@@ -41,8 +48,8 @@ func (s *Server) biosChange(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		s.internal(w, r, err)
 		return
 	}
-	if !b.Held() {
-		s.fail(w, r, http.StatusNotFound, "error.notfound")
+	if !b.Held() || b.CurrentShown.IsZero() && b.PendingShown.IsZero() {
+		s.fail(w, r, http.StatusNotFound, "error.notfound") // (none shown: the page offers none)
 		return
 	}
 	switch err := s.prepareChange(r, ses, c.ID, list[i].ID, "bios-password-new", BIOSChangeLimit); {
@@ -56,13 +63,6 @@ func (s *Server) biosChange(w http.ResponseWriter, r *http.Request, ses auth.Ses
 		http.Redirect(w, r, "/c/"+c.ID+"/jobs?saved=1", http.StatusSeeOther)
 	}
 }
-
-// Each computer's own BIOS password in the panel (v1.4, part 33c-3; decided 2026-12-19, docs/v1.4.md "Drivers and
-// BIOS"): on the computer's page and its equipment's record, which ones the server holds and since when; a company's
-// administrator can show them, as BitLocker's recovery keys, through an SSO session's passkey, each showing in the
-// audit log, never through the API. One shown is to be changed: right after a showing the panel prepares the
-// library's single job bios-password-new for the computer (part 33c-4, as BitLocker's key change), which an
-// administrator signs in wmanager-sign; none for equipment not enrolled, nor a computer marked lost.
 
 // BIOSChangeLimit is bios-password-new's time limit: the agent's command waits for the server and its lock, the job
 // tries for 3 minutes while the server doesn't hold the new one.

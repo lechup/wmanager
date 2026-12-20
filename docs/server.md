@@ -298,7 +298,8 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   one shown is to be changed (v1.4, part 33c-3): right after a showing the panel prepares the library's single job
   `bios-password-new` for the computer, as a recovery key's change (a draft an administrator signs in `wmanager-sign`,
   valid for a week, 15 minutes long; one waiting already isn't made again), none for equipment not enrolled nor a
-  computer marked lost, or a computer no signed state names (said); the computer's page offers it again for a password
+  computer marked lost, or a computer no signed state names (said; one made before a computer is marked lost stays, its
+  job not run while it is); the computer's page offers it again for a password
   shown (part 33c-4, decided 2026-12-19). Never through the API. Its serial number and model are the inventory's for an
   enrolled computer, kept so at each report (a maker's placeholder, such as "To be filled by O.E.M.", counts as none:
   the record keeps its own), typed for the others; then the employee it is assigned to, the site, an asset tag, the

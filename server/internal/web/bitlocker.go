@@ -141,7 +141,7 @@ const (
 var errNotInState = errors.New("web: the computer isn't in the signed state")
 
 // prepareKeyChange saves a draft of the key change for the computer, for one of the company's administrators to sign
-// in wmanager-sign, unless one waits already; it says whether a draft waits now.
+// in wmanager-sign, unless one waits already (nil then too).
 func (s *Server) prepareKeyChange(r *http.Request, ses auth.Session, companyID, computerID string) error {
 	return s.prepareChange(r, ses, companyID, computerID, "bitlocker-new-key", KeyChangeLimit)
 }
