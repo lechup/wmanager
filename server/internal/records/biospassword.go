@@ -52,8 +52,9 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 			return err
 		}
 		var held *time.Time // when the BIOS took the current one
-		if err := tx.QueryRow(ctx, `SELECT current_id, current_taken, pending_id FROM bios_passwords WHERE record_id = $1 FOR UPDATE`,
-			record).Scan(&out.Current, &held, &out.Pending); err != nil {
+		var pendingBy string
+		if err := tx.QueryRow(ctx, `SELECT current_id, current_taken, pending_id, pending_by FROM bios_passwords WHERE record_id = $1 FOR UPDATE`,
+			record).Scan(&out.Current, &held, &out.Pending, &pendingBy); err != nil {
 			return err
 		}
 		// Marked lost (its mark taken one at a time with this: the record first, as a computer's removal)
@@ -99,8 +100,14 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 				details := map[string]any{"id": c.ID}
 				if c.ID == out.Pending {
 					out.Pending = ""
-				} else if out.Current != "" {
-					details["replaced"] = out.Current // an older one: the server's restored
+				} else {
+					if out.Current != "" {
+						details["replaced"] = out.Current // an older one: the server's restored
+					}
+					if out.Pending != "" && pendingBy != "" && pendingBy != computerID {
+						// Another computer's (a computer enrolled again): older than the one its BIOS took
+						details["dropped"], out.Pending = out.Pending, ""
+					}
 				}
 				out.Current = c.ID
 				// Which computer gave it: the pending one's, the one it was; else this one
@@ -152,22 +159,24 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 		if give == "" || lost != "" || out.Current == "" && out.Pending == "" {
 			return nil
 		}
-		// Each with whether another computer gave it (a computer enrolled again: its record's, changed by the item)
+		// Each with whether another computer gave it (a computer enrolled again: its record's, changed by the item), or
+		// this one
 		rows, err := tx.Query(ctx, `SELECT v.id, v.password, CASE WHEN v.id = b.current_id THEN b.current_taken END,
-		                                   (CASE WHEN v.id = b.current_id THEN b.current_by ELSE b.pending_by END) NOT IN ('', $2)
+		                                   (CASE WHEN v.id = b.current_id THEN b.current_by ELSE b.pending_by END) NOT IN ('', $2),
+		                                   (CASE WHEN v.id = b.current_id THEN b.current_by ELSE b.pending_by END) = $2
 		                            FROM bios_password_values v JOIN bios_passwords b ON b.record_id = v.record_id
 		                            WHERE v.record_id = $1`, record, computerID)
 		if err != nil {
 			return err
 		}
 		type givenOne struct {
-			p     agentproto.BIOSPassword
-			other bool
+			p          agentproto.BIOSPassword
+			other, own bool
 		}
 		given, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (givenOne, error) {
 			var g givenOne
 			var taken *time.Time
-			err := row.Scan(&g.p.ID, &g.p.Password, &taken, &g.other)
+			err := row.Scan(&g.p.ID, &g.p.Password, &taken, &g.other, &g.own)
 			if taken != nil {
 				g.p.Taken = taken.UTC()
 			}
@@ -176,13 +185,16 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 		if err != nil {
 			return err
 		}
-		details := map[string]any{"why": give}
+		details, own := map[string]any{"why": give}, false
 		for _, g := range given {
 			if g.p.ID == out.Current {
 				out.Given, out.GivenOther, details["id"] = &g.p, g.other, g.p.ID
 			} else if g.p.ID == out.Pending {
-				out.GivenPending, out.GivenPendingOther, details["pending"] = &g.p, g.other, g.p.ID
+				out.GivenPending, out.GivenPendingOther, details["pending"], own = &g.p, g.other, g.p.ID, g.own
 			}
+		}
+		if out.Given == nil && own {
+			return nil // only its own pending one given back (its agent asks at each of the item's runs): none given away
 		}
 		return note("bios_password.given", details)
 	})
