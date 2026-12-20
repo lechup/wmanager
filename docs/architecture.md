@@ -670,8 +670,8 @@ started from the panel with one click, without a key:
   signed network with waking on that the target was last in, and hands it the action. The target is a computer from the
   signed state, and the agent takes its MAC address from there ([agent](agent.md#actions-approved-in-advance), [Waking a
   computer](server.md#networks)). The library's `wake-on-lan` sets the computers up for it: their cable adapters, Fast
-  Startup off, and the BIOS of a Dell, Lenovo or HP through its maker's WMI
-  ([Library](groups.md#library-of-ready-scripts-and-jobs)).
+  Startup off, and the BIOS of a Dell, Lenovo or HP through its maker's WMI (with the computer's own BIOS password when
+  it has one) ([Library](groups.md#library-of-ready-scripts-and-jobs)).
 
 ## Networks
 
@@ -719,8 +719,13 @@ company's, and only one the signed state lists has work done in it.
 - **The BIOS from the makers' catalogs** (part 33a): once a day the agent reads its maker's catalog (Dell's, Lenovo's,
   HP's) from the address built into it, a cabinet's signature checked by Windows, and reports the newest BIOS listed for
   the computer in its inventory's `now.firmware` ([The inventory](agent.md#the-inventory)), which the panel shows on the
-  computer's page and in the inventory's list, filtered by firmware to update and by model (part 33b). To come in v1.4:
-  each computer's own BIOS password and the signed job `bios-update`.
+  computer's page and in the inventory's list, filtered by firmware to update and by model (part 33b). Each computer's
+  own BIOS password (part 33c): the agent makes it and sends it to the server before the library's hourly job
+  `bios-password` sets it through the maker's WMI (one wrong try a run, two a start of the computer), finishing any
+  change it holds; the server keeps it with the equipment's record, the panel shows only the company's administrators a
+  password (a passkey, the audit log) and why the item can't set one, and `wake-on-lan` uses it ([Each computer's own
+  BIOS password](agent.md#each-computers-own-bios-password), [Library](groups.md#library-of-ready-scripts-and-jobs)). To
+  come in v1.4: the signed job `bios-update`.
 
 ```mermaid
 sequenceDiagram

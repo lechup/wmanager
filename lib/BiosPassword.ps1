@@ -1,0 +1,423 @@
+﻿# Each computer's own BIOS password (v1.4, part 33c; decided 2026-12-19, docs/v1.4.md "Drivers and BIOS"): set in the
+# BIOS through its maker's WMI interface (Dell's, Lenovo's, HP's; no maker's tool), by the library's hourly job
+# bios-password (decided 2026-12-20: each hour it finishes any change the agent holds) and the single job
+# bios-password-new (after one was shown). The agent makes the password and sends it to the server before it is set
+# (`wmanager-agent bios-password`, which gives it on its standard output only once the server holds it: kept in a
+# variable here, never on a command line nor in an output); the item tells the agent when the BIOS took it
+# (`taken <id>`). A set whose outcome isn't known keeps both: the next run tries the passwords the BIOS may have in
+# turn, one wrong try a run and two a start of the computer (the makers' BIOSes lock after a few, until a restart), the
+# next start going on with the next ones, which a file of the payload's state keeps (the ids only). Why the item can't
+# set one goes to the panel through the agent (`problem`). One of them at a time changes the BIOS (a lock of its own:
+# the single job isn't the payload's run). Needs lib\WakeOnLan.ps1 loaded first (the makers' interfaces). The makers'
+# interfaces are tested against mocks: a real Dell, Lenovo and HP are tried before the release. Compatible with
+# Windows PowerShell 5.1.
+
+# The agent's program, in the 64-bit Program Files (the administrators' only), also from a 32-bit PowerShell
+$script:WmBiosAgentExe = ''
+foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
+    if ($pf) { $script:WmBiosAgentExe = Join-Path $pf 'wmanager\wmanager-agent.exe'; break }
+}
+
+# What the items keep (SYSTEM's and the administrators' only, as the state): the tries of the pending one (its id, the
+# start of the computer they were in and its wrong tries, the passwords the BIOS refused, the one being tried, whether
+# the BIOS took it before the agent was told, the start that waits for a restart), why the item can't set one as the
+# server was last told (and when), and what the hourly job last said
+$script:WmBiosStateFile = Join-Path $env:ProgramData 'wmanager\state\bios-password.json'
+$script:WmBiosLockName = 'Global\wmanager-bios-password-item'
+$script:WmBiosWrongPerStart = 2
+
+# The makers' password changes: Dell's SecurityInterface (BIOSes since 2018), Lenovo's Lenovo_SetBiosPassword (its
+# supervisor password, "pap"), HP's HP_BIOSSettingInterface ("Setup Password")
+$script:WmDellPasswordCodes = @{ 1 = 'failed'; 2 = 'invalid parameter (its password rules?)'; 4 = 'not supported'; 5 = 'memory error'; 6 = 'protocol error' }
+$script:WmHpPasswordCodes = @{ 1 = 'not supported'; 2 = 'unknown error'; 3 = 'timeout'; 4 = 'failed'; 5 = 'invalid parameter (its password rules?)' }
+
+# Runs `wmanager-agent bios-password` with its arguments (never a password): its exit code, what it printed (JSON,
+# read: $null when it printed none) and its errors. Its output is never written anywhere, nor quoted in an error.
+function Invoke-WmAgentBiosPassword {
+    param([string[]]$Arguments = @())
+    if (-not $script:WmBiosAgentExe -or -not (Test-Path -LiteralPath $script:WmBiosAgentExe -PathType Leaf)) {
+        throw 'wmanager-agent isn''t installed: the computer''s own BIOS password needs it'
+    }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $script:WmBiosAgentExe
+    $psi.Arguments = (@('bios-password') + $Arguments) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding $false
+    $psi.StandardErrorEncoding = New-Object Text.UTF8Encoding $false
+    $p = [Diagnostics.Process]::Start($psi)
+    try {
+        $p.StandardInput.Close()
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit(240000)) {
+            try { $p.Kill() } catch { }
+            throw 'wmanager-agent bios-password gave no answer in 4 minutes'
+        }
+        $p.WaitForExit()
+        $json = $null
+        if ($p.ExitCode -eq 0 -and $out.Result.Trim()) {
+            # (Windows PowerShell's error would quote what it read: a password)
+            try { $json = $out.Result | ConvertFrom-Json } catch { throw 'wmanager-agent bios-password: its output isn''t as it writes it' }
+        }
+        return [pscustomobject]@{ ExitCode = $p.ExitCode; Json = $json; Errors = $err.Result.Trim() }
+    } finally {
+        $p.Dispose()
+    }
+}
+
+# The lock of the items that change the BIOS (the hourly job, the single job, wake-on-lan): $null when another holds it
+# for WaitSeconds.
+function Enter-WmBiosLock {
+    param([int]$WaitSeconds = 300)
+    $m = New-Object System.Threading.Mutex($false, $script:WmBiosLockName)
+    try {
+        if ($m.WaitOne([TimeSpan]::FromSeconds($WaitSeconds))) { return $m }
+    } catch [System.Threading.AbandonedMutexException] {
+        return $m   # the previous process died, but the lock is ours
+    }
+    $m.Dispose()
+    return $null
+}
+
+function Exit-WmBiosLock {
+    param($Lock)
+    if ($Lock) {
+        try { $Lock.ReleaseMutex() } catch { }
+        $Lock.Dispose()
+    }
+}
+
+# Whether the BIOS has its maker's password interface (none: an older model, or another maker's).
+function Test-WmBiosInterface {
+    param([Parameter(Mandatory)][string]$Maker)
+    switch ($Maker) {
+        'dell' { return [bool](@(Get-WmCim -Namespace $script:WmDellSecurity -Class 'PasswordObject' -Filter "NameId='Admin'").Count) }
+        'lenovo' { return [bool](@(Get-WmCim -Namespace $script:WmLenovo -Class 'Lenovo_BiosPasswordSettings').Count) }
+        'hp' { return [bool](@(Get-WmCim -Namespace $script:WmHp -Class 'HP_BIOSPassword' -Filter "Name='Setup Password'").Count) }
+    }
+    $false
+}
+
+# The BIOS's administrator password changed from Old ('' none) to New through its maker's interface: 'set';
+# 'refused' when the BIOS says the old one is wrong (a wrong try, which it counts); 'other: <why>' when it answers
+# refusing for another reason (never with a password); throws when its answer doesn't come (the outcome not known), or
+# for a password its interface can't carry (before any try).
+function Set-WmBiosAdminPassword {
+    param([Parameter(Mandatory)][string]$Maker, [string]$Old = '', [Parameter(Mandatory)][string]$New)
+    switch ($Maker) {
+        'dell' {
+            $bytes = [byte[]]@()
+            if ($Old) { $bytes = [System.Text.Encoding]::UTF8.GetBytes($Old) }
+            $r = Invoke-WmCim -Namespace $script:WmDellSecurity -Class 'SecurityInterface' -Method 'SetnewPassword' -Arguments @{
+                SecType = [uint32]([int][bool]$Old); SecHndCount = [uint32]$bytes.Length; SecHandle = $bytes
+                NameId = 'Admin'; OldPassword = $Old; NewPassword = $New }
+            if ($null -eq $r -or $null -eq $r.Status) { throw 'the BIOS gave no answer' }
+            if ([int]$r.Status -eq 0) { return 'set' }
+            if ([int]$r.Status -eq 3) { return 'refused' }
+            return "other: $($script:WmDellPasswordCodes[[int]$r.Status]) ($($r.Status))"
+        }
+        'lenovo' {
+            $null = Get-WmLenovoAuth $Old
+            $null = Get-WmLenovoAuth $New   # (each as Lenovo's interface carries it, or refused before any try)
+            $r = Invoke-WmCim -Namespace $script:WmLenovo -Class 'Lenovo_SetBiosPassword' -Method 'SetBiosPassword' -Arguments @{
+                parameter = "pap,$Old,$New,ascii,us" }
+            if ($null -eq $r -or -not [string]$r.return) { throw 'the BIOS gave no answer' }
+            switch ([string]$r.return) {
+                'Success' { return 'set' }
+                'Access Denied' { return 'refused' }
+            }
+            return "other: $($r.return)"
+        }
+        'hp' {
+            $r = Invoke-WmCim -Namespace $script:WmHp -Class 'HP_BIOSSettingInterface' -Method 'SetBIOSSetting' -Arguments @{
+                Name = 'Setup Password'; Value = '<utf-16/>' + $New; Password = '<utf-16/>' + $Old }
+            if ($null -eq $r -or $null -eq $r.Return) { throw 'the BIOS gave no answer' }
+            if ([int]$r.Return -eq 0) { return 'set' }
+            if ([int]$r.Return -eq 6) { return 'refused' }
+            return "other: $($script:WmHpPasswordCodes[[int]$r.Return]) ($($r.Return))"
+        }
+    }
+    throw "no BIOS interface of the maker $Maker"
+}
+
+# This start of the computer, as Windows writes each (Fast Startup's too: its BIOS starts again, its wrong tries
+# forgotten): its event's time; '' when the System log no longer has it (wrapped, cleared), the start kept as it was
+# (a restart writes a new one).
+function Get-WmBiosBoot {
+    $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Boot'; Id = 27 } `
+            -MaxEvents 1 -ErrorAction SilentlyContinue
+    if ($e) { return $e.TimeCreated.ToUniversalTime().ToString('o') }
+    ''
+}
+
+# What the items keep (not as written: started again; not read: an error, the tries never forgotten).
+function Read-WmBiosState {
+    param([string]$Path = $script:WmBiosStateFile)
+    $s = [pscustomobject]@{ pending = ''; boot = ''; wrong = 0; refused = @(); trying = ''; set = $false; rest = ''
+                            problem = ''; told = ''; said = '' }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $s }
+    $text = [IO.File]::ReadAllText($Path)
+    try { $kept = $text | ConvertFrom-Json } catch { return $s }
+    if ($null -eq $kept) { return $s }
+    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said')) { $s.$k = [string]$kept.$k }
+    $s.wrong = [int]$kept.wrong
+    $s.set = [bool]$kept.set
+    $s.refused = @(@($kept.refused) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    $s
+}
+
+function Write-WmBiosState {
+    param([Parameter(Mandatory)]$State, [string]$Path = $script:WmBiosStateFile)
+    $dir = Split-Path $Path -Parent
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $json = [pscustomobject]@{ pending = $State.pending; boot = $State.boot; wrong = [int]$State.wrong; refused = @($State.refused)
+                               trying = $State.trying; set = [bool]$State.set; rest = $State.rest; problem = $State.problem
+                               told = $State.told; said = $State.said } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
+}
+
+# The tries started again: a new pending one (Pending its id: the passwords refused stay refused, the BIOS's password
+# the same); the BIOS took one (-Taken: they all start again). The wrong tries of this start stay counted.
+function Reset-WmBiosTries {
+    param([Parameter(Mandatory)]$State, [string]$Pending = '', [switch]$Taken)
+    $State.pending = $Pending
+    $State.trying = ''
+    $State.set = $false
+    if ($Taken) {
+        $State.refused = @()
+        $State.rest = ''
+    }
+}
+
+# The company's password as the tries keep it: its hash's start, a changed one tried again (never the password).
+function Get-WmBiosSecretKey {
+    param([Parameter(Mandatory)][string]$Secret)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $h = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("wmanager bios-password secret`n" + $Secret))
+    } finally {
+        $sha.Dispose()
+    }
+    'secret:' + [BitConverter]::ToString($h, 0, 8).Replace('-', '').ToLowerInvariant()
+}
+
+# Tells the server, through the agent, why the item can't set one ('' none now): when it changes, or a day after it was
+# last told (the server may have lost it); a line when it couldn't (the next run tells it).
+function Set-WmBiosPasswordProblem {
+    param([Parameter(Mandatory)]$State, [string]$Problem = '')
+    $at = [datetime]::MinValue
+    if ($State.told -and $State.problem -eq $Problem -and [datetime]::TryParse($State.told, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::RoundtripKind, [ref]$at)) {
+        $age = [DateTime]::UtcNow - $at.ToUniversalTime()
+        if ($age.TotalHours -ge 0 -and $age.TotalHours -lt 24) { return }
+    }
+    $word = $Problem
+    if (-not $word) { $word = 'none' }
+    $r = Invoke-WmAgentBiosPassword -Arguments @('problem', $word)
+    if ($r.ExitCode -ne 0) {
+        $State.told = ''
+        "The server wasn't told why (wmanager-agent bios-password problem: $($r.ExitCode)); the next run tells it."
+        return
+    }
+    $State.problem = $Problem
+    $State.told = [DateTime]::UtcNow.ToString('o')
+}
+
+# The items' work (the hourly job bios-password; -Fresh: the single job bios-password-new, a new one beside the current
+# one), under the lock: its lines, then its exit code, last (0 done, or nothing to do; 75 not now: the server doesn't
+# hold the new one yet, a Lenovo waiting for its first password by hand, a password the BIOS refused, the next run
+# trying the next, or the BIOS waiting for a restart; 1 when it can't). -Quiet (the hourly job): the lines only when
+# they aren't the last run's, an error a line of its own (code 1).
+function Invoke-WmBiosPasswordItem {
+    param([string]$SecretName = '', [string]$Secret = '', [switch]$Fresh, [switch]$Quiet, [string]$Maker = '', [string]$Boot = '')
+    $detect = -not $PSBoundParameters.ContainsKey('Maker')
+    $lock = Enter-WmBiosLock
+    if (-not $lock) {
+        if (-not $Quiet) { 'Another run changes the BIOS password now: tried again later.' }
+        return 75
+    }
+    try {
+        $state = Read-WmBiosState
+        $failed = $null
+        try {
+            if ($detect) { $Maker = Get-WmBiosMaker }
+            $out = @(Invoke-WmBiosPasswordWork -State $state -SecretName $SecretName -Secret $Secret -Fresh:$Fresh -Maker $Maker -Boot $Boot)
+        } catch {
+            $failed = $_
+        }
+        if ($failed -and -not $Quiet) { Write-WmBiosState -State $state; throw $failed }
+        if ($failed) { $out = @("Error: $($failed.Exception.Message)", 1) }
+        $lines = @($out | Select-Object -SkipLast 1)
+        $code = [int]$out[-1]
+        if ($Quiet) {
+            $said = ([string]$code + "`n" + ($lines -join "`n"))
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $said = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($said))).Replace('-', '') } finally { $sha.Dispose() }
+            if ($state.said -eq $said) { $lines = @() } else { $state.said = $said }
+        }
+        Write-WmBiosState -State $state
+        $lines
+        $code
+    } finally {
+        Exit-WmBiosLock $lock
+    }
+}
+
+function Invoke-WmBiosPasswordWork {
+    param([Parameter(Mandatory)]$State, [string]$SecretName = '', [string]$Secret = '', [switch]$Fresh, [string]$Maker = '',
+          [string]$Boot = '')
+    if (-not $Maker -or -not (Test-WmBiosInterface -Maker $Maker)) {
+        Set-WmBiosPasswordProblem $State 'maker'
+        'Not a Dell, Lenovo or HP, or a BIOS without its maker''s interface: its password is set by hand (wmanager makes none).'
+        return 0
+    }
+    $ask = { param([string[]]$a)
+        $r = Invoke-WmAgentBiosPassword -Arguments $a
+        if ($r.ExitCode -eq 75) { return $null }
+        if ($r.ExitCode -ne 0 -or $null -eq $r.Json) { throw "wmanager-agent bios-password $($a -join ' '): $($r.ExitCode) $($r.Errors)" }
+        $r.Json
+    }
+    $notHeld = 'The server doesn''t hold the computer''s new BIOS password yet: nothing set (the next run tries again).'
+    $args0 = @()
+    if ($Fresh) { $args0 = @('new') }
+    $p = & $ask $args0
+    if ($null -eq $p) { $notHeld; return 75 }
+    $has = Test-WmBiosPassword -Maker $Maker
+    if (-not $p.pending) {
+        if ($has) {
+            Set-WmBiosPasswordProblem $State ''
+            "The BIOS has a password; wmanager holds the computer's own ($($p.current.id))."
+            return 0
+        }
+        # The BIOS has none (cleared at the computer, a new board): a new one, set
+        $p = & $ask @('new')
+        if ($null -eq $p) { $notHeld; return 75 }
+    }
+    $pending = $p.pending
+    $uncarried = "The company's password (the secret $SecretName) has characters Lenovo's interface can't carry (a comma, a semicolon, spaces at its ends, not ASCII): choose another one for its secret."
+    $carried = $true
+    if ($Maker -eq 'lenovo' -and $SecretName -and $Secret) {
+        try { $null = Get-WmLenovoAuth $Secret } catch { $carried = $false }
+    }
+    if (-not $has -and $Maker -eq 'lenovo') {
+        Set-WmBiosPasswordProblem $State 'lenovo-first'
+        if ($SecretName -and -not $carried) {
+            $uncarried
+            return 1
+        }
+        if ($SecretName) {
+            "A Lenovo's first supervisor password can't be set through its interface: set the company's temporary one (the secret $SecretName) by hand in the BIOS's setup; the next run changes it to the computer's own."
+            return 75
+        }
+        'A Lenovo''s first supervisor password can''t be set through its interface: set one by hand in the BIOS''s setup and name its secret in BiosPasswordSecret; the BIOS is left without one.'
+        return 1
+    }
+    if (-not $Boot) { $Boot = Get-WmBiosBoot }
+    if (-not $Boot) { $Boot = $State.boot }
+    if (-not $Boot) { $Boot = 'unknown' }
+    if ($State.pending -ne [string]$pending.id) { Reset-WmBiosTries $State ([string]$pending.id) }
+    if ($State.boot -ne $Boot) { $State.boot = $Boot; $State.wrong = 0 }   # (a restart: the BIOS's count starts again)
+    $taken = {
+        $r = Invoke-WmAgentBiosPassword -Arguments @('taken', $pending.id)
+        if ($r.ExitCode -eq 75) {
+            "The BIOS took the computer's own password $($pending.id); the agent wasn't told (wmanager-agent bios-password taken: busy): the next run tells it."
+            return 75
+        }
+        if ($r.ExitCode -ne 0) {
+            throw "the BIOS took the computer's own password $($pending.id), the agent wasn't told (the next run tells it): wmanager-agent bios-password taken: $($r.ExitCode) $($r.Errors)"
+        }
+        Reset-WmBiosTries $State -Taken
+        $State.problem, $State.told = '', [DateTime]::UtcNow.ToString('o')   # (the server clears it)
+        "The BIOS took the computer's own password $($pending.id); the server holds it."
+        return 0
+    }
+    if ($State.set) { return (& $taken) }
+    # What the BIOS may have, in turn: none; else (the one a try left unknown: maybe the new one, first) the current
+    # one, the earlier ones, the company's, and the new one (set, its taking lost) when the agent held one before; on a
+    # Lenovo, only those its interface carries
+    $candidates = @()
+    if (-not $has) {
+        $candidates += [pscustomobject]@{ Key = 'none'; Name = 'none'; Password = '' }
+    } else {
+        $own = @()
+        if ($p.current) { $own += [pscustomobject]@{ Key = "current:$($p.current.id)"; Name = "the current one ($($p.current.id))"; Password = [string]$p.current.password } }
+        foreach ($e in @($p.earlier)) {
+            if ($e) { $own += [pscustomobject]@{ Key = "earlier:$($e.id)"; Name = "an earlier one ($($e.id))"; Password = [string]$e.password } }
+        }
+        $new = [pscustomobject]@{ Key = "pending:$($pending.id)"; Name = "the new one ($($pending.id))"; Password = [string]$pending.password }
+        if ($State.trying) { $candidates += $new }
+        $candidates += $own
+        if ($SecretName -and $Secret) { $candidates += [pscustomobject]@{ Key = (Get-WmBiosSecretKey $Secret); Name = "the company's ($SecretName)"; Password = $Secret } }
+        if (-not $State.trying -and $own.Count -gt 0) { $candidates += $new }
+        if ($Maker -eq 'lenovo') {
+            $candidates = @($candidates | Where-Object { $ok = $true; try { $null = Get-WmLenovoAuth $_.Password } catch { $ok = $false }; $ok })
+        }
+    }
+    # A whole round refused in an earlier start: each tried again (the BIOS may have been locked)
+    if ($State.rest -and $State.rest -ne $Boot) {
+        $State.refused = @()
+        $State.rest = ''
+    }
+    $left = @($candidates | Where-Object { $State.refused -notcontains $_.Key })
+    if ($left.Count -eq 0) {
+        if ($candidates.Count -eq 0) {
+            Set-WmBiosPasswordProblem $State 'unknown'
+            if (-not $carried) {
+                $uncarried
+                return 1
+            }
+            'The BIOS has a password wmanager doesn''t hold: name the company''s in BiosPasswordSecret, or remove it at the computer; the BIOS is left as it is.'
+            return 1
+        }
+        $State.rest = $Boot
+        Set-WmBiosPasswordProblem $State 'refused'
+        'The BIOS refused every password wmanager holds and the company''s: it has another one set by hand (each tried again after a restart).'
+        return 1
+    }
+    if ($State.wrong -ge $script:WmBiosWrongPerStart) {
+        "The BIOS refused $($State.wrong) tries since the computer started: the next ones wait for a restart (the makers' BIOSes lock after a few wrong tries)."
+        return 75
+    }
+    $c = $left[0]
+    $before = $State.trying
+    $State.trying = $c.Key
+    $State.wrong = [int]$State.wrong + 1   # (a try whose answer is lost counted as a wrong one)
+    Write-WmBiosState -State $State
+    $result = Set-WmBiosAdminPassword -Maker $Maker -Old $c.Password -New ([string]$pending.password)   # (throws: the try stays unknown)
+    $State.trying = ''
+    if ($result -eq 'refused') {
+        $State.refused = @($State.refused) + $c.Key
+        Write-WmBiosState -State $State
+        "The BIOS refused $($c.Name) as its password: the next run tries the next one (one wrong try a run, $script:WmBiosWrongPerStart a start of the computer)."
+        return 75
+    }
+    if ($result -ne 'set') {
+        $State.trying = $before   # (a try's answer lost before it: the BIOS may have the new one still)
+        Write-WmBiosState -State $State
+        "The BIOS refused the new password $($pending.id) for a reason other than the old one: $($result.Substring(7)) (tried again at the next run)."
+        return 1
+    }
+    $State.set = $true
+    $State.wrong = [int]$State.wrong - 1   # (not a wrong one)
+    Write-WmBiosState -State $State
+    & $taken
+}
+
+# The computer's own password for an item that sets the BIOS (wake-on-lan): what the agent holds, nothing made nor
+# sent. Password: the current one ('' none); Changing: a change is under way (a pending or earlier one: the BIOS may
+# have either; the hourly job bios-password settles it), or the agent is busy with it.
+function Get-WmBiosOwnPassword {
+    if (-not $script:WmBiosAgentExe -or -not (Test-Path -LiteralPath $script:WmBiosAgentExe -PathType Leaf)) {
+        return [pscustomobject]@{ Password = ''; Changing = $false }
+    }
+    $r = Invoke-WmAgentBiosPassword -Arguments @('held')
+    if ($r.ExitCode -eq 75) { return [pscustomobject]@{ Password = ''; Changing = $true } }
+    if ($r.ExitCode -ne 0 -or $null -eq $r.Json) { throw "wmanager-agent bios-password held: $($r.ExitCode) $($r.Errors)" }
+    $password = ''
+    if ($r.Json.current) { $password = [string]$r.Json.current.password }
+    [pscustomobject]@{ Password = $password; Changing = [bool]($r.Json.pending -or @($r.Json.earlier | Where-Object { $_ }).Count) }
+}
