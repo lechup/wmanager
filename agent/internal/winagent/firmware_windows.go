@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -54,8 +55,9 @@ func CheckSigned(ctx context.Context, file string, signers []string) error {
 const unpackWait = 10 * time.Minute
 
 // RunUnpack runs a maker's file, checked, with the command line given after its name, in dir, to unpack it (a
-// Lenovo's package, an HP's SoftPaq; v1.4, part 33d-1): exit code 0, or an error with what it wrote.
-func RunUnpack(ctx context.Context, dir, file, args string) error {
+// Lenovo's package, an HP's SoftPaq; v1.4, part 33d-1), and gives its exit code; an error when it didn't run or end,
+// with what it wrote.
+func RunUnpack(ctx context.Context, dir, file, args string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, unpackWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, file)
@@ -65,10 +67,14 @@ func RunUnpack(ctx context.Context, dir, file, args string) error {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%v: %.300s", err, strings.TrimSpace(out.String()))
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && ctx.Err() == nil {
+		return exit.ExitCode(), nil
+	} else if err != nil {
+		return -1, fmt.Errorf("%v: %.300s", err, strings.TrimSpace(out.String()))
 	}
-	return nil
+	return 0, nil
 }
 
 // runFirmware runs a script of firmware.ps1's by Windows PowerShell: its output, or its error's message.

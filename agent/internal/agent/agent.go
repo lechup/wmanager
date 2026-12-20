@@ -208,8 +208,9 @@ type Agent struct {
 	// v1.4, part 33d-1; nil: none fetched)
 	CheckSigned func(ctx context.Context, file string, signers []string) error
 	// RunUnpack runs a checked file of a maker with the command line given after its name, in dir, to unpack it (a
-	// Lenovo's package, an HP's SoftPaq; winagent; nil: none unpacked)
-	RunUnpack func(ctx context.Context, dir, file, args string) error
+	// Lenovo's package, an HP's SoftPaq), and gives its exit code (an error: it didn't run or end; winagent; nil: none
+	// unpacked)
+	RunUnpack func(ctx context.Context, dir, file, args string) (int, error)
 	// LockBIOSUpdate takes the lock of the BIOS update's folder, waiting at most the time given, and returns its release
 	// (winagent; nil: none, the tests' agents)
 	LockBIOSUpdate func(time.Duration) (func(), error)

@@ -82,3 +82,46 @@ func TestUnpackArgs(t *testing.T) {
 		t.Error("another maker's taken")
 	}
 }
+
+func TestUnpacked(t *testing.T) {
+	for _, x := range []struct {
+		maker string
+		code  int
+		want  bool
+	}{{HP, 0, true}, {HP, 1168, true}, {HP, 87, false}, {Lenovo, 0, true}, {Lenovo, 1168, false}, {Lenovo, 1, false},
+		{Dell, 1168, false}} {
+		if Unpacked(x.maker, x.code) != x.want {
+			t.Errorf("%s %d", x.maker, x.code)
+		}
+	}
+}
+
+func TestInstall(t *testing.T) {
+	dir := `C:\ProgramData\wmanager\state\agent\bios-update\unpacked`
+	for install, want := range map[string][2]string{
+		`"HpFirmwareUpdRec.exe" -r -b -s`:                {"HpFirmwareUpdRec.exe", "-r -b -s"},
+		`winuptp.exe -r`:                                 {"winuptp.exe", "-r"},
+		`winuptp.exe –r`:                                 {"winuptp.exe", "–r"},
+		`%PACKAGEPATH%\winuptp.exe -s`:                   {"winuptp.exe", "-s"},
+		`%packagepath%\\winuptp.exe -s -f=%PACKAGEPATH%`: {"winuptp.exe", "-s -f=" + dir},
+		`WINUPTP.EXE`:                                    {"WINUPTP.EXE", ""},
+		` x64/winuptp64.exe -s `:                         {`x64\winuptp64.exe`, "-s"},
+		`"HP Tools\x.exe" -s`:                            {`HP Tools\x.exe`, "-s"},
+		`flash.cmd /s`:                                   {},
+		`"HpFirmwareUpdRec.exe -r`:                       {},
+		`..\..\Windows\notepad.exe`:                      {},
+		`%PACKAGEPATH%\..\notepad.exe`:                   {},
+		`\Windows\notepad.exe`:                           {},
+		`C:\Windows\notepad.exe`:                         {},
+		`%SystemRoot%\notepad.exe`:                       {},
+		`winuptp.exe -s & calc.exe`:                      {},
+		`winuptp.exe -s %TEMP%`:                          {},
+		`winuptp.exe $(calc)`:                            {},
+		``:                                               {},
+	} {
+		program, args, err := Install(install, dir)
+		if program != want[0] || args != want[1] || (err == nil) != (want[0] != "") {
+			t.Errorf("%q: %q %q, %v", install, program, args, err)
+		}
+	}
+}

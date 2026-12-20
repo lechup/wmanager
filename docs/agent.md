@@ -565,13 +565,16 @@ hash against the catalog's (SHA-256; Dell's MD5, its catalog having no other), a
 signature, its signer's certificate naming the maker as its subject's name and organization (`Dell Technologies Inc.` or
 `Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's package is unpacked by the extract command its descriptor gives,
 run only when its first word is the file's name and the rest Inno Setup's switches with `%PACKAGEPATH%` once (the folder
-`unpacked\`); an HP's SoftPaq by its own switches (`/s /e /f <folder>`); a Dell's update runs as it is. It prints as
-JSON what it found: the maker, the computer's BIOS, `newer`, and the newer one's name, version, date, importance, file,
-the folder its install runs in and the catalog's silent install (none for Dell's). Anything failing removes the folder
-(exit 1, the error on standard error); none newer, or another maker, removes it too (exit 0, `newer` false).
-`bios-update clear` removes it: the job's, after the install ran or when it didn't. The two take a lock of their own
-(`Global\wmanager-bios-update`). Nothing is fetched before the job runs it (a file staged would be flashed at a restart
-of any kind), and no BIOS password is involved.
+`unpacked\`); an HP's SoftPaq by its own switches (`/s /e /f <folder>`, ending with 1168 whenever it only extracts:
+taken as unpacked); a Dell's update runs as it is. The program the catalog's silent install runs must then be in the
+package (a path inside it, an `.exe`, Lenovo's after `%PACKAGEPATH%\`), its arguments without anything a shell or
+another variable would read. It prints as JSON what it found: the maker, the computer's BIOS, `newer`, and the newer
+one's name, version, date, importance, file, the folder its install runs in, the catalog's silent install (none for
+Dell's), and what it runs: `program` (a Dell's: its file) and `arguments` (Lenovo's `%PACKAGEPATH%` the folder; the job
+adds Dell's switches). Anything failing removes the folder (exit 1, the error on standard error); none newer, or another
+maker, removes it too (exit 0, `newer` false). `bios-update clear` removes it: the job's, after the install ran or when
+it didn't. The two take a lock of their own (`Global\wmanager-bios-update`). Nothing is fetched before the job runs it
+(a file staged would be flashed at a restart of any kind), and no BIOS password is involved.
 
 ```mermaid
 flowchart TD
@@ -582,11 +585,11 @@ flowchart TD
     K --> D["the file from the maker's host<br/>(size and hash the catalog's)"]
     D --> S["Windows' Authenticode check,<br/>signed by the maker"]
     S -->|"a Lenovo's, an HP's"| U["unpacked: Lenovo's extract command,<br/>HP's SoftPaq switches"]
-    S -->|"a Dell's"| P["printed: the file, its folder, its install (0)"]
-    U --> P
+    S -->|"a Dell's"| P["printed: the file, its folder,<br/>the program and arguments its install runs (0)"]
+    U -->|"its install's program there"| P
     D -->|"another hash or size"| F["the folder removed (1)"]
     S -->|"not the maker's"| F
-    U -->|"failed"| F
+    U -->|"another exit code, no program"| F
 ```
 
 ## Fetching the secrets' values

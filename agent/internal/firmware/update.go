@@ -81,3 +81,41 @@ func UnpackArgs(maker string, u Update, file, dir string) (args string, ok bool,
 	}
 	return "", false, fmt.Errorf("firmware: no BIOS file of the maker %q", maker)
 }
+
+// Unpacked is whether a maker's file that unpacked its package ended with a code saying it did: 0, and HP's SoftPaqs'
+// 1168 (ERROR_NOT_FOUND, which they end with whenever they only extract: seen 2026-12-20 with sp175875, a failing one
+// ending with another).
+func Unpacked(maker string, code int) bool {
+	return code == 0 || maker == HP && code == 1168
+}
+
+// Install is the program an update's silent install runs, a file inside its unpacked package (its first word, quoted
+// or not, Lenovo's after %PACKAGEPATH%\: a relative path without "..", ending in .exe), and its arguments, Lenovo's
+// %PACKAGEPATH% the package's folder dir; none that a shell or another variable would read ("%", "&", "|", "<", ">",
+// "^", "$", "`", a line's end).
+func Install(install, dir string) (program, args string, err error) {
+	install = strings.TrimSpace(install)
+	if rest, ok := strings.CutPrefix(install, `"`); ok {
+		if program, args, ok = strings.Cut(rest, `"`); !ok {
+			program = ""
+		}
+	} else {
+		program, args, _ = strings.Cut(install, " ")
+	}
+	if len(program) >= len(packagePath) && strings.EqualFold(program[:len(packagePath)], packagePath) {
+		program = strings.TrimLeft(program[len(packagePath):], `\/`)
+	}
+	program = strings.ReplaceAll(program, "/", `\`)
+	if !fileName.MatchString(program[strings.LastIndex(program, `\`)+1:]) || strings.Contains(program, "..") ||
+		strings.HasPrefix(program, `\`) || strings.ContainsAny(program, ":*?<>|%\"") {
+		return "", "", fmt.Errorf("firmware: the install %q runs no program of its package", install)
+	}
+	args = strings.TrimSpace(args)
+	for i := strings.Index(strings.ToUpper(args), packagePath); i >= 0; i = strings.Index(strings.ToUpper(args), packagePath) {
+		args = args[:i] + dir + args[i+len(packagePath):]
+	}
+	if strings.ContainsAny(args, "%&|<>^$`\r\n") || strings.ContainsAny(dir, "%\r\n") {
+		return "", "", fmt.Errorf("firmware: the install %q gives its program what a shell would read", install)
+	}
+	return program, args, nil
+}

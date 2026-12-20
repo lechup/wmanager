@@ -46,6 +46,10 @@ type BIOSUpdate struct {
 	File       string `json:"file,omitzero"`    // the file downloaded and checked
 	Dir        string `json:"dir,omitzero"`     // where its install runs: the file's folder, or the one it was unpacked into
 	Install    string `json:"install,omitzero"` // the catalog's silent install ("": Dell's, whose file runs as it is)
+	// What the install runs: the program's path (Dell's: the file) and its arguments as the catalog gives them, Lenovo's
+	// %PACKAGEPATH% the folder (the job adds its maker's own: Dell's switches)
+	Program   string `json:"program,omitzero"`
+	Arguments string `json:"arguments,omitzero"`
 }
 
 // lockBIOSUpdate takes the folder's lock (none in the tests' agents).
@@ -140,20 +144,33 @@ func (a *Agent) fetchBIOSUpdate(ctx context.Context, dir string) (BIOSUpdate, er
 	if err != nil {
 		return out, err
 	}
+	program, arguments := name, ""
+	if u.Install != "" {
+		if program, arguments, err = firmware.Install(u.Install, unpacked); err != nil {
+			return out, err
+		}
+	} else if unpack {
+		return out, fmt.Errorf("%s: no install in its catalog", name)
+	}
 	if unpack {
 		if a.RunUnpack == nil {
 			return out, errors.New("no maker's file unpacked on this system")
 		}
-		if err := a.RunUnpack(ctx, dir, file, args); err != nil {
+		code, err := a.RunUnpack(ctx, dir, file, args)
+		if err != nil {
 			return out, fmt.Errorf("%s not unpacked: %w", name, err)
-		}
-		if fi, err := os.Stat(unpacked); err != nil || !fi.IsDir() {
-			return out, fmt.Errorf("%s unpacked nothing into its folder", name)
+		} else if !firmware.Unpacked(c.Maker, code) {
+			return out, fmt.Errorf("%s not unpacked: exit code %d", name, code)
 		}
 		run = unpacked
 	}
+	// What its install runs is there (the package's own; a Dell's, the file)
+	program = filepath.Join(run, program)
+	if fi, err := os.Stat(program); err != nil || !fi.Mode().IsRegular() {
+		return out, fmt.Errorf("%s: its install's program %s isn't in its package", name, filepath.Base(program))
+	}
 	out.Newer, out.Name, out.Version, out.Released, out.Importance = true, u.Name, u.Version, u.Released, u.Importance
-	out.File, out.Dir, out.Install = file, run, u.Install
+	out.File, out.Dir, out.Install, out.Program, out.Arguments = file, run, u.Install, program, arguments
 	return out, nil
 }
 
