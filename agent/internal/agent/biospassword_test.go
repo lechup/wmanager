@@ -85,6 +85,7 @@ func TestBIOSPasswordCommand(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(raw, []byte("sealed:")) || bytes.Contains(raw, []byte(first.Password)) {
 		t.Fatalf("kept unsealed: %q %v", raw, err)
 	}
+	srv.Advance(time.Second) // each run compares first: the same request at the same time is a replay
 	if again, err := a.BIOSPassword(ctx, false); err != nil || !same(again.Pending, &first) {
 		t.Fatalf("again: %+v %v", again, err)
 	}
@@ -730,10 +731,10 @@ func TestTakeGiven(t *testing.T) {
 		p.Current.ID != q.ID || !same(p.Pending, &gp) || len(p.Earlier) != 0 {
 		t.Fatalf("its pending one current: %+v", p)
 	}
-	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true}
-	if !takeGiven(&p, ans) || !p.CurrentGiven || !p.PendingGiven || len(p.Earlier) != 1 || p.Earlier[0].ID != q.ID ||
-		!p.Earlier[0].Taken.IsZero() {
-		t.Fatalf("given another's: %+v", p)
+	// Its own pending one earlier already: kept once
+	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true, Earlier: []agentproto.BIOSPassword{q}}
+	if !takeGiven(&p, ans) || len(p.Earlier) != 1 || p.Earlier[0].ID != q.ID {
+		t.Fatalf("earlier already: %+v", p)
 	}
 	// The server's current one given with no pending one: newer than all the agent held, nothing of it kept
 	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true, Earlier: []agentproto.BIOSPassword{gp}}

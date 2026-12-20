@@ -126,6 +126,7 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 				give = "older"
 			}
 		}
+		sent := in.Pending // asking, the one the agent holds: given back, nothing given away
 		if give != "" && (out.Current != "" || out.Pending != "") || lost != "" {
 			in.Pending = nil // the server's taken first; none from a computer marked lost
 		}
@@ -185,16 +186,19 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 		if err != nil {
 			return err
 		}
-		details, own := map[string]any{"why": give}, false
+		details, holds := map[string]any{"why": give}, false
 		for _, g := range given {
 			if g.p.ID == out.Current {
 				out.Given, out.GivenOther, details["id"] = &g.p, g.other, g.p.ID
 			} else if g.p.ID == out.Pending {
-				out.GivenPending, out.GivenPendingOther, details["pending"], own = &g.p, g.other, g.p.ID, g.own
+				out.GivenPending, out.GivenPendingOther, details["pending"] = &g.p, g.other, g.p.ID
+				holds = g.own || sent != nil && sent.ID == g.p.ID && sent.Password == g.p.Password
 			}
 		}
-		if out.Given == nil && own {
-			return nil // only its own pending one given back (its agent asks at each of the item's runs): none given away
+		if out.Given == nil && holds {
+			// Only a pending one given back that the agent made or holds already (it asks at each of the item's
+			// runs): none given away
+			return nil
 		}
 		return note("bios_password.given", details)
 	})

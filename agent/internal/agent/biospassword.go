@@ -206,7 +206,11 @@ func (a *Agent) BIOSPassword(ctx context.Context, fresh bool) (BIOSPasswords, er
 	none := p.Current == nil && p.Pending == nil
 	var ans agentproto.BIOSPasswordAnswer
 	if !told {
-		ans, err = a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Current: p.Current, Ask: p.Current == nil})
+		in := agentproto.BIOSPasswordSend{Current: p.Current, Ask: p.Current == nil}
+		if in.Ask {
+			in.Pending = p.Pending // the one it holds: given back, nothing given away (none held: kept, else ignored)
+		}
+		ans, err = a.Client.SendBIOSPassword(ctx, in)
 	}
 	switch {
 	case told:

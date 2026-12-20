@@ -209,8 +209,8 @@ func TestBIOSPasswords(t *testing.T) {
 	if got := entries(t, f, "bios_password.set"); len(got) == 4 && !strings.Contains(got[3], `"replaced":"`+p8.ID+`"`) {
 		t.Errorf("the restored server's replaced: %v", got)
 	}
-	if got := entries(t, f, "bios_password.given"); len(got) == 3 && (!strings.Contains(got[0], `"pending":"`+p1.ID+`"`) ||
-		!strings.Contains(got[1], `"why":"asked"`) || !strings.Contains(got[1], `"pending":"`+p8.ID+`"`) || !strings.Contains(got[2], `"why":"older"`)) {
+	if got := entries(t, f, "bios_password.given"); len(got) != 2 || !strings.Contains(got[0], `"why":"asked"`) ||
+		!strings.Contains(got[0], `"pending":"`+p8.ID+`"`) || !strings.Contains(got[1], `"why":"older"`) {
 		t.Errorf("why given: %v", got)
 	}
 	// The members read the ids, not the passwords; another company's nothing
@@ -603,9 +603,18 @@ func TestBIOSPasswordOthers(t *testing.T) {
 	}
 	record := recordOfPC(t, f, f.pc1)
 	sqlDo(t, f, `UPDATE bios_passwords SET pending_by = 'another' WHERE record_id = $1`, record)
-	if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true}); a.GivenPending == nil || !a.GivenPendingOther ||
-		len(entries(t, f, "bios_password.given")) != 1 {
+	a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true})
+	if a.GivenPending == nil || !a.GivenPendingOther || len(entries(t, f, "bios_password.given")) != 1 {
 		t.Fatalf("another's given: %+v %v", a, entries(t, f, "bios_password.given"))
+	}
+	// Asked again holding it (the item's next run): given back, not again in the audit log; another value: given
+	if b := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true, Pending: a.GivenPending}); b.GivenPending == nil ||
+		len(entries(t, f, "bios_password.given")) != 1 {
+		t.Fatalf("asked again holding it: %+v %v", b, entries(t, f, "bios_password.given"))
+	}
+	if b := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true, Pending: pw('2', 0)}); b.GivenPending == nil ||
+		b.GivenPending.ID != pw('1', 0).ID || len(entries(t, f, "bios_password.given")) != 2 {
+		t.Fatalf("asked holding another one: %+v %v", b, entries(t, f, "bios_password.given"))
 	}
 	if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: pw('3', 1)}); a.Current != pw('3', 0).ID || a.Pending != "" {
 		t.Fatalf("another's pending one beside a newer one: %+v", a)
