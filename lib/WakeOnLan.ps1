@@ -1,10 +1,10 @@
 ﻿# Wake-on-LAN on a computer (v1.4, requirement 17, part 17d): its cable adapters waking it on a magic packet, and its
-# BIOS's own wake on LAN through its maker's WMI interface, which the BIOS brings (Dell, Lenovo, HP; decided
-# 2026-12-17: no maker's tool installed). The BIOS's administrator password, when one is set, comes from the company's
-# secrets (decided 2026-12-19; a password of each computer's own, set and kept by wmanager, comes with part 33). The
-# item (library/scripts/wake-on-lan.ps1) dot-sources this from %ProgramData%\wmanager\lib, so its functions are kept
-# as they are for the items' copies of older revisions. The makers' interfaces are tested against mocks: a real Dell,
-# Lenovo and HP are tried before the release. Compatible with Windows PowerShell 5.1.
+# BIOS's own wake on LAN through its maker's WMI interface, which the BIOS brings (Dell, Lenovo, HP; decided 2026-12-17:
+# no maker's tool installed). The BIOS's administrator password, when one is set, is the computer's own, which the
+# library's job bios-password sets (part 33c, lib\BiosPassword.ps1), or else the company's secret's. The item
+# (library/scripts/wake-on-lan.ps1) dot-sources this from %ProgramData%\wmanager\lib, so its functions are kept as they
+# are for the items' copies of older revisions. The makers' interfaces are tested against mocks: a real Dell, Lenovo and
+# HP are tried before the release. Compatible with Windows PowerShell 5.1.
 
 # The advanced properties set to 1 on a cable adapter whose driver has them, by their registry keyword (never by the
 # name shown, which Windows translates): the standard one (the same Set-NetAdapterPowerManagement -WakeOnMagicPacket
@@ -294,7 +294,7 @@ function Set-WmBiosWake {
     if (-not (Test-WmBiosPassword -Maker $Maker)) {
         $Password = ''   # (none needed: not sent)
     } elseif (-not $Password) {
-        throw 'the BIOS has an administrator password: name its secret in BiosPasswordSecret and in a wmanager-secrets line'
+        throw 'the BIOS has an administrator password wmanager doesn''t hold: add the job bios-password, or name its secret in BiosPasswordSecret and in a wmanager-secrets line'
     }
     foreach ($c in $changes) {
         Set-WmBiosSetting -Maker $Maker -Name $c.Name -Value $c.Value -Password $Password

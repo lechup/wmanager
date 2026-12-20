@@ -350,6 +350,8 @@ function Get-WmCableAdapters { if ($env:STUB_ADAPTERS -ne '0') { [pscustomobject
 function Set-WmAdapterWake { param($Adapter) if ($Adapter.Name -eq 'Dock') { throw 'unplugged' }; "adapter $($Adapter.Name)" }
 function Set-WmFastStartupOff { 'on' }
 function Set-WmBiosWake { param([string]$Password) "bios with a password of $($Password.Length) characters" }
+function Get-WmBiosMaker { [string]$env:STUB_MAKER }
+function Test-WmBiosPassword { param([string]$Maker) $env:STUB_HAS -eq '1' }
 '@
         [IO.File]::WriteAllText((Join-Path $script:data 'wmanager\lib\WakeOnLan.ps1'), $stub, [Text.UTF8Encoding]::new($true))
         $script:itemText = [IO.File]::ReadAllText((Join-Path $root 'library\scripts\wake-on-lan.ps1'))
@@ -363,7 +365,8 @@ function Set-WmBiosWake { param([string]$Password) "bios with a password of $($P
             $path = Join-Path $TestDrive 'wake-on-lan.ps1'
             [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($true))
             $vars = @{ ProgramData = $script:data; WMANAGER_SCRIPT = 'groups/office/scripts/wake-on-lan.ps1'; STUB_ADAPTERS = '1'
-                       WMANAGER_SECRET_BIOSPW = '' }
+                       WMANAGER_SECRET_BIOSPW = ''; STUB_MAKER = 'dell'; STUB_HAS = '1'; STUB_OWN = ''; STUB_CHANGING = ''
+                       STUB_BUSY = ''; STUB_OWN_FAIL = '' }
             foreach ($k in $Env.Keys) { $vars[$k] = $Env[$k] }
             $saved = @{}
             foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
@@ -395,9 +398,15 @@ function Set-WmBiosWake { param([string]$Password) "bios with a password of $($P
         $r.Code | Should -Be 0
         $r.Out | Should -Not -Match 'bios'
     }
-    It 'takes the computer''s own password before the company''s (revision 2); leaves the BIOS while it changes (75)' {
+    It 'takes the computer''s own password before the company''s (revision 2); leaves a BIOS with one while it changes (75)' {
         $own = Join-Path $script:data 'wmanager\lib\BiosPassword.ps1'
-        $stub = 'function Get-WmBiosOwnPassword { [pscustomobject]@{ Password = [string]$env:STUB_OWN; Changing = ($env:STUB_CHANGING -eq ''1'') } }'
+        $stub = @'
+function Get-WmBiosOwnPassword {
+    if ($env:STUB_OWN_FAIL) { throw $env:STUB_OWN_FAIL }
+    [pscustomobject]@{ Password = [string]$env:STUB_OWN; Changing = ($env:STUB_CHANGING -eq '1') } }
+function Enter-WmBiosLock { if ($env:STUB_BUSY -ne '1') { 'lock' } }
+function Exit-WmBiosLock { param($Lock) }
+'@
         [IO.File]::WriteAllText($own, $stub, [Text.UTF8Encoding]::new($true))
         try {
             $named = @{ "`$BiosPasswordSecret = ''" = "`$BiosPasswordSecret = 'BiosPw'" }
@@ -411,6 +420,20 @@ function Set-WmBiosWake { param([string]$Password) "bios with a password of $($P
             $r.Out | Should -Match 'adapter Ethernet'
             $r.Out | Should -Match 'its password is being changed'
             $r.Out | Should -Not -Match 'bios with'
+            # A BIOS without a password while it changes: set all the same, none needed
+            $r = Invoke-WmItem -Env @{ STUB_OWN = 'pw-ccccccccc'; STUB_CHANGING = '1'; STUB_HAS = '' }
+            $r.Code | Should -Be 0
+            $r.Out | Should -Match 'bios with a password of 0 characters'
+            # Another item changing the BIOS now: left until the next run
+            $r = Invoke-WmItem -Env @{ STUB_OWN = 'pw-ccccccccc'; STUB_BUSY = '1' }
+            $r.Code | Should -Be 75
+            $r.Out | Should -Match 'its password is being changed'
+            # The agent failing: the adapters set, the run failing after them
+            $r = Invoke-WmItem -Env @{ STUB_OWN_FAIL = 'the agent is broken' }
+            $r.Code | Should -Not -Be 0
+            $r.Out | Should -Match 'adapter Ethernet'
+            $r.Out | Should -Match 'Fast Startup: turned off'
+            $r.Out | Should -Match 'the BIOS wasn''t set: the agent is broken'
         } finally {
             Remove-Item -LiteralPath $own -Force
         }

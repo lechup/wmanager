@@ -11,14 +11,14 @@
 # (Dell: Deep Sleep off too; Lenovo: a ThinkPad's dock too; HP: a desktop's S5 wake on LAN on, starting from its disk,
 # S5 maximum power savings off). A Dell or HP set to start from the network (PXE) on a magic packet starts from the
 # disk; a Lenovo starts from what its network boot setting says, left as it is. With the BIOS's administrator password
-# when one is set: the computer's own, which the item bios-password sets, when the agent holds one (revision 2); else
+# when one is set: the computer's own, which the job bios-password sets, when the agent holds one (revision 2); else
 # the company's, its secret's name in BiosPasswordSecret and in a "# wmanager-secrets:" line under this header. While
-# the item bios-password changes the computer's own, the BIOS is left until the next run (exit 75; the adapters are
-# set). Another maker's BIOS, or an older one without the interface, is set by hand (the output says so). Everything
-# takes effect after the next restart; the adapters aren't restarted (the connection stays). A computer without a
-# cable adapter now is left alone, without an error (exit 75: tried again at the next run, a dock plugged in later).
-# An adapter that fails doesn't stop the others nor the BIOS: the run fails after them, saying which. Removing the
-# script doesn't undo it. Needs the payload of v1.4 (lib\WakeOnLan.ps1; lib\BiosPassword.ps1 for the computer's own
+# the job bios-password changes the computer's own, a BIOS that has a password is left until the next run (exit 75;
+# the adapters are set), and one of them at a time changes the BIOS. Another maker's BIOS, or an older one without the
+# interface, is set by hand (the output says so). Everything takes effect after the next restart; the adapters aren't
+# restarted (the connection stays). A computer without a cable adapter now is left alone, without an error (exit 75:
+# tried again at the next run, a dock plugged in later). An adapter or the BIOS failing doesn't stop the rest: the run
+# fails after them, saying which. Removing the script doesn't undo it. Needs the payload of v1.4 (lib\WakeOnLan.ps1; lib\BiosPassword.ps1 for the computer's own
 # password).
 $ErrorActionPreference = 'Stop'
 
@@ -42,13 +42,6 @@ if ($Bios -and $BiosPasswordSecret) {
     $password = [Environment]::GetEnvironmentVariable('WMANAGER_SECRET_' + $BiosPasswordSecret.ToUpperInvariant())
     if (-not $password) { throw "the secret $BiosPasswordSecret isn't given to this script: name it in a wmanager-secrets line" }
 }
-# The computer's own (the item bios-password), before the company's; none set while it changes
-$changing = $false
-if ($Bios -and (Test-Path -LiteralPath (Join-Path $lib 'BiosPassword.ps1') -PathType Leaf)) {
-    . (Join-Path $lib 'BiosPassword.ps1')
-    $own = Get-WmBiosOwnPassword
-    if ($own.Changing) { $changing = $true } elseif ($own.Password) { $password = $own.Password }
-}
 $failed = @()
 foreach ($a in $adapters) {
     try { Write-Output (Set-WmAdapterWake -Adapter $a) }
@@ -61,12 +54,39 @@ if ($DisableFastStartup) {
         'policy' { Write-Output 'Fast Startup: a group policy requires it, so it stays on (many adapters then don''t wake from a shutdown).' }
     }
 }
-if ($Bios -and $changing) {
-    Write-Output 'BIOS: its password is being changed (the item bios-password): its wake on LAN is set at the next run.'
-} elseif ($Bios) {
-    foreach ($line in @(Set-WmBiosWake -Password $password)) { Write-Output $line }
+# The BIOS: with the computer's own password (the job bios-password) before the company's; while that changes, left
+# unless it has none (one item at a time changes the BIOS: its password's lock)
+$changing = $false
+$biosFailed = ''
+if ($Bios) {
+    $lock = $null
+    try {
+        if (Test-Path -LiteralPath (Join-Path $lib 'BiosPassword.ps1') -PathType Leaf) {
+            . (Join-Path $lib 'BiosPassword.ps1')
+            $lock = Enter-WmBiosLock
+            $own = $null
+            if ($lock) { $own = Get-WmBiosOwnPassword }
+            if (-not $own -or $own.Changing) { $changing = $true } elseif ($own.Password) { $password = $own.Password }
+        }
+        if ($changing) {
+            $maker = Get-WmBiosMaker
+            if (-not $maker -or -not (Test-WmBiosPassword -Maker $maker)) { $changing = $false; $password = '' }
+        }
+        if ($changing) {
+            Write-Output 'BIOS: its password is being changed (the job bios-password): its wake on LAN is set at the next run.'
+        } else {
+            foreach ($line in @(Set-WmBiosWake -Password $password)) { Write-Output $line }
+        }
+    } catch {
+        $biosFailed = $_.Exception.Message
+    } finally {
+        if ($lock) { Exit-WmBiosLock $lock }
+    }
 }
-if ($failed.Count -gt 0) { throw "an adapter wasn't set: $($failed -join '; ')" }
+$errors = @()
+if ($failed.Count -gt 0) { $errors += "an adapter wasn't set: $($failed -join '; ')" }
+if ($biosFailed) { $errors += "the BIOS wasn't set: $biosFailed" }
+if ($errors.Count -gt 0) { throw ($errors -join '; ') }
 Write-Output 'Wake-on-LAN takes effect after the next restart.'
 if ($changing) { exit 75 }
 exit 0

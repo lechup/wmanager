@@ -481,8 +481,9 @@ stale one another computer said there dropped. Neither the request's body nor a 
 The agent (`agent/internal/agent/biospassword.go`, part 33c-2b) keeps them in its folder as `bios-password.dat`, sealed
 with DPAPI for SYSTEM as the secrets' values: the current one (with `taken`), the pending one, whether the server holds
 it, whether the server was told of the current one, and earlier ones the BIOS may have still (below). The service and
-the command change it one at a time (the mutex `Global\wmanager-bios-password`, not the payload's, which the item
-holds). `wmanager-agent bios-password`, which runs as SYSTEM only (the library's items), prints the current and the
+the command change it one at a time (the mutex `Global\wmanager-bios-password`, not the payload's, which the hourly job
+holds; the library's items change the BIOS one at a time with one of their own, `Global\wmanager-bios-password-item`).
+`wmanager-agent bios-password`, which runs as SYSTEM only (the library's items), prints the current and the
 pending one, and the earlier ones, as JSON on its standard output (`{"current": {...}, "pending": {...}, "earlier":
 [...]}`), which the item keeps in a variable, trying them in turn: holding none, it first asks the server (a computer
 marked lost, whose record holds one, exits 75; holding none either, it makes one, kept, which the server doesn't take:

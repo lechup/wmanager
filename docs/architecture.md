@@ -720,11 +720,12 @@ company's, and only one the signed state lists has work done in it.
   HP's) from the address built into it, a cabinet's signature checked by Windows, and reports the newest BIOS listed for
   the computer in its inventory's `now.firmware` ([The inventory](agent.md#the-inventory)), which the panel shows on the
   computer's page and in the inventory's list, filtered by firmware to update and by model (part 33b). Each computer's
-  own BIOS password (part 33c): the agent makes it and sends it to the server before the library's `bios-password` sets
-  it through the maker's WMI, one wrong try a run; the server keeps it with the equipment's record, the panel shows only
-  the company's administrators a password (a passkey, the audit log) and why the item can't set one, and `wake-on-lan`
-  uses it ([Each computer's own BIOS password](agent.md#each-computers-own-bios-password),
-  [Library](groups.md#library-of-ready-scripts-and-jobs)). To come in v1.4: the signed job `bios-update`.
+  own BIOS password (part 33c): the agent makes it and sends it to the server before the library's hourly job
+  `bios-password` sets it through the maker's WMI (one wrong try a run, two a start of the computer), finishing any
+  change it holds; the server keeps it with the equipment's record, the panel shows only the company's administrators a
+  password (a passkey, the audit log) and why the item can't set one, and `wake-on-lan` uses it ([Each computer's own
+  BIOS password](agent.md#each-computers-own-bios-password), [Library](groups.md#library-of-ready-scripts-and-jobs)). To
+  come in v1.4: the signed job `bios-update`.
 
 ```mermaid
 sequenceDiagram
