@@ -95,10 +95,14 @@ func ValidBIOSPasswordProblem(p string) bool {
 
 // BIOSPasswordAnswer is the server's answer: the ids it holds now ("" none), and, when the agent asked holding none or
 // gave an older one, its record's current and pending one, which the agent keeps in place of its own (a pending one's
-// outcome not known: the item tries both in turn).
+// outcome not known: the item tries both in turn). GivenOther, GivenPendingOther: another computer gave the server
+// that one (a computer enrolled again, an administrator having given it its record): the item changes it to a new one
+// (part 33c-4); one the computer gave itself (its disk restored) stays.
 type BIOSPasswordAnswer struct {
-	Current      string        `json:"current"`
-	Pending      string        `json:"pending"`
-	Given        *BIOSPassword `json:"given,omitzero"`
-	GivenPending *BIOSPassword `json:"given_pending,omitzero"`
+	Current           string        `json:"current"`
+	Pending           string        `json:"pending"`
+	Given             *BIOSPassword `json:"given,omitzero"`
+	GivenPending      *BIOSPassword `json:"given_pending,omitzero"`
+	GivenOther        bool          `json:"given_other,omitzero"`
+	GivenPendingOther bool          `json:"given_pending_other,omitzero"`
 }

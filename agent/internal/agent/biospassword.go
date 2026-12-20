@@ -59,11 +59,12 @@ func (a *Agent) lockBIOS(wait time.Duration) (func(), error) {
 // BIOSPasswords is BIOSPasswordFile: the one the BIOS has (with when it took it), and a new one, whose outcome isn't
 // known until the item says (the item tries both in turn); PendingHeld: the server holds the pending one;
 // CurrentUntold: the BIOS took the current one, the server not told yet (the agent's then, whatever the server's);
-// Earlier: ones the BIOS may have still, the agent's only (one it took, told after the server's current and pending
-// one: the agent's disk maybe restored), tried last, until the BIOS takes a pending one. CurrentGiven, PendingGiven:
-// the current or the pending one is the record's the server gave the agent when it held none at all (a computer
-// enrolled again, part 33c-4): the item changes it to a new one (the pending one once the BIOS took it). Not for one
-// given to an agent that held one (its disk restored: the newer one stays, nothing changed).
+// Earlier: ones the BIOS may have still, the agent's only (one it took, told after the server's current one: the
+// agent's disk maybe restored, or the computer's clock behind; its own pending one when the server gave another), tried
+// last, never set again, until the BIOS takes a pending one. CurrentGiven, PendingGiven: the current or the pending
+// one is one another computer gave the server (agentproto.BIOSPasswordAnswer.GivenOther: a computer enrolled again,
+// given its record; part 33c-4): the item changes it to a new one (the pending one once the BIOS took it). Not for the
+// computer's own given back (its disk restored: the newer one stays, nothing changed).
 type BIOSPasswords struct {
 	Current       *agentproto.BIOSPassword  `json:"current,omitzero"`
 	Pending       *agentproto.BIOSPassword  `json:"pending,omitzero"`
@@ -123,23 +124,31 @@ func same(x, y *agentproto.BIOSPassword) bool {
 }
 
 // takeGiven keeps what the server gave in place of the agent's own: its current one, and its pending one (its
-// outcome not known), which the server holds; the agent's own pending one, when the server gave none, kept to be
-// sent again (it may be in the BIOS). Whether anything changed.
+// outcome not known), which the server holds, each marked given when another computer gave it. A current one given
+// with no pending one is newer than all the agent holds (the server gives its own only to an agent holding none or an
+// older one: its disk restored): the agent's pending and earlier ones go, never set again. The agent's own pending
+// one, the server holding its current one but not that, is kept to be sent again (the server's restored: it may be in
+// the BIOS). Whether anything changed.
 func takeGiven(p *BIOSPasswords, ans agentproto.BIOSPasswordAnswer) bool {
-	changed, hadCurrent := false, p.Current != nil
+	changed := false
 	if g := ans.Given; g != nil && !same(p.Current, g) {
 		c := *g
-		p.Current, p.CurrentUntold, p.CurrentGiven, changed = &c, false, false, true
+		p.Current, p.CurrentUntold, p.CurrentGiven, changed = &c, false, ans.GivenOther, true
+		if ans.GivenPending == nil && (p.Pending != nil || len(p.Earlier) > 0) {
+			p.Pending, p.PendingHeld, p.PendingGiven, p.Earlier = nil, false, false, nil
+		}
 	}
 	if g := ans.GivenPending; g != nil {
 		if !same(p.Pending, g) || !p.PendingHeld {
+			if p.Pending != nil && p.PendingHeld && p.Pending.ID != g.ID {
+				// Its own the server held, maybe set while its record was given (a computer enrolled again): tried last
+				q := *p.Pending
+				q.Taken = time.Time{}
+				p.Earlier = append(p.Earlier, q)
+			}
 			pend := *g
-			p.Pending, p.PendingHeld, p.PendingGiven, changed = &pend, true, false, true
+			p.Pending, p.PendingHeld, p.PendingGiven, changed = &pend, true, ans.GivenPendingOther, true
 		}
-	} else if p.Pending != nil && !hadCurrent && ans.Given != nil && ans.Pending != p.Pending.ID {
-		// Holding no current one, the server's newer than its pending one (its disk restored: the BIOS took that one,
-		// and the server's after it): not set again
-		p.Pending, p.PendingHeld, p.PendingGiven, changed = nil, false, false, true
 	} else if p.Pending != nil && p.PendingHeld && ans.Pending != p.Pending.ID {
 		p.PendingHeld, changed = false, true // the server's not it (restored): sent again by the command
 	}
@@ -150,11 +159,12 @@ func takeGiven(p *BIOSPasswords, ans agentproto.BIOSPasswordAnswer) bool {
 }
 
 // BIOSPassword is the command's (wmanager-agent bios-password, run as SYSTEM by the library's items): the current and
-// the pending one. Holding none, the agent first asks the server for its record's (a computer enrolled again). A new
-// pending one is made, and kept before it is sent, when there is none and no current one, or fresh asks for one (the
-// job bios-password-new, a new one after a BIOS update); the pending one is given only once the server holds it, else
-// ErrBIOSPasswordPending. The record's current one given when it held none (a computer enrolled again) is changed to a
-// new one as well (part 33c-4).
+// the pending one. Holding none, the agent first asks the server for its record's (a computer enrolled again); holding
+// a pending one the server doesn't, it first gives its current one (or asks), so one made before its disk was restored
+// isn't sent beside the server's newer one. A new pending one is made, and kept before it is sent, when there is none
+// and no current one, or fresh asks for one (the job bios-password-new, a new one after a BIOS update), or the BIOS
+// may have an earlier one, or the current one is one another computer gave (a computer enrolled again, part 33c-4);
+// the pending one is given only once the server holds it, else ErrBIOSPasswordPending.
 func (a *Agent) BIOSPassword(ctx context.Context, fresh bool) (BIOSPasswords, error) {
 	unlock, err := a.lockBIOS(BIOSWait)
 	if err != nil {
@@ -178,16 +188,15 @@ func (a *Agent) BIOSPassword(ctx context.Context, fresh bool) (BIOSPasswords, er
 			return BIOSPasswords{}, err
 		}
 	}
-	if p.Current == nil && p.Pending == nil {
-		ans, err := a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Ask: true})
+	if none := p.Current == nil && p.Pending == nil; none || p.Pending != nil && !p.PendingHeld {
+		ans, err := a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Current: p.Current, Ask: p.Current == nil})
 		if err != nil {
 			return BIOSPasswords{}, fmt.Errorf("%w: %w", ErrBIOSPasswordPending, err)
 		}
-		if ans.Given == nil && ans.GivenPending == nil && (ans.Current != "" || ans.Pending != "") {
+		if none && ans.Given == nil && ans.GivenPending == nil && (ans.Current != "" || ans.Pending != "") {
 			return BIOSPasswords{}, ErrBIOSPasswordPending // held, not given: a computer marked lost
 		}
 		if takeGiven(&p, ans) {
-			p.CurrentGiven, p.PendingGiven = ans.Given != nil, ans.GivenPending != nil
 			if err := a.writeBIOSPasswords(p); err != nil {
 				return BIOSPasswords{}, err
 			}
@@ -286,36 +295,20 @@ func (a *Agent) BIOSPasswordProblem(ctx context.Context, problem string) error {
 // tellCurrent tells the server the current one the BIOS took (p.CurrentUntold), kept first; then it isn't untold
 // any more. The server saying its own is newer: sure (the item said the BIOS took it just now), it is told again as
 // newer than the server's (the computer's clock behind); else (kept untold: maybe the agent's disk restored from a
-// copy made before it was told, the BIOS having taken the server's since) the server's becomes the current one, and
-// this one the pending one again, given to the server, the item's next run trying both (ErrBIOSPasswordPending); the
-// server holding a pending one (maybe the BIOS's: set, its taking not told), that one's kept pending, this one
-// earlier, tried last. ErrBIOSPasswordUntold when the server doesn't hold it.
+// copy made before it was told, the BIOS having taken the server's since, or the clock behind) the server's becomes
+// the current one, with its pending one (maybe the BIOS's: set, its taking not told), and this one an earlier one,
+// tried last, never set again: the item's next run sets the pending one or a new one (ErrBIOSPasswordPending).
+// ErrBIOSPasswordUntold when the server doesn't hold it.
 func (a *Agent) tellCurrent(ctx context.Context, p *BIOSPasswords, sure bool) error {
 	c := *p.Current
 	ans, err := a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Current: &c})
 	if err == nil && ans.Current != c.ID && ans.Given != nil && !sure {
 		q := c
 		q.Taken = time.Time{}
-		p.CurrentUntold = false
-		if ans.GivenPending != nil {
-			takeGiven(p, ans)
-			p.Earlier = append(p.Earlier, q)
-			if err := a.writeBIOSPasswords(*p); err != nil {
-				return err
-			}
-			return ErrBIOSPasswordPending
-		}
-		g := *ans.Given
-		p.Current, p.Pending, p.PendingHeld, p.CurrentGiven, p.PendingGiven = &g, &q, false, false, false
+		takeGiven(p, ans)
+		p.CurrentUntold, p.Earlier = false, append(p.Earlier, q)
 		if err := a.writeBIOSPasswords(*p); err != nil {
 			return err
-		}
-		if ans, err := a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Pending: &q}); err == nil &&
-			ans.Pending == q.ID {
-			p.PendingHeld = true
-			if err := a.writeBIOSPasswords(*p); err != nil {
-				return err
-			}
 		}
 		return ErrBIOSPasswordPending
 	}
@@ -379,7 +372,7 @@ func (a *Agent) shipBIOSPassword(ctx context.Context) {
 	if p.CurrentUntold && p.Current != nil {
 		switch err := a.tellCurrent(ctx, &p, false); {
 		case errors.Is(err, ErrBIOSPasswordPending):
-			a.Log.Warn("the server holds a newer BIOS password: the one the BIOS took is pending again", "id", p.Pending.ID)
+			a.Log.Warn("the server holds a newer BIOS password: the one the BIOS took kept as an earlier one", "id", p.Current.ID)
 		case err != nil:
 			a.Log.Warn("couldn't tell the server the BIOS password the BIOS took", "err", err)
 		}
@@ -400,11 +393,7 @@ func (a *Agent) shipBIOSPassword(ctx context.Context) {
 	}
 	held := ans.Current
 	a.biosHeld = &held
-	none := p.Current == nil && p.Pending == nil // held none at all: a computer enrolled again (not a disk restored)
 	if takeGiven(&p, ans) {
-		if none {
-			p.CurrentGiven, p.PendingGiven = ans.Given != nil, ans.GivenPending != nil
-		}
 		if err := a.writeBIOSPasswords(p); err != nil {
 			a.Log.Error("couldn't keep the BIOS password the server gave", "err", err)
 			return

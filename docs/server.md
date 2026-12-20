@@ -320,8 +320,10 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   none, as one may give another's); taking it removes the computer's own (the audit entry names it), whose BIOS
   passwords, sent before the administrator gave it the record, move to the record taken, the newer staying: its current
   one when its BIOS took it after the record's, with its pending one; else the record's, with the record's pending one
-  (whose outcome isn't known), its own when the record has none. It is never given by itself: a computer giving
-  another's serial number gets nothing without an administrator.
+  (whose outcome isn't known), its own when the record has none; each with the computer that gave it, so the agent is
+  told which are another computer's (`given_other`), which the library's item changes (part 33c-4). Why the item can't
+  set one goes with the computer, a stale one said on the record before dropped. It is never given by itself: a computer
+  giving another's serial number gets nothing without an administrator.
 
 Only the company's administrators edit them, and read the employees and who had what; a person with "data" sees the
 records of their units' computers, with the employee's name, never equipment not enrolled, the employees or the

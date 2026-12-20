@@ -598,6 +598,16 @@ func (s *Server) SetLost(computer, action string) {
 	}
 }
 
+// SetBIOSPasswordBy says another computer (by: its id) gave the server the BIOS passwords a computer's record holds, as
+// a computer enrolled again, given its record, has them (v1.4, part 33c-4).
+func (s *Server) SetBIOSPasswordBy(computer, by string) {
+	s.t.Helper()
+	if _, err := s.superuser().Exec(context.Background(), `UPDATE bios_passwords b SET current_by = $2, pending_by = $2 FROM records r
+	                                                       WHERE r.id = b.record_id AND r.computer_id = $1`, computer, by); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // SetInventoryEvery is how often at most a computer's inventory is taken (0: the server's own, inventory.Every).
 func (s *Server) SetInventoryEvery(d time.Duration) { s.ownPanel().InventoryEvery = d }
 

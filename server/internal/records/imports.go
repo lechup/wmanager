@@ -539,6 +539,8 @@ func Take(ctx context.Context, s *store.Store, accountID, companyID, recordID, c
 			if _, err := tx.Exec(ctx, `DELETE FROM records WHERE id = $1`, gone); err != nil {
 				return err
 			}
+		} else if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET problem = '', problem_at = NULL WHERE record_id = $1`, recordID); err != nil {
+			return err // why the item can't set one, as another computer said: not this one's
 		}
 		rec.ComputerID = computerID
 		saved, changed, err := saveRecord(ctx, tx, accountID, companyID, rec, nil, now)

@@ -103,10 +103,13 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 					details["replaced"] = out.Current // an older one: the server's restored
 				}
 				out.Current = c.ID
+				// Which computer gave it: the pending one's, the one it was; else this one
 				if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET current_id = $2, current_at = $3, current_taken = $4, pending_id = $5,
 				                                  pending_at = CASE WHEN $5 = '' THEN NULL ELSE pending_at END,
+				                                  current_by = CASE WHEN pending_id = $2 THEN pending_by ELSE $6 END,
+				                                  pending_by = CASE WHEN $5 = '' THEN '' ELSE pending_by END,
 				                                  problem = '', problem_at = NULL
-				                           WHERE record_id = $1`, record, out.Current, now, taken, out.Pending); err != nil {
+				                           WHERE record_id = $1`, record, out.Current, now, taken, out.Pending, computerID); err != nil {
 					return err
 				}
 				if err := note("bios_password.set", details); err != nil {
@@ -125,8 +128,8 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 			}
 			if p.ID != out.Pending && p.ID != out.Current { // the current one: an agent that didn't learn it was taken
 				out.Pending = p.ID
-				if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET pending_id = $2, pending_at = $3 WHERE record_id = $1`,
-					record, out.Pending, now); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE bios_passwords SET pending_id = $2, pending_at = $3, pending_by = $4 WHERE record_id = $1`,
+					record, out.Pending, now, computerID); err != nil {
 					return err
 				}
 				if err := note("bios_password.sent", map[string]any{"id": p.ID}); err != nil {
@@ -149,30 +152,36 @@ func TakeBIOSPassword(ctx context.Context, s *store.Store, companyID, computerID
 		if give == "" || lost != "" || out.Current == "" && out.Pending == "" {
 			return nil
 		}
-		rows, err := tx.Query(ctx, `SELECT v.id, v.password, CASE WHEN v.id = b.current_id THEN b.current_taken END
+		// Each with whether another computer gave it (a computer enrolled again: its record's, changed by the item)
+		rows, err := tx.Query(ctx, `SELECT v.id, v.password, CASE WHEN v.id = b.current_id THEN b.current_taken END,
+		                                   (CASE WHEN v.id = b.current_id THEN b.current_by ELSE b.pending_by END) NOT IN ('', $2)
 		                            FROM bios_password_values v JOIN bios_passwords b ON b.record_id = v.record_id
-		                            WHERE v.record_id = $1`, record)
+		                            WHERE v.record_id = $1`, record, computerID)
 		if err != nil {
 			return err
 		}
-		given, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (agentproto.BIOSPassword, error) {
-			var p agentproto.BIOSPassword
+		type givenOne struct {
+			p     agentproto.BIOSPassword
+			other bool
+		}
+		given, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (givenOne, error) {
+			var g givenOne
 			var taken *time.Time
-			err := row.Scan(&p.ID, &p.Password, &taken)
+			err := row.Scan(&g.p.ID, &g.p.Password, &taken, &g.other)
 			if taken != nil {
-				p.Taken = taken.UTC()
+				g.p.Taken = taken.UTC()
 			}
-			return p, err
+			return g, err
 		})
 		if err != nil {
 			return err
 		}
 		details := map[string]any{"why": give}
-		for _, p := range given {
-			if p.ID == out.Current {
-				out.Given, details["id"] = &p, p.ID
-			} else if p.ID == out.Pending {
-				out.GivenPending, details["pending"] = &p, p.ID
+		for _, g := range given {
+			if g.p.ID == out.Current {
+				out.Given, out.GivenOther, details["id"] = &g.p, g.other, g.p.ID
+			} else if g.p.ID == out.Pending {
+				out.GivenPending, out.GivenPendingOther, details["pending"] = &g.p, g.other, g.p.ID
 			}
 		}
 		return note("bios_password.given", details)
@@ -215,17 +224,19 @@ func recordOf(ctx context.Context, tx pgx.Tx, companyID, computerID string, now 
 
 // moveBIOSPasswords gives the record to the BIOS passwords of the record from (an enrolled computer's own, given up
 // for the record it takes), the newer staying: from's current one when the BIOS took it after to's (with from's
-// pending one), else to's, with its pending one (whose outcome isn't known: maybe the BIOS's), from's when it has none.
-// What moved, for the audit (nil: none).
+// pending one), else to's, with its pending one (whose outcome isn't known: maybe the BIOS's), from's when it has none;
+// each with the computer that gave it (to's another's: the item changes it). Why the item can't set one goes with
+// from's computer (to's, said by another, dropped). What moved, for the audit (nil: none).
 func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to string) (map[string]any, error) {
 	type state struct {
-		cur, pend            string
-		curAt, taken, pendAt *time.Time
+		cur, pend, curBy, pendBy string
+		curAt, taken, pendAt     *time.Time
 	}
 	read := func(record string) (state, error) {
 		var st state
-		err := tx.QueryRow(ctx, `SELECT current_id, current_at, current_taken, pending_id, pending_at FROM bios_passwords
-		                         WHERE record_id = $1 FOR UPDATE`, record).Scan(&st.cur, &st.curAt, &st.taken, &st.pend, &st.pendAt)
+		err := tx.QueryRow(ctx, `SELECT current_id, current_at, current_taken, pending_id, pending_at, current_by, pending_by
+		                         FROM bios_passwords WHERE record_id = $1 FOR UPDATE`, record).
+			Scan(&st.cur, &st.curAt, &st.taken, &st.pend, &st.pendAt, &st.curBy, &st.pendBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return st, nil
 		}
@@ -266,7 +277,7 @@ func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to strin
 			moved["pending"] = f.pend
 		}
 	case f.pend != "" && t.pend == "" && f.pend != t.cur: // to's pending one kept: its outcome not known
-		n.pend, n.pendAt = f.pend, f.pendAt
+		n.pend, n.pendAt, n.pendBy = f.pend, f.pendAt, f.pendBy
 		moved["pending"] = f.pend
 		kept = append(kept, t.cur)
 	default:
@@ -282,8 +293,9 @@ func moveBIOSPasswords(ctx context.Context, tx pgx.Tx, companyID, from, to strin
 	if _, err := tx.Exec(ctx, `UPDATE bios_password_values SET record_id = $2 WHERE record_id = $1 AND id = ANY($3)`, from, to, ids); err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE bios_passwords SET current_id = $2, current_at = $3, current_taken = $4, pending_id = $5, pending_at = $6
-	                       WHERE record_id = $1`, to, n.cur, n.curAt, n.taken, n.pend, n.pendAt)
+	_, err = tx.Exec(ctx, `UPDATE bios_passwords SET current_id = $2, current_at = $3, current_taken = $4, pending_id = $5, pending_at = $6,
+	                              current_by = $7, pending_by = $8
+	                       WHERE record_id = $1`, to, n.cur, n.curAt, n.taken, n.pend, n.pendAt, n.curBy, n.pendBy)
 	return moved, err
 }
 
