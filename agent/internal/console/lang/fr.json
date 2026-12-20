@@ -53,7 +53,7 @@
  "uninstall.cancelled": "Rien n'a été retiré.",
  "uninstall.confirm": "Supprimer wmanager de cet ordinateur : le service et la clé de l'agent, les tâches de wmanager, les réseaux Wi-Fi et connexions VPN qu'il a créés et le contenu de C:\\ProgramData\\wmanager (les scripts, les clés VPN, leurs journaux et le journal d'annulation du provisionnement ; pour annuler les changements du provisionnement, lancez d'abord Restore-Backup.ps1) ? Le compte administrateur reste. L'ordinateur devra être inscrit de nouveau. Tapez %s pour le supprimer :",
  "uninstall.done": "Retiré. Retirez aussi l'ordinateur sur la page de l'entreprise.",
- "usage": "Utilisation : wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | bios-password [new|taken id] | uninstall] [-server adresse] [-lang code] [-yes]",
+ "usage": "Utilisation : wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | bios-password [new|taken id|held|problem type] | uninstall] [-server adresse] [-lang code] [-yes]",
  "word.y": "o",
  "word.yes": "oui"
 }

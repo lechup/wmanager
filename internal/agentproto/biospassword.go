@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -74,14 +75,34 @@ type BIOSPasswordSend struct {
 	Pending *BIOSPassword `json:"pending,omitzero"`
 	// Ask: the agent holds no current one (a computer enrolled again): the server gives it its record's
 	Ask bool `json:"ask,omitzero"`
+	// Problem is why the library's item can't set the computer's own one (one of BIOSPasswordProblems), "" none
+	// now; nil, not said (v1.4, part 33c-4)
+	Problem *string `json:"problem,omitzero"`
+}
+
+// BIOSPasswordProblems are why the library's item bios-password can't set the computer's own one, as the panel
+// shows them: lenovo-first, a Lenovo without a supervisor password, whose first one a person sets by hand (the
+// company's temporary one, which the item then changes); unknown, the BIOS has a password the agent doesn't hold
+// and the item names no company's one; refused, the BIOS refused every one the agent holds and the company's (another
+// one set by hand, or locked after wrong tries until a restart); maker, not a Dell, Lenovo or HP, or a BIOS without
+// its maker's interface (set by hand).
+var BIOSPasswordProblems = []string{"lenovo-first", "unknown", "refused", "maker"}
+
+// ValidBIOSPasswordProblem says whether a problem is one of BIOSPasswordProblems, or "" (none).
+func ValidBIOSPasswordProblem(p string) bool {
+	return p == "" || slices.Contains(BIOSPasswordProblems, p)
 }
 
 // BIOSPasswordAnswer is the server's answer: the ids it holds now ("" none), and, when the agent asked holding none or
 // gave an older one, its record's current and pending one, which the agent keeps in place of its own (a pending one's
-// outcome not known: the item tries both in turn).
+// outcome not known: the item tries both in turn). GivenOther, GivenPendingOther: another computer gave the server
+// that one (a computer enrolled again, an administrator having given it its record): the item changes it to a new one
+// (part 33c-4); one the computer gave itself (its disk restored) stays.
 type BIOSPasswordAnswer struct {
-	Current      string        `json:"current"`
-	Pending      string        `json:"pending"`
-	Given        *BIOSPassword `json:"given,omitzero"`
-	GivenPending *BIOSPassword `json:"given_pending,omitzero"`
+	Current           string        `json:"current"`
+	Pending           string        `json:"pending"`
+	Given             *BIOSPassword `json:"given,omitzero"`
+	GivenPending      *BIOSPassword `json:"given_pending,omitzero"`
+	GivenOther        bool          `json:"given_other,omitzero"`
+	GivenPendingOther bool          `json:"given_pending_other,omitzero"`
 }

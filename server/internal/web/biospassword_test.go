@@ -86,6 +86,16 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	if code, _ := owner.post("/c/"+acme+"/computer/"+pc3+"/bios-password", nil); code != http.StatusNotFound {
 		t.Fatalf("none held, shown: %d", code)
 	}
+	// Why the item can't set one (part 33c-4): said, with since when, still none to show
+	maker := "maker"
+	if _, err := records.TakeBIOSPassword(ctx, e.panel.Store, acme, pc3, agentproto.BIOSPasswordSend{Problem: &maker}, e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/computer/" + pc3)
+	if !strings.Contains(owner.last, "The server holds no BIOS password of it.") || !strings.Contains(owner.last, "Not a Dell, Lenovo or HP") ||
+		!strings.Contains(owner.last, "(said since ") || strings.Contains(owner.last, "/bios-password") {
+		t.Fatalf("the problem: %.6000s", owner.last)
+	}
 	// A person who isn't an administrator: refused
 	person.get("/c/" + acme)
 	if code, _ := person.post(page+"/bios-password", nil); code != http.StatusForbidden {

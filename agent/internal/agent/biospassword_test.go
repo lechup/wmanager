@@ -3,10 +3,12 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,6 +85,7 @@ func TestBIOSPasswordCommand(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(raw, []byte("sealed:")) || bytes.Contains(raw, []byte(first.Password)) {
 		t.Fatalf("kept unsealed: %q %v", raw, err)
 	}
+	srv.Advance(time.Second) // each run compares first: the same request at the same time is a replay
 	if again, err := a.BIOSPassword(ctx, false); err != nil || !same(again.Pending, &first) {
 		t.Fatalf("again: %+v %v", again, err)
 	}
@@ -115,6 +118,7 @@ func TestBIOSPasswordCommand(t *testing.T) {
 		t.Fatalf("not kept: %+v", kept(t, a))
 	}
 	a.Client.HTTP.Transport = srv.Client.Transport
+	srv.Advance(time.Second) // each run compares first: the same request at the same time is a replay
 	if p, err := a.BIOSPassword(ctx, true); err != nil || !same(p.Pending, unsent) || !p.PendingHeld || p.Current.ID != first.ID {
 		t.Fatalf("sent at the next run: %+v %v", p, err)
 	}
@@ -231,9 +235,9 @@ func TestBIOSPasswordRounds(t *testing.T) {
 // The BIOS took the pending one while the server holds a current one taken later by its clock (the computer's clock
 // behind, the server's pending one another): the command, which the item tells just then, tells it as newer than the
 // server's. Told by the service (the command couldn't reach the server, or the agent's disk restored from a copy made
-// before it was told: which one the BIOS has isn't known), the server's current one stays; the server holding a
-// pending one (maybe the BIOS's), that one's kept pending, the agent's earlier, else the agent's pending again, given
-// to the server; the item's next run trying them all.
+// before it was told: which one the BIOS has isn't known), the server's current one stays, the agent's earlier, never
+// set again; the server holding a pending one (maybe the BIOS's), that one's kept pending, else the command makes a
+// new one; the item's next run trying them all.
 func TestBIOSPasswordTakenBehind(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.New(t)
@@ -286,26 +290,22 @@ func TestBIOSPasswordTakenBehind(t *testing.T) {
 		polled(t, srv, a)
 		a.biosAt = time.Time{}
 		a.shipBIOSPassword(ctx)
-		next := mine // the pending one the item's next run sets
 		held, p := polled(t, srv, a), kept(t, a)
-		if *held != newer.ID || !same(p.Current, &newer) || p.CurrentUntold || p.Pending == nil || !p.PendingHeld {
+		if *held != newer.ID || !same(p.Current, &newer) || p.CurrentUntold || len(p.Earlier) != 1 || p.Earlier[0].ID != mine.ID ||
+			p.Earlier[0].Password != mine.Password {
 			t.Fatalf("by the %s: the server's %v, kept %+v", by, *held, p)
 		}
-		if by == "service, none pending" {
-			if p.Pending.ID != mine.ID || p.Pending.Password != mine.Password || len(p.Earlier) != 0 {
-				t.Fatalf("by the %s: kept %+v", by, p)
-			}
-		} else {
-			if !same(p.Pending, &other) || len(p.Earlier) != 1 || p.Earlier[0].ID != mine.ID || p.Earlier[0].Password != mine.Password {
-				t.Fatalf("by the %s: kept %+v", by, p)
-			}
-			next = other
+		if none := by == "service, none pending"; none && p.Pending != nil || !none && (!same(p.Pending, &other) || !p.PendingHeld) {
+			t.Fatalf("by the %s: kept %+v", by, p)
 		}
-		// The item's next run: all of them, the one the BIOS opens with found, the pending one set
-		if q, err := a.BIOSPassword(ctx, false); err != nil || !same(q.Current, &newer) || q.Pending == nil || q.Pending.ID != next.ID ||
-			len(q.Earlier) != len(p.Earlier) {
+		// The item's next run: all of them, the one the BIOS opens with found, the pending one set (the server's, or
+		// a new one: never the agent's again)
+		q, err := a.BIOSPassword(ctx, false)
+		if err != nil || !same(q.Current, &newer) || q.Pending == nil || !q.PendingHeld || q.Pending.ID == mine.ID || len(q.Earlier) != 1 ||
+			p.Pending != nil && q.Pending.ID != other.ID {
 			t.Fatalf("all: %+v %v", q, err)
 		}
+		next := *q.Pending
 		srv.Advance(time.Second)
 		if err := a.BIOSPasswordTaken(ctx, next.ID); err != nil {
 			t.Fatal(err)
@@ -445,6 +445,256 @@ func TestBIOSPasswordGivenOrLost(t *testing.T) {
 	}
 }
 
+// The record's current one given to an agent that held none (a computer enrolled again, part 33c-4), by the command
+// or the service, is changed: a pending one made beside it, until the BIOS takes one. Held prints what is kept, nothing
+// made nor sent; a problem is told the server, or refused when not one of the item's.
+func TestBIOSPasswordGivenChanged(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	co := newCompany(t, srv, "Acme")
+	a := biosAgent(t, co)
+	cur, err := agentproto.NewBIOSPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur.Taken = srv.Now().UTC().Truncate(time.Microsecond)
+	for _, in := range []agentproto.BIOSPasswordSend{{Pending: &cur}, {Current: &cur}} {
+		srv.Advance(time.Second)
+		if _, err := a.Client.SendBIOSPassword(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func() {
+		t.Helper()
+		if err := os.Remove(filepath.Join(a.Dir, BIOSPasswordFile)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The command asks (none kept): its own given back (a disk restored from a copy made before it kept one), nothing
+	// changed; another computer's (a computer enrolled again, given its record), given, then changed
+	srv.Advance(time.Second)
+	if p, err := a.BIOSPassword(ctx, false); err != nil || !same(p.Current, &cur) || p.Pending != nil || p.CurrentGiven {
+		t.Fatalf("its own given back: %+v %v", p, err)
+	}
+	gone()
+	srv.SetBIOSPasswordBy(a.Identity.Computer, "another")
+	srv.Advance(time.Second)
+	p, err := a.BIOSPassword(ctx, false)
+	if err != nil || !same(p.Current, &cur) || p.Pending == nil || !p.PendingHeld || !p.CurrentGiven {
+		t.Fatalf("given, changed: %+v %v", p, err)
+	}
+	// Held: kept as it is, nothing sent (offline), the pending and earlier ones by their ids only
+	a.Client.HTTP.Transport = offline{}
+	if h, err := a.BIOSPasswordHeld(); err != nil || !same(h.Current, &cur) || h.Pending == nil || h.Pending.ID != p.Pending.ID {
+		t.Fatalf("held: %+v %v", h, err)
+	}
+	k := kept(t, a)
+	k.Earlier = []agentproto.BIOSPassword{cur}
+	if err := a.writeBIOSPasswords(k); err != nil {
+		t.Fatal(err)
+	}
+	h, err := a.BIOSPasswordHeld()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := json.Marshal(h); err != nil || strings.Count(string(b), `"password"`) != 1 || len(h.Earlier) != 1 ||
+		strings.Contains(string(b), p.Pending.Password) {
+		t.Fatalf("held's JSON: %s %v", b, err)
+	}
+	k.Earlier = nil
+	if err := a.writeBIOSPasswords(k); err != nil {
+		t.Fatal(err)
+	}
+	a.Client.HTTP.Transport = srv.Client.Transport
+	srv.Advance(time.Second)
+	if err := a.BIOSPasswordTaken(ctx, p.Pending.ID); err != nil {
+		t.Fatal(err)
+	}
+	srv.Advance(time.Second)
+	if q, err := a.BIOSPassword(ctx, false); err != nil || q.Pending != nil || q.Current.ID != p.Pending.ID || q.CurrentGiven {
+		t.Fatalf("taken: %+v %v", q, err)
+	}
+	// The service asks: given; the command then changes it
+	now := kept(t, a).Current
+	gone()
+	srv.SetBIOSPasswordBy(a.Identity.Computer, "another")
+	a.biosAt = time.Time{}
+	if id := polled(t, srv, a); id == nil || *id != now.ID {
+		t.Fatalf("polled: %v", id)
+	}
+	a.shipBIOSPassword(ctx)
+	if k := kept(t, a); !same(k.Current, now) || !k.CurrentGiven || k.Pending != nil {
+		t.Fatalf("the service's given: %+v", k)
+	}
+	srv.Advance(time.Second)
+	if q, err := a.BIOSPassword(ctx, false); err != nil || !same(q.Current, now) || q.Pending == nil || !q.PendingHeld {
+		t.Fatalf("the service's given, changed: %+v %v", q, err)
+	}
+	// The record's pending one given too (its outcome not known): no new one until the BIOS took it, then one
+	q := kept(t, a).Pending
+	gone()
+	srv.SetBIOSPasswordBy(a.Identity.Computer, "another")
+	srv.Advance(time.Second)
+	if g, err := a.BIOSPassword(ctx, false); err != nil || !same(g.Current, now) || !same(g.Pending, q) || !g.CurrentGiven || !g.PendingGiven {
+		t.Fatalf("given both: %+v %v", g, err)
+	}
+	srv.Advance(time.Second)
+	if err := a.BIOSPasswordTaken(ctx, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	srv.Advance(time.Second)
+	if g, err := a.BIOSPassword(ctx, false); err != nil || g.Current.ID != q.ID || g.Pending == nil || !g.CurrentGiven || g.PendingGiven {
+		t.Fatalf("the given pending one taken, changed: %+v %v", g, err)
+	}
+	// A disk restored with only a pending one the BIOS took since (the server's current one now) or one older than
+	// the server's current one: nothing changed, nothing set again
+	srv.Advance(time.Second)
+	g := kept(t, a).Pending
+	if err := a.BIOSPasswordTaken(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	restored := func(p *agentproto.BIOSPassword) {
+		t.Helper()
+		q := *p
+		q.Taken = time.Time{}
+		if err := a.writeBIOSPasswords(BIOSPasswords{Pending: &q, PendingHeld: true}); err != nil {
+			t.Fatal(err)
+		}
+		a.biosAt = time.Time{}
+		polled(t, srv, a)
+		a.shipBIOSPassword(ctx)
+		k := kept(t, a)
+		if k.Current == nil || k.Current.ID != g.ID || k.Pending != nil || k.CurrentGiven || k.PendingGiven {
+			t.Fatalf("restored: %+v", k)
+		}
+		srv.Advance(time.Second)
+		if r, err := a.BIOSPassword(ctx, false); err != nil || r.Pending != nil {
+			t.Fatalf("restored, changed: %+v %v", r, err)
+		}
+	}
+	restored(g)
+	restored(q)
+	// Restored with an older current one and its pending one (held or not, the earlier ones too): the server's newer,
+	// given; nothing of it set again, nothing changed; the service first or the command
+	for _, k := range []BIOSPasswords{{Current: now, Pending: q, PendingHeld: true, Earlier: []agentproto.BIOSPassword{*q}},
+		{Current: now, Pending: q}, {Pending: q}} {
+		for _, service := range []bool{true, false} {
+			if err := a.writeBIOSPasswords(k); err != nil {
+				t.Fatal(err)
+			}
+			srv.Advance(time.Second)
+			r, err := kept(t, a), error(nil)
+			if service {
+				a.biosAt = time.Time{}
+				polled(t, srv, a)
+				a.shipBIOSPassword(ctx)
+				r = kept(t, a)
+			} else {
+				r, err = a.BIOSPassword(ctx, false)
+			}
+			if err != nil || r.Current == nil || r.Current.ID != g.ID || r.Pending != nil || len(r.Earlier) != 0 || r.CurrentGiven {
+				t.Fatalf("restored %+v (the service: %v): %+v %v", k, service, r, err)
+			}
+			srv.Advance(time.Second)
+			if ans, err := a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Current: r.Current}); err != nil || ans.Pending != "" {
+				t.Fatalf("restored %+v (the service: %v): the server's %+v %v", k, service, ans, err)
+			}
+			srv.Advance(time.Second)
+			if r, err := a.BIOSPassword(ctx, false); err != nil || r.Pending != nil {
+				t.Fatalf("restored %+v, changed: %+v %v", k, r, err)
+			}
+		}
+	}
+	// Restored from a copy made before the BIOS's taking was told (or the clock behind): the server's newer one
+	// current, that one earlier, tried last, never set again; a new one set
+	old := *q
+	old.Taken = now.Taken
+	if err := a.writeBIOSPasswords(BIOSPasswords{Current: &old, CurrentUntold: true}); err != nil {
+		t.Fatal(err)
+	}
+	srv.Advance(time.Second)
+	a.biosAt = time.Time{}
+	a.shipBIOSPassword(ctx)
+	if k := kept(t, a); k.Current == nil || k.Current.ID != g.ID || k.Pending != nil || len(k.Earlier) != 1 || k.Earlier[0].ID != q.ID ||
+		k.CurrentUntold {
+		t.Fatalf("untold, restored: %+v", k)
+	}
+	srv.Advance(time.Second)
+	if r, err := a.BIOSPassword(ctx, false); err != nil || r.Pending == nil || r.Pending.ID == q.ID || !r.PendingHeld {
+		t.Fatalf("untold, restored: a new one: %+v %v", r, err)
+	}
+	// A problem told; another word refused
+	srv.Advance(time.Second)
+	if err := a.BIOSPasswordProblem(ctx, "lenovo-first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.BIOSPasswordProblem(ctx, "other"); err == nil {
+		t.Fatal("a problem not the item's told")
+	}
+}
+
+// A computer enrolled again whose agent made its own pending one before an administrator gave it its record, the
+// record holding only another computer's pending one (maybe the BIOS's: set, its taking never told): the command
+// learns it (its own kept earlier), the item sets it, then changes it (part 33c-4).
+func TestBIOSPasswordOthersPending(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.New(t)
+	a := biosAgent(t, newCompany(t, srv, "Acme"))
+	theirs, err := agentproto.NewBIOSPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Advance(time.Second)
+	if _, err := a.Client.SendBIOSPassword(ctx, agentproto.BIOSPasswordSend{Pending: &theirs}); err != nil {
+		t.Fatal(err)
+	}
+	srv.SetBIOSPasswordBy(a.Identity.Computer, "another")
+	mine, err := agentproto.NewBIOSPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.writeBIOSPasswords(BIOSPasswords{Pending: &mine, PendingHeld: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The service compares the current ones only: both none, nothing asked
+	polled(t, srv, a)
+	a.biosAt = time.Time{}
+	a.shipBIOSPassword(ctx)
+	if k := kept(t, a); !same(k.Pending, &mine) {
+		t.Fatalf("the service: %+v", k)
+	}
+	srv.Advance(time.Second)
+	p, err := a.BIOSPassword(ctx, false)
+	if err != nil || p.Current != nil || !same(p.Pending, &theirs) || !p.PendingHeld || !p.PendingGiven || len(p.Earlier) != 1 ||
+		p.Earlier[0].ID != mine.ID {
+		t.Fatalf("the command: %+v %v", p, err)
+	}
+	srv.Advance(time.Second)
+	if err := a.BIOSPasswordTaken(ctx, theirs.ID); err != nil {
+		t.Fatal(err)
+	}
+	if k := kept(t, a); !k.CurrentGiven || k.Earlier != nil {
+		t.Fatalf("taken: %+v", k)
+	}
+	srv.Advance(time.Second)
+	if q, err := a.BIOSPassword(ctx, false); err != nil || q.Current.ID != theirs.ID || q.Pending == nil || !q.PendingHeld {
+		t.Fatalf("changed: %+v %v", q, err)
+	}
+	// Offline, holding what the server holds: given all the same; holding a pending one it couldn't send: 75
+	a.Client.HTTP.Transport = offline{}
+	if q, err := a.BIOSPassword(ctx, false); err != nil || q.Pending == nil {
+		t.Fatalf("offline: %+v %v", q, err)
+	}
+	k := kept(t, a)
+	k.PendingHeld = false
+	if err := a.writeBIOSPasswords(k); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.BIOSPassword(ctx, false); !errors.Is(err, ErrBIOSPasswordPending) {
+		t.Fatalf("offline, not sent: %v", err)
+	}
+}
+
 // What the server gives takes the agent's place; a pending one the server no longer holds is sent again.
 func TestTakeGiven(t *testing.T) {
 	mk := func() agentproto.BIOSPassword {
@@ -465,5 +715,31 @@ func TestTakeGiven(t *testing.T) {
 	}
 	if takeGiven(&p, agentproto.BIOSPasswordAnswer{Current: g.ID, Pending: gp.ID}) {
 		t.Fatal("changed by nothing new")
+	}
+	// Another computer's (a computer enrolled again): marked given; its own pending one the server held, earlier
+	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true}
+	ans.GivenOther, ans.GivenPendingOther = true, true
+	if !takeGiven(&p, ans) || !p.CurrentGiven || !p.PendingGiven || len(p.Earlier) != 1 || p.Earlier[0].ID != q.ID ||
+		!p.Earlier[0].Taken.IsZero() {
+		t.Fatalf("given another's: %+v", p)
+	}
+	// Its own pending one the server took as the current one, a new pending one given: not earlier too
+	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true}
+	qq := q
+	qq.Taken = time.Now().UTC()
+	if !takeGiven(&p, agentproto.BIOSPasswordAnswer{Current: q.ID, Pending: gp.ID, Given: &qq, GivenPending: &gp}) ||
+		p.Current.ID != q.ID || !same(p.Pending, &gp) || len(p.Earlier) != 0 {
+		t.Fatalf("its pending one current: %+v", p)
+	}
+	// Its own pending one earlier already: kept once
+	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true, Earlier: []agentproto.BIOSPassword{q}}
+	if !takeGiven(&p, ans) || len(p.Earlier) != 1 || p.Earlier[0].ID != q.ID {
+		t.Fatalf("earlier already: %+v", p)
+	}
+	// The server's current one given with no pending one: newer than all the agent held, nothing of it kept
+	p = BIOSPasswords{Current: &c, Pending: &q, PendingHeld: true, Earlier: []agentproto.BIOSPassword{gp}}
+	if !takeGiven(&p, agentproto.BIOSPasswordAnswer{Current: g.ID, Given: &g}) || !same(p.Current, &g) || p.Pending != nil ||
+		p.Earlier != nil || p.CurrentGiven {
+		t.Fatalf("given a newer one: %+v", p)
 	}
 }

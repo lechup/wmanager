@@ -107,7 +107,7 @@ func TestBIOSPasswords(t *testing.T) {
 	if recordOfPC(t, f, f.pc1) != record {
 		t.Fatal("the record removed")
 	}
-	// Asked, none current: the pending one given
+	// Asked, none current: the pending one given (its own: not in the audit log)
 	if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true, Pending: p1}); a.Given != nil || a.GivenPending == nil ||
 		*a.GivenPending != (agentproto.BIOSPassword{ID: p1.ID, Password: p1.Password}) || a.Pending != p1.ID {
 		t.Fatalf("asked before any: %+v", a)
@@ -193,7 +193,7 @@ func TestBIOSPasswords(t *testing.T) {
 	for _, p := range []*agentproto.BIOSPassword{p1, p2, p3, p4, p6, p7, p8, p9} {
 		all += p.Password + "|"
 	}
-	for action, n := range map[string]int{"bios_password.sent": 4, "bios_password.set": 4, "bios_password.given": 3} {
+	for action, n := range map[string]int{"bios_password.sent": 4, "bios_password.set": 4, "bios_password.given": 2} {
 		got := entries(t, f, action)
 		if len(got) != n {
 			t.Errorf("%s: %v", action, got)
@@ -209,8 +209,8 @@ func TestBIOSPasswords(t *testing.T) {
 	if got := entries(t, f, "bios_password.set"); len(got) == 4 && !strings.Contains(got[3], `"replaced":"`+p8.ID+`"`) {
 		t.Errorf("the restored server's replaced: %v", got)
 	}
-	if got := entries(t, f, "bios_password.given"); len(got) == 3 && (!strings.Contains(got[0], `"pending":"`+p1.ID+`"`) ||
-		!strings.Contains(got[1], `"why":"asked"`) || !strings.Contains(got[1], `"pending":"`+p8.ID+`"`) || !strings.Contains(got[2], `"why":"older"`)) {
+	if got := entries(t, f, "bios_password.given"); len(got) != 2 || !strings.Contains(got[0], `"why":"asked"`) ||
+		!strings.Contains(got[0], `"pending":"`+p8.ID+`"`) || !strings.Contains(got[1], `"why":"older"`) {
 		t.Errorf("why given: %v", got)
 	}
 	// The members read the ids, not the passwords; another company's nothing
@@ -284,6 +284,7 @@ func TestBIOSPasswordsTake(t *testing.T) {
 		"its newer current one":        {biosSide{pw('1', 72), pw('2', 0)}, biosSide{pw('4', 1), nil}, "4", `{"current":"4"}`, 1},
 		"its newer one, and a pending": {biosSide{pw('1', 72), nil}, biosSide{pw('4', 1), pw('5', 0)}, "4,5", `{"current":"4","pending":"5"}`, 1},
 		"its older current one":        {biosSide{pw('1', 72), nil}, biosSide{pw('4', 96), nil}, "1", "", 72},
+		"a record holding none":        {biosSide{nil, nil}, biosSide{pw('4', 1), nil}, "4", `{"current":"4"}`, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
@@ -298,13 +299,30 @@ func TestBIOSPasswordsTake(t *testing.T) {
 			}
 			// pc2 was the laptop; removed, enrolled again as pc1 (its inventory's serial PF3ABC12)
 			set(f.pc2, c.old)
+			say := func(pc, problem string) {
+				t.Helper()
+				if _, err := records.TakeBIOSPassword(ctx, f.s, f.acme, pc, agentproto.BIOSPasswordSend{Problem: &problem}, biosNow); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name != "a record holding none" {
+				say(f.pc2, "refused") // the laptop's before, stale
+			} else { // its record, as its enrollment made it: no BIOS password's row
+				sqlDo(t, f, `INSERT INTO records (company_id, computer_id, set_at) VALUES ($1, $2, now())`, f.acme, f.pc2)
+			}
 			record := recordOfPC(t, f, f.pc2)
 			sqlDo(t, f, `UPDATE records SET serial = 'PF3ABC12', notes = 'the laptop' WHERE id = $1`, record)
 			sqlDo(t, f, `DELETE FROM computers WHERE id = $1`, f.pc2)
 			set(f.pc1, c.own)
+			if name == "its older current one" || name == "a record holding none" {
+				say(f.pc1, "lenovo-first") // the computer's, said last: goes with it
+			}
 			own := recordOfPC(t, f, f.pc1)
 			// Both shown (part 33c-3): each mark goes with its password
 			for _, by := range [][2]string{{record, ""}, {"", f.pc1}} {
+				if by[0] != "" && c.old.cur == nil && c.old.pend == nil {
+					continue
+				}
 				if _, _, err := records.ShowBIOSPassword(ctx, f.s, f.admin, f.acme, by[0], by[1], biosNow); err != nil {
 					t.Fatal(err)
 				}
@@ -325,6 +343,13 @@ func TestBIOSPasswordsTake(t *testing.T) {
 			if ids, _ := biosValues(t, f, own); ids != "" {
 				t.Fatalf("its own record's left: %s", ids)
 			}
+			wantProblem := ""
+			if name == "its older current one" || name == "a record holding none" {
+				wantProblem = "lenovo-first"
+			}
+			if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || b.Problem != wantProblem {
+				t.Fatalf("the problem after the take: %+v %v", b, err)
+			}
 			if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || !b.CurrentShown.Equal(biosNow) ||
 				b.PendingID != "" && !b.PendingShown.Equal(biosNow) {
 				t.Fatalf("the marks after the take: %+v %v", b, err)
@@ -336,12 +361,39 @@ func TestBIOSPasswordsTake(t *testing.T) {
 				c.moved != "" && !strings.Contains(got[0], `"bios_password":`+moved) {
 				t.Fatalf("the take: %v", got)
 			}
-			// Asked, the record's given
+			// Asked, the record's given, each said to be the laptop's (another computer's: changed) or its own (part 33c-4)
+			other := func(id string) bool { return id[0] == '1' || id[0] == '2' }
 			if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true}); a.Given == nil || a.Given.ID != want[0] ||
-				len(want) == 2 && (a.GivenPending == nil || a.GivenPending.ID != want[1]) {
+				a.GivenOther != other(want[0]) || len(want) == 2 && (a.GivenPending == nil || a.GivenPending.ID != want[1] ||
+				a.GivenPendingOther != other(want[1])) {
 				t.Fatalf("given after the take: %+v", a)
 			}
+			// The laptop's pending one the BIOS took: still the laptop's, given so
+			if name == "the record's pending one" {
+				taken := *pw('2', 0)
+				takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: &taken})
+				if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true}); a.Given == nil || a.Given.ID != taken.ID || !a.GivenOther {
+					t.Fatalf("the laptop's pending one taken: %+v", a)
+				}
+			}
 		})
+	}
+	// A computer without its own record (gone): why the item couldn't set one on the laptop isn't its
+	{
+		f := setup(t)
+		takeBIOS(t, f, f.pc2, agentproto.BIOSPasswordSend{Pending: pw('1', 0)})
+		problem := "refused"
+		takeBIOS(t, f, f.pc2, agentproto.BIOSPasswordSend{Problem: &problem})
+		record := recordOfPC(t, f, f.pc2)
+		sqlDo(t, f, `UPDATE records SET serial = 'PF3ABC12' WHERE id = $1`, record)
+		sqlDo(t, f, `DELETE FROM computers WHERE id = $1`, f.pc2)
+		sqlDo(t, f, `DELETE FROM records WHERE computer_id = $1`, f.pc1)
+		if err := records.Take(ctx, f.s, f.admin, f.acme, record, f.pc1, biosNow); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, record, ""); err != nil || b.Problem != "" || b.PendingID != pw('1', 0).ID {
+			t.Fatalf("taken by a computer without its own record: %+v %v", b, err)
+		}
 	}
 	// A computer's own record an administrator gave something isn't given up
 	f := setup(t)
@@ -460,5 +512,121 @@ func TestBIOSPasswordShown(t *testing.T) {
 	if b, err := records.BIOSPasswordOf(ctx, f.s, f.admin, f.acme, "", f.pc1); err != nil || b.RecordID == record || b.CurrentID != p2.ID ||
 		!b.CurrentShown.Equal(later) || !b.PendingShown.Equal(later) {
 		t.Fatalf("moved with the record: %+v %v", b, err)
+	}
+}
+
+// Why the item can't set one (part 33c-4): kept since it was first said, another one in its place, cleared by the
+// agent or by a password the BIOS took; not one of the item's refused; a computer marked lost changes none.
+func TestBIOSPasswordProblem(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	say := func(at time.Time, problem string) error {
+		_, err := records.TakeBIOSPassword(ctx, f.s, f.acme, f.pc1, agentproto.BIOSPasswordSend{Problem: &problem}, at)
+		return err
+	}
+	state := func() records.BIOSPasswordState {
+		t.Helper()
+		b, err := records.BIOSPasswordOf(ctx, f.s, f.person, f.acme, "", f.pc1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if err := say(biosNow, "lenovo-first"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "lenovo-first" || !b.ProblemAt.Equal(biosNow) || b.Held() {
+		t.Fatalf("said: %+v", b)
+	}
+	if err := say(biosNow.Add(time.Hour), "lenovo-first"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); !b.ProblemAt.Equal(biosNow) {
+		t.Fatalf("said again: %+v", b)
+	}
+	if err := say(biosNow.Add(2*time.Hour), "refused"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "refused" || !b.ProblemAt.Equal(biosNow.Add(2*time.Hour)) {
+		t.Fatalf("another: %+v", b)
+	}
+	if err := say(biosNow, "other"); !errors.Is(err, records.ErrBIOSPassword) {
+		t.Fatalf("not the item's: %v", err)
+	}
+	if err := say(biosNow, ""); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "" || !b.ProblemAt.IsZero() {
+		t.Fatalf("cleared: %+v", b)
+	}
+	// A password the BIOS took clears it
+	if err := say(biosNow, "unknown"); err != nil {
+		t.Fatal(err)
+	}
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Pending: pw('1', 0)})
+	if b := state(); b.Problem != "unknown" || b.PendingID == "" {
+		t.Fatalf("a pending one sent: %+v", b)
+	}
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: pw('1', 0)})
+	if b := state(); b.Problem != "" || b.CurrentID != pw('1', 0).ID {
+		t.Fatalf("taken: %+v", b)
+	}
+	// Marked lost: none said, the one before kept
+	if err := say(biosNow, "refused"); err != nil {
+		t.Fatal(err)
+	}
+	sqlDo(t, f, `UPDATE computers SET lost = 'lock' WHERE id = $1`, f.pc1)
+	if err := say(biosNow.Add(time.Hour), "maker"); err != nil {
+		t.Fatal(err)
+	}
+	if b := state(); b.Problem != "refused" {
+		t.Fatalf("lost: %+v", b)
+	}
+	// The computer gone: its record keeps its password, the item's problem not shown
+	record := recordOfPC(t, f, f.pc1)
+	sqlDo(t, f, `DELETE FROM computers WHERE id = $1`, f.pc1)
+	if b, err := records.BIOSPasswordOf(ctx, f.s, f.person, f.acme, record, ""); err != nil || b.CurrentID == "" || b.Problem != "" ||
+		!b.ProblemAt.IsZero() {
+		t.Fatalf("gone: %+v %v", b, err)
+	}
+}
+
+// Another computer's (part 33c-4): its own pending one given back to an agent asking holding no current one isn't
+// in the audit log (it asks at each of the item's runs), another computer's is; a newer one its BIOS took drops
+// another computer's pending one, not its own (maybe the BIOS's).
+func TestBIOSPasswordOthers(t *testing.T) {
+	f := setup(t)
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Pending: pw('1', 0)})
+	if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true}); a.GivenPending == nil || a.GivenPendingOther ||
+		len(entries(t, f, "bios_password.given")) != 0 {
+		t.Fatalf("its own given back: %+v %v", a, entries(t, f, "bios_password.given"))
+	}
+	record := recordOfPC(t, f, f.pc1)
+	sqlDo(t, f, `UPDATE bios_passwords SET pending_by = 'another' WHERE record_id = $1`, record)
+	a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true})
+	if a.GivenPending == nil || !a.GivenPendingOther || len(entries(t, f, "bios_password.given")) != 1 {
+		t.Fatalf("another's given: %+v %v", a, entries(t, f, "bios_password.given"))
+	}
+	// Asked again holding it (the item's next run): given back, not again in the audit log; another value: given
+	if b := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true, Pending: a.GivenPending}); b.GivenPending == nil ||
+		len(entries(t, f, "bios_password.given")) != 1 {
+		t.Fatalf("asked again holding it: %+v %v", b, entries(t, f, "bios_password.given"))
+	}
+	if b := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Ask: true, Pending: pw('2', 0)}); b.GivenPending == nil ||
+		b.GivenPending.ID != pw('1', 0).ID || len(entries(t, f, "bios_password.given")) != 2 {
+		t.Fatalf("asked holding another one: %+v %v", b, entries(t, f, "bios_password.given"))
+	}
+	if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: pw('3', 1)}); a.Current != pw('3', 0).ID || a.Pending != "" {
+		t.Fatalf("another's pending one beside a newer one: %+v", a)
+	}
+	if ids, _ := biosValues(t, f, record); ids != pw('3', 0).ID {
+		t.Fatalf("kept: %s", ids)
+	}
+	if got := entries(t, f, "bios_password.set"); len(got) != 1 || !strings.Contains(got[0], `"dropped":"`+pw('1', 0).ID+`"`) {
+		t.Fatalf("the audit: %v", got)
+	}
+	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Pending: pw('4', 0)})
+	if a := takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: pw('5', 0)}); a.Current != pw('5', 0).ID || a.Pending != pw('4', 0).ID {
+		t.Fatalf("its own pending one beside a newer one: %+v", a)
 	}
 }

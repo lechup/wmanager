@@ -58,10 +58,10 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	arg := ""
-	// bios-password [new | taken <id>]
-	if cmd == "bios-password" && len(args) > 0 && (args[0] == "new" || args[0] == "taken") {
+	// bios-password [new | taken <id> | held | problem <problem>]
+	if cmd == "bios-password" && len(args) > 0 && slices.Contains([]string{"new", "taken", "held", "problem"}, args[0]) {
 		cmd, args = cmd+" "+args[0], args[1:]
-		if cmd == "bios-password taken" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		if (cmd == "bios-password taken" || cmd == "bios-password problem") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 			arg, args = args[0], args[1:]
 		}
 	}
@@ -120,7 +120,7 @@ func run(c *console.Console, cmd, arg, server string, withSecrets, yes bool) int
 		return provisionCmd(c, dir, name)
 	case "bitlocker-keys":
 		return bitlockerKeys(c, dir)
-	case "bios-password", "bios-password new", "bios-password taken":
+	case "bios-password", "bios-password new", "bios-password taken", "bios-password held", "bios-password problem":
 		return biosPasswordCmd(dir, strings.TrimPrefix(strings.TrimPrefix(cmd, "bios-password"), " "), arg)
 	case "isolation off":
 		return isolationOff(c)
@@ -483,9 +483,12 @@ func bitlockerKeys(c *console.Console, dir string) int {
 // (v1.4, part 33c-2), as JSON on stdout, {"current": {"id", "password", "taken"}, "pending": {"id", "password"},
 // "earlier": [{"id", "password"}]}, which the item keeps in a variable, trying them in turn; "new" makes a new
 // pending one when none is (the job bios-password-new, a new one after a BIOS update), "taken <id>" says the BIOS
-// took the pending one (0 too when the server isn't told yet: the service tells it). Exit code 75 while the server
-// doesn't hold a new one, or the service holds the kept ones (the item exits 75, its next run takes the same one), 1
-// on an error, 2 on a wrong call; the errors for the payload's log, in English, on stderr, never a password.
+// took the pending one (0 too when the server isn't told yet: the service tells it). "held" (part 33c-4: the items
+// that set the BIOS, wake-on-lan) prints what it holds, nothing made, asked or sent: the current one whole, the pending
+// and the earlier ones by their ids only. "problem <problem>" tells the server why the item can't set it
+// (agentproto.BIOSPasswordProblems; none: cleared), 75 when not told. Exit code 75 while the server doesn't hold a new
+// one, or the service holds the kept ones (the item exits 75, its next run takes the same one), 1 on an error, 2 on a
+// wrong call; the errors for the payload's log, in English, on stderr, never a password.
 func biosPasswordCmd(dir, sub, id string) int {
 	fail := func(code int, err error) int {
 		fmt.Fprintln(os.Stderr, "wmanager-agent bios-password:", err)
@@ -497,6 +500,13 @@ func biosPasswordCmd(dir, sub, id string) int {
 	if sub == "taken" && id == "" {
 		return fail(2, errors.New("taken: which one (its id)"))
 	}
+	if sub == "problem" {
+		if id == "none" {
+			id = ""
+		} else if id == "" || !agentproto.ValidBIOSPasswordProblem(id) {
+			return fail(2, fmt.Errorf("problem: one of %s, or none", strings.Join(agentproto.BIOSPasswordProblems, ", ")))
+		}
+	}
 	a, err := winagent.LoadAgent(dir)
 	if err != nil {
 		return fail(1, err)
@@ -504,6 +514,21 @@ func biosPasswordCmd(dir, sub, id string) int {
 	a.Protect, a.Unprotect, a.LockBIOS = winagent.Protect, winagent.Unprotect, winagent.BIOSLock
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	switch sub {
+	case "problem":
+		if err := a.BIOSPasswordProblem(ctx, id); err != nil {
+			return fail(75, err)
+		}
+		return 0
+	case "held":
+		p, err := a.BIOSPasswordHeld()
+		if errors.Is(err, winagent.ErrBIOSBusy) {
+			return fail(75, err)
+		} else if err != nil {
+			return fail(1, err)
+		}
+		return printJSON(p, fail)
+	}
 	if sub == "taken" {
 		switch err := a.BIOSPasswordTaken(ctx, id); {
 		case errors.Is(err, agent.ErrBIOSPasswordUntold): // kept: the service tells the server
@@ -521,11 +546,16 @@ func biosPasswordCmd(dir, sub, id string) int {
 	} else if err != nil {
 		return fail(1, err)
 	}
-	out, err := json.Marshal(struct {
+	return printJSON(struct {
 		Current *agentproto.BIOSPassword  `json:"current,omitzero"`
 		Pending *agentproto.BIOSPassword  `json:"pending,omitzero"`
 		Earlier []agentproto.BIOSPassword `json:"earlier,omitzero"`
-	}{p.Current, p.Pending, p.Earlier}, json.Deterministic(true))
+	}{p.Current, p.Pending, p.Earlier}, fail)
+}
+
+// printJSON prints the command's JSON on stdout.
+func printJSON(v any, fail func(int, error) int) int {
+	out, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		return fail(1, err)
 	}

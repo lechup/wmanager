@@ -289,18 +289,19 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   it is empty (nothing an administrator gave it, no holder, no BIOS password), else it stays, without the computer. A
   record without a computer that holds a BIOS password, the only copy, is removed only when the administrator ticks that
   the password goes with it, never through the API (409; decided 2026-12-19). The computer's page and the record's say
-  which ones the server holds (their ids, since when, whether shown), never a password; a company's administrator shows
-  them, the current one and the pending one (its outcome not known: maybe the BIOS's), with a form, as a recovery key (a
-  passkey checked in a session from SSO), each showing in the audit log (`bios_password.shown`, the ids only) and marked
-  on each password (`bios_password_shown`, by its id, so the mark goes with it: kept when the pending one shown becomes
-  the current one): one shown is to be changed (v1.4, part 33c-3; the job that changes it, prepared after a showing,
-  comes with the library's items in 33c-4, decided 2026-12-19). Never through the API. Its serial number and model are
-  the inventory's for an enrolled computer, kept so at each report (a maker's placeholder, such as "To be filled by
-  O.E.M.", counts as none: the record keeps its own), typed for the others; then the employee it is assigned to, the
-  site, an asset tag, the purchase date, the supplier, the invoice's number, the warranty's end, notes. Each record
-  keeps who had it, from when to when; the employee's page lists what they had. The list and the computer's page say to
-  an administrator when the inventory's last signed-in user isn't the employee's Windows account.
-
+  which ones the server holds (their ids, since when, whether shown) and why the library's item can't set one, as its
+  agent says (v1.4, part 33c-4: a Lenovo waiting for its first password by hand, a password wmanager doesn't hold, every
+  one refused, not a Dell, Lenovo or HP), never a password; a company's administrator shows them, the current one and
+  the pending one (its outcome not known: maybe the BIOS's), with a form, as a recovery key (a passkey checked in a
+  session from SSO), each showing in the audit log (`bios_password.shown`, the ids only) and marked on each password
+  (`bios_password_shown`, by its id, so the mark goes with it: kept when the pending one shown becomes the current one):
+  one shown is to be changed (v1.4, part 33c-3; the job that changes it, prepared after a showing, comes with the
+  library's items in 33c-4, decided 2026-12-19). Never through the API. Its serial number and model are the inventory's
+  for an enrolled computer, kept so at each report (a maker's placeholder, such as "To be filled by O.E.M.", counts as
+  none: the record keeps its own), typed for the others; then the employee it is assigned to, the site, an asset tag,
+  the purchase date, the supplier, the invoice's number, the warranty's end, notes. Each record keeps who had it, from
+  when to when; the employee's page lists what they had. The list and the computer's page say to an administrator when
+  the inventory's last signed-in user isn't the employee's Windows account.
 - **CSV** (35b): the records and the employees are downloaded as CSV in the panel's language, and taken in from a file
   whose first row names its columns as the download does, in any of the panel's languages (or by their keys: `serial`,
   `account`, `warranty`...), separated by commas or semicolons, 2 MB and 5000 rows at most. Records match by serial
@@ -319,8 +320,10 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   none, as one may give another's); taking it removes the computer's own (the audit entry names it), whose BIOS
   passwords, sent before the administrator gave it the record, move to the record taken, the newer staying: its current
   one when its BIOS took it after the record's, with its pending one; else the record's, with the record's pending one
-  (whose outcome isn't known), its own when the record has none. It is never given by itself: a computer giving
-  another's serial number gets nothing without an administrator.
+  (whose outcome isn't known), its own when the record has none; each with the computer that gave it, so the agent is
+  told which are another computer's (`given_other`), which the library's item changes (part 33c-4). Why the item can't
+  set one goes with the computer, a stale one said on the record before dropped. It is never given by itself: a computer
+  giving another's serial number gets nothing without an administrator.
 
 Only the company's administrators edit them, and read the employees and who had what; a person with "data" sees the
 records of their units' computers, with the employee's name, never equipment not enrolled, the employees or the
