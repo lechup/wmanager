@@ -118,3 +118,19 @@ Describe 'Expand-WmCabinet' {
         { Expand-WmCabinet -Cabinet 'c.cab' -Destination 'd' -Signers @('HP Inc.') } | Should -Throw "*expand.exe: 1: Can't open input file*"
     }
 }
+
+Describe 'Assert-WmSigned' {
+    It 'takes a BIOS file signed by its maker (v1.4, part 33d-1), naming it when it isn''t' {
+        $script:sig = Signature 'Valid' 'Lenovo'
+        $script:sig.SignerCertificate.Subject = 'CN=Lenovo, O=Lenovo, L=Morrisville, S=North Carolina, C=US'
+        Mock Get-AuthenticodeSignature { $script:sig }
+        { Assert-WmSigned -File 'C:\a\gluj44us.exe' -Signers @('Lenovo') -What 'gluj44us.exe' } | Should -Not -Throw
+        Mock Get-AuthenticodeSignature { Signature 'NotSigned' 'Lenovo' }
+        { Assert-WmSigned -File 'C:\a\gluj44us.exe' -Signers @('Lenovo') -What 'gluj44us.exe' } | Should -Throw "gluj44us.exe's signature: NotSigned"
+        Mock Get-AuthenticodeSignature { Signature 'Valid' 'Lenovo Fan Club' 'Lenovo' }
+        { Assert-WmSigned -File 'C:\a\gluj44us.exe' -Signers @('Lenovo') -What 'gluj44us.exe' } | Should -Throw "gluj44us.exe is signed by Lenovo Fan Club (Lenovo), not its maker"
+        Mock Get-AuthenticodeSignature { Signature 'Valid' 'HP Inc.' }
+        { Assert-WmSigned -File 'sp1.exe' -Signers @('HP Inc.') } | Should -Not -Throw
+        { Assert-WmSigned -File 'sp1.exe' -Signers @('Dell Inc.') } | Should -Throw "the file is signed by HP Inc. (HP Inc.), not its maker"
+    }
+}

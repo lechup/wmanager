@@ -1,0 +1,143 @@
+package firmware
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// The BIOS a catalog lists, fetched for the job bios-update (v1.4, part 33d-1; docs/v1.4.md "Drivers and BIOS"): the
+// agent downloads its file from the maker's host (its address checked as the catalog was read), checks it against the
+// catalog's hash and its Authenticode signature (Windows' check, its signer the maker), and unpacks a Lenovo's package
+// and an HP's SoftPaq, whose silent install runs a file inside it. This package says what the file is kept as, who
+// signs it and how it is unpacked; the downloading, the checks and the running are the agent's.
+
+// MaxFile is the largest BIOS file the agent downloads: the makers' are tens of MB (2026).
+const MaxFile = 512 << 20
+
+// FileSigners is the names a maker's BIOS file may be signed by, as Windows gives its signer's certificate's subject
+// name and organization (trial 43: Dell Technologies', HP Inc.'s and Lenovo's, each timestamped).
+func FileSigners(maker string) []string {
+	switch maker {
+	case Dell:
+		return []string{"Dell Technologies Inc.", "Dell Inc."}
+	case HP:
+		return []string{"HP Inc."}
+	case Lenovo:
+		return []string{"Lenovo"}
+	}
+	return nil
+}
+
+// fileName is a file's name as the makers give theirs: letters, digits, dots, dashes and underscores, ending in .exe.
+var fileName = regexp.MustCompile(`(?i)^[A-Za-z0-9][A-Za-z0-9._-]*\.exe$`)
+
+// FileName is the name an update's file is kept under: its address's last part, an .exe of the makers' kind of name
+// (none other is run).
+func FileName(u Update) (string, error) {
+	name := u.URL[strings.LastIndex(u.URL, "/")+1:]
+	if !fileName.MatchString(name) || strings.Contains(name, "..") {
+		return "", fmt.Errorf("firmware: the update's file %q isn't a maker's program", name)
+	}
+	return name, nil
+}
+
+// ErrUnpack is a Lenovo package's command that unpacks it not as Lenovo writes them.
+var ErrUnpack = errors.New("firmware: the package's extract command isn't as its maker writes them")
+
+// packagePath is where Lenovo's extract command names the folder it unpacks into.
+const packagePath = "%PACKAGEPATH%"
+
+// extractSwitches is what may follow the file's name in a Lenovo's extract command, each once, as its packages write it
+// (`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), with Inno Setup's switches that only quiet it: compared without
+// quotes and case. Its list and descriptors are protected by HTTPS only, not a signature as Dell's and HP's cabinets:
+// no other switch (another folder, a log, settings read from a file) and no other folder is taken.
+var extractSwitches = []string{"/VERYSILENT", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/EXTRACT=YES",
+	"/DIR=" + packagePath}
+
+// UnpackArgs is the command line, after the file's own name, that unpacks a maker's file into dir (a path without
+// spaces, quotes or "%": the agent's folder's); ok false for a Dell's, which runs as it is downloaded. A Lenovo's is
+// its package's extract command, its first word the file's name and the rest extractSwitches with /DIR and /EXTRACT,
+// /DIR made dir (Lenovo's own tools put the folder for %PACKAGEPATH%); an HP's SoftPaq's is its own switches (silent,
+// extract only, the folder).
+func UnpackArgs(maker string, u Update, file, dir string) (args string, ok bool, err error) {
+	if dir == "" || strings.ContainsAny(dir, "\"% \t\r\n") {
+		return "", false, fmt.Errorf("firmware: the folder %q can't be named on a command line as it is", dir)
+	}
+	switch maker {
+	case Dell:
+		return "", false, nil
+	case HP:
+		return "/s /e /f " + dir, true, nil
+	case Lenovo:
+		words := strings.Fields(u.Extract)
+		if len(words) == 0 || !strings.EqualFold(strings.Trim(words[0], `"`), file) {
+			return "", false, ErrUnpack
+		}
+		seen := map[string]bool{}
+		for i, w := range words[1:] {
+			s := strings.ToUpper(strings.ReplaceAll(w, `"`, ""))
+			if !slices.Contains(extractSwitches, s) || seen[s] {
+				return "", false, ErrUnpack
+			}
+			seen[s] = true
+			if s == "/DIR="+packagePath {
+				words[i+1] = "/DIR=" + dir
+			}
+		}
+		if !seen["/DIR="+packagePath] || !seen["/EXTRACT=YES"] {
+			return "", false, ErrUnpack
+		}
+		return strings.Join(words[1:], " "), true, nil
+	}
+	return "", false, fmt.Errorf("firmware: no BIOS file of the maker %q", maker)
+}
+
+// Unpacked is whether a maker's file that unpacked its package ended with a code saying it did: 0, and HP's SoftPaqs'
+// 1168 (ERROR_NOT_FOUND, which they end with whenever they only extract: seen 2026-12-20 with sp175875, a failing one
+// ending with another).
+func Unpacked(maker string, code int) bool {
+	return code == 0 || maker == HP && code == 1168
+}
+
+// installArgs is what an install's arguments may hold, its folder's places left out.
+var installArgs = regexp.MustCompile(`^[A-Za-z0-9 /=".,_\-\x{2013}]*$`)
+
+// Install is the program an update's silent install runs, a file inside its unpacked package (its first word, quoted
+// or not, Lenovo's after %PACKAGEPATH%\: a relative path without "..", ending in .exe), and its arguments, Lenovo's
+// %PACKAGEPATH% the package's folder dir: switches and values of letters, digits and " /=.,_-–", a path only after
+// %PACKAGEPATH%\ (no "..", drive or other folder), nothing a shell or another variable would read.
+func Install(install, dir string) (program, args string, err error) {
+	install = strings.TrimSpace(install)
+	if rest, ok := strings.CutPrefix(install, `"`); ok {
+		if program, args, ok = strings.Cut(rest, `"`); !ok {
+			program = ""
+		}
+	} else {
+		program, args, _ = strings.Cut(install, " ")
+	}
+	if len(program) >= len(packagePath) && strings.EqualFold(program[:len(packagePath)], packagePath) {
+		program = strings.TrimLeft(program[len(packagePath):], `\/`)
+	}
+	program = strings.ReplaceAll(program, "/", `\`)
+	if !fileName.MatchString(program[strings.LastIndex(program, `\`)+1:]) || strings.Contains(program, "..") ||
+		strings.HasPrefix(program, `\`) || strings.ContainsAny(program, ":*?<>|%\"") {
+		return "", "", fmt.Errorf("firmware: the install %q runs no program of its package", install)
+	}
+	if strings.ContainsAny(dir, "\"% \t\r\n") {
+		return "", "", fmt.Errorf("firmware: the folder %q can't be named on a command line as it is", dir)
+	}
+	// The folder's places marked, what is left must be plain switches and values
+	marked := strings.ToUpper(strings.TrimSpace(args))
+	marked = strings.ReplaceAll(strings.ReplaceAll(marked, packagePath+`\`, "\x00"), packagePath, "\x00")
+	if !installArgs.MatchString(strings.ReplaceAll(marked, "\x00", "")) || strings.Contains(marked, "..") {
+		return "", "", fmt.Errorf("firmware: the install %q gives its program more than switches", install)
+	}
+	args = strings.TrimSpace(args)
+	for i := strings.Index(strings.ToUpper(args), packagePath); i >= 0; i = strings.Index(strings.ToUpper(args), packagePath) {
+		args = args[:i] + dir + args[i+len(packagePath):]
+	}
+	return program, args, nil
+}

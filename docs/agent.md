@@ -553,6 +553,49 @@ flowchart TD
     S --> V["the panel shows why, until the item clears it<br/>or the BIOS takes one"]
 ```
 
+### A BIOS update's file
+
+v1.4, [part 33d-1](v1.4.md#33-drivers-and-bios); the library's job `bios-update`, which runs it in the maintenance
+window, comes with 33d-2. `wmanager-agent bios-update fetch`, run as SYSTEM only, reads the computer and its maker's
+catalog again, as the daily reading does ([The inventory](#the-inventory)), but into a folder of its own, `bios-update\`
+in the agent's folder, made anew each time: the daily reading's copy isn't used, since the service may be changing it.
+When the catalog lists a BIOS newer than the computer's, it downloads its file from the maker's host (the address
+checked as the catalog was read, a redirect only on the same host, at most 512 MB, the size the catalog's), checks its
+hash against the catalog's (SHA-256; Dell's MD5, its catalog having no other), and has Windows check its Authenticode
+signature, its signer's certificate naming the maker as its subject's name and organization (`Dell Technologies Inc.` or
+`Dell Inc.`, `HP Inc.`, `Lenovo`; trial 43). A Lenovo's package is unpacked by the extract command its descriptor gives
+(`/VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`), taken only when its first word is the file's name and the rest those
+switches, each once, with only Inno Setup's quieting ones besides (`/SILENT`, `/SUPPRESSMSGBOXES`, `/NORESTART`):
+Lenovo's list and descriptors are protected by HTTPS only, not a signature, so no other folder, log or settings file is
+taken, and the agent puts the folder (`unpacked\`) for `%PACKAGEPATH%`. An HP's SoftPaq is unpacked by its own switches
+(`/s /e /f <folder>`, ending with 1168 whenever it only extracts: taken as unpacked); a Dell's update runs as it is. The
+unpacking runs with a temporary folder of its own (`bios-update\temp`, not Windows' shared one) in a job object that
+ends whatever it started when it ends or its 10 minutes are up. The program the catalog's silent install runs must then
+be in the package (a path inside it, an `.exe`, Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and
+values (a path only as `%PACKAGEPATH%\<file>`). It prints as JSON what it found: the maker, the computer's BIOS,
+`newer`, and the newer one's name, version, date, importance, file, the folder its install runs in, the catalog's silent
+install (none for Dell's), and what it runs: `program` (a Dell's: its file) and `arguments` (Lenovo's `%PACKAGEPATH%`
+the folder; the job adds Dell's switches). Anything failing removes the folder (exit 1, the error on standard error);
+none newer, or another maker, removes it too (exit 0, `newer` false). `bios-update clear` removes it: the job's, after
+the install ran or when it didn't. The two take a lock of their own (`Global\wmanager-bios-update`). Nothing is fetched
+before the job runs it (a file staged would be flashed at a restart of any kind), and no BIOS password is involved.
+
+```mermaid
+flowchart TD
+    J["bios-update fetch (SYSTEM)"] --> C{"a Dell, Lenovo or HP?"}
+    C -->|"no"| N["newer false, nothing kept (0)"]
+    C --> K["its maker's catalog read again<br/>(a folder of its own)"]
+    K -->|"none newer"| N
+    K --> D["the file from the maker's host<br/>(size and hash the catalog's)"]
+    D --> S["Windows' Authenticode check,<br/>signed by the maker"]
+    S -->|"a Lenovo's, an HP's"| U["unpacked: Lenovo's extract command,<br/>HP's SoftPaq switches"]
+    S -->|"a Dell's"| P["printed: the file, its folder,<br/>the program and arguments its install runs (0)"]
+    U -->|"its install's program there"| P
+    D -->|"another hash or size"| F["the folder removed (1)"]
+    S -->|"not the maker's"| F
+    U -->|"another exit code, no program"| F
+```
+
 ## Fetching the secrets' values
 
 ```
@@ -1351,7 +1394,8 @@ actions' runs in the last hour), and `mark.json` (the computer's newest lost or 
 lost](#a-computer-marked-lost)), and `outages.json` (the polls that got no answer: [Its internet
 link](#its-internet-link)), and `firmware.json` (what its maker's catalog listed, with the catalog kept in `firmware\`:
 [The inventory](#the-inventory)), and `bios-password.dat` (the computer's own BIOS password, sealed: [Each computer's
-own BIOS password](#each-computers-own-bios-password)). The key isn't there: it is in the TPM. Everything in the folder
+own BIOS password](#each-computers-own-bios-password)), and while the job `bios-update` runs `bios-update\` (the BIOS
+fetched: [A BIOS update's file](#a-bios-updates-file)). The key isn't there: it is in the TPM. Everything in the folder
 is checked again when the agent starts: the chain from its first list, which is the company's id, the state against the
 chain, and the key against the computer's id.
 
@@ -1426,6 +1470,7 @@ wmanager-agent [enroll]      enroll the computer (as an administrator), then ins
 wmanager-agent status        what the computer is enrolled as, and the service's state
 wmanager-agent bitlocker-keys  give the server BitLocker's recovery keys now, and say which it holds (v1.2)
 wmanager-agent bios-password [new | taken <id> | held | problem <problem>]  the computer's own BIOS password, for the library's items (v1.4)
+wmanager-agent bios-update fetch | clear  a newer BIOS downloaded and checked, or removed, for the library's job bios-update (v1.4)
 wmanager-agent uninstall     remove wmanager: the service, the key, its tasks and networks, what is in C:\ProgramData\wmanager
 ```
 
