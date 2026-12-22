@@ -655,6 +655,19 @@ install; the short notice after it says the update is installed and finishes at 
 restart. Their words are in the ten languages (`lang\<l>\Notify.psd1`, `Show-RestartNotice.ps1`'s `-Bios`, `-Final` and
 `-Installing`).
 
+**Windows Update's device firmware with it** (part 33d-2b-2, decided 2026-12-22: only together with the maker's BIOS).
+Once the maker's BIOS is installed, `Install-BiosUpdate.ps1` installs the firmware Windows Update offers for the
+computer's devices (a dock's, a disk's, a Thunderbolt controller's; optional ones too, as the signed job asks for them;
+none asking for input), in a PowerShell job of its own given 15 minutes, so the BIOS's outcome is told within the
+agent's 45: `Install-WmDeviceFirmware` in `lib\WindowsUpdate.ps1` searches online, downloads and installs them, as the
+window's Windows updates are. A UEFI capsule (its hardware id `UEFI\RES_{GUID}`) is taken only when the computer's ESRT
+(`HKLM\HARDWARE\UEFI\ESRT`) lists its GUID as a device's firmware (type 2): never the system's (type 1, its BIOS: two of
+the system's firmware aren't staged together, and the maker's own is the one installed), nor one the ESRT doesn't list;
+a device's own firmware driver, not a capsule, is taken. What came of it is in the output (installed, not installed,
+none offered, no answer in its time), never the exit code: the BIOS's outcome stands. Without a newer BIOS from the
+maker's catalog, or with its install not done, none is installed; Windows' own automatic updates may install it, as
+before.
+
 ```mermaid
 sequenceDiagram
     participant J as job bios-update (SYSTEM)
@@ -670,6 +683,7 @@ sequenceDiagram
     G->>P: installing: kept on mains, not switched off
     G->>I: the install, as SYSTEM
     I->>I: power checked, BitLocker suspended, the maker's program
+    I->>I: installed: Windows Update's device firmware (not the system's)
     I-->>G: 0 installed / 10 on battery / 11 refused / another
     G->>G: restart at once (installed, or another outcome)
     G->>G: started again: installed, the mark dropped

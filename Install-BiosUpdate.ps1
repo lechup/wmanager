@@ -3,12 +3,12 @@
 # (-Data: its JSON in base64, the agent's BIOSUpdate: the maker, the version, the folder, the program and its arguments,
 # the maker's own restart left out). In turn: the computer on mains power, its battery charged enough for the makers'
 # tools (as the agent checks before the notice, BIOSPower); BitLocker's protection of the system drive suspended for one
-# restart (the flash changes what the TPM measures); the maker's install, waited for with all it starts. Its exit code,
-# the agent's: 0 installed (the restart at once); 10 not on mains power or its battery low (nothing changed: its notice
-# again in the next window); 11 not installed for a reason another window won't change (nothing changed, BitLocker
-# resumed: the reason on the output); any other (1) failed after the maker's install ran, which may have staged
-# something, or BitLocker not resumed: the agent restarts the computer, BitLocker still suspended for that restart. Its
-# lines, in English, are the agent's log.
+# restart (the flash changes what the TPM measures); the maker's install, waited for with all it starts; installed,
+# Windows Update's device firmware with it (never the system's own). Its exit code, the agent's: 0 installed (the
+# restart at once); 10 not on mains power or its battery low (nothing changed: its notice again in the next window); 11
+# not installed for a reason another window won't change (nothing changed, BitLocker resumed: the reason on the output);
+# any other (1) failed after the maker's install ran, which may have staged something, or BitLocker not resumed: the
+# agent restarts the computer, BitLocker still suspended for that restart. Its lines, in English, are the agent's log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)
@@ -125,6 +125,44 @@ function Get-WmBiosOutcome {
     return 'failed'
 }
 
+# The minutes Windows Update's device firmware may take with the BIOS (its search online, download and install): the
+# BIOS's own outcome is told within the agent's 45 minutes.
+$script:WmBiosFirmwareMinutes = 15
+
+# Windows Update's device firmware installed with the BIOS (v1.4, part 33d-2b, decided 2026-12-22: only with a maker's
+# BIOS installed; never the system's own, lib\WindowsUpdate.ps1's Test-WmDeviceFirmware): its lines; whatever comes of
+# it, the BIOS's outcome stands.
+function Install-WmBiosDeviceFirmware {
+    try {
+        $r = Invoke-WmDeviceFirmwareJob -Minutes $script:WmBiosFirmwareMinutes
+    } catch {
+        return "Windows Update's device firmware not installed: $(Get-WmErrorWords $_)"
+    }
+    if ($null -eq $r) { return "Windows Update's device firmware not installed: no answer in $($script:WmBiosFirmwareMinutes) minutes" }
+    if ([int]$r.Found -eq 0) { return 'Windows Update offers no device firmware' }
+    if (@($r.Installed).Count) { "Windows Update's device firmware installed: $(@($r.Installed) -join '; ')" }
+    if (@($r.Failed).Count) { "Windows Update's device firmware not installed: $(@($r.Failed) -join '; ')" }
+}
+
+# Install-WmDeviceFirmware in a process of its own (a PowerShell job), waited for Minutes at most: what came of it, or
+# $null when it took longer (the job stopped; Windows Update's service ends an install it began).
+function Invoke-WmDeviceFirmwareJob {
+    param([int]$Minutes)
+    $lib = Join-Path $PSScriptRoot 'lib\WindowsUpdate.ps1'
+    $job = Start-Job -ArgumentList $lib -ScriptBlock {
+        param($Lib)
+        $ErrorActionPreference = 'Stop'
+        . $Lib
+        Install-WmDeviceFirmware
+    }
+    try {
+        if (-not (Wait-Job -Job $job -Timeout ($Minutes * 60))) { return $null }
+        return Receive-Job -Job $job -ErrorAction Stop
+    } finally {
+        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # The install: its lines, then its exit code (the agent's).
 function Invoke-WmBiosUpdate {
     param([string]$Data)
@@ -147,6 +185,7 @@ function Invoke-WmBiosUpdate {
         if ($outcome -eq 'installed') {
             $b = if ($suspended) { ', BitLocker suspended for the restart' } else { '' }
             Write-Output "installed $($u.version) ($($u.maker)'s exit code $code)$b"
+            Install-WmBiosDeviceFirmware
             return 0
         }
         if ($outcome -like 'unchanged: *') {

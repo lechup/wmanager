@@ -29,6 +29,7 @@ Describe 'Install-BiosUpdate' {
         Mock Suspend-BitLocker { $global:WmTestBitLocker.Status = 'Off' }
         Mock Resume-BitLocker { $global:WmTestBitLocker.Status = 'On' }
         Mock Start-Process { [pscustomobject]@{ ExitCode = 2 } }
+        Mock Invoke-WmDeviceFirmwareJob { [pscustomobject]@{ Found = 0; Installed = @(); Failed = @() } }
     }
     It 'installs a Dell''s update on mains power, BitLocker suspended for one restart, waited for' {
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
@@ -39,6 +40,32 @@ Describe 'Install-BiosUpdate' {
             $FilePath -eq $script:prog -and $ArgumentList -eq '/s /l=dup.log' -and $Wait -and $WorkingDirectory -eq $TestDrive
         }
         Should -Invoke Resume-BitLocker -Times 0 -Exactly
+    }
+    It 'installs Windows Update''s device firmware with the BIOS, its outcome not the BIOS''s' {
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[1] | Should -Be 'Windows Update offers no device firmware'
+        Mock Invoke-WmDeviceFirmwareJob { [pscustomobject]@{ Found = 2; Installed = @('Dock firmware'); Failed = @('Disk firmware') } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[1] | Should -Be 'Windows Update''s device firmware installed: Dock firmware'
+        $out[2] | Should -Be 'Windows Update''s device firmware not installed: Disk firmware'
+        Mock Invoke-WmDeviceFirmwareJob { throw 'Windows Update''s service isn''t running' }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[1] | Should -Be 'Windows Update''s device firmware not installed: Windows Update''s service isn''t running'
+        Mock Invoke-WmDeviceFirmwareJob { $null }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[1] | Should -Be 'Windows Update''s device firmware not installed: no answer in 15 minutes'
+    }
+    It 'installs no device firmware when the BIOS isn''t installed' {
+        foreach ($c in 7, 1) {
+            Mock Start-Process ([scriptblock]::Create("[pscustomobject]@{ ExitCode = $c }"))
+            $null = Invoke-WmBiosUpdate -Data (Data $script:dell)
+        }
+        Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $false; Battery = $true; Percent = 80 } }
+        $null = Invoke-WmBiosUpdate -Data (Data $script:dell)
+        Should -Invoke Invoke-WmDeviceFirmwareJob -Times 0 -Exactly
     }
     It 'installs nothing off mains power or with its battery low: tried in the next window (10)' {
         Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $false; Battery = $true; Percent = 80 } }

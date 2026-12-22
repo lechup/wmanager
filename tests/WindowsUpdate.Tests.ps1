@@ -3,7 +3,8 @@ BeforeAll {
     . (Join-Path $PSScriptRoot '..\lib\WindowsUpdate.ps1')
     function New-Update {
         param([string[]]$Categories, [bool]$BrowseOnly = $false, [string[]]$KB = @('5034441'), [double]$Size = 52428800,
-              [bool]$AsksInput = $false, [string]$Title = 'An update', [string]$DriverClass, [string]$DriverModel)
+              [bool]$AsksInput = $false, [string]$Title = 'An update', [string]$DriverClass, [string]$DriverModel,
+              [string]$HardwareId)
         $u = [pscustomobject]@{
             Title = $Title; BrowseOnly = $BrowseOnly; KBArticleIDs = $KB; MaxDownloadSize = $Size
             Categories = @($Categories | ForEach-Object { [pscustomobject]@{ CategoryID = $_ } })
@@ -13,6 +14,7 @@ BeforeAll {
         if ($DriverClass) {
             $u | Add-Member -NotePropertyName DriverClass -NotePropertyValue $DriverClass
             $u | Add-Member -NotePropertyName DriverModel -NotePropertyValue $DriverModel
+            $u | Add-Member -NotePropertyName DriverHardwareID -NotePropertyValue $HardwareId
         }
         $u
     }
@@ -65,6 +67,32 @@ Describe 'Test-WmUpdateWanted' {
         $info = ConvertTo-WmUpdateInfo (New-Update @($driver) -DriverClass 'Firmware') -Drivers
         $info.kind | Should -Be 'firmware'
         $info.wanted | Should -BeFalse
+    }
+}
+
+Describe 'Test-WmDeviceFirmware' {
+    BeforeAll {
+        $system = '8c4fd61f-1b1f-4a42-a1b8-2e5f1b5e3a10'   # the ESRT's system firmware (type 1)
+        $dock = 'f5a1d9c2-2b8e-4a1e-9d3c-7c6f5e4d3b21'     # a device's (type 2)
+        $esrt = @{ $system = 1; $dock = 2 }
+    }
+    It 'takes a device''s firmware: a capsule the ESRT lists as a device''s, or a device''s own firmware driver' {
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId "UEFI\RES_{$($dock.ToUpper())}&REV_10") -Resources $esrt |
+            Should -BeTrue
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'DiskDrive' -DriverModel 'Samsung NVMe Firmware' -HardwareId 'SCSI\DiskSamsung') -Resources $esrt |
+            Should -BeTrue
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -BrowseOnly $true -HardwareId "UEFI\RES_{$dock}") -Resources $esrt |
+            Should -BeTrue   # optional ones too: the signed job asks for them
+    }
+    It 'never takes the system''s firmware, a capsule not listed, one asking for input, or another kind' {
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId "UEFI\RES_{$system}") -Resources $esrt | Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId 'UEFI\RES_{00000000-0000-0000-0000-000000000001}') -Resources $esrt |
+            Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId "UEFI\RES_{$dock}") -Resources @{} | Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -AsksInput $true -HardwareId "UEFI\RES_{$dock}") -Resources $esrt |
+            Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Display') -Resources $esrt | Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($security)) -Resources $esrt | Should -BeFalse
     }
 }
 
@@ -135,8 +163,8 @@ Describe 'Install-WmWindowsUpdates' {
             return $session
         }
         function New-Installable {
-            param([string]$Title, [string]$Category = $security)
-            $u = New-Update @($Category) -Title $Title
+            param([string]$Title, [string]$Category = $security, [string]$DriverClass, [string]$HardwareId)
+            $u = New-Update @($Category) -Title $Title -DriverClass $DriverClass -HardwareId $HardwareId
             $u | Add-Member NoteProperty EulaAccepted $false
             $u | Add-Member NoteProperty IsDownloaded $false
             $u | Add-Member ScriptMethod AcceptEula { $this.EulaAccepted = $true }
@@ -176,6 +204,22 @@ Describe 'Install-WmWindowsUpdates' {
         $r.Found | Should -Be 0
         @($r.Installed).Count | Should -Be 0
     }
+    It 'installs a device''s firmware only (Install-WmDeviceFirmware), searched for online, the system''s never' {
+        $dock = 'f5a1d9c2-2b8e-4a1e-9d3c-7c6f5e4d3b21'
+        $system = '8c4fd61f-1b1f-4a42-a1b8-2e5f1b5e3a10'
+        $fw = New-Installable 'Dock firmware' $driver 'Firmware' "UEFI\RES_{$dock}"
+        $bios = New-Installable 'System firmware' $driver 'Firmware' "UEFI\RES_{$system}"
+        $cu = New-Installable 'Cumulative'
+        $session = New-FakeSession -Updates @($fw, $bios, $cu) -Codes @(2)
+        $r = Install-WmDeviceFirmware -Session $session -Resources @{ $dock = 2; $system = 1 }
+        $session.State.Online | Should -BeTrue
+        $r.Found | Should -Be 1
+        @($r.Installed) | Should -Be @('Dock firmware')
+        $bios.IsDownloaded | Should -BeFalse
+        $cu.IsDownloaded | Should -BeFalse
+        $r = Install-WmDeviceFirmware -Session (New-FakeSession -Updates @($cu)) -Resources @{}
+        $r.Found | Should -Be 0
+    }
 }
 
 Describe 'Invoke-WmWindowsUpdates' {
@@ -214,3 +258,4 @@ Describe 'Test-WmUpdateDriversOn' {
         Test-WmUpdateDriversOn | Should -BeFalse
     }
 }
+
