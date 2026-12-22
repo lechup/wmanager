@@ -53,7 +53,7 @@
  "uninstall.cancelled": "Nic nie zostało usunięte.",
  "uninstall.confirm": "Usunąć wmanager z tego komputera: usługę i klucz agenta, zadania wmanager, sieci Wi-Fi i połączenia VPN przez niego założone i zawartość C:\\ProgramData\\wmanager (skrypty, klucze VPN, ich dzienniki i dziennik cofania provisioningu; aby cofnąć zmiany provisioningu, najpierw uruchom Restore-Backup.ps1)? Konto administratora zostaje. Komputer trzeba będzie zarejestrować ponownie. Wpisz %s, aby usunąć:",
  "uninstall.done": "Usunięto. Usuń też komputer na stronie firmy.",
- "usage": "Użycie: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | bios-password [new|taken id|held|problem rodzaj] | bios-update fetch|clear | uninstall] [-server adres] [-lang kod] [-yes]",
+ "usage": "Użycie: wmanager-agent [enroll | status | verify | provision | isolation off|status | bitlocker-keys | bios-password [new|taken id|held|problem rodzaj] | bios-update mark [now]|fetch|status|clear | uninstall] [-server adres] [-lang kod] [-yes]",
  "word.y": "t",
  "word.yes": "tak"
 }

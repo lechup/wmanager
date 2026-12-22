@@ -137,3 +137,20 @@ func TestInstall(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallArgs(t *testing.T) {
+	dir := `C:\ProgramData\wmanager\state\agent\bios-update`
+	for _, c := range [][4]string{
+		{Dell, "", dir, `/s /l=` + dir + `\dup.log`},
+		{HP, "-r -b -s", dir, "-b -s"},
+		{HP, "-s /R", dir, "-s"},
+		{Lenovo, "-s", dir, "-s"},
+		{Lenovo, "–r -s", dir, "-s"},
+		{Lenovo, "-s -reboot -f=" + dir + `\x.bin`, dir, "-s -f=" + dir + `\x.bin`},
+		{Lenovo, "-rs", dir, "-rs"},
+	} {
+		if got := InstallArgs(c[0], c[1], c[2]); got != c[3] {
+			t.Errorf("%s %q: %q", c[0], c[1], got)
+		}
+	}
+}

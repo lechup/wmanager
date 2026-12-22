@@ -141,3 +141,22 @@ func Install(install, dir string) (program, args string, err error) {
 	}
 	return program, args, nil
 }
+
+// InstallArgs is what an update's install is run with (v1.4, part 33d-2): its catalog's arguments without the maker's
+// switch that restarts the computer by itself (HP's and Lenovo's -r: the agent restarts it, after the window's
+// notice), and a Dell's update's own switches, which its catalog doesn't give: silent (/s, not /r) and its log in dir.
+// The makers' switches as their tools' help gives them; to be tried on each maker's computer (stage 8).
+func InstallArgs(maker, args, dir string) string {
+	if maker == Dell {
+		return "/s /l=" + dir + `\dup.log`
+	}
+	var kept []string
+	for _, w := range strings.Fields(args) {
+		switch strings.ToLower(strings.TrimLeft(w, "-/\u2013")) {
+		case "r", "reboot", "restart":
+			continue
+		}
+		kept = append(kept, w)
+	}
+	return strings.Join(kept, " ")
+}

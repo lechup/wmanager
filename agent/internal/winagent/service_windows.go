@@ -269,12 +269,16 @@ func ServiceState() string {
 	return fmt.Sprintf("state %d", st.State)
 }
 
-// stop stops a service and waits up to 30 seconds for it.
+// stop stops a service and waits for it: 30 seconds, or as long as it says its stop goes on (a BIOS update's install
+// ending first, its checkpoints counting), at most that install's time and a few minutes.
 func stop(s *mgr.Service) {
 	st, err := s.Control(svc.Stop)
-	for i := 0; err == nil && st.State != svc.Stopped && i < 60; i++ {
+	end, last, moved := time.Now().Add(agent.BIOSInstallWait+3*time.Minute), st.CheckPoint, time.Now()
+	for err == nil && st.State != svc.Stopped && time.Now().Before(end) && time.Since(moved) < 30*time.Second {
 		time.Sleep(500 * time.Millisecond)
-		st, err = s.Query()
+		if st, err = s.Query(); st.CheckPoint != last {
+			last, moved = st.CheckPoint, time.Now()
+		}
 	}
 }
 
@@ -375,8 +379,11 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	a.Discover = Discover // a signed network's discovery, as the poll hands it (v1.4)
 	a.Check = Check       // a signed network's watched devices checked, as the poll hands them (v1.4)
 	a.MeasureLink = Link  // and its internet link measured with them (v1.4, part 38c)
-	// The BIOS updates its maker's catalog lists, in the inventory (v1.4, part 33a)
+	// The BIOS updates its maker's catalog lists, in the inventory (v1.4, part 33a); the job bios-update's, installed at
+	// the restart (part 33d-2)
 	a.ReadComputer, a.Unpack = ReadComputer, UnpackCabinet
+	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootedAt
+	a.MarkBoot, a.BootMarked = MarkBoot, BootMarked
 	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
@@ -396,8 +403,10 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	notice := &Notice{Dir: a.Dir}
 	restarter := &agent.Restarter{Dir: a.Dir, Now: time.Now, Maintenance: a.Maintenance, Needed: RestartNeeded,
 		Busy: func() bool { return PayloadRunning() || a.JobsRunning() }, SignedIn: SignedInPerson, Show: notice.Show,
-		Alive: notice.Alive, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log}
-	go restarter.Run(ctx)
+		Alive: notice.Alive, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log,
+		BIOS: a.BIOSWaiting, Flash: func() agent.BIOSFlash { return a.FlashBIOS(ctx) }, FlashRestart: a.BIOSRestartStarted}
+	restarted := make(chan struct{}) // the restart's step under way ended
+	go func() { restarter.Run(ctx); close(restarted) }()
 	done := make(chan struct{})
 	var runErr error
 	go func() { runErr = a.Run(ctx); close(done) }()
@@ -415,6 +424,12 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				case <-done:
 				case <-time.After(20 * time.Second):
 				}
+				// The restart's step under way ends first: a BIOS update's install in it (its job object would end it with
+				// the agent, half done) and the restart after it; at a shutdown Windows doesn't wait that long
+				if a.BIOSInstalling() {
+					log.Info("stopping once the BIOS update's install ends")
+				}
+				waitStopping(req, status, restarted, agent.BIOSInstallWait+2*time.Minute)
 				log.Info("stopped")
 				return false, 0
 			}
@@ -425,6 +440,30 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 			}
 			log.Error("the agent ended")
 			return true, 3
+		}
+	}
+}
+
+// waitStopping waits for done, at most limit, telling Windows the stop goes on (and answering its questions) meanwhile.
+func waitStopping(req <-chan svc.ChangeRequest, status chan<- svc.Status, done <-chan struct{}, limit time.Duration) {
+	const every = 5 * time.Second
+	pending := svc.Status{State: svc.StopPending, WaitHint: uint32(3 * every / time.Millisecond)}
+	end := time.After(limit)
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-end:
+			return
+		case c := <-req:
+			if c.Cmd == svc.Interrogate {
+				status <- pending
+			}
+		case <-tick.C:
+			pending.CheckPoint++
+			status <- pending
 		}
 	}
 }

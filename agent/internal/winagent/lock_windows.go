@@ -44,7 +44,7 @@ func BIOSLock(wait time.Duration) (func(), error) {
 const BIOSUpdateMutex = `Global\wmanager-bios-update`
 
 // ErrBIOSUpdateBusy is the BIOS update's lock held for longer than the wait.
-var ErrBIOSUpdateBusy = errors.New("the BIOS update is being fetched by another of the agent's processes")
+var ErrBIOSUpdateBusy = errors.New("the BIOS update is busy in another of the agent's processes (fetched or installed)")
 
 // BIOSUpdateLock takes the BIOS update's lock, waiting at most wait, and returns its release (agent.Agent.LockBIOSUpdate).
 func BIOSUpdateLock(wait time.Duration) (func(), error) {

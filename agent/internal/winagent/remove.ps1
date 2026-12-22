@@ -61,11 +61,13 @@ function Remove-WmPayloadProfiles {
     if ($failed.Count) { throw ('not removed: ' + ($failed -join '; ')) }
 }
 
-# The payload's registry key (HKLM\SOFTWARE\wmanager) cleared: its restart's flag, its profiles' records once none is
-# left (a record of a profile that stayed is kept: an enrollment after it removes that again), the key once empty.
+# The payload's registry key (HKLM\SOFTWARE\wmanager) cleared: its restart's flag and the BIOS update's mark (both
+# volatile), its profiles' records once none is left (a record of a profile that stayed is kept: an enrollment after
+# it removes that again), the key once empty.
 function Clear-WmPayloadKey {
     $lm = [Microsoft.Win32.Registry]::LocalMachine
     $lm.DeleteSubKeyTree('SOFTWARE\wmanager\RebootRequired', $false)
+    $lm.DeleteSubKeyTree('SOFTWARE\wmanager\BIOSUpdateBoot', $false)
     foreach ($sub in @('SOFTWARE\wmanager\Profiles', 'SOFTWARE\wmanager')) {
         $k = $lm.OpenSubKey($sub)
         if (-not $k) { continue }

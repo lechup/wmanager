@@ -99,6 +99,15 @@ type fakeRestart struct {
 	busy      bool
 	dead      bool
 	failRst   error
+	bios      BIOSUpdateWait // the BIOS update's part (v1.4, part 33d-2)
+	flashOK   bool           // its install ran (else refused: dropped)
+	flashBatt bool           // not installed: no mains power (tried, kept)
+	flashNot  bool           // not tried (the agent's update)
+	flashBusy bool           // a job begins during the install
+	flashIn   bool           // a person signs in during the install
+	flashTook time.Duration  // the install's time on the clock
+	flashes   int
+	flashRsts int // restarts started for an install that ran
 }
 
 func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
@@ -116,11 +125,34 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 		EndNotice: func() { f.ended++ },
 		Busy:      func() bool { return f.busy },
 		Alive:     func() bool { return !f.dead },
+		BIOS:      func() BIOSUpdateWait { return f.bios },
+		Flash: func() BIOSFlash {
+			if f.flashNot {
+				return BIOSNotTried
+			}
+			f.flashes++
+			f.busy, f.signedIn = f.busy || f.flashBusy, f.signedIn || f.flashIn
+			f.now = f.now.Add(f.flashTook)
+			switch {
+			case f.flashOK:
+				f.bios = BIOSUpdateWait{Flashed: true, At: f.bios.At}
+				return BIOSRan
+			case f.flashBatt:
+				f.bios.Tried = f.now
+			default:
+				f.bios = BIOSUpdateWait{}
+			}
+			return BIOSUnchanged
+		},
+		FlashRestart: func() { f.flashRsts++ },
 		Restart: func(why string) error {
 			if f.failRst != nil {
 				return f.failRst
 			}
 			f.restarted = append(f.restarted, why)
+			if f.bios.Flashed { // restarted after its install: done
+				f.bios = BIOSUpdateWait{}
+			}
 			return nil
 		},
 		Log: slog.New(slog.DiscardHandler)}
