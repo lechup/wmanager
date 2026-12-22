@@ -17,14 +17,14 @@ import (
 	"github.com/lechup/wmanager/agent/internal/firmware"
 )
 
-// The BIOS update's file (v1.4, part 33d-1; docs/v1.4.md "Drivers and BIOS"): the command wmanager-agent bios-update
-// fetch, which the library's job bios-update runs as SYSTEM in the maintenance window (part 33d-2), reads the computer
-// and its maker's catalog again (not the daily reading's copy, which the service may be changing), and when it lists a
-// newer BIOS downloads its file from the maker's host, checks it against the catalog's hash (SHA-256; Dell's catalog
-// has only an MD5) and its size, has Windows check its Authenticode signature, by its maker, and unpacks a Lenovo's
-// package and an HP's SoftPaq (their silent install runs a file inside them). All of it goes into a folder of its own
-// in the agent's (SYSTEM's and the administrators' only), made anew each time and removed when anything fails: nothing
-// is staged before the job runs it, and the job clears it after (bios-update clear). No BIOS password is involved.
+// The BIOS update's file (v1.4, part 33d-1; docs/v1.4.md "Drivers and BIOS"): fetched for the job bios-update's mark
+// (biosflash.go, part 33d-2), the agent reads the computer and its maker's catalog again (not the daily reading's copy,
+// which the service may be changing), and when it lists a newer BIOS downloads its file from the maker's host, checks
+// it against the catalog's hash (SHA-256; Dell's catalog has only an MD5) and its size, has Windows check its
+// Authenticode signature, by its maker, and unpacks a Lenovo's package and an HP's SoftPaq (their silent install runs a
+// file inside them). All of it goes into a folder of its own in the agent's (SYSTEM's and the administrators' only),
+// made anew each time and removed when anything fails: nothing is installed before the restart's notice ends. No BIOS
+// password is involved.
 
 // BIOSUpdateDir is the BIOS update's folder in the agent's.
 const BIOSUpdateDir = "bios-update"
@@ -46,8 +46,8 @@ type BIOSUpdate struct {
 	File       string `json:"file,omitzero"`    // the file downloaded and checked
 	Dir        string `json:"dir,omitzero"`     // where its install runs: the file's folder, or the one it was unpacked into
 	Install    string `json:"install,omitzero"` // the catalog's silent install ("": Dell's, whose file runs as it is)
-	// What the install runs: the program's path (Dell's: the file) and its arguments as the catalog gives them, Lenovo's
-	// %PACKAGEPATH% the folder (the job adds its maker's own: Dell's switches)
+	// What the install runs: the program's path (Dell's: the file) and its arguments (firmware.InstallArgs: the
+	// catalog's, Lenovo's %PACKAGEPATH% the folder, without the maker's own restart; Dell's silent switches and log)
 	Program   string `json:"program,omitzero"`
 	Arguments string `json:"arguments,omitzero"`
 }
@@ -61,7 +61,7 @@ func (a *Agent) lockBIOSUpdate() (func(), error) {
 }
 
 // FetchBIOSUpdate fetches and checks the newer BIOS the computer's catalog lists (Newer false: none, the folder
-// removed).
+// removed), whatever the mark.
 func (a *Agent) FetchBIOSUpdate(ctx context.Context) (BIOSUpdate, error) {
 	if a.ReadComputer == nil || a.CheckSigned == nil {
 		return BIOSUpdate{}, errors.New("no BIOS update fetched on this system")
@@ -71,6 +71,11 @@ func (a *Agent) FetchBIOSUpdate(ctx context.Context) (BIOSUpdate, error) {
 		return BIOSUpdate{}, err
 	}
 	defer unlock()
+	return a.fetchBIOS(ctx)
+}
+
+// fetchBIOS is FetchBIOSUpdate's, its lock held.
+func (a *Agent) fetchBIOS(ctx context.Context) (BIOSUpdate, error) {
 	dir := filepath.Join(a.Dir, BIOSUpdateDir)
 	if err := os.RemoveAll(dir); err != nil {
 		return BIOSUpdate{}, err
@@ -170,7 +175,8 @@ func (a *Agent) fetchBIOSUpdate(ctx context.Context, dir string) (BIOSUpdate, er
 		return out, fmt.Errorf("%s: its install's program %s isn't in its package", name, filepath.Base(program))
 	}
 	out.Newer, out.Name, out.Version, out.Released, out.Importance = true, u.Name, u.Version, u.Released, u.Importance
-	out.File, out.Dir, out.Install, out.Program, out.Arguments = file, run, u.Install, program, arguments
+	out.File, out.Dir, out.Install, out.Program = file, run, u.Install, program
+	out.Arguments = firmware.InstallArgs(c.Maker, arguments, dir)
 	return out, nil
 }
 
@@ -225,12 +231,16 @@ func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Updat
 	return nil
 }
 
-// ClearBIOSUpdate removes the BIOS update's folder (the job, after the install ran or when it didn't).
+// ClearBIOSUpdate drops the job's mark and removes the BIOS update's folder (bios-update clear); an install waiting
+// for the restart still has it.
 func (a *Agent) ClearBIOSUpdate() error {
 	unlock, err := a.lockBIOSUpdate()
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	if rec := a.biosRecord(); rec.Marked() {
+		return errors.Join(a.dropBIOSMark(&rec, "cleared"), write(a.Dir, BIOSUpdateFile, rec))
+	}
 	return os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir))
 }

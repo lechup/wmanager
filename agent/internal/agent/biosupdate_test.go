@@ -77,7 +77,7 @@ func TestBIOSUpdateDell(t *testing.T) {
 	u, err := a.FetchBIOSUpdate(t.Context())
 	want := BIOSUpdate{Maker: "dell", Current: "1.38.0", Newer: true, Name: "Dell Latitude 5490 System BIOS",
 		Version: "1.41.0", Released: "2025-06-12", Importance: firmware.Critical,
-		File: filepath.Join(dir, "Latitude_5X90_1.41.0.exe"), Dir: dir, Program: filepath.Join(dir, "Latitude_5X90_1.41.0.exe")}
+		File: filepath.Join(dir, "Latitude_5X90_1.41.0.exe"), Dir: dir, Program: filepath.Join(dir, "Latitude_5X90_1.41.0.exe"), Arguments: "/s /l=" + dir + `\dup.log`}
 	if err != nil || u != want {
 		t.Fatalf("fetched: %+v, %v", u, err)
 	}
@@ -192,7 +192,7 @@ func TestBIOSUpdateHPAndLenovo(t *testing.T) {
 	u, err := a.FetchBIOSUpdate(t.Context())
 	if err != nil || !u.Newer || u.Version != "01.37.01" || u.File != filepath.Join(dir, "sp175875.exe") ||
 		u.Dir != filepath.Join(dir, "unpacked") || u.Install != `"HpFirmwareUpdRec.exe" -r -b -s` ||
-		u.Program != filepath.Join(dir, "unpacked", "HpFirmwareUpdRec.exe") || u.Arguments != "-r -b -s" {
+		u.Program != filepath.Join(dir, "unpacked", "HpFirmwareUpdRec.exe") || u.Arguments != "-b -s" { // the maker's own restart left out
 		t.Fatalf("HP: %+v, %v", u, err)
 	}
 	if !slices.Equal(*signed, []string{"sp175875.exe:HP Inc."}) ||

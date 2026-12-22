@@ -99,6 +99,9 @@ type fakeRestart struct {
 	busy      bool
 	dead      bool
 	failRst   error
+	bios      BIOSUpdateWait // the BIOS update's part (v1.4, part 33d-2)
+	flashOK   bool           // its install succeeds
+	flashes   int
 }
 
 func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
@@ -116,6 +119,14 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 		EndNotice: func() { f.ended++ },
 		Busy:      func() bool { return f.busy },
 		Alive:     func() bool { return !f.dead },
+		BIOS:      func() BIOSUpdateWait { return f.bios },
+		Flash: func() bool {
+			f.flashes++
+			if f.flashOK {
+				f.bios = BIOSUpdateWait{Flashed: true, At: f.bios.At}
+			}
+			return f.flashOK
+		},
 		Restart: func(why string) error {
 			if f.failRst != nil {
 				return f.failRst

@@ -375,8 +375,10 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	a.Discover = Discover // a signed network's discovery, as the poll hands it (v1.4)
 	a.Check = Check       // a signed network's watched devices checked, as the poll hands them (v1.4)
 	a.MeasureLink = Link  // and its internet link measured with them (v1.4, part 38c)
-	// The BIOS updates its maker's catalog lists, in the inventory (v1.4, part 33a)
+	// The BIOS updates its maker's catalog lists, in the inventory (v1.4, part 33a); the job bios-update's, installed at
+	// the restart (part 33d-2)
 	a.ReadComputer, a.Unpack = ReadComputer, UnpackCabinet
+	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootedAt
 	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
@@ -396,7 +398,8 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	notice := &Notice{Dir: a.Dir}
 	restarter := &agent.Restarter{Dir: a.Dir, Now: time.Now, Maintenance: a.Maintenance, Needed: RestartNeeded,
 		Busy: func() bool { return PayloadRunning() || a.JobsRunning() }, SignedIn: SignedInPerson, Show: notice.Show,
-		Alive: notice.Alive, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log}
+		Alive: notice.Alive, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log,
+		BIOS: a.BIOSWaiting, Flash: func() bool { return a.FlashBIOS(ctx) }}
 	go restarter.Run(ctx)
 	done := make(chan struct{})
 	var runErr error

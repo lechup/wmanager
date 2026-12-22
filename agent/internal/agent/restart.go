@@ -82,9 +82,16 @@ type Restarter struct {
 	Alive       func() bool           // the notice shown is still there (nil: taken to be)
 	Choice      func() (string, bool) // the person's choice, taken once
 	EndNotice   func()                // the notice closed
-	Restart     func(reason string) error
-	Log         *slog.Logger
-	saidErr     string // the notice's last error, said once until another
+	// BIOS is the BIOS update's part in the restart (v1.4, part 33d-2; nil: none): one waiting is a reason for the
+	// notice whatever the maintenance's restart, outside the window too when its job asked for it at once (from then
+	// to the first window after); one installed is a reason for the restart until it comes
+	BIOS func() BIOSUpdateWait
+	// Flash installs the BIOS update waiting, just before the restart (the notice's end, nobody signed in): true when
+	// it did; when it didn't and nothing else needs the restart, none comes
+	Flash   func() bool
+	Restart func(reason string) error
+	Log     *slog.Logger
+	saidErr string // the notice's last error, said once until another
 }
 
 func (r *Restarter) record() restartRecord {
@@ -114,7 +121,8 @@ func (r *Restarter) Step() {
 	now := r.Now()
 	rec := r.record()
 	m := r.Maintenance()
-	if m == nil || !m.Restart || !r.Needed() {
+	b := r.bios()
+	if m == nil || !b.Waiting && !b.Flashed && (!m.Restart || !r.Needed()) {
 		if !rec.NoticeAt.IsZero() {
 			r.EndNotice()
 		}
@@ -141,6 +149,16 @@ func (r *Restarter) Step() {
 	}
 	deadline := rec.NeededSince.Add(time.Duration(m.DeadlineDays) * 24 * time.Hour)
 	start, windowEnd, in := WindowAt(m.Window, now)
+	// The BIOS update asked for at once: from then until the first window after it, as in a window
+	if !in && (b.Waiting || b.Flashed) && !b.At.IsZero() && !now.Before(b.At) {
+		next := NextWindow(m.Window, b.At)
+		if next.IsZero() {
+			next = b.At.Add(24 * time.Hour)
+		}
+		if now.Before(next) {
+			start, windowEnd, in = b.At, next, true
+		}
+	}
 
 	if !rec.NowAt.IsZero() { // "restart now" chosen while a run went on: the restart once it ends
 		switch {
@@ -306,10 +324,29 @@ func (r *Restarter) postponed(c string, m *verify.ComputerMaintenance, now, dead
 	return until
 }
 
-// restart records the restart, then restarts the computer.
+// bios is the BIOS update's part (none without BIOS).
+func (r *Restarter) bios() BIOSUpdateWait {
+	if r.BIOS == nil {
+		return BIOSUpdateWait{}
+	}
+	return r.BIOS()
+}
+
+// restart records the restart, then restarts the computer: the BIOS update waiting installed first, and no restart
+// when it wasn't and nothing else needs one.
 func (r *Restarter) restart(rec *restartRecord, now time.Time, why string) {
 	if !rec.NoticeAt.IsZero() {
 		r.EndNotice()
+	}
+	if r.Flash != nil && r.bios().Waiting {
+		if r.Flash() {
+			why += ", the BIOS update installed"
+		} else if m := r.Maintenance(); !r.bios().Flashed && (m == nil || !m.Restart || !r.Needed()) {
+			*rec = restartRecord{LastRestart: rec.LastRestart}
+			r.save(*rec)
+			r.Log.Info("no restart: the BIOS update, its only reason, wasn't installed")
+			return
+		}
 	}
 	before := *rec
 	*rec = restartRecord{LastRestart: now} // one needed after it is a new one, its deadline from then

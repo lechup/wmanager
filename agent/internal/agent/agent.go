@@ -214,6 +214,11 @@ type Agent struct {
 	// LockBIOSUpdate takes the lock of the BIOS update's folder, waiting at most the time given, and returns its release
 	// (winagent; nil: none, the tests' agents)
 	LockBIOSUpdate func(time.Duration) (func(), error)
+	// RunBIOSInstall runs the payload's Install-BiosUpdate.ps1 for the update fetched, as SYSTEM, and gives its exit
+	// code and output (an error: it didn't run or end; v1.4, part 33d-2; winagent; nil: none installed)
+	RunBIOSInstall func(ctx context.Context, u BIOSUpdate) (code int, out string, err error)
+	// BootedAt is when Windows last started (nil: an install is taken as never restarted after; winagent)
+	BootedAt func() time.Time
 	// firmware is what the makers' catalogs listed, for the inventory
 	firmware firmwareShared
 	// work is the networks' work handed and being done
