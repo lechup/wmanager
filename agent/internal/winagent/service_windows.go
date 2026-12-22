@@ -378,7 +378,8 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	// The BIOS updates its maker's catalog lists, in the inventory (v1.4, part 33a); the job bios-update's, installed at
 	// the restart (part 33d-2)
 	a.ReadComputer, a.Unpack = ReadComputer, UnpackCabinet
-	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootID, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootID, BootedAt
+	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootedAt
+	a.MarkBoot, a.BootMarked = MarkBoot, BootMarked
 	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
@@ -399,8 +400,9 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	restarter := &agent.Restarter{Dir: a.Dir, Now: time.Now, Maintenance: a.Maintenance, Needed: RestartNeeded,
 		Busy: func() bool { return PayloadRunning() || a.JobsRunning() }, SignedIn: SignedInPerson, Show: notice.Show,
 		Alive: notice.Alive, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log,
-		BIOS: a.BIOSWaiting, Flash: func() bool { return a.FlashBIOS(ctx) }}
-	go restarter.Run(ctx)
+		BIOS: a.BIOSWaiting, Flash: func() agent.BIOSFlash { return a.FlashBIOS(ctx) }, FlashRestart: a.BIOSRestartStarted}
+	restarted := make(chan struct{}) // the restart's step under way ended
+	go func() { restarter.Run(ctx); close(restarted) }()
 	done := make(chan struct{})
 	var runErr error
 	go func() { runErr = a.Run(ctx); close(done) }()
@@ -418,15 +420,12 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				case <-done:
 				case <-time.After(20 * time.Second):
 				}
-				// A BIOS update's install under way ends first (its job object would end it with the agent, half done);
-				// at a shutdown Windows doesn't wait that long
-				for i := uint32(1); a.BIOSInstalling() && time.Duration(i)*biosStopEvery < agent.BIOSInstallWait; i++ {
-					if i == 1 {
-						log.Info("stopping once the BIOS update's install ends")
-					}
-					status <- svc.Status{State: svc.StopPending, CheckPoint: i, WaitHint: uint32(3 * biosStopEvery / time.Millisecond)}
-					time.Sleep(biosStopEvery)
+				// The restart's step under way ends first: a BIOS update's install in it (its job object would end it with
+				// the agent, half done) and the restart after it; at a shutdown Windows doesn't wait that long
+				if a.BIOSInstalling() {
+					log.Info("stopping once the BIOS update's install ends")
 				}
+				waitStopping(req, status, restarted, agent.BIOSInstallWait+2*time.Minute)
 				log.Info("stopped")
 				return false, 0
 			}
@@ -441,8 +440,29 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	}
 }
 
-// biosStopEvery is how often the service's stop looks whether the BIOS update's install has ended.
-const biosStopEvery = 5 * time.Second
+// waitStopping waits for done, at most limit, telling Windows the stop goes on (and answering its questions) meanwhile.
+func waitStopping(req <-chan svc.ChangeRequest, status chan<- svc.Status, done <-chan struct{}, limit time.Duration) {
+	const every = 5 * time.Second
+	pending := svc.Status{State: svc.StopPending, WaitHint: uint32(3 * every / time.Millisecond)}
+	end := time.After(limit)
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-end:
+			return
+		case c := <-req:
+			if c.Cmd == svc.Interrogate {
+				status <- pending
+			}
+		case <-tick.C:
+			pending.CheckPoint++
+			status <- pending
+		}
+	}
+}
 
 // LoadAgent loads the agent from its folder, the folder checked first, with the key its identity names.
 func LoadAgent(dir string) (*agent.Agent, error) {

@@ -217,9 +217,11 @@ type Agent struct {
 	// RunBIOSInstall runs the payload's Install-BiosUpdate.ps1 for the update fetched, as SYSTEM, and gives its exit
 	// code and output (an error: it didn't run or end; v1.4, part 33d-2; winagent; nil: none installed)
 	RunBIOSInstall func(ctx context.Context, u BIOSUpdate) (code int, out string, err error)
-	// BootID is Windows' count of its starts (its prefetcher's BootId: the restart after an install, whatever the clock
-	// says; nil or an error: BootedAt; winagent)
-	BootID func() (uint32, error)
+	// MarkBoot makes Windows' volatile mark of the BIOS update's install, gone at Windows' next start, and BootMarked
+	// says whether it is there: the restart after the install, whatever the clock says (nil or an error: BootedAt;
+	// winagent)
+	MarkBoot   func() error
+	BootMarked func() (bool, error)
 	// BootedAt is when Windows last started (nil: an install is taken as never restarted after; winagent)
 	BootedAt func() time.Time
 	// biosFlash keeps the agent's own update from replacing its program while a BIOS update installs, and an install

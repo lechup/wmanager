@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -22,19 +24,43 @@ import (
 // fetched as data, in a job object (its time up, or the agent ending first, ends all it started); its exit code says
 // what came of it (agent.FlashBIOS).
 
-// BootID is Windows' count of its starts, its prefetcher's (agent.Agent.BootID).
-func BootID() (uint32, error) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
-		`SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters`, registry.QUERY_VALUE)
+// bootMarkKey is Windows' volatile mark of the BIOS update's install: made at it, gone at Windows' next start (a
+// restart; a shutdown with Fast Startup keeps it, as it keeps a staged update waiting for a restart).
+const bootMarkKey = `SOFTWARE\wmanager\BIOSUpdateBoot`
+
+var procRegCreateKeyExW = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegCreateKeyExW")
+
+// MarkBoot makes Windows' volatile mark (agent.Agent.MarkBoot).
+func MarkBoot() error {
+	parent, _, err := registry.CreateKey(registry.LOCAL_MACHINE, filepath.Dir(bootMarkKey), registry.CREATE_SUB_KEY)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	defer k.Close()
-	v, _, err := k.GetIntegerValue("BootId")
+	defer parent.Close()
+	name, err := windows.UTF16PtrFromString(filepath.Base(bootMarkKey))
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return uint32(v), nil
+	const regOptionVolatile = 1
+	var h windows.Handle
+	var disposition uint32
+	if r, _, _ := procRegCreateKeyExW.Call(uintptr(parent), uintptr(unsafe.Pointer(name)), 0, 0, regOptionVolatile,
+		uintptr(windows.KEY_READ), 0, uintptr(unsafe.Pointer(&h)), uintptr(unsafe.Pointer(&disposition))); r != 0 {
+		return fmt.Errorf("its volatile key: %w", windows.Errno(r))
+	}
+	return windows.RegCloseKey(h)
+}
+
+// BootMarked says whether Windows' volatile mark is there (agent.Agent.BootMarked).
+func BootMarked() (bool, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, bootMarkKey, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	k.Close()
+	return true, nil
 }
 
 // BootedAt is when Windows last started: its time since then (sleep included) back from now.
@@ -48,7 +74,7 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 	return func(ctx context.Context, u agent.BIOSUpdate) (int, string, error) {
 		script := filepath.Join(filepath.Dir(filepath.Dir(dir)), "Install-BiosUpdate.ps1")
 		if _, err := os.Stat(script); err != nil {
-			return -1, "", fmt.Errorf("the payload's install: %w", err)
+			return -1, "", fmt.Errorf("%w: the payload's script: %w", agent.ErrBIOSInstallNotRun, err)
 		}
 		data, err := json.Marshal(u)
 		if err != nil {
@@ -64,10 +90,17 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 		cmd.WaitDelay = 10 * time.Second
 		job, err := startInJob(cmd)
 		if err != nil {
-			return -1, "", err
+			return -1, "", fmt.Errorf("%w: %w", agent.ErrBIOSInstallNotRun, err)
 		}
-		defer windows.CloseHandle(job) // what it left running ends with it
+		defer windows.CloseHandle(job) // what it left running at its time up ends with it
 		err = cmd.Wait()
+		// What it started and didn't wait for (a maker's program of Windows' subsystem): waited for too, in its time
+		for ctx.Err() == nil && jobActive(job) > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
 		switch {
 		case ctx.Err() != nil:
 			return -1, out.String(), fmt.Errorf("not ended in %v: ended, all it started with it", agent.BIOSInstallWait)
@@ -77,6 +110,19 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 		}
 		return -1, out.String(), err
 	}
+}
+
+// jobActive is how many processes the job object has running (0 when it can't tell).
+func jobActive(job windows.Handle) uint32 {
+	var info struct { // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+		TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime int64
+		TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses     uint32
+	}
+	if err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
+		return 0
+	}
+	return info.ActiveProcesses
 }
 
 // limited keeps the last maxInstallOutput bytes written.

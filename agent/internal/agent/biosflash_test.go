@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,9 +15,10 @@ import (
 )
 
 // The job's mark (v1.4, part 33d-2): fetched only with one, waiting for the restart's notice on mains power,
-// installed at its end, done once the computer restarted (Windows' start count, else its start's time); an install
-// failing, or cut short with the agent, restarts too; a mark dropped when there is none newer, the install is refused,
-// it is cleared, or it waited too long; kept when the fetch fails or the computer is on battery (its window tried).
+// installed at its end, done once the computer restarted (Windows' volatile mark gone, else its start's time); an
+// install failing, or cut short with the agent, restarts too; a mark dropped when there is none newer, the install is
+// refused or doesn't start, it is cleared, or it waited too long; kept when the fetch fails or the computer is on
+// battery (its window tried); nothing started during the agent's update or once the service stops.
 func TestBIOSUpdateMark(t *testing.T) {
 	m := newMakers(t)
 	const cat = "https://downloads.dell.com/catalog/CatalogPC.cab"
@@ -27,18 +29,28 @@ func TestBIOSUpdateMark(t *testing.T) {
 	a, _, _ := biosUpdateAgent(t, m, &c)
 	now := time.Date(2026, 12, 22, 18, 0, 0, 0, time.UTC)
 	booted := now.Add(-time.Hour)
-	boot, bootErr := uint32(7), error(nil)
+	marked, markErr := false, error(nil) // Windows' volatile mark; a restart takes it away
 	mains, mainsErr := true, error(nil)
 	a.Clock = func() time.Time { return now }
 	a.BootedAt = func() time.Time { return booted }
-	a.BootID = func() (uint32, error) { return boot, bootErr }
+	a.MarkBoot = func() error {
+		if markErr == nil {
+			marked = true
+		}
+		return markErr
+	}
+	a.BootMarked = func() (bool, error) { return marked, nil }
 	a.OnMains = func() (bool, error) { return mains, mainsErr }
 	var installed []BIOSUpdate
 	code, out, runErr := 0, "", error(nil)
+	var stopDuring context.CancelFunc // the service stopping during the install
 	a.RunBIOSInstall = func(ctx context.Context, u BIOSUpdate) (int, string, error) {
 		installed = append(installed, u)
-		if rec := a.BIOSUpdateStatus(); rec.InstallingAt.IsZero() || bootErr == nil && rec.Boot != boot || !a.BIOSInstalling() {
+		if rec := a.BIOSUpdateStatus(); rec.InstallingAt.IsZero() || rec.BootKey != (markErr == nil) || !a.BIOSInstalling() {
 			t.Errorf("installing, its record: %+v", rec)
+		}
+		if stopDuring != nil {
+			stopDuring()
 		}
 		if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil {
 			t.Errorf("the install's time: %v %v", ok, ctx.Err())
@@ -51,7 +63,7 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if rec, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil || rec.Marked() || len(m.take()) != 0 {
 		t.Fatalf("without a mark: %+v, %v", rec, err)
 	}
-	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{}) || a.FlashBIOS(t.Context()) || len(installed) != 0 {
+	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{}) || a.FlashBIOS(t.Context()) != BIOSUnchanged || len(installed) != 0 {
 		t.Fatalf("without a mark: %+v", w)
 	}
 	// Marked for the window, fetched at its start: waiting, on mains power only
@@ -74,15 +86,20 @@ func TestBIOSUpdateMark(t *testing.T) {
 		t.Error("waiting with the power unknown")
 	}
 	mainsErr = nil
-	// The agent's own update under way: nothing installed
+	// The agent's own update under way, the service stopping: not tried, nothing recorded
 	a.biosFlash.Lock()
-	if a.FlashBIOS(t.Context()) || len(installed) != 0 {
+	if a.FlashBIOS(t.Context()) != BIOSNotTried || len(installed) != 0 {
 		t.Fatal("installed during the agent's update")
 	}
 	a.biosFlash.Unlock()
-	// On battery at the install: kept, not installed, its window tried
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if a.FlashBIOS(stopped) != BIOSNotTried || len(installed) != 0 || !a.BIOSUpdateStatus().InstallingAt.IsZero() {
+		t.Fatal("installed with the service stopping")
+	}
+	// On battery at the install: changed nothing, kept, its window tried
 	code = BIOSOnBattery
-	if a.FlashBIOS(t.Context()) || len(installed) != 1 || !a.BIOSUpdateStatus().Marked() || a.BIOSUpdateStatus().Fetched == nil {
+	if a.FlashBIOS(t.Context()) != BIOSUnchanged || len(installed) != 1 || !a.BIOSUpdateStatus().Marked() || a.BIOSUpdateStatus().Fetched == nil {
 		t.Fatalf("on battery: %+v", a.BIOSUpdateStatus())
 	}
 	if p := installed[0]; p.Program != filepath.Join(dir, "Latitude_5X90_1.41.0.exe") || p.Arguments != "/s /l="+dir+`\dup.log` {
@@ -92,52 +109,52 @@ func TestBIOSUpdateMark(t *testing.T) {
 		!rec.InstallingAt.IsZero() || a.BIOSInstalling() {
 		t.Fatalf("on battery, waiting: %+v %+v", w, rec)
 	}
-	// Installed: waiting for the restart, not installed again, nothing fetched meanwhile; the clock set back after it
-	// doesn't make it restarted (Windows' start count does)
+	// Installed, the service stopping during it (not ended by it): waiting for the restart, not installed again,
+	// nothing fetched meanwhile; Windows' start told by its volatile mark, whatever its start's time says
 	code = 0
-	stopped, stop := context.WithCancel(t.Context())
-	stop() // the service stopping: the install not ended by it
-	if !a.FlashBIOS(stopped) || a.FlashBIOS(t.Context()) || len(installed) != 2 {
+	stopped, stopDuring = context.WithCancel(t.Context())
+	if a.FlashBIOS(stopped) != BIOSRan || a.FlashBIOS(t.Context()) != BIOSRan || len(installed) != 2 {
 		t.Fatalf("installed: %d", len(installed))
 	}
-	if rec := a.BIOSUpdateStatus(); !rec.TriedAt.IsZero() || rec.Boot != 7 || rec.Outcome != "installed 1.41.0: restarting" {
+	stopDuring = nil
+	if rec := a.BIOSUpdateStatus(); !rec.TriedAt.IsZero() || !rec.BootKey || rec.Outcome != "installed 1.41.0: restarting" {
 		t.Fatalf("installed: %+v", rec)
 	}
+	booted = now.Add(time.Minute) // a start's time after it (the clock): the mark still there
 	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Flashed: true}) {
 		t.Fatalf("installed, not restarted: %+v", w)
-	}
-	booted = now.Add(time.Minute)
-	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Flashed: true}) {
-		t.Fatalf("installed, the clock set back: %+v", w)
 	}
 	m.take()
 	if rec, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil || rec.FlashedAt.IsZero() || len(m.take()) != 0 {
 		t.Fatalf("fetched while waiting for the restart: %+v, %v", rec, err)
 	}
-	// Restarted after it: done, the mark and the folder gone
-	boot = 8
+	// Restarted after it (the mark gone; its start's time before it: the clock set back by the flash): done, the
+	// mark and the folder gone
+	marked, booted = false, now.Add(-2*time.Hour)
 	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{}) {
 		t.Fatalf("after the restart: %+v", w)
 	}
-	if rec := a.BIOSUpdateStatus(); rec.Marked() || !rec.FlashedAt.IsZero() || rec.Outcome != "installed 1.41.0, the computer restarted after it" {
+	if rec := a.BIOSUpdateStatus(); rec.Marked() || !rec.FlashedAt.IsZero() || rec.BootKey || rec.Outcome != "installed 1.41.0, the computer restarted after it" {
 		t.Fatalf("done: %+v", rec)
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the folder kept: %v", err)
 	}
 
-	// Asked for at once; refused: the mark dropped, no restart; failed (another code, an error, its time up): the
-	// restart too, in case it staged something, the mark dropped after it
+	// Asked for at once; refused, or not started: changed nothing, the mark dropped; failed (another code, an
+	// error, its time up): the restart too, in case it staged something, the mark dropped after it
+	notRun := fmt.Errorf("%w: the payload's script: not there", ErrBIOSInstallNotRun)
 	for _, x := range []struct {
-		code      int
-		out       string
-		err       error
-		restarted bool
-		outcome   string
+		code    int
+		out     string
+		err     error
+		flash   BIOSFlash
+		outcome string
 	}{
-		{BIOSRefused, "the BIOS has an administrator password", nil, false, "not installed: the BIOS has an administrator password"},
-		{3, "Soft dependency error", nil, true, "the install failed (exit code 3): Soft dependency error; restarting, in case it staged something"},
-		{-1, "", errors.New("context deadline exceeded"), true, "the install failed (context deadline exceeded): ; restarting, in case it staged something"},
+		{BIOSRefused, "the BIOS has an administrator password", nil, BIOSUnchanged, "not installed: the BIOS has an administrator password"},
+		{-1, "", notRun, BIOSUnchanged, "not installed: " + notRun.Error()},
+		{3, "Soft dependency error", nil, BIOSRan, "the install failed (exit code 3): Soft dependency error; restarting, in case it staged something"},
+		{-1, "", errors.New("context deadline exceeded"), BIOSRan, "the install failed (context deadline exceeded): ; restarting, in case it staged something"},
 	} {
 		now = now.Add(time.Hour)
 		if rec, err := a.MarkBIOSUpdate(true); err != nil || !rec.At.Equal(now) {
@@ -150,17 +167,17 @@ func TestBIOSUpdateMark(t *testing.T) {
 			t.Fatalf("at once, waiting: %+v", w)
 		}
 		code, out, runErr = x.code, x.out, x.err
-		if a.FlashBIOS(t.Context()) != x.restarted {
-			t.Fatalf("%d: restarting %v", x.code, !x.restarted)
+		if f := a.FlashBIOS(t.Context()); f != x.flash {
+			t.Fatalf("%d: %v", x.code, f)
 		}
-		if rec := a.BIOSUpdateStatus(); rec.Marked() == !x.restarted || rec.Outcome != x.outcome {
+		if rec := a.BIOSUpdateStatus(); rec.Marked() != (x.flash == BIOSRan) || rec.Outcome != x.outcome {
 			t.Errorf("%d: %+v", x.code, rec)
 		}
-		if x.restarted {
+		if x.flash == BIOSRan {
 			if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Flashed: true, At: now}) {
 				t.Fatalf("%d: %+v", x.code, w)
 			}
-			boot++
+			marked = false
 			if w, rec := a.BIOSWaiting(), a.BIOSUpdateStatus(); w != (BIOSUpdateWait{}) || rec.Marked() ||
 				rec.Outcome != "the computer restarted after the install; "+x.outcome {
 				t.Fatalf("%d, restarted: %+v %+v", x.code, w, rec)
@@ -213,13 +230,13 @@ func TestBIOSUpdateMark(t *testing.T) {
 		t.Fatalf("too long: %+v, %v", rec, err)
 	}
 
-	// Marked again while an install waits for the restart: the new mark kept after it (Windows' start count
-	// unreadable: its start's time)
+	// Marked again while an install waits for the restart: the new mark kept after it (Windows' volatile mark not
+	// made: its start's time)
 	now = now.Add(time.Hour)
 	a.MarkBIOSUpdate(false)
 	a.FetchMarkedBIOSUpdate(t.Context())
-	booted, bootErr = now.Add(-time.Hour), errors.New("no BootId")
-	if !a.FlashBIOS(t.Context()) || a.BIOSUpdateStatus().Boot != 0 {
+	booted, markErr = now.Add(-time.Hour), errors.New("access denied")
+	if a.FlashBIOS(t.Context()) != BIOSRan || a.BIOSUpdateStatus().BootKey {
 		t.Fatalf("not installed: %+v", a.BIOSUpdateStatus())
 	}
 	now = now.Add(time.Minute)
@@ -232,24 +249,52 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if rec := a.BIOSUpdateStatus(); !rec.Marked() || !rec.FlashedAt.IsZero() {
 		t.Fatalf("a mark after the install: %+v", rec)
 	}
+	// Its start not told apart (no volatile mark, the clock set back): taken as restarted after the restarts
+	// started for it, not one after each start
+	a.FetchMarkedBIOSUpdate(t.Context())
+	booted = now.Add(-time.Hour)
+	if a.FlashBIOS(t.Context()) != BIOSRan {
+		t.Fatal("not installed")
+	}
+	for i := 0; i < BIOSRestartsMax; i++ {
+		if w := a.BIOSWaiting(); !w.Flashed {
+			t.Fatalf("restart %d: %+v", i, w)
+		}
+		a.BIOSRestartStarted()
+	}
+	if w, rec := a.BIOSWaiting(), a.BIOSUpdateStatus(); w != (BIOSUpdateWait{}) || rec.Restarts != 0 ||
+		!strings.HasPrefix(rec.Outcome, "taken as restarted after 2 restarts started for it") {
+		t.Fatalf("its start not told apart: %+v %+v", w, rec)
+	}
+	// Cleared while an install waits for its restart: forgotten (an administrator's way out)
+	markErr = nil
+	a.MarkBIOSUpdate(false)
+	a.FetchMarkedBIOSUpdate(t.Context())
+	if a.FlashBIOS(t.Context()) != BIOSRan {
+		t.Fatal("not installed")
+	}
+	if err := a.ClearBIOSUpdate(); err != nil || a.BIOSWaiting() != (BIOSUpdateWait{}) || !a.BIOSUpdateStatus().FlashedAt.IsZero() {
+		t.Fatalf("cleared after the install: %+v, %v", a.BIOSUpdateStatus(), err)
+	}
+
 	// An install cut short (the agent ended during it, its job object ending it): taken as maybe done, the restart
 	// at once, not installed or fetched again; the computer restarted, said
-	bootErr = nil
+	a.MarkBIOSUpdate(false)
 	a.FetchMarkedBIOSUpdate(t.Context())
 	rec = a.BIOSUpdateStatus()
-	rec.InstallingAt, rec.Boot = now, boot
+	rec.InstallingAt, rec.BootKey, marked = now, true, true
 	if err := write(a.Dir, BIOSUpdateFile, rec); err != nil {
 		t.Fatal(err)
 	}
 	n := len(installed)
 	m.take()
-	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Flashed: true}) || a.FlashBIOS(t.Context()) || len(installed) != n {
+	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Flashed: true}) || a.FlashBIOS(t.Context()) != BIOSRan || len(installed) != n {
 		t.Fatalf("cut short: %+v", w)
 	}
 	if rec, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil || len(m.take()) != 0 || rec.InstallingAt.IsZero() {
 		t.Fatalf("cut short, fetched: %+v, %v", rec, err)
 	}
-	boot++
+	marked = false
 	if w, rec := a.BIOSWaiting(), a.BIOSUpdateStatus(); w != (BIOSUpdateWait{}) || rec.Marked() || !rec.InstallingAt.IsZero() ||
 		!strings.HasPrefix(rec.Outcome, "the install was cut short") {
 		t.Fatalf("cut short, restarted: %+v %+v", w, rec)

@@ -231,15 +231,16 @@ func (a *Agent) fetchFile(ctx context.Context, hc *http.Client, u firmware.Updat
 	return nil
 }
 
-// ClearBIOSUpdate drops the job's mark and removes the BIOS update's folder (bios-update clear); an install waiting
-// for the restart still has it.
+// ClearBIOSUpdate drops the job's mark, removes the BIOS update's folder and forgets an install that ran (bios-update
+// clear, an administrator's way out): no restart is made for it (BitLocker resumes after the next one by itself).
 func (a *Agent) ClearBIOSUpdate() error {
 	unlock, err := a.lockBIOSUpdate()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if rec := a.biosRecord(); rec.Marked() {
+	if rec := a.biosRecord(); rec.Marked() || !rec.ran().IsZero() {
+		rec.InstallingAt, rec.BootKey, rec.Restarts, rec.FlashedAt, rec.Flashed = time.Time{}, false, 0, time.Time{}, ""
 		return errors.Join(a.dropBIOSMark(&rec, "cleared"), write(a.Dir, BIOSUpdateFile, rec))
 	}
 	return os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir))

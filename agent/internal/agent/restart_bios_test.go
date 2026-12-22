@@ -40,26 +40,46 @@ func TestRestarterBIOS(t *testing.T) {
 	}
 	f.now = at(4, 19, 6)
 	r.Step()
-	f.now, f.choice = at(4, 19, 7), ChoiceNow
+	// Restart now: installed (in 20 minutes), restarted at once, the restart counted
+	f.now, f.choice, f.flashTook = at(4, 19, 7), ChoiceNow, 20*time.Minute
 	r.Step()
-	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "after the BIOS update's install") {
-		t.Fatalf("restart now: %d %q", f.flashes, f.restarted)
+	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "after the BIOS update's install") ||
+		f.flashRsts != 1 || len(f.shown) != 2 {
+		t.Fatalf("restart now: %d %q %d", f.flashes, f.restarted, f.flashRsts)
 	}
+	f.flashTook = 0
+
+	// Not tried (the agent's own update): its record kept, its notice again
+	f.restarted, f.shown, f.flashNot, f.bios = nil, nil, true, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{})
+	f.now = at(11, 18, 10)
+	r.Step()
+	f.now = at(11, 18, 25)
+	r.Step()
+	if rec := r.record(); len(f.restarted) != 0 || rec.NeededSince.IsZero() || !rec.NoticeAt.IsZero() {
+		t.Fatalf("not tried: %q %+v", f.restarted, rec)
+	}
+	f.now = at(11, 18, 26)
+	r.Step()
+	if len(f.shown) != 2 {
+		t.Fatalf("not tried, its notice again: %+v", f.shown)
+	}
+	f.flashNot = false
 
 	// Its install found no mains power, nothing else needing the restart: none, its record cleared (the last restart
 	// kept); no notice again in that window, the next window's
 	last := at(1, 3, 0)
 	f.restarted, f.shown, f.flashOK, f.flashBatt, f.bios = nil, nil, false, true, BIOSUpdateWait{Waiting: true}
 	r.save(restartRecord{LastRestart: last})
-	f.now = at(11, 18, 10)
+	f.now = at(11, 18, 30)
 	r.Step()
-	f.now = at(11, 18, 25)
+	f.now = at(11, 18, 45)
 	r.Step()
 	if rec := r.record(); f.flashes != 2 || len(f.restarted) != 0 || !rec.LastRestart.Equal(last) ||
 		(rec != restartRecord{LastRestart: rec.LastRestart}) {
 		t.Fatalf("not on mains power: %d %q %+v", f.flashes, f.restarted, rec)
 	}
-	for _, m := range []int{26, 45, 90, 150} {
+	for _, m := range []int{46, 60, 90, 150} {
 		f.now = at(11, 18, 0).Add(time.Duration(m) * time.Minute)
 		r.Step()
 	}
@@ -75,7 +95,7 @@ func TestRestarterBIOS(t *testing.T) {
 	f.m.Restart, f.needed, f.flashBatt = true, true, false
 	f.now = at(18, 18, 25)
 	r.Step()
-	if f.flashes != 3 || len(f.restarted) != 1 || strings.Contains(f.restarted[0], "BIOS") || f.bios.Waiting {
+	if f.flashes != 3 || len(f.restarted) != 1 || strings.Contains(f.restarted[0], "BIOS") || f.bios.Waiting || f.flashRsts != 1 {
 		t.Fatalf("Windows' restart: %d %q", f.flashes, f.restarted)
 	}
 	f.m.Restart, f.needed = false, false
@@ -85,7 +105,7 @@ func TestRestarterBIOS(t *testing.T) {
 	r.save(restartRecord{})
 	f.now = at(25, 18, 10)
 	r.Step()
-	if f.flashes != 4 || len(f.restarted) != 1 || f.bios != (BIOSUpdateWait{}) {
+	if f.flashes != 4 || len(f.restarted) != 1 || f.bios != (BIOSUpdateWait{}) || f.flashRsts != 2 {
 		t.Fatalf("nobody signed in: %d %q", f.flashes, f.restarted)
 	}
 	// A job begun during the install: the restart once it ends
@@ -104,9 +124,55 @@ func TestRestarterBIOS(t *testing.T) {
 	if f.flashes != 5 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "install ran") {
 		t.Fatalf("its job ended: %d %q", f.flashes, f.restarted)
 	}
-	// Its install ran, its restart failed: tried again at once, outside the window too, without a notice, not
-	// installed again
-	f.signedIn, f.failRst, f.restarted, f.shown = true, errors.New("access denied"), nil, nil
+	// Nobody signed in at its start, a person signed in during the install: the short notice first, not to be
+	// postponed, its end the restart
+	f.restarted, f.shown, f.flashIn, f.bios = nil, nil, true, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{})
+	f.now = at(25, 18, 30)
+	r.Step()
+	if f.flashes != 6 || len(f.restarted) != 0 {
+		t.Fatalf("signed in during the install: %d %q", f.flashes, f.restarted)
+	}
+	f.now = at(25, 18, 31)
+	r.Step()
+	if len(f.shown) != 1 || !f.shown[0].Deadline.IsZero() || !f.shown[0].RestartAt.Equal(at(25, 18, 36)) || !r.record().Final {
+		t.Fatalf("its short notice: %+v", f.shown)
+	}
+	f.now, f.choice = at(25, 18, 32), Choice1h // no postponing it
+	r.Step()
+	f.now = at(25, 18, 35)
+	r.Step()
+	if len(f.restarted) != 0 || len(f.shown) != 1 {
+		t.Fatalf("its short notice postponed: %q", f.restarted)
+	}
+	f.now = at(25, 18, 36)
+	r.Step()
+	if len(f.restarted) != 1 || r.record().Final {
+		t.Fatalf("its short notice's end: %q", f.restarted)
+	}
+	f.flashIn = false
+	// "Restart now" chosen, the computer asleep through the install (longer than it may take): the short notice
+	f.restarted, f.shown, f.bios = nil, nil, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{})
+	f.now = at(25, 18, 40)
+	r.Step()
+	f.now, f.choice, f.flashTook = at(25, 18, 41), ChoiceNow, 3*time.Hour
+	r.Step()
+	f.flashTook = 0
+	if len(f.restarted) != 0 || len(f.shown) != 1 {
+		t.Fatalf("asleep through the install: %q %+v", f.restarted, f.shown)
+	}
+	f.now = at(25, 21, 42)
+	r.Step()
+	// "Restart now" on it: at once
+	f.now, f.choice = at(25, 21, 43), ChoiceNow
+	r.Step()
+	if len(f.shown) != 2 || !f.shown[1].Deadline.IsZero() || len(f.restarted) != 1 {
+		t.Fatalf("restart now on its short notice: %+v %q", f.shown, f.restarted)
+	}
+	// Its install ran, its restart failed, nobody signed in: tried again at once, outside the window too, without
+	// a notice, not installed again
+	f.signedIn, f.failRst, f.restarted, f.shown = false, errors.New("access denied"), nil, nil
 	f.bios = BIOSUpdateWait{Flashed: true}
 	r.save(restartRecord{})
 	f.now = at(26, 12, 0)
@@ -114,22 +180,27 @@ func TestRestarterBIOS(t *testing.T) {
 	f.failRst = nil
 	f.now = at(26, 12, 1)
 	r.Step()
-	if f.flashes != 5 || len(f.restarted) != 1 || len(f.shown) != 0 {
+	if f.flashes != 7 || len(f.restarted) != 1 || len(f.shown) != 0 {
 		t.Fatalf("its restart failed: %d %q %+v", f.flashes, f.restarted, f.shown)
 	}
-	// A notice under way when its install is found to have run (the agent's run before ended during it): closed,
-	// the restart once a run under way ends
-	f.bios, f.busy = BIOSUpdateWait{Flashed: true}, true
+	// Found to have run (the agent's run before ended during it), another notice under way, a person signed in:
+	// that notice closed, the short one; its end long gone (the computer asleep): shown again
+	f.bios, f.signedIn, f.shown = BIOSUpdateWait{Flashed: true}, true, nil
 	r.save(restartRecord{NoticeAt: at(26, 12, 5), RestartAt: at(26, 12, 20)})
 	f.ended, f.now = 0, at(26, 12, 6)
 	r.Step()
-	if f.ended != 1 || len(f.restarted) != 1 || !r.record().NoticeAt.IsZero() {
-		t.Fatalf("a notice under way: %d %q %+v", f.ended, f.restarted, r.record())
+	if f.ended != 1 || len(f.shown) != 1 || len(f.restarted) != 1 || !r.record().Final {
+		t.Fatalf("another notice under way: %d %+v %q", f.ended, f.shown, f.restarted)
 	}
-	f.busy, f.now = false, at(26, 12, 7)
+	f.now = at(26, 15, 0)
 	r.Step()
-	if f.ended != 1 || len(f.restarted) != 2 {
-		t.Fatalf("a notice under way, its run ended: %d %q", f.ended, f.restarted)
+	if len(f.shown) != 2 || len(f.restarted) != 1 {
+		t.Fatalf("its end long gone: %+v %q", f.shown, f.restarted)
+	}
+	f.now = at(26, 15, 5)
+	r.Step()
+	if len(f.restarted) != 2 || f.flashRsts != 7 {
+		t.Fatalf("its end: %q %d", f.restarted, f.flashRsts)
 	}
 }
 
