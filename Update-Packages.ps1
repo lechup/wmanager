@@ -16,6 +16,7 @@ $here = $PSScriptRoot
 . (Join-Path $here 'lib\Managed.ps1')
 . (Join-Path $here 'lib\Task.ps1')
 . (Join-Path $here 'lib\WindowsUpdate.ps1')
+. (Join-Path $here 'lib\BiosUpdate.ps1')
 . (Join-Path $here 'lib\SelfUpdate.ps1')
 Initialize-WmLanguage -Lang $Lang   # as SYSTEM (the task): the system's display language
 
@@ -145,6 +146,8 @@ try {
         # Windows' updates, in the computer's maintenance window when the state says so (v1.1, requirement 15): from
         # the scheduled update only (its time limit is theirs), not from the retry at a sign-in
         if (-not $OnlyIfPending) { $null = Invoke-WmStep 'step.windows_updates' { Invoke-WmWindowsUpdates -Config $config } }
+        # The BIOS update the job bios-update marked, fetched at the window's start (v1.4, part 33d-2)
+        if (-not $OnlyIfPending) { $null = Invoke-WmStep 'step.bios_update' { Invoke-WmBiosUpdateFetch -Config $config } }
         $null = Invoke-WmStep 'step.schedule' { Update-WmTaskSchedule -Config $config }
         # The state's default browser may change
         $null = Invoke-WmStep 'step.default_browser' { Set-WmDefaultBrowser -Config $config }

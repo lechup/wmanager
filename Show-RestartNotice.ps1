@@ -4,12 +4,17 @@
 # Enter postpones), "In 4 hours" and "In the next window", given the agent as this script's exit code (10 to 13), which
 # it reads through the process it started, and checks: nothing written that a SYSTEM agent would read. No choice (exit
 # 0) is the restart, the agent's at its time; the window can be minimized, not closed, and comes back 5 and 1 minutes
-# before; with no deadline given (past it), the postponing isn't offered.
+# before; with no deadline given (past it), the postponing isn't offered. A BIOS update (v1.4, part 33d-2) has words of
+# its own: its install at the restart (-Bios), done and finishing at it (-Final, the short notice, not postponed), or
+# under way (-Installing: no time, no choices, until the agent ends it).
 param(
-    [Parameter(Mandatory = $true)][string]$RestartAt,   # when the agent restarts the computer (UTC, RFC 3339)
+    [string]$RestartAt,                                 # when the agent restarts the computer (UTC, RFC 3339)
     [string]$Deadline,                                  # until when it may be postponed ("" past the deadline)
     [string]$NextWindow,                                # when the next window starts
     [string]$Lang,
+    [switch]$Bios,
+    [switch]$Final,
+    [switch]$Installing,
     [switch]$NoWindow                                   # the functions only (the tests)
 )
 
@@ -44,7 +49,17 @@ function Get-WmChoiceCode {
     return @{ 'now' = 10; '1h' = 11; '4h' = 12; 'next' = 13 }[$Choice]
 }
 
+# The keys of the notice's words: the restart's reason, and why it can't be postponed.
+function Get-WmNoticeKeys {
+    param([switch]$Bios, [switch]$Final, [switch]$Installing)
+    if ($Installing) { return @{ Text = 'notice.bios_installing'; Until = $null } }
+    if ($Final) { return @{ Text = 'notice.bios_final'; Until = 'notice.bios_no_postpone' } }
+    if ($Bios) { return @{ Text = 'notice.bios_text'; Until = 'notice.no_postpone' } }
+    return @{ Text = 'notice.text'; Until = 'notice.no_postpone' }
+}
+
 if ($NoWindow) { return }
+if (-not $Installing -and -not $RestartAt) { exit 1 }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
@@ -82,10 +97,24 @@ function New-WmLabel {
     $panel.Controls.Add($l)
     return $l
 }
+$keys = Get-WmNoticeKeys -Bios:$Bios -Final:$Final -Installing:$Installing
+if ($Installing) {
+    # The install under way: its words only, minimized rather than closed, until the agent ends it
+    New-WmLabel (Get-WmText $keys.Text) -Bold | Out-Null
+    $form.Add_FormClosing({
+        param($sender, $e)
+        if ($e.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing) {
+            $e.Cancel = $true
+            $form.WindowState = [Windows.Forms.FormWindowState]::Minimized
+        }
+    })
+    [Windows.Forms.Application]::Run($form)
+    exit 0
+}
 $left = New-WmLabel (Get-WmText 'notice.left' @(Format-WmLeft ($restartTime - (Get-Date)))) -Bold
-New-WmLabel (Get-WmText 'notice.text') | Out-Null
+New-WmLabel (Get-WmText $keys.Text) | Out-Null
 if ($canPostpone) { $until = New-WmLabel (Get-WmText 'notice.deadline' @(Format-WmWhen $deadlineTime)) }
-else { $until = New-WmLabel (Get-WmText 'notice.no_postpone') }
+else { $until = New-WmLabel (Get-WmText $keys.Until) }
 
 $buttons = New-Object Windows.Forms.FlowLayoutPanel
 $buttons.AutoSize = $true
@@ -151,7 +180,7 @@ $timer.Add_Tick({
         $script:canPostpone = $false
         foreach ($b in $script:postpone) { $b.Enabled = $false }
         $form.AcceptButton = $null
-        $until.Text = Get-WmText 'notice.no_postpone'
+        $until.Text = Get-WmText $keys.Until
     }
     foreach ($m in @(5, 1)) {
         if (-not $script:back[$m] -and $remaining.TotalMinutes -le $m) {

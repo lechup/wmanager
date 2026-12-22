@@ -14,4 +14,8 @@
     'notice.4h'          = 'Za 4 hodiny'
     'notice.next'        = 'V příštím okně ({0})'
     'notice.confirm'     = 'Zavřít programy a restartovat teď? Neuložená práce se ztratí.'
+    'notice.bios_text'        = 'Na restart čeká aktualizace BIOSu: nejdřív se nainstaluje, což může trvat několik minut. Nech počítač připojený k napájení a nevypínej ho; může se restartovat víckrát. Ulož si práci: otevřené programy se zavřou.'
+    'notice.bios_final'       = 'Aktualizace BIOSu je nainstalovaná a dokončí se při restartu. Nech počítač připojený k napájení a nevypínej ho; může se restartovat víckrát. Ulož si práci: otevřené programy se zavřou.'
+    'notice.bios_no_postpone' = 'Odložit ho nelze: čeká na něj aktualizace BIOSu.'
+    'notice.bios_installing'  = 'Instaluje se aktualizace BIOSu. Nech počítač připojený k napájení a nevypínej ho: až bude hotovo, restartuje se.'
 }

@@ -27,7 +27,7 @@ func TestRestarterBIOS(t *testing.T) {
 	r.Step()
 	f.now = at(4, 18, 5)
 	r.Step()
-	if len(f.shown) != 1 || f.shown[0].Deadline.IsZero() {
+	if len(f.shown) != 1 || f.shown[0].Deadline.IsZero() || !f.shown[0].BIOS || f.shown[0].Final {
 		t.Fatalf("the BIOS update's notice: %+v", f.shown)
 	}
 	// Postponed an hour: nothing installed meanwhile
@@ -44,8 +44,8 @@ func TestRestarterBIOS(t *testing.T) {
 	f.now, f.choice, f.flashTook = at(4, 19, 7), ChoiceNow, 20*time.Minute
 	r.Step()
 	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "after the BIOS update's install") ||
-		f.flashRsts != 1 || len(f.shown) != 2 {
-		t.Fatalf("restart now: %d %q %d", f.flashes, f.restarted, f.flashRsts)
+		f.flashRsts != 1 || len(f.shown) != 2 || f.installing != 1 || f.ended < 1 {
+		t.Fatalf("restart now: %d %q %d %d", f.flashes, f.restarted, f.flashRsts, f.installing)
 	}
 	f.flashTook = 0
 
@@ -108,6 +108,10 @@ func TestRestarterBIOS(t *testing.T) {
 	if f.flashes != 4 || len(f.restarted) != 1 || f.bios != (BIOSUpdateWait{}) || f.flashRsts != 2 {
 		t.Fatalf("nobody signed in: %d %q", f.flashes, f.restarted)
 	}
+	// Shown to a person signed in only: restart now, not tried, on battery, refused with Windows' restart
+	if n := f.installing; n != 4 {
+		t.Fatalf("the install under way shown: %d", n)
+	}
 	// A job begun during the install: the restart once it ends
 	f.restarted, f.flashBusy, f.bios = nil, true, BIOSUpdateWait{Waiting: true}
 	r.save(restartRecord{})
@@ -135,7 +139,8 @@ func TestRestarterBIOS(t *testing.T) {
 	}
 	f.now = at(25, 18, 31)
 	r.Step()
-	if len(f.shown) != 1 || !f.shown[0].Deadline.IsZero() || !f.shown[0].RestartAt.Equal(at(25, 18, 36)) || !r.record().Final {
+	if len(f.shown) != 1 || !f.shown[0].Deadline.IsZero() || !f.shown[0].RestartAt.Equal(at(25, 18, 36)) || !r.record().Final ||
+		!f.shown[0].BIOS || !f.shown[0].Final {
 		t.Fatalf("its short notice: %+v", f.shown)
 	}
 	f.now, f.choice = at(25, 18, 32), Choice1h // no postponing it

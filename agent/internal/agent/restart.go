@@ -71,6 +71,9 @@ type Notice struct {
 	RestartAt  time.Time
 	Deadline   time.Time
 	NextWindow time.Time
+	// A BIOS update's words (v1.4, part 33d-2): its install at the restart; done, the short notice before it; under
+	// way (no time, no choices: ended by EndNotice)
+	BIOS, Final, Installing bool
 }
 
 // Restarter looks at the restart every RestartEvery; its platform's parts are its functions.
@@ -275,7 +278,8 @@ func (r *Restarter) Step() {
 		r.restart(&rec, b, now, "in the maintenance window, nobody signed in")
 		return
 	}
-	n := Notice{RestartAt: now.Add(time.Duration(m.NoticeMinutes) * time.Minute), NextWindow: NextWindow(m.Window, now)}
+	n := Notice{RestartAt: now.Add(time.Duration(m.NoticeMinutes) * time.Minute), NextWindow: NextWindow(m.Window, now),
+		BIOS: b.Waiting}
 	// Its end a minute before the window's at the latest: the step that comes at its end is still in the window
 	if last := windowEnd.Add(-RestartLate); n.RestartAt.After(last) {
 		if now.Before(deadline) {
@@ -389,7 +393,7 @@ func (r *Restarter) flashed(rec *restartRecord, b BIOSUpdateWait, m *verify.Comp
 		if !rec.NoticeAt.IsZero() {
 			r.EndNotice()
 		}
-		n := Notice{RestartAt: now.Add(BIOSFinalNotice)}
+		n := Notice{RestartAt: now.Add(BIOSFinalNotice), BIOS: true, Final: true}
 		if m != nil {
 			n.NextWindow = NextWindow(m.Window, now)
 		}
@@ -419,7 +423,13 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 	flashed := b.Flashed
 	if r.Flash != nil && b.Waiting {
 		m := r.Maintenance()
-		switch r.Flash() {
+		// The install under way told to the person signed in (not to switch the computer off), until it ends
+		shown := r.SignedIn() && r.Show(Notice{BIOS: true, Installing: true}) == nil
+		f := r.Flash()
+		if shown {
+			r.EndNotice()
+		}
+		switch f {
 		case BIOSNotTried:
 			rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
 			r.save(*rec)

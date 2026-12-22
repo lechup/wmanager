@@ -14,4 +14,8 @@
     'notice.4h'          = 'In 4 hours'
     'notice.next'        = 'In the next window ({0})'
     'notice.confirm'     = 'Close the programs and restart now? Unsaved work is lost.'
+    'notice.bios_text'        = 'A BIOS update waits for the restart: it is installed first, which may take some minutes. Keep the computer plugged in and don''t switch it off; it may restart more than once. Save your work: the programs still open are closed.'
+    'notice.bios_final'       = 'The BIOS update is installed and finishes at the restart. Keep the computer plugged in and don''t switch it off; it may restart more than once. Save your work: the programs still open are closed.'
+    'notice.bios_no_postpone' = 'It can''t be postponed: the BIOS update waits for it.'
+    'notice.bios_installing'  = 'Installing the BIOS update. Keep the computer plugged in and don''t switch it off: it restarts when it''s done.'
 }

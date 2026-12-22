@@ -173,9 +173,20 @@ func (n *Notice) Show(nt agent.Notice) error {
 	block = append(block, 0)
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	args := []string{`"` + ps + `"`, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-		"-File", `"` + script + `"`, "-RestartAt", stamp(nt.RestartAt), "-NextWindow", `"` + stamp(nt.NextWindow) + `"`}
+		"-File", `"` + script + `"`, "-NextWindow", `"` + stamp(nt.NextWindow) + `"`}
+	if !nt.RestartAt.IsZero() {
+		args = append(args, "-RestartAt", stamp(nt.RestartAt))
+	}
 	if !nt.Deadline.IsZero() {
 		args = append(args, "-Deadline", stamp(nt.Deadline))
+	}
+	for _, sw := range []struct {
+		on   bool
+		name string
+	}{{nt.BIOS, "-Bios"}, {nt.Final, "-Final"}, {nt.Installing, "-Installing"}} {
+		if sw.on {
+			args = append(args, sw.name)
+		}
 	}
 	cmdline, _ := windows.UTF16PtrFromString(strings.Join(args, " "))
 	desktop, _ := windows.UTF16PtrFromString(`winsta0\default`)

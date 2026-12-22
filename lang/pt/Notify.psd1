@@ -14,4 +14,8 @@
     'notice.4h'          = 'Dentro de 4 horas'
     'notice.next'        = 'Na próxima janela ({0})'
     'notice.confirm'     = 'Fechar os programas e reiniciar agora? O trabalho não guardado perde-se.'
+    'notice.bios_text'        = 'Uma atualização do BIOS aguarda o reinício: é instalada primeiro, o que pode demorar alguns minutos. Mantenha o computador ligado à corrente e não o desligue; pode reiniciar mais de uma vez. Guarde o seu trabalho: os programas abertos serão fechados.'
+    'notice.bios_final'       = 'A atualização do BIOS está instalada e termina no reinício. Mantenha o computador ligado à corrente e não o desligue; pode reiniciar mais de uma vez. Guarde o seu trabalho: os programas abertos serão fechados.'
+    'notice.bios_no_postpone' = 'Não pode ser adiado: a atualização do BIOS aguarda-o.'
+    'notice.bios_installing'  = 'A instalar a atualização do BIOS. Mantenha o computador ligado à corrente e não o desligue: reinicia quando terminar.'
 }

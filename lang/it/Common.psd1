@@ -46,4 +46,5 @@
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
     'step.accounts'                              = 'Account'
     'step.windows_updates'                   = 'Aggiornamenti di Windows'
+    'step.bios_update'                       = 'L''aggiornamento del BIOS'
 }

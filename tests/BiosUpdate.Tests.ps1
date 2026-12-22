@@ -1,0 +1,209 @@
+﻿# Tests for the BIOS update (v1.4, part 33d-2): its install (Install-BiosUpdate.ps1), the single job bios-update and the
+# scheduled update's fetch (lib\BiosUpdate.ps1). To run (Pester 5):
+#   Invoke-Pester .\tests\BiosUpdate.Tests.ps1
+
+BeforeAll {
+    $root = Split-Path $PSScriptRoot -Parent
+    . (Join-Path $root 'Install-BiosUpdate.ps1') -Data 'none' -NoRun
+    . (Join-Path $root 'lib\Common.ps1')
+    . (Join-Path $root 'lib\WindowsUpdate.ps1')
+    . (Join-Path $root 'lib\BiosUpdate.ps1')
+    # Not on Linux, nor on a Windows without BitLocker's module: stand-ins with the parameters the mocks filter on
+    foreach ($c in 'Get-BitLockerVolume', 'Suspend-BitLocker', 'Resume-BitLocker') {
+        if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
+            Set-Item "function:global:$c" { param($MountPoint, $RebootCount) }
+        }
+    }
+    function script:Data($u) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($u | ConvertTo-Json))) }
+    $script:prog = Join-Path $TestDrive 'Latitude_5X90_1.41.0.exe'
+    Set-Content -LiteralPath $script:prog -Value 'a Dell BIOS'
+    $script:dell = @{ maker = 'dell'; version = '1.41.0'; dir = $TestDrive; program = $script:prog; arguments = '/s /l=dup.log' }
+}
+
+Describe 'Install-BiosUpdate' {
+    BeforeEach {
+        Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $true; Battery = $true; Percent = 80 } }
+        Mock Get-BitLockerVolume { [pscustomobject]@{ ProtectionStatus = 'On' } }
+        Mock Suspend-BitLocker { }
+        Mock Resume-BitLocker { }
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 2 } }
+    }
+    It 'installs a Dell''s update on mains power, BitLocker suspended for one restart, waited for' {
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[0] | Should -Be 'installed 1.41.0 (dell''s exit code 2), BitLocker suspended for the restart'
+        Should -Invoke Suspend-BitLocker -Times 1 -Exactly -ParameterFilter { $RebootCount -eq 1 }
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $FilePath -eq $script:prog -and $ArgumentList -eq '/s /l=dup.log' -and $Wait -and $WorkingDirectory -eq $TestDrive
+        }
+        Should -Invoke Resume-BitLocker -Times 0 -Exactly
+    }
+    It 'installs nothing off mains power or with its battery low: tried in the next window (10)' {
+        Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $false; Battery = $true; Percent = 80 } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 10
+        $out[0] | Should -BeLike 'not installed, not on mains power*'
+        Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $true; Battery = $true; Percent = 30 } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 10
+        $out[0] | Should -BeLike '*its battery at 30%, under 50%*'
+        Should -Invoke Suspend-BitLocker -Times 0 -Exactly
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
+    It 'takes a computer without a battery as on mains power, a charge not known as enough' {
+        Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $false; Battery = $false; Percent = -1 } }
+        (@(Invoke-WmBiosUpdate -Data (Data $script:dell)))[-1] | Should -Be 0
+        Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $true; Battery = $true; Percent = -1 } }
+        (@(Invoke-WmBiosUpdate -Data (Data $script:dell)))[-1] | Should -Be 0
+    }
+    It 'resumes BitLocker when the maker''s install changed nothing (11)' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 7 } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        $out[0] | Should -Be 'the BIOS has a password (Dell''s password error) (dell''s exit code 7)'
+        Should -Invoke Resume-BitLocker -Times 1 -Exactly
+    }
+    It 'says a failure after the maker''s install ran, BitLocker left suspended for the restart (1)' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 1 } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 1
+        $out[0] | Should -Be 'the maker''s install failed (dell''s exit code 1)'
+        Should -Invoke Resume-BitLocker -Times 0 -Exactly
+    }
+    It 'changes nothing when the maker''s install doesn''t start, or BitLocker can''t be suspended (11)' {
+        Mock Start-Process { throw 'not a valid application' }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        $out[0] | Should -BeLike 'not installed: *not a valid application*'
+        Should -Invoke Resume-BitLocker -Times 1 -Exactly
+        Mock Suspend-BitLocker { throw 'access denied' }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        Should -Invoke Start-Process -Times 1 -Exactly
+    }
+    It 'leaves BitLocker as it is when its protection is off' {
+        Mock Get-BitLockerVolume { [pscustomobject]@{ ProtectionStatus = 'Off' } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[0] | Should -Be 'installed 1.41.0 (dell''s exit code 2)'
+        Should -Invoke Suspend-BitLocker -Times 0 -Exactly
+    }
+    It 'refuses a program that isn''t there, and passes no arguments when there are none' {
+        $gone = $script:dell.Clone()
+        $gone.program = Join-Path $TestDrive 'gone.exe'
+        $out = @(Invoke-WmBiosUpdate -Data (Data $gone))
+        $out[-1] | Should -Be 11
+        Should -Invoke Start-Process -Times 0 -Exactly
+        $bare = $script:dell.Clone()
+        $bare.arguments = ''
+        (@(Invoke-WmBiosUpdate -Data (Data $bare)))[-1] | Should -Be 0
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { -not $ArgumentList }
+    }
+    It 'reads each maker''s exit codes' {
+        foreach ($c in 0, 2, 6) { Get-WmBiosOutcome -Maker 'dell' -Code $c | Should -Be 'installed' }
+        foreach ($c in 3, 4, 5, 7, 8) { Get-WmBiosOutcome -Maker 'dell' -Code $c | Should -BeLike 'unchanged: *' }
+        foreach ($c in 1, 10, -1) { Get-WmBiosOutcome -Maker 'dell' -Code $c | Should -Be 'failed' }
+        Get-WmBiosOutcome -Maker 'hp' -Code 3010 | Should -Be 'installed'
+        Get-WmBiosOutcome -Maker 'hp' -Code 0 | Should -Be 'installed'
+        Get-WmBiosOutcome -Maker 'hp' -Code 2 | Should -Be 'failed'
+        Get-WmBiosOutcome -Maker 'lenovo' -Code 0 | Should -Be 'installed'
+        Get-WmBiosOutcome -Maker 'lenovo' -Code 1 | Should -Be 'failed'
+    }
+}
+
+Describe 'The single job bios-update' {
+    BeforeEach {
+        $script:calls = [Collections.Generic.List[string]]::new()
+        Mock Invoke-WmAgentBiosUpdate {
+            $script:calls.Add($Arguments -join ' ')
+            switch ($Arguments[0]) {
+                'mark' { [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ marked_at = '2026-12-22T10:00:00Z'; outcome = 'marked' }; Errors = '' } }
+                'fetch' { [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ marked_at = '2026-12-22T10:00:00Z'; fetched = [pscustomobject]@{ version = '1.41.0' } }; Errors = '' } }
+            }
+        }
+    }
+    It 'marks the computer for its next window, fetching nothing' {
+        $out = @(Invoke-WmBiosUpdateItem -When 'window')
+        $out[-1] | Should -Be 0
+        $out[0] | Should -BeLike 'Marked for the BIOS update: fetched at the start of the next maintenance window*'
+        $script:calls -join ';' | Should -Be 'mark'
+    }
+    It 'marks it at once and fetches it in the job' {
+        $out = @(Invoke-WmBiosUpdateItem -When 'now')
+        $out[-1] | Should -Be 0
+        $out[-2] | Should -BeLike 'Fetched and checked: BIOS 1.41.0*'
+        $script:calls -join ';' | Should -Be 'mark now;fetch'
+    }
+    It 'says a fetch failing, its mark kept for the window' {
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'fetch' } {
+            [pscustomobject]@{ ExitCode = 1; Record = [pscustomobject]@{ marked_at = '2026-12-22T10:00:00Z' }; Errors = 'wmanager-agent bios-update: the catalog: timeout' }
+        }
+        $out = @(Invoke-WmBiosUpdateItem -When 'now')
+        $out[-1] | Should -Be 1
+        $out -join "`n" | Should -BeLike '*Not fetched: wmanager-agent bios-update: the catalog: timeout*The mark is kept*'
+    }
+    It 'says the agent''s outcome when nothing newer is fetched' {
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'fetch' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ outcome = 'the BIOS is the newest of its maker''s catalog: the mark dropped' }; Errors = '' }
+        }
+        $out = @(Invoke-WmBiosUpdateItem -When 'now')
+        $out[-1] | Should -Be 0
+        $out[-2] | Should -Be 'The agent: the BIOS is the newest of its maker''s catalog: the mark dropped'
+    }
+    It 'refuses another value, and says the agent refusing the mark' {
+        $out = @(Invoke-WmBiosUpdateItem -When 'Now')
+        $out[-1] | Should -Be 2
+        Should -Invoke Invoke-WmAgentBiosUpdate -Times 0 -Exactly
+        Mock Invoke-WmAgentBiosUpdate { [pscustomobject]@{ ExitCode = 1; Record = $null; Errors = 'runs as SYSTEM only' } }
+        $out = @(Invoke-WmBiosUpdateItem -When 'window')
+        $out[-1] | Should -Be 1
+        $out[0] | Should -Be 'Not marked for the BIOS update: runs as SYSTEM only'
+    }
+}
+
+Describe 'The scheduled update''s BIOS fetch' {
+    BeforeAll {
+        $script:config = @{ MaintenanceWindow = @{ start = '18:00'; end = '22:00'; days = @('Tuesday') } }
+        $script:inWindow = [datetime]::new(2026, 12, 22, 18, 5, 0)   # a Tuesday
+    }
+    BeforeEach {
+        Mock Write-WmLog { }
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'status' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ marked_at = '2026-12-22T10:00:00Z' }; Errors = '' }
+        }
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'fetch' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ fetched = [pscustomobject]@{ version = '1.41.0' } }; Errors = '' }
+        }
+    }
+    It 'fetches a marked update in the window, said in the log' {
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
+        Should -Invoke Invoke-WmAgentBiosUpdate -Times 1 -Exactly -ParameterFilter { $Arguments[0] -eq 'fetch' }
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'update.bios_update_fetched' -and $Arguments[0] -eq '1.41.0' }
+    }
+    It 'does nothing outside the window, without a mark, or with the update fetched' {
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow.AddHours(-1)
+        Should -Invoke Invoke-WmAgentBiosUpdate -Times 0 -Exactly
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'status' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ outcome = 'installed 1.40.0' }; Errors = '' }
+        }
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'status' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ marked_at = '2026-12-22T10:00:00Z'; fetched = [pscustomobject]@{ version = '1.41.0' } }; Errors = '' }
+        }
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
+        Should -Invoke Invoke-WmAgentBiosUpdate -Times 0 -Exactly -ParameterFilter { $Arguments[0] -eq 'fetch' }
+        Should -Invoke Write-WmLog -Times 0 -Exactly
+    }
+    It 'warns of a fetch failing, and says the agent''s outcome when nothing was fetched' {
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'fetch' } {
+            [pscustomobject]@{ ExitCode = 1; Record = $null; Errors = 'the catalog: timeout' }
+        }
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'update.bios_update_failed' -and $Level -eq 'warn' -and $Arguments[0] -eq 'the catalog: timeout' }
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'fetch' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ outcome = 'no newer BIOS: the mark dropped' }; Errors = '' }
+        }
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
+        Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'update.bios_update_none' -and $Arguments[0] -eq 'no newer BIOS: the mark dropped' }
+    }
+}

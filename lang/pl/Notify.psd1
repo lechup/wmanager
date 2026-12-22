@@ -14,4 +14,8 @@
     'notice.4h'          = 'Za 4 godz.'
     'notice.next'        = 'W następnym oknie ({0})'
     'notice.confirm'     = 'Zamknąć programy i uruchomić ponownie teraz? Niezapisana praca przepadnie.'
+    'notice.bios_text'        = 'Aktualizacja BIOS czeka na restart: najpierw zostanie zainstalowana, co może potrwać kilka minut. Nie odłączaj zasilacza i nie wyłączaj komputera; może uruchomić się ponownie więcej niż raz. Zapisz pracę: otwarte programy zostaną zamknięte.'
+    'notice.bios_final'       = 'Aktualizacja BIOS jest zainstalowana i dokończy się przy restarcie. Nie odłączaj zasilacza i nie wyłączaj komputera; może uruchomić się ponownie więcej niż raz. Zapisz pracę: otwarte programy zostaną zamknięte.'
+    'notice.bios_no_postpone' = 'Nie da się go odłożyć: czeka na niego aktualizacja BIOS.'
+    'notice.bios_installing'  = 'Trwa instalacja aktualizacji BIOS. Nie odłączaj zasilacza i nie wyłączaj komputera: uruchomi się ponownie, gdy skończy.'
 }

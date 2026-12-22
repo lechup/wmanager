@@ -14,4 +14,8 @@
     'notice.4h'          = 'Peste 4 ore'
     'notice.next'        = 'În următoarea fereastră ({0})'
     'notice.confirm'     = 'Închizi programele și repornești acum? Munca nesalvată se pierde.'
+    'notice.bios_text'        = 'O actualizare de BIOS așteaptă repornirea: se instalează mai întâi, ceea ce poate dura câteva minute. Ține calculatorul la priză și nu-l opri; poate reporni de mai multe ori. Salvează-ți munca: programele încă deschise vor fi închise.'
+    'notice.bios_final'       = 'Actualizarea de BIOS este instalată și se încheie la repornire. Ține calculatorul la priză și nu-l opri; poate reporni de mai multe ori. Salvează-ți munca: programele încă deschise vor fi închise.'
+    'notice.bios_no_postpone' = 'Nu poate fi amânată: actualizarea de BIOS o așteaptă.'
+    'notice.bios_installing'  = 'Se instalează actualizarea de BIOS. Ține calculatorul la priză și nu-l opri: va reporni când termină.'
 }

@@ -247,24 +247,26 @@ signed. `wmanager-sign` shows a copy as its changes from the library's revision,
 | `network-drive` | sign-in script | Network drives at every sign-in, see [Network drives](#network-drives): with each person's own login (asked once, then kept in their Credential Manager) or, after one line is changed, a shared login from the secrets; `{user}` in a share's path gives each person their own folder | the drives (letter and `\\server\share`, `{user}` for the account's name) |
 
 `library/actions/` holds the actions an administrator approves in advance (restart, a Defender scan, isolating the
-computer, a diagnostics bundle...), which the panel then starts without a signature each time
-([Actions approved in advance](agent.md#actions-approved-in-advance)). `library/once/` holds single jobs' scripts,
-never a group's (the panel doesn't add one to a group): `bitlocker-new-key` (v1.2, 27b), which the panel prepares
-after a recovery key is shown ([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), `bios-password-new` (v1.4, 33c-4), a new
-BIOS password of the computer's own, given to the server first, then set (as the job `bios-password` does, which
-finishes it when it can't at once; tried for 3 minutes while the server doesn't hold it), which the panel prepares
-after one is shown, and `employee-join`,
-`employee-adopt`, `employee-leave` and `employee-remove` (v1.3, 31), an employee's local account made, one from
-before wmanager made theirs, one disabled with its profile copied to the company's share when they leave, and one
-removed after, and `reset`, Windows' reset for a computer that goes to someone new: jobs with values ([Single jobs](architecture.md#single-jobs),
-[Employees' accounts](employees.md)). `uninstall` (v1.3, 26c) removes wmanager from a computer as its company leaves
-the server. It registers a task `\wmanager-uninstall-<id>`, which runs `wmanager-agent uninstall -yes` two minutes later
-and then deletes itself; the job's own process would stop with the service. A computer that is off by then runs it
-once it starts, and the run ends with "uninstall started" ([The program on Windows](agent.md#the-program-on-windows),
-[trial 42](trials.md#trial-42-uninstall-from-a-single-job-v13-26c-1)). The task goes through the Task Scheduler's COM:
-the ScheduledTasks module can take minutes to load as SYSTEM. The task's name is new each run, so one a user made
-first (any user may make a task at the root) can't stand in its way, and the task is SYSTEM's and the
-administrators' only. The uninstall's end is written in Windows' Application log.
+computer, a diagnostics bundle...), which the panel then starts without a signature each time ([Actions approved in
+advance](agent.md#actions-approved-in-advance)). `library/once/` holds single jobs' scripts, never a group's (the panel
+doesn't add one to a group): `bitlocker-new-key` (v1.2, 27b), which the panel prepares after a recovery key is shown
+([v1.2](v1.2.md#27-bitlocker-with-key-escrow)), `bios-password-new` (v1.4, 33c-4), a new BIOS password of the computer's
+own, given to the server first, then set (as the job `bios-password` does, which finishes it when it can't at once;
+tried for 3 minutes while the server doesn't hold it), which the panel prepares after one is shown, `bios-update` (v1.4,
+33d-2), the computer's BIOS updated from its maker's catalog at the end of the restart's notice in its next maintenance
+window, or at once with its value `when` set to `now` ([A BIOS update in the
+window](agent.md#a-bios-update-in-the-window)), and `employee-join`, `employee-adopt`, `employee-leave` and
+`employee-remove` (v1.3, 31), an employee's local account made, one from before wmanager made theirs, one disabled with
+its profile copied to the company's share when they leave, and one removed after, and `reset`, Windows' reset for a
+computer that goes to someone new: jobs with values ([Single jobs](architecture.md#single-jobs), [Employees'
+accounts](employees.md)). `uninstall` (v1.3, 26c) removes wmanager from a computer as its company leaves the server. It
+registers a task `\wmanager-uninstall-<id>`, which runs `wmanager-agent uninstall -yes` two minutes later and then
+deletes itself; the job's own process would stop with the service. A computer that is off by then runs it once it
+starts, and the run ends with "uninstall started" ([The program on Windows](agent.md#the-program-on-windows), [trial
+42](trials.md#trial-42-uninstall-from-a-single-job-v13-26c-1)). The task goes through the Task Scheduler's COM: the
+ScheduledTasks module can take minutes to load as SYSTEM. The task's name is new each run, so one a user made first (any
+user may make a task at the root) can't stand in its way, and the task is SYSTEM's and the administrators' only. The
+uninstall's end is written in Windows' Application log.
 
 - **Alerts:** a check job that finds a problem ends with exit code 1, which wmanager logs as an error with
   `job="jobs"`, so one Grafana alert covers every check (`WmanagerJobErrors`,
