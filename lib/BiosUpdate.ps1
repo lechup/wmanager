@@ -57,7 +57,8 @@ function Invoke-WmBiosUpdateItem {
     }
     $a = @('mark')
     if ($When -eq 'now') { $a += 'now' }
-    $r = Invoke-WmAgentBiosUpdate -Arguments $a -AgentExe $AgentExe -WaitSeconds 300
+    try { $r = Invoke-WmAgentBiosUpdate -Arguments $a -AgentExe $AgentExe -WaitSeconds 300 }
+    catch { $r = [pscustomobject]@{ ExitCode = 1; Record = $null; Errors = $_.Exception.Message } }
     if ($r.ExitCode -ne 0) {
         "Not marked for the BIOS update: $($r.Errors)"
         1
@@ -69,7 +70,8 @@ function Invoke-WmBiosUpdateItem {
         return
     }
     'Marked for the BIOS update at once: fetching it.'
-    $r = Invoke-WmAgentBiosUpdate -Arguments @('fetch') -AgentExe $AgentExe
+    try { $r = Invoke-WmAgentBiosUpdate -Arguments @('fetch') -AgentExe $AgentExe }
+    catch { $r = [pscustomobject]@{ ExitCode = 1; Record = [pscustomobject]@{ marked_at = 'kept' }; Errors = $_.Exception.Message } }
     $o = Get-WmBiosUpdateOutcome $r.Record
     if ($r.ExitCode -ne 0) {
         "Not fetched: $($r.Errors)"
@@ -85,20 +87,22 @@ function Invoke-WmBiosUpdateItem {
     0
 }
 
-# The scheduled update's step at the window's start: the BIOS update fetched for the job's mark (nothing without one).
-# What happened goes to the log.
+# The scheduled update's step at the window's start: the BIOS update fetched for the job's mark (nothing without
+# one). The agent keeps one fetched before while its file is there, and drops a mark too old; what changed goes to the
+# log.
 function Invoke-WmBiosUpdateFetch {
     param($Config, [datetime]$At = (Get-Date), [string]$AgentExe = $script:WmAgentExe)
     if (-not (Test-WmInWindow -Window (Get-WmSetting $Config 'MaintenanceWindow' $null) -At $At)) { return }
     $st = Invoke-WmAgentBiosUpdate -Arguments @('status') -AgentExe $AgentExe -WaitSeconds 120
-    if (-not $st.Record -or -not $st.Record.marked_at -or $st.Record.fetched) { return }   # no mark, or fetched
+    if (-not $st.Record -or -not $st.Record.marked_at) { return }   # no mark
     $r = Invoke-WmAgentBiosUpdate -Arguments @('fetch') -AgentExe $AgentExe
     $o = Get-WmBiosUpdateOutcome $r.Record
     if ($r.ExitCode -ne 0) {
         Write-WmLog -Key 'update.bios_update_failed' -Arguments @($(if ($r.Errors) { $r.Errors } else { $o })) -Level warn
     } elseif ($r.Record -and $r.Record.fetched) {
+        if ($st.Record.fetched -and "$($st.Record.fetched_at)" -eq "$($r.Record.fetched_at)") { return }   # kept: said before
         Write-WmLog -Key 'update.bios_update_fetched' -Arguments @([string]$r.Record.fetched.version)
-    } else {
+    } elseif ($o) {
         Write-WmLog -Key 'update.bios_update_none' -Arguments @($o)
     }
 }

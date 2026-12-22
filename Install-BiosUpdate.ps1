@@ -1,13 +1,14 @@
 ﻿# The BIOS update's install (v1.4, part 33d-2; docs/agent.md "A BIOS update in the window"), run by wmanager-agent's
-# service as SYSTEM at the end of the restart's notice, just before the restart, with the update it fetched and
-# checked (-Data: its JSON in base64, the agent's BIOSUpdate: the maker, the version, the folder, the program and its
-# arguments, the maker's own restart left out). In turn: the computer on mains power, its battery charged enough for
-# the makers' tools; BitLocker's protection of the system drive suspended for one restart (the flash changes what the
-# TPM measures); the maker's install, waited for with all it starts. Its exit code, the agent's: 0 installed (the
-# restart at once); 10 not on mains power (nothing changed: its notice again in the next window); 11 not installed for
-# a reason another window won't change (nothing changed, BitLocker resumed: the reason on the output); any other (1)
-# failed after the maker's install ran, which may have staged something: the agent restarts the computer, BitLocker
-# still suspended for that restart. Its lines, in English, are the agent's log.
+# service as SYSTEM at the end of the restart's notice, just before the restart, with the update it fetched and checked
+# (-Data: its JSON in base64, the agent's BIOSUpdate: the maker, the version, the folder, the program and its arguments,
+# the maker's own restart left out). In turn: the computer on mains power, its battery charged enough for the makers'
+# tools (as the agent checks before the notice, BIOSPower); BitLocker's protection of the system drive suspended for one
+# restart (the flash changes what the TPM measures); the maker's install, waited for with all it starts. Its exit code,
+# the agent's: 0 installed (the restart at once); 10 not on mains power (nothing changed: its notice again in the next
+# window); 11 not installed for a reason another window won't change (nothing changed, BitLocker resumed: the reason on
+# the output); any other (1) failed after the maker's install ran, which may have staged something, or BitLocker not
+# resumed: the agent restarts the computer, BitLocker still suspended for that restart. Its lines, in English, are the
+# agent's log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)
@@ -29,11 +30,18 @@ $script:WmBiosMinCharge = 50
 function Get-WmPowerStatus {
     Add-Type -AssemblyName System.Windows.Forms
     $p = [Windows.Forms.SystemInformation]::PowerStatus
+    return ConvertTo-WmPowerStatus -Line ([int]$p.PowerLineStatus) -Charge ([int]$p.BatteryChargeStatus) -Life $p.BatteryLifePercent
+}
+
+# Windows' power status read as the agent reads it (BIOSPower): its line 1 online (0 offline, 255 not known); its
+# battery's status 128 none (255 not known: a battery taken as there); its charge 0 to 1 (else not known).
+function ConvertTo-WmPowerStatus {
+    param([int]$Line, [int]$Charge, [double]$Life)
     $percent = -1
-    if ($p.BatteryLifePercent -ge 0 -and $p.BatteryLifePercent -le 1) { $percent = [int][math]::Round($p.BatteryLifePercent * 100) }
+    if ($Life -ge 0 -and $Life -le 1) { $percent = [int][math]::Round($Life * 100) }
     return [pscustomobject]@{
-        Online  = $p.PowerLineStatus -eq [Windows.Forms.PowerLineStatus]::Online
-        Battery = -not ($p.BatteryChargeStatus -band [Windows.Forms.BatteryChargeStatus]::NoSystemBattery)
+        Online  = $Line -eq 1
+        Battery = -not ($Charge -ne 255 -and ($Charge -band 128))
         Percent = $percent
     }
 }
@@ -63,6 +71,13 @@ function Resume-WmBiosBitLocker {
     Resume-BitLocker -MountPoint $env:SystemDrive | Out-Null
 }
 
+# BitLocker resumed when nothing was installed: $null, or why it wasn't (the restart then ends its suspension).
+function Undo-WmBiosSuspend {
+    param([bool]$Suspended)
+    if (-not $Suspended) { return $null }
+    try { Resume-WmBiosBitLocker; return $null } catch { return $_.Exception.Message }
+}
+
 # The maker's install, waited for with what it starts: its exit code.
 function Invoke-WmBiosInstall {
     param($Update)
@@ -73,7 +88,8 @@ function Invoke-WmBiosInstall {
 
 # What the maker's exit code says: 'installed', 'unchanged: <why>' (nothing changed, not tried again), or 'failed'
 # (maybe something staged). Dell's codes as its update packages' guide gives them (0 done, 2 and 6 a restart to
-# finish it); HP's and Lenovo's tools give 0 (HP's also 3010, a restart needed), their others not documented: failed.
+# finish it); HP's tool gives 0 (and 3010, a restart needed), Lenovo's 0 and 1 (its packages' success codes, rc="0,1");
+# their others not documented: failed.
 function Get-WmBiosOutcome {
     param([string]$Maker, [int]$Code)
     switch ($Maker) {
@@ -88,7 +104,7 @@ function Get-WmBiosOutcome {
             }
         }
         'hp' { if ($Code -in 0, 3010) { return 'installed' } }
-        'lenovo' { if ($Code -eq 0) { return 'installed' } }
+        'lenovo' { if ($Code -in 0, 1) { return 'installed' } }
     }
     return 'failed'
 }
@@ -118,8 +134,11 @@ function Invoke-WmBiosUpdate {
             return 0
         }
         if ($outcome -like 'unchanged: *') {
-            if ($suspended) { Resume-WmBiosBitLocker }
             Write-Output "$($outcome.Substring(11)) ($($u.maker)'s exit code $code)"
+            if ($why = Undo-WmBiosSuspend $suspended) {
+                Write-Output "BitLocker not resumed ($why): the restart ends its suspension"
+                return 1
+            }
             return 11
         }
         Write-Output "the maker's install failed ($($u.maker)'s exit code $code)"
@@ -127,8 +146,11 @@ function Invoke-WmBiosUpdate {
     } catch {
         $msg = $_.Exception.Message
         if (-not $ran) {   # nothing changed: BitLocker resumed, not tried again
-            if ($suspended) { try { Resume-WmBiosBitLocker } catch { $msg += "; BitLocker not resumed: $($_.Exception.Message)" } }
             Write-Output "not installed: $msg"
+            if ($why = Undo-WmBiosSuspend $suspended) {
+                Write-Output "BitLocker not resumed ($why): the restart ends its suspension"
+                return 1
+            }
             return 11
         }
         Write-Output "the install failed: $msg"
