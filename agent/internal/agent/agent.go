@@ -231,6 +231,7 @@ type Agent struct {
 	// from starting once it has; biosInstalling says one runs (the service's stop waits for it)
 	biosFlash      sync.Mutex
 	biosInstalling atomic.Bool
+	biosWaited     atomic.Bool // the BIOS update waited last: its battery's charge no longer asked (BIOSWaiting)
 	// firmware is what the makers' catalogs listed, for the inventory
 	firmware firmwareShared
 	// work is the networks' work handed and being done

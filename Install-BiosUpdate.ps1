@@ -4,11 +4,11 @@
 # the maker's own restart left out). In turn: the computer on mains power, its battery charged enough for the makers'
 # tools (as the agent checks before the notice, BIOSPower); BitLocker's protection of the system drive suspended for one
 # restart (the flash changes what the TPM measures); the maker's install, waited for with all it starts. Its exit code,
-# the agent's: 0 installed (the restart at once); 10 not on mains power (nothing changed: its notice again in the next
-# window); 11 not installed for a reason another window won't change (nothing changed, BitLocker resumed: the reason on
-# the output); any other (1) failed after the maker's install ran, which may have staged something, or BitLocker not
-# resumed: the agent restarts the computer, BitLocker still suspended for that restart. Its lines, in English, are the
-# agent's log.
+# the agent's: 0 installed (the restart at once); 10 not on mains power or its battery low (nothing changed: its notice
+# again in the next window); 11 not installed for a reason another window won't change (nothing changed, BitLocker
+# resumed: the reason on the output); any other (1) failed after the maker's install ran, which may have staged
+# something, or BitLocker not resumed: the agent restarts the computer, BitLocker still suspended for that restart. Its
+# lines, in English, are the agent's log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)
@@ -58,24 +58,40 @@ function Get-WmBiosPowerProblem {
 }
 
 # BitLocker's protection of the system drive suspended for one restart: $true when it was on (to be resumed when
-# nothing is installed). A Windows without BitLocker's module has none to suspend.
+# nothing is installed), read back. A Windows without BitLocker's module has none to suspend. Its cmdlets are a script
+# module's, which doesn't take this script's ErrorActionPreference: each is told to stop.
 function Suspend-WmBiosBitLocker {
     if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return $false }
-    $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue
-    if (-not $v -or "$($v.ProtectionStatus)" -ne 'On') { return $false }
-    Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 | Out-Null
+    $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+    if ("$($v.ProtectionStatus)" -ne 'On') { return $false }
+    Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 -ErrorAction Stop | Out-Null
+    if ("$((Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus)" -ne 'Off') {
+        try { Resume-WmBiosBitLocker } catch { }
+        throw 'BitLocker''s protection not suspended'
+    }
     return $true
 }
 
 function Resume-WmBiosBitLocker {
-    Resume-BitLocker -MountPoint $env:SystemDrive | Out-Null
+    Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction Stop | Out-Null
+    if ("$((Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus)" -ne 'On') {
+        throw 'its protection still off'
+    }
+}
+
+# An error's words, never empty.
+function Get-WmErrorWords {
+    param($ErrorRecord)
+    $e = $ErrorRecord.Exception
+    if ($e.Message) { return $e.Message }
+    return '{0} 0x{1:X8}' -f $e.GetType().Name, $e.HResult
 }
 
 # BitLocker resumed when nothing was installed: $null, or why it wasn't (the restart then ends its suspension).
 function Undo-WmBiosSuspend {
     param([bool]$Suspended)
     if (-not $Suspended) { return $null }
-    try { Resume-WmBiosBitLocker; return $null } catch { return $_.Exception.Message }
+    try { Resume-WmBiosBitLocker; return $null } catch { return Get-WmErrorWords $_ }
 }
 
 # The maker's install, waited for with what it starts: its exit code.
@@ -144,7 +160,7 @@ function Invoke-WmBiosUpdate {
         Write-Output "the maker's install failed ($($u.maker)'s exit code $code)"
         return 1
     } catch {
-        $msg = $_.Exception.Message
+        $msg = Get-WmErrorWords $_
         if (-not $ran) {   # nothing changed: BitLocker resumed, not tried again
             Write-Output "not installed: $msg"
             if ($why = Undo-WmBiosSuspend $suspended) {

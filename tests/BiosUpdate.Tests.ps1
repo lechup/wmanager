@@ -11,7 +11,7 @@ BeforeAll {
     # Not on Linux, nor on a Windows without BitLocker's module: stand-ins with the parameters the mocks filter on
     foreach ($c in 'Get-BitLockerVolume', 'Suspend-BitLocker', 'Resume-BitLocker') {
         if (-not (Get-Command $c -ErrorAction SilentlyContinue)) {
-            Set-Item "function:global:$c" { param($MountPoint, $RebootCount) }
+            Set-Item "function:global:$c" { [CmdletBinding()] param($MountPoint, $RebootCount) }
         }
     }
     function script:Data($u) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($u | ConvertTo-Json))) }
@@ -23,9 +23,11 @@ BeforeAll {
 Describe 'Install-BiosUpdate' {
     BeforeEach {
         Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $true; Battery = $true; Percent = 80 } }
-        Mock Get-BitLockerVolume { [pscustomobject]@{ ProtectionStatus = 'On' } }
-        Mock Suspend-BitLocker { }
-        Mock Resume-BitLocker { }
+        # BitLocker's protection, as its cmdlets change it
+        $global:WmTestBitLocker = @{ Status = 'On' }
+        Mock Get-BitLockerVolume { [pscustomobject]@{ ProtectionStatus = $global:WmTestBitLocker.Status } }
+        Mock Suspend-BitLocker { $global:WmTestBitLocker.Status = 'Off' }
+        Mock Resume-BitLocker { $global:WmTestBitLocker.Status = 'On' }
         Mock Start-Process { [pscustomobject]@{ ExitCode = 2 } }
     }
     It 'installs a Dell''s update on mains power, BitLocker suspended for one restart, waited for' {
@@ -100,15 +102,36 @@ Describe 'Install-BiosUpdate' {
         Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { -not $ArgumentList }
     }
     It 'restarts when BitLocker can''t be resumed after nothing was installed (1: the restart ends its suspension)' {
-        Mock Resume-BitLocker { throw 'the TPM is busy' }
+        Mock Resume-BitLocker { Write-Error 'the TPM is busy' }   # its module's error, not a terminating one
         Mock Start-Process { [pscustomobject]@{ ExitCode = 7 } }
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
         $out[-1] | Should -Be 1
         $out[1] | Should -Be 'BitLocker not resumed (the TPM is busy): the restart ends its suspension'
         Mock Start-Process { throw 'not a valid application' }
+        $global:WmTestBitLocker.Status = 'On'
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
         $out[-1] | Should -Be 1
         $out[0] | Should -BeLike 'not installed: *not a valid application*'
+        Mock Resume-BitLocker { }   # said done, its protection still off
+        $global:WmTestBitLocker.Status = 'On'
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 1
+        $out[1] | Should -Be 'BitLocker not resumed (its protection still off): the restart ends its suspension'
+    }
+    It 'installs nothing when BitLocker''s protection isn''t suspended (11)' {
+        Mock Suspend-BitLocker { Write-Error 'access denied' }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        $out[0] | Should -Be 'not installed: access denied'
+        Mock Suspend-BitLocker { }   # said done, its protection still on
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        $out[0] | Should -Be 'not installed: BitLocker''s protection not suspended'
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
+    It 'words an error without a message' {
+        $r = [Management.Automation.ErrorRecord]::new([Exception]::new(''), 'x', 'NotSpecified', $null)
+        Get-WmErrorWords $r | Should -Match '^Exception 0x[0-9A-F]{8}$'
     }
     It 'reads Windows'' power status as the agent does' {
         $p = ConvertTo-WmPowerStatus -Line 1 -Charge 1 -Life 0.8
@@ -220,6 +243,14 @@ Describe 'The scheduled update''s BIOS fetch' {
         Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
         Should -Invoke Invoke-WmAgentBiosUpdate -Times 1 -Exactly -ParameterFilter { $Arguments[0] -eq 'fetch' }
         Should -Invoke Write-WmLog -Times 1 -Exactly -ParameterFilter { $Key -eq 'update.bios_update_fetched' -and $Arguments[0] -eq '1.41.0' }
+    }
+    It 'fetches nothing for an install that ran or runs' {
+        Mock Invoke-WmAgentBiosUpdate -ParameterFilter { $Arguments[0] -eq 'status' } {
+            [pscustomobject]@{ ExitCode = 0; Record = [pscustomobject]@{ marked_at = '2026-12-22T10:00:00Z'; installing_at = '2026-12-22T18:01:00Z'
+                    fetched = [pscustomobject]@{ version = '1.41.0' } }; Errors = '' }
+        }
+        Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow
+        Should -Invoke Invoke-WmAgentBiosUpdate -Times 0 -Exactly -ParameterFilter { $Arguments[0] -eq 'fetch' }
     }
     It 'does nothing outside the window or without a mark' {
         Invoke-WmBiosUpdateFetch -Config $script:config -At $script:inWindow.AddHours(-1)

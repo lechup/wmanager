@@ -94,7 +94,8 @@ function Invoke-WmBiosUpdateFetch {
     param($Config, [datetime]$At = (Get-Date), [string]$AgentExe = $script:WmAgentExe)
     if (-not (Test-WmInWindow -Window (Get-WmSetting $Config 'MaintenanceWindow' $null) -At $At)) { return }
     $st = Invoke-WmAgentBiosUpdate -Arguments @('status') -AgentExe $AgentExe -WaitSeconds 120
-    if (-not $st.Record -or -not $st.Record.marked_at) { return }   # no mark
+    # No mark; or an install that ran (or runs) waits for the restart: nothing fetched for it
+    if (-not $st.Record -or -not $st.Record.marked_at -or $st.Record.installing_at -or $st.Record.flashed_at) { return }
     $r = Invoke-WmAgentBiosUpdate -Arguments @('fetch') -AgentExe $AgentExe
     $o = Get-WmBiosUpdateOutcome $r.Record
     if ($r.ExitCode -ne 0) {

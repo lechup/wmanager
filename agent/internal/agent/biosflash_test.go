@@ -83,8 +83,17 @@ func TestBIOSUpdateMark(t *testing.T) {
 		!again.FetchedAt.Equal(rec.FetchedAt) {
 		t.Fatalf("fetched again: %+v, %v", again, err)
 	}
-	// Its battery low (BIOSPower, OnMains when not given): not waiting
+	// Its battery low (BIOSPower, OnMains when not given): not waiting; once waiting, only mains power asked (a
+	// charge held about the threshold doesn't end its notice)
 	a.BIOSPower = func() (bool, error) { return false, nil }
+	if w := a.BIOSWaiting(); !w.Waiting {
+		t.Error("waiting ended by its battery's charge")
+	}
+	mains = false
+	if w := a.BIOSWaiting(); w.Waiting {
+		t.Error("waiting on battery")
+	}
+	mains = true
 	if w := a.BIOSWaiting(); w.Waiting {
 		t.Error("waiting with its battery low")
 	}

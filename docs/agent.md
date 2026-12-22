@@ -610,14 +610,15 @@ fetched again when it is gone); the job asking for it at once fetches it itself 
 short or failing, its mark waits for the window's fetch). Fetched and checked, it is a reason for the restart's notice
 ([The restart in the maintenance window](#the-restart-in-the-maintenance-window)), the same notice with the same
 choices, whatever the maintenance's restart, but only while the computer is on mains power, its battery charged to 50%
-at least (`BIOSMinCharge`, as the install checks again); asked for at once, its notice comes outside the window too,
-from the job's time to the first window after it. A postponement postpones the BIOS update too: nothing is installed
-before the notice ends. At its end (the person's "Restart now", or its time up; nobody signed in: at once), just before
-the restart, the service runs the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched, in a job object,
-the record saying it is installing; what it started and didn't wait for is waited for too, all of it ended when its 45
-minutes are up. Its exit code: 0 installed; 10 not on mains power (its own check): the mark kept, its notice again in
-the next window, not in this one; 11 not installed for a reason another window won't change, said in its output: the
-mark dropped, as when the install doesn't start (no payload's script). These change nothing: no restart comes unless
+at least (`BIOSMinCharge`, as the install checks again; once its notice is up, only mains power is asked, so a charge
+held about 50% doesn't end it); asked for at once, its notice comes outside the window too, from the job's time to the
+first window after it. A postponement postpones the BIOS update too: nothing is installed before the notice ends. At its
+end (the person's "Restart now", or its time up; nobody signed in: at once), just before the restart, the service runs
+the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched, in a job object, the record saying it is
+installing; what it started and didn't wait for is waited for too, all of it ended when its 45 minutes are up. Its exit
+code: 0 installed; 10 not on mains power or its battery low (its own check): the mark kept, its notice again in the next
+window, not in this one; 11 not installed for a reason another window won't change, said in its output: the mark
+dropped, as when the install doesn't start (no payload's script). These change nothing: no restart comes unless
 something else needs one. Any other outcome (another code, an error, its time up) may have staged something: the
 computer restarts as after an install, the mark dropped after it (an install failing isn't tried window after window),
 said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again. Once the
@@ -639,18 +640,20 @@ restart is made for it). Each outcome is in the record and the agent's log.
 first: a laptop off mains power, or its battery under 50% (the highest the makers' tools ask for), ends with 10 (the
 agent checks the same before the notice, so it comes rarely: its battery drained during the notice); a computer without
 a battery is on mains power, a battery whose state isn't known is taken as there. It suspends BitLocker's protection of
-the system drive for one restart (when on; a Windows without BitLocker's module has none to suspend), runs the maker's
-program in the update's folder with its arguments, hidden, waiting for it (`Start-Process -Wait`), and reads its exit
-code: Dell's as its update packages' guide gives them (0, 2 and 6 installed; 3 the same version or newer, 4 a
-requirement not met, 5 not for this computer, 7 a BIOS password, 8 a downgrade refused: 11, BitLocker resumed), HP's 0
-and 3010 installed, Lenovo's 0 and 1 (its packages' success codes, `rc="0,1"`) installed; any other failed (the restart
-comes, BitLocker still suspended for it), the makers' codes to be checked on real hardware in stage 8. A program missing
-or not started changes nothing: 11, BitLocker resumed; BitLocker not resumed after nothing was installed ends with 1,
-the restart ending its suspension. The restart's notice says when the BIOS update waits for it: installed first, the
-computer kept on mains power and not switched off, maybe restarting more than once. During the install a person signed
-in sees a window without time or choices saying so, minimized rather than closed, ended with the install; the short
-notice after it says the update is installed and finishes at the restart, and that it waits for that restart. Their
-words are in the ten languages (`lang\<l>\Notify.psd1`, `Show-RestartNotice.ps1`'s `-Bios`, `-Final` and `-Installing`).
+the system drive for one restart (when on; a Windows without BitLocker's module has none to suspend; its cmdlets told to
+stop at an error, as their module doesn't take the script's preference, and the protection read back: not suspended,
+nothing is installed, 11), runs the maker's program in the update's folder with its arguments, hidden, waiting for it
+(`Start-Process -Wait`), and reads its exit code: Dell's as its update packages' guide gives them (0, 2 and 6 installed;
+3 the same version or newer, 4 a requirement not met, 5 not for this computer, 7 a BIOS password, 8 a downgrade refused:
+11, BitLocker resumed), HP's 0 and 3010 installed, Lenovo's 0 and 1 (its packages' success codes, `rc="0,1"`) installed;
+any other failed (the restart comes, BitLocker still suspended for it), the makers' codes to be checked on real hardware
+in stage 8. A program missing or not started changes nothing: 11, BitLocker resumed; BitLocker not resumed after nothing
+was installed ends with 1, the restart ending its suspension. The restart's notice says when the BIOS update waits for
+it: installed first, the computer kept on mains power and not switched off, maybe restarting more than once. During the
+install a person signed in sees a window without time or choices saying so, minimized rather than closed, ended with the
+install; the short notice after it says the update is installed and finishes at the restart, and that it waits for that
+restart. Their words are in the ten languages (`lang\<l>\Notify.psd1`, `Show-RestartNotice.ps1`'s `-Bios`, `-Final` and
+`-Installing`).
 
 ```mermaid
 sequenceDiagram

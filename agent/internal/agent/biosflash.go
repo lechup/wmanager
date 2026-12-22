@@ -78,7 +78,7 @@ type BIOSUpdateRecord struct {
 	// computer not restarted since, the restart at once
 	FlashedAt time.Time `json:"flashed_at,omitzero"`
 	Flashed   string    `json:"flashed,omitzero"`  // the version installed
-	TriedAt   time.Time `json:"tried_at,omitzero"` // not on mains power at the install: its notice in the next window
+	TriedAt   time.Time `json:"tried_at,omitzero"` // off mains, its battery low at the install: next window
 	Outcome   string    `json:"outcome,omitzero"`
 	OutcomeAt time.Time `json:"outcome_at,omitzero"`
 }
@@ -185,6 +185,14 @@ func (a *Agent) FetchMarkedBIOSUpdate(ctx context.Context) (BIOSUpdateRecord, er
 // computer's power letting it (BIOSPower: on mains power, its battery charged enough; its file still there: else
 // fetched again in the next window). An install the computer has restarted after since is done: the record says so.
 func (a *Agent) BIOSWaiting() BIOSUpdateWait {
+	w := a.biosWaiting()
+	a.biosWaited.Store(w.Waiting)
+	return w
+}
+
+// biosWaiting is BIOSWaiting's answer: once waiting, mains power only is asked, not the battery's charge again (a
+// charge held about BIOSMinCharge would end its notice and show it again; the install checks it at the end).
+func (a *Agent) biosWaiting() BIOSUpdateWait {
 	rec := a.biosRecord()
 	if at := rec.ran(); !at.IsZero() {
 		if !a.restartedSince(at, rec) && rec.Restarts < BIOSRestartsMax {
@@ -200,7 +208,7 @@ func (a *Agent) BIOSWaiting() BIOSUpdateWait {
 		return BIOSUpdateWait{}
 	}
 	power := a.BIOSPower
-	if power == nil {
+	if power == nil || a.biosWaited.Load() {
 		power = a.OnMains
 	}
 	if power != nil {
