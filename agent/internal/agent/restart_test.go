@@ -87,27 +87,28 @@ func TestWindowSpringForward(t *testing.T) {
 // fakeRestart is a computer for the Restarter: its clock, its need, a person signed in or not, what was shown,
 // chosen, ended and restarted.
 type fakeRestart struct {
-	now       time.Time
-	m         *verify.ComputerMaintenance
-	needed    bool
-	signedIn  bool
-	showErr   error
-	shown     []Notice
-	choice    string
-	ended     int
-	restarted []string
-	busy      bool
-	dead      bool
-	failRst   error
-	bios      BIOSUpdateWait // the BIOS update's part (v1.4, part 33d-2)
-	flashOK   bool           // its install ran (else refused: dropped)
-	flashBatt bool           // not installed: no mains power (tried, kept)
-	flashNot  bool           // not tried (the agent's update)
-	flashBusy bool           // a job begins during the install
-	flashIn   bool           // a person signs in during the install
-	flashTook time.Duration  // the install's time on the clock
-	flashes   int
-	flashRsts int // restarts started for an install that ran
+	now        time.Time
+	m          *verify.ComputerMaintenance
+	needed     bool
+	signedIn   bool
+	showErr    error
+	shown      []Notice
+	choice     string
+	ended      int
+	restarted  []string
+	busy       bool
+	dead       bool
+	failRst    error
+	bios       BIOSUpdateWait // the BIOS update's part (v1.4, part 33d-2)
+	flashOK    bool           // its install ran (else refused: dropped)
+	flashBatt  bool           // not installed: no mains power (tried, kept)
+	flashNot   bool           // not tried (the agent's update)
+	flashBusy  bool           // a job begins during the install
+	flashIn    bool           // a person signs in during the install
+	flashTook  time.Duration  // the install's time on the clock
+	flashes    int
+	flashRsts  int // restarts started for an install that ran
+	installing int // the install under way shown
 }
 
 func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
@@ -117,6 +118,10 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 		Show: func(n Notice) error {
 			if f.showErr != nil {
 				return f.showErr
+			}
+			if n.Installing {
+				f.installing++
+				return nil
 			}
 			f.shown = append(f.shown, n)
 			return nil

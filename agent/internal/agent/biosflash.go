@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ const BIOSInstallWait = 45 * time.Minute
 // changed nothing. Any other outcome (another code, an error, its time up) may have staged something: the restart
 // comes too, the mark dropped (a failing install isn't tried window after window).
 const (
-	BIOSOnBattery = 10 // not on mains power: the mark kept, its notice again in the next window
+	BIOSOnBattery = 10 // not on mains power (or its battery low): the mark kept, its notice again in the next window
 	BIOSRefused   = 11 // not installed for a reason another window won't change (its output says why): the mark dropped
 )
 
@@ -46,6 +47,10 @@ var ErrBIOSInstallNotRun = errors.New("the BIOS update's install didn't start")
 // BIOSRestartsMax is how many restarts are started for an install that ran before it is taken as restarted after,
 // Windows' start not told apart (no volatile mark, the clock set back by the flash): not one after each start.
 const BIOSRestartsMax = 2
+
+// BIOSMinCharge is the battery's charge, in percent, a BIOS update needs at least besides mains power (the highest the
+// makers' tools ask for): lower, its notice doesn't come (BIOSPower), and Install-BiosUpdate.ps1 checks it again.
+const BIOSMinCharge = 50
 
 // BIOSFlash is what came of FlashBIOS, for the restart.
 type BIOSFlash int
@@ -73,7 +78,7 @@ type BIOSUpdateRecord struct {
 	// computer not restarted since, the restart at once
 	FlashedAt time.Time `json:"flashed_at,omitzero"`
 	Flashed   string    `json:"flashed,omitzero"`  // the version installed
-	TriedAt   time.Time `json:"tried_at,omitzero"` // not on mains power at the install: its notice in the next window
+	TriedAt   time.Time `json:"tried_at,omitzero"` // off mains, its battery low at the install: next window
 	Outcome   string    `json:"outcome,omitzero"`
 	OutcomeAt time.Time `json:"outcome_at,omitzero"`
 }
@@ -156,6 +161,8 @@ func (a *Agent) FetchMarkedBIOSUpdate(ctx context.Context) (BIOSUpdateRecord, er
 	case a.now().Sub(rec.MarkedAt) > BIOSMarkDays*24*time.Hour:
 		err := a.dropBIOSMark(&rec, fmt.Sprintf("dropped: not installed in %d days (%s)", BIOSMarkDays, rec.Outcome))
 		return rec, errors.Join(err, write(a.Dir, BIOSUpdateFile, rec))
+	case rec.Fetched != nil && regular(rec.Fetched.Program):
+		return rec, nil // fetched before (its install on battery, say): kept for its notice
 	}
 	u, err := a.fetchBIOS(ctx)
 	switch {
@@ -175,9 +182,17 @@ func (a *Agent) FetchMarkedBIOSUpdate(ctx context.Context) (BIOSUpdateRecord, er
 
 // BIOSWaiting is the BIOS update's part in the restart now (the Restarter's BIOS): an install that ran (or was cut
 // short when the agent's run before ended) waiting for the restart, or one fetched waiting for its notice, the
-// computer on mains power (its file still there: else fetched again in the next window). An install the computer has
-// restarted after since is done: the record says so.
+// computer's power letting it (BIOSPower: on mains power, its battery charged enough; its file still there: else
+// fetched again in the next window). An install the computer has restarted after since is done: the record says so.
 func (a *Agent) BIOSWaiting() BIOSUpdateWait {
+	w := a.biosWaiting()
+	a.biosWaited.Store(w.Waiting)
+	return w
+}
+
+// biosWaiting is BIOSWaiting's answer: once waiting, mains power only is asked, not the battery's charge again (a
+// charge held about BIOSMinCharge would end its notice and show it again; the install checks it at the end).
+func (a *Agent) biosWaiting() BIOSUpdateWait {
 	rec := a.biosRecord()
 	if at := rec.ran(); !at.IsZero() {
 		if !a.restartedSince(at, rec) && rec.Restarts < BIOSRestartsMax {
@@ -189,15 +204,25 @@ func (a *Agent) BIOSWaiting() BIOSUpdateWait {
 	if !rec.Marked() || rec.Fetched == nil || a.now().Sub(rec.MarkedAt) > BIOSMarkDays*24*time.Hour {
 		return BIOSUpdateWait{}
 	}
-	if fi, err := os.Stat(rec.Fetched.Program); err != nil || !fi.Mode().IsRegular() {
+	if !regular(rec.Fetched.Program) {
 		return BIOSUpdateWait{}
 	}
-	if a.OnMains != nil {
-		if mains, err := a.OnMains(); err != nil || !mains {
+	power := a.BIOSPower
+	if power == nil || a.biosWaited.Load() {
+		power = a.OnMains
+	}
+	if power != nil {
+		if ok, err := power(); err != nil || !ok {
 			return BIOSUpdateWait{} // its install checks again too
 		}
 	}
 	return BIOSUpdateWait{Waiting: true, Tried: rec.TriedAt, At: rec.At}
+}
+
+// regular says whether a file is there.
+func regular(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // ran is when the install ran (it ended, or it began and was cut short): zero when none waits for the restart.
@@ -329,7 +354,7 @@ func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 		a.biosOutcome(&rec, "installed "+rec.Flashed+": restarting")
 	case err == nil && code == BIOSOnBattery:
 		rec.TriedAt, rec.BootKey = a.now(), false
-		a.biosOutcome(&rec, "not installed, not on mains power: its notice again in the next window")
+		a.biosOutcome(&rec, cmp.Or(out, "not installed, not on mains power: its notice again in the next window"))
 	case err == nil && code == BIOSRefused:
 		rec.BootKey = false
 		derr = a.dropBIOSMark(&rec, "not installed: "+out)

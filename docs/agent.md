@@ -600,27 +600,32 @@ flowchart TD
 
 ### A BIOS update in the window
 
-v1.4, [part 33d-2](v1.4.md#33-drivers-and-bios) (decided 2026-12-22); the library's job `bios-update` and the payload's
-install come with 33d-2b. The job, signed for chosen computers, marks the computer (`wmanager-agent bios-update mark`,
-its time in the record `bios-update.json`), for its next maintenance window, or with `now` at once. The scheduled update
-fetches it at the window's start (`bios-update fetch`, [A BIOS update's file](#a-bios-updates-file)); the job asking for
-it at once fetches it itself. Fetched and checked, it is a reason for the restart's notice ([The restart in the
-maintenance window](#the-restart-in-the-maintenance-window)), the same notice with the same choices, whatever the
-maintenance's restart, but only while the computer is on mains power; asked for at once, its notice comes outside the
-window too, from the job's time to the first window after it. A postponement postpones the BIOS update too: nothing is
-installed before the notice ends. At its end (the person's "Restart now", or its time up; nobody signed in: at once),
-just before the restart, the service runs the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched, in a
-job object, the record saying it is installing; what it started and didn't wait for is waited for too, all of it ended
-when its 45 minutes are up. Its exit code: 0 installed; 10 not on mains power (its own check): the mark kept, its notice
-again in the next window, not in this one; 11 not installed for a reason another window won't change, said in its
-output: the mark dropped, as when the install doesn't start (no payload's script). These change nothing: no restart
-comes unless something else needs one. Any other outcome (another code, an error, its time up) may have staged
-something: the computer restarts as after an install, the mark dropped after it (an install failing isn't tried window
-after window), said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again.
-Once the install ran, the restart comes at once, outside the window too (BitLocker is suspended for it), after a job or
-action under way; a person signed in who didn't see the notice end (signed in during the install, the computer asleep
-through it, a job run meanwhile) first gets a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end
-slept through, it is shown again once, then the restart comes). The computer started again after the install (a volatile
+v1.4, [part 33d-2](v1.4.md#33-drivers-and-bios) (decided 2026-12-22; built as 33d-2a, the agent's, and 33d-2b, the
+payload's). The library's single job `bios-update` ([Library](groups.md#library-of-ready-scripts-and-jobs)), signed for
+chosen computers, marks the computer (`wmanager-agent bios-update mark`, its time in the record `bios-update.json`), its
+value `when` saying for when: `window`, its next maintenance window, or `now`, at once. The scheduled update fetches it
+at the window's start (`bios-update fetch`, [A BIOS update's file](#a-bios-updates-file); its step "The BIOS update",
+`lib\BiosUpdate.ps1`, with a mark, what changed said in its log; one fetched before is kept while its file is there,
+fetched again when it is gone); the job asking for it at once fetches it itself (given 30 minutes as its limit: cut
+short or failing, its mark waits for the window's fetch). Fetched and checked, it is a reason for the restart's notice
+([The restart in the maintenance window](#the-restart-in-the-maintenance-window)), the same notice with the same
+choices, whatever the maintenance's restart, but only while the computer is on mains power, its battery charged to 50%
+at least (`BIOSMinCharge`, as the install checks again; once its notice is up, only mains power is asked, so a charge
+held about 50% doesn't end it); asked for at once, its notice comes outside the window too, from the job's time to the
+first window after it. A postponement postpones the BIOS update too: nothing is installed before the notice ends. At its
+end (the person's "Restart now", or its time up; nobody signed in: at once), just before the restart, the service runs
+the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched, in a job object, the record saying it is
+installing; what it started and didn't wait for is waited for too, all of it ended when its 45 minutes are up. Its exit
+code: 0 installed; 10 not on mains power or its battery low (its own check): the mark kept, its notice again in the next
+window, not in this one; 11 not installed for a reason another window won't change, said in its output: the mark
+dropped, as when the install doesn't start (no payload's script). These change nothing: no restart comes unless
+something else needs one. Any other outcome (another code, an error, its time up) may have staged something: the
+computer restarts as after an install, the mark dropped after it (an install failing isn't tried window after window),
+said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again. Once the
+install ran, the restart comes at once, outside the window too (BitLocker is suspended for it), after a job or action
+under way; a person signed in who didn't see the notice end (signed in during the install, the computer asleep through
+it, a job run meanwhile) first gets a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end slept
+through, it is shown again once, then the restart comes). The computer started again after the install (a volatile
 registry key made at it, `HKLM\SOFTWARE\wmanager\BIOSUpdateBoot`, gone; without it, its start's time), the record says
 it was installed and the mark is dropped (the day's catalog reading shows the BIOS); after two restarts started for it,
 it is taken as restarted, said, not restarted at each start. The install isn't ended by the agent: the service's stop
@@ -630,6 +635,25 @@ its job object ending the install) is taken as maybe done: the restart, the reco
 30 days at most (a fetch failing window after window), then is dropped, said. `bios-update status` prints the record;
 `bios-update clear` drops the mark and what was fetched, and forgets an install that ran (an administrator's way out: no
 restart is made for it). Each outcome is in the record and the agent's log.
+
+**The install and the notices' words** (part 33d-2b). `Install-BiosUpdate.ps1`, at the payload's root, checks the power
+first: a laptop off mains power, or its battery under 50% (the highest the makers' tools ask for), ends with 10 (the
+agent checks the same before the notice, so it comes rarely: its battery drained during the notice); a computer without
+a battery is on mains power, a battery whose state isn't known is taken as there. It suspends BitLocker's protection of
+the system drive for one restart (when on; a Windows without BitLocker's module has none to suspend; its cmdlets told to
+stop at an error, as their module doesn't take the script's preference, and the protection read back: not suspended,
+nothing is installed, 11), runs the maker's program in the update's folder with its arguments, hidden, waiting for it
+(`Start-Process -Wait`), and reads its exit code: Dell's as its update packages' guide gives them (0, 2 and 6 installed;
+3 the same version or newer, 4 a requirement not met, 5 not for this computer, 7 a BIOS password, 8 a downgrade refused:
+11, BitLocker resumed), HP's 0 and 3010 installed, Lenovo's 0 and 1 (its packages' success codes, `rc="0,1"`) installed;
+any other failed (the restart comes, BitLocker still suspended for it), the makers' codes to be checked on real hardware
+in stage 8. A program missing or not started changes nothing: 11, BitLocker resumed; BitLocker not resumed after nothing
+was installed ends with 1, the restart ending its suspension. The restart's notice says when the BIOS update waits for
+it: installed first, the computer kept on mains power and not switched off, maybe restarting more than once. During the
+install a person signed in sees a window without time or choices saying so, minimized rather than closed, ended with the
+install; the short notice after it says the update is installed and finishes at the restart, and that it waits for that
+restart. Their words are in the ten languages (`lang\<l>\Notify.psd1`, `Show-RestartNotice.ps1`'s `-Bios`, `-Final` and
+`-Installing`).
 
 ```mermaid
 sequenceDiagram
@@ -641,9 +665,11 @@ sequenceDiagram
     J->>G: bios-update mark [now]
     U->>G: at the window's start: bios-update fetch
     G->>G: fetched and checked, on mains power
-    G->>P: the restart's notice (postponable)
+    G->>P: the restart's notice, its BIOS words (postponable)
     P-->>G: restart now, or its time up
+    G->>P: installing: kept on mains, not switched off
     G->>I: the install, as SYSTEM
+    I->>I: power checked, BitLocker suspended, the maker's program
     I-->>G: 0 installed / 10 on battery / 11 refused / another
     G->>G: restart at once (installed, or another outcome)
     G->>G: started again: installed, the mark dropped

@@ -14,4 +14,8 @@
     'notice.4h'          = 'In 4 Stunden'
     'notice.next'        = 'Im nächsten Fenster ({0})'
     'notice.confirm'     = 'Programme schließen und jetzt neu starten? Nicht gespeicherte Arbeit geht verloren.'
+    'notice.bios_text'        = 'Ein BIOS-Update wartet auf den Neustart: Es wird zuerst installiert, was einige Minuten dauern kann. Lassen Sie den Computer am Netz und schalten Sie ihn nicht aus; er kann mehrmals neu starten. Speichern Sie Ihre Arbeit: noch offene Programme werden geschlossen.'
+    'notice.bios_final'       = 'Das BIOS-Update ist installiert und wird beim Neustart abgeschlossen. Lassen Sie den Computer am Netz und schalten Sie ihn nicht aus; er kann mehrmals neu starten. Speichern Sie Ihre Arbeit: noch offene Programme werden geschlossen.'
+    'notice.bios_no_postpone' = 'Er lässt sich nicht aufschieben: Das BIOS-Update wartet darauf.'
+    'notice.bios_installing'  = 'Das BIOS-Update wird installiert. Lassen Sie den Computer am Netz und schalten Sie ihn nicht aus: Er startet neu, wenn es fertig ist.'
 }

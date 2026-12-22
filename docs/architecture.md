@@ -730,8 +730,10 @@ company's, and only one the signed state lists has work done in it.
   from the maker's host, checks its hash against the catalog's and its signature by the maker with Windows, and unpacks
   a Lenovo's or an HP's ([A BIOS update's file](agent.md#a-bios-updates-file)), for the signed job `bios-update`'s mark
   (part 33d-2): the BIOS fetched at the window's start is a reason for the restart's notice, installed at its end just
-  before the restart ([A BIOS update in the window](agent.md#a-bios-update-in-the-window)). To come in v1.4: the job
-  itself and the payload's install.
+  before the restart ([A BIOS update in the window](agent.md#a-bios-update-in-the-window)): the library's single job
+  marks the computer for its window or at once, the payload's `Install-BiosUpdate.ps1` checks the power, suspends
+  BitLocker for the restart and reads the maker's exit code. To come in v1.4: Windows Update's firmware installed with
+  it, a Dell's and an HP's BIOS password removed for it.
 
 ```mermaid
 sequenceDiagram

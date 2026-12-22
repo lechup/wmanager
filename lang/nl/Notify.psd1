@@ -14,4 +14,8 @@
     'notice.4h'          = 'Over 4 uur'
     'notice.next'        = 'In het volgende venster ({0})'
     'notice.confirm'     = 'Programma''s sluiten en nu herstarten? Niet-opgeslagen werk gaat verloren.'
+    'notice.bios_text'        = 'Een BIOS-update wacht op de herstart: die wordt eerst geïnstalleerd, wat enkele minuten kan duren. Laat de computer aan het stroomnet en zet hem niet uit; hij kan meer dan eens herstarten. Sla uw werk op: programma''s die nog open zijn, worden gesloten.'
+    'notice.bios_final'       = 'De BIOS-update is geïnstalleerd en wordt bij de herstart afgerond. Laat de computer aan het stroomnet en zet hem niet uit; hij kan meer dan eens herstarten. Sla uw werk op: programma''s die nog open zijn, worden gesloten.'
+    'notice.bios_no_postpone' = 'Hij kan niet worden uitgesteld: de BIOS-update wacht erop.'
+    'notice.bios_installing'  = 'De BIOS-update wordt geïnstalleerd. Laat de computer aan het stroomnet en zet hem niet uit: hij herstart als het klaar is.'
 }

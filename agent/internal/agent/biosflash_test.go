@@ -77,6 +77,27 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Waiting: true}) {
 		t.Fatalf("waiting: %+v", w)
 	}
+	// Fetched before, its file there: the window's fetch keeps it, nothing downloaded again
+	m.take()
+	if again, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil || len(m.take()) != 0 || again.Outcome != rec.Outcome ||
+		!again.FetchedAt.Equal(rec.FetchedAt) {
+		t.Fatalf("fetched again: %+v, %v", again, err)
+	}
+	// Its battery low (BIOSPower, OnMains when not given): not waiting; once waiting, only mains power asked (a
+	// charge held about the threshold doesn't end its notice)
+	a.BIOSPower = func() (bool, error) { return false, nil }
+	if w := a.BIOSWaiting(); !w.Waiting {
+		t.Error("waiting ended by its battery's charge")
+	}
+	mains = false
+	if w := a.BIOSWaiting(); w.Waiting {
+		t.Error("waiting on battery")
+	}
+	mains = true
+	if w := a.BIOSWaiting(); w.Waiting {
+		t.Error("waiting with its battery low")
+	}
+	a.BIOSPower = nil
 	mains = false
 	if w := a.BIOSWaiting(); w.Waiting {
 		t.Error("waiting on battery")
@@ -97,11 +118,13 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if a.FlashBIOS(stopped) != BIOSNotTried || len(installed) != 0 || !a.BIOSUpdateStatus().InstallingAt.IsZero() {
 		t.Fatal("installed with the service stopping")
 	}
-	// On battery at the install: changed nothing, kept, its window tried
-	code = BIOSOnBattery
-	if a.FlashBIOS(t.Context()) != BIOSUnchanged || len(installed) != 1 || !a.BIOSUpdateStatus().Marked() || a.BIOSUpdateStatus().Fetched == nil {
+	// On battery at the install (its battery low, the script says): changed nothing, kept, its window tried
+	code, out = BIOSOnBattery, "not installed, its battery at 30%, under 50%: its notice again in the next window"
+	if a.FlashBIOS(t.Context()) != BIOSUnchanged || len(installed) != 1 || !a.BIOSUpdateStatus().Marked() ||
+		a.BIOSUpdateStatus().Fetched == nil || a.BIOSUpdateStatus().Outcome != out {
 		t.Fatalf("on battery: %+v", a.BIOSUpdateStatus())
 	}
+	out = ""
 	if p := installed[0]; p.Program != filepath.Join(dir, "Latitude_5X90_1.41.0.exe") || p.Arguments != "/s /l="+dir+`\dup.log` {
 		t.Errorf("the install's: %+v", p)
 	}
@@ -194,8 +217,13 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if w := a.BIOSWaiting(); w.Waiting {
 		t.Error("waiting without its file")
 	}
+	m.take()
+	if rec, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil || len(m.take()) == 0 || !a.BIOSWaiting().Waiting {
+		t.Fatalf("its file gone, fetched again: %+v, %v", rec, err)
+	}
 
-	// The fetch failing keeps the mark; none newer drops it; cleared drops it
+	// The fetch failing (its file gone) keeps the mark; none newer drops it; cleared drops it
+	os.RemoveAll(dir)
 	m.set(cat, "status:500")
 	if rec, err := a.FetchMarkedBIOSUpdate(t.Context()); err == nil || !rec.Marked() || rec.Fetched != nil ||
 		!strings.HasPrefix(rec.Outcome, "not fetched (tried again in the next window)") {

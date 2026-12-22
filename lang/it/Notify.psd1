@@ -14,4 +14,8 @@
     'notice.4h'          = 'Tra 4 ore'
     'notice.next'        = 'Nella prossima finestra ({0})'
     'notice.confirm'     = 'Chiudere i programmi e riavviare ora? Il lavoro non salvato andrà perso.'
+    'notice.bios_text'        = 'Un aggiornamento del BIOS attende il riavvio: viene installato prima, il che può richiedere alcuni minuti. Tieni il computer collegato alla corrente e non spegnerlo; potrebbe riavviarsi più di una volta. Salva il tuo lavoro: i programmi ancora aperti verranno chiusi.'
+    'notice.bios_final'       = 'L''aggiornamento del BIOS è installato e si completa al riavvio. Tieni il computer collegato alla corrente e non spegnerlo; potrebbe riavviarsi più di una volta. Salva il tuo lavoro: i programmi ancora aperti verranno chiusi.'
+    'notice.bios_no_postpone' = 'Non si può rimandare: l''aggiornamento del BIOS lo attende.'
+    'notice.bios_installing'  = 'Installazione dell''aggiornamento del BIOS in corso. Tieni il computer collegato alla corrente e non spegnerlo: si riavvierà al termine.'
 }

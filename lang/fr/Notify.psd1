@@ -14,4 +14,8 @@
     'notice.4h'          = 'Dans 4 heures'
     'notice.next'        = 'Dans la prochaine fenêtre ({0})'
     'notice.confirm'     = 'Fermer les programmes et redémarrer maintenant ? Le travail non enregistré sera perdu.'
+    'notice.bios_text'        = 'Une mise à jour du BIOS attend le redémarrage : elle est d''abord installée, ce qui peut prendre quelques minutes. Laissez l''ordinateur branché sur le secteur et ne l''éteignez pas ; il peut redémarrer plusieurs fois. Enregistrez votre travail : les programmes encore ouverts seront fermés.'
+    'notice.bios_final'       = 'La mise à jour du BIOS est installée et se termine au redémarrage. Laissez l''ordinateur branché sur le secteur et ne l''éteignez pas ; il peut redémarrer plusieurs fois. Enregistrez votre travail : les programmes encore ouverts seront fermés.'
+    'notice.bios_no_postpone' = 'Il ne peut pas être reporté : la mise à jour du BIOS l''attend.'
+    'notice.bios_installing'  = 'Installation de la mise à jour du BIOS. Laissez l''ordinateur branché sur le secteur et ne l''éteignez pas : il redémarrera une fois l''installation terminée.'
 }

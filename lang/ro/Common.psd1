@@ -46,4 +46,5 @@
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
     'step.accounts'                              = 'Conturi'
     'step.windows_updates'                   = 'Actualizările Windows'
+    'step.bios_update'                       = 'Actualizarea de BIOS'
 }

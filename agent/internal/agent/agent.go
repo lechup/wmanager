@@ -179,6 +179,9 @@ type Agent struct {
 	// OnMains says whether the computer runs on mains power (winagent; v1.4), told with the signed networks it is in;
 	// nil: on mains
 	OnMains func() (bool, error)
+	// BIOSPower says whether the computer's power lets its BIOS be updated (winagent; v1.4, part 33d-2): on mains
+	// power, its battery charged to BIOSMinCharge at least (as Install-BiosUpdate.ps1 checks); nil: OnMains
+	BIOSPower func() (bool, error)
 	// Isolated says whether the computer is isolated (winagent; v1.4: an isolated computer does no network work, so it
 	// tells it is in no network); nil: never
 	Isolated func() (bool, error)
@@ -228,6 +231,7 @@ type Agent struct {
 	// from starting once it has; biosInstalling says one runs (the service's stop waits for it)
 	biosFlash      sync.Mutex
 	biosInstalling atomic.Bool
+	biosWaited     atomic.Bool // the BIOS update waited last: its battery's charge no longer asked (BIOSWaiting)
 	// firmware is what the makers' catalogs listed, for the inventory
 	firmware firmwareShared
 	// work is the networks' work handed and being done

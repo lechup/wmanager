@@ -372,6 +372,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	a.ReadEvents = ReadSecurityEvents   // the security events of its logs, given the server (v1.2)
 	a.ReadAdapters = ReadAdapters       // its network adapters, in the inventory and the poll's networks (v1.4)
 	a.OnMains = OnMains                 // its power, with the poll's networks (v1.4)
+	a.BIOSPower = BIOSPower             // its power for a BIOS update (v1.4)
 	a.Isolated = func() (bool, error) { // an isolated computer tells no network (v1.4)
 		i, err := Isolated()
 		return i != nil, err
