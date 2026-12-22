@@ -94,6 +94,7 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 		}
 		defer windows.CloseHandle(job) // what it left running at its time up ends with it
 		err = cmd.Wait()
+		exited := ctx.Err() == nil // the script ended in its time
 		// What it started and didn't wait for (a maker's program of Windows' subsystem): waited for too, in its time
 		for ctx.Err() == nil && jobActive(job) > 0 {
 			select {
@@ -102,11 +103,16 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 			}
 		}
 		switch {
-		case ctx.Err() != nil:
+		case !exited:
 			return -1, out.String(), fmt.Errorf("not ended in %v: ended, all it started with it", agent.BIOSInstallWait)
 		case cmd.ProcessState != nil:
-			// Its exit code, also when a process it left held its output after it (exec.ErrWaitDelay)
-			return cmd.ProcessState.ExitCode(), out.String(), nil
+			// Its exit code, also when a process it left held its output after it (exec.ErrWaitDelay) or ran until its
+			// time was up (ended with the job)
+			o := out.String()
+			if ctx.Err() != nil {
+				o += fmt.Sprintf("\n(what it left running was ended at its %v)", agent.BIOSInstallWait)
+			}
+			return cmd.ProcessState.ExitCode(), o, nil
 		}
 		return -1, out.String(), err
 	}

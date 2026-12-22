@@ -269,12 +269,16 @@ func ServiceState() string {
 	return fmt.Sprintf("state %d", st.State)
 }
 
-// stop stops a service and waits up to 30 seconds for it.
+// stop stops a service and waits for it: 30 seconds, or as long as it says its stop goes on (a BIOS update's install
+// ending first, its checkpoints counting), at most that install's time and a few minutes.
 func stop(s *mgr.Service) {
 	st, err := s.Control(svc.Stop)
-	for i := 0; err == nil && st.State != svc.Stopped && i < 60; i++ {
+	end, last, moved := time.Now().Add(agent.BIOSInstallWait+3*time.Minute), st.CheckPoint, time.Now()
+	for err == nil && st.State != svc.Stopped && time.Now().Before(end) && time.Since(moved) < 30*time.Second {
 		time.Sleep(500 * time.Millisecond)
-		st, err = s.Query()
+		if st, err = s.Query(); st.CheckPoint != last {
+			last, moved = st.CheckPoint, time.Now()
+		}
 	}
 }
 

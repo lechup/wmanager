@@ -197,10 +197,44 @@ func TestRestarterBIOS(t *testing.T) {
 	if len(f.shown) != 2 || len(f.restarted) != 1 {
 		t.Fatalf("its end long gone: %+v %q", f.shown, f.restarted)
 	}
-	f.now = at(26, 15, 5)
+	f.now = at(26, 18, 0) // slept through again: not shown a third time
 	r.Step()
-	if len(f.restarted) != 2 || f.flashRsts != 7 {
-		t.Fatalf("its end: %q %d", f.restarted, f.flashRsts)
+	if len(f.shown) != 2 || len(f.restarted) != 2 || !strings.Contains(f.restarted[1], "shown again already") ||
+		f.flashRsts != 7 {
+		t.Fatalf("its end slept through twice: %+v %q %d", f.shown, f.restarted, f.flashRsts)
+	}
+	// Cleared during its short notice, nothing else needing a restart: that notice closed once, its record clean
+	f.bios, f.ended, f.shown = BIOSUpdateWait{Flashed: true}, 0, nil
+	f.now = at(26, 19, 0)
+	r.Step()
+	f.bios = BIOSUpdateWait{}
+	for _, m := range []int{1, 2} {
+		f.now = at(26, 19, m)
+		r.Step()
+	}
+	if rec := r.record(); len(f.shown) != 1 || f.ended != 1 || !rec.NoticeAt.IsZero() || rec.Final {
+		t.Fatalf("cleared during its short notice: %+v %d %+v", f.shown, f.ended, rec)
+	}
+	// Past the deadline, its notice shown again already, its end slept through: installed at once, but the short
+	// notice first (that end wasn't seen)
+	n := f.flashes
+	f.restarted, f.shown, f.bios = nil, nil, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{NeededSince: at(1, 12, 0), NoticeAt: at(18, 19, 0), RestartAt: at(18, 19, 15),
+		AgainAt: at(18, 18, 30)})
+	f.now = at(18, 21, 0)
+	r.Step()
+	if f.flashes != n+1 || len(f.restarted) != 0 {
+		t.Fatalf("its end slept through: %d %q", f.flashes, f.restarted)
+	}
+	f.now = at(18, 21, 1)
+	r.Step()
+	if len(f.shown) != 1 || !f.shown[0].Deadline.IsZero() || len(f.restarted) != 0 {
+		t.Fatalf("its end slept through, the short notice: %+v %q", f.shown, f.restarted)
+	}
+	f.now = at(18, 21, 6)
+	r.Step()
+	if len(f.restarted) != 1 {
+		t.Fatalf("its end slept through, restarted: %q", f.restarted)
 	}
 }
 

@@ -59,8 +59,10 @@ type restartRecord struct {
 	// postponement refused, the notice gone): once in each window's occurrence, then the restart is at its time
 	AgainAt     time.Time `json:"again_at,omitzero"`
 	LastRestart time.Time `json:"last_restart,omitzero"`
-	// Final says the notice under way is the short one before the restart for a BIOS update's install that ran
-	Final bool `json:"final,omitzero"`
+	// Final says the notice under way is the short one before the restart for a BIOS update's install that ran;
+	// FinalAgain that it was shown again, its end slept through: not a third time
+	Final      bool `json:"final,omitzero"`
+	FinalAgain bool `json:"final_again,omitzero"`
 }
 
 // Notice is what the notice shows: when the restart comes, until when it may be postponed (zero: past the deadline,
@@ -95,7 +97,8 @@ type Restarter struct {
 	FlashRestart func()
 	Restart      func(reason string) error
 	Log          *slog.Logger
-	saidErr      string // the notice's last error, said once until another
+	saidErr      string    // the notice's last error, said once until another
+	saidWindow   time.Time // the window's start it was said in: said again in the next
 }
 
 func (r *Restarter) record() restartRecord {
@@ -142,13 +145,19 @@ func (r *Restarter) Step() {
 		}
 		switch {
 		case rec.NeededSince.IsZero():
+			if !rec.NoticeAt.IsZero() { // a notice left (a BIOS update's short one, its record cleared)
+				rec.NoticeAt, rec.RestartAt, rec.Final, rec.FinalAgain = time.Time{}, time.Time{}, false, false
+				r.save(rec)
+			}
 		case rec.NotSince.IsZero(): // not needed now: forgotten after NeededGrace, unless needed again
 			rec.NoticeAt, rec.RestartAt, rec.NowAt, rec.NotSince = time.Time{}, time.Time{}, time.Time{}, now
+			rec.Final, rec.FinalAgain = false, false
 			r.save(rec)
 		case now.Sub(rec.NotSince) >= NeededGrace:
 			r.save(restartRecord{LastRestart: rec.LastRestart})
 		case !rec.NoticeAt.IsZero() || !rec.NowAt.IsZero():
 			rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
+			rec.Final, rec.FinalAgain = false, false
 			r.save(rec)
 		}
 		return
@@ -163,6 +172,9 @@ func (r *Restarter) Step() {
 	}
 	deadline := rec.NeededSince.Add(time.Duration(m.DeadlineDays) * 24 * time.Hour)
 	start, windowEnd, in := WindowAt(m.Window, now)
+	if in && !start.Equal(r.saidWindow) { // an error said in a window gone by is said again in this one
+		r.saidWindow, r.saidErr = start, ""
+	}
 	// The BIOS update asked for at once: from then until the first window after it, as in a window
 	if !in && b.Waiting && !b.At.IsZero() && !now.Before(b.At) {
 		next := NextWindow(m.Window, b.At)
@@ -300,12 +312,20 @@ func (r *Restarter) endNotice(rec *restartRecord) {
 	if !rec.NoticeAt.IsZero() {
 		r.EndNotice()
 	}
-	rec.NoticeAt, rec.RestartAt = time.Time{}, time.Time{}
+	rec.NoticeAt, rec.RestartAt, rec.Final, rec.FinalAgain = time.Time{}, time.Time{}, false, false
 	r.save(*rec)
 }
 
 // busy says whether the payload or a job runs: the restart waits for it.
 func (r *Restarter) busy() bool { return r.Busy != nil && r.Busy() }
+
+// sayInfo says a passing state once, until something else is said.
+func (r *Restarter) sayInfo(msg string) {
+	if msg != r.saidErr {
+		r.saidErr = msg
+		r.Log.Info(msg)
+	}
+}
 
 // sayErr says an error of the notice once, until another comes (it is tried every RestartEvery).
 func (r *Restarter) sayErr(msg string) {
@@ -359,8 +379,13 @@ func (r *Restarter) flashed(rec *restartRecord, b BIOSUpdateWait, m *verify.Comp
 	case r.busy():
 	case !r.SignedIn():
 		r.restart(rec, b, now, why)
+	case rec.Final && !rec.NoticeAt.IsZero() && now.Sub(rec.RestartAt) > RestartLate && rec.FinalAgain:
+		// Its end slept through twice: not shown a third time (put to sleep before each end, it would hold the
+		// restart off, BitLocker suspended)
+		r.restart(rec, b, now, why+", its short notice shown again already")
 	case rec.NoticeAt.IsZero() || !rec.Final || now.Sub(rec.RestartAt) > RestartLate:
 		// None under way, another's, or its end long gone (the computer asleep): the short one, its end the restart
+		again := rec.Final && !rec.NoticeAt.IsZero()
 		if !rec.NoticeAt.IsZero() {
 			r.EndNotice()
 		}
@@ -371,7 +396,7 @@ func (r *Restarter) flashed(rec *restartRecord, b BIOSUpdateWait, m *verify.Comp
 		if err := r.Show(n); err != nil {
 			r.sayErr("the BIOS update's short notice couldn't be shown; restarting at its time anyway: " + err.Error())
 		}
-		rec.NoticeAt, rec.RestartAt, rec.NowAt, rec.Final = now, n.RestartAt, time.Time{}, true
+		rec.NoticeAt, rec.RestartAt, rec.NowAt, rec.Final, rec.FinalAgain = now, n.RestartAt, time.Time{}, true, again
 		r.save(*rec)
 		r.Log.Info("the BIOS update's install ran: its short notice shown", "restart_at", n.RestartAt)
 	default:
@@ -386,7 +411,8 @@ func (r *Restarter) flashed(rec *restartRecord, b BIOSUpdateWait, m *verify.Comp
 // install, a run begun meanwhile or a person who didn't see the notice end (signed in during it, the computer asleep
 // through it) first (flashed).
 func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time, why string) {
-	seen := !rec.NoticeAt.IsZero() || !rec.NowAt.IsZero() // its notice's end, or "restart now" chosen
+	// Its notice's end seen (in its time, not slept through), or "restart now" chosen
+	seen := !rec.NoticeAt.IsZero() && now.Sub(rec.RestartAt) <= RestartLate || !rec.NowAt.IsZero()
 	if !rec.NoticeAt.IsZero() {
 		r.EndNotice()
 	}
@@ -397,7 +423,8 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 		case BIOSNotTried:
 			rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
 			r.save(*rec)
-			r.Log.Info("the BIOS update not installed now (the agent's update, its lock, the service stopping): its notice again")
+			r.sayInfo("the BIOS update not installed now (the agent's update, its lock, the service stopping): " +
+				"its notice again")
 			return
 		case BIOSUnchanged:
 			if m == nil || !m.Restart || !r.Needed() {
@@ -428,6 +455,7 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 		r.save(*rec)
 		return
 	}
+	r.saidErr = ""
 	if flashed && r.FlashRestart != nil {
 		r.FlashRestart()
 	}
