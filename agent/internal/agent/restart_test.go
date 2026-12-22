@@ -100,7 +100,9 @@ type fakeRestart struct {
 	dead      bool
 	failRst   error
 	bios      BIOSUpdateWait // the BIOS update's part (v1.4, part 33d-2)
-	flashOK   bool           // its install succeeds
+	flashOK   bool           // its install ran (else refused: dropped)
+	flashBatt bool           // not installed: no mains power (tried, kept)
+	flashBusy bool           // a job begins during the install
 	flashes   int
 }
 
@@ -122,8 +124,14 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 		BIOS:      func() BIOSUpdateWait { return f.bios },
 		Flash: func() bool {
 			f.flashes++
-			if f.flashOK {
+			f.busy = f.busy || f.flashBusy
+			switch {
+			case f.flashOK:
 				f.bios = BIOSUpdateWait{Flashed: true, At: f.bios.At}
+			case f.flashBatt:
+				f.bios.Tried = f.now
+			default:
+				f.bios = BIOSUpdateWait{}
 			}
 			return f.flashOK
 		},
@@ -132,6 +140,9 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 				return f.failRst
 			}
 			f.restarted = append(f.restarted, why)
+			if f.bios.Flashed { // restarted after its install: done
+				f.bios = BIOSUpdateWait{}
+			}
 			return nil
 		},
 		Log: slog.New(slog.DiscardHandler)}

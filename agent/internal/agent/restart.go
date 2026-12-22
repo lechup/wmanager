@@ -84,10 +84,10 @@ type Restarter struct {
 	EndNotice   func()                // the notice closed
 	// BIOS is the BIOS update's part in the restart (v1.4, part 33d-2; nil: none): one waiting is a reason for the
 	// notice whatever the maintenance's restart, outside the window too when its job asked for it at once (from then
-	// to the first window after); one installed is a reason for the restart until it comes
+	// to the first window after); one installed restarts the computer at once, its notice having ended
 	BIOS func() BIOSUpdateWait
 	// Flash installs the BIOS update waiting, just before the restart (the notice's end, nobody signed in): true when
-	// it did; when it didn't and nothing else needs the restart, none comes
+	// the computer is to restart for it; when not and nothing else needs the restart, none comes
 	Flash   func() bool
 	Restart func(reason string) error
 	Log     *slog.Logger
@@ -122,7 +122,25 @@ func (r *Restarter) Step() {
 	rec := r.record()
 	m := r.Maintenance()
 	b := r.bios()
-	if m == nil || !b.Waiting && !b.Flashed && (!m.Restart || !r.Needed()) {
+	if m != nil && b.Waiting && !b.Tried.IsZero() {
+		// Its install found no mains power in this window's occurrence (the at once one's too): the next window's
+		if start, _, in := WindowAt(m.Window, now); !in || !b.Tried.Before(start) {
+			b.Waiting = false
+		}
+	}
+	if b.Flashed {
+		// Its install ran: the restart at once (its notice ended; BitLocker suspended for it), whatever the window,
+		// once a run under way ends
+		if !rec.NoticeAt.IsZero() || !rec.NowAt.IsZero() {
+			rec.NowAt = time.Time{}
+			r.endNotice(&rec)
+		}
+		if !r.busy() {
+			r.restart(&rec, b, now, "the BIOS update's install ran")
+		}
+		return
+	}
+	if m == nil || !b.Waiting && (!m.Restart || !r.Needed()) {
 		if !rec.NoticeAt.IsZero() {
 			r.EndNotice()
 		}
@@ -150,7 +168,7 @@ func (r *Restarter) Step() {
 	deadline := rec.NeededSince.Add(time.Duration(m.DeadlineDays) * 24 * time.Hour)
 	start, windowEnd, in := WindowAt(m.Window, now)
 	// The BIOS update asked for at once: from then until the first window after it, as in a window
-	if !in && (b.Waiting || b.Flashed) && !b.At.IsZero() && !now.Before(b.At) {
+	if !in && b.Waiting && !b.At.IsZero() && !now.Before(b.At) {
 		next := NextWindow(m.Window, b.At)
 		if next.IsZero() {
 			next = b.At.Add(24 * time.Hour)
@@ -169,7 +187,7 @@ func (r *Restarter) Step() {
 		case r.busy():
 			return
 		default:
-			r.restart(&rec, now, "restart now, chosen on the notice, after the run it waited for")
+			r.restart(&rec, b, now, "restart now, chosen on the notice, after the run it waited for")
 			return
 		}
 	}
@@ -186,7 +204,7 @@ func (r *Restarter) Step() {
 				if r.busy() {
 					return
 				}
-				r.restart(&rec, now, "past the deadline, its notice shown again already in this window")
+				r.restart(&rec, b, now, "past the deadline, its notice shown again already in this window")
 				return
 			}
 			if !now.Before(deadline) {
@@ -205,7 +223,7 @@ func (r *Restarter) Step() {
 				r.Log.Info("restart now, chosen on the notice: once the run under way ends")
 				return
 			case c == ChoiceNow:
-				r.restart(&rec, now, "restart now, chosen on the notice")
+				r.restart(&rec, b, now, "restart now, chosen on the notice")
 				return
 			case !until.IsZero():
 				rec.PostponedUntil = until
@@ -234,7 +252,7 @@ func (r *Restarter) Step() {
 			r.endNotice(&rec)
 			r.Log.Info("a run under way at the notice's end: a notice again once it ends")
 		case !now.Before(rec.RestartAt):
-			r.restart(&rec, now, "the notice's time is up")
+			r.restart(&rec, b, now, "the notice's time is up")
 		}
 		return
 	}
@@ -246,7 +264,7 @@ func (r *Restarter) Step() {
 		return // outside the window or at its start, postponed, restarted in this one already, the update (a job) running
 	}
 	if !r.SignedIn() {
-		r.restart(&rec, now, "in the maintenance window, nobody signed in")
+		r.restart(&rec, b, now, "in the maintenance window, nobody signed in")
 		return
 	}
 	n := Notice{RestartAt: now.Add(time.Duration(m.NoticeMinutes) * time.Minute), NextWindow: NextWindow(m.Window, now)}
@@ -258,7 +276,7 @@ func (r *Restarter) Step() {
 		// Past the deadline: a shorter notice, to the window's end, rather than none (a notice closed each time, its
 		// next not fitting, would hold the restart off window after window); with under a minute for it, at once
 		if last.Sub(now) < time.Minute {
-			r.restart(&rec, now, "past the deadline, the window ending: no time left for a notice")
+			r.restart(&rec, b, now, "past the deadline, the window ending: no time left for a notice")
 			return
 		}
 		n.RestartAt = last
@@ -332,19 +350,26 @@ func (r *Restarter) bios() BIOSUpdateWait {
 	return r.BIOS()
 }
 
-// restart records the restart, then restarts the computer: the BIOS update waiting installed first, and no restart
-// when it wasn't and nothing else needs one.
-func (r *Restarter) restart(rec *restartRecord, now time.Time, why string) {
+// restart records the restart, then restarts the computer: the BIOS update waiting (b, the Step's) installed first,
+// no restart when it changed nothing and nothing else needs one, and one that began a run meanwhile waiting for it.
+func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time, why string) {
 	if !rec.NoticeAt.IsZero() {
 		r.EndNotice()
 	}
-	if r.Flash != nil && r.bios().Waiting {
-		if r.Flash() {
-			why += ", the BIOS update installed"
-		} else if m := r.Maintenance(); !r.bios().Flashed && (m == nil || !m.Restart || !r.Needed()) {
+	if r.Flash != nil && b.Waiting {
+		switch m := r.Maintenance(); {
+		case r.Flash():
+			why += ", after the BIOS update's install"
+			if r.busy() { // a job began during the install: the restart once it ends (the Step: its install ran)
+				rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
+				r.save(*rec)
+				r.Log.Info("the BIOS update's install ran: the restart once the run under way ends")
+				return
+			}
+		case m == nil || !m.Restart || !r.Needed():
 			*rec = restartRecord{LastRestart: rec.LastRestart}
 			r.save(*rec)
-			r.Log.Info("no restart: the BIOS update, its only reason, wasn't installed")
+			r.Log.Info("no restart: the BIOS update, its only reason, changed nothing")
 			return
 		}
 	}

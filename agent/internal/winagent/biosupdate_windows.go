@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,13 +12,30 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/lechup/wmanager/agent/internal/agent"
 )
 
 // The BIOS update's install at the restart (v1.4, part 33d-2): the payload's own Install-BiosUpdate.ps1, in the
 // folder only the administrators write (as the restart's notice), run by the service as SYSTEM with the update
-// fetched as data; its exit code says what came of it (agent.FlashBIOS).
+// fetched as data, in a job object (its time up, or the agent ending first, ends all it started); its exit code says
+// what came of it (agent.FlashBIOS).
+
+// BootID is Windows' count of its starts, its prefetcher's (agent.Agent.BootID).
+func BootID() (uint32, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters`, registry.QUERY_VALUE)
+	if err != nil {
+		return 0, err
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("BootId")
+	if err != nil {
+		return 0, err
+	}
+	return uint32(v), nil
+}
 
 // BootedAt is when Windows last started: its time since then (sleep included) back from now.
 func BootedAt() time.Time { return time.Now().Add(-windows.DurationSinceBoot()) }
@@ -46,14 +62,20 @@ func BIOSInstaller(dir string) func(context.Context, agent.BIOSUpdate) (int, str
 		var out limited
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.WaitDelay = 10 * time.Second
-		err = cmd.Run()
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && ctx.Err() == nil {
-			return exit.ExitCode(), out.String(), nil
-		} else if err != nil {
-			return -1, out.String(), err
+		job, err := startInJob(cmd)
+		if err != nil {
+			return -1, "", err
 		}
-		return 0, out.String(), nil
+		defer windows.CloseHandle(job) // what it left running ends with it
+		err = cmd.Wait()
+		switch {
+		case ctx.Err() != nil:
+			return -1, out.String(), fmt.Errorf("not ended in %v: ended, all it started with it", agent.BIOSInstallWait)
+		case cmd.ProcessState != nil:
+			// Its exit code, also when a process it left held its output after it (exec.ErrWaitDelay)
+			return cmd.ProcessState.ExitCode(), out.String(), nil
+		}
+		return -1, out.String(), err
 	}
 }
 

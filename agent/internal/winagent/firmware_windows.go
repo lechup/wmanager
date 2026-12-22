@@ -68,17 +68,6 @@ func RunUnpack(ctx context.Context, dir, file, args string) (int, error) {
 	if err := os.MkdirAll(temp, 0o700); err != nil {
 		return -1, err
 	}
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return -1, fmt.Errorf("its job object: %w", err)
-	}
-	defer windows.CloseHandle(job) // the processes left end with it
-	limit := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
-		LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&limit)), uint32(unsafe.Sizeof(limit))); err != nil {
-		return -1, fmt.Errorf("its job object: %w", err)
-	}
 	cmd := exec.CommandContext(ctx, file)
 	// The command line built of the maker's switches (firmware.UnpackArgs), the program's path quoted first
 	cmd.SysProcAttr = &windows.SysProcAttr{CmdLine: `"` + file + `" ` + args, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -92,12 +81,42 @@ func RunUnpack(ctx context.Context, dir, file, args string) (int, error) {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = 5 * time.Second
+	job, err := startInJob(cmd)
+	if err != nil {
+		return -1, err
+	}
+	defer windows.CloseHandle(job) // the processes left end with it
+	err = cmd.Wait()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && ctx.Err() == nil {
+		return exit.ExitCode(), nil
+	} else if err != nil {
+		return -1, fmt.Errorf("%v: %.300s", err, strings.TrimSpace(out.String()))
+	}
+	return 0, nil
+}
+
+// startInJob starts cmd in a job object of its own, which ends whatever it started when it is closed (by the caller,
+// after its Wait; with the agent, when it ends first) or cmd's context ends: its handle, for the caller to close.
+func startInJob(cmd *exec.Cmd) (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, fmt.Errorf("its job object: %w", err)
+	}
+	limit := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+		LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&limit)), uint32(unsafe.Sizeof(limit))); err != nil {
+		windows.CloseHandle(job)
+		return 0, fmt.Errorf("its job object: %w", err)
+	}
 	cmd.Cancel = func() error {
 		windows.TerminateJobObject(job, 1)
 		return cmd.Process.Kill()
 	}
 	if err := cmd.Start(); err != nil {
-		return -1, err
+		windows.CloseHandle(job)
+		return 0, err
 	}
 	// In the job at once, before it starts its own (Windows' child processes join their parent's job)
 	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
@@ -108,16 +127,10 @@ func RunUnpack(ctx context.Context, dir, file, args string) (int, error) {
 	if err != nil {
 		cmd.Process.Kill()
 		cmd.Wait()
-		return -1, fmt.Errorf("its job object: %w", err)
+		windows.CloseHandle(job)
+		return 0, fmt.Errorf("its job object: %w", err)
 	}
-	err = cmd.Wait()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && ctx.Err() == nil {
-		return exit.ExitCode(), nil
-	} else if err != nil {
-		return -1, fmt.Errorf("%v: %.300s", err, strings.TrimSpace(out.String()))
-	}
-	return 0, nil
+	return job, nil
 }
 
 // runFirmware runs a script of firmware.ps1's by Windows PowerShell: its output, or its error's message.

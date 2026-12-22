@@ -217,8 +217,15 @@ type Agent struct {
 	// RunBIOSInstall runs the payload's Install-BiosUpdate.ps1 for the update fetched, as SYSTEM, and gives its exit
 	// code and output (an error: it didn't run or end; v1.4, part 33d-2; winagent; nil: none installed)
 	RunBIOSInstall func(ctx context.Context, u BIOSUpdate) (code int, out string, err error)
+	// BootID is Windows' count of its starts (its prefetcher's BootId: the restart after an install, whatever the clock
+	// says; nil or an error: BootedAt; winagent)
+	BootID func() (uint32, error)
 	// BootedAt is when Windows last started (nil: an install is taken as never restarted after; winagent)
 	BootedAt func() time.Time
+	// biosFlash keeps the agent's own update from replacing its program while a BIOS update installs, and an install
+	// from starting once it has; biosInstalling says one runs (the service's stop waits for it)
+	biosFlash      sync.Mutex
+	biosInstalling atomic.Bool
 	// firmware is what the makers' catalogs listed, for the inventory
 	firmware firmwareShared
 	// work is the networks' work handed and being done
@@ -660,8 +667,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.prepareRelease(ctx)
-		if a.prepareSelfUpdate(ctx) {
-			return ErrUpdated // the platform starts the new program
+		if a.biosFlash.TryLock() { // not while a BIOS update installs: its install would end with the program
+			if a.prepareSelfUpdate(ctx) {
+				return ErrUpdated // the platform starts the new program; no install starts before (the lock kept)
+			}
+			a.biosFlash.Unlock()
 		}
 		start := time.Now()
 		took, err := a.Step(ctx)

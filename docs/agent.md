@@ -609,15 +609,21 @@ maintenance window](#the-restart-in-the-maintenance-window)), the same notice wi
 maintenance's restart, but only while the computer is on mains power; asked for at once, its notice comes outside the
 window too, from the job's time to the first window after it. A postponement postpones the BIOS update too: nothing is
 installed before the notice ends. At its end (the person's "Restart now", or its time up; nobody signed in: at once),
-just before the restart, the service runs the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched (its
-exit code: 0 installed, 10 not on mains power, 11 not installed for a reason another window won't change, said in its
-output; 45 minutes at most), and then restarts at once. Installed, it is a reason for the restart until it comes; the
-computer started again after it, the record says it was installed and the mark is dropped (the day's catalog reading
-shows the BIOS). Not on mains power keeps the mark, the notice coming again once it is; refused or failed drops it, said
-(an install failing isn't tried window after window), and no restart comes unless something else needs one. A mark waits
-30 days at most (a fetch failing window after window), then is dropped, said. `bios-update status` prints the record,
-`bios-update clear` drops the mark and what was fetched (an install done still waits for its restart). Each outcome is
-in the record and the agent's log.
+just before the restart, the service runs the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched, in a
+job object (45 minutes at most, then it is ended, all it started with it), the record saying it is installing. Its exit
+code: 0 installed; 10 not on mains power (its own check): the mark kept, its notice again in the next window, not in
+this one; 11 not installed for a reason another window won't change, said in its output: the mark dropped. Both change
+nothing: no restart comes unless something else needs one. Any other outcome (another code, an error, its time up) may
+have staged something: the computer restarts as after an install, the mark dropped after it (an install failing isn't
+tried window after window), said. Once the install ran, the restart comes at once, without another notice, outside the
+window too (BitLocker is suspended for it), after a job or action under way; the computer started again after it
+(Windows' count of its starts, its prefetcher's `BootId`, else its start's time), the record says it was installed and
+the mark is dropped (the day's catalog reading shows the BIOS). The install isn't ended by the agent: the service's stop
+waits for it, and its own update waits until it ended; an install found under way by another of the agent's runs (the
+one before ended, its job object ending the install) is taken as maybe done: the restart at once, the record saying it
+was cut short. A mark waits 30 days at most (a fetch failing window after window), then is dropped, said. `bios-update
+status` prints the record, `bios-update clear` drops the mark and what was fetched (an install that ran still waits for
+its restart). Each outcome is in the record and the agent's log.
 
 ```mermaid
 sequenceDiagram
@@ -632,8 +638,8 @@ sequenceDiagram
     G->>P: the restart's notice (postponable)
     P-->>G: restart now, or its time up
     G->>I: the install, as SYSTEM
-    I-->>G: 0 installed / 10 on battery / 11 refused
-    G->>G: restart at once (installed)
+    I-->>G: 0 installed / 10 on battery / 11 refused / another
+    G->>G: restart at once (installed, or another outcome)
     G->>G: started again: installed, the mark dropped
 ```
 
@@ -826,8 +832,9 @@ the update's time).
 
 **The BIOS update in the window** (v1.4, part 33d-2): a BIOS update fetched for the job `bios-update` is a reason for
 the notice too, whatever the maintenance's restart, on mains power only, outside the window as well when the job asked
-for it at once; at the notice's end it is installed just before the restart, which doesn't come when it wasn't and
-nothing else needs one ([A BIOS update in the window](#a-bios-update-in-the-window)).
+for it at once; at the notice's end it is installed just before the restart, which doesn't come when the install changed
+nothing and nothing else needs one, and comes at once, without another notice, whenever it ran ([A BIOS update in the
+window](#a-bios-update-in-the-window)).
 
 **Windows' updates in the window** (v1.1, requirement 15; decided 2026-12-02: on by default). With `install_updates`
 on, the scheduled update's step "Windows' updates" (`lib\WindowsUpdate.ps1`, `Invoke-WmWindowsUpdates`) searches

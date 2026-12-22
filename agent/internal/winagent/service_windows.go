@@ -378,7 +378,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	// The BIOS updates its maker's catalog lists, in the inventory (v1.4, part 33a); the job bios-update's, installed at
 	// the restart (part 33d-2)
 	a.ReadComputer, a.Unpack = ReadComputer, UnpackCabinet
-	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootedAt
+	a.LockBIOSUpdate, a.RunBIOSInstall, a.BootID, a.BootedAt = BIOSUpdateLock, BIOSInstaller(a.Dir), BootID, BootedAt
 	a.ActOnMark = a.ActLost
 	// Its own updates (stage 6c): a new program checks itself first; one that fails is put back, and Windows starts
 	// the service again, the old one
@@ -418,6 +418,15 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 				case <-done:
 				case <-time.After(20 * time.Second):
 				}
+				// A BIOS update's install under way ends first (its job object would end it with the agent, half done);
+				// at a shutdown Windows doesn't wait that long
+				for i := uint32(1); a.BIOSInstalling() && time.Duration(i)*biosStopEvery < agent.BIOSInstallWait; i++ {
+					if i == 1 {
+						log.Info("stopping once the BIOS update's install ends")
+					}
+					status <- svc.Status{State: svc.StopPending, CheckPoint: i, WaitHint: uint32(3 * biosStopEvery / time.Millisecond)}
+					time.Sleep(biosStopEvery)
+				}
 				log.Info("stopped")
 				return false, 0
 			}
@@ -431,6 +440,9 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		}
 	}
 }
+
+// biosStopEvery is how often the service's stop looks whether the BIOS update's install has ended.
+const biosStopEvery = 5 * time.Second
 
 // LoadAgent loads the agent from its folder, the folder checked first, with the key its identity names.
 func LoadAgent(dir string) (*agent.Agent, error) {
