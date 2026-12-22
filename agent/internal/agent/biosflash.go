@@ -345,13 +345,20 @@ func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), BIOSInstallWait)
 	defer cancel()
 	code, out, err := a.RunBIOSInstall(ictx, *rec.Fetched)
-	out = tail(strings.TrimSpace(out), 300)
+	if out = strings.TrimSpace(out); out != "" { // all it said in the log (Windows Update's device firmware too)
+		a.Log.Info("the BIOS update's install said", "exit_code", code, "output", out)
+	}
+	out = tail(out, 300)
 	rec.InstallingAt = time.Time{}
 	var derr error
 	switch {
 	case err == nil && code == 0:
 		rec.FlashedAt, rec.Flashed = a.now(), rec.Fetched.Version
-		a.biosOutcome(&rec, "installed "+rec.Flashed+": restarting")
+		said := ""
+		if out != "" {
+			said = " (" + out + ")"
+		}
+		a.biosOutcome(&rec, "installed "+rec.Flashed+": restarting"+said)
 	case err == nil && code == BIOSOnBattery:
 		rec.TriedAt, rec.BootKey = a.now(), false
 		a.biosOutcome(&rec, cmp.Or(out, "not installed, not on mains power: its notice again in the next window"))

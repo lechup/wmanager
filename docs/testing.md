@@ -40,6 +40,10 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
    unpacked) by `WMANAGER_TEST_FIRMWARE_LIVE=1 go test -run TestFirmwareLive ./agent/internal/agent` as administrator,
    on a real Dell, Lenovo or HP, or the VM test's machine told as one (`WM_VM_SMBIOS`, as `type=1,manufacturer=Dell
    Inc.,sku=0816`): run on 2026-12-19 as a Latitude 5490, an EliteBook 840 G6 and a ThinkPad T14 Gen 5.
+   The BIOS update (v1.4, part 33d) by `WMANAGER_TEST_BIOS_UPDATE_LIVE=1 go test -run TestBIOSUpdateLive
+   ./agent/internal/agent` (`WMANAGER_TEST_BIOS_INSTALL_ROOT`: the payload's install too, the test machine's only);
+   a real flash, and a real device's firmware capsule from Windows Update with it (part 33d-2b-2), on a real Dell,
+   Lenovo or HP before the release (stage 8).
 4. Linux, PowerShell 7: the languages, the groups' content, and the cases shared with Go (below).
 
 **Shared cases.** What the panel shows before anything is signed must be what the payload does, so the formats both

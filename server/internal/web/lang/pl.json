@@ -1043,7 +1043,7 @@
  "fw.notlisted": "Katalog nie podaje dla niego BIOS-u: model, którego nie ma, albo taki, którego nie da się w nim wyszukać.",
  "fw.unread": "Katalog producenta nie jest odczytany: agent v1.4 odczytuje katalogi Della, Lenovo i HP raz dziennie.",
  "fw.error": "Ostatni odczyt się nie udał (zostaje to, co znaleziono wcześniej): %s",
- "fw.wunote": "Windows Update oferuje mu firmware (%d, wśród aktualizacji powyżej): wmanager nigdy go nie instaluje, zrobi to tylko podpisane zadanie bios-update.",
+ "fw.wunote": "Windows Update oferuje mu firmware (%d, wśród aktualizacji powyżej): zaplanowana aktualizacja nigdy go nie instaluje; podpisane zadanie bios-update instaluje firmware urządzeń (stacji dokującej, dysku) tylko razem z nowszym BIOS-em producenta, nigdy BIOS-u z Windows Update.",
  "fw.listnewer": "nowszy: %s",
  "fw.wu": "firmware z Windows Update: %d",
  "invlist.bios": "Model, BIOS",

@@ -1043,7 +1043,7 @@
  "fw.notlisted": "De catalogus noemt geen BIOS ervoor: een model dat hij niet noemt, of een waarnaar er niet in gezocht kan worden.",
  "fw.unread": "De catalogus van zijn fabrikant is niet gelezen: de agent van v1.4 leest die van Dell, Lenovo en HP eenmaal per dag.",
  "fw.error": "Het laatste lezen mislukte (wat eerder gevonden werd blijft): %s",
- "fw.wunote": "Windows Update biedt hem firmware aan (%d, tussen de updates hierboven): wmanager installeert die nooit, alleen de ondertekende taak bios-update zal dat doen.",
+ "fw.wunote": "Windows Update biedt hem firmware aan (%d, tussen de updates hierboven): de geplande update installeert die nooit; de ondertekende taak bios-update installeert die van een apparaat (dock, schijf) alleen met een nieuwere BIOS van de fabrikant, nooit de BIOS van Windows Update.",
  "fw.listnewer": "nieuwer: %s",
  "fw.wu": "firmware van Windows Update: %d",
  "invlist.bios": "Model, BIOS",

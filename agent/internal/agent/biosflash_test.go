@@ -134,15 +134,18 @@ func TestBIOSUpdateMark(t *testing.T) {
 	}
 	// Installed, the service stopping during it (not ended by it): waiting for the restart, not installed again,
 	// nothing fetched meanwhile; Windows' start told by its volatile mark, whatever its start's time says
-	code = 0
+	// (what the install said kept with it: Windows Update's device firmware)
+	code, out = 0, "installed 1.41.0 (dell's exit code 2)\r\nWindows Update's device firmware installed: Dock firmware"
 	stopped, stopDuring = context.WithCancel(t.Context())
 	if a.FlashBIOS(stopped) != BIOSRan || a.FlashBIOS(t.Context()) != BIOSRan || len(installed) != 2 {
 		t.Fatalf("installed: %d", len(installed))
 	}
 	stopDuring = nil
-	if rec := a.BIOSUpdateStatus(); !rec.TriedAt.IsZero() || !rec.BootKey || rec.Outcome != "installed 1.41.0: restarting" {
+	if rec := a.BIOSUpdateStatus(); !rec.TriedAt.IsZero() || !rec.BootKey ||
+		rec.Outcome != "installed 1.41.0: restarting (installed 1.41.0 (dell's exit code 2)\r\nWindows Update's device firmware installed: Dock firmware)" {
 		t.Fatalf("installed: %+v", rec)
 	}
+	out = ""
 	booted = now.Add(time.Minute) // a start's time after it (the clock): the mark still there
 	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Flashed: true}) {
 		t.Fatalf("installed, not restarted: %+v", w)

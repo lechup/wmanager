@@ -313,12 +313,12 @@ first state, whatever the company's state says. It is the daily system report of
   gives a cumulative update as every way of getting it), whether Windows offers it as optional, and whether wmanager
   installs it (decided 2026-12-02: security, critical, rollups, definitions and plain updates; not optional ones, nor
   new versions of Windows; the inventory counts drivers out, which a state may let wmanager install too, and never
-  firmware, which wmanager installs only by the signed job `bios-update`, part 33d), at most 100, those it installs
-  first. `last_search` is the Windows Update Agent's own date of its last search, which Windows 11's Update Orchestrator
-  doesn't always set (none on the test machine, with updates found): shown only when known. A search that fails leaves
-  the rest of the section, with `waiting_error` and no `waiting`: the panel then says it doesn't know, as for a payload
-  of v1.0, rather than "none". The panel shows them on the computer's page and, as how many to install, in the list,
-  which can choose the computers with some.
+  firmware: the signed job `bios-update` installs a device's only with a newer BIOS from its maker, part 33d), at most
+  100, those it installs first. `last_search` is the Windows Update Agent's own date of its last search, which Windows
+  11's Update Orchestrator doesn't always set (none on the test machine, with updates found): shown only when known. A
+  search that fails leaves the rest of the section, with `waiting_error` and no `waiting`: the panel then says it
+  doesn't know, as for a payload of v1.0, rather than "none". The panel shows them on the computer's page and, as how
+  many to install, in the list, which can choose the computers with some.
 - **Health** (v1.1, requirement 37): the panel reads from the newest report what is wrong (`inventory.HealthOf`): a
   physical disk Windows doesn't call healthy or worn 90 % or more, a battery holding less than half its design
   capacity, Windows not activated (its own licence, not an add-on's), a certificate of the computer's
@@ -658,15 +658,24 @@ restart. Their words are in the ten languages (`lang\<l>\Notify.psd1`, `Show-Res
 **Windows Update's device firmware with it** (part 33d-2b-2, decided 2026-12-22: only together with the maker's BIOS).
 Once the maker's BIOS is installed, `Install-BiosUpdate.ps1` installs the firmware Windows Update offers for the
 computer's devices (a dock's, a disk's, a Thunderbolt controller's; optional ones too, as the signed job asks for them;
-none asking for input), in a PowerShell job of its own given 15 minutes, so the BIOS's outcome is told within the
-agent's 45: `Install-WmDeviceFirmware` in `lib\WindowsUpdate.ps1` searches online, downloads and installs them, as the
-window's Windows updates are. A UEFI capsule (its hardware id `UEFI\RES_{GUID}`) is taken only when the computer's ESRT
-(`HKLM\HARDWARE\UEFI\ESRT`) lists its GUID as a device's firmware (type 2): never the system's (type 1, its BIOS: two of
-the system's firmware aren't staged together, and the maker's own is the one installed), nor one the ESRT doesn't list;
-a device's own firmware driver, not a capsule, is taken. What came of it is in the output (installed, not installed,
-none offered, no answer in its time), never the exit code: the BIOS's outcome stands. Without a newer BIOS from the
-maker's catalog, or with its install not done, none is installed; Windows' own automatic updates may install it, as
-before.
+none asking for input), in a PowerShell job of its own given 15 minutes at most of the 40 the script keeps of the
+agent's 45 (none when fewer than 8 of those 40 are left), so the BIOS's outcome is told in time; past them an install
+Windows Update's service began is waited for (its installer busy) within those 40, so the restart doesn't come in the
+middle of a device's flash: `Install-WmDeviceFirmware` in `lib\WindowsUpdate.ps1` searches online, downloads and
+installs them, as the window's Windows updates are. A UEFI capsule (its hardware id `UEFI\RES_{GUID}`) is taken only
+when the computer's ESRT (`HKLM\HARDWARE\UEFI\ESRT`) lists its GUID as a device's firmware (type 2): never the system's
+(type 1, its BIOS: two of the system's firmware aren't staged together, and the maker's own is the one installed), nor
+one the ESRT doesn't list; a device's own firmware driver, not a capsule, is taken, never one without a hardware id,
+another UEFI id, nor one naming the platform's own (a BIOS, the system's firmware, Intel's Management Engine, the
+embedded controller, the TPM), which the maker's BIOS package may bring too. Firmware Windows staged on its own and
+waiting for a restart (a device of the class Firmware whose problem is 14, needs a restart: its automatic updates may
+have staged its BIOS) stops the maker's install before it starts (10: nothing changed, its notice again in the next
+window; the restart window's restart, Windows' key RebootRequired set, applies Windows' first). What came of it is in
+the output (installed, not installed, none offered, no answer in its time), never the exit code: the BIOS's outcome
+stands; the agent logs the install's whole output, and keeps it with the outcome (`installed 1.41.0: restarting (…)`,
+its last 300 bytes). Without a newer BIOS from the maker's catalog, or with its install not done, none is installed;
+Windows' own automatic updates may install it, as before. The item `windows-update`'s `ExcludeDrivers` may leave
+drivers, and so device firmware, out of Windows Update's search: none is installed then.
 
 ```mermaid
 sequenceDiagram

@@ -1043,7 +1043,7 @@
  "fw.notlisted": "O catálogo não lista nenhum BIOS para ele: um modelo que não lista, ou um que não se pode procurar nele.",
  "fw.unread": "O catálogo do seu fabricante não foi lido: o agente da v1.4 lê os da Dell, Lenovo e HP uma vez por dia.",
  "fw.error": "A última leitura falhou (o que foi encontrado antes mantém-se): %s",
- "fw.wunote": "O Windows Update oferece-lhe firmware (%d, entre as atualizações acima): o wmanager nunca o instala, só o fará o trabalho assinado bios-update.",
+ "fw.wunote": "O Windows Update oferece-lhe firmware (%d, entre as atualizações acima): a atualização agendada nunca o instala; o trabalho assinado bios-update instala o de um dispositivo (dock, disco) só com um BIOS mais recente do fabricante, nunca o BIOS do Windows Update.",
  "fw.listnewer": "mais recente: %s",
  "fw.wu": "firmware do Windows Update: %d",
  "invlist.bios": "Modelo, BIOS",

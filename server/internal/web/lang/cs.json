@@ -1043,7 +1043,7 @@
  "fw.notlisted": "Katalog pro něj neuvádí žádný BIOS: model, který neuvádí, nebo takový, který v něm nelze vyhledat.",
  "fw.unread": "Katalog jeho výrobce není načten: agent v1.4 načítá katalogy Dellu, Lenova a HP jednou denně.",
  "fw.error": "Poslední načtení selhalo (zůstává to, co bylo nalezeno dříve): %s",
- "fw.wunote": "Windows Update mu nabízí firmware (%d, mezi aktualizacemi výše): wmanager ho nikdy neinstaluje, udělá to jen podepsaná úloha bios-update.",
+ "fw.wunote": "Windows Update mu nabízí firmware (%d, mezi aktualizacemi výše): plánovaná aktualizace ho nikdy neinstaluje; podepsaná úloha bios-update instaluje firmware zařízení (dokovací stanice, disku) jen s novějším BIOSem výrobce, nikdy BIOS z Windows Update.",
  "fw.listnewer": "novější: %s",
  "fw.wu": "firmware z Windows Update: %d",
  "invlist.bios": "Model, BIOS",

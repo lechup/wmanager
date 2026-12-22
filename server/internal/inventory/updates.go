@@ -7,7 +7,8 @@ import (
 )
 
 // UpdateKinds are the kinds the payload gives an update (another is "other"): firmware is a driver that is one (its
-// class Firmware, or naming firmware), which wmanager never installs (v1.4, part 33a).
+// class Firmware, or naming firmware), which the scheduled update never installs (v1.4, part 33a; a device's comes
+// only with a BIOS update from its maker, part 33d-2b).
 var UpdateKinds = []string{
 	"security", "critical", "rollup", "definition", "update", "driver", "firmware", "feature", "upgrade", "other",
 }

@@ -91,6 +91,12 @@ Describe 'Test-WmDeviceFirmware' {
         Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId "UEFI\RES_{$dock}") -Resources @{} | Should -BeFalse
         Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -AsksInput $true -HardwareId "UEFI\RES_{$dock}") -Resources $esrt |
             Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware') -Resources $esrt | Should -BeFalse   # no id
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId 'UEFI\FW_{x}') -Resources $esrt | Should -BeFalse
+        foreach ($t in 'Dell - Firmware - BIOS 1.41.0', 'Lenovo - System Firmware 1.20', 'Intel Management Engine Firmware', 'TPM Firmware') {
+            Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -Title $t -HardwareId 'ACPI\VEN_INT') -Resources $esrt |
+                Should -BeFalse
+        }
         Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Display') -Resources $esrt | Should -BeFalse
         Test-WmDeviceFirmware (New-Update @($security)) -Resources $esrt | Should -BeFalse
     }
@@ -258,4 +264,3 @@ Describe 'Test-WmUpdateDriversOn' {
         Test-WmUpdateDriversOn | Should -BeFalse
     }
 }
-

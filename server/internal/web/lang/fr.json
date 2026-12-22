@@ -1043,7 +1043,7 @@
  "fw.notlisted": "Le catalogue ne liste aucun BIOS pour lui : un modèle qu'il ne liste pas, ou un modèle qu'on ne peut pas y rechercher.",
  "fw.unread": "Le catalogue de son fabricant n'est pas lu : l'agent de v1.4 lit ceux de Dell, Lenovo et HP une fois par jour.",
  "fw.error": "La dernière lecture a échoué (ce qui a été trouvé avant reste) : %s",
- "fw.wunote": "Windows Update lui propose un microprogramme (%d, parmi les mises à jour ci-dessus) : wmanager ne l'installe jamais, seule la tâche signée bios-update le fera.",
+ "fw.wunote": "Windows Update lui propose un microprogramme (%d, parmi les mises à jour ci-dessus) : la mise à jour planifiée ne l'installe jamais ; la tâche signée bios-update installe celui d'un périphérique (station d'accueil, disque) seulement avec un BIOS plus récent du fabricant, jamais le BIOS de Windows Update.",
  "fw.listnewer": "plus récent : %s",
  "fw.wu": "microprogramme de Windows Update : %d",
  "invlist.bios": "Modèle, BIOS",

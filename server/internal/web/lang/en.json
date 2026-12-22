@@ -1043,7 +1043,7 @@
  "fw.notlisted": "The catalog lists no BIOS for it: a model it doesn't list, or one it can't be looked for by.",
  "fw.unread": "Its maker's catalog isn't read: the agent of v1.4 reads Dell's, Lenovo's and HP's, once a day.",
  "fw.error": "The last reading failed (what was found before stays): %s",
- "fw.wunote": "Windows Update offers it firmware (%d, among the updates above): wmanager never installs it, only the signed job bios-update will.",
+ "fw.wunote": "Windows Update offers it firmware (%d, among the updates above): the scheduled update never installs it; the signed job bios-update installs a device's (a dock's, a disk's) only with a newer BIOS from the maker, never Windows Update's BIOS.",
  "fw.listnewer": "newer: %s",
  "fw.wu": "firmware from Windows Update: %d",
  "invlist.bios": "Model, BIOS",

@@ -30,6 +30,8 @@ Describe 'Install-BiosUpdate' {
         Mock Resume-BitLocker { $global:WmTestBitLocker.Status = 'On' }
         Mock Start-Process { [pscustomobject]@{ ExitCode = 2 } }
         Mock Invoke-WmDeviceFirmwareJob { [pscustomobject]@{ Found = 0; Installed = @(); Failed = @() } }
+        Mock Get-WmPendingFirmware { @() }
+        $script:WmBiosStarted = Get-Date
     }
     It 'installs a Dell''s update on mains power, BitLocker suspended for one restart, waited for' {
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
@@ -57,6 +59,34 @@ Describe 'Install-BiosUpdate' {
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
         $out[-1] | Should -Be 0
         $out[1] | Should -Be 'Windows Update''s device firmware not installed: no answer in 15 minutes'
+        Should -Invoke Invoke-WmDeviceFirmwareJob -ParameterFilter { $Minutes -eq 15 -and $EndMinutes -ge 20 }
+        Mock Invoke-WmDeviceFirmwareJob { [pscustomobject]@{ Found = 1 } }   # nothing said of it
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out.Count | Should -Be 2
+        Mock Invoke-WmDeviceFirmwareJob { [pscustomobject]@{ Found = 1 }; [pscustomobject]@{ Found = 2 } }   # another shape
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out.Count | Should -Be 3
+        $out[1] | Should -BeLike 'Windows Update''s device firmware not installed: *'
+    }
+    It 'gives the device firmware only the install''s time left: none when too little' {
+        $script:WmBiosStarted = (Get-Date).AddMinutes(-29.5)
+        $null = Invoke-WmBiosUpdate -Data (Data $script:dell)
+        Should -Invoke Invoke-WmDeviceFirmwareJob -Times 1 -Exactly -ParameterFilter { $Minutes -eq 5 -and $EndMinutes -eq 4 }
+        $script:WmBiosStarted = (Get-Date).AddMinutes(-33)
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[1] | Should -Be 'Windows Update''s device firmware not installed: too little of the install''s time left'
+        Should -Invoke Invoke-WmDeviceFirmwareJob -Times 1 -Exactly
+    }
+    It 'installs nothing while firmware Windows staged waits for a restart: tried in the next window (10)' {
+        Mock Get-WmPendingFirmware { @('System Firmware') }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 10
+        $out[0] | Should -Be 'not installed, firmware Windows staged waits for a restart (System Firmware): its notice again in the next window'
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Suspend-BitLocker -Times 0 -Exactly
     }
     It 'installs no device firmware when the BIOS isn''t installed' {
         foreach ($c in 7, 1) {

@@ -23,8 +23,8 @@ $script:WmUpdateWanted = @('security', 'critical', 'rollup', 'definition', 'upda
 
 # An update's kind, from its categories (one of $WmUpdateKinds' values, or 'other'); a driver of the device class
 # Firmware (its DriverClass, which only a driver's update has: a BIOS's capsule) or naming firmware in its title or
-# model (a dock's, a disk's, given as a driver of the device's own class) is 'firmware', which wmanager never installs
-# (one taken so wrongly is only not installed).
+# model (a dock's, a disk's, given as a driver of the device's own class) is 'firmware', which the scheduled update
+# never installs (a device's comes only with a BIOS update from its maker, Test-WmDeviceFirmware).
 function Get-WmUpdateKind {
     param([Parameter(Mandatory = $true)]$Update)
     $ids = @(foreach ($c in @($Update.Categories)) { if ($c) { ([string]$c.CategoryID).ToLowerInvariant() } })
@@ -178,14 +178,17 @@ function Get-WmFirmwareResources {
 # computer's maker (v1.4, part 33d-2b, decided 2026-12-22: only with it): of the kind firmware, not asking for input,
 # optional ones too (the signed job asks for them); a UEFI capsule (its hardware id UEFI\RES_{GUID}) only of a
 # resource the ESRT lists as a device's: never the system's (its BIOS, the maker's own installed instead: two of the
-# system's firmware not staged together) nor one not listed.
+# system's firmware not staged together) nor one not listed. Never one without a hardware id, another UEFI id, nor
+# one naming the platform's own (a BIOS, the system's firmware, Intel's Management Engine, the embedded controller, the
+# TPM), which a maker's BIOS package may bring too.
 function Test-WmDeviceFirmware {
     param([Parameter(Mandatory = $true)]$Update, [hashtable]$Resources = @{})
     if ($Update.InstallationBehavior.CanRequestUserInput -or (Get-WmUpdateKind $Update) -ne 'firmware') { return $false }
-    if ("$($Update.DriverHardwareID)" -match '^(?i)UEFI\\RES_\{([0-9a-f-]{36})\}') {
-        return $Resources[$Matches[1].ToLowerInvariant()] -eq 2
-    }
-    return $true
+    $id = "$($Update.DriverHardwareID)".Trim()
+    if (-not $id -or "$($Update.Title) $($Update.DriverModel)" -match
+        '\b(BIOS|System Firmware|Management Engine|Embedded Controller|TPM)\b') { return $false }
+    if ($id -match '^UEFI\\RES_\{([0-9a-f-]{36})\}') { return $Resources[$Matches[1].ToLowerInvariant()] -eq 2 }
+    return $id -notmatch '^UEFI\\'
 }
 
 # Windows Update's device firmware (Test-WmDeviceFirmware) searched for online, downloaded and installed, as

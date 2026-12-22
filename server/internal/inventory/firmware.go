@@ -26,8 +26,9 @@ func FirmwareOf(now map[string]any) *agentproto.Firmware {
 	return &f
 }
 
-// FirmwareUpdates is how many of the Windows updates waiting are firmware (a BIOS's, a dock's, a disk's), which
-// wmanager never installs: only the signed job bios-update does.
+// FirmwareUpdates is how many of the Windows updates waiting are firmware (a BIOS's, a dock's, a disk's), which the
+// scheduled update never installs: the signed job bios-update installs a device's only with a newer BIOS from the
+// maker, Windows Update's BIOS never.
 func FirmwareUpdates(us []WaitingUpdate) int {
 	n := 0
 	for _, u := range us {
