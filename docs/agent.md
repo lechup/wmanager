@@ -617,15 +617,17 @@ end (the person's "Restart now", or its time up; nobody signed in: at once), jus
 the payload's `Install-BiosUpdate.ps1` as SYSTEM with what was fetched, in a job object, the record saying it is
 installing; what it started and didn't wait for is waited for too, all of it ended when its 45 minutes are up. Its exit
 code: 0 installed; 10 not on mains power or its battery low (its own check): the mark kept, its notice again in the next
-window, not in this one; 11 not installed for a reason another window won't change, said in its output: the mark
-dropped, as when the install doesn't start (no payload's script). These change nothing: no restart comes unless
-something else needs one. Any other outcome (another code, an error, its time up) may have staged something: the
-computer restarts as after an install, the mark dropped after it (an install failing isn't tried window after window),
-said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again. Once the
-install ran, the restart comes at once, outside the window too (BitLocker is suspended for it), after a job or action
-under way; a person signed in who didn't see the notice end (signed in during the install, the computer asleep through
-it, a job run meanwhile) first gets a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end slept
-through, it is shown again once, then the restart comes). The computer started again after the install (a volatile
+window, not in this one; 12 firmware Windows staged on its own waits for a restart (below): the restart for it, as the
+notice said, the mark kept, its notice again in the next window, the computer's BIOS read again at its start (changed,
+fetched again: none newer drops the mark); 11 not installed for a reason another window won't change, said in its
+output: the mark dropped, as when the install doesn't start (no payload's script). 10 and 11 change nothing: no restart
+comes unless something else needs one. Any other outcome (another code, an error, its time up) may have staged
+something: the computer restarts as after an install, the mark dropped after it (an install failing isn't tried window
+after window), said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again.
+Once the install ran, the restart comes at once, outside the window too (BitLocker is suspended for it), after a job or
+action under way; a person signed in who didn't see the notice end (signed in during the install, the computer asleep
+through it, a job run meanwhile) first gets a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end
+slept through, it is shown again once, then the restart comes). The computer started again after the install (a volatile
 registry key made at it, `HKLM\SOFTWARE\wmanager\BIOSUpdateBoot`, gone; without it, its start's time), the record says
 it was installed and the mark is dropped (the day's catalog reading shows the BIOS); after two restarts started for it,
 it is taken as restarted, said, not restarted at each start. The install isn't ended by the agent: the service's stop
@@ -669,13 +671,15 @@ one the ESRT doesn't list; a device's own firmware driver, not a capsule, is tak
 another UEFI id, nor one naming the platform's own (a BIOS, the system's firmware, Intel's Management Engine, the
 embedded controller, the TPM), which the maker's BIOS package may bring too. Firmware Windows staged on its own and
 waiting for a restart (a device of the class Firmware whose problem is 14, needs a restart: its automatic updates may
-have staged its BIOS) stops the maker's install before it starts (10: nothing changed, its notice again in the next
-window; the restart window's restart, Windows' key RebootRequired set, applies Windows' first). What came of it is in
-the output (installed, not installed, none offered, no answer in its time), never the exit code: the BIOS's outcome
-stands; the agent logs the install's whole output, and keeps it with the outcome (`installed 1.41.0: restarting (…)`,
-its last 300 bytes). Without a newer BIOS from the maker's catalog, or with its install not done, none is installed;
-Windows' own automatic updates may install it, as before. The item `windows-update`'s `ExcludeDrivers` may leave
-drivers, and so device firmware, out of Windows Update's search: none is installed then.
+have staged its BIOS) stops the maker's install before it starts (12, decided 2026-12-23: nothing changed, the computer
+restarted for Windows' own, as the notice said, the maintenance's restart off too, the BIOS update's notice in the next
+window; a person signed in who didn't see the notice end, or a run begun during the install: no restart, the notice in
+the next window). What came of it is in the output (installed, not installed, none offered, no answer in its time),
+never the exit code: the BIOS's outcome stands; the outcome keeps the install's output (`installed 1.41.0: restarting
+(…)`, its last 300 bytes, the whole of it in the agent's log when longer) until the restart after it, then the agent's
+log has it. Without a newer BIOS from the maker's catalog, or with its install not done, none is installed; Windows' own
+automatic updates may install it, as before. The item `windows-update`'s `ExcludeDrivers` may leave drivers, and so
+device firmware, out of Windows Update's search: none is installed then.
 
 ```mermaid
 sequenceDiagram
@@ -693,8 +697,8 @@ sequenceDiagram
     G->>I: the install, as SYSTEM
     I->>I: power checked, BitLocker suspended, the maker's program
     I->>I: installed: Windows Update's device firmware (not the system's)
-    I-->>G: 0 installed / 10 on battery / 11 refused / another
-    G->>G: restart at once (installed, or another outcome)
+    I-->>G: 0 installed / 10 on battery / 12 Windows' firmware first / 11 refused / another
+    G->>G: restart at once (installed, Windows' firmware first, or another outcome)
     G->>G: started again: installed, the mark dropped
 ```
 

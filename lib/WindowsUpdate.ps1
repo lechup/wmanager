@@ -179,14 +179,15 @@ function Get-WmFirmwareResources {
 # optional ones too (the signed job asks for them); a UEFI capsule (its hardware id UEFI\RES_{GUID}) only of a
 # resource the ESRT lists as a device's: never the system's (its BIOS, the maker's own installed instead: two of the
 # system's firmware not staged together) nor one not listed. Never one without a hardware id, another UEFI id, nor
-# one naming the platform's own (a BIOS, the system's firmware, Intel's Management Engine, the embedded controller, the
-# TPM), which a maker's BIOS package may bring too.
+# one naming the platform's own (a BIOS, the system's firmware, Intel's Management Engine, ME or CSME, the embedded
+# controller, EC, the TPM), which a maker's BIOS package may bring too.
 function Test-WmDeviceFirmware {
     param([Parameter(Mandatory = $true)]$Update, [hashtable]$Resources = @{})
     if ($Update.InstallationBehavior.CanRequestUserInput -or (Get-WmUpdateKind $Update) -ne 'firmware') { return $false }
     $id = "$($Update.DriverHardwareID)".Trim()
-    if (-not $id -or "$($Update.Title) $($Update.DriverModel)" -match
-        '\b(BIOS|System Firmware|Management Engine|Embedded Controller|TPM)\b') { return $false }
+    $name = "$($Update.Title) $($Update.DriverModel)"
+    if (-not $id -or $name -match '\b(BIOS|System Firmware|Management Engine|Embedded Controller)\b' -or
+        $name -cmatch '\b(CSME|ME|EC|TPM)\b') { return $false }   # the short ones as written
     if ($id -match '^UEFI\\RES_\{([0-9a-f-]{36})\}') { return $Resources[$Matches[1].ToLowerInvariant()] -eq 2 }
     return $id -notmatch '^UEFI\\'
 }

@@ -340,3 +340,50 @@ func TestBIOSUpdateMark(t *testing.T) {
 		t.Errorf("unreadable: %+v", rec)
 	}
 }
+
+// Firmware Windows staged waiting for a restart (v1.4, part 33d-2b-2, decided 2026-12-23): nothing installed, the
+// restart for it, the mark and the file kept, its notice in the next window; the BIOS read again then: unchanged, kept;
+// changed (Windows' own installed), fetched again, the catalog judging it.
+func TestBIOSUpdateWindowsFirst(t *testing.T) {
+	m := newMakers(t)
+	const cat = "https://downloads.dell.com/catalog/CatalogPC.cab"
+	body := "a Dell BIOS"
+	m.set(cat, dellCatalog("FOLDER4/1/Latitude_5X90_1.41.0.exe", body, len(body)))
+	m.set("https://downloads.dell.com/FOLDER4/1/Latitude_5X90_1.41.0.exe", body)
+	c := firmware.Computer{Maker: firmware.Dell, SKU: "0816", BIOS: "1.38.0"}
+	a, _, _ := biosUpdateAgent(t, m, &c)
+	now := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
+	a.Clock = func() time.Time { return now }
+	said := "not installed, firmware Windows staged waits for a restart (System Firmware): its notice again in the next window"
+	a.RunBIOSInstall = func(context.Context, BIOSUpdate) (int, string, error) { return BIOSWindowsFirst, said, nil }
+	if _, err := a.MarkBIOSUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f := a.FlashBIOS(t.Context()); f != BIOSWindowsRestart {
+		t.Fatalf("Windows' first: %v", f)
+	}
+	rec := a.BIOSUpdateStatus()
+	if !rec.Marked() || rec.Fetched == nil || !rec.TriedAt.Equal(now) || !rec.ran().IsZero() || rec.BootKey ||
+		rec.Outcome != said || !regular(rec.Fetched.Program) {
+		t.Fatalf("Windows' first, its record: %+v", rec)
+	}
+	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Waiting: true, Tried: now}) {
+		t.Fatalf("Windows' first, waiting: %+v", w)
+	}
+	// The next window, the BIOS as it was: kept, not fetched again
+	program := rec.Fetched.Program
+	m.set("https://downloads.dell.com/FOLDER4/1/Latitude_5X90_1.41.0.exe", "")
+	if rec, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil || rec.Fetched == nil || rec.Fetched.Program != program ||
+		!rec.TriedAt.Equal(now) {
+		t.Fatalf("the BIOS as it was: %+v, %v", rec, err)
+	}
+	// Windows' own installed at the restart: fetched again, none newer, the mark dropped
+	c.BIOS = "1.41.0"
+	rec, err := a.FetchMarkedBIOSUpdate(t.Context())
+	if err != nil || rec.Marked() || rec.Fetched != nil || rec.Outcome != "its maker's catalog lists none newer than 1.41.0" {
+		t.Fatalf("Windows' own installed: %+v, %v", rec, err)
+	}
+}

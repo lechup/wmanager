@@ -93,11 +93,14 @@ Describe 'Test-WmDeviceFirmware' {
             Should -BeFalse
         Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware') -Resources $esrt | Should -BeFalse   # no id
         Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -HardwareId 'UEFI\FW_{x}') -Resources $esrt | Should -BeFalse
-        foreach ($t in 'Dell - Firmware - BIOS 1.41.0', 'Lenovo - System Firmware 1.20', 'Intel Management Engine Firmware', 'TPM Firmware') {
+        foreach ($t in 'Dell - Firmware - BIOS 1.41.0', 'Lenovo - System Firmware 1.20', 'Intel Management Engine Firmware', 'TPM Firmware',
+            'Intel(R) ME Firmware 16.1', 'Intel CSME Firmware', 'Lenovo - Firmware - EC 1.12') {
             Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -Title $t -HardwareId 'ACPI\VEN_INT') -Resources $esrt |
                 Should -BeFalse
         }
         Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Display') -Resources $esrt | Should -BeFalse
+        Test-WmDeviceFirmware (New-Update @($driver) -DriverClass 'Firmware' -Title 'Dock firmware for the dock' -HardwareId 'USB\VID_17EF') -Resources $esrt |
+            Should -BeTrue   # "for", "the" no short name
         Test-WmDeviceFirmware (New-Update @($security)) -Resources $esrt | Should -BeFalse
     }
 }

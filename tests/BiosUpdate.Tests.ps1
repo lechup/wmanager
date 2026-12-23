@@ -80,11 +80,11 @@ Describe 'Install-BiosUpdate' {
         $out[1] | Should -Be 'Windows Update''s device firmware not installed: too little of the install''s time left'
         Should -Invoke Invoke-WmDeviceFirmwareJob -Times 1 -Exactly
     }
-    It 'installs nothing while firmware Windows staged waits for a restart: tried in the next window (10)' {
+    It 'installs nothing while firmware Windows staged waits for a restart: the restart for it, tried in the next window (12)' {
         Mock Get-WmPendingFirmware { @('System Firmware') }
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
-        $out[-1] | Should -Be 10
-        $out[0] | Should -Be 'not installed, firmware Windows staged waits for a restart (System Firmware): its notice again in the next window'
+        $out[-1] | Should -Be 12
+        $out[0] | Should -Be 'not installed, firmware Windows staged waits for a restart (System Firmware): restarting for it, its notice again in the next window'
         Should -Invoke Start-Process -Times 0 -Exactly
         Should -Invoke Suspend-BitLocker -Times 0 -Exactly
     }
@@ -216,6 +216,39 @@ Describe 'Install-BiosUpdate' {
         Get-WmBiosOutcome -Maker 'lenovo' -Code 0 | Should -Be 'installed'
         Get-WmBiosOutcome -Maker 'lenovo' -Code 1 | Should -Be 'installed'   # its packages' rc="0,1"
         Get-WmBiosOutcome -Maker 'lenovo' -Code 2 | Should -Be 'failed'
+    }
+}
+
+Describe 'The firmware Windows staged, and Windows Update''s in a job' {
+    BeforeAll {
+        if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) {
+            Set-Item 'function:global:Get-CimInstance' { [CmdletBinding()] param($ClassName, $Filter) }
+        }
+    }
+    It 'names the firmware waiting for a restart (its device''s problem 14); none when it can''t be read' {
+        Mock Get-CimInstance {
+            [pscustomobject]@{ Name = 'System Firmware'; DeviceID = 'UEFI\RES_{A}'; ConfigManagerErrorCode = 14 }
+            [pscustomobject]@{ Name = $null; DeviceID = 'UEFI\RES_{B}'; ConfigManagerErrorCode = 14 }
+            [pscustomobject]@{ Name = 'Device Firmware'; DeviceID = 'UEFI\RES_{C}'; ConfigManagerErrorCode = 0 }
+        }
+        @(Get-WmPendingFirmware) | Should -Be @('System Firmware', 'UEFI\RES_{B}')
+        Should -Invoke Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_PnPEntity' -and $Filter -eq "PNPClass = 'Firmware'" }
+        Mock Get-CimInstance { throw 'WMI not answering' }
+        @(Get-WmPendingFirmware).Count | Should -Be 0
+    }
+    It 'runs Install-WmDeviceFirmware in a job of its own: what came of it, its failure, none past its time' {
+        $lib = Join-Path $TestDrive 'fw-lib.ps1'
+        Set-Content -LiteralPath $lib -Value 'function Install-WmDeviceFirmware { [pscustomobject]@{ Found = 1; Installed = @("Dock firmware"); Failed = @() } }'
+        $r = Invoke-WmDeviceFirmwareJob -Minutes 1 -Lib $lib
+        $r.Found | Should -Be 1
+        @($r.Installed) | Should -Be @('Dock firmware')
+        Set-Content -LiteralPath $lib -Value 'function Install-WmDeviceFirmware { throw "no update service" }'
+        { Invoke-WmDeviceFirmwareJob -Minutes 1 -Lib $lib } | Should -Throw '*no update service*'
+        Set-Content -LiteralPath $lib -Value 'function Install-WmDeviceFirmware { Start-Sleep -Seconds 60; "late" }'
+        $t = Get-Date
+        Invoke-WmDeviceFirmwareJob -Minutes 0.05 -Lib $lib | Should -BeNullOrEmpty
+        ((Get-Date) - $t).TotalSeconds | Should -BeLessThan 30
+        @(Get-Job).Count | Should -Be 0
     }
 }
 

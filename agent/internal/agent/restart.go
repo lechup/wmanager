@@ -94,7 +94,8 @@ type Restarter struct {
 	// to the first window after); one installed restarts the computer at once, its notice having ended
 	BIOS func() BIOSUpdateWait
 	// Flash installs the BIOS update waiting, just before the restart (the notice's end, nobody signed in): BIOSRan
-	// when the computer is to restart for it; BIOSUnchanged and nothing else needing the restart, none comes
+	// when the computer is to restart for it; BIOSUnchanged and nothing else needing the restart, none comes;
+	// BIOSWindowsRestart, the restart for Windows' own firmware staged
 	Flash func() BIOSFlash
 	// FlashRestart counts a restart started for an install that ran (nil: none counted)
 	FlashRestart func()
@@ -441,6 +442,18 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 				*rec = restartRecord{LastRestart: rec.LastRestart}
 				r.save(*rec)
 				r.Log.Info("no restart: the BIOS update, its only reason, changed nothing")
+				return
+			}
+		case BIOSWindowsRestart:
+			// Firmware Windows staged first (decided 2026-12-23): restarted for it as the notice said, the BIOS update
+			// in the next window; a run begun meanwhile, or a person who didn't see the notice end, then too
+			why += ", for the firmware Windows staged (the BIOS update in the next window)"
+			slept := r.Now().Sub(now) > BIOSInstallWait+RestartLate
+			if r.busy() || r.SignedIn() && (!seen || slept) {
+				*rec = restartRecord{LastRestart: rec.LastRestart}
+				r.save(*rec)
+				r.Log.Info("no restart now for the firmware Windows staged (a run under way, or the notice's end " +
+					"not seen): the BIOS update's notice again in the next window")
 				return
 			}
 		case BIOSRan:
