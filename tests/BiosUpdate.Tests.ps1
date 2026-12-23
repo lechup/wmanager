@@ -227,11 +227,12 @@ Describe 'The firmware Windows staged, and Windows Update''s in a job' {
     }
     It 'names the firmware waiting for a restart (its device''s problem 14); none when it can''t be read' {
         Mock Get-CimInstance {
-            [pscustomobject]@{ Name = 'System Firmware'; DeviceID = 'UEFI\RES_{A}'; ConfigManagerErrorCode = 14 }
+            [pscustomobject]@{ Name = 'System Firmware'; DeviceID = 'UEFI\RES_{AAAAAAAA-0000-0000-0000-000000000001}\0'; ConfigManagerErrorCode = 14 }
             [pscustomobject]@{ Name = $null; DeviceID = 'UEFI\RES_{B}'; ConfigManagerErrorCode = 14 }
             [pscustomobject]@{ Name = 'Device Firmware'; DeviceID = 'UEFI\RES_{C}'; ConfigManagerErrorCode = 0 }
         }
-        @(Get-WmPendingFirmware) | Should -Be @('System Firmware (UEFI\RES_{A})', 'UEFI\RES_{B}')
+        Mock Get-WmEsrtVersions { @{ 'aaaaaaaa-0000-0000-0000-000000000001' = 65537 } }
+        @(Get-WmPendingFirmware) | Should -Be @('System Firmware (UEFI\RES_{AAAAAAAA-0000-0000-0000-000000000001}\0, version 65537)', 'UEFI\RES_{B}')
         Should -Invoke Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_PnPEntity' -and $Filter -eq "PNPClass = 'Firmware'" }
         Mock Get-CimInstance { throw 'WMI not answering' }
         @(Get-WmPendingFirmware).Count | Should -Be 0

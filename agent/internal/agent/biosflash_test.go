@@ -355,7 +355,7 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	now := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
 	a.Clock = func() time.Time { return now }
 	said := `not installed, firmware Windows staged waits for a restart (System Firmware (UEFI\RES_{A}))`
-	first := said + ": restarting for it, its notice again in the next window"
+	first := said + ": the restart for it (none while a run is under way or the notice's end wasn't seen), its notice again in the next window"
 	a.RunBIOSInstall = func(context.Context, BIOSUpdate) (int, string, error) { return BIOSWindowsFirst, said, nil } // said as it is then
 	if _, err := a.MarkBIOSUpdate(false); err != nil {
 		t.Fatal(err)
@@ -421,6 +421,11 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	if rec := a.BIOSUpdateStatus(); !rec.WindowsRestartAt.Equal(now) || rec.Restarts != 0 {
 		t.Fatalf("the agent's restart for it: %+v", rec)
 	}
+	// The agent's restart recorded, Windows not started since (it didn't come): not dropped, its restart forgotten
+	if rec := flash(BIOSWindowsRestart, "the agent's restart, not started since"); !rec.WindowsRestartAt.IsZero() {
+		t.Fatalf("the agent's restart, not started since: %+v", rec)
+	}
+	a.BIOSRestartStarted()
 	booted = now.Add(time.Minute)
 	said = `not installed, firmware Windows staged waits for a restart (Device Firmware (UEFI\RES_{B}))`
 	if rec := flash(BIOSWindowsRestart, "another after it"); rec.WindowsFirst != said || !rec.WindowsRestartAt.IsZero() {

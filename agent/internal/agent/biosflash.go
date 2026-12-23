@@ -182,10 +182,14 @@ func (a *Agent) FetchMarkedBIOSUpdate(ctx context.Context) (BIOSUpdateRecord, er
 	case a.now().Sub(rec.MarkedAt) > BIOSMarkDays*24*time.Hour:
 		err := a.dropBIOSMark(&rec, fmt.Sprintf("dropped: not installed in %d days (%s)", BIOSMarkDays, rec.Outcome))
 		return rec, errors.Join(err, write(a.Dir, BIOSUpdateFile, rec))
-	case rec.Fetched != nil && regular(rec.Fetched.Program) && !a.biosChanged(ctx, *rec.Fetched):
+	}
+	changed := rec.Fetched != nil && a.biosChanged(ctx, *rec.Fetched)
+	if rec.Fetched != nil && regular(rec.Fetched.Program) && !changed {
 		return rec, nil // fetched before (its install on battery, say): kept for its notice
 	}
-	rec.clearWindowsFirst() // fetched again: its BIOS changed (Windows' own firmware in), or its file gone
+	if changed {
+		rec.clearWindowsFirst() // Windows' own firmware in (its file gone only: kept, a stuck one still told)
+	}
 	u, err := a.fetchBIOS(ctx)
 	switch {
 	case err != nil:
@@ -303,6 +307,7 @@ func (a *Agent) biosRestarted() {
 	}
 	rec.InstallingAt, rec.BootKey, rec.Restarts, rec.FlashedAt, rec.Flashed = time.Time{}, false, 0, time.Time{}, ""
 	rec.Fetched, rec.FetchedAt, rec.TriedAt = nil, time.Time{}, time.Time{}
+	rec.clearWindowsFirst()
 	a.biosOutcome(&rec, outcome)
 	if err := errors.Join(os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir)), write(a.Dir, BIOSUpdateFile, rec)); err != nil {
 		a.Log.Error("the BIOS update's record not written", "err", err)
@@ -409,7 +414,8 @@ func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 		rec.TriedAt, rec.BootKey, windows = a.now(), false, true
 		rec.WindowsFirstAt, rec.WindowsFirst, rec.WindowsRestartAt = a.now(), out, time.Time{}
 		a.biosOutcome(&rec, cmp.Or(out, "not installed, firmware Windows staged waits for a restart")+
-			": restarting for it, its notice again in the next window")
+			": the restart for it (none while a run is under way or the notice's end wasn't seen), its notice "+
+			"again in the next window")
 	case err == nil && code == BIOSRefused:
 		rec.BootKey = false
 		derr = a.dropBIOSMark(&rec, "not installed: "+out)

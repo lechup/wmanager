@@ -63,14 +63,31 @@ function Get-WmBiosPowerProblem {
 }
 
 # The firmware Windows staged on its own and that waits for a restart (a device of the class Firmware whose problem is
-# 14, "needs a restart": its automatic updates may have staged its BIOS): their names and ids (the agent tells the
-# same still waiting after its restart for it); none when it can't be read.
+# 14, "needs a restart": its automatic updates may have staged its BIOS): their names, ids and versions as the ESRT
+# has them (the version its firmware runs), in order (the agent tells the same still waiting after its restart for it);
+# none when it can't be read.
 function Get-WmPendingFirmware {
     try {
+        $versions = Get-WmEsrtVersions
         return @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass = 'Firmware'" -ErrorAction Stop |
-                Where-Object { $_.ConfigManagerErrorCode -eq 14 } |
-                ForEach-Object { if ($_.Name) { "$($_.Name) ($($_.DeviceID))" } else { "$($_.DeviceID)" } })
+                Where-Object { $_.ConfigManagerErrorCode -eq 14 } | ForEach-Object {
+                    $id = "$($_.DeviceID)"
+                    if ($id -match 'RES_\{([0-9a-f-]{36})\}' -and $versions.ContainsKey($Matches[1].ToLowerInvariant())) {
+                        $id += ", version $($versions[$Matches[1].ToLowerInvariant()])"
+                    }
+                    if ($_.Name) { "$($_.Name) ($id)" } else { $id }
+                } | Sort-Object)
     } catch { return @() }
+}
+
+# The ESRT's firmware resources (HKLM\HARDWARE\UEFI\ESRT): the version each runs, by its GUID (lowercase).
+function Get-WmEsrtVersions {
+    $out = @{}
+    foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\HARDWARE\UEFI\ESRT' -ErrorAction SilentlyContinue)) {
+        $v = (Get-ItemProperty -LiteralPath $k.PSPath -Name Version -ErrorAction SilentlyContinue).Version
+        if ($null -ne $v) { $out[$k.PSChildName.Trim('{', '}').ToLowerInvariant()] = $v }
+    }
+    return $out
 }
 
 # BitLocker's protection of the system drive suspended for one restart: $true when it was on (to be resumed when
