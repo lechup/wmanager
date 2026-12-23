@@ -700,16 +700,18 @@ memory only: gone at the restart that flashes, kept through a Fast Startup "Shut
 misled by a corrected clock as the boot's reported time is. Nothing changed for now ends with 10 (the next window): a
 change of the computer's own under way (a pending or earlier one) or the agent busy with it, the agent or the BIOS not
 answering, any error, the BIOS's wrong tries of this start used (two, as the hourly job counts them); the BIOS's answer
-lost, its password is read again: none, the install goes on as with it removed; not known, the hourly job sets a new one
-at once if it was removed. A password the agent doesn't hold (set by hand), or the BIOS refusing to remove it or the one
-the agent holds (a wrong try counted), installs nothing (11, said: the panel saying why comes with 33d-3c). Nothing
-installed, or the install failed, the password is set back at once (not set back, the hourly job sets a new one at
-once). Installed, the hourly job sets none while the key is there (the flash may need the BIOS without one): at the next
-start the payload's start task (`Invoke-Startup.ps1`, the task `wmanager-Startup`, a minute after each start, before the
-groups' startup scripts; `Invoke-WmBiosPasswordAfterFlash`) runs the item at once, a few tries a minute apart while the
-network comes up, which sets a new one of the computer's own, sent to the server first; the hourly job tries again until
-the server holds it and the BIOS took it. The BIOS is without a password until then, which the panel shows with 33d-3c.
-A Lenovo's is never removed (33d-3b: flashed only when its BIOS lets a flash go without it).
+lost, its password is read again: none, the install goes on as with it removed; not known (its maker's interface not
+seen too), the hourly job sets a new one at its next run if it was removed; a try whose answer is lost counts as a wrong
+one, as the hourly job counts them. A password the agent doesn't hold (set by hand), or the BIOS refusing to remove it
+or the one the agent holds (a wrong try counted), installs nothing (11, said: the panel saying why comes with 33d-3c).
+Nothing installed, or the install failed, the password is set back at once (not set back, the hourly job sets a new one
+at its next run, or the start task at the next start). Installed, the hourly job sets none while the key is there (the
+flash may need the BIOS without one): at the next start the payload's start task (`Invoke-Startup.ps1`, the task
+`wmanager-Startup`, a minute after each start, before the groups' startup scripts; `Invoke-WmBiosPasswordAfterFlash`)
+runs the item at once, a few tries a minute apart while the network comes up, which sets a new one of the computer's
+own, sent to the server first; the hourly job tries again until the server holds it and the BIOS took it. The BIOS is
+without a password until then, which the panel shows with 33d-3c. A Lenovo's is never removed (33d-3b: flashed only when
+its BIOS lets a flash go without it).
 
 ```mermaid
 sequenceDiagram

@@ -9,13 +9,13 @@
 # maker's install, waited for with all it starts; installed, Windows Update's device firmware with it (never the
 # system's own). Its exit code, the agent's: 0 installed (the restart at once); 10 nothing changed for now (its notice
 # again in the next window): not on mains power or its battery low, the BIOS's lock not had within 2 minutes, a Dell's
-# or an HP's BIOS password not removed for now (a change of the computer's own under way, the agent or the BIOS not
-# answering, the BIOS's wrong tries of this start used); 12 firmware Windows staged waits for a restart (nothing
-# changed: the agent restarts for it, its notice again in the next window, decided 2026-12-23); 11 not installed for a
-# reason another window won't change (nothing changed, BitLocker resumed: the reason on the output; a BIOS password
-# wmanager doesn't hold, one the BIOS refuses to remove); any other (1) failed after the maker's install ran, which may
-# have staged something, or BitLocker not resumed: the agent restarts the computer, BitLocker still suspended for that
-# restart. Its lines, in English, are the agent's log.
+# or an HP's BIOS password not removed for now (a change of the computer's own under way or the agent busy with it, the
+# agent or the BIOS not answering, the BIOS's wrong tries of this start used, any error); 12 firmware Windows staged
+# waits for a restart (nothing changed: the agent restarts for it, its notice again in the next window, decided
+# 2026-12-23); 11 not installed for a reason another window won't change (nothing changed, BitLocker resumed: the reason
+# on the output; a BIOS password wmanager doesn't hold, one the BIOS refuses to remove); any other (1) failed after the
+# maker's install ran, which may have staged something, or BitLocker not resumed: the agent restarts the computer,
+# BitLocker still suspended for that restart. Its lines, in English, are the agent's log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)

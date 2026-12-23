@@ -457,7 +457,7 @@ function Test-WmBiosFlashWaits {
 # doesn't hold, or the BIOS refusing to remove it: no update), with Line saying why. Another maker's BIOS, or one
 # without a password or its maker's interface: nothing removed (Code 0). Never throws.
 function Remove-WmBiosPasswordForFlash {
-    param([Parameter(Mandatory)][string]$Maker)
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Maker)
     $out = [pscustomobject]@{ Code = 0; Line = ''; Password = ''; Removed = $false }
     $made = $false
     try {
@@ -483,22 +483,24 @@ function Remove-WmBiosPasswordForFlash {
         Set-WmBiosFlashWaits -On
         $made = $true
         $state.removed = [DateTime]::UtcNow.ToString('o')
-        Write-WmBiosState -State $state   # (an answer lost: maybe removed, a new one set at once)
+        $state.wrong = [int]$state.wrong + 1   # (as the item counts them: a try whose answer is lost a wrong one)
+        Write-WmBiosState -State $state   # (an answer lost: maybe removed, a new one set by the job's next run)
         try {
             $r = Set-WmBiosAdminPassword -Maker $Maker -Old $own.Password -Remove
         } catch {
-            # Its answer lost: the BIOS read again (without one: removed; with one: not; not known: the job sets a
-            # new one if it was)
+            # Its answer lost: the BIOS read again (without one: removed; with one: not; not known, its interface not
+            # seen too: the job sets a new one if it was)
             $why = $_.Exception.Message
-            $has = try { [bool](Test-WmBiosPassword -Maker $Maker) } catch { $null }
+            $has = try {
+                if (Test-WmBiosInterface -Maker $Maker) { [bool](Test-WmBiosPassword -Maker $Maker) } else { $null }
+            } catch { $null }
             if ($has -eq $false) { $r = 'set' } else {
                 if ($has) { $state.removed = '' }
                 throw "$why$(if ($null -eq $has) { ' (if it was, the job bios-password sets a new one)' })"
             }
         }
         if ($r -ne 'set') {
-            $state.removed = ''
-            if ($r -eq 'refused') { $state.wrong = [int]$state.wrong + 1 }
+            $state.removed = ''   # (refused: a wrong try, counted; another reason's counted as the item does)
             Write-WmBiosState -State $state
             Set-WmBiosFlashWaits
             $made = $false
@@ -506,6 +508,8 @@ function Remove-WmBiosPasswordForFlash {
             $out.Code, $out.Line = 11, "the BIOS password not removed: $why"
             return $out
         }
+        $state.wrong = [int]$state.wrong - 1   # (not a wrong one)
+        Write-WmBiosState -State $state
         $out.Removed, $out.Password = $true, [string]$own.Password
         return $out
     } catch {
@@ -520,7 +524,8 @@ function Remove-WmBiosPasswordForFlash {
 }
 
 # The password removed for a BIOS update set back (nothing installed): a line saying so; not set back, the job
-# bios-password sets a new one at once (no flash waiting for a restart). Never throws.
+# bios-password sets a new one at its next run (no flash waiting for a restart; the start task at the next start).
+# Never throws.
 function Restore-WmBiosPassword {
     param([Parameter(Mandatory)][string]$Maker, [Parameter(Mandatory)][string]$Password)
     try {

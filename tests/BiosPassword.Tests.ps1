@@ -220,7 +220,6 @@ Describe 'A password removed for a BIOS update' {
         (Remove-WmBiosPasswordForFlash -Maker dell).Code | Should -Be 0
     }
     It 'goes on with the flash when an answer was lost but the BIOS has none now' {
-        $script:n = 0
         Mock Set-WmBiosAdminPassword { $script:bios.Password = ''; throw 'the BIOS gave no answer' }
         $r = Remove-WmBiosPasswordForFlash -Maker hp
         $r.Code | Should -Be 0
@@ -228,6 +227,27 @@ Describe 'A password removed for a BIOS update' {
         $r.Password | Should -Be 'pw-ccccccccc'
         $script:waits | Should -BeTrue
         (Read-WmBiosState).removed | Should -Not -BeNullOrEmpty
+        (Read-WmBiosState).wrong | Should -Be 0
+        # Its interface not seen when read again: not known (never taken for none)
+        $script:bios.Password = 'pw-ccccccccc'
+        $script:reads = 0
+        Mock Test-WmBiosInterface { $script:reads++; $script:reads -lt 2 }
+        $r = Remove-WmBiosPasswordForFlash -Maker hp
+        $r.Code | Should -Be 10
+        $r.Removed | Should -BeFalse
+        $r.Line | Should -Match 'if it was'
+        (Read-WmBiosState).wrong | Should -Be 1   # (a try whose answer is lost a wrong one, as the item counts them)
+        $script:waits | Should -BeFalse
+    }
+    It 'removes nothing after an error once the flash''s key is made: the key removed, 10' {
+        Mock Write-WmBiosState { throw 'the disk is full' }
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Be 'the BIOS password not removed: the disk is full'
+        $script:waits | Should -BeFalse
+        Should -Invoke Set-WmBiosAdminPassword -Times 0 -Exactly
+        $script:bios.Password | Should -Be 'pw-ccccccccc'
+        (Remove-WmBiosPasswordForFlash -Maker '').Code | Should -Be 0   # (no maker: nothing, no error)
     }
     It 'installs nothing with one wmanager doesn''t hold or the BIOS refusing to remove it (11)' {
         Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = ''; Changing = $false } }
