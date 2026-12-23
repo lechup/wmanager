@@ -1047,7 +1047,7 @@
  "fw.wunote": "Windows Update offers it firmware (%d, among the updates above): the scheduled update never installs it; the signed job bios-update installs a device's (a dock's, a disk's) only with a newer BIOS from the maker, never Windows Update's BIOS.",
  "fw.upd.state": "wmanager's BIOS update: %s.",
  "fw.upd.version": "(BIOS %s)",
- "fw.upd.at": "(given by its agent %s)",
+ "fw.upd.at": "(given by its agent on %s)",
  "fw.upd.said": "Its agent's last outcome, %s, in English as its log has it:",
  "fw.upd.s.none": "none marked",
  "fw.upd.s.marked": "marked by the signed job bios-update, waiting for its window to fetch it",
