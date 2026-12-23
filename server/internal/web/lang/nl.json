@@ -563,7 +563,7 @@
  "biospw.problem.unknown": "Het BIOS heeft een wachtwoord dat wmanager niet kent, en het bibliotheekitem bios-password noemt er geen van het bedrijf: noem het geheim ervan in het item, of verwijder het wachtwoord bij de computer.",
  "biospw.problem.refused": "Het BIOS weigerde elk wachtwoord dat wmanager kent en dat van het bedrijf: het heeft een ander, met de hand ingesteld, of heeft zich na foute pogingen tot een herstart vergrendeld (daarna opnieuw geprobeerd).",
  "biospw.problem.maker": "Geen Dell, Lenovo of HP, of een BIOS zonder de interface van de fabrikant: het BIOS-wachtwoord wordt met de hand ingesteld, niet door wmanager.",
- "biospw.problem.removed": "Het BIOS heeft geen wachtwoord: het is verwijderd voor een BIOS-update; het eigen wachtwoord van de computer wordt na de herstart ingesteld, zodra zijn agent de server bereikt (tot dan probeert het uurlijkse item bios-password het).",
+ "biospw.problem.removed": "Het BIOS heeft geen wachtwoord: het is verwijderd voor een BIOS-update; het eigen wachtwoord van de computer wordt daarna ingesteld (bij de herstart, of door het uurlijkse item bios-password), zodra zijn agent de server bereikt.",
  "biospw.problem.since": "(gemeld sinds %s)",
  "inv.title": "Inventaris",
  "inv.none": "Nog geen inventaris: de computer geeft die eenmaal per dag, vanaf de eerste run van zijn uurlijkse taak voor opdrachten met wmanager-agent.",

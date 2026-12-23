@@ -563,7 +563,7 @@
  "biospw.problem.unknown": "La BIOS tiene una contraseña que wmanager no conoce, y el elemento de la biblioteca bios-password no nombra ninguna de la empresa: nombre su secreto en el elemento o quite la contraseña ante el equipo.",
  "biospw.problem.refused": "La BIOS rechazó todas las contraseñas que wmanager conoce y la de la empresa: tiene otra establecida a mano, o se bloqueó tras intentos erróneos hasta un reinicio (después se vuelve a intentar).",
  "biospw.problem.maker": "No es un Dell, Lenovo ni HP, o es una BIOS sin la interfaz de su fabricante: su contraseña de BIOS se establece a mano, no con wmanager.",
- "biospw.problem.removed": "La BIOS está sin contraseña: se quitó para una actualización de BIOS; la propia del equipo se establece tras el reinicio, en cuanto su agente llega al servidor (hasta entonces lo intenta el elemento horario bios-password).",
+ "biospw.problem.removed": "La BIOS está sin contraseña: se quitó para una actualización de BIOS; la propia del equipo se establece después (al reiniciar, o mediante el elemento horario bios-password), en cuanto su agente llega al servidor.",
  "biospw.problem.since": "(indicado desde %s)",
  "inv.title": "Inventario",
  "inv.none": "Aún no hay inventario: el ordenador lo da una vez al día, desde la primera ejecución de su tarea horaria de trabajos con wmanager-agent.",

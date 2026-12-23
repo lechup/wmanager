@@ -472,7 +472,7 @@ the panel, the administrator ticking that the password goes with it (the audit e
 The library's item says why it can't set one (part 33c-4) as `problem`: `lenovo-first` (a Lenovo without a supervisor
 password, whose first one a person sets by hand, the company's temporary one, which the item then changes), `unknown`
 (the BIOS has a password the agent doesn't hold, and the item names no company's one), `refused` (the BIOS refused every
-one the agent holds and the company's: another one set by hand, or locked after wrong tries until a restart) `maker`
+one the agent holds and the company's: another one set by hand, or locked after wrong tries until a restart), `maker`
 (not a Dell, Lenovo or HP, or a BIOS without its maker's interface) or `removed` (part 33d-3c, decided 2026-12-23: a
 Dell's or an HP's removed for a BIOS update and not set again yet, the BIOS without one, told when it is removed and by
 the item's runs once a day while the BIOS has none, until it takes the computer's own: [A BIOS update in the

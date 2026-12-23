@@ -182,6 +182,12 @@ Describe 'A password removed for a BIOS update' {
         [int]$s.wrong | Should -Be 0
         $script:waits | Should -BeTrue
     }
+    It 'returns its outcome alone though the tell says the server wasn''t told' {
+        Mock Set-WmBiosPasswordProblem { "The server wasn't told why (wmanager-agent bios-password problem: 75); the next run tells it."; $State.told = '' }
+        $r = @(Remove-WmBiosPasswordForFlash -Maker dell)
+        $r.Count | Should -Be 1
+        $r[0].Removed | Should -BeTrue
+    }
     It 'removes nothing on a Lenovo, another maker, a BIOS without a password or its interface' {
         foreach ($m in 'lenovo', 'acme') { (Remove-WmBiosPasswordForFlash -Maker $m).Removed | Should -BeFalse }
         $script:bios.Password = ''
@@ -651,6 +657,17 @@ Describe 'Invoke-WmBiosPasswordItem' {
         (Read-WmBiosState).removed | Should -Be ''
         (Read-WmBiosState).problem | Should -Be ''   # (the server clears it when the BIOS takes one)
         @($script:agentCalls | Where-Object { $_ -eq 'problem removed' }).Count | Should -Be 1   # (told once a day)
+    }
+    It 'tells the BIOS without one itself (the removal''s tell lost), then sets the computer''s own' {
+        $script:agent.Current = New-TestPassword 'c'
+        $s = Read-WmBiosState
+        $s.removed = '2026-12-23T18:00:00.0000000Z'
+        Write-WmBiosState -State $s
+        $r = Invoke-TestItem
+        $r.Code | Should -Be 0
+        ($script:agentCalls -match '^problem') | Should -Be @('problem removed')
+        $script:bios.Password | Should -Be (Get-TestPw 'n')
+        (Read-WmBiosState).removed | Should -Be ''
     }
     It 'tells the BIOS without one only while it has none: one set by hand, the item''s problem alone' {
         $s = Read-WmBiosState

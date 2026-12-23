@@ -563,7 +563,7 @@
  "biospw.problem.unknown": "The BIOS has a password wmanager doesn't hold, and the library's item bios-password names no company's one: name its secret in the item, or remove the password at the computer.",
  "biospw.problem.refused": "The BIOS refused every password wmanager holds and the company's one: it has another one set by hand, or locked itself after wrong tries until a restart (tried again after it).",
  "biospw.problem.maker": "Not a Dell, Lenovo or HP, or a BIOS without its maker's interface: its BIOS password is set by hand, not by wmanager.",
- "biospw.problem.removed": "Its BIOS is without its password: removed for a BIOS update, the computer's own is set after the restart, once its agent reaches the server (the hourly item bios-password tries until then).",
+ "biospw.problem.removed": "Its BIOS is without its password: removed for a BIOS update, the computer's own is set after it (at the restart, or by the hourly item bios-password), once its agent reaches the server.",
  "biospw.problem.since": "(said since %s)",
  "inv.title": "Inventory",
  "inv.none": "No inventory yet: the computer gives it once a day, from the first run of its hourly jobs task with wmanager-agent.",
