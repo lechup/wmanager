@@ -416,8 +416,8 @@ func (r *Restarter) flashed(rec *restartRecord, b BIOSUpdateWait, m *verify.Comp
 // restart records the restart, then restarts the computer: the BIOS update waiting (b, the Step's) installed first,
 // no restart when it changed nothing and nothing else needs one, the notice again when it wasn't tried; after its
 // install, a run begun meanwhile or a person who didn't see the notice end (signed in during it, the computer asleep
-// through it) first (flashed); for the firmware Windows staged (BIOSWindowsRestart), not for them, the BIOS update in
-// the next window.
+// through it) first (flashed); for what the BIOS update waits for (BIOSWindowsRestart: firmware Windows staged, a
+// Lenovo's setting changed), not for them, the BIOS update in the next window.
 func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time, why string) {
 	// Its notice's end seen (in its time, not slept through), or "restart now" chosen
 	seen := !rec.NoticeAt.IsZero() && now.Sub(rec.RestartAt) <= RestartLate || !rec.NowAt.IsZero()
@@ -425,7 +425,7 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 		r.EndNotice()
 	}
 	flashed := b.Flashed
-	alone := false // the restart for the firmware Windows staged only
+	alone := false // the restart for what the BIOS update waits for only
 	if r.Flash != nil && b.Waiting {
 		m := r.Maintenance()
 		// The install under way told to the person signed in (not to switch the computer off), until it ends
@@ -449,9 +449,11 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 				return
 			}
 		case BIOSWindowsRestart:
-			// Firmware Windows staged first (decided 2026-12-23): restarted for it as the notice said, the BIOS update
-			// in the next window; a run begun meanwhile, or a person who didn't see the notice end, then too
-			why += ", for the firmware Windows staged (the BIOS update in the next window)"
+			// Firmware Windows staged first (decided 2026-12-23), or a Lenovo's setting changed for the flash (33d-3b):
+			// restarted for it as the notice said, the BIOS update in the next window; a run begun meanwhile, or a
+			// person who didn't see the notice end, then too
+			why += ", for what the BIOS update waits for (firmware Windows staged, a BIOS setting; the BIOS update in " +
+				"the next window)"
 			alone = m == nil || !m.Restart || !r.Needed()
 			slept := r.Now().Sub(now) > BIOSInstallWait+RestartLate
 			if r.busy() || r.SignedIn() && (!seen || slept) {
@@ -461,7 +463,7 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 					rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
 				}
 				r.save(*rec)
-				r.Log.Info("no restart now for the firmware Windows staged (a run under way, or the notice's end " +
+				r.Log.Info("no restart now for what the BIOS update waits for (a run under way, or the notice's end " +
 					"not seen): the BIOS update's notice again in the next window")
 				return
 			}

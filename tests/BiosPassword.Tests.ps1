@@ -287,6 +287,100 @@ Describe 'A password removed for a BIOS update' {
     }
 }
 
+Describe 'Enable-WmLenovoFlash' {
+    BeforeEach {
+        $script:WmBiosStateFile = Join-Path $TestDrive 'state.json'
+        Remove-Item -LiteralPath $script:WmBiosStateFile -ErrorAction SilentlyContinue
+        $script:setting = @{ Name = 'BIOSUpdateByEndUsers'; Current = 'Disable'; Possible = @('Disable', 'Enable') }
+        $script:settingName = 'BIOSUpdateByEndUsers'
+        $script:changes = @()
+        $script:answer = 'Success'
+        $script:waits = $false
+        Mock Test-WmBiosInterface { $true }
+        Mock Test-WmBiosPassword { $true }
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $false } }
+        Mock Get-WmBiosSetting { if ($Name -eq $script:settingName) { $script:setting } else { $null } }
+        Mock Set-WmBiosSetting {
+            if ($script:answer -ne 'Success') { throw "the BIOS refused ${Name}=${Value}: $($script:answer)" }
+            $script:changes += , "$Name=$Value with $Password"
+        }
+        Mock Save-WmLenovoBios { $script:changes += , "saved with $Password" }
+        Mock Set-WmBiosFlashWaits { $script:waits = [bool]$On } -ParameterFilter { $Key -eq $script:WmBiosSettingKey }
+        Mock Test-WmBiosFlashWaits { $script:waits } -ParameterFilter { $Key -eq $script:WmBiosSettingKey }
+        Mock Get-WmBiosBoot { 'b1' }
+    }
+    It 'turns a ThinkPad''s on with the computer''s own password (12, the same line until the restart)' {
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 12
+        $r.Line | Should -Be 'the BIOS''s BIOSUpdateByEndUsers changed to let a flash go without its supervisor password: from the restart'
+        ($script:changes -join '|') | Should -Be 'BIOSUpdateByEndUsers=Enable with pw-ccccccccc|saved with pw-ccccccccc'
+        $r.Line | Should -Not -Match 'pw-'
+        $script:waits | Should -BeTrue
+        (Read-WmBiosState).wrong | Should -Be 0
+        $script:setting.Current = 'Enable'   # (read as saved before the restart)
+        $again = Enable-WmLenovoFlash -Maker lenovo
+        $again.Code | Should -Be 12
+        $again.Line | Should -Be $r.Line
+        $script:changes.Count | Should -Be 2
+        $script:waits = $false   # (restarted)
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 0
+    }
+    It 'turns a ThinkStation''s off in its own spelling; leaves one that lets it' {
+        $script:settingName = 'RequireSVPwhenFlashing'
+        $script:setting = @{ Name = 'RequireSVPwhenFlashing'; Current = 'Yes'; Possible = @('No', 'Yes') }
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 12
+        $script:changes[0] | Should -Be 'RequireSVPwhenFlashing=No with pw-ccccccccc'
+        $script:waits = $false
+        $script:changes = @()
+        $script:setting.Current = 'No'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 0
+        $r.Line | Should -Be ''
+        $script:changes.Count | Should -Be 0
+    }
+    It 'tries a ThinkCentre (no such setting) as without a password; nothing for another maker or no password' {
+        $script:settingName = 'none'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 0
+        $r.Line | Should -BeLike 'tried without the BIOS''s supervisor password*ThinkCentre*'
+        foreach ($m in 'dell', 'hp', '') { (Enable-WmLenovoFlash -Maker $m).Code | Should -Be 0 }
+        Mock Test-WmBiosPassword { $false }
+        $script:settingName = 'BIOSUpdateByEndUsers'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 0
+        $r.Line | Should -Be ''
+        $script:changes.Count | Should -Be 0
+    }
+    It 'installs nothing with a password wmanager doesn''t hold, or the BIOS refusing it (11); puts it off (10)' {
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = ''; Changing = $false } }
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match "BIOSUpdateByEndUsers Disable\), which wmanager doesn't hold"
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $true } }
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 10
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $false } }
+        $script:answer = 'Access Denied'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match 'refused the supervisor password wmanager holds'
+        $r.Line | Should -Not -Match 'pw-'
+        (Read-WmBiosState).wrong | Should -Be 1
+        $script:answer = 'System Busy'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'not changed: .*System Busy'
+        (Read-WmBiosState).wrong | Should -Be 2
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'refused 2 tries'
+        $script:waits | Should -BeFalse
+        Mock Get-WmBiosSetting { throw 'WMI gone' }
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'not read or changed: WMI gone'
+    }
+}
+
 Describe 'Invoke-WmBiosPasswordAfterFlash' {
     BeforeEach {
         $script:WmBiosStateFile = Join-Path $TestDrive 'state.json'

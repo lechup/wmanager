@@ -36,6 +36,7 @@ Describe 'Install-BiosUpdate' {
         Mock Exit-WmBiosLock { }
         Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 0; Line = ''; Password = ''; Removed = $false } }
         Mock Restore-WmBiosPassword { 'the BIOS password set back' }
+        Mock Enable-WmLenovoFlash { [pscustomobject]@{ Code = 0; Line = '' } }
     }
     It 'installs a Dell''s update on mains power, BitLocker suspended for one restart, waited for' {
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
@@ -121,6 +122,35 @@ Describe 'Install-BiosUpdate' {
         $out[-1] | Should -Be 11
         $out | Should -Contain 'the BIOS password set back'
         Should -Invoke Exit-WmBiosLock -Times 4 -Exactly
+    }
+    It 'lets a Lenovo''s BIOS flash without its supervisor password: its setting changed (12), tried without (a ThinkCentre)' {
+        $lenovo = $script:dell.Clone()
+        $lenovo.maker = 'lenovo'
+        $line = 'the BIOS''s BIOSUpdateByEndUsers changed to let a flash go without its supervisor password: from the restart'
+        Mock Enable-WmLenovoFlash ([scriptblock]::Create("[pscustomobject]@{ Code = 12; Line = '$($line.Replace("'", "''"))' }"))
+        $out = @(Invoke-WmBiosUpdate -Data (Data $lenovo))
+        $out[-1] | Should -Be 12
+        $out[0] | Should -Be "not installed, $line"
+        Should -Invoke Enable-WmLenovoFlash -Times 1 -Exactly -ParameterFilter { $Maker -eq 'lenovo' }
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Suspend-BitLocker -Times 0 -Exactly
+        Should -Invoke Exit-WmBiosLock -Times 1 -Exactly
+        Mock Enable-WmLenovoFlash { [pscustomobject]@{ Code = 11; Line = 'the BIOS asks for its supervisor password for a flash' } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $lenovo))
+        $out[-1] | Should -Be 11
+        $out[0] | Should -Be 'not installed, the BIOS asks for its supervisor password for a flash'
+        Mock Enable-WmLenovoFlash { [pscustomobject]@{ Code = 0; Line = 'tried without the BIOS''s supervisor password (a ThinkCentre?)' } }
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $lenovo))
+        $out[-1] | Should -Be 0
+        $out[0] | Should -Be 'installed 1.41.0 (lenovo''s exit code 0), BitLocker suspended for the restart, tried without the BIOS''s supervisor password (a ThinkCentre?)'
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 2 } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $lenovo))
+        $out[-1] | Should -Be 1
+        $out[0] | Should -BeLike 'the maker''s install failed (lenovo''s exit code 2), tried without*'
+        Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 10; Line = 'x'; Password = ''; Removed = $false } }
+        (@(Invoke-WmBiosUpdate -Data (Data $script:dell)))[-1] | Should -Be 10
+        Should -Invoke Enable-WmLenovoFlash -Times 4 -Exactly   # (not asked after the Dell's or HP's said no)
     }
     It 'installs nothing with a BIOS password change under way (10), one wmanager doesn''t hold (11), or the lock held' {
         Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 10; Line = 'a change of the computer''s own BIOS password is under way'; Password = ''; Removed = $false } }

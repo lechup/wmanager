@@ -62,13 +62,14 @@ function Remove-WmPayloadProfiles {
 }
 
 # The payload's registry key (HKLM\SOFTWARE\wmanager) cleared: its restart's flag, the BIOS update's mark and its flash
-# waiting with the BIOS password removed (all volatile), its profiles' records once none is left (a record of a profile
-# that stayed is kept: an enrollment after it removes that again), the key once empty.
+# waiting with the BIOS password removed or a Lenovo's setting changed (all volatile), its profiles' records once none
+# is left (a record of a profile that stayed is kept: an enrollment after it removes that again), the key once empty.
 function Clear-WmPayloadKey {
     $lm = [Microsoft.Win32.Registry]::LocalMachine
     $lm.DeleteSubKeyTree('SOFTWARE\wmanager\RebootRequired', $false)
     $lm.DeleteSubKeyTree('SOFTWARE\wmanager\BIOSUpdateBoot', $false)
     $lm.DeleteSubKeyTree('SOFTWARE\wmanager\BiosFlashWaits', $false)
+    $lm.DeleteSubKeyTree('SOFTWARE\wmanager\BiosSettingWaits', $false)
     foreach ($sub in @('SOFTWARE\wmanager\Profiles', 'SOFTWARE\wmanager')) {
         $k = $lm.OpenSubKey($sub)
         if (-not $k) { continue }

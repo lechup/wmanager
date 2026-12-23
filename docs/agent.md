@@ -620,28 +620,28 @@ postponement postpones the BIOS update too: nothing is installed before the noti
 started and didn't wait for is waited for too, all of it ended when its 45 minutes are up. Its exit code: 0 installed;
 10 nothing changed for now (not on mains power or its battery low, its own check; a Dell's or an HP's BIOS password not
 removed for now, below): the mark kept, its notice again in the next window, not in this one; 12 firmware Windows staged
-on its own waits for a restart (below): the restart for it, as the notice said, the mark kept, its notice again in the
-next window, the computer's BIOS read again at its start (changed, fetched again: none newer drops the mark; its file
-gone only, fetched again, what was found kept), the mark dropped when the install finds the same (its devices, with the
-versions the ESRT gives) again after the agent's restart for it (no restart window after window); 11 not installed for a
-reason another window won't change, said in its output: the mark dropped, as when the install doesn't start (no
-payload's script). 10 and 11 change nothing: no restart comes unless something else needs one. Any other outcome
-(another code, an error, its time up) may have staged something: the computer restarts as after an install, the mark
-dropped after it (an install failing isn't tried window after window), said. Not tried at all (the agent's own update
-under way, the service stopping), its notice comes again. Once the install ran, the restart comes at once, outside the
-window too (BitLocker is suspended for it), after a job or action under way; a person signed in who didn't see the
-notice end (signed in during the install, the computer asleep through it, a job run meanwhile) first gets a short
-notice, 5 minutes, not to be postponed (decided 2026-12-22; its end slept through, it is shown again once, then the
-restart comes). The computer started again after the install (a volatile registry key made at it,
-`HKLM\SOFTWARE\wmanager\BIOSUpdateBoot`, gone; without it, its start's time), the record says it was installed and the
-mark is dropped (the day's catalog reading shows the BIOS); after two restarts started for it, it is taken as restarted,
-said, not restarted at each start. The install isn't ended by the agent: the service's stop (the agent's removal's too)
-waits for the restart's step under way, the install and the restart after it, and its own update waits until the install
-ended; an install found under way by another of the agent's runs (the one before ended, its job object ending the
-install) is taken as maybe done: the restart, the record saying it was cut short. A mark waits 30 days at most (a fetch
-failing window after window), then is dropped, said. `bios-update status` prints the record; `bios-update clear` drops
-the mark and what was fetched, and forgets an install that ran (an administrator's way out: no restart is made for it).
-Each outcome is in the record and the agent's log.
+on its own waits for a restart (below), or a Lenovo's setting changed to let the flash go without its password (below):
+the restart for it, as the notice said, the mark kept, its notice again in the next window, the computer's BIOS read
+again at its start (changed, fetched again: none newer drops the mark; its file gone only, fetched again, what was found
+kept), the mark dropped when the install finds the same (its devices, with the versions the ESRT gives) again after the
+agent's restart for it (no restart window after window); 11 not installed for a reason another window won't change, said
+in its output: the mark dropped, as when the install doesn't start (no payload's script). 10 and 11 change nothing: no
+restart comes unless something else needs one. Any other outcome (another code, an error, its time up) may have staged
+something: the computer restarts as after an install, the mark dropped after it (an install failing isn't tried window
+after window), said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again.
+Once the install ran, the restart comes at once, outside the window too (BitLocker is suspended for it), after a job or
+action under way; a person signed in who didn't see the notice end (signed in during the install, the computer asleep
+through it, a job run meanwhile) first gets a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end
+slept through, it is shown again once, then the restart comes). The computer started again after the install (a volatile
+registry key made at it, `HKLM\SOFTWARE\wmanager\BIOSUpdateBoot`, gone; without it, its start's time), the record says
+it was installed and the mark is dropped (the day's catalog reading shows the BIOS); after two restarts started for it,
+it is taken as restarted, said, not restarted at each start. The install isn't ended by the agent: the service's stop
+(the agent's removal's too) waits for the restart's step under way, the install and the restart after it, and its own
+update waits until the install ended; an install found under way by another of the agent's runs (the one before ended,
+its job object ending the install) is taken as maybe done: the restart, the record saying it was cut short. A mark waits
+30 days at most (a fetch failing window after window), then is dropped, said. `bios-update status` prints the record;
+`bios-update clear` drops the mark and what was fetched, and forgets an install that ran (an administrator's way out: no
+restart is made for it). Each outcome is in the record and the agent's log.
 
 **The install and the notices' words** (part 33d-2b). `Install-BiosUpdate.ps1`, at the payload's root, checks the power
 first: a laptop off mains power, or its battery under 50% (the highest the makers' tools ask for), ends with 10 (the
@@ -710,8 +710,22 @@ flash may need the BIOS without one): at the next start the payload's start task
 `wmanager-Startup`, a minute after each start, before the groups' startup scripts; `Invoke-WmBiosPasswordAfterFlash`)
 runs the item at once, a few tries a minute apart while the network comes up, which sets a new one of the computer's
 own, sent to the server first; the hourly job tries again until the server holds it and the BIOS took it. The BIOS is
-without a password until then, which the panel shows with 33d-3c. A Lenovo's is never removed (33d-3b: flashed only when
-its BIOS lets a flash go without it).
+without a password until then, which the panel shows with 33d-3c. A Lenovo's is never removed (below).
+
+**A Lenovo's BIOS let to flash without its password** (part 33d-3b; decided 2026-12-23). A Lenovo's supervisor password
+is never removed (its first one can't be set again through WMI). Under the same lock, `Enable-WmLenovoFlash`
+(`lib\BiosPassword.ps1`) reads the setting that lets a flash go without it, as Lenovo's CDRT documents name them: a
+ThinkPad's "Flash BIOS Updating by End-Users" (`BIOSUpdateByEndUsers`, `Enable`), a ThinkStation's "Require SVP when
+Flashing" (`RequireSVPwhenFlashing`, `No`). One that lets it, or a BIOS without a supervisor password, is flashed as
+any; a ThinkCentre, which has neither, is tried as without a password (its outcome's line says so: the maker's program
+refusing is an install failed). One that doesn't, wmanager turns on with the computer's own password the agent holds
+(`Lenovo_SetBiosSetting`, then `Lenovo_SaveBiosSettings`, through WMI, never on a command line), which counts from the
+restart: nothing is installed, the exit code is 12, the agent restarts for it as the notice said and the BIOS is flashed
+in the next window (a volatile key, `HKLM\SOFTWARE\wmanager\BiosSettingWaits`, keeps the same 12 until that restart; the
+same 12 again after the agent's restart for it drops the mark). A password the agent doesn't hold, or the BIOS refusing
+the one it holds, is no update (11); a change of the computer's own under way, the BIOS's wrong tries of this start
+used, or any error puts it off to the next window (10). The settings and the makers' exit codes are to be tried on a
+real ThinkPad, ThinkCentre and ThinkStation in stage 8.
 
 ```mermaid
 sequenceDiagram
@@ -727,7 +741,8 @@ sequenceDiagram
     P-->>G: restart now, or its time up
     G->>P: installing: kept on mains, not switched off
     G->>I: the install, as SYSTEM
-    I->>I: power checked, a Dell's or HP's password removed, BitLocker suspended, the maker's program
+    I->>I: power checked, a Dell's or HP's password removed (a Lenovo's setting turned on: 12)
+    I->>I: BitLocker suspended, the maker's program
     I->>I: installed: Windows Update's device firmware (not the system's)
     I-->>G: 0 installed / 10 for now / 12 Windows' firmware first / 11 refused / another
     G->>G: restart at once (installed, Windows' firmware first, or another outcome)

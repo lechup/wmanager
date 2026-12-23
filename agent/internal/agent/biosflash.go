@@ -42,9 +42,10 @@ const (
 	BIOSNextWindow = 10
 	BIOSRefused    = 11 // not installed for a reason another window won't change (its output says why): the mark dropped
 	// BIOSWindowsFirst: firmware Windows staged waits for a restart (two of the system's firmware never staged
-	// together): the restart for it as its notice said, the mark kept, its notice again in the next window, the BIOS
-	// read again then (decided 2026-12-23); the same firmware still waiting after the agent's restart for it, the mark
-	// dropped (no restart window after window)
+	// together), or a Lenovo's BIOS setting changed to let the flash go without its password (part 33d-3b): the restart
+	// for it as its notice said, the mark kept, its notice again in the next window, the BIOS read again then (decided
+	// 2026-12-23); the same firmware still waiting after the agent's restart for it, the mark dropped (no restart
+	// window after window)
 	BIOSWindowsFirst = 12
 )
 
@@ -67,7 +68,8 @@ const (
 	BIOSNotTried  BIOSFlash = iota // not now (the agent's own update, its lock busy, the service stopping): its notice again
 	BIOSUnchanged                  // the install changed nothing (for now, refused, not started): no restart for it
 	BIOSRan                        // it ran (installed, or maybe staged something): the restart at once
-	// BIOSWindowsRestart: nothing installed, firmware Windows staged waiting (BIOSWindowsFirst): the restart for it
+	// BIOSWindowsRestart: nothing installed, firmware Windows staged or a Lenovo's setting changed waiting
+	// (BIOSWindowsFirst): the restart for it
 	BIOSWindowsRestart
 )
 
