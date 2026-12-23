@@ -1406,7 +1406,10 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 		var said []string
 		for lines := bufio.NewScanner(captureOut); lines.Scan(); {
 			if said = append(said, lines.Text()); strings.Contains(lines.Text(), "listening on") {
-				listening <- true
+				select {
+				case listening <- true:
+				default: // said once: never waited on again
+				}
 			}
 		}
 		captureSaid <- strings.Join(said, "\n")
@@ -1467,15 +1470,15 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 	biosJob := libraryJob("bios-update", map[string]string{"when": "now"}, nil, 1800, computer)
 	ranWith("bios-update", waitRun(biosJob, computer, 35*time.Minute), "Marked for the BIOS update at once: fetching it.",
 		"Fetched and checked: BIOS "+newBIOS+",")
-	dellEnded := ""
+	dellEnded, looked := "", ""
 	for deadline := time.Now().Add(20 * time.Minute); dellEnded == ""; time.Sleep(20 * time.Second) {
 		st := biosState()
 		switch {
 		case strings.HasPrefix(st, "dropped ") || strings.Contains(st, "the install failed"):
-			dellEnded = "ended on its own: " + st // the computer restarting after it
+			dellEnded = "ended (" + looked + "): " + st // the computer restarting after it
 			continue
 		case time.Now().After(deadline):
-			t.Fatalf("Dell's program not run in 20 minutes: %s\n%s", st, agentLog())
+			t.Fatalf("Dell's program not run and ended in 20 minutes: %s (on the machine: %s)\n%s", st, looked, agentLog())
 		}
 		// The processes the install started (its PowerShell's, Windows' console host left out), ended once the first
 		// has run 2 minutes, then none of them left; the machine may be restarting meanwhile, a booting Windows taking
@@ -1503,10 +1506,10 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 		cmd.WaitDelay = 5 * time.Second // vm.sh's ssh, its child, may keep the output open after vm.sh is killed
 		out, err := cmd.Output()
 		cancel()
-		if s := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(s, "ended ") {
-			dellEnded = s
-		} else if err == nil && strings.HasPrefix(s, "left ") {
-			t.Logf("Dell's program not ended yet: %s", s)
+		if looked = strings.TrimSpace(string(out)); err != nil {
+			looked = fmt.Sprintf("no answer: %v", err)
+		} else if strings.HasPrefix(looked, "ended ") {
+			dellEnded = looked
 		}
 	}
 	t.Logf("Dell's program %s", dellEnded)
