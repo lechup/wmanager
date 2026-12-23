@@ -580,7 +580,8 @@ newer one's name, version, date, importance, file, the folder its install runs i
 `program` and `arguments`. Anything failing removes the folder and keeps the mark for the next window (exit 1, the error
 on standard error); none newer, or another maker, drops the mark. Each form of the command prints the record as JSON. It
 takes a lock of its own (`Global\wmanager-bios-update`), as the service's install does. Nothing is installed before the
-restart's notice ends (a file installed would be flashed at a restart of any kind), and no BIOS password is involved.
+restart's notice ends (a file installed would be flashed at a restart of any kind), and no BIOS password is involved in
+the fetch (the install's: below).
 
 ```mermaid
 flowchart TD
@@ -685,6 +686,24 @@ its install not done, none is installed; Windows' own automatic updates may inst
 `windows-update`'s `ExcludeDrivers` may leave drivers, and so device firmware, out of Windows Update's search: none is
 installed then.
 
+**A Dell's or an HP's BIOS password removed for it** (part 33d-3a; decided 2026-12-19, its start task 2026-12-20). A
+BIOS password is never on the maker's command line. Before the install, with the payload's BIOS lock
+(`Global\wmanager-bios-password-item`) held to its end so that the hourly job `bios-password` sets nothing meanwhile,
+`Install-BiosUpdate.ps1` removes a Dell's or an HP's administrator password through its maker's WMI
+(`Remove-WmBiosPasswordForFlash` in `lib\BiosPassword.ps1`: Dell's `SetnewPassword`, HP's `SetBIOSSetting` with an empty
+new one) with the computer's own the agent holds (`wmanager-agent bios-password held`), keeping in the items' state
+(`state\bios-password.json`, SYSTEM's and the administrators') when, and the computer's start its flash waits a restart
+of (its last boot's time). A change of the computer's own under way (a pending or earlier one) installs nothing (10: the
+next window); a password the agent doesn't hold (set by hand), or the BIOS refusing to remove it, installs nothing (11,
+said: the panel saying why comes with 33d-3c); its answer lost, nothing is installed and the hourly job sets a new one
+if it was removed. Nothing installed, or the install failed, the password is set back at once (not set back, the hourly
+job sets a new one at once). Installed, the hourly job sets none before the restart (the flash may need the BIOS without
+one): at the next start the payload's start task (`Invoke-Startup.ps1`, the task `wmanager-Startup`, a minute after each
+start; `Invoke-WmBiosPasswordAfterFlash`) runs the item at once, a few tries a minute apart while the network comes up,
+which sets a new one of the computer's own, sent to the server first; the hourly job tries again until the server holds
+it and the BIOS took it. The BIOS is without a password until then, which the panel shows with 33d-3c. A Lenovo's is
+never removed (33d-3b: flashed only when its BIOS lets a flash go without it).
+
 ```mermaid
 sequenceDiagram
     participant J as job bios-update (SYSTEM)
@@ -699,12 +718,13 @@ sequenceDiagram
     P-->>G: restart now, or its time up
     G->>P: installing: kept on mains, not switched off
     G->>I: the install, as SYSTEM
-    I->>I: power checked, BitLocker suspended, the maker's program
+    I->>I: power checked, a Dell's or HP's password removed, BitLocker suspended, the maker's program
     I->>I: installed: Windows Update's device firmware (not the system's)
     I-->>G: 0 installed / 10 on battery / 12 Windows' firmware first / 11 refused / another
     G->>G: restart at once (installed, Windows' firmware first, or another outcome)
     Note over G,I: 12 again for the same firmware after the agent's restart for it: dropped, no restart
     G->>G: started again: installed, the mark dropped
+    Note over G,I: at the start: wmanager-Startup sets the computer's own BIOS password (the hourly job too)
 ```
 
 ## Fetching the secrets' values

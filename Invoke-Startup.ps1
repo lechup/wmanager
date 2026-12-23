@@ -32,6 +32,20 @@ try {
     $failed = $true
     Write-WmLog -Key 'startup.run_failed' -Arguments @(Get-WmErrorText $_) -Level error
 } finally {
+    # A BIOS password removed for a BIOS update (v1.4, part 33d-3): the computer's own set at once after the restart
+    $bp = Join-Path $here 'lib\BiosPassword.ps1'
+    if (Test-Path -LiteralPath $bp -PathType Leaf) {
+        try {
+            . (Join-Path $here 'lib\WakeOnLan.ps1')
+            . $bp
+            foreach ($line in @(Invoke-WmBiosPasswordAfterFlash)) {
+                $level = if ("$line" -like 'Error: *') { 'error' } else { 'info' }
+                Write-WmLog "$line" -Level $level
+            }
+        } catch {
+            Write-WmLog "Error: the BIOS password after the BIOS update: $(Get-WmErrorText $_)" -Level error
+        }
+    }
     if ($script:WmErrors -gt 0) { $failed = $true }
     # Without the network yet, the batch waits in logs\outbox for the next sending
     Send-WmLokiLog -Config $config

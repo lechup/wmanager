@@ -2,15 +2,19 @@
 # service as SYSTEM at the end of the restart's notice, just before the restart, with the update it fetched and checked
 # (-Data: its JSON in base64, the agent's BIOSUpdate: the maker, the version, the folder, the program and its arguments,
 # the maker's own restart left out). In turn: the computer on mains power, its battery charged enough for the makers'
-# tools (as the agent checks before the notice, BIOSPower); no firmware Windows staged waiting for a restart;
+# tools (as the agent checks before the notice, BIOSPower); no firmware Windows staged waiting for a restart; a Dell's
+# or an HP's BIOS password the agent holds removed through its maker's WMI (never on a command line; part 33d-3), set
+# back when nothing is installed, the computer's own set after the restart (Invoke-Startup.ps1, the job bios-password);
 # BitLocker's protection of the system drive suspended for one restart (the flash changes what the TPM measures); the
 # maker's install, waited for with all it starts; installed, Windows Update's device firmware with it (never the
 # system's own). Its exit code, the agent's: 0 installed (the restart at once); 10 not on mains power or its battery low
 # (nothing changed: its notice again in the next window); 12 firmware Windows staged waits for a restart (nothing
 # changed: the agent restarts for it, its notice again in the next window, decided 2026-12-23); 11 not installed for a
-# reason another window won't change (nothing changed, BitLocker resumed: the reason on the output); any other (1)
-# failed after the maker's install ran, which may have staged something, or BitLocker not resumed: the agent restarts
-# the computer, BitLocker still suspended for that restart. Its lines, in English, are the agent's log.
+# reason another window won't change (nothing changed, BitLocker resumed: the reason on the output; a BIOS password
+# wmanager doesn't hold, one the BIOS refuses to remove), 10 also for a change of the computer's own BIOS password under
+# way; any other (1) failed after the maker's install ran, which may have staged something, or BitLocker not resumed:
+# the agent restarts the computer, BitLocker still suspended for that restart. Its lines, in English, are the agent's
+# log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)
@@ -158,6 +162,13 @@ function Get-WmBiosOutcome {
     return 'failed'
 }
 
+# The makers' BIOS interfaces and the computer's own BIOS password, removed for the install (part 33d-3): the
+# payload's, when it has them
+foreach ($lib in 'WakeOnLan.ps1', 'BiosPassword.ps1') {
+    $f = Join-Path $PSScriptRoot "lib\$lib"
+    if (Test-Path -LiteralPath $f -PathType Leaf) { . $f }
+}
+
 # The minutes Windows Update's device firmware may take with the BIOS (its search online, download and install): the
 # BIOS's own outcome is told within the agent's 45 minutes.
 $script:WmBiosFirmwareMinutes = 15
@@ -218,6 +229,10 @@ function Invoke-WmBiosUpdate {
     param([string]$Data)
     $ran = $false
     $suspended = $false
+    $lock = $null
+    $pw = $null
+    # The BIOS password removed for the install set back when nothing is installed, or the install failed: its line
+    $back = { if ($pw -and $pw.Removed) { $pw.Removed = $false; Restore-WmBiosPassword -Maker $u.maker -Password $pw.Password } }
     try {
         $u = ConvertFrom-WmBiosData $Data
         if (-not $u.program -or -not (Test-Path -LiteralPath $u.program -PathType Leaf)) {
@@ -234,18 +249,35 @@ function Invoke-WmBiosUpdate {
             Write-Output "not installed, firmware Windows staged waits for a restart ($($pending -join ', '))"
             return 12
         }
+        # A Dell's or an HP's password removed for it (never on the maker's command line), the BIOS's lock held to
+        # the end (the job bios-password doesn't set one meanwhile)
+        if (Get-Command Remove-WmBiosPasswordForFlash -ErrorAction SilentlyContinue) {
+            $lock = Enter-WmBiosLock -WaitSeconds 120
+            if (-not $lock) {
+                Write-Output 'not installed, another run changes the BIOS password now: its notice again in the next window'
+                return 10
+            }
+            $pw = Remove-WmBiosPasswordForFlash -Maker $u.maker
+            if ($pw.Code) {
+                $next = if ($pw.Code -eq 10) { ': its notice again in the next window' } else { '' }
+                Write-Output "not installed, $($pw.Line)$next"
+                return $pw.Code
+            }
+        }
         $suspended = Suspend-WmBiosBitLocker
         $code = Invoke-WmBiosInstall $u   # not started (it throws): nothing changed
         $ran = $true
         $outcome = Get-WmBiosOutcome -Maker $u.maker -Code $code
         if ($outcome -eq 'installed') {
             $b = if ($suspended) { ', BitLocker suspended for the restart' } else { '' }
+            if ($pw -and $pw.Removed) { $b += ', the BIOS password removed for it (the computer''s own set after the restart)' }
             Write-Output "installed $($u.version) ($($u.maker)'s exit code $code)$b"
             Install-WmBiosDeviceFirmware
             return 0
         }
         if ($outcome -like 'unchanged: *') {
             Write-Output "$($outcome.Substring(11)) ($($u.maker)'s exit code $code)"
+            & $back
             if ($why = Undo-WmBiosSuspend $suspended) {
                 Write-Output "BitLocker not resumed ($why): the restart ends its suspension"
                 return 1
@@ -253,11 +285,13 @@ function Invoke-WmBiosUpdate {
             return 11
         }
         Write-Output "the maker's install failed ($($u.maker)'s exit code $code)"
+        & $back
         return 1
     } catch {
         $msg = Get-WmErrorWords $_
         if (-not $ran) {   # nothing changed: BitLocker resumed, not tried again
             Write-Output "not installed: $msg"
+            & $back
             if ($why = Undo-WmBiosSuspend $suspended) {
                 Write-Output "BitLocker not resumed ($why): the restart ends its suspension"
                 return 1
@@ -265,7 +299,10 @@ function Invoke-WmBiosUpdate {
             return 11
         }
         Write-Output "the install failed: $msg"
+        & $back
         return 1
+    } finally {
+        Exit-WmBiosLock $lock
     }
 }
 

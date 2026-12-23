@@ -32,6 +32,10 @@ Describe 'Install-BiosUpdate' {
         Mock Invoke-WmDeviceFirmwareJob { [pscustomobject]@{ Found = 0; Installed = @(); Failed = @() } }
         Mock Get-WmPendingFirmware { @() }
         $script:WmBiosStarted = Get-Date
+        Mock Enter-WmBiosLock { 'the lock' }
+        Mock Exit-WmBiosLock { }
+        Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 0; Line = ''; Password = ''; Removed = $false } }
+        Mock Restore-WmBiosPassword { 'the BIOS password set back' }
     }
     It 'installs a Dell''s update on mains power, BitLocker suspended for one restart, waited for' {
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
@@ -96,6 +100,44 @@ Describe 'Install-BiosUpdate' {
         Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $false; Battery = $true; Percent = 80 } }
         $null = Invoke-WmBiosUpdate -Data (Data $script:dell)
         Should -Invoke Invoke-WmDeviceFirmwareJob -Times 0 -Exactly
+    }
+    It 'removes a Dell''s or an HP''s BIOS password for it, the lock held to the end; set back when nothing is installed' {
+        Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 0; Line = ''; Password = 'pw-ccccccccc'; Removed = $true } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 0
+        $out[0] | Should -BeLike '*, the BIOS password removed for it (the computer''s own set after the restart)'
+        Should -Invoke Restore-WmBiosPassword -Times 0 -Exactly
+        Should -Invoke Exit-WmBiosLock -Times 1 -Exactly -ParameterFilter { $Lock -eq 'the lock' }
+        Should -Invoke Remove-WmBiosPasswordForFlash -Times 1 -Exactly -ParameterFilter { $Maker -eq 'dell' }
+        foreach ($c in 7, 1) {   # unchanged, failed
+            Mock Start-Process ([scriptblock]::Create("[pscustomobject]@{ ExitCode = $c }"))
+            $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+            $out | Should -Contain 'the BIOS password set back'
+        }
+        Should -Invoke Restore-WmBiosPassword -Times 2 -Exactly -ParameterFilter { $Maker -eq 'dell' -and $Password -eq 'pw-ccccccccc' }
+        $out | Should -Not -Match 'pw-'
+        Mock Start-Process { throw 'not a program' }   # not started
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        $out | Should -Contain 'the BIOS password set back'
+        Should -Invoke Exit-WmBiosLock -Times 4 -Exactly
+    }
+    It 'installs nothing with a BIOS password change under way (10), one wmanager doesn''t hold (11), or the lock held' {
+        Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 10; Line = 'a change of the computer''s own BIOS password is under way'; Password = ''; Removed = $false } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 10
+        $out[0] | Should -Be 'not installed, a change of the computer''s own BIOS password is under way: its notice again in the next window'
+        Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 11; Line = 'the BIOS has a password wmanager doesn''t hold'; Password = ''; Removed = $false } }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 11
+        $out[0] | Should -Be 'not installed, the BIOS has a password wmanager doesn''t hold'
+        Mock Enter-WmBiosLock { $null }
+        $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
+        $out[-1] | Should -Be 10
+        $out[0] | Should -BeLike 'not installed, another run changes the BIOS password now*'
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Suspend-BitLocker -Times 0 -Exactly
+        Should -Invoke Restore-WmBiosPassword -Times 0 -Exactly
     }
     It 'installs nothing off mains power or with its battery low: tried in the next window (10)' {
         Mock Get-WmPowerStatus { [pscustomobject]@{ Online = $false; Battery = $true; Percent = 80 } }
