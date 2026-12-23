@@ -184,8 +184,9 @@ function Invoke-WmDeviceFirmwareJob {
                 $installer = New-Object -ComObject Microsoft.Update.Installer
                 while ($installer.IsBusy -and (Get-Date) -lt $until) { Start-Sleep -Seconds 10 }
             } catch { }
-            # Ended meanwhile: what came of it (an install begun after the installer was free is stopped with the job)
-            if ($job.State -ne 'Completed') { return $null }
+            # Ended meanwhile: what came of it, or its error (an install begun after the installer was free is stopped
+            # with the job)
+            if ($job.State -notin 'Completed', 'Failed') { return $null }
         }
         return Receive-Job -Job $job -ErrorAction Stop
     } finally {

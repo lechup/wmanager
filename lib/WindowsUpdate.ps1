@@ -186,8 +186,8 @@ function Test-WmDeviceFirmware {
     if ($Update.InstallationBehavior.CanRequestUserInput -or (Get-WmUpdateKind $Update) -ne 'firmware') { return $false }
     $id = "$($Update.DriverHardwareID)".Trim()
     $name = "$($Update.Title) $($Update.DriverModel)"
-    if (-not $id -or $name -match '\b(BIOS|System Firmware|Management Engine|Embedded Controller)\b' -or
-        $name -cmatch '\b(CSME|ME|EC|TPM)\b') { return $false }   # the short ones as written
+    if (-not $id -or $name -match '\b(BIOS|System Firmware|Management Engine|Embedded Controller|TPM)\b' -or
+        $name -cmatch '\b(CSME|ME|EC)\b') { return $false }   # the short ones as written, not "me", "ec"
     if ($id -match '^UEFI\\RES_\{([0-9a-f-]{36})\}') { return $Resources[$Matches[1].ToLowerInvariant()] -eq 2 }
     return $id -notmatch '^UEFI\\'
 }

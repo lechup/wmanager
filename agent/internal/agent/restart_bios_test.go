@@ -352,4 +352,16 @@ func TestRestarterBIOSWindowsFirst(t *testing.T) {
 	if f.flashes != 4 || len(f.restarted) != 0 {
 		t.Fatalf("a job begun during the install: %d %q", f.flashes, f.restarted)
 	}
+	f.busy, f.flashBusy = false, false
+	// Windows' updates needing the restart too, the notice's end not seen: not restarted for the firmware, their
+	// restart's deadline kept
+	needed := at(29, 9, 0)
+	f.restarted, f.flashIn, f.bios = nil, true, BIOSUpdateWait{Waiting: true}
+	f.m.Restart, f.needed = true, true
+	r.save(restartRecord{NeededSince: needed})
+	f.now = at(1, 18, 10).AddDate(0, 1, 0) // a Friday
+	r.Step()
+	if rec := r.record(); f.flashes != 5 || len(f.restarted) != 0 || !rec.NeededSince.Equal(needed) {
+		t.Fatalf("Windows' updates needing it too: %d %q %+v", f.flashes, f.restarted, rec)
+	}
 }

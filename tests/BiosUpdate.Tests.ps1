@@ -238,6 +238,7 @@ Describe 'The firmware Windows staged, and Windows Update''s in a job' {
     }
     It 'runs Install-WmDeviceFirmware in a job of its own: what came of it, its failure, none past its time' {
         $lib = Join-Path $TestDrive 'fw-lib.ps1'
+        $jobs = @(Get-Job).Count
         Set-Content -LiteralPath $lib -Value 'function Install-WmDeviceFirmware { [pscustomobject]@{ Found = 1; Installed = @("Dock firmware"); Failed = @() } }'
         $r = Invoke-WmDeviceFirmwareJob -Minutes 1 -Lib $lib
         $r.Found | Should -Be 1
@@ -248,7 +249,7 @@ Describe 'The firmware Windows staged, and Windows Update''s in a job' {
         $t = Get-Date
         Invoke-WmDeviceFirmwareJob -Minutes 0.05 -Lib $lib | Should -BeNullOrEmpty
         ((Get-Date) - $t).TotalSeconds | Should -BeLessThan 30
-        @(Get-Job).Count | Should -Be 0
+        @(Get-Job).Count | Should -Be $jobs
     }
 }
 

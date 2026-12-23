@@ -386,4 +386,26 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	if err != nil || rec.Marked() || rec.Fetched != nil || rec.Outcome != "its maker's catalog lists none newer than 1.41.0" {
 		t.Fatalf("Windows' own installed: %+v, %v", rec, err)
 	}
+	// Still waiting after the restart for it (a capsule its firmware won't take): the mark dropped, no restart again
+	c.BIOS = "1.38.0"
+	m.set("https://downloads.dell.com/FOLDER4/1/Latitude_5X90_1.41.0.exe", body)
+	if _, err := a.MarkBIOSUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f := a.FlashBIOS(t.Context()); f != BIOSWindowsRestart || !a.BIOSUpdateStatus().WindowsFirstAt.Equal(now) {
+		t.Fatalf("Windows' first again: %v %+v", f, a.BIOSUpdateStatus())
+	}
+	restarted := now.Add(time.Minute)
+	a.BootedAt = func() time.Time { return restarted }
+	now = now.Add(7 * 24 * time.Hour)
+	if f := a.FlashBIOS(t.Context()); f != BIOSUnchanged {
+		t.Fatalf("still waiting after a restart: %v", f)
+	}
+	if rec := a.BIOSUpdateStatus(); rec.Marked() || rec.Fetched != nil || !rec.WindowsFirstAt.IsZero() ||
+		rec.Outcome != "not installed, dropped: the firmware Windows staged still waits for a restart after one ("+said+")" {
+		t.Fatalf("still waiting after a restart, its record: %+v", rec)
+	}
 }
