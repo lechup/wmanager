@@ -9,9 +9,9 @@
 # going on with the next ones, which a file of the payload's state keeps (the ids only). Why the item can't set one goes
 # to the panel through the agent (`problem`). One of them at a time changes the BIOS (a lock of its own: the single job
 # isn't the payload's run). A Dell's or an HP's is removed for a BIOS update (Install-BiosUpdate.ps1, part 33d-3) and
-# the computer's own set after its restart (Invoke-Startup.ps1, then the hourly job). Needs lib\WakeOnLan.ps1 loaded
-# first (the makers' interfaces). The makers' interfaces are tested against mocks: a real Dell, Lenovo and HP are tried
-# before the release. Compatible with Windows PowerShell 5.1.
+# the computer's own set after its restart (Invoke-Startup.ps1, then the hourly job); a Lenovo's BIOS is let to flash
+# without it (part 33d-3b). Needs lib\WakeOnLan.ps1 loaded first (the makers' interfaces). The makers' interfaces are
+# tested against mocks: a real Dell, Lenovo and HP are tried before the release. Compatible with Windows PowerShell 5.1.
 
 # The agent's program, in the 64-bit Program Files (the administrators' only), also from a 32-bit PowerShell
 $script:WmBiosAgentExe = ''
@@ -22,8 +22,9 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 # What the items keep (SYSTEM's and the administrators' only, as the state): the tries of the pending one (its id, the
 # start of the computer they were in and its wrong tries, the passwords the BIOS refused, the one being tried, whether
 # the BIOS took it before the agent was told, the start that waits for a restart), why the item can't set one as the
-# server was last told (and when), what the hourly job last said, and when a password was removed for a BIOS update
-# (none set before its restart: a volatile key, below)
+# server was last told (and when), what the hourly job last said, when a password was removed for a BIOS update (none
+# set before its restart: a volatile key, below), and the start a Lenovo's setting was changed for a flash in (and
+# whether the change is only maybe made: its answer lost, or its keeping failed)
 $script:WmBiosStateFile = Join-Path $env:ProgramData 'wmanager\state\bios-password.json'
 $script:WmBiosLockName = 'Global\wmanager-bios-password-item'
 $script:WmBiosWrongPerStart = 2
@@ -32,6 +33,15 @@ $script:WmBiosWrongPerStart = 2
 # moves when the clock is corrected)
 $script:WmBiosFlashHive = [Microsoft.Win32.RegistryHive]::LocalMachine
 $script:WmBiosFlashKey = 'SOFTWARE\wmanager\BiosFlashWaits'
+# A Lenovo's setting changed to let a flash go without its supervisor password, waiting for the restart (volatile too)
+$script:WmBiosSettingKey = 'SOFTWARE\wmanager\BiosSettingWaits'
+# A Lenovo's settings that let a flash go without its supervisor password (Lenovo's CDRT docs: a ThinkPad's "Flash BIOS
+# Updating by End-Users", a ThinkStation's and a ThinkCentre's "Require SVP when Flashing"; an older one may have
+# neither) and the values that let it (the BIOS's own spelling taken from what it offers)
+$script:WmLenovoFlash = @(
+    @{ Name = 'BIOSUpdateByEndUsers'; Let = @('Enable', 'Enabled') }
+    @{ Name = 'RequireSVPwhenFlashing'; Let = @('No', 'Disable', 'Disabled') }
+)
 
 # The makers' password changes: Dell's SecurityInterface (BIOSes since 2018), Lenovo's Lenovo_SetBiosPassword (its
 # supervisor password, "pap"), HP's HP_BIOSSettingInterface ("Setup Password")
@@ -168,12 +178,12 @@ function Get-WmBiosBoot {
 function Read-WmBiosState {
     param([string]$Path = $script:WmBiosStateFile)
     $s = [pscustomobject]@{ pending = ''; boot = ''; wrong = 0; refused = @(); trying = ''; set = $false; rest = ''
-                            problem = ''; told = ''; said = ''; removed = '' }
+                            problem = ''; told = ''; said = ''; removed = ''; settingboot = ''; settingmaybe = '' }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $s }
     $text = [IO.File]::ReadAllText($Path)
     try { $kept = $text | ConvertFrom-Json } catch { return $s }
     if ($null -eq $kept) { return $s }
-    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed')) { $s.$k = [string]$kept.$k }
+    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot', 'settingmaybe')) { $s.$k = [string]$kept.$k }
     $s.wrong = [int]$kept.wrong
     $s.set = [bool]$kept.set
     $s.refused = @(@($kept.refused) | Where-Object { $_ } | ForEach-Object { [string]$_ })
@@ -186,7 +196,8 @@ function Write-WmBiosState {
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $json = [pscustomobject]@{ pending = $State.pending; boot = $State.boot; wrong = [int]$State.wrong; refused = @($State.refused)
                                trying = $State.trying; set = [bool]$State.set; rest = $State.rest; problem = $State.problem
-                               told = $State.told; said = $State.said; removed = $State.removed } |
+                               told = $State.told; said = $State.said; removed = $State.removed; settingboot = $State.settingboot
+                               settingmaybe = $State.settingmaybe } |
         ConvertTo-Json -Compress
     [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
 }
@@ -427,24 +438,26 @@ function Invoke-WmBiosPasswordWork {
     & $taken
 }
 
-# The volatile key of a flash waiting for the restart: made (-On), removed, or whether it is there
+# The volatile key of a flash waiting for the restart (or a Lenovo's setting changed for it: -Key): made (-On),
+# removed, or whether it is there
 function Set-WmBiosFlashWaits {
-    param([switch]$On)
+    param([switch]$On, [string]$Key = $script:WmBiosFlashKey)
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($script:WmBiosFlashHive, [Microsoft.Win32.RegistryView]::Registry64)
     try {
         # Made again each time: one there that isn't volatile would outlast the restart
-        $base.DeleteSubKey($script:WmBiosFlashKey, $false)
+        $base.DeleteSubKey($Key, $false)
         if (-not $On) { return }
         # The parent not volatile (CreateSubKey would make a missing one with the same option)
-        $base.CreateSubKey((Split-Path $script:WmBiosFlashKey -Parent)).Close()
-        $base.CreateSubKey($script:WmBiosFlashKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+        $base.CreateSubKey((Split-Path $Key -Parent)).Close()
+        $base.CreateSubKey($Key, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
                            [Microsoft.Win32.RegistryOptions]::Volatile).Close()
     } finally { $base.Close() }
 }
 function Test-WmBiosFlashWaits {
+    param([string]$Key = $script:WmBiosFlashKey)
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($script:WmBiosFlashHive, [Microsoft.Win32.RegistryView]::Registry64)
     try {
-        $k = $base.OpenSubKey($script:WmBiosFlashKey)
+        $k = $base.OpenSubKey($Key)
         if ($k) { $k.Close(); return $true }
         $false
     } finally { $base.Close() }
@@ -542,6 +555,123 @@ function Restore-WmBiosPassword {
     if ($r -eq 'set') { return 'the BIOS password set back' }
     $why = if ($r -eq 'refused') { 'the BIOS refused it' } else { $r.Substring(7) }
     "the BIOS password not set back ($why): the job bios-password sets a new one"
+}
+
+# A Lenovo's BIOS with a supervisor password let to flash without it (v1.4, part 33d-3b; decided 2026-12-23: its
+# setting turned on by wmanager with the computer's own, and left on after, as Lenovo's default; a Lenovo without such
+# a setting tried as without one), under the lock the caller holds: Code 0 (another maker's, without a password, one
+# that lets it; Line saying so for a BIOS without the setting), 12 (its setting changed, the same Line each time: it
+# counts from the next start, the flash in the next window), 10 (a change of the computer's own under way or the agent
+# busy with it, the BIOS's wrong tries of this start used, the BIOS busy or not answering, a change maybe not kept, any
+# error: the next window, its restart first when the change may have been made) or 11 (a password wmanager doesn't
+# hold, the BIOS refusing the one it holds or the change, a setting without the value that lets it: no update). Never
+# throws.
+function Enable-WmLenovoFlash {
+    param([AllowEmptyString()][string]$Maker)
+    $out = [pscustomobject]@{ Code = 0; Line = '' }
+    $made = $false
+    try {
+        if ($Maker -ne 'lenovo' -or -not (Test-WmBiosInterface -Maker lenovo) -or -not (Test-WmBiosPassword -Maker lenovo)) {
+            return $out
+        }
+        $set, $want = $null, $null
+        foreach ($w in $script:WmLenovoFlash) {
+            $set = Get-WmBiosSetting -Maker lenovo -Name $w.Name
+            if ($set) { $want = $w; break }
+        }
+        if (-not $set) {
+            $out.Line = 'tried without the BIOS''s supervisor password (no setting for a flash without it: an older Lenovo?)'
+            return $out
+        }
+        $line = "the BIOS's $($set.Name) changed to let a flash go without its supervisor password: from the restart"
+        $state = Read-WmBiosState
+        $boot = Get-WmBiosBoot
+        # Changed in this start (the key gone at a restart; a start after Fast Startup's "Shut down", which keeps it,
+        # ran the BIOS's start too): the same 12 until the restart
+        if (Test-WmBiosFlashWaits -Key $script:WmBiosSettingKey) {
+            if (-not $boot -or -not $state.settingboot -or $state.settingboot -eq $boot) {
+                # A change only maybe made says so: one made after that restart isn't the same again (the agent
+                # drops the BIOS update after the same 12 after its restart for it)
+                if ($state.settingmaybe) { $line = $line.Replace(' changed to let', ' maybe changed to let') }
+                $out.Code, $out.Line = 12, $line
+                return $out
+            }
+            Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey
+        }
+        if ($want.Let -contains $set.Current) { return $out }
+        $value = @($set.Possible | Where-Object { $want.Let -contains $_ }) | Select-Object -First 1
+        if (-not $value -and @($set.Possible).Count) {
+            $out.Code, $out.Line = 11, "the BIOS's $($set.Name) offers none of $($want.Let -join ', ') (it has $($set.Possible -join ', ')): it asks for its supervisor password for a flash"
+            return $out
+        }
+        if (-not $value) { $value = $want.Let[0] }
+        $own = Get-WmBiosOwnPassword
+        if ($own.Changing) {
+            $out.Code, $out.Line = 10, 'a change of the computer''s own BIOS password is under way, or the agent busy with it (the hourly job bios-password finishes it)'
+            return $out
+        }
+        if (-not $own.Password) {
+            $out.Code, $out.Line = 11, "the BIOS asks for its supervisor password for a flash ($($set.Name) $($set.Current)), which wmanager doesn't hold (set by hand: the job bios-password needs the company's in a secret first)"
+            return $out
+        }
+        if ($boot -and $state.boot -ne $boot) { $state.boot = $boot; $state.wrong = 0 }   # (as the item counts them)
+        if ($state.wrong -ge $script:WmBiosWrongPerStart) {
+            $out.Code, $out.Line = 10, "the BIOS refused $($state.wrong) tries since the computer started (it locks after a few)"
+            return $out
+        }
+        $null = Get-WmLenovoAuth $own.Password   # (one its interface can't carry refused before any try)
+        $state.wrong = [int]$state.wrong + 1   # (as the item counts them: any but a change made a wrong one)
+        $state.settingboot, $state.settingmaybe = $boot, 'yes'   # (until the change is known made)
+        Write-WmBiosState -State $state
+        # The key first: a change made whose answer is lost waits for the restart too (no flash before it)
+        try {
+            Set-WmBiosFlashWaits -On -Key $script:WmBiosSettingKey
+        } catch {
+            $state.wrong = [int]$state.wrong - 1   # (no try made)
+            try { Write-WmBiosState -State $state } catch { }
+            throw
+        }
+        $made = $true
+        try {
+            Set-WmBiosSetting -Maker lenovo -Name $set.Name -Value $value -Password $own.Password
+        } catch {
+            $msg = $_.Exception.Message
+            # The BIOS's answer (Lenovo's return words): nothing changed, the key removed; none (an error, no answer):
+            # maybe held until a save, the key kept (10, then 12: its restart first)
+            if ($msg -cmatch '^the BIOS refused [^:]*: (\S.*)$') {
+                $said = $Matches[1].Trim()
+                Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey
+                $made = $false
+                if ($said -eq 'Access Denied') {
+                    $out.Code, $out.Line = 11, "the BIOS refused the supervisor password wmanager holds ($msg)"
+                } elseif ($said -eq 'System Busy') {
+                    $out.Code, $out.Line = 10, "the BIOS's $($set.Name) not changed: $msg"
+                } else {
+                    $out.Code, $out.Line = 11, "the BIOS's $($set.Name) not changed: $msg"
+                }
+            } else {
+                $made = $false
+                $out.Code, $out.Line = 10, "the BIOS's $($set.Name) maybe not changed: $msg"
+            }
+            return $out
+        }
+        try {
+            Save-WmLenovoBios -Password $own.Password
+        } catch {
+            # Maybe kept: the key kept, the next window's 12 too (the restart for it, then read again)
+            $out.Code, $out.Line = 10, "the BIOS's $($set.Name) changed, maybe not kept: $($_.Exception.Message)"
+            return $out
+        }
+        $made = $false   # (changed: the key stays, whatever follows)
+        $state.wrong, $state.settingmaybe = ([int]$state.wrong - 1), ''   # (not a wrong one; known made)
+        try { Write-WmBiosState -State $state } catch { }   # (not written: the try stays counted)
+        $out.Code, $out.Line = 12, $line
+        return $out
+    } catch {
+        if ($made) { try { Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey } catch { } }
+        $out.Code, $out.Line = 10, "the BIOS's setting for a flash without its supervisor password not read or changed: $($_.Exception.Message)"
+        return $out
+    }
 }
 
 # At the computer's start (Invoke-Startup.ps1): a password removed for a BIOS update whose flash is done, the

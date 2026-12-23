@@ -734,7 +734,8 @@ company's, and only one the signed state lists has work done in it.
   marks the computer for its window or at once, the payload's `Install-BiosUpdate.ps1` checks the power, suspends
   BitLocker for the restart and reads the maker's exit code, then installs the device firmware Windows Update offers
   (never the system's own), a Dell's and an HP's BIOS password removed for it, the computer's own set after the
-  restart. To come in v1.4: a Lenovo flashed only when its BIOS lets it, the panel saying why there was none.
+  restart, a Lenovo's BIOS let to flash without its password (its setting turned on, from the restart). To come in
+  v1.4: the panel saying why there was none.
 
 ```mermaid
 sequenceDiagram

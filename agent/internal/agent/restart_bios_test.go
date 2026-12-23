@@ -323,7 +323,7 @@ func TestRestarterBIOSWindowsFirst(t *testing.T) {
 	}
 	f.now, f.choice = at(4, 18, 6), ChoiceNow
 	r.Step()
-	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "for the firmware Windows staged") ||
+	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "for what the BIOS update waits for") ||
 		f.flashRsts != 1 || !r.record().LastRestart.Equal(at(4, 18, 6)) {
 		t.Fatalf("restart now: %d %q %d %+v", f.flashes, f.restarted, f.flashRsts, r.record())
 	}

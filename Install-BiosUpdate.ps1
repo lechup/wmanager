@@ -5,17 +5,21 @@
 # tools (as the agent checks before the notice, BIOSPower); no firmware Windows staged waiting for a restart; a Dell's
 # or an HP's BIOS password the agent holds removed through its maker's WMI (never on a command line; part 33d-3), set
 # back when nothing is installed, the computer's own set after the restart (Invoke-Startup.ps1, the job bios-password);
-# BitLocker's protection of the system drive suspended for one restart (the flash changes what the TPM measures); the
-# maker's install, waited for with all it starts; installed, Windows Update's device firmware with it (never the
-# system's own). Its exit code, the agent's: 0 installed (the restart at once); 10 nothing changed for now (its notice
-# again in the next window): not on mains power or its battery low, the BIOS's lock not had within 2 minutes, a Dell's
-# or an HP's BIOS password not removed for now (a change of the computer's own under way or the agent busy with it, the
-# agent or the BIOS not answering, the BIOS's wrong tries of this start used, any error); 12 firmware Windows staged
-# waits for a restart (nothing changed: the agent restarts for it, its notice again in the next window, decided
-# 2026-12-23); 11 not installed for a reason another window won't change (nothing changed, BitLocker resumed: the reason
-# on the output; a BIOS password wmanager doesn't hold, one the BIOS refuses to remove); any other (1) failed after the
-# maker's install ran, which may have staged something, or BitLocker not resumed: the agent restarts the computer,
-# BitLocker still suspended for that restart. Its lines, in English, are the agent's log.
+# a Lenovo with a supervisor password let to flash without it (its setting turned on with the computer's own, from the
+# restart: 12, and left on; an older one without the setting tried as without a password; part 33d-3b); BitLocker's
+# protection of the system drive suspended for one restart (the flash changes what the TPM measures); the maker's
+# install, waited for with all it starts; installed, Windows Update's device firmware with it (never the system's own).
+# Its exit code, the agent's: 0 installed (the restart at once); 10 nothing changed for now (its notice again in the
+# next window): not on mains power or its battery low, the BIOS's lock not had within 2 minutes, a Dell's or an HP's
+# BIOS password not removed, or a Lenovo's setting not changed or maybe not kept (its restart first), for now (a change
+# of the computer's own under way or the agent busy with it, the agent or the BIOS not answering, the BIOS's wrong tries
+# of this start used, any error); 12 firmware Windows staged waits for a restart, or a Lenovo's setting changed for the
+# flash (nothing installed: the agent restarts for it, its notice again in the next window, decided 2026-12-23); 11 not
+# installed for a reason another window won't change (nothing changed, BitLocker resumed: the reason on the output; a
+# BIOS password wmanager doesn't hold, one the BIOS refuses to remove or refuses for a Lenovo's setting, a Lenovo's
+# setting the BIOS refuses to change, a Lenovo's setting without the value that lets a flash go without it); any other
+# (1) failed after the maker's install ran, which may have staged something, or BitLocker not resumed: the agent
+# restarts the computer, BitLocker still suspended for that restart. Its lines, in English, are the agent's log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)
@@ -232,6 +236,7 @@ function Invoke-WmBiosUpdate {
     $suspended = $false
     $lock = $null
     $pw = $null
+    $note = ''   # (a Lenovo tried without its password)
     # The BIOS password removed for the install set back when nothing is installed, or the install failed: its line
     $back = { if ($pw -and $pw.Removed) { $pw.Removed = $false; Restore-WmBiosPassword -Maker $u.maker -Password $pw.Password } }   # (never throws)
     try {
@@ -250,8 +255,8 @@ function Invoke-WmBiosUpdate {
             Write-Output "not installed, firmware Windows staged waits for a restart ($($pending -join ', '))"
             return 12
         }
-        # A Dell's or an HP's password removed for it (never on the maker's command line), the BIOS's lock held to
-        # the end (the job bios-password doesn't set one meanwhile)
+        # A Dell's or an HP's password removed for it (never on the maker's command line), a Lenovo's BIOS let to
+        # flash without its own, the BIOS's lock held to the end (the job bios-password doesn't set one meanwhile)
         if (Get-Command Remove-WmBiosPasswordForFlash -ErrorAction SilentlyContinue) {
             $lock = Enter-WmBiosLock -WaitSeconds 120
             if (-not $lock) {
@@ -259,6 +264,10 @@ function Invoke-WmBiosUpdate {
                 return 10
             }
             $pw = Remove-WmBiosPasswordForFlash -Maker $u.maker
+            if (-not $pw.Code -and (Get-Command Enable-WmLenovoFlash -ErrorAction SilentlyContinue)) {
+                $lf = Enable-WmLenovoFlash -Maker $u.maker
+                if ($lf.Code) { $pw = $lf } elseif ($lf.Line) { $note = ", $($lf.Line)" }
+            }
             if ($pw.Code) {
                 $next = if ($pw.Code -eq 10) { ', its notice again in the next window' } else { '' }
                 Write-Output "not installed, $($pw.Line)$next"
@@ -272,7 +281,7 @@ function Invoke-WmBiosUpdate {
         if ($outcome -eq 'installed') {
             $b = if ($suspended) { ', BitLocker suspended for the restart' } else { '' }
             if ($pw -and $pw.Removed) { $b += ', the BIOS password removed for it (the computer''s own set after the restart)' }
-            Write-Output "installed $($u.version) ($($u.maker)'s exit code $code)$b"
+            Write-Output "installed $($u.version) ($($u.maker)'s exit code $code)$b$note"
             Install-WmBiosDeviceFirmware
             return 0
         }
@@ -285,7 +294,7 @@ function Invoke-WmBiosUpdate {
             }
             return 11
         }
-        Write-Output "the maker's install failed ($($u.maker)'s exit code $code)"
+        Write-Output "the maker's install failed ($($u.maker)'s exit code $code)$note"
         & $back
         return 1
     } catch {

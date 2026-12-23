@@ -42,9 +42,10 @@ const (
 	BIOSNextWindow = 10
 	BIOSRefused    = 11 // not installed for a reason another window won't change (its output says why): the mark dropped
 	// BIOSWindowsFirst: firmware Windows staged waits for a restart (two of the system's firmware never staged
-	// together): the restart for it as its notice said, the mark kept, its notice again in the next window, the BIOS
-	// read again then (decided 2026-12-23); the same firmware still waiting after the agent's restart for it, the mark
-	// dropped (no restart window after window)
+	// together), or a Lenovo's BIOS setting changed to let the flash go without its password (part 33d-3b): the restart
+	// for it as its notice said, the mark kept, its notice again in the next window, the BIOS read again then (decided
+	// 2026-12-23); the same firmware still waiting after the agent's restart for it, the mark dropped (no restart
+	// window after window)
 	BIOSWindowsFirst = 12
 )
 
@@ -67,7 +68,8 @@ const (
 	BIOSNotTried  BIOSFlash = iota // not now (the agent's own update, its lock busy, the service stopping): its notice again
 	BIOSUnchanged                  // the install changed nothing (for now, refused, not started): no restart for it
 	BIOSRan                        // it ran (installed, or maybe staged something): the restart at once
-	// BIOSWindowsRestart: nothing installed, firmware Windows staged waiting (BIOSWindowsFirst): the restart for it
+	// BIOSWindowsRestart: nothing installed, firmware Windows staged or a Lenovo's setting changed waiting
+	// (BIOSWindowsFirst): the restart for it
 	BIOSWindowsRestart
 )
 
@@ -89,9 +91,10 @@ type BIOSUpdateRecord struct {
 	FlashedAt time.Time `json:"flashed_at,omitzero"`
 	Flashed   string    `json:"flashed,omitzero"`  // the version installed
 	TriedAt   time.Time `json:"tried_at,omitzero"` // off mains, its battery low at the install: next window
-	// WindowsFirstAt is the install finding firmware Windows staged waiting for a restart (BIOSWindowsFirst), what it
-	// said of it (its devices) WindowsFirst, and WindowsRestartAt the agent's restart for it: the same found again
-	// after that restart, the mark is dropped (no restart window after window)
+	// WindowsFirstAt is the install finding firmware Windows staged, or a Lenovo's setting changed, waiting for a
+	// restart (BIOSWindowsFirst), what it said of it (its devices, the setting) WindowsFirst, and WindowsRestartAt the
+	// agent's restart for it: the same found again after that restart, the mark is dropped (no restart window after
+	// window)
 	WindowsFirstAt   time.Time `json:"windows_first_at,omitzero"`
 	WindowsFirst     string    `json:"windows_first,omitzero"`
 	WindowsRestartAt time.Time `json:"windows_restart_at,omitzero"`
@@ -136,7 +139,8 @@ func (a *Agent) dropBIOSMark(rec *BIOSUpdateRecord, outcome string) error {
 	return os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir))
 }
 
-// clearWindowsFirst forgets the firmware Windows staged (a new mark, a new fetch, the mark dropped).
+// clearWindowsFirst forgets the firmware Windows staged, or a Lenovo's setting changed (a new mark, a new fetch, the
+// mark dropped).
 func (r *BIOSUpdateRecord) clearWindowsFirst() {
 	r.WindowsFirstAt, r.WindowsFirst, r.WindowsRestartAt = time.Time{}, "", time.Time{}
 }
@@ -317,8 +321,8 @@ func (a *Agent) biosRestarted() {
 	}
 }
 
-// BIOSRestartStarted counts a restart started for the install that ran, or records the one for the firmware Windows
-// staged (the Restarter's FlashRestart).
+// BIOSRestartStarted counts a restart started for the install that ran, or records the one for what it waits for
+// (firmware Windows staged, a Lenovo's setting changed; the Restarter's FlashRestart).
 func (a *Agent) BIOSRestartStarted() {
 	unlock, err := a.lockBIOSUpdate()
 	if err != nil {
@@ -345,10 +349,10 @@ func (a *Agent) BIOSInstalling() bool { return a.biosInstalling.Load() }
 // FlashBIOS installs the BIOS update fetched, just before the restart (the Restarter's Flash; the payload's
 // Install-BiosUpdate.ps1, as SYSTEM): BIOSRan when the computer is to restart for it at once, installed or maybe (any
 // outcome but those that changed nothing). Nothing changed for now (off mains power, say) keeps the mark for the next
-// window; refused, or not started, drops it, said; firmware Windows staged waiting for a restart: BIOSWindowsRestart,
-// the mark kept for the next window, dropped when the same is found again after the agent's restart for it. Nothing
-// starts once ctx (the service's) has ended; one started isn't ended by it (the service's stop waits for it), only by
-// its time up.
+// window; refused, or not started, drops it, said; firmware Windows staged, or a Lenovo's setting changed, waiting for
+// a restart: BIOSWindowsRestart, the mark kept for the next window, dropped when the same is found again after the
+// agent's restart for it. Nothing starts once ctx (the service's) has ended; one started isn't ended by it (the
+// service's stop waits for it), only by its time up.
 func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 	if a.RunBIOSInstall == nil {
 		return BIOSUnchanged
