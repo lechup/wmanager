@@ -45,6 +45,8 @@ type ComputerPage struct {
 	Keys []ComputerKey
 	// BIOSPassword is what its record holds of its own BIOS password (v1.4, part 33c-3)
 	BIOSPassword records.BIOSPasswordState
+	// BIOSUpdate is the BIOS update's state its agent gave last (v1.4, part 33d-3c-2; nil: none)
+	BIOSUpdate *computers.BIOSUpdate
 	// Lost is its lost computer section (v1.2, requirement 30)
 	Lost LostPart
 	// Wake is its Wake-on-LAN section (v1.4, part 17c; nil: none)
@@ -238,6 +240,10 @@ func (s *Server) computerPage(w http.ResponseWriter, r *http.Request, ses auth.S
 	}
 	p.Keys = computerKeys(held, report)
 	if p.BIOSPassword, err = records.BIOSPasswordOf(r.Context(), s.Store, ses.AccountID, c.ID, "", p.Computer.ID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if p.BIOSUpdate, err = computers.BIOSUpdateOf(r.Context(), s.Store, ses.AccountID, c.ID, p.Computer.ID); err != nil {
 		s.internal(w, r, err)
 		return
 	}

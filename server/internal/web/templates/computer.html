@@ -105,6 +105,8 @@
 {{else}}{{if $b.Unusual}}<p class="error">{{t "fw.unusual"}}</p>{{else}}<p class="muted">{{t "fw.unread"}}</p>{{end}}{{end}}
 {{with .Error}}<p class="error">{{t "fw.error" .}}</p>{{end}}
 {{with .FromWU}}<p>{{t "fw.wunote" .}}</p>{{end}}{{end}}
+{{with .BIOSUpdate}}{{$u := .}}<p>{{t "fw.upd.state" (t (print "fw.upd.s." .State))}}{{with .Version}} {{t "fw.upd.version" .}}{{end}}</p>
+{{with .Outcome}}<p class="muted">{{t "fw.upd.said" (time $u.OutcomeTime)}} <code>{{.}}</code></p>{{end}}{{end}}
 {{if .Errors}}<h3>{{t "inv.errors"}}</h3>
 <table>
   <tbody>{{range .Errors}}<tr><td>{{.Path}}</td><td class="error">{{.Value.Text}}</td></tr>{{end}}</tbody>

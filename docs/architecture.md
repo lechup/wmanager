@@ -735,8 +735,9 @@ company's, and only one the signed state lists has work done in it.
   BitLocker for the restart and reads the maker's exit code, then installs the device firmware Windows Update offers
   (never the system's own), a Dell's and an HP's BIOS password removed for it, the computer's own set after the restart,
   a Lenovo's BIOS let to flash without its password (its setting turned on, from the restart). The panel shows a BIOS
-  without its password, removed for its update and not set again yet, with its password (part 33d-3c). To come in v1.4:
-  the panel saying why there was none.
+  without its password, removed for its update and not set again yet, with its password (part 33d-3c-1), and the BIOS
+  update's state its agent gives the server (`POST /api/agent/v1/bios-update`), why there was none (part 33d-3c-2; the
+  agent's giving it to come in v1.4).
 
 ```mermaid
 sequenceDiagram

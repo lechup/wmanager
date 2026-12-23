@@ -2118,6 +2118,39 @@ func TestInstaller(t *testing.T) {
 	if b := list("firmware=waiting"); !strings.Contains(b, "1 of 2 computers") || strings.Contains(b, "OFFICE-04") {
 		t.Fatal("a BIOS as new as listed has none to update")
 	}
+	// The BIOS update's state (v1.4, part 33d-3c-2): its agent gives it at each change, the last one shown, its state
+	// in the panel's language, its outcome as it is; one not as an agent gives it refused
+	biosUpdate := func(a *fakeAgent, body string) int {
+		full := "/api/agent/v1/bios-update"
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+full, strings.NewReader(body))
+		req.Header.Set("Authorization", a.authorization(http.MethodPost, full, e.clock.now(), []byte(body)))
+		resp, err := e.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if _, b := owner.get("/c/" + acme + "/computer/" + pc2.id); strings.Contains(b, "BIOS update:") {
+		t.Fatal("none given, shown")
+	}
+	for _, body := range []string{`{"state":"marked","outcome":"marked: in its window","outcome_at":"2026-12-23T02:00:00Z"}`,
+		`{"state":"later","version":"01.38.00","outcome":"not installed for now: <b>off mains</b>","outcome_at":"2026-12-23T03:00:00+01:00"}`} {
+		if code := biosUpdate(pc2, body); code != http.StatusOK {
+			t.Fatalf("%s: %d", body, code)
+		}
+	}
+	for _, body := range []string{`{"state":"waiting"}`, `{"state":"later","outcome":"no time"}`, `{"state":"none","later":1}`, `[]`} {
+		if code := biosUpdate(pc2, body); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, code)
+		}
+	}
+	if _, b := owner.get("/c/" + acme + "/computer/" + pc2.id); !strings.Contains(b,
+		"wmanager&#39;s BIOS update: not installed for now, tried again in the next window (why below). (BIOS 01.38.00)") ||
+		!strings.Contains(b, "Its agent&#39;s last outcome, 2026-12-23 02:00:00 UTC, in English as its log has it: <code>not installed for now: &lt;b&gt;off mains&lt;/b&gt;</code>") ||
+		strings.Contains(b, "marked by the signed job") || strings.Contains(b, "<b>off") {
+		t.Fatalf("the BIOS update's state: %.12000s", b)
+	}
 	// Each enrolled computer has its record from its enrollment (v1.4, part 33c-1), its model the inventory's; the
 	// enrollment's audit entry names it
 	if entries, _, err := audit.Read(context.Background(), e.panel.Store, store.System, audit.CompanyChain(acme)); err != nil {
