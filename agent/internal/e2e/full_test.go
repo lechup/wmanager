@@ -56,7 +56,7 @@ import (
 // agent refused, waiting) and opened again (the agent back); the library's uninstall, nothing of wmanager left, and
 // the machine enrolled again; the company's events at a syslog receiver of the test's, and the kit's Loki asked to
 // delete the company's lines past its shorter period; last, with WMANAGER_E2E_RESET=1, the library's reset: Windows
-// back new (1 to 2 hours). v1.4's (docs/v1.4.md), before the company is closed: the machine's second adapter on a
+// back new (1 to 3 hours). v1.4's (docs/v1.4.md), before the company is closed: the machine's second adapter on a
 // network of the test's (a router in a container: tests/trials/v14-lan), which the server learns of from its
 // inventory and an administrator gives a site; signed with discovery, monitoring and waking on, the router found with
 // its names and ports, watched as a printer and read by SNMP v3 (its toner's alert), an address nothing answers at
@@ -1777,7 +1777,7 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 
 	// --- v1.3 (31): the library's reset, the very last: Windows comes back new -----------------------------------
 	if os.Getenv("WMANAGER_E2E_RESET") != "1" {
-		t.Log("the reset left out: WMANAGER_E2E_RESET=1 runs it (1 to 2 hours more)")
+		t.Log("the reset left out: WMANAGER_E2E_RESET=1 runs it (1 to 3 hours more)")
 		return
 	}
 	// The drive's recovery key, given by the agent again (BitLocker stays on through the uninstall): deleted from the

@@ -289,10 +289,14 @@ wait_ready() {
     while (( SECONDS - started < limit )); do
         # Answering twice, 10 seconds apart: a Windows still starting may answer once, then close the next session
         # (seen right after a restart on a busy host)
-        if ssh_answers 'exit 0' && sleep 10 && ssh_answers 'exit 0'; then
-            rm -f "$a" "$b"
-            echo "Machine $1 answers over SSH (after $((SECONDS - started)) s)."
-            return 0
+        local once=0
+        if ssh_answers 'exit 0'; then
+            once=1
+            if sleep 10 && ssh_answers 'exit 0'; then
+                rm -f "$a" "$b"
+                echo "Machine $1 answers over SSH (after $((SECONDS - started)) s)."
+                return 0
+            fi
         fi
         running || die "machine $1 stopped while starting"
         rm -f "$a" "$b"
@@ -300,7 +304,8 @@ wait_ready() {
         if qmp "$dump_a" sleep:1 "$dump_b" >/dev/null 2>&1 && [[ -f $a && -f $b ]] && cmp -s "$a" "$b"; then
             sum=$(md5sum < "$a" | cut -d' ' -f1)
         fi
-        if [[ -z $sum || $sum != "$last" ]]; then
+        # A machine that answered (once) isn't hung, whatever its screen
+        if [[ -z $sum || $sum != "$last" || $once == 1 ]]; then
             last=$sum; since=$SECONDS
         elif (( SECONDS - since >= 300 )); then
             # The screen it hung on kept (a hang that a reset doesn't help is looked at after)

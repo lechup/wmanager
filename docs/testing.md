@@ -183,7 +183,7 @@ The machine is stopped at the end, the kit taken down.
 It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the port
 55445 free on 127.0.0.1 (Samba's) and 55446 on Docker's bridge (the test network's cable), and the memory of the kit and
 the machine together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs; the three
-containers take little). It takes up to about 12 hours, 1 to 2 of them the reset's and up to 3 v1.4's (passed on
+containers take little). It takes up to about 12 hours, 1 to 3 of them the reset's and up to 3 v1.4's (passed on
 2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes; with v1.4's part on 2026-12-24 in 6 hours 4 minutes,
 the reset's 2 hours 21 minutes on a busy host). QEMU runs at the test's priority: under `nice -n 19` on a host other
 work keeps busy (a load of about 20 on 4 cores), a first boot didn't answer within 20 minutes, where it took 2 at the
