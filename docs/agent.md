@@ -698,10 +698,11 @@ new one, `Set-WmBiosAdminPassword -Remove`, never an empty new one by mistake) w
 administrators') and making a volatile registry key, `HKLM\SOFTWARE\wmanager\BiosFlashWaits`, which Windows keeps in
 memory only: gone at the restart that flashes, kept through a Fast Startup "Shut down" (which flashes nothing), and not
 misled by a corrected clock as the boot's reported time is. Nothing changed for now ends with 10 (the next window): a
-change of the computer's own under way (a pending or earlier one), the agent or the BIOS not answering (an answer lost:
-the hourly job sets a new one at once if it was removed), the BIOS's wrong tries of this start used (two, as the hourly
-job counts them). A password the agent doesn't hold (set by hand), or the BIOS refusing to remove it or the one the
-agent holds (a wrong try counted), installs nothing (11, said: the panel saying why comes with 33d-3c). Nothing
+change of the computer's own under way (a pending or earlier one) or the agent busy with it, the agent or the BIOS not
+answering, any error, the BIOS's wrong tries of this start used (two, as the hourly job counts them); the BIOS's answer
+lost, its password is read again: none, the install goes on as with it removed; not known, the hourly job sets a new one
+at once if it was removed. A password the agent doesn't hold (set by hand), or the BIOS refusing to remove it or the one
+the agent holds (a wrong try counted), installs nothing (11, said: the panel saying why comes with 33d-3c). Nothing
 installed, or the install failed, the password is set back at once (not set back, the hourly job sets a new one at
 once). Installed, the hourly job sets none while the key is there (the flash may need the BIOS without one): at the next
 start the payload's start task (`Invoke-Startup.ps1`, the task `wmanager-Startup`, a minute after each start, before the

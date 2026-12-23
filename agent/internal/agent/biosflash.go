@@ -105,7 +105,7 @@ func (r BIOSUpdateRecord) Marked() bool { return !r.MarkedAt.IsZero() }
 // BIOSUpdateWait is the BIOS update's part in the restart (the Restarter's BIOS).
 type BIOSUpdateWait struct {
 	Waiting bool      // fetched and checked, on mains power: a notice for it, the install at its end
-	Tried   time.Time // the install found no mains power then: waiting only in a window begun after
+	Tried   time.Time // the install changed nothing for now then: waiting only in a window begun after
 	Flashed bool      // its install ran (or maybe did), the computer not restarted since: the restart at once
 	At      time.Time // asked for at once from then (zero: in the window)
 }
