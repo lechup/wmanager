@@ -100,7 +100,7 @@ It doesn't:
   ([Smart cards](#smart-cards-piv-and-pkinit)).
 
 The DC is the company's most valuable machine: whoever holds it holds every account and every joined computer. So two
-of them, encrypted backups, and nobody else's host.
+of them, encrypted backups, and hosts that only the company runs, shared with no one.
 
 ## The domain controllers
 
@@ -108,36 +108,48 @@ of them, encrypted backups, and nobody else's host.
 
 Samba as an AD domain controller
 ([Samba](https://wiki.samba.org/index.php/Setting_up_Samba_as_an_Active_Directory_Domain_Controller)), on Linux,
-version 4.24 or later: AES only by default (CVE-2026-20833), password policy hints that Keycloak's writes need, and
-certificate mappings checked as Microsoft's KB5014754 asks ([Samba
+version 4.24 or later: there `kdc default domain supported enctypes` defaults to AES at a domain functional level of
+2008 or higher (CVE-2026-20833), with the password policy hints that Keycloak's writes need, and certificate mappings
+checked as Microsoft's KB5014754 asks ([Samba
 4.24](https://wiki.samba.org/index.php/Samba_4.24_Features_added/changed)). Debian 13 gives 4.25 in its backports
 ([Debian](https://tracker.debian.org/pkg/samba)), with the embedded Heimdal KDC that PKINIT and key trust need.
 
 Proposed (decision [D2](#the-decisions-to-take)):
 
-- **The company's own hosts, never the wmanager server's.** The server's host is on the internet and holds every
-  company the server has; a DC there would give whoever takes that host every joined computer of each company with a
-  DC on it. The first DC in the office (a small Linux computer or a virtual machine), the second on another host of
-  the company's, another office or a cloud machine of its own, reached over the company's WireGuard.
+- **Hosts that only the company runs, never the wmanager server's.** The server's host is on the internet and serves
+  many companies; a DC there would give whoever takes that host every joined computer of each company with a DC on it.
+  The first DC in the office (a small Linux computer or a virtual machine), the second on another host of the
+  company's own (another office, or a cloud machine the company alone rents), the two linked by the company's
+  WireGuard.
+- **The DCs reached only from the company's networks and its WireGuard,** never from the internet: Kerberos, LDAP, SMB
+  and DNS stay inside.
+- **The identity provider on a host or virtual machine of its own,** not a DC's: it faces the internet, as the web
+  applications and SaaS reach it, so whoever takes it must not take a DC with it. It reaches the DCs over WireGuard,
+  by LDAPS only.
 - **One domain per company**, its DNS name a subdomain of one the company owns (`ad.example.com`), its NetBIOS name
   short. The DCs serve the domain's DNS; the office's DHCP gives them as the DNS servers (or the router forwards the
   domain to them), and the WireGuard item's `Dns` gives them to the laptops away.
-- **A recipe in the repository**, `examples/identity/`: a Compose file for the company's identity host (Samba, and the
-  identity provider of [D8](#the-decisions-to-take)), a script that provisions the domain, joins the second DC, copies
-  SYSVOL and makes the encrypted backups, as `examples/selfhosted` does for the server. Samba in a container needs
-  `CAP_SYS_ADMIN` for its NT ACLs in Linux's `security.` extended attributes, and those who run Samba AD in containers
-  run them privileged with the host's network ([samba
-  list](https://lists.samba.org/archive/samba/2021-November/238283.html)): a trial finds the least it takes, or the
-  recipe installs Samba on the host itself.
+- **A recipe in the repository**, `examples/identity/`: Compose files for a DC's host (Samba) and for the identity
+  host (the provider of [D8](#the-decisions-to-take)), a script that provisions the domain, joins the second DC,
+  copies SYSVOL and makes the encrypted backups, as `examples/selfhosted` does for the server. Samba in a container
+  needs `CAP_SYS_ADMIN` for its NT ACLs in Linux's `security.` extended attributes, and those who run Samba AD in
+  containers run them privileged with the host's network ([samba
+  list](https://lists.samba.org/archive/samba/2021-November/238283.html)): acceptable on a host that is only a DC,
+  where the recipe may as well install Samba on the host itself; never on a host shared with other services (the
+  trials' own host included, [below](#the-trials-planned)). A trial finds the least it takes.
 - **Time:** Kerberos allows 5 minutes between clocks; the DCs serve signed NTP to the computers (chrony with
   `ntp_signd`) ([Samba](https://wiki.samba.org/index.php/Time_Synchronisation)).
 - **No Group Policy beyond Samba's defaults.** The computers keep taking their configuration from the signed state; a
   GPO's startup script runs as SYSTEM on every computer it applies to
   ([Microsoft](https://technet.microsoft.com/en-us/library/dn789196%28v=ws.11%29.aspx)), so a new GPO is something the
   inventory reports and an alert tells ([Joining a computer](#joining-a-computer)).
-- **The domain's password policy** as `employee-join` sets the computers' (12 characters at least by default, 14 at
-  most, [employee-join](employees.md#employee-join)), and passwords that never expire, as the hourly run keeps local
-  ones (`samba-tool domain passwordsettings`).
+- **The domain's password policy:** the domain's account policy "becomes the default local account policy of any
+  device that is a member of the domain"
+  ([Microsoft](https://technet.microsoft.com/itpro/windows/keep-secure/account-policies)), over the minimum length
+  `employee-join` sets on the computers (12 by default, 14 at most, [employee-join](employees.md#employee-join)). So
+  the recipe sets the domain's to the same (`samba-tool domain passwordsettings` and the Default Domain Policy Samba
+  provisions), passwords that never expire as the hourly run keeps local ones, and I1 checks what the joined
+  computer's local accounts get.
 
 ```mermaid
 flowchart LR
@@ -146,12 +158,14 @@ flowchart LR
   end
   subgraph office["The company's office"]
     dc1["DC 1: Samba AD<br/>a small Linux host"]
-    dirpc["A directory computer<br/>Windows, joined"]
+    dirpc["The directory computer<br/>a small Windows computer of its own"]
     pcs["The company's computers<br/>joined"]
     nas["NAS, printers, Wi-Fi"]
   end
-  subgraph own["Another host of the company's"]
+  subgraph own["Another host of the company's own"]
     dc2["DC 2: Samba AD"]
+  end
+  subgraph idhost["A machine of its own, on the internet"]
     idp["Identity provider<br/>OIDC and SAML"]
   end
   away["A laptop away<br/>WireGuard from its start"]
@@ -160,9 +174,9 @@ flowchart LR
   dirpc -- "poll, signed jobs" --> server
   dirpc -- "LDAP as its computer account" --> dc1
   pcs -- "Kerberos, LDAP, DNS, NTP" --> dc1
-  dc1 <-->|"replication"| dc2
+  dc1 <-->|"replication over WireGuard"| dc2
   away -- "WireGuard" --> dc2
-  idp -- "LDAPS" --> dc2
+  idp -- "LDAPS over WireGuard" --> dc2
   apps -- "OIDC or SAML" --> idp
   nas -- "Kerberos, LDAP, RADIUS" --> dc1
 ```
@@ -177,38 +191,80 @@ flowchart LR
   next to running ones ([Samba](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)). Proposed: the
   recipe encrypts each backup on the DC to the public keys of two of the company's administrators (`age`, whose
   private keys stay with them), so a copy anywhere else, the wmanager server included, opens nothing.
-- **Who holds what:** the built-in `Administrator`'s password with two of the company's administrators, written down
-  off any computer, used for the setup and for a disaster; `krbtgt` and every account's keys only on the DCs and in
-  the encrypted backups; nothing of it in wmanager's state, its secrets or its server.
+- **Who holds what:**
+  - the built-in `Administrator`'s password: two of the company's administrators, written down off any computer, for
+    the setup and for a disaster;
+  - `krbtgt` and every account's keys: the DCs, and the backups encrypted to the administrators;
+  - the directory computer's own account: that computer ([Joining a computer](#joining-a-computer));
+  - the identity provider's two: its LDAP account, which only reads, and the keytab of its `HTTP/` service for
+    Kerberos from joined computers
+    ([Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_kerberos)), both on the identity host.
+    Any domain user can get a ticket for that service and try its password offline, so the account gets a long random
+    one, AES only;
+  - the CA's key, if smart cards come: two administrators' security keys ([Smart cards](#smart-cards-piv-and-pkinit));
+  - nothing of it in wmanager's state, its secrets or its server.
 
 ## Joining a computer
 
 Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take)):
 
-- **Directory computers.** One or two joined Windows computers of the state (an administrator's, or a small one that
-  stays on), named in the state's new `domain` member. The domain delegates to their computer accounts, once and by
-  hand at the setup (`samba-tool dsacl set`), only wmanager's organizational units: creating, changing and deleting
-  computers in `OU=Computers,OU=wmanager` and users and groups in `OU=Employees,OU=wmanager`. A library job runs there
-  as SYSTEM, which reaches the network as the computer's account: no domain password is in a job, a secret or the
-  server. The groups that make an administrator of the domain (Domain Admins and the other built-in ones) are outside
-  those units, and a group's members are written on the group, so a directory computer can't make one. Its scripts use
-  LDAP through ADSI: the ActiveDirectory module of PowerShell changes nothing on Samba, which has no Active Directory
-  Web Services ([Samba](https://wiki.samba.org/index.php/ADWS_/_AD_Powershell_compatibility)).
-- **A sealing key on each computer.** Its agent makes a key pair for decrypting (in the TPM where there is one, as the
-  computer's own key) and gives its public key signed with the computer's key, as it gives its WireGuard keys. Whoever
-  seals a secret to a computer checks that signature against the computer's id in the state it verified, so the server
-  can't swap a key of its own in. It carries a join's blob and a first password (below), and later v1.5's factors.
-- **Offline domain join.** `domain-provision`, a single job on the directory computers with the computer's name as its
-  value, runs `djoin /provision` into wmanager's OU. The blob it saves "contains the machine account password" and
-  "should be treated just as securely as a plaintext password" ([Microsoft](https://technet.microsoft.com/Dd392267)),
-  so the directory computer seals it to the new computer's key, signs it with its own key, and gives it to the server
-  as a file of the run. `domain-join` on the computer, signed in the same batch, fetches it, checks the directory
-  computer's signature against the state, the domain's SID and its own name in the blob, then runs
-  `djoin /requestODJ /localos` and restarts. At its first contact with a DC it changes its computer account's password
-  (`Reset-ComputerMachinePassword`), so the blob's password is good for nothing after. Samba's `net offlinejoin` makes
-  the same blobs ([Samba 4.15](https://www.samba.org/samba/history/samba-4.15.0.html)), a way for the trial.
+- **The directory computer.** One joined Windows computer of the state, named in the state's new `domain` member: a
+  small computer of its own, kept on, nobody's daily computer (not an administrator's laptop). A library job there
+  runs as SYSTEM, which reaches the network as the computer's account: no domain password is in a job, a secret or the
+  server. Its scripts use LDAP through ADSI: the ActiveDirectory module of PowerShell changes nothing on Samba, which
+  has no Active Directory Web Services ([Samba](https://wiki.samba.org/index.php/ADWS_/_AD_Powershell_compatibility)).
+- **Its rights, attribute by attribute,** given once by hand at the setup (`samba-tool dsacl set`), on wmanager's
+  organizational units only (`OU=Computers`, `OU=Employees` and `OU=Groups` under `OU=wmanager`):
+  - creating and deleting computers and users there, and resetting their passwords;
+  - on a computer, the validated writes of its DNS name and its service names (which take only the computer's own
+    names) and what else `djoin /provision` writes; on a user, its names, `mail`, `employeeID`, `description`,
+    `userAccountControl`, `pwdLastSet`, `accountExpires` and `userWorkstations`; on a group, `member`;
+  - never `msDS-AllowedToActOnBehalfOfOtherIdentity`: whoever writes it on a computer's account can be any user on
+    that computer, an administrator too (resource-based constrained delegation, in Samba's default KDC since 4.19,
+    [Samba 4.19](https://www.samba.org/samba/history/samba-4.19.0.html));
+  - never `msDS-KeyCredentialLink`, where a key added signs in as the user with no password since Samba 4.24's key
+    trust; never `servicePrincipalName` as a plain attribute, nor `altSecurityIdentities` (a certificate mapped to the
+    account); never a permission or an owner;
+  - **the owner's rights:** whoever makes an object becomes its owner, and an owner may rewrite its permissions. On
+    Windows an inherited entry for OWNER RIGHTS (`S-1-3-4`) takes that away
+    ([Microsoft](https://learn.microsoft.com/windows-server/identity/ad-ds/manage/understand-security-identifiers));
+    whether Samba honours it is tried in I2, and if not, a timer on each DC, from the recipe, gives the objects in
+    wmanager's units to Domain Admins and resets their permissions from the unit's;
+  - the groups that make an administrator of the domain (Domain Admins and the other built-in ones), and the groups
+    that give roles in the panel ([SSO for web applications](#sso-for-web-applications-the-identity-provider)), stay
+    outside those units, and a group's members are written on the group, so the directory computer can't put anyone in
+    them;
+  - `ms-DS-MachineAccountQuota` set to 0: Windows' default lets any user join 10 computers
+    ([Microsoft](https://techcommunity.microsoft.com/blog/askds/domain-join-and-basic-troubleshooting/4405860)); Samba
+    doesn't apply that quota at all ([bug 8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), and I2 checks that
+    a plain user can't make a computer's account;
+  - the built-in `Administrator` marked "sensitive and cannot be delegated", so no delegation can act as it.
+- **Even so, a hacked directory computer is close to every joined computer** in its units: it resets any employee's
+  password and makes computers' accounts, and any write the list above misses makes it an administrator on all of
+  them. I2 tries each refused write; the computer is kept as a signing key is.
+- **A sealing key on each computer.** The computer's key is ECDSA P-256 and only signs, so the agent makes a second
+  key, RSA-2048 for decrypting, in the TPM where there is one, usable by SYSTEM alone as [trial
+  20](trials.md#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4)'s was. It gives its public key signed by the
+  computer's key over a digest of its own (`SealKeyDigest`: its own prefix, the computer's id, the key and the time,
+  as `WireGuardDigest` for the tunnels' keys). Whoever seals checks that signature against the computer's id in the
+  state it verified, so the server can't swap a key of its own in. Sealing: a random AES-256-GCM key encrypts the data
+  and RSA-OAEP with SHA-256 wraps that key; the sealer signs the result with its own computer's key over another
+  digest (`SealedDigest`: the sealer, the receiver, the purpose, the data's hash). A command of the agent that scripts
+  call (`wmanager-agent seal`, and `open` on the other side) does both, so no script touches a key. It carries a
+  join's blob and a first password (below), and later v1.5's TOTP secrets.
+- **Offline domain join.** `domain-provision`, a single job on the directory computer with the computer's name as its
+  value, runs `djoin /provision /domain <domain> /machine <name> /machineou <unit> /savefile <file>`
+  ([Microsoft](https://technet.microsoft.com/library/ff793312), the command's reference). The blob it saves "contains
+  the machine account password" and "should be treated just as securely as a plaintext password"
+  ([Microsoft](https://technet.microsoft.com/Dd392267)), so the directory computer seals it to the new computer's key
+  and gives it to the server as a file of the run. `domain-join` on the computer, signed in the same batch, fetches
+  it, checks the directory computer's signature against the state, opens it, checks the domain's SID and its own name
+  in the blob, then runs `djoin /requestODJ /loadfile <file> /windowspath %SystemRoot% /localos` and restarts. At its
+  first contact with a DC it changes its computer account's password (`Reset-ComputerMachinePassword`), so the blob's
+  password is good for nothing after. Samba's `net offlinejoin` makes the same blobs ([Samba
+  4.15](https://www.samba.org/samba/history/samba-4.15.0.html)), a way for the trial.
 - **A computer can't be made to join another domain:** the state signs the domain's name and SID and the directory
-  computers' ids, and the blob is signed by one of them.
+  computer's id, and the blob is signed by it.
 - **What changes on a joined computer:**
   - Domain Admins is in its local Administrators by default
     ([Microsoft](https://learn.microsoft.com/windows-server/identity/ad-ds/manage/understand-security-groups)): the
@@ -225,7 +281,7 @@ Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take
     ([Microsoft](https://techcommunity.microsoft.com/blog/askds/machine-account-password-process/396027)).
   - BitLocker's keys stay with wmanager (v1.2), not in the domain.
 - **Leaving the domain:** `domain-unjoin`, signed, before a computer is removed or uninstalled (`uninstall`), and
-  `domain-provision`'s counterpart deleting the computer's account on the directory computers.
+  `domain-provision`'s counterpart deleting the computer's account on the directory computer.
 
 ```mermaid
 sequenceDiagram
@@ -249,8 +305,8 @@ sequenceDiagram
   C->>S: poll
   S-->>C: domain-join, naming the provisioning job
   C->>S: fetches the sealed blob
-  C->>C: the directory computer's signature,<br/>the domain's SID and its own name checked
-  C->>C: djoin /requestODJ, a restart
+  C->>C: the directory computer's signature checked, the blob opened,<br/>the domain's SID and its own name checked
+  C->>C: djoin /requestODJ /loadfile /localos, a restart
   C->>DC: first contact: a new computer password
   C->>S: the run's output, the inventory's domain
 ```
@@ -261,28 +317,36 @@ Proposed (decisions [D5](#the-decisions-to-take), [D6](#the-decisions-to-take) a
 
 - **An employee's account kind:** local, as now, or the domain's, chosen per company (a company with a domain may keep
   local accounts on its Windows Home computers, below). The same name in the list is the account's logon name.
-- **The library's jobs on the directory computers,** with values as v1.3's: `domain-employee-join` (made or enabled in
+- **The library's jobs on the directory computer,** with values as v1.3's: `domain-employee-join` (made or enabled in
   `OU=Employees,OU=wmanager`, its full name, the employee's id in `employeeID` as the mark these jobs alone write, the
   groups of the employee's site), `domain-employee-leave` (disabled, the date in its description) and
   `domain-employee-remove` (deleted, only once disabled, as `employee-remove` takes only a disabled account). An
   account of that name without the mark is left alone and the job fails, as on the computers.
-- **The first password** (D5): made at random by `domain-employee-join`, "change at the next sign-in" set, sealed to
-  the computer the employee is given, and shown on that computer's sign-in screen by `domain-first-password` (a job
-  signed with it, 2 hours at most; the notice Windows shows before the sign-in, or v1.5's provider once there is one)
-  until the employee's first sign-in, when Windows asks for their own. The server never sees it. As with a local
-  account today, anyone at that console in those hours could take the account; unlike a local one, the password works
-  over the network too, so the job's life stays short and the hourly run takes the notice off once the employee has
-  signed in.
+- **The first password** (D5): `domain-employee-join` sets a random one with "change at the next sign-in", enables the
+  account with an expiry (`accountExpires`) 2 hours ahead and seals the password to the computer the employee is
+  given; that computer's `domain-first-password` shows it on its sign-in screen (the notice Windows shows before the
+  sign-in, or v1.5's provider once there is one) until the employee's first sign-in, when Windows asks for their own.
+  The server never sees it. Its limits:
+  - the notice is a policy value under `HKLM` that any local user of that computer can read, and a password marked for
+    a change can still be changed over the network with it (a KDC gives an expired password a ticket for changing it,
+    [MIT](https://mailman.mit.edu/pipermail/kerberos/2011-September/017592.html));
+  - so the account works for the job's 2 hours only, the expiry enforced by the DC whatever happens on the computer;
+    at their end, or once the computer reports the sign-in, `domain-employee-confirm` (signed in the same batch) reads
+    `pwdLastSet`: changed, it takes the expiry off; unchanged, it sets a new random password and disables the account,
+    and a new `domain-employee-join` starts over. I2 checks that Samba's KDC refuses an expired account.
 - **Where an employee signs in** (D6): on any joined computer, as a domain gives, a standard user there; the
-  computer's record still names its holder.
+  computer's record still names its holder. What that means for v1.5's TOTP: [below](#v15s-offline-second-factor).
 - **The computer's side:** nothing to make. `employee-leave` and `employee-remove` work on the domain account's
   profile as on a local one (signed out, copied to the share, removed), without disabling anything locally.
-- **Leaving takes effect at once for new sign-ins**, with two limits: Kerberos tickets given before stay valid until
-  they expire (hours), and a laptop away from the office still opens with its cached sign-in until it reaches a DC. A
-  laptop not given back is marked lost (v1.2, [A computer marked lost](agent.md#a-computer-marked-lost)), which needs
-  no DC.
-- **Employees from before the domain** (D7): a new domain account for each, the local profile's files copied into the
-  new profile by a signed job (as `employee-leave`'s copy), the local account disabled and removed later.
+- **Leaving takes effect at once for new sign-ins at a DC,** with two limits: Kerberos tickets given before stay valid
+  until they expire (hours), and a laptop away still has its cached sign-in, which needs no DC. wmanager closes the
+  second itself: the agent reaches the server over the internet, so `employee-leave` on each computer with the
+  leaver's profile also denies the leaver's account the sign-in there, at the console and through Remote Desktop
+  ("Deny log on locally" and its Remote Desktop pair, which outweigh the allowing rights and need no DC,
+  [Microsoft](https://technet.microsoft.com/itpro/windows/keep-secure/deny-log-on-locally)). A laptop that no longer
+  polls is marked lost (v1.2, [A computer marked lost](agent.md#a-computer-marked-lost)), which needs no DC either.
+- **Employees from before the domain** (D7): a new domain account for each, the local profile moved to it by USMT, or
+  its files copied (as `employee-leave`'s copy); the local account disabled and removed later.
 - **Remote work** (v2): the state names a domain account (`DOMAIN\name`) as it names a local one.
 
 ```mermaid
@@ -294,9 +358,9 @@ sequenceDiagram
   participant C as The employee's computer
   actor E as Employee
   A->>S: Give a computer: jkowalski, OFFICE-07
-  Note over A,S: signed together in wmanager-sign:<br/>domain-employee-join, domain-first-password, the state
+  Note over A,S: signed together: domain-employee-join and -confirm,<br/>domain-first-password, the state
   S-->>D: domain-employee-join with its values
-  D->>DC: the account in OU=Employees, its mark and groups,<br/>a random first password, a change asked
+  D->>DC: the account in OU=Employees, its mark, groups,<br/>a random password to change, enabled for 2 hours
   D->>S: the first password sealed to OFFICE-07's key
   S-->>C: domain-first-password, 2 hours at most
   C->>S: fetches the sealed password, checks it, opens it
@@ -305,7 +369,10 @@ sequenceDiagram
   C->>DC: Kerberos: the password must be changed
   E->>C: types a password of their own
   C->>DC: the new password
-  C->>C: the hourly run takes the notice off
+  C->>S: the run: signed in, the notice taken off
+  S-->>D: domain-employee-confirm
+  D->>DC: pwdLastSet changed: the expiry taken off
+  Note over D,DC: if nobody signed in: a new random password,<br/>the account disabled again
 ```
 
 ```mermaid
@@ -320,10 +387,11 @@ sequenceDiagram
   S-->>D: domain-employee-leave
   D->>DC: disables the account
   Note over DC: new sign-ins refused at once,<br/>tickets given before last until they expire
-  S-->>C: employee-leave
+  S-->>C: employee-leave, over the internet if away
+  C->>C: denies the account the sign-in there,<br/>its cached one too
   C->>C: signs the employee out,<br/>copies the profile to the share
   C->>S: the size copied, the files it couldn't
-  Note over C: a laptop away still opens from its cache:<br/>marked lost if not given back
+  Note over C: a laptop that no longer polls:<br/>marked lost
   A->>S: later: employee-remove and domain-employee-remove
 ```
 
@@ -351,8 +419,9 @@ The panel already signs in through a company's provider (v1.3). Here the provide
 company's other web applications and SaaS one sign-in with a second factor. Proposed (decisions
 [D8](#the-decisions-to-take) and [D9](#the-decisions-to-take)):
 
-- **Keycloak** (Apache-2.0), on the company's identity host, not the wmanager server's (a provider there would sign
-  anyone in to every application it fronts once that host is taken).
+- **Keycloak** (Apache-2.0), on a host or virtual machine of its own ([Where they run](#where-they-run-and-how)): it
+  faces the internet, so whoever takes it takes nothing else with it; not on the wmanager server's host either (a
+  provider there would sign anyone in to every application it fronts once that host is taken).
 - **Its LDAP federation, read-only:** Keycloak never imports a password, "Password validation always occurs on the
   LDAP server", and in its read-only mode "Password updates are not supported"; its MSAD account mapper disables a
   user whose account the domain disabled
@@ -363,18 +432,25 @@ company's other web applications and SaaS one sign-in with a second factor. Prop
   26.4](https://www.keycloak.org/2025/09/keycloak-2640-released)); the flow's executions given their references
   (`pwd`, `otp`, `hwk`) so `amr` names them, as the panel's connection needs (trial 39).
 - **Kerberos from a joined computer:** the browser offers the session's ticket to Keycloak (SPNEGO) in place of the
-  password, the second factor still asked; the browsers' policy for Keycloak's address set by a signed item.
-- **The panel** signs in through the same Keycloak as any company's provider (v1.3), its roles from the domain's
-  groups; signing stays in `wmanager-sign`.
+  password, the second factor still asked; Keycloak needs its `HTTP/` service's keytab for it
+  ([Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_kerberos)), a domain credential on the
+  identity host ([Who holds what](#two-of-them-and-the-backups)); the browsers' policy for Keycloak's address set by a
+  signed item.
+- **The panel** signs in through the same Keycloak as any company's provider (v1.3), its roles from domain groups kept
+  outside wmanager's units (changed by hand only), as the directory computer can change the members of the groups in
+  its units; signing stays in `wmanager-sign`.
 
 Authentik is the other choice: MIT outside its enterprise directory
 ([license](https://github.com/goauthentik/authentik/blob/main/LICENSE)), PostgreSQL alone since 2025.10
 ([Authentik](https://docs.goauthentik.io/releases/2025.10/)), 2 CPU cores and 2 GB of memory
-([Authentik](https://docs.goauthentik.io/install-config/install/docker-compose/)). Its LDAP source checks a password
-by a bind as the user, and can keep a hash of it or write a change back
-([Authentik](https://docs.goauthentik.io/users-sources/sources/protocols/ldap/)). Against it, from trials 39 and 40:
-`max_age` ignored in OIDC, `ForceAuthn` ignored in SAML. Keycloak's own guide sizes a node at 1250 MB with 10,000
-sessions ([Keycloak](https://www.keycloak.org/high-availability/multi-cluster/concepts-memory-and-cpu-sizing)).
+([Authentik](https://docs.goauthentik.io/install-config/install/docker-compose/)). It honours `prompt=login` (trial
+39), which the panel's connection uses with `auth_time`, so its ignoring `max_age` decides nothing; it has a Kerberos
+source with SPNEGO, in preview ([Authentik](https://docs.goauthentik.io/users-sources/sources/protocols/kerberos/)).
+Its LDAP source checks a password by a bind as the user, and can keep a hash of it or write a change back
+([Authentik](https://docs.goauthentik.io/users-sources/sources/protocols/ldap/)). Against it: its SAML ignores
+`ForceAuthn` (trial 40). Keycloak's own guide sizes a node at 1250 MB with 10,000 sessions
+([Keycloak](https://www.keycloak.org/high-availability/multi-cluster/concepts-memory-and-cpu-sizing)). Trials 39 and
+40 ran Keycloak 26.0.7 and Authentik 2024.12.3; I4 runs the versions current then.
 
 ```mermaid
 sequenceDiagram
@@ -390,6 +466,7 @@ sequenceDiagram
   B->>K: the sign-in page
   alt on a joined computer
     B->>K: the session's Kerberos ticket, SPNEGO
+    K->>K: checked with its HTTP service's keytab
   else elsewhere
     E->>K: account and password
     K->>DC: LDAP bind as the employee, over TLS
@@ -411,11 +488,14 @@ A smart card is the one way to take the password out of a domain account, and th
 without Entra ID. Proposed (decisions [D10](#the-decisions-to-take) and [D11](#the-decisions-to-take)):
 
 - **The cards:** a YubiKey's PIV applet, which Windows' own smart card driver reads once it holds a certificate
-  ([Yubico](https://docs.yubico.com/software/yubikey/tools/minidriver/md_introduction.html)); its key made on the
-  card. A TPM virtual smart card works for the trial, but Microsoft asks new installations to choose Windows Hello for
-  Business or FIDO2 instead ([Microsoft][vsc]).
-- **The company's CA:** a root whose key stays with the administrators, on a security key's PIV slot, never on a
-  server; it signs the DCs' KDC certificates, the employees' certificates and a CRL.
+  ([Yubico](https://docs.yubico.com/software/yubikey/tools/minidriver/md_introduction.html)); an employee's key made
+  on the card. A TPM virtual smart card works for the trial, but Microsoft asks new installations to choose Windows
+  Hello for Business or FIDO2 instead ([Microsoft][vsc]).
+- **The company's CA:** a root whose key is made on an offline computer (a live system with no network), imported into
+  the PIV slots of two administrators' security keys (`ykman piv keys import`,
+  [Yubico](https://docs.yubico.com/software/yubikey/tools/ykman/PIV_Commands.html)) and the file then destroyed, as a
+  key made on a card can't be copied out of it; it signs the DCs' KDC certificates, the employees' certificates and a
+  CRL.
 - **The DCs' side** ([Samba](https://wiki.samba.org/index.php/Samba_AD_Smart_Card_Login)): PKINIT turned on in the
   KDC; the DC's certificate with the `pkInitKDC` EKU, its DNS name and its `msADGUID`; a user's with
   `msSmartcardLogin` and the user's UPN; the CA's root in the computers' trusted roots and in the domain's NTAuth
@@ -424,13 +504,24 @@ without Entra ID. Proposed (decisions [D10](#the-decisions-to-take) and [D11](#t
   extension or the account's `altSecurityIdentities`
   ([smb.conf](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html), as
   [KB5014754](https://support.microsoft.com/help/5014754) describes).
+- **Revocation at the KDC:** the wiki's setup checks none. Heimdal's KDC reads CRLs only from `pkinit_revoke` and
+  checks none without it ([Heimdal](https://github.com/heimdal/heimdal/blob/master/lib/krb5/krb5.conf.5)), and before
+  Samba 4.19 a revoked card still signed in ([bug 9612](https://bugzilla.samba.org/show_bug.cgi?id=9612)). So the
+  recipe sets `pkinit_revoke` to a CRL the DCs fetch fresh, and I5 tries a revoked certificate. Until a CRL is out, a
+  lost card is stopped by disabling its account.
 - **The computers' side by a signed item,** not a GPO: `domain-ca` puts the root and NTAuth's copy on each joined
   computer from the state's files, so a hacked server can't add a root.
-- **Smart card required:** `samba-tool user create --smartcard-required`
-  ([Samba](https://wiki.samba.org/index.php/Adding_users_with_samba_tool)) for the accounts chosen, so their password
-  is nothing anyone knows; and on their computers "Interactive logon: Require Windows Hello for Business or smart
-  card" ([Microsoft](https://technet.microsoft.com/itpro/windows/keep-secure/interactive-logon-require-smart-card)).
-  First for the domain's administrators, then for whoever the company chooses.
+- **Smart card required on the account, not on the computer:** `samba-tool user create --smartcard-required`
+  ([Samba](https://wiki.samba.org/index.php/Adding_users_with_samba_tool)) for the accounts chosen, first the domain's
+  administrators, then whoever the company chooses. Not Windows' "Interactive logon: Require Windows Hello for
+  Business or smart card": it holds for all users of the computer
+  ([Microsoft](https://technet.microsoft.com/itpro/windows/keep-secure/interactive-logon-require-smart-card)), so
+  `admin_account`, the local accounts and v1.5's provider would be locked out.
+- **The NT hash stays:** an account that needs a smart card still has one, which pass-the-hash uses wherever NTLM is
+  taken; domains at Windows Server 2016's level roll it
+  ([Microsoft](https://learn.microsoft.com/windows-server/get-started/whats-new-in-windows-server-2016)). The recipe
+  gives such accounts a new random password on a timer (`samba-tool user setpassword --random-password`), and I5
+  checks whether setting the flag replaces the old password at all.
 - **A CRL's life:** the administrators sign a new one before the old one's next update; wmanager's server reads its
   date and alerts 30 days before, as it does for a warranty's end.
 
@@ -444,7 +535,7 @@ sequenceDiagram
   E->>W: inserts the card, types its PIN
   W->>Card: signs the PKINIT request with the card's key
   W->>KDC: AS-REQ with the employee's certificate
-  KDC->>KDC: the chain to the company's CA, not revoked,<br/>a strong mapping to the account
+  KDC->>KDC: the chain to the company's CA, the CRL in pkinit_revoke,<br/>a strong mapping to the account
   KDC-->>W: AS-REP with a TGT, signed with the KDC's certificate
   W->>CRL: the KDC certificate's revocation
   W->>W: the KDC's chain, the CA in NTAuth, its KDC EKU
@@ -460,9 +551,14 @@ v1.5's Credential Provider (requirement 45) is designed for local and domain acc
   Windows' credential prompts, the UAC's among them (`CPUS_CREDUI`)
   ([Microsoft](https://learn.microsoft.com/windows/win32/api/credentialprovider/)), and Remote Desktop's sign-in. Not
   a network sign-in with the password (a share, `runas`): that is the smart card's.
-- **A domain account signs in on any joined computer,** so its factor isn't one computer's: a FIDO2 key's public key
-  per employee in the signed state; a TOTP secret sealed to each computer the employee may sign in at, by the computer
-  it was set up on, with the sealing keys above. The server passes them on and reads none.
+- **A domain account signs in on any joined computer** (D6), so its factor can't live on one computer:
+  - FIDO2: the key's public key per employee in the signed state, nothing secret on any computer: the way for accounts
+    that sign in anywhere;
+  - TOTP: its secret would be sealed to every computer the employee may sign in at, and the TPM keeps it from a copied
+    disk, not from that computer's administrators ([trial
+    20](trials.md#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4)); with D6's (a), one hacked computer would give
+    every employee's secret. So TOTP only for accounts limited to the computers given to them (D6's (b)), sealed to
+    those alone.
 - **Offline:** the provider checks the factor on the computer and gives the password to Windows, which signs in from
   its cache when no DC answers.
 - **Accounts with a smart card** use Windows' own smart card sign-in; the provider leaves them alone.
@@ -472,7 +568,8 @@ v1.5's Credential Provider (requirement 45) is designed for local and domain acc
 
 - **Windows Home** stays with local accounts, as now: the panel shows its computers as unable to join (the inventory's
   edition). The same employee may have a domain account for the office's computers and a local one on a Home computer;
-  SSO to web applications works on both, the provider being on the web.
+  SSO to web applications works on both, the provider being on the web. An employee with no joined computer at all
+  can't set or change a domain password under [D9](#the-decisions-to-take)'s (a).
 - **Away from the office:** the `vpn-wireguard` item's tunnel runs from the computer's start, before anyone signs in,
   with the DCs as its DNS, so a first sign-in, a password change and the computer account's own change work at home as
   in the office. Without it, only the cached sign-in works.
@@ -483,9 +580,10 @@ v1.5's Credential Provider (requirement 45) is designed for local and domain acc
 To be added to [What a hacked server can and can't do](architecture.md#what-a-hacked-server-can-and-cant-do) once
 built. It **can**:
 
-- withhold or delay the signed jobs: a computer's join, an employee's account, and a leaver's disable, so the leaver
-  keeps the domain (shares, VPN, the applications behind the provider) until an administrator disables the account
-  with the domain's own tools; show any of them as done;
+- withhold or delay the signed jobs: a computer's join, an employee's account, a leaver's disable and
+  `employee-leave`'s denial on the computers, so the leaver keeps the domain (shares, VPN, the applications behind the
+  provider) until an administrator disables the account with the domain's own tools, and a laptop away keeps its
+  cached sign-in; show any of them as done;
 - read the employees' list, the accounts' names, the jobs' output, and the sealed blobs and first passwords as
   ciphertext;
 - hold back a computer's sealing key, so nothing is sealed to it, or give an old one of the same computer (a key's
@@ -496,15 +594,12 @@ built. It **can**:
 It **can't**:
 
 - make, enable, reset, move or put into a group a domain account, or join a computer: each is a signed job, and the
-  directory computers act as their own computer accounts, which the server doesn't hold;
-- make a computer join another domain (the domain's SID and the directory computers are signed in the state, the blob
-  signed by one of them);
+  directory computer acts as its own computer account, which the server doesn't hold;
+- make a computer join another domain (the domain's SID and the directory computer are signed in the state, the blob
+  signed by it);
 - read a join's blob or a first password (sealed to a computer's key, which the sealer checks against the computer's
   id in its verified state);
-- use any domain credential: the server holds none. The built-in `Administrator`'s password is with two of the
-  company's administrators, off any computer; `krbtgt` and the accounts' keys are on the DCs and in backups encrypted
-  to the administrators' keys; the directory computers' accounts on those computers; the provider's LDAP account in
-  the provider; the CA's key on an administrator's security key.
+- use any domain credential: the server holds none ([Who holds what](#two-of-them-and-the-backups)).
 
 What remains, whatever the server:
 
@@ -514,53 +609,66 @@ What remains, whatever the server:
   server's host (D2): there, a hacked server's host would be every joined computer.
 - **Domain Admins** is in every joined computer's Administrators: keep the built-in `Administrator` its only member,
   with a smart card required once there is one.
-- **A directory computer**, its SYSTEM or a local administrator there: makes, resets and enables the employees'
-  accounts in wmanager's OU and makes computers' accounts, not an administrator's. Kept like an administrator's
-  computer.
-- **The identity provider** taken: signs anyone in to the applications behind it, and to the panel with the roles its
-  groups give (never a signature, nor what needs a passkey of the panel, v1.3); read-only to the domain, it changes no
-  password.
-- **The CA's key:** a certificate for anyone, an administrator too, and so every computer: offline, on a security key.
-- **Cached sign-ins and tickets** after a disable (above); the inventory's GPOs and administrators tell of a change,
-  they don't stop it.
+- **The directory computer**, its SYSTEM or a local administrator there: close to every joined computer in wmanager's
+  units ([Joining a computer](#joining-a-computer)): every employee's password, computers' accounts, and an
+  administrator on each through any write its rights miss. A small computer of its own, kept as a signing key is.
+- **A joined computer**, its SYSTEM or an administrator there: the cached sign-ins of everyone who signed in there
+  (verifiers to crack offline), the directory to read (its computer account reads most of it), and a ticket for any
+  service's account to crack offline, the identity provider's `HTTP/` one among them (why its password is long and
+  random).
+- **The identity host** taken: signs anyone in to the applications behind it, and to the panel with the roles its
+  groups give (never a signature, nor what needs a passkey of the panel, v1.3); its LDAP account only reads, and its
+  keytab serves only its own address.
+- **The CA's key:** a certificate for anyone, an administrator too, and so every computer: offline, on security keys.
+- **Tickets after a disable** last until they expire (hours); cached sign-ins until `employee-leave` denies them, or
+  on a laptop that no longer polls. The inventory's GPOs and administrators tell of a change, they don't stop it.
 
 ## The trials planned
 
-On the existing test machine (`tests/vm/vm.sh`, Windows 11 Pro, 4096 MB, [Test virtual
-machines](testing.md#test-virtual-machines)), one at a time, each started only with the memory free for it and stopped
-right after. The containers are named `wmanager-e2e-…` and labelled as the project's
-(`com.docker.compose.project.working_dir`, the repository's folder), as the full test's are; the machine reaches them
-on trial 43's own network (`WM_VM_LAN`, its router `tests/trials/v14-lan`, [trial
+On the existing test machine (`tests/vm/vm.sh`, Windows 11 Pro, [Test virtual
+machines](testing.md#test-virtual-machines)) started with 4096 MB (`vm.sh start pro 4096`: its default is 6144, and it
+starts only with the machine's memory and 1024 MB more available), one at a time, each started only with the memory
+free for it and stopped right after. The containers are named `wmanager-e2e-…` and labelled as the project's
+(`com.docker.compose.project.working_dir`, the repository's folder), as the full test's are. The DC's ports (53, 88,
+389, 445) never go on the host's own network, which other projects share: the DC containers run only on trial 43's own
+network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v14-lan`, [trial
 43](trials.md#trial-43-discovery-snmp-wake-on-lan-and-the-makers-catalogs-v14)). They get their numbers in
 [Trials](trials.md) when run.
 
-- **I1, the domain and a join** (machine and containers: about 5.5 GB available, the machine's 4 GB, the DC's
-  container about 0.5 GB, the router's little). A Samba 4.25 DC in a container, its DNS for the network; the least
-  privilege it runs with. The machine joined by an offline blob from `net offlinejoin provision`; a domain user's
-  first sign-in; a sign-in from the cache with the DC stopped; Domain Admins in its Administrators and v1.2's event;
-  the computer account's password changed after the join; signed NTP; wmanager's provisioning and payload on a joined
-  computer (debloat, privacy, the groups).
-- **I2, a directory computer** (the same session). The joined machine's computer account given wmanager's OUs by
-  `samba-tool dsacl`; as SYSTEM through ADSI: a user made, enabled, disabled, moved, put in a group, given a random
-  password with a change asked, deleted; a group of the domain's administrators refused; the ActiveDirectory module
-  refused, as the wiki says; `djoin /provision` into the OU, its blob loaded after the machine is reverted.
+- **I1, the domain and a join** (machine and containers: about 6 GB available, the machine's 4 GB, vm.sh's 1 GB, the
+  DC's container about 0.5 GB). A Samba 4.25 DC in a container, its DNS for that network; the least privilege it runs
+  with. The machine joined by an offline blob from `net offlinejoin provision`; a domain user's first sign-in; a
+  sign-in from the cache with the DC stopped; Domain Admins in its Administrators and v1.2's event; the computer
+  account's password changed after the join; signed NTP; the account policy the joined computer's local accounts get
+  (D7's leftovers, their minimum length); a local account's profile moved to a domain account by USMT (D7); wmanager's
+  provisioning and payload on a joined computer (debloat, privacy, the groups).
+- **I2, a directory computer** (the same session). The joined machine's computer account given wmanager's units
+  attribute by attribute (`samba-tool dsacl`); as SYSTEM through ADSI: a user made, enabled, disabled, moved, put in a
+  group, given a random password with a change asked, deleted; an expiry (`accountExpires`) refused by the KDC once
+  past; the "log on to" list (`userWorkstations`) enforced or not (D6's (b)); each refused write refused:
+  `msDS-AllowedToActOnBehalfOfOtherIdentity`, `msDS-KeyCredentialLink`, `servicePrincipalName`,
+  `altSecurityIdentities`, a permission, an owner; OWNER RIGHTS honoured or not on an object it made; a group of the
+  domain's administrators refused; a plain user's computer account refused (`ms-DS-MachineAccountQuota`); the
+  ActiveDirectory module refused, as the wiki says; `djoin /provision` into the unit, its blob loaded after the
+  machine is reverted.
 - **I3, away from the office** (the same, with a WireGuard container in front of the DC: little more). The
   `vpn-wireguard` item's tunnel up before any sign-in, its DNS the DC: a new user's first sign-in and a password
   change at the sign-in screen through it.
 - **I4, the identity provider** (containers only: the DC and Keycloak about 1.5 GB, then the DC and Authentik with its
-  PostgreSQL about 2.5 GB, one after the other; the Kerberos part with the machine about 6.5 GB available). Each
-  against the DC over LDAPS: users and groups read, a password checked by a bind, a disabled user refused, TOTP and a
-  passkey (Chromium's virtual authenticator: no security key is at hand), `amr` and `auth_time` for the panel as in
-  trial 39, a password changed in the writable mode with Samba's policy hints; Kerberos from the joined machine's Edge
-  to Keycloak.
-- **I5, a smart card** (the machine, the DC and a small web server for the CRL: about 5.5 GB available). A CA of the
-  trial's (OpenSSL, its key in a file), PKINIT in the DC, the root and NTAuth on the machine, a TPM virtual smart card
-  in the machine's own TPM (swtpm) with a user's certificate mapped strongly; a sign-in at the console with the PIN
-  (`vm.sh keys`, a screen shot); then "smart card required": a network sign-in with the old password refused, a share
-  on the DC reached; a sign-in from the cache with the DC stopped.
-- **I6, two DCs and a restore** (containers only, about 1.5 GB): a second DC joined, replication checked
-  (`samba-tool drs showrepl`), SYSVOL copied one way, an online backup encrypted with `age`, restored into a new
-  container with the others stopped, the machine of I1 signing in against it.
+  PostgreSQL about 2.5 GB, one after the other; the Kerberos part with the machine about 7 GB available). The versions
+  current then, each against the DC over LDAPS: users and groups read, a password checked by a bind, a disabled user
+  refused, TOTP and a passkey (Chromium's virtual authenticator: no security key is at hand), `amr` and `auth_time`
+  for the panel as in trial 39, a password changed in the writable mode with Samba's policy hints; Kerberos from the
+  joined machine's Edge to Keycloak with its keytab, and to Authentik's Kerberos source.
+- **I5, a smart card** (the machine, the DC and a small web server for the CRL: about 6 GB available). A CA of the
+  trial's (OpenSSL, its key in a file), PKINIT in the DC with `pkinit_revoke`, the root and NTAuth on the machine, a
+  TPM virtual smart card in the machine's own TPM (swtpm) with a user's certificate mapped strongly; a sign-in at the
+  console with the PIN (`vm.sh keys`, a screen shot); a revoked certificate refused by the KDC; then "smart card
+  required": whether the old password is replaced, a network sign-in with it refused, a share on the DC reached; a
+  sign-in from the cache with the DC stopped.
+- **I6, two DCs and a restore** (containers about 1.5 GB; with I1's machine signing in against the restored DC, about
+  6 GB available): a second DC joined, replication checked (`samba-tool drs showrepl`), SYSVOL copied one way, an
+  online backup encrypted with `age`, restored into a new container with the others stopped.
 - **Not planned:** Windows Hello for Business on Samba (Windows enrolls its key only through Entra ID or AD FS); a
   real YubiKey, a real NAS and a RADIUS server (left to their parts, as v1.4's hardware was); v1.5's provider, whose
   trials use I1's machine.
@@ -576,21 +684,33 @@ Each is a question to the owner, with its options; the one proposed is marked, w
   - (b) No domain: local accounts stay, and only an identity provider is added for web SSO, its users kept by its own
     administrators.
   - (c) The domain only documented: the companies set it up by hand, wmanager unchanged.
-- **D2. Where do the domain controllers run?**
-  - (a) **Proposed:** on the company's own hosts, never the wmanager server's: the first in the office, the second on
-    another host of the company's over its WireGuard. The server's host is on the internet and holds many companies; a
+  - To weigh with it:
+    - companies already on Windows Server AD or Entra ID keep theirs; the join and employee jobs speak LDAP, so they
+      could serve a Windows Server domain too, Entra ID not;
+    - who patches and watches the Linux DCs and the identity host: wmanager has no Linux agent before requirement 23,
+      so the company does, by hand or by its own means;
+    - the cost: two or three more hosts, and security keys if smart cards come;
+    - every computer to join needs Windows Pro or better;
+    - whether any company has asked for it.
+- **D2. Where do the domain controllers and the identity provider run?**
+  - (a) **Proposed:** on hosts that only the company runs, never the wmanager server's: the first DC in the office,
+    the second on another host of the company's own, the identity provider on a machine of its own, the DCs reached
+    only from the company's networks and WireGuard. The server's host is on the internet and serves many companies; a
     DC there gives whoever takes it every joined computer.
   - (b) Containers of the self-hosting kit, next to the server: one host for everything, a hacked host is every joined
     computer.
-  - (c) The first in the office, the second in the kit: the kit's host then holds the whole domain all the same.
+  - (c) The first DC in the office, the second in the kit: the kit's host then holds the whole domain all the same.
+  - (d) As (a), but the identity provider on the second DC's host: one host fewer, but a provider taken from the
+    internet is then the domain.
 - **D3. How does wmanager change the directory?**
-  - (a) **Proposed:** signed library jobs on one or two directory computers (joined Windows computers of the state),
-    their computer accounts delegated wmanager's OUs: no new program, no domain password anywhere in wmanager.
+  - (a) **Proposed:** signed library jobs on one directory computer (a small joined Windows computer of its own), its
+    computer account given wmanager's units attribute by attribute: no new program, no domain password anywhere in
+    wmanager. A hacked one is close to every joined computer, so it is kept as a signing key is.
   - (b) A wmanager part on the DC itself, taking signed statements (a Linux agent, requirement 23 brought forward):
-    always on, but a new program on Linux.
+    always on, but a new program on Linux, and on the DC.
   - (c) By hand only, with the domain's tools; wmanager reads what there is.
 - **D4. How does a computer join?**
-  - (a) **Proposed:** an offline blob made by a directory computer, sealed to the computer's own key and signed, the
+  - (a) **Proposed:** an offline blob made by the directory computer, sealed to the computer's own key and signed, the
     computer account's password changed at once after: the server passes it on and can read nothing.
   - (b) The same blob unsealed, as a run's file: simpler, but the server holds the new computer's password until it
     changes.
@@ -598,32 +718,38 @@ Each is a question to the owner, with its options; the one proposed is marked, w
     that makes computers in the domain.
   - (d) By hand, a person at each computer typing a join account's password.
 - **D5. Who sets an employee's first domain password?**
-  - (a) **Proposed:** a random one made by the directory computer, sealed to the given computer and shown on its
-    sign-in screen until the first sign-in (2 hours at most), Windows asking for the employee's own: the server never
-    sees it, the same window as today's local accounts.
+  - (a) **Proposed:** a random one made by the directory computer, the account enabled only for the job's 2 hours (an
+    expiry the DC enforces), sealed to the given computer and shown on its sign-in screen; then the expiry taken off,
+    or, if nobody signed in, a new random password and the account disabled: the server never sees it, and a password
+    read from the notice dies with the 2 hours.
   - (b) A random one in the job's output, shown once to the administrator in the panel: the server sees it until the
     employee changes it.
   - (c) An administrator sets it by hand in the domain's tools at the handover.
 - **D6. Where may an employee sign in?**
-  - (a) **Proposed:** on every joined computer of the company, as a standard user: what a domain is for.
+  - (a) **Proposed:** on every joined computer of the company, as a standard user: what a domain is for. v1.5's second
+    factor for these accounts is then FIDO2 only, as a TOTP secret would have to be on every computer.
   - (b) Only on the computers given to them (the account's "log on to" list, kept by the jobs; Samba's enforcing it
-    tried in I2).
+    tried in I2): TOTP possible, sealed to those computers alone.
   - (c) By site: a domain group per site, allowed to sign in only on that site's computers by a signed item.
 - **D7. What happens to the employees' local accounts from before the domain?**
-  - (a) **Proposed:** a new domain account each, the local profile's files copied into the new profile by a signed
-    job, the local account disabled and removed later: the same copy as `employee-leave`'s.
-  - (b) The old profile handed to the domain account (Windows' profile list changed to the new SID): the programs'
-    settings kept, but no documented way.
+  - (a) **Proposed:** a new domain account each, the local profile moved to it in place by USMT from Windows' ADK
+    (`ScanState`, then `LoadState /mu:<computer>\<local account>:<DOMAIN>\<name>` with a hard-link store,
+    `/hardlink /nocompress`, [Microsoft](https://learn.microsoft.com/windows/deployment/usmt/usmt-loadstate-syntax)):
+    files and settings kept, tried in I1; the local account disabled and removed later.
+  - (b) The profile's files copied into the new account's profile by a signed job, as `employee-leave`'s copy:
+    simplest, the programs' settings lost.
   - (c) None moved: domain accounts only for new employees and new computers.
 - **D8. Which identity provider, and where?**
-  - (a) **Proposed:** Keycloak on the company's identity host: Apache-2.0 whole, LDAP passwords always checked by the
-    domain, `prompt=login` and `max_age` honored (trial 39), passkeys supported, Kerberos from joined computers.
-  - (b) Authentik there: a friendlier interface, but `max_age` and SAML's `ForceAuthn` ignored, and parts under an
-    enterprise license.
+  - (a) **Proposed:** Keycloak on a machine of its own: Apache-2.0 whole, its LDAP federation read-only with every
+    password checked by the domain, SAML's `ForceAuthn` honoured (trial 40), passkeys, Kerberos from joined computers.
+  - (b) Authentik there: `prompt=login` honoured as the panel needs, a Kerberos source in preview, a friendlier
+    interface; but SAML's `ForceAuthn` ignored, and parts under an enterprise license.
   - (c) None: web SSO left to the company.
 - **D9. Who sets and changes passwords?**
   - (a) **Proposed:** only the domain: the provider reads it (its account read-only), a password changed at Windows or
-    by the first password's job; a provider taken over can't change one.
+    by the first password's job; a provider taken over can't change one. Under it, an employee with no joined computer
+    (only Windows Home, or only web applications) can never set or change a domain password: an administrator sets it
+    by hand, or such employees keep local accounts only.
   - (b) The domain, and the provider writing changes back over LDAPS: a page to change one's password from anywhere,
     but the provider's account can then reset every employee's.
   - (c) The provider's own passwords, apart from the domain's: two passwords for each employee.
@@ -633,36 +759,42 @@ Each is a question to the owner, with its options; the one proposed is marked, w
     hardware of their own, and the domain gives much without them.
   - (c) No: v1.5's Credential Provider is the second factor.
 - **D11. Where is the CA's key?**
-  - (a) **Proposed:** on a security key's PIV slot of an administrator, with a second key's copy made at the setup in
-    a safe: offline, as the signing keys.
-  - (b) A file on the first DC: always at hand for CRLs, but the DC's host then mints sign-ins.
-  - (c) A CA service on the identity host (such as step-ca), its key on that host.
+  - (a) **Proposed:** made on an offline computer, imported into the PIV slots of two administrators' security keys,
+    the file destroyed: offline as the signing keys, and one key left if the other is lost.
+  - (b) Two CAs, each key made on its own security key, cross-signed: no file ever, but two CRLs to keep.
+  - (c) A file on the first DC: always at hand for CRLs, but the DC's host then mints sign-ins.
+  - (d) A CA service on the identity host (such as step-ca), its key on a host that faces the internet.
 - **D12. Before or after the 2.0 release?**
   - (a) Before, as v1.6 after v1.5: the first signed release later still.
-  - (b) **Proposed:** after, as 2.1, with only the trials and v1.5's work for domain accounts before: 2.0 is the first
-    signed release and already the largest; the domain is optional for the companies and mostly outside wmanager's
-    code; nothing in 2.0 waits for it.
+  - (b) **Proposed:** after, as 2.1, with only the trials, v1.5's work for domain accounts and part A before (the
+    sealing keys, which v1.5's TOTP secrets need, ship with v1.5): 2.0 is the first signed release and already the
+    largest; the domain is optional for the companies and mostly outside wmanager's code; nothing else in 2.0 waits
+    for it.
   - (c) Split: the join and the domain accounts before 2.0, the provider and the smart cards after.
 
 ## The order, a pull request or more each
 
 - **The trials** I1 to I6, their containers in `tests/trials/identity`, their results in [Trials](trials.md), then
   this design revised and its decisions asked.
-- **Part A, the state and the sealing keys:** the state's `domain` member (the domain's name, NetBIOS name and SID,
-  the directory computers, wmanager's OUs) at the format's next level in `verify`, `wmanager-sign` and the panel; each
-  computer's sealing key, signed and given as its WireGuard keys; sealing and opening in `verify`, with tests.
-- **Part B, the recipe:** `examples/identity/` (Samba, two DCs, SYSVOL, backups encrypted to the administrators,
-  time), its document, and its check in CI as `check-selfhosted.sh` checks the kit.
-- **Part C, joining:** the library's `domain-provision`, `domain-join` and `domain-unjoin`, a run's file fetched by
-  another computer's job, the inventory's secure channel, GPOs and administrators, their alerts.
-- **Part D, the employees:** `domain-employee-join`, `-leave` and `-remove`, `domain-first-password`, the account's
-  kind per employee in the panel, `employee-leave` and `employee-remove` on a domain profile, the move of D7; the
-  flows in [Employees' accounts](employees.md).
-- **Part E, the identity provider:** Keycloak in the recipe, its LDAP federation, flows and `amr` references, and the
-  panel's connection to it documented.
-- **Part F, smart cards** (if D10 takes them): the CA's tool, `domain-ca`, PKINIT on the DCs, the cards' enrollment,
-  the CRL's alert.
-- **The full test** of stage 8 with a domain: a DC container on the test machine's network, the machine joined, an
+- **Part A, the state and the sealing keys** (before 2.0, with v1.5: D12): the state's `domain` member (the domain's
+  name, NetBIOS name and SID, the directory computer, wmanager's units) at the format's next level in `verify`,
+  `wmanager-sign` and the panel; each computer's sealing key (RSA-2048 in the TPM, signed over `SealKeyDigest`), given
+  as its WireGuard keys are; sealing (AES-256-GCM, the key wrapped by RSA-OAEP with SHA-256, signed over
+  `SealedDigest`) and opening in `verify`; the agent's `seal` and `open` commands for scripts; with tests.
+- **Part B, the recipe:** `examples/identity/` (Samba, two DCs on their own hosts, the identity host apart, SYSVOL,
+  backups encrypted to the administrators, time, the password policy, the owners' timer if I2 needs it), its document,
+  and its check in CI as `check-selfhosted.sh` checks the kit.
+- **Part C, joining:** the directory computer's rights attribute by attribute, `ms-DS-MachineAccountQuota` at 0, the
+  library's `domain-provision`, `domain-join` and `domain-unjoin`, a run's file fetched by another computer's job, the
+  inventory's secure channel, GPOs and administrators, their alerts.
+- **Part D, the employees:** `domain-employee-join`, `-confirm`, `-leave` and `-remove`, `domain-first-password`, the
+  account's kind per employee in the panel, `employee-leave`'s denial of the sign-in and `employee-remove` on a domain
+  profile, the move of D7; the flows in [Employees' accounts](employees.md).
+- **Part E, the identity provider:** Keycloak in the recipe on its own host, its LDAP federation, its keytab, flows
+  and `amr` references, and the panel's connection to it documented.
+- **Part F, smart cards** (if D10 takes them): the CA's tool, `domain-ca`, PKINIT on the DCs with `pkinit_revoke`, the
+  cards' enrollment, the NT hashes' timer, the CRL's alert.
+- **The full test** of stage 8 with a domain: a DC container on the test machine's own network, the machine joined, an
   employee given and leaving.
 
 What these parts change in the other documents goes with them: the hacked-server list and the parts
