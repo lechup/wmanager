@@ -392,7 +392,8 @@ func (a *Agent) shipBIOSUpdate(ctx context.Context) {
 	case client.Status(err) == http.StatusBadRequest || client.Status(err) == http.StatusNotFound:
 		a.biosUpdateTold = string(raw)
 		a.Log.Warn("the server didn't take the BIOS update's state: not given again until it changes", "err", err)
-	default:
+	default: // not reached, or not now (a company closed, the server busy): again later, quietly (the poll says why)
+		a.Log.Debug("the BIOS update's state not given: again later", "err", err)
 		a.biosUpdateAgain = a.now().Add(BIOSUpdateRetry)
 	}
 }
@@ -409,15 +410,16 @@ func (a *Agent) BIOSOffMains() {
 	if !rec.Marked() || rec.Fetched == nil || !rec.ran().IsZero() {
 		return
 	}
-	a.biosOutcome(&rec, fmt.Sprintf("not installed in this window: off mains power, or its battery under %d%% (its "+
-		"notice waits for them)", BIOSMinCharge))
+	a.biosOutcome(&rec, fmt.Sprintf("its notice waits: off mains power, or its battery under %d%%, found in its "+
+		"window (it comes once they are back, in this window or the next)", BIOSMinCharge))
 	if err := write(a.Dir, BIOSUpdateFile, rec); err != nil {
 		a.Log.Error("the BIOS update's record not written", "err", err)
 	}
 }
 
 // State is the record as the server is given it (part 33d-3c-2; agentproto.BIOSUpdateState): where the mark stands,
-// the BIOS fetched or installed, the last outcome (cut at a character's boundary, a NUL left out).
+// the BIOS fetched or installed, the last outcome (cut at a character's boundary, a NUL left out). An install under
+// way is restarting (its outcome saying it installs): the restart comes at its end, or at once when cut short.
 func (r BIOSUpdateRecord) State() agentproto.BIOSUpdateState {
 	s := agentproto.BIOSUpdateState{Outcome: clip(r.Outcome, agentproto.MaxBIOSUpdateOutcome)}
 	if s.Outcome != "" {
@@ -434,17 +436,18 @@ func (r BIOSUpdateRecord) State() agentproto.BIOSUpdateState {
 		}
 	case !r.Marked():
 		switch {
-		case r.Ended == "installed" || r.Ended == "" && strings.HasPrefix(r.Outcome, "installed "):
+		case r.Ended == "installed" || r.Ended == "" && (strings.HasPrefix(r.Outcome, "installed ") ||
+			strings.HasPrefix(r.Outcome, "taken as restarted") && strings.Contains(r.Outcome, "): installed ")):
 			s.State, s.Version = "installed", r.Installed
 		case r.Ended != "" || r.Outcome != "":
 			s.State = "dropped"
 		default:
 			s.State = "none"
 		}
-	case !r.WindowsFirstAt.IsZero():
-		s.State = "restart-first"
-	case !r.TriedAt.IsZero():
-		s.State = "later"
+	case !r.WindowsFirstAt.IsZero() && r.WindowsRestartAt.IsZero() && !r.WindowsFirstAt.Before(r.TriedAt):
+		s.State = "restart-first" // (its restart not made yet, nor an install tried since)
+	case r.Fetched != nil && !r.TriedAt.IsZero() && !r.TriedAt.Before(r.FetchedAt):
+		s.State = "later" // (an install tried since its fetch)
 	case r.Fetched != nil:
 		s.State = "fetched"
 	default:

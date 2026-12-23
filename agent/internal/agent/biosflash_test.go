@@ -106,7 +106,7 @@ func TestBIOSUpdateMark(t *testing.T) {
 		t.Errorf("off mains power, not said: %+v", w)
 	}
 	a.BIOSOffMains() // (part 33d-3c-2: the Restarter, in a window it passes so)
-	if rec := a.BIOSUpdateStatus(); rec.Outcome != "not installed in this window: off mains power, or its battery under 50% (its notice waits for them)" ||
+	if rec := a.BIOSUpdateStatus(); rec.Outcome != "its notice waits: off mains power, or its battery under 50%, found in its window (it comes once they are back, in this window or the next)" ||
 		rec.State().State != "fetched" {
 		t.Errorf("off mains power, recorded: %+v", rec)
 	}

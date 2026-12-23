@@ -21,11 +21,17 @@ func TestBIOSUpdateRecordState(t *testing.T) {
 		rec            BIOSUpdateRecord
 		state, version string
 	}{
-		"none":            {BIOSUpdateRecord{}, "none", ""},
-		"marked":          {marked, "marked", ""},
-		"fetched":         {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched}, "fetched", "1.41.0"},
-		"later":           {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, TriedAt: at}, "later", "1.41.0"},
-		"restart-first":   {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, TriedAt: at, WindowsFirstAt: at}, "restart-first", "1.41.0"},
+		"none":          {BIOSUpdateRecord{}, "none", ""},
+		"marked":        {marked, "marked", ""},
+		"fetched":       {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched}, "fetched", "1.41.0"},
+		"later":         {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, FetchedAt: at, TriedAt: at}, "later", "1.41.0"},
+		"fetched again": {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, FetchedAt: at.Add(time.Hour), TriedAt: at}, "fetched", "1.41.0"},
+		"not fetched":   {BIOSUpdateRecord{MarkedAt: at, TriedAt: at}, "marked", ""},
+		"restart-first": {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, TriedAt: at, WindowsFirstAt: at}, "restart-first", "1.41.0"},
+		"restarted for it": {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, TriedAt: at, WindowsFirstAt: at,
+			WindowsRestartAt: at.Add(time.Minute)}, "later", "1.41.0"},
+		"later after it": {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, TriedAt: at.Add(24 * time.Hour), WindowsFirstAt: at},
+			"later", "1.41.0"},
 		"installing":      {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, InstallingAt: at}, "restarting", "1.41.0"},
 		"installed":       {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, FlashedAt: at, Flashed: "1.41.0"}, "restarting", "1.41.0"},
 		"failed":          {BIOSUpdateRecord{MarkedAt: at, Fetched: fetched, FlashedAt: at}, "restarting", "1.41.0"},
@@ -33,6 +39,8 @@ func TestBIOSUpdateRecordState(t *testing.T) {
 		"dropped":         {BIOSUpdateRecord{Ended: "dropped", Outcome: "cleared", OutcomeAt: at}, "dropped", ""},
 		"an older record": {BIOSUpdateRecord{Outcome: "installed 1.41.0, the computer restarted after it", OutcomeAt: at}, "installed", ""},
 		"an older drop":   {BIOSUpdateRecord{Outcome: "its maker's catalog lists none newer than 1.41.0", OutcomeAt: at}, "dropped", ""},
+		"an older taken": {BIOSUpdateRecord{Outcome: "taken as restarted after 2 restarts started for it (Windows' start not " +
+			"told apart): installed 1.41.0, the computer restarted after it", OutcomeAt: at}, "installed", ""},
 	} {
 		s := x.rec.State()
 		if s.State != x.state || s.Version != x.version || !s.Valid() {
