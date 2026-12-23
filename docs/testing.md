@@ -197,10 +197,11 @@ network of its own: QEMU's socket network, each Ethernet frame one UDP datagram 
 43, its router a container: `tests/trials/v14-lan`). `WM_VM_SMBIOS` gives QEMU `-smbios` values (`;` between them),
 so the machine tells Windows it is another maker's model (trial 43: the host's ThinkPad).
 
-`start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
-that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and
-returns once the new one answers (it first waits for the old one to stop answering, which it still does right after
-the command). On a busy host a boot sometimes hangs: the spinner stops and SSH never comes. No SSH and the same screen
-for 5 minutes is taken for that, and the machine is reset once (two cut-off boots in a row would send Windows into
-Automatic Repair); a turning spinner or the percentage of a boot that installs updates keeps it waiting. After 20
-minutes without SSH (`WM_VM_BOOT_MINUTES`) it gives up and says how to look at the screen.
+`start` returns once Windows answers over SSH twice, 10 seconds apart (a Windows still starting may answer once, then
+close the next session; `WM_VM_WAIT=0`: right after the machine starts), also for a machine that is already running;
+`vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and returns once the new one
+answers (it first waits for the old one to stop answering, which it still does right after the command). On a busy host
+a boot sometimes hangs: the spinner stops and SSH never comes. No SSH and the same screen for 5 minutes is taken for
+that, and the machine is reset once (two cut-off boots in a row would send Windows into Automatic Repair); a turning
+spinner or the percentage of a boot that installs updates keeps it waiting. After 20 minutes without SSH
+(`WM_VM_BOOT_MINUTES`) it gives up and says how to look at the screen.

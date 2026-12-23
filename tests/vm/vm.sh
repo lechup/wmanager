@@ -287,7 +287,9 @@ wait_ready() {
     dump_a=$(screendump_json "$a")
     dump_b=$(screendump_json "$b")
     while (( SECONDS - started < limit )); do
-        if ssh_answers 'exit 0'; then
+        # Answering twice, 10 seconds apart: a Windows still starting may answer once, then close the next session
+        # (seen right after a restart on a busy host)
+        if ssh_answers 'exit 0' && sleep 10 && ssh_answers 'exit 0'; then
             rm -f "$a" "$b"
             echo "Machine $1 answers over SSH (after $((SECONDS - started)) s)."
             return 0
