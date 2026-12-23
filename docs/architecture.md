@@ -725,17 +725,18 @@ company's, and only one the signed state lists has work done in it.
   change it holds; the server keeps it with the equipment's record, the panel shows only the company's administrators a
   password (a passkey, the audit log), preparing its change (`bios-password-new`, signed in `wmanager-sign`) after a
   showing, and why the item can't set one, and `wake-on-lan` uses it ([Each computer's own BIOS
-  password](agent.md#each-computers-own-bios-password), [Library](groups.md#library-of-ready-scripts-and-jobs)). A
-  newer BIOS's file (part 33d-1): the agent's command `bios-update fetch` reads the catalog again, downloads the file
-  from the maker's host, checks its hash against the catalog's and its signature by the maker with Windows, and unpacks
-  a Lenovo's or an HP's ([A BIOS update's file](agent.md#a-bios-updates-file)), for the signed job `bios-update`'s mark
+  password](agent.md#each-computers-own-bios-password), [Library](groups.md#library-of-ready-scripts-and-jobs)). A newer
+  BIOS's file (part 33d-1): the agent's command `bios-update fetch` reads the catalog again, downloads the file from the
+  maker's host, checks its hash against the catalog's and its signature by the maker with Windows, and unpacks a
+  Lenovo's or an HP's ([A BIOS update's file](agent.md#a-bios-updates-file)), for the signed job `bios-update`'s mark
   (part 33d-2): the BIOS fetched at the window's start is a reason for the restart's notice, installed at its end just
   before the restart ([A BIOS update in the window](agent.md#a-bios-update-in-the-window)): the library's single job
   marks the computer for its window or at once, the payload's `Install-BiosUpdate.ps1` checks the power, suspends
   BitLocker for the restart and reads the maker's exit code, then installs the device firmware Windows Update offers
-  (never the system's own), a Dell's and an HP's BIOS password removed for it, the computer's own set after the
-  restart, a Lenovo's BIOS let to flash without its password (its setting turned on, from the restart). To come in
-  v1.4: the panel saying why there was none.
+  (never the system's own), a Dell's and an HP's BIOS password removed for it, the computer's own set after the restart,
+  a Lenovo's BIOS let to flash without its password (its setting turned on, from the restart). The panel shows a BIOS
+  without its password, removed for its update and not set again yet, with its password (part 33d-3c). To come in v1.4:
+  the panel saying why there was none.
 
 ```mermaid
 sequenceDiagram

@@ -430,7 +430,7 @@ POST /api/agent/v1/bios-password   {"pending": {"id": "<32 hex>", "password": "<
                                    {"current": {"id": "<32 hex>", "password": "<12 letters>",
                                                 "taken": "2026-12-19T10:00:00Z"}}
                                    {"ask": true, "pending": {...}}
-                                   {"problem": "lenovo-first" | "unknown" | "refused" | "maker" | ""}
+                                   {"problem": "lenovo-first" | "unknown" | "refused" | "maker" | "removed" | ""}
                                    → {"current": "<id>", "pending": "<id>",
                                       "given": {"id": ..., "password": ..., "taken": ...},
                                       "given_pending": {"id": ..., "password": ...},
@@ -472,11 +472,14 @@ the panel, the administrator ticking that the password goes with it (the audit e
 The library's item says why it can't set one (part 33c-4) as `problem`: `lenovo-first` (a Lenovo without a supervisor
 password, whose first one a person sets by hand, the company's temporary one, which the item then changes), `unknown`
 (the BIOS has a password the agent doesn't hold, and the item names no company's one), `refused` (the BIOS refused every
-one the agent holds and the company's: another one set by hand, or locked after wrong tries until a restart) or `maker`
-(not a Dell, Lenovo or HP, or a BIOS without its maker's interface); `""` none now. The record keeps it, since when it
-was first said, and the panel shows it with the passwords' ids to the members who see them; a password the BIOS took
-clears it, and a computer marked lost changes none; it goes with the computer to a record an administrator gives it, a
-stale one another computer said there dropped. Neither the request's body nor a password is ever logged.
+one the agent holds and the company's: another one set by hand, or locked after wrong tries until a restart), `maker`
+(not a Dell, Lenovo or HP, or a BIOS without its maker's interface) or `removed` (part 33d-3c, decided 2026-12-23: a
+Dell's or an HP's removed for a BIOS update and not set again yet, the BIOS without one, told when it is removed and by
+the item's runs once a day while the BIOS has none, until it takes the computer's own: [A BIOS update in the
+window](#a-bios-update-in-the-window)); `""` none now. The record keeps it, since when it was first said, and the panel
+shows it with the passwords' ids to the members who see them; a password the BIOS took clears it, and a computer marked
+lost changes none; it goes with the computer to a record an administrator gives it, a stale one another computer said
+there dropped. Neither the request's body nor a password is ever logged.
 
 The agent (`agent/internal/agent/biospassword.go`, part 33c-2b) keeps them in its folder as `bios-password.dat`, sealed
 with DPAPI for SYSTEM as the secrets' values: the current one (with `taken`), the pending one, whether the server holds
@@ -711,7 +714,10 @@ flash may need the BIOS without one): at the next start the payload's start task
 `wmanager-Startup`, a minute after each start, before the groups' startup scripts; `Invoke-WmBiosPasswordAfterFlash`)
 runs the item at once, a few tries a minute apart while the network comes up, which sets a new one of the computer's
 own, sent to the server first; the hourly job tries again until the server holds it and the BIOS took it. The BIOS is
-without a password until then, which the panel shows with 33d-3c. A Lenovo's is never removed (below).
+without a password until then, which the panel shows with the BIOS password's problem `removed` (part 33d-3c), told as
+it is removed (by the agent's command `bios-password problem`, which a server not answering holds at most 2 minutes, the
+flash after it; without a network it fails at once and the item's next run tells it) and cleared as the BIOS takes one
+(set back, it is cleared too). A Lenovo's is never removed (below).
 
 **A Lenovo's BIOS let to flash without its password** (part 33d-3b; decided 2026-12-23). A Lenovo's supervisor password
 is never removed (its first one can't be set again through WMI). Under the same lock, `Enable-WmLenovoFlash`

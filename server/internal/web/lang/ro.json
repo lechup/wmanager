@@ -563,6 +563,7 @@
  "biospw.problem.unknown": "BIOS-ul are o parolă pe care wmanager nu o cunoaște, iar elementul bibliotecii bios-password nu numește nicio parolă a firmei: numiți secretul ei în element sau eliminați parola la calculator.",
  "biospw.problem.refused": "BIOS-ul a refuzat toate parolele cunoscute de wmanager și pe cea a firmei: are alta, setată manual, sau s-a blocat după încercări greșite până la o repornire (apoi se încearcă din nou).",
  "biospw.problem.maker": "Nu este Dell, Lenovo sau HP, ori este un BIOS fără interfața producătorului: parola lui de BIOS se setează manual, nu de wmanager.",
+ "biospw.problem.removed": "BIOS-ul este fără parolă: a fost eliminată pentru o actualizare de BIOS; parola proprie a computerului se setează după aceasta (la repornire, sau prin elementul orar bios-password), imediat ce agentul său ajunge la server.",
  "biospw.problem.since": "(semnalat din %s)",
  "inv.title": "Inventar",
  "inv.none": "Încă niciun inventar: calculatorul îl dă o dată pe zi, de la prima rulare a sarcinii sale orare de joburi cu wmanager-agent.",

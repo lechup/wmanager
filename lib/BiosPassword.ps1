@@ -304,9 +304,11 @@ function Invoke-WmBiosPasswordWork {
         $r.Json
     }
     $notHeld = 'The server doesn''t hold the computer''s new BIOS password yet: nothing set (the next run tries again).'
-    # Removed for a BIOS update whose flash waits for the restart: none set before it (the flash may need the BIOS
-    # without one)
+    # Removed for a BIOS update: the panel says the BIOS is without one (told once a day while it has none: the server
+    # clears it when the BIOS takes one; not over one set by hand, nor over the BIOS refusing the computer's own); its
+    # flash waiting for the restart, none set before it (the flash may need the BIOS without one)
     if ($State.removed -and (Test-WmBiosFlashWaits)) {
+        Set-WmBiosPasswordProblem $State 'removed'
         'The BIOS password was removed for a BIOS update that flashes at the restart: the computer''s own is set after it.'
         return 75
     }
@@ -315,6 +317,7 @@ function Invoke-WmBiosPasswordWork {
     $p = & $ask $args0
     if ($null -eq $p) { $notHeld; return 75 }
     $has = Test-WmBiosPassword -Maker $Maker
+    if ($State.removed -and -not $has -and $State.problem -ne 'refused') { Set-WmBiosPasswordProblem $State 'removed' }
     if (-not $p.pending) {
         if ($has) {
             Set-WmBiosPasswordProblem $State ''
@@ -524,6 +527,10 @@ function Remove-WmBiosPasswordForFlash {
         $state.wrong = [int]$state.wrong - 1   # (not a wrong one)
         Write-WmBiosState -State $state
         $out.Removed, $out.Password = $true, [string]$own.Password
+        try {
+            $null = Set-WmBiosPasswordProblem $state 'removed'   # (the panel says the BIOS is without one)
+            Write-WmBiosState -State $state
+        } catch { }   # (not told, or not kept: the item's next run tells it)
         return $out
     } catch {
         $msg = $_.Exception.Message
@@ -548,6 +555,9 @@ function Restore-WmBiosPassword {
         try {
             $state = Read-WmBiosState
             $state.removed = ''
+            Write-WmBiosState -State $state
+            $state.told = ''   # (told none whatever was kept: a tell's answer lost, a state not written)
+            $null = Set-WmBiosPasswordProblem $state ''
             Write-WmBiosState -State $state
         } catch { }   # (the item clears it: the BIOS with a password)
     }
