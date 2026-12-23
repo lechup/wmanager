@@ -23,7 +23,8 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 # start of the computer they were in and its wrong tries, the passwords the BIOS refused, the one being tried, whether
 # the BIOS took it before the agent was told, the start that waits for a restart), why the item can't set one as the
 # server was last told (and when), what the hourly job last said, when a password was removed for a BIOS update (none
-# set before its restart: a volatile key, below), and the start a Lenovo's setting was changed for a flash in
+# set before its restart: a volatile key, below), and the start a Lenovo's setting was changed for a flash in (and
+# whether the change is only maybe made: its answer lost, or its keeping failed)
 $script:WmBiosStateFile = Join-Path $env:ProgramData 'wmanager\state\bios-password.json'
 $script:WmBiosLockName = 'Global\wmanager-bios-password-item'
 $script:WmBiosWrongPerStart = 2
@@ -177,12 +178,12 @@ function Get-WmBiosBoot {
 function Read-WmBiosState {
     param([string]$Path = $script:WmBiosStateFile)
     $s = [pscustomobject]@{ pending = ''; boot = ''; wrong = 0; refused = @(); trying = ''; set = $false; rest = ''
-                            problem = ''; told = ''; said = ''; removed = ''; settingboot = '' }
+                            problem = ''; told = ''; said = ''; removed = ''; settingboot = ''; settingmaybe = '' }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $s }
     $text = [IO.File]::ReadAllText($Path)
     try { $kept = $text | ConvertFrom-Json } catch { return $s }
     if ($null -eq $kept) { return $s }
-    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot')) { $s.$k = [string]$kept.$k }
+    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed', 'settingboot', 'settingmaybe')) { $s.$k = [string]$kept.$k }
     $s.wrong = [int]$kept.wrong
     $s.set = [bool]$kept.set
     $s.refused = @(@($kept.refused) | Where-Object { $_ } | ForEach-Object { [string]$_ })
@@ -195,7 +196,8 @@ function Write-WmBiosState {
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $json = [pscustomobject]@{ pending = $State.pending; boot = $State.boot; wrong = [int]$State.wrong; refused = @($State.refused)
                                trying = $State.trying; set = [bool]$State.set; rest = $State.rest; problem = $State.problem
-                               told = $State.told; said = $State.said; removed = $State.removed; settingboot = $State.settingboot } |
+                               told = $State.told; said = $State.said; removed = $State.removed; settingboot = $State.settingboot
+                               settingmaybe = $State.settingmaybe } |
         ConvertTo-Json -Compress
     [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
 }
@@ -587,7 +589,13 @@ function Enable-WmLenovoFlash {
         # Changed in this start (the key gone at a restart; a start after Fast Startup's "Shut down", which keeps it,
         # ran the BIOS's start too): the same 12 until the restart
         if (Test-WmBiosFlashWaits -Key $script:WmBiosSettingKey) {
-            if (-not $boot -or -not $state.settingboot -or $state.settingboot -eq $boot) { $out.Code, $out.Line = 12, $line; return $out }
+            if (-not $boot -or -not $state.settingboot -or $state.settingboot -eq $boot) {
+                # A change only maybe made says so: one made after that restart isn't the same again (the agent
+                # drops the BIOS update after the same 12 after its restart for it)
+                if ($state.settingmaybe) { $line = $line.Replace(' changed to let', ' maybe changed to let') }
+                $out.Code, $out.Line = 12, $line
+                return $out
+            }
             Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey
         }
         if ($want.Let -contains $set.Current) { return $out }
@@ -613,7 +621,7 @@ function Enable-WmLenovoFlash {
         }
         $null = Get-WmLenovoAuth $own.Password   # (one its interface can't carry refused before any try)
         $state.wrong = [int]$state.wrong + 1   # (as the item counts them: any but a change made a wrong one)
-        $state.settingboot = $boot
+        $state.settingboot, $state.settingmaybe = $boot, 'yes'   # (until the change is known made)
         Write-WmBiosState -State $state
         # The key first: a change made whose answer is lost waits for the restart too (no flash before it)
         try {
@@ -631,12 +639,12 @@ function Enable-WmLenovoFlash {
             # The BIOS's answer (Lenovo's return words): nothing changed, the key removed; none (an error, no answer):
             # maybe held until a save, the key kept (10, then 12: its restart first)
             if ($msg -cmatch '^the BIOS refused [^:]*: (\S.*)$') {
-                $said = $Matches[1]
+                $said = $Matches[1].Trim()
                 Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey
                 $made = $false
-                if ($said -ceq 'Access Denied') {
+                if ($said -eq 'Access Denied') {
                     $out.Code, $out.Line = 11, "the BIOS refused the supervisor password wmanager holds ($msg)"
-                } elseif ($said -ceq 'System Busy') {
+                } elseif ($said -eq 'System Busy') {
                     $out.Code, $out.Line = 10, "the BIOS's $($set.Name) not changed: $msg"
                 } else {
                     $out.Code, $out.Line = 11, "the BIOS's $($set.Name) not changed: $msg"
@@ -655,7 +663,7 @@ function Enable-WmLenovoFlash {
             return $out
         }
         $made = $false   # (changed: the key stays, whatever follows)
-        $state.wrong = [int]$state.wrong - 1   # (not a wrong one)
+        $state.wrong, $state.settingmaybe = ([int]$state.wrong - 1), ''   # (not a wrong one; known made)
         try { Write-WmBiosState -State $state } catch { }   # (not written: the try stays counted)
         $out.Code, $out.Line = 12, $line
         return $out

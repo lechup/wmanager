@@ -730,9 +730,10 @@ start it was changed in); the same 12 again after the agent's restart for it dro
 doesn't hold, the BIOS refusing the one it holds or the change, or a setting without the value that lets it is no update
 (11); a change of the computer's own under way, the BIOS's wrong tries of this start used (counted as the hourly job
 counts them), the BIOS busy, or any error puts it off to the next window (10; a change maybe made, its answer lost or
-its keeping failed, keeps the key: its restart first). BitLocker isn't suspended for that restart: Windows' default
-protection (PCR 7 and 11) doesn't measure the BIOS's settings, as when wake-on-lan changes them. The settings and the
-makers' exit codes are to be tried on a real ThinkPad, ThinkCentre and ThinkStation in stage 8.
+its keeping failed, keeps the key: its restart first, its 12 saying the change maybe made, so that one made after that
+restart isn't the same 12 again). BitLocker isn't suspended for that restart: Windows' default protection (PCR 7 and 11)
+doesn't measure the BIOS's settings, as when wake-on-lan changes them. The settings and the makers' exit codes are to be
+tried on a real ThinkPad, ThinkCentre and ThinkStation in stage 8.
 
 ```mermaid
 sequenceDiagram
