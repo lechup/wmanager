@@ -1206,11 +1206,10 @@ func (s *Server) NameNetwork(account, company, network, name, site string) {
 	}
 }
 
-// Devices is the devices a network's discoveries found, as one of the company's members sees them (v1.4).
+// Devices is the devices a network's discoveries found, as one of the company's administrators sees them (v1.4).
 func (s *Server) Devices(account, company, network string) []networks.Device {
 	s.t.Helper()
-	d, err := networks.ListDevices(context.Background(), s.Store, account, company, network, "", func(string) bool { return true },
-		1, s.Now())
+	d, err := networks.ListDevices(context.Background(), s.Store, account, company, network, "", nil, 1, s.Now())
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -1234,20 +1233,21 @@ func (s *Server) WatchDevice(account, company, network, mac, address, name, snmp
 	return id
 }
 
-// Watched is a network's watched devices, as one of the company's members sees them (v1.4).
+// Watched is a network's watched devices, as one of the company's administrators sees them (v1.4).
 func (s *Server) Watched(account, company, network string) []networks.Watched {
 	s.t.Helper()
-	w, err := networks.ListWatched(context.Background(), s.Store, account, company, network, func(string) bool { return true })
+	w, err := networks.ListWatched(context.Background(), s.Store, account, company, network, nil)
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	return w
 }
 
-// Link is a network's link as its page shows it (v1.4): its measurements, hours and outages.
+// Link is a network's link as its page shows it to one of the company's administrators (v1.4): its measurements,
+// hours and outages.
 func (s *Server) Link(account, company, network string) networks.LinkDetail {
 	s.t.Helper()
-	l, err := networks.LinkOf(context.Background(), s.Store, account, company, network, func(string) bool { return true }, s.Now())
+	l, err := networks.LinkOf(context.Background(), s.Store, account, company, network, nil, s.Now())
 	if err != nil {
 		s.t.Fatal(err)
 	}

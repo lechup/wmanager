@@ -3,8 +3,8 @@
 # test machine's second adapter as UDP datagrams (QEMU's -netdev socket,udp=), one frame each. On it: DHCP and DNS
 # (dnsmasq), the way out (NAT through the container's own network), SNMP (snmpd: v2c and v3), mDNS (avahi), SSDP
 # (ssdp.py), NetBIOS (nmbd) and a printer's port 9100. Its arguments: the address and port QEMU listens on, and what
-# its log shows of the cable (tcpdump's filter: all but the cable's own datagrams when not given; stage 8's full test
-# leaves TCP out, the machine's downloads may come through here).
+# its log shows of the cable (tcpdump's filter: all of it when not given; stage 8's full test leaves TCP out, the
+# machine's downloads may come through here).
 set -eu
 peer=${1:?usage: start.sh <qemu host> <qemu port> [tcpdump filter]}
 port=${2:?usage: start.sh <qemu host> <qemu port> [tcpdump filter]}

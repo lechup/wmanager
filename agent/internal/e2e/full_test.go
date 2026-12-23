@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -64,7 +65,7 @@ import (
 // job bios-update fetching and checking Dell's file, Dell's program run (on QEMU it waits for Dell's BIOS interface:
 // ended by the test), the restart after it, BitLocker as before, the update's states at the server.
 //
-//	WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/
+//	WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run TestFullOnWindowsVM -timeout 14h -v ./agent/internal/e2e/
 //
 // Needs docker (with compose), git, go, openssl, osslsigncode, zip and nc (OpenBSD's, with -N: QEMU runs one for each
 // connection to the share); WMANAGER_E2E_RELEASES=<folder> keeps the two releases built there for another run (built
@@ -1373,25 +1374,49 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 		}
 	}
 	t.Logf("the printer read by SNMP v3: %s", toner)
-	if alerts := srv.EvaluateAlerts(admin, company); !slices.ContainsFunc(alerts, func(a string) bool {
-		return strings.HasPrefix(a, "supply ") && strings.Contains(a, "Black Toner Cartridge")
-	}) {
-		t.Fatalf("no alert of the printer's toner at 7%%: %v", alerts)
+	// Its alert (evaluated again a while: the kit's server evaluating the company meanwhile, it is left out)
+	for i := 0; ; i++ {
+		alerts := srv.EvaluateAlerts(admin, company)
+		if slices.ContainsFunc(alerts, func(a string) bool {
+			return strings.HasPrefix(a, "supply ") && strings.Contains(a, "Black Toner Cartridge")
+		}) {
+			break
+		}
+		if i == 6 {
+			t.Fatalf("no alert of the printer's toner at 7%%: %v", alerts)
+		}
+		time.Sleep(10 * time.Second)
 	}
 
 	// --- v1.4 (17): the wake action: the machine sends the magic packet for the computer to wake -----------------------
 	// What the router's cable carries to UDP 9, caught as it comes (a capture of its own, started first)
 	wakeCapture := exec.Command("docker", "exec", lanName, "timeout", "300", "tcpdump", "-n", "-c", "1", "-U", "-w", "-", "-i", "tap0", "udp dst port 9")
-	var pcap, captureErr bytes.Buffer
-	wakeCapture.Stdout, wakeCapture.Stderr = &pcap, &captureErr
+	var pcap bytes.Buffer
+	wakeCapture.Stdout = &pcap
+	captureOut, err := wakeCapture.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := wakeCapture.Start(); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; !strings.Contains(captureErr.String(), "listening on"); i++ {
-		if i == 100 {
-			t.Fatalf("the capture didn't start: %s", captureErr.String())
+	t.Cleanup(func() { wakeCapture.Process.Kill() }) // a failure before its end: not left until its timeout
+	listening, captureSaid := make(chan bool, 1), make(chan string, 1)
+	go func() {
+		var said []string
+		for lines := bufio.NewScanner(captureOut); lines.Scan(); {
+			if said = append(said, lines.Text()); strings.Contains(lines.Text(), "listening on") {
+				listening <- true
+			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		captureSaid <- strings.Join(said, "\n")
+	}()
+	select {
+	case <-listening:
+	case said := <-captureSaid:
+		t.Fatalf("the capture ended at its start: %s", said)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the capture didn't start in 30 seconds")
 	}
 	wakeRun, err := srv.StartAction(admin, company, verify.WakeAction, []string{computer}, map[string]string{verify.ParamComputer: wakeTarget})
 	if err != nil {
@@ -1406,25 +1431,28 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 	if woken.Status != "done" || !strings.Contains(woken.Output, "Sent the magic packet for WM-WAKE ("+wakeMAC+") in ") {
 		t.Fatalf("the wake action: %s %s %s\n%s", woken.Status, woken.Reason, woken.Output, agentLog())
 	}
+	said := <-captureSaid // its output read to its end before it is waited for
 	wakeCapture.Wait()
 	wakeHW, _ := net.ParseMAC(wakeMAC)
 	magic := append(bytes.Repeat([]byte{0xff}, 6), bytes.Repeat(wakeHW, 16)...)
 	if !bytes.Contains(pcap.Bytes(), magic) {
-		t.Fatalf("no magic packet for %s on the test's network (%d bytes caught): %s", wakeMAC, pcap.Len(), captureErr.String())
+		t.Fatalf("no magic packet for %s on the test's network (%d bytes caught): %s", wakeMAC, pcap.Len(), said)
 	}
 	t.Logf("wake: %s; its magic packet on the test's network", strings.TrimSpace(woken.Output))
 
 	// --- v1.4 (33d): the BIOS update of the machine told as a Dell, at once: fetched, checked, Dell's program run ----
-	// A maintenance in the state (the restart's notice, its window two hours on: the job's "now" counts as in it); the
-	// job fetches Dell's file and checks it against the catalog and its signature. Dell's program then waits on a
-	// QEMU machine for Dell's BIOS interface, which it lacks (33d-2b-1: until the agent ends it, 45 minutes): ended by
-	// the test once it ran 2 minutes, the install failed, the computer restarted in case it staged something,
-	// BitLocker as before (suspended for that restart only) and the update's mark dropped, as the server is told
+	// A maintenance in the state (its window two hours on: the job's "now" counts as in it); the job fetches Dell's
+	// file and checks it against the catalog and its signature; the agent then runs Dell's program (no one signed in:
+	// no notice), which on a QEMU machine waits for Dell's BIOS interface, which it lacks (33d-2b-1: until the agent
+	// ends it, 45 minutes): ended by the test once it ran 2 minutes, the install failed, the computer restarted in case
+	// it staged something, BitLocker as before (suspended for that restart only) and the update's mark dropped, as the
+	// server is told
 	at = clock()
 	maint = &verify.Maintenance{NoticeMinutes: 1, DeadlineDays: 3, Windows: window(at.Add(2*time.Hour), at.Add(3*time.Hour))}
 	signState(tags[0], withLAN, withDrive)
 	waitApplied(serial)
 	bitlocker := protected()
+	booted := strings.TrimSpace(ssh(`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`))
 	var biosStates []string
 	biosState := func() string {
 		u := srv.BIOSUpdate(admin, company, computer)
@@ -1443,15 +1471,17 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 	for deadline := time.Now().Add(20 * time.Minute); dellEnded == ""; time.Sleep(20 * time.Second) {
 		st := biosState()
 		switch {
-		case strings.HasPrefix(st, "dropped "):
-			dellEnded = "ended on its own" // and the computer restarted after it
+		case strings.HasPrefix(st, "dropped ") || strings.Contains(st, "the install failed"):
+			dellEnded = "ended on its own: " + st // the computer restarting after it
 			continue
 		case time.Now().After(deadline):
 			t.Fatalf("Dell's program not run in 20 minutes: %s\n%s", st, agentLog())
 		}
 		// The processes the install started (its PowerShell's, Windows' console host left out), ended once the first
-		// has run 2 minutes; the machine may be restarting meanwhile (no answer)
-		out, err := exec.Command(vmsh, "ssh", vm, `$install = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+		// has run 2 minutes, then none of them left; the machine may be restarting meanwhile, a booting Windows taking
+		// the connection and never starting the session: not waited for long
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		cmd := exec.CommandContext(ctx, vmsh, "ssh", vm, `$install = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
 				Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*Install-BiosUpdate.ps1*' })
 			if (-not $install) { 'none'; return }
 			$all = @(Get-CimInstance Win32_Process)
@@ -1466,22 +1496,37 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 			$first = $started | Sort-Object CreationDate | Select-Object -First 1
 			if (((Get-Date) - $first.CreationDate).TotalMinutes -lt 2) { 'running ' + $first.Name; return }
 			foreach ($c in $started) { Stop-Process -Id $c.ProcessId -Force -ErrorAction SilentlyContinue }
-			'ended ' + (($started | ForEach-Object Name) -join ',')`).CombinedOutput()
+			Start-Sleep 3
+			$left = @($started | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+			if ($left) { 'left ' + (($left | ForEach-Object Name) -join ','); return }
+			'ended ' + (($started | ForEach-Object Name) -join ',')`)
+		cmd.WaitDelay = 5 * time.Second // vm.sh's ssh, its child, may keep the output open after vm.sh is killed
+		out, err := cmd.Output()
+		cancel()
 		if s := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(s, "ended ") {
 			dellEnded = s
+		} else if err == nil && strings.HasPrefix(s, "left ") {
+			t.Logf("Dell's program not ended yet: %s", s)
 		}
 	}
 	t.Logf("Dell's program %s", dellEnded)
+	// The restart after it (a boot that hangs reset by vm.sh's wait), then the mark dropped, as the agent tells
 	biosLast := ""
-	for deadline := time.Now().Add(20 * time.Minute); ; time.Sleep(15 * time.Second) {
+	for deadline := time.Now().Add(30 * time.Minute); ; time.Sleep(15 * time.Second) {
 		if biosLast = biosState(); strings.HasPrefix(biosLast, "dropped ") {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the BIOS update not dropped after the restart in 20 minutes: %s (states %v)", biosLast, biosStates)
+			t.Fatalf("the BIOS update not dropped after the restart in 30 minutes: %s (states %v)", biosLast, biosStates)
+		}
+		if _, err := boot(); err != nil {
+			run(root, nil, vmsh, "wait", vm) // restarting: until Windows answers again (a boot that hangs reset)
 		}
 	}
 	run(root, nil, vmsh, "wait", vm)
+	if b := strings.TrimSpace(ssh(`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')`)); b == booted {
+		t.Fatalf("the BIOS update dropped without the restart after its install: %s (states %v)", biosLast, biosStates)
+	}
 	if !slices.Contains(biosStates, "restarting") || !strings.Contains(biosLast, "the install failed (exit code 1)") {
 		t.Fatalf("the BIOS update's states %v, its last: %s\n%s", biosStates, biosLast, agentLog())
 	}
@@ -1510,7 +1555,7 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 	lastCheck := lanLink.Checks[0]
 	t.Logf("the link: %d measurements, the last to %s past %s, %d of %d answered, DNS %s, %d outages", len(lanLink.Checks),
 		lastCheck.Target, lastCheck.Hop, lastCheck.Answered, lastCheck.Sent, lastCheck.DNS, len(lanLink.Outages))
-	// v1.4's part ends: the biosState without the networks, the wakeRun action, the computer to wakeRun and the maintenance
+	// v1.4's part ends: the state without the networks, the wake action, the computer to wake and the maintenance
 	maint, networks, actions = nil, nil, nil
 	signState(tags[0], listed, withDrive)
 	waitApplied(serial)

@@ -44,8 +44,8 @@ Move-Item -Force C:\wm-e2e\dellx\dell.cab C:\wm-e2e\CatalogPC.xml
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\wm-e2e\dellcat.ps1 -Model 5490
 ```
 
-The router's arguments after QEMU's address and port: what its log shows (tcpdump's filter; all but the cable's own
-datagrams by default). Stage 8's full test runs it too (`TestFullOnWindowsVM`, as `wmanager-e2e-lan:e2e`), its log
+The router's arguments after QEMU's address and port: what its log shows (tcpdump's filter on the cable; all of it by
+default). Stage 8's full test runs it too (`TestFullOnWindowsVM`, as `wmanager-e2e-lan:e2e`), its log
 without TCP.
 
 The port 55446 is QEMU's end of the cable, on Docker's bridge (172.17.0.1). A datagram from the container reached

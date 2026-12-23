@@ -107,7 +107,7 @@ Only the fingerprint and the computer's name are typed, and the copy installed u
 signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
 
 **The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run
-TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
+TestFullOnWindowsVM -timeout 14h -v ./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
 
 - two releases of this repository (the second's agent changed by a line), built with `tools/build-release.sh` and
   signed with `tools/sign-release.sh` and a throwaway release certificate (`WMANAGER_RELEASE_TEST`);
@@ -173,21 +173,20 @@ TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a co
   never started). The discovery finds the router with its NetBIOS and mDNS names and its printer's ports; watched as a
   printer, it is read by SNMP v3 (its toner at 7%, alerted), an address nothing answers at is alerted after 15 minutes
   down, and the link is measured; the wake action's magic packet is caught on the network (`tcpdump` in the router). The
-  library's `bios-update` with `now` fetches Dell's file and checks it; at the notice's end Dell's program runs and, as
-  on QEMU it waits for Dell's BIOS interface, the test ends it after 2 minutes: the install failed, the machine
-  restarted (BitLocker as before), the update's mark dropped, its states (`restarting`, then `dropped`) at the server. A
-  real flash, and a real wake, wait for real hardware.
+  library's `bios-update` with `now` fetches Dell's file and checks it; the agent runs Dell's program (no one signed in:
+  no notice) and, as on QEMU it waits for Dell's BIOS interface, the test ends it after 2 minutes: the install failed,
+  the machine restarted (BitLocker as before), the update's mark dropped, its states (`restarting`, then `dropped`) at
+  the server. A real flash, and a real wake, wait for real hardware.
 
 The machine is stopped at the end, the kit taken down.
 
-It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the
-port 55445 free on 127.0.0.1 (Samba's) and 55446 on Docker's bridge (the test network's cable), and the memory of the
-kit and the machine together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs; the
-three containers take little). It takes up to about 10
-hours, 1 to 2 of them the reset's (passed on 2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes). QEMU
-runs at the test's priority: under `nice -n 19` on a host other work keeps busy (a load of about 20 on 4 cores), a
-first boot didn't answer within 20 minutes, where it took 2 at the normal priority. Start it when the load is low,
-or give the boots longer (`WM_VM_BOOT_MINUTES=40`).
+It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the port
+55445 free on 127.0.0.1 (Samba's) and 55446 on Docker's bridge (the test network's cable), and the memory of the kit and
+the machine together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs; the three
+containers take little). It takes up to about 12 hours, 1 to 2 of them the reset's and up to 3 v1.4's (passed on
+2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes). QEMU runs at the test's priority: under `nice -n 19`
+on a host other work keeps busy (a load of about 20 on 4 cores), a first boot didn't answer within 20 minutes, where it
+took 2 at the normal priority. Start it when the load is low, or give the boots longer (`WM_VM_BOOT_MINUTES=40`).
 
 `WM_VM_GUESTFWD` adds QEMU's guestfwd rules when a machine starts (`;` between them, none by default): a service of
 this computer at an address of the machine's network, as the full test's Samba share
