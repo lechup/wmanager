@@ -278,6 +278,39 @@ func TestNetworkAlertsDown(t *testing.T) {
 	}
 }
 
+// The BIOS without its password (76, v1.4 part 33d-3c) down: the problem removed cleared (since when too), another
+// kept; up again.
+func TestBIOSPasswordRemovedDown(t *testing.T) {
+	ctx := context.Background()
+	d := storetest.NewDB(t)
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		var acme string
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `WITH r AS (INSERT INTO records (company_id, serial, set_at) VALUES ($1, 'SN-1', now()), ($1, 'SN-2', now())
+		                                   RETURNING id, serial)
+		                        INSERT INTO bios_passwords (record_id, company_id, problem, problem_at)
+		                        SELECT id, $1, CASE serial WHEN 'SN-1' THEN 'removed' ELSE 'maker' END, now() FROM r`, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateTo(ctx, d.OwnerURL, 75); err != nil {
+		t.Fatalf("down to 75: %v", err)
+	}
+	var problems string
+	if err := d.Store.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT string_agg(r.serial || ':' || b.problem || ':' || (b.problem_at IS NULL)::text, ',' ORDER BY r.serial)
+		                         FROM bios_passwords b JOIN records r ON r.id = b.record_id`).Scan(&problems)
+	}); err != nil || problems != "SN-1::true,SN-2:maker:false" {
+		t.Fatalf("down to 75: %q %v", problems, err)
+	}
+	if err := store.Migrate(ctx, d.OwnerURL); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
 // A network's first discovery (71, v1.4 part 38d-2): a network discovered before has it from its devices kept (the
 // first found), one never discovered none.
 func TestDiscoveredBackfill(t *testing.T) {

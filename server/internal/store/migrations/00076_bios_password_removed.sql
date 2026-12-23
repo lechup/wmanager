@@ -8,6 +8,8 @@ ALTER TABLE bios_passwords DROP CONSTRAINT bios_passwords_problem_check,
         CHECK (problem IN ('', 'lenovo-first', 'unknown', 'refused', 'maker', 'removed'));
 
 -- +goose Down
+ALTER TABLE bios_passwords NO FORCE ROW LEVEL SECURITY;
 UPDATE bios_passwords SET problem = '', problem_at = NULL WHERE problem = 'removed';
+ALTER TABLE bios_passwords FORCE ROW LEVEL SECURITY;
 ALTER TABLE bios_passwords DROP CONSTRAINT bios_passwords_problem_check,
     ADD CONSTRAINT bios_passwords_problem_check CHECK (problem IN ('', 'lenovo-first', 'unknown', 'refused', 'maker'));

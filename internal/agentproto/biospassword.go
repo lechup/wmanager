@@ -86,7 +86,7 @@ type BIOSPasswordSend struct {
 // and the item names no company's one; refused, the BIOS refused every one the agent holds and the company's (another
 // one set by hand, or locked after wrong tries until a restart); maker, not a Dell, Lenovo or HP, or a BIOS without
 // its maker's interface (set by hand); removed, a Dell's or an HP's removed for a BIOS update and not set again yet
-// (the computer's own set after the restart, part 33d-3c).
+// (the computer's own set after the restart, part 33d-3a; said since part 33d-3c).
 var BIOSPasswordProblems = []string{"lenovo-first", "unknown", "refused", "maker", "removed"}
 
 // ValidBIOSPasswordProblem says whether a problem is one of BIOSPasswordProblems, or "" (none).
