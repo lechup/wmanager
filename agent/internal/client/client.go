@@ -460,6 +460,13 @@ func (c *Client) SendBIOSPassword(ctx context.Context, in agentproto.BIOSPasswor
 	return out, err
 }
 
+// SendBIOSUpdate gives the server the BIOS update's state (v1.4, part 33d-3c-2): where the job bios-update's mark
+// stands, the BIOS fetched or installed, the agent's last outcome.
+func (c *Client) SendBIOSUpdate(ctx context.Context, s agentproto.BIOSUpdateState) error {
+	var out struct{}
+	return c.call(ctx, http.MethodPost, "bios-update", s, true, &out)
+}
+
 // SendLogs gives the server a batch of the payload's lines, in Loki's push format as the payload writes it: the
 // server passes it to the company's tenant in Loki, the host and computer labels its own.
 func (c *Client) SendLogs(ctx context.Context, batch []byte) error {

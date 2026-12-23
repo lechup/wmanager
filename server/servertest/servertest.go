@@ -858,6 +858,17 @@ func (s *Server) WireGuardKeysOf(account, company string) ([]inventory.SignedWir
 	return inventory.SignedWireGuardKeys(context.Background(), s.Store, account, company)
 }
 
+// BIOSUpdate is the BIOS update's state a computer's agent gave last (nil: none; v1.4, part 33d-3c-2), as one of
+// its company's members sees it.
+func (s *Server) BIOSUpdate(account, company, computer string) *computers.BIOSUpdate {
+	s.t.Helper()
+	u, err := computers.BIOSUpdateOf(context.Background(), s.Store, account, company, computer)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return u
+}
+
 // CloseCompany announces the company's removal and closes it, as the owner of the server does once its closing date
 // comes (the date moved to the database's day; v1.3, requirement 26c).
 func (s *Server) CloseCompany(company string) {

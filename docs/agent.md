@@ -645,7 +645,7 @@ ended; an install found under way by another of the agent's runs (the one before
 install) is taken as maybe done: the restart, the record saying it was cut short. A mark waits 30 days at most (a fetch
 failing window after window), then is dropped, said. `bios-update status` prints the record; `bios-update clear` drops
 the mark and what was fetched, and forgets an install that ran (an administrator's way out: no restart is made for it).
-Each outcome is in the record and the agent's log.
+Each outcome is in the record and the agent's log, and given the server with the mark's state (below).
 
 **Its state in the panel** (part 33d-3c-2; decided 2026-12-23: the state in the panel's language, the outcome in English
 as the agent's log has it, given by a message of its own at each change, not with the day's inventory). The server takes
@@ -657,7 +657,13 @@ none newer, refused, failed, cleared, 30 days); the BIOS fetched or installed; a
 2048 bytes of UTF-8 without a NUL (cut at a character's boundary, a NUL left out), with its time by the computer's
 clock. It keeps the last one with the computer, refusing one not as an agent gives it (400), and the computer's page
 shows it with its BIOS updates (before its first inventory too), the state in the panel's language with when the server
-took it, and the outcome as it is. The agent's giving it at each change is part 33d-3c-2b, to come.
+took it, and the outcome as it is. The agent (part 33d-3c-2b) reads it from the BIOS update's record at each of its
+rounds, so the command's mark and fetch are seen too, and gives it when it changed (once after it starts; a computer
+never marked, without a record, gives none): the server not reached, again a minute later; refused (400), or a server
+before the call (404), not again until it changes. The record keeps how the last mark ended (`installed` with its
+version, or `dropped`), and a BIOS update fetched that waits for mains power (off it, or its battery under 50%) is
+recorded once a window it passes so, as the outcome: "not installed in this window: off mains power, or its battery
+under 50% (its notice waits for them)", the state staying `fetched`.
 
 ```
 POST /api/agent/v1/bios-update   {"state": "later", "version": "1.41.0", "outcome_at": "2026-12-23T02:10:00Z",

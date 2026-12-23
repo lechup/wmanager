@@ -100,10 +100,14 @@ type Restarter struct {
 	Flash func() BIOSFlash
 	// FlashRestart counts a restart started for an install that ran, or for what it waits for (nil: none counted)
 	FlashRestart func()
+	// BIOSOffMains records a BIOS update fetched that waits for mains power in a window, once a window (nil: none;
+	// part 33d-3c-2): why its notice didn't come
+	BIOSOffMains func()
 	Restart      func(reason string) error
 	Log          *slog.Logger
 	saidErr      string    // the notice's last error, said once until another
 	saidWindow   time.Time // the window's start it was said in: said again in the next
+	offMainsAt   time.Time // the window's start a BIOS update waiting for mains power was recorded in
 }
 
 func (r *Restarter) record() restartRecord {
@@ -134,6 +138,9 @@ func (r *Restarter) Step() {
 	rec := r.record()
 	m := r.Maintenance()
 	b := r.bios()
+	if m != nil && b.OffMains && r.BIOSOffMains != nil {
+		r.offMains(m, b, now)
+	}
 	if m != nil && b.Waiting && !b.Tried.IsZero() {
 		// Its install changed nothing for now in this window's occurrence (no mains power, say; the at once one's too):
 		// the next window's
@@ -363,6 +370,24 @@ func (r *Restarter) postponed(c string, m *verify.ComputerMaintenance, now, dead
 		until = deadline
 	}
 	return until
+}
+
+// offMains records, once a window, a BIOS update fetched that waits for mains power in it (in the window, or from
+// its job's at once to the first window after; not in a window its install changed nothing in, which said why).
+func (r *Restarter) offMains(m *verify.ComputerMaintenance, b BIOSUpdateWait, now time.Time) {
+	start, _, in := WindowAt(m.Window, now)
+	if !in && !b.At.IsZero() && !now.Before(b.At) {
+		next := NextWindow(m.Window, b.At)
+		if next.IsZero() {
+			next = b.At.Add(24 * time.Hour)
+		}
+		start, in = b.At, now.Before(next)
+	}
+	if !in || start.Equal(r.offMainsAt) || !b.Tried.IsZero() && !b.Tried.Before(start) {
+		return
+	}
+	r.offMainsAt = start
+	r.BIOSOffMains()
 }
 
 // bios is the BIOS update's part (none without BIOS).

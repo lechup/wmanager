@@ -102,9 +102,17 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if w := a.BIOSWaiting(); w.Waiting {
 		t.Error("waiting on battery")
 	}
+	if w := a.BIOSWaiting(); !w.OffMains || w.Waiting {
+		t.Errorf("off mains power, not said: %+v", w)
+	}
+	a.BIOSOffMains() // (part 33d-3c-2: the Restarter, in a window it passes so)
+	if rec := a.BIOSUpdateStatus(); rec.Outcome != "not installed in this window: off mains power, or its battery under 50% (its notice waits for them)" ||
+		rec.State().State != "fetched" {
+		t.Errorf("off mains power, recorded: %+v", rec)
+	}
 	mains, mainsErr = true, errors.New("no power status")
-	if w := a.BIOSWaiting(); w.Waiting {
-		t.Error("waiting with the power unknown")
+	if w := a.BIOSWaiting(); w.Waiting || w.OffMains {
+		t.Error("waiting with the power unknown, or said off mains")
 	}
 	mainsErr = nil
 	// The agent's own update under way, the service stopping: not tried, nothing recorded
@@ -163,6 +171,9 @@ func TestBIOSUpdateMark(t *testing.T) {
 	if rec := a.BIOSUpdateStatus(); rec.Marked() || !rec.FlashedAt.IsZero() || rec.BootKey || rec.Outcome != "installed 1.41.0, the computer restarted after it" {
 		t.Fatalf("done: %+v", rec)
 	}
+	if s := a.BIOSUpdateStatus().State(); s.State != "installed" || s.Version != "1.41.0" { // (part 33d-3c-2)
+		t.Errorf("done, its state: %+v", s)
+	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the folder kept: %v", err)
 	}
@@ -208,6 +219,9 @@ func TestBIOSUpdateMark(t *testing.T) {
 				rec.Outcome != "the computer restarted after the install; "+x.outcome {
 				t.Fatalf("%d, restarted: %+v %+v", x.code, w, rec)
 			}
+		}
+		if s := a.BIOSUpdateStatus().State(); s.State != "dropped" || s.Version != "" {
+			t.Errorf("%d, its state: %+v", x.code, s)
 		}
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%d: the folder kept: %v", x.code, err)

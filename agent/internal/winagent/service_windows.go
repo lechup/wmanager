@@ -405,7 +405,8 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	restarter := &agent.Restarter{Dir: a.Dir, Now: time.Now, Maintenance: a.Maintenance, Needed: RestartNeeded,
 		Busy: func() bool { return PayloadRunning() || a.JobsRunning() }, SignedIn: SignedInPerson, Show: notice.Show,
 		Alive: notice.Alive, Choice: notice.Choice, EndNotice: notice.End, Restart: Restart, Log: log,
-		BIOS: a.BIOSWaiting, Flash: func() agent.BIOSFlash { return a.FlashBIOS(ctx) }, FlashRestart: a.BIOSRestartStarted}
+		BIOS: a.BIOSWaiting, Flash: func() agent.BIOSFlash { return a.FlashBIOS(ctx) }, FlashRestart: a.BIOSRestartStarted,
+		BIOSOffMains: a.BIOSOffMains}
 	restarted := make(chan struct{}) // the restart's step under way ended
 	go func() { restarter.Run(ctx); close(restarted) }()
 	done := make(chan struct{})
