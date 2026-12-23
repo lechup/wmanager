@@ -40,7 +40,8 @@ const (
 	BIOSRefused   = 11 // not installed for a reason another window won't change (its output says why): the mark dropped
 	// BIOSWindowsFirst: firmware Windows staged waits for a restart (two of the system's firmware never staged
 	// together): the restart for it as its notice said, the mark kept, its notice again in the next window, the BIOS
-	// read again then (decided 2026-12-23)
+	// read again then (decided 2026-12-23); the same firmware still waiting after the agent's restart for it, the mark
+	// dropped (no restart window after window)
 	BIOSWindowsFirst = 12
 )
 
@@ -85,11 +86,14 @@ type BIOSUpdateRecord struct {
 	FlashedAt time.Time `json:"flashed_at,omitzero"`
 	Flashed   string    `json:"flashed,omitzero"`  // the version installed
 	TriedAt   time.Time `json:"tried_at,omitzero"` // off mains, its battery low at the install: next window
-	// WindowsFirstAt is the install finding firmware Windows staged waiting for a restart (BIOSWindowsFirst): found
-	// again after a restart since, the mark is dropped (no restart window after window)
-	WindowsFirstAt time.Time `json:"windows_first_at,omitzero"`
-	Outcome        string    `json:"outcome,omitzero"`
-	OutcomeAt      time.Time `json:"outcome_at,omitzero"`
+	// WindowsFirstAt is the install finding firmware Windows staged waiting for a restart (BIOSWindowsFirst), what it
+	// said of it (its devices) WindowsFirst, and WindowsRestartAt the agent's restart for it: the same found again
+	// after that restart, the mark is dropped (no restart window after window)
+	WindowsFirstAt   time.Time `json:"windows_first_at,omitzero"`
+	WindowsFirst     string    `json:"windows_first,omitzero"`
+	WindowsRestartAt time.Time `json:"windows_restart_at,omitzero"`
+	Outcome          string    `json:"outcome,omitzero"`
+	OutcomeAt        time.Time `json:"outcome_at,omitzero"`
 }
 
 // Marked says whether the job's mark is there.
@@ -124,9 +128,14 @@ func (a *Agent) biosOutcome(rec *BIOSUpdateRecord, outcome string) {
 // dropBIOSMark forgets the job's mark and what was fetched for it.
 func (a *Agent) dropBIOSMark(rec *BIOSUpdateRecord, outcome string) error {
 	rec.MarkedAt, rec.At, rec.Fetched, rec.FetchedAt, rec.TriedAt = time.Time{}, time.Time{}, nil, time.Time{}, time.Time{}
-	rec.WindowsFirstAt = time.Time{}
+	rec.clearWindowsFirst()
 	a.biosOutcome(rec, outcome)
 	return os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir))
+}
+
+// clearWindowsFirst forgets the firmware Windows staged (a new mark, a new fetch, the mark dropped).
+func (r *BIOSUpdateRecord) clearWindowsFirst() {
+	r.WindowsFirstAt, r.WindowsFirst, r.WindowsRestartAt = time.Time{}, "", time.Time{}
 }
 
 // MarkBIOSUpdate marks the computer for its newer BIOS (the job bios-update): in its next maintenance window, or at
@@ -143,7 +152,7 @@ func (a *Agent) MarkBIOSUpdate(now bool) (BIOSUpdateRecord, error) {
 	}
 	t := a.now()
 	rec.MarkedAt, rec.At, rec.Fetched, rec.FetchedAt, rec.TriedAt = t, time.Time{}, nil, time.Time{}, time.Time{}
-	rec.WindowsFirstAt = time.Time{}
+	rec.clearWindowsFirst()
 	when := "in the next maintenance window"
 	if now {
 		rec.At, when = t, "at once"
@@ -176,6 +185,7 @@ func (a *Agent) FetchMarkedBIOSUpdate(ctx context.Context) (BIOSUpdateRecord, er
 	case rec.Fetched != nil && regular(rec.Fetched.Program) && !a.biosChanged(ctx, *rec.Fetched):
 		return rec, nil // fetched before (its install on battery, say): kept for its notice
 	}
+	rec.clearWindowsFirst() // fetched again: its BIOS changed (Windows' own firmware in), or its file gone
 	u, err := a.fetchBIOS(ctx)
 	switch {
 	case err != nil:
@@ -299,18 +309,25 @@ func (a *Agent) biosRestarted() {
 	}
 }
 
-// BIOSRestartStarted counts a restart started for the install that ran (the Restarter's FlashRestart).
+// BIOSRestartStarted counts a restart started for the install that ran, or records the one for the firmware Windows
+// staged (the Restarter's FlashRestart).
 func (a *Agent) BIOSRestartStarted() {
 	unlock, err := a.lockBIOSUpdate()
 	if err != nil {
 		return
 	}
 	defer unlock()
-	if rec := a.biosRecord(); !rec.ran().IsZero() {
+	rec := a.biosRecord()
+	switch {
+	case !rec.ran().IsZero():
 		rec.Restarts++
-		if err := write(a.Dir, BIOSUpdateFile, rec); err != nil {
-			a.Log.Error("the BIOS update's record not written", "err", err)
-		}
+	case !rec.WindowsFirstAt.IsZero():
+		rec.WindowsRestartAt = a.now()
+	default:
+		return
+	}
+	if err := write(a.Dir, BIOSUpdateFile, rec); err != nil {
+		a.Log.Error("the BIOS update's record not written", "err", err)
 	}
 }
 
@@ -321,8 +338,8 @@ func (a *Agent) BIOSInstalling() bool { return a.biosInstalling.Load() }
 // Install-BiosUpdate.ps1, as SYSTEM): BIOSRan when the computer is to restart for it at once, installed or maybe (any
 // outcome but those that changed nothing). Not on mains power keeps the mark for the next window; refused, or not
 // started, drops it, said; firmware Windows staged waiting for a restart: BIOSWindowsRestart, the mark kept for the
-// next window, dropped when found again after a restart since. Nothing starts once ctx (the service's) has ended; one started isn't ended by it (the
-// service's stop waits for it), only by its time up.
+// next window, dropped when the same is found again after the agent's restart for it. Nothing starts once ctx (the
+// service's) has ended; one started isn't ended by it (the service's stop waits for it), only by its time up.
 func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 	if a.RunBIOSInstall == nil {
 		return BIOSUnchanged
@@ -383,15 +400,16 @@ func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 	case err == nil && code == BIOSOnBattery:
 		rec.TriedAt, rec.BootKey = a.now(), false
 		a.biosOutcome(&rec, cmp.Or(out, "not installed, not on mains power: its notice again in the next window"))
-	case err == nil && code == BIOSWindowsFirst && !rec.WindowsFirstAt.IsZero() && a.BootedAt != nil &&
-		a.BootedAt().After(rec.WindowsFirstAt):
+	case err == nil && code == BIOSWindowsFirst && out == rec.WindowsFirst &&
+		!rec.WindowsRestartAt.IsZero() && a.BootedAt != nil && a.BootedAt().After(rec.WindowsRestartAt):
 		rec.BootKey = false
-		derr = a.dropBIOSMark(&rec, "not installed, dropped: the firmware Windows staged still waits for a restart "+
-			"after one ("+out+")")
+		derr = a.dropBIOSMark(&rec, "dropped: "+cmp.Or(out, "firmware Windows staged waits for a restart")+
+			", still after the restart for it")
 	case err == nil && code == BIOSWindowsFirst:
-		rec.TriedAt, rec.BootKey, rec.WindowsFirstAt, windows = a.now(), false, a.now(), true
-		a.biosOutcome(&rec, cmp.Or(out, "not installed, firmware Windows staged waits for a restart: its notice "+
-			"again in the next window"))
+		rec.TriedAt, rec.BootKey, windows = a.now(), false, true
+		rec.WindowsFirstAt, rec.WindowsFirst, rec.WindowsRestartAt = a.now(), out, time.Time{}
+		a.biosOutcome(&rec, cmp.Or(out, "not installed, firmware Windows staged waits for a restart")+
+			": restarting for it, its notice again in the next window")
 	case err == nil && code == BIOSRefused:
 		rec.BootKey = false
 		derr = a.dropBIOSMark(&rec, "not installed: "+out)

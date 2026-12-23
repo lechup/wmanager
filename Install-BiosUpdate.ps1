@@ -63,11 +63,13 @@ function Get-WmBiosPowerProblem {
 }
 
 # The firmware Windows staged on its own and that waits for a restart (a device of the class Firmware whose problem is
-# 14, "needs a restart": its automatic updates may have staged its BIOS): their names; none when it can't be read.
+# 14, "needs a restart": its automatic updates may have staged its BIOS): their names and ids (the agent tells the
+# same still waiting after its restart for it); none when it can't be read.
 function Get-WmPendingFirmware {
     try {
         return @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass = 'Firmware'" -ErrorAction Stop |
-                Where-Object { $_.ConfigManagerErrorCode -eq 14 } | ForEach-Object { "$(if ($_.Name) { $_.Name } else { $_.DeviceID })" })
+                Where-Object { $_.ConfigManagerErrorCode -eq 14 } |
+                ForEach-Object { if ($_.Name) { "$($_.Name) ($($_.DeviceID))" } else { "$($_.DeviceID)" } })
     } catch { return @() }
 }
 
@@ -212,8 +214,7 @@ function Invoke-WmBiosUpdate {
         # Two of the system's firmware never staged together (the decision of 2026-12-22): Windows' own first, the
         # agent restarting for it (decided 2026-12-23)
         if (($pending = @(Get-WmPendingFirmware)).Count) {
-            Write-Output ("not installed, firmware Windows staged waits for a restart ($($pending -join ', ')): " +
-                'restarting for it, its notice again in the next window')
+            Write-Output "not installed, firmware Windows staged waits for a restart ($($pending -join ', '))"
             return 12
         }
         $suspended = Suspend-WmBiosBitLocker

@@ -620,25 +620,25 @@ started and didn't wait for is waited for too, all of it ended when its 45 minut
 10 not on mains power or its battery low (its own check): the mark kept, its notice again in the next window, not in
 this one; 12 firmware Windows staged on its own waits for a restart (below): the restart for it, as the notice said, the
 mark kept, its notice again in the next window, the computer's BIOS read again at its start (changed, fetched again:
-none newer drops the mark), the mark dropped when the install finds it again after a restart since (no restart window
-after window); 11 not installed for a reason another window won't change, said in its output: the mark dropped, as when
-the install doesn't start (no payload's script). 10 and 11 change nothing: no restart comes unless something else needs
-one. Any other outcome (another code, an error, its time up) may have staged something: the computer restarts as after
-an install, the mark dropped after it (an install failing isn't tried window after window), said. Not tried at all (the
-agent's own update under way, the service stopping), its notice comes again. Once the install ran, the restart comes at
-once, outside the window too (BitLocker is suspended for it), after a job or action under way; a person signed in who
-didn't see the notice end (signed in during the install, the computer asleep through it, a job run meanwhile) first gets
-a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end slept through, it is shown again once, then
-the restart comes). The computer started again after the install (a volatile registry key made at it,
-`HKLM\SOFTWARE\wmanager\BIOSUpdateBoot`, gone; without it, its start's time), the record says it was installed and the
-mark is dropped (the day's catalog reading shows the BIOS); after two restarts started for it, it is taken as restarted,
-said, not restarted at each start. The install isn't ended by the agent: the service's stop (the agent's removal's too)
-waits for the restart's step under way, the install and the restart after it, and its own update waits until the install
-ended; an install found under way by another of the agent's runs (the one before ended, its job object ending the
-install) is taken as maybe done: the restart, the record saying it was cut short. A mark waits 30 days at most (a fetch
-failing window after window), then is dropped, said. `bios-update status` prints the record; `bios-update clear` drops
-the mark and what was fetched, and forgets an install that ran (an administrator's way out: no restart is made for it).
-Each outcome is in the record and the agent's log.
+none newer drops the mark), the mark dropped when the install finds the same (its devices) again after the agent's
+restart for it (no restart window after window); 11 not installed for a reason another window won't change, said in its
+output: the mark dropped, as when the install doesn't start (no payload's script). 10 and 11 change nothing: no restart
+comes unless something else needs one. Any other outcome (another code, an error, its time up) may have staged
+something: the computer restarts as after an install, the mark dropped after it (an install failing isn't tried window
+after window), said. Not tried at all (the agent's own update under way, the service stopping), its notice comes again.
+Once the install ran, the restart comes at once, outside the window too (BitLocker is suspended for it), after a job or
+action under way; a person signed in who didn't see the notice end (signed in during the install, the computer asleep
+through it, a job run meanwhile) first gets a short notice, 5 minutes, not to be postponed (decided 2026-12-22; its end
+slept through, it is shown again once, then the restart comes). The computer started again after the install (a volatile
+registry key made at it, `HKLM\SOFTWARE\wmanager\BIOSUpdateBoot`, gone; without it, its start's time), the record says
+it was installed and the mark is dropped (the day's catalog reading shows the BIOS); after two restarts started for it,
+it is taken as restarted, said, not restarted at each start. The install isn't ended by the agent: the service's stop
+(the agent's removal's too) waits for the restart's step under way, the install and the restart after it, and its own
+update waits until the install ended; an install found under way by another of the agent's runs (the one before ended,
+its job object ending the install) is taken as maybe done: the restart, the record saying it was cut short. A mark waits
+30 days at most (a fetch failing window after window), then is dropped, said. `bios-update status` prints the record;
+`bios-update clear` drops the mark and what was fetched, and forgets an install that ran (an administrator's way out: no
+restart is made for it). Each outcome is in the record and the agent's log.
 
 **The install and the notices' words** (part 33d-2b). `Install-BiosUpdate.ps1`, at the payload's root, checks the power
 first: a laptop off mains power, or its battery under 50% (the highest the makers' tools ask for), ends with 10 (the
@@ -702,6 +702,7 @@ sequenceDiagram
     I->>I: installed: Windows Update's device firmware (not the system's)
     I-->>G: 0 installed / 10 on battery / 12 Windows' firmware first / 11 refused / another
     G->>G: restart at once (installed, Windows' firmware first, or another outcome)
+    Note over G,I: 12 again for the same firmware after the agent's restart for it: dropped, no restart
     G->>G: started again: installed, the mark dropped
 ```
 

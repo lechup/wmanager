@@ -324,7 +324,7 @@ func TestRestarterBIOSWindowsFirst(t *testing.T) {
 	f.now, f.choice = at(4, 18, 6), ChoiceNow
 	r.Step()
 	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "for the firmware Windows staged") ||
-		f.flashRsts != 0 || !r.record().LastRestart.Equal(at(4, 18, 6)) {
+		f.flashRsts != 1 || !r.record().LastRestart.Equal(at(4, 18, 6)) {
 		t.Fatalf("restart now: %d %q %d %+v", f.flashes, f.restarted, f.flashRsts, r.record())
 	}
 	// Nobody signed in: restarted at once
@@ -363,5 +363,12 @@ func TestRestarterBIOSWindowsFirst(t *testing.T) {
 	r.Step()
 	if rec := r.record(); f.flashes != 5 || len(f.restarted) != 0 || !rec.NeededSince.Equal(needed) {
 		t.Fatalf("Windows' updates needing it too: %d %q %+v", f.flashes, f.restarted, rec)
+	}
+	// Then theirs alone: no BIOS update's notice nor install again in this window, their own notice
+	f.flashIn, f.shown = false, nil
+	f.now = f.now.Add(time.Minute)
+	r.Step()
+	if len(f.shown) != 1 || f.shown[0].BIOS || f.flashes != 5 {
+		t.Fatalf("theirs alone: %+v %d", f.shown, f.flashes)
 	}
 }

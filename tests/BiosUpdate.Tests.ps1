@@ -84,7 +84,7 @@ Describe 'Install-BiosUpdate' {
         Mock Get-WmPendingFirmware { @('System Firmware') }
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
         $out[-1] | Should -Be 12
-        $out[0] | Should -Be 'not installed, firmware Windows staged waits for a restart (System Firmware): restarting for it, its notice again in the next window'
+        $out[0] | Should -Be 'not installed, firmware Windows staged waits for a restart (System Firmware)'
         Should -Invoke Start-Process -Times 0 -Exactly
         Should -Invoke Suspend-BitLocker -Times 0 -Exactly
     }
@@ -231,7 +231,7 @@ Describe 'The firmware Windows staged, and Windows Update''s in a job' {
             [pscustomobject]@{ Name = $null; DeviceID = 'UEFI\RES_{B}'; ConfigManagerErrorCode = 14 }
             [pscustomobject]@{ Name = 'Device Firmware'; DeviceID = 'UEFI\RES_{C}'; ConfigManagerErrorCode = 0 }
         }
-        @(Get-WmPendingFirmware) | Should -Be @('System Firmware', 'UEFI\RES_{B}')
+        @(Get-WmPendingFirmware) | Should -Be @('System Firmware (UEFI\RES_{A})', 'UEFI\RES_{B}')
         Should -Invoke Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_PnPEntity' -and $Filter -eq "PNPClass = 'Firmware'" }
         Mock Get-CimInstance { throw 'WMI not answering' }
         @(Get-WmPendingFirmware).Count | Should -Be 0

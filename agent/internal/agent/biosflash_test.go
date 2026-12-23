@@ -354,8 +354,9 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	a, _, _ := biosUpdateAgent(t, m, &c)
 	now := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
 	a.Clock = func() time.Time { return now }
-	said := "not installed, firmware Windows staged waits for a restart (System Firmware): its notice again in the next window"
-	a.RunBIOSInstall = func(context.Context, BIOSUpdate) (int, string, error) { return BIOSWindowsFirst, said, nil }
+	said := `not installed, firmware Windows staged waits for a restart (System Firmware (UEFI\RES_{A}))`
+	first := said + ": restarting for it, its notice again in the next window"
+	a.RunBIOSInstall = func(context.Context, BIOSUpdate) (int, string, error) { return BIOSWindowsFirst, said, nil } // said as it is then
 	if _, err := a.MarkBIOSUpdate(false); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +368,7 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	}
 	rec := a.BIOSUpdateStatus()
 	if !rec.Marked() || rec.Fetched == nil || !rec.TriedAt.Equal(now) || !rec.ran().IsZero() || rec.BootKey ||
-		rec.Outcome != said || !regular(rec.Fetched.Program) {
+		rec.Outcome != first || !regular(rec.Fetched.Program) || rec.WindowsFirst != said || !rec.WindowsFirstAt.Equal(now) {
 		t.Fatalf("Windows' first, its record: %+v", rec)
 	}
 	if w := a.BIOSWaiting(); w != (BIOSUpdateWait{Waiting: true, Tried: now}) {
@@ -386,7 +387,8 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	if err != nil || rec.Marked() || rec.Fetched != nil || rec.Outcome != "its maker's catalog lists none newer than 1.41.0" {
 		t.Fatalf("Windows' own installed: %+v, %v", rec, err)
 	}
-	// Still waiting after the restart for it (a capsule its firmware won't take): the mark dropped, no restart again
+	// Still waiting after the restart for it (a capsule its firmware won't take): the mark dropped, no restart again;
+	// not before the agent's own restart for it (another restart, the same; none: a later window's), nor for another
 	c.BIOS = "1.38.0"
 	m.set("https://downloads.dell.com/FOLDER4/1/Latitude_5X90_1.41.0.exe", body)
 	if _, err := a.MarkBIOSUpdate(false); err != nil {
@@ -395,17 +397,49 @@ func TestBIOSUpdateWindowsFirst(t *testing.T) {
 	if _, err := a.FetchMarkedBIOSUpdate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if f := a.FlashBIOS(t.Context()); f != BIOSWindowsRestart || !a.BIOSUpdateStatus().WindowsFirstAt.Equal(now) {
-		t.Fatalf("Windows' first again: %v %+v", f, a.BIOSUpdateStatus())
+	booted := now.Add(-time.Hour)
+	a.BootedAt = func() time.Time { return booted }
+	flash := func(want BIOSFlash, what string) BIOSUpdateRecord {
+		t.Helper()
+		now = now.Add(7 * 24 * time.Hour)
+		if f := a.FlashBIOS(t.Context()); f != want {
+			t.Fatalf("%s: %v %+v", what, f, a.BIOSUpdateStatus())
+		}
+		return a.BIOSUpdateStatus()
 	}
-	restarted := now.Add(time.Minute)
-	a.BootedAt = func() time.Time { return restarted }
-	now = now.Add(7 * 24 * time.Hour)
-	if f := a.FlashBIOS(t.Context()); f != BIOSUnchanged {
-		t.Fatalf("still waiting after a restart: %v", f)
+	if rec := flash(BIOSWindowsRestart, "found"); !rec.WindowsFirstAt.Equal(now) || !rec.WindowsRestartAt.IsZero() {
+		t.Fatalf("found: %+v", rec)
 	}
-	if rec := a.BIOSUpdateStatus(); rec.Marked() || rec.Fetched != nil || !rec.WindowsFirstAt.IsZero() ||
-		rec.Outcome != "not installed, dropped: the firmware Windows staged still waits for a restart after one ("+said+")" {
-		t.Fatalf("still waiting after a restart, its record: %+v", rec)
+	if rec := flash(BIOSWindowsRestart, "again, not restarted"); !rec.WindowsFirstAt.Equal(now) {
+		t.Fatalf("again, not restarted: %+v", rec)
+	}
+	booted = now.Add(time.Minute) // restarted by the person, not for it
+	if rec := flash(BIOSWindowsRestart, "again, restarted by the person"); !rec.WindowsFirstAt.Equal(now) {
+		t.Fatalf("again, restarted by the person: %+v", rec)
+	}
+	a.BIOSRestartStarted() // the agent's restart for it
+	if rec := a.BIOSUpdateStatus(); !rec.WindowsRestartAt.Equal(now) || rec.Restarts != 0 {
+		t.Fatalf("the agent's restart for it: %+v", rec)
+	}
+	booted = now.Add(time.Minute)
+	said = `not installed, firmware Windows staged waits for a restart (Device Firmware (UEFI\RES_{B}))`
+	if rec := flash(BIOSWindowsRestart, "another after it"); rec.WindowsFirst != said || !rec.WindowsRestartAt.IsZero() {
+		t.Fatalf("another after it: %+v", rec)
+	}
+	a.BIOSRestartStarted()
+	booted = now.Add(time.Minute)
+	if rec := flash(BIOSUnchanged, "the same after it"); rec.Marked() || rec.Fetched != nil || !rec.WindowsFirstAt.IsZero() ||
+		rec.WindowsFirst != "" || rec.Outcome != "dropped: "+said+", still after the restart for it" {
+		t.Fatalf("the same after it: %+v", rec)
+	}
+	// A new mark forgets it
+	rec = a.BIOSUpdateStatus()
+	rec.WindowsFirstAt, rec.WindowsFirst, rec.WindowsRestartAt = now, said, now
+	if err := write(a.Dir, BIOSUpdateFile, rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := a.MarkBIOSUpdate(false); err != nil || !rec.WindowsFirstAt.IsZero() || rec.WindowsFirst != "" ||
+		!rec.WindowsRestartAt.IsZero() {
+		t.Fatalf("a new mark: %+v, %v", rec, err)
 	}
 }
