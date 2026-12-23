@@ -107,7 +107,7 @@ Only the fingerprint and the computer's name are typed, and the copy installed u
 signed file byte for byte, its tag taken off. `tests/vm/vm.sh copyout` copies a file back from the machine.
 
 **The full test** (stage 8, decided 2026-12-01): `WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run
-TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
+TestFullOnWindowsVM -timeout 14h -v ./agent/internal/e2e/` runs wmanager as a company would, from a clean Windows 11:
 
 - two releases of this repository (the second's agent changed by a line), built with `tools/build-release.sh` and
   signed with `tools/sign-release.sh` and a throwaway release certificate (`WMANAGER_RELEASE_TEST`);
@@ -163,15 +163,31 @@ TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a co
   screen the same for 15 minutes and at least half an hour on (a screen shot every 30 seconds, none for 5 minutes a
   failure: a machine turned off has none), shot as `reset-done.png` for a person to see it is the first page of
   Windows' setup (the test compares screens, it doesn't read them), with one every 15 minutes before it; the mark
-  still standing. The machine is stopped at the end, the kit taken down.
+  still standing;
+- then v1.4's (added 2026-12-23, when asked), before the company is closed, with a third container of the test's,
+  `wmanager-e2e-lan`: the router of trial 43 (`tests/trials/v14-lan`, its log without TCP), cabled to the machine's
+  second card from its first start (`WM_VM_LAN`, its end on Docker's bridge at UDP 55446), the machine told as a Dell
+  Latitude 5490 with a BIOS older than Dell's catalog lists (`WM_VM_SMBIOS`). The server learns of the network from a
+  new inventory, which also holds Dell's newer BIOS; the network gets a site, then a state with discovery, monitoring
+  and waking on there, an SNMP v3 login among its secrets, the machine's MAC address and a computer to wake (enrolled,
+  never started). The discovery finds the router with its NetBIOS and mDNS names and its printer's ports; watched as a
+  printer, it is read by SNMP v3 (its toner at 7%, alerted), an address nothing answers at is alerted after 15 minutes
+  down, and the link is measured; the wake action's magic packet is caught on the network (`tcpdump` in the router). The
+  library's `bios-update` with `now` fetches Dell's file and checks it; the agent runs Dell's program (no one signed in:
+  no notice) and, as on QEMU it waits for Dell's BIOS interface, the test ends it after 2 minutes: the install failed,
+  the machine restarted (BitLocker as before), the update's mark dropped, its states (`restarting`, then `dropped`) at
+  the server. A real flash, and a real wake, wait for real hardware.
 
-It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the
-port 55445 free on 127.0.0.1 (Samba's), and the memory of the kit and the machine together (about 6 GB available
-before it starts: the machine needs 5 GB when the kit runs; the two containers take little). It takes up to about 10
-hours, 1 to 2 of them the reset's (passed on 2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes). QEMU
-runs at the test's priority: under `nice -n 19` on a host other work keeps busy (a load of about 20 on 4 cores), a
-first boot didn't answer within 20 minutes, where it took 2 at the normal priority. Start it when the load is low,
-or give the boots longer (`WM_VM_BOOT_MINUTES=40`).
+The machine is stopped at the end, the kit taken down.
+
+It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the port
+55445 free on 127.0.0.1 (Samba's) and 55446 on Docker's bridge (the test network's cable), and the memory of the kit and
+the machine together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs; the three
+containers take little). It takes up to about 12 hours, 1 to 3 of them the reset's and up to 3 v1.4's (passed on
+2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes; with v1.4's part on 2026-12-24 in 6 hours 4 minutes,
+the reset's 2 hours 21 minutes on a busy host). QEMU runs at the test's priority: under `nice -n 19` on a host other
+work keeps busy (a load of about 20 on 4 cores), a first boot didn't answer within 20 minutes, where it took 2 at the
+normal priority. Start it when the load is low, or give the boots longer (`WM_VM_BOOT_MINUTES=40`).
 
 `WM_VM_GUESTFWD` adds QEMU's guestfwd rules when a machine starts (`;` between them, none by default): a service of
 this computer at an address of the machine's network, as the full test's Samba share
@@ -182,10 +198,11 @@ network of its own: QEMU's socket network, each Ethernet frame one UDP datagram 
 43, its router a container: `tests/trials/v14-lan`). `WM_VM_SMBIOS` gives QEMU `-smbios` values (`;` between them),
 so the machine tells Windows it is another maker's model (trial 43: the host's ThinkPad).
 
-`start` returns once Windows answers over SSH (`WM_VM_WAIT=0`: right after the machine starts), also for a machine
-that is already running; `vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and
-returns once the new one answers (it first waits for the old one to stop answering, which it still does right after
-the command). On a busy host a boot sometimes hangs: the spinner stops and SSH never comes. No SSH and the same screen
-for 5 minutes is taken for that, and the machine is reset once (two cut-off boots in a row would send Windows into
-Automatic Repair); a turning spinner or the percentage of a boot that installs updates keeps it waiting. After 20
-minutes without SSH (`WM_VM_BOOT_MINUTES`) it gives up and says how to look at the screen.
+`start` returns once Windows answers over SSH twice, 10 seconds apart (a Windows still starting may answer once, then
+close the next session; `WM_VM_WAIT=0`: right after the machine starts), also for a machine that is already running;
+`vm.sh wait pro` waits the same way. `vm.sh restart pro` restarts Windows within a test and returns once the new one
+answers (it first waits for the old one to stop answering, which it still does right after the command). On a busy host
+a boot sometimes hangs: the spinner stops and SSH never comes. No SSH and the same screen for 5 minutes is taken for
+that, and the machine is reset once (two cut-off boots in a row would send Windows into Automatic Repair); a turning
+spinner or the percentage of a boot that installs updates keeps it waiting. After 20 minutes without SSH
+(`WM_VM_BOOT_MINUTES`) it gives up and says how to look at the screen.
