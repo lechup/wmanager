@@ -301,6 +301,7 @@ Describe 'Enable-WmLenovoFlash' {
         Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $false } }
         Mock Get-WmBiosSetting { if ($Name -eq $script:settingName) { $script:setting } else { $null } }
         Mock Set-WmBiosSetting {
+            if ($script:answer -eq 'none') { throw 'Invoke-CimMethod: the call failed' }
             if ($script:answer -ne 'Success') { throw "the BIOS refused ${Name}=${Value}: $($script:answer)" }
             $script:changes += , "$Name=$Value with $Password"
         }
@@ -396,10 +397,34 @@ Describe 'Enable-WmLenovoFlash' {
         $r.Code | Should -Be 10
         $r.Line | Should -Match 'refused 2 tries'
         $script:waits | Should -BeFalse
+        Mock Get-WmBiosBoot { 'b2' }   # (a restart: tried again)
+        $script:answer = 'Invalid Parameter'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match 'not changed: .*Invalid Parameter'
+        $script:waits | Should -BeFalse
         Mock Get-WmBiosSetting { throw 'WMI gone' }
         $r = Enable-WmLenovoFlash -Maker lenovo
         $r.Code | Should -Be 10
         $r.Line | Should -Match 'not read or changed: WMI gone'
+    }
+    It 'keeps the key when the BIOS gave no answer to the change (10, then 12), or only the state''s writing failed (12)' {
+        $script:answer = 'none'
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'maybe not changed: .*the call failed'
+        $script:waits | Should -BeTrue
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 12
+        Mock Get-WmBiosBoot { '' }   # (its start not known: 12 until the restart)
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 12
+        $script:waits = $false
+        Mock Get-WmBiosBoot { 'b1' }
+        $script:answer = 'Success'
+        $script:writes = 0
+        Mock Write-WmBiosState { $script:writes++; if ($script:writes -gt 1) { throw 'the disk is full' } }
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 12
+        $script:waits | Should -BeTrue
     }
 }
 

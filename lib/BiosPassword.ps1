@@ -560,8 +560,10 @@ function Restore-WmBiosPassword {
 # a setting tried as without one), under the lock the caller holds: Code 0 (another maker's, without a password, one
 # that lets it; Line saying so for a BIOS without the setting), 12 (its setting changed, the same Line each time: it
 # counts from the next start, the flash in the next window), 10 (a change of the computer's own under way or the agent
-# busy with it, the BIOS's wrong tries of this start used, any error: the next window) or 11 (a password wmanager
-# doesn't hold, the BIOS refusing the one it holds, a setting without the value that lets it: no update). Never throws.
+# busy with it, the BIOS's wrong tries of this start used, the BIOS busy or not answering, a change maybe not kept, any
+# error: the next window, its restart first when the change may have been made) or 11 (a password wmanager doesn't
+# hold, the BIOS refusing the one it holds or the change, a setting without the value that lets it: no update). Never
+# throws.
 function Enable-WmLenovoFlash {
     param([AllowEmptyString()][string]$Maker)
     $out = [pscustomobject]@{ Code = 0; Line = '' }
@@ -609,22 +611,39 @@ function Enable-WmLenovoFlash {
             $out.Code, $out.Line = 10, "the BIOS refused $($state.wrong) tries since the computer started (it locks after a few)"
             return $out
         }
+        $null = Get-WmLenovoAuth $own.Password   # (one its interface can't carry refused before any try)
         $state.wrong = [int]$state.wrong + 1   # (as the item counts them: any but a change made a wrong one)
         $state.settingboot = $boot
         Write-WmBiosState -State $state
         # The key first: a change made whose answer is lost waits for the restart too (no flash before it)
-        Set-WmBiosFlashWaits -On -Key $script:WmBiosSettingKey
+        try {
+            Set-WmBiosFlashWaits -On -Key $script:WmBiosSettingKey
+        } catch {
+            $state.wrong = [int]$state.wrong - 1   # (no try made)
+            try { Write-WmBiosState -State $state } catch { }
+            throw
+        }
         $made = $true
         try {
             Set-WmBiosSetting -Maker lenovo -Name $set.Name -Value $value -Password $own.Password
         } catch {
             $msg = $_.Exception.Message
-            Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey   # (refused: nothing changed)
-            $made = $false
-            if ($msg -cmatch ': Access Denied$') {
-                $out.Code, $out.Line = 11, "the BIOS refused the supervisor password wmanager holds ($msg)"
+            # The BIOS's answer (Lenovo's return words): nothing changed, the key removed; none (an error, no answer):
+            # maybe held until a save, the key kept (10, then 12: its restart first)
+            if ($msg -cmatch '^the BIOS refused [^:]*: (\S.*)$') {
+                $said = $Matches[1]
+                Set-WmBiosFlashWaits -Key $script:WmBiosSettingKey
+                $made = $false
+                if ($said -ceq 'Access Denied') {
+                    $out.Code, $out.Line = 11, "the BIOS refused the supervisor password wmanager holds ($msg)"
+                } elseif ($said -ceq 'System Busy') {
+                    $out.Code, $out.Line = 10, "the BIOS's $($set.Name) not changed: $msg"
+                } else {
+                    $out.Code, $out.Line = 11, "the BIOS's $($set.Name) not changed: $msg"
+                }
             } else {
-                $out.Code, $out.Line = 10, "the BIOS's $($set.Name) not changed: $msg"
+                $made = $false
+                $out.Code, $out.Line = 10, "the BIOS's $($set.Name) maybe not changed: $msg"
             }
             return $out
         }
@@ -635,8 +654,9 @@ function Enable-WmLenovoFlash {
             $out.Code, $out.Line = 10, "the BIOS's $($set.Name) changed, maybe not kept: $($_.Exception.Message)"
             return $out
         }
+        $made = $false   # (changed: the key stays, whatever follows)
         $state.wrong = [int]$state.wrong - 1   # (not a wrong one)
-        Write-WmBiosState -State $state
+        try { Write-WmBiosState -State $state } catch { }   # (not written: the try stays counted)
         $out.Code, $out.Line = 12, $line
         return $out
     } catch {

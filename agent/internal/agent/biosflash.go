@@ -139,7 +139,8 @@ func (a *Agent) dropBIOSMark(rec *BIOSUpdateRecord, outcome string) error {
 	return os.RemoveAll(filepath.Join(a.Dir, BIOSUpdateDir))
 }
 
-// clearWindowsFirst forgets the firmware Windows staged (a new mark, a new fetch, the mark dropped).
+// clearWindowsFirst forgets the firmware Windows staged, or a Lenovo's setting changed (a new mark, a new fetch, the
+// mark dropped).
 func (r *BIOSUpdateRecord) clearWindowsFirst() {
 	r.WindowsFirstAt, r.WindowsFirst, r.WindowsRestartAt = time.Time{}, "", time.Time{}
 }
@@ -320,8 +321,8 @@ func (a *Agent) biosRestarted() {
 	}
 }
 
-// BIOSRestartStarted counts a restart started for the install that ran, or records the one for the firmware Windows
-// staged (the Restarter's FlashRestart).
+// BIOSRestartStarted counts a restart started for the install that ran, or records the one for what it waits for
+// (firmware Windows staged, a Lenovo's setting changed; the Restarter's FlashRestart).
 func (a *Agent) BIOSRestartStarted() {
 	unlock, err := a.lockBIOSUpdate()
 	if err != nil {
