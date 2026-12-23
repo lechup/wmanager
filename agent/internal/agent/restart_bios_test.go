@@ -305,3 +305,70 @@ func TestRestarterBIOSAtOnce(t *testing.T) {
 		t.Fatalf("at once, after the next window, nobody signed in: %q", f.restarted)
 	}
 }
+
+// Firmware Windows staged waiting for a restart (v1.4, part 33d-2b-2, decided 2026-12-23): the restart for it as its
+// notice said, the maintenance's restart off too, not counted as the BIOS update's; a person who didn't see the
+// notice end, or a run begun during it: none, its notice again in the next window.
+func TestRestarterBIOSWindowsFirst(t *testing.T) {
+	friday := verify.Window{Days: []string{"Friday"}, Start: "18:00", End: "22:00"} // 2026-12-04 is a Friday
+	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, warsaw) }
+	f := &fakeRestart{now: at(4, 18, 0), signedIn: true, flashWin: true, bios: BIOSUpdateWait{Waiting: true},
+		m: &verify.ComputerMaintenance{Restart: false, NoticeMinutes: 15, DeadlineDays: 3, Window: friday}}
+	r := newRestarter(t, f)
+	r.Step()
+	f.now = at(4, 18, 5)
+	r.Step()
+	if len(f.shown) != 1 || !f.shown[0].BIOS {
+		t.Fatalf("the BIOS update's notice: %+v", f.shown)
+	}
+	f.now, f.choice = at(4, 18, 6), ChoiceNow
+	r.Step()
+	if f.flashes != 1 || len(f.restarted) != 1 || !strings.Contains(f.restarted[0], "for the firmware Windows staged") ||
+		f.flashRsts != 1 || !r.record().LastRestart.Equal(at(4, 18, 6)) {
+		t.Fatalf("restart now: %d %q %d %+v", f.flashes, f.restarted, f.flashRsts, r.record())
+	}
+	// Nobody signed in: restarted at once
+	f.restarted, f.signedIn, f.bios = nil, false, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{})
+	f.now = at(11, 18, 10)
+	r.Step()
+	if f.flashes != 2 || len(f.restarted) != 1 {
+		t.Fatalf("nobody signed in: %d %q", f.flashes, f.restarted)
+	}
+	// A person signed in during the install, its notice not seen: no restart, its notice in the next window
+	f.restarted, f.flashIn, f.bios = nil, true, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{})
+	f.now = at(18, 18, 10)
+	r.Step()
+	if rec := r.record(); f.flashes != 3 || len(f.restarted) != 0 || !rec.NoticeAt.IsZero() || f.bios.Tried.IsZero() {
+		t.Fatalf("signed in during the install: %d %q %+v", f.flashes, f.restarted, rec)
+	}
+	f.flashIn = false
+	// A job begun during the install: none either
+	f.restarted, f.signedIn, f.flashBusy, f.bios = nil, false, true, BIOSUpdateWait{Waiting: true}
+	r.save(restartRecord{})
+	f.now = at(25, 18, 10)
+	r.Step()
+	if f.flashes != 4 || len(f.restarted) != 0 {
+		t.Fatalf("a job begun during the install: %d %q", f.flashes, f.restarted)
+	}
+	f.busy, f.flashBusy = false, false
+	// Windows' updates needing the restart too, the notice's end not seen: not restarted for the firmware, their
+	// restart's deadline kept
+	needed := at(29, 9, 0)
+	f.restarted, f.flashIn, f.bios = nil, true, BIOSUpdateWait{Waiting: true}
+	f.m.Restart, f.needed = true, true
+	r.save(restartRecord{NeededSince: needed})
+	f.now = at(1, 18, 10).AddDate(0, 1, 0) // a Friday
+	r.Step()
+	if rec := r.record(); f.flashes != 5 || len(f.restarted) != 0 || !rec.NeededSince.Equal(needed) {
+		t.Fatalf("Windows' updates needing it too: %d %q %+v", f.flashes, f.restarted, rec)
+	}
+	// Then theirs alone: no BIOS update's notice nor install again in this window, their own notice
+	f.flashIn, f.shown = false, nil
+	f.now = f.now.Add(time.Minute)
+	r.Step()
+	if len(f.shown) != 1 || f.shown[0].BIOS || f.flashes != 5 {
+		t.Fatalf("theirs alone: %+v %d", f.shown, f.flashes)
+	}
+}

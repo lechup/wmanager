@@ -3,7 +3,7 @@
 # rollups, definitions and the plain updates, not those Windows offers as optional (browse only), not drivers (unless
 # the state includes them) and not new versions of Windows (feature upgrades: the staged rollouts', requirement 32).
 # Never firmware (a BIOS's, a dock's, a disk's), which Windows Update gives as a driver (decided 2026-12-17, v1.4
-# part 33): only by the signed job bios-update.
+# part 33): only by the signed job bios-update, a device's with its maker's BIOS (Install-WmDeviceFirmware).
 
 # The kinds by Windows Update's classification ids (the same in every language), in the order a kind is taken when
 # an update has more than one.
@@ -23,8 +23,8 @@ $script:WmUpdateWanted = @('security', 'critical', 'rollup', 'definition', 'upda
 
 # An update's kind, from its categories (one of $WmUpdateKinds' values, or 'other'); a driver of the device class
 # Firmware (its DriverClass, which only a driver's update has: a BIOS's capsule) or naming firmware in its title or
-# model (a dock's, a disk's, given as a driver of the device's own class) is 'firmware', which wmanager never installs
-# (one taken so wrongly is only not installed).
+# model (a dock's, a disk's, given as a driver of the device's own class) is 'firmware', which the scheduled update
+# never installs (a device's comes only with a BIOS update from its maker, Test-WmDeviceFirmware).
 function Get-WmUpdateKind {
     param([Parameter(Mandatory = $true)]$Update)
     $ids = @(foreach ($c in @($Update.Categories)) { if ($c) { ([string]$c.CategoryID).ToLowerInvariant() } })
@@ -121,6 +121,15 @@ function Install-WmWindowsUpdates {
     $searcher = $Session.CreateUpdateSearcher()
     $searcher.Online = $true
     $found = @($searcher.Search('IsInstalled=0 and IsHidden=0').Updates | Where-Object { Test-WmUpdateWanted $_ -Drivers:$Drivers })
+    return Install-WmUpdateList -Session $Session -Found $found -Window $Window
+}
+
+# The updates found, their licences accepted, downloaded and installed (Install-WmWindowsUpdates,
+# Install-WmDeviceFirmware): how many, the titles installed and failed, whether Windows needs a restart for them.
+# With -Window, checked again once downloaded: a window gone by leaves them downloaded for the next (Later).
+function Install-WmUpdateList {
+    param([Parameter(Mandatory = $true)]$Session, [object[]]$Found = @(), $Window = $null)
+    $found = @($Found)
     $out = [pscustomobject]@{ Found = $found.Count; Installed = @(); Failed = @(); RebootRequired = $false; Later = $false }
     if ($found.Count -eq 0) { return $out }
     $coll = New-WmUpdateCollection
@@ -152,6 +161,47 @@ function Install-WmWindowsUpdates {
     }
     $out.RebootRequired = [bool]$result.RebootRequired
     return $out
+}
+
+# The UEFI firmware resources Windows lists (its ESRT, HKLM\HARDWARE\UEFI\ESRT\{GUID}): each one's GUID, lowercase,
+# and type (1 the system's firmware, its BIOS; 2 a device's; 0 not known; 3 a UEFI driver).
+function Get-WmFirmwareResources {
+    $out = @{}
+    foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\HARDWARE\UEFI\ESRT' -ErrorAction SilentlyContinue)) {
+        $type = (Get-ItemProperty -LiteralPath $k.PSPath -Name Type -ErrorAction SilentlyContinue).Type
+        if ($null -ne $type) { $out[$k.PSChildName.Trim('{', '}').ToLowerInvariant()] = [int]$type }
+    }
+    return $out
+}
+
+# Whether an update is a device's firmware (a dock's, a disk's, a controller's), installed with a BIOS update from the
+# computer's maker (v1.4, part 33d-2b, decided 2026-12-22: only with it): of the kind firmware, not asking for input,
+# optional ones too (the signed job asks for them); a UEFI capsule (its hardware id UEFI\RES_{GUID}) only of a
+# resource the ESRT lists as a device's: never the system's (its BIOS, the maker's own installed instead: two of the
+# system's firmware not staged together) nor one not listed. Never one without a hardware id, another UEFI id, nor
+# one naming the platform's own (a BIOS, the system's firmware, Intel's Management Engine, ME or CSME, the embedded
+# controller, EC, the TPM), which a maker's BIOS package may bring too.
+function Test-WmDeviceFirmware {
+    param([Parameter(Mandatory = $true)]$Update, [hashtable]$Resources = @{})
+    if ($Update.InstallationBehavior.CanRequestUserInput -or (Get-WmUpdateKind $Update) -ne 'firmware') { return $false }
+    $id = "$($Update.DriverHardwareID)".Trim()
+    $name = "$($Update.Title) $($Update.DriverModel)"
+    if (-not $id -or $name -match '\b(BIOS|System Firmware|Management Engine|Embedded Controller|TPM)\b' -or
+        $name -cmatch '\b(CSME|ME|EC)\b') { return $false }   # the short ones as written, not "me", "ec"
+    if ($id -match '^UEFI\\RES_\{([0-9a-f-]{36})\}') { return $Resources[$Matches[1].ToLowerInvariant()] -eq 2 }
+    return $id -notmatch '^UEFI\\'
+}
+
+# Windows Update's device firmware (Test-WmDeviceFirmware) searched for online, downloaded and installed, as
+# Install-WmWindowsUpdates does. -Session and -Resources: tests give others.
+function Install-WmDeviceFirmware {
+    param($Session = $null, $Resources = $null)
+    if ($null -eq $Resources) { $Resources = Get-WmFirmwareResources }
+    if (-not $Session) { $Session = New-Object -ComObject Microsoft.Update.Session }
+    $searcher = $Session.CreateUpdateSearcher()
+    $searcher.Online = $true
+    $found = @($searcher.Search('IsInstalled=0 and IsHidden=0').Updates | Where-Object { Test-WmDeviceFirmware $_ -Resources $Resources })
+    return Install-WmUpdateList -Session $Session -Found $found
 }
 
 # The scheduled update's step (v1.1, requirement 15): Windows' updates installed when the state says so, in the

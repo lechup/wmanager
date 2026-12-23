@@ -94,9 +94,11 @@ type Restarter struct {
 	// to the first window after); one installed restarts the computer at once, its notice having ended
 	BIOS func() BIOSUpdateWait
 	// Flash installs the BIOS update waiting, just before the restart (the notice's end, nobody signed in): BIOSRan
-	// when the computer is to restart for it; BIOSUnchanged and nothing else needing the restart, none comes
+	// when the computer is to restart for it; BIOSUnchanged and nothing else needing the restart, none comes;
+	// BIOSWindowsRestart, the restart for Windows' own firmware staged (the same still waiting after the agent's
+	// restart for it: BIOSUnchanged, the BIOS update dropped)
 	Flash func() BIOSFlash
-	// FlashRestart counts a restart started for an install that ran (nil: none counted)
+	// FlashRestart counts a restart started for an install that ran, or for Windows' own firmware (nil: none counted)
 	FlashRestart func()
 	Restart      func(reason string) error
 	Log          *slog.Logger
@@ -413,7 +415,8 @@ func (r *Restarter) flashed(rec *restartRecord, b BIOSUpdateWait, m *verify.Comp
 // restart records the restart, then restarts the computer: the BIOS update waiting (b, the Step's) installed first,
 // no restart when it changed nothing and nothing else needs one, the notice again when it wasn't tried; after its
 // install, a run begun meanwhile or a person who didn't see the notice end (signed in during it, the computer asleep
-// through it) first (flashed).
+// through it) first (flashed); for the firmware Windows staged (BIOSWindowsRestart), not for them, the BIOS update in
+// the next window.
 func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time, why string) {
 	// Its notice's end seen (in its time, not slept through), or "restart now" chosen
 	seen := !rec.NoticeAt.IsZero() && now.Sub(rec.RestartAt) <= RestartLate || !rec.NowAt.IsZero()
@@ -421,6 +424,7 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 		r.EndNotice()
 	}
 	flashed := b.Flashed
+	alone := false // the restart for the firmware Windows staged only
 	if r.Flash != nil && b.Waiting {
 		m := r.Maintenance()
 		// The install under way told to the person signed in (not to switch the computer off), until it ends
@@ -443,6 +447,24 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 				r.Log.Info("no restart: the BIOS update, its only reason, changed nothing")
 				return
 			}
+		case BIOSWindowsRestart:
+			// Firmware Windows staged first (decided 2026-12-23): restarted for it as the notice said, the BIOS update
+			// in the next window; a run begun meanwhile, or a person who didn't see the notice end, then too
+			why += ", for the firmware Windows staged (the BIOS update in the next window)"
+			alone = m == nil || !m.Restart || !r.Needed()
+			slept := r.Now().Sub(now) > BIOSInstallWait+RestartLate
+			if r.busy() || r.SignedIn() && (!seen || slept) {
+				if alone {
+					*rec = restartRecord{LastRestart: rec.LastRestart}
+				} else { // another reason's restart, its deadline kept
+					rec.NoticeAt, rec.RestartAt, rec.NowAt = time.Time{}, time.Time{}, time.Time{}
+				}
+				r.save(*rec)
+				r.Log.Info("no restart now for the firmware Windows staged (a run under way, or the notice's end " +
+					"not seen): the BIOS update's notice again in the next window")
+				return
+			}
+			flashed = true // the restart for it recorded (FlashRestart)
 		case BIOSRan:
 			why, flashed = why+", after the BIOS update's install", true
 			slept := r.Now().Sub(now) > BIOSInstallWait+RestartLate // longer than it may take: the computer asleep
@@ -459,7 +481,11 @@ func (r *Restarter) restart(rec *restartRecord, b BIOSUpdateWait, now time.Time,
 	r.save(*rec)
 	r.Log.Info("restarting the computer", "why", why)
 	if err := r.Restart("wmanager: " + why); err != nil {
-		r.sayErr("the computer didn't restart; trying again: " + err.Error())
+		again := "trying again"
+		if alone { // the BIOS update tried in this window: nothing else to try again for
+			again = "the BIOS update's notice again in the next window"
+		}
+		r.sayErr("the computer didn't restart; " + again + ": " + err.Error())
 		before.NoticeAt, before.RestartAt = time.Time{}, time.Time{}
 		*rec = before // its deadline kept, the window's restart not counted
 		r.save(*rec)

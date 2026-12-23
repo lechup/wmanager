@@ -67,7 +67,7 @@ type ComputerPage struct {
 
 // BIOSPart is a computer's BIOS on its page (v1.4, part 33b): its own (the inventory's bios), the newest its maker's
 // catalog lists as its agent last read it (Catalog nil: not read), and the firmware Windows Update offers it, which
-// wmanager never installs.
+// the scheduled update never installs (a device's only with a BIOS update from its maker).
 type BIOSPart struct {
 	Own     InvValue // its maker, version and date
 	Catalog *agentproto.Firmware

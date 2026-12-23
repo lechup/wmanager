@@ -1043,7 +1043,7 @@
  "fw.notlisted": "Catalogul nu listează niciun BIOS pentru el: un model pe care nu-l listează, sau unul care nu poate fi căutat în el.",
  "fw.unread": "Catalogul producătorului său nu este citit: agentul v1.4 le citește pe cele de la Dell, Lenovo și HP o dată pe zi.",
  "fw.error": "Ultima citire a eșuat (rămâne ce s-a găsit înainte): %s",
- "fw.wunote": "Windows Update îi oferă firmware (%d, printre actualizările de mai sus): wmanager nu îl instalează niciodată, o va face doar sarcina semnată bios-update.",
+ "fw.wunote": "Windows Update îi oferă firmware (%d, printre actualizările de mai sus): actualizarea programată nu îl instalează niciodată; sarcina semnată bios-update îl instalează pe cel al unui dispozitiv (dock, disc) doar împreună cu un BIOS mai nou de la producător, niciodată BIOS-ul din Windows Update.",
  "fw.listnewer": "mai nou: %s",
  "fw.wu": "firmware din Windows Update: %d",
  "invlist.bios": "Model, BIOS",

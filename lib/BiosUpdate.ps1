@@ -88,8 +88,8 @@ function Invoke-WmBiosUpdateItem {
 }
 
 # The scheduled update's step at the window's start: the BIOS update fetched for the job's mark (nothing without
-# one). The agent keeps one fetched before while its file is there, and drops a mark too old; what changed goes to the
-# log.
+# one). The agent keeps one fetched before while its file is there and the computer's BIOS is the one it was fetched
+# for, and drops a mark too old; what changed goes to the log.
 function Invoke-WmBiosUpdateFetch {
     param($Config, [datetime]$At = (Get-Date), [string]$AgentExe = $script:WmAgentExe)
     if (-not (Test-WmInWindow -Window (Get-WmSetting $Config 'MaintenanceWindow' $null) -At $At)) { return }

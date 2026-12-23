@@ -732,8 +732,8 @@ company's, and only one the signed state lists has work done in it.
   (part 33d-2): the BIOS fetched at the window's start is a reason for the restart's notice, installed at its end just
   before the restart ([A BIOS update in the window](agent.md#a-bios-update-in-the-window)): the library's single job
   marks the computer for its window or at once, the payload's `Install-BiosUpdate.ps1` checks the power, suspends
-  BitLocker for the restart and reads the maker's exit code. To come in v1.4: Windows Update's firmware installed with
-  it, a Dell's and an HP's BIOS password removed for it.
+  BitLocker for the restart and reads the maker's exit code, then installs the device firmware Windows Update offers
+  (never the system's own). To come in v1.4: a Dell's and an HP's BIOS password removed for it.
 
 ```mermaid
 sequenceDiagram

@@ -2,19 +2,24 @@
 # service as SYSTEM at the end of the restart's notice, just before the restart, with the update it fetched and checked
 # (-Data: its JSON in base64, the agent's BIOSUpdate: the maker, the version, the folder, the program and its arguments,
 # the maker's own restart left out). In turn: the computer on mains power, its battery charged enough for the makers'
-# tools (as the agent checks before the notice, BIOSPower); BitLocker's protection of the system drive suspended for one
-# restart (the flash changes what the TPM measures); the maker's install, waited for with all it starts. Its exit code,
-# the agent's: 0 installed (the restart at once); 10 not on mains power or its battery low (nothing changed: its notice
-# again in the next window); 11 not installed for a reason another window won't change (nothing changed, BitLocker
-# resumed: the reason on the output); any other (1) failed after the maker's install ran, which may have staged
-# something, or BitLocker not resumed: the agent restarts the computer, BitLocker still suspended for that restart. Its
-# lines, in English, are the agent's log.
+# tools (as the agent checks before the notice, BIOSPower); no firmware Windows staged waiting for a restart;
+# BitLocker's protection of the system drive suspended for one restart (the flash changes what the TPM measures); the
+# maker's install, waited for with all it starts; installed, Windows Update's device firmware with it (never the
+# system's own). Its exit code, the agent's: 0 installed (the restart at once); 10 not on mains power or its battery low
+# (nothing changed: its notice again in the next window); 12 firmware Windows staged waits for a restart (nothing
+# changed: the agent restarts for it, its notice again in the next window, decided 2026-12-23); 11 not installed for a
+# reason another window won't change (nothing changed, BitLocker resumed: the reason on the output); any other (1)
+# failed after the maker's install ran, which may have staged something, or BitLocker not resumed: the agent restarts
+# the computer, BitLocker still suspended for that restart. Its lines, in English, are the agent's log.
 param(
     [Parameter(Mandatory = $true)][string]$Data,
     [switch]$NoRun   # the functions only (the tests)
 )
 
 $ErrorActionPreference = 'Stop'
+$script:WmBiosStarted = Get-Date
+# The minutes of the agent's 45 the install takes at most here, its lines told before the agent's end
+$script:WmBiosBudgetMinutes = 40
 
 # The update the agent gives.
 function ConvertFrom-WmBiosData {
@@ -55,6 +60,34 @@ function Get-WmBiosPowerProblem {
         return "its battery at $($p.Percent)%, under $($script:WmBiosMinCharge)%"
     }
     return $null
+}
+
+# The firmware Windows staged on its own and that waits for a restart (a device of the class Firmware whose problem is
+# 14, "needs a restart": its automatic updates may have staged its BIOS): their names, ids and versions as the ESRT
+# has them (the version its firmware runs), in order (the agent tells the same still waiting after its restart for it);
+# none when it can't be read.
+function Get-WmPendingFirmware {
+    try {
+        $versions = Get-WmEsrtVersions
+        return @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass = 'Firmware'" -ErrorAction Stop |
+                Where-Object { $_.ConfigManagerErrorCode -eq 14 } | ForEach-Object {
+                    $id = "$($_.DeviceID)"
+                    if ($id -match 'RES_\{([0-9a-f-]{36})\}' -and $versions.ContainsKey($Matches[1].ToLowerInvariant())) {
+                        $id += ", version $($versions[$Matches[1].ToLowerInvariant()])"
+                    }
+                    if ($_.Name) { "$($_.Name) ($id)" } else { $id }
+                } | Sort-Object)
+    } catch { return @() }
+}
+
+# The ESRT's firmware resources (HKLM\HARDWARE\UEFI\ESRT): the version each runs, by its GUID (lowercase).
+function Get-WmEsrtVersions {
+    $out = @{}
+    foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\HARDWARE\UEFI\ESRT' -ErrorAction SilentlyContinue)) {
+        $v = (Get-ItemProperty -LiteralPath $k.PSPath -Name Version -ErrorAction SilentlyContinue).Version
+        if ($null -ne $v) { $out[$k.PSChildName.Trim('{', '}').ToLowerInvariant()] = $v }
+    }
+    return $out
 }
 
 # BitLocker's protection of the system drive suspended for one restart: $true when it was on (to be resumed when
@@ -125,6 +158,61 @@ function Get-WmBiosOutcome {
     return 'failed'
 }
 
+# The minutes Windows Update's device firmware may take with the BIOS (its search online, download and install): the
+# BIOS's own outcome is told within the agent's 45 minutes.
+$script:WmBiosFirmwareMinutes = 15
+
+# Windows Update's device firmware installed with the BIOS (v1.4, part 33d-2b, decided 2026-12-22: only with a maker's
+# BIOS installed; never the system's own, lib\WindowsUpdate.ps1's Test-WmDeviceFirmware): its lines; whatever comes of
+# it, the BIOS's outcome stands.
+function Install-WmBiosDeviceFirmware {
+    try {
+        # Its time within the install's (the maker's may have taken much): 15 minutes at most, at least 4 kept for an
+        # install Windows Update's service began to end (the restart not in the middle of a flash), and one more
+        $left = $script:WmBiosBudgetMinutes - ((Get-Date) - $script:WmBiosStarted).TotalMinutes
+        $minutes = [int][math]::Floor([math]::Min($script:WmBiosFirmwareMinutes, $left - 5))
+        if ($minutes -lt 3) { return "Windows Update's device firmware not installed: too little of the install's time left" }
+        $r = Invoke-WmDeviceFirmwareJob -Minutes $minutes -EndMinutes ([int][math]::Floor($left - $minutes - 1))
+        if ($null -eq $r) { return "Windows Update's device firmware not installed: no answer in $minutes minutes" }
+        if ([int]$r.Found -eq 0) { return 'Windows Update offers no device firmware' }
+        $lines = @()
+        $installed, $failed = @($r.Installed | Where-Object { $_ }), @($r.Failed | Where-Object { $_ })
+        if ($installed.Count) { $lines += "Windows Update's device firmware installed: $($installed -join '; ')" }
+        if ($failed.Count) { $lines += "Windows Update's device firmware not installed: $($failed -join '; ')" }
+        return $lines
+    } catch {
+        return "Windows Update's device firmware not installed: $(Get-WmErrorWords $_)"
+    }
+}
+
+# Install-WmDeviceFirmware (Lib's: lib\WindowsUpdate.ps1, another in the tests) in a process of its own (a PowerShell
+# job), waited for Minutes at most: what came of it, or $null when it took longer, an install Windows Update's service
+# began then waited for EndMinutes at most (its installer busy) before the job is stopped.
+function Invoke-WmDeviceFirmwareJob {
+    param([double]$Minutes, [double]$EndMinutes = 0, [string]$Lib = (Join-Path $PSScriptRoot 'lib\WindowsUpdate.ps1'))
+    $job = Start-Job -ArgumentList $Lib -ScriptBlock {
+        param($Lib)
+        $ErrorActionPreference = 'Stop'
+        . $Lib
+        Install-WmDeviceFirmware
+    }
+    try {
+        if (-not (Wait-Job -Job $job -Timeout ([int][math]::Ceiling($Minutes * 60)))) {
+            $until = (Get-Date).AddMinutes($EndMinutes)
+            try {
+                $installer = New-Object -ComObject Microsoft.Update.Installer
+                while ($installer.IsBusy -and (Get-Date) -lt $until) { Start-Sleep -Seconds 10 }
+            } catch { }
+            # Ended meanwhile: what came of it, or its error (an install begun after the installer was free is stopped
+            # with the job)
+            if ($job.State -notin 'Completed', 'Failed') { return $null }
+        }
+        return Receive-Job -Job $job -ErrorAction Stop
+    } finally {
+        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # The install: its lines, then its exit code (the agent's).
 function Invoke-WmBiosUpdate {
     param([string]$Data)
@@ -140,6 +228,12 @@ function Invoke-WmBiosUpdate {
             Write-Output "not installed, $problem`: its notice again in the next window"
             return 10
         }
+        # Two of the system's firmware never staged together (the decision of 2026-12-22): Windows' own first, the
+        # agent restarting for it (decided 2026-12-23)
+        if (($pending = @(Get-WmPendingFirmware)).Count) {
+            Write-Output "not installed, firmware Windows staged waits for a restart ($($pending -join ', '))"
+            return 12
+        }
         $suspended = Suspend-WmBiosBitLocker
         $code = Invoke-WmBiosInstall $u   # not started (it throws): nothing changed
         $ran = $true
@@ -147,6 +241,7 @@ function Invoke-WmBiosUpdate {
         if ($outcome -eq 'installed') {
             $b = if ($suspended) { ', BitLocker suspended for the restart' } else { '' }
             Write-Output "installed $($u.version) ($($u.maker)'s exit code $code)$b"
+            Install-WmBiosDeviceFirmware
             return 0
         }
         if ($outcome -like 'unchanged: *') {

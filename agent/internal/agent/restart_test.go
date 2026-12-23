@@ -103,6 +103,7 @@ type fakeRestart struct {
 	flashOK    bool           // its install ran (else refused: dropped)
 	flashBatt  bool           // not installed: no mains power (tried, kept)
 	flashNot   bool           // not tried (the agent's update)
+	flashWin   bool           // not installed: firmware Windows staged waits for a restart (tried, kept)
 	flashBusy  bool           // a job begins during the install
 	flashIn    bool           // a person signs in during the install
 	flashTook  time.Duration  // the install's time on the clock
@@ -142,6 +143,9 @@ func newRestarter(t *testing.T, f *fakeRestart) *Restarter {
 			case f.flashOK:
 				f.bios = BIOSUpdateWait{Flashed: true, At: f.bios.At}
 				return BIOSRan
+			case f.flashWin:
+				f.bios.Tried = f.now
+				return BIOSWindowsRestart
 			case f.flashBatt:
 				f.bios.Tried = f.now
 			default:
