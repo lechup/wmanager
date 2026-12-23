@@ -232,7 +232,7 @@ function Invoke-WmBiosUpdate {
     $lock = $null
     $pw = $null
     # The BIOS password removed for the install set back when nothing is installed, or the install failed: its line
-    $back = { if ($pw -and $pw.Removed) { $pw.Removed = $false; Restore-WmBiosPassword -Maker $u.maker -Password $pw.Password } }
+    $back = { if ($pw -and $pw.Removed) { $pw.Removed = $false; Restore-WmBiosPassword -Maker $u.maker -Password $pw.Password } }   # (never throws)
     try {
         $u = ConvertFrom-WmBiosData $Data
         if (-not $u.program -or -not (Test-Path -LiteralPath $u.program -PathType Leaf)) {
@@ -259,7 +259,7 @@ function Invoke-WmBiosUpdate {
             }
             $pw = Remove-WmBiosPasswordForFlash -Maker $u.maker
             if ($pw.Code) {
-                $next = if ($pw.Code -eq 10) { ': its notice again in the next window' } else { '' }
+                $next = if ($pw.Code -eq 10) { ', its notice again in the next window' } else { '' }
                 Write-Output "not installed, $($pw.Line)$next"
                 return $pw.Code
             }

@@ -76,18 +76,18 @@ uses it at its next run: the hourly task (`wmanager-Jobs`), the scheduled update
   (`logs\logon-YYYY-MM-DD.log`, and Loki with `job="logon"`); the next sign-in runs them again anyway. They see the
   user's own environment plus `WMANAGER_GROUP` and `WMANAGER_COMPUTER`, but not the group's folder (the verified copy
   is private). For network drives the library has a ready one, see [Network drives](#network-drives).
-- **Startup scripts:** `groups/<group>/startup/*.ps1` run as SYSTEM at every start of the computer, before anyone
-  signs in as a rule: for what has to be in place from the start (a service setting, a cleanup, a check). The
+- **Startup scripts:** `groups/<group>/startup/*.ps1` run as SYSTEM at every start of the computer, before anyone signs
+  in as a rule: for what has to be in place from the start (a service setting, a cleanup, a check). The
   `wmanager-Startup` task starts a minute after the computer does, also after a Fast Startup "Shut down" (the Windows
   default, where Windows resumes rather than starts: the task also listens for the boot event Windows logs at every
-  start; the system's boot time, `LastBootUpTime`, then stays that of the last full start, so don't take it for the
-  time the computer was switched on), and runs them once per start, group by group and by name, hidden, each at most
-  `script_timeout_minutes`, from checked copies of the verified copy. The network may not be up yet: a script that
-  needs it waits for it first (tries the server it needs for a minute or two). Keep them safe to repeat. Exit code
-  `0` = done, `3010` = done (no restart is made at startup), anything else is an error in the log
-  (`logs\startup-YYYY-MM-DD.log`, and Loki with `job="startup"`, sent as soon as the network allows); the next start
-  runs them again anyway. Like sign-in scripts they get `WMANAGER_GROUP`, `WMANAGER_COMPUTER` and the secrets they
-  name, but not the group's folder.
+  start; the system's boot time, `LastBootUpTime`, then stays that of the last full start, so don't take it for the time
+  the computer was switched on), and runs them once per start (after it sets the computer's own BIOS password when one
+  was removed for a BIOS update), group by group and by name, hidden, each at most `script_timeout_minutes`, from
+  checked copies of the verified copy. The network may not be up yet: a script that needs it waits for it first (tries
+  the server it needs for a minute or two). Keep them safe to repeat. Exit code `0` = done, `3010` = done (no restart is
+  made at startup), anything else is an error in the log (`logs\startup-YYYY-MM-DD.log`, and Loki with `job="startup"`,
+  sent as soon as the network allows); the next start runs them again anyway. Like sign-in scripts they get
+  `WMANAGER_GROUP`, `WMANAGER_COMPUTER` and the secrets they name, but not the group's folder.
 - **Event scripts:** `groups/<group>/events/*.ps1` run as SYSTEM when something happens on the computer. A script
   names its events, a line each: `# wmanager-event: network` (a network connected, also after a start or a wake),
   `wake` (back from sleep or hibernation), `lock` and `unlock` (a session of any user), or any event of a Windows log:

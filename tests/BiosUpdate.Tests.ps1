@@ -126,7 +126,7 @@ Describe 'Install-BiosUpdate' {
         Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 10; Line = 'a change of the computer''s own BIOS password is under way'; Password = ''; Removed = $false } }
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
         $out[-1] | Should -Be 10
-        $out[0] | Should -Be 'not installed, a change of the computer''s own BIOS password is under way: its notice again in the next window'
+        $out[0] | Should -Be 'not installed, a change of the computer''s own BIOS password is under way, its notice again in the next window'
         Mock Remove-WmBiosPasswordForFlash { [pscustomobject]@{ Code = 11; Line = 'the BIOS has a password wmanager doesn''t hold'; Password = ''; Removed = $false } }
         $out = @(Invoke-WmBiosUpdate -Data (Data $script:dell))
         $out[-1] | Should -Be 11

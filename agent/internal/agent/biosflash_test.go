@@ -119,7 +119,7 @@ func TestBIOSUpdateMark(t *testing.T) {
 		t.Fatal("installed with the service stopping")
 	}
 	// On battery at the install (its battery low, the script says): changed nothing, kept, its window tried
-	code, out = BIOSOnBattery, "not installed, its battery at 30%, under 50%: its notice again in the next window"
+	code, out = BIOSNextWindow, "not installed, its battery at 30%, under 50%: its notice again in the next window"
 	if a.FlashBIOS(t.Context()) != BIOSUnchanged || len(installed) != 1 || !a.BIOSUpdateStatus().Marked() ||
 		a.BIOSUpdateStatus().Fetched == nil || a.BIOSUpdateStatus().Outcome != out {
 		t.Fatalf("on battery: %+v", a.BIOSUpdateStatus())
