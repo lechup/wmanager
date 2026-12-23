@@ -654,9 +654,10 @@ window, or at once, to fetch it), `fetched` (installed at the end of the restart
 now: in the next window), `restart-first` (a restart first, the update in the next window), `restarting` (its install
 ran, the restart finishing it), `installed` (installed, restarted after) and `dropped` (the mark dropped without it:
 none newer, refused, failed, cleared, 30 days); the BIOS fetched or installed; and the agent's last outcome, at most
-2048 bytes, with its time by the computer's clock. It keeps the last one with the computer, refusing one not as an agent
-gives it (400), and the computer's page shows it with its BIOS updates, the state in the panel's language and the
-outcome as it is. The agent's giving it at each change is part 33d-3c-2b, to come.
+2048 bytes of UTF-8 without a NUL (cut at a character's boundary, a NUL left out), with its time by the computer's
+clock. It keeps the last one with the computer, refusing one not as an agent gives it (400), and the computer's page
+shows it with its BIOS updates (before its first inventory too), the state in the panel's language with when the server
+took it, and the outcome as it is. The agent's giving it at each change is part 33d-3c-2b, to come.
 
 ```
 POST /api/agent/v1/bios-update   {"state": "later", "version": "1.41.0", "outcome_at": "2026-12-23T02:10:00Z",

@@ -1047,6 +1047,7 @@
  "fw.wunote": "Windows Update lui propose un microprogramme (%d, parmi les mises à jour ci-dessus) : la mise à jour planifiée ne l'installe jamais ; la tâche signée bios-update installe celui d'un périphérique (station d'accueil, disque) seulement avec un BIOS plus récent du fabricant, jamais le BIOS de Windows Update.",
  "fw.upd.state": "Mise à jour du BIOS par wmanager : %s.",
  "fw.upd.version": "(BIOS %s)",
+ "fw.upd.at": "(donné par son agent le %s)",
  "fw.upd.said": "Dernier résultat de son agent, %s, en anglais comme dans son journal :",
  "fw.upd.s.none": "aucune marquée",
  "fw.upd.s.marked": "marquée par la tâche signée bios-update, en attente de sa fenêtre pour la télécharger",

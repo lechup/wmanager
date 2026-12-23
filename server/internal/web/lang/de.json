@@ -1047,6 +1047,7 @@
  "fw.wunote": "Windows Update bietet ihm Firmware an (%d, unter den Updates oben): das geplante Update installiert sie nie; der signierte Auftrag bios-update installiert die eines Geräts (Dock, Datenträger) nur mit einem neueren BIOS des Herstellers, nie das BIOS von Windows Update.",
  "fw.upd.state": "BIOS-Update durch wmanager: %s.",
  "fw.upd.version": "(BIOS %s)",
+ "fw.upd.at": "(von seinem Agenten gemeldet %s)",
  "fw.upd.said": "Letztes Ergebnis seines Agenten, %s, auf Englisch wie in seinem Protokoll:",
  "fw.upd.s.none": "nichts markiert",
  "fw.upd.s.marked": "vom signierten Auftrag bios-update markiert, wartet auf sein Fenster, um es zu laden",

@@ -2,6 +2,7 @@ package agentproto
 
 import (
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -29,15 +30,17 @@ type BIOSUpdateState struct {
 // the mark dropped without it (none newer, refused, failed, cleared, 30 days).
 var BIOSUpdateStates = []string{"none", "marked", "fetched", "later", "restart-first", "restarting", "installed", "dropped"}
 
-// MaxBIOSUpdateOutcome is the longest outcome a BIOSUpdateState gives, in bytes (the agent cuts a longer one).
+// MaxBIOSUpdateOutcome is the longest outcome a BIOSUpdateState gives, in bytes (the agent cuts a longer one, at a
+// character's boundary).
 const MaxBIOSUpdateOutcome = 2048
 
 // Valid says whether a BIOSUpdateState is one the agent gives: a known state, its version at most MaxFirmwareText
-// bytes, its outcome at most MaxBIOSUpdateOutcome, both UTF-8, an outcome with its time (RFC 3339) and a time only with
-// one.
+// bytes, its outcome at most MaxBIOSUpdateOutcome, both UTF-8 without a NUL (PostgreSQL's jsonb takes none: the agent
+// leaves it out), an outcome with its time (RFC 3339) and a time only with one.
 func (s BIOSUpdateState) Valid() bool {
 	if !slices.Contains(BIOSUpdateStates, s.State) || !firmwareText(s.Version, true) ||
-		len(s.Outcome) > MaxBIOSUpdateOutcome || !utf8.ValidString(s.Outcome) || (s.Outcome == "") != (s.OutcomeAt == "") {
+		len(s.Outcome) > MaxBIOSUpdateOutcome || !utf8.ValidString(s.Outcome) || (s.Outcome == "") != (s.OutcomeAt == "") ||
+		strings.ContainsRune(s.Version+s.Outcome, 0) {
 		return false
 	}
 	if s.OutcomeAt != "" {

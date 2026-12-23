@@ -534,6 +534,11 @@ func TestCatalogs(t *testing.T) {
 			}
 		}
 	}
+	for _, s := range agentproto.BIOSUpdateStates { // the BIOS update's states the computer's page shows
+		if _, ok := en["fw.upd.s."+s]; !ok {
+			t.Errorf("the BIOS update's state %s has no words (fw.upd.s.%s)", s, s)
+		}
+	}
 	for _, s := range invSections { // the computer page's headings of the sections it knows
 		if _, ok := en["inv.s."+s]; !ok {
 			t.Errorf("the inventory's section %s has no heading (inv.s.%s)", s, s)
@@ -2140,13 +2145,14 @@ func TestInstaller(t *testing.T) {
 			t.Fatalf("%s: %d", body, code)
 		}
 	}
-	for _, body := range []string{`{"state":"waiting"}`, `{"state":"later","outcome":"no time"}`, `{"state":"none","later":1}`, `[]`} {
+	for _, body := range []string{`{"state":"waiting"}`, `{"state":"later","outcome":"no time"}`, `{"state":"none","later":1}`, `[]`,
+		`{"state":"later","outcome":"a\u0000b","outcome_at":"2026-12-23T02:00:00Z"}`} {
 		if code := biosUpdate(pc2, body); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", body, code)
 		}
 	}
 	if _, b := owner.get("/c/" + acme + "/computer/" + pc2.id); !strings.Contains(b,
-		"wmanager&#39;s BIOS update: not installed for now, tried again in the next window (why below). (BIOS 01.38.00)") ||
+		"wmanager&#39;s BIOS update: not installed for now, tried again in the next window (why below). (BIOS 01.38.00) <span class=\"muted\">(given by its agent ") ||
 		!strings.Contains(b, "Its agent&#39;s last outcome, 2026-12-23 02:00:00 UTC, in English as its log has it: <code>not installed for now: &lt;b&gt;off mains&lt;/b&gt;</code>") ||
 		strings.Contains(b, "marked by the signed job") || strings.Contains(b, "<b>off") {
 		t.Fatalf("the BIOS update's state: %.12000s", b)

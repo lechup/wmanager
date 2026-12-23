@@ -1047,6 +1047,7 @@
  "fw.wunote": "Windows Update le ofrece firmware (%d, entre las actualizaciones de arriba): la actualización programada nunca lo instala; el trabajo firmado bios-update instala el de un dispositivo (base, disco) solo con un BIOS más reciente del fabricante, nunca el BIOS de Windows Update.",
  "fw.upd.state": "Actualización de BIOS por wmanager: %s.",
  "fw.upd.version": "(BIOS %s)",
+ "fw.upd.at": "(dado por su agente el %s)",
  "fw.upd.said": "Último resultado de su agente, %s, en inglés como en su registro:",
  "fw.upd.s.none": "ninguna marcada",
  "fw.upd.s.marked": "marcada por el trabajo firmado bios-update, esperando su ventana para descargarla",

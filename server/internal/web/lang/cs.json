@@ -1047,6 +1047,7 @@
  "fw.wunote": "Windows Update mu nabízí firmware (%d, mezi aktualizacemi výše): plánovaná aktualizace ho nikdy neinstaluje; podepsaná úloha bios-update instaluje firmware zařízení (dokovací stanice, disku) jen s novějším BIOSem výrobce, nikdy BIOS z Windows Update.",
  "fw.upd.state": "Aktualizace BIOSu přes wmanager: %s.",
  "fw.upd.version": "(BIOS %s)",
+ "fw.upd.at": "(nahlášeno jeho agentem %s)",
  "fw.upd.said": "Poslední výsledek jeho agenta, %s, anglicky jako v jeho logu:",
  "fw.upd.s.none": "nic neoznačeno",
  "fw.upd.s.marked": "označena podepsanou úlohou bios-update, čeká na své okno, aby ji stáhla",

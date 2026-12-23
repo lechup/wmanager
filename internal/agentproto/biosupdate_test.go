@@ -32,6 +32,8 @@ func TestBIOSUpdateStateValid(t *testing.T) {
 		"no time":           func(s *BIOSUpdateState) { s.OutcomeAt = "" },
 		"a time alone":      func(s *BIOSUpdateState) { s.Outcome = "" },
 		"a time of another": func(s *BIOSUpdateState) { s.OutcomeAt = "2026-12-23 02:10" },
+		"a NUL":             func(s *BIOSUpdateState) { s.Outcome = "UTF-16\x00read as bytes" },
+		"a NUL in version":  func(s *BIOSUpdateState) { s.Version = "1.41\x00" },
 	} {
 		s := good()
 		change(&s)

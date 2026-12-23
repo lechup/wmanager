@@ -1047,6 +1047,7 @@
  "fw.wunote": "Windows Update biedt hem firmware aan (%d, tussen de updates hierboven): de geplande update installeert die nooit; de ondertekende taak bios-update installeert die van een apparaat (dock, schijf) alleen met een nieuwere BIOS van de fabrikant, nooit de BIOS van Windows Update.",
  "fw.upd.state": "BIOS-update door wmanager: %s.",
  "fw.upd.version": "(BIOS %s)",
+ "fw.upd.at": "(gegeven door zijn agent op %s)",
  "fw.upd.said": "Laatste uitkomst van zijn agent, %s, in het Engels zoals in zijn log:",
  "fw.upd.s.none": "niets gemarkeerd",
  "fw.upd.s.marked": "gemarkeerd door de ondertekende taak bios-update, wacht op zijn venster om hem op te halen",
