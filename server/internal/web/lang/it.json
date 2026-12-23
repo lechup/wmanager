@@ -563,6 +563,7 @@
  "biospw.problem.unknown": "Il BIOS ha una password che wmanager non conosce, e la voce della libreria bios-password non indica alcuna password dell'azienda: indica il suo segreto nella voce, oppure rimuovi la password al computer.",
  "biospw.problem.refused": "Il BIOS ha rifiutato tutte le password note a wmanager e quella dell'azienda: ne ha un'altra impostata a mano, oppure si è bloccato dopo tentativi errati fino a un riavvio (poi un nuovo tentativo).",
  "biospw.problem.maker": "Non è un Dell, Lenovo o HP, oppure è un BIOS senza l'interfaccia del produttore: la sua password del BIOS si imposta a mano, non con wmanager.",
+ "biospw.problem.removed": "Il BIOS è senza password: è stata rimossa per un aggiornamento del BIOS; quella propria del computer viene impostata dopo il riavvio, appena il suo agente raggiunge il server (fino ad allora ci prova l'elemento orario bios-password).",
  "biospw.problem.since": "(segnalato dal %s)",
  "inv.title": "Inventario",
  "inv.none": "Ancora nessun inventario: il computer lo fornisce una volta al giorno, dalla prima esecuzione della sua attività oraria dei job con wmanager-agent.",

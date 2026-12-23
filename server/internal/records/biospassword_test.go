@@ -559,12 +559,12 @@ func TestBIOSPasswordProblem(t *testing.T) {
 	if b := state(); b.Problem != "" || !b.ProblemAt.IsZero() {
 		t.Fatalf("cleared: %+v", b)
 	}
-	// A password the BIOS took clears it
-	if err := say(biosNow, "unknown"); err != nil {
+	// A password the BIOS took clears it: the BIOS without one after a BIOS update (part 33d-3c), its own set after
+	if err := say(biosNow, "removed"); err != nil {
 		t.Fatal(err)
 	}
 	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Pending: pw('1', 0)})
-	if b := state(); b.Problem != "unknown" || b.PendingID == "" {
+	if b := state(); b.Problem != "removed" || b.PendingID == "" {
 		t.Fatalf("a pending one sent: %+v", b)
 	}
 	takeBIOS(t, f, f.pc1, agentproto.BIOSPasswordSend{Current: pw('1', 0)})

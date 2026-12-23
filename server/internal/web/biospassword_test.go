@@ -109,6 +109,16 @@ func TestBIOSPasswordPanel(t *testing.T) {
 		!strings.Contains(owner.last, "(said since ") || strings.Contains(owner.last, "/bios-password") {
 		t.Fatalf("the problem: %.6000s", owner.last)
 	}
+	// The BIOS without one, removed for a BIOS update (part 33d-3c)
+	removed := "removed"
+	if _, err := records.TakeBIOSPassword(ctx, e.panel.Store, acme, pc3, agentproto.BIOSPasswordSend{Problem: &removed}, e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/computer/" + pc3)
+	if !strings.Contains(owner.last, "Its BIOS is without its password: removed for a BIOS update") ||
+		strings.Contains(owner.last, "Not a Dell, Lenovo or HP") {
+		t.Fatalf("removed: %.6000s", owner.last)
+	}
 	// A person who isn't an administrator: refused
 	person.get("/c/" + acme)
 	if code, _ := person.post(page+"/bios-password", nil); code != http.StatusForbidden {

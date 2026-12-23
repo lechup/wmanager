@@ -563,6 +563,7 @@
  "biospw.problem.unknown": "BIOS má heslo, které wmanager nezná, a položka knihovny bios-password nejmenuje žádné heslo firmy: uveďte jeho tajemství v položce, nebo heslo odstraňte u počítače.",
  "biospw.problem.refused": "BIOS odmítl všechna hesla, která wmanager zná, i heslo firmy: má jiné, nastavené ručně, nebo se po chybných pokusech zamkl do restartu (pak se zkusí znovu).",
  "biospw.problem.maker": "Není to Dell, Lenovo ani HP, nebo BIOS bez rozhraní výrobce: jeho heslo BIOSu se nastavuje ručně, ne wmanagerem.",
+ "biospw.problem.removed": "BIOS je bez hesla: bylo odebráno kvůli aktualizaci BIOSu; vlastní heslo počítače se nastaví po restartu, jakmile se jeho agent spojí se serverem (do té doby to zkouší hodinová položka bios-password).",
  "biospw.problem.since": "(hlášeno od %s)",
  "inv.title": "Inventář",
  "inv.none": "Zatím žádný inventář: počítač ho podává jednou denně, od prvního spuštění své hodinové úlohy s wmanager-agent.",

@@ -304,8 +304,10 @@ function Invoke-WmBiosPasswordWork {
         $r.Json
     }
     $notHeld = 'The server doesn''t hold the computer''s new BIOS password yet: nothing set (the next run tries again).'
-    # Removed for a BIOS update whose flash waits for the restart: none set before it (the flash may need the BIOS
-    # without one)
+    # Removed for a BIOS update: the panel says the BIOS is without one (told once a day, until one is set: the server
+    # clears it when the BIOS takes one); its flash waiting for the restart, none set before it (the flash may need
+    # the BIOS without one)
+    if ($State.removed) { Set-WmBiosPasswordProblem $State 'removed' }
     if ($State.removed -and (Test-WmBiosFlashWaits)) {
         'The BIOS password was removed for a BIOS update that flashes at the restart: the computer''s own is set after it.'
         return 75
@@ -522,6 +524,7 @@ function Remove-WmBiosPasswordForFlash {
             return $out
         }
         $state.wrong = [int]$state.wrong - 1   # (not a wrong one)
+        $null = Set-WmBiosPasswordProblem $state 'removed'   # (the panel says the BIOS is without one; not told: the item's next run)
         Write-WmBiosState -State $state
         $out.Removed, $out.Password = $true, [string]$own.Password
         return $out
@@ -548,6 +551,7 @@ function Restore-WmBiosPassword {
         try {
             $state = Read-WmBiosState
             $state.removed = ''
+            if ($state.problem -eq 'removed') { $null = Set-WmBiosPasswordProblem $state '' }
             Write-WmBiosState -State $state
         } catch { }   # (the item clears it: the BIOS with a password)
     }
