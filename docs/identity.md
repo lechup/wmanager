@@ -872,8 +872,9 @@ Each is a question to the owner, with its options; the one proposed is marked, w
   fetched by another computer's job, the inventory's secure channel, GPOs and administrators, their alerts.
 - **Part D, the employees:** `domain-employee-join`, `-confirm` (with the computer's signed word), `-leave` and
   `-remove`, `domain-first-password`, the account's kind per employee in the panel, `employee-leave`'s denial of the
-  sign-in and `employee-remove` on a domain profile, both checking the signed SID, the move of D7; the flows in
-  [Employees' accounts](employees.md).
+  sign-in and `employee-remove` on a domain profile, both checking the signed SID, `wmanager-sign` refusing to sign
+  `employee-leave` or `employee-remove` with a SID whose `DomainAccountDigest` signature doesn't check against the
+  state's directory computer (with tests), the move of D7; the flows in [Employees' accounts](employees.md).
 - **Part E, the identity provider:** Keycloak in the recipe on its own host, its LDAP federation, its keytab, flows
   and `amr` references, and the panel's connection to it documented.
 - **Part F, smart cards** (if D10 takes them): the CA's tool, `domain-ca`, PKINIT on the DCs with `pkinit_revoke`, the
