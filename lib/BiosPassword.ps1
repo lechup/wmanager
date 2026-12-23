@@ -3,14 +3,15 @@
 # bios-password (decided 2026-12-20: each hour it finishes any change the agent holds) and the single job
 # bios-password-new (after one was shown). The agent makes the password and sends it to the server before it is set
 # (`wmanager-agent bios-password`, which gives it on its standard output only once the server holds it: kept in a
-# variable here, never on a command line nor in an output); the item tells the agent when the BIOS took it
-# (`taken <id>`). A set whose outcome isn't known keeps both: the next run tries the passwords the BIOS may have in
-# turn, one wrong try a run and two a start of the computer (the makers' BIOSes lock after a few, until a restart), the
-# next start going on with the next ones, which a file of the payload's state keeps (the ids only). Why the item can't
-# set one goes to the panel through the agent (`problem`). One of them at a time changes the BIOS (a lock of its own:
-# the single job isn't the payload's run). Needs lib\WakeOnLan.ps1 loaded first (the makers' interfaces). The makers'
-# interfaces are tested against mocks: a real Dell, Lenovo and HP are tried before the release. Compatible with
-# Windows PowerShell 5.1.
+# variable here, never on a command line nor in an output); the item tells the agent when the BIOS took it (`taken
+# <id>`). A set whose outcome isn't known keeps both: the next run tries the passwords the BIOS may have in turn, one
+# wrong try a run and two a start of the computer (the makers' BIOSes lock after a few, until a restart), the next start
+# going on with the next ones, which a file of the payload's state keeps (the ids only). Why the item can't set one goes
+# to the panel through the agent (`problem`). One of them at a time changes the BIOS (a lock of its own: the single job
+# isn't the payload's run). A Dell's or an HP's is removed for a BIOS update (Install-BiosUpdate.ps1, part 33d-3) and
+# the computer's own set after its restart (Invoke-Startup.ps1, then the hourly job). Needs lib\WakeOnLan.ps1 loaded
+# first (the makers' interfaces). The makers' interfaces are tested against mocks: a real Dell, Lenovo and HP are tried
+# before the release. Compatible with Windows PowerShell 5.1.
 
 # The agent's program, in the 64-bit Program Files (the administrators' only), also from a 32-bit PowerShell
 $script:WmBiosAgentExe = ''
@@ -21,10 +22,16 @@ foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles)) {
 # What the items keep (SYSTEM's and the administrators' only, as the state): the tries of the pending one (its id, the
 # start of the computer they were in and its wrong tries, the passwords the BIOS refused, the one being tried, whether
 # the BIOS took it before the agent was told, the start that waits for a restart), why the item can't set one as the
-# server was last told (and when), and what the hourly job last said
+# server was last told (and when), what the hourly job last said, and when a password was removed for a BIOS update
+# (none set before its restart: a volatile key, below)
 $script:WmBiosStateFile = Join-Path $env:ProgramData 'wmanager\state\bios-password.json'
 $script:WmBiosLockName = 'Global\wmanager-bios-password-item'
 $script:WmBiosWrongPerStart = 2
+# A flash waiting for the restart after the password was removed for it: a volatile key (Windows keeps it in memory
+# only, gone at the restart, kept through a Fast Startup "Shut down", which flashes nothing; the boot's reported time
+# moves when the clock is corrected)
+$script:WmBiosFlashHive = [Microsoft.Win32.RegistryHive]::LocalMachine
+$script:WmBiosFlashKey = 'SOFTWARE\wmanager\BiosFlashWaits'
 
 # The makers' password changes: Dell's SecurityInterface (BIOSes since 2018), Lenovo's Lenovo_SetBiosPassword (its
 # supervisor password, "pap"), HP's HP_BIOSSettingInterface ("Setup Password")
@@ -102,12 +109,15 @@ function Test-WmBiosInterface {
     $false
 }
 
-# The BIOS's administrator password changed from Old ('' none) to New through its maker's interface: 'set';
+# The BIOS's administrator password changed from Old ('' none) to New (none with -Remove: a Dell's, an HP's for a BIOS
+# update; never by an empty New) through its maker's interface: 'set';
 # 'refused' when the BIOS says the old one is wrong (a wrong try, which it counts); 'other: <why>' when it answers
 # refusing for another reason (never with a password); throws when its answer doesn't come (the outcome not known), or
 # for a password its interface can't carry (before any try).
 function Set-WmBiosAdminPassword {
-    param([Parameter(Mandatory)][string]$Maker, [string]$Old = '', [Parameter(Mandatory)][string]$New)
+    param([Parameter(Mandatory)][string]$Maker, [string]$Old = '', [AllowEmptyString()][string]$New = '', [switch]$Remove)
+    if ([bool]$Remove -eq [bool]$New) { throw 'a new password, or -Remove alone' }
+    if ($Remove -and $Maker -notin 'dell', 'hp') { throw "a password isn't removed through the maker $Maker's interface" }
     switch ($Maker) {
         'dell' {
             $bytes = [byte[]]@()
@@ -158,12 +168,12 @@ function Get-WmBiosBoot {
 function Read-WmBiosState {
     param([string]$Path = $script:WmBiosStateFile)
     $s = [pscustomobject]@{ pending = ''; boot = ''; wrong = 0; refused = @(); trying = ''; set = $false; rest = ''
-                            problem = ''; told = ''; said = '' }
+                            problem = ''; told = ''; said = ''; removed = '' }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $s }
     $text = [IO.File]::ReadAllText($Path)
     try { $kept = $text | ConvertFrom-Json } catch { return $s }
     if ($null -eq $kept) { return $s }
-    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said')) { $s.$k = [string]$kept.$k }
+    foreach ($k in @('pending', 'boot', 'trying', 'rest', 'problem', 'told', 'said', 'removed')) { $s.$k = [string]$kept.$k }
     $s.wrong = [int]$kept.wrong
     $s.set = [bool]$kept.set
     $s.refused = @(@($kept.refused) | Where-Object { $_ } | ForEach-Object { [string]$_ })
@@ -176,7 +186,8 @@ function Write-WmBiosState {
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $json = [pscustomobject]@{ pending = $State.pending; boot = $State.boot; wrong = [int]$State.wrong; refused = @($State.refused)
                                trying = $State.trying; set = [bool]$State.set; rest = $State.rest; problem = $State.problem
-                               told = $State.told; said = $State.said } | ConvertTo-Json -Compress
+                               told = $State.told; said = $State.said; removed = $State.removed } |
+        ConvertTo-Json -Compress
     [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
 }
 
@@ -282,6 +293,12 @@ function Invoke-WmBiosPasswordWork {
         $r.Json
     }
     $notHeld = 'The server doesn''t hold the computer''s new BIOS password yet: nothing set (the next run tries again).'
+    # Removed for a BIOS update whose flash waits for the restart: none set before it (the flash may need the BIOS
+    # without one)
+    if ($State.removed -and (Test-WmBiosFlashWaits)) {
+        'The BIOS password was removed for a BIOS update that flashes at the restart: the computer''s own is set after it.'
+        return 75
+    }
     $args0 = @()
     if ($Fresh) { $args0 = @('new') }
     $p = & $ask $args0
@@ -290,6 +307,7 @@ function Invoke-WmBiosPasswordWork {
     if (-not $p.pending) {
         if ($has) {
             Set-WmBiosPasswordProblem $State ''
+            $State.removed = ''
             "The BIOS has a password; wmanager holds the computer's own ($($p.current.id))."
             return 0
         }
@@ -331,6 +349,7 @@ function Invoke-WmBiosPasswordWork {
             throw "the BIOS took the computer's own password $($pending.id), the agent wasn't told (the next run tells it): wmanager-agent bios-password taken: $($r.ExitCode) $($r.Errors)"
         }
         Reset-WmBiosTries $State -Taken
+        $State.removed = ''
         $State.problem, $State.told = '', [DateTime]::UtcNow.ToString('o')   # (the server clears it)
         "The BIOS took the computer's own password $($pending.id); the server holds it."
         return 0
@@ -382,6 +401,7 @@ function Invoke-WmBiosPasswordWork {
         "The BIOS refused $($State.wrong) tries since the computer started: the next ones wait for a restart (the makers' BIOSes lock after a few wrong tries)."
         return 75
     }
+    if (-not [string]$pending.password) { throw 'wmanager-agent bios-password gave a pending one without its password' }   # (before a try counted)
     $c = $left[0]
     $before = $State.trying
     $State.trying = $c.Key
@@ -405,6 +425,144 @@ function Invoke-WmBiosPasswordWork {
     $State.wrong = [int]$State.wrong - 1   # (not a wrong one)
     Write-WmBiosState -State $State
     & $taken
+}
+
+# The volatile key of a flash waiting for the restart: made (-On), removed, or whether it is there
+function Set-WmBiosFlashWaits {
+    param([switch]$On)
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($script:WmBiosFlashHive, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        # Made again each time: one there that isn't volatile would outlast the restart
+        $base.DeleteSubKey($script:WmBiosFlashKey, $false)
+        if (-not $On) { return }
+        # The parent not volatile (CreateSubKey would make a missing one with the same option)
+        $base.CreateSubKey((Split-Path $script:WmBiosFlashKey -Parent)).Close()
+        $base.CreateSubKey($script:WmBiosFlashKey, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+                           [Microsoft.Win32.RegistryOptions]::Volatile).Close()
+    } finally { $base.Close() }
+}
+function Test-WmBiosFlashWaits {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($script:WmBiosFlashHive, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $k = $base.OpenSubKey($script:WmBiosFlashKey)
+        if ($k) { $k.Close(); return $true }
+        $false
+    } finally { $base.Close() }
+}
+
+# A Dell's or an HP's password removed for a BIOS update (v1.4, part 33d-3; decided 2026-12-19: never on the maker's
+# command line), under the lock the caller holds: Code 0 (Removed: it had one, now none, the flash's key made; Password
+# the one it had, to set back when nothing is installed), or 10 (a change of the computer's own under way, the BIOS's
+# wrong tries of this start used, the agent or the BIOS not answering, any error: the next window) or 11 (one wmanager
+# doesn't hold, or the BIOS refusing to remove it: no update), with Line saying why. Another maker's BIOS, or one
+# without a password or its maker's interface: nothing removed (Code 0). Never throws.
+function Remove-WmBiosPasswordForFlash {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Maker)
+    $out = [pscustomobject]@{ Code = 0; Line = ''; Password = ''; Removed = $false }
+    $made = $false
+    try {
+        if ($Maker -notin 'dell', 'hp' -or -not (Test-WmBiosInterface -Maker $Maker) -or -not (Test-WmBiosPassword -Maker $Maker)) {
+            return $out
+        }
+        $own = Get-WmBiosOwnPassword
+        if ($own.Changing) {
+            $out.Code, $out.Line = 10, 'a change of the computer''s own BIOS password is under way, or the agent busy with it (the hourly job bios-password finishes it)'
+            return $out
+        }
+        if (-not $own.Password) {
+            $out.Code, $out.Line = 11, 'the BIOS has a password wmanager doesn''t hold (set by hand: the job bios-password changes it to the computer''s own)'
+            return $out
+        }
+        $state = Read-WmBiosState
+        $boot = Get-WmBiosBoot
+        if ($boot -and $state.boot -ne $boot) { $state.boot = $boot; $state.wrong = 0 }   # (as the item counts them)
+        if ($state.wrong -ge $script:WmBiosWrongPerStart) {
+            $out.Code, $out.Line = 10, "the BIOS refused $($state.wrong) tries since the computer started (it locks after a few)"
+            return $out
+        }
+        Set-WmBiosFlashWaits -On
+        $made = $true
+        $state.removed = [DateTime]::UtcNow.ToString('o')
+        $state.wrong = [int]$state.wrong + 1   # (as the item counts them: a try whose answer is lost a wrong one)
+        Write-WmBiosState -State $state   # (an answer lost: maybe removed, a new one set by the job's next run)
+        try {
+            $r = Set-WmBiosAdminPassword -Maker $Maker -Old $own.Password -Remove
+        } catch {
+            # Its answer lost: the BIOS read again (without one: removed; with one: not; not known, its interface not
+            # seen too: the job sets a new one if it was)
+            $why = $_.Exception.Message
+            $has = try {
+                if (Test-WmBiosInterface -Maker $Maker) { [bool](Test-WmBiosPassword -Maker $Maker) } else { $null }
+            } catch { $null }
+            if ($has -eq $false) { $r = 'set' } else {
+                if ($has) { $state.removed = '' }
+                throw "$why$(if ($null -eq $has) { ' (if it was, the job bios-password sets a new one)' })"
+            }
+        }
+        if ($r -ne 'set') {
+            $state.removed = ''   # (refused: a wrong try, counted; another reason's counted as the item does)
+            Write-WmBiosState -State $state
+            Set-WmBiosFlashWaits
+            $made = $false
+            $why = if ($r -eq 'refused') { 'the BIOS refused the password wmanager holds' } else { $r.Substring(7) }
+            $out.Code, $out.Line = 11, "the BIOS password not removed: $why"
+            return $out
+        }
+        $state.wrong = [int]$state.wrong - 1   # (not a wrong one)
+        Write-WmBiosState -State $state
+        $out.Removed, $out.Password = $true, [string]$own.Password
+        return $out
+    } catch {
+        $msg = $_.Exception.Message
+        if ($made) {
+            try { if ($state -and -not $state.removed) { Write-WmBiosState -State $state } } catch { }
+            try { Set-WmBiosFlashWaits } catch { }
+        }
+        $out.Code, $out.Line, $out.Password, $out.Removed = 10, "the BIOS password not removed: $msg", '', $false
+        return $out
+    }
+}
+
+# The password removed for a BIOS update set back (nothing installed): a line saying so; not set back, the job
+# bios-password sets a new one at its next run (no flash waiting for a restart; the start task at the next start).
+# Never throws.
+function Restore-WmBiosPassword {
+    param([Parameter(Mandatory)][string]$Maker, [Parameter(Mandatory)][string]$Password)
+    try {
+        $r = Set-WmBiosAdminPassword -Maker $Maker -New $Password
+    } catch { $r = "other: $($_.Exception.Message)" }
+    if ($r -eq 'set') {
+        try {
+            $state = Read-WmBiosState
+            $state.removed = ''
+            Write-WmBiosState -State $state
+        } catch { }   # (the item clears it: the BIOS with a password)
+    }
+    try { Set-WmBiosFlashWaits } catch { }   # (a key left: the item's wait ends at the restart)
+    if ($r -eq 'set') { return 'the BIOS password set back' }
+    $why = if ($r -eq 'refused') { 'the BIOS refused it' } else { $r.Substring(7) }
+    "the BIOS password not set back ($why): the job bios-password sets a new one"
+}
+
+# At the computer's start (Invoke-Startup.ps1): a password removed for a BIOS update whose flash is done, the
+# computer's own set at once (the hourly job bios-password trying again later), a few tries while the network comes up:
+# its lines, a failure's or an error's starting with 'Error: '.
+function Invoke-WmBiosPasswordAfterFlash {
+    param([int]$Tries = 5, [int]$WaitSeconds = 60)
+    for ($i = 1; $i -le $Tries; $i++) {
+        if (-not (Read-WmBiosState).removed -or (Test-WmBiosFlashWaits)) { return }
+        try {
+            $out = @(Invoke-WmBiosPasswordItem)
+        } catch {
+            "Error: the BIOS password after the BIOS update: $($_.Exception.Message) (the job bios-password tries again)"
+            return
+        }
+        $code = [int]$out[-1]
+        if ($code -eq 75 -and $i -lt $Tries) { Start-Sleep -Seconds $WaitSeconds; continue }
+        $out | Select-Object -SkipLast 1
+        if ($code -ne 0 -and $code -ne 75) { "Error: the BIOS password after the BIOS update: exit code $code (the job bios-password tries again)" }
+        return
+    }
 }
 
 # The computer's own password for an item that sets the BIOS (wake-on-lan): what the agent holds, nothing made nor

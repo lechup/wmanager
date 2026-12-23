@@ -135,7 +135,8 @@ func (r *Restarter) Step() {
 	m := r.Maintenance()
 	b := r.bios()
 	if m != nil && b.Waiting && !b.Tried.IsZero() {
-		// Its install found no mains power in this window's occurrence (the at once one's too): the next window's
+		// Its install changed nothing for now in this window's occurrence (no mains power, say; the at once one's too):
+		// the next window's
 		if start, _, in := WindowAt(m.Window, now); !in || !b.Tried.Before(start) {
 			b.Waiting = false
 		}

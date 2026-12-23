@@ -733,7 +733,8 @@ company's, and only one the signed state lists has work done in it.
   before the restart ([A BIOS update in the window](agent.md#a-bios-update-in-the-window)): the library's single job
   marks the computer for its window or at once, the payload's `Install-BiosUpdate.ps1` checks the power, suspends
   BitLocker for the restart and reads the maker's exit code, then installs the device firmware Windows Update offers
-  (never the system's own). To come in v1.4: a Dell's and an HP's BIOS password removed for it.
+  (never the system's own), a Dell's and an HP's BIOS password removed for it, the computer's own set after the
+  restart. To come in v1.4: a Lenovo flashed only when its BIOS lets it, the panel saying why there was none.
 
 ```mermaid
 sequenceDiagram

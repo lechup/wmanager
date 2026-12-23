@@ -1,6 +1,7 @@
 ﻿# Startup scripts (wmanager-Startup task, SYSTEM account, a minute after every start of the computer), from the
 # company's state: the scripts in groups/<group>/startup/ of this computer's groups, as SYSTEM, usually before anyone
-# signs in, with the secrets they name (# wmanager-secrets:) in their environment only. Uses the agent's verified
+# signs in, with the secrets they name (# wmanager-secrets:) in their environment only; before them, a BIOS password
+# removed for a BIOS update, the computer's own set (lib\BiosPassword.ps1). Uses the agent's verified
 # copy. Output goes to the daily log logs\startup-YYYY-MM-DD.log and, through the agent, to Loki.
 [CmdletBinding()]
 param([string]$Lang)
@@ -27,6 +28,21 @@ Initialize-WmLog 'startup' -Daily
 $script:WmManagedQuiet = $true
 $failed = $false
 try {
+    # A BIOS password removed for a BIOS update (v1.4, part 33d-3): the computer's own set at once after the restart,
+    # before the groups' scripts (the BIOS without one meanwhile; decided 2026-12-23)
+    $bp = Join-Path $here 'lib\BiosPassword.ps1'
+    if (Test-Path -LiteralPath $bp -PathType Leaf) {
+        try {
+            . (Join-Path $here 'lib\WakeOnLan.ps1')
+            . $bp
+            foreach ($line in @(Invoke-WmBiosPasswordAfterFlash)) {
+                $level = if ("$line" -like 'Error: *') { 'error' } else { 'info' }
+                Write-WmLog "$line" -Level $level
+            }
+        } catch {
+            Write-WmLog "Error: the BIOS password after the BIOS update: $(Get-WmErrorText $_)" -Level error
+        }
+    }
     Invoke-WmStartupScripts -Config $config
 } catch {
     $failed = $true

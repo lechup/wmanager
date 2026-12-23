@@ -78,6 +78,252 @@ Describe 'Set-WmBiosAdminPassword' {
     }
 }
 
+Describe 'Set-WmBiosAdminPassword removing one' {
+    BeforeEach {
+        $script:calls = @()
+        $script:answer = $null
+        Mock Invoke-WmCim { $script:calls += , @{ Class = $Class; Method = $Method; Arguments = $Arguments }; $script:answer }
+    }
+    It 'removes a Dell''s or an HP''s password for a BIOS update (-Remove only); never a Lenovo''s' {
+        $script:answer = [pscustomobject]@{ Status = 0 }
+        Set-WmBiosAdminPassword -Maker dell -Old 'oldpw' -Remove | Should -Be 'set'
+        $script:calls[0].Arguments.NewPassword | Should -BeExactly ''
+        $script:calls[0].Arguments.SecType | Should -Be 1
+        $script:answer = [pscustomobject]@{ Return = 0 }
+        Set-WmBiosAdminPassword -Maker hp -Old 'oldpw' -Remove | Should -Be 'set'
+        $script:calls[1].Arguments.Value | Should -BeExactly '<utf-16/>'
+        $n = $script:calls.Count
+        { Set-WmBiosAdminPassword -Maker lenovo -Old 'oldpw' -Remove } | Should -Throw "*isn't removed*"
+        { Set-WmBiosAdminPassword -Maker dell -Old 'oldpw' -New '' } | Should -Throw '*-Remove alone*'   # (an empty one by mistake)
+        { Set-WmBiosAdminPassword -Maker dell -Old 'oldpw' } | Should -Throw '*-Remove alone*'
+        { Set-WmBiosAdminPassword -Maker dell -Old 'oldpw' -New 'bcdefghjknpr' -Remove } | Should -Throw '*-Remove alone*'
+        $script:calls.Count | Should -Be $n
+    }
+}
+
+Describe 'Set-WmBiosFlashWaits and Test-WmBiosFlashWaits' {
+    BeforeAll {
+        $script:WmBiosFlashHive = [Microsoft.Win32.RegistryHive]::CurrentUser
+        $script:testParent = 'Software\wmanager-test-' + [guid]::NewGuid().ToString('n')
+        $script:WmBiosFlashKey = "$script:testParent\BiosFlashWaits"
+    }
+    AfterAll {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($script:testParent, $false)
+    }
+    It 'makes a volatile key (gone at the restart) and removes it' {
+        Test-WmBiosFlashWaits | Should -BeFalse
+        Set-WmBiosFlashWaits -On
+        Test-WmBiosFlashWaits | Should -BeTrue
+        Set-WmBiosFlashWaits -On   # (made again: no error)
+        # Volatile: a key under it can't be made other than volatile
+        $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($script:WmBiosFlashKey, $true)
+        { $k.CreateSubKey('x', [Microsoft.Win32.RegistryKeyPermissionCheck]::Default, [Microsoft.Win32.RegistryOptions]::None) } |
+            Should -Throw
+        $k.Close()
+        Set-WmBiosFlashWaits
+        Test-WmBiosFlashWaits | Should -BeFalse
+        Set-WmBiosFlashWaits   # (none: no error)
+        # One there that isn't volatile (it would outlast the restart): made again, volatile
+        [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:WmBiosFlashKey).Close()
+        Set-WmBiosFlashWaits -On
+        $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($script:WmBiosFlashKey, $true)
+        { $k.CreateSubKey('x', [Microsoft.Win32.RegistryKeyPermissionCheck]::Default, [Microsoft.Win32.RegistryOptions]::None) } |
+            Should -Throw
+        $k.Close()
+        Set-WmBiosFlashWaits
+    }
+}
+
+Describe 'A password removed for a BIOS update' {
+    BeforeEach {
+        $script:WmBiosStateFile = Join-Path $TestDrive 'state.json'
+        Remove-Item -LiteralPath $script:WmBiosStateFile -ErrorAction SilentlyContinue
+        $script:bios = @{ Password = 'pw-ccccccccc'; Answer = 'set' }
+        $script:waits = $false
+        Mock Test-WmBiosInterface { $true }
+        Mock Test-WmBiosPassword { [bool]$script:bios.Password }
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $false } }
+        Mock Set-WmBiosAdminPassword {
+            if ($script:bios.Answer -eq 'throw') { throw 'the BIOS gave no answer' }
+            if ($script:bios.Answer -ne 'set') { return $script:bios.Answer }
+            if ($Old -ne $script:bios.Password) { return 'refused' }
+            $script:bios.Password = if ($Remove) { '' } else { $New }
+            'set'
+        }
+        Mock Set-WmBiosFlashWaits { $script:waits = [bool]$On }
+        Mock Test-WmBiosFlashWaits { $script:waits }
+        Mock Get-WmBiosBoot { 'b1' }
+    }
+    It 'removes a Dell''s or an HP''s the agent holds, keeping when, the flash''s key made' {
+        foreach ($m in 'dell', 'hp') {
+            $script:bios.Password = 'pw-ccccccccc'
+            $r = Remove-WmBiosPasswordForFlash -Maker $m
+            $r.Code | Should -Be 0
+            $r.Removed | Should -BeTrue
+            $r.Password | Should -Be 'pw-ccccccccc'
+            $script:bios.Password | Should -Be ''
+            (Read-WmBiosState).removed | Should -Not -BeNullOrEmpty
+            $script:waits | Should -BeTrue
+        }
+    }
+    It 'removes nothing on a Lenovo, another maker, a BIOS without a password or its interface' {
+        foreach ($m in 'lenovo', 'acme') { (Remove-WmBiosPasswordForFlash -Maker $m).Removed | Should -BeFalse }
+        $script:bios.Password = ''
+        (Remove-WmBiosPasswordForFlash -Maker dell).Removed | Should -BeFalse
+        $script:bios.Password = 'pw-ccccccccc'
+        Mock Test-WmBiosInterface { $false }
+        (Remove-WmBiosPasswordForFlash -Maker hp).Code | Should -Be 0
+        Should -Invoke Set-WmBiosAdminPassword -Times 0 -Exactly
+        (Read-WmBiosState).removed | Should -Be ''
+        $script:waits | Should -BeFalse
+    }
+    It 'puts it off to the next window (10): a change under way, the agent or the BIOS not answering, its tries used' {
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $true } }
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'under way'
+        Mock Get-WmBiosOwnPassword { throw 'wmanager-agent bios-password held: 1 busy' }
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'held: 1 busy'
+        Should -Invoke Set-WmBiosAdminPassword -Times 0 -Exactly
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-ccccccccc'; Changing = $false } }
+        $script:bios.Answer = 'throw'   # (its answer lost, the BIOS read again: still with it)
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Be 'the BIOS password not removed: the BIOS gave no answer'
+        (Read-WmBiosState).removed | Should -Be ''
+        $script:waits | Should -BeFalse
+        $script:reads = 0
+        Mock Test-WmBiosPassword { $script:reads++; if ($script:reads -gt 1) { throw 'WMI gone' } $true }   # (read again: not known)
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'no answer \(if it was, the job bios-password sets a new one\)'
+        $r.Line | Should -Not -Match 'pw-'
+        $r.Removed | Should -BeFalse
+        (Read-WmBiosState).removed | Should -Not -BeNullOrEmpty   # (maybe removed: a new one set by the job at once)
+        $script:waits | Should -BeFalse
+        Mock Test-WmBiosPassword { [bool]$script:bios.Password }
+        Mock Test-WmBiosInterface { throw 'the namespace is busy' }   # (any error: the next window)
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Be 'the BIOS password not removed: the namespace is busy'
+        Mock Test-WmBiosInterface { $true }
+        $s = Read-WmBiosState
+        $s.removed, $s.boot, $s.wrong = '', 'b1', 2
+        Write-WmBiosState -State $s
+        $script:bios.Answer = 'set'
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'refused 2 tries'
+        Mock Get-WmBiosBoot { 'b2' }   # (a restart: tried again)
+        (Remove-WmBiosPasswordForFlash -Maker dell).Code | Should -Be 0
+    }
+    It 'goes on with the flash when an answer was lost but the BIOS has none now' {
+        Mock Set-WmBiosAdminPassword { $script:bios.Password = ''; throw 'the BIOS gave no answer' }
+        $r = Remove-WmBiosPasswordForFlash -Maker hp
+        $r.Code | Should -Be 0
+        $r.Removed | Should -BeTrue
+        $r.Password | Should -Be 'pw-ccccccccc'
+        $script:waits | Should -BeTrue
+        (Read-WmBiosState).removed | Should -Not -BeNullOrEmpty
+        (Read-WmBiosState).wrong | Should -Be 0
+        # Its interface not seen when read again: not known (never taken for none)
+        $script:bios.Password = 'pw-ccccccccc'
+        $script:reads = 0
+        Mock Test-WmBiosInterface { $script:reads++; $script:reads -lt 2 }
+        $r = Remove-WmBiosPasswordForFlash -Maker hp
+        $r.Code | Should -Be 10
+        $r.Removed | Should -BeFalse
+        $r.Line | Should -Match 'if it was'
+        (Read-WmBiosState).wrong | Should -Be 1   # (a try whose answer is lost a wrong one, as the item counts them)
+        $script:waits | Should -BeFalse
+    }
+    It 'removes nothing after an error once the flash''s key is made: the key removed, 10' {
+        Mock Write-WmBiosState { throw 'the disk is full' }
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 10
+        $r.Line | Should -Be 'the BIOS password not removed: the disk is full'
+        $script:waits | Should -BeFalse
+        Should -Invoke Set-WmBiosAdminPassword -Times 0 -Exactly
+        $script:bios.Password | Should -Be 'pw-ccccccccc'
+        (Remove-WmBiosPasswordForFlash -Maker '').Code | Should -Be 0   # (no maker: nothing, no error)
+    }
+    It 'installs nothing with one wmanager doesn''t hold or the BIOS refusing to remove it (11)' {
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = ''; Changing = $false } }
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match "doesn't hold"
+        Should -Invoke Set-WmBiosAdminPassword -Times 0 -Exactly
+        Mock Get-WmBiosOwnPassword { [pscustomobject]@{ Password = 'pw-xxxxxxxxx'; Changing = $false } }
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match 'refused'
+        $s = Read-WmBiosState
+        $s.removed | Should -Be ''
+        $s.wrong | Should -Be 1
+        $s.boot | Should -Be 'b1'   # (counted in this start, as the item counts them)
+        $script:waits | Should -BeFalse
+        $script:bios.Answer = 'other: failed (4)'
+        $r = Remove-WmBiosPasswordForFlash -Maker hp
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match 'failed \(4\)'
+    }
+    It 'sets it back when nothing is installed; not set back, the job sets a new one at once; never throws' {
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        Restore-WmBiosPassword -Maker dell -Password $r.Password | Should -Be 'the BIOS password set back'
+        $script:bios.Password | Should -Be 'pw-ccccccccc'
+        (Read-WmBiosState).removed | Should -Be ''
+        $script:waits | Should -BeFalse
+        $r = Remove-WmBiosPasswordForFlash -Maker dell
+        $script:bios.Answer = 'other: failed (4)'
+        Restore-WmBiosPassword -Maker dell -Password $r.Password |
+            Should -Be 'the BIOS password not set back (failed (4)): the job bios-password sets a new one'
+        (Read-WmBiosState).removed | Should -Not -BeNullOrEmpty
+        $script:waits | Should -BeFalse
+        $script:bios.Answer = 'throw'
+        Mock Set-WmBiosFlashWaits { throw 'registry gone' }
+        Restore-WmBiosPassword -Maker dell -Password $r.Password | Should -BeLike 'the BIOS password not set back (the BIOS gave no answer)*'
+    }
+}
+
+Describe 'Invoke-WmBiosPasswordAfterFlash' {
+    BeforeEach {
+        $script:WmBiosStateFile = Join-Path $TestDrive 'state.json'
+        Remove-Item -LiteralPath $script:WmBiosStateFile -ErrorAction SilentlyContinue
+        Mock Start-Sleep { }
+        Mock Test-WmBiosFlashWaits { $false }
+    }
+    It 'does nothing without a password removed, or with its flash still waiting (a Fast Startup start)' {
+        Mock Invoke-WmBiosPasswordItem { 'x'; 0 }
+        @(Invoke-WmBiosPasswordAfterFlash).Count | Should -Be 0
+        $s = Read-WmBiosState
+        $s.removed = '2026-12-23T18:00:00.0000000Z'
+        Write-WmBiosState -State $s
+        Mock Test-WmBiosFlashWaits { $true }
+        @(Invoke-WmBiosPasswordAfterFlash).Count | Should -Be 0
+        Should -Invoke Invoke-WmBiosPasswordItem -Times 0 -Exactly
+    }
+    It 'sets the computer''s own at the start, tried while the server can''t be reached; a failure or an error a line' {
+        $s = Read-WmBiosState
+        $s.removed = '2026-12-23T18:00:00.0000000Z'
+        Write-WmBiosState -State $s
+        $script:n = 0
+        Mock Invoke-WmBiosPasswordItem { $script:n++; if ($script:n -lt 3) { 'not held'; 75 } else { 'took it'; 0 } }
+        @(Invoke-WmBiosPasswordAfterFlash) | Should -Be @('took it')
+        Should -Invoke Invoke-WmBiosPasswordItem -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 2 -Exactly
+        Mock Invoke-WmBiosPasswordItem { 'not held'; 75 }
+        @(Invoke-WmBiosPasswordAfterFlash -Tries 2) | Should -Be @('not held')
+        Mock Invoke-WmBiosPasswordItem { 'refused for another reason'; 1 }
+        $out = @(Invoke-WmBiosPasswordAfterFlash)
+        $out[0] | Should -Be 'refused for another reason'
+        $out[1] | Should -Be 'Error: the BIOS password after the BIOS update: exit code 1 (the job bios-password tries again)'
+        Mock Invoke-WmBiosPasswordItem { throw 'the agent is gone' }
+        @(Invoke-WmBiosPasswordAfterFlash)[0] | Should -BeLike 'Error: the BIOS password after the BIOS update: the agent is gone*'
+    }
+}
+
 Describe 'Test-WmBiosInterface' {
     It 'finds the maker''s password interface; none for an older BIOS or another maker' {
         Mock Get-WmCim { [pscustomobject]@{ NameId = 'Admin' } }
@@ -183,8 +429,36 @@ Describe 'Invoke-WmBiosPasswordItem' {
         Mock Test-WmBiosPassword { [bool]$script:bios.Password }
         Mock Set-WmBiosAdminPassword { Set-TestBios -Old $Old -New $New }
         Mock Get-WmBiosBoot { 'b1' }
+        $script:waits = $false
+        Mock Test-WmBiosFlashWaits { $script:waits }
     }
 
+    It 'sets none after a password removed for a BIOS update until the restart; then the computer''s own' {
+        $script:agent.Current = New-TestPassword 'c'
+        $s = Read-WmBiosState
+        $s.removed = '2026-12-23T18:00:00.0000000Z'
+        Write-WmBiosState -State $s
+        $script:waits = $true
+        $r = Invoke-TestItem
+        $r.Code | Should -Be 75
+        $r.Out | Should -Match 'flashes at the restart'
+        $script:sets.Count | Should -Be 0
+        $script:agentCalls.Count | Should -Be 0
+        $script:waits = $false   # (restarted)
+        $r = Invoke-TestItem
+        $r.Code | Should -Be 0
+        $script:bios.Password | Should -Be (Get-TestPw 'n')
+        (Read-WmBiosState).removed | Should -Be ''
+    }
+    It 'tries nothing with a pending one the agent gave without its password, no wrong try counted' {
+        $script:agent.Current = New-TestPassword 'c'
+        $script:bios.Password = 'other'
+        $script:agent.Next = [pscustomobject]@{ id = 'n' * 32; password = '' }
+        $script:agent.Earlier = @(New-TestPassword 'e')
+        { Invoke-WmBiosPasswordItem -Maker dell } | Should -Throw '*without its password*'
+        $script:sets.Count | Should -Be 0
+        (Read-WmBiosState).wrong | Should -Be 0
+    }
     It 'leaves another maker''s BIOS, or one without its interface, saying why' {
         $r = Invoke-TestItem -With @{ Maker = '' }
         $r.Code | Should -Be 0
