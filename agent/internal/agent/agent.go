@@ -270,6 +270,10 @@ type Agent struct {
 	// the service last read its own (v1.4, part 33c-2)
 	biosHeld *string
 	biosAt   time.Time
+	// biosUpdateTold is the BIOS update's state last given the server (JSON; "" none since the agent started),
+	// biosUpdateAgain when one not given is tried again (part 33d-3c-2)
+	biosUpdateTold  string
+	biosUpdateAgain time.Time
 	// resetAt is when a run of the library's reset started (Unix nanoseconds, zero: none since the agent started):
 	// the keys aren't given for ResetKeysFor after it (v1.3, requirement 31)
 	resetAt atomic.Int64
@@ -670,6 +674,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a.shipInventory(ctx)
 		a.shipBitLocker(ctx)
 		a.shipBIOSPassword(ctx)
+		a.shipBIOSUpdate(ctx)
 		a.shipEvents(ctx)
 		a.shipOutages(ctx)
 		a.prepareRelease(ctx)

@@ -645,7 +645,7 @@ ended; an install found under way by another of the agent's runs (the one before
 install) is taken as maybe done: the restart, the record saying it was cut short. A mark waits 30 days at most (a fetch
 failing window after window), then is dropped, said. `bios-update status` prints the record; `bios-update clear` drops
 the mark and what was fetched, and forgets an install that ran (an administrator's way out: no restart is made for it).
-Each outcome is in the record and the agent's log.
+Each outcome is in the record and the agent's log, and given the server with the mark's state (below).
 
 **Its state in the panel** (part 33d-3c-2; decided 2026-12-23: the state in the panel's language, the outcome in English
 as the agent's log has it, given by a message of its own at each change, not with the day's inventory). The server takes
@@ -657,7 +657,15 @@ none newer, refused, failed, cleared, 30 days); the BIOS fetched or installed; a
 2048 bytes of UTF-8 without a NUL (cut at a character's boundary, a NUL left out), with its time by the computer's
 clock. It keeps the last one with the computer, refusing one not as an agent gives it (400), and the computer's page
 shows it with its BIOS updates (before its first inventory too), the state in the panel's language with when the server
-took it, and the outcome as it is. The agent's giving it at each change is part 33d-3c-2b, to come.
+took it, and the outcome as it is. The agent (part 33d-3c-2b) reads it from the BIOS update's record at each of its
+rounds, so the command's mark and fetch are seen too, and gives it when it changed (once after it starts; a computer
+never marked, without a record, gives none): not taken (the server not reached, or not now: a company closed, the server
+busy), again a minute later, quietly; refused (400), or a server before the call (404), not again until it changes. The
+record keeps how the last mark ended (`installed` with its version, or `dropped`), and a BIOS update fetched that waits
+for mains power (off it, or its battery under 50%) is recorded once a window it passes so, as the outcome: "its notice
+waits: off mains power, or its battery under 50%, found in its window (it comes once they are back, in this window or
+the next)", the state staying where it was. An install under way is `restarting` (its outcome saying it installs: the
+restart comes at its end). Given again once after each start of the agent, the server's time of it moves with it.
 
 ```
 POST /api/agent/v1/bios-update   {"state": "later", "version": "1.41.0", "outcome_at": "2026-12-23T02:10:00Z",
@@ -724,17 +732,17 @@ answering, any error, the BIOS's wrong tries of this start used (two, as the hou
 lost, its password is read again: none, the install goes on as with it removed; not known (its maker's interface not
 seen too), the hourly job sets a new one at its next run if it was removed; a try whose answer is lost counts as a wrong
 one, as the hourly job counts them. A password the agent doesn't hold (set by hand), or the BIOS refusing to remove it
-or the one the agent holds (a wrong try counted), installs nothing (11, said: the panel saying why comes with 33d-3c).
-Nothing installed, or the install failed, the password is set back at once (not set back, the hourly job sets a new one
-at its next run, or the start task at the next start). Installed, the hourly job sets none while the key is there (the
-flash may need the BIOS without one): at the next start the payload's start task (`Invoke-Startup.ps1`, the task
-`wmanager-Startup`, a minute after each start, before the groups' startup scripts; `Invoke-WmBiosPasswordAfterFlash`)
-runs the item at once, a few tries a minute apart while the network comes up, which sets a new one of the computer's
-own, sent to the server first; the hourly job tries again until the server holds it and the BIOS took it. The BIOS is
-without a password until then, which the panel shows with the BIOS password's problem `removed` (part 33d-3c), told as
-it is removed (by the agent's command `bios-password problem`, which a server not answering holds at most 2 minutes, the
-flash after it; without a network it fails at once and the item's next run tells it) and cleared as the BIOS takes one
-(set back, it is cleared too). A Lenovo's is never removed (below).
+or the one the agent holds (a wrong try counted), installs nothing (11, said, and shown in the panel with the BIOS
+update's state, part 33d-3c). Nothing installed, or the install failed, the password is set back at once (not set back,
+the hourly job sets a new one at its next run, or the start task at the next start). Installed, the hourly job sets none
+while the key is there (the flash may need the BIOS without one): at the next start the payload's start task
+(`Invoke-Startup.ps1`, the task `wmanager-Startup`, a minute after each start, before the groups' startup scripts;
+`Invoke-WmBiosPasswordAfterFlash`) runs the item at once, a few tries a minute apart while the network comes up, which
+sets a new one of the computer's own, sent to the server first; the hourly job tries again until the server holds it and
+the BIOS took it. The BIOS is without a password until then, which the panel shows with the BIOS password's problem
+`removed` (part 33d-3c), told as it is removed (by the agent's command `bios-password problem`, which a server not
+answering holds at most 2 minutes, the flash after it; without a network it fails at once and the item's next run tells
+it) and cleared as the BIOS takes one (set back, it is cleared too). A Lenovo's is never removed (below).
 
 **A Lenovo's BIOS let to flash without its password** (part 33d-3b; decided 2026-12-23). A Lenovo's supervisor password
 is never removed (its first one can't be set again through WMI). Under the same lock, `Enable-WmLenovoFlash`

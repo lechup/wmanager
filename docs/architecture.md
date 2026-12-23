@@ -736,8 +736,8 @@ company's, and only one the signed state lists has work done in it.
   (never the system's own), a Dell's and an HP's BIOS password removed for it, the computer's own set after the restart,
   a Lenovo's BIOS let to flash without its password (its setting turned on, from the restart). The panel shows a BIOS
   without its password, removed for its update and not set again yet, with its password (part 33d-3c-1), and the BIOS
-  update's state its agent gives the server (`POST /api/agent/v1/bios-update`), why there was none (part 33d-3c-2; the
-  agent's giving it to come in v1.4).
+  update's state its agent gives the server (`POST /api/agent/v1/bios-update`), at each change, why there was none (part
+  33d-3c-2).
 
 ```mermaid
 sequenceDiagram
