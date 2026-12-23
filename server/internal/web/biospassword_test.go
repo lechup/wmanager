@@ -15,6 +15,7 @@ import (
 
 	"github.com/lechup/wmanager/internal/agentproto"
 	"github.com/lechup/wmanager/library"
+	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/statements"
 	"github.com/lechup/wmanager/server/internal/store"
@@ -108,6 +109,16 @@ func TestBIOSPasswordPanel(t *testing.T) {
 	if !strings.Contains(owner.last, "The server holds no BIOS password of it.") || !strings.Contains(owner.last, "Not a Dell, Lenovo or HP") ||
 		!strings.Contains(owner.last, "(said since ") || strings.Contains(owner.last, "/bios-password") {
 		t.Fatalf("the problem: %.6000s", owner.last)
+	}
+	// The BIOS update's state, its inventory not given yet (part 33d-3c-2): shown with its heading
+	if err := computers.SetBIOSUpdate(ctx, e.panel.Store, computers.Computer{ID: pc3}, agentproto.BIOSUpdateState{State: "none"},
+		e.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	owner.get("/c/" + acme + "/computer/" + pc3)
+	if !strings.Contains(owner.last, "No inventory yet") || !strings.Contains(owner.last, `<h3 id="bios">`) ||
+		!strings.Contains(owner.last, "wmanager&#39;s BIOS update: none marked.") {
+		t.Fatalf("its BIOS update without an inventory: %.6000s", owner.last)
 	}
 	// The BIOS without one, removed for a BIOS update (part 33d-3c)
 	removed := "removed"

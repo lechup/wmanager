@@ -127,6 +127,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
 	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
 	mux.HandleFunc("POST "+Prefix+"bios-password", a.signed(a.biosPassword))
+	mux.HandleFunc("POST "+Prefix+"bios-update", a.signed(a.biosUpdate))
 	mux.HandleFunc("POST "+Prefix+"mark-step", a.signed(a.markStep))
 	mux.HandleFunc("POST "+Prefix+"events", a.slot(&a.eventSends, MaxEventSends,
 		"the server is taking many computers' security events: ask again later", a.signed(a.securityEvents)))

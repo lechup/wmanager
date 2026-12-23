@@ -647,6 +647,23 @@ failing window after window), then is dropped, said. `bios-update status` prints
 the mark and what was fetched, and forgets an install that ran (an administrator's way out: no restart is made for it).
 Each outcome is in the record and the agent's log.
 
+**Its state in the panel** (part 33d-3c-2; decided 2026-12-23: the state in the panel's language, the outcome in English
+as the agent's log has it, given by a message of its own at each change, not with the day's inventory). The server takes
+the BIOS update's state (`agentproto.BIOSUpdateState`): where the mark stands, one of `none`, `marked` (waiting for its
+window, or at once, to fetch it), `fetched` (installed at the end of the restart's notice), `later` (not installed for
+now: in the next window), `restart-first` (a restart first, the update in the next window), `restarting` (its install
+ran, the restart finishing it), `installed` (installed, restarted after) and `dropped` (the mark dropped without it:
+none newer, refused, failed, cleared, 30 days); the BIOS fetched or installed; and the agent's last outcome, at most
+2048 bytes of UTF-8 without a NUL (cut at a character's boundary, a NUL left out), with its time by the computer's
+clock. It keeps the last one with the computer, refusing one not as an agent gives it (400), and the computer's page
+shows it with its BIOS updates (before its first inventory too), the state in the panel's language with when the server
+took it, and the outcome as it is. The agent's giving it at each change is part 33d-3c-2b, to come.
+
+```
+POST /api/agent/v1/bios-update   {"state": "later", "version": "1.41.0", "outcome_at": "2026-12-23T02:10:00Z",
+                                  "outcome": "not installed for now: its notice again in the next window"}
+```
+
 **The install and the notices' words** (part 33d-2b). `Install-BiosUpdate.ps1`, at the payload's root, checks the power
 first: a laptop off mains power, or its battery under 50% (the highest the makers' tools ask for), ends with 10 (the
 agent checks the same before the notice, so it comes rarely: its battery drained during the notice); a computer without
