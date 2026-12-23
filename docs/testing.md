@@ -163,11 +163,27 @@ TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/` runs wmanager as a co
   screen the same for 15 minutes and at least half an hour on (a screen shot every 30 seconds, none for 5 minutes a
   failure: a machine turned off has none), shot as `reset-done.png` for a person to see it is the first page of
   Windows' setup (the test compares screens, it doesn't read them), with one every 15 minutes before it; the mark
-  still standing. The machine is stopped at the end, the kit taken down.
+  still standing;
+- then v1.4's (added 2026-12-23, when asked), before the company is closed, with a third container of the test's,
+  `wmanager-e2e-lan`: the router of trial 43 (`tests/trials/v14-lan`, its log without TCP), cabled to the machine's
+  second card from its first start (`WM_VM_LAN`, its end on Docker's bridge at UDP 55446), the machine told as a Dell
+  Latitude 5490 with a BIOS older than Dell's catalog lists (`WM_VM_SMBIOS`). The server learns of the network from a
+  new inventory, which also holds Dell's newer BIOS; the network gets a site, then a state with discovery, monitoring
+  and waking on there, an SNMP v3 login among its secrets, the machine's MAC address and a computer to wake (enrolled,
+  never started). The discovery finds the router with its NetBIOS and mDNS names and its printer's ports; watched as a
+  printer, it is read by SNMP v3 (its toner at 7%, alerted), an address nothing answers at is alerted after 15 minutes
+  down, and the link is measured; the wake action's magic packet is caught on the network (`tcpdump` in the router). The
+  library's `bios-update` with `now` fetches Dell's file and checks it; at the notice's end Dell's program runs and, as
+  on QEMU it waits for Dell's BIOS interface, the test ends it after 2 minutes: the install failed, the machine
+  restarted (BitLocker as before), the update's mark dropped, its states (`restarting`, then `dropped`) at the server. A
+  real flash, and a real wake, wait for real hardware.
+
+The machine is stopped at the end, the kit taken down.
 
 It needs docker with compose, git, go, openssl, osslsigncode, zip and OpenBSD's nc (with `-N`: netcat-openbsd), the
-port 55445 free on 127.0.0.1 (Samba's), and the memory of the kit and the machine together (about 6 GB available
-before it starts: the machine needs 5 GB when the kit runs; the two containers take little). It takes up to about 10
+port 55445 free on 127.0.0.1 (Samba's) and 55446 on Docker's bridge (the test network's cable), and the memory of the
+kit and the machine together (about 6 GB available before it starts: the machine needs 5 GB when the kit runs; the
+three containers take little). It takes up to about 10
 hours, 1 to 2 of them the reset's (passed on 2026-12-17 in 5 hours 50 minutes, the reset's 1 hour 24 minutes). QEMU
 runs at the test's priority: under `nice -n 19` on a host other work keeps busy (a load of about 20 on 4 cores), a
 first boot didn't answer within 20 minutes, where it took 2 at the normal priority. Start it when the load is low,

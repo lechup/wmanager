@@ -55,7 +55,14 @@ import (
 // agent refused, waiting) and opened again (the agent back); the library's uninstall, nothing of wmanager left, and
 // the machine enrolled again; the company's events at a syslog receiver of the test's, and the kit's Loki asked to
 // delete the company's lines past its shorter period; last, with WMANAGER_E2E_RESET=1, the library's reset: Windows
-// back new (1 to 2 hours).
+// back new (1 to 2 hours). v1.4's (docs/v1.4.md), before the company is closed: the machine's second adapter on a
+// network of the test's (a router in a container: tests/trials/v14-lan), which the server learns of from its
+// inventory and an administrator gives a site; signed with discovery, monitoring and waking on, the router found with
+// its names and ports, watched as a printer and read by SNMP v3 (its toner's alert), an address nothing answers at
+// watched (its alert), the link measured; the wake action's magic packet caught on the network; and the BIOS update
+// of the machine, told as a Dell Latitude 5490 with an older BIOS (WM_VM_SMBIOS): Dell's catalog in the inventory, the
+// job bios-update fetching and checking Dell's file, Dell's program run (on QEMU it waits for Dell's BIOS interface:
+// ended by the test), the restart after it, BitLocker as before, the update's states at the server.
 //
 //	WMANAGER_VM_FULL=pro WMANAGER_E2E_RESET=1 go test -run TestFullOnWindowsVM -timeout 12h -v ./agent/internal/e2e/
 //
@@ -63,7 +70,7 @@ import (
 // connection to the share); WMANAGER_E2E_RELEASES=<folder> keeps the two releases built there for another run (built
 // again only when missing), WMANAGER_E2E_KEEP=<folder> the screens shot (the recovery screen, one a step didn't come
 // on, the reset's). It reverts the machine to "clean", starts it (4096 MB) and stops it at the end. Its containers of
-// its own (sambaName, syslogName) are removed at its end, the kit taken down.
+// its own (sambaName, syslogName, lanName) are removed at its end, the kit taken down.
 func TestFullOnWindowsVM(t *testing.T) {
 	vm := os.Getenv("WMANAGER_VM_FULL")
 	if vm == "" {
@@ -325,13 +332,15 @@ networks:
 	var maint *verify.Maintenance       // v1.1's maintenance, none before its part
 	stateSecrets := map[string]string{} // the state's secrets by name, their hashes (v1.3's: the leavers' share's login)
 	var newSecrets []servertest.Secret  // their values, given with the next state, as wmanager-sign gives them
+	var networks []verify.Network       // v1.4's networks, none before its part
+	var actions []verify.Action         // the actions approved in advance (v1.4's wake), none before
 	signState := func(tag string, computers []verify.Computer, files map[string]string) {
 		t.Helper()
 		serial++
 		raw, err := verify.Marshal(verify.State{Format: verify.Format, Type: verify.TypeState, SignedAt: srv.Now().Truncate(time.Second),
 			Company: companyHex, Admins: 1, Serial: serial, Server: srv.URL, Release: certHash[tag], Settings: verify.DefaultSettings(),
 			Computers: computers, Files: files, Version: verify.Version{Name: tag, Files: relFiles[tag]}, Secrets: maps.Clone(stateSecrets),
-			Maintenance: maint})
+			Maintenance: maint, Networks: networks, Actions: actions})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,7 +367,20 @@ networks:
 	run(root, nil, vmsh, "revert", vm, "clean")
 	// The Samba share on the machine's network, at shareHost: a netcat to it for each connection
 	guestfwd := "WM_VM_GUESTFWD=tcp:" + shareHost + ":445-cmd:nc -N 127.0.0.1 " + sambaPort
-	run(root, []string{guestfwd}, vmsh, "start", vm, "4096")
+	// The test's network (v1.4) on the machine's second adapter: its router a container of the test's
+	// (tests/trials/v14-lan: DHCP, DNS, NAT, a printer's SNMP, names and ports), its end of the cable on Docker's
+	// bridge at lanPort, started first (the machine's start needs its address); its log leaves TCP out, as the
+	// machine's downloads may come its way. The machine told as a Dell (dellSMBIOS) from its first start
+	run(root, nil, "docker", "build", "-q", "-t", lanImage, filepath.Join(root, "tests", "trials", "v14-lan"))
+	bridge := strings.TrimSpace(run(root, nil, "docker", "network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}"))
+	container(lanName, "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun", "--sysctl", "net.ipv4.ip_forward=1", lanImage,
+		bridge, lanPort, "not tcp")
+	lanAt := strings.TrimSpace(run(root, nil, "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", lanName))
+	if net.ParseIP(bridge) == nil || net.ParseIP(lanAt) == nil {
+		t.Fatalf("the test network's addresses: Docker's bridge %q, its router %q", bridge, lanAt)
+	}
+	vmEnv := []string{guestfwd, "WM_VM_LAN=" + bridge + ":" + lanPort + "=" + lanAt + ":5555", "WM_VM_SMBIOS=" + dellSMBIOS}
+	run(root, vmEnv, vmsh, "start", vm, "4096")
 	t.Cleanup(func() { exec.Command(vmsh, "stop", vm).Run() })
 	ssh := func(script string) string {
 		t.Helper()
@@ -852,27 +874,32 @@ foreach ($u in $r.Updates) {
 	t.Logf("security events: %v; their alerts there", kinds)
 
 	// --- v1.2: the compliance report (14) ------------------------------------------------------------------------
-	// Of a new inventory, with BitLocker on: the server takes one an hour at most (inventory.Every), so the one before
-	// is let age, the payload's file removed and the jobs run again
-	last, _ := srv.Inventory(admin, company, computer)
-	if last == nil {
-		t.Fatal("no inventory on the server before the compliance report")
-	}
-	if wait := time.Hour + 2*time.Minute - time.Since(last.ReportedAt); wait > 0 {
-		t.Logf("waiting %s for the server to take a new inventory", wait.Round(time.Second))
-		time.Sleep(wait)
-	}
-	ssh(`Remove-Item "$env:ProgramData\wmanager\state\inventory.json" -Force -ErrorAction SilentlyContinue`)
-	runTask("wmanager-Jobs", 30*time.Minute)
-	for i := 0; ; i++ {
-		if r, _ := srv.Inventory(admin, company, computer); r != nil && r.ReportedAt.After(last.ReportedAt) {
-			break
+	// freshInventory has the machine give the server a new inventory: the server takes one an hour at most
+	// (inventory.Every), so the one before is let age, the payload's file removed and the jobs run again
+	freshInventory := func(what string) {
+		t.Helper()
+		last, _ := srv.Inventory(admin, company, computer)
+		if last == nil {
+			t.Fatalf("no inventory on the server before %s", what)
 		}
-		if i == 60 {
-			t.Fatalf("no new inventory on the server in 5 minutes\n%s", agentLog())
+		if wait := time.Hour + 2*time.Minute - time.Since(last.ReportedAt); wait > 0 {
+			t.Logf("waiting %s for the server to take a new inventory", wait.Round(time.Second))
+			time.Sleep(wait)
 		}
-		time.Sleep(5 * time.Second)
+		ssh(`Remove-Item "$env:ProgramData\wmanager\state\inventory.json" -Force -ErrorAction SilentlyContinue`)
+		runTask("wmanager-Jobs", 30*time.Minute)
+		for i := 0; ; i++ {
+			if r, _ := srv.Inventory(admin, company, computer); r != nil && r.ReportedAt.After(last.ReportedAt) {
+				break
+			}
+			if i == 60 {
+				t.Fatalf("no new inventory on the server in 5 minutes\n%s", agentLog())
+			}
+			time.Sleep(5 * time.Second)
+		}
 	}
+	// Of a new inventory, with BitLocker on
+	freshInventory("the compliance report")
 	report := srv.Compliance(admin, company)
 	results := map[string]string{}
 	for _, row := range report.Rows {
@@ -967,7 +994,7 @@ foreach ($u in $r.Updates) {
 		for try := 0; try < 5; try++ {
 			if !running() {
 				start := exec.Command(vmsh, "start", vm, "4096")
-				start.Env = append(os.Environ(), "WM_VM_WAIT=0", guestfwd)
+				start.Env = append(append(os.Environ(), "WM_VM_WAIT=0"), vmEnv...)
 				if out, err := start.CombinedOutput(); err != nil {
 					t.Fatalf("starting the machine on its recovery screen: %v %s", err, out)
 				}
@@ -1251,6 +1278,242 @@ foreach ($v in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -Liter
 		t.Fatalf("the employee after the removal: %v", got)
 	}
 	t.Log("employees: joined, adopted, their drive mapped, left with the profile on the share, removed")
+
+	// --- v1.4 (decided 2026-12-23): the site's network known, its devices discovered, a printer watched and read ---
+	// The server knows of the test's network from the machine's inventory (a new one), which also holds what Dell's
+	// catalog lists for the machine told as a Latitude 5490 with an older BIOS (33a)
+	freshInventory("v1.4's networks")
+	lanInv, _ := srv.Inventory(admin, company, computer)
+	lan := srv.NetworkOf(company, lanSubnet, lanRouter)
+	if lan == "" {
+		t.Fatalf("the server knows of no network %s behind %s: the inventory's adapters %v (errors %v)", lanSubnet, lanRouter,
+			lanInv.Now["adapters"], lanInv.Errors)
+	}
+	firmware, _ := lanInv.Now["firmware"].(map[string]any)
+	latest, _ := firmware["latest"].(map[string]any)
+	newBIOS, _ := latest["version"].(string)
+	if firmware["maker"] != "dell" || firmware["bios"] != dellBIOS || firmware["newer"] != true || newBIOS == "" {
+		t.Fatalf("the inventory's firmware of the machine told as a Dell Latitude 5490 with BIOS %s: %v (errors %v)", dellBIOS,
+			lanInv.Now["firmware"], lanInv.Errors)
+	}
+	t.Logf("Dell's catalog: BIOS %s of %v for the machine's %s", newBIOS, latest["released"], dellBIOS)
+	// Its site given (an administrator's), then signed with discovery, monitoring and waking on, an SNMP login among
+	// the state's secrets (the router's, tests/trials/v14-lan/snmpd.conf: the trial's throwaway values); the machine
+	// listed with its adapter's MAC address there, and a computer to wake (enrolled, never started: its MAC address
+	// made up), the wake action letting the group e2e wake the group wake
+	srv.NameNetwork(admin, company, lan, "E2E LAN", "E2E office")
+	snmpLogin := `{"version":"3","user":"wme2ev3","auth":"sha256","auth_pass":"wm-e2e-auth-pass","priv":"aes128","priv_pass":"wm-e2e-priv-pass"}`
+	snmpSalt := make([]byte, verify.SecretSaltSize)
+	rand.Read(snmpSalt)
+	stateSecrets["PrinterSNMP"] = verify.SecretHash(companyHex, "PrinterSNMP", snmpSalt, []byte(snmpLogin))
+	newSecrets = append(newSecrets, servertest.Secret{Name: "PrinterSNMP", Salt: snmpSalt, Value: []byte(snmpLogin)})
+	lanMAC := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(ssh(`(Get-NetAdapter | Where-Object MacAddress -like '00-16-3E-77-01-*').MacAddress`)), "-", ":"))
+	if _, err := net.ParseMAC(lanMAC); err != nil {
+		t.Fatalf("the machine's adapter on the test's network: %q", lanMAC)
+	}
+	_, wakeTarget := srv.EnrollComputer(admin, company, "WM-WAKE")
+	const wakeMAC = "00:16:3e:77:02:01"
+	networks = []verify.Network{{ID: lan, Name: "E2E LAN", Site: "E2E office", Subnet: lanSubnet, GatewayMAC: lanRouter,
+		Discovery: true, Monitoring: true, Wake: true, SNMP: []string{"PrinterSNMP"}}}
+	actions = []verify.Action{{Name: verify.WakeAction, Groups: []string{"e2e"}, Targets: []string{"wake"}, RunAs: "system",
+		Params: []verify.ActionParam{{Name: verify.ParamComputer, Kind: verify.ParamComputer}}, PerHour: 10, Limit: 60}}
+	withLAN := []verify.Computer{{ID: computer, Name: "WM-E2E", Groups: []string{"e2e"}, MAC: lanMAC},
+		{ID: wakeTarget, Name: "WM-WAKE", Groups: []string{"wake"}, MAC: wakeMAC}}
+	signState(tags[0], withLAN, withDrive)
+	waitApplied(serial)
+	// The first discovery comes with the machine's next poll naming the network (16): the router, its names, ports
+	// and SSDP's description found
+	router := ""
+	for deadline := time.Now().Add(20 * time.Minute); router == ""; time.Sleep(15 * time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the test's router not discovered in 20 minutes: %v %v\n%s", srv.Discoveries(lan), srv.Devices(admin, company, lan), agentLog())
+		}
+		for _, d := range srv.Devices(admin, company, lan) {
+			if d.MAC != lanRouter {
+				continue
+			}
+			var names []string
+			for _, n := range d.Names {
+				names = append(names, n.Source+":"+n.Name)
+			}
+			router = fmt.Sprintf("%v %v ports %v, %s %s, names %v", d.MAC, d.IPv4, d.Ports, d.Maker, d.Model, names)
+			if !slices.Contains(d.IPv4, "192.168.77.1") || !slices.Contains(d.Ports, 9100) || !slices.Contains(d.Ports, 631) ||
+				!strings.Contains(router, "NAS-E2E") || !strings.Contains(router, "printer-e2e") {
+				t.Fatalf("the test's router as discovered: %s", router)
+			}
+		}
+	}
+	t.Logf("discovered: %s", router)
+	// Watched (38a): the router as a printer, read by SNMP v3 with the state's login (38b), and an address nothing
+	// answers at; the networks' alerts on (an administrator's choice: off until then)
+	srv.AlertKinds(admin, company, "device", "supply", "link", "new_device")
+	printer := srv.WatchDevice(admin, company, lan, lanRouter, "", "E2E printer", "PrinterSNMP")
+	nobody := srv.WatchDevice(admin, company, lan, "", "192.168.77.77", "E2E gone", "")
+	nobodySince := time.Now()
+	toner := ""
+	for deadline := time.Now().Add(20 * time.Minute); toner == ""; time.Sleep(15 * time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the printer not read by SNMP in 20 minutes: %+v\n%s", srv.Watched(admin, company, lan), agentLog())
+		}
+		for _, w := range srv.Watched(admin, company, lan) {
+			if w.ID != printer || w.SNMPRead == nil {
+				continue
+			}
+			for _, s := range w.SNMPRead.Supplies {
+				if s.Name == "Black Toner Cartridge" {
+					toner = fmt.Sprintf("%s %d of %d (up %v, %d ms)", s.Name, s.Level, s.Max, w.Up, w.RTT)
+					if s.Level != 7 || s.Max != 100 || !w.Up {
+						t.Fatalf("the printer's toner as read: %s", toner)
+					}
+				}
+			}
+			if toner == "" {
+				t.Fatalf("the printer read without its toner: %+v", w.SNMPRead)
+			}
+		}
+	}
+	t.Logf("the printer read by SNMP v3: %s", toner)
+	if alerts := srv.EvaluateAlerts(admin, company); !slices.ContainsFunc(alerts, func(a string) bool {
+		return strings.HasPrefix(a, "supply ") && strings.Contains(a, "Black Toner Cartridge")
+	}) {
+		t.Fatalf("no alert of the printer's toner at 7%%: %v", alerts)
+	}
+
+	// --- v1.4 (17): the wake action: the machine sends the magic packet for the computer to wake -----------------------
+	// What the router's cable carries to UDP 9, caught as it comes (a capture of its own, started first)
+	wakeCapture := exec.Command("docker", "exec", lanName, "timeout", "300", "tcpdump", "-n", "-c", "1", "-U", "-w", "-", "-i", "tap0", "udp dst port 9")
+	var pcap, captureErr bytes.Buffer
+	wakeCapture.Stdout, wakeCapture.Stderr = &pcap, &captureErr
+	if err := wakeCapture.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; !strings.Contains(captureErr.String(), "listening on"); i++ {
+		if i == 100 {
+			t.Fatalf("the capture didn't start: %s", captureErr.String())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	wakeRun, err := srv.StartAction(admin, company, verify.WakeAction, []string{computer}, map[string]string{verify.ParamComputer: wakeTarget})
+	if err != nil {
+		t.Fatalf("the wake action: %v", err)
+	}
+	var woken servertest.Run
+	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+		if woken = srv.ActionRun(company, wakeRun, computer); slices.Contains([]string{"done", "failed", "refused", "expired"}, woken.Status) {
+			break
+		}
+	}
+	if woken.Status != "done" || !strings.Contains(woken.Output, "Sent the magic packet for WM-WAKE ("+wakeMAC+") in ") {
+		t.Fatalf("the wake action: %s %s %s\n%s", woken.Status, woken.Reason, woken.Output, agentLog())
+	}
+	wakeCapture.Wait()
+	wakeHW, _ := net.ParseMAC(wakeMAC)
+	magic := append(bytes.Repeat([]byte{0xff}, 6), bytes.Repeat(wakeHW, 16)...)
+	if !bytes.Contains(pcap.Bytes(), magic) {
+		t.Fatalf("no magic packet for %s on the test's network (%d bytes caught): %s", wakeMAC, pcap.Len(), captureErr.String())
+	}
+	t.Logf("wake: %s; its magic packet on the test's network", strings.TrimSpace(woken.Output))
+
+	// --- v1.4 (33d): the BIOS update of the machine told as a Dell, at once: fetched, checked, Dell's program run ----
+	// A maintenance in the state (the restart's notice, its window two hours on: the job's "now" counts as in it); the
+	// job fetches Dell's file and checks it against the catalog and its signature. Dell's program then waits on a
+	// QEMU machine for Dell's BIOS interface, which it lacks (33d-2b-1: until the agent ends it, 45 minutes): ended by
+	// the test once it ran 2 minutes, the install failed, the computer restarted in case it staged something,
+	// BitLocker as before (suspended for that restart only) and the update's mark dropped, as the server is told
+	at = clock()
+	maint = &verify.Maintenance{NoticeMinutes: 1, DeadlineDays: 3, Windows: window(at.Add(2*time.Hour), at.Add(3*time.Hour))}
+	signState(tags[0], withLAN, withDrive)
+	waitApplied(serial)
+	bitlocker := protected()
+	var biosStates []string
+	biosState := func() string {
+		u := srv.BIOSUpdate(admin, company, computer)
+		if u == nil {
+			return ""
+		}
+		if len(biosStates) == 0 || biosStates[len(biosStates)-1] != u.State {
+			biosStates = append(biosStates, u.State)
+		}
+		return u.State + " " + u.Version + ": " + u.Outcome
+	}
+	biosJob := libraryJob("bios-update", map[string]string{"when": "now"}, nil, 1800, computer)
+	ranWith("bios-update", waitRun(biosJob, computer, 35*time.Minute), "Marked for the BIOS update at once: fetching it.",
+		"Fetched and checked: BIOS "+newBIOS+",")
+	dellEnded := ""
+	for deadline := time.Now().Add(20 * time.Minute); dellEnded == ""; time.Sleep(20 * time.Second) {
+		st := biosState()
+		switch {
+		case strings.HasPrefix(st, "dropped "):
+			dellEnded = "ended on its own" // and the computer restarted after it
+			continue
+		case time.Now().After(deadline):
+			t.Fatalf("Dell's program not run in 20 minutes: %s\n%s", st, agentLog())
+		}
+		// The processes the install started (its PowerShell's, Windows' console host left out), ended once the first
+		// has run 2 minutes; the machine may be restarting meanwhile (no answer)
+		out, err := exec.Command(vmsh, "ssh", vm, `$install = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+				Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*Install-BiosUpdate.ps1*' })
+			if (-not $install) { 'none'; return }
+			$all = @(Get-CimInstance Win32_Process)
+			$todo = [Collections.Generic.Queue[uint32]]::new()
+			$install | ForEach-Object { $todo.Enqueue($_.ProcessId) }
+			$started = [Collections.Generic.List[object]]::new()
+			while ($todo.Count) {
+				$p = $todo.Dequeue()
+				foreach ($c in $all) { if ($c.ParentProcessId -eq $p) { $todo.Enqueue($c.ProcessId); if ($c.Name -ne 'conhost.exe') { $started.Add($c) } } }
+			}
+			if (-not $started.Count) { 'started'; return }
+			$first = $started | Sort-Object CreationDate | Select-Object -First 1
+			if (((Get-Date) - $first.CreationDate).TotalMinutes -lt 2) { 'running ' + $first.Name; return }
+			foreach ($c in $started) { Stop-Process -Id $c.ProcessId -Force -ErrorAction SilentlyContinue }
+			'ended ' + (($started | ForEach-Object Name) -join ',')`).CombinedOutput()
+		if s := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(s, "ended ") {
+			dellEnded = s
+		}
+	}
+	t.Logf("Dell's program %s", dellEnded)
+	biosLast := ""
+	for deadline := time.Now().Add(20 * time.Minute); ; time.Sleep(15 * time.Second) {
+		if biosLast = biosState(); strings.HasPrefix(biosLast, "dropped ") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the BIOS update not dropped after the restart in 20 minutes: %s (states %v)", biosLast, biosStates)
+		}
+	}
+	run(root, nil, vmsh, "wait", vm)
+	if !slices.Contains(biosStates, "restarting") || !strings.Contains(biosLast, "the install failed (exit code 1)") {
+		t.Fatalf("the BIOS update's states %v, its last: %s\n%s", biosStates, biosLast, agentLog())
+	}
+	if got := protected(); got != bitlocker {
+		t.Fatalf("BitLocker after the BIOS update's restart: %q, before it %q", got, bitlocker)
+	}
+	t.Logf("the BIOS update: states %v, the last %s", biosStates, biosLast)
+
+	// --- v1.4 (38): the address nothing answers at, down 15 minutes: its alert; the network's link measured ---------
+	if wait := 17*time.Minute - time.Since(nobodySince); wait > 0 {
+		time.Sleep(wait)
+	}
+	for deadline := time.Now().Add(15 * time.Minute); ; time.Sleep(30 * time.Second) {
+		alerts := srv.EvaluateAlerts(admin, company)
+		if slices.ContainsFunc(alerts, func(a string) bool { return strings.HasPrefix(a, "device ") && strings.Contains(a, nobody) }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no alert of the watched address down: %v\n%+v", alerts, srv.Watched(admin, company, lan))
+		}
+	}
+	lanLink := srv.Link(admin, company, lan)
+	if len(lanLink.Checks) == 0 || lanLink.Day.Sent == 0 {
+		t.Fatalf("the network's link not measured: %+v", lanLink)
+	}
+	lastCheck := lanLink.Checks[0]
+	t.Logf("the link: %d measurements, the last to %s past %s, %d of %d answered, DNS %s, %d outages", len(lanLink.Checks),
+		lastCheck.Target, lastCheck.Hop, lastCheck.Answered, lastCheck.Sent, lastCheck.DNS, len(lanLink.Outages))
+	// v1.4's part ends: the biosState without the networks, the wakeRun action, the computer to wakeRun and the maintenance
+	maint, networks, actions = nil, nil, nil
+	signState(tags[0], listed, withDrive)
+	waitApplied(serial)
 
 	// --- v1.3 (26c): the company closed, its agent refused and waiting; opened again, the agent back ---------------
 	srv.CloseCompany(company)
@@ -1559,7 +1822,17 @@ const (
 	syslogImage = "alpine/socat:1.8.1.3"
 	syslogName  = "wmanager-e2e-syslog"
 	siemName    = "siem.e2e.test"
-	lokiKeep    = 90 // the kit's Loki's retention in days (WMANAGER_LOKI_KEEP)
+	// v1.4's: the test's network (tests/trials/v14-lan), its router's cable at lanPort on Docker's bridge (UDP;
+	// docs/testing.md), and the machine told as a Dell Latitude 5490 (its SKU, as Dell's catalog lists it) with a BIOS
+	// older than the catalog's
+	lanImage   = "wmanager-e2e-lan:e2e"
+	lanName    = "wmanager-e2e-lan"
+	lanPort    = "55446"
+	lanSubnet  = "192.168.77.0/24"
+	lanRouter  = "00:16:3e:77:00:01"
+	dellBIOS   = "1.20.0"
+	dellSMBIOS = "type=0,vendor=Dell Inc.,version=" + dellBIOS + ",date=03/02/2024;type=1,manufacturer=Dell Inc.,product=Latitude 5490,sku=0816"
+	lokiKeep   = 90 // the kit's Loki's retention in days (WMANAGER_LOKI_KEEP)
 )
 
 // testPassword is a password made for one run: letters, digits and dashes only (Samba's start passes it through

@@ -26,6 +26,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ import (
 	"github.com/lechup/wmanager/server/internal/loki"
 	"github.com/lechup/wmanager/server/internal/networks"
 	"github.com/lechup/wmanager/server/internal/receivers"
+	"github.com/lechup/wmanager/server/internal/records"
 	"github.com/lechup/wmanager/server/internal/releases"
 	"github.com/lechup/wmanager/server/internal/retention"
 	"github.com/lechup/wmanager/server/internal/statements"
@@ -1169,6 +1171,106 @@ func (s *Server) Network(account, company, computer, subnet, gatewayMAC, address
 		s.t.Fatal(err)
 	}
 	return id
+}
+
+// NetworkOf is the id of the company's network its computers' inventories told the server of: the subnet behind the
+// router of that MAC address ("" none yet; v1.4).
+func (s *Server) NetworkOf(company, subnet, gatewayMAC string) string {
+	s.t.Helper()
+	var id string
+	err := s.Store.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(context.Background(), `SELECT id FROM networks WHERE company_id = $1 AND subnet = $2::cidr
+		                                          AND gateway_mac = $3::macaddr`, company, subnet, gatewayMAC).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return id
+}
+
+// NameNetwork names one of the company's networks and gives it a new site of that name, as an administrator does in
+// the panel (v1.4).
+func (s *Server) NameNetwork(account, company, network, name, site string) {
+	s.t.Helper()
+	ctx := context.Background()
+	id, err := records.SaveSite(ctx, s.Store, account, company, records.Site{Name: site})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := networks.Set(ctx, s.Store, account, company, network, name, id, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// Devices is the devices a network's discoveries found, as one of the company's members sees them (v1.4).
+func (s *Server) Devices(account, company, network string) []networks.Device {
+	s.t.Helper()
+	d, err := networks.ListDevices(context.Background(), s.Store, account, company, network, "", func(string) bool { return true },
+		1, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return d.List
+}
+
+// WatchDevice watches a device of a network, by its MAC address (a found one) or its address, and names the state's
+// secret its SNMP credentials are in ("" none), as an administrator does (v1.4): its id.
+func (s *Server) WatchDevice(account, company, network, mac, address, name, snmp string) string {
+	s.t.Helper()
+	ctx := context.Background()
+	id, err := networks.Watch(ctx, s.Store, account, company, network, mac, address, name, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if snmp != "" {
+		if err := networks.SetSNMP(ctx, s.Store, account, company, network, id, snmp); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	return id
+}
+
+// Watched is a network's watched devices, as one of the company's members sees them (v1.4).
+func (s *Server) Watched(account, company, network string) []networks.Watched {
+	s.t.Helper()
+	w, err := networks.ListWatched(context.Background(), s.Store, account, company, network, func(string) bool { return true })
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return w
+}
+
+// Link is a network's link as its page shows it (v1.4): its measurements, hours and outages.
+func (s *Server) Link(account, company, network string) networks.LinkDetail {
+	s.t.Helper()
+	l, err := networks.LinkOf(context.Background(), s.Store, account, company, network, func(string) bool { return true }, s.Now())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return l
+}
+
+// AlertKinds turns the alerts of those kinds on for the company, its other settings kept, as an administrator does
+// (the networks' are off until then: v1.4).
+func (s *Server) AlertKinds(account, company string, kinds ...string) {
+	s.t.Helper()
+	ctx := context.Background()
+	set, err := alerts.SettingsOf(ctx, s.Store, account, company)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, k := range kinds {
+		if !slices.Contains(set.Kinds, k) {
+			set.Kinds = append(set.Kinds, k)
+		}
+	}
+	if err := alerts.SetSettings(ctx, s.Store, account, company, set, s.Now()); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // Discoveries is a network's discoveries (v1.4): each one's status, the computer that did it, and how many devices

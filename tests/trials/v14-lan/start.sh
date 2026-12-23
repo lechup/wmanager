@@ -2,10 +2,13 @@
 # The trials' router (docs/trials.md, v1.4): tap0 is the network's cable, its Ethernet frames carried to and from the
 # test machine's second adapter as UDP datagrams (QEMU's -netdev socket,udp=), one frame each. On it: DHCP and DNS
 # (dnsmasq), the way out (NAT through the container's own network), SNMP (snmpd: v2c and v3), mDNS (avahi), SSDP
-# (ssdp.py), NetBIOS (nmbd) and a printer's port 9100. Its arguments: the address and port QEMU listens on.
+# (ssdp.py), NetBIOS (nmbd) and a printer's port 9100. Its arguments: the address and port QEMU listens on, and what
+# its log shows of the cable (tcpdump's filter: all but the cable's own datagrams when not given; stage 8's full test
+# leaves TCP out, the machine's downloads may come through here).
 set -eu
-peer=${1:?usage: start.sh <qemu host> <qemu port>}
-port=${2:?usage: start.sh <qemu host> <qemu port>}
+peer=${1:?usage: start.sh <qemu host> <qemu port> [tcpdump filter]}
+port=${2:?usage: start.sh <qemu host> <qemu port> [tcpdump filter]}
+shown=${3:-not port 5555}
 gw=192.168.77.1
 
 # The cable: a tap carried over UDP; its MAC address one of a maker's (not a locally administered one), as a router's
@@ -55,4 +58,4 @@ socat TCP-LISTEN:631,bind=$gw,fork,reuseaddr SYSTEM:true &
 
 echo "lan ready: $gw on tap0, frames to $peer:$port"
 # What crosses the cable, for the trial to read (docker logs)
-exec tcpdump -n -l -i tap0 'not port 5555'
+exec tcpdump -n -l -i tap0 "$shown"
