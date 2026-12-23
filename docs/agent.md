@@ -715,17 +715,23 @@ without a password until then, which the panel shows with 33d-3c. A Lenovo's is 
 **A Lenovo's BIOS let to flash without its password** (part 33d-3b; decided 2026-12-23). A Lenovo's supervisor password
 is never removed (its first one can't be set again through WMI). Under the same lock, `Enable-WmLenovoFlash`
 (`lib\BiosPassword.ps1`) reads the setting that lets a flash go without it, as Lenovo's CDRT documents name them: a
-ThinkPad's "Flash BIOS Updating by End-Users" (`BIOSUpdateByEndUsers`, `Enable`), a ThinkStation's "Require SVP when
-Flashing" (`RequireSVPwhenFlashing`, `No`). One that lets it, or a BIOS without a supervisor password, is flashed as
-any; a ThinkCentre, which has neither, is tried as without a password (its outcome's line says so: the maker's program
-refusing is an install failed). One that doesn't, wmanager turns on with the computer's own password the agent holds
-(`Lenovo_SetBiosSetting`, then `Lenovo_SaveBiosSettings`, through WMI, never on a command line), which counts from the
-restart: nothing is installed, the exit code is 12, the agent restarts for it as the notice said and the BIOS is flashed
-in the next window (a volatile key, `HKLM\SOFTWARE\wmanager\BiosSettingWaits`, keeps the same 12 until that restart; the
-same 12 again after the agent's restart for it drops the mark). A password the agent doesn't hold, or the BIOS refusing
-the one it holds, is no update (11); a change of the computer's own under way, the BIOS's wrong tries of this start
-used, or any error puts it off to the next window (10). The settings and the makers' exit codes are to be tried on a
-real ThinkPad, ThinkCentre and ThinkStation in stage 8.
+ThinkPad's "Flash BIOS Updating by End-Users" (`BIOSUpdateByEndUsers`, `Enable`), a ThinkStation's and a ThinkCentre's
+"Require SVP when Flashing" (`RequireSVPwhenFlashing`, `No`). One that lets it, or a BIOS without a supervisor password,
+is flashed as any; an older Lenovo with neither setting is tried as without a password (its outcome's line says so: the
+maker's program refusing is an install failed). One that doesn't, wmanager turns on with the computer's own password the
+agent holds (`Lenovo_SetBiosSetting`, then `Lenovo_SaveBiosSettings`, through WMI, never on a command line), and leaves
+on after the flash, as Lenovo's default (decided 2026-12-23: the next updates need no restart of their own for it;
+Secure RollBack Prevention still keeps older versions out). The change counts from the next start: nothing is installed,
+the exit code is 12, the agent restarts for it as the notice said and the BIOS is flashed in the next window. A volatile
+key, `HKLM\SOFTWARE\wmanager\BiosSettingWaits`, made before the change, keeps the same 12 until that restart (a start
+after Fast Startup's "Shut down", which keeps the key but runs the BIOS's start, counts: the items' state keeps the
+start it was changed in); the same 12 again after the agent's restart for it drops the mark. A password the agent
+doesn't hold, the BIOS refusing the one it holds, or a setting without the value that lets it is no update (11); a
+change of the computer's own under way, the BIOS's wrong tries of this start used (counted as the hourly job counts
+them), or any error puts it off to the next window (10; a change whose keeping failed keeps the key, its restart first).
+BitLocker isn't suspended for that restart: Windows' default protection (PCR 7 and 11) doesn't measure the BIOS's
+settings, as when wake-on-lan changes them. The settings and the makers' exit codes are to be tried on a real ThinkPad,
+ThinkCentre and ThinkStation in stage 8.
 
 ```mermaid
 sequenceDiagram
@@ -744,8 +750,8 @@ sequenceDiagram
     I->>I: power checked, a Dell's or HP's password removed (a Lenovo's setting turned on: 12)
     I->>I: BitLocker suspended, the maker's program
     I->>I: installed: Windows Update's device firmware (not the system's)
-    I-->>G: 0 installed / 10 for now / 12 Windows' firmware first / 11 refused / another
-    G->>G: restart at once (installed, Windows' firmware first, or another outcome)
+    I-->>G: 0 installed / 10 for now / 12 a restart first (Windows' firmware, a Lenovo's setting) / 11 refused / another
+    G->>G: restart at once (installed, a restart first, or another outcome)
     Note over G,I: 12 again for the same firmware after the agent's restart for it: dropped, no restart
     G->>G: started again: installed, the mark dropped
     Note over G,I: at the start: wmanager-Startup sets the computer's own BIOS password (the hourly job too)

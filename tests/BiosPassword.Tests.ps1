@@ -325,7 +325,28 @@ Describe 'Enable-WmLenovoFlash' {
         $script:waits = $false   # (restarted)
         (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 0
     }
-    It 'turns a ThinkStation''s off in its own spelling; leaves one that lets it' {
+    It 'takes a start after Fast Startup''s "Shut down" (the key kept) for the restart: the BIOS ran its start' {
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 12
+        (Read-WmBiosState).settingboot | Should -Be 'b1'
+        $script:setting.Current = 'Enable'
+        Mock Get-WmBiosBoot { 'b2' }
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 0
+        $script:waits | Should -BeFalse
+    }
+    It 'keeps the key when the change''s keeping fails (10, then 12 until the restart); refuses a value it doesn''t offer (11)' {
+        Mock Save-WmLenovoBios { throw 'the BIOS didn''t keep its settings: System Busy' }
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 10
+        $r.Line | Should -Match 'maybe not kept: .*System Busy'
+        $script:waits | Should -BeTrue
+        (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 12
+        $script:waits = $false
+        $script:setting = @{ Name = 'BIOSUpdateByEndUsers'; Current = 'Disable'; Possible = @('Disable', 'Locked') }
+        $r = Enable-WmLenovoFlash -Maker lenovo
+        $r.Code | Should -Be 11
+        $r.Line | Should -Match 'offers none of Enable, Enabled \(it has Disable, Locked\)'
+    }
+    It 'turns a ThinkStation''s or a ThinkCentre''s off in its own spelling; leaves one that lets it' {
         $script:settingName = 'RequireSVPwhenFlashing'
         $script:setting = @{ Name = 'RequireSVPwhenFlashing'; Current = 'Yes'; Possible = @('No', 'Yes') }
         (Enable-WmLenovoFlash -Maker lenovo).Code | Should -Be 12
@@ -338,11 +359,11 @@ Describe 'Enable-WmLenovoFlash' {
         $r.Line | Should -Be ''
         $script:changes.Count | Should -Be 0
     }
-    It 'tries a ThinkCentre (no such setting) as without a password; nothing for another maker or no password' {
+    It 'tries an older Lenovo (no such setting) as without a password; nothing for another maker or no password' {
         $script:settingName = 'none'
         $r = Enable-WmLenovoFlash -Maker lenovo
         $r.Code | Should -Be 0
-        $r.Line | Should -BeLike 'tried without the BIOS''s supervisor password*ThinkCentre*'
+        $r.Line | Should -BeLike 'tried without the BIOS''s supervisor password*older Lenovo*'
         foreach ($m in 'dell', 'hp', '') { (Enable-WmLenovoFlash -Maker $m).Code | Should -Be 0 }
         Mock Test-WmBiosPassword { $false }
         $script:settingName = 'BIOSUpdateByEndUsers'
@@ -364,6 +385,7 @@ Describe 'Enable-WmLenovoFlash' {
         $r.Code | Should -Be 11
         $r.Line | Should -Match 'refused the supervisor password wmanager holds'
         $r.Line | Should -Not -Match 'pw-'
+        $script:waits | Should -BeFalse   # (refused: nothing changed)
         (Read-WmBiosState).wrong | Should -Be 1
         $script:answer = 'System Busy'
         $r = Enable-WmLenovoFlash -Maker lenovo

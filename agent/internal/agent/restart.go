@@ -95,10 +95,10 @@ type Restarter struct {
 	BIOS func() BIOSUpdateWait
 	// Flash installs the BIOS update waiting, just before the restart (the notice's end, nobody signed in): BIOSRan
 	// when the computer is to restart for it; BIOSUnchanged and nothing else needing the restart, none comes;
-	// BIOSWindowsRestart, the restart for Windows' own firmware staged (the same still waiting after the agent's
-	// restart for it: BIOSUnchanged, the BIOS update dropped)
+	// BIOSWindowsRestart, the restart for what the BIOS update waits for (Windows' own firmware staged, a Lenovo's
+	// setting changed; the same still waiting after the agent's restart for it: BIOSUnchanged, the BIOS update dropped)
 	Flash func() BIOSFlash
-	// FlashRestart counts a restart started for an install that ran, or for Windows' own firmware (nil: none counted)
+	// FlashRestart counts a restart started for an install that ran, or for what it waits for (nil: none counted)
 	FlashRestart func()
 	Restart      func(reason string) error
 	Log          *slog.Logger

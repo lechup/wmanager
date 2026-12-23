@@ -91,9 +91,10 @@ type BIOSUpdateRecord struct {
 	FlashedAt time.Time `json:"flashed_at,omitzero"`
 	Flashed   string    `json:"flashed,omitzero"`  // the version installed
 	TriedAt   time.Time `json:"tried_at,omitzero"` // off mains, its battery low at the install: next window
-	// WindowsFirstAt is the install finding firmware Windows staged waiting for a restart (BIOSWindowsFirst), what it
-	// said of it (its devices) WindowsFirst, and WindowsRestartAt the agent's restart for it: the same found again
-	// after that restart, the mark is dropped (no restart window after window)
+	// WindowsFirstAt is the install finding firmware Windows staged, or a Lenovo's setting changed, waiting for a
+	// restart (BIOSWindowsFirst), what it said of it (its devices, the setting) WindowsFirst, and WindowsRestartAt the
+	// agent's restart for it: the same found again after that restart, the mark is dropped (no restart window after
+	// window)
 	WindowsFirstAt   time.Time `json:"windows_first_at,omitzero"`
 	WindowsFirst     string    `json:"windows_first,omitzero"`
 	WindowsRestartAt time.Time `json:"windows_restart_at,omitzero"`
@@ -347,10 +348,10 @@ func (a *Agent) BIOSInstalling() bool { return a.biosInstalling.Load() }
 // FlashBIOS installs the BIOS update fetched, just before the restart (the Restarter's Flash; the payload's
 // Install-BiosUpdate.ps1, as SYSTEM): BIOSRan when the computer is to restart for it at once, installed or maybe (any
 // outcome but those that changed nothing). Nothing changed for now (off mains power, say) keeps the mark for the next
-// window; refused, or not started, drops it, said; firmware Windows staged waiting for a restart: BIOSWindowsRestart,
-// the mark kept for the next window, dropped when the same is found again after the agent's restart for it. Nothing
-// starts once ctx (the service's) has ended; one started isn't ended by it (the service's stop waits for it), only by
-// its time up.
+// window; refused, or not started, drops it, said; firmware Windows staged, or a Lenovo's setting changed, waiting for
+// a restart: BIOSWindowsRestart, the mark kept for the next window, dropped when the same is found again after the
+// agent's restart for it. Nothing starts once ctx (the service's) has ended; one started isn't ended by it (the
+// service's stop waits for it), only by its time up.
 func (a *Agent) FlashBIOS(ctx context.Context) BIOSFlash {
 	if a.RunBIOSInstall == nil {
 		return BIOSUnchanged
