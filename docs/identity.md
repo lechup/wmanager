@@ -129,16 +129,21 @@ Proposed (decision [D2](#the-decisions-to-take)):
 - **One domain per company**, its DNS name a subdomain of one the company owns (`ad.example.com`), its NetBIOS name
   short. The DCs serve the domain's DNS; the office's DHCP gives them as the DNS servers (or the router forwards the
   domain to them), and the WireGuard item's `Dns` gives them to the laptops away.
-- **A recipe in the repository**, `examples/identity/`: Compose files for a DC's host (Samba) and for the identity
-  host (the provider of [D8](#the-decisions-to-take)), a script that provisions the domain, joins the second DC,
-  copies SYSVOL and makes the encrypted backups, as `examples/selfhosted` does for the server. Samba in a container
-  needs `CAP_SYS_ADMIN` for its NT ACLs in Linux's `security.` extended attributes, and those who run Samba AD in
-  containers run them privileged with the host's network ([samba
-  list](https://lists.samba.org/archive/samba/2021-November/238283.html)): acceptable on a host that is only a DC,
-  where the recipe may as well install Samba on the host itself; never on a host shared with other services (the
-  trials' own host included, [below](#the-trials-planned)). A trial finds the least it takes.
+- **A recipe in the repository**, `examples/identity/`: Compose files for a DC's host (Samba) and for the identity host
+  (the provider of [D8](#the-decisions-to-take)), a script that provisions the domain, joins the second DC, copies
+  SYSVOL and makes the encrypted backups, as `examples/selfhosted` does for the server. Samba in a container needs
+  `CAP_SYS_ADMIN` for its NT ACLs in Linux's `security.` extended attributes, and those who run Samba AD in containers
+  run them privileged with the host's network ([samba
+  list](https://lists.samba.org/archive/samba/2021-November/238283.html)): acceptable on a host that is only a DC, where
+  the recipe may as well install Samba on the host itself; never on a host shared with other services (the trials' own
+  host included, [below](#the-trials-planned)). Trial 44 found the least it takes: `SYS_ADMIN` only, not privileged, on
+  a network of its own, not the host's.
 - **Time:** Kerberos allows 5 minutes between clocks; the DCs serve signed NTP to the computers (chrony with
   `ntp_signd`) ([Samba](https://wiki.samba.org/index.php/Time_Synchronisation)).
+- **An old password lives on for an hour:** after a change or a reset Samba still takes the old one for its `old
+  password allowed period`, 60 minutes by default: on an LDAP simple bind in trial 47, an identity provider's check of a
+  password. The recipe sets it to 0, so a first password replaced or a leaver's reset takes at once; a leaver's account
+  is disabled all the same, which takes at once.
 - **No Group Policy beyond Samba's defaults.** The computers keep taking their configuration from the signed state; a
   GPO's startup script runs as SYSTEM on every computer it applies to
   ([Microsoft](https://technet.microsoft.com/en-us/library/dn789196%28v=ws.11%29.aspx)), so a new GPO is something the
@@ -739,10 +744,15 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
 - **I4, the identity provider** (containers only: the DC and Keycloak about 1.5 GB, then the DC and Authentik with its
   PostgreSQL about 2.5 GB, one after the other; the Kerberos part with the machine about 7 GB available for Keycloak,
   about 8 GB for Authentik). The versions current then, each against the DC over LDAPS: users and groups read, a
-  password checked by a bind, a disabled user refused, TOTP and a passkey (Chromium's virtual authenticator: no
-  security key is at hand), `amr` and `auth_time` for the panel as in trial 39, a password changed in the writable
-  mode with Samba's policy hints; binds by the provider's account and by an employee with "log on to" lists set;
-  Kerberos from the joined machine's Edge to Keycloak with its keytab, and to Authentik's Kerberos source.
+  password checked by a bind, a disabled user refused, TOTP and a passkey (Chromium's virtual authenticator: no security
+  key is at hand), `amr` and `auth_time` for the panel as in trial 39, a password changed in the writable mode with
+  Samba's policy hints; binds by the provider's account and by an employee with "log on to" lists set; Kerberos from the
+  joined machine's Edge to Keycloak with its keytab, and to Authentik's Kerberos source. Run as [trial
+  47](trials.md#trial-47-an-identity-provider-against-the-domain-identity-i4) on 2026-12-24, containers only, with the
+  versions at hand (Keycloak 26.0.7, Authentik 2024.12.3): both read the users and groups over LDAPS and check passwords
+  by a bind, refuse a disabled account at once and an account whose list lacks the DC's name; Keycloak refuses a reset
+  in its read-only mode; Samba keeps an old password usable for binds an hour after a reset unless its `old password
+  allowed period` is 0. Kerberos from a joined computer, TOTP and passkeys wait.
 - **I5, a smart card** (the machine, the DC and a small web server for the CRL: about 6 GB available). A CA of the
   trial's (OpenSSL, its key in a file), PKINIT in the DC with `pkinit_revoke`, the root and NTAuth on the machine, a
   TPM virtual smart card in the machine's own TPM (swtpm) with a user's certificate mapped strongly; a sign-in at the
