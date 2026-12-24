@@ -752,10 +752,10 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
 - **I6, two DCs and a restore** (containers about 1.5 GB; with I1's machine signing in against the restored DC, about 6
   GB available): a second DC joined, replication checked (`samba-tool drs showrepl`), SYSVOL copied one way, an online
   backup encrypted with `age`, restored into a new container with the others stopped. Run as [trial
-  46](trials.md#trial-46-two-dcs-and-a-restore-identity-i6) on 2026-12-24, containers only: replication both ways (the
-  second way once the first DC's KCC made its connection), SYSVOL copied with its ACLs, the backup encrypted with `age`
-  and restored, the restored DC holding every role and giving tickets; a computer signing in against it waits for the
-  next run.
+  46](trials.md#trial-46-two-dcs-and-a-restore-identity-i6) on 2026-12-24, containers only: replication to the second DC
+  on its own and back by hand (`samba-tool drs kcc` and `drs replicate`; back on its own not seen), SYSVOL copied with
+  its ACLs, the backup encrypted with `age` and restored, the restored DC holding every role and giving tickets; a
+  computer signing in against it waits for the next run.
 - **Not planned:** Windows Hello for Business on Samba (Windows enrolls its key only through Entra ID or AD FS); a
   real YubiKey, a real NAS and a RADIUS server (left to their parts, as v1.4's hardware was); v1.5's provider, whose
   trials use I1's machine.

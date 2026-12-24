@@ -1015,9 +1015,9 @@ other projects' work).
 seconds, and the busy machine took longer to open the session. Fixed in `vm.sh`
 ([#281](https://github.com/lechup/wmanager/pull/281): the command given 120 seconds, the new Windows told by a volatile
 registry key). And the trial's DC rewrote its `/etc/resolv.conf`, which Docker shares with the router whose network it
-uses: the router's dnsmasq then asked the DC for outside names, and the DC asked it back. `start.sh` now unmounts
-Docker's files in the DC's container and writes its own, and gives the DC a name of its own (it had the router's
-container id).
+uses: the router's dnsmasq would then ask the DC for outside names, and the DC ask it back (not watched). `start.sh` now
+unmounts Docker's files in the DC's container and writes its own, and gives the DC a name of its own (it had the
+router's container id).
 
 **Not tried yet** (left for I1's next run): a local account's profile moved to a domain account by USMT (it needs
 the ADK's USMT on the machine), and wmanager's provisioning and payload on a joined computer (with the server's kit).
@@ -1087,11 +1087,11 @@ services for it), another computer's account acting, an owner changed, a move, t
 Containers only, 2026-12-24, on trial 43's network: the router, and a fresh domain's first DC from
 `tests/trials/identity/dc` (its `start.sh` of then, before the fixes trial 44 records).
 
-- **A second DC** (`samba-tool domain join ad.e2e.test DC`, its own address and NetBIOS name, in a container of its
-  own on the same network): the domain replicated to it at the join (`samba-tool drs showrepl`: its inbound
-  neighbours successful, no failure). The other way, the first DC had no connection from it yet: its KCC makes one
-  only every 15 minutes. `samba-tool drs kcc` made it, and `samba-tool drs replicate` by the first DC's full name
-  brought a user made on the second over (by its short name, the container's own address answered, refused).
+- **A second DC** (`samba-tool domain join ad.e2e.test DC`, its own address and NetBIOS name, in a container of its own
+  on the same network): the domain replicated to it at the join (`samba-tool drs showrepl`: its inbound neighbours
+  successful, no failure). The other way, the first DC had no connection from it within the 45 seconds waited;
+  `samba-tool drs kcc` made it, and `samba-tool drs replicate` by the first DC's full name brought a user made on the
+  second over (by its short name, the container's own address answered, refused).
 - **SYSVOL** copied from the first DC to the second, its extended attributes and ACLs kept (`tar --xattrs --acls`):
   `samba-tool ntacl sysvolcheck` found nothing wrong there.
 - **An online backup** (`samba-tool domain backup online`, taken from the second DC of the first): 1.4 MB, encrypted
@@ -1100,10 +1100,12 @@ Containers only, 2026-12-24, on trial 43's network: the router, and a fresh doma
   restore --newservername`), started. It held every role (`samba-tool fsmo show`) and the domain's users, the one
   made on the second DC among them, and its KDC gave the administrator a ticket.
 - **Its configuration** came from the DC the backup was taken from (its address and interfaces): the recipe's restore
-  sets the restored DC's own.
+  sets the restored DC's own. Restored with the first DC's address (`--host-ip`), it ran on the second's, so its own DNS
+  record likely names the first's.
 
-**Not tried:** a computer signing in against the restored DC; the restored DC at the first one's address; the old
-DCs' objects removed after a restore; a backup encrypted to two administrators' keys; an offline backup.
+**Not tried:** a computer signing in against the restored DC; the restored DC at the first one's address; the old DCs'
+objects removed after a restore; a backup encrypted to two administrators' keys; an offline backup; replication from the
+second DC to the first on its own, with no command.
 
 ## What the trials decide
 

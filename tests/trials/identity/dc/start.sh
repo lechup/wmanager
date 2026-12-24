@@ -14,19 +14,28 @@ ip addr show | grep -q "inet $addr/" || { echo "no $addr here: give it in the ro
 # would point the router's dnsmasq at this DC, which forwards back to it (a loop). This container's own instead
 # (SYS_ADMIN lets it unmount Docker's), its DNS itself, its name its own address.
 for f in /etc/resolv.conf /etc/hosts; do umount "$f" 2>/dev/null || true; done
+# Still Docker's (the unmount refused: no SYS_ADMIN, another security profile): writing them would make the loop
+for f in /etc/resolv.conf /etc/hosts; do
+    if grep -q " $f " /proc/self/mountinfo; then
+        echo "$f is still Docker's (shared with the router): stopping" >&2; exit 1
+    fi
+done
 printf 'nameserver %s\nsearch ad.e2e.test\n' "$addr" > /etc/resolv.conf
 printf '127.0.0.1 localhost\n%s %s.ad.e2e.test %s\n' "$addr" "$name" "$name" > /etc/hosts
 if [ ! -f /var/lib/samba/private/sam.ldb ]; then
     rm -f /etc/samba/smb.conf
     # No --adminpass: Samba makes a random one (its lines naming a password kept out of the log), replaced below
     if ! samba-tool domain provision --realm=AD.E2E.TEST --domain=E2E --server-role=dc --dns-backend=SAMBA_INTERNAL \
-        --host-name="$name" --host-ip="$addr" --option="netbios name = $(echo "$name" | tr a-z A-Z)" \
+        --host-name="$name" --host-ip="$addr" --option="netbios name = $(echo "$name" | tr '[:lower:]' '[:upper:]')" \
         --option="interfaces = $addr" --option="bind interfaces only = yes" --option="disable netbios = yes" \
         --option="dns forwarder = $forwarder" > /tmp/provision.log 2>&1; then
         grep -iv password /tmp/provision.log >&2; exit 1
     fi
-    grep -iv password /tmp/provision.log; rm -f /tmp/provision.log
-    python3 - <<'PY'
+    grep -iv password /tmp/provision.log || true; rm -f /tmp/provision.log
+    cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
+fi
+# At every start, so a start that failed here leaves no password nobody knows
+python3 - <<'PY'
 from samba.samdb import SamDB
 from samba.auth import system_session
 from samba.param import LoadParm
@@ -35,8 +44,6 @@ db = SamDB(url='/var/lib/samba/private/sam.ldb', session_info=system_session(), 
 db.setpassword('(sAMAccountName=Administrator)', open('/dc/secret/adminpass').read().strip(), False)
 print("the administrator's password set from its file")
 PY
-    cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
-fi
 # Samba makes ntp_signd only at its first start: made here first, for chrony's group to reach its socket
 install -d -o root -g _chrony -m 750 /var/lib/samba/ntp_signd
 cat > /etc/chrony/chrony.conf <<CONF

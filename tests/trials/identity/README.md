@@ -33,5 +33,6 @@ docker exec -e PASSWD_FILE=/dc/secret/adminpass wmanager-e2e-dc net offlinejoin 
     domain=AD.E2E.TEST machine_name=WM-DOM1 savefile=/tmp/odj.txt
 ```
 
-and loaded on the machine with `djoin /requestODJ /loadfile <file> /windowspath %SystemRoot% /localos`, then a
-restart.
+brought to the machine (`docker cp` out of the DC, then `vm.sh copy`), loaded there with `djoin /requestODJ /loadfile
+<file> /windowspath %SystemRoot% /localos`, then a restart. The DC sets its administrator's password from the file at
+each start, so a new file takes effect at the DC's next start.
