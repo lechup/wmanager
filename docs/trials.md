@@ -1276,40 +1276,46 @@ after the restore; the restored DC at a new address.
 D7's proposal on the machine (from its clean state) on trial 43's office network, a new domain's DC from
 `tests/trials/identity/dc`: a local standard user's profile moved in place to a domain account by USMT.
 
-- **Before:** a local standard user `anna`, signed in once (automatically): a file in Documents and one on the
-  Desktop, a wallpaper and a short date format set (`HKCU`), a Credential Manager entry (`cmdkey /generic`, a random
-  value).
+- **Before:** a local standard user `anna`, signed in once (automatically): a file in Documents and one on the Desktop,
+  a wallpaper and a short date format set (`HKCU`), a Credential Manager entry (`cmdkey /generic`, a random value).
 - **USMT from Microsoft:** `adksetup.exe` from Microsoft's link (`go.microsoft.com/fwlink/?linkid=2289980`), its
   Authenticode signature Microsoft Corporation's and valid; `/quiet /norestart /ceip off /features
   OptionId.UserStateMigrationTool` exited 0 and left USMT 10.0.26100.9457 in the ADK's folder.
-- **The join first:** the offline join's first `djoin` crashed (exit 0xC0000005, not looked into); not seen at once,
-  so USMT ran on a computer still outside the domain, and `LoadState` stopped with exit 71, Windows error 1332 (no
-  mapping between account names and SIDs: `E2E\emp1` unknown). A new blob joined it (exit 0), and after a restart the
-  secure channel was up.
+- **The join first:** the offline join's first `djoin` crashed (exit 0xC0000005, not looked into); not seen at once, so
+  USMT ran on a computer still outside the domain, and `LoadState` stopped with exit 71, Windows error 1332 (no mapping
+  between account names and SIDs: `E2E\emp1` unknown). A new blob joined it (exit 0), and after a restart the secure
+  channel was up.
 - **The move:** `ScanState C:\usmt-store /hardlink /nocompress /i:migdocs.xml /i:migapp.xml /ue:*\* /ui:<computer>\anna
-  /o /c` exited 0, `anna` not signed in; `LoadState` with the same and `/mu:<computer>\anna:E2E\emp1` exited 3, its
-  log "Success, 1 errors ignored": a write error 5 on a file of Windows Defender's under `C:\ProgramData`, outside the
-  profile, which would have stopped it without `/c`. The store held 218 files, 1.6 GB of lengths summed (hard links to
-  the files in place; the disk's free space not compared).
+  /o /c` exited 0, `anna` not signed in; `LoadState` with the same and `/mu:<computer>\anna:E2E\emp1` exited 3, its log
+  "Success, 1 errors ignored": a write error 5 on a file of Windows Defender's under `C:\ProgramData`, outside the
+  profile, which would have stopped it without `/c`; besides it, errors of two input methods' plugins and "Cannot launch
+  command: sleep 3", which `/c` did not count. The store held 218 files, 1.6 GB of lengths summed (hard links to the
+  files in place; the disk's free space not compared).
 - **What came over:** `emp1` signed in once (automatically; Security 4624 type 2) into a new profile `C:\Users\emp1`
   with both files, the wallpaper and the date format. The document was one file with three names (`fsutil hardlink
   list`: the store's, `anna`'s and `emp1`'s), its rights now SYSTEM's, the Administrators' and `emp1`'s only, so no
-  longer `anna`'s. The Credential Manager entry did not come over.
-- **What DPAPI protects:** a second round, `anna` signed in at the console: a random value protected with DPAPI for
-  the current user (as Edge's and Chrome's key for their saved passwords is), USMT run again into `emp1`'s profile
-  (`ScanState` 0, `LoadState` 3 as before). `emp1` could not open it ("Key not valid for use in specified state"):
-  `anna`'s master keys came over in a folder named by her SID, beside `emp1`'s own, and DPAPI opens a user's keys by
-  the user's own SID and password. A browser itself was not tried.
+  longer `anna`'s. The Credential Manager entry was not usable for `emp1` (`cmdkey` listed none; whether its file came
+  over was not checked).
+- **What DPAPI protects:** a second round, `anna` this time signed in at the console during `ScanState` (a real move
+  would have her signed out): a random value protected with DPAPI for the current user (as Edge's and Chrome's key for
+  their saved passwords is), USMT run again into the profile `emp1` already had, merging (`ScanState` 0, `LoadState` 3
+  as before). `emp1` could not open it ("Key not valid for use in specified state"): `anna`'s master keys came over in a
+  folder named by her SID, beside `emp1`'s own; by Microsoft's documentation DPAPI opens a user's master keys with that
+  user's own password and SID. A browser itself was not tried.
 
-**What it decides:** D7's proposal moves files and settings in place, with no copy; the job runs after the join's
-restart, checks the domain account resolves to a SID first, runs with `/c` and judges the run by its log, exit 3
-included. What the employee saved as passwords stays behind (Credential Manager, and what DPAPI protects: the
-browsers' saved passwords), so the employee is told before the move to export them or keep them in an account that
-syncs.
+**What it decides:** D7's proposal moves files in place with no copy of their data (hard links), and settings, of which
+two were tried. The job runs after the join's restart with the employee signed out, checks the domain account resolves
+to a SID first, and limits the run to the user's own components (a `config.xml` made by `ScanState /genconfig`, the
+machine's left out), so that `/c` hides nothing that matters: exit 3 then passes only when the log's ignored errors are
+outside the profile, any error on the profile's files fails it. What the employee saved as passwords stays behind
+(Credential Manager's entries; what DPAPI protects, so by it Edge's and Chrome's saved passwords, untried; Firefox keeps
+its own key in its profile, so its may come over with the files, not tried), so the employee is told before the move to
+export them or keep them in an account that syncs.
 
-**Not tried:** a browser's saved passwords themselves; `anna`'s account disabled and her profile removed after (a hard
-link removed leaves `emp1`'s name of the file); a profile of many gigabytes; mail and cloud programs' settings;
-wmanager's provisioning and payload on a joined computer (they wait for stage 8's full test with a domain).
+**Not tried:** a browser's saved passwords themselves (Edge, Chrome, Firefox); a `config.xml` limiting the run; `anna`'s
+account disabled and her profile removed after (a hard link removed leaves `emp1`'s name of the file); a profile of many
+gigabytes; mail and cloud programs' settings; wmanager's provisioning and payload on a joined computer (they wait for
+stage 8's full test with a domain).
 
 ## What the trials decide
 

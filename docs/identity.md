@@ -420,8 +420,9 @@ Proposed (decisions [D5](#the-decisions-to-take), [D6](#the-decisions-to-take) a
   the SID can't make the jobs copy, deny or remove another person's profile. A laptop that no longer polls is marked
   lost (v1.2, [A computer marked lost](agent.md#a-computer-marked-lost)), which needs no DC either.
 - **Employees from before the domain** (D7): a new domain account for each, the local profile moved to it by USMT, or
-  its files copied (as `employee-leave`'s copy); the local account disabled and removed later. Saved passwords stay
-  behind ([trial 51](trials.md#trial-51-a-local-profile-moved-to-a-domain-account-identity-i1)).
+  its files copied (as `employee-leave`'s copy); the local account disabled and removed later. Credential Manager's
+  entries stay behind, and by DPAPI Edge's and Chrome's saved passwords ([trial
+  51](trials.md#trial-51-a-local-profile-moved-to-a-domain-account-identity-i1)).
 - **Remote work** (v2): the state names a domain account (`DOMAIN\name`) as it names a local one.
 
 ```mermaid
@@ -731,8 +732,9 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   2026-12-24: the join, the sign-ins, the 4732 once at the join, the computer's password changed and the signed time
   (chrony beside Samba, which serves none) as this design has them; the local accounts' policy untouched by the domain.
   USMT run as [trial 51](trials.md#trial-51-a-local-profile-moved-to-a-domain-account-identity-i1): files and settings
-  moved in place, Credential Manager's entries and what DPAPI protects (by it, the browsers' saved passwords) left
-  behind. wmanager's payload on a joined computer waits for stage 8's full test with a domain.
+  moved in place, Credential Manager's entries and what DPAPI protects (by it, Edge's and Chrome's saved passwords; no
+  browser tried) left behind; the job limited to the user's own components so that `/c` hides nothing that matters.
+  wmanager's payload on a joined computer waits for stage 8's full test with a domain.
 - **I2, a directory computer** (the same session). The computer class's `defaultSecurityDescriptor` edited and OWNER
   RIGHTS on the units; the joined machine's computer account given wmanager's units attribute by attribute (`samba-tool
   dsacl`); `djoin /provision` into the unit without a right to reset computers' passwords, the attributes it writes
@@ -875,8 +877,8 @@ Each is a question to the owner, with its options; the one proposed is marked, w
     rules cover moves: files and the settings its lists name, never passwords
     ([Microsoft](https://learn.microsoft.com/windows/deployment/usmt/usmt-what-does-usmt-migrate)); in [trial
     51](trials.md#trial-51-a-local-profile-moved-to-a-domain-account-identity-i1) files and settings moved, but not
-    Credential Manager's entries nor what DPAPI protects (by it, the browsers' saved passwords), so the employee is told
-    to export them first.
+    Credential Manager's entries nor what DPAPI protects (by it, Edge's and Chrome's saved passwords; Firefox's
+    untried), so the employee is told to export them first.
   - (b) The profile's files copied into the new account's profile by a signed job, as `employee-leave`'s copy:
     simplest, the programs' settings lost.
   - (c) None moved: domain accounts only for new employees and new computers.
