@@ -776,8 +776,10 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   password allowed period` is 0. The machine's part as [trial
   52](trials.md#trial-52-kerberos-from-a-joined-computer-to-keycloak-identity-i4): Kerberos from Edge with its policy,
   `amr` naming Kerberos, the password and TOTP once the steps have reference values, and the second factor skipped after
-  Kerberos in Keycloak's default flow, asked in one of the recipe's own. Waiting: passkeys, a password changed in the
-  writable mode with Samba's policy hints, Authentik with the bind account's list lacking the DC's name.
+  Kerberos in Keycloak's default flow, asked in one of the recipe's own. Waiting: the TOTP code entered after Kerberos
+  (`amr` `["kerberos", "otp"]` not seen), passkeys, Chrome and Firefox, HTTPS in front of Keycloak, Authentik's Kerberos
+  source, a password changed in the writable mode with Samba's policy hints, Authentik with the bind account's list
+  lacking the DC's name.
 - **I5, a smart card** (the machine, the DC and a small web server for the CRL: about 6 GB available). A CA of the
   trial's (OpenSSL, its key in a file), PKINIT in the DC with `pkinit_revoke`, the root and NTAuth on the machine, a TPM
   virtual smart card in the machine's own TPM (swtpm) with a user's certificate mapped strongly; a sign-in at the

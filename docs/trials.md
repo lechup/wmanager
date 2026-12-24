@@ -1281,11 +1281,11 @@ D7's proposal on the machine (from its clean state) on trial 43's office network
 - **USMT from Microsoft:** `adksetup.exe` from Microsoft's link (`go.microsoft.com/fwlink/?linkid=2289980`), its
   Authenticode signature Microsoft Corporation's and valid; `/quiet /norestart /ceip off /features
   OptionId.UserStateMigrationTool` exited 0 and left USMT 10.0.26100.9457 in the ADK's folder.
-- **The join first:** the offline join's first `djoin` crashed (exit 0xC0000005 in `ntdll`), most likely on a blob that
-  came short: the trials' upload helper, retrying on the busy host, sent its later tries an input already read (trial 52
-  caught it writing an empty blob, and the helper was fixed); not seen at once, so USMT ran on a computer still outside
-  the domain, and `LoadState` stopped with exit 71, Windows error 1332 (no mapping between account names and SIDs:
-  `E2E\emp1` unknown). A new blob joined it (exit 0), and after a restart the secure channel was up.
+- **The join first:** the offline join's first `djoin` crashed (exit 0xC0000005), perhaps on a blob that came short, as
+  in trial 52, where the trials' upload helper, retrying on the busy host, sent its later tries an input already read
+  (its size wasn't printed here); not seen at once, so USMT ran on a computer still outside the domain, and `LoadState`
+  stopped with exit 71, Windows error 1332 (no mapping between account names and SIDs: `E2E\emp1` unknown). A new blob
+  joined it (exit 0), and after a restart the secure channel was up.
 - **The move:** `ScanState C:\usmt-store /hardlink /nocompress /i:migdocs.xml /i:migapp.xml /ue:*\* /ui:<computer>\anna
   /o /c` exited 0, `anna` not signed in; `LoadState` with the same and `/mu:<computer>\anna:E2E\emp1` exited 3, its log
   "Success, 1 errors ignored": a write error 5 on a file of Windows Defender's under `C:\ProgramData`, outside the
@@ -1324,13 +1324,14 @@ The rest of I4 with the machine (from its clean state) on trial 43's office netw
 `tests/trials/identity/dc`, Keycloak 26.0.7 (`start-dev`, plain HTTP) beside it at `idp.ad.e2e.test` (a DNS record at
 the DC), the machine joined offline (WM-KRB1) and `emp1` signed in at its console.
 
-- **Keycloak against the domain:** its LDAP federation (read-only) over LDAPS by the DC's name, trusting the
-  certificate Samba made itself at its provisioning (unlike Authentik's Python in trial 47, Keycloak took it as it
-  came); Kerberos on, with the keytab of `HTTP/idp.ad.e2e.test` (an SPN on an account of its own, `samba-tool domain
-  exportkeytab`) and a `krb5.conf` naming the DC. Keycloak set its browser flow's Kerberos step to ALTERNATIVE itself.
-- **Edge without a policy:** Edge 152, headless in `emp1`'s session, sent to the authorization endpoint: no ticket for
-  `HTTP/idp.ad.e2e.test` asked (`klist`), no code; Keycloak answers 401 with `WWW-Authenticate: Negotiate` and a page
-  that goes on to the password form. The likely reason: Windows' zones count a dotted name as the internet's unless told
+- **Keycloak against the domain:** its LDAP federation (read-only) over LDAPS by the DC's name, trusting the certificate
+  Samba made itself at its provisioning, by name; Kerberos on, with the keytab of `HTTP/idp.ad.e2e.test` (an SPN on an
+  account of its own, `samba-tool domain exportkeytab`) and a `krb5.conf` naming the DC. Its browser flow's Kerberos
+  step was found ALTERNATIVE afterwards, not set by hand (not read before).
+- **Edge without a policy:** Edge 152, headless in `emp1`'s session with a fresh profile each run (no Keycloak session
+  kept), sent to the authorization endpoint: an empty page, no ticket for `HTTP/idp.ad.e2e.test` asked (`klist`), no
+  code. From PowerShell and Python the same address answered 401 with `WWW-Authenticate: Negotiate` and a page that goes
+  on to the password form. The likely reason: Windows' zones count a dotted name as the internet's unless told
   otherwise.
 - **With Edge's `AuthServerAllowlist` policy** naming `idp.ad.e2e.test` (`HKLM\SOFTWARE\Policies\Microsoft\Edge`):
   signed in with no password asked, the redirect given a code, and `emp1` holding a ticket for `HTTP/idp.ad.e2e.test`.
@@ -1345,14 +1346,21 @@ the DC), the machine joined offline (WM-KRB1) and `emp1` signed in at its consol
   subflow a required subflow of Kerberos or the password form, the conditional OTP after it. Then Edge's Kerberos
   sign-in ended on the TOTP form, no code given; a password sign-in asked the TOTP code and gave `["pwd", "otp"]`.
 
-**What it decides:** Kerberos from joined computers needs the browsers' policy for the provider's address (Edge's
-`AuthServerAllowlist`; Chrome's of the same name by its documentation, untried), a signed item; the recipe's Keycloak
-gets a browser flow of its own, where Kerberos stands for the password only and the second factor follows, and the
-steps' reference values, without which `amr` names nothing.
+**Found on the way:** the first offline join crashed (`djoin` 10.0.26100.8521, exit 0xC0000005 in `ntdll`, Application
+event 1000), and the second ran on a blob of 0 bytes (exit 0xC0000374): the trials' upload helper (a script of the
+session's, not in the repository) wrapped all its retries in one redirect of its input, so a retry after a failed first
+try sent nothing. Fixed there (each try reads the file again, the size written checked); the third try sent all of it,
+`djoin` exited 0.
 
-**Not tried:** the TOTP code entered after Kerberos (headless Edge stops at the form), so `amr` `["kerberos", "otp"]`
-is expected, not seen; passkeys; Chrome and Firefox; HTTPS in front of Keycloak; Authentik's Kerberos source; a
-computer outside the domain against the same flow.
+**What it decides:** Kerberos from joined computers takes the browsers' policy for the provider's address, a signed
+item: Edge's `AuthServerAllowlist`, the one way tried (Chrome's policy of the same name by its documentation; the
+address in the Local Intranet zone would be another way); the recipe's Keycloak gets a browser flow of its own, where
+Kerberos stands for the password only and the second factor follows, and the steps' reference values, without which
+`amr` names nothing.
+
+**Not tried:** the TOTP code entered after Kerberos (headless Edge stops at the form), so `amr` `["kerberos", "otp"]` is
+expected, not seen; passkeys; Chrome and Firefox; HTTPS in front of Keycloak; Authentik's Kerberos source; a computer
+outside the domain against the same flow; the address in the Local Intranet zone instead of the policy.
 
 ## What the trials decide
 
