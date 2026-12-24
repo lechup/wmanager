@@ -1398,20 +1398,20 @@ account `emp1` signed in at the console by an automatic sign-in, programs starte
 **What it decides:** the service starts the helpers on its sessions' notices and its own look, never into a session
 being closed, and takes a notice as a cue to read the sessions again, not its data; the lock is the service's (its
 notice and `WTSSessionInfoEx`), the last input and the foreground the helper's; a frame of `ApplicationFrameHost.exe`
-whose program isn't found counts under the frame's own title's program ("a Store program"); the legal notice holds an
-automatic sign-in, so a computer that signs in by itself shows the notice through the helper instead.
+whose program isn't found counts as "a Store program"; the legal notice holds an automatic sign-in, so a computer that
+signs in by itself shows the notice through the helper instead.
 
-**Not tried:** a Remote Desktop session (Windows Pro allows one session at a time, and the host has no client), a
-remote control's input (v2 isn't built), an elevated window seen from a filtered token (no administrator at that
-console), the unlock (it needs the password typed), a policy holding a legal notice of its own, Windows in English.
+**Not tried:** a Remote Desktop session (Windows Pro allows one session at a time, and the host has no client), a remote
+control's input (v2 isn't built), an elevated window seen from a filtered token (no elevated program was run in a
+session), the unlock (it needs the password typed), a policy holding a legal notice of its own, Windows in English.
 
 ## Trial 54: the browsers' windows (v1.5, S2)
 
 In `emp1`'s session: Edge 152, Chrome (Google's enterprise MSI) and Firefox (Mozilla's Polish installer), the two
-checked to be signed by their makers before they were installed; in each a normal window, a private one and, in Edge
-and Chrome, an installed app's (`--app`), on `example.com`, `.org` and `.net`. The trial program listed the session's
-visible windows: their process, class and title, their process's private-window flags, and their AppUserModel ID and
-relaunch name (from the window's property store, `SHGetPropertyStoreForWindow`).
+checked to be signed by their makers before they were installed; in each a normal window, a private one and, in Edge and
+Chrome, a site opened as an app (`--app=<address>`), on `example.com`, `.org` and `.net`. The trial program listed the
+session's visible windows: their process, class and title, their process's private-window flags, and their AppUserModel
+ID and relaunch name (from the window's property store, `SHGetPropertyStoreForWindow`).
 
 - **Edge:** the normal window "Example Domain i jeszcze 2 strony — Profil 1 — Microsoft Edge", its suffix translated
   ("and 2 more pages"), with the profile's name, em dashes, and a zero-width space (U+200B) inside "Microsoft Edge";
@@ -1429,15 +1429,16 @@ relaunch name (from the window's property store, `SHGetPropertyStoreForWindow`).
   nothing of a window.
 
 **What it decides:** Firefox's private windows are told by their AppUserModel ID, Edge's by "[InPrivate]" in their
-title; an installed web app's window by its AppUserModel ID (the browser's, a dot and the address), counted under it;
-a browser's window with no AppUserModel ID (a bubble) is left out; Chrome's Incognito window isn't told by anything
-tried, so by the rule that fails closed Chrome's titles aren't gathered, its time counted under Chrome, until
-something tells. The suffixes are each browser's own ("— <profile> — Microsoft Edge", " - Google Chrome", " — Mozilla
-Firefox"), with Edge's "and N more pages" in each language and plural.
+title; a site opened as an app by its AppUserModel ID (the browser's, a dot and the address), counted under it; a
+browser's window with no AppUserModel ID (a bubble) is left out; Chrome's Incognito window isn't told by anything tried:
+asked, the owner decided (2026-12-24) that Chrome's titles are gathered only where the company turned Incognito off by
+Chrome's policy, else its time counts under Chrome. The suffixes are each browser's own ("— <profile> — Microsoft Edge",
+" - Google Chrome", " — Mozilla Firefox"), with Edge's "and N more pages" in each language and plural.
 
-**Not tried:** UI Automation, which may tell Chrome's Incognito window; Windows in English; other Chrome channels,
-Brave and Opera; a second Edge profile; the browsers' policies that turn private windows off
-(`IncognitoModeAvailability`, `InPrivateModeAvailability`).
+**Not tried:** UI Automation, which may tell Chrome's Incognito window; Windows in English; other Chrome channels, Brave
+and Opera; an installed web app (Chromium gives it an AppUserModel ID of its own, not the address); a second Edge
+profile; the browsers' policies that turn private windows off (`IncognitoModeAvailability`,
+`InPrivateModeAvailability`).
 
 ## Trial 55: the programs started (v1.5, S3)
 
@@ -1473,14 +1474,17 @@ gathering is on, or its own history on the computer shortens to a day.
   seconds, warning 595 "repaired"), it read the id map (832) and the network table (189 rows, 15 November to 24
   December) in 0.3 seconds.
 - **The rows:** per hour, program, account and network interface; programs as devices' paths
-  (`\device\harddiskvolume3\program files\mozilla firefox\firefox.exe`), services by name (`DoSvc`, `BITS`,
-  `wuauserv`), Store packages by their names, accounts by SID; the most bytes under no program and no account (ids not
-  in the map); Delivery Optimization (`DoSvc`) under the signed-in person's SID.
-- **Late:** the newest row 13:02 when copied at 14:12, nothing yet of Edge's use at 13:36.
+  (`\device\harddiskvolume3\program files\mozilla firefox\firefox.exe`), services by name (`DoSvc`, `BITS`, `wuauserv`),
+  Store packages by their names, accounts by SID; the most bytes under no program and no account (ids not in the map,
+  not looked into); Delivery Optimization (`DoSvc`) under the signed-in person's SID.
+- **Late:** the newest row's time 13:02 UTC (14:02 at the machine, in Central European time) when copied at 14:12, so
+  written about every hour; Edge's few kilobytes at 13:36 weren't among the 15 programs listed, the others not looked
+  at.
 
 **What it decides:** the agent reads SRUM through Windows' own engine, no reader of anyone else's, from a shadow copy
-repaired on the computer; a day's network goes once SRUM holds the hours after its midnight (the next poll after
-02:00); services' rows are Windows', not a person's, so only programs by their path count.
+repaired on the computer; a day's network goes once SRUM has written past its midnight (its times are UTC, the day the
+computer's own; the next poll after 02:00 at the computer); services' rows are Windows', not a person's, so only
+programs by their path count.
 
 **Not tried:** a recovery with the database's logs instead of a repair (`esentutl /r`), whether the repair drops rows
 (not compared with Windows' own view), a laptop on Wi-Fi (its rows' profiles).

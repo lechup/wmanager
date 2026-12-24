@@ -147,7 +147,8 @@ func readTable(ses uintptr, db uint32, name string, cols []string, row func(map[
 		ids[c] = def[1]
 	}
 	buf := make([]byte, 64*1024)
-	for r := jet(jetMove, ses, tbl, 0x80000000 /* JET_MoveFirst */, 0); r >= 0; r = jet(jetMove, ses, tbl, 1, 0) {
+	r := jet(jetMove, ses, tbl, 0x80000000, 0) // JET_MoveFirst
+	for ; r >= 0; r = jet(jetMove, ses, tbl, 1, 0) {
 		v := map[string][]byte{}
 		for _, c := range cols {
 			var got uint32
@@ -158,6 +159,9 @@ func readTable(ses uintptr, db uint32, name string, cols []string, row func(map[
 			v[c] = append([]byte(nil), buf[:min(int(got), len(buf))]...)
 		}
 		row(v)
+	}
+	if r != errNoCurrentRecord {
+		fail(fmt.Sprintf("JetMove in %s: %d", name, r))
 	}
 }
 

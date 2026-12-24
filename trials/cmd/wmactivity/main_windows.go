@@ -8,7 +8,9 @@
 //	wmactivity install     install and start the service wmtrial-activity (as SYSTEM), its log in C:\ProgramData\wm-trial
 //	wmactivity uninstall   stop and remove it
 //	wmactivity sample      one sample of this session, printed (as the helper does)
-//	wmactivity windows     this session's visible top-level windows: process, class, title, private-window flags
+//	wmactivity windows     this session's visible top-level windows: process, class, title, private-window flags,
+//	                       AppUserModel ID (trial S2)
+//	wmactivity srum <copy> <page size> <temp folder>   a copy of SRUM's database read through esent.dll (trial S4)
 package main
 
 import (
@@ -48,7 +50,7 @@ var (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: wmactivity install | uninstall | sample")
+		fail("usage: wmactivity install | uninstall | sample | windows | srum <copy> <page size> <temp folder>")
 	}
 	switch os.Args[1] {
 	case "install":
@@ -474,19 +476,27 @@ func imagePath(pid uint32) (string, string) {
 }
 
 // behindFrame finds a Store program's own window inside ApplicationFrameHost's frame: a child of another process.
-func behindFrame(h windows.HWND, framePID uint32) string {
-	var found string
-	cb := syscall.NewCallback(func(c windows.HWND, _ uintptr) uintptr {
+// The callback is made once (Go allows a limited number of them in a process).
+var (
+	frame struct {
+		pid   uint32
+		found string
+	}
+	frameCallback = syscall.NewCallback(func(c windows.HWND, _ uintptr) uintptr {
 		var pid uint32
 		_, _ = windows.GetWindowThreadProcessId(c, &pid)
-		if pid != 0 && pid != framePID {
-			found, _ = imagePath(pid)
+		if pid != 0 && pid != frame.pid {
+			frame.found, _ = imagePath(pid)
 			return 0
 		}
 		return 1
 	})
-	windows.EnumChildWindows(h, cb, nil)
-	return found
+)
+
+func behindFrame(h windows.HWND, framePID uint32) string {
+	frame.pid, frame.found = framePID, ""
+	windows.EnumChildWindows(h, frameCallback, nil)
+	return frame.found
 }
 
 func versionStrings(path string) (string, string) {
