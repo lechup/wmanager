@@ -700,12 +700,15 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
 
 - **I1, the domain and a join** (machine and containers: about 6 GB available, the machine's 4 GB, vm.sh's 1 GB, the
   DC's container about 0.5 GB). A Samba 4.25 DC in a container, its DNS for that network; the least privilege it runs
-  with. The machine joined by an offline blob from `net offlinejoin provision`; a domain user's first sign-in; a
-  sign-in from the cache with the DC stopped; Domain Admins in its Administrators and v1.2's event; the computer
-  account's password changed after the join; signed NTP; the account policy the joined computer's local accounts get
-  (D7's leftovers, their minimum length); a local account's profile moved to a domain account by USMT (D7), with what
-  it leaves behind (the browser's saved passwords, Credential Manager); wmanager's provisioning and payload on a
-  joined computer (debloat, privacy, the groups).
+  with. The machine joined by an offline blob from `net offlinejoin provision`; a domain user's first sign-in; a sign-in
+  from the cache with the DC stopped; Domain Admins in its Administrators and v1.2's event; the computer account's
+  password changed after the join; signed NTP; the account policy the joined computer's local accounts get (D7's
+  leftovers, their minimum length); a local account's profile moved to a domain account by USMT (D7), with what it
+  leaves behind (the browser's saved passwords, Credential Manager); wmanager's provisioning and payload on a joined
+  computer (debloat, privacy, the groups). Run as [trial 44](trials.md#trial-44-a-domain-and-a-join-identity-i1) on
+  2026-12-24: the join, the sign-ins, the 4732 once at the join, the computer's password changed and the signed time
+  (chrony beside Samba, which serves none) as this design has them; the local accounts' policy untouched by the domain.
+  USMT and wmanager's payload wait for its next run.
 - **I2, a directory computer** (the same session). The computer class's `defaultSecurityDescriptor` edited and OWNER
   RIGHTS on the units; the joined machine's computer account given wmanager's units attribute by attribute
   (`samba-tool dsacl`); `djoin /provision` into the unit without a right to reset computers' passwords, the attributes

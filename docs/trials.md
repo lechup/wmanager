@@ -4,8 +4,9 @@
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
-> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)) and of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
+> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trial 44 on,
+> [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -17,6 +18,7 @@ The code is on the branch of this document:
 | `internal/tpmkey/` | the computer's key in the TPM, through NCrypt | stage 3a |
 | `trials/` | `wmtrial` and the virtual machine script | removed once the stages take the code over |
 | `tests/trials/v14-lan/` | trial 43's network: its router, devices and Go discovery | v1.4's parts and their tests |
+| `tests/trials/identity/` | the identity trials' containers: the domain controller | the identity trials |
 
 ## Trial 1: FIDO2 signatures from Go
 
@@ -969,6 +971,49 @@ These wait for the parts that build them, on real hardware, asked then.
 
 **Decided after it** (2026-12-17, asked): wmanager reads the makers' catalogs itself, and no maker's tool is
 installed on the computers ([v1.4](v1.4.md#33-drivers-and-bios)).
+
+## Trial 44: a domain and a join (identity, I1)
+
+On the first test machine (Windows 11 Pro, Polish, 4096 MB), 2026-12-24, its second card on trial 43's network
+(`tests/trials/v14-lan`), and a domain controller in a container on that network only (`tests/trials/identity/dc`):
+Samba 4.25.4 from Debian trixie-backports, the realm `AD.E2E.TEST`, Samba's own DNS, NetBIOS off, at 192.168.77.2.
+None of its ports was on the host's network. The host was busy throughout (a load of 13 to 18 on 4 cores, from
+other projects' work).
+
+- **The DC in a container** needs `SYS_ADMIN` and nothing more (not privileged). Without it provisioning fails:
+  Samba keeps the files' NT ACLs in `security.*` attributes (`set_nt_acl_conn: fset_nt_acl returned
+  NT_STATUS_ACCESS_DENIED`). It took about 260 MB. Bound to its address only, as its DNS would otherwise take
+  loopback's port 53 too.
+- **The offline join.** Samba's own `net offlinejoin provision` (as the domain's administrator, its password from a
+  file) made the computer account `WM-DOM1$` (its SPNs `HOST/` and `RestrictedKrbHost/`, its DNS name) and a 5.7 KB
+  blob. It needs the DC's own DNS to find the DC. On the machine, its DNS set to the DC, `djoin /requestODJ /loadfile
+  <blob> /windowspath %SystemRoot% /localos` took it ("a reboot is required"). After the restart the machine was a
+  member of the domain, named `WM-DOM1`, its secure channel up (`nltest /sc_query`: `NERR_Success`, the DC with
+  `HAS_TIMESERV`). No network to the DC was needed until that restart.
+- **The join adds `E2E\Domain Admins` to the local Administrators** (and `Domain Users` to Users): Security's event
+  4732 at the first start, the group's SID ending in `-512`. v1.2's event alert on the Administrators group would
+  see it at each join.
+- **The computer's password changed after the join**: `nltest /sc_change_pwd:AD.E2E.TEST`, run as the machine's
+  administrator, changed it (the account's `pwdLastSet` newer at the DC). The password in the blob is then no use.
+- **A domain user's sign-in**: a user made at the DC (Samba's `SamDB.newuser`) signed in at the console (by Windows'
+  automatic sign-in): its profile `C:\Users\e2euser1`, the domain's SID, event 4624 of type 2 (interactive).
+- **A sign-in from the cache, the DC stopped**: the same user signed in after a restart with the DC's container
+  stopped, event 4624 of type 11 (cached interactive), Netlogon's 5719 (no DC). With the DC back, type 2 again and
+  the secure channel back by itself.
+- **Signed time.** After the join, Windows' time service was set to the domain's hierarchy (`NT5DS`) but kept the
+  machine's own clock: Samba serves no time itself. chrony 4.6 beside it (`ntpsigndsocket` set to Samba's
+  `ntp_signd`, its folder readable by chrony's group) served it, and `w32tm /resync /rediscover` took the DC as its
+  source. Both the request and the answer were 68 bytes long: 48 and MS-SNTP's signature (a key id and a checksum).
+- **The local accounts' policy** stayed Windows' own after the join (the longest age 42 days, no minimum length,
+  locked after 10 tries for 10 minutes): Samba's default domain policy is empty (`gpresult`: "Not Applied
+  (Empty)"), its password policy is the domain accounts' only.
+
+**Found on the way:** `vm.sh restart` returned with the old Windows still running. The restart command's SSH had 20
+seconds, and the busy machine took longer to open the session. Fixed in `vm.sh` (the command given 120 seconds,
+the new Windows told by a volatile registry key).
+
+**Not tried yet** (left for I1's next run): a local account's profile moved to a domain account by USMT (it needs
+the ADK's USMT on the machine), and wmanager's provisioning and payload on a joined computer (with the server's kit).
 
 ## What the trials decide
 
