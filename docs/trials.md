@@ -4,8 +4,9 @@
 > [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
-> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)) and of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)). Each says what was tried, how, and what it showed.
+> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 52,
+> [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -17,6 +18,7 @@ The code is on the branch of this document:
 | `internal/tpmkey/` | the computer's key in the TPM, through NCrypt | stage 3a |
 | `trials/` | `wmtrial` and the virtual machine script | removed once the stages take the code over |
 | `tests/trials/v14-lan/` | trial 43's network: its router, devices and Go discovery | v1.4's parts and their tests |
+| `tests/trials/identity/` | the identity trials' containers: the domain controller | the identity trials |
 
 ## Trial 1: FIDO2 signatures from Go
 
@@ -969,6 +971,396 @@ These wait for the parts that build them, on real hardware, asked then.
 
 **Decided after it** (2026-12-17, asked): wmanager reads the makers' catalogs itself, and no maker's tool is
 installed on the computers ([v1.4](v1.4.md#33-drivers-and-bios)).
+
+## Trial 44: a domain and a join (identity, I1)
+
+On the first test machine (Windows 11 Pro, Polish, 4096 MB), 2026-12-24, its second card on trial 43's network
+(`tests/trials/v14-lan`), and a domain controller in a container on that network only (`tests/trials/identity/dc`):
+Samba 4.25.4 from Debian trixie-backports, the realm `AD.E2E.TEST`, Samba's own DNS, NetBIOS off, at 192.168.77.2.
+None of its ports was on the host's network. The host was busy throughout (a load of 13 to 18 on 4 cores, from
+other projects' work).
+
+- **The DC in a container** needs `SYS_ADMIN` and nothing more (not privileged). Without it provisioning fails: Samba
+  keeps the files' NT ACLs in `security.*` attributes (`set_nt_acl_conn: fset_nt_acl returned NT_STATUS_ACCESS_DENIED`).
+  It took about 260 MB. Bound to its address only: with loopback too, its DNS clashed with the router's dnsmasq on
+  `::1:53` (the two share one network namespace).
+- **The offline join.** Samba's own `net offlinejoin provision` (as the domain's administrator, its password from a
+  file) made the computer account `WM-DOM1$` (its SPNs `HOST/` and `RestrictedKrbHost/`, its DNS name) and a 5.7 KB
+  blob. It needs the DC's own DNS to find the DC. On the machine, its DNS set to the DC, `djoin /requestODJ /loadfile
+  <blob> /windowspath %SystemRoot% /localos` took it ("a reboot is required"). After the restart the machine was a
+  member of the domain, named `WM-DOM1`, its secure channel up (`nltest /sc_query`: `NERR_Success`, the DC with
+  `HAS_TIMESERV`).
+- **The join adds `E2E\Domain Admins` to the local Administrators** (and `Domain Users` to Users): Security's event
+  4732 at the first start, the group's SID ending in `-512`. v1.2's event alert on the Administrators group would
+  see it at each join.
+- **The computer's password changed after the join**: `nltest /sc_change_pwd:AD.E2E.TEST`, run as the machine's
+  administrator, changed it (the account's `pwdLastSet` newer at the DC). Not tried: whether the blob's old password
+  still works for a while (Samba's `old password allowed period`, 60 minutes, over NTLM), and the design's
+  `Reset-ComputerMachinePassword` instead of `nltest`.
+- **A domain user's sign-in**: a user made at the DC (Samba's `SamDB.newuser`) signed in at the console (by Windows'
+  automatic sign-in): its profile `C:\Users\e2euser1`, the domain's SID, event 4624 of type 2 (interactive).
+- **A sign-in from the cache, the DC stopped**: the same user signed in after a restart with the DC's container
+  stopped, event 4624 of type 11 (cached interactive), Netlogon's 5719 (no DC). With the DC back, type 2 again and
+  the secure channel back by itself.
+- **Signed time.** After the join, Windows' time service was set to the domain's hierarchy (`NT5DS`) but kept the
+  machine's own clock: Samba serves no time itself. chrony 4.6 beside it (`ntpsigndsocket` set to Samba's `ntp_signd`;
+  run as root in the trial: `start.sh` now makes that folder first for chrony's group and runs chrony as its own user,
+  which no Windows has asked yet) served it, and `w32tm /resync /rediscover` took the DC as its source. Both the request
+  and the answer were 68 bytes long: 48 and MS-SNTP's signature (a key id and a checksum).
+- **The local accounts' policy** stayed Windows' own after the join (the longest age 42 days, no minimum length,
+  locked after 10 tries for 10 minutes): Samba's default domain policy is empty (`gpresult`: "Not Applied
+  (Empty)"), its password policy is the domain accounts' only.
+
+**Found on the way:** `vm.sh restart` returned with the old Windows still running. The restart command's SSH had 20
+seconds, and the busy machine took longer to open the session. Fixed in `vm.sh`
+([#281](https://github.com/lechup/wmanager/pull/281): the command given 120 seconds, the new Windows told by a volatile
+registry key). And the trial's DC rewrote its `/etc/resolv.conf`, which Docker shares with the router whose network it
+uses: the router's dnsmasq would then ask the DC for outside names, and the DC ask it back (not watched). `start.sh` now
+unmounts Docker's files in the DC's container and writes its own, and gives the DC a name of its own (it had the
+router's container id).
+
+**Not tried yet** (left for I1's next run): a local account's profile moved to a domain account by USMT (it needs
+the ADK's USMT on the machine), and wmanager's provisioning and payload on a joined computer (with the server's kit).
+
+## Trial 45: a directory computer (identity, I2)
+
+On trial 44's machine and DC, 2026-12-24, the machine `WM-DOM1` (joined in trial 44) as the directory computer. At
+the DC (`samba-tool`): wmanager's units (`OU=wmanager` with `Employees` and `Computers`), a group `wm-staff`, and
+`WM-DOM1$`'s delegation, attribute by attribute (`samba-tool dsacl set`, the GUIDs read from the DC's schema):
+- on `Employees`: users made and deleted, their password reset (User-Force-Change-Password), and these attributes of
+  theirs written: `userAccountControl`, `pwdLastSet`, `accountExpires`, `userWorkstations`, `displayName`,
+  `givenName`, `sn`, `description`;
+- on `Computers`: computers made and deleted;
+- on both, inherited, OWNER RIGHTS (`S-1-3-4`) given reading the permissions only;
+- on `wm-staff`: its members written.
+
+**As SYSTEM on `WM-DOM1`** (a scheduled task, so its computer account at the DC), through ADSI:
+
+- **Done:** a user made (its `sAMAccountName` and UPN given as it is made), a random password set, enabled, a change
+  asked at the next sign-in, an expiry in 2 hours, its names and description, a "log on to" list, disabled, put in
+  `wm-staff`, deleted.
+- **Refused** (access denied): put in Domain Admins; its `servicePrincipalName`, `altSecurityIdentities` and
+  `scriptPath`; its permissions (an entry for Everyone added), as OWNER RIGHTS took the owner's implicit right away
+  (the owner was `WM-DOM1$`); a user outside the units written, or its password reset; a group made in the employees'
+  unit.
+- **ADSI's cache:** a refused `SetInfo` leaves its change in the object's property cache, and the next `SetInfo` of the
+  same object sends it again, refused again ("constraint violation"). After a refused one, a fresh binding.
+
+**A computer made by the directory computer** (`djoin /provision /machineou`, as SYSTEM, into `Computers`): made
+with Create Child alone, its blob 6.2 KB. The computer class's default descriptor gives its creator (its owner, the
+directory computer):
+- every extended right (Reset Password among them: its password reset, done), delete and delete tree, reading;
+- writing User-Account-Restrictions (which holds `msDS-AllowedToActOnBehalfOfOtherIdentity`), User-Logon,
+  `sAMAccountName`, `description` and `displayName`;
+- the validated writes of its DNS name and SPNs (another host's SPN refused).
+
+Its permissions stayed refused (OWNER RIGHTS). Samba refused `msDS-AllowedToActOnBehalfOfOtherIdentity` to it all the
+same, in three forms of its value: "can only be modified as system" (its `objectclass_attrs`); the DC's own system
+session wrote the same value. An administrator's write over LDAP and `samba-tool delegation` were not tried.
+
+**The schema edited**: `dsdb:schema update allowed = true`, the computer class's `defaultSecurityDescriptor` without its
+8 CREATOR OWNER entries (20 left 12), the DC restarted. `djoin /provision` by the directory computer still made
+`WM-NEW3` and `WM-NEW4` and their blobs; the creator got no entry at all; its password reset and description refused;
+the computer deleted through the unit's right. `WM-NEW4`'s blob, loaded on the machine reverted to a clean Windows
+(`djoin /requestODJ`), made it a member as `WM-NEW4` after its restart, its secure channel up, its password then changed
+(`nltest /sc_change_pwd`).
+
+**At the KDC and LDAP:**
+
+- **An expiry**: `accountExpires` an hour past, `kinit` refused ("Client's credentials have been revoked").
+- **The "log on to" list and LDAP simple binds**: a simple bind needs TLS (Samba's default: "Transport encryption
+  required"). Over LDAPS: no list, taken; a list without the DC's name, refused (49, `data 531`); with the DC's
+  NetBIOS name added, taken.
+- **The list and a network sign-in from `WM-DOM1`** (a share on the DC, the password through SSH's input): the list
+  `OTHERPC`, refused (`NT_STATUS_INVALID_WORKSTATION` at the DC); the list `WM-DOM1` and the DC, taken. `kinit` at the
+  DC itself was not held by either list (no client's name in its request): a list limits sign-ins, not tickets.
+
+**Found on the way:** the trial's router's `tcpdump` (`tests/trials/v14-lan/start.sh`) spun at a whole core with almost
+no traffic, slowing the busy machine; paused (`SIGSTOP`) for the trial. The router alone, afterwards, didn't (perhaps
+the DNS loop trial 44 records); stage 8's full test is to watch it.
+
+**Not tried:** `msDS-KeyCredentialLink` (not among the attributes given), the ActiveDirectory module (Samba has no web
+services for it), another computer's account acting, an owner changed, a move, the attributes `djoin` writes.
+
+## Trial 46: two DCs and a restore (identity, I6)
+
+Containers only, 2026-12-24, on trial 43's network: the router, and a fresh domain's first DC from
+`tests/trials/identity/dc` (its `start.sh` of then, before the fixes trial 44 records).
+
+- **A second DC** (`samba-tool domain join ad.e2e.test DC`, its own address and NetBIOS name, in a container of its own
+  on the same network): the domain replicated to it at the join (`samba-tool drs showrepl`: its inbound neighbours
+  successful, no failure). The other way, the first DC had no connection from it within the 45 seconds waited;
+  `samba-tool drs kcc` made it, and `samba-tool drs replicate` by the first DC's full name brought a user made on the
+  second over (by its short name, the container's own address answered, refused).
+- **SYSVOL** copied from the first DC to the second, its extended attributes and ACLs kept (`tar --xattrs --acls`):
+  `samba-tool ntacl sysvolcheck` found nothing wrong there.
+- **An online backup** (`samba-tool domain backup online`, taken from the second DC of the first): 1.4 MB, encrypted
+  with `age` 1.2 to a key made for the trial (`age-keygen`), the plain file removed.
+- **A restore**, both DCs stopped: the backup decrypted and restored into a new container (`samba-tool domain backup
+  restore --newservername`), started. It held every role (`samba-tool fsmo show`) and the domain's users, the one
+  made on the second DC among them, and its KDC gave the administrator a ticket.
+- **Its configuration** came from the DC the backup was taken from (its address and interfaces): the recipe's restore
+  sets the restored DC's own. Restored with the first DC's address (`--host-ip`), it ran on the second's, so its own DNS
+  record likely names the first's.
+
+**Not tried:** a computer signing in against the restored DC; the restored DC at the first one's address; the old DCs'
+objects removed after a restore; a backup encrypted to two administrators' keys; an offline backup; replication from the
+second DC to the first on its own, with no command.
+
+## Trial 47: an identity provider against the domain (identity, I4)
+
+Containers only, 2026-12-24, on trial 43's network: the router, the DC from `tests/trials/identity/dc` (its LDAPS
+certificate from a CA of the trial's, naming `wmdc1.ad.e2e.test` and its address), and in turn Keycloak 26.0.7 and
+Authentik 2024.12.3 (with its PostgreSQL and Redis), the versions at hand from trials 39 and 40, each in the router's
+network, so the DC's ports never left it. At the DC: `emp1`, `emp2` (disabled) and `emp3` (its "log on to" list
+`WM-PC1`, without the DC's name) in wmanager's employees' unit, `emp1` and `emp2` in `wm-staff`, and the providers'
+read-only account `svc-idp`, in no group but Domain Users, its list naming the DC only (`WMDC1`). Each provider was set
+up through its API, its sign-ins done as a client does them: Keycloak's password grant, Authentik's flow executor.
+
+| | Keycloak | Authentik |
+| --- | --- | --- |
+| LDAPS, the DC's certificate | its CA in the truststore; by the DC's address (its certificate names it) | its CA as the source's peer certificate; by the DC's **name** only (its `ldap3` matched no address in the certificate) |
+| the bind account, its list naming the DC | binds, the users read | the same |
+| that list without the DC's name | its bind test and a sync refused (`AuthenticationFailure`), `emp1`'s grant failing (500) | (not tried) |
+| the users and groups read | a full sync: 3 users, `emp2` disabled, `emp1` in `wm-staff` | 3 users, `emp2` inactive, `wm-staff` with its two; the sync run by hand (`ak ldap_sync`) once the source named the DC; its own sync after that not waited for |
+| `emp1`'s password | a token (a bind as `emp1`) | signed in (its LDAP backend's bind) |
+| a wrong password, `emp2` (disabled) | refused | refused |
+| `emp3` (its list without the DC's name) | refused | refused |
+| `emp1` disabled at the DC after the sync | refused at once | refused at once (its copy still active) |
+| a password reset through the provider, read-only | refused ("account is read only") | (not tried: the source's write-back, `sync_users_password`, set off) |
+| the same, writable, the bind account with no right to reset | refused ("Could not modify attribute") | (not tried) |
+
+**The old password after a change.** `emp1`'s password set anew at the DC (as an administrator resets one), its old one
+still gave a token through Keycloak's bind: Samba's `old password allowed period` (60 minutes by default) covers LDAP
+simple binds too (tried right after the reset; the period is up to an hour). Set to 0, the old one was refused at once.
+So a reset doesn't shut the old password out until that hour has passed: a leaver's account is disabled (refused at
+once, above), and the recipe sets that period to 0, or the first-password job's new password leaves the old one usable
+for an hour.
+
+**Not tried:** Kerberos from a joined computer's browser to either provider (it waits for a joined machine with a domain
+user's session); TOTP and a passkey (trial 39 had them, without a domain); the versions current now; a password changed
+through the provider's writable mode with a bind account allowed to reset, and Samba's policy hints; `amr` and
+`auth_time` for the panel against the domain; Authentik with the bind account's list lacking the DC's name; a user's own
+password change (only an administrator's reset was tried for the old password).
+
+## Trial 48: away from the office, through WireGuard (identity, I3)
+
+The machine (Windows 11 Pro, build 26300, from its clean state) on QEMU's user network only, as a laptop at home: the
+office's network not attached, the DC reachable only through a WireGuard tunnel. Trial 43's router held, in its own
+network, the DC (`tests/trials/identity/dc`, a new domain) and a WireGuard endpoint (an Alpine container, `wg0`
+10.77.9.1/24, port 51820). The machine got WireGuard 1.1.1 (the MSI from download.wireguard.com, its Authenticode
+signature WireGuard LLC's, valid), made its own key in a folder for SYSTEM and the administrators only, as the
+`vpn-wireguard` item does, and installed the tunnel `away` as WireGuard's service (`/installtunnelservice`): its address
+10.77.9.2, `AllowedIPs` the office network 192.168.77.0/24 only, `DNS = 192.168.77.2, ad.e2e.test` (the DC and the
+domain as a search suffix), a keepalive of 25 s. Only its public key went to the endpoint.
+
+- **Before the join:** the tunnel's adapter had the interface metric 5, the user network's 25, the domain's SRV record
+  and the DC's name resolved (the user network's DNS knows nothing of them), and outside names resolved too (which
+  server answered them not checked). The DC's LDAP port answered through the tunnel.
+- **The join:** offline (`net offlinejoin provision` at the DC, `djoin /requestODJ ... /localos` on the machine, then a
+  restart), as WM-AWAY1. After the restart, before anyone signed in, `nltest /sc_query` gave `NERR_Success` with the DC
+  at 192.168.77.2, and the computer's password was changed at the DC (Netlogon 5823).
+- **The order at a start, from Netlogon's debug log (`nltest /dbflag:0x2080FFFF`):** Netlogon started some 8 s before
+  WireGuard's service (the start with the debug log); its first session setup found no DC (no DNS answer, `0xC000005E`)
+  and logs event 5719. The tunnel was up 7 to 11 s after its service started (three starts). At that start the DC was
+  found 3 s after the tunnel was up and the secure channel set up at Netlogon's next try, some 20 s after it; at the
+  first start the computer's password was changed 5 s after it.
+- **A second 5719 at that try:** Netlogon first tried to authenticate the secure channel with Kerberos ("could not
+  authenticate with Kerberos 0xC002002E"), which failed; the usual session setup succeeded in the same second. Netlogon
+  logs a repeated failure only once ("Didn't log event since it was already logged"), a different one again: the
+  Kerberos 5719 came at each of the three starts, the no-DC one at the start with the debug log only.
+- **A new employee's first sign-in:** `emp1`, never signed in anywhere, signed in at the console (one automatic sign-in,
+  `AutoLogonCount` 1) 3 s after the tunnel was up: Security 4624 type 2 and its profile made. No cached sign-in can do
+  that.
+- **A password change at the sign-in screen:** `emp4`, made with "must change the password at the next sign-in", typed
+  in at "Other user" (`Zaloguj do: E2E`, the keys through QEMU's monitor from a file, never on a command line): "the
+  user's password must be changed before signing in", the new password twice, "your password has been changed", then
+  signed in (4624 type 2) with a profile made. At the DC its `pwdLastSet` was the change's time and `badPwdCount` 0.
+
+**What it decides:** a tunnel as WireGuard's service is enough for a laptop away: no WireGuard feature before sign-in
+beyond the service itself is needed. A laptop away logged one or two Netlogon 5719 events at each start, none of them a
+fault: one when Netlogon finds no DC before the tunnel is up, one when its Kerberos attempt at the secure channel fails,
+which may come on the office's network too (no start there was logged to compare). So no alert may take a 5719 alone as
+one, and the inventory's read of the secure channel just after a start isn't a fault either.
+
+**Not tried:** a laptop away with its own network's DNS answering the domain's names (here the user network's DNS knew
+nothing of them); the tunnel down after sign-in (trial 44's DC stopped gave a cached sign-in); a password change through
+the tunnel by Ctrl+Alt+Del after sign-in; wmanager's payload and `vpn-wireguard` item themselves (the tunnel was made by
+hand as the item makes it); a LAN start's Netlogon log, to compare the Kerberos attempt there.
+
+## Trial 49: a smart card through PKINIT (identity, I5)
+
+The machine (from its clean state) on trial 43's office network, a new domain from `tests/trials/identity/dc`, a CA of
+the trial's (OpenSSL, its key in a file, deleted after). The DC's KDC certificate had the `pkInitKDC` EKU (with server
+and client authentication), the DC's and the domain's DNS names, the KDC's own principal (`krbtgt/AD.E2E.TEST`) and the
+DC's `msADGUID`, and a CRL distribution point at `http://wmdc1.ad.e2e.test/trial49.crl`, which the DC served. The KDC
+got a `[kdc]` section in `/etc/krb5.conf`: `enable-pkinit`, its identity, the CA as its anchor, `pkinit_revoke` naming
+the CRL's file, `pkinit_principal_in_certificate` and `pkinit_win2k_require_binding`. Samba 4.25's default
+`strong certificate binding enforcement` is `full`.
+
+- **At the DC first,** with file certificates and MIT's `kinit -X X509_user_identity` (the `krb5-pkinit` package):
+  - a certificate with the user's UPN and the SID extension (`1.3.6.1.4.1.311.25.2`): a TGT;
+  - one without the SID extension: refused ("Certificate mismatch"); with the account's `altSecurityIdentities` set to
+    `X509:<SKI>` and its subject key identifier: a TGT; set to the weak `X509:<I>...<S>...` (issuer and subject):
+    refused;
+  - the first one revoked, the CRL's file replaced with no restart: refused at once ("Client not trusted").
+- **The machine:** joined offline (WM-SC1), the CA added to its trusted roots and to its own NTAuth store
+  (`certutil -enterprise -addstore NTAuth`, not the domain's `certutil -dspublish`). A TPM virtual smart card in its
+  TPM (swtpm): `tpmvscmgr create ... /pin default /generate`, the PIN being the virtual card's default `12345678`.
+  The key was made on the card and the request written by Windows' CertEnroll objects from PowerShell, the PIN given
+  to the key object (`Pin`, `Silent`), so no window asked for it; the CA signed the request with the UPN and the SID
+  extension, and the same process wrote the certificate to the card.
+- **A sign-in with the card:** the sign-in screen offered the card under "Other user" (its UPN shown), the PIN typed in
+  (`vm.sh keys`): signed in (4624 type 2) with a profile made, no password typed. `klist` in that session (a task run
+  in it as the user, no password): a TGT from the DC and service tickets for the DC's `cifs`, `LDAP` and
+  `ProtectedStorage`.
+- **"Smart card required" set** (`userAccountControl` 0x40000, written with Samba's own database API): Samba replaced
+  the account's NT hash (the key version 2 to 3, `pwdLastSet` unchanged), and the old password was refused over NTLM to
+  a share (`NT_STATUS_LOGON_FAILURE`); Kerberos refused it as it refuses any password for such an account ("KDC policy
+  rejects request"). The card still signed in, and the DC's share by its name listed. The same share by the DC's address
+  didn't open ("cannot find path"), and `net use` to it gave nothing before the task's end; a card's sign-in normally
+  carries NTLM credentials for that, so it's not settled.
+- **From the cache:** the DC stopped, the card signed in (4624 type 11).
+- **Revoked:** the card's certificate revoked and the new CRL put in `pkinit_revoke` and on the web: the card refused
+  at the sign-in screen ("the authentication certificate was not trusted", 4625 `0xC000006D`/`0xC000038C`; the
+  machine's Kerberos event 8, "the domain controller rejected the client certificate"). Then the DC stopped: refused
+  again ("the specified domain is unavailable", 4625 `0xC000005E`), where the same card had signed in from the cache
+  before.
+- **The trials' DC** didn't start again after `docker stop` and `docker start` once: chronyd found its last run's pid
+  file and a process of that number. `start.sh` now removes the file first.
+
+**What it decides:** PKINIT on Samba works with Windows' own smart card sign-in, a strong mapping, and a CRL whose
+replaced file took effect with no restart; setting "smart card required" replaces the password at once. A lost card is
+stopped at the DC as soon as its certificate is in the KDC's CRL.
+
+**Not tried:** a YubiKey's PIV applet (no key at hand); the domain's NTAuth store (`certutil -dspublish`); a revoked
+card on a computer that had not seen the refusal, with the DC out of reach (a lost laptop away); an expired CRL at the
+KDC; the timer's new random password for such an account; NTLM to a share by address from a card's session.
+
+## Trial 50: a computer against a restored DC (identity, I6)
+
+Trial 46's restore again, with the machine (from its clean state) on trial 43's office network, a new domain's first
+DC from `tests/trials/identity/dc` at 192.168.77.2.
+
+- **Before the backup:** the machine joined offline (WM-RST1) and `emp1` signed in at its console (one automatic
+  sign-in; its profile made). The computer's key version at the backup was 2 (as the restored DC showed): its password
+  changed once after the join, as at trial 48's first start.
+- **The backup:** `samba-tool domain backup online` from the DC itself, 1.4 MB. After it, `emp2` made at the DC, and
+  the computer's password changed once more (`nltest /sc_change_pwd`): its key version at the DC went to 3.
+- **The restore:** the first DC stopped, the backup restored into a new container under a new name
+  (`samba-tool domain backup restore --newservername=WMDC3 --host-ip=192.168.77.2`); its `smb.conf` came with the first
+  DC's address as its only interface, from the DC backed up (trial 46), here the address wanted. It held the schema and
+  infrastructure roles (the two lines read of `samba-tool fsmo show`), WM-RST1 at key version 2, one change behind the
+  computer, and no `emp2`.
+- **The computer against it:** after `Clear-DnsClientCache` and `nltest /sc_reset`, the secure channel was set up with
+  `wmdc3.ad.e2e.test` and `/sc_verify` succeeded (`NERR_Success`); `nltest /dsgetdc /force` then found it at the same
+  address. The computer, one change ahead, was let in, as Windows' Netlogon keeps the previous password too (known
+  behaviour, not seen in a log here), and changed its password again: key version 3 at the restored DC right after. A
+  restart alone, without the reset, was not tried.
+- **A sign-in through it:** `emp1` signed in after a restart (one automatic sign-in): Security 4624 type 2, not 11, so
+  from the restored DC and not from the cache, and the secure channel named `wmdc3.ad.e2e.test`.
+
+**What it decides:** a restore at the first DC's address took one `nltest /sc_reset` on a computer whose password
+changed once after the backup (perhaps not even that: a restart alone was not tried). What changed after the backup is
+back to the backup's: an account made after it is gone (here `emp2`), one deleted after it comes back, a computer
+joined after it has no account and is joined again. How often the DCs are backed up bounds all that: a computer
+changes its password every 30 days.
+
+**Not tried:** a restart alone after the restore; two computer password changes after the backup (beyond the previous
+password Netlogon keeps; by this design, a new join, or `Test-ComputerSecureChannel -Repair` with an administrator's
+password); a password an employee changed after the backup (the old one comes back); the old DC's objects removed
+after the restore; the restored DC at a new address.
+
+## Trial 51: a local profile moved to a domain account (identity, I1)
+
+D7's proposal on the machine (from its clean state) on trial 43's office network, a new domain's DC from
+`tests/trials/identity/dc`: a local standard user's profile moved in place to a domain account by USMT.
+
+- **Before:** a local standard user `anna`, signed in once (automatically): a file in Documents and one on the Desktop,
+  a wallpaper and a short date format set (`HKCU`), a Credential Manager entry (`cmdkey /generic`, a random value).
+- **USMT from Microsoft:** `adksetup.exe` from Microsoft's link (`go.microsoft.com/fwlink/?linkid=2289980`), its
+  Authenticode signature Microsoft Corporation's and valid; `/quiet /norestart /ceip off /features
+  OptionId.UserStateMigrationTool` exited 0 and left USMT 10.0.26100.9457 in the ADK's folder.
+- **The join first:** the offline join's first `djoin` crashed (exit 0xC0000005), perhaps on a blob that came short, as
+  in trial 52, where the trials' upload helper, retrying on the busy host, sent its later tries an input already read
+  (its size wasn't printed here); not seen at once, so USMT ran on a computer still outside the domain, and `LoadState`
+  stopped with exit 71, Windows error 1332 (no mapping between account names and SIDs: `E2E\emp1` unknown). A new blob
+  joined it (exit 0), and after a restart the secure channel was up.
+- **The move:** `ScanState C:\usmt-store /hardlink /nocompress /i:migdocs.xml /i:migapp.xml /ue:*\* /ui:<computer>\anna
+  /o /c` exited 0, `anna` not signed in; `LoadState` with the same and `/mu:<computer>\anna:E2E\emp1` exited 3, its log
+  "Success, 1 errors ignored": a write error 5 on a file of Windows Defender's under `C:\ProgramData`, outside the
+  profile, which would have stopped it without `/c`; besides it, errors of two input methods' plugins and "Cannot launch
+  command: sleep 3", which `/c` did not count. The store held 218 files, 1.6 GB of lengths summed (hard links to the
+  files in place; the disk's free space not compared).
+- **What came over:** `emp1` signed in once (automatically; Security 4624 type 2) into a new profile `C:\Users\emp1`
+  with both files, the wallpaper and the date format. The document was one file with three names (`fsutil hardlink
+  list`: the store's, `anna`'s and `emp1`'s), its rights now SYSTEM's, the Administrators' and `emp1`'s only, so no
+  longer `anna`'s. The Credential Manager entry was not usable for `emp1` (`cmdkey` listed none; whether its file came
+  over was not checked).
+- **What DPAPI protects:** a second round, `anna` this time signed in at the console during `ScanState` (a real move
+  would have her signed out): a random value protected with DPAPI for the current user (as Edge's and Chrome's key for
+  their saved passwords is), USMT run again into the profile `emp1` already had, merging (`ScanState` 0, `LoadState` 3
+  as before). `emp1` could not open it ("Key not valid for use in specified state"): `anna`'s master keys came over in a
+  folder named by her SID, beside `emp1`'s own; by Microsoft's documentation DPAPI opens a user's master keys with that
+  user's own password and SID. A browser itself was not tried.
+
+**What it decides:** D7's proposal moves files in place with no copy of their data (hard links), and settings, of which
+two were tried. The job runs after the join's restart with the employee signed out, checks the domain account resolves
+to a SID first, and limits the run to the user's own components (a `config.xml` made by `ScanState /genconfig`, the
+machine's left out), so that `/c` hides nothing that matters: exit 3 then passes only when the log's ignored errors are
+outside the profile, any error on the profile's files fails it. What the employee saved as passwords stays behind
+(Credential Manager's entries; what DPAPI protects, so by it Edge's and Chrome's saved passwords, untried; Firefox keeps
+its own key in its profile, so its may come over with the files, not tried), so the employee is told before the move to
+export them or keep them in an account that syncs.
+
+**Not tried:** a browser's saved passwords themselves (Edge, Chrome, Firefox); a `config.xml` limiting the run; `anna`'s
+account disabled and her profile removed after (a hard link removed leaves `emp1`'s name of the file); a profile of many
+gigabytes; mail and cloud programs' settings; wmanager's provisioning and payload on a joined computer (they wait for
+stage 8's full test with a domain).
+
+## Trial 52: Kerberos from a joined computer to Keycloak (identity, I4)
+
+The rest of I4 with the machine (from its clean state) on trial 43's office network: a new domain's DC from
+`tests/trials/identity/dc`, Keycloak 26.0.7 (`start-dev`, plain HTTP) beside it at `idp.ad.e2e.test` (a DNS record at
+the DC), the machine joined offline (WM-KRB1) and `emp1` signed in at its console.
+
+- **Keycloak against the domain:** its LDAP federation (read-only) over LDAPS by the DC's name, trusting the certificate
+  Samba made itself at its provisioning, by name; Kerberos on, with the keytab of `HTTP/idp.ad.e2e.test` (an SPN on an
+  account of its own, `samba-tool domain exportkeytab`) and a `krb5.conf` naming the DC. Its browser flow's Kerberos
+  step was found ALTERNATIVE afterwards, not set by hand (not read before).
+- **Edge without a policy:** Edge 152, headless in `emp1`'s session with a fresh profile each run (no Keycloak session
+  kept), sent to the authorization endpoint: an empty page, no ticket for `HTTP/idp.ad.e2e.test` asked (`klist`), no
+  code. From PowerShell and Python the same address answered 401 with `WWW-Authenticate: Negotiate` and a page that goes
+  on to the password form. The likely reason: Windows' zones count a dotted name as the internet's unless told
+  otherwise.
+- **With Edge's `AuthServerAllowlist` policy** naming `idp.ad.e2e.test` (`HKLM\SOFTWARE\Policies\Microsoft\Edge`):
+  signed in with no password asked, the redirect given a code, and `emp1` holding a ticket for `HTTP/idp.ad.e2e.test`.
+- **The claims:** `auth_time` as for any sign-in, `acr` `"1"`; `amr` empty, for the password too, until the steps were
+  given reference values (`default.reference.value`), which Keycloak took though it lists those steps as not
+  configurable; then `["kerberos"]` for Kerberos, `["pwd"]` for the password, `["pwd", "otp"]` with a TOTP code (set
+  up through Keycloak's required action, as a browser does it).
+- **The second factor skipped:** with TOTP set up, the Kerberos sign-in still gave a code with `amr` `["kerberos"]` and
+  no TOTP asked. Keycloak's default browser flow has Kerberos as an alternative to the whole forms subflow, the
+  conditional OTP inside it.
+- **A flow of the realm's own:** a copy of the browser flow with Kerberos removed from its top, and inside the forms
+  subflow a required subflow of Kerberos or the password form, the conditional OTP after it. Then Edge's Kerberos
+  sign-in ended on the TOTP form, no code given; a password sign-in asked the TOTP code and gave `["pwd", "otp"]`.
+
+**Found on the way:** the first offline join crashed (`djoin` 10.0.26100.8521, exit 0xC0000005 in `ntdll`, Application
+event 1000), and the second ran on a blob of 0 bytes (exit 0xC0000374): the trials' upload helper (a script of the
+session's, not in the repository) wrapped all its retries in one redirect of its input, so a retry after a failed first
+try sent nothing. Fixed there (each try reads the file again, the size written checked); the third try sent all of it,
+`djoin` exited 0.
+
+**What it decides:** Kerberos from joined computers takes the browsers' policy for the provider's address, a signed
+item: Edge's `AuthServerAllowlist`, the one way tried (Chrome's policy of the same name by its documentation; the
+address in the Local Intranet zone would be another way); the recipe's Keycloak gets a browser flow of its own, where
+Kerberos stands for the password only and the second factor follows, and the steps' reference values, without which
+`amr` names nothing.
+
+**Not tried:** the TOTP code entered after Kerberos (headless Edge stops at the form), so `amr` `["kerberos", "otp"]` is
+expected, not seen; passkeys; Chrome and Firefox; HTTPS in front of Keycloak; Authentik's Kerberos source; a computer
+outside the domain against the same flow; the address in the Local Intranet zone instead of the policy.
 
 ## What the trials decide
 
