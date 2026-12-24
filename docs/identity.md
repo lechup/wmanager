@@ -579,7 +579,7 @@ without Entra ID. Proposed (decisions [D10](#the-decisions-to-take) and [D11](#t
 - **Revocation at the KDC:** the wiki's setup checks none. Heimdal's KDC reads CRLs only from `pkinit_revoke` and checks
   none without it ([Heimdal](https://github.com/heimdal/heimdal/blob/master/lib/krb5/krb5.conf.5)), and before Samba
   4.19 a revoked card still signed in ([bug 9612](https://bugzilla.samba.org/show_bug.cgi?id=9612)). So the recipe sets
-  `pkinit_revoke` to a CRL the DCs fetch fresh: Samba 4.25 refused a revoked certificate at the next sign-in, the file
+  `pkinit_revoke` to a CRL the DCs fetch fresh: Samba 4.25 refused a revoked certificate at the next sign-in, its file
   replaced with no restart (trial 49). Until a CRL is out, a lost card is stopped by disabling its account.
 - **The computers' side by a signed item,** not a GPO: `domain-ca` puts the root and NTAuth's copy on each joined
   computer from the state's files, so a hacked server can't add a root.
@@ -593,7 +593,7 @@ without Entra ID. Proposed (decisions [D10](#the-decisions-to-take) and [D11](#t
   taken; domains at Windows Server 2016's level roll it
   ([Microsoft](https://learn.microsoft.com/windows-server/get-started/whats-new-in-windows-server-2016)). The recipe
   gives such accounts a new random password on a timer (`samba-tool user setpassword --random-password`), and setting
-  the flag replaced it at once on Samba 4.25, the old password then refused by Kerberos and NTLM alike (trial 49).
+  the flag replaced it at once on Samba 4.25: the hash changed and the old password was refused over NTLM (trial 49).
 - **A CRL's life:** the administrators sign a new one before the old one's next update; wmanager's server reads its
   date and alerts 30 days before, as it does for a warranty's end.
 
@@ -773,10 +773,11 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   sign-in from the cache with the DC stopped. Run as [trial
   49](trials.md#trial-49-a-smart-card-through-pkinit-identity-i5) on 2026-12-24 with a TPM virtual smart card: a sign-in
   with the card and its PIN, a strong mapping (the SID extension, or `altSecurityIdentities` by the subject key
-  identifier; issuer and subject refused), a revoked certificate refused at once by the KDC's `pkinit_revoke` and then
-  also offline on that computer, "smart card required" replacing the NT hash and the old password refused, a share on
-  the DC by its name, a sign-in from the cache with the DC stopped. A YubiKey, the domain's NTAuth store and an expired
-  CRL wait.
+  identifier; issuer and subject refused), a revoked certificate refused by the KDC's `pkinit_revoke` with no restart
+  (and on that computer offline after it, for a reason not known), "smart card required" replacing the NT hash and the
+  old password refused over NTLM, a share on the DC by its name, a sign-in from the cache with the DC stopped. Waiting:
+  a YubiKey, the domain's NTAuth store, an expired CRL, a revoked card on a computer away that never saw the refusal (a
+  lost laptop), the timer's random password, the share by the DC's address (not settled).
 - **I6, two DCs and a restore** (containers about 1.5 GB; with I1's machine signing in against the restored DC, about 6
   GB available): a second DC joined, replication checked (`samba-tool drs showrepl`), SYSVOL copied one way, an online
   backup encrypted with `age`, restored into a new container with the others stopped. Run as [trial

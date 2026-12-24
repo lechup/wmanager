@@ -1214,11 +1214,12 @@ the CRL's file, `pkinit_principal_in_certificate` and `pkinit_win2k_require_bind
   (`vm.sh keys`): signed in (4624 type 2) with a profile made, no password typed. `klist` in that session (a task run
   in it as the user, no password): a TGT from the DC and service tickets for the DC's `cifs`, `LDAP` and
   `ProtectedStorage`.
-- **"Smart card required" set** (`userAccountControl` 0x40000, written as the domain's tools do): Samba replaced the
-  account's NT hash (the key version 2 to 3, `pwdLastSet` unchanged), and the old password was refused at the DC both by
-  Kerberos ("KDC policy rejects request") and over NTLM to a share (`NT_STATUS_LOGON_FAILURE`). The card still signed
-  in, and the DC's share by its name listed. The same share by the DC's address (NTLM) didn't open: `net use` waited for
-  a password; not settled.
+- **"Smart card required" set** (`userAccountControl` 0x40000, written with Samba's own database API): Samba replaced
+  the account's NT hash (the key version 2 to 3, `pwdLastSet` unchanged), and the old password was refused over NTLM to
+  a share (`NT_STATUS_LOGON_FAILURE`); Kerberos refused it as it refuses any password for such an account ("KDC policy
+  rejects request"). The card still signed in, and the DC's share by its name listed. The same share by the DC's address
+  didn't open ("cannot find path"), and `net use` to it gave nothing before the task's end; a card's sign-in normally
+  carries NTLM credentials for that, so it's not settled.
 - **From the cache:** the DC stopped, the card signed in (4624 type 11).
 - **Revoked:** the card's certificate revoked and the new CRL put in `pkinit_revoke` and on the web: the card refused
   at the sign-in screen ("the authentication certificate was not trusted", 4625 `0xC000006D`/`0xC000038C`; the
@@ -1228,9 +1229,9 @@ the CRL's file, `pkinit_principal_in_certificate` and `pkinit_win2k_require_bind
 - **The trials' DC** didn't start again after `docker stop` and `docker start` once: chronyd found its last run's pid
   file and a process of that number. `start.sh` now removes the file first.
 
-**What it decides:** PKINIT on Samba works with Windows' own smart card sign-in, a strong mapping, and a CRL that the
-KDC reads at each request; setting "smart card required" replaces the password at once. A lost card is stopped at the
-DC as soon as its certificate is in the KDC's CRL.
+**What it decides:** PKINIT on Samba works with Windows' own smart card sign-in, a strong mapping, and a CRL whose
+replaced file took effect with no restart; setting "smart card required" replaces the password at once. A lost card is
+stopped at the DC as soon as its certificate is in the KDC's CRL.
 
 **Not tried:** a YubiKey's PIV applet (no key at hand); the domain's NTAuth store (`certutil -dspublish`); a revoked
 card on a computer that had not seen the refusal, with the DC out of reach (a lost laptop away); an expired CRL at the
