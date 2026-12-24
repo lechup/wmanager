@@ -118,21 +118,26 @@ checked as Microsoft's KB5014754 asks ([Samba
 
 Decided ([D2](#the-decisions-to-take), and its follow-ups the same day):
 
-- **Containers of the self-hosting kit, next to the server.** `examples/selfhosted` gains, for each company that
-  wants a domain, one DC container (Samba, its WireGuard endpoint and wmanager's part on the DC, below), and one
-  Keycloak for the kit. The host is on the internet and serves many companies, so whoever takes it takes the domain of
-  each company with a DC there, and every computer joined to it.
+- **Containers of the self-hosting kit, next to the server.** `examples/selfhosted` gains, for each company that wants a
+  domain, one DC container (Samba, its WireGuard endpoint and wmanager's part on the DC, below), and one Keycloak for
+  the kit, a realm per company (decided the same day). The host is on the internet and serves many companies, so whoever
+  takes it takes the domain of each company with a DC there, and every computer joined to it.
 - **One DC per company,** and its backups off the host (below): a second DC on the same host would guard against a
-  broken container, not against the host lost. A restore at the same address brings the computers back (trial 50).
-- **The DCs reached only through WireGuard, from every joined computer,** never from the internet: the `vpn-wireguard`
+  broken container, not against the host lost. A restore at the same address brings the computers back after an `nltest
+  /sc_reset` (trial 50). Patching the DC means a stop: meanwhile the computers sign in from their caches, and Keycloak's
+  password checks fail.
+- **The DC reached only through WireGuard, from every joined computer,** never from the internet: the `vpn-wireguard`
   item (v1.1) on each joined computer runs a tunnel to its company's DC container from Windows' start, before anyone
   signs in, in the office as away, with the DC as its DNS; trial 48 ran a join, a first sign-in and a password change
   through such a tunnel. Kerberos, LDAP, SMB, DNS and NTP stay inside the tunnel; only the tunnel's UDP port is open,
   one per company. The DC's WireGuard peers are its company's computers, their tunnel keys signed by each computer
-  (v1.1's [WireGuard keys](agent.md#wireguard-keys)) and checked by wmanager's part on the DC against the state, so the
-  server can't add a peer.
+  (v1.1's [WireGuard keys](agent.md#wireguard-keys)) and checked by wmanager's part on the DC against the state, and the
+  office's devices that want the domain (a NAS, a RADIUS server), each added by an administrator with its public key
+  signed in the state in `wmanager-sign` (decided the same day), so the server can't add a peer.
 - **Each DC container on a network of its own,** away from the other companies' DCs and from the server's PostgreSQL;
-  the server reaches none of them. Keycloak reaches each company's DC by LDAPS on the kit's internal network.
+  the server reaches none of them. The one Keycloak is on each of those networks, reaching each company's DC by LDAPS:
+  it bridges them, which the owner accepted for one Keycloak to run (the same day; [What a hacked server can
+  do](#what-a-hacked-server-can-do-with-these-parts)).
 - **One domain per company**, its DNS name a subdomain of one the company owns (`ad.example.com`), its NetBIOS name
   short. The DC serves the domain's DNS to the computers through the tunnel.
 - **Samba in a container** needs `CAP_SYS_ADMIN` for its NT ACLs in Linux's `security.` extended attributes; trial 44
@@ -182,32 +187,33 @@ flowchart LR
 
 ### The backups
 
-- **Backups:** `samba-tool domain backup online` copies the domain from the running DC into one file that holds "all
-  the sensitive/secret information for your entire domain"; a restore makes a new DC
-  ([Samba](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)), as trial 46 did. The kit takes one
-  every day, encrypts it on the host to the public keys of two of the company's administrators (`age`, whose private
-  keys stay with them), and sends it off the host (where the company says: its own storage, an S3 bucket), so a copy
-  anywhere opens nothing without them. A restore at the first DC's address took one `nltest /sc_reset` on a computer
-  whose password changed once after the backup, Netlogon keeping the previous one ([trial
-  50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6); a restart alone not tried). What changed after
-  the backup goes back to it: accounts made after it are gone, deleted ones come back, computers joined after it are
-  joined again. A backup every day stays well inside a computer's 30 days between its password's changes.
+- **Backups:** `samba-tool domain backup online` copies the domain from the running DC into one file that holds "all the
+  sensitive/secret information for your entire domain"; a restore makes a new DC
+  ([Samba](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)), as trial 46 did. wmanager's part on
+  the DC takes one every day, encrypts it on the host to the public keys of two of the company's administrators (`age`,
+  whose private keys stay with them), and sends it off the host (where the company says: its own storage, an S3 bucket),
+  so a copy anywhere opens nothing without them. A restore at the first DC's address took one `nltest /sc_reset` on a
+  computer whose password changed once after the backup, Netlogon keeping the previous one by Microsoft's documentation
+  ([trial 50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6); a restart alone not tried). What changed
+  after the backup goes back to it: accounts made after it are gone, deleted ones come back, computers joined after it
+  are joined again. A backup every day stays well inside a computer's 30 days between its password's changes.
 - **Who holds what:**
   - the built-in `Administrator`'s password: two of the company's administrators, written down off any computer, for
     the setup and for a disaster;
   - `krbtgt` and every account's keys: the DC, and the backups encrypted to the administrators;
-  - the join account's password: a secret of the state, which the server holds ([Joining a
+  - the join account's password: a secret of the state, which the server holds, and every joined computer's SYSTEM until
+    its join's job ends, the account itself enabled only in a signed join's window ([Joining a
     computer](#joining-a-computer));
-  - a new employee's first password, until they change it: the server, which shows it once to an administrator
-    ([The employees' accounts](#the-employees-accounts-in-the-domain));
-  - Keycloak's two for each realm: its LDAP account, which only reads, and the keytab of its `HTTP/` service for
-    Kerberos from joined computers ([Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_kerberos)).
-    A keytab is the account's long-term key, so whoever holds it gets tickets as that account, a domain user like any
-    other: the directory to read, and what is open to Domain Users. So both accounts are in no group but Domain Users,
-    each with a "log on to" list: the keytab's account, which never signs in itself, naming no real computer (which
-    limits its sign-ins, not its tickets: trial 45's `kinit` at the DC, with no client's name, wasn't held by a list);
-    the LDAP account naming only the DC, as Samba since 4.15 checks that list on an LDAP simple bind too and refuses one
-    from a workstation not on it
+  - a new employee's first password, until they change it: the server, which shows it once to an administrator and
+    deletes it then (a hacked one keeps a copy) ([The employees' accounts](#the-employees-accounts-in-the-domain));
+  - Keycloak's two for each realm, all in the one Keycloak: its LDAP account, which only reads, and the keytab of its
+    `HTTP/` service for Kerberos from joined computers
+    ([Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_kerberos)). A keytab is the account's
+    long-term key, so whoever holds it gets tickets as that account, a domain user like any other: the directory to
+    read, and what is open to Domain Users. So both accounts are in no group but Domain Users, each with a "log on to"
+    list: the keytab's account, which never signs in itself, naming no real computer (which limits its sign-ins, not its
+    tickets: trial 45's `kinit` at the DC, with no client's name, wasn't held by a list); the LDAP account naming only
+    the DC, as Samba since 4.15 checks that list on an LDAP simple bind too and refuses one from a workstation not on it
     ([samba-technical](https://lists.samba.org/archive/samba-technical/2022-May/137389.html)); trial 45 saw it: a bind
     over LDAPS refused (49, `data 531`) when the list lacks the DC's name, taken when it names it. The shares are given
     to the employees' groups, never to Domain Users, and the keytab's account has a long random password, AES only, as
@@ -219,24 +225,31 @@ flowchart LR
 Decided ([D3](#the-decisions-to-take) and [D4](#the-decisions-to-take)):
 
 - **wmanager's part on the DC** (D3): a Linux build of the agent in the DC's container, enrolled in the state as a
-  computer of a kind of its own (`dc`), with a key of its own. It polls the server as the agent does and acts only on
-  statements signed in `wmanager-sign`: the library's `domain-…` jobs, run against `samba-tool` and the DC's own
-  database, never one the server made up. That brings requirement 23 (computers with Linux) forward for this one kind.
-  It also keeps the DC's WireGuard peers from the signed state, makes the daily backup, and checks the units (below).
-  It runs as root in the container, as the DC does: whoever takes it holds the domain, as whoever takes the host.
+  computer of a kind of its own (`dc`), with a key of its own, a file in the container (no TPM there). It polls the
+  server as the agent does and acts only on statements signed in `wmanager-sign`: the library's `domain-…` jobs, run
+  against `samba-tool` and the DC's own database, never one the server made up. That brings requirement 23 (computers
+  with Linux) forward for this one kind. It also keeps the DC's WireGuard peers from the signed state, makes the daily
+  backup, and checks the units (below). It runs as root in the container, as the DC does: whoever takes it holds the
+  domain, as whoever takes the host.
 - **The join account** (D4): `wm-join`, a domain user made at the setup, in no group but Domain Users, given only the
-  creating and deleting of computers in `OU=Computers,OU=wmanager` (`samba-tool dsacl set`). Its password is a secret
-  of the state, typed in `wmanager-sign` (its salted hash signed, [Secrets](state.md#secrets)), so the server reads it:
-  whoever takes the server can make computer accounts in that unit and join machines of their own. `ms-DS-
-  MachineAccountQuota` is set to 0 all the same; Samba doesn't implement that quota, so a plain user can't make a
-  computer's account there at all ([bug 8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), not tried yet.
+  creating and deleting of computers in `OU=Computers,OU=wmanager` (`samba-tool dsacl set`). Its password is a secret of
+  the state, typed in `wmanager-sign` (its salted hash signed, [Secrets](state.md#secrets)), so the server reads it: and
+  the agent keeps a job's secrets for SYSTEM with DPAPI ([Secrets](state.md#secrets)), so every computer it joined would
+  too. So the account is enabled only in a join's window: `domain-join-window`, a statement to the DC's part signed in
+  the same batch as the `domain-join` jobs, enables it with an expiry (`accountExpires`) 2 hours ahead, which the DC
+  enforces (trial 45), and the DC's part disables it again when the window closes; and the agent drops a single job's
+  kept secrets when that job ends (a change to the agent: it keeps them now). `ms-DS- MachineAccountQuota` is set to 0
+  all the same; Samba doesn't implement that quota, so a plain user can't make a computer's account there at all ([bug
+  8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), not tried yet.
 - **The join:** `domain-join`, a single job with the join secret, signed in the same batch as the computer's
-  `vpn-wireguard` item for its company's DC if it hasn't got it. Once the tunnel is up and the domain's SRV record
-  answers through it, the job runs `Add-Computer -DomainName <domain> -OUPath <OU=Computers,OU=wmanager,…> -Credential
-  <wm-join>` and restarts. Windows makes the computer's password itself, so the join account never knows it, unlike an
-  offline blob. The computer finds the DC only through the tunnel, whose peer key is signed, so a server can't steer it
-  to another DC; after the restart the job checks the domain's SID (`nltest /dsgetdc`) against the state's, and leaves
-  the domain and fails if they differ.
+  `vpn-wireguard` item for its company's DC if it hasn't got it. Once the tunnel is up, the job pins the DC: the DC's
+  name, signed in the state, through the tunnel, its address the tunnel's; it reads the domain's SID there over LDAP as
+  `wm-join` and compares it with the state's, and only then runs `Add-Computer -DomainName <domain> -Server <the DC>
+  -OUPath <OU=Computers,OU=wmanager,…> -Credential <wm-join>` and restarts. Windows makes the computer's password
+  itself, so the join account never knows it, unlike an offline blob. The computer reaches the DC only through the
+  tunnel, whose peer key is signed, so a server can't steer it to another DC; after the restart the computer account's
+  own domain SID is checked again as a tripwire (by then a wrong domain's Domain Admins and GPOs would have acted, so
+  the check before is the one that guards).
 - **The creator's rights on what it creates.** A new object takes, besides what its unit passes down, its class's
   `defaultSecurityDescriptor`, and the computer class's gives the creator (CREATOR OWNER) all extended rights, Reset
   Password among them, and the write of the User-Account-Restrictions property set
@@ -247,8 +260,10 @@ Decided ([D3](#the-decisions-to-take) and [D4](#the-decisions-to-take)):
   With those, the join account could later reset a joined computer's password, and whoever sets it can give that
   computer service tickets in anyone's name, an administrator's too. So:
   - the kit edits the computer class's `defaultSecurityDescriptor` in Samba's schema so CREATOR OWNER gets nothing
-    (trial 45 took all 8 entries away and `djoin /provision` still worked; `Add-Computer`, which sets the password
-    after making the account, is not tried with it, and may need the entries back);
+    (trial 45 took all 8 entries away and `djoin /provision` still worked; `Add-Computer`, which sets the password after
+    making the account, is not tried with it, and may need the entries back: then CREATOR OWNER's entries come back,
+    stripped at the DC part's next poll, never a Reset Password for `wm-join` over the whole unit, as the server holds
+    its password);
   - whatever the schema, wmanager's part on the DC, at each of its polls, gives every object in wmanager's units to
     Domain Admins, takes off any explicit entry naming `wm-join`, empties any `msDS-AllowedToActOnBehalfOfOtherIdentity`
     or `msDS-KeyCredentialLink` there (trial 45: Samba refused that attribute's write to a creator, "can only be
@@ -265,9 +280,10 @@ Decided ([D3](#the-decisions-to-take) and [D4](#the-decisions-to-take)):
     `domain-join` run.
   - `admin_account` stays: a local administrator for when no DC answers.
   - The inventory adds the secure channel's state (`Test-ComputerSecureChannel`), the GPOs applied and the local
-    Administrators' members; an alert of a new GPO or an administrator added. At a start the secure channel came up 5 to
-    20 s after the tunnel (trial 48, two starts), and a laptop's Wi-Fi at home may come later still: a "broken" read is
-    reported only when the next one is broken too.
+    Administrators' members; an alert of a new GPO or an administrator added, and of a computer in
+    `OU=Computers,OU=wmanager` with no record in wmanager. At a start the secure channel came up 5 to 20 s after the
+    tunnel (trial 48, two starts), and a laptop's Wi-Fi at home may come later still: a "broken" read is reported only
+    when the next one is broken too.
   - Isolation (v1.0, [Isolating a computer](agent.md#isolating-a-computer)) keeps the DC out: an isolated computer
     signs in from its cache only.
   - Its computer account changes its own password every 30 days, and the domain doesn't expire it: a laptop away for
@@ -316,14 +332,15 @@ Decided ([D5](#the-decisions-to-take), [D6](#the-decisions-to-take) and [D7](#th
   the date in its description) and `domain-employee-remove` (deleted, only once disabled, as `employee-remove` takes
   only a disabled account). An account of that name without the mark is left alone and the job fails, as on the
   computers.
-- **The first password** (D5): `domain-employee-join` sets a random one with "change at the next sign-in"; it goes to
-  the server in the job's output, encrypted at rest as the server's other secrets, and the panel shows it once to an
-  administrator, who hands it to the employee; the server deletes it then. At the first sign-in Windows asks for the
-  employee's own (trial 48 changed one so at the sign-in screen, through the tunnel). Its limits: the server, and
-  whoever reads its database, knows it until it is shown; and anyone with it may change it first from a computer on the
-  account's list that reaches the DC, the employee then unable to sign in, and telling. An LDAP bind with a password
-  marked for a change is refused by Windows' AD (`data 773`), so Keycloak won't sign anyone in with it: not tried on
-  Samba.
+- **The first password** (D5): `domain-employee-join` sets a random one with "change at the next sign-in"; the DC's part
+  sends it to the server apart from the job's output, so it is never in the run's stored output nor in Loki, and the
+  panel shows it once to an administrator, who hands it to the employee; the server deletes it then. At the first
+  sign-in Windows asks for the employee's own (trial 48 changed one so at the sign-in screen, through the tunnel). Its
+  limits: the server, and whoever reads its database or its dump ([Running it](server.md#running-it)), knows it until it
+  is shown, and a hacked one keeps a copy until the employee changes it; and anyone with it may change it first from a
+  computer on the account's list that reaches the DC, the employee then unable to sign in, and telling. An LDAP bind
+  with a password marked for a change is refused by Windows' AD (`data 773`), so Keycloak wouldn't sign anyone in with
+  it: not tried on Samba, and if Samba takes such a bind, a hacked server signs in to SSO as the new employee.
 - **Where an employee signs in** (D6): only on the computers given to them, the account's `userWorkstations` ("log on
   to") kept by the jobs from the computers' records: a computer given adds its name, taken back takes it off. Each
   list also names the DC, as Keycloak's check of the employee's password is a bind as the employee, refused from a
@@ -391,21 +408,24 @@ sequenceDiagram
 
 ## Kerberos and LDAP for the rest of the office
 
-What the company connects to the domain is its own; wmanager's part is to document it in the kit and set the
-computers' side by signed items where Windows needs it:
+What the company connects to the domain is its own; wmanager's part is to document it in the kit, let the office's
+devices reach the DC, and set the computers' side by signed items where Windows needs it:
 
+- **The office's devices on the DC's WireGuard** (decided the same day as D2): a NAS that joins the domain, a RADIUS
+  server, anything else the company wants on it, each a peer of the DC that an administrator adds with its public key
+  signed in the state in `wmanager-sign`, and that holds its tunnel itself; the DC's part takes it as it takes the
+  computers' keys.
 - **Shares and printers** on a Samba member, a NAS that joins the domain, or a Windows server: Kerberos from the
   signed-in session. The `network-drive` sign-in item ([Network drives](groups.md#network-drives)) maps them without a
   login from secrets.
-- **802.1X Wi-Fi:** the `wifi` item's PEAP with the user's or the computer's sign-in, against a RADIUS server that
-  checks it with the domain; EAP-TLS with computers' certificates once there is a CA ([Smart
-  cards](#smart-cards-piv-and-pkinit)).
-- **The company's VPN** with a RADIUS or LDAP check; WireGuard has none, its peers being the computers' signed keys.
-- **The DCs' LDAP only over TLS:** Samba allows simple binds only over TLS by default
-  (`ldap server require strong auth = yes`,
-  [smb.conf](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html)) and makes a self-signed certificate
-  at its first start ([Samba](https://wiki.samba.org/index.php/Setup_LDAPS_on_a_DC)), which the company's CA's
-  replaces when there is one.
+- **802.1X Wi-Fi:** the `wifi` item's PEAP with the user's or the computer's sign-in, which comes before the computer's
+  tunnel, against a RADIUS server in the office that checks it with the domain through its own tunnel; EAP-TLS with
+  computers' certificates once there is a CA ([Smart cards](#smart-cards-piv-and-pkinit)).
+- **The company's VPN** with a RADIUS or LDAP check; WireGuard has none, its peers being signed keys.
+- **The DC's LDAP only over TLS:** Samba allows simple binds only over TLS by default (`ldap server require strong auth
+  = yes`, [smb.conf](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html)) and makes a self-signed
+  certificate at its first start ([Samba](https://wiki.samba.org/index.php/Setup_LDAPS_on_a_DC)), which Keycloak took by
+  the DC's name in trial 52, and which the company's CA's replaces when there is one.
 
 ## SSO for web applications: the identity provider
 
@@ -493,9 +513,9 @@ without Entra ID. Decided: after the domain and Keycloak ([D10](#the-decisions-t
 - **The company's CA:** a root whose key is made on an offline computer (a live system with no network), imported into
   the PIV slots of two administrators' security keys (`ykman piv keys import`,
   [Yubico](https://docs.yubico.com/software/yubikey/tools/ykman/PIV_Commands.html)) and the file then destroyed, as a
-  key made on a card can't be copied out of it; it signs the DCs' KDC certificates, the employees' certificates and a
+  key made on a card can't be copied out of it; it signs the DC's KDC certificate, the employees' certificates and a
   CRL.
-- **The DCs' side** ([Samba](https://wiki.samba.org/index.php/Samba_AD_Smart_Card_Login)): PKINIT turned on in the KDC;
+- **The DC's side** ([Samba](https://wiki.samba.org/index.php/Samba_AD_Smart_Card_Login)): PKINIT turned on in the KDC;
   the DC's certificate with the `pkInitKDC` EKU, its DNS name and its `msADGUID`; a user's with `msSmartcardLogin` and
   the user's UPN; the CA's root in the computers' trusted roots and in the domain's NTAuth store (`certutil
   -dspublish`); a CRL reachable at the first smart card sign-in, as "Microsoft requires that smart card certificates
@@ -507,7 +527,7 @@ without Entra ID. Decided: after the domain and Keycloak ([D10](#the-decisions-t
 - **Revocation at the KDC:** the wiki's setup checks none. Heimdal's KDC reads CRLs only from `pkinit_revoke` and checks
   none without it ([Heimdal](https://github.com/heimdal/heimdal/blob/master/lib/krb5/krb5.conf.5)), and before Samba
   4.19 a revoked card still signed in ([bug 9612](https://bugzilla.samba.org/show_bug.cgi?id=9612)). So the kit sets
-  `pkinit_revoke` to a CRL the DCs fetch fresh: Samba 4.25 refused a revoked certificate at the next sign-in, its file
+  `pkinit_revoke` to a CRL the DC fetches fresh: Samba 4.25 refused a revoked certificate at the next sign-in, its file
   replaced with no restart (trial 49). Until a CRL is out, a lost card is stopped by disabling its account.
 - **The computers' side by a signed item,** not a GPO: `domain-ca` puts the root and NTAuth's copy on each joined
   computer from the state's files, so a hacked server can't add a root.
@@ -590,13 +610,15 @@ The server's program or its database taken **can**:
   `employee-leave`'s denial on the computers, so the leaver keeps the domain (shares, the applications behind
   Keycloak) until an administrator disables the account with the domain's own tools, and a laptop away keeps its
   cached sign-in; show any of them as done;
-- read the join account's password (D4), and with it make computer accounts in `OU=Computers,OU=wmanager` and join
-  machines of its own to the domain from the kit's host, which reaches the DC: each such computer reads most of the
-  directory and gets tickets for any service's account to crack offline. wmanager's part on the DC takes the creator's
-  rights off them, so the join account can't take over the computers it made; the inventory and the units' check list
-  the computers there, and one with no record in wmanager is an alert;
-- read a new employee's first password until the panel shows it (D5), and so sign in as them on the computer given to
-  them, or change it first;
+- read the join account's password (D4): no use to the server's program alone, which reaches no DC, but to whoever also
+  holds a company computer's tunnel, Keycloak or the host it is the making of computer accounts in
+  `OU=Computers,OU=wmanager`, and of machines of their own joined there, while a signed join's window is open (the
+  account is disabled outside it): each such computer reads most of the directory and gets tickets for any service's
+  account to crack offline. wmanager's part on the DC takes the creator's rights off them, so the join account can't
+  take over the computers it made; a computer there with no record in wmanager is an alert;
+- read a new employee's first password (D5), and keep a copy until the employee changes it: with it, and a way to the
+  DC, sign in as them on a computer on their list, or change it first; and, if Samba takes a bind with a password marked
+  for a change (not tried), sign in to SSO as them through Keycloak;
 - read the employees' list, the accounts' names and the jobs' output;
 - sign anyone in to the panel, as before (v1.3).
 
@@ -610,14 +632,19 @@ It **can't**:
 - give `employee-leave` or `employee-remove` another person's SID (signed by the DC's part, checked in `wmanager-sign`
   and on the computer).
 
+**Keycloak** taken, its program or its database, not the host: it signs anyone in to the applications behind it, of
+every company it serves, and to the panel with the roles its groups give (never a signature, nor what needs a passkey of
+the panel, v1.3); and it holds each realm's LDAP account and keytab and sits on every DC's network, so it reads every
+company's directory and gets tickets as those accounts, domain users in no group. The owner chose one Keycloak for the
+kit (the same day as D2).
+
 The **host** taken, its root or a container's escape, is far more:
 
 - **the domain of every company with a DC on that host:** every account's keys and `krbtgt` (tickets for anyone), and
   Group Policy, whose startup scripts run as SYSTEM on every joined computer and can rewrite even the agent's chain; so
   every joined computer of those companies, whatever their signed state. The owner chose it so (D2): one host to run.
   The domain is then a second root of trust as strong as the administrators' signing keys, and on the internet;
-- **Keycloak:** signs anyone in to the applications behind it, of every company it serves, and to the panel with the
-  roles its groups give (never a signature, nor what needs a passkey of the panel, v1.3).
+- **Keycloak** and all it holds, as above, for every company.
 
 What remains, whatever the server:
 
