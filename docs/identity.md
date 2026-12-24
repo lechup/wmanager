@@ -196,9 +196,10 @@ flowchart LR
   to running ones ([Samba](https://wiki.samba.org/index.php/Back_up_and_Restoring_a_Samba_AD_DC)). Proposed: the recipe
   encrypts each backup on the DC to the public keys of two of the company's administrators (`age`, whose private keys
   stay with them), so a copy anywhere else, the wmanager server included, opens nothing. A restore at the first DC's
-  address needed nothing on the computers with one computer password change after the backup, Windows keeping the
-  previous one ([trial 50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6)); what was made or changed
-  after the backup is lost. Proposed: a backup every day, well inside a computer's 30 days between changes.
+  address took one `nltest /sc_reset` on a computer whose password changed once after the backup, Netlogon keeping the
+  previous one ([trial 50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6); a restart alone not tried).
+  What changed after the backup goes back to it: accounts made after it are gone, deleted ones come back, computers
+  joined after it are joined again. Proposed: a backup every day, well inside a computer's 30 days between changes.
 - **Who holds what:**
   - the built-in `Administrator`'s password: two of the company's administrators, written down off any computer, for
     the setup and for a disaster;
@@ -788,8 +789,8 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   on its own and back by hand (`samba-tool drs kcc` and `drs replicate`; back on its own not seen), SYSVOL copied with
   its ACLs, the backup encrypted with `age` and restored, the restored DC holding every role and giving tickets; a
   computer against it in [trial 50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6): the restored DC at
-  the first one's address, the secure channel and a fresh sign-in through it with no step on the computer, one computer
-  password change after the backup notwithstanding.
+  the first one's address, the secure channel after an `nltest /sc_reset` and a fresh sign-in through it, the computer's
+  password one change ahead of the backup.
 - **Not planned:** Windows Hello for Business on Samba (Windows enrolls its key only through Entra ID or AD FS); a
   real YubiKey, a real NAS and a RADIUS server (left to their parts, as v1.4's hardware was); v1.5's provider, whose
   trials use I1's machine.

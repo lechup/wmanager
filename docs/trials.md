@@ -1242,28 +1242,34 @@ KDC; the timer's new random password for such an account; NTLM to a share by add
 Trial 46's restore again, with the machine (from its clean state) on trial 43's office network, a new domain's first
 DC from `tests/trials/identity/dc` at 192.168.77.2.
 
-- **Before the backup:** the machine joined offline (WM-RST1), its computer password changed at its first start as
-  after every join here, and `emp1` signed in at its console (one automatic sign-in), so `emp1` had a profile and a
-  cached sign-in there.
+- **Before the backup:** the machine joined offline (WM-RST1) and `emp1` signed in at its console (one automatic
+  sign-in; its profile made). The computer's key version at the backup was 2 (as the restored DC showed): its password
+  changed once after the join, as at trial 48's first start.
 - **The backup:** `samba-tool domain backup online` from the DC itself, 1.4 MB. After it, `emp2` made at the DC, and
-  the computer's password changed once more (`nltest /sc_change_pwd`): its key version at the DC went from 2 to 3.
-- **The restore:** the first DC stopped, the backup restored into a new container under a new name at the first DC's
-  address (`samba-tool domain backup restore --newservername=WMDC3 --host-ip=192.168.77.2`). Its `smb.conf` came with
-  that address as its only interface, and it held every role (`samba-tool fsmo show`). It had WM-RST1 at key version
-  2, one change behind the computer, and no `emp2`.
-- **The computer against it:** `nltest /dsgetdc /force` found `wmdc3.ad.e2e.test` at the same address, and
-  `nltest /sc_reset` and `/sc_verify` succeeded with it (`NERR_Success`) with no step taken on the computer: Windows
-  keeps its previous computer password too. Right after, the restored DC had WM-RST1 at key version 3 again.
+  the computer's password changed once more (`nltest /sc_change_pwd`): its key version at the DC went to 3.
+- **The restore:** the first DC stopped, the backup restored into a new container under a new name
+  (`samba-tool domain backup restore --newservername=WMDC3 --host-ip=192.168.77.2`); its `smb.conf` came with the first
+  DC's address as its only interface, from the DC backed up (trial 46), here the address wanted. It held the schema and
+  infrastructure roles (the two lines read of `samba-tool fsmo show`), WM-RST1 at key version 2, one change behind the
+  computer, and no `emp2`.
+- **The computer against it:** after `Clear-DnsClientCache` and `nltest /sc_reset`, the secure channel was set up with
+  `wmdc3.ad.e2e.test` and `/sc_verify` succeeded (`NERR_Success`); `nltest /dsgetdc /force` then found it at the same
+  address. The computer, one change ahead, was let in, as Windows' Netlogon keeps the previous password too (known
+  behaviour, not seen in a log here), and changed its password again: key version 3 at the restored DC right after. A
+  restart alone, without the reset, was not tried.
 - **A sign-in through it:** `emp1` signed in after a restart (one automatic sign-in): Security 4624 type 2, not 11, so
   from the restored DC and not from the cache, and the secure channel named `wmdc3.ad.e2e.test`.
 
-**What it decides:** a restore at the first DC's address needs nothing on the computers when at most one computer
-password change happened after the backup; whatever was made after it (here `emp2`) is gone and is made again. How often
-the DCs are backed up bounds both: a computer changes its password every 30 days.
+**What it decides:** a restore at the first DC's address took one `nltest /sc_reset` on a computer whose password
+changed once after the backup (perhaps not even that: a restart alone was not tried). What changed after the backup is
+back to the backup's: an account made after it is gone (here `emp2`), one deleted after it comes back, a computer
+joined after it has no account and is joined again. How often the DCs are backed up bounds all that: a computer
+changes its password every 30 days.
 
-**Not tried:** two computer password changes after the backup (Windows keeps only one previous password, so that
-computer would need a new join); a password an employee changed after the backup (the old one comes back); the old
-DC's objects removed after the restore; the restored DC at a new address.
+**Not tried:** a restart alone after the restore; two computer password changes after the backup (beyond the previous
+password Netlogon keeps; by this design, a new join, or `Test-ComputerSecureChannel -Repair` with an administrator's
+password); a password an employee changed after the backup (the old one comes back); the old DC's objects removed
+after the restore; the restored DC at a new address.
 
 ## What the trials decide
 
