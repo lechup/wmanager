@@ -1015,6 +1015,65 @@ the new Windows told by a volatile registry key).
 **Not tried yet** (left for I1's next run): a local account's profile moved to a domain account by USMT (it needs
 the ADK's USMT on the machine), and wmanager's provisioning and payload on a joined computer (with the server's kit).
 
+## Trial 45: a directory computer (identity, I2)
+
+On trial 44's machine and DC, 2026-12-24, the machine `WM-DOM1` (joined in trial 44) as the directory computer. At
+the DC (`samba-tool`): wmanager's units (`OU=wmanager` with `Employees` and `Computers`), a group `wm-staff`, and
+`WM-DOM1$`'s delegation, attribute by attribute (`samba-tool dsacl set`, the GUIDs read from the DC's schema):
+- on `Employees`: users made and deleted, their password reset (User-Force-Change-Password), and these attributes of
+  theirs written: `userAccountControl`, `pwdLastSet`, `accountExpires`, `userWorkstations`, `displayName`,
+  `givenName`, `sn`, `description`;
+- on `Computers`: computers made and deleted;
+- on both, inherited, OWNER RIGHTS (`S-1-3-4`) given reading the permissions only;
+- on `wm-staff`: its members written.
+
+**As SYSTEM on `WM-DOM1`** (a scheduled task, so its computer account at the DC), through ADSI:
+
+- **Done:** a user made (its `sAMAccountName` and UPN given as it is made), a random password set, enabled, a change
+  asked at the next sign-in, an expiry in 2 hours, its names and description, a "log on to" list, disabled, put in
+  `wm-staff`, deleted.
+- **Refused** (access denied): put in Domain Admins; its `servicePrincipalName`, `altSecurityIdentities` and
+  `scriptPath`; its permissions (an entry for Everyone added), as OWNER RIGHTS took the owner's implicit right away
+  (the owner was `WM-DOM1$`); a user outside the units written, or its password reset; a group made in the employees'
+  unit.
+- **ADSI's cache:** a refused `SetInfo` leaves its change in the object's property cache, and the next `SetInfo` of
+  the same object sends it again, refused again ("constraint violation"). Each change needs a fresh binding.
+
+**A computer made by the directory computer** (`djoin /provision /machineou`, as SYSTEM, into `Computers`): made
+with Create Child alone, its blob 6.2 KB. The computer class's default descriptor gives its creator (its owner, the
+directory computer):
+- every extended right (Reset Password among them: its password reset, done), delete and delete tree, reading;
+- writing User-Account-Restrictions (which holds `msDS-AllowedToActOnBehalfOfOtherIdentity`), User-Logon,
+  `sAMAccountName`, `description` and `displayName`;
+- the validated writes of its DNS name and SPNs (another host's SPN refused).
+
+Its permissions stayed refused (OWNER RIGHTS). Samba refused `msDS-AllowedToActOnBehalfOfOtherIdentity` all the same,
+whatever the form of its value: "can only be modified as system" (its `objectclass_attrs`, for any LDAP client;
+`samba-tool delegation` sets it), which the DC's own system session wrote.
+
+**The schema edited**: `dsdb:schema update allowed = true`, the computer class's `defaultSecurityDescriptor` without
+its 8 CREATOR OWNER entries (20 left 12), the DC restarted. `djoin /provision` by the directory computer still made
+`WM-NEW3` and `WM-NEW4` and their blobs; the creator got no entry at all; its password reset and description refused;
+the computer deleted through the unit's right. `WM-NEW4`'s blob, loaded on the machine reverted to a clean Windows
+(`djoin /requestODJ`), made it a member as `WM-NEW4` after its restart, its secure channel up, its password then
+changed by itself.
+
+**At the KDC and LDAP:**
+
+- **An expiry**: `accountExpires` an hour past, `kinit` refused ("Client's credentials have been revoked").
+- **The "log on to" list and LDAP simple binds**: a simple bind needs TLS (Samba's default: "Transport encryption
+  required"). Over LDAPS: no list, taken; a list without the DC's name, refused (49, `data 531`); with the DC's
+  NetBIOS name added, taken.
+- **The list and a network sign-in from `WM-DOM1`** (a share on the DC, the password through SSH's input): the list
+  `OTHERPC`, refused (`NT_STATUS_INVALID_WORKSTATION` at the DC); the list `WM-DOM1` and the DC, taken. `kinit` at the
+  DC itself is not held by it (no client's name).
+
+**Found on the way:** the trial's router's `tcpdump` (`tests/trials/v14-lan/start.sh`) spun at a whole core with
+almost no traffic, slowing the busy machine; paused (`SIGSTOP`) for the trial.
+
+**Not tried:** `msDS-KeyCredentialLink` (not among the attributes given), the ActiveDirectory module (Samba has no
+web services for it), another computer's account acting.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.
