@@ -1,17 +1,17 @@
 # Design of wmanager's identity: a domain, SSO and smart cards
 
-> **Status: decided (2026-12-24), for 2.1, after the 2.0 release ([D12](#the-decisions-to-take)); awaiting the
-> owner's acceptance of this text.** Asked for on 2026-12-22, when the project's owner chose "a document after v1.4":
-> what wmanager can do with a Windows domain and the identity of the employees. Its scope: a Samba AD domain
-> controller, computers joined by a signed job, domain accounts made from the company's list of employees; Keycloak
-> reading the domain for SSO to web applications with a second factor; smart card (PIV) sign-in to Windows through
-> PKINIT, later; and v1.5's offline second factor covering local and domain accounts alike. Its trials ran on
-> 2026-12-24 (44 to 52, [Trials](trials.md)), and the owner then answered [D1 to D12](#the-decisions-to-take), several
-> of them against the draft's proposals (D2 to D7): this text follows the answers, and says what they cost
-> ([What a hacked server can do](#what-a-hacked-server-can-do-with-these-parts)). The rule of v1 stays: everything a
-> computer, or the DC's own part of wmanager, acts on is signed in `wmanager-sign`. New is a second root of trust: a
-> domain controller can make every computer joined to it run anything, and it runs on the server's host (D2), so for a
-> company with a domain that host is worth as much as the administrators' signing keys.
+> **Status: decided and accepted (2026-12-24), for 2.1, after the 2.0 release ([D12](#the-decisions-to-take)).** Asked
+> for on 2026-12-22, when the project's owner chose "a document after v1.4": what wmanager can do with a Windows domain
+> and the identity of the employees. Its scope: a Samba AD domain controller, computers joined by a signed job, domain
+> accounts made from the company's list of employees; Keycloak reading the domain for SSO to web applications with a
+> second factor; smart card (PIV) sign-in to Windows through PKINIT, later; and v1.5's offline second factor covering
+> local and domain accounts alike. Its trials ran on 2026-12-24 (44 to 52, [Trials](trials.md)), and the owner then
+> answered [D1 to D12](#the-decisions-to-take), several of them against the draft's proposals (D2 to D7): this text
+> follows the answers, and says what they cost ([What a hacked server can
+> do](#what-a-hacked-server-can-do-with-these-parts)). The rule of v1 stays: everything a computer, or the DC's own part
+> of wmanager, acts on is signed in `wmanager-sign`. New is a second root of trust: a domain controller can make every
+> computer joined to it run anything, and it runs on the server's host (D2), so for a company with a domain that host is
+> worth as much as the administrators' signing keys.
 
 One fact told on 2026-12-22 needs a correction: Samba 4.24 (March 2026) did add sign-ins of Windows Hello for Business
 by key trust. What still holds is that Windows enrolls such a key only through Entra ID or AD FS (a role of Windows
