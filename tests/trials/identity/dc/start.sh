@@ -53,6 +53,8 @@ local stratum 10
 ntpsigndsocket /var/lib/samba/ntp_signd
 driftfile /var/lib/chrony/chrony.drift
 CONF
+# A container stopped and started keeps /run: the last run's pid file would stop chronyd if its number is taken now
+rm -f /run/chrony/chronyd.pid
 chronyd -x -f /etc/chrony/chrony.conf
 echo "dc ready: $addr ($name)"
 exec samba --foreground --no-process-group --debug-stdout

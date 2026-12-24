@@ -5,7 +5,7 @@
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 48,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 49,
 > [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1187,6 +1187,54 @@ one, and the inventory's read of the secure channel just after a start isn't a f
 nothing of them); the tunnel down after sign-in (trial 44's DC stopped gave a cached sign-in); a password change through
 the tunnel by Ctrl+Alt+Del after sign-in; wmanager's payload and `vpn-wireguard` item themselves (the tunnel was made by
 hand as the item makes it); a LAN start's Netlogon log, to compare the Kerberos attempt there.
+
+## Trial 49: a smart card through PKINIT (identity, I5)
+
+The machine (from its clean state) on trial 43's office network, a new domain from `tests/trials/identity/dc`, a CA of
+the trial's (OpenSSL, its key in a file, deleted after). The DC's KDC certificate had the `pkInitKDC` EKU (with server
+and client authentication), the DC's and the domain's DNS names, the KDC's own principal (`krbtgt/AD.E2E.TEST`) and the
+DC's `msADGUID`, and a CRL distribution point at `http://wmdc1.ad.e2e.test/trial49.crl`, which the DC served. The KDC
+got a `[kdc]` section in `/etc/krb5.conf`: `enable-pkinit`, its identity, the CA as its anchor, `pkinit_revoke` naming
+the CRL's file, `pkinit_principal_in_certificate` and `pkinit_win2k_require_binding`. Samba 4.25's default
+`strong certificate binding enforcement` is `full`.
+
+- **At the DC first,** with file certificates and MIT's `kinit -X X509_user_identity` (the `krb5-pkinit` package):
+  - a certificate with the user's UPN and the SID extension (`1.3.6.1.4.1.311.25.2`): a TGT;
+  - one without the SID extension: refused ("Certificate mismatch"); with the account's `altSecurityIdentities` set to
+    `X509:<SKI>` and its subject key identifier: a TGT; set to the weak `X509:<I>...<S>...` (issuer and subject):
+    refused;
+  - the first one revoked, the CRL's file replaced with no restart: refused at once ("Client not trusted").
+- **The machine:** joined offline (WM-SC1), the CA added to its trusted roots and to its own NTAuth store
+  (`certutil -enterprise -addstore NTAuth`, not the domain's `certutil -dspublish`). A TPM virtual smart card in its
+  TPM (swtpm): `tpmvscmgr create ... /pin default /generate`, the PIN being the virtual card's default `12345678`.
+  The key was made on the card and the request written by Windows' CertEnroll objects from PowerShell, the PIN given
+  to the key object (`Pin`, `Silent`), so no window asked for it; the CA signed the request with the UPN and the SID
+  extension, and the same process wrote the certificate to the card.
+- **A sign-in with the card:** the sign-in screen offered the card under "Other user" (its UPN shown), the PIN typed in
+  (`vm.sh keys`): signed in (4624 type 2) with a profile made, no password typed. `klist` in that session (a task run
+  in it as the user, no password): a TGT from the DC and service tickets for the DC's `cifs`, `LDAP` and
+  `ProtectedStorage`.
+- **"Smart card required" set** (`userAccountControl` 0x40000, written as the domain's tools do): Samba replaced the
+  account's NT hash (the key version 2 to 3, `pwdLastSet` unchanged), and the old password was refused at the DC both by
+  Kerberos ("KDC policy rejects request") and over NTLM to a share (`NT_STATUS_LOGON_FAILURE`). The card still signed
+  in, and the DC's share by its name listed. The same share by the DC's address (NTLM) didn't open: `net use` waited for
+  a password; not settled.
+- **From the cache:** the DC stopped, the card signed in (4624 type 11).
+- **Revoked:** the card's certificate revoked and the new CRL put in `pkinit_revoke` and on the web: the card refused
+  at the sign-in screen ("the authentication certificate was not trusted", 4625 `0xC000006D`/`0xC000038C`; the
+  machine's Kerberos event 8, "the domain controller rejected the client certificate"). Then the DC stopped: refused
+  again ("the specified domain is unavailable", 4625 `0xC000005E`), where the same card had signed in from the cache
+  before.
+- **The trials' DC** didn't start again after `docker stop` and `docker start` once: chronyd found its last run's pid
+  file and a process of that number. `start.sh` now removes the file first.
+
+**What it decides:** PKINIT on Samba works with Windows' own smart card sign-in, a strong mapping, and a CRL that the
+KDC reads at each request; setting "smart card required" replaces the password at once. A lost card is stopped at the
+DC as soon as its certificate is in the KDC's CRL.
+
+**Not tried:** a YubiKey's PIV applet (no key at hand); the domain's NTAuth store (`certutil -dspublish`); a revoked
+card on a computer that had not seen the refusal, with the DC out of reach (a lost laptop away); an expired CRL at the
+KDC; the timer's new random password for such an account; NTLM to a share by address from a card's session.
 
 ## What the trials decide
 
