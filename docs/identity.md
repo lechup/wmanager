@@ -201,8 +201,9 @@ flowchart LR
     the identity host. A keytab is the account's long-term key, so whoever holds it gets tickets as that account, a
     domain user like any other: the directory to read, and what is open to Domain Users. So both accounts are in no
     group but Domain Users, each with a "log on to" list: the keytab's account, which never signs in itself, naming no
-    real computer; the LDAP account naming only the DCs, as Samba since 4.15 checks that list on an LDAP simple bind too
-    and refuses one from a workstation not on it
+    real computer (which limits its sign-ins, not its tickets: trial 45's `kinit` at the DC, with no client's name,
+    wasn't held by a list); the LDAP account naming only the DCs, as Samba since 4.15 checks that list on an LDAP simple
+    bind too and refuses one from a workstation not on it
     ([samba-technical](https://lists.samba.org/archive/samba-technical/2022-May/137389.html)); trial 45 saw it: a bind
     over LDAPS refused (49, `data 531`) when the list lacks the DC's name, taken when it names it; I4 checks the
     provider's binds. The shares are given to the employees' groups, never to Domain Users, and the keytab's account has
@@ -224,8 +225,8 @@ Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take
   - creating and deleting computers and users there, and resetting the users' passwords, never the computers': a
     computer whose join is lost is deleted and provisioned again, never with `djoin`'s `/reuse`, as whoever sets a
     computer's password holds its key and can give it service tickets in anyone's name, an administrator's too;
-  - on a computer, the attributes `djoin /provision` writes, which I2 records exactly, and the validated writes of its
-    DNS name and its service names (which take only the computer's own names); on a user, its names, `mail`,
+  - on a computer, nothing but making and deleting it: trial 45's `djoin /provision` needed no more, the account's
+    attributes set as it is made (which ones it writes is still to be recorded); on a user, its names, `mail`,
     `employeeID`, `description`, `userAccountControl`, `pwdLastSet`, `accountExpires` and `userWorkstations`; on a
     group, `member`;
   - never `msDS-AllowedToActOnBehalfOfOtherIdentity`: whoever writes it on a computer's account can be any user on
@@ -241,7 +242,7 @@ Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take
   - `ms-DS-MachineAccountQuota` set to 0 all the same: Windows' default lets any user join 10 computers
     ([Microsoft](https://techcommunity.microsoft.com/blog/askds/domain-join-and-basic-troubleshooting/4405860)); Samba
     doesn't implement that quota, so a plain user can't make a computer's account there at all ([bug
-    8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), which I2 checks;
+    8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), not tried yet;
   - the built-in `Administrator` marked "sensitive and cannot be delegated", so no delegation can act as it.
 - **The creator's rights on what it creates.** The list above isn't all the directory computer gets: a new object
   takes, besides what its unit passes down, its class's `defaultSecurityDescriptor`, and the computer class's gives
@@ -255,11 +256,11 @@ Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take
   that implicit part
   ([Microsoft](https://learn.microsoft.com/windows-server/identity/ad-ds/manage/understand-security-identifiers)), not
   those explicit entries. So, before the first provisioning:
-  - the recipe edits the computer class's `defaultSecurityDescriptor` in Samba's schema, as that Microsoft post does
-    for the extended rights: CREATOR OWNER keeps reading and the validated writes, nothing else. Samba takes a schema
-    change only with `dsdb:schema update allowed` set, and warns that schema can be added but never removed
-    ([Samba](https://wiki.samba.org/index.php/Samba4/Schema_extenstions)); a change holds for the whole forest, and on
-    a Windows Server domain (D1) it needs Schema Admins;
+  - the recipe edits the computer class's `defaultSecurityDescriptor` in Samba's schema, as that Microsoft post does for
+    the extended rights: CREATOR OWNER loses every entry it has there (trial 45 took all 8 away, provisioning still
+    working). Samba takes a schema change only with `dsdb:schema update allowed` set, and warns that schema can be added
+    but never removed ([Samba](https://wiki.samba.org/index.php/Samba4/Schema_extenstions)); a change holds for the
+    whole forest, and on a Windows Server domain (D1) it needs Schema Admins;
   - the edit may break `djoin /provision`: Microsoft's guide asks only Create Child on the unit
     ([Microsoft](https://technet.microsoft.com/Dd392267)), the rest (perhaps the setting of the new account's password)
     coming from what CREATOR OWNER gets. Trial 45 tried it on Samba 4.25: with every CREATOR OWNER entry taken out of
@@ -272,13 +273,15 @@ Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take
   - a timer on each DC, from the recipe, gives every object in those units to Domain Admins, takes off any explicit
     entry naming the directory computer, empties any `msDS-AllowedToActOnBehalfOfOtherIdentity` or
     `msDS-KeyCredentialLink` there, and alerts by mail when it had to change anything;
-  - Trial 45: Samba refuses that attribute from any LDAP client, whatever the rights ("can only be modified as system";
-    only `samba-tool delegation` sets it), so on Samba only the timer's other parts matter; with the schema's default
-    the creator had the right to it (it is in User-Account-Restrictions), as a Windows Server DC would let it use.
+  - Trial 45: Samba refused that attribute to the directory computer in three forms of its value ("can only be modified
+    as system", its `objectclass_attrs`), though with the schema's default it had the right (the attribute is in
+    User-Account-Restrictions); the DC's own system session wrote it, and an administrator's write over LDAP is not
+    tried. A Windows Server DC lets the creator write it, so the timer's emptying it stays.
 - **Even so, a hacked directory computer is close to every joined computer** in its units: it resets any employee's
   password, knows each new computer's first password until that computer changes it at its first contact with a DC, and
-  any right the list or the schema leaves makes it an administrator on all of them. Trial 45 tried each refused write;
-  the computer is kept as a signing key is.
+  any right the list or the schema leaves makes it an administrator on all of them. Trial 45 tried most of the refused
+  writes (not yet an owner changed, a move, `msDS-KeyCredentialLink` or another computer's account acting); the computer
+  is kept as a signing key is.
 - **When the directory computer is down:** a leaver's disable waits on it, so an administrator then disables the
   account on a DC (`samba-tool user disable`); a new employee whose `domain-employee-confirm` can't run is locked out
   after the 2 hours ([first password](#the-employees-accounts-in-the-domain)), which fails closed, and a new
@@ -384,8 +387,8 @@ Proposed (decisions [D5](#the-decisions-to-take), [D6](#the-decisions-to-take) a
     sets a new random password and disables the account, and a new `domain-employee-join` starts over. A reader who
     changed the password over the network first keeps the account only by also signing in at that computer, and the
     employee, unable to sign in, tells;
-  - the expiry is enforced by the DC whatever happens on the computer: I2 checks that Samba's KDC refuses an expired
-    account.
+  - the expiry is enforced by the DC whatever happens on the computer: trial 45 saw Samba's KDC refuse an account an
+    hour past its expiry.
 - **Where an employee signs in** (D6): on any joined computer, as a domain gives, a standard user there; the
   computer's record still names its holder. What that means for v1.5's second factor:
   [below](#v15s-offline-second-factor).
@@ -725,9 +728,11 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   `msDS-KeyCredentialLink`, `servicePrincipalName`, `altSecurityIdentities`, a permission, an owner; a group of the
   domain's administrators refused; a plain user's computer account refused; the ActiveDirectory module refused, as the
   wiki says. Run as [trial 45](trials.md#trial-45-a-directory-computer-identity-i2) on 2026-12-24: the delegation
-  attribute by attribute and OWNER RIGHTS hold on Samba 4.25, the schema's edit keeps `djoin /provision` working and
-  leaves the creator nothing, its blob joins a clean machine, Samba refuses the delegation attribute to any LDAP client,
-  the lists hold for binds (the DC's name in them) and network sign-ins; ADSI needs a fresh binding for each change.
+  attribute by attribute and OWNER RIGHTS held on Samba 4.25 for what was tried, the schema's edit keeps `djoin
+  /provision` working and leaves the creator nothing, its blob joins a clean machine, Samba refused the delegation
+  attribute to the directory computer, the lists hold for binds (the DC's name in them) and network sign-ins; ADSI needs
+  a fresh binding after a refused `SetInfo`. Not tried yet: `msDS-KeyCredentialLink`, an owner changed, a move, a plain
+  user's computer account, the ActiveDirectory module, the attributes `djoin` writes.
 - **I3, away from the office** (the same, with a WireGuard container in front of the DC: little more). The
   `vpn-wireguard` item's tunnel up before any sign-in, its DNS the DC: a new user's first sign-in and a password
   change at the sign-in screen through it.
@@ -744,9 +749,13 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   console with the PIN (`vm.sh keys`, a screen shot); a revoked certificate refused by the KDC; then "smart card
   required": whether the old password is replaced, a network sign-in with it refused, a share on the DC reached; a
   sign-in from the cache with the DC stopped.
-- **I6, two DCs and a restore** (containers about 1.5 GB; with I1's machine signing in against the restored DC, about
-  6 GB available): a second DC joined, replication checked (`samba-tool drs showrepl`), SYSVOL copied one way, an
-  online backup encrypted with `age`, restored into a new container with the others stopped.
+- **I6, two DCs and a restore** (containers about 1.5 GB; with I1's machine signing in against the restored DC, about 6
+  GB available): a second DC joined, replication checked (`samba-tool drs showrepl`), SYSVOL copied one way, an online
+  backup encrypted with `age`, restored into a new container with the others stopped. Run as [trial
+  46](trials.md#trial-46-two-dcs-and-a-restore-identity-i6) on 2026-12-24, containers only: replication both ways (the
+  second way once the first DC's KCC made its connection), SYSVOL copied with its ACLs, the backup encrypted with `age`
+  and restored, the restored DC holding every role and giving tickets; a computer signing in against it waits for the
+  next run.
 - **Not planned:** Windows Hello for Business on Samba (Windows enrolls its key only through Entra ID or AD FS); a
   real YubiKey, a real NAS and a RADIUS server (left to their parts, as v1.4's hardware was); v1.5's provider, whose
   trials use I1's machine.
@@ -784,8 +793,9 @@ Each is a question to the owner, with its options; the one proposed is marked, w
 - **D3. How does wmanager change the directory?**
   - (a) **Proposed:** signed library jobs on one directory computer (a small joined Windows computer of its own), its
     computer account given wmanager's units attribute by attribute: no new program, no domain password anywhere in
-    wmanager. A hacked one is close to every joined computer, so it is kept as a signing key is. If the schema edit
-    breaks provisioning (I2), the DCs' timer strips the creator's rights right after each one, or (b) is taken.
+    wmanager. A hacked one is close to every joined computer, so it is kept as a signing key is. The schema edit kept
+    provisioning working on Samba 4.25 (trial 45); where it breaks, the DCs' timer strips the creator's rights right
+    after each one, or (b) is taken.
   - (b) A wmanager part on the DC itself, taking signed statements (a Linux agent, requirement 23 brought forward):
     always on, but a new program on Linux, and on the DC.
   - (c) By hand only, with the domain's tools; wmanager reads what there is.
@@ -813,9 +823,9 @@ Each is a question to the owner, with its options; the one proposed is marked, w
     factor for these accounts is then FIDO2 only, as a TOTP secret would have to be on every computer: a hardware
     security key for each employee, as a Windows Hello passkey stays on one computer and a phone's needs Bluetooth and
     the internet at the sign-in screen.
-  - (b) Only on the computers given to them (the account's "log on to" list, kept by the jobs; Samba's enforcing it
-    tried in I2): TOTP possible, sealed to those computers alone. Each list also names the DCs, or the identity
-    provider's check of the employee's password, a bind as the employee, is refused.
+  - (b) Only on the computers given to them (the account's "log on to" list, kept by the jobs; Samba enforced it on a
+    network sign-in and on LDAP binds in trial 45): TOTP possible, sealed to those computers alone. Each list also names
+    the DCs, or the identity provider's check of the employee's password, a bind as the employee, is refused.
   - (c) By site: a domain group per site, allowed to sign in only on that site's computers by a signed item.
 - **D7. What happens to the employees' local accounts from before the domain?**
   - (a) **Proposed:** a new domain account each, the local profile moved to it in place by USMT (`ScanState`, then

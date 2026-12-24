@@ -5,7 +5,7 @@
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trial 44 on,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 46,
 > [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -980,37 +980,44 @@ Samba 4.25.4 from Debian trixie-backports, the realm `AD.E2E.TEST`, Samba's own 
 None of its ports was on the host's network. The host was busy throughout (a load of 13 to 18 on 4 cores, from
 other projects' work).
 
-- **The DC in a container** needs `SYS_ADMIN` and nothing more (not privileged). Without it provisioning fails:
-  Samba keeps the files' NT ACLs in `security.*` attributes (`set_nt_acl_conn: fset_nt_acl returned
-  NT_STATUS_ACCESS_DENIED`). It took about 260 MB. Bound to its address only, as its DNS would otherwise take
-  loopback's port 53 too.
+- **The DC in a container** needs `SYS_ADMIN` and nothing more (not privileged). Without it provisioning fails: Samba
+  keeps the files' NT ACLs in `security.*` attributes (`set_nt_acl_conn: fset_nt_acl returned NT_STATUS_ACCESS_DENIED`).
+  It took about 260 MB. Bound to its address only: with loopback too, its DNS clashed with the router's dnsmasq on
+  `::1:53` (the two share one network namespace).
 - **The offline join.** Samba's own `net offlinejoin provision` (as the domain's administrator, its password from a
   file) made the computer account `WM-DOM1$` (its SPNs `HOST/` and `RestrictedKrbHost/`, its DNS name) and a 5.7 KB
   blob. It needs the DC's own DNS to find the DC. On the machine, its DNS set to the DC, `djoin /requestODJ /loadfile
   <blob> /windowspath %SystemRoot% /localos` took it ("a reboot is required"). After the restart the machine was a
   member of the domain, named `WM-DOM1`, its secure channel up (`nltest /sc_query`: `NERR_Success`, the DC with
-  `HAS_TIMESERV`). No network to the DC was needed until that restart.
+  `HAS_TIMESERV`).
 - **The join adds `E2E\Domain Admins` to the local Administrators** (and `Domain Users` to Users): Security's event
   4732 at the first start, the group's SID ending in `-512`. v1.2's event alert on the Administrators group would
   see it at each join.
 - **The computer's password changed after the join**: `nltest /sc_change_pwd:AD.E2E.TEST`, run as the machine's
-  administrator, changed it (the account's `pwdLastSet` newer at the DC). The password in the blob is then no use.
+  administrator, changed it (the account's `pwdLastSet` newer at the DC). Not tried: whether the blob's old password
+  still works for a while (Samba's `old password allowed period`, 60 minutes, over NTLM), and the design's
+  `Reset-ComputerMachinePassword` instead of `nltest`.
 - **A domain user's sign-in**: a user made at the DC (Samba's `SamDB.newuser`) signed in at the console (by Windows'
   automatic sign-in): its profile `C:\Users\e2euser1`, the domain's SID, event 4624 of type 2 (interactive).
 - **A sign-in from the cache, the DC stopped**: the same user signed in after a restart with the DC's container
   stopped, event 4624 of type 11 (cached interactive), Netlogon's 5719 (no DC). With the DC back, type 2 again and
   the secure channel back by itself.
 - **Signed time.** After the join, Windows' time service was set to the domain's hierarchy (`NT5DS`) but kept the
-  machine's own clock: Samba serves no time itself. chrony 4.6 beside it (`ntpsigndsocket` set to Samba's
-  `ntp_signd`, its folder readable by chrony's group) served it, and `w32tm /resync /rediscover` took the DC as its
-  source. Both the request and the answer were 68 bytes long: 48 and MS-SNTP's signature (a key id and a checksum).
+  machine's own clock: Samba serves no time itself. chrony 4.6 beside it (`ntpsigndsocket` set to Samba's `ntp_signd`;
+  run as root in the trial: `start.sh` now makes that folder first for chrony's group and runs chrony as its own user,
+  which no Windows has asked yet) served it, and `w32tm /resync /rediscover` took the DC as its source. Both the request
+  and the answer were 68 bytes long: 48 and MS-SNTP's signature (a key id and a checksum).
 - **The local accounts' policy** stayed Windows' own after the join (the longest age 42 days, no minimum length,
   locked after 10 tries for 10 minutes): Samba's default domain policy is empty (`gpresult`: "Not Applied
   (Empty)"), its password policy is the domain accounts' only.
 
 **Found on the way:** `vm.sh restart` returned with the old Windows still running. The restart command's SSH had 20
-seconds, and the busy machine took longer to open the session. Fixed in `vm.sh` (the command given 120 seconds,
-the new Windows told by a volatile registry key).
+seconds, and the busy machine took longer to open the session. Fixed in `vm.sh`
+([#281](https://github.com/lechup/wmanager/pull/281): the command given 120 seconds, the new Windows told by a volatile
+registry key). And the trial's DC rewrote its `/etc/resolv.conf`, which Docker shares with the router whose network it
+uses: the router's dnsmasq then asked the DC for outside names, and the DC asked it back. `start.sh` now unmounts
+Docker's files in the DC's container and writes its own, and gives the DC a name of its own (it had the router's
+container id).
 
 **Not tried yet** (left for I1's next run): a local account's profile moved to a domain account by USMT (it needs
 the ADK's USMT on the machine), and wmanager's provisioning and payload on a joined computer (with the server's kit).
@@ -1036,8 +1043,8 @@ the DC (`samba-tool`): wmanager's units (`OU=wmanager` with `Employees` and `Com
   `scriptPath`; its permissions (an entry for Everyone added), as OWNER RIGHTS took the owner's implicit right away
   (the owner was `WM-DOM1$`); a user outside the units written, or its password reset; a group made in the employees'
   unit.
-- **ADSI's cache:** a refused `SetInfo` leaves its change in the object's property cache, and the next `SetInfo` of
-  the same object sends it again, refused again ("constraint violation"). Each change needs a fresh binding.
+- **ADSI's cache:** a refused `SetInfo` leaves its change in the object's property cache, and the next `SetInfo` of the
+  same object sends it again, refused again ("constraint violation"). After a refused one, a fresh binding.
 
 **A computer made by the directory computer** (`djoin /provision /machineou`, as SYSTEM, into `Computers`): made
 with Create Child alone, its blob 6.2 KB. The computer class's default descriptor gives its creator (its owner, the
@@ -1047,16 +1054,16 @@ directory computer):
   `sAMAccountName`, `description` and `displayName`;
 - the validated writes of its DNS name and SPNs (another host's SPN refused).
 
-Its permissions stayed refused (OWNER RIGHTS). Samba refused `msDS-AllowedToActOnBehalfOfOtherIdentity` all the same,
-whatever the form of its value: "can only be modified as system" (its `objectclass_attrs`, for any LDAP client;
-`samba-tool delegation` sets it), which the DC's own system session wrote.
+Its permissions stayed refused (OWNER RIGHTS). Samba refused `msDS-AllowedToActOnBehalfOfOtherIdentity` to it all the
+same, in three forms of its value: "can only be modified as system" (its `objectclass_attrs`); the DC's own system
+session wrote the same value. An administrator's write over LDAP and `samba-tool delegation` were not tried.
 
-**The schema edited**: `dsdb:schema update allowed = true`, the computer class's `defaultSecurityDescriptor` without
-its 8 CREATOR OWNER entries (20 left 12), the DC restarted. `djoin /provision` by the directory computer still made
+**The schema edited**: `dsdb:schema update allowed = true`, the computer class's `defaultSecurityDescriptor` without its
+8 CREATOR OWNER entries (20 left 12), the DC restarted. `djoin /provision` by the directory computer still made
 `WM-NEW3` and `WM-NEW4` and their blobs; the creator got no entry at all; its password reset and description refused;
 the computer deleted through the unit's right. `WM-NEW4`'s blob, loaded on the machine reverted to a clean Windows
-(`djoin /requestODJ`), made it a member as `WM-NEW4` after its restart, its secure channel up, its password then
-changed by itself.
+(`djoin /requestODJ`), made it a member as `WM-NEW4` after its restart, its secure channel up, its password then changed
+(`nltest /sc_change_pwd`).
 
 **At the KDC and LDAP:**
 
@@ -1066,13 +1073,37 @@ changed by itself.
   NetBIOS name added, taken.
 - **The list and a network sign-in from `WM-DOM1`** (a share on the DC, the password through SSH's input): the list
   `OTHERPC`, refused (`NT_STATUS_INVALID_WORKSTATION` at the DC); the list `WM-DOM1` and the DC, taken. `kinit` at the
-  DC itself is not held by it (no client's name).
+  DC itself was not held by either list (no client's name in its request): a list limits sign-ins, not tickets.
 
-**Found on the way:** the trial's router's `tcpdump` (`tests/trials/v14-lan/start.sh`) spun at a whole core with
-almost no traffic, slowing the busy machine; paused (`SIGSTOP`) for the trial.
+**Found on the way:** the trial's router's `tcpdump` (`tests/trials/v14-lan/start.sh`) spun at a whole core with almost
+no traffic, slowing the busy machine; paused (`SIGSTOP`) for the trial. The router alone, afterwards, didn't (perhaps
+the DNS loop trial 44 records); stage 8's full test is to watch it.
 
-**Not tried:** `msDS-KeyCredentialLink` (not among the attributes given), the ActiveDirectory module (Samba has no
-web services for it), another computer's account acting.
+**Not tried:** `msDS-KeyCredentialLink` (not among the attributes given), the ActiveDirectory module (Samba has no web
+services for it), another computer's account acting, an owner changed, a move, the attributes `djoin` writes.
+
+## Trial 46: two DCs and a restore (identity, I6)
+
+Containers only, 2026-12-24, on trial 43's network: the router, and a fresh domain's first DC from
+`tests/trials/identity/dc` (its `start.sh` of then, before the fixes trial 44 records).
+
+- **A second DC** (`samba-tool domain join ad.e2e.test DC`, its own address and NetBIOS name, in a container of its
+  own on the same network): the domain replicated to it at the join (`samba-tool drs showrepl`: its inbound
+  neighbours successful, no failure). The other way, the first DC had no connection from it yet: its KCC makes one
+  only every 15 minutes. `samba-tool drs kcc` made it, and `samba-tool drs replicate` by the first DC's full name
+  brought a user made on the second over (by its short name, the container's own address answered, refused).
+- **SYSVOL** copied from the first DC to the second, its extended attributes and ACLs kept (`tar --xattrs --acls`):
+  `samba-tool ntacl sysvolcheck` found nothing wrong there.
+- **An online backup** (`samba-tool domain backup online`, taken from the second DC of the first): 1.4 MB, encrypted
+  with `age` 1.2 to a key made for the trial (`age-keygen`), the plain file removed.
+- **A restore**, both DCs stopped: the backup decrypted and restored into a new container (`samba-tool domain backup
+  restore --newservername`), started. It held every role (`samba-tool fsmo show`) and the domain's users, the one
+  made on the second DC among them, and its KDC gave the administrator a ticket.
+- **Its configuration** came from the DC the backup was taken from (its address and interfaces): the recipe's restore
+  sets the restored DC's own.
+
+**Not tried:** a computer signing in against the restored DC; the restored DC at the first one's address; the old
+DCs' objects removed after a restore; a backup encrypted to two administrators' keys; an offline backup.
 
 ## What the trials decide
 
