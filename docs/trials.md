@@ -5,7 +5,7 @@
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 50,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 51,
 > [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1270,6 +1270,46 @@ changes its password every 30 days.
 password Netlogon keeps; by this design, a new join, or `Test-ComputerSecureChannel -Repair` with an administrator's
 password); a password an employee changed after the backup (the old one comes back); the old DC's objects removed
 after the restore; the restored DC at a new address.
+
+## Trial 51: a local profile moved to a domain account (identity, I1)
+
+D7's proposal on the machine (from its clean state) on trial 43's office network, a new domain's DC from
+`tests/trials/identity/dc`: a local standard user's profile moved in place to a domain account by USMT.
+
+- **Before:** a local standard user `anna`, signed in once (automatically): a file in Documents and one on the
+  Desktop, a wallpaper and a short date format set (`HKCU`), a Credential Manager entry (`cmdkey /generic`, a random
+  value).
+- **USMT from Microsoft:** `adksetup.exe` from Microsoft's link (`go.microsoft.com/fwlink/?linkid=2289980`), its
+  Authenticode signature Microsoft Corporation's and valid; `/quiet /norestart /ceip off /features
+  OptionId.UserStateMigrationTool` exited 0 and left USMT 10.0.26100.9457 in the ADK's folder.
+- **The join first:** the offline join's first `djoin` crashed (exit 0xC0000005, not looked into); not seen at once,
+  so USMT ran on a computer still outside the domain, and `LoadState` stopped with exit 71, Windows error 1332 (no
+  mapping between account names and SIDs: `E2E\emp1` unknown). A new blob joined it (exit 0), and after a restart the
+  secure channel was up.
+- **The move:** `ScanState C:\usmt-store /hardlink /nocompress /i:migdocs.xml /i:migapp.xml /ue:*\* /ui:<computer>\anna
+  /o /c` exited 0, `anna` not signed in; `LoadState` with the same and `/mu:<computer>\anna:E2E\emp1` exited 3, its
+  log "Success, 1 errors ignored": a write error 5 on a file of Windows Defender's under `C:\ProgramData`, outside the
+  profile, which would have stopped it without `/c`. The store held 218 files, 1.6 GB of lengths summed (hard links to
+  the files in place; the disk's free space not compared).
+- **What came over:** `emp1` signed in once (automatically; Security 4624 type 2) into a new profile `C:\Users\emp1`
+  with both files, the wallpaper and the date format. The document was one file with three names (`fsutil hardlink
+  list`: the store's, `anna`'s and `emp1`'s), its rights now SYSTEM's, the Administrators' and `emp1`'s only, so no
+  longer `anna`'s. The Credential Manager entry did not come over.
+- **What DPAPI protects:** a second round, `anna` signed in at the console: a random value protected with DPAPI for
+  the current user (as Edge's and Chrome's key for their saved passwords is), USMT run again into `emp1`'s profile
+  (`ScanState` 0, `LoadState` 3 as before). `emp1` could not open it ("Key not valid for use in specified state"):
+  `anna`'s master keys came over in a folder named by her SID, beside `emp1`'s own, and DPAPI opens a user's keys by
+  the user's own SID and password. A browser itself was not tried.
+
+**What it decides:** D7's proposal moves files and settings in place, with no copy; the job runs after the join's
+restart, checks the domain account resolves to a SID first, runs with `/c` and judges the run by its log, exit 3
+included. What the employee saved as passwords stays behind (Credential Manager, and what DPAPI protects: the
+browsers' saved passwords), so the employee is told before the move to export them or keep them in an account that
+syncs.
+
+**Not tried:** a browser's saved passwords themselves; `anna`'s account disabled and her profile removed after (a hard
+link removed leaves `emp1`'s name of the file); a profile of many gigabytes; mail and cloud programs' settings;
+wmanager's provisioning and payload on a joined computer (they wait for stage 8's full test with a domain).
 
 ## What the trials decide
 
