@@ -33,8 +33,9 @@ it, as it was when they were planned.
 
 - **A logo of wmanager**: an icon (the programs' icon, the panel's, the installer's) and a logotype (the README, the
   panel's header). Added to the list on 2026-12-09, at the maintainer's request; not started.
-- **Identity**: a Windows domain, SSO to web applications and smart cards, a draft design ([its design](identity.md)),
-  placed before or after v2.0 once its trials are run (asked for on 2026-12-22).
+- **Identity**: a Windows domain, SSO to web applications and smart cards ([its design](identity.md)), its trials run
+  and its decisions taken on 2026-12-24: 2.1, after the 2.0 release, with v1.5's second factor for domain accounts and
+  its sealing keys before 2.0.
 
 ## How we work
 
