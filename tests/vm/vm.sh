@@ -332,11 +332,13 @@ boot_mark() {
     set_ssh_opts
     local script out tries=0
     if [[ $1 == set ]]; then
-        script="\$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\\wmanager-vm-boot', \$true,"
-        script+=" [Microsoft.Win32.RegistryOptions]::Volatile); \$k.SetValue('mark', '$2'); 'same $2'"
+        # The mark read back: a key not made says nothing (an error stops it), not "same"
+        script="\$ErrorActionPreference = 'Stop'; \$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("
+        script+="'SOFTWARE\\wmanager-vm-boot', \$true, [Microsoft.Win32.RegistryOptions]::Volatile);"
+        script+=" \$k.SetValue('mark', '$2'); 'same ' + \$k.GetValue('mark')"
     else
-        script="\$k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\\wmanager-vm-boot');"
-        script+=" if (\$k) { 'same ' + \$k.GetValue('mark') } else { 'new' }"
+        script="\$ErrorActionPreference = 'Stop'; \$k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("
+        script+="'SOFTWARE\\wmanager-vm-boot'); if (\$k) { 'same ' + \$k.GetValue('mark') } else { 'new' }"
     fi
     while (( tries < 3 )); do
         out=$(timeout 60 ssh -o BatchMode=yes "${ssh_opts[@]}" -p "$ssh_port" tester@127.0.0.1 "$script" \
@@ -367,6 +369,8 @@ cmd_restart() {
             'shutdown.exe /r /f /t 0' </dev/null >/dev/null 2>&1 || true
         waited=0
         while ssh_answers 'exit 0'; do
+            # The new Windows answering already (the command's connection left open past its start): restarted
+            if [[ -n $before ]] && (( waited % 60 == 55 )) && [[ $(boot_mark get) == new ]]; then break; fi
             (( waited < 900 )) || die "machine $1 still answers 15 minutes after the restart command (did it take it?)"
             sleep 5; waited=$((waited + 5))
         done
