@@ -509,10 +509,12 @@ company's other web applications and SaaS one sign-in with a second factor. Prop
   26.4](https://www.keycloak.org/2025/09/keycloak-2640-released)); the flow's executions given their references
   (`pwd`, `otp`, `hwk`) so `amr` names them, as the panel's connection needs (trial 39).
 - **Kerberos from a joined computer:** the browser offers the session's ticket to Keycloak (SPNEGO) in place of the
-  password, the second factor still asked; Keycloak needs its `HTTP/` service's keytab for it
-  ([Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_kerberos)), a domain credential on the
-  identity host ([Who holds what](#two-of-them-and-the-backups)); the browsers' policy for Keycloak's address set by a
-  signed item.
+  password; the second factor still asked only with a browser flow of the recipe's own, Kerberos or the password first,
+  the conditional OTP after it, as Keycloak's default flow lets Kerberos skip it ([trial
+  52](trials.md#trial-52-kerberos-from-a-joined-computer-to-keycloak-identity-i4)); Keycloak needs its `HTTP/` service's
+  keytab for it ([Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_kerberos)), a domain
+  credential on the identity host ([Who holds what](#two-of-them-and-the-backups)); the browsers' policy for Keycloak's
+  address set by a signed item (Edge's `AuthServerAllowlist`: without it Edge asked no ticket).
 - **The panel** signs in through the same Keycloak as any company's provider (v1.3), its roles from domain groups kept
   outside wmanager's units (changed by hand only), as the directory computer can change the members of the groups in
   its units; signing stays in `wmanager-sign`.
@@ -771,9 +773,11 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   versions at hand (Keycloak 26.0.7, Authentik 2024.12.3): both read the users and groups over LDAPS and check passwords
   by a bind, refuse a disabled account at once and an account whose list lacks the DC's name; Keycloak refuses a reset
   in its read-only mode; Samba keeps an old password usable for binds for up to an hour after a reset unless its `old
-  password allowed period` is 0. Waiting: Kerberos from a joined computer, TOTP and passkeys, `amr` and `auth_time` for
-  the panel, a password changed in the writable mode with Samba's policy hints, Authentik with the bind account's list
-  lacking the DC's name.
+  password allowed period` is 0. The machine's part as [trial
+  52](trials.md#trial-52-kerberos-from-a-joined-computer-to-keycloak-identity-i4): Kerberos from Edge with its policy,
+  `amr` naming Kerberos, the password and TOTP once the steps have reference values, and the second factor skipped after
+  Kerberos in Keycloak's default flow, asked in one of the recipe's own. Waiting: passkeys, a password changed in the
+  writable mode with Samba's policy hints, Authentik with the bind account's list lacking the DC's name.
 - **I5, a smart card** (the machine, the DC and a small web server for the CRL: about 6 GB available). A CA of the
   trial's (OpenSSL, its key in a file), PKINIT in the DC with `pkinit_revoke`, the root and NTAuth on the machine, a TPM
   virtual smart card in the machine's own TPM (swtpm) with a user's certificate mapped strongly; a sign-in at the
