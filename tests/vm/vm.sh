@@ -325,20 +325,69 @@ wait_ready() {
     die "machine $1 did not answer over SSH within $minutes minutes; look: $0 screenshot $1 screen.png"
 }
 
+# Tells one Windows from the next by a volatile registry key (gone at a restart; a clock step doesn't move it, as it
+# moves LastBootUpTime). boot_mark set <mark> puts it in; boot_mark get prints "same <mark>" while that Windows runs,
+# "new" once another does, nothing when SSH doesn't tell within 3 tries.
+boot_mark() {
+    set_ssh_opts
+    local script out tries=0
+    if [[ $1 == set ]]; then
+        # The mark read back: a key not made says nothing (an error stops it), not "same"
+        script="\$ErrorActionPreference = 'Stop'; \$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("
+        script+="'SOFTWARE\\wmanager-vm-boot', \$true, [Microsoft.Win32.RegistryOptions]::Volatile);"
+        script+=" \$k.SetValue('mark', '$2'); 'same ' + \$k.GetValue('mark')"
+    else
+        script="\$ErrorActionPreference = 'Stop'; \$k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("
+        script+="'SOFTWARE\\wmanager-vm-boot'); if (\$k) { 'same ' + \$k.GetValue('mark') } else { 'new' }"
+    fi
+    while (( tries < 3 )); do
+        out=$(timeout 60 ssh -o BatchMode=yes "${ssh_opts[@]}" -p "$ssh_port" tester@127.0.0.1 "$script" \
+            </dev/null 2>/dev/null | tr -d '\r' | tail -1) || true
+        if [[ $out =~ ^(same\ [0-9a-f]+|new)$ ]]; then echo "$out"; return 0; fi
+        tries=$((tries + 1))
+        (( tries < 3 )) && sleep 5
+    done
+    return 0
+}
+
 # Restarts Windows over SSH and waits for the new one: first until the old one stops answering (right after the
-# command it still does), then as start does. Installing updates on the way down may take minutes.
+# command it still does), then as start does. Installing updates on the way down may take minutes. On a busy host SSH
+# may not answer a Windows that never went down (the command not taken, or SSH merely slow): the new one is told by a
+# volatile registry key (boot_mark), and the command is sent again up to twice. A mark SSH doesn't tell, before or
+# after, leaves it to SSH going away, as before.
 cmd_restart() {
     vm_conf "$1"
     running || die "machine $1 is not running"
-    # Its connection may break as Windows goes down: whether the restart came is told by SSH going away
-    ssh_answers 'shutdown.exe /r /f /t 0' || true
-    local waited=0
-    while ssh_answers 'exit 0'; do
-        (( waited < 900 )) || die "machine $1 still answers 15 minutes after the restart command (did it take it?)"
-        sleep 5; waited=$((waited + 5))
+    local mark before now tries=0 waited
+    set_ssh_opts
+    mark=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+    before=$(boot_mark set "$mark")
+    while :; do
+        # Its connection may break as Windows goes down: whether the restart came is told by SSH going away. Sent with
+        # time to spare: a busy host's Windows took over 20 seconds to open the session, and never got the command
+        timeout 120 ssh -o ConnectTimeout=60 -o BatchMode=yes "${ssh_opts[@]}" -p "$ssh_port" tester@127.0.0.1 \
+            'shutdown.exe /r /f /t 0' </dev/null >/dev/null 2>&1 || true
+        waited=0
+        while ssh_answers 'exit 0'; do
+            # The new Windows answering already (the command's connection left open past its start): restarted
+            if [[ -n $before ]] && (( waited % 60 == 55 )) && [[ $(boot_mark get) == new ]]; then break; fi
+            (( waited < 900 )) || die "machine $1 still answers 15 minutes after the restart command (did it take it?)"
+            sleep 5; waited=$((waited + 5))
+        done
+        echo "Machine $1 is restarting..."
+        wait_ready "$1"
+        [[ -n $before ]] || return 0
+        now=$(boot_mark get)
+        if [[ -z $now ]]; then
+            # Not told: perhaps the old one went down late, right after answering; wait for the next one once more
+            wait_ready "$1"
+            now=$(boot_mark get)
+        fi
+        if [[ $now != "same $mark" ]]; then return 0; fi
+        tries=$((tries + 1))
+        (( tries < 3 )) || die "machine $1 answers, still the same Windows after 3 restart commands"
+        echo "Machine $1 answers, still the same Windows: sending the restart command again."
     done
-    echo "Machine $1 is restarting..."
-    wait_ready "$1"
 }
 
 cmd_stop() {
