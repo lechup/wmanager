@@ -140,10 +140,10 @@ Proposed (decision [D2](#the-decisions-to-take)):
   a network of its own, not the host's.
 - **Time:** Kerberos allows 5 minutes between clocks; the DCs serve signed NTP to the computers (chrony with
   `ntp_signd`) ([Samba](https://wiki.samba.org/index.php/Time_Synchronisation)).
-- **An old password lives on for an hour:** after a change or a reset Samba still takes the old one for its `old
-  password allowed period`, 60 minutes by default: on an LDAP simple bind in trial 47, an identity provider's check of a
-  password. The recipe sets it to 0, so a first password replaced or a leaver's reset takes at once; a leaver's account
-  is disabled all the same, which takes at once.
+- **An old password lives on for an hour:** after a reset (trial 47; after a user's own change too, by Samba's
+  documentation) Samba still takes the old one for its `old password allowed period`, up to 60 minutes by default: on an
+  LDAP simple bind in trial 47, an identity provider's check of a password. The recipe sets it to 0, so a first password
+  replaced or a leaver's reset takes at once; a leaver's account is disabled all the same, which takes at once.
 - **No Group Policy beyond Samba's defaults.** The computers keep taking their configuration from the signed state; a
   GPO's startup script runs as SYSTEM on every computer it applies to
   ([Microsoft](https://technet.microsoft.com/en-us/library/dn789196%28v=ws.11%29.aspx)), so a new GPO is something the
@@ -751,8 +751,10 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   47](trials.md#trial-47-an-identity-provider-against-the-domain-identity-i4) on 2026-12-24, containers only, with the
   versions at hand (Keycloak 26.0.7, Authentik 2024.12.3): both read the users and groups over LDAPS and check passwords
   by a bind, refuse a disabled account at once and an account whose list lacks the DC's name; Keycloak refuses a reset
-  in its read-only mode; Samba keeps an old password usable for binds an hour after a reset unless its `old password
-  allowed period` is 0. Kerberos from a joined computer, TOTP and passkeys wait.
+  in its read-only mode; Samba keeps an old password usable for binds for up to an hour after a reset unless its `old
+  password allowed period` is 0. Waiting: Kerberos from a joined computer, TOTP and passkeys, `amr` and `auth_time` for
+  the panel, a password changed in the writable mode with Samba's policy hints, Authentik with the bind account's list
+  lacking the DC's name.
 - **I5, a smart card** (the machine, the DC and a small web server for the CRL: about 6 GB available). A CA of the
   trial's (OpenSSL, its key in a file), PKINIT in the DC with `pkinit_revoke`, the root and NTAuth on the machine, a
   TPM virtual smart card in the machine's own TPM (swtpm) with a user's certificate mapped strongly; a sign-in at the

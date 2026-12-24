@@ -1114,31 +1114,34 @@ certificate from a CA of the trial's, naming `wmdc1.ad.e2e.test` and its address
 Authentik 2024.12.3 (with its PostgreSQL and Redis), the versions at hand from trials 39 and 40, each in the router's
 network, so the DC's ports never left it. At the DC: `emp1`, `emp2` (disabled) and `emp3` (its "log on to" list
 `WM-PC1`, without the DC's name) in wmanager's employees' unit, `emp1` and `emp2` in `wm-staff`, and the providers'
-read-only account `svc-idp`, in no group, its list naming the DC only (`WMDC1`). Each provider was set up through its
-API, its sign-ins done as a client does them: Keycloak's password grant, Authentik's flow executor.
+read-only account `svc-idp`, in no group but Domain Users, its list naming the DC only (`WMDC1`). Each provider was set
+up through its API, its sign-ins done as a client does them: Keycloak's password grant, Authentik's flow executor.
 
 | | Keycloak | Authentik |
 | --- | --- | --- |
 | LDAPS, the DC's certificate | its CA in the truststore; by the DC's address (its certificate names it) | its CA as the source's peer certificate; by the DC's **name** only (its `ldap3` matched no address in the certificate) |
 | the bind account, its list naming the DC | binds, the users read | the same |
-| that list without the DC's name | the bind refused, the sync and every sign-in failing | (not tried) |
-| the users and groups read | a full sync: 3 users, `emp2` disabled, `emp1` in `wm-staff` | 3 users, `emp2` inactive, `wm-staff` with its two; the sync run by hand (`ak ldap_sync`), none within 3 minutes of saving |
+| that list without the DC's name | its bind test and a sync refused (`AuthenticationFailure`), `emp1`'s grant failing (500) | (not tried) |
+| the users and groups read | a full sync: 3 users, `emp2` disabled, `emp1` in `wm-staff` | 3 users, `emp2` inactive, `wm-staff` with its two; the sync run by hand (`ak ldap_sync`) once the source named the DC; its own sync after that not waited for |
 | `emp1`'s password | a token (a bind as `emp1`) | signed in (its LDAP backend's bind) |
 | a wrong password, `emp2` (disabled) | refused | refused |
 | `emp3` (its list without the DC's name) | refused | refused |
 | `emp1` disabled at the DC after the sync | refused at once | refused at once (its copy still active) |
-| a password reset through the provider, read-only | refused ("account is read only") | (not tried: its source doesn't write back unless asked) |
-| the same, writable, the bind account with no right to reset | refused by the DC | (not tried) |
+| a password reset through the provider, read-only | refused ("account is read only") | (not tried: the source's write-back, `sync_users_password`, set off) |
+| the same, writable, the bind account with no right to reset | refused ("Could not modify attribute") | (not tried) |
 
-**The old password after a change.** `emp1`'s password set anew at the DC (as an administrator resets one), its old
-one still gave a token through Keycloak's bind: Samba's `old password allowed period` (60 minutes by default) covers
-LDAP simple binds too. Set to 0, the old one was refused at once. So a password reset is not a lock-out for an hour:
-a leaver's account is disabled (refused at once, above), and the recipe sets that period to 0, or the first-password
-job's new password leaves the old one usable for an hour.
+**The old password after a change.** `emp1`'s password set anew at the DC (as an administrator resets one), its old one
+still gave a token through Keycloak's bind: Samba's `old password allowed period` (60 minutes by default) covers LDAP
+simple binds too (tried right after the reset; the period is up to an hour). Set to 0, the old one was refused at once.
+So a reset doesn't shut the old password out until that hour has passed: a leaver's account is disabled (refused at
+once, above), and the recipe sets that period to 0, or the first-password job's new password leaves the old one usable
+for an hour.
 
-**Not tried:** Kerberos from a joined computer's browser to either provider (it waits for a joined machine with a
-domain user's session); TOTP and a passkey (trial 39 had them, without a domain); the versions current now; a
-password changed through the provider's writable mode with a bind account allowed to reset.
+**Not tried:** Kerberos from a joined computer's browser to either provider (it waits for a joined machine with a domain
+user's session); TOTP and a passkey (trial 39 had them, without a domain); the versions current now; a password changed
+through the provider's writable mode with a bind account allowed to reset, and Samba's policy hints; `amr` and
+`auth_time` for the panel against the domain; Authentik with the bind account's list lacking the DC's name; a user's own
+password change (only an administrator's reset was tried for the old password).
 
 ## What the trials decide
 
