@@ -1154,20 +1154,21 @@ signature WireGuard LLC's, valid), made its own key in a folder for SYSTEM and t
 10.77.9.2, `AllowedIPs` the office network 192.168.77.0/24 only, `DNS = 192.168.77.2, ad.e2e.test` (the DC and the
 domain as a search suffix), a keepalive of 25 s. Only its public key went to the endpoint.
 
-- **Before the join:** the tunnel's adapter had the interface metric 5, the user network's 25, so the DC was the DNS
-  asked first: the domain's SRV record and the DC's name resolved, and outside names resolved too. The DC's LDAP port
-  answered through the tunnel.
+- **Before the join:** the tunnel's adapter had the interface metric 5, the user network's 25, the domain's SRV record
+  and the DC's name resolved (the user network's DNS knows nothing of them), and outside names resolved too (which
+  server answered them not checked). The DC's LDAP port answered through the tunnel.
 - **The join:** offline (`net offlinejoin provision` at the DC, `djoin /requestODJ ... /localos` on the machine, then a
   restart), as WM-AWAY1. After the restart, before anyone signed in, `nltest /sc_query` gave `NERR_Success` with the DC
   at 192.168.77.2, and the computer's password was changed at the DC (Netlogon 5823).
 - **The order at a start, from Netlogon's debug log (`nltest /dbflag:0x2080FFFF`):** Netlogon started some 8 s before
   WireGuard's service (the start with the debug log); its first session setup found no DC (no DNS answer, `0xC000005E`)
-  and logs event 5719. The tunnel was up 7 to 12 s after its service started (three starts), and the DC was found 3 s
-  later. The secure channel was set up at Netlogon's next try, some 20 s after the tunnel was up.
+  and logs event 5719. The tunnel was up 7 to 11 s after its service started (three starts). At that start the DC was
+  found 3 s after the tunnel was up and the secure channel set up at Netlogon's next try, some 20 s after it; at the
+  first start the computer's password was changed 5 s after it.
 - **A second 5719 at that try:** Netlogon first tried to authenticate the secure channel with Kerberos ("could not
-  authenticate with Kerberos 0xC002002E"), which this Samba refused; the usual session setup succeeded in the same
-  second. Netlogon logs a repeated failure only once ("Didn't log event since it was already logged"), a different one
-  again: the Kerberos 5719 came at each of the three starts, the no-DC one at the start with the debug log only.
+  authenticate with Kerberos 0xC002002E"), which failed; the usual session setup succeeded in the same second. Netlogon
+  logs a repeated failure only once ("Didn't log event since it was already logged"), a different one again: the
+  Kerberos 5719 came at each of the three starts, the no-DC one at the start with the debug log only.
 - **A new employee's first sign-in:** `emp1`, never signed in anywhere, signed in at the console (one automatic sign-in,
   `AutoLogonCount` 1) 3 s after the tunnel was up: Security 4624 type 2 and its profile made. No cached sign-in can do
   that.
@@ -1177,14 +1178,16 @@ domain as a search suffix), a keepalive of 25 s. Only its public key went to the
   signed in (4624 type 2) with a profile made. At the DC its `pwdLastSet` was the change's time and `badPwdCount` 0.
 
 **What it decides:** a tunnel as WireGuard's service is enough for a laptop away: no WireGuard feature before sign-in
-beyond the service itself is needed. A laptop away logs one or two Netlogon 5719 events at each start (none of them a
-fault), so no alert may take a 5719 alone as one; the inventory reads the secure channel later, when it is up.
+beyond the service itself is needed. A laptop away logged one or two Netlogon 5719 events at each start, none of them a
+fault: one when Netlogon finds no DC before the tunnel is up, one when its Kerberos attempt at the secure channel fails,
+which may come on the office's network too (no start there was logged to compare). So no alert may take a 5719 alone as
+one, and the inventory's read of the secure channel just after a start isn't a fault either.
 
 **Not tried:** a laptop away with its own network's DNS answering the domain's names (here the user network's DNS knew
-nothing of them, and the tunnel's came first); the tunnel down after sign-in (trial 44's DC stopped gave a cached
-sign-in); a password change through the tunnel by Ctrl+Alt+Del after sign-in; wmanager's payload and `vpn-wireguard`
-item themselves (the tunnel was made by hand as the item makes it); a LAN start's Netlogon log, to compare the Kerberos
-attempt there.
+nothing of them); the tunnel down after sign-in (trial 44's DC stopped gave a cached sign-in); a password change through
+the tunnel by Ctrl+Alt+Del after sign-in; wmanager's payload and `vpn-wireguard` item themselves (the tunnel was made by
+hand as the item makes it); a LAN start's Netlogon log, to compare the Kerberos attempt there.
+
 ## What the trials decide
 
 - **The installer's tag** (the superfluous certificate) works with Windows' strict check: the plan stays.

@@ -326,7 +326,8 @@ Proposed (decisions [D3](#the-decisions-to-take) and [D4](#the-decisions-to-take
   - `admin_account` stays: a local administrator for when no DC answers.
   - The inventory adds the secure channel's state (`Test-ComputerSecureChannel`), the GPOs applied and the local
     Administrators' members; an alert of a new GPO or an administrator added. At a start away the secure channel came up
-    some 40 s after Netlogon's start (trial 48): a "broken" read in a start's first minute is retried, not reported.
+    5 to 20 s after the tunnel (trial 48, two starts), and a laptop's Wi-Fi at home may come later still: a "broken"
+    read is reported only when the next one is broken too.
   - Isolation (v1.0, [Isolating a computer](agent.md#isolating-a-computer)) keeps the DCs out: an isolated computer
     signs in from its cache only.
   - Its computer account changes its own password every 30 days, and the domain doesn't expire it: a laptop away for
@@ -644,8 +645,9 @@ v1.5's Credential Provider (requirement 45) is designed for local and domain acc
   can't set or change a domain password under [D9](#the-decisions-to-take)'s (a).
 - **Away from the office:** the `vpn-wireguard` item's tunnel runs from the computer's start, before anyone signs in,
   with the DCs as its DNS, so a first sign-in, a password change and the computer account's own change work at home as
-  in the office (trial 48). Without it, only the cached sign-in works. Netlogon starts before the tunnel's service, so a
-  start away logs a Netlogon 5719 or two that are no fault; no alert takes a 5719 alone as one.
+  in the office (trial 48). Without it, only the cached sign-in works. A start away logged a Netlogon 5719 or two that
+  are no fault: no DC yet, Netlogon starting before the tunnel's service, and its Kerberos attempt at the secure channel
+  failing before the usual setup (maybe on the office's network too); no alert takes a 5719 alone as one.
 - **The first sign-in of a new employee** at home needs the tunnel; it can't be from the cache.
 
 ## What a hacked server can do with these parts
@@ -746,8 +748,8 @@ network, where the machine reaches them (`WM_VM_LAN`, its router `tests/trials/v
   48](trials.md#trial-48-away-from-the-office-through-wireguard-identity-i3) on 2026-12-24: the machine on QEMU's user
   network only, the DC behind a WireGuard endpoint, the tunnel made by hand as the item makes it; an offline join, the
   secure channel up before any sign-in, a new employee's first sign-in and a password change at the sign-in screen
-  through the tunnel. Netlogon starts before the tunnel and logs 5719 once or twice at each start (no DC yet; its
-  Kerberos attempt at the secure channel, which Samba refuses, before the usual setup succeeds).
+  through the tunnel. Netlogon logged 5719 once or twice at each start: no DC yet (it starts before the tunnel), and its
+  Kerberos attempt at the secure channel failing before the usual setup succeeded (maybe on the office's network too).
 - **I4, the identity provider** (containers only: the DC and Keycloak about 1.5 GB, then the DC and Authentik with its
   PostgreSQL about 2.5 GB, one after the other; the Kerberos part with the machine about 7 GB available for Keycloak,
   about 8 GB for Authentik). The versions current then, each against the DC over LDAPS: users and groups read, a
