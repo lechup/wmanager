@@ -193,10 +193,11 @@ flowchart LR
   the DC takes one every day, encrypts it on the host to the public keys of two of the company's administrators (`age`,
   whose private keys stay with them), and sends it off the host (where the company says: its own storage, an S3 bucket),
   so a copy anywhere opens nothing without them. A restore at the first DC's address took one `nltest /sc_reset` on a
-  computer whose password changed once after the backup, Netlogon keeping the previous one by Microsoft's documentation
-  ([trial 50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6); a restart alone not tried). What changed
-  after the backup goes back to it: accounts made after it are gone, deleted ones come back, computers joined after it
-  are joined again. A backup every day stays well inside a computer's 30 days between its password's changes.
+  computer whose password changed once after the backup, Netlogon keeping the previous one
+  ([Microsoft](https://techcommunity.microsoft.com/blog/askds/machine-account-password-process/396027)) ([trial
+  50](trials.md#trial-50-a-computer-against-a-restored-dc-identity-i6); a restart alone not tried). What changed after
+  the backup goes back to it: accounts made after it are gone, deleted ones come back, computers joined after it are
+  joined again. A backup every day stays well inside a computer's 30 days between its password's changes.
 - **Who holds what:**
   - the built-in `Administrator`'s password: two of the company's administrators, written down off any computer, for
     the setup and for a disaster;
@@ -238,18 +239,19 @@ Decided ([D3](#the-decisions-to-take) and [D4](#the-decisions-to-take)):
   too. So the account is enabled only in a join's window: `domain-join-window`, a statement to the DC's part signed in
   the same batch as the `domain-join` jobs, enables it with an expiry (`accountExpires`) 2 hours ahead, which the DC
   enforces (trial 45), and the DC's part disables it again when the window closes; and the agent drops a single job's
-  kept secrets when that job ends (a change to the agent: it keeps them now). `ms-DS- MachineAccountQuota` is set to 0
-  all the same; Samba doesn't implement that quota, so a plain user can't make a computer's account there at all ([bug
-  8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), not tried yet.
+  kept secrets when that job ends or expires (a change to the agent: it keeps them now). `ms-DS-MachineAccountQuota` is
+  set to 0 all the same; Samba doesn't implement that quota, so a plain user can't make a computer's account there at
+  all ([bug 8868](https://bugzilla.samba.org/show_bug.cgi?id=8868)), not tried yet.
 - **The join:** `domain-join`, a single job with the join secret, signed in the same batch as the computer's
   `vpn-wireguard` item for its company's DC if it hasn't got it. Once the tunnel is up, the job pins the DC: the DC's
   name, signed in the state, through the tunnel, its address the tunnel's; it reads the domain's SID there over LDAP as
-  `wm-join` and compares it with the state's, and only then runs `Add-Computer -DomainName <domain> -Server <the DC>
-  -OUPath <OU=Computers,OU=wmanager,…> -Credential <wm-join>` and restarts. Windows makes the computer's password
-  itself, so the join account never knows it, unlike an offline blob. The computer reaches the DC only through the
-  tunnel, whose peer key is signed, so a server can't steer it to another DC; after the restart the computer account's
-  own domain SID is checked again as a tripwire (by then a wrong domain's Domain Admins and GPOs would have acted, so
-  the check before is the one that guards).
+  `wm-join` and compares it with the state's (a check that guards only because the DC is pinned to the tunnel's signed
+  peer: a DC of someone else's holding the join password could give any SID), and only then runs `Add-Computer
+  -DomainName <domain> -Server <the DC> -OUPath <OU=Computers,OU=wmanager,…> -Credential <wm-join>` and restarts.
+  Windows makes the computer's password itself, so the join account never knows it, unlike an offline blob. The computer
+  reaches the DC only through the tunnel, whose peer key is signed, so a server can't steer it to another DC; after the
+  restart the computer account's own domain SID is checked again as a tripwire (by then a wrong domain's Domain Admins
+  and GPOs would have acted, so the check before is the one that guards).
 - **The creator's rights on what it creates.** A new object takes, besides what its unit passes down, its class's
   `defaultSecurityDescriptor`, and the computer class's gives the creator (CREATOR OWNER) all extended rights, Reset
   Password among them, and the write of the User-Account-Restrictions property set
@@ -413,8 +415,8 @@ devices reach the DC, and set the computers' side by signed items where Windows 
 
 - **The office's devices on the DC's WireGuard** (decided the same day as D2): a NAS that joins the domain, a RADIUS
   server, anything else the company wants on it, each a peer of the DC that an administrator adds with its public key
-  signed in the state in `wmanager-sign`, and that holds its tunnel itself; the DC's part takes it as it takes the
-  computers' keys.
+  signed in the state in `wmanager-sign`, and that holds its tunnel itself; the DC's part takes those keys, signed by an
+  administrator in the state, beside the computers' own, which each computer signs.
 - **Shares and printers** on a Samba member, a NAS that joins the domain, or a Windows server: Kerberos from the
   signed-in session. The `network-drive` sign-in item ([Network drives](groups.md#network-drives)) maps them without a
   login from secrets.
@@ -896,14 +898,16 @@ answered them on 2026-12-24, after the trials; each answer is marked **Decided**
   beside `WireGuardDigest`; with tests.
 - **2.1, part B, the DC's part of wmanager:** the agent built for Linux, the state's `dc` kind (`verify`,
   `wmanager-sign`, the panel), its enrollment, polls and signed statements, the DC's WireGuard peers kept from the
-  computers' signed keys, the daily encrypted backup sent off the host and its alert, the units' check; with tests
-  (requirement 23's first piece).
+  computers' signed keys and the office devices' keys signed in the state, the daily encrypted backup sent off the host
+  and its alert, the units' check; with tests (requirement 23's first piece).
 - **Part C, the kit's DC:** `examples/selfhosted` gains a DC container per company (Samba, WireGuard, the DC's part)
   on a network of its own, the schema's edit, OWNER RIGHTS on wmanager's units, the password settings, `old password
   allowed period` at 0, signed NTP, its document, and its check in CI as `check-selfhosted.sh` checks the kit.
-- **Part D, joining:** the state's `domain` member (the domain's name, NetBIOS name and SID, the DC's part, wmanager's
-  units) at the format's next level; `wm-join` and its secret, `domain-join` (first tried with the schema's edit),
-  `domain-unjoin` and `domain-computer-remove`; the inventory's secure channel, GPOs and administrators, their alerts.
+- **Part D, joining:** the state's `domain` member (the domain's name, NetBIOS name and SID, the DC's name the jobs pin,
+  the DC's part, wmanager's units) at the format's next level; `wm-join` and its secret, `domain-join-window`,
+  `domain-join` (the DC pinned, the domain's SID read before the join, first tried with the schema's edit),
+  `domain-unjoin` and `domain-computer-remove`; the inventory's secure channel, GPOs and administrators, their alerts;
+  the agent dropping a single job's kept secrets when it ends or expires, with its tests.
 - **Part E, the employees:** `domain-employee-join`, `-give`, `-take`, `-leave` and `-remove`, the first password
   shown once in the panel, the account's kind for new employees, `employee-leave`'s denial of the sign-in and
   `employee-remove` on a domain profile with the SID signed by the DC's part (`DomainAccountDigest` in
