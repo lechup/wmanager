@@ -5,7 +5,7 @@
 > and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
 > [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
 > [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 49,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 50,
 > [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1236,6 +1236,34 @@ stopped at the DC as soon as its certificate is in the KDC's CRL.
 **Not tried:** a YubiKey's PIV applet (no key at hand); the domain's NTAuth store (`certutil -dspublish`); a revoked
 card on a computer that had not seen the refusal, with the DC out of reach (a lost laptop away); an expired CRL at the
 KDC; the timer's new random password for such an account; NTLM to a share by address from a card's session.
+
+## Trial 50: a computer against a restored DC (identity, I6)
+
+Trial 46's restore again, with the machine (from its clean state) on trial 43's office network, a new domain's first
+DC from `tests/trials/identity/dc` at 192.168.77.2.
+
+- **Before the backup:** the machine joined offline (WM-RST1), its computer password changed at its first start as
+  after every join here, and `emp1` signed in at its console (one automatic sign-in), so `emp1` had a profile and a
+  cached sign-in there.
+- **The backup:** `samba-tool domain backup online` from the DC itself, 1.4 MB. After it, `emp2` made at the DC, and
+  the computer's password changed once more (`nltest /sc_change_pwd`): its key version at the DC went from 2 to 3.
+- **The restore:** the first DC stopped, the backup restored into a new container under a new name at the first DC's
+  address (`samba-tool domain backup restore --newservername=WMDC3 --host-ip=192.168.77.2`). Its `smb.conf` came with
+  that address as its only interface, and it held every role (`samba-tool fsmo show`). It had WM-RST1 at key version
+  2, one change behind the computer, and no `emp2`.
+- **The computer against it:** `nltest /dsgetdc /force` found `wmdc3.ad.e2e.test` at the same address, and
+  `nltest /sc_reset` and `/sc_verify` succeeded with it (`NERR_Success`) with no step taken on the computer: Windows
+  keeps its previous computer password too. Right after, the restored DC had WM-RST1 at key version 3 again.
+- **A sign-in through it:** `emp1` signed in after a restart (one automatic sign-in): Security 4624 type 2, not 11, so
+  from the restored DC and not from the cache, and the secure channel named `wmdc3.ad.e2e.test`.
+
+**What it decides:** a restore at the first DC's address needs nothing on the computers when at most one computer
+password change happened after the backup; whatever was made after it (here `emp2`) is gone and is made again. How often
+the DCs are backed up bounds both: a computer changes its password every 30 days.
+
+**Not tried:** two computer password changes after the backup (Windows keeps only one previous password, so that
+computer would need a new join); a password an employee changed after the backup (the old one comes back); the old
+DC's objects removed after the restore; the restored DC at a new address.
 
 ## What the trials decide
 
