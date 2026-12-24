@@ -1,12 +1,12 @@
 # Trials
 
-> The short trials of what could overturn a design before it is built: those of v1 (stage 0,
-> [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
-> and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
-> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
+> The short trials of what could overturn a design before it is built: those of v1 (stage 0, [Implementation
+> plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27 and 28,
+> [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
+> (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 57, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -16,7 +16,7 @@ The code is on the branch of this document:
 | `verify/softkey/` | a software FIDO2 authenticator, for tests only | the tests of every stage |
 | `internal/certtag/` | the installer's tag (from Omaha's `certificate_tag`) | stage 3b (server) and 3a (agent) |
 | `internal/tpmkey/` | the computer's key in the TPM, through NCrypt | stage 3a |
-| `trials/` | `wmtrial` and the virtual machine script | removed once the stages take the code over |
+| `trials/` | `wmtrial`, v1.5's `wmactivity` and the virtual machine script | removed once the stages take the code over |
 | `tests/trials/v14-lan/` | trial 43's network: its router, devices and Go discovery | v1.4's parts and their tests |
 | `tests/trials/identity/` | the identity trials' containers: the domain controller | the identity trials |
 
@@ -1361,6 +1361,145 @@ Kerberos stands for the password only and the second factor follows, and the ste
 **Not tried:** the TOTP code entered after Kerberos (headless Edge stops at the form), so `amr` `["kerberos", "otp"]` is
 expected, not seen; passkeys; Chrome and Firefox; HTTPS in front of Keycloak; Authentik's Kerberos source; a computer
 outside the domain against the same flow; the address in the Local Intranet zone instead of the policy.
+
+## Trial 53: a helper in each session (v1.5, S1)
+
+On the test machine (Windows 11 Pro in Polish, 4096 MB), a trial program, `trials/cmd/wmactivity`: a service running
+as SYSTEM (Go's `golang.org/x/sys/windows/svc`) that starts a helper in each active session with the session's token
+(`WTSQueryUserToken`, `CreateProcessAsUser` on `winsta0\default`, its output a pipe it inherits), the helper writing a
+sample every 5 seconds: the session's last input, its foreground window's process, class and title. A standard
+account `emp1` signed in at the console by an automatic sign-in, programs started in its session by a task.
+
+- **Started in each session:** in the console session of the machine's administrator (its filtered token, not
+  elevated) and, after a restart, of `emp1`, in the second its sign-in's notice came.
+- **At a sign-out:** the helper ended with the session (exit 0x40010004), and the service's 30-second look started
+  another into the session being closed, which failed (0xC0000142).
+- **The sessions' notices:** logon, logoff, lock and console-connect came; their session id was right for the logon
+  and wrong for the logoff (640) and a console-connect (530): Go's `svc` package answers Windows before the service's
+  loop reads the notice, so what the notice points at may be gone by then. Reading the sessions again
+  (`WTSEnumerateSessions`, then `WTSQuerySessionInformation` with `WTSSessionInfoEx`) gave each one's user and its lock
+  flag right, "locked" from the lock on.
+- **The lock seen from the helper:** not at all: the input desktop stayed `Default`, the foreground became the lock
+  screen's `LockApp.exe` ("Domyślny ekran blokady systemu Windows"). `WTSSessionInfoEx`'s last input was 0 for the
+  console's session, so the last input is the helper's to read.
+- **The last input:** `GetLastInputInfo` in the helper went under a second after keys typed by the task (`SendKeys`:
+  injected input counts), over 60 seconds after 80 quiet ones, and back at the next keys.
+- **The foreground program:** Calculator's window was once its frame's (`ApplicationFrameWindow` of
+  `ApplicationFrameHost.exe`, titled "Kalkulator", the program inside not found among its child windows then) and then
+  its own (`Windows.UI.Core.CoreWindow` of `CalculatorApp.exe`); the new Paint and Notepad have windows of their own
+  processes under `WindowsApps`; the search box was `SearchHost.exe`'s; Windows Terminal's title was the shell's path.
+  The files' version information gave "Calculator" and "Microsoft Calculator", "Microsoft Edge", "Google Chrome", and
+  nothing for Paint.
+- **Its cost:** 1.8 seconds of processor in 49 minutes (0.06 %), a working set of 9 to 14 MB.
+- **The legal notice** (`LegalNoticeCaption` and `LegalNoticeText`, an English and a Polish sentence in one text) was
+  shown before the sign-in, and the automatic sign-in waited on it: nobody signed in until OK was pressed (a key sent
+  to the machine), then `emp1` did.
+
+**What it decides:** the service starts the helpers on its sessions' notices and its own look, never into a session
+being closed, and takes a notice as a cue to read the sessions again, not its data; the lock is the service's (its
+notice and `WTSSessionInfoEx`), the last input and the foreground the helper's; a frame of `ApplicationFrameHost.exe`
+whose program isn't found counts under the frame's own title's program ("a Store program"); the legal notice holds an
+automatic sign-in, so a computer that signs in by itself shows the notice through the helper instead.
+
+**Not tried:** a Remote Desktop session (Windows Pro allows one session at a time, and the host has no client), a
+remote control's input (v2 isn't built), an elevated window seen from a filtered token (no administrator at that
+console), the unlock (it needs the password typed), a policy holding a legal notice of its own, Windows in English.
+
+## Trial 54: the browsers' windows (v1.5, S2)
+
+In `emp1`'s session: Edge 152, Chrome (Google's enterprise MSI) and Firefox (Mozilla's Polish installer), the two
+checked to be signed by their makers before they were installed; in each a normal window, a private one and, in Edge
+and Chrome, an installed app's (`--app`), on `example.com`, `.org` and `.net`. The trial program listed the session's
+visible windows: their process, class and title, their process's private-window flags, and their AppUserModel ID and
+relaunch name (from the window's property store, `SHGetPropertyStoreForWindow`).
+
+- **Edge:** the normal window "Example Domain i jeszcze 2 strony — Profil 1 — Microsoft Edge", its suffix translated
+  ("and 2 more pages"), with the profile's name, em dashes, and a zero-width space (U+200B) inside "Microsoft Edge";
+  InPrivate "Example Domain — [InPrivate] — Microsoft Edge"; the app's window "Example Domain" alone, its
+  AppUserModel ID `MSEdge.example.net_/` (the other two's `MSEdge`); a translation bubble ("Przetłumacz stronę z
+  rosyjskiego?") a window of its own, with no AppUserModel ID.
+- **Firefox:** "Example Domain — Mozilla Firefox" and, private, "Example Domain — Mozilla Firefox — tryb prywatny",
+  its AppUserModel ID the normal one's with `;PrivateBrowsingAUMID` added.
+- **Chrome:** "Example Domain - Google Chrome" (a hyphen, the suffix untranslated) and a window titled "Google Chrome";
+  the Incognito window (the screen showed it, Chrome's first choice of a search engine over it) was one of the two,
+  and neither the titles nor the AppUserModel IDs (`Chrome` for both) told which: the one titled with the page had a
+  relaunch name ("Google Chrome"), the other none. The app's window "example.net_/" (`Chrome.example.net_/`).
+- **The processes:** each browser's windows in one process, started with its first window's flags (Chrome's with
+  `--app=`); a private window's own launch handed over and kept only a small dialog. A process's command line tells
+  nothing of a window.
+
+**What it decides:** Firefox's private windows are told by their AppUserModel ID, Edge's by "[InPrivate]" in their
+title; an installed web app's window by its AppUserModel ID (the browser's, a dot and the address), counted under it;
+a browser's window with no AppUserModel ID (a bubble) is left out; Chrome's Incognito window isn't told by anything
+tried, so by the rule that fails closed Chrome's titles aren't gathered, its time counted under Chrome, until
+something tells. The suffixes are each browser's own ("— <profile> — Microsoft Edge", " - Google Chrome", " — Mozilla
+Firefox"), with Edge's "and N more pages" in each language and plural.
+
+**Not tried:** UI Automation, which may tell Chrome's Incognito window; Windows in English; other Chrome channels,
+Brave and Opera; a second Edge profile; the browsers' policies that turn private windows off
+(`IncognitoModeAvailability`, `InPrivateModeAvailability`).
+
+## Trial 55: the programs started (v1.5, S3)
+
+The audit of process creation turned on by its GUID (it was off), the command lines left off, the Security log read
+after the 75 minutes of trials 53 and 54.
+
+- **How many:** 1,302 events 4688 from 12:58 to 14:12, 1,169 in the busiest hour, about 800 bytes each in the log
+  (5,366 records in 4.2 MB); the Security log's 20 MB, overwritten when full, hold about 25,000, a day of such use.
+- **Whose:** a program the person started names them as the subject and no target (`emp1` and "-": Edge, Chrome,
+  Firefox, Notepad, Paint); one Windows started for them names the computer's account as the subject and them as the
+  target (`WM-TEST-PRO$` and `emp1`: `dllhost.exe`, `RuntimeBroker.exe`, `backgroundTaskHost.exe`, Calculator, Windows
+  Terminal, `sihost.exe`, `userinit.exe`).
+- **What else:** the command line's field empty in all; `TokenElevationType` %%1936, the default, for `emp1`'s (a
+  standard account). Most of the person's are Windows' own helpers (`dllhost.exe` 43, `backgroundTaskHost.exe` 36,
+  `rundll32.exe` 27, `RuntimeBroker.exe` 22) beside the programs (Edge 43, Firefox 14, Chrome 12: browsers start
+  processes of their own).
+
+**What it decides:** the person is the target where there is one, else the subject; the programs started are counted
+apart from Windows' own (those under `C:\Windows` and its system packages); the Security log gets a larger size while
+gathering is on, or its own history on the computer shortens to a day.
+
+**Not tried:** an elevated program, a day of real work.
+
+## Trial 56: SRUM's network table (v1.5, S4)
+
+- **The copy:** `esentutl /y C:\Windows\System32\sru\SRUDB.dat /vss /d <copy>` in 15 seconds (a shadow copy made and
+  removed), 2.5 MB; the copy's state "Dirty Shutdown", as Windows holds the database open.
+- **go-ese** (Velocidex's, Apache-2.0, 0.2.0, the one Go reader found), on the host: it panicked in
+  `SruDbIdMapTable` (a slice out of range in its tagged values) and gave 694,766 rows of a network table that holds 189,
+  with impossible times. The database's format (0x620, 300, written by Windows' engine 9620) is newer than it reads.
+- **Windows' own engine** (`esent.dll`, from Go through its functions, read-only, recovery off, the page size 4096 from
+  the header): it refused the dirty copy (-550, `JET_errDatabaseDirtyShutdown`); after `esentutl /p` on the copy (2
+  seconds, warning 595 "repaired"), it read the id map (832) and the network table (189 rows, 15 November to 24
+  December) in 0.3 seconds.
+- **The rows:** per hour, program, account and network interface; programs as devices' paths
+  (`\device\harddiskvolume3\program files\mozilla firefox\firefox.exe`), services by name (`DoSvc`, `BITS`,
+  `wuauserv`), Store packages by their names, accounts by SID; the most bytes under no program and no account (ids not
+  in the map); Delivery Optimization (`DoSvc`) under the signed-in person's SID.
+- **Late:** the newest row 13:02 when copied at 14:12, nothing yet of Edge's use at 13:36.
+
+**What it decides:** the agent reads SRUM through Windows' own engine, no reader of anyone else's, from a shadow copy
+repaired on the computer; a day's network goes once SRUM holds the hours after its midnight (the next poll after
+02:00); services' rows are Windows', not a person's, so only programs by their path count.
+
+**Not tried:** a recovery with the database's logs instead of a repair (`esentutl /r`), whether the repair drops rows
+(not compared with Windows' own view), a laptop on Wi-Fi (its rows' profiles).
+
+## Trial 57: prints and power (v1.5, S5)
+
+- **The PrintService log:** off, then turned on (`wevtutil sl Microsoft-Windows-PrintService/Operational /e:true`);
+  `emp1` printed a page (PowerShell's `Out-Printer`) to Microsoft Print to PDF on a file port, so with no dialog. Event
+  307 holds the job's id, the document's name ("Drukuj dokument", `Out-Printer`'s), the account, the computer, the
+  printer, the port (here the file's path), the bytes and the pages (1); its user the account's SID; the job's other
+  events (800, 805, 842, 603) beside it.
+- **The battery report** (`powercfg /batteryreport /xml`) on the virtual machine: no battery, the capacities 0, and
+  still 7 days of use as active and suspended stretches, all on the mains.
+
+**What it decides:** from event 307 the account, the printer and the pages are kept; the document's name and the port
+(which may be a file's path) are dropped on the computer; the battery report gives the power's stretches with or
+without a battery.
+
+**Not tried:** a print server's shared queue, a real printer's pages, a real laptop's battery.
 
 ## What the trials decide
 
