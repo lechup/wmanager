@@ -325,20 +325,46 @@ wait_ready() {
     die "machine $1 did not answer over SSH within $minutes minutes; look: $0 screenshot $1 screen.png"
 }
 
+# When the running Windows started (LastBootUpTime, UTC), or nothing when SSH doesn't tell within 3 tries: tells one
+# Windows from the next
+boot_mark() {
+    set_ssh_opts
+    local i out
+    for i in 1 2 3; do
+        out=$(timeout 60 ssh -o BatchMode=yes "${ssh_opts[@]}" -p "$ssh_port" tester@127.0.0.1 \
+            '(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString("o")' \
+            </dev/null 2>/dev/null | tr -d '\r' | tail -1) || true
+        if [[ -n $out ]]; then echo "$out"; return 0; fi
+        sleep 5
+    done
+}
+
 # Restarts Windows over SSH and waits for the new one: first until the old one stops answering (right after the
-# command it still does), then as start does. Installing updates on the way down may take minutes.
+# command it still does), then as start does. Installing updates on the way down may take minutes. On a busy host SSH
+# may not answer a Windows that never went down (the command not taken, or SSH merely slow): the new one is told by its
+# start time, and the command sent again up to twice.
 cmd_restart() {
     vm_conf "$1"
     running || die "machine $1 is not running"
-    # Its connection may break as Windows goes down: whether the restart came is told by SSH going away
-    ssh_answers 'shutdown.exe /r /f /t 0' || true
-    local waited=0
-    while ssh_answers 'exit 0'; do
-        (( waited < 900 )) || die "machine $1 still answers 15 minutes after the restart command (did it take it?)"
-        sleep 5; waited=$((waited + 5))
+    local before now tries=0 waited
+    before=$(boot_mark)
+    while :; do
+        # Its connection may break as Windows goes down: whether the restart came is told by SSH going away
+        ssh_answers 'shutdown.exe /r /f /t 0' || true
+        waited=0
+        while ssh_answers 'exit 0'; do
+            (( waited < 900 )) || die "machine $1 still answers 15 minutes after the restart command (did it take it?)"
+            sleep 5; waited=$((waited + 5))
+        done
+        echo "Machine $1 is restarting..."
+        wait_ready "$1"
+        now=$(boot_mark)
+        # A start time not told (before or now): taken for restarted, as SSH going away says
+        if [[ -z $before || -z $now || $now != "$before" ]]; then return 0; fi
+        tries=$((tries + 1))
+        (( tries < 3 )) || die "machine $1 answers, still the Windows started at $before: the restart never came"
+        echo "Machine $1 answers, still the Windows started at $before: restarting it again."
     done
-    echo "Machine $1 is restarting..."
-    wait_ready "$1"
 }
 
 cmd_stop() {
