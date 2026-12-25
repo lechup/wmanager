@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <credentialprovider.h>
 #include <sddl.h>
+#include <aclapi.h>
 #include <wincred.h>
 #ifndef CRED_PACK_PROTECTED_CREDENTIALS
 #define CRED_PACK_PROTECTED_CREDENTIALS 0x1 // wincred.h of the Windows SDK; not in mingw-w64's
@@ -64,7 +65,9 @@ static bool AskAgent(const wchar_t *sid, const wchar_t *code, char *why, size_t 
     if (n <= 0 || n >= (int)sizeof line) return false;
     HANDLE h = INVALID_HANDLE_VALUE;
     for (int i = 0; i < 3 && h == INVALID_HANDLE_VALUE; i++) {
-        h = CreateFileW(L"\\\\.\\pipe\\wmtrial-2fa", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+        // identification only: a server can't act as LogonUI's SYSTEM with this provider's token
+        h = CreateFileW(L"\\\\.\\pipe\\wmtrial-2fa", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                        SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
         if (h == INVALID_HANDLE_VALUE) {
             DWORD e = GetLastError();
             snprintf(why, whyLen, "no agent (%lu)", e);
@@ -73,6 +76,18 @@ static bool AskAgent(const wchar_t *sid, const wchar_t *code, char *why, size_t 
         }
     }
     if (h == INVALID_HANDLE_VALUE) return false;
+    // the agent's pipe is SYSTEM's: one made by another account (its owner) answers nothing here (found in the
+    // trials' review: an account could make an instance of its own when the pipe's list let it)
+    PSID owner = NULL;
+    PSECURITY_DESCRIPTOR psd = NULL;
+    DWORD se = GetSecurityInfo(h, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &psd);
+    bool system = se == ERROR_SUCCESS && owner && IsWellKnownSid(owner, WinLocalSystemSid);
+    if (psd) LocalFree(psd);
+    if (!system) {
+        snprintf(why, whyLen, "no agent (the pipe isn't SYSTEM's: %lu)", se);
+        CloseHandle(h);
+        return false;
+    }
     DWORD done = 0;
     bool ok = false;
     if (WriteFile(h, line, (DWORD)n, &done, NULL) && done == (DWORD)n) {
@@ -477,20 +492,14 @@ public:
     }
     IFACEMETHODIMP Filter(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, DWORD flags, GUID *clsids, BOOL *allow, DWORD n) {
         int kept = 0;
-        switch (cpus) {
-        case CPUS_LOGON:
-        case CPUS_UNLOCK_WORKSTATION:
-        case CPUS_CHANGE_PASSWORD:
-        case CPUS_CREDUI:
-            for (DWORD i = 0; i < n; i++) {
-                allow[i] = clsids[i] == CLSID_Provider;
-                kept += allow[i] ? 1 : 0;
-            }
-            Log("filter %s (flags %#lx): %lu providers, %d kept", Scenario(cpus), flags, n, kept);
-            return S_OK;
-        default:
-            return E_INVALIDARG;
+        // every scenario, the pre-logon access one (PLAP, "Network sign-in") too: a scenario left out keeps Windows'
+        // password tile there (found in the trials' review)
+        for (DWORD i = 0; i < n; i++) {
+            allow[i] = clsids[i] == CLSID_Provider;
+            kept += allow[i] ? 1 : 0;
         }
+        Log("filter %s (flags %#lx): %lu providers, %d kept", Scenario(cpus), flags, n, kept);
+        return S_OK;
     }
     IFACEMETHODIMP UpdateRemoteCredential(const CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION *in,
                                           CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION *out) {

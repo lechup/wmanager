@@ -122,6 +122,9 @@ func (d *ctapDev) recv(cmd byte, wait time.Duration) ([]byte, error) {
 			return nil, fmt.Errorf("an answer 0x%02x to 0x%02x", p[4], cmd)
 		}
 		total := int(p[5])<<8 | int(p[6])
+		if total > 7609 {
+			return nil, errors.New("a message longer than CTAPHID's")
+		}
 		out := append([]byte(nil), p[7:min(len(p), 7+total)]...)
 		for seq := byte(0); len(out) < total; seq++ {
 			if p, err = d.link.readReport(time.Until(deadline)); err != nil {

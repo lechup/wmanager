@@ -85,8 +85,7 @@ func openFIDO() (*ctapDev, *winHID, error) {
 			continue
 		}
 		if c.InputReportByteLength != ctapReport+1 || c.OutputReportByteLength != ctapReport+1 {
-			return nil, nil, fmt.Errorf("a FIDO key with reports of %d and %d bytes", c.InputReportByteLength,
-				c.OutputReportByteLength)
+			continue // not CTAPHID's 64-byte reports: another device
 		}
 		h, err := openHID(p, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_FLAG_OVERLAPPED)
 		if err != nil {
@@ -203,9 +202,13 @@ func fidoCheck(sid string) (string, error) {
 	if err != nil {
 		return "no bad-key", err
 	}
-	last := uint64(0)
-	if b, err := os.ReadFile(base + ".count"); err == nil {
-		last, _ = strconv.ParseUint(strings.TrimSpace(string(b)), 10, 32)
+	b, err := os.ReadFile(base + ".count")
+	if err != nil {
+		return "no state", err // the counter is kept from the enrolment on: none, no check
+	}
+	last, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 32)
+	if err != nil {
+		return "no state", err
 	}
 	d, w, err := openFIDO()
 	if err != nil {

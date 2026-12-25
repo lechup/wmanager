@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 61, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 62, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1556,10 +1556,15 @@ account in the serialization, not the tile's; it fails closed when the agent doe
 gone or in safe mode, so the agent checks the DLL and its registration and tells the server. NLA and the automatic
 sign-in don't go with it.
 
+**Found after, in a review of its code:** "fails closed" held only while no one else answered the pipe. Its access
+list let any signed-in account make an instance of it, and the provider didn't ask who answered, so a program of
+theirs could answer "ok"; and the filter left the scenarios it didn't name (PLAP's among them) to every provider.
+Both fixed and tried in [trial 62](#trial-62-safe-mode-and-the-reviews-fixes-v15-f7).
+
 **Not tried:** the recovery environment (its command prompt), a password's change (`CPUS_CHANGE_PASSWORD`) and an
-expired password, the "Other user" tile at the console, the limit on wrong codes, a second monitor or a touch screen,
-the TPM-sealed secret together with the pipe (trial 20 alone), Windows Hello's PIN beside it, a domain account (F6),
-the way into safe mode without an administrator (the sign-in screen's restart into Startup Settings).
+expired password, a second monitor or a touch screen, Windows Hello's PIN beside it. The limit on wrong codes and the
+TPM-sealed secret with the pipe came in trial 59, the "Other user" tile and a domain account in trial 61, safe mode
+in trial 62.
 
 ## Trial 59: TOTP sealed by the TPM, and recovery codes (v1.5, F2 and F5)
 
@@ -1587,8 +1592,8 @@ characters, 80 bits, in groups of four), only their SHA-256 kept (`wm2fa recover
   disk, nothing done): a password changed that way still needs the code.
 
 **What it decides:** the TOTP secret sealed by the TPM and opened by the agent works with the provider, fast enough at
-each check; the agent keeps the last step taken and the wrong tries on disk, and allows a minute's drift each way; the
-recovery codes are kept as hashes and taken once, typed where the code goes.
+each check; the agent keeps the last step taken and the wrong tries on disk, and allows a step's drift each way (30
+seconds); the recovery codes are kept as hashes and taken once, typed where the code goes.
 
 **Not tried:** a clock set back (a code taken again after it), the limit across the person's accounts, the code field
 hiding what is typed, a recovery code given by an administrator from the panel, the TPM cleared (the secrets lost).
@@ -1652,6 +1657,51 @@ Windows for a lookup that waits for the DC.
 **Not tried:** whether Windows itself takes a UPN from the cache with no DC (the provider refused before), a domain
 account that never signed in on the computer, the password changed at the DC while the computer is offline, Remote
 Desktop to a domain computer, the domain's own policies (the smart card required, a fine-grained password policy).
+
+## Trial 62: safe mode, and the review's fixes (v1.5, F7)
+
+On the test machine, 2026-12-25, after a review of trials 58 to 61's code had found two ways past the factor in it: the
+agent's pipe gave signed-in accounts `GENERIC_WRITE`, which holds `FILE_CREATE_PIPE_INSTANCE`, so a program of theirs
+could make an instance of the pipe and answer "ok", the provider not asking who answered; and the filter kept every
+provider in the scenarios it didn't name, the pre-logon access one (PLAP, "Network sign-in") among them. Fixed in the
+trial's code: the pipe SYSTEM's (`O:SY`), signed-in accounts given read and write only (`0x12019b`), the service's first
+instance made with `FILE_FLAG_FIRST_PIPE_INSTANCE`; the provider opening it for identification only
+(`SECURITY_IDENTIFICATION`) and answering nothing unless its owner is SYSTEM; the filter the same in every scenario.
+Safe mode was decided to be tried (requirement 45's decisions, 2026-12-25): the service registered under `SafeBoot`, and
+a guard in it signing out, in safe mode, any session of an account with a factor.
+
+- **The fixes:** `emp1` signed in with its code as before. A program of `emp1`'s (a scheduled task in its session)
+  making an instance of the pipe while the service ran was refused (access denied); with the service stopped it made the
+  pipe, and the provider refused the unlock ("the pipe isn't SYSTEM's"), the fake server's answer never read. LogonUI
+  asks the filter about the PLAP scenario at each sign-in screen (13 providers), and the filter kept its own provider
+  alone; the "Network sign-in" button itself didn't show with a VPN connection added for all users.
+- **The provider in safe mode:** with its CLSIDs (the provider's and the filter's) added under `SafeBoot\Minimal` and
+  `SafeBoot\Network`, safe mode with networking still showed Windows' password tile alone, no code field: LogonUI loads
+  its own password provider only, as Microsoft writes.
+- **The guard:** the service, under `SafeBoot\Network`, started in safe mode (`SafeBoot\Option` 2), the TPM's key opened
+  there too. `emp1` signed in with the password alone (4624, type 2, at 13:09:07.797); the service signed the session
+  out (`WTSLogoffSession`) and Windows logged its end at 13:09:08.024, about 230 ms later: the sign-in screen came back
+  with no desktop seen. The password was taken (its being right is told), the session not kept.
+- **The way into safe mode without an administrator,** BitLocker on (TPM and a recovery password; the clean machine's
+  device encryption finished and resumed): the sign-in screen's Shift and Restart led to the recovery environment with
+  no sign-in. Its command prompt asked for the drive's recovery key ("the operating system's drive is locked"). Its
+  Startup Settings restarted the machine, which switched itself off with no screen seen; the same menu asked for once
+  from Windows (`onetimeadvancedoptions`) showed why: BitLocker's screen first, "a recovery key is needed to reach the
+  startup settings", and with none typed the machine switched itself off after a while.
+- **An administrator's way:** `bcdedit /set {current} safeboot network` from Windows, BitLocker on, started safe mode
+  with no key asked; the guard ran there as before.
+
+**What it decides:** safe mode can't run the provider, but the agent runs there and signs out at once a session of an
+account with a factor, so the password alone opens no desktop; with BitLocker on (v1.2), the way into safe mode and the
+recovery environment's command prompt from the sign-in screen need the drive's recovery key, which only the company's
+administrators have, and an administrator's own way (`bcdedit`) is an administrator's. So the gap is closed for everyone
+but the administrators, who can remove the DLL anyway. The agent's pipe is SYSTEM's, checked by the provider, and the
+filter acts in every scenario.
+
+**Not tried:** a sign-in in safe mode before the agent's start (the guard signs out a session it finds on starting, not
+seen), the guard's start without networking (`SafeBoot\Minimal`, registered but not booted), a fake server holding the
+pipe's name before the agent starts (the agent then can't make its first instance; the provider refuses the fake, so it
+fails closed), the "Network sign-in" itself with a provider of PLAP's, safe mode on a domain computer.
 
 ## What the trials decide
 

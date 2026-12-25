@@ -2,7 +2,8 @@ package main
 
 // A CBOR encoder and decoder as small as CTAP2 needs (RFC 8949): unsigned and negative integers, byte and text
 // strings, arrays, maps, booleans and null; no floats, no indefinite lengths. A map is written in the order given,
-// which the callers keep canonical as CTAP2 asks (integer keys ascending, then text keys, the shorter first).
+// which the callers keep canonical as CTAP2 asks (by their encoding: 1, 3 before -1, -2, then text keys, the shorter
+// first).
 
 import (
 	"bytes"

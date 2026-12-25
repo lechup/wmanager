@@ -1,13 +1,13 @@
 //go:build windows
 
-// Command wm2fa runs the agent's side of trials F1 to F6 of v1.5 (docs/v1.5.md, their results in
-// docs/trials.md) on a test virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp)
-// through a local pipe; a TOTP code checked for an account's SID against a secret sealed by the TPM (F2,
-// tpm_windows.go), a code used twice refused, five wrong ones in five minutes stopping the account for five; a
-// recovery code taken once (F5), only its SHA-256 kept; a smart card's key signing a challenge, its PIN in the code
-// field (F4, piv_windows.go); a FIDO2 key's assertion, the key touched (F3, ctap.go and fido_windows.go); a domain
-// account's SID as a local one's (F6). It is not part of wmanager: requirement 45's parts take over what the trials
-// show.
+// Command wm2fa runs the agent's side of trials F1 to F7 of v1.5 (docs/v1.5.md, their results in docs/trials.md) on a
+// test virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp) through a local pipe; a
+// TOTP code checked for an account's SID against a secret sealed by the TPM (F2, tpm_windows.go), a code used twice
+// refused, five wrong ones in five minutes stopping the account for five; a recovery code taken once (F5), only its
+// SHA-256 kept; a smart card's key signing a challenge, its PIN in the code field (F4, piv_windows.go); a FIDO2 key's
+// assertion, the key touched (F3, ctap.go and fido_windows.go); a domain account's SID as a local one's (F6); in safe
+// mode, a factor's account signed out (F7, safemode_windows.go). It is not part of wmanager: requirement 45's parts
+// take over what the trials show.
 //
 //	wm2fa install          install and start the service wmtrial-2fa (as SYSTEM), its log in C:\ProgramData\wm-trial-2fa
 //	wm2fa uninstall        stop and remove it
@@ -42,9 +42,11 @@ const (
 	svcName  = "wmtrial-2fa"
 	dir      = `C:\ProgramData\wm-trial-2fa`
 	pipeName = `\\.\pipe\wmtrial-2fa`
-	// SYSTEM and the administrators all rights; signed-in accounts (a credential prompt runs the provider in the
-	// asking program) read and write the pipe; no one over the network
-	pipeSDDL = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)"
+	// SYSTEM's, as the provider checks; SYSTEM and the administrators all rights; signed-in accounts (a credential
+	// prompt runs the provider in the asking program) read and write the pipe but don't make instances of it
+	// (0x12019b: FILE_GENERIC_READ and FILE_WRITE_DATA, no FILE_CREATE_PIPE_INSTANCE, which GENERIC_WRITE had: found
+	// in the trials' review); no one over the network
+	pipeSDDL = "O:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12019b;;;AU)"
 	dirSDDL  = "D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)"
 )
 
@@ -91,7 +93,7 @@ func install() {
 	m, err := mgr.Connect()
 	check(err)
 	defer m.Disconnect()
-	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1 to F6"}
+	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1 to F7"}
 	s, err := m.CreateService(svcName, exe, cfg, "service")
 	check(err)
 	defer s.Close()
@@ -118,7 +120,17 @@ func makeDir() {
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
 	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery"), pivDir(), fidoDir()} {
 		p, _ := windows.UTF16PtrFromString(d)
-		if err := windows.CreateDirectory(p, &sa); err != nil && err != windows.ERROR_ALREADY_EXISTS {
+		err := windows.CreateDirectory(p, &sa)
+		if err == windows.ERROR_ALREADY_EXISTS {
+			// made before by someone else, a standard user can plant keys in it (found in the trials' review)
+			info, err := windows.GetNamedSecurityInfo(d, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+			check(err)
+			owner, _, err := info.Owner()
+			check(err)
+			if !owner.IsWellKnown(windows.WinLocalSystemSid) && !owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+				fail(d + " is someone else's (" + owner.String() + "): remove it first")
+			}
+		} else if err != nil {
 			fail(err.Error())
 		}
 	}
@@ -136,6 +148,9 @@ func saveSecret(sid string) {
 	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(strings.TrimSpace(b)))
 	if err != nil {
 		fail("the secret isn't base32")
+	}
+	if len(secret) < 16 {
+		fail("the secret is shorter than 16 bytes") // an empty one would make codes anyone computes
 	}
 	sealed, err := seal(secret)
 	check(err)
@@ -201,6 +216,9 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 		s.logf("the TPM's key open, its public key written")
 	}
 	go s.listen()
+	if m := safeMode(); m != 0 {
+		go s.guardSafeMode(m)
+	}
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	s.logf("service running")
 	for c := range r {
@@ -224,8 +242,9 @@ func (s *service) listen() {
 	}
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
 	name, _ := windows.UTF16PtrFromString(pipeName)
+	first := uint32(windows.FILE_FLAG_FIRST_PIPE_INSTANCE) // the name taken already: someone else's pipe, not served
 	for {
-		h, err := windows.CreateNamedPipe(name, windows.PIPE_ACCESS_DUPLEX,
+		h, err := windows.CreateNamedPipe(name, windows.PIPE_ACCESS_DUPLEX|first,
 			windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
 			windows.PIPE_UNLIMITED_INSTANCES, 512, 512, 0, &sa)
 		if err != nil {
@@ -233,6 +252,7 @@ func (s *service) listen() {
 			time.Sleep(time.Second)
 			continue
 		}
+		first = 0
 		if err := windows.ConnectNamedPipe(h, nil); err != nil && err != windows.ERROR_PIPE_CONNECTED {
 			windows.CloseHandle(h)
 			continue
@@ -288,10 +308,18 @@ func (s *service) check(sid, code string) string {
 	if len(recent) >= 5 {
 		return "no too-many"
 	}
+	if len(normalRecovery(code)) == 16 {
+		// a recovery code first, whatever the account's factor: it is for the factor lost (found in the trials'
+		// review: a key's or card's account never reached it, and the card took it as a PIN)
+		return s.takeRecovery(sid, code, now)
+	}
 	if _, err := os.Stat(filepath.Join(fidoDir(), sid+".cred")); err == nil {
-		// the trial's rule: an account with a FIDO2 credential touches its key, the code field left as it is
+		// the trial's rule: an account with a FIDO2 credential touches its key, the code field left as it is; the
+		// lock left while the key waits for a touch, other accounts' checks not held up
 		t0 := time.Now()
+		s.mu.Unlock()
 		answer, err := fidoCheck(sid)
+		s.mu.Lock()
 		s.logfLocked("the FIDO2 key for %s: %s in %d ms (%v)", sid, answer, time.Since(t0).Milliseconds(), err)
 		if answer != "ok" {
 			s.fails[sid] = append(s.fails[sid], now)
@@ -304,7 +332,9 @@ func (s *service) check(sid, code string) string {
 	if _, err := os.Stat(filepath.Join(pivDir(), sid+".pub")); err == nil {
 		// the trial's rule: an account with a card's key gives the card's PIN in the code field
 		t0 := time.Now()
+		s.mu.Unlock()
 		answer, err := pivCheck(sid, code)
+		s.mu.Lock()
 		s.logfLocked("the card for %s: %s in %d ms (%v)", sid, answer, time.Since(t0).Milliseconds(), err)
 		if answer != "ok" {
 			s.fails[sid] = append(s.fails[sid], now)
@@ -312,10 +342,7 @@ func (s *service) check(sid, code string) string {
 		return answer
 	}
 	if len(code) != 6 {
-		if len(normalRecovery(code)) != 16 {
-			return "no malformed"
-		}
-		return s.takeRecovery(sid, code, now)
+		return "no malformed"
 	}
 	sealed, err := os.ReadFile(filepath.Join(dir, "secrets", sid+".sealed"))
 	if err != nil {
