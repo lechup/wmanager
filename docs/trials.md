@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 58, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 59, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1560,6 +1560,38 @@ sign-in don't go with it.
 expired password, the "Other user" tile at the console, the limit on wrong codes, a second monitor or a touch screen,
 the TPM-sealed secret together with the pipe (trial 20 alone), Windows Hello's PIN beside it, a domain account (F6),
 the way into safe mode without an administrator (the sign-in screen's restart into Startup Settings).
+
+## Trial 59: TOTP sealed by the TPM, and recovery codes (v1.5, F2 and F5)
+
+On the test machine, 2026-12-25, trial 58's provider and service (`trials/cmd/wm2fa`, `tpm_windows.go` added): the
+service (SYSTEM) makes an RSA-2048 key in the TPM at its start (Microsoft Platform Crypto Provider, decrypt only, not
+exportable, its access list SYSTEM's only, as [trial 20](#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4)'s) and
+writes its public key beside the secrets; an administrator seals each TOTP secret to it (`wm2fa secret`, the secret on
+standard input), the service decrypts it in the TPM at each check. Three recovery codes for `emp1` (16 base32
+characters, 80 bits, in groups of four), only their SHA-256 kept (`wm2fa recovery`).
+
+- **Sealing:** each secret 256 bytes sealed, no secret left in the clear; after a restart the service opened the key
+  again and `emp1` signed in with a code; a decryption in the TPM (swtpm) took 25 to 237 ms.
+- **A code used twice** was refused while the service ran (trial 58); **after the service's restart, the same code was
+  taken again** in its 30 seconds: the last step taken has to be kept on disk.
+- **A code taken before the password is checked:** a right code with a wrong password (typed too early) was used up,
+  and Windows refused the password after (`0xC000006D`). The code is checked first, the password by Windows after: the
+  person sees which of the two was wrong.
+- **The clock:** with the machine's clock 3 minutes ahead, the right code (by the host's clock) was refused; the
+  service takes the step before and after only.
+- **The limit:** after five wrong codes in five minutes, a right code was refused (`too-many`), as anyone at the screen
+  can make it be for the account's owner.
+- **Recovery codes:** one typed in the code field (with its dashes) unlocked, two left; the same one again was refused.
+  The field shows what is typed in it.
+- **On the way:** after a wrong password Windows' tile shows "Resetuj hasło", the password reset disk's wizard (no
+  disk, nothing done): a password changed that way still needs the code.
+
+**What it decides:** the TOTP secret sealed by the TPM and opened by the agent works with the provider, fast enough at
+each check; the agent keeps the last step taken and the wrong tries on disk, and allows a minute's drift each way; the
+recovery codes are kept as hashes and taken once, typed where the code goes.
+
+**Not tried:** a clock set back (a code taken again after it), the limit across the person's accounts, the code field
+hiding what is typed, a recovery code given by an administrator from the panel, the TPM cleared (the secrets lost).
 
 ## What the trials decide
 

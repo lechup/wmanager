@@ -169,7 +169,7 @@ class Credential : public ICredentialProviderCredential2 {
     DWORD codeField_;
     bool asks_; // the code is asked in this scenario
     CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus_;
-    wchar_t code_[16] = L"";
+    wchar_t code_[32] = L""; // a TOTP code, or a recovery code with its dashes (F5)
     ICredentialProviderCredentialEvents *events_ = NULL;
     EventsProxy *proxy_ = NULL;
 public:

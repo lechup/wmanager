@@ -1,21 +1,26 @@
 //go:build windows
 
-// Command wm2fa runs the agent's side of trial F1 of v1.5 (docs/v1.5.md, its results in docs/trials.md) on a test
-// virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp) through a local pipe, a TOTP
-// code checked for an account's SID against a secret only SYSTEM and the administrators read, a code used twice
-// refused. It is not part of wmanager: requirement 45's parts take over what the trial shows.
+// Command wm2fa runs the agent's side of trials F1, F2 and F5 of v1.5 (docs/v1.5.md, their results in
+// docs/trials.md) on a test virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp)
+// through a local pipe; a TOTP code checked for an account's SID against a secret sealed by the TPM (F2,
+// tpm_windows.go), a code used twice refused, five wrong ones in five minutes stopping the account for five; a
+// recovery code taken once (F5), only its SHA-256 kept. It is not part of wmanager: requirement 45's parts take over
+// what the trials show.
 //
-//	wm2fa install     install and start the service wmtrial-2fa (as SYSTEM), its log in C:\ProgramData\wm-trial-2fa
-//	wm2fa uninstall   stop and remove it
-//	wm2fa secret <SID>   the secret (base32) read from standard input, kept for the account
+//	wm2fa install          install and start the service wmtrial-2fa (as SYSTEM), its log in C:\ProgramData\wm-trial-2fa
+//	wm2fa uninstall        stop and remove it
+//	wm2fa secret <SID>     the TOTP secret (base32) read from standard input, sealed to the TPM's key for the account
+//	wm2fa recovery <SID>   recovery codes read from standard input, one a line, their hashes kept for the account
 package main
 
 import (
 	"bufio"
 	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +46,7 @@ const (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: wm2fa install | uninstall | secret <SID>")
+		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID>")
 	}
 	switch os.Args[1] {
 	case "install":
@@ -55,6 +60,11 @@ func main() {
 			fail("usage: wm2fa secret <SID>")
 		}
 		saveSecret(os.Args[2])
+	case "recovery":
+		if len(os.Args) != 3 {
+			fail("usage: wm2fa recovery <SID>")
+		}
+		saveRecovery(os.Args[2])
 	default:
 		fail("unknown command " + os.Args[1])
 	}
@@ -67,8 +77,8 @@ func install() {
 	m, err := mgr.Connect()
 	check(err)
 	defer m.Disconnect()
-	s, err := m.CreateService(svcName, exe, mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trial F1"},
-		"service")
+	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1, F2, F5"}
+	s, err := m.CreateService(svcName, exe, cfg, "service")
 	check(err)
 	defer s.Close()
 	check(s.Start())
@@ -92,7 +102,7 @@ func makeDir() {
 	sd, err := windows.SecurityDescriptorFromString(dirSDDL)
 	check(err)
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	for _, d := range []string{dir, filepath.Join(dir, "secrets")} {
+	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery")} {
 		p, _ := windows.UTF16PtrFromString(d)
 		if err := windows.CreateDirectory(p, &sa); err != nil && err != windows.ERROR_ALREADY_EXISTS {
 			fail(err.Error())
@@ -109,17 +119,49 @@ func saveSecret(sid string) {
 	if err != nil && b == "" {
 		fail("no secret on standard input")
 	}
-	secret := strings.ToUpper(strings.TrimSpace(b))
-	if _, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret); err != nil {
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(strings.TrimSpace(b)))
+	if err != nil {
 		fail("the secret isn't base32")
 	}
-	check(os.WriteFile(filepath.Join(dir, "secrets", sid), []byte(secret), 0o600))
-	fmt.Println("secret kept for", sid)
+	sealed, err := seal(secret)
+	check(err)
+	check(os.WriteFile(filepath.Join(dir, "secrets", sid+".sealed"), sealed, 0o600))
+	fmt.Printf("secret sealed for %s (%d bytes)\n", sid, len(sealed))
+}
+
+// normalRecovery is a recovery code without its dashes and spaces, upper case: 16 base32 characters (80 bits).
+func normalRecovery(c string) string {
+	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(c)))
+}
+
+func recoveryHash(c string) string {
+	sum := sha256.Sum256([]byte(normalRecovery(c)))
+	return hex.EncodeToString(sum[:])
+}
+
+func saveRecovery(sid string) {
+	if _, err := windows.StringToSid(sid); err != nil {
+		fail("not a SID")
+	}
+	makeDir()
+	var hashes []string
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		if c := normalRecovery(sc.Text()); c != "" {
+			if len(c) != 16 {
+				fail("a recovery code isn't 16 characters")
+			}
+			hashes = append(hashes, recoveryHash(c))
+		}
+	}
+	check(os.WriteFile(filepath.Join(dir, "recovery", sid), []byte(strings.Join(hashes, "\n")+"\n"), 0o600))
+	fmt.Printf("%d recovery codes' hashes kept for %s\n", len(hashes), sid)
 }
 
 type service struct {
 	mu    sync.Mutex
 	log   *os.File
+	key   uintptr                // the TPM's key, 0 when it couldn't be opened
 	last  map[string]int64       // the last time step taken, per SID: a code used twice is refused
 	fails map[string][]time.Time // wrong codes per SID: 5 in 5 minutes stop it for 5 minutes
 }
@@ -138,6 +180,12 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 		return true, 1
 	}
 	s.log = f
+	if _, key, err := tpmKey(); err != nil {
+		s.logf("the TPM's key: %v", err)
+	} else {
+		s.key = key
+		s.logf("the TPM's key open, its public key written")
+	}
 	go s.listen()
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	s.logf("service running")
@@ -203,13 +251,13 @@ func (s *service) serve(h windows.Handle) {
 	if !ok {
 		answer = "no malformed"
 	}
-	s.logf("from pid %d (%s): SID %s, a code of %d digits: %s", pid, caller, sid, len(code), answer)
+	s.logf("from pid %d (%s): SID %s, a code of %d characters: %s", pid, caller, sid, len(code), answer)
 	windows.WriteFile(h, []byte(answer+"\n"), nil, nil)
 	windows.FlushFileBuffers(h)
 }
 
 func (s *service) check(sid, code string) string {
-	if _, err := windows.StringToSid(sid); err != nil || len(code) != 6 {
+	if _, err := windows.StringToSid(sid); err != nil || (len(code) != 6 && len(normalRecovery(code)) != 16) {
 		return "no malformed"
 	}
 	s.mu.Lock()
@@ -225,14 +273,22 @@ func (s *service) check(sid, code string) string {
 	if len(recent) >= 5 {
 		return "no too-many"
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "secrets", sid))
+	if len(code) != 6 {
+		return s.takeRecovery(sid, code, now)
+	}
+	sealed, err := os.ReadFile(filepath.Join(dir, "secrets", sid+".sealed"))
 	if err != nil {
 		return "no unknown-account"
 	}
-	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.TrimSpace(string(b)))
+	t0 := time.Now()
+	key, err := unseal(s.key, sealed)
+	took := time.Since(t0)
 	if err != nil {
-		return "no bad-secret"
+		s.logfLocked("unseal for %s: %v", sid, err)
+		return "no tpm"
 	}
+	defer clear(key)
+	s.logfLocked("unsealed in the TPM in %d ms", took.Milliseconds())
 	step := now.Unix() / 30
 	for _, st := range []int64{step, step - 1, step + 1} {
 		if totp(key, st) == code {
@@ -246,6 +302,42 @@ func (s *service) check(sid, code string) string {
 	}
 	s.fails[sid] = append(s.fails[sid], now)
 	return "no wrong"
+}
+
+// takeRecovery takes a recovery code once: its hash found and removed from the account's file.
+func (s *service) takeRecovery(sid, code string, now time.Time) string {
+	p := filepath.Join(dir, "recovery", sid)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "no unknown-account"
+	}
+	h := recoveryHash(code)
+	var left []string
+	found := false
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if l == "" {
+			continue
+		}
+		if !found && hmac.Equal([]byte(l), []byte(h)) {
+			found = true
+			continue
+		}
+		left = append(left, l)
+	}
+	if !found {
+		s.fails[sid] = append(s.fails[sid], now)
+		return "no wrong"
+	}
+	if err := os.WriteFile(p, []byte(strings.Join(left, "\n")+"\n"), 0o600); err != nil {
+		return "no not-kept"
+	}
+	s.logfLocked("a recovery code taken for %s, %d left", sid, len(left))
+	return "ok"
+}
+
+// logfLocked logs with s.mu held already.
+func (s *service) logfLocked(format string, a ...any) {
+	fmt.Fprintf(s.log, "%s %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, a...))
 }
 
 // totp is RFC 6238's code: HMAC-SHA1, 6 digits.
