@@ -1,18 +1,20 @@
 //go:build windows
 
-// Command wm2fa runs the agent's side of trials F1, F2, F4, F5 and F6 of v1.5 (docs/v1.5.md, their results in
+// Command wm2fa runs the agent's side of trials F1 to F6 of v1.5 (docs/v1.5.md, their results in
 // docs/trials.md) on a test virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp)
 // through a local pipe; a TOTP code checked for an account's SID against a secret sealed by the TPM (F2,
 // tpm_windows.go), a code used twice refused, five wrong ones in five minutes stopping the account for five; a
 // recovery code taken once (F5), only its SHA-256 kept; a smart card's key signing a challenge, its PIN in the code
-// field (F4, piv_windows.go); a domain account's SID as a local one's (F6). It is not part of wmanager: requirement
-// 45's parts take over what the trials show.
+// field (F4, piv_windows.go); a FIDO2 key's assertion, the key touched (F3, ctap.go and fido_windows.go); a domain
+// account's SID as a local one's (F6). It is not part of wmanager: requirement 45's parts take over what the trials
+// show.
 //
 //	wm2fa install          install and start the service wmtrial-2fa (as SYSTEM), its log in C:\ProgramData\wm-trial-2fa
 //	wm2fa uninstall        stop and remove it
 //	wm2fa secret <SID>     the TOTP secret (base32) read from standard input, sealed to the TPM's key for the account
 //	wm2fa recovery <SID>   recovery codes read from standard input, one a line, their hashes kept for the account
 //	wm2fa piv-enroll <SID> a key made on the smart card (its PIN on standard input), its public key kept
+//	wm2fa fido-enroll <SID> a credential made on the FIDO2 key (touched), its id and public key kept
 package main
 
 import (
@@ -48,7 +50,7 @@ const (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID> | piv-enroll <SID>")
+		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID> | piv-enroll <SID> | fido-enroll <SID>")
 	}
 	switch os.Args[1] {
 	case "install":
@@ -72,6 +74,11 @@ func main() {
 			fail("usage: wm2fa piv-enroll <SID>")
 		}
 		pivEnroll(os.Args[2])
+	case "fido-enroll":
+		if len(os.Args) != 3 {
+			fail("usage: wm2fa fido-enroll <SID>")
+		}
+		fidoEnroll(os.Args[2])
 	default:
 		fail("unknown command " + os.Args[1])
 	}
@@ -84,7 +91,7 @@ func install() {
 	m, err := mgr.Connect()
 	check(err)
 	defer m.Disconnect()
-	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1, F2, F4, F5"}
+	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1 to F6"}
 	s, err := m.CreateService(svcName, exe, cfg, "service")
 	check(err)
 	defer s.Close()
@@ -109,7 +116,7 @@ func makeDir() {
 	sd, err := windows.SecurityDescriptorFromString(dirSDDL)
 	check(err)
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery"), pivDir()} {
+	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery"), pivDir(), fidoDir()} {
 		p, _ := windows.UTF16PtrFromString(d)
 		if err := windows.CreateDirectory(p, &sa); err != nil && err != windows.ERROR_ALREADY_EXISTS {
 			fail(err.Error())
@@ -253,10 +260,11 @@ func (s *service) serve(h windows.Handle) {
 		req = append(req, buf[:n]...)
 	}
 	line := string(req)
-	sid, code, ok := strings.Cut(strings.TrimSpace(line), "\t")
-	answer := s.check(sid, code)
-	if !ok {
-		answer = "no malformed"
+	// only the line's end cut: an empty code (a FIDO2 key's account) leaves the tab last
+	sid, code, ok := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
+	answer := "no malformed"
+	if ok {
+		answer = s.check(sid, code)
 	}
 	s.logf("from pid %d (%s): SID %s, a code of %d characters: %s", pid, caller, sid, len(code), answer)
 	windows.WriteFile(h, []byte(answer+"\n"), nil, nil)
@@ -264,7 +272,7 @@ func (s *service) serve(h windows.Handle) {
 }
 
 func (s *service) check(sid, code string) string {
-	if _, err := windows.StringToSid(sid); err != nil || len(code) < 4 || len(code) > 24 {
+	if _, err := windows.StringToSid(sid); err != nil || len(code) > 24 {
 		return "no malformed"
 	}
 	s.mu.Lock()
@@ -279,6 +287,19 @@ func (s *service) check(sid, code string) string {
 	s.fails[sid] = recent
 	if len(recent) >= 5 {
 		return "no too-many"
+	}
+	if _, err := os.Stat(filepath.Join(fidoDir(), sid+".cred")); err == nil {
+		// the trial's rule: an account with a FIDO2 credential touches its key, the code field left as it is
+		t0 := time.Now()
+		answer, err := fidoCheck(sid)
+		s.logfLocked("the FIDO2 key for %s: %s in %d ms (%v)", sid, answer, time.Since(t0).Milliseconds(), err)
+		if answer != "ok" {
+			s.fails[sid] = append(s.fails[sid], now)
+		}
+		return answer
+	}
+	if len(code) < 4 {
+		return "no malformed"
 	}
 	if _, err := os.Stat(filepath.Join(pivDir(), sid+".pub")); err == nil {
 		// the trial's rule: an account with a card's key gives the card's PIN in the code field

@@ -1,6 +1,7 @@
 //go:build !windows
 
-// Command wm2fa runs the agent's side of trial F1 of v1.5 on Windows only (main_windows.go).
+// Command wm2fa runs the agent's side of v1.5's trials F1 to F6 on Windows (main_windows.go); elsewhere it has only
+// `wm2fa fido-try <hidraw device>`, trial F3's CTAP2 tried with a key on the host first (fido_other.go).
 package main
 
 import (
@@ -9,6 +10,10 @@ import (
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "wm2fa: Windows only")
+	if len(os.Args) == 3 && os.Args[1] == "fido-try" {
+		fidoTry(os.Args[2])
+		return
+	}
+	fmt.Fprintln(os.Stderr, "wm2fa: Windows only, or fido-try <hidraw device>")
 	os.Exit(1)
 }
