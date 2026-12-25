@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 59, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 61, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1592,6 +1592,66 @@ recovery codes are kept as hashes and taken once, typed where the code goes.
 
 **Not tried:** a clock set back (a code taken again after it), the limit across the person's accounts, the code field
 hiding what is typed, a recovery code given by an administrator from the panel, the TPM cleared (the secrets lost).
+
+## Trial 60: a smart card's key (v1.5, F4)
+
+On the test machine, 2026-12-25, trial 59's provider and service (`trials/cmd/wm2fa`, `piv_windows.go` added), no card
+at hand: a TPM virtual smart card in its TPM (swtpm), as [trial 49](#trial-49-a-smart-card-through-pkinit-identity-i5)'s
+(`tpmvscmgr create /name wmtrial /pin default /adminkey random /generate`, the default PIN `12345678`; the reader
+`ROOT\SMARTCARDREADER\0000`). `wm2fa piv-enroll <SID>`, run by the administrator over SSH (the PIN on standard input),
+made an RSA-2048 key on the card for `emp1` through Microsoft's Smart Card Key Storage Provider (the PIN given as the
+key's `SmartCardPin` property, everything silent, no window) and kept its public key (283 bytes) and its container's
+name: a key alone, no certificate, no CA. At a sign-in the code field holds the card's PIN; the service (SYSTEM) opens
+the key on the card, gives it the PIN, has it sign a random challenge's SHA-256 (PKCS #1 v1.5) and checks the signature
+against the public key kept.
+
+- **The right PIN:** `emp1` signed in, the card's signature checked in 162 ms; an unlock later in 243 ms.
+- **A wrong PIN:** refused when it was given to the key (`0x8010006B`, `SCARD_W_WRONG_CHV`), in 700 ms.
+- **No card:** the reader turned off (`Disable-PnpDevice`): refused at opening the key (`0x8010002E`, no reader), in 334
+  ms. Turned back on, the next sign-in's signature took 474 ms.
+- **The service reaches the card** from the sign-in screen: the key made in the administrator's SSH session was opened
+  and used by SYSTEM, the card's PIN its only guard.
+- **The field shows what is typed**, the PIN too (trial 59's code field).
+
+**What it decides:** a smart card's key works as a second factor with the provider, checked by the agent against a
+public key it holds, offline, with no certificate or CA; a missing card and a wrong PIN are told apart. Built, the PIN
+goes in a field hiding what is typed.
+
+**Not tried:** a real PIV card (the owner's key has no PIV applet), Windows' own smart card sign-in for local accounts
+(EIDAuthenticate), the card's own lockout after wrong PINs (the service's five wrong ones came first), a card at a
+Remote Desktop session, a key made by the employee themselves.
+
+## Trial 61: a domain account (v1.5, F6)
+
+On the test machine, 2026-12-25, its second card on trial 43's network and a new domain from `tests/trials/identity/dc`
+(as [trial 44](#trial-44-a-domain-and-a-join-identity-i1)'s: Samba 4.25.4, the realm `AD.E2E.TEST`, its NetBIOS name
+`E2E`): a user `dom1` made at the DC, the machine joined offline as `WM-DOM1` (`djoin /requestODJ`), trial 59's provider
+and service set up before its restart, `dom1`'s TOTP secret sealed for its domain SID. Its tile came first on the
+sign-in screen (`LastLoggedOnUser`), with the code field.
+
+- **The DC up:** `dom1` signed in with its password and a code (event 4624, type 2).
+- **The DC stopped** (its container), the session locked: the unlock took the password and a code, the code checked as
+  for a local account; `dom1` signed out, a wrong code was refused, a right one signed in from the cache (4624, type 11;
+  Netlogon's 5719, no DC). The agent answered at once each time; Windows took 57 to 90 seconds more, trying to reach the
+  DC.
+- **The account, told by its name:** the provider takes the account from the password provider's serialization and looks
+  its name up (`LookupAccountNameW`). `E2E\dom1` was found with the DC up or stopped. `dom1@ad.e2e.test` typed in the
+  "Other user" tile was found with the DC up and signed in; with the DC stopped, its lookup failed after 78 seconds
+  (1789, the trust relationship failed) and the provider refused it (no account, so no code checked). A tile naming the
+  domain by its DNS name's first label (`AD\dom1`, set up by hand) wasn't found either (1332) and was refused: the
+  provider fails closed on a name it can't tell.
+
+**Found on the way:** with the DC stopped, the machine's SSH server answered nothing for minutes (banner exchange timed
+out) and was back once the DC was; not looked into. The machine's DNS set to the DC was kept, as in trial 44.
+
+**What it decides:** a domain account works with the same provider and agent, at the console, the unlock and the cached
+sign-in, offline; but the account is to be told without asking the DC: the agent maps the names it may be given
+(`DOMAIN\name`, the UPN) to the SIDs it holds secrets for, from the signed state, rather than the provider asking
+Windows for a lookup that waits for the DC.
+
+**Not tried:** whether Windows itself takes a UPN from the cache with no DC (the provider refused before), a domain
+account that never signed in on the computer, the password changed at the DC while the computer is offline, Remote
+Desktop to a domain computer, the domain's own policies (the smart card required, a fine-grained password policy).
 
 ## What the trials decide
 

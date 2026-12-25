@@ -11,10 +11,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"math/big"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -103,22 +101,16 @@ func tpmKey() (prov, key uintptr, err error) {
 	return prov, key, os.WriteFile(publicKeyPath(), b[:n], 0o600)
 }
 
-// seal encrypts a secret to the TPM key's public key (BCRYPT_RSAKEY_BLOB: magic, bits, exponent and modulus sizes,
-// then both big-endian), OAEP with SHA-256.
+// seal encrypts a secret to the TPM key's public key, OAEP with SHA-256.
 func seal(secret []byte) ([]byte, error) {
 	b, err := os.ReadFile(publicKeyPath())
 	if err != nil {
 		return nil, errors.New("no public key of the TPM's yet: is the service running?")
 	}
-	if len(b) < 24 {
-		return nil, errors.New("the public key is too short")
+	pub, err := rsaFromBlob(b)
+	if err != nil {
+		return nil, err
 	}
-	e, m := binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[12:])
-	if uint64(len(b)) < 24+uint64(e)+uint64(m) {
-		return nil, errors.New("the public key is cut off")
-	}
-	pub := &rsa.PublicKey{N: new(big.Int).SetBytes(b[24+e : 24+e+m]),
-		E: int(new(big.Int).SetBytes(b[24 : 24+e]).Int64())}
 	return rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, secret, nil)
 }
 

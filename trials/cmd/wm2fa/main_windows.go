@@ -1,16 +1,18 @@
 //go:build windows
 
-// Command wm2fa runs the agent's side of trials F1, F2 and F5 of v1.5 (docs/v1.5.md, their results in
+// Command wm2fa runs the agent's side of trials F1, F2, F4, F5 and F6 of v1.5 (docs/v1.5.md, their results in
 // docs/trials.md) on a test virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp)
 // through a local pipe; a TOTP code checked for an account's SID against a secret sealed by the TPM (F2,
 // tpm_windows.go), a code used twice refused, five wrong ones in five minutes stopping the account for five; a
-// recovery code taken once (F5), only its SHA-256 kept. It is not part of wmanager: requirement 45's parts take over
-// what the trials show.
+// recovery code taken once (F5), only its SHA-256 kept; a smart card's key signing a challenge, its PIN in the code
+// field (F4, piv_windows.go); a domain account's SID as a local one's (F6). It is not part of wmanager: requirement
+// 45's parts take over what the trials show.
 //
 //	wm2fa install          install and start the service wmtrial-2fa (as SYSTEM), its log in C:\ProgramData\wm-trial-2fa
 //	wm2fa uninstall        stop and remove it
 //	wm2fa secret <SID>     the TOTP secret (base32) read from standard input, sealed to the TPM's key for the account
 //	wm2fa recovery <SID>   recovery codes read from standard input, one a line, their hashes kept for the account
+//	wm2fa piv-enroll <SID> a key made on the smart card (its PIN on standard input), its public key kept
 package main
 
 import (
@@ -46,7 +48,7 @@ const (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID>")
+		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID> | piv-enroll <SID>")
 	}
 	switch os.Args[1] {
 	case "install":
@@ -65,6 +67,11 @@ func main() {
 			fail("usage: wm2fa recovery <SID>")
 		}
 		saveRecovery(os.Args[2])
+	case "piv-enroll":
+		if len(os.Args) != 3 {
+			fail("usage: wm2fa piv-enroll <SID>")
+		}
+		pivEnroll(os.Args[2])
 	default:
 		fail("unknown command " + os.Args[1])
 	}
@@ -77,7 +84,7 @@ func install() {
 	m, err := mgr.Connect()
 	check(err)
 	defer m.Disconnect()
-	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1, F2, F5"}
+	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1, F2, F4, F5"}
 	s, err := m.CreateService(svcName, exe, cfg, "service")
 	check(err)
 	defer s.Close()
@@ -102,7 +109,7 @@ func makeDir() {
 	sd, err := windows.SecurityDescriptorFromString(dirSDDL)
 	check(err)
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery")} {
+	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery"), pivDir()} {
 		p, _ := windows.UTF16PtrFromString(d)
 		if err := windows.CreateDirectory(p, &sa); err != nil && err != windows.ERROR_ALREADY_EXISTS {
 			fail(err.Error())
@@ -257,7 +264,7 @@ func (s *service) serve(h windows.Handle) {
 }
 
 func (s *service) check(sid, code string) string {
-	if _, err := windows.StringToSid(sid); err != nil || (len(code) != 6 && len(normalRecovery(code)) != 16) {
+	if _, err := windows.StringToSid(sid); err != nil || len(code) < 4 || len(code) > 24 {
 		return "no malformed"
 	}
 	s.mu.Lock()
@@ -273,7 +280,20 @@ func (s *service) check(sid, code string) string {
 	if len(recent) >= 5 {
 		return "no too-many"
 	}
+	if _, err := os.Stat(filepath.Join(pivDir(), sid+".pub")); err == nil {
+		// the trial's rule: an account with a card's key gives the card's PIN in the code field
+		t0 := time.Now()
+		answer, err := pivCheck(sid, code)
+		s.logfLocked("the card for %s: %s in %d ms (%v)", sid, answer, time.Since(t0).Milliseconds(), err)
+		if answer != "ok" {
+			s.fails[sid] = append(s.fails[sid], now)
+		}
+		return answer
+	}
 	if len(code) != 6 {
+		if len(normalRecovery(code)) != 16 {
+			return "no malformed"
+		}
 		return s.takeRecovery(sid, code, now)
 	}
 	sealed, err := os.ReadFile(filepath.Join(dir, "secrets", sid+".sealed"))
