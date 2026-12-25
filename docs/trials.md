@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 57, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 58, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -16,7 +16,7 @@ The code is on the branch of this document:
 | `verify/softkey/` | a software FIDO2 authenticator, for tests only | the tests of every stage |
 | `internal/certtag/` | the installer's tag (from Omaha's `certificate_tag`) | stage 3b (server) and 3a (agent) |
 | `internal/tpmkey/` | the computer's key in the TPM, through NCrypt | stage 3a |
-| `trials/` | `wmtrial`, v1.5's `wmactivity` and the virtual machine script | removed once the stages take the code over |
+| `trials/` | `wmtrial`, v1.5's `wmactivity`, `wm2fa` and Credential Provider (`trials/cp`), the virtual machine script | removed once the stages take the code over |
 | `tests/trials/v14-lan/` | trial 43's network: its router, devices and Go discovery | v1.4's parts and their tests |
 | `tests/trials/identity/` | the identity trials' containers: the domain controller | the identity trials |
 
@@ -1504,6 +1504,62 @@ programs by their path count.
 without a battery.
 
 **Not tried:** a print server's shared queue, a real printer's pages, a real laptop's battery.
+
+## Trial 58: a Credential Provider of one's own (v1.5, F1)
+
+On the test machine (Windows 11 Pro in Polish, 4096 MB), 2026-12-25: `trials/cp/wmtrialcp.cpp`, a Credential Provider
+DLL built with mingw-w64 (Ubuntu's 13.0.0, `trials/cp/build.sh`), wrapping Windows' password provider with a field for
+a code added to each of its tiles, and a filter in the same DLL leaving only this provider; `trials/cmd/wm2fa`, a SYSTEM
+service checking a TOTP code for an account's SID through a local pipe (`\\.\pipe\wmtrial-2fa`, SYSTEM's and the
+administrators', signed-in accounts read and write it, no one from the network), the secrets in a folder only SYSTEM
+and the administrators open. A standard account `emp1` and the administrator `tester`, each with a TOTP secret; the
+keys typed through QEMU, a Remote Desktop client (FreeRDP 3) in a throwaway container with no network, reaching port
+3389 through SSH.
+
+- **The build:** one DLL with no runtime of its own (libgcc and libstdc++ linked in), importing only Windows' DLLs
+  (`KERNEL32`, `msvcrt`, `ole32`, `SHLWAPI`, `ADVAPI32`, `credui`); ASLR, high-entropy addresses and NX on. Two builds
+  in two folders came out different at first (the link's time and an image base chosen from the output's path); with
+  `-Wl,--no-insert-timestamp,--disable-auto-image-base` they were the same byte for byte.
+- **The sign-in and the lock:** the tiles of `emp1` and `tester` with the password and "Code (Kod)" under it; a wrong
+  code refused with the provider's message, the password kept in its field; the right code signed in. Locking and
+  unlocking came as the sign-in's scenario (`CPUS_LOGON`, never `CPUS_UNLOCK_WORKSTATION`), each lock in a new
+  `LogonUI.exe`. A code taken once was refused at the next unlock in its 30 seconds (`used-before`).
+- **The automatic sign-in** (`AutoAdminLogon` with `DefaultPassword`) was refused, a code missing, and LogonUI tried it
+  again about every 30 seconds until it was turned off: the provider stops it.
+- **UAC's prompt** for `emp1` (asking for an administrator's password) ran the provider in `consent.exe` as SYSTEM: the
+  code field under `tester`'s password, the elevation given after the agent said yes.
+- **A prompt from the employee's own program** (`trials/cp/credprompt.c`, `CredUIPromptForWindowsCredentialsW`): the
+  provider ran in `CredentialUIBroker.exe` as `emp1`, not in the program, and asked the service through the pipe. Its
+  tile had no SID (a name typed in it), so the provider takes the account from the password provider's serialization
+  itself (unpacked, the name looked up) and checks the code for that one; the prompt shows no message of a provider,
+  only the code field emptied. With the right code the program got the credential, and `LogonUserW` took it.
+- **The agent not running:** with the service stopped, a right code was refused (`no agent`): it fails closed.
+- **The DLL gone, its registration left:** Windows showed its own password tile at the next lock, and the password
+  alone unlocked. The same with Windows' password provider excluded by policy (`ExcludedCredentialProviders`), also
+  after a restart: when no provider gives a tile, LogonUI falls back to the password one. The guard is the DLL's being
+  there: who can delete it (the administrators, SYSTEM) gets around it.
+- **Remote Desktop with Network Level Authentication:** the password alone passed the network's check (CredSSP, NTLM);
+  in the session the filter sent the client's credential to this provider (`UpdateRemoteCredential`), the tile signed
+  in at once with no code and was refused, and Windows ended the session at the message's OK. No way to give the code:
+  with NLA on, Remote Desktop can't be used, and the password's being right is told to whoever tries.
+- **Remote Desktop without it** (`UserAuthentication` 0, the client's TLS security): the remote sign-in screen with the
+  name, the password and the code; signed in with the right code. That screen closes itself after about 30 seconds
+  with nothing typed.
+- **Safe mode** (`bcdedit /set {current} safeboot minimal`): neither the provider nor its filter loaded, Windows'
+  password tile alone, `emp1` signed in with the password.
+- **The way back when the provider fails:** SSH (a key, a network sign-in) and safe mode with the password stayed open;
+  the virtual machine went back to its saved state at the end.
+
+**What it decides:** a provider of wmanager's own works on Windows 11 for the sign-in, the unlock, UAC's prompt, the
+prompts of programs and Remote Desktop without NLA, built reproducibly with mingw-w64; the code is checked for the
+account in the serialization, not the tile's; it fails closed when the agent doesn't answer, and open when its DLL is
+gone or in safe mode, so the agent checks the DLL and its registration and tells the server. NLA and the automatic
+sign-in don't go with it.
+
+**Not tried:** the recovery environment (its command prompt), a password's change (`CPUS_CHANGE_PASSWORD`) and an
+expired password, the "Other user" tile at the console, the limit on wrong codes, a second monitor or a touch screen,
+the TPM-sealed secret together with the pipe (trial 20 alone), Windows Hello's PIN beside it, a domain account (F6),
+the way into safe mode without an administrator (the sign-in screen's restart into Startup Settings).
 
 ## What the trials decide
 
