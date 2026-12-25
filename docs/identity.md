@@ -584,7 +584,8 @@ v1.5's Credential Provider (requirement 45) is designed for local and domain acc
     ([Microsoft](https://learn.microsoft.com/windows/security/identity-protection/passkeys)).
 - **Offline:** the provider checks the factor on the computer and gives the password to Windows, which signs in from
   its cache when no DC answers.
-- **Accounts with a smart card** use Windows' own smart card sign-in; the provider leaves them alone.
+- **Accounts with a smart card** use Windows' own smart card sign-in; the provider leaves them alone, its filter keeping
+  Windows' smart card provider for them from 2.1 (v1.5's keeps none, [v1.5](v1.5.md#left-for-21)).
 - **Its trials** run on a test machine joined to the trials' Samba (below), with a local and a domain account.
 
 ## Windows Home and people away from the office
