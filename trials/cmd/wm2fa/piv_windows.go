@@ -13,10 +13,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,19 +55,6 @@ func exportPublic(key uintptr) ([]byte, error) {
 		return nil, ncErr("export the public key", r)
 	}
 	return b[:n], nil
-}
-
-// rsaFromBlob reads BCRYPT_RSAKEY_BLOB: magic, bits, exponent and modulus sizes, then both big-endian.
-func rsaFromBlob(b []byte) (*rsa.PublicKey, error) {
-	if len(b) < 24 {
-		return nil, errors.New("the public key is too short")
-	}
-	e, m := binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[12:])
-	if uint64(len(b)) < 24+uint64(e)+uint64(m) {
-		return nil, errors.New("the public key is cut off")
-	}
-	return &rsa.PublicKey{N: new(big.Int).SetBytes(b[24+e : 24+e+m]),
-		E: int(new(big.Int).SetBytes(b[24 : 24+e]).Int64())}, nil
 }
 
 func pivEnroll(sid string) {
@@ -130,6 +115,11 @@ func pivCheck(sid, pin string) (string, error) {
 		return "no card", ncErr("open the key on the card", r)
 	}
 	defer freeObject(key)
+	return cardSign(key, pin, pub)
+}
+
+// cardSign gives the key the PIN and has the card sign a random challenge's SHA-256 with it, checked against pub.
+func cardSign(key uintptr, pin string, pub *rsa.PublicKey) (string, error) {
 	if err := setPIN(key, pin); err != nil {
 		return "no pin", err
 	}

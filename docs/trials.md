@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 62, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 63, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1702,6 +1702,39 @@ filter acts in every scenario.
 seen), the guard's start without networking (`SafeBoot\Minimal`, registered but not booted), a fake server holding the
 pipe's name before the agent starts (the agent then can't make its first instance; the provider refuses the fake, so it
 fails closed), the "Network sign-in" itself with a provider of PLAP's, safe mode on a domain computer.
+
+## Trial 63: a card's own certificate, offline (v1.5, F8)
+
+On the test machine, 2026-12-25, asked for by the owner's decision on a smart card (both ways, per company): trial 62's
+provider and service (`trials/cmd/wm2fa`, `pki.go`, `pkica.go` and `cardcert_windows.go` added), trial 60's TPM virtual
+smart card and the key `piv-enroll` made on it for `emp1`. A company's PKI in small on the host (`wm2fa ca-new`,
+`ca-issue`, `ca-crl`, a throwaway ECDSA P-256 CA deleted after): certificates for the card's public key, the UPN
+`emp1@company.test` as an otherName in the subject alternative names and the smart card sign-in's extended key usage, as
+a Windows CA issues them (OpenSSL reads the same code's certificate so); revocation lists. `wm2fa piv-put-cert` wrote
+one onto the card with its key (`NCryptSetProperty`, `SmartCardKeyCertificate`, the PIN given); `piv-cert-trust` gave
+the service the CA and a list, `piv-cert-account` the account's UPN. At a sign-in the service reads every certificate on
+the card (`NCryptEnumKeys`, the same property read, no PIN needed), checks the first with Go's `crypto/x509` against the
+CA it holds (the chain, the dates, the client's key usage, the UPN, the list's signature, its next update and the
+serial), and only then gives the PIN to that certificate's key and has it sign a challenge, checked against the
+certificate's public key. Nothing is fetched: no CA, DC or list's address is asked.
+
+- **At the sign-in screen, the network cut** (QEMU's link down): `emp1` signed in with its password and the card's PIN,
+  LogonUI's ask checked in 872 ms (the card's first use since the start), event 4624 type 2.
+- **Through the pipe** (the provider's ask, the administrator's PowerShell): the right PIN `ok` (155 ms), a wrong one
+  `no pin` (`0x8010006B`, 85 ms).
+- **Refused before the PIN is given,** so no card's PIN try is spent: the certificate's serial in the list
+  (`cert-revoked`), a list past its next update (`crl-old`), a list signed by another CA (`crl-bad`), a certificate
+  expired (`cert-expired`), one from another CA (`cert-other-ca`), one for another UPN (`cert-other-account`); each
+  answered in 58 to 147 ms. The good certificate put back: `ok`.
+
+**What it decides:** a card's own certificate works as the second factor offline, the agent holding the company's CA and
+its last revocation list, so the signed state can carry both; Windows' chain engine and its fetching are not used. What
+the trial's rule leaves open for the design: how long a list past its next update is taken (here: not at all, every card
+refused until a newer one comes, which offline can mean days), who fetches the list (the agent from the CA's address, or
+the server, signed into the state), and a card holding several certificates (here the first that passes).
+
+**Not tried:** a real card and a real company CA (Windows Server's AD CS), a list with many entries, a CA chain with an
+intermediate, the card's certificate used by Windows' own smart card sign-in at the same time.
 
 ## What the trials decide
 

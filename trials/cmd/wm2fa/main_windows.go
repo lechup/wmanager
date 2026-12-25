@@ -1,12 +1,13 @@
 //go:build windows
 
-// Command wm2fa runs the agent's side of trials F1 to F7 of v1.5 (docs/v1.5.md, their results in docs/trials.md) on a
+// Command wm2fa runs the agent's side of trials F1 to F8 of v1.5 (docs/v1.5.md, their results in docs/trials.md) on a
 // test virtual machine: a SYSTEM service answering the trial's Credential Provider (trials/cp) through a local pipe; a
 // TOTP code checked for an account's SID against a secret sealed by the TPM (F2, tpm_windows.go), a code used twice
 // refused, five wrong ones in five minutes stopping the account for five; a recovery code taken once (F5), only its
 // SHA-256 kept; a smart card's key signing a challenge, its PIN in the code field (F4, piv_windows.go); a FIDO2 key's
 // assertion, the key touched (F3, ctap.go and fido_windows.go); a domain account's SID as a local one's (F6); in safe
-// mode, a factor's account signed out (F7, safemode_windows.go). It is not part of wmanager: requirement 45's parts
+// mode, a factor's account signed out (F7, safemode_windows.go); a card's own certificate from a company's CA checked
+// offline (F8, pki.go and cardcert_windows.go). It is not part of wmanager: requirement 45's parts
 // take over what the trials show.
 //
 //	wm2fa install          install and start the service wmtrial-2fa (as SYSTEM), its log in C:\ProgramData\wm-trial-2fa
@@ -15,6 +16,9 @@
 //	wm2fa recovery <SID>   recovery codes read from standard input, one a line, their hashes kept for the account
 //	wm2fa piv-enroll <SID> a key made on the smart card (its PIN on standard input), its public key kept
 //	wm2fa fido-enroll <SID> a credential made on the FIDO2 key (touched), its id and public key kept
+//	wm2fa piv-put-cert <SID> <cert>      the certificate written onto the card for piv-enroll's key (PIN on stdin)
+//	wm2fa piv-cert-trust <CA> <list>     the company's CA and revocation list kept
+//	wm2fa piv-cert-account <SID> <UPN>   the account's factor: the card's certificate for the UPN
 package main
 
 import (
@@ -52,7 +56,8 @@ const (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID> | piv-enroll <SID> | fido-enroll <SID>")
+		fail("usage: wm2fa install | uninstall | secret <SID> | recovery <SID> | piv-enroll <SID> | " +
+			"fido-enroll <SID> | piv-put-cert <SID> <cert> | piv-cert-trust <CA> <list> | piv-cert-account <SID> <UPN>")
 	}
 	switch os.Args[1] {
 	case "install":
@@ -76,6 +81,12 @@ func main() {
 			fail("usage: wm2fa piv-enroll <SID>")
 		}
 		pivEnroll(os.Args[2])
+	case "piv-put-cert", "piv-cert-trust", "piv-cert-account":
+		if len(os.Args) != 4 {
+			fail("usage: wm2fa " + os.Args[1] + " <two arguments>")
+		}
+		map[string]func(string, string){"piv-put-cert": pivPutCert, "piv-cert-trust": pivCertTrust,
+			"piv-cert-account": pivCertAccount}[os.Args[1]](os.Args[2], os.Args[3])
 	case "fido-enroll":
 		if len(os.Args) != 3 {
 			fail("usage: wm2fa fido-enroll <SID>")
@@ -93,7 +104,7 @@ func install() {
 	m, err := mgr.Connect()
 	check(err)
 	defer m.Disconnect()
-	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1 to F7"}
+	cfg := mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "wmanager trials F1 to F8"}
 	s, err := m.CreateService(svcName, exe, cfg, "service")
 	check(err)
 	defer s.Close()
@@ -118,7 +129,8 @@ func makeDir() {
 	sd, err := windows.SecurityDescriptorFromString(dirSDDL)
 	check(err)
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	for _, d := range []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery"), pivDir(), fidoDir()} {
+	dirs := []string{dir, filepath.Join(dir, "secrets"), filepath.Join(dir, "recovery"), pivDir(), fidoDir(), certDir()}
+	for _, d := range dirs {
 		p, _ := windows.UTF16PtrFromString(d)
 		err := windows.CreateDirectory(p, &sa)
 		if err == windows.ERROR_ALREADY_EXISTS {
@@ -328,6 +340,18 @@ func (s *service) check(sid, code string) string {
 	}
 	if len(code) < 4 {
 		return "no malformed"
+	}
+	if _, err := os.Stat(filepath.Join(certDir(), sid+".upn")); err == nil {
+		// the trial's rule: an account with a card's certificate gives the card's PIN in the code field (F8)
+		t0 := time.Now()
+		s.mu.Unlock()
+		answer, err := certCheck(sid, code)
+		s.mu.Lock()
+		s.logfLocked("the card's certificate for %s: %s in %d ms (%v)", sid, answer, time.Since(t0).Milliseconds(), err)
+		if answer != "ok" {
+			s.fails[sid] = append(s.fails[sid], now)
+		}
+		return answer
 	}
 	if _, err := os.Stat(filepath.Join(pivDir(), sid+".pub")); err == nil {
 		// the trial's rule: an account with a card's key gives the card's PIN in the code field
