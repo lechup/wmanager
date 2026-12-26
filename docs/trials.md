@@ -1,12 +1,12 @@
 # Trials
 
-> The short trials of what could overturn a design before it is built: those of v1 (stage 0,
-> [Implementation plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27
-> and 28, [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26,
-> [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3 (trials 29 to 42,
-> [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
-> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)) and of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)). Each says what was tried, how, and what it showed.
+> The short trials of what could overturn a design before it is built: those of v1 (stage 0, [Implementation
+> plan](implementation.md#stage-0-trials)), of v1.1 (trials 5 to 16), of v2 (trials 17 to 21, 27 and 28,
+> [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
+> (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
+> [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 64, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
 
@@ -16,7 +16,7 @@ The code is on the branch of this document:
 | `verify/softkey/` | a software FIDO2 authenticator, for tests only | the tests of every stage |
 | `internal/certtag/` | the installer's tag (from Omaha's `certificate_tag`) | stage 3b (server) and 3a (agent) |
 | `internal/tpmkey/` | the computer's key in the TPM, through NCrypt | stage 3a |
-| `trials/` | `wmtrial` and the virtual machine script | removed once the stages take the code over |
+| `trials/` | `wmtrial`, v1.5's `wmactivity`, `wm2fa` and Credential Provider (`trials/cp`), the virtual machine script | removed once the stages take the code over |
 | `tests/trials/v14-lan/` | trial 43's network: its router, devices and Go discovery | v1.4's parts and their tests |
 | `tests/trials/identity/` | the identity trials' containers: the domain controller | the identity trials |
 
@@ -1361,6 +1361,444 @@ Kerberos stands for the password only and the second factor follows, and the ste
 **Not tried:** the TOTP code entered after Kerberos (headless Edge stops at the form), so `amr` `["kerberos", "otp"]` is
 expected, not seen; passkeys; Chrome and Firefox; HTTPS in front of Keycloak; Authentik's Kerberos source; a computer
 outside the domain against the same flow; the address in the Local Intranet zone instead of the policy.
+
+## Trial 53: a helper in each session (v1.5, S1)
+
+On the test machine (Windows 11 Pro in Polish, 4096 MB), a trial program, `trials/cmd/wmactivity`: a service running
+as SYSTEM (Go's `golang.org/x/sys/windows/svc`) that starts a helper in each active session with the session's token
+(`WTSQueryUserToken`, `CreateProcessAsUser` on `winsta0\default`, its output a pipe it inherits), the helper writing a
+sample every 5 seconds: the session's last input, its foreground window's process, class and title. A standard
+account `emp1` signed in at the console by an automatic sign-in, programs started in its session by a task.
+
+- **Started in each session:** in the console session of the machine's administrator (its filtered token, not
+  elevated) and, after a restart, of `emp1`, in the second its sign-in's notice came.
+- **At a sign-out:** the helper ended with the session (exit 0x40010004), and the service's 30-second look started
+  another into the session being closed, which failed (0xC0000142).
+- **The sessions' notices:** logon, logoff, lock and console-connect came; their session id was right for the logon
+  and wrong for the logoff (640) and a console-connect (530): Go's `svc` package answers Windows before the service's
+  loop reads the notice, so what the notice points at may be gone by then. Reading the sessions again
+  (`WTSEnumerateSessions`, then `WTSQuerySessionInformation` with `WTSSessionInfoEx`) gave each one's user and its lock
+  flag right, "locked" from the lock on.
+- **The lock seen from the helper:** not at all: the input desktop stayed `Default`, the foreground became the lock
+  screen's `LockApp.exe` ("Domyślny ekran blokady systemu Windows"). `WTSSessionInfoEx`'s last input was 0 for the
+  console's session, so the last input is the helper's to read.
+- **The last input:** `GetLastInputInfo` in the helper went under a second after keys typed by the task (`SendKeys`:
+  injected input counts), over 60 seconds after 80 quiet ones, and back at the next keys.
+- **The foreground program:** Calculator's window was once its frame's (`ApplicationFrameWindow` of
+  `ApplicationFrameHost.exe`, titled "Kalkulator", the program inside not found among its child windows then) and then
+  its own (`Windows.UI.Core.CoreWindow` of `CalculatorApp.exe`); the new Paint and Notepad have windows of their own
+  processes under `WindowsApps`; the search box was `SearchHost.exe`'s; Windows Terminal's title was the shell's path.
+  The files' version information gave "Calculator" and "Microsoft Calculator", "Microsoft Edge", "Google Chrome", and
+  nothing for Paint.
+- **Its cost:** 1.8 seconds of processor in 49 minutes (0.06 %), a working set of 9 to 14 MB.
+- **The legal notice** (`LegalNoticeCaption` and `LegalNoticeText`, an English and a Polish sentence in one text) was
+  shown before the sign-in, and the automatic sign-in waited on it: nobody signed in until OK was pressed (a key sent
+  to the machine), then `emp1` did.
+
+**What it decides:** the service starts the helpers on its sessions' notices and its own look, never into a session
+being closed, and takes a notice as a cue to read the sessions again, not its data; the lock is the service's (its
+notice and `WTSSessionInfoEx`), the last input and the foreground the helper's; a frame of `ApplicationFrameHost.exe`
+whose program isn't found counts as "a Store program"; the legal notice holds an automatic sign-in, so a computer that
+signs in by itself shows the notice through the helper instead.
+
+**Not tried:** a Remote Desktop session (Windows Pro allows one session at a time, and the host has no client), a remote
+control's input (v2 isn't built), an elevated window seen from a filtered token (no elevated program was run in a
+session), the unlock (it needs the password typed), a policy holding a legal notice of its own, Windows in English.
+
+## Trial 54: the browsers' windows (v1.5, S2)
+
+In `emp1`'s session: Edge 152, Chrome (Google's enterprise MSI) and Firefox (Mozilla's Polish installer), the two
+checked to be signed by their makers before they were installed; in each a normal window, a private one and, in Edge and
+Chrome, a site opened as an app (`--app=<address>`), on `example.com`, `.org` and `.net`. The trial program listed the
+session's visible windows: their process, class and title, their process's private-window flags, and their AppUserModel
+ID and relaunch name (from the window's property store, `SHGetPropertyStoreForWindow`).
+
+- **Edge:** the normal window "Example Domain i jeszcze 2 strony — Profil 1 — Microsoft Edge", its suffix translated
+  ("and 2 more pages"), with the profile's name, em dashes, and a zero-width space (U+200B) inside "Microsoft Edge";
+  InPrivate "Example Domain — [InPrivate] — Microsoft Edge"; the app's window "Example Domain" alone, its
+  AppUserModel ID `MSEdge.example.net_/` (the other two's `MSEdge`); a translation bubble ("Przetłumacz stronę z
+  rosyjskiego?") a window of its own, with no AppUserModel ID.
+- **Firefox:** "Example Domain — Mozilla Firefox" and, private, "Example Domain — Mozilla Firefox — tryb prywatny",
+  its AppUserModel ID the normal one's with `;PrivateBrowsingAUMID` added.
+- **Chrome:** "Example Domain - Google Chrome" (a hyphen, the suffix untranslated) and a window titled "Google Chrome";
+  the Incognito window (the screen showed it, Chrome's first choice of a search engine over it) was one of the two,
+  and neither the titles nor the AppUserModel IDs (`Chrome` for both) told which: the one titled with the page had a
+  relaunch name ("Google Chrome"), the other none. The app's window "example.net_/" (`Chrome.example.net_/`).
+- **The processes:** each browser's windows in one process, started with its first window's flags (Chrome's with
+  `--app=`); a private window's own launch handed over and kept only a small dialog. A process's command line tells
+  nothing of a window.
+
+**What it decides:** Firefox's private windows are told by their AppUserModel ID, Edge's by "[InPrivate]" in their
+title; a site opened as an app by its AppUserModel ID (the browser's, a dot and the address), counted under it; a
+browser's window with no AppUserModel ID (a bubble) is left out; Chrome's Incognito window isn't told by anything tried:
+asked, the owner decided (2026-12-24) that Chrome's titles are gathered only where the company turned Incognito off by
+Chrome's policy, else its time counts under Chrome. The suffixes are each browser's own ("— <profile> — Microsoft Edge",
+" - Google Chrome", " — Mozilla Firefox"), with Edge's "and N more pages" in each language and plural.
+
+**Not tried:** UI Automation, which may tell Chrome's Incognito window; Windows in English; other Chrome channels, Brave
+and Opera; an installed web app (Chromium gives it an AppUserModel ID of its own, not the address); a second Edge
+profile; the browsers' policies that turn private windows off (`IncognitoModeAvailability`,
+`InPrivateModeAvailability`).
+
+## Trial 55: the programs started (v1.5, S3)
+
+The audit of process creation turned on by its GUID (it was off), the command lines left off, the Security log read
+after the 75 minutes of trials 53 and 54.
+
+- **How many:** 1,302 events 4688 from 12:58 to 14:12, 1,169 in the busiest hour, about 800 bytes each in the log
+  (5,366 records in 4.2 MB); the Security log's 20 MB, overwritten when full, hold about 25,000, a day of such use.
+- **Whose:** a program the person started names them as the subject and no target (`emp1` and "-": Edge, Chrome,
+  Firefox, Notepad, Paint); one Windows started for them names the computer's account as the subject and them as the
+  target (`WM-TEST-PRO$` and `emp1`: `dllhost.exe`, `RuntimeBroker.exe`, `backgroundTaskHost.exe`, Calculator, Windows
+  Terminal, `sihost.exe`, `userinit.exe`).
+- **What else:** the command line's field empty in all; `TokenElevationType` %%1936, the default, for `emp1`'s (a
+  standard account). Most of the person's are Windows' own helpers (`dllhost.exe` 43, `backgroundTaskHost.exe` 36,
+  `rundll32.exe` 27, `RuntimeBroker.exe` 22) beside the programs (Edge 43, Firefox 14, Chrome 12: browsers start
+  processes of their own).
+
+**What it decides:** the person is the target where there is one, else the subject; the programs started are counted
+apart from Windows' own (those under `C:\Windows` and its system packages); the Security log gets a larger size while
+gathering is on, or its own history on the computer shortens to a day.
+
+**Not tried:** an elevated program, a day of real work.
+
+## Trial 56: SRUM's network table (v1.5, S4)
+
+- **The copy:** `esentutl /y C:\Windows\System32\sru\SRUDB.dat /vss /d <copy>` in 15 seconds (a shadow copy made and
+  removed), 2.5 MB; the copy's state "Dirty Shutdown", as Windows holds the database open.
+- **go-ese** (Velocidex's, Apache-2.0, 0.2.0, the one Go reader found), on the host: it panicked in
+  `SruDbIdMapTable` (a slice out of range in its tagged values) and gave 694,766 rows of a network table that holds 189,
+  with impossible times. The database's format (0x620, 300, written by Windows' engine 9620) is newer than it reads.
+- **Windows' own engine** (`esent.dll`, from Go through its functions, read-only, recovery off, the page size 4096 from
+  the header): it refused the dirty copy (-550, `JET_errDatabaseDirtyShutdown`); after `esentutl /p` on the copy (2
+  seconds, warning 595 "repaired"), it read the id map (832) and the network table (189 rows, 15 November to 24
+  December) in 0.3 seconds.
+- **The rows:** per hour, program, account and network interface; programs as devices' paths
+  (`\device\harddiskvolume3\program files\mozilla firefox\firefox.exe`), services by name (`DoSvc`, `BITS`, `wuauserv`),
+  Store packages by their names, accounts by SID; the most bytes under no program and no account (ids not in the map,
+  not looked into); Delivery Optimization (`DoSvc`) under the signed-in person's SID.
+- **Late:** the newest row's time 13:02 UTC (14:02 at the machine, in Central European time) when copied at 14:12, so
+  written about every hour; Edge's few kilobytes at 13:36 weren't among the 15 programs listed, the others not looked
+  at.
+
+**What it decides:** the agent reads SRUM through Windows' own engine, no reader of anyone else's, from a shadow copy
+repaired on the computer; a day's network goes once SRUM has written past its midnight (its times are UTC, the day the
+computer's own; the next poll after 02:00 at the computer); services' rows are Windows', not a person's, so only
+programs by their path count.
+
+**Not tried:** a recovery with the database's logs instead of a repair (`esentutl /r`), whether the repair drops rows
+(not compared with Windows' own view), a laptop on Wi-Fi (its rows' profiles).
+
+## Trial 57: prints and power (v1.5, S5)
+
+- **The PrintService log:** off, then turned on (`wevtutil sl Microsoft-Windows-PrintService/Operational /e:true`);
+  `emp1` printed a page (PowerShell's `Out-Printer`) to Microsoft Print to PDF on a file port, so with no dialog. Event
+  307 holds the job's id, the document's name ("Drukuj dokument", `Out-Printer`'s), the account, the computer, the
+  printer, the port (here the file's path), the bytes and the pages (1); its user the account's SID; the job's other
+  events (800, 805, 842, 603) beside it.
+- **The battery report** (`powercfg /batteryreport /xml`) on the virtual machine: no battery, the capacities 0, and
+  still 7 days of use as active and suspended stretches, all on the mains.
+
+**What it decides:** from event 307 the account, the printer and the pages are kept; the document's name and the port
+(which may be a file's path) are dropped on the computer; the battery report gives the power's stretches with or
+without a battery.
+
+**Not tried:** a print server's shared queue, a real printer's pages, a real laptop's battery.
+
+## Trial 58: a Credential Provider of one's own (v1.5, F1)
+
+On the test machine (Windows 11 Pro in Polish, 4096 MB), 2026-12-25: `trials/cp/wmtrialcp.cpp`, a Credential Provider
+DLL built with mingw-w64 (Ubuntu's 13.0.0, `trials/cp/build.sh`), wrapping Windows' password provider with a field for
+a code added to each of its tiles, and a filter in the same DLL leaving only this provider; `trials/cmd/wm2fa`, a SYSTEM
+service checking a TOTP code for an account's SID through a local pipe (`\\.\pipe\wmtrial-2fa`, SYSTEM's and the
+administrators', signed-in accounts read and write it, no one from the network), the secrets in a folder only SYSTEM
+and the administrators open. A standard account `emp1` and the administrator `tester`, each with a TOTP secret; the
+keys typed through QEMU, a Remote Desktop client (FreeRDP 3) in a throwaway container with no network, reaching port
+3389 through SSH.
+
+- **The build:** one DLL with no runtime of its own (libgcc and libstdc++ linked in), importing only Windows' DLLs
+  (`KERNEL32`, `msvcrt`, `ole32`, `SHLWAPI`, `ADVAPI32`, `credui`); ASLR, high-entropy addresses and NX on. Two builds
+  in two folders came out different at first (the link's time and an image base chosen from the output's path); with
+  `-Wl,--no-insert-timestamp,--disable-auto-image-base` they were the same byte for byte.
+- **The sign-in and the lock:** the tiles of `emp1` and `tester` with the password and "Code (Kod)" under it; a wrong
+  code refused with the provider's message, the password kept in its field; the right code signed in. Locking and
+  unlocking came as the sign-in's scenario (`CPUS_LOGON`, never `CPUS_UNLOCK_WORKSTATION`), each lock in a new
+  `LogonUI.exe`. A code taken once was refused at the next unlock in its 30 seconds (`used-before`).
+- **The automatic sign-in** (`AutoAdminLogon` with `DefaultPassword`) was refused, a code missing, and LogonUI tried it
+  again about every 30 seconds until it was turned off: the provider stops it.
+- **UAC's prompt** for `emp1` (asking for an administrator's password) ran the provider in `consent.exe` as SYSTEM: the
+  code field under `tester`'s password, the elevation given after the agent said yes.
+- **A prompt from the employee's own program** (`trials/cp/credprompt.c`, `CredUIPromptForWindowsCredentialsW`): the
+  provider ran in `CredentialUIBroker.exe` as `emp1`, not in the program, and asked the service through the pipe. Its
+  tile had no SID (a name typed in it), so the provider takes the account from the password provider's serialization
+  itself (unpacked, the name looked up) and checks the code for that one; the prompt shows no message of a provider,
+  only the code field emptied. With the right code the program got the credential, and `LogonUserW` took it.
+- **The agent not running:** with the service stopped, a right code was refused (`no agent`): it fails closed.
+- **The DLL gone, its registration left:** Windows showed its own password tile at the next lock, and the password
+  alone unlocked. The same with Windows' password provider excluded by policy (`ExcludedCredentialProviders`), also
+  after a restart: when no provider gives a tile, LogonUI falls back to the password one. The guard is the DLL's being
+  there: who can delete it (the administrators, SYSTEM) gets around it.
+- **Remote Desktop with Network Level Authentication:** the password alone passed the network's check (CredSSP, NTLM);
+  in the session the filter sent the client's credential to this provider (`UpdateRemoteCredential`), the tile signed
+  in at once with no code and was refused, and Windows ended the session at the message's OK. No way to give the code:
+  with NLA on, Remote Desktop can't be used, and the password's being right is told to whoever tries.
+- **Remote Desktop without it** (`UserAuthentication` 0, the client's TLS security): the remote sign-in screen with the
+  name, the password and the code; signed in with the right code. That screen closes itself after about 30 seconds
+  with nothing typed.
+- **Safe mode** (`bcdedit /set {current} safeboot minimal`): neither the provider nor its filter loaded, Windows'
+  password tile alone, `emp1` signed in with the password.
+- **The way back when the provider fails:** SSH (a key, a network sign-in) and safe mode with the password stayed open;
+  the virtual machine went back to its saved state at the end.
+
+**What it decides:** a provider of wmanager's own works on Windows 11 for the sign-in, the unlock, UAC's prompt, the
+prompts of programs and Remote Desktop without NLA, built reproducibly with mingw-w64; the code is checked for the
+account in the serialization, not the tile's; it fails closed when the agent doesn't answer, and open when its DLL is
+gone or in safe mode, so the agent checks the DLL and its registration and tells the server. NLA and the automatic
+sign-in don't go with it.
+
+**Found after, in a review of its code:** "fails closed" held only while no one else answered the pipe. Its access
+list let any signed-in account make an instance of it, and the provider didn't ask who answered, so a program of
+theirs could answer "ok"; and the filter left the scenarios it didn't name (PLAP's among them) to every provider.
+Both fixed and tried in [trial 62](#trial-62-safe-mode-and-the-reviews-fixes-v15-f7).
+
+**Not tried:** the recovery environment (its command prompt), a password's change (`CPUS_CHANGE_PASSWORD`) and an
+expired password, a second monitor or a touch screen, Windows Hello's PIN beside it. The limit on wrong codes and the
+TPM-sealed secret with the pipe came in trial 59, the "Other user" tile and a domain account in trial 61, safe mode
+in trial 62.
+
+## Trial 59: TOTP sealed by the TPM, and recovery codes (v1.5, F2 and F5)
+
+On the test machine, 2026-12-25, trial 58's provider and service (`trials/cmd/wm2fa`, `tpm_windows.go` added): the
+service (SYSTEM) makes an RSA-2048 key in the TPM at its start (Microsoft Platform Crypto Provider, decrypt only, not
+exportable, its access list SYSTEM's only, as [trial 20](#trial-20-a-totp-secret-sealed-by-the-tpm-v2-trial-4)'s) and
+writes its public key beside the secrets; an administrator seals each TOTP secret to it (`wm2fa secret`, the secret on
+standard input), the service decrypts it in the TPM at each check. Three recovery codes for `emp1` (16 base32
+characters, 80 bits, in groups of four), only their SHA-256 kept (`wm2fa recovery`).
+
+- **Sealing:** each secret 256 bytes sealed, no secret left in the clear; after a restart the service opened the key
+  again and `emp1` signed in with a code; a decryption in the TPM (swtpm) took 25 to 237 ms.
+- **A code used twice** was refused while the service ran (trial 58); **after the service's restart, the same code was
+  taken again** in its 30 seconds: the last step taken has to be kept on disk.
+- **A code taken before the password is checked:** a right code with a wrong password (typed too early) was used up,
+  and Windows refused the password after (`0xC000006D`). The code is checked first, the password by Windows after: the
+  person sees which of the two was wrong.
+- **The clock:** with the machine's clock 3 minutes ahead, the right code (by the host's clock) was refused; the
+  service takes the step before and after only.
+- **The limit:** after five wrong codes in five minutes, a right code was refused (`too-many`), as anyone at the screen
+  can make it be for the account's owner.
+- **Recovery codes:** one typed in the code field (with its dashes) unlocked, two left; the same one again was refused.
+  The field shows what is typed in it.
+- **On the way:** after a wrong password Windows' tile shows "Resetuj hasło", the password reset disk's wizard (no
+  disk, nothing done): a password changed that way still needs the code.
+
+**What it decides:** the TOTP secret sealed by the TPM and opened by the agent works with the provider, fast enough at
+each check; the agent keeps the last step taken and the wrong tries on disk, and allows a step's drift each way (30
+seconds); the recovery codes are kept as hashes and taken once, typed where the code goes.
+
+**Not tried:** a clock set back (a code taken again after it), the limit across the person's accounts, the code field
+hiding what is typed, a recovery code given by an administrator from the panel, the TPM cleared (the secrets lost).
+
+## Trial 60: a smart card's key (v1.5, F4)
+
+On the test machine, 2026-12-25, trial 59's provider and service (`trials/cmd/wm2fa`, `piv_windows.go` added), no card
+at hand: a TPM virtual smart card in its TPM (swtpm), as [trial 49](#trial-49-a-smart-card-through-pkinit-identity-i5)'s
+(`tpmvscmgr create /name wmtrial /pin default /adminkey random /generate`, the default PIN `12345678`; the reader
+`ROOT\SMARTCARDREADER\0000`). `wm2fa piv-enroll <SID>`, run by the administrator over SSH (the PIN on standard input),
+made an RSA-2048 key on the card for `emp1` through Microsoft's Smart Card Key Storage Provider (the PIN given as the
+key's `SmartCardPin` property, everything silent, no window) and kept its public key (283 bytes) and its container's
+name: a key alone, no certificate, no CA. At a sign-in the code field holds the card's PIN; the service (SYSTEM) opens
+the key on the card, gives it the PIN, has it sign a random challenge's SHA-256 (PKCS #1 v1.5) and checks the signature
+against the public key kept.
+
+- **The right PIN:** `emp1` signed in, the card's signature checked in 162 ms; an unlock later in 243 ms.
+- **A wrong PIN:** refused when it was given to the key (`0x8010006B`, `SCARD_W_WRONG_CHV`), in 700 ms.
+- **No card:** the reader turned off (`Disable-PnpDevice`): refused at opening the key (`0x8010002E`, no reader), in 334
+  ms. Turned back on, the next sign-in's signature took 474 ms.
+- **The service reaches the card** from the sign-in screen: the key made in the administrator's SSH session was opened
+  and used by SYSTEM, the card's PIN its only guard.
+- **The field shows what is typed**, the PIN too (trial 59's code field).
+
+**What it decides:** a smart card's key works as a second factor with the provider, checked by the agent against a
+public key it holds, offline, with no certificate or CA; a missing card and a wrong PIN are told apart. Built, the PIN
+goes in a field hiding what is typed.
+
+**Not tried:** a real PIV card (the owner's key has no PIV applet), Windows' own smart card sign-in for local accounts
+(EIDAuthenticate), the card's own lockout after wrong PINs (the service's five wrong ones came first), a card at a
+Remote Desktop session, a key made by the employee themselves.
+
+## Trial 61: a domain account (v1.5, F6)
+
+On the test machine, 2026-12-25, its second card on trial 43's network and a new domain from `tests/trials/identity/dc`
+(as [trial 44](#trial-44-a-domain-and-a-join-identity-i1)'s: Samba 4.25.4, the realm `AD.E2E.TEST`, its NetBIOS name
+`E2E`): a user `dom1` made at the DC, the machine joined offline as `WM-DOM1` (`djoin /requestODJ`), trial 59's provider
+and service set up before its restart, `dom1`'s TOTP secret sealed for its domain SID. Its tile came first on the
+sign-in screen (`LastLoggedOnUser`), with the code field.
+
+- **The DC up:** `dom1` signed in with its password and a code (event 4624, type 2).
+- **The DC stopped** (its container), the session locked: the unlock took the password and a code, the code checked as
+  for a local account; `dom1` signed out, a wrong code was refused, a right one signed in from the cache (4624, type 11;
+  Netlogon's 5719, no DC). The agent answered at once each time; Windows took 57 to 90 seconds more, trying to reach the
+  DC.
+- **The account, told by its name:** the provider takes the account from the password provider's serialization and looks
+  its name up (`LookupAccountNameW`). `E2E\dom1` was found with the DC up or stopped. `dom1@ad.e2e.test` typed in the
+  "Other user" tile was found with the DC up and signed in; with the DC stopped, its lookup failed after 78 seconds
+  (1789, the trust relationship failed) and the provider refused it (no account, so no code checked). A tile naming the
+  domain by its DNS name's first label (`AD\dom1`, set up by hand) wasn't found either (1332) and was refused: the
+  provider fails closed on a name it can't tell.
+
+**Found on the way:** with the DC stopped, the machine's SSH server answered nothing for minutes (banner exchange timed
+out) and was back once the DC was; not looked into. The machine's DNS set to the DC was kept, as in trial 44.
+
+**What it decides:** a domain account works with the same provider and agent, at the console, the unlock and the cached
+sign-in, offline; but the account is to be told without asking the DC: the agent maps the names it may be given
+(`DOMAIN\name`, the UPN) to the SIDs it holds secrets for, from the signed state, rather than the provider asking
+Windows for a lookup that waits for the DC.
+
+**Not tried:** whether Windows itself takes a UPN from the cache with no DC (the provider refused before), a domain
+account that never signed in on the computer, the password changed at the DC while the computer is offline, Remote
+Desktop to a domain computer, the domain's own policies (the smart card required, a fine-grained password policy).
+
+## Trial 62: safe mode, and the review's fixes (v1.5, F7)
+
+On the test machine, 2026-12-25, after a review of trials 58 to 61's code had found two ways past the factor in it: the
+agent's pipe gave signed-in accounts `GENERIC_WRITE`, which holds `FILE_CREATE_PIPE_INSTANCE`, so a program of theirs
+could make an instance of the pipe and answer "ok", the provider not asking who answered; and the filter kept every
+provider in the scenarios it didn't name, the pre-logon access one (PLAP, "Network sign-in") among them. Fixed in the
+trial's code: the pipe SYSTEM's (`O:SY`), signed-in accounts given read and write only (`0x12019b`), the service's first
+instance made with `FILE_FLAG_FIRST_PIPE_INSTANCE`; the provider opening it for identification only
+(`SECURITY_IDENTIFICATION`) and answering nothing unless its owner is SYSTEM; the filter the same in every scenario.
+Safe mode was decided to be tried (requirement 45's decisions, 2026-12-25): the service registered under `SafeBoot`, and
+a guard in it signing out, in safe mode, any session of an account with a factor.
+
+- **The fixes:** `emp1` signed in with its code as before. A program of `emp1`'s (a scheduled task in its session)
+  making an instance of the pipe while the service ran was refused (access denied); with the service stopped it made the
+  pipe, and the provider refused the unlock ("the pipe isn't SYSTEM's"), the fake server's answer never read. LogonUI
+  asks the filter about the PLAP scenario at each sign-in screen (13 providers), and the filter kept its own provider
+  alone; the "Network sign-in" button itself didn't show with a VPN connection added for all users.
+- **The provider in safe mode:** with its CLSIDs (the provider's and the filter's) added under `SafeBoot\Minimal` and
+  `SafeBoot\Network`, safe mode with networking still showed Windows' password tile alone, no code field: LogonUI loads
+  its own password provider only, as Microsoft writes.
+- **The guard:** the service, under `SafeBoot\Network`, started in safe mode (`SafeBoot\Option` 2), the TPM's key opened
+  there too. `emp1` signed in with the password alone (4624, type 2, at 13:09:07.797); the service signed the session
+  out (`WTSLogoffSession`) and Windows logged its end at 13:09:08.024, about 230 ms later: the sign-in screen came back
+  with no desktop seen. The password was taken (its being right is told), the session not kept.
+- **The way into safe mode without an administrator,** BitLocker on (TPM and a recovery password; the clean machine's
+  device encryption finished and resumed): the sign-in screen's Shift and Restart led to the recovery environment with
+  no sign-in. Its command prompt asked for the drive's recovery key ("the operating system's drive is locked"). Its
+  Startup Settings restarted the machine, which switched itself off with no screen seen; the same menu asked for once
+  from Windows (`onetimeadvancedoptions`) showed why: BitLocker's screen first, "a recovery key is needed to reach the
+  startup settings", and with none typed the machine switched itself off after a while.
+- **An administrator's way:** `bcdedit /set {current} safeboot network` from Windows, BitLocker on, started safe mode
+  with no key asked; the guard ran there as before.
+
+**What it decides:** safe mode can't run the provider, but the agent runs there and signs out at once a session of an
+account with a factor, so the password alone opens no desktop; with BitLocker on (v1.2), the way into safe mode and the
+recovery environment's command prompt from the sign-in screen need the drive's recovery key, which only the company's
+administrators have, and an administrator's own way (`bcdedit`) is an administrator's. So the gap is closed for everyone
+but the administrators, who can remove the DLL anyway. The agent's pipe is SYSTEM's, checked by the provider, and the
+filter acts in every scenario.
+
+**Not tried:** a sign-in in safe mode before the agent's start (the guard signs out a session it finds on starting, not
+seen), the guard's start without networking (`SafeBoot\Minimal`, registered but not booted), a fake server holding the
+pipe's name before the agent starts (the agent then can't make its first instance; the provider refuses the fake, so it
+fails closed), the "Network sign-in" itself with a provider of PLAP's, safe mode on a domain computer.
+
+## Trial 63: a card's own certificate, offline (v1.5, F8)
+
+On the test machine, 2026-12-25, asked for by the owner's decision on a smart card (both ways, per company): trial 62's
+provider and service (`trials/cmd/wm2fa`, `pki.go`, `pkica.go` and `cardcert_windows.go` added), trial 60's TPM virtual
+smart card and the key `piv-enroll` made on it for `emp1`. A company's PKI in small on the host (`wm2fa ca-new`,
+`ca-issue`, `ca-crl`, a throwaway ECDSA P-256 CA deleted after): certificates for the card's public key, the UPN
+`emp1@company.test` as an otherName in the subject alternative names and the smart card sign-in's extended key usage, as
+a Windows CA issues them (OpenSSL reads the same code's certificate so); revocation lists. `wm2fa piv-put-cert` wrote
+one onto the card with its key (`NCryptSetProperty`, `SmartCardKeyCertificate`, the PIN given); `piv-cert-trust` gave
+the service the CA and a list, `piv-cert-account` the account's UPN. At a sign-in the service reads every certificate on
+the card (`NCryptEnumKeys`, the same property read, no PIN needed), checks the first with Go's `crypto/x509` against the
+CA it holds (the chain, the dates, the client's key usage, the UPN, the list's signature, its next update and the
+serial), and only then gives the PIN to that certificate's key and has it sign a challenge, checked against the
+certificate's public key. Nothing is fetched: no CA, DC or list's address is asked.
+
+- **At the sign-in screen, the network cut** (QEMU's link down): `emp1` signed in with its password and the card's PIN,
+  LogonUI's ask checked in 872 ms (the card's first use since the start), event 4624 type 2.
+- **Through the pipe** (the provider's ask, the administrator's PowerShell): the right PIN `ok` (155 ms), a wrong one
+  `no pin` (`0x8010006B`, 85 ms).
+- **Refused before the PIN is given,** so no card's PIN try is spent: the certificate's serial in the list
+  (`cert-revoked`), a list past its next update (`crl-old`), a list signed by another CA (`crl-bad`), a certificate
+  expired (`cert-expired`), one from another CA (`cert-other-ca`), one for another UPN (`cert-other-account`); each
+  answered in 58 to 147 ms. The good certificate put back: `ok`.
+
+**What it decides:** a card's own certificate works as the second factor offline, the agent holding the company's CA and
+its last revocation list, so the signed state can carry both; Windows' chain engine and its fetching are not used. What
+the trial's rule leaves open for the design: how long a list past its next update is taken (here: not at all, every card
+refused until a newer one comes, which offline can mean days), who fetches the list (the agent from the CA's address, or
+the server, signed into the state), and a card holding several certificates (here the first that passes).
+
+**Not tried:** a real card and a real company CA (Windows Server's AD CS), a list with many entries, a CA chain with an
+intermediate, the card's certificate used by Windows' own smart card sign-in at the same time.
+
+## Trial 64: the failure modes (v1.5, F9)
+
+On the test machine, 2026-12-25, asked for by the design's review before 45b: trial 63's provider and service, the
+provider given a switch for this trial only (`HKLM\SOFTWARE\wm-trial-2fa`, `CpFail`: 1 its object not made, 2 each
+scenario declined, 3 no tile, 4 the tiles' count failing), and the design's proposed rule for a prompt naming another
+host's account (its domain neither one of this computer's names nor its domain, nor an account Windows' lookup finds:
+passed on unchecked, never in UAC's prompt). The service's failure action was a restart after 2 seconds. `emp1` and
+the administrator `tester` had TOTP secrets, `emp1` recovery codes too; the automatic sign-in was off.
+
+- **A provider failing at the sign-in screen:** with its object not made (1), LogonUI listed 12 providers, its own
+  missing, the filter kept none, and LogonUI showed Windows' own password tile, no code field: `emp1` signed in with the
+  password alone (4624, type 2, at 21:37:29). A first try there was refused as a wrong password (4625, `C000006A`),
+  though the password checked right over SSH; with a simpler one set, the same tile signed in. With each scenario
+  declined (2), no tile (3) or the count failing (4), the sign-in screen showed no tile and no field, only the power
+  and accessibility buttons: no one could sign in, and Windows' own tile didn't come back.
+- **The other scenarios** (2): the lock screen was as empty, Windows 11 asking the providers about the sign-in's
+  scenario there too (no unlock scenario in any of the trials' logs); UAC asking an administrator for credentials
+  (`ConsentPromptBehaviorAdmin` 1) showed no field, only "No".
+- **The session guard,** written after the first result as the design proposes it: the service is told of each
+  session's sign-in and unlock (`SERVICE_ACCEPT_SESSIONCHANGE`); one by an account with a factor that LogonUI got no
+  "ok" for, for that SID, within the minute before is signed out (`WTSLogoffSession`), an unlock disconnected
+  (`WTSDisconnectSession`: the session kept, the sign-in screen back); each "ok" is taken once. With the object not
+  made (1), `tester`'s unlock with the password alone on Windows' tile was disconnected within the same second, and
+  `emp1`'s new sign-in so was signed out. `tester` coming back to the disconnected session with the password alone,
+  which Windows tells as an unlock, was disconnected again. With the provider whole, `emp1`'s sign-in with its code
+  (told 1,381 ms after the "ok") and its unlock (372 ms after) were kept.
+- **A password expired at the sign-in,** as `employee-join` leaves it ("never expires" off, "expired" set): a wrong code
+  was refused with no change screen shown. The right code was taken, then came Windows' "the password must be changed"
+  (`0xC0000224`) and its change screen: the old password, the new one twice and the code field again. The change with a
+  new code went through (the agent asked again, `ok`): "the password was changed". Windows' own sign-in after it came
+  with the code field empty and was refused, so the new password and a new code were typed once more, then it signed
+  in.
+- **The agent stopped** (`sc stop`): `emp1` and the administrator `tester`, each with the right password and code, were
+  refused (`no agent`, the pipe not there), the provider showing the wrong code's message. With its process killed, the
+  service manager logged it (7031, at 22:01:05.423) and the service ran again at 22:01:10, the 2 seconds' delay and its
+  start (the TPM's key opened) included.
+- **The way back with the agent broken** (disabled and stopped): the sign-in screen's Shift and Restart, the recovery
+  environment, Troubleshoot, Command Prompt. The machine's BitLocker had a TPM and a recovery password but was still
+  encrypting, its protection off, so no key was asked, and no account either: the command prompt opened as
+  Administrator at once (Windows 11 24H2). A script there (`reg load` of the system drive's SOFTWARE hive, the
+  provider's and the filter's registrations deleted, `reg unload`), then Continue: Windows' own password tile, and
+  `tester` signed in with the password alone. With BitLocker's protection on, the same command prompt asks for the
+  recovery key first (trial 62).
+- **A prompt naming another host's account** (Windows' own, `CredUIPromptForWindowsCredentials`, in a program of
+  `tester`'s): `OTHERHOST\bob` was passed on unchecked, as proposed (its lookup `ERROR_NONE_MAPPED`), and
+  `WM-TEST-PRO\emp1`, this computer's, was asked for its code and refused with none. But `localhost\emp1`,
+  `127.0.0.1\emp1` and `OTHERHOST\emp1`, with `emp1`'s password, were passed on unchecked too, and Windows took each as
+  the local `emp1` (`LogonUser`, interactive, succeeded): on a computer not joined to a domain, an account whose domain
+  Windows doesn't know is checked against the computer's own accounts.
+
+**What it decides:** a provider failing in its scenario, the agent stopped and the agent's check failing leave no one
+in; but the provider's object not made brings Windows' own tile back, as a missing DLL does (trial 58), so the session
+guard is needed outside safe mode too, and it works: a session the agent gave no code for is ended, or sent back to the
+sign-in screen, within the second. The service manager's restart covers the agent's crash in seconds; with the agent
+broken, the provider's registration is removed offline from the recovery environment, which BitLocker's protection
+guards with the recovery key: without it anyone at the computer gets an administrator's command prompt. A password's
+change at the sign-in works with the code, and Windows' sign-in after it asks for the code again. The rule for another
+host's account can't go by the name typed: any host's name with a local account's name and password is that account.
+
+**Not tried:** the DLL itself failing to load (its filter then gone too, every provider back; the guard as with its
+object not made), a provider crashing inside LogonUI, a sign-in in the seconds of the agent's restart (refused, as with
+it stopped), the session guard with a fast user switch or Remote Desktop, a domain computer, the prompt's other forms
+(the Remote Desktop client's, a drive mapped with other credentials).
 
 ## What the trials decide
 
