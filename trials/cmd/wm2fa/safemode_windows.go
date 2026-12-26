@@ -86,3 +86,47 @@ func (s *service) guardSafeMode(mode uint64) {
 		time.Sleep(250 * time.Millisecond)
 	}
 }
+
+var wtsDisconnectSession = wtsapi.NewProc("WTSDisconnectSession")
+
+// guardSession is trial F9's session guard outside safe mode: a sign-in or an unlock of an account with a factor that
+// LogonUI got no "ok" for within the last minute (a provider failing, Windows' own tile come back) is signed out, an
+// unlock sent back to the sign-in screen (the session disconnected, kept). Each "ok" is taken once.
+func (s *service) guardSession(id uint32, unlock bool) {
+	what := "sign-in"
+	if unlock {
+		what = "unlock"
+	}
+	var tok windows.Token
+	if err := windows.WTSQueryUserToken(id, &tok); err != nil {
+		s.logf("guard: %s of session %d, its user not read: %v", what, id, err)
+		return
+	}
+	u, err := tok.GetTokenUser()
+	tok.Close()
+	if err != nil {
+		return
+	}
+	sid := u.User.Sid.String()
+	if !hasFactor(sid) {
+		s.logf("guard: %s of session %d by %s, no factor, left", what, id, sid)
+		return
+	}
+	s.mu.Lock()
+	at, ok := s.oks[sid]
+	delete(s.oks, sid)
+	s.mu.Unlock()
+	if ok && time.Since(at) < time.Minute {
+		s.logf("guard: %s of session %d by %s, the code given %d ms before", what, id, sid, time.Since(at).Milliseconds())
+		return
+	}
+	proc, verb := wtsLogoffSession, "signed out"
+	if unlock {
+		proc, verb = wtsDisconnectSession, "sent back to the sign-in screen"
+	}
+	if r, _, e := proc.Call(0, uintptr(id), 0); r == 0 {
+		s.logf("guard: %s of session %d by %s with no code: NOT %s: %v", what, id, sid, verb, e)
+	} else {
+		s.logf("guard: %s of session %d by %s with no code: %s", what, id, sid, verb)
+	}
+}

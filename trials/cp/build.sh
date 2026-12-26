@@ -9,6 +9,6 @@ link="-Wl,--no-insert-timestamp,--disable-auto-image-base"
 x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -shared -municode \
     -static -static-libgcc -static-libstdc++ $link \
     -o "$1" "$here/wmtrialcp.cpp" "$here/wmtrialcp.def" \
-    -lole32 -luuid -lshlwapi -ladvapi32 -lcredui
+    -lole32 -luuid -lshlwapi -ladvapi32 -lcredui -lnetapi32
 x86_64-w64-mingw32-gcc -O2 -Wall -municode -static $link \
     -o "$(dirname "$1")/credprompt.exe" "$here/credprompt.c" -lcredui -ladvapi32 -lole32

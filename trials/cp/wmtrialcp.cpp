@@ -12,6 +12,7 @@
 #include <sddl.h>
 #include <aclapi.h>
 #include <wincred.h>
+#include <lm.h>
 #ifndef CRED_PACK_PROTECTED_CREDENTIALS
 #define CRED_PACK_PROTECTED_CREDENTIALS 0x1 // wincred.h of the Windows SDK; not in mingw-w64's
 #endif
@@ -55,6 +56,73 @@ static const char *Scenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO s) {
     case CPUS_PLAP: return "plap";
     default: return "other";
     }
+}
+
+// TrialFail is trial F9's switch, HKLM\SOFTWARE\wm-trial-2fa CpFail (a DWORD), making the provider fail one way to
+// see what LogonUI shows then: 1 the provider not made, 2 a scenario declined, 3 no tile, 4 the tiles' count failing.
+static DWORD TrialFail() {
+    DWORD v = 0, n = sizeof v;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\wm-trial-2fa", L"CpFail", RRF_RT_REG_DWORD, NULL, &v, &n) !=
+        ERROR_SUCCESS)
+        return 0;
+    return v;
+}
+
+static bool InConsent() {
+    wchar_t exe[MAX_PATH] = L"";
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    return lstrcmpiW(PathFindFileNameW(exe), L"consent.exe") == 0;
+}
+
+// ForeignAccount (F9's proposal): a prompt's account of another host, which can't sign in here: its domain named
+// (DOMAIN\name, a UPN's suffix, or the serialization's domain), neither this computer's name nor its domain, and no
+// account here by that name (ERROR_NONE_MAPPED: any other failure, a DC not reached, isn't taken as foreign). Trial 64
+// found it wrong: Windows takes localhost\name, 127.0.0.1\name or any unknown host's name with a local account's name
+// and password as that local account, so the name typed can't tell another host's account.
+static bool ForeignAccount(const CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION *cs) {
+    wchar_t user[CREDUI_MAX_USERNAME_LENGTH + 1], domain[CREDUI_MAX_DOMAIN_TARGET_LENGTH + 1],
+        pw[CREDUI_MAX_PASSWORD_LENGTH + 1];
+    DWORD nu = ARRAYSIZE(user), nd = ARRAYSIZE(domain), np = ARRAYSIZE(pw);
+    BOOL got = CredUnPackAuthenticationBufferW(CRED_PACK_PROTECTED_CREDENTIALS, cs->rgbSerialization,
+                                               cs->cbSerialization, user, &nu, domain, &nd, pw, &np);
+    SecureZeroMemory(pw, sizeof pw);
+    if (!got) return false;
+    wchar_t dom[256] = L"", name[ARRAYSIZE(user) + ARRAYSIZE(domain) + 2];
+    wchar_t *bs = wcschr(user, L'\\'), *at = wcschr(user, L'@');
+    if (bs) {
+        *bs = 0;
+        lstrcpynW(dom, user, ARRAYSIZE(dom));
+        *bs = L'\\';
+        lstrcpynW(name, user, ARRAYSIZE(name));
+    } else if (at) {
+        lstrcpynW(dom, at + 1, ARRAYSIZE(dom));
+        lstrcpynW(name, user, ARRAYSIZE(name));
+    } else {
+        lstrcpynW(dom, domain, ARRAYSIZE(dom));
+        _snwprintf(name, ARRAYSIZE(name), L"%ls\\%ls", domain, user);
+        name[ARRAYSIZE(name) - 1] = 0;
+    }
+    if (!dom[0] || !lstrcmpW(dom, L".")) return false;
+    wchar_t here[256];
+    COMPUTER_NAME_FORMAT kinds[] = {ComputerNameNetBIOS, ComputerNameDnsHostname, ComputerNameDnsDomain};
+    for (COMPUTER_NAME_FORMAT k : kinds) {
+        DWORD nh = ARRAYSIZE(here);
+        if (GetComputerNameExW(k, here, &nh) && here[0] && !lstrcmpiW(dom, here)) return false;
+    }
+    LPWSTR joined = NULL;
+    NETSETUP_JOIN_STATUS js;
+    if (NetGetJoinInformation(NULL, &joined, &js) == NERR_Success) {
+        bool same = js == NetSetupDomainName && joined && !lstrcmpiW(dom, joined);
+        NetApiBufferFree(joined);
+        if (same) return false;
+    }
+    BYTE sidBuf[SECURITY_MAX_SID_SIZE];
+    DWORD ns = sizeof sidBuf, ndom = ARRAYSIZE(domain);
+    SID_NAME_USE use;
+    if (LookupAccountNameW(NULL, name, sidBuf, &ns, domain, &ndom, &use)) return false;
+    DWORD e = GetLastError();
+    Log("credui: the account's domain %ls, its lookup %lu", dom, e);
+    return e == ERROR_NONE_MAPPED;
 }
 
 // AskAgent sends "<SID>\t<code>\n" to the agent's pipe; true only for its "ok". Fails closed: no agent, no sign-in.
@@ -275,6 +343,10 @@ public:
         Log("%s: the password provider's serialization: hr %#lx, response %d, %lu bytes", Scenario(cpus_), hr, (int)*r,
             SUCCEEDED(hr) ? cs->cbSerialization : 0);
         if (!asks_ || FAILED(hr) || *r != CPGSR_RETURN_CREDENTIAL_FINISHED) return hr;
+        if (cpus_ == CPUS_CREDUI && !InConsent() && ForeignAccount(cs)) {
+            Log("credui: another host's account, passed on unchecked");
+            return hr;
+        }
         wchar_t sid[192] = L"", tileSid[192] = L"";
         LPWSTR ts = NULL;
         if (inner2_ && SUCCEEDED(inner2_->GetUserSid(&ts)) && ts) {
@@ -383,6 +455,10 @@ public:
     }
     IFACEMETHODIMP SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, DWORD flags) {
         cpus_ = cpus;
+        if (TrialFail() == 2) {
+            Log("F9: scenario %s declined", Scenario(cpus));
+            return E_NOTIMPL;
+        }
         HRESULT hr = inner_->SetUsageScenario(cpus, flags);
         DWORD n = 0;
         if (SUCCEEDED(hr)) inner_->GetFieldDescriptorCount(&n);
@@ -423,6 +499,15 @@ public:
         return S_OK;
     }
     IFACEMETHODIMP GetCredentialCount(DWORD *count, DWORD *def, BOOL *autoLogon) {
+        DWORD tf = TrialFail();
+        if (tf == 3 || tf == 4) {
+            Log("F9: %s: %s", Scenario(cpus_), tf == 3 ? "no tile" : "the count failing");
+            *count = 0;
+            *def = CREDENTIAL_PROVIDER_NO_DEFAULT;
+            *autoLogon = FALSE;
+            Clear();
+            return tf == 3 ? S_OK : E_FAIL;
+        }
         HRESULT hr = inner_->GetCredentialCount(count, def, autoLogon);
         if (FAILED(hr)) return hr;
         Credential **next = new (std::nothrow) Credential *[*count ? *count : 1];
@@ -545,6 +630,10 @@ public:
             HRESULT hr = f->QueryInterface(riid, ppv);
             f->Release();
             return hr;
+        }
+        if (TrialFail() == 1) {
+            Log("F9: the provider not made");
+            return E_FAIL;
         }
         Provider *p = new (std::nothrow) Provider();
         if (!p) return E_OUTOFMEMORY;

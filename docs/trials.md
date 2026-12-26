@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 63, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 64, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1735,6 +1735,70 @@ the server, signed into the state), and a card holding several certificates (her
 
 **Not tried:** a real card and a real company CA (Windows Server's AD CS), a list with many entries, a CA chain with an
 intermediate, the card's certificate used by Windows' own smart card sign-in at the same time.
+
+## Trial 64: the failure modes (v1.5, F9)
+
+On the test machine, 2026-12-25, asked for by the design's review before 45b: trial 63's provider and service, the
+provider given a switch for this trial only (`HKLM\SOFTWARE\wm-trial-2fa`, `CpFail`: 1 its object not made, 2 each
+scenario declined, 3 no tile, 4 the tiles' count failing), and the design's proposed rule for a prompt naming another
+host's account (its domain neither one of this computer's names nor its domain, nor an account Windows' lookup finds:
+passed on unchecked, never in UAC's prompt). The service's failure action was a restart after 2 seconds. `emp1` and
+the administrator `tester` had TOTP secrets, `emp1` recovery codes too; the automatic sign-in was off.
+
+- **A provider failing at the sign-in screen:** with its object not made (1), LogonUI listed 12 providers, its own
+  missing, the filter kept none, and LogonUI showed Windows' own password tile, no code field: `emp1` signed in with the
+  password alone (4624, type 2, at 21:37:29). A first try there was refused as a wrong password (4625, `C000006A`),
+  though the password checked right over SSH; with a simpler one set, the same tile signed in. With each scenario
+  declined (2), no tile (3) or the count failing (4), the sign-in screen showed no tile and no field, only the power
+  and accessibility buttons: no one could sign in, and Windows' own tile didn't come back.
+- **The other scenarios** (2): the lock screen was as empty, Windows 11 asking the providers about the sign-in's
+  scenario there too (no unlock scenario in any of the trials' logs); UAC asking an administrator for credentials
+  (`ConsentPromptBehaviorAdmin` 1) showed no field, only "No".
+- **The session guard,** written after the first result as the design proposes it: the service is told of each
+  session's sign-in and unlock (`SERVICE_ACCEPT_SESSIONCHANGE`); one by an account with a factor that LogonUI got no
+  "ok" for, for that SID, within the minute before is signed out (`WTSLogoffSession`), an unlock disconnected
+  (`WTSDisconnectSession`: the session kept, the sign-in screen back); each "ok" is taken once. With the object not
+  made (1), `tester`'s unlock with the password alone on Windows' tile was disconnected within the same second, and
+  `emp1`'s new sign-in so was signed out. `tester` coming back to the disconnected session with the password alone,
+  which Windows tells as an unlock, was disconnected again. With the provider whole, `emp1`'s sign-in with its code
+  (told 1,381 ms after the "ok") and its unlock (372 ms after) were kept.
+- **A password expired at the sign-in,** as `employee-join` leaves it ("never expires" off, "expired" set): a wrong code
+  was refused with no change screen shown. The right code was taken, then came Windows' "the password must be changed"
+  (`0xC0000224`) and its change screen: the old password, the new one twice and the code field again. The change with a
+  new code went through (the agent asked again, `ok`): "the password was changed". Windows' own sign-in after it came
+  with the code field empty and was refused, so the new password and a new code were typed once more, then it signed
+  in.
+- **The agent stopped** (`sc stop`): `emp1` and the administrator `tester`, each with the right password and code, were
+  refused (`no agent`, the pipe not there), the provider showing the wrong code's message. With its process killed, the
+  service manager logged it (7031, at 22:01:05.423) and the service ran again at 22:01:10, the 2 seconds' delay and its
+  start (the TPM's key opened) included.
+- **The way back with the agent broken** (disabled and stopped): the sign-in screen's Shift and Restart, the recovery
+  environment, Troubleshoot, Command Prompt. The machine's BitLocker had a TPM and a recovery password but was still
+  encrypting, its protection off, so no key was asked, and no account either: the command prompt opened as
+  Administrator at once (Windows 11 24H2). A script there (`reg load` of the system drive's SOFTWARE hive, the
+  provider's and the filter's registrations deleted, `reg unload`), then Continue: Windows' own password tile, and
+  `tester` signed in with the password alone. With BitLocker's protection on, the same command prompt asks for the
+  recovery key first (trial 62).
+- **A prompt naming another host's account** (Windows' own, `CredUIPromptForWindowsCredentials`, in a program of
+  `tester`'s): `OTHERHOST\bob` was passed on unchecked, as proposed (its lookup `ERROR_NONE_MAPPED`), and
+  `WM-TEST-PRO\emp1`, this computer's, was asked for its code and refused with none. But `localhost\emp1`,
+  `127.0.0.1\emp1` and `OTHERHOST\emp1`, with `emp1`'s password, were passed on unchecked too, and Windows took each as
+  the local `emp1` (`LogonUser`, interactive, succeeded): on a computer not joined to a domain, an account whose domain
+  Windows doesn't know is checked against the computer's own accounts.
+
+**What it decides:** a provider failing in its scenario, the agent stopped and the agent's check failing leave no one
+in; but the provider's object not made brings Windows' own tile back, as a missing DLL does (trial 58), so the session
+guard is needed outside safe mode too, and it works: a session the agent gave no code for is ended, or sent back to the
+sign-in screen, within the second. The service manager's restart covers the agent's crash in seconds; with the agent
+broken, the provider's registration is removed offline from the recovery environment, which BitLocker's protection
+guards with the recovery key: without it anyone at the computer gets an administrator's command prompt. A password's
+change at the sign-in works with the code, and Windows' sign-in after it asks for the code again. The rule for another
+host's account can't go by the name typed: any host's name with a local account's name and password is that account.
+
+**Not tried:** the DLL itself failing to load (its filter then gone too, every provider back; the guard as with its
+object not made), a provider crashing inside LogonUI, a sign-in in the seconds of the agent's restart (refused, as with
+it stopped), the session guard with a fast user switch or Remote Desktop, a domain computer, the prompt's other forms
+(the Remote Desktop client's, a drive mapped with other credentials).
 
 ## What the trials decide
 
