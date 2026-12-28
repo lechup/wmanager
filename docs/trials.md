@@ -5,7 +5,7 @@
 > [v2](v2.md#trials-first)), of v1.2 (trials 22 to 26, [v1.2](v1.2.md#the-order-a-pull-request-or-more-each)), of v1.3
 > (trials 29 to 42, [v1.3](v1.3.md#the-order-a-pull-request-or-more-each)), of v1.4 (trial 43,
 > [v1.4](v1.4.md#the-order-a-pull-request-or-more-each)), of identity (trials 44 to 52,
-> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 64, [v1.5](v1.5.md#trials-s1-to-s5)). Each
+> [Identity](identity.md#the-trials-planned)) and of v1.5 (trials 53 to 65, [v1.5](v1.5.md#trials-s1-to-s5)). Each
 > says what was tried, how, and what it showed.
 
 The code is on the branch of this document:
@@ -1799,6 +1799,45 @@ host's account can't go by the name typed: any host's name with a local account'
 object not made), a provider crashing inside LogonUI, a sign-in in the seconds of the agent's restart (refused, as with
 it stopped), the session guard with a fast user switch or Remote Desktop, a domain computer, the prompt's other forms
 (the Remote Desktop client's, a drive mapped with other credentials).
+
+## Trial 65: the owner's FIDO2 key (v1.5, F3)
+
+On the host, 2026-12-28, the owner at the key, each touch asked for in the chat: a Feitian BioPass FIDO2, a
+fingerprint key, its info `U2F_V2`, `FIDO_2_0` and `FIDO_2_1_PRE`, with `clientPin` true (a PIN set), `uv`, `up` and
+`rk` true. The trial's CTAP2 code (`wm2fa fido-try` on its hidraw device), the same the test machine's service runs,
+had been tested against a key in software only (trial 59's tests).
+
+- **CTAP2 with a PIN set:** a credential not resident, only a touch asked, was refused at once, "PIN required" (0x36),
+  and so with the `uv` option asking the key's own fingerprint. A token by the key's own verification (ClientPIN's
+  subcommand 6, CTAP 2.1's) was refused as malformed (0x12): its 2.1_PRE has no such token (no `uvToken` or
+  `pinUvAuthToken` option). An assertion with a credential the key had made (below), only a touch asked, came back
+  after the key's own 10 seconds as "PIN required" too, touched with the enrolled finger, with another one, and with
+  `uv` asked; untouched it timed out, and another credential's id gave "user action timeout" (0x2f) after 10 seconds.
+- **U2F** (CTAP1's APDUs in `CTAPHID_MSG`): its register, sent again while the key answers "conditions not satisfied"
+  (6985), every 200 ms, made a credential with a touch alone, no PIN (2.1 to 21.5 s from the start to the touch): a
+  96-byte key handle and a P-256 key, its attestation (`fido-u2f`) not checked. Its authenticate (the touch enforced)
+  signed with a touch alone in 1.5 to 5.8 s, the signature right over the application's hash, the presence flag, the
+  counter and the challenge, the counter one up each time; a finger not enrolled was taken as well: the fingerprint
+  isn't checked, a touch is a touch. Untouched it timed out (41 tries in 10 s); another credential's handle was refused
+  at once ("wrong data", 6a80), no touch asked. An untouched try 3 seconds after a touched one passed at 2.9 s (touched,
+  or a touch the key kept); 12 seconds after, it timed out. The first runs' check, the challenge hashed once more,
+  failed on the real key though the key in software had passed it: the key in software now has a PIN set and answers
+  U2F too, and the tests cover that way.
+- **In the test machine:** the key given to it through QMP (QEMU's `u2f-passthru`, the machine running), the service
+  (SYSTEM) opened it and the enrolment for `emp1` took the U2F way, CTAP2 refusing it for the PIN; the key answered
+  "conditions not satisfied" 210 times in the minute, untouched, the owner away. The machine was stopped with its setup
+  kept; the sign-ins there are left.
+
+**What it decides:** a key with a PIN set, as a key set up in Windows or a browser usually is, gives no assertion in
+CTAP2 without its PIN, not even for a touch alone, and its fingerprint doesn't stand for the PIN without CTAP 2.1's
+token, which this key's firmware hasn't. U2F gives a touch alone with no PIN, and the same credential is the one CTAP2
+asks the PIN for; but a fingerprint key then checks no finger. So the factor is the key's touch (the key at hand), or
+the key's PIN at each sign-in. The owner's choice (2026-12-28): an administrator picks, per company, with exceptions
+per group and per person.
+
+**Not tried:** the sign-ins in the test machine (a touch, none, the key taken away, a recovery code), the PIN's way on
+the real key (written, the PIN from a file, untried), a key without a PIN through CTAP2 (the key in software only), a
+key with CTAP 2.1's token by its fingerprint.
 
 ## What the trials decide
 
