@@ -46,24 +46,50 @@ func fidoTry(path string) {
 		fmt.Fprintln(os.Stderr, "wm2fa:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("channel % x; touch the key to make a credential (a minute)\n", d.cid)
+	step := func(n int, what string) {
+		fmt.Printf("STEP %d: %s\n", n, what)
+		os.Stdout.Sync()
+	}
+	fmt.Printf("channel % x; %s\n", d.cid, d.info)
+	step(1, "touch the key with the enrolled finger to make a credential (a minute, maybe twice)")
 	t0 := time.Now()
 	c, err := d.makeCredential(fidoRP, []byte("S-1-5-21-0-0-0-1001"), "fido-try", time.Minute)
+	fmt.Println("how:", d.info)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wm2fa: make:", err)
 		os.Exit(1)
 	}
 	fmt.Printf("made in %d ms: id %d bytes, AAGUID %x, attestation %q, counter %d\n",
 		time.Since(t0).Milliseconds(), len(c.id), c.aaguid, c.format, c.count)
-	fmt.Println("touch the key again for an assertion (30 s)")
-	t0 = time.Now()
-	n, err := d.getAssertion(fidoRP, c.id, c.pub, 30*time.Second)
-	fmt.Printf("assertion: counter %d, %v, %d ms\n", n, err, time.Since(t0).Milliseconds())
-	fmt.Println("now do NOT touch it (10 s)")
-	t0 = time.Now()
-	_, err = d.getAssertion(fidoRP, c.id, c.pub, 10*time.Second)
-	fmt.Printf("untouched: %v, %d ms\n", err, time.Since(t0).Milliseconds())
-	t0 = time.Now()
-	_, err = d.getAssertion(fidoRP, make([]byte, 64), c.pub, 10*time.Second)
-	fmt.Printf("another credential's id: %v, %d ms\n", err, time.Since(t0).Milliseconds())
+	try := func(n int, what string, uv bool, id []byte, wait time.Duration) {
+		step(n, what)
+		t0 := time.Now()
+		cnt, flags, err := d.assert(fidoRP, id, c.pub, uv, wait)
+		fmt.Printf("  -> counter %d, flags %02x, %v, %d ms\n", cnt, flags, err, time.Since(t0).Milliseconds())
+		time.Sleep(3 * time.Second)
+	}
+	u2f := func(n int, what string, id []byte, wait time.Duration) {
+		step(n, what)
+		t0 := time.Now()
+		cnt, flags, err := d.u2fAuthenticate(fidoRP, id, c.pub, wait)
+		fmt.Printf("  -> counter %d, flags %02x, %v, %d ms\n", cnt, flags, err, time.Since(t0).Milliseconds())
+		time.Sleep(3 * time.Second)
+	}
+	if os.Getenv("WM_FIDO_U2F_ONLY") != "" {
+		u2f(2, "U2F: touch with the ENROLLED finger (45 s)", c.id, 45*time.Second)
+		u2f(3, "U2F: touch with a finger NOT enrolled (45 s)", c.id, 45*time.Second)
+		time.Sleep(12 * time.Second) // a touch kept by the key for a while would pass the next step
+		u2f(4, "U2F: do NOT touch (10 s)", c.id, 10*time.Second)
+		u2f(5, "U2F: another credential's id: touch if it blinks (20 s)", make([]byte, 96), 20*time.Second)
+		u2f(6, "U2F: touch once more, the counter (45 s)", c.id, 45*time.Second)
+		step(7, "done")
+		return
+	}
+	try(2, "presence: touch with the ENROLLED finger (45 s)", false, c.id, 45*time.Second)
+	try(3, "presence: touch with a finger NOT enrolled (45 s)", false, c.id, 45*time.Second)
+	try(4, "do NOT touch (10 s)", false, c.id, 10*time.Second)
+	try(5, "another credential's id: touch if it blinks (20 s)", false, make([]byte, 64), 20*time.Second)
+	try(6, "fingerprint: touch with the ENROLLED finger (45 s)", true, c.id, 45*time.Second)
+	try(7, "fingerprint: touch with a finger NOT enrolled (45 s)", true, c.id, 45*time.Second)
+	step(8, "done")
 }

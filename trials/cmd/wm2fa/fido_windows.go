@@ -183,11 +183,17 @@ func fidoEnroll(sid string) {
 	check(os.WriteFile(base+".cred", c.id, 0o600))
 	check(os.WriteFile(base+".pub", pub, 0o600))
 	check(os.WriteFile(base+".count", []byte(strconv.FormatUint(uint64(c.count), 10)), 0o600))
+	os.Remove(base + ".u2f")
+	if c.format == "fido-u2f" { // made through U2F (a key with a PIN set): asked through U2F too, a touch, no PIN
+		check(os.WriteFile(base+".u2f", nil, 0o600))
+	}
+	fmt.Printf("how: %s\n", d.info)
 	fmt.Printf("a credential made for %s in %d ms: its id %d bytes, nothing kept on the key; AAGUID %x, "+
 		"attestation %q, counter %d\n", sid, took.Milliseconds(), len(c.id), c.aaguid, c.format, c.count)
 }
 
-// fidoCheck asks the key for an assertion with the account's credential, the key touched within 30 seconds.
+// fidoCheck asks the key for an assertion with the account's credential, the key touched within 30 seconds: through
+// U2F when the credential was made so (a key with a PIN set wants it in CTAP2's assertions too, trial 65).
 func fidoCheck(sid string) (string, error) {
 	base := filepath.Join(fidoDir(), sid)
 	id, err := os.ReadFile(base + ".cred")
@@ -215,12 +221,17 @@ func fidoCheck(sid string) (string, error) {
 		return "no key", err
 	}
 	defer w.close()
-	count, err := d.getAssertion(fidoRP, id, pub, 30*time.Second)
+	var count uint32
+	if _, e := os.Stat(base + ".u2f"); e == nil {
+		count, _, err = d.u2fAuthenticate(fidoRP, id, pub, 30*time.Second)
+	} else {
+		count, err = d.getAssertion(fidoRP, id, pub, 30*time.Second)
+	}
 	var st ctapStatus
 	switch {
 	case errors.Is(err, errTimeout), errors.As(err, &st) && (st == 0x2f || st == 0x27):
 		return "no touch", err
-	case errors.As(err, &st) && st == 0x2e:
+	case errors.Is(err, errU2FWrongKey), errors.As(err, &st) && st == 0x2e:
 		return "no wrong-key", err
 	case err != nil:
 		return "no key", err

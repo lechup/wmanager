@@ -8,12 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
 
 // fakeKey is a FIDO2 key in software behind hidLink: it answers CTAPHID_INIT and CTAP2's makeCredential and
-// getAssertion, a keepalive first, its answers split into packets; untouched, it sends keepalives only.
+// getAssertion, a keepalive first, its answers split into packets; untouched, it sends keepalives only. With pin
+// (a PIN set, as trial 65's key) CTAP2's commands want the PIN and its PIN/UV token isn't given, and it answers
+// U2F's register and authenticate, "conditions not satisfied" for its first waits APDUs (not touched yet).
 type fakeKey struct {
 	t         *testing.T
 	priv      *ecdsa.PrivateKey
@@ -22,6 +25,9 @@ type fakeKey struct {
 	count     uint32
 	untouched bool
 	cancelled bool
+	pin       bool
+	waits     int
+	app       []byte
 	in        []byte
 	want      int
 	cmd       byte
@@ -49,6 +55,8 @@ func (k *fakeKey) writeReport(p []byte) error {
 	case ctapCancel:
 		k.cancelled = true
 		k.reply(fakeCID, ctapCBOR, []byte{0x2d})
+	case ctapMsg:
+		k.reply(fakeCID, ctapMsg, k.u2f(k.in))
 	case ctapCBOR:
 		k.reply(fakeCID, ctapKeepalive, []byte{2})
 		if !k.untouched {
@@ -87,6 +95,22 @@ func (k *fakeKey) reply(cid [4]byte, cmd byte, data []byte) {
 }
 
 func (k *fakeKey) answer(cmd byte, params []byte) []byte {
+	if cmd == ctapInfo { // no parameters; a key with no built-in user verification unless pin
+		if len(params) != 0 {
+			k.t.Fatalf("getInfo with parameters")
+		}
+		opts := cborMap{{"up", true}}
+		if k.pin {
+			opts = cborMap{{"clientPin", true}, {"up", true}, {"uv", true}}
+		}
+		return append([]byte{0}, cborBytes(cborMap{{1, []any{"U2F_V2", "FIDO_2_0"}}, {4, opts}})...)
+	}
+	if k.pin && cmd == ctapClientPIN {
+		return []byte{0x12} // as trial 65's key: no token by its own verification
+	}
+	if k.pin {
+		return []byte{0x36}
+	}
 	v, rest, err := cborDecode(params, 0)
 	m, ok := v.(map[any]any)
 	if err != nil || !ok || len(rest) != 0 {
@@ -132,6 +156,45 @@ func (k *fakeKey) answer(cmd byte, params []byte) []byte {
 			{3, sig}})...)
 	}
 	return []byte{0x01}
+}
+
+// u2f answers a U2F APDU (extended length): register makes the key's one credential, authenticate signs with it.
+func (k *fakeKey) u2f(apdu []byte) []byte {
+	sw := func(b []byte, w uint16) []byte { return binary.BigEndian.AppendUint16(b, w) }
+	if len(apdu) < 7+64 || apdu[0] != 0 || apdu[4] != 0 {
+		return sw(nil, 0x6700)
+	}
+	data := apdu[7:]
+	chal, app := data[:32], data[32:64]
+	switch apdu[1] {
+	case 0x01:
+		if k.waits > 0 {
+			k.waits--
+			return sw(nil, 0x6985)
+		}
+		k.priv, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		k.id = make([]byte, 64)
+		rand.Read(k.id)
+		k.app = append([]byte(nil), app...)
+		pub, _ := k.priv.PublicKey.Bytes()
+		out := append(append(append([]byte{5}, pub...), byte(len(k.id))), k.id...)
+		return sw(append(out, 0x30, 0x00), 0x9000) // an empty certificate, its signature left out
+	case 0x02:
+		l := int(data[64])
+		if len(data) < 65+l || !bytes.Equal(data[65:65+l], k.id) || !bytes.Equal(app, k.app) {
+			return sw(nil, 0x6a80) // a key handle is bound to its application, as a real key's wrapped one
+		}
+		if k.waits > 0 {
+			k.waits--
+			return sw(nil, 0x6985)
+		}
+		k.count++
+		signed := binary.BigEndian.AppendUint32([]byte{1}, k.count)
+		h := sha256.Sum256(append(append(append([]byte(nil), app...), signed...), chal...))
+		sig, _ := ecdsa.SignASN1(rand.Reader, k.priv, h[:])
+		return sw(append(signed, sig...), 0x9000)
+	}
+	return sw(nil, 0x6d00)
 }
 
 func TestCBORRoundTrip(t *testing.T) {
@@ -195,5 +258,44 @@ func TestCTAPEnrolAndAssert(t *testing.T) {
 	k.untouched = true
 	if _, err := d.getAssertion(fidoRP, c.id, c.pub, 100*time.Millisecond); !errors.Is(err, errTimeout) || !k.cancelled {
 		t.Fatalf("untouched: %v, cancelled %v", err, k.cancelled)
+	}
+}
+
+func TestU2FWithPIN(t *testing.T) {
+	k := &fakeKey{t: t, pin: true, waits: 2}
+	d, err := ctapOpen(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := d.makeCredential(fidoRP, []byte("S-1-5-21-1-2-3-1001"), "emp1", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(c.id, k.id) || !c.pub.Equal(&k.priv.PublicKey) || c.format != "fido-u2f" ||
+		!strings.Contains(d.info, "made through U2F") {
+		t.Fatalf("the credential: %+v, %s", c, d.info)
+	}
+	if _, err := d.getAssertion(fidoRP, c.id, c.pub, time.Second); !errors.Is(err, ctapPINRequired) {
+		t.Fatalf("CTAP2's assertion with a PIN set: %v", err)
+	}
+	k.waits = 2
+	n, flags, err := d.u2fAuthenticate(fidoRP, c.id, c.pub, 5*time.Second)
+	if err != nil || n != 1 || flags != 1 {
+		t.Fatalf("U2F authenticate: %d %02x %v", n, flags, err)
+	}
+	if _, _, err := d.u2fAuthenticate(fidoRP, []byte("another key's"), c.pub, time.Second); !errors.Is(err,
+		errU2FWrongKey) {
+		t.Fatalf("another credential: %v", err)
+	}
+	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if _, _, err := d.u2fAuthenticate(fidoRP, c.id, &other.PublicKey, time.Second); err == nil {
+		t.Fatal("a signature checked with another public key")
+	}
+	if _, _, err := d.u2fAuthenticate("other.example", c.id, c.pub, time.Second); !errors.Is(err, errU2FWrongKey) {
+		t.Fatalf("another relying party: %v", err)
+	}
+	k.waits = 1 << 20
+	if _, _, err := d.u2fAuthenticate(fidoRP, c.id, c.pub, 300*time.Millisecond); !errors.Is(err, errTimeout) {
+		t.Fatalf("untouched: %v", err)
 	}
 }

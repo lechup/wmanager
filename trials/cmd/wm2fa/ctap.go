@@ -10,13 +10,19 @@ package main
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -30,9 +36,15 @@ const (
 	ctapReport    = 64
 	ctapMake      = 0x01
 	ctapAssert    = 0x02
+	ctapInfo      = 0x04
+	ctapClientPIN = 0x06
+	ctapMsg       = 0x83 // CTAP1/U2F's APDUs
 )
 
-var errTimeout = errors.New("timed out")
+var (
+	errTimeout     = errors.New("timed out")
+	errU2FWrongKey = errors.New("U2F: not this key's credential (6a80)")
+)
 
 // hidLink carries 64-byte reports, their report id left out, to and from the key.
 type hidLink interface {
@@ -43,7 +55,15 @@ type hidLink interface {
 type ctapDev struct {
 	link hidLink
 	cid  [4]byte
+	// uv: the key verifies its user itself (a fingerprint); a key with a PIN set refuses a credential without its
+	// user verified (trial 65, CTAP2 0x36), and the agent never asks for the PIN, so it asks the key for a token
+	// by its own verification (pinToken)
+	uv    bool
+	info  string // the key's versions and options, for the log
+	token []byte // a PIN/UV token for the next credential made (pinToken), used once
 }
+
+const ctapPINRequired = ctapStatus(0x36)
 
 // ctapStatus is an authenticator's CTAP2 status, not 0.
 type ctapStatus byte
@@ -75,6 +95,7 @@ func ctapOpen(link hidLink) (*ctapDev, error) {
 		if r[16]&0x04 == 0 {
 			return nil, errors.New("the key speaks no CTAP2 (U2F only)")
 		}
+		d.getInfo()
 		return d, nil
 	}
 }
@@ -145,7 +166,11 @@ func (d *ctapDev) recv(cmd byte, wait time.Duration) ([]byte, error) {
 // cbor sends a CTAP2 command with its parameters and returns its answer's map; past wait (the key not touched) it
 // cancels the command.
 func (d *ctapDev) cbor(cmd byte, params cborMap, wait time.Duration) (map[any]any, error) {
-	if err := d.send(ctapCBOR, append([]byte{cmd}, cborBytes(params)...)); err != nil {
+	msg := []byte{cmd}
+	if params != nil { // a command with no parameters (getInfo) is its byte alone
+		msg = append(msg, cborBytes(params)...)
+	}
+	if err := d.send(ctapCBOR, msg); err != nil {
 		return nil, err
 	}
 	r, err := d.recv(ctapCBOR, wait)
@@ -223,17 +248,160 @@ func ecdsaFromPoint(b []byte) (*ecdsa.PublicKey, error) {
 	return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), b)
 }
 
-// makeCredential has the key make a credential for the relying party and the user, not resident, the key touched.
+// getInfo reads the key's versions and options (authenticatorGetInfo); a key that doesn't answer is taken as one
+// with no built-in user verification.
+func (d *ctapDev) getInfo() {
+	m, err := d.cbor(ctapInfo, nil, 3*time.Second)
+	if err != nil {
+		d.info = "no info: " + err.Error()
+		return
+	}
+	opts, _ := m[int64(4)].(map[any]any)
+	d.uv, _ = opts["uv"].(bool)
+	d.info = fmt.Sprintf("versions %v, options %v", m[int64(1)], opts)
+}
+
+// pinToken has the key give a token through PIN/UV protocol 1 (an ECDH agreement, the token sent back under AES):
+// with pin empty by its own user verification, a fingerprint (CTAP 2.1's getPinUvAuthTokenUsingUvWithPermissions,
+// for making credentials and assertions for rp), else with its PIN (getPINToken). The next makeCredential uses it.
+func (d *ctapDev) pinToken(pin, rp string, wait time.Duration) error {
+	m, err := d.cbor(ctapClientPIN, cborMap{{1, 1}, {2, 2}}, 3*time.Second)
+	if err != nil {
+		return fmt.Errorf("the key's agreement: %w", err)
+	}
+	ck, _ := m[int64(1)].(map[any]any)
+	x, _ := ck[int64(-2)].([]byte)
+	y, _ := ck[int64(-3)].([]byte)
+	peer, err := ecdh.P256().NewPublicKey(append(append([]byte{4}, x...), y...))
+	if err != nil {
+		return fmt.Errorf("the key's agreement key: %w", err)
+	}
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	z, err := priv.ECDH(peer)
+	if err != nil {
+		return err
+	}
+	shared := sha256.Sum256(z)
+	block, _ := aes.NewCipher(shared[:])
+	pub := priv.PublicKey().Bytes() // 04 || x || y
+	plat := cborMap{{1, 2}, {3, -25}, {-1, 1}, {-2, pub[1:33]}, {-3, pub[33:]}}
+	params := cborMap{{1, 1}, {2, 6}, {3, plat}, {9, 3}, {10, rp}} // permissions: make credentials, assertions
+	if pin != "" {
+		h := sha256.Sum256([]byte(pin))
+		enc := make([]byte, 16)
+		cipher.NewCBCEncrypter(block, make([]byte, 16)).CryptBlocks(enc, h[:16])
+		params = cborMap{{1, 1}, {2, 5}, {3, plat}, {6, enc}}
+	}
+	r, err := d.cbor(ctapClientPIN, params, wait)
+	if err != nil {
+		return err
+	}
+	te, _ := r[int64(2)].([]byte)
+	if len(te) == 0 || len(te)%16 != 0 {
+		return errors.New("the key's token is malformed")
+	}
+	d.token = make([]byte, len(te))
+	cipher.NewCBCDecrypter(block, make([]byte, 16)).CryptBlocks(d.token, te)
+	return nil
+}
+
+// makeCredential has the key make a credential for the relying party and the user, not resident, the key touched;
+// a key with a PIN set that verifies its user itself is asked for a token by its own verification first.
 func (d *ctapDev) makeCredential(rp string, user []byte, name string, wait time.Duration) (*fidoCred, error) {
+	c, err := d.makeOnce(rp, user, name, wait)
+	if !errors.Is(err, ctapPINRequired) {
+		return c, err
+	}
+	d.info += "; CTAP2 make: PIN required"
+	if f := os.Getenv("WM_FIDO_PIN_FILE"); f != "" { // the trial's PIN way, the PIN in a file, never on a command line
+		pin, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		if err := d.pinToken(strings.TrimSpace(string(pin)), rp, wait); err != nil {
+			return nil, fmt.Errorf("a token by the PIN: %w", err)
+		}
+		d.info += "; made with the PIN's token"
+		return d.makeOnce(rp, user, name, wait)
+	}
+	if d.uv {
+		if err := d.pinToken("", rp, wait); err == nil {
+			d.info += "; made with a token by the key's own verification"
+			return d.makeOnce(rp, user, name, wait)
+		} else {
+			d.info += "; a token by the key's own verification: " + err.Error()
+		}
+	}
+	d.info += "; made through U2F"
+	return d.u2fRegister(rp, wait)
+}
+
+// u2fRegister makes a credential through CTAP1/U2F's register (an APDU in CTAPHID_MSG), which asks a touch and no
+// PIN: the key answers "conditions not satisfied" (6985) until touched, so the APDU is sent again. Its key handle
+// is a CTAP2 credential id for the same relying party (CTAP 2's interoperation with U2F: the application's hash is
+// the relying party's), its public key a P-256 point. The attestation isn't checked, as with CTAP2's.
+func (d *ctapDev) u2fRegister(rp string, wait time.Duration) (*fidoCred, error) {
+	chal := make([]byte, 32)
+	rand.Read(chal)
+	app := sha256.Sum256([]byte(rp))
+	apdu := append(append(append([]byte{0, 0x01, 0x03, 0, 0, 0, 64}, chal...), app[:]...), 0, 0)
+	deadline := time.Now().Add(wait)
+	t0 := time.Now()
+	for tries := 1; ; tries++ {
+		if err := d.send(ctapMsg, apdu); err != nil {
+			return nil, err
+		}
+		r, err := d.recv(ctapMsg, 3*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("U2F register's try %d after %d ms: %w", tries, time.Since(t0).Milliseconds(), err)
+		}
+		if len(r) < 2 {
+			return nil, errors.New("an empty U2F answer")
+		}
+		sw := int(r[len(r)-2])<<8 | int(r[len(r)-1])
+		if sw == 0x6985 {
+			if time.Now().After(deadline) {
+				return nil, fmt.Errorf("U2F register: not touched in %d tries: %w", tries, errTimeout)
+			}
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		if sw != 0x9000 {
+			return nil, fmt.Errorf("U2F status %04x", sw)
+		}
+		b := r[:len(r)-2]
+		if len(b) < 67 || b[0] != 5 || len(b) < 67+int(b[66]) {
+			return nil, errors.New("a malformed U2F registration")
+		}
+		pub, err := ecdsaFromPoint(b[1:66])
+		if err != nil {
+			return nil, err
+		}
+		return &fidoCred{id: append([]byte(nil), b[67:67+int(b[66])]...), pub: pub, format: "fido-u2f"}, nil
+	}
+}
+
+func (d *ctapDev) makeOnce(rp string, user []byte, name string, wait time.Duration) (*fidoCred, error) {
 	cdh := make([]byte, 32)
 	rand.Read(cdh)
-	m, err := d.cbor(ctapMake, cborMap{
+	params := cborMap{
 		{1, cdh},
 		{2, cborMap{{"id", rp}, {"name", "wmanager trial"}}},
 		{3, cborMap{{"id", user}, {"name", name}, {"displayName", name}}},
 		{4, []any{cborMap{{"alg", -7}, {"type", "public-key"}}}},
 		{7, cborMap{{"rk", false}}},
-	}, wait)
+	}
+	verified := d.token != nil
+	if verified { // the user verified for the token: its MAC over the challenge
+		mac := hmac.New(sha256.New, d.token)
+		mac.Write(cdh)
+		params = append(params, cborPair{8, mac.Sum(nil)[:16]}, cborPair{9, 1})
+		d.token = nil
+	}
+	m, err := d.cbor(ctapMake, params, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -245,36 +413,109 @@ func (d *ctapDev) makeCredential(rp string, user []byte, name string, wait time.
 	if flags&0x01 == 0 {
 		return nil, errors.New("the key wasn't touched (no presence flag)")
 	}
+	if verified && flags&0x04 == 0 {
+		return nil, errors.New("the key didn't verify its user (no verified flag)")
+	}
 	c.format, _ = m[int64(1)].(string)
 	return c, nil
+}
+
+// u2fAuthenticate has the key sign a fresh challenge with a credential through CTAP1/U2F's authenticate (P1 03:
+// a touch enforced), sent again while the key answers "conditions not satisfied" (6985) until touched, and checks the
+// signature over the application's hash, the flags, the counter and the challenge sent; it returns the counter and
+// the flags. "Wrong data" (6a80) is another key's credential.
+func (d *ctapDev) u2fAuthenticate(rp string, id []byte, pub *ecdsa.PublicKey, wait time.Duration) (uint32, byte,
+	error) {
+	if len(id) > 255 {
+		return 0, 0, errors.New("a credential id too long for U2F")
+	}
+	chal := make([]byte, 32)
+	rand.Read(chal)
+	app := sha256.Sum256([]byte(rp))
+	n := 65 + len(id)
+	apdu := append([]byte{0, 0x02, 0x03, 0, 0, byte(n >> 8), byte(n)}, chal...)
+	apdu = append(append(append(append(apdu, app[:]...), byte(len(id))), id...), 0, 0)
+	deadline := time.Now().Add(wait)
+	for tries := 1; ; tries++ {
+		if err := d.send(ctapMsg, apdu); err != nil {
+			return 0, 0, err
+		}
+		r, err := d.recv(ctapMsg, 3*time.Second)
+		if err != nil {
+			return 0, 0, fmt.Errorf("U2F authenticate's try %d: %w", tries, err)
+		}
+		if len(r) < 2 {
+			return 0, 0, errors.New("an empty U2F answer")
+		}
+		sw := int(r[len(r)-2])<<8 | int(r[len(r)-1])
+		switch {
+		case sw == 0x6985 && time.Now().Before(deadline):
+			time.Sleep(200 * time.Millisecond)
+			continue
+		case sw == 0x6985:
+			return 0, 0, fmt.Errorf("U2F authenticate: not touched in %d tries: %w", tries, errTimeout)
+		case sw == 0x6a80:
+			return 0, 0, errU2FWrongKey
+		case sw != 0x9000:
+			return 0, 0, fmt.Errorf("U2F status %04x", sw)
+		}
+		b := r[:len(r)-2]
+		if len(b) < 6 {
+			return 0, 0, errors.New("a malformed U2F signature")
+		}
+		flags, count := b[0], binary.BigEndian.Uint32(b[1:5])
+		if flags&0x01 == 0 {
+			return count, flags, errors.New("the key wasn't touched (no presence flag)")
+		}
+		h := sha256.Sum256(append(append(app[:], b[:5]...), chal...)) // the challenge's parameter as sent
+		if !ecdsa.VerifyASN1(pub, h[:], b[5:]) {
+			return count, flags, errors.New("the signature is wrong")
+		}
+		return count, flags, nil
+	}
 }
 
 // getAssertion has the key sign a fresh challenge with the credential, the key touched, and checks it; it returns
 // the key's counter.
 func (d *ctapDev) getAssertion(rp string, id []byte, pub *ecdsa.PublicKey, wait time.Duration) (uint32, error) {
+	n, _, err := d.assert(rp, id, pub, false, wait)
+	return n, err
+}
+
+// assert is getAssertion, with uv asking the key to verify its user itself (CTAP 2.0's "uv" option, a fingerprint);
+// it returns the counter and the flags.
+func (d *ctapDev) assert(rp string, id []byte, pub *ecdsa.PublicKey, uv bool, wait time.Duration) (uint32, byte,
+	error) {
 	cdh := make([]byte, 32)
 	rand.Read(cdh)
+	opts := cborMap{{"up", true}}
+	if uv {
+		opts = append(opts, cborPair{"uv", true})
+	}
 	m, err := d.cbor(ctapAssert, cborMap{
 		{1, rp},
 		{2, cdh},
 		{3, []any{cborMap{{"id", id}, {"type", "public-key"}}}},
-		{5, cborMap{{"up", true}}},
+		{5, opts},
 	}, wait)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	a, _ := m[int64(2)].([]byte)
 	sig, _ := m[int64(3)].([]byte)
 	flags, count, _, err := parseAuthData(a, rp, false)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if flags&0x01 == 0 {
-		return 0, errors.New("the key wasn't touched (no presence flag)")
+		return 0, flags, errors.New("the key wasn't touched (no presence flag)")
+	}
+	if uv && flags&0x04 == 0 {
+		return 0, flags, errors.New("the key didn't verify its user (no verified flag)")
 	}
 	h := sha256.Sum256(append(append([]byte(nil), a...), cdh...))
 	if !ecdsa.VerifyASN1(pub, h[:], sig) {
-		return 0, errors.New("the signature is wrong")
+		return 0, flags, errors.New("the signature is wrong")
 	}
-	return count, nil
+	return count, flags, nil
 }
