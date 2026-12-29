@@ -341,15 +341,26 @@ func TestRightsFollowGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	keep(draft, map[string][]string{x: {"Other"}, y: {"Other"}})
-	check("removed", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{}, {"A"}})
-	if d := entry("rights.group_removed"); d["group"] != "b" || d["to"] != nil || len(d["members"].([]any)) != 1 ||
+	// (the owner's rule for this company, left with no units, gone: a person's rule needs one, and gave B only)
+	check("removed", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{"A"}})
+	d := entry("rights.group_removed")
+	if d["group"] != "b" || d["to"] != nil || len(d["members"].([]any)) != 1 ||
 		len(d["tokens"].([]any)) != 1 || len(d["sso_connections"].([]any)) != 2 {
 		t.Fatalf("the removal's entry: %v", d)
+	}
+	if dropped, _ := d["sso_rules_dropped"].([]any); len(dropped) != 1 ||
+		dropped[0].(map[string]any)["connection"] != owner || dropped[0].(map[string]any)["group"] != "o" {
+		t.Fatalf("the removal's entry, the rules dropped: %v", d["sso_rules_dropped"])
+	}
+	var ruleUnits []byte
+	if err := db.QueryRow(ctx, `SELECT mapping FROM sso_connections WHERE id = $1`, owner).Scan(&ruleUnits); err != nil ||
+		!strings.Contains(string(ruleUnits), e.other) || strings.Contains(string(ruleUnits), e.company) {
+		t.Fatalf("the owner's rules: %s %v", ruleUnits, err)
 	}
 
 	// Planned made: the rights given ahead count; B made again: none of the old B's
 	keep("", map[string][]string{x: {"Planned"}, y: {"B", "Other"}})
-	check("planned and B again", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{}, {"A"}})
+	check("planned and B again", []string{"Planned"}, []string{}, [][]string{{"Planned"}, nil}, [][]string{{"A"}})
 	if !may(x) || may(y) {
 		t.Fatal("the person's data: Planned's, not the new B's")
 	}

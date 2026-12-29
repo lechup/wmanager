@@ -83,16 +83,21 @@ func hasName(names []string, g string) bool {
 	return slices.ContainsFunc(names, func(x string) bool { return strings.EqualFold(x, g) })
 }
 
-// groupChange is a group's rights moved to another name (To) or taken away (To ""), and whose.
+// groupChange is a group's rights moved to another name (To) or taken away (To ""), and whose; Dropped the SSO rules
+// for a person it left with no units, which went (their connection and group).
 type groupChange struct {
 	From, To               string
 	Members, Tokens, Conns []string
+	Dropped                []map[string]string
 }
 
 func (c *groupChange) details() map[string]any {
 	d := map[string]any{"group": c.From, "members": c.Members, "tokens": c.Tokens, "sso_connections": c.Conns}
 	if c.To != "" {
 		d["to"] = c.To
+	}
+	if len(c.Dropped) > 0 {
+		d["sso_rules_dropped"] = c.Dropped
 	}
 	return d
 }
@@ -185,7 +190,9 @@ func followGroups(ctx context.Context, tx pgx.Tx, companyID string, edits []Grou
 			return nil, err
 		}
 		var tookAll []*groupChange
+		kept := rules[:0:0]
 		for _, r := range rules {
+			kept = append(kept, r)
 			if company, _ := r["company"].(string); cn.owner && company != companyID {
 				continue // the owner's rule for another company
 			}
@@ -200,14 +207,24 @@ func followGroups(ctx context.Context, tx pgx.Tx, companyID string, edits []Grou
 			if len(took) == 0 {
 				continue
 			}
+			tookAll = append(tookAll, took...)
+			// A rule for a person left with no units (its groups removed) goes: it gave units, and a person's rule
+			// with none is one the connection's form refuses (a rule's rights join those of the person's others);
+			// named in the entry of the removal that emptied it
+			if role, _ := r["role"].(string); role == "person" && len(gs) == 0 { // (accounts.RolePerson)
+				kept = kept[:len(kept)-1]
+				group, _ := r["group"].(string)
+				last := took[len(took)-1]
+				last.Dropped = append(last.Dropped, map[string]string{"connection": cn.id, "group": group})
+				continue
+			}
 			slices.Sort(gs) // as the connection's form keeps them
 			r["units"] = gs
-			tookAll = append(tookAll, took...)
 		}
 		if len(tookAll) == 0 {
 			continue
 		}
-		mapping, err := json.Marshal(rules, json.Deterministic(true))
+		mapping, err := json.Marshal(append([]map[string]any{}, kept...), json.Deterministic(true))
 		if err != nil {
 			return nil, err
 		}
