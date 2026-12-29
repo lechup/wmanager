@@ -729,6 +729,7 @@
  "memberrights.right.data": "Seeing the data: the inventory, and the jobs' and actions' runs",
  "memberrights.right.actions": "Starting the actions approved in advance",
  "memberrights.units.help": "Their units: groups (with the computers the newest state puts in them, its default groups too) and single computers.",
+ "rights.notinstate": "not in the state",
  "memberrights.saved": "Saved.",
  "memberrights.bad": "A right, group or computer that isn't one.",
  "memberrights.edit": "Change",

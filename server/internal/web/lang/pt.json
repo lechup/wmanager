@@ -729,6 +729,7 @@
  "memberrights.right.data": "Ver os dados: o inventário e as execuções de tarefas e ações",
  "memberrights.right.actions": "Iniciar as ações aprovadas com antecedência",
  "memberrights.units.help": "As suas unidades: grupos (com os computadores que o estado mais recente lá coloca, também pelos grupos predefinidos) e computadores avulsos.",
+ "rights.notinstate": "não está no estado",
  "memberrights.saved": "Guardado.",
  "memberrights.bad": "Uma permissão, grupo ou computador que não o é.",
  "memberrights.edit": "Alterar",

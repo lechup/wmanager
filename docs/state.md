@@ -127,7 +127,9 @@ with `default`, `default_new`, `settings` and `people` added). Text files are ke
 are saved, in the same transaction as the edit naming them (`statements.EditNext`); files that aren't text come only
 from `wmanager-sign add-file`. The editors:
 
-- **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance.
+- **Groups:** make, rename and remove a group; `default` and `default_new`; a group's files at a glance. A rename
+  is kept with the next state: once a state signed from it is kept, the rights the panel gives by the group's name
+  follow it ([People's rights in the panel](server.md#peoples-rights-in-the-panel)).
 - **Computers:** the enrolled ones, with their last contact; each one's groups. One added to the state is shown with
   the first 8 characters of its id; `wmanager-sign` asks for its whole fingerprint (the first 128 bits of the id),
   read from what its installer showed, not from the panel.

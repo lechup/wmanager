@@ -23,7 +23,8 @@ type MemberRightsPage struct {
 	Member    accounts.Member
 	Form      statements.MemberRights
 	Rights    []string
-	Groups    []string          // the groups of the newest state
+	Groups    []string          // the groups of the newest state, and those of the person's it names otherwise
+	Planned   []string          // the person's groups the newest state doesn't have (given ahead)
 	Computers []verify.Computer // the computers the newest state lists
 	Saved     bool
 	Error     string
@@ -94,9 +95,22 @@ func (s *Server) showMemberRights(w http.ResponseWriter, r *http.Request, ses au
 				add(g)
 			}
 		}
+		// The person's other groups: those the state names otherwise (an action's, a version's), and those it doesn't
+		// have, given ahead, shown as such, so that saving the form again keeps them
+		in := statements.GroupNames(st)
+		for _, g := range p.Form.Groups {
+			if slices.ContainsFunc(in, func(x string) bool { return strings.EqualFold(x, g) }) {
+				add(g)
+			}
+		}
 		slices.SortFunc(p.Groups, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
 		p.Computers = slices.Clone(st.Computers)
 		slices.SortFunc(p.Computers, func(a, b verify.Computer) int { return strings.Compare(a.Name, b.Name) })
+	}
+	for _, g := range p.Form.Groups {
+		if !slices.ContainsFunc(p.Groups, func(x string) bool { return strings.EqualFold(x, g) }) {
+			p.Planned = append(p.Planned, g)
+		}
 	}
 	status := http.StatusOK
 	if p.Error != "" {

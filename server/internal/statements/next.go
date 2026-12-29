@@ -181,6 +181,19 @@ func maintenanceOf(raw []byte) (*verify.Maintenance, error) {
 // seen any more, nothing is changed: ErrChanged. An error of edit is returned as it is.
 func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults,
 	edit func(*verify.StateDraft) error, files ...[]byte) (Next, error) {
+	return editNext(ctx, s, accountID, companyID, seen, def, edit, nil, files...)
+}
+
+// RenameNextGroup renames a group of the next state (RenameGroup) as EditNext edits it, and keeps the rename with it:
+// once the state signed from it is kept, the rights given by the group's name follow it (followGroups).
+func RenameNextGroup(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults, from, to string) (Next, error) {
+	return editNext(ctx, s, accountID, companyID, seen, def, func(d *verify.StateDraft) error { return RenameGroup(d, from, to) },
+		&Rename{From: from, To: to})
+}
+
+// editNext is EditNext, which keeps renamed (when not nil) after the next state's renames.
+func editNext(ctx context.Context, s *store.Store, accountID, companyID, seen string, def Defaults,
+	edit func(*verify.StateDraft) error, renamed *Rename, files ...[]byte) (Next, error) {
 	for _, f := range files {
 		if len(f) > MaxFile {
 			return Next{}, ErrTooLarge
@@ -240,10 +253,36 @@ func EditNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		                                   updated_at = now() WHERE company_id = $1`, companyID, body, accountID); err != nil {
 			return err
 		}
+		if renamed != nil {
+			if err := keepRename(ctx, tx, companyID, *renamed); err != nil {
+				return err
+			}
+		}
 		out, err = nextState(ctx, tx, companyID, def, false)
 		return err
 	})
 	return out, err
+}
+
+// keepRename keeps a rename after the next state's (its row there and locked), only where they lead past MaxRenames.
+func keepRename(ctx context.Context, tx pgx.Tx, companyID string, r Rename) error {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT renames FROM next_states WHERE company_id = $1`, companyID).Scan(&raw); err != nil {
+		return err
+	}
+	var rs []Rename
+	if err := json.Unmarshal(raw, &rs); err != nil {
+		return err
+	}
+	if rs = append(rs, r); len(rs) > MaxRenames {
+		rs = netRenames(rs)
+	}
+	raw, err := json.Marshal(rs)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE next_states SET renames = $2 WHERE company_id = $1`, companyID, raw)
+	return err
 }
 
 // SendNext sends the company's next state, as the administrator saw it (seen), to wmanager-sign as a waiting draft,
@@ -284,7 +323,10 @@ func SendNext(ctx context.Context, s *store.Store, accountID, companyID, seen st
 		if waiting >= MaxDrafts {
 			return ErrTooMany
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, from_next) VALUES ($1, 'state', $2, $3, true)
+		// With the next state's renames, which the state signed from it follows
+		if err := tx.QueryRow(ctx, `INSERT INTO drafts (company_id, type, body, created_by, from_next, renames)
+		                            VALUES ($1, 'state', $2, $3, true,
+		                                    coalesce((SELECT renames FROM next_states WHERE company_id = $1), '[]'))
 		                            RETURNING id`, companyID, body, accountID).Scan(&id); err != nil {
 			return err
 		}
@@ -445,10 +487,10 @@ func newestState(ctx context.Context, tx pgx.Tx, companyID string) (*verify.Stat
 
 // settleNext drops the company's next state when the state just kept is it: the next one is made from that state
 // again. One that differs stays: made from the state kept when that came from a draft sent from it (sent, then
-// edited on), otherwise Behind.
-func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, fromNext bool) error {
-	var body []byte
-	err := tx.QueryRow(ctx, `SELECT body FROM next_states WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&body)
+// edited on; its renames then those made after the draft's, sent), otherwise Behind.
+func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.State, fromNext bool, sent []Rename) error {
+	var body, raw []byte
+	err := tx.QueryRow(ctx, `SELECT body, renames FROM next_states WHERE company_id = $1 FOR UPDATE`, companyID).Scan(&body, &raw)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil
@@ -475,8 +517,18 @@ func settleNext(ctx context.Context, tx pgx.Tx, companyID string, st *verify.Sta
 	case err1 == nil && err2 == nil && bytes.Equal(saved, kept):
 		_, err = tx.Exec(ctx, `DELETE FROM next_states WHERE company_id = $1`, companyID)
 	case fromNext:
-		_, err = tx.Exec(ctx, `UPDATE next_states SET base_admins = $2, base_serial = $3 WHERE company_id = $1`,
-			companyID, st.Admins, st.Serial)
+		var rs []Rename
+		if err := json.Unmarshal(raw, &rs); err != nil {
+			return err
+		}
+		if len(sent) <= len(rs) && slices.Equal(rs[:len(sent)], sent) {
+			rs = rs[len(sent):]
+		}
+		if raw, err = json.Marshal(append([]Rename{}, rs...)); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE next_states SET base_admins = $2, base_serial = $3, renames = $4 WHERE company_id = $1`,
+			companyID, st.Admins, st.Serial, raw)
 	}
 	return err
 }

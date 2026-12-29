@@ -46,7 +46,7 @@
 <td><input name="rule{{.I}}_group" maxlength="256" value="{{.Group}}" aria-label="{{t "sso.group"}}"></td>
 {{if $p.Owner}}<td><select name="rule{{.I}}_company" aria-label="{{t "sso.company"}}"><option value=""></option>{{range $p.Companies}}<option value="{{.ID}}"{{if eq .ID $row.Company}} selected{{end}}>{{.Name}}</option>{{end}}</select></td>{{end}}
 <td><select name="rule{{.I}}_role" aria-label="{{t "sso.role"}}"><option value=""></option><option value="admin"{{if eq .Role "admin"}} selected{{end}}>{{t "sso.role.admin"}}</option><option value="person"{{if eq .Role "person"}} selected{{end}}>{{t "sso.role.person"}}</option></select></td>
-<td><input name="rule{{.I}}_units" maxlength="500" value="{{.Units}}" aria-label="{{t "sso.units"}}"></td>
+<td><input name="rule{{.I}}_units" maxlength="500" value="{{.Units}}" aria-label="{{t "sso.units"}}">{{if .NotInState}}<br><span class="muted">{{t "rights.notinstate"}}: {{.NotInState}}</span>{{end}}</td>
 <td>{{range $p.Rights}}<label class="check"><input type="checkbox" name="rule{{$row.I}}_rights" value="{{.}}"{{if $row.HasRight .}} checked{{end}}> {{t (print "tokens.r." .)}}</label>{{end}}</td>
 </tr>{{end}}</tbody>
 </table>
@@ -57,7 +57,7 @@
 {{if .Connection}}<form method="post" action="{{.Base}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>{{t "sso.remove"}}</button></form>{{end}}
 
 {{if .OwnerRules}}<h2>{{t "sso.ownerrules" .OwnerName}}</h2>
-<ul>{{range .OwnerRules}}<li><code>{{.Group}}</code> → {{t (print "sso.role." .Role)}}{{if .Units}}: {{range $i, $u := .Units}}{{if $i}}, {{end}}<code>{{$u}}</code>{{end}}; {{range $i, $r := .Rights}}{{if $i}}, {{end}}{{t (print "tokens.r." $r)}}{{end}}{{end}}</li>{{end}}</ul>{{end}}
+<ul>{{range .OwnerRules}}<li><code>{{.Group}}</code> → {{t (print "sso.role." .Role)}}{{if .Units}}: {{range $i, $u := .Units}}{{if $i}}, {{end}}<code>{{$u}}</code>{{if not (hasFold $p.InState $u)}} <span class="muted">({{t "rights.notinstate"}})</span>{{end}}{{end}}; {{range $i, $r := .Rights}}{{if $i}}, {{end}}{{t (print "tokens.r." $r)}}{{end}}{{end}}</li>{{end}}</ul>{{end}}
 
 <h2>{{t "sso.domains"}}</h2>
 <p class="muted">{{if .Owner}}{{t "sso.ownerdomainshelp"}}{{else}}{{t "sso.domainshelp"}}{{end}}</p>

@@ -729,6 +729,7 @@
  "memberrights.right.data": "De gegevens zien: de inventaris en de uitvoeringen van taken en acties",
  "memberrights.right.actions": "Vooraf goedgekeurde acties starten",
  "memberrights.units.help": "Diens eenheden: groepen (met de computers die de nieuwste staat erin plaatst, ook via de standaardgroepen) en losse computers.",
+ "rights.notinstate": "niet in de staat",
  "memberrights.saved": "Opgeslagen.",
  "memberrights.bad": "Een recht, groep of computer die er geen is.",
  "memberrights.edit": "Wijzigen",

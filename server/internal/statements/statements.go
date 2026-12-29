@@ -417,6 +417,10 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		prev, err := NewestStateTx(ctx, tx, companyID) // (whose groups' rights follow to this one's: followGroups)
+		if err != nil {
+			return err
+		}
 		st, err := ch.VerifyState(signed, newest)
 		if err != nil {
 			if errors.Is(err, verify.ErrStatement) && newest.Serial > 0 {
@@ -452,25 +456,48 @@ func SubmitState(ctx context.Context, s *store.Store, server, accountID, company
 			return err
 		}
 		fromNext := false
+		var renames []Rename // the groups renamed in the next state it was signed from, when it was
 		if draftID != "" {
-			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next`,
-				draftID, companyID).Scan(&fromNext)
+			var raw []byte
+			err := tx.QueryRow(ctx, `DELETE FROM drafts WHERE id = $1 AND company_id = $2 AND type = 'state' RETURNING from_next, renames`,
+				draftID, companyID).Scan(&fromNext, &raw)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoDraft
 			}
 			if err != nil {
 				return err
 			}
+			if err := json.Unmarshal(raw, &renames); err != nil {
+				return err
+			}
 		}
-		if err := settleNext(ctx, tx, companyID, st, fromNext); err != nil {
+		if err := settleNext(ctx, tx, companyID, st, fromNext, renames); err != nil {
+			return err
+		}
+		// The rights given by the groups' names, before the audit log's head is taken (as an administrator's change of
+		// them takes their rows first)
+		followed, err := followGroups(ctx, tx, companyID, prev, st, renames)
+		if err != nil {
 			return err
 		}
 		serial = st.Serial
 		signer := ch.AdminKeys()[signed.Key].Name
-		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.signed",
+		if _, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, "state.signed",
 			map[string]any{"serial": st.Serial, "admins": st.Admins, "hash": hex.EncodeToString(h[:]), "signed_by": signed.Key,
-				"administrator": signer, "computers": len(st.Computers), "files": len(st.Files)})
-		return err
+				"administrator": signer, "computers": len(st.Computers), "files": len(st.Files)}); err != nil {
+			return err
+		}
+		for _, c := range followed {
+			action := "rights.group_renamed"
+			if c.To == "" {
+				action = "rights.group_removed"
+			}
+			if _, err := audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "account:"+accountID, action,
+				c.details()); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return serial, err
 }

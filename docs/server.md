@@ -214,7 +214,9 @@ fills in from the release kept with that certificate, and `wmanager-sign` checks
 An administrator's company page says when a release newer than the newest state's version is out, signed with its
 release certificate (decided 2026-11-30: no version reaches the computers without an administrator's signature).
 An enrolled computer gets a kept release's files with a signed request (`GET /api/agent/v1/releases/<tag>/<name>`:
-the ZIP, the agent, `SHA256SUMS`, its signature, the certificate).
+the ZIP, the agent, `SHA256SUMS`, its signature, the certificate), as a file of the state: for as long as it keeps
+coming (at least 1 MB a minute), one of the 2 files a computer is sent at once and of the 64 the server sends (429
+past them).
 
 ## People's rights in the panel
 
@@ -232,6 +234,21 @@ kept on the server (`member_rights`), not signed: a hacked server shows its data
 company's audit log (`member.rights`). The company's audit log itself is every member's to read. The rights the
 computers check, single jobs signed with the person's own key, are the signed state's ([The company's
 state](state.md#editing-in-the-panel), People), with units of their own.
+
+The rights given by a group's name follow the group (decided 2026-12-29). They are a person's units here, an API
+token's and an SSO rule's (the company's connection's, and the owner's rules for the company). When a state is kept:
+
+- a group renamed in the next state it was signed from ("Rename" on the page "Groups", kept with the next state and
+  with the draft sent from it) takes its rights to its new name (`rights.group_renamed` in the audit log, with the
+  people, tokens and connections whose rights moved);
+- a group the state before had and this one hasn't takes its rights with it, wherever they were given
+  (`rights.group_removed`, the same): a group made later with that name, by another rename or anew, gets none;
+- a name no state had yet stays, given ahead to a group planned: it counts once a state has the group. The page of a
+  person's rights shows such a name checked and marked "not in the state" (saving the form again keeps it), and the
+  company's SSO page says which of a rule's units the state doesn't have.
+
+A state signed from anything but the panel's next state (a draft of `wmanager-sign`'s own) renames nothing: a group
+gone from it takes its rights with it.
 
 ## API tokens
 
@@ -1082,7 +1099,9 @@ Keycloak, Authentik) or a SAML 2.0 identity provider (20b: Keycloak, Authentik, 
   an optional claim (the app's "Token configuration", "Add optional claim", ID, `auth_time`).
 - **The mapping:** each group to a role, an administrator or a person with rights (`data`, `actions`) in units (the
   state's groups, at least one, with at least one right), 50 rules at most; the owner's each naming a company too,
-  each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`).
+  each company seeing the owner's rules for it on its page and in its audit log (`sso.owner.mapping`). A rule's units
+  follow the state's groups as a person's do ([People's rights in the panel](#peoples-rights-in-the-panel)): a rule
+  whose units all went gives its people no unit until an administrator names others.
 - **The e-mail domains** it signs in: each domain one connection's only; a company's domain waits until the owner
   approves it (`sso.domain.approve`, in the server's audit log and the company's), the owner's own approved as asked;
   the owner refuses or removes any (`sso.domain.refuse`); another issuer sends a company's domains back to the owner's

@@ -98,11 +98,14 @@ it signed, is refused, whichever of ECDSA's two forms the signature takes. That 
 remote session (v2), which has another; the server's address in it keeps a request for one server from being taken
 by another that has the same key enrolled.
 
-The body is read before its signature can be checked, so the uploads (logs, an inventory, security events, outages,
-a network's work, a state held, a part of an action's file) each take one of the server's few places for their kind
-while it is read and taken, and a computer's id (no secret) takes at most one of them: a computer has one upload of a
-kind under way at a time (another is answered 429), and an address whose uploads failed 20 times in a minute (a body
-not read whole, a signature that doesn't check) gets 429 for them, before anything is read, until the minute ends.
+The body is read before its signature can be checked: the signature covers the body's hash, which only the body
+gives (a header with that hash, so that the signature could be checked first, was decided against for now,
+2026-12-29). Anyone who knows an enrolled computer's id (no secret) can so make the server read a body of the
+route's size. That is bounded: the uploads (logs, an inventory, security events, outages, a network's work, a state
+held, a part of an action's file) each take one of the server's few places for their kind while it is read and
+taken, and a computer's id takes at most one of them, as a computer has one upload of a kind under way at a time
+(another is answered 429); an address whose uploads failed 20 times in a minute (a body not read whole, a signature
+that doesn't check) gets 429 for them, before anything is read, until the minute ends.
 
 ## Waiting for news
 
@@ -1244,6 +1247,9 @@ POST /api/agent/v1/actions/<id>/file/end         {"size": ..., "sha256": "<hex>"
 GET  /api/agent/v1/releases/<tag>/<name>        a release the server keeps (stage 6c): its ZIP, the agent,
                                                 SHA256SUMS, SHA256SUMS.sig, release-certificate.cer
 ```
+
+A release's file is sent as a file of the state is: for as long as it keeps coming (at least 1 MB a minute), one of
+the 2 files the server sends a computer at once (429 past them, the agent asks again later).
 
 The server takes the parts of a run running on that computer, in their order (part 0 begins the file anew), at most
 50 MB in all and two parts at once on the whole server; the end completes it only when the size and SHA-256 are its

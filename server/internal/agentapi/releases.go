@@ -20,17 +20,28 @@ func (a *API) release(w http.ResponseWriter, r *http.Request, c computers.Comput
 		fail(w, http.StatusNotFound, "no such file of a release")
 		return
 	}
+	release, ok := a.sendSlot(c.ID) // as a file of the state: one of the computer's and the server's
+	if !ok {
+		fail(w, http.StatusTooManyRequests, "this computer, or the server, has files being sent already")
+		return
+	}
+	defer release()
 	began := false
+	rc := http.NewResponseController(w)
+	out := &paced{w: w, rc: rc}
 	err := releases.WriteFile(r.Context(), a.Store, tag, name, func(size int64) {
 		began = true
-		// Each part is read from the database with the request's context, which the server's ReadTimeout passing
-		// would end (net/http reads the connection meanwhile, to see it closed, until its read deadline): a client
-		// gone still ends it, the server's WriteTimeout too
-		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+		// For as long as it takes, at least SendPace bytes (a part) in each SendIdle, as a file of the state: the
+		// write deadline moved on after each part, the read deadline at its end, as each part is read from the
+		// database with the request's context, which the server's ReadTimeout passing would end (net/http reads the
+		// connection meanwhile, to see it closed, until its read deadline)
+		out.until = time.Now().Add(sendFor(size))
+		_ = rc.SetReadDeadline(out.until)
+		out.more()
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
-	}, w)
+	}, out)
 	switch {
 	case began: // written, or cut short
 	case errors.Is(err, releases.ErrNoRelease):

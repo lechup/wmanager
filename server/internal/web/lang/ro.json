@@ -729,6 +729,7 @@
  "memberrights.right.data": "Vizualizarea datelor: inventarul și rulările sarcinilor și acțiunilor",
  "memberrights.right.actions": "Pornirea acțiunilor aprobate în prealabil",
  "memberrights.units.help": "Unitățile sale: grupuri (cu computerele pe care cea mai nouă stare le pune în ele, și prin grupurile implicite) și computere individuale.",
+ "rights.notinstate": "nu este în stare",
  "memberrights.saved": "Salvat.",
  "memberrights.bad": "Un drept, grup sau computer care nu este unul.",
  "memberrights.edit": "Modifică",

@@ -52,8 +52,10 @@ func TestPollPastReadTimeout(t *testing.T) {
 	}
 }
 
-// A release's file read slowly, for longer than the server's ReadTimeout, comes whole: each part is read from the
-// database with the request's context, which the ReadTimeout's passing would end.
+// A release's file read slowly, for longer than the server's ReadTimeout and WriteTimeout, comes whole: each part is
+// read from the database with the request's context, which the ReadTimeout's passing would end, and the write
+// deadline is moved on after each part. It takes one of the computer's places for files being sent, as a file of the
+// state does: past MaxSends at once, 429.
 func TestReleasePastTimeouts(t *testing.T) {
 	s := storetest.New(t)
 	pc := enrolled(t, s, 1)[0]
@@ -82,6 +84,7 @@ func TestReleasePastTimeouts(t *testing.T) {
 	a := &API{Store: s, Auth: auth.New(s), Log: slog.New(slog.DiscardHandler), PublicURL: func() string { return testServer }}
 	srv := httptest.NewUnstartedServer(a.Handler())
 	srv.Config.ReadTimeout = 200 * time.Millisecond
+	srv.Config.WriteTimeout = 300 * time.Millisecond
 	srv.Start()
 	defer srv.Close()
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -92,16 +95,41 @@ func TestReleasePastTimeouts(t *testing.T) {
 		return c, err
 	}}}
 	path := Prefix + "releases/v9.9.9/wmanager-agent.exe"
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
-	req.Header.Set("Authorization", pc.authorization(http.MethodGet, path, nil, true))
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	get := func() *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		req.Header.Set("Authorization", pc.authorization(http.MethodGet, path, nil, true))
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
 	}
-	defer resp.Body.Close()
-	time.Sleep(500 * time.Millisecond) // past the ReadTimeout before the most of it is read
-	got, err := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || err != nil || !bytes.Equal(got, want) {
-		t.Fatalf("%d, %d of %d bytes, %v", resp.StatusCode, len(got), len(want), err)
+	var held []*http.Response
+	for range MaxSends { // their answers begun, the most of them still to read: their places held
+		held = append(held, get())
+	}
+	if resp := get(); resp.StatusCode != http.StatusTooManyRequests {
+		resp.Body.Close()
+		t.Fatalf("a release's file past the computer's places: %d, want 429", resp.StatusCode)
+	}
+	time.Sleep(500 * time.Millisecond) // past both timeouts before the most of them is read
+	for _, resp := range held {
+		got, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%d, %d of %d bytes, %v", resp.StatusCode, len(got), len(want), err)
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) { // (the handlers' ends)
+		a.mu.Lock()
+		sending := a.sending
+		a.mu.Unlock()
+		if sending == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d places still held", sending)
+		}
 	}
 }

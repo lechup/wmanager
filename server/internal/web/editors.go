@@ -191,6 +191,11 @@ func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 	}
 	_, err := statements.EditNext(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
 		edit, files...)
+	s.edited(w, r, c.ID, back, show, err)
+}
+
+// edited answers an edit of the next state: its error's flash, or the page back.
+func (s *Server) edited(w http.ResponseWriter, r *http.Request, company, back string, show func(*Flash), err error) {
 	if f := flashOf(err); f != nil {
 		show(f)
 		return
@@ -203,7 +208,7 @@ func (s *Server) editNext(w http.ResponseWriter, r *http.Request, ses auth.Sessi
 		s.internal(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/c/"+c.ID+back, http.StatusSeeOther)
+	http.Redirect(w, r, "/c/"+company+back, http.StatusSeeOther)
 }
 
 // flashOf is what an edit's error says on its page, or nil for one that isn't the administrator's to correct.
@@ -285,9 +290,14 @@ func (s *Server) renameGroup(w http.ResponseWriter, r *http.Request, ses auth.Se
 		show(&Flash{Key: "editor.badgroupname"})
 		return
 	}
-	s.editNext(w, r, ses, "/state/groups", show, func(d *verify.StateDraft) error {
-		return statements.RenameGroup(d, r.PostFormValue("group"), name)
-	})
+	c, ok := s.adminCompany(w, r, ses)
+	if !ok {
+		return
+	}
+	// Kept with the next state: the rights given by the group's name follow it once the state is signed
+	_, err := statements.RenameNextGroup(r.Context(), s.Store, ses.AccountID, c.ID, r.PostFormValue("seen"), s.draftDefaults(),
+		r.PostFormValue("group"), name)
+	s.edited(w, r, c.ID, "/state/groups", show, err)
 }
 
 func (s *Server) removeGroup(w http.ResponseWriter, r *http.Request, ses auth.Session) {
