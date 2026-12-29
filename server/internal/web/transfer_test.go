@@ -19,7 +19,10 @@ type slowPanel struct {
 	b   *browser
 }
 
-const slowTimeout = time.Second
+// slowTimeout is also what a handler has for its work before its first paced write (the session, the form's token,
+// the database, tagging an installer of some MB): ample on a busy machine, under -race too. The transfers take about
+// twice as long (slowReader), so that without the deadlines moved on they are cut off.
+const slowTimeout = 4 * time.Second
 
 func newSlowPanel(b *browser) *slowPanel {
 	b.e.t.Helper()
@@ -42,9 +45,9 @@ func (l smallBuffers) Accept() (net.Conn, error) {
 	return c, err
 }
 
-// do sends a request with the browser's session, its body (if any) at 16 KiB each 10 ms, and reads its answer as
-// slowly, through a small receive buffer: some seconds for a few MB, several times slowTimeout. err is the request's,
-// or the answer's cut short.
+// do sends a request with the browser's session, its body (if any) at 16 KiB each 40 ms, and reads its answer as
+// slowly, through a small receive buffer: about 8 seconds for 3 MB, twice slowTimeout. err is the request's, or the
+// answer's cut short.
 func (p *slowPanel) do(method, path, contentType string, body []byte) (int, []byte, error) {
 	var in io.Reader
 	if body != nil {
@@ -77,10 +80,10 @@ func (p *slowPanel) do(method, path, contentType string, body []byte) (int, []by
 	return resp.StatusCode, out, err
 }
 
-// slowReader reads 16 KiB at most each 10 ms.
+// slowReader reads 16 KiB at most each 40 ms (400 KiB a second).
 type slowReader struct{ r io.Reader }
 
 func (s *slowReader) Read(b []byte) (int, error) {
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(40 * time.Millisecond)
 	return s.r.Read(b[:min(len(b), 16<<10)])
 }
