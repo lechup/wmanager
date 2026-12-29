@@ -468,9 +468,16 @@ function Enter-WmFileLock {
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
     $rights = [System.Security.AccessControl.FileSystemRights]'Read, Write'
+    # The FileStream made with a FileSecurity is Windows PowerShell's .NET Framework's only; PowerShell 7's .NET has
+    # FileSystemAclExtensions.Create in its place, the same open (an administrator may start a script from either)
+    $core = ($PSVersionTable.PSEdition -eq 'Core')
     $until = [DateTime]::UtcNow.AddSeconds([Math]::Max($WaitSeconds, 1))
     while ($true) {
         try {
+            if ($core) {
+                return [System.IO.FileSystemAclExtensions]::Create([System.IO.FileInfo]::new($file), [System.IO.FileMode]::OpenOrCreate,
+                                                                    $rights, [System.IO.FileShare]::None, 1, [System.IO.FileOptions]::None, $security)
+            }
             return [System.IO.FileStream]::new($file, [System.IO.FileMode]::OpenOrCreate, $rights, [System.IO.FileShare]::None,
                                                1, [System.IO.FileOptions]::None, $security)
         } catch {

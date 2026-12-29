@@ -200,6 +200,26 @@ Describe 'Enter-WmLock' {
         $text | Should -Not -Be (Get-WmText 'restore.lock_busy')
     }
 
+    # (an administrator may start a script from PowerShell 7, whose .NET has no FileStream made with a FileSecurity: the
+    # final review of 2026-12-29; CI's Windows runner has it)
+    It 'takes it in PowerShell 7 too, made the same way, and sees it held as Windows PowerShell does' -Skip:(-not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
+        $pwsh = (Get-Command pwsh.exe).Source
+        $try = ". '$(Join-Path $root 'lib\Common.ps1')'; `$script:WmStateDir = '$($script:WmStateDir)'; " +
+               "`$l = Enter-WmLock; if (`$l) { Exit-WmLock `$l; 'taken' } else { `$script:WmLockProblem; `$script:WmLockError }"
+        (@(& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $try) -join ' | ') | Should -Be 'taken'
+        $acl = Get-Acl -LiteralPath $script:lockFile
+        $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        @(Get-WmUnexpectedAclSids -Path $script:lockFile).Count | Should -Be 0
+        $lock = Enter-WmLock
+        $lock | Should -Not -BeNullOrEmpty
+        try {
+            (@(& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $try) -join ' | ') | Should -Be 'held'
+        } finally {
+            Exit-WmLock $lock
+        }
+    }
+
     It 'says a lock file that can''t be opened as it is, not that another run holds it' {
         New-Item -ItemType Directory -Path $script:lockFile | Out-Null   # a folder where the file goes
         $watch = [Diagnostics.Stopwatch]::StartNew()
