@@ -76,7 +76,8 @@ service keeping every snapshot; when it can't be reached the build stops (no fal
    actions are named by their commit, not by a tag that could be moved; Dependabot proposes their updates, and those
    of the images and Go modules, as pull requests (`.github/dependabot.yml`).
 
-2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl):
+2. On the maintainer's computer (git, docker, go, gh, osslsigncode, openssl, and ssh-keygen of OpenSSH 8.2 or
+   later, for the tag's signature):
 
    ```bash
    WMANAGER_RELEASE_CERT=~/wmanager-release/cert.pem WMANAGER_RELEASE_KEY=~/wmanager-release/key.pem \
