@@ -193,10 +193,10 @@ networks:
 		"PANEL_DOMAIN=" + panelName, "ACME_EMAIL=e2e@example.test", "WMANAGER_RELEASES=file://" + rels,
 		"WMANAGER_LOKI_KEEP=" + strconv.Itoa(lokiKeep) + "d"}
 	outside.add(t, func() {
-		down := exec.Command("docker", "compose", "down", "-v")
+		down := cleanupCommand("docker", "compose", "down", "-v")
 		down.Dir, down.Env = kit, append(os.Environ(), env...)
 		down.Run()
-		exec.Command("docker", "image", "rm", "wmanager-server:e2e-"+project).Run()
+		cleanupCommand("docker", "image", "rm", "wmanager-server:e2e-"+project).Run()
 	})
 	t.Log(run(kit, env, "./selfhosted.sh", "init"))
 	run(kit, env, "docker", "compose", "up", "-d", "--build")
@@ -264,7 +264,7 @@ networks:
 	container := func(name string, args ...string) {
 		t.Helper()
 		exec.Command("docker", "rm", "-f", "-v", name).Run()
-		outside.add(t, func() { exec.Command("docker", "rm", "-f", "-v", name).Run() })
+		outside.add(t, func() { cleanupCommand("docker", "rm", "-f", "-v", name).Run() })
 		run(root, nil, "docker", append([]string{"run", "-d", "--name", name, "--label",
 			"com.docker.compose.project.working_dir=" + root}, args...)...)
 	}
@@ -387,7 +387,7 @@ networks:
 	vmEnv := []string{guestfwd, "WM_VM_LAN=" + bridge + ":" + lanPort + "=" + lanAt + ":5555", "WM_VM_SMBIOS=" + dellSMBIOS}
 	// The stop registered before the start: a start that fails waiting for Windows leaves QEMU running (a stop of a
 	// machine not running only removes its pid files)
-	outside.add(t, func() { exec.Command(vmsh, "stop", vm).Run() })
+	outside.add(t, func() { cleanupCommand(vmsh, "stop", vm).Run() })
 	run(root, vmEnv, vmsh, "start", vm, "4096")
 	ssh := func(script string) string {
 		t.Helper()

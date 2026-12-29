@@ -77,6 +77,16 @@ func watchLastResort(t *testing.T) *lastResort {
 	return l
 }
 
+// cleanupCommand is a command of a cleanup, in a process group of its own (ownProcessGroup): a Ctrl-C reaches every
+// process of the terminal's foreground group, the test's commands among them, and a second one while the watch
+// cleans up would otherwise end the cleanup's command too (vm.sh stop halfway), the watch still saying it cleaned up.
+// The test binary itself keeps catching them until it ends.
+func cleanupCommand(name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	ownProcessGroup(cmd)
+	return cmd
+}
+
 // add registers a cleanup: at the test's end (t.Cleanup), or by the watch, once.
 func (l *lastResort) add(t *testing.T, f func()) {
 	var once sync.Once
@@ -103,7 +113,8 @@ const normalRuns = 20
 
 // TestLastResort runs this test binary again as TestLastResortHelper: its cleanup must run exactly once when its
 // time runs out (not go test's panic, which runs none), when it gets a SIGTERM, and when it ends as usual (then by
-// the test's own cleanup, the watch never taking over); the watch says what made it act.
+// the test's own cleanup, the watch never taking over); the watch says what made it act. On a signal the cleanup is a
+// command (cleanupCommand), and a Ctrl-C sent to the helper's whole process group while it runs must not end it.
 func TestLastResort(t *testing.T) {
 	for _, c := range []struct {
 		mode, timeout string
@@ -122,6 +133,7 @@ func TestLastResort(t *testing.T) {
 			dir := t.TempDir()
 			cmd := exec.Command(os.Args[0], "-test.run=^TestLastResortHelper$", "-test.timeout="+c.timeout, "-test.v")
 			cmd.Env = append(os.Environ(), "WM_E2E_LASTRESORT="+c.mode+":"+dir)
+			ownProcessGroup(cmd) // its group's Ctrl-C (below) not this test's
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {
@@ -135,6 +147,16 @@ func TestLastResort(t *testing.T) {
 					time.Sleep(100 * time.Millisecond)
 				}
 				cmd.Process.Signal(syscall.SIGTERM)
+				// The second Ctrl-C of a person waiting, to the whole group, once the cleanup's command runs
+				for i := 0; i < 100; i++ {
+					if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+						break
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+				if err := interruptGroup(cmd.Process.Pid); err != nil {
+					t.Errorf("Ctrl-C to the helper's group: %v", err)
+				}
 			}
 			err := cmd.Wait()
 			if c.fails != (err != nil) {
@@ -164,6 +186,10 @@ func TestLastResortHelper(t *testing.T) {
 	watched := func(t *testing.T) {
 		l := watchLastResort(t)
 		l.add(t, func() {
+			if mode == "signal" { // a command taking a while, as vm.sh stop does
+				cleanupCommand("sh", "-c", `touch "$1/started"; sleep 2; echo cleaned >> "$1/cleaned"`, "sh", dir).Run()
+				return
+			}
 			f, err := os.OpenFile(filepath.Join(dir, "cleaned"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			if err == nil {
 				f.WriteString("cleaned\n")
