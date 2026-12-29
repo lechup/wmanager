@@ -193,7 +193,9 @@ func fidoEnroll(sid string) {
 }
 
 // fidoCheck asks the key for an assertion with the account's credential, the key touched within 30 seconds: through
-// U2F when the credential was made so (a key with a PIN set wants it in CTAP2's assertions too, trial 65).
+// U2F when the credential was made so (the owner's key, its PIN set, wanted it in CTAP2's assertions too, trial 65).
+// The trial's check has no PIN's way: a credential made with the PIN or a token ends refused for the PIN (0x36, "no
+// key"); and the owner's key answered another credential after 10 s with 0x2f, told as "no touch".
 func fidoCheck(sid string) (string, error) {
 	base := filepath.Join(fidoDir(), sid)
 	id, err := os.ReadFile(base + ".cred")

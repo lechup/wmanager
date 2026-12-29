@@ -1797,15 +1797,16 @@ host's account can't go by the name typed: any host's name with a local account'
 
 **Not tried:** the DLL itself failing to load (its filter then gone too, every provider back; the guard as with its
 object not made), a provider crashing inside LogonUI, a sign-in in the seconds of the agent's restart (refused, as with
-it stopped), the session guard with a fast user switch or Remote Desktop, a domain computer, the prompt's other forms
-(the Remote Desktop client's, a drive mapped with other credentials).
+it stopped), the session guard with a fast user switch or Remote Desktop, or at a first sign-in making its profile (its
+`ok` then older, the minute's bound perhaps too short), a domain computer, the prompt's other forms (the Remote Desktop
+client's, a drive mapped with other credentials).
 
 ## Trial 65: the owner's FIDO2 key (v1.5, F3)
 
-On the host, 2026-12-28, the owner at the key, each touch asked for in the chat: a Feitian BioPass FIDO2, a
-fingerprint key, its info `U2F_V2`, `FIDO_2_0` and `FIDO_2_1_PRE`, with `clientPin` true (a PIN set), `uv`, `up` and
-`rk` true. The trial's CTAP2 code (`wm2fa fido-try` on its hidraw device), the same the test machine's service runs,
-had been tested against a key in software only (trial 59's tests).
+On the host, 2026-12-28, the owner at the key, each touch asked for in the chat: a Feitian BioPass FIDO2, a fingerprint
+key, its info `U2F_V2`, `FIDO_2_0` and `FIDO_2_1_PRE`, with `clientPin` true (a PIN set), `uv`, `up` and `rk` true. The
+trial's CTAP2 code (`wm2fa fido-try` on its hidraw device), the same the test machine's service runs, had been tested
+against a key in software only (its tests, `ctap_test.go`).
 
 - **CTAP2 with a PIN set:** a credential not resident, only a touch asked, was refused at once, "PIN required" (0x36),
   and so with the `uv` option asking the key's own fingerprint. A token by the key's own verification (ClientPIN's
@@ -1828,16 +1829,17 @@ had been tested against a key in software only (trial 59's tests).
   "conditions not satisfied" 210 times in the minute, untouched, the owner away. The machine was stopped with its setup
   kept; the sign-ins there are left.
 
-**What it decides:** a key with a PIN set, as a key set up in Windows or a browser usually is, gives no assertion in
-CTAP2 without its PIN, not even for a touch alone, and its fingerprint doesn't stand for the PIN without CTAP 2.1's
-token, which this key's firmware hasn't. U2F gives a touch alone with no PIN, and the same credential is the one CTAP2
-asks the PIN for; but a fingerprint key then checks no finger. So the factor is the key's touch (the key at hand), or
-the key's PIN at each sign-in. The owner's choice (2026-12-28): an administrator picks, per company, with exceptions
-per group and per person.
+**What it decides:** this key, its PIN set (as a key set up in Windows or a browser usually has), gave no assertion in
+CTAP2 without its PIN, not even for a touch alone, though CTAP 2.0 lets a key sign with a touch alone then, and its
+fingerprint doesn't stand for the PIN without CTAP 2.1's token, which this key's firmware hasn't. U2F gives a touch
+alone with no PIN, and the same credential is the one CTAP2 asks the PIN for; but a fingerprint key then checks no
+finger. So the factor is the key's touch (the key at hand), or the key's PIN at each sign-in. The owner's choice
+(2026-12-28): an administrator picks, per company, with exceptions per group and per person.
 
-**Not tried:** the sign-ins in the test machine (a touch, none, the key taken away, a recovery code), the PIN's way on
-the real key (written, the PIN from a file, untried), a key without a PIN through CTAP2 (the key in software only), a
-key with CTAP 2.1's token by its fingerprint.
+**Not tried:** the sign-ins in the test machine (a touch, none, the key taken away, a recovery code), the PIN's way
+(only a credential's making with it written, the PIN from a file, untried; no assertion with the PIN written), a key
+with a PIN set and no U2F, other makers' keys, a key without a PIN through CTAP2 (the key in software only), a key with
+CTAP 2.1's token by its fingerprint.
 
 ## What the trials decide
 

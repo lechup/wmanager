@@ -180,6 +180,9 @@ func (k *fakeKey) u2f(apdu []byte) []byte {
 		out := append(append(append([]byte{5}, pub...), byte(len(k.id))), k.id...)
 		return sw(append(out, 0x30, 0x00), 0x9000) // an empty certificate, its signature left out
 	case 0x02:
+		if apdu[2] != 0x03 {
+			k.t.Fatalf("U2F authenticate with P1 %02x, not the touch enforced", apdu[2])
+		}
 		l := int(data[64])
 		if len(data) < 65+l || !bytes.Equal(data[65:65+l], k.id) || !bytes.Equal(app, k.app) {
 			return sw(nil, 0x6a80) // a key handle is bound to its application, as a real key's wrapped one

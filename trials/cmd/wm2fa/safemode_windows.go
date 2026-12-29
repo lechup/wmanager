@@ -40,7 +40,7 @@ func safeMode() uint64 {
 
 func hasFactor(sid string) bool {
 	for _, p := range []string{filepath.Join(dir, "secrets", sid+".sealed"), filepath.Join(pivDir(), sid+".pub"),
-		filepath.Join(fidoDir(), sid+".cred")} {
+		filepath.Join(fidoDir(), sid+".cred"), filepath.Join(certDir(), sid+".upn")} {
 		if _, err := os.Stat(p); err == nil {
 			return true
 		}
@@ -98,7 +98,7 @@ func (s *service) guardSession(id uint32, unlock bool) {
 		what = "unlock"
 	}
 	var tok windows.Token
-	if err := windows.WTSQueryUserToken(id, &tok); err != nil {
+	if err := windows.WTSQueryUserToken(id, &tok); err != nil { // the trial fails open here; the design: closed
 		s.logf("guard: %s of session %d, its user not read: %v", what, id, err)
 		return
 	}

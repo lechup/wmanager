@@ -55,9 +55,9 @@ type hidLink interface {
 type ctapDev struct {
 	link hidLink
 	cid  [4]byte
-	// uv: the key verifies its user itself (a fingerprint); a key with a PIN set refuses a credential without its
-	// user verified (trial 65, CTAP2 0x36), and the agent never asks for the PIN, so it asks the key for a token
-	// by its own verification (pinToken)
+	// uv: the key verifies its user itself (a fingerprint); the owner's key, its PIN set, refused a credential
+	// without its user verified (trial 65, CTAP2 0x36), and the trial's enrolment asks for no PIN, so it asks the key
+	// for a token by its own verification (pinToken), then takes U2F's way
 	uv    bool
 	info  string // the key's versions and options, for the log
 	token []byte // a PIN/UV token for the next credential made (pinToken), used once
