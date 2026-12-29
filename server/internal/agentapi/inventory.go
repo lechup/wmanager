@@ -1,7 +1,6 @@
 package agentapi
 
 import (
-	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -33,10 +32,6 @@ func (a *API) inventory(w http.ResponseWriter, r *http.Request, c computers.Comp
 		every = a.InventoryEvery()
 	}
 	taken, err := inventory.Take(r.Context(), a.Store, c, g, a.Auth.Now(), every)
-	if errors.Is(err, inventory.ErrTooLarge) {
-		fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
 	if err != nil {
 		a.failErr(w, r, err)
 		return

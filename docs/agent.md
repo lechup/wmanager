@@ -344,8 +344,8 @@ first state, whatever the company's state says. It is the daily system report of
   for the company's period (two years by default, [Retention](server.md#retention); the first report's time moves
   with them); more than 2,000 changes of one report are kept as one,
   saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
-  the report has; a report that with those parts kept would be past the limits above is refused (400). The
-  computer's page in the panel shows
+  the report has; a report that with those parts kept would be past the limits above is kept as given, without
+  them. The computer's page in the panel shows
   the report, when each value last changed (or the first report), and the newest changes.
 - **The company's list** (the panel's "The computers' inventory", for its members): each computer's Windows and build,
   its maker and model and its BIOS's version (a newer one its maker's catalog lists, and how many firmware updates

@@ -227,9 +227,9 @@ func TestRecordFromInventory(t *testing.T) {
 	}
 }
 
-// A report's parts it couldn't read keep the server's copy of them, within a report's limits still: report after report
-// each bringing a new large section and naming the ones before as unread is refused once the inventory kept would be
-// larger than a report may be; the ordinary case (one section unread) keeps the server's copy.
+// A report's parts it couldn't read keep the server's copy of them, within a report's limits still: a report bringing
+// a new large section and naming the one before as unread is kept as given, without it, once the inventory kept would
+// be larger than a report may be; the ordinary case (one section unread) keeps the server's copy.
 func TestRestoreBounded(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.New(t)
@@ -282,17 +282,18 @@ func TestRestoreBounded(t *testing.T) {
 	if err := take(`{"version":1,"inventory":{"s1":` + section() + `}}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := take(`{"version":1,"inventory":{"s2":` + section() + `},"errors":{"s1":"unread"}}`); !errors.Is(err, inventory.ErrTooLarge) {
+	// A report whose unread part kept would pass the limit: kept as given, without it
+	if err := take(`{"version":1,"inventory":{"s2":` + section() + `},"errors":{"s1":"unread"}}`); err != nil {
 		t.Fatalf("a report whose unread part kept would pass the limit: %v", err)
 	}
-	if size, sections := kept(); size > inventory.MaxSize || sections != "s1" {
+	if size, sections := kept(); size > inventory.MaxSize || sections != "s2" {
 		t.Fatalf("kept: %d bytes, sections %s", size, sections)
 	}
 	// The ordinary case: one section unread keeps the server's copy of it
-	if err := take(`{"version":1,"inventory":{"s2":{"a":"b"}},"errors":{"s1":"unread"}}`); err != nil {
+	if err := take(`{"version":1,"inventory":{"s3":{"a":"b"}},"errors":{"s2":"unread"}}`); err != nil {
 		t.Fatal(err)
 	}
-	if size, sections := kept(); size > inventory.MaxSize || sections != "s1,s2" {
+	if size, sections := kept(); size > inventory.MaxSize || sections != "s2,s3" {
 		t.Fatalf("kept: %d bytes, sections %s", size, sections)
 	}
 }
