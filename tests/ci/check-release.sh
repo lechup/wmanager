@@ -123,8 +123,22 @@ if WMANAGER_RELEASES="file://$work/nowhere" ./selfhosted.sh agent > fetch.txt 2>
 else
     ok "a release that isn't there is said"
 fi
-WMANAGER_RELEASES="http://example.com" ./selfhosted.sh agent > fetch.txt 2>&1 && fail "a release over http taken" ||
+# Over plain http: the same release, served here, so that only the refusal can make it fail (not a missing file or
+# no network), and the refusal it says
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+python3 -m http.server --bind 127.0.0.1 --directory "$work/releases" "$port" > /dev/null 2>&1 & http_server=$!
+for _ in $(seq 1 50); do curl -fs -o /dev/null "http://127.0.0.1:$port/$tag/SHA256SUMS" && break; sleep 0.1; done
+rm -rf agent
+if ! curl -fs -o /dev/null "http://127.0.0.1:$port/$tag/SHA256SUMS"; then
+    fail "the release served over http for the check: nothing at http://127.0.0.1:$port"
+elif WMANAGER_RELEASES="http://127.0.0.1:$port" ./selfhosted.sh agent "$tag" > fetch.txt 2>&1; then
+    fail "a release over http taken: $(cat fetch.txt)"
+elif ! grep -q 'WMANAGER_RELEASES must be https://' fetch.txt || [[ -e agent/wmanager-agent.exe ]]; then
+    fail "a release over http refused for another reason: $(cat fetch.txt)"
+else
     ok "a release over http is refused"
+fi
+kill "$http_server" 2>/dev/null; wait "$http_server" 2>/dev/null || true
 # A checkout (no VERSION): none fetched, unless a version is given
 rm -f "$kit/VERSION"
 rm -rf agent
