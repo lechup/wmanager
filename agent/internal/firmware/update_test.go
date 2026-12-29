@@ -71,6 +71,8 @@ func TestUnpackArgs(t *testing.T) {
 		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YEſ"`: "",
 		`gluj44us.exe /VERYSıLENT /DIR=%PACKAGEPATH% /EXTRACT="YES"`: "",
 		`gluj44us.exe /DıR=%PACKAGEPATH% /EXTRACT="YES"`:             "",
+		// Longer than MaxCommand, its switches as they should be
+		`gluj44us.exe /VERYSILENT /DIR=%PACKAGEPATH% /EXTRACT="YES"` + strings.Repeat(" ", 5000): "",
 		``: "",
 	} {
 		args, ok, err := UnpackArgs(Lenovo, Update{Extract: extract}, "gluj44us.exe", dir)
@@ -144,6 +146,9 @@ func TestInstall(t *testing.T) {
 		`winuptp.exe -sı`: {},
 		"winuptp.exe " + strings.Repeat("ı", 13) + " -s -abcdefghijklmn %PACKAGEPATH%":            {},
 		"winuptp.exe " + strings.Repeat("ſ", 40) + " %PACKAGEPATH% -abcdefghijklmn %PACKAGEPATH%": {},
+		// Longer than MaxCommand: a program's name, its arguments
+		strings.Repeat("a", 5000) + ".exe /s":       {},
+		"winuptp.exe" + strings.Repeat(" -s", 1700): {},
 	} {
 		type result struct {
 			program, args string

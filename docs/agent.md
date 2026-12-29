@@ -584,7 +584,9 @@ Lenovo's after `%PACKAGEPATH%\`), its arguments plain switches and values in ASC
 give a Dell's update its silent switch and log (`/s /l=<folder>\dup.log`; the makers' switches as their tools' help
 gives them, tried on each maker's computer in stage 8). What was fetched is kept in the record, `bios-update.json`:
 the maker, the computer's BIOS, the newer one's name, version, date, importance, file, the folder its install runs in,
-the catalog's silent install, `program` and `arguments`. Anything failing removes the folder and keeps the mark for
+the catalog's silent install, `program` and `arguments` (the catalog's name and version clipped to 255 bytes, as the
+inventory's; an install or extract command longer than 1 KB refused). Anything failing removes the folder and keeps
+the mark for
 the next window (exit 1, the error on standard error); none newer, or another maker, drops the mark. Each form of the
 command prints the record as JSON. It takes a lock of its own (the file `bios-update.lock` in its folder), as the
 service's install does. Nothing is installed before the restart's notice ends (a file installed would be flashed at a

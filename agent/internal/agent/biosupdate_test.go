@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lechup/wmanager/agent/internal/firmware"
+	"github.com/lechup/wmanager/internal/agentproto"
 )
 
 // biosUpdateAgent is firmwareAgent with Windows' signature check (a file "unsigned" refused) and the makers' unpacking
@@ -260,6 +261,20 @@ func TestBIOSUpdateHPAndLenovo(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) != 2 { // the file and its folder, the list not kept
 		t.Errorf("the folder holds %v", entries)
 	}
+	// A title of 100 kB (the review of 2026-12-29): clipped as the inventory's, in the record and what is told
+	serve := func(desc string) {
+		dsum := sha256.Sum256([]byte(desc))
+		m.set("https://download.lenovo.com/catalog/20AN_Win10.xml", `<packages><package>`+
+			`<location>https://download.lenovo.com/pccbbs/mobiles/gluj44us_2_.xml</location><category>BIOS UEFI</category>`+
+			`<checksum type="sha256">`+hex.EncodeToString(dsum[:])+`</checksum></package></packages>`)
+		m.set("https://download.lenovo.com/pccbbs/mobiles/gluj44us_2_.xml", desc)
+	}
+	serve(strings.Replace(desc, "ThinkPad BIOS Update", strings.Repeat("ThinkPad ", 100<<10/9), 1))
+	if u, err := a.FetchBIOSUpdate(t.Context()); err != nil || len(u.Name) > agentproto.MaxFirmwareText ||
+		!strings.HasPrefix(u.Name, "ThinkPad ThinkPad") {
+		t.Errorf("a long title: %d bytes, %v", len(u.Name), err)
+	}
+	serve(desc)
 	// HP's code for "extracted" isn't Lenovo's
 	run := a.RunUnpack
 	a.RunUnpack = func(ctx context.Context, dir, file, args string) (int, error) {

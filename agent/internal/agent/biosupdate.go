@@ -16,6 +16,7 @@ import (
 
 	"github.com/lechup/wmanager/agent/internal/client"
 	"github.com/lechup/wmanager/agent/internal/firmware"
+	"github.com/lechup/wmanager/internal/agentproto"
 )
 
 // The BIOS update's file (v1.4, part 33d-1; docs/v1.4.md "Drivers and BIOS"): fetched for the job bios-update's mark
@@ -98,7 +99,7 @@ func (a *Agent) fetchBIOSUpdate(ctx context.Context, dir string) (BIOSUpdate, er
 	if err != nil {
 		return BIOSUpdate{}, fmt.Errorf("the computer not read: %w", err)
 	}
-	out := BIOSUpdate{Maker: c.Maker, Current: c.BIOS}
+	out := BIOSUpdate{Maker: c.Maker, Current: clipText(c.BIOS, agentproto.MaxFirmwareText)}
 	if c.Maker == "" {
 		return out, nil
 	}
@@ -175,7 +176,10 @@ func (a *Agent) fetchBIOSUpdate(ctx context.Context, dir string) (BIOSUpdate, er
 	if fi, err := os.Stat(program); err != nil || !fi.Mode().IsRegular() {
 		return out, fmt.Errorf("%s: its install's program %s isn't in its package", name, filepath.Base(program))
 	}
-	out.Newer, out.Name, out.Version, out.Released, out.Importance = true, u.Name, u.Version, u.Released, u.Importance
+	// The catalog's texts clipped as the inventory's (a Lenovo's descriptor may be 1 MB): they go to the record, the
+	// log, the state told the server and the installer's command line
+	out.Newer, out.Released, out.Importance = true, u.Released, u.Importance
+	out.Name, out.Version = clipText(u.Name, agentproto.MaxFirmwareText), clipText(u.Version, agentproto.MaxFirmwareText)
 	out.File, out.Dir, out.Install, out.Program = file, run, u.Install, program
 	out.Arguments = firmware.InstallArgs(c.Maker, arguments, dir)
 	return out, nil

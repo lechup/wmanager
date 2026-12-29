@@ -44,6 +44,10 @@ func FileName(u Update) (string, error) {
 	return name, nil
 }
 
+// MaxCommand is the longest install or extract command taken from a catalog: the makers' are a few dozen characters,
+// and one passes, with the BIOS update's record, on a command line Windows holds to 32,767.
+const MaxCommand = 1 << 10
+
 // ErrUnpack is a Lenovo package's command that unpacks it not as Lenovo writes them.
 var ErrUnpack = errors.New("firmware: the package's extract command isn't as its maker writes them")
 
@@ -73,7 +77,7 @@ func UnpackArgs(maker string, u Update, file, dir string) (args string, ok bool,
 	case HP:
 		return "/s /e /f " + dir, true, nil
 	case Lenovo:
-		if !ascii(u.Extract) { // upper case would make another letter one of a switch's (ſ an S)
+		if len(u.Extract) > MaxCommand || !ascii(u.Extract) { // upper case would make another letter one of a switch's (ſ an S)
 			return "", false, ErrUnpack
 		}
 		words := strings.Fields(u.Extract)
@@ -132,6 +136,9 @@ func ascii(s string) bool {
 // read.
 func Install(install, dir string) (program, args string, err error) {
 	install = strings.TrimSpace(install)
+	if len(install) > MaxCommand {
+		return "", "", fmt.Errorf("firmware: the install %.70q… is longer than %d bytes", install, MaxCommand)
+	}
 	if !ascii(install) {
 		return "", "", fmt.Errorf("firmware: the install %q gives its program more than switches", install)
 	}
