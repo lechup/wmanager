@@ -206,9 +206,9 @@ func forgedFound(t *testing.T, w *world, by *person, computer string, at time.Ti
 	return signed
 }
 
-// A found signed with a key a later admin list dropped, first seen here after that list (whoever holds the key dates
-// it as they like, before the list), ends no lost: the lost it would hide is still offered to sign again when its own
-// signer's key is dropped, and stays the computer's newest kept here.
+// A found signed with a key a later admin list dropped, after that list (whoever holds the key dates it as they like,
+// before the list), and so first seen here after it, ends no lost: the lost it would hide is still offered to sign
+// again when its own signer's key is dropped, and stays the computer's newest kept here.
 func TestEndedFoundUnseenEndsNoLost(t *testing.T) {
 	w, o3, _ := withEnrolled(t)
 	srv, acme := w.srv, w.company
@@ -218,10 +218,18 @@ func TestEndedFoundUnseenEndsNoLost(t *testing.T) {
 	w.bob.must("1\n"+o3.ID[:8]+"\nyes\n", "sign", "Acme")
 	lost := srv.Marks(w.anna.account, acme, o3.ID)[0]
 	forged := forgedFound(t, w, w.bob, o3.ID, lost.SignedAt.Add(time.Second))
-	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed { return append(ms, forged) }
+	// Signed once admin list 3 dropped Bob's key: the server can give it only from then (the marks read before list 3
+	// is signed don't have it)
+	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed {
+		if len(srv.Lists(acme)) < 3 {
+			return ms
+		}
+		return append(ms, forged)
+	}
 	srv.Advance(time.Minute)
 	out := w.anna.must("2\nyes\nno\nyes\n", "admins", "remove", "Acme")
-	if !strings.Contains(out, "OFFICE-03 was marked lost, to be locked, signed ") || !strings.Contains(out, "The mark of OFFICE-03 (Acme) is signed") {
+	if !strings.Contains(out, "OFFICE-03 was marked lost, to be locked, signed ") || !strings.Contains(out, "The mark of OFFICE-03 (Acme) is signed") ||
+		!strings.Contains(out, "OFFICE-03 has a found after it, signed ") {
 		t.Fatalf("the lost not offered under a found first seen after its key was dropped:\n%s", out)
 	}
 	co, _, err := w.anna.home.Company(hexOf(srv.Lists(acme)[0].Hash()))
