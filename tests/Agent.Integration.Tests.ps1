@@ -353,4 +353,64 @@ Describe 'The payload with wmanager-agent on Windows' -Tag 'Integration' -Skip:(
         # Its working folder wmanager's own for that person (state\user-work\<SID>), not the folder their TEMP names
         $text | Should -Match ('folder: ' + [regex]::Escape((Join-Path $script:WmStateDir 'user-work')) + '\\S-1-5-[0-9-]+ ')
     }
+
+    It 'gives the process in the user''s session only its own handles, and its output when it leaves a program running' {
+        $dir = 'C:\wm-ci\logon'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $result = Join-Path $dir 'result-left.txt'
+        $held = Join-Path $dir 'held.txt'
+        Remove-Item -LiteralPath $result, $held -ErrorAction SilentlyContinue
+        # The user's script starts a program that stays (without a window of its own: it gets the script's handles)
+        Set-Content -LiteralPath (Join-Path $dir 'left.ps1') -Value @(
+            "'before'"
+            '$p = Start-Process -FilePath (Join-Path $env:SystemRoot ''System32\WindowsPowerShell\v1.0\powershell.exe'') -ArgumentList ''-NoProfile'', ''-Command'', ''Start-Sleep -Seconds 40'' -NoNewWindow -PassThru'
+            '"pid: $($p.Id)"'
+            "'after'"
+            'exit 5')
+        # SYSTEM holds a file open with an inheritable handle (as one a module opened could be) while it runs the script;
+        # after that, a copy the program left running had inherited would keep the file from being opened alone
+        Set-Content -LiteralPath (Join-Path $dir 'probe-left.ps1') -Value @(
+            ". '$(Join-Path $root 'lib\Common.ps1')'"
+            ". '$(Join-Path $root 'lib\UserSession.ps1')'"
+            "Initialize-WmLanguage -Lang 'en'"
+            "`$out = '$result'"
+            "`$held = '$held'"
+            '$s = @(Get-WmUserSessions)'
+            '"sessions: $($s.Count)" | Set-Content $out'
+            'if ($s.Count -gt 0) {'
+            '    $fs = New-Object IO.FileStream($held, ''Create'', ''ReadWrite'', ([IO.FileShare]''Read, Inheritable''))'
+            '    $watch = [Diagnostics.Stopwatch]::StartNew()'
+            '    try {'
+            "        `$r = Invoke-WmUserScript -SessionId `$s[0].SessionId -File '$(Join-Path $dir 'left.ps1')' -TimeoutMinutes 2"
+            '        "exit: $($r.ExitCode)" | Add-Content $out'
+            '        "seconds: $([int]$watch.Elapsed.TotalSeconds)" | Add-Content $out'
+            '        "output: $($r.Output.Trim() -replace ''\s*\r?\n\s*'', '' | '')" | Add-Content $out'
+            '    } catch { "failed: $_" | Add-Content $out } finally { $fs.Dispose() }'
+            '    try { [IO.File]::Open($held, ''Open'', ''ReadWrite'', ''None'').Dispose(); ''held: no'' | Add-Content $out }'
+            '    catch { "held: yes ($($_.Exception.Message))" | Add-Content $out }'
+            '    if ($r -and $r.Output -match ''pid: (\d+)'') { Stop-Process -Id ([int]$Matches[1]) -Force -ErrorAction SilentlyContinue }'
+            '}'
+            '"end" | Add-Content $out')
+        $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'probe-left.ps1')`""
+        $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName 'wm-ci-left-probe' -Action $action -Principal $principal -Force | Out-Null
+        try {
+            Start-ScheduledTask -TaskName 'wm-ci-left-probe'
+            $deadline = (Get-Date).AddMinutes(3)
+            while ((Get-Date) -lt $deadline -and -not ((Test-Path -LiteralPath $result) -and (Get-Content -LiteralPath $result) -contains 'end')) { Start-Sleep -Seconds 2 }
+        } finally {
+            Unregister-ScheduledTask -TaskName 'wm-ci-left-probe' -Confirm:$false
+        }
+        $text = (Get-Content -LiteralPath $result) -join "`n"
+        Write-Host $text
+        $text | Should -Match '(?m)^end$'
+        if ($text -match 'sessions: 0') { Set-ItResult -Skipped -Because 'nobody is signed in on this runner (the VM test covers it)'; return }
+        $text | Should -Match 'exit: 5'
+        # All it wrote, without waiting for the program it left running
+        $text | Should -Match 'output: before \| pid: \d+ \| after'
+        [int]([regex]::Match($text, 'seconds: (\d+)').Groups[1].Value) | Should -BeLessThan 15
+        # Only the three handles it was given: none of SYSTEM's others
+        $text | Should -Match 'held: no'
+    }
 }
