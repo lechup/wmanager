@@ -332,10 +332,10 @@ func orNull(v jsontext.Value) jsontext.Value {
 // newest SNMP reads, and the addresses they were seen from; device-checks.jsonl, the watched devices' checks kept;
 // link-checks.jsonl, their links' measurements; link-outages.jsonl, the outages their computers told). A form's (POST:
 // the export is written to the audit log, first, so the file's chain ends with it). What fits in memory is read before
-// the answer begins, so its failure is still a page; the audit log, which grows without bound, is written as it is
-// read (one snapshot, none of it held), the rest a page at a time; a failure after the answer began breaks the
-// connection off, so the browser doesn't keep a ZIP cut short as whole. The time to write is extended as it goes (the
-// server's own limit is for its pages).
+// the answer begins, so its failure is still a page; the audit log, which grows without bound, and the rest are read
+// and written a page at a time (the audit log as of its newest entry when the answer began); a failure after the
+// answer began breaks the connection off, so the browser doesn't keep a ZIP cut short as whole. The time to write is
+// extended as it goes (the server's own limit is for its pages).
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Session) {
 	c, ok := s.exportCompany(w, r, ses)
 	if !ok {
@@ -464,12 +464,14 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request, ses auth.Sess
 		return z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: now})
 	}
 	err = func() error {
-		out, err := file("audit.jsonl") // as the audit log's own export (audit.ExportJSON), an entry at a time
+		// As the audit log's own export (audit.ExportJSON), an entry at a time, read a page at a time: none of it
+		// held, nor a transaction while it is written
+		out, err := file("audit.jsonl")
 		if err != nil {
 			return err
 		}
 		n := 0
-		if err := audit.EachUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID),
+		if err := audit.EachUnchecked(ctx, s.Store, store.Who{Account: ses.AccountID}, audit.CompanyChain(c.ID), exportChanges,
 			func(a *audit.Anchor) error { return audit.ExportJSON(out, a, nil) },
 			func(e audit.Record) error {
 				if n++; n%exportChanges == 0 {
