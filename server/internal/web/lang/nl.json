@@ -46,6 +46,7 @@
  "admin.title": "Server",
  "admin.unlock": "Deblokkeren",
  "audit.broken": "De keten is onderbroken: %s",
+ "audit.checked": "De keten is voor het laatst volledig gecontroleerd op %s; de items die sindsdien zijn toegevoegd, worden bij elke weergave gecontroleerd.",
  "audit.details": "Details",
  "audit.export": "Exporteren:",
  "audit.title": "Auditlogboek",

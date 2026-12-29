@@ -46,6 +46,7 @@
  "admin.title": "Servidor",
  "admin.unlock": "Desbloquear",
  "audit.broken": "La cadena está rota: %s",
+ "audit.checked": "La cadena se comprobó entera por última vez el %s; las entradas añadidas desde entonces se comprueban en cada vista.",
  "audit.details": "Detalles",
  "audit.export": "Exportar:",
  "audit.title": "Registro de auditoría",

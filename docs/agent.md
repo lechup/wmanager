@@ -98,6 +98,12 @@ it signed, is refused, whichever of ECDSA's two forms the signature takes. That 
 remote session (v2), which has another; the server's address in it keeps a request for one server from being taken
 by another that has the same key enrolled.
 
+The body is read before its signature can be checked, so the uploads (logs, an inventory, security events, outages,
+a network's work, a state held, a part of an action's file) each take one of the server's few places for their kind
+while it is read and taken, and a computer's id (no secret) takes at most one of them: a computer has one upload of a
+kind under way at a time (another is answered 429), and an address whose uploads failed 20 times in a minute (a body
+not read whole, a signature that doesn't check) gets 429 for them, before anything is read, until the minute ends.
+
 ## Waiting for news
 
 ```
@@ -336,7 +342,8 @@ first state, whatever the company's state says. It is the daily system report of
   for the company's period (two years by default, [Retention](server.md#retention); the first report's time moves
   with them); more than 2,000 changes of one report are kept as one,
   saying how many. A part in errors (a section, or a path in one) keeps what the server had of it, whatever of it
-  the report has. The computer's page in the panel shows
+  the report has; a report that with those parts kept would be past the limits above is refused (400). The
+  computer's page in the panel shows
   the report, when each value last changed (or the first report), and the newest changes.
 - **The company's list** (the panel's "The computers' inventory", for its members): each computer's Windows and build,
   its maker and model and its BIOS's version (a newer one its maker's catalog lists, and how many firmware updates
@@ -1095,7 +1102,8 @@ agent's folder, SYSTEM's and the administrators' only, which a short command rea
 PowerShell as SYSTEM: the script with its call is longer than a command line takes, and a script block isn't stopped
 by a Group Policy execution policy as a script file would be; the order in `agent/internal/agent/lost.go`), each step
 told to the server (best effort: a lost computer may not reach it), which
-shows the last in the panel and writes each to the company's audit log (`lost.step`):
+shows the last in the panel and writes each to the company's audit log (`lost.step`; at most 16 an hour of a
+computer's, past them a report refused with 429):
 
 - **The lock:** protection resumed when BitLocker is suspended, and checked on; a new recovery password made and
   given to the server with the others, kept when the server holds it (with no answer, the ones the server said it

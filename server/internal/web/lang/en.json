@@ -46,6 +46,7 @@
  "admin.title": "Server",
  "admin.unlock": "Unlock",
  "audit.broken": "The chain is broken: %s",
+ "audit.checked": "The chain was last checked whole on %s; the entries added since are checked at each view.",
  "audit.details": "Details",
  "audit.export": "Export:",
  "audit.title": "Audit log",

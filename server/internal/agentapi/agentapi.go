@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -47,10 +48,16 @@ const (
 	PollFor    = 50 * time.Second
 	// MaxPolls is how many polls one computer may have waiting at once.
 	MaxPolls = 2
+	// PollMargin is how much longer than its wait a poll's read deadline is (the news read after it, the answer).
+	PollMargin = 30 * time.Second
 	// FailedEnrolls is how many failed enrollments an address may have a minute (IPv6: its /64). Only failures
 	// count: an office behind one address enrolls a room of computers, and its administrators' sign-ins have their
 	// own limit.
 	FailedEnrolls = 20
+	// FailedUploads is how many uploads (a request with a body taking one of the server's places: logs, an
+	// inventory...) an address may have a minute whose body couldn't be read or whose signature failed: past them its
+	// uploads are refused before anything is read. Only failures count, as for the enrollments.
+	FailedUploads = 20
 )
 
 // API is the agent API.
@@ -82,21 +89,22 @@ type API struct {
 	mu          sync.Mutex
 	seen        map[[32]byte]time.Time // requests taken (the computer and the digest of what it signed), for RequestAge
 	swept       time.Time
-	polls       map[string]int  // polls waiting, by computer
-	helds       int             // states held being taken (POST held), on the whole server
-	sends       map[string]int  // files being sent, by computer
-	sending     int             // files being sent, on the whole server
-	logSends    int             // batches of logs being taken, on the whole server
-	eventSends  int             // sends of security events being taken, on the whole server
-	eventsOf    map[string]bool // the computers whose send of security events is being taken
-	fileSends   int             // parts of actions' files being taken, on the whole server
-	logsOf      map[string]bool // computers whose batch is being taken
-	reports     int             // inventory reports being taken, on the whole server
-	secretsNow  int             // answers of the secrets being worked out, on the whole server
-	workSends   int             // networks' work given back being taken, on the whole server
-	outageSends int             // sends of outages being taken, on the whole server
-	failed      map[string]*window
+	polls       map[string]int     // polls waiting, by computer
+	helds       int                // states held being taken (POST held), on the whole server
+	sends       map[string]int     // files being sent, by computer
+	sending     int                // files being sent, on the whole server
+	logSends    int                // batches of logs being taken, on the whole server
+	eventSends  int                // sends of security events being taken, on the whole server
+	fileSends   int                // parts of actions' files being taken, on the whole server
+	uploading   map[string]bool    // the computers' uploads being taken, by kind and computer: one of each at a time
+	reports     int                // inventory reports being taken, on the whole server
+	secretsNow  int                // answers of the secrets being worked out, on the whole server
+	workSends   int                // networks' work given back being taken, on the whole server
+	outageSends int                // sends of outages being taken, on the whole server
+	failed      map[string]*window // failed enrollments, by address
+	badUploads  map[string]*window // uploads whose body or signature failed, by address
 	failSwp     time.Time
+	steps       statements.MarkStepLimit // the computers' step reports of their marks written to the audit log
 }
 
 type window struct {
@@ -118,24 +126,24 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/start", a.signed(a.runStart(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/output", a.signed(a.runOutput(statements.ActionRuns, "id")))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/end", a.signed(a.runEnd(statements.ActionRuns, "id")))
-	mux.HandleFunc("POST "+Prefix+"actions/{id}/file", a.fileSlot(a.signed(a.filePart)))
+	mux.HandleFunc("POST "+Prefix+"actions/{id}/file", a.upload(a.filePlace(), a.filePart))
 	mux.HandleFunc("GET "+Prefix+"releases/{tag}/{name}", a.signed(a.release))
 	mux.HandleFunc("POST "+Prefix+"actions/{id}/file/end", a.signed(a.fileEnd))
-	mux.HandleFunc("POST "+Prefix+"logs", a.logSlot(a.signed(a.logs)))
-	mux.HandleFunc("POST "+Prefix+"inventory", a.slot(&a.reports, MaxReports, "the server is taking many computers' inventories: ask again later",
-		a.signed(a.inventory)))
+	mux.HandleFunc("POST "+Prefix+"logs", a.upload(a.logPlace(), a.logs))
+	mux.HandleFunc("POST "+Prefix+"inventory", a.upload(place{"inventory reports", &a.reports, MaxReports,
+		"the server is taking many computers' inventories: ask again later"}, a.inventory))
 	mux.HandleFunc("POST "+Prefix+"wireguard", a.signed(a.wireguard))
 	mux.HandleFunc("POST "+Prefix+"bitlocker-keys", a.signed(a.bitlockerKeys))
 	mux.HandleFunc("POST "+Prefix+"bios-password", a.signed(a.biosPassword))
 	mux.HandleFunc("POST "+Prefix+"bios-update", a.signed(a.biosUpdate))
 	mux.HandleFunc("POST "+Prefix+"mark-step", a.signed(a.markStep))
-	mux.HandleFunc("POST "+Prefix+"events", a.slot(&a.eventSends, MaxEventSends,
-		"the server is taking many computers' security events: ask again later", a.signed(a.securityEvents)))
-	mux.HandleFunc("POST "+Prefix+"held", a.heldSlot(a.signed(a.held)))
-	mux.HandleFunc("POST "+Prefix+"outages", a.slot(&a.outageSends, MaxOutageSends,
-		"the server is taking many computers' outages: ask again later", a.signed(a.outages)))
-	mux.HandleFunc("POST "+Prefix+"work/{id}", a.slot(&a.workSends, MaxWorkSends,
-		"the server is taking many computers' work: ask again later", a.signed(a.workDone)))
+	mux.HandleFunc("POST "+Prefix+"events", a.upload(place{"sends of security events", &a.eventSends, MaxEventSends,
+		"the server is taking many computers' security events: ask again later"}, a.securityEvents))
+	mux.HandleFunc("POST "+Prefix+"held", a.upload(a.heldPlace(), a.held))
+	mux.HandleFunc("POST "+Prefix+"outages", a.upload(place{"sends of outages", &a.outageSends, MaxOutageSends,
+		"the server is taking many computers' outages: ask again later"}, a.outages))
+	mux.HandleFunc("POST "+Prefix+"work/{id}", a.upload(place{"work results", &a.workSends, MaxWorkSends,
+		"the server is taking many computers' work: ask again later"}, a.workDone))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, pattern := mux.Handler(r)
@@ -322,8 +330,51 @@ type signedHandler func(w http.ResponseWriter, r *http.Request, c computers.Comp
 const errSignature = "the request's signature is not a computer's, or not of now"
 
 // signed checks a request's signature: an enrolled computer's key, over this request, within RequestAge, once.
-func (a *API) signed(h signedHandler) http.HandlerFunc {
+func (a *API) signed(h signedHandler) http.HandlerFunc { return a.check(nil, h) }
+
+// place is a kind of upload's places on the server: counted in n (under mu), most at once, busy the answer when none
+// is free.
+type place struct {
+	kind string
+	n    *int
+	most int
+	busy string
+}
+
+// upload is signed for a request whose body takes one of the server's places (its read in memory, before its
+// signature can be checked): taken once the computer is known, and only when no other upload of the kind of that
+// computer's is under way, so that a computer's id (no secret) holds one of them, not all; an address whose uploads
+// failed FailedUploads times this minute (a body not read whole, a signature that doesn't check) is refused before
+// anything (429).
+func (a *API) upload(p place, h signedHandler) http.HandlerFunc { return a.check(&p, h) }
+
+// take takes the computer's place of the kind and one of the server's: false, and the answer, when either is taken.
+func (a *API) take(p *place, computer string) (release func(), busy string, ok bool) {
+	k := p.kind + "\x00" + computer
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.uploading[k] {
+		return nil, "the server is taking other " + p.kind + " of this computer's: ask again later", false
+	}
+	if *p.n >= p.most {
+		return nil, p.busy, false
+	}
+	if a.uploading == nil {
+		a.uploading = map[string]bool{}
+	}
+	a.uploading[k] = true
+	*p.n++
+	return func() { a.mu.Lock(); delete(a.uploading, k); *p.n--; a.mu.Unlock() }, "", true
+}
+
+// check is signed, with an upload's place (p, nil for none).
+func (a *API) check(p *place, h signedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		from := a.addr(r)
+		if p != nil && !a.mayUpload(from) {
+			fail(w, http.StatusTooManyRequests, "too many uploads from this address that weren't a computer's: ask again later")
+			return
+		}
 		id, at, sig, ok := agentproto.ParseAuthorization(r.Header.Get("Authorization"))
 		if !ok {
 			fail(w, http.StatusUnauthorized, errSignature)
@@ -345,14 +396,28 @@ func (a *API) signed(h signedHandler) http.HandlerFunc {
 			a.failErr(w, r, err)
 			return
 		}
+		if p != nil {
+			release, busy, ok := a.take(p, c.ID)
+			if !ok {
+				fail(w, http.StatusTooManyRequests, busy)
+				return
+			}
+			defer release() // (the handler's work too)
+		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
+			if p != nil {
+				a.failedUpload(from)
+			}
 			a.failErr(w, r, err)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body)) // what was signed, for the handler
 		d := agentproto.RequestDigest(a.server(), r.Method, r.URL.RequestURI(), at, body)
 		if a.server() == "" || !ecdsa.VerifyASN1(c.Key, d[:], sig) || !a.once(c.ID, d, now) {
+			if p != nil {
+				a.failedUpload(from)
+			}
 			fail(w, http.StatusUnauthorized, errSignature)
 			return
 		}
@@ -409,35 +474,46 @@ func addressKey(addr string) string {
 }
 
 // mayTry says whether an address may try to enroll: fewer than FailedEnrolls failures this minute.
-func (a *API) mayTry(addr string) bool {
+func (a *API) mayTry(addr string) bool { return a.fewer(&a.failed, addr, FailedEnrolls) }
+
+// failedTry counts a failed enrollment of an address.
+func (a *API) failedTry(addr string) { a.failure(&a.failed, addr) }
+
+// mayUpload says whether an address may upload: fewer than FailedUploads failed uploads this minute.
+func (a *API) mayUpload(addr string) bool { return a.fewer(&a.badUploads, addr, FailedUploads) }
+
+// failedUpload counts a failed upload of an address.
+func (a *API) failedUpload(addr string) { a.failure(&a.badUploads, addr) }
+
+// fewer says whether an address has fewer than most failures this minute in the windows m; the windows past of
+// either kind are dropped once a minute.
+func (a *API) fewer(m *map[string]*window, addr string, most int) bool {
 	now := a.Auth.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if now.Sub(a.failSwp) > time.Minute {
-		for k, w := range a.failed {
-			if now.Sub(w.start) > time.Minute {
-				delete(a.failed, k)
-			}
+		for _, ws := range []map[string]*window{a.failed, a.badUploads} {
+			maps.DeleteFunc(ws, func(_ string, w *window) bool { return now.Sub(w.start) > time.Minute })
 		}
 		a.failSwp = now
 	}
-	w := a.failed[addressKey(addr)]
-	return w == nil || now.Sub(w.start) > time.Minute || w.n < FailedEnrolls
+	w := (*m)[addressKey(addr)]
+	return w == nil || now.Sub(w.start) > time.Minute || w.n < most
 }
 
-// failedTry counts a failed enrollment of an address.
-func (a *API) failedTry(addr string) {
+// failure counts a failure of an address in the windows m.
+func (a *API) failure(m *map[string]*window, addr string) {
 	now := a.Auth.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.failed == nil {
-		a.failed = map[string]*window{}
+	if *m == nil {
+		*m = map[string]*window{}
 	}
 	k := addressKey(addr)
-	w := a.failed[k]
+	w := (*m)[k]
 	if w == nil || now.Sub(w.start) > time.Minute {
 		w = &window{start: now}
-		a.failed[k] = w
+		(*m)[k] = w
 	}
 	w.n++
 }
@@ -568,6 +644,13 @@ func parseMarkAfter(q url.Values) (*time.Time, bool) {
 
 // poll answers at once with news for the computer's company, or after PollFor with nothing new.
 func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer) {
+	wait := PollFor
+	if a.PollFor != nil && a.PollFor() > 0 {
+		wait = a.PollFor()
+	}
+	// The wait outlives the server's ReadTimeout, whose passing ends the request's context (net/http reads the
+	// connection meanwhile, to see it closed, until its read deadline): moved past the wait, as signapi's uploads do
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(wait + PollMargin))
 	q := r.URL.Query()
 	lists, err1 := strconv.Atoi(q.Get("lists"))
 	admins, err2 := strconv.ParseInt(q.Get("admins"), 10, 64)
@@ -694,10 +777,6 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, c computers.Computer)
 	}
 	wake, cancel := a.Hub.Subscribe(c.Company)
 	defer cancel()
-	wait := PollFor
-	if a.PollFor != nil && a.PollFor() > 0 {
-		wait = a.PollFor()
-	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
@@ -895,20 +974,9 @@ func (a *API) secrets(w http.ResponseWriter, r *http.Request, c computers.Comput
 // computer sends one only when asked, after a backup restored.
 const MaxHelds = 4
 
-// heldSlot takes one of the server's MaxHelds before a state held is read, or answers that there is none free.
-func (a *API) heldSlot(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		if a.helds >= MaxHelds {
-			a.mu.Unlock()
-			fail(w, http.StatusTooManyRequests, "the server takes other states held now: try again later")
-			return
-		}
-		a.helds++
-		a.mu.Unlock()
-		defer func() { a.mu.Lock(); a.helds--; a.mu.Unlock() }()
-		h(w, r)
-	}
+// heldPlace is the server's MaxHelds places for a state held, taken before it is read.
+func (a *API) heldPlace() place {
+	return place{"states held", &a.helds, MaxHelds, "the server takes other states held now: try again later"}
 }
 
 // held takes the state a computer holds, signed, when the server asked for it (one it doesn't have: a backup

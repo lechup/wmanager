@@ -82,7 +82,12 @@ func Take(ctx context.Context, s *store.Store, c computers.Computer, send string
 		room := max(agentproto.MaxEventsHour-n, 0)
 		for _, e := range evs {
 			if room == 0 {
-				// Over the limit: counted unless the server has it already (a send given again)
+				// Over the limit: counted unless the server has it already (from another send) or this send was
+				// given before (its over-limit events counted then: an event dropped was never kept, so the
+				// lookup below can't tell it)
+				if again {
+					continue
+				}
 				var one int
 				err := tx.QueryRow(ctx, `SELECT 1 FROM security_events WHERE computer_id = $1 AND log = $2 AND record = $3`,
 					c.ID, e.Log, e.Record).Scan(&one)

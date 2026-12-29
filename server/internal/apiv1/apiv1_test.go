@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -375,6 +377,76 @@ func TestRateAndCount(t *testing.T) {
 
 }
 
+// The windows of minutes past are dropped once a minute, not at each request past a thousand of them.
+func TestSweepOnce(t *testing.T) {
+	a := &API{}
+	now := time.Date(2026, 12, 11, 12, 0, 30, 0, time.UTC)
+	for i := range 5000 {
+		a.take(strconv.Itoa(i), now)
+	}
+	if len(a.windows) != 5000 || a.swept != now.Unix()/60 {
+		t.Fatalf("%d windows, swept at minute %d", len(a.windows), a.swept)
+	}
+	a.take("next", now.Add(time.Minute))
+	if len(a.windows) != 1 {
+		t.Fatalf("%d windows the next minute, want its own only", len(a.windows))
+	}
+}
+
+// Strings that are no token, or tokens the server doesn't know: no window of theirs kept; an address past
+// FailsPerMinute unknown ones is refused before the database is asked; a known token from elsewhere isn't held back.
+func TestUnknownTokens(t *testing.T) {
+	e := setup(t)
+	known := e.token(apitokens.Spec{Name: "known", Rights: []string{"data"}, AllUnits: true})
+	addr := "198.51.100.7"
+	a := &API{Store: e.s, ClientAddr: func(*http.Request) string { return addr }, Now: func() time.Time { return time.Unix(1_800_000_030, 0) }}
+	h := a.Handler()
+	get := func(secret string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, Prefix+"token", nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, bad := range []string{"x", "wmapi_short", strings.Repeat("y", apitokens.Length)} {
+		if code := get(bad); code != http.StatusUnauthorized {
+			t.Errorf("%q: %d", bad, code)
+		}
+	}
+	if len(a.windows) != 0 || len(a.fails) != 0 {
+		t.Fatalf("strings that are no token counted: %d windows, %d addresses", len(a.windows), len(a.fails))
+	}
+	for i := range FailsPerMinute {
+		if code := get(fmt.Sprintf("wmapi_%043d", i)); code != http.StatusUnauthorized {
+			t.Fatalf("unknown token %d: %d", i+1, code)
+		}
+	}
+	if len(a.windows) != 0 {
+		t.Fatalf("unknown tokens kept %d windows", len(a.windows))
+	}
+	// Past the limit: refused without the database (none to ask)
+	a.Store = nil
+	for i := range 70 {
+		if code := get(fmt.Sprintf("wmapi_%043d", 1000+i)); code != http.StatusTooManyRequests {
+			t.Fatalf("unknown token %d past the limit: %d", FailsPerMinute+i+1, code)
+		}
+	}
+	a.Store = e.s
+	addr = "203.0.113.9" // another address
+	if code := get(known); code != http.StatusOK {
+		t.Fatalf("a known token from another address: %d", code)
+	}
+	if len(a.windows) != 1 {
+		t.Fatalf("%d windows, want the known token's", len(a.windows))
+	}
+	// An IPv6 address counts by its /64
+	if addressKey(netip.MustParseAddr("2001:db8:1:2:aaaa::1")) != addressKey(netip.MustParseAddr("2001:db8:1:2:bbbb::2")) ||
+		addressKey(netip.MustParseAddr("::ffff:198.51.100.7")) != "198.51.100.7" {
+		t.Error("the addresses' keys")
+	}
+}
+
 func (e *env) send(secret, method, path string, body any, v any) int {
 	e.t.Helper()
 	var rdr io.Reader
@@ -541,5 +613,24 @@ func TestWrites(t *testing.T) {
 		ids["SN-SPARE"], e.acme, strings.Repeat("ab", 16))
 	if code := e.send(all, "DELETE", "records/"+ids["SN-SPARE"], nil, nil); code != http.StatusConflict {
 		t.Errorf("a record holding a BIOS password removed: %d", code)
+	}
+}
+
+// An action started on a computer the newest state lists but the server no longer has (removed since): 403, no run.
+func TestStartRemoved(t *testing.T) {
+	e := setup(t)
+	office := e.token(apitokens.Spec{Name: "office", Rights: []string{"actions"}, Groups: []string{"office"}, Actions: []string{"restart"}})
+	e.exec(`DELETE FROM computers WHERE id = $1`, e.pc1)
+	if code := e.send(office, "POST", "actions/restart/start", startIn{Computers: []string{e.pc1}}, nil); code != http.StatusForbidden {
+		t.Fatalf("a removed computer: %d, want 403", code)
+	}
+	var runs int
+	if err := e.s.Tx(context.Background(), store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `SELECT count(*) FROM action_runs WHERE computer_id = $1`, e.pc1).Scan(&runs)
+	}); err != nil || runs != 0 {
+		t.Fatalf("%d runs of the removed computer: %v", runs, err)
+	}
+	if en := e.lastEntry(); en.Action == "action.started" {
+		t.Fatalf("an action started on a removed computer in the audit log: %+v", en)
 	}
 }

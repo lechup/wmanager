@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/lechup/wmanager/server/internal/computers"
 	"github.com/lechup/wmanager/server/internal/releases"
@@ -22,6 +23,10 @@ func (a *API) release(w http.ResponseWriter, r *http.Request, c computers.Comput
 	began := false
 	err := releases.WriteFile(r.Context(), a.Store, tag, name, func(size int64) {
 		began = true
+		// Each part is read from the database with the request's context, which the server's ReadTimeout passing
+		// would end (net/http reads the connection meanwhile, to see it closed, until its read deadline): a client
+		// gone still ends it, the server's WriteTimeout too
+		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)

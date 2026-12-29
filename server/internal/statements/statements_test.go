@@ -98,6 +98,51 @@ func (e *env) state(by *softkey.Key, serial int64, srv string, files map[string]
 	return s
 }
 
+// A state's time is when it was kept, under the company's row, not when its transaction began: one that waited for
+// the row (held by the keeper's audit cut) is newer than what was done meanwhile (retention.CutKeep judges a cut by
+// the newest state taken before it).
+func TestStateTakenAt(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	st := e.state(e.key, 1, server, nil, nil)
+	hold, err := e.s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(ctx)
+	if err := store.SetWho(ctx, hold, store.System); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(ctx, `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`, e.company); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := SubmitState(ctx, e.s, server, e.admin, e.company, st, "", nil)
+		done <- err
+	}()
+	time.Sleep(500 * time.Millisecond) // the submit waits for the row
+	var released time.Time
+	if err := hold.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&released); err != nil {
+		t.Fatal(err)
+	}
+	if err := hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var at time.Time
+	if err := e.s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT created_at FROM statements WHERE company_id = $1 AND type = 'state'`, e.company).Scan(&at)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if at.Before(released) {
+		t.Fatalf("the state taken at %s, before the row it waited for was released (%s)", at, released)
+	}
+}
+
 func TestDrafts(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()

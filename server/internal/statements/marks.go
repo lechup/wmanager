@@ -7,8 +7,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -265,9 +267,70 @@ const (
 // ErrMarkStep is a step report the server doesn't take: an unknown step, or a mark not the computer's.
 var ErrMarkStep = errors.New("statements: not a step of one of the computer's marks")
 
+// MaxMarkStepsHour is how many of a computer's step reports a server writes to the audit log in an hour
+// (MarkStepLimit): far more than an agent tells (a few at each start of a lost computer), so that a computer taken
+// over can't fill its company's audit log, which nothing cleans for two years at least, nor flood its receivers.
+const MaxMarkStepsHour = 16
+
+// ErrMarkStepsTooMany is a step report that would be past the computer's MaxMarkStepsHour: nothing of it kept.
+var ErrMarkStepsTooMany = errors.New("statements: more of the computer's steps this hour than the audit log takes")
+
+// MarkStepLimit counts each computer's step reports written to the audit log, for an hour from the first, in this
+// server's memory (as the sign-in's limits are; each server counts its own). Its zero value is ready.
+type MarkStepLimit struct {
+	mu    sync.Mutex
+	of    map[string]markWindow // by computer
+	swept time.Time
+}
+
+type markWindow struct {
+	start time.Time
+	n     int
+}
+
+// take takes one of the computer's places of the hour: false when none is left. The windows past are forgotten once a
+// minute.
+func (l *MarkStepLimit) take(computerID string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	past := func(w markWindow) bool { return now.Sub(w.start) >= time.Hour || now.Before(w.start) }
+	if now.Sub(l.swept) >= time.Minute || now.Before(l.swept) {
+		maps.DeleteFunc(l.of, func(_ string, w markWindow) bool { return past(w) })
+		l.swept = now
+	}
+	w := l.of[computerID]
+	if past(w) {
+		w = markWindow{start: now}
+	}
+	if w.n >= MaxMarkStepsHour {
+		return false
+	}
+	w.n++
+	if l.of == nil {
+		l.of = map[string]markWindow{}
+	}
+	l.of[computerID] = w
+	return true
+}
+
+// Report is ReportMarkStep within the limit: a report that would add an audit entry past the computer's
+// MaxMarkStepsHour is refused (ErrMarkStepsTooMany) and nothing of it kept (nor shown as the last step, nor an event
+// of the company's); the same step again within MarkStepAgain (no entry) is taken as ever.
+func (l *MarkStepLimit) Report(ctx context.Context, s *store.Store, companyID, computerID string, mark [32]byte, step, detail string,
+	now time.Time) error {
+	return reportMarkStep(ctx, s, companyID, computerID, mark, step, detail, now, func() bool { return l.take(computerID, now) })
+}
+
 // ReportMarkStep keeps what a computer reports of its acting on one of its marks (its statement's hash), the newest
-// over the one before, and writes it to the company's audit log (lost.step), its detail cut to MaxMarkDetail.
+// over the one before, and writes it to the company's audit log (lost.step), its detail cut to MaxMarkDetail. Without
+// a limit (MarkStepLimit.Report has one, the agent API's).
 func ReportMarkStep(ctx context.Context, s *store.Store, companyID, computerID string, mark [32]byte, step, detail string, now time.Time) error {
+	return reportMarkStep(ctx, s, companyID, computerID, mark, step, detail, now, nil)
+}
+
+// reportMarkStep is ReportMarkStep, asking mayLog (nil: yes) before a report that adds an audit entry is kept.
+func reportMarkStep(ctx context.Context, s *store.Store, companyID, computerID string, mark [32]byte, step, detail string, now time.Time,
+	mayLog func() bool) error {
 	if !slices.Contains(MarkSteps, step) {
 		return ErrMarkStep
 	}
@@ -299,11 +362,16 @@ func ReportMarkStep(ctx context.Context, s *store.Store, companyID, computerID s
 			computerID).Scan(&lastStep, &lastMark, &lastAt); err != nil {
 			return err
 		}
+		again := lastStep != nil && *lastStep == step && bytes.Equal(lastMark, mark[:]) && lastAt != nil && now.Sub(*lastAt) < MarkStepAgain
+		// Another step, or another mark's, is an entry: within the limit (steps taken in turn would add one each)
+		if !again && mayLog != nil && !mayLog() {
+			return ErrMarkStepsTooMany
+		}
 		if _, err := tx.Exec(ctx, `UPDATE computers SET mark_step = $2, mark_step_mark = $3, mark_step_at = $4, mark_step_detail = $5
 		                           WHERE id = $1`, computerID, step, mark[:], now, detail); err != nil {
 			return err
 		}
-		if lastStep != nil && *lastStep == step && bytes.Equal(lastMark, mark[:]) && lastAt != nil && now.Sub(*lastAt) < MarkStepAgain {
+		if again {
 			return nil
 		}
 		_, err = audit.Append(ctx, tx, audit.CompanyChain(companyID), companyID, "computer:"+computerID, "lost.step",

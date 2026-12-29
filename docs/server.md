@@ -45,9 +45,12 @@ party id no web page can claim.
 - **The owner** makes companies, invites accounts and puts them into companies. An invited person gets a one-time
   link (valid 7 days) from the owner and sets their own password and second factor; the owner never knows them. A
   lost or expired link is replaced with "New link".
-- **A company's page** shows its people and its audit log, checked link by link (from its anchor once it was cut,
-  [Retention](#retention)), with an export as JSON lines (to check the hashes; a log cut starts with a line of its
-  anchor) or CSV, and its administrators who sign, with the company's fingerprint.
+- **A company's page** shows its people and its audit log (its newest 100 entries), checked link by link (from its
+  anchor once it was cut, [Retention](#retention)): whole at the first view and then at most every 10 minutes, and
+  at each view the entries added since, linked to where the check before ended, so a changed entry added since shows
+  at once and an older one from the next whole check on (the page says when that was; `wmanager-server audit verify`
+  checks whole at once). It has an export as JSON lines (to check the hashes; a log cut starts with a line of its
+  anchor) or CSV, written as the entries are read, and its administrators who sign, with the company's fingerprint.
 - **[wmanager-sign](sign.md)** connects with a code from the page "Account", made within 10 minutes of the second factor. It
   works once, for 5 minutes, and nobody else should ever see it. Wrong codes are limited per address and, together,
   to 1000 a minute for the whole server. The token lasts 12 hours and reaches only the sign API. "Disconnect
@@ -118,7 +121,8 @@ party id no web page can claim.
   locked computer's wipe is complete only once the server's older backups are gone (the kit's after
   `WMANAGER_BACKUP_KEEP_DAYS`, [Backup and restore](#backup-and-restore)). The company's list marks it,
   and the page shows the last step the computer told (`POST /api/agent/v1/mark-step`: locking, locked, shutdown,
-  found, failed...; each in the audit log as `lost.step`).
+  found, failed...; each in the audit log as `lost.step`, but the same step again within the hour; at most 16 such
+  entries of a computer's an hour, each server counting its own: a report past them is refused, 429, nothing kept).
 - **Computers** enroll with a token an administrator makes on the company's page (valid for 1 to 30 days, for 1 to
   1000 computers, shown once and ended there), and from then on sign every request with their own key
   ([The agent's protocol](agent.md)). The page lists them with their last contact; Grafana shows the computers
@@ -326,8 +330,8 @@ v1.3, requirement 35 ([v1.3](v1.3.md#35-hardware-records-the-employees-and-the-s
   name alone for a computer whose inventory gives none; still two: a row that changes neither is the same): the record
   known by it, else a new one, of the enrolled computer whose inventory gives that serial when it has no record.
   Employees match by e-mail address, else Windows account, else name (of an entry with neither), among those who left on
-  the row's date, or those who haven't left. A match that isn't one entry, or an entry two rows match, is the row's
-  error. The columns a file has are set (an empty cell empties the field), the others left; a record's employee by their
+  the row's date, or those who haven't left. A match that isn't one entry, or an entry two rows match (one an earlier
+  row of the file makes too), is the row's error. The columns a file has are set (an empty cell empties the field), the others left; a record's employee by their
   Windows account, else their name; a site the company hasn't is added. A whole file is taken, or nothing when a row
   can't be, each such row said; a file downloaded is taken back as it is. One audit entry per file (`records.import`,
   `employees.import`: the counts and the file's SHA-256).
@@ -1027,7 +1031,8 @@ over; it starts with the events numbered after its adding. One that fails is tri
 on the page (the detail in the server's log); one further behind than the events kept (7 days) first gets a `gap`
 naming the numbers it missed. An event goes at least once: one sent again (a POST timed out after the receiver took
 it, two servers side by side) has the same `seq`, by which a receiver tells it. A test sends one event of the type
-`test` (a webhook's body with `"test": true`), once a minute. Adding and removing one is in the audit log (`receiver.add`,
+`test` (a webhook's body with `"test": true`), once a minute (and 10 of a company's a minute, receivers removed and
+added again counted). Adding and removing one is in the audit log (`receiver.add`,
 `receiver.remove`; a new client certificate `receiver.cert`; an OpenTelemetry receiver's new headers
 `receiver.headers`), by its host and its address's SHA-256, not the address, and an OpenTelemetry receiver's headers
 by their names. A company has 10 at most, the alerts'
@@ -1267,8 +1272,9 @@ A chain cut ([Retention](#retention)) is checked from its anchor: a head seen af
 at it must be its anchor, and one before it is judged by its time in Loki (RFC 3339, e.g. `2026-12-10T08:00:00Z`): a
 cut that passes a head seen less than the chain's period before the cut (with a day's leeway for the clocks) took
 entries the period kept, and the chain is broken; so is a cut made while the chain was kept whole. The period is the
-one in force when the chain was cut: a company's, as the newest state the server had taken then signs it; the
-server's, as the anchor keeps it.
+one in force when the chain was cut: a company's, as the newest state the server had taken then signs it (a cut and
+a state's keeping take the company's row one after the other, so that a state kept meanwhile is either read by the
+cut or newer than it); the server's, as the anchor keeps it.
 
 A head in the kit's Loki is on the same host, so it counts against a database changed by mistake or by someone
 who reached only the database; against a hack of the whole host, only a copy elsewhere counts (a Loki of its own,

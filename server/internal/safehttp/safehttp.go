@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"syscall"
 	"time"
 )
@@ -86,4 +87,19 @@ func Guard(base *http.Client, allowPrivate bool) *http.Client {
 	}
 	return &http.Client{Transport: tr, Timeout: timeout, Jar: nil,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// NoAddress is a request's error with its address cut to the host: a *url.Error says the whole URL, whose path or
+// query many receivers take as their secret (a Slack or Teams webhook's), and the error goes to the server's log.
+// What it wraps stays (alerts.ErrorKey reads the cause).
+func NoAddress(err error) error {
+	var ue *url.Error
+	if !errors.As(err, &ue) {
+		return err
+	}
+	host := "an address"
+	if u, perr := url.Parse(ue.URL); perr == nil && u.Host != "" {
+		host = u.Host
+	}
+	return fmt.Errorf("%s %s: %w", ue.Op, host, ue.Err)
 }

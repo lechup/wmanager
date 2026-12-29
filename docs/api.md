@@ -45,8 +45,11 @@ all units, where the table above says so); the server keeps it to its units' com
 curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api/v1/computers
 ```
 
-- **At most 600 requests a minute** for each token (each server of several counts its own), before the token is even
-  looked up; past that, 429 with `Retry-After`. Each request it makes is counted on the page "API tokens".
+- **At most 600 requests a minute** for each token (each server of several counts its own), refused before the token
+  is even looked up once it is past them; past that, 429 with `Retry-After`. Each request it makes is counted on the
+  page "API tokens". A client address (an IPv6 address's /64) that gives 30 tokens the server doesn't know in a minute
+  gets 429 for every request until the minute ends, before the database is asked; a string without a token's form
+  (`wmapi_` and 43 characters) is answered 401 at once.
 - **Lists** come in pages, oldest first (computers, records, employees and sites by their id): `{"items": [...],
   "next": "..."}`. `?limit=` takes 1 to 1000 (100 by default); `?cursor=` takes a page's `next` for the page after; no
   `next` is the last page. The runs, alerts and events take `?computer=<id>` too.
@@ -55,8 +58,8 @@ curl -H "Authorization: Bearer $WMANAGER_TOKEN" https://wmanager.example.com/api
   isn't passed by unseen. A row listed may change after (a run's status and output, an alert's end): a page read again
   from an earlier cursor shows them as they are now.
 - **Errors** are `{"error": "..."}`: 400 a bad page, body or value, 401 no token or not a working one, 403 a right the
-  token hasn't (or not with all units), an action it doesn't name, a computer outside its units, an address it may
-  not come from, or a token of a company closed ([Removing a company](server.md#removing-a-company)), 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
+  token hasn't (or not with all units), an action it doesn't name, a computer outside its units (or one removed from
+  the server since the newest state was signed), an address it may not come from, or a token of a company closed ([Removing a company](server.md#removing-a-company)), 404 a call that isn't one, or an item outside its units, 409 a name taken, an item in use, or an
   action on a computer marked lost (which runs isolation only), 429 too many requests (or an action's runs this hour
   on a computer).
 - **Bodies** are JSON objects with exactly the members a call takes; dates are `YYYY-MM-DD` (or "" for none); an

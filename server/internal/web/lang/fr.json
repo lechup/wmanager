@@ -46,6 +46,7 @@
  "admin.title": "Serveur",
  "admin.unlock": "Déverrouiller",
  "audit.broken": "La chaîne est rompue : %s",
+ "audit.checked": "La chaîne a été vérifiée entièrement pour la dernière fois le %s ; les entrées ajoutées depuis sont vérifiées à chaque affichage.",
  "audit.details": "Détails",
  "audit.export": "Export :",
  "audit.title": "Journal d'audit",

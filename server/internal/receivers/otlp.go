@@ -21,6 +21,7 @@ import (
 
 	"github.com/lechup/wmanager/server/internal/alerts"
 	"github.com/lechup/wmanager/server/internal/audit"
+	"github.com/lechup/wmanager/server/internal/safehttp"
 	"github.com/lechup/wmanager/server/internal/store"
 )
 
@@ -391,7 +392,7 @@ func (s *Sender) otlp(ctx context.Context, t target, evs []Event, test bool) err
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url, bytes.NewReader(body))
 	if err != nil {
-		return &PostError{err}
+		return &PostError{safehttp.NoAddress(err)}
 	}
 	for _, h := range hs {
 		req.Header.Set(h.Name, h.Value)
@@ -400,7 +401,7 @@ func (s *Sender) otlp(ctx context.Context, t target, evs []Event, test bool) err
 	req.Header.Set("User-Agent", "wmanager-server")
 	resp, err := client.Do(req)
 	if err != nil {
-		return &PostError{certRefused(err)}
+		return &PostError{certRefused(safehttp.NoAddress(err))} // (a token in its path or query, of some)
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))

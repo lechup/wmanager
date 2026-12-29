@@ -3,6 +3,7 @@ package inventory_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -223,5 +224,75 @@ func TestRecordFromInventory(t *testing.T) {
 	}
 	if serial, model := record(strings.Repeat("b", 64)); serial != "" || model != "" {
 		t.Errorf("another computer's record: %q %q", serial, model)
+	}
+}
+
+// A report's parts it couldn't read keep the server's copy of them, within a report's limits still: report after report
+// each bringing a new large section and naming the ones before as unread is refused once the inventory kept would be
+// larger than a report may be; the ordinary case (one section unread) keeps the server's copy.
+func TestRestoreBounded(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	var acme string
+	pc := computers.Computer{ID: strings.Repeat("a", 64), Name: "OFFICE-03"}
+	if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO companies (name) VALUES ('Acme') RETURNING id`).Scan(&acme); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO computers (id, company_id, public_key, name) VALUES ($1, $2, '\x00', 'OFFICE-03')`, pc.ID, acme)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pc.Company = acme
+	// section is a section of about 0.6 of a report's limit
+	section := func() string {
+		var b strings.Builder
+		b.WriteString("{")
+		for i := range 150 {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(`"k` + strconv.Itoa(i) + `":"` + strings.Repeat("x", 4000) + `"`)
+		}
+		b.WriteString("}")
+		return b.String()
+	}
+	at := time.Now()
+	take := func(report string) error {
+		t.Helper()
+		g, err := inventory.Parse([]byte(report))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(2 * time.Hour)
+		_, err = inventory.Take(ctx, s, pc, g, at, time.Nanosecond)
+		return err
+	}
+	kept := func() (size int, sections string) {
+		t.Helper()
+		if err := s.Tx(ctx, store.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT length(inventory::text), (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(inventory) k)
+			                         FROM inventories WHERE computer_id = $1`, pc.ID).Scan(&size, &sections)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return size, sections
+	}
+	if err := take(`{"version":1,"inventory":{"s1":` + section() + `}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := take(`{"version":1,"inventory":{"s2":` + section() + `},"errors":{"s1":"unread"}}`); !errors.Is(err, inventory.ErrTooLarge) {
+		t.Fatalf("a report whose unread part kept would pass the limit: %v", err)
+	}
+	if size, sections := kept(); size > inventory.MaxSize || sections != "s1" {
+		t.Fatalf("kept: %d bytes, sections %s", size, sections)
+	}
+	// The ordinary case: one section unread keeps the server's copy of it
+	if err := take(`{"version":1,"inventory":{"s2":{"a":"b"}},"errors":{"s1":"unread"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if size, sections := kept(); size > inventory.MaxSize || sections != "s1,s2" {
+		t.Fatalf("kept: %d bytes, sections %s", size, sections)
 	}
 }

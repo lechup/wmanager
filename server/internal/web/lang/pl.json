@@ -46,6 +46,7 @@
  "admin.title": "Serwer",
  "admin.unlock": "Odblokuj",
  "audit.broken": "Łańcuch jest przerwany: %s",
+ "audit.checked": "Cały łańcuch sprawdzono ostatnio %s; wpisy dodane od tego czasu są sprawdzane przy każdym wyświetleniu.",
  "audit.details": "Szczegóły",
  "audit.export": "Eksport:",
  "audit.title": "Dziennik audytu",
