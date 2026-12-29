@@ -456,11 +456,14 @@ function Invoke-WmStep {
 # (Test-WmAgentFolder) there is no lock: nothing that needs it runs. Made here, the file is the administrators' (the
 # agent's check of its folder refuses one of the person at the console). Every run that takes one is SYSTEM's or an
 # administrator's; no run as the signed-in user takes one. $null when another holds it for -WaitSeconds (a moment at
-# least, as one only looking whether it is held holds it for a moment too).
+# least, as one only looking whether it is held holds it for a moment too), or when it can't be taken: why in
+# $script:WmLockProblem, told by Get-WmLockText.
 function Enter-WmFileLock {
     param([Parameter(Mandatory = $true)][string]$Name, [int]$WaitSeconds = 0)
+    $script:WmLockProblem = $null
+    $script:WmLockError = $null
     $dir = Join-Path $script:WmStateDir 'agent'
-    if (-not (Test-WmAgentFolder $dir)) { return $null }
+    if (-not (Test-WmAgentFolder $dir)) { $script:WmLockProblem = 'no_folder'; return $null }
     $file = Join-Path $dir $Name
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
@@ -473,11 +476,32 @@ function Enter-WmFileLock {
         } catch {
             $e = $_.Exception
             while ($e.InnerException) { $e = $e.InnerException }
-            # Held by another (ERROR_SHARING_VIOLATION) is waited for; anything else is no lock
-            if (($e.HResult -band 0xFFFF) -ne 32) { return $null }
+            # Held by another (ERROR_SHARING_VIOLATION) is waited for; anything else is no lock, said as it is
+            if (($e.HResult -band 0xFFFF) -ne 32) {
+                $script:WmLockProblem = 'failed'
+                $script:WmLockError = "$($e.Message)".Trim().TrimEnd('.')
+                return $null
+            }
         }
-        if ([DateTime]::UtcNow -ge $until) { return $null }
+        if ([DateTime]::UtcNow -ge $until) { $script:WmLockProblem = 'held'; return $null }
         Start-Sleep -Milliseconds 200
+    }
+}
+
+# Why the last Enter-WmFileLock gave no lock: 'held' (another held it for -WaitSeconds), 'no_folder' (no agent's folder
+# as the agent makes it: no wmanager-agent, or its folder changed), 'failed' (the file not opened otherwise, the error
+# in $script:WmLockError); $null after one that gave it.
+$script:WmLockProblem = $null
+$script:WmLockError = $null
+
+# What to tell of a lock Enter-WmFileLock didn't give: -Busy's text (a key) when another held it, else why there was
+# none, so that a missing agent's folder or a file not opened isn't told as another run under way.
+function Get-WmLockText {
+    param([Parameter(Mandatory = $true)][string]$Busy)
+    switch ($script:WmLockProblem) {
+        'no_folder' { return (Get-WmText 'common.lock_no_folder' @((Join-Path $script:WmStateDir 'agent'))) }
+        'failed'    { return (Get-WmText 'common.lock_failed' @($script:WmLockError)) }
+        default     { return (Get-WmText $Busy) }
     }
 }
 

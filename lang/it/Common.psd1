@@ -41,6 +41,8 @@
     'common.answer_yes_no'        = 'Rispondi s o n.'
     'common.unknown_language'     = 'Lingua sconosciuta ''{0}''; uso {1}. Disponibili: {2}.'
     'common.timed_out'            = 'nessun risultato dopo {0} s; attesa interrotta'
+    'common.lock_no_folder'       = 'La cartella di wmanager-agent {0} manca o non è come la crea l''agente (solo SYSTEM e gli amministratori): senza di essa non viene eseguito nulla di wmanager. Interruzione.'
+    'common.lock_failed'          = 'Impossibile acquisire il blocco nella cartella di wmanager-agent: {0}. Interruzione.'
 
 
     # Accounts: a separate administrator, the person signed in a standard user (lib\Accounts.ps1)
