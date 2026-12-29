@@ -212,6 +212,60 @@ func TestWireGuardPeers(t *testing.T) {
 	}
 }
 
+// A found signed with a key a later admin list dropped ends the lost only when it was seen here while it stood: one
+// first seen after the list (its holder dates it as they like) leaves the computer no peer, said in a warning.
+func TestWireGuardFoundUnseen(t *testing.T) {
+	w := setup(t)
+	srv, acme := w.srv, w.company
+	w.anna.must("Bob\n"+w.bobKey+"\nyes\nno\n", "admins", "add", "Acme")
+	w.bob.must("", "")
+	privs, ids := map[string]*ecdsa.PrivateKey{}, map[string]string{}
+	var computers []verify.Computer
+	input := "1\n"
+	for _, name := range []string{"PC-01", "PC-02"} {
+		privs[name], ids[name] = srv.EnrollComputer(w.anna.account, acme, name)
+		computers = append(computers, verify.Computer{ID: ids[name], Name: name, Groups: []string{"office"}})
+		input += typedID(ids[name]) + "\n"
+	}
+	item, _ := library.Find("vpn-wireguard")
+	office, err := library.WithSettings(item.Text, map[string]string{"Name": library.Quote("office"),
+		"Addresses": library.Quote("PC-01=10.8.0.1/32; PC-02=10.8.0.2/32")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Draft(w.anna.account, acme, "state", draft(computers, map[string]string{
+		"groups/office/scripts/50-vpn-wireguard-office.ps1": srv.File(w.anna.account, acme, office)}))
+	w.anna.must(input+"yes\n", "sign", "Acme")
+	for i, name := range []string{"PC-01", "PC-02"} {
+		if err := srv.GiveWireGuardKeys(ids[name], privs[name], srv.Now(), map[string]string{"office": wgKey(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+		srv.Draft(w.anna.account, acme, "lost", map[string]any{"computer": ids[name], "action": "lock", "message": ""})
+		w.anna.must("1\n"+ids[name][:8]+"\nyes\n", "sign", "Acme")
+	}
+	// PC-02's found by Bob, seen here while his key stands
+	srv.Advance(time.Minute)
+	srv.Draft(w.bob.account, acme, "found", map[string]any{"computer": ids["PC-02"]})
+	w.bob.must("1\n"+ids["PC-02"][:8]+"\nyes\n", "sign", "Acme")
+	if out := w.anna.must("", "wireguard", "Acme"); !strings.Contains(out, "PublicKey = "+wgKey(2)) || strings.Contains(out, "PublicKey = "+wgKey(1)) {
+		t.Fatalf("before the list:\n%s", out)
+	}
+	// Bob's key dropped; whoever holds it signs PC-01's found, dated a second after its lost
+	srv.Advance(time.Minute)
+	w.anna.must("2\nyes\nno\n", "admins", "remove", "Acme")
+	lost := srv.Marks(w.anna.account, acme, ids["PC-01"])[0]
+	forged := forgedFound(t, w, w.bob, ids["PC-01"], lost.SignedAt.Add(time.Second))
+	w.anna.rewriteMarks = func(ms []verify.Signed) []verify.Signed { return append(ms, forged) }
+	out := w.anna.must("", "wireguard", "Acme")
+	if !strings.Contains(out, "# PC-01 is marked lost: its key "+wgKey(1)+" is no peer until its found") ||
+		strings.Contains(out, "PublicKey = "+wgKey(1)) || !strings.Contains(out, "PublicKey = "+wgKey(2)) {
+		t.Fatalf("a found first seen after its key was dropped took a lost computer's key as a peer:\n%s", out)
+	}
+	if !strings.Contains(w.anna.errs.String(), "Warning: PC-01 ("+ids["PC-01"][:8]+") stays marked lost: its found signed ") {
+		t.Fatalf("not warned: %s", w.anna.errs.String())
+	}
+}
+
 // Nor are they taken from a removed administrator's state, which names the computers of its groups as it liked; a
 // copy whose settings don't read as the library writes them is said, its peers not printed.
 func TestWireGuardRefusals(t *testing.T) {
