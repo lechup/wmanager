@@ -828,8 +828,9 @@ while the viewer and the device it runs on are sound.
     that Authenticode can't sign: `SHA256SUMS.sig`, a raw signature with the release certificate's key (decided
     2026-11-30, [Releases](releases.md)).
   - The release key also signs the Windows exe files with Authenticode.
-  - The build is reproducible: the maintainer signs a release only after building it again and getting the same
-    files.
+  - The build is reproducible (the build image by its digest, its Debian packages by a snapshot): the maintainer
+    signs a release only after building it again and getting the same files, and only of a tag signed by a key of
+    `tools/release-tag-signers`, on `main`.
 - **The company's state names the version** with the SHA-256 of its files. A group may have its own version (a pilot
   group first), and going back is naming the older version. `wmanager-sign` checks the hashes against the release's
   signed `SHA256SUMS` before signing.

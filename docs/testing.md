@@ -29,12 +29,12 @@ scheduled tasks), so they are skipped unless `WM_CI_INTEGRATION` or `WM_CI_AGENT
    `go test -race` (the agent's SNMP against net-snmp in a container, `tests/snmp`), `wmanager-sign` with
    libfido2, the Windows build, `govulncheck`, `go-licenses` (fails on a dependency whose license doesn't fit GPL v3),
    the installer's tag keeping osslsigncode's signature valid, and the release: built twice the same, signed, checked
-   ([Releases](releases.md)); the workflows' actions named by their commit and every image by its version and digest
-   (`tests/ci/check-pins.sh`); the test machines' pid files checked against the process, so one left by a crash
-   kills nothing (`tests/ci/check-vm-pids.sh`). Windows, Go: the tests that need Windows (the service, the TPM's
-   absence, the folder's security). A network's link (v1.4, part 38c) needs a router to the internet, which CI's
-   runners don't give (no ICMP out): on a Windows computer behind one, `WMANAGER_TEST_LINK=1 go test -run
-   TestLinkCalls ./agent/internal/winagent` checks that the hop past it answers.
+   ([Releases](releases.md)); the workflows' actions named by their commit, every image by its version and digest,
+   the release's Debian packages by a snapshot (`tests/ci/check-pins.sh`); the test machines' pid files checked
+   against the process, so one left by a crash kills nothing (`tests/ci/check-vm-pids.sh`). Windows, Go: the tests
+   that need Windows (the service, the TPM's absence, the folder's security). A network's link (v1.4, part 38c)
+   needs a router to the internet, which CI's runners don't give (no ICMP out): on a Windows computer behind one,
+   `WMANAGER_TEST_LINK=1 go test -run TestLinkCalls ./agent/internal/winagent` checks that the hop past it answers.
    The makers' BIOS catalogs (v1.4, part 33a) are read from cases made in their forms; their real ones, downloaded and
    unpacked into a directory, by `WMANAGER_TEST_CATALOGS=<dir> go test -run TestRealCatalogs ./agent/internal/firmware`
    (its comment names the files), so a change of their forms is seen.

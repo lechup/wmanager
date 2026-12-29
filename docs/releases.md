@@ -28,13 +28,26 @@ ZIP and the Linux program too, which Authenticode can't.
 
 `tools/build-release.sh <tag> <folder>` builds the files, unsigned, from the tag's own files (`git archive`). The
 programs are built in the image `tools/release-image` names, pinned by its digest (Go, and for `wmanager-sign` on
-Linux its C toolchain and libfido2), with no paths, build id or VCS stamp; `wmanager-sign` gets the tag as its version
+Linux its C toolchain), with libfido2-dev and the packages apt pulls in with it installed from the Debian snapshot
+the same file names (`debian-snapshot=`, snapshot.debian.org, in the image's own suite: bookworm for
+`golang:…-bookworm`), not from the live mirrors, which can move between CI's build and the maintainer's; no paths,
+build id or VCS stamp; `wmanager-sign` gets the tag as its version
 (`-X github.com/lechup/wmanager/sign/internal/app.Version=<tag>`: its `update` refuses a release older than the newest
 installed), the tag being the one both builds are given; the two ZIPs have the tagged commit's times and fixed
 permissions and order. So CI's build and the maintainer's are the same, byte for byte, and the maintainer signs only
 what they built themselves too. A new Go version replaces the line in `tools/release-image` (with the server's
 Dockerfile and the `toolchain` of go.mod), in a pull request. CI builds a release twice and compares on every change,
 and checks that `wmanager-sign` holds its version (`tests/ci/check-release.sh`).
+
+The snapshot is moved by hand: Dependabot doesn't read `tools/release-image` (its proposal of a new golang for
+`server/Dockerfile` fails `tests/ci/check-pins.sh` until the file follows). With a new image, in the same pull
+request, `debian-snapshot=` becomes a time after that image was built: its creation time (`docker image inspect -f
+'{{.Created}}' <image>`, or the registry's config of it), rounded up to the next midnight, UTC, as
+`YYYYMMDDT000000Z` (snapshot.debian.org serves the last snapshot before a time). A snapshot older than the image
+could hold older packages than the image's, which apt won't take. Between new images it is moved alone to take
+Debian's fixes of libfido2, OpenSSL and the like into `wmanager-sign-linux-amd64`, before a tag, never between a tag
+and its signing. A tag rebuilds the same as long as the checkout's `tools/release-image` is the tag's, the snapshot
+service keeping every snapshot; when it can't be reached the build stops (no fallback to the live mirrors).
 
 ## Releasing
 

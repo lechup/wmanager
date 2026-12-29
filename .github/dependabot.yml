@@ -1,8 +1,9 @@
 # Updates proposed as pull requests (decided 2026-12-29), each checked by CI: the workflows' actions (named by their
 # commit, the version as a comment), the Go modules, and the images (named by version and digest) of the Dockerfiles
 # and of the self-hosting kit's compose file. Not read by Dependabot, kept in step by hand: tools/release-image (the
-# same golang line as server/Dockerfile, which tests/ci/check-pins.sh checks), the images the tests name in their
-# scripts (tests/ci/check-release.sh, agent/internal/e2e). tests/ci/check-pins.sh checks every pin.
+# same golang line as server/Dockerfile, which tests/ci/check-pins.sh checks, and its Debian snapshot, moved with it:
+# docs/releases.md), the images the tests name in their scripts (tests/ci/check-release.sh, agent/internal/e2e).
+# tests/ci/check-pins.sh checks every pin.
 version: 2
 updates:
   - package-ecosystem: github-actions
