@@ -48,9 +48,9 @@ func TestExportPanel(t *testing.T) {
 	person := e.person(owner, "person@example.com", acme, "person")
 	owner.get("/admin")
 	adminID := owner.idOf("admin@example.com")
-	// Pages of 2 computers and of 1 change: three computers and two changes read in pages
-	exportComputers, exportChanges = 2, 1
-	t.Cleanup(func() { exportComputers, exportChanges = 100, 5000 })
+	// Pages of 2 computers, of 1 change and of 1 audit entry: three computers, two changes and the audit log read in pages
+	exportComputers, exportChanges, exportAudit = 2, 1, 1
+	t.Cleanup(func() { exportComputers, exportChanges, exportAudit = 100, 5000, 1000 })
 	owner.post("/admin/company", url.Values{"name": {"Globex"}})
 	globex := owner.idOf("Globex")
 	pc, pc2, pc3, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
